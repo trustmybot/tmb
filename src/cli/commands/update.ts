@@ -1,8 +1,8 @@
 // `tmb update`: look for a newer build on this program's channel now, and apply it when it may.
 import { parseArgs } from "node:util";
 import { type CodeGraphPorts, newerCodeGraph, placeCodeGraph, standingLines } from "../code-graph-command/index.ts";
-import { applyUpdate, formatBytes, installOutcome, type OnUpdateProgress, setUpdateMode, stageBotobRelease, updateBotob, UPDATE_MODES, updateModeText, type UpdateProgress, unusedBuildsLine, type Updater } from "../updates/index.ts";
-import { listed, ParsedCommand, type Runtime, setupBotobForTerminal, UsageError } from "../program/index.ts";
+import { applyUpdate, formatBytes, installOutcome, type OnUpdateProgress, setUpdateMode, stageBotobRelease, UPDATE_MODES, updateModeText, type UpdateProgress, unusedBuildsLine, type Updater } from "../updates/index.ts";
+import { listed, ParsedCommand, type Runtime, setupBotobForTerminal, updateManagedBotob, UsageError } from "../program/index.ts";
 
 /** Whether the call only reports, or also applies a newer build; or the update mode to set, null to show it. */
 type UpdateOptions = { readonly checkOnly: boolean } | { readonly mode: string | null };
@@ -64,7 +64,7 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
     stages.end();
     if (checked.outcome !== "staged" || checkOnly) updater.keepOutcome(checked);
     const staged = checked.outcome === "staged" ? updater.staged() : null;
-    if (staged === null || checkOnly) await updateBotob(updater, this.runtime, { checkOnly }, this.stageBotob);
+    if (staged === null || checkOnly) await updateManagedBotob(updater, this.runtime, { checkOnly }, this.stageBotob);
     if (checked.outcome === "failed") {
       err(`${name} update: could not reach the ${updater.channel} channel: ${checked.error}`);
       // Its releases are elsewhere, so they may be reached all the same.
@@ -95,7 +95,7 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
       setupBotobForTerminal(this.runtime, updater, { checkOnly });
       return 0;
     }
-    if (!applied.byAnother) await updateBotob(updater, this.runtime, {}, this.stageBotob);
+    if (!applied.byAnother) await updateManagedBotob(updater, this.runtime, {}, this.stageBotob);
     if (applied.outcome === "waiting") {
       out(`${name} ${applied.version} is ready but not installed yet: ${applied.reason}. Run \`${name} update\` again.`);
       this.sayStanding(updater);

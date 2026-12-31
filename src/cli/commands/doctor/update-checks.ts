@@ -6,6 +6,7 @@ import path from "node:path";
 import { botobSelectionLine, botobStateRoot, formatBytes, keptBuilds, lastBotobUpdate, type LastLook, readBotobSelection, readUpdateMode, restoreBotobSelection, sessionEntries, stagedBotobProblem, updateModeText } from "../../updates/index.ts";
 import { finding, readdirSafe } from "./program-checks.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
+import { lastBotobActivation } from "../../program/index.ts";
 import { cleanMessageOf, DAY_MS, takeLock } from "../../../engine/index.ts";
 
 const UPDATE_LOCK = "update.lock";
@@ -185,9 +186,15 @@ export function updateCheck(env: DoctorEnv): Finding[] {
         ? { status: "warn", summary: `BoToB ${selection.version} remains selected. ${problem}`, fix: { say: restoreBotobSelection } }
         : { status: "ok", summary: botobSelectionLine(selection) }));
     }
+    const activation = lastBotobActivation(env.stateDir);
+    if (!problem && selection && activation?.version === selection.version) {
+      findings.push(finding("BoToB activation", activation.status === "activated"
+        ? { status: "ok", summary: `BoToB ${activation.version} became active for ${activation.botobHome} at ${activation.at}` }
+        : { status: "warn", summary: `BoToB ${activation.version} was not active for ${activation.botobHome} at ${activation.at}: ${activation.reason}`, fix: { say: "TMB tries again at the next eligible Codex session start or prompt, or at the next update from a project with BoToB enabled" } }));
+    }
     const botob = lastBotobUpdate(env.stateDir);
     if (!problem && botob?.status === "staged" && typeof botob.version === "string") {
-      findings.push(finding("BoToB update", { status: "ok", summary: `last verified and staged BoToB ${botob.version} at ${botob.at}; activation is separate` }));
+      findings.push(finding("BoToB update", { status: "ok", summary: `last verified and staged BoToB ${botob.version} at ${botob.at}; TMB activates it automatically in projects with BoToB enabled` }));
     } else if (!problem && botob?.status === "held" && typeof botob.version === "string") {
       findings.push(finding("BoToB update", { status: "ok", summary: `last found BoToB ${botob.version} at ${botob.at}. The named selection still applies.` }));
     } else if (botob?.status === "problem" && typeof botob.reason === "string") {

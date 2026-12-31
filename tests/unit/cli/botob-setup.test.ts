@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { takeLock } from "../../../src/engine/index.ts";
+import { activateSelectedBotob, lastBotobActivation } from "../../../src/cli/program/botob-activation.ts";
 import { setupBotobForTerminal } from "../../../src/cli/program/botob-setup.ts";
 import { botobServiceIdentity, readBotobPin, type BotobRuntime } from "../../../src/cli/program/botob-runtime.ts";
 import { openRecord } from "../../lib/record.ts";
@@ -84,7 +86,6 @@ function fixture(botob: { enabled: boolean; deliver_requests: boolean } = { enab
   let probed: BotobRuntime = ready;
   const ports: NonNullable<Parameters<typeof setupBotobForTerminal>[3]> = {
     foreground: () => true,
-    confirm: () => false,
     runtimePorts: {
       arch: "arm64", platform: "darwin",
       probe: (_file, args, options) => {
@@ -122,60 +123,117 @@ function fixture(botob: { enabled: boolean; deliver_requests: boolean } = { enab
     },
   };
   const run = (checkOnly = false) => setupBotobForTerminal(runtime, updater, { checkOnly }, ports);
-  return { run, runtime, updater, ports, ready, empty, reports, calls, output, errors, executable, helper, root, botobHome, managedDir, scope, unrelated, identity, recordFile, pin, pinFile, stage };
+  const activate = (env: NodeJS.ProcessEnv = {}) =>
+    activateSelectedBotob({ env, scope, stateDir: root, home: root, botobHome: runtime.env.BTB_HOME! }, ports.runtimePorts);
+  return { run, activate, runtime, updater, ports, ready, empty, reports, calls, output, errors, executable, helper, root, botobHome, managedDir, scope, unrelated, identity, recordFile, pin, pinFile, stage };
 }
 
-test("requires explicit cutover confirmation and keeps an absent pin absent on refusal", () => {
+test("authorization waits for the selected build and never activates it", () => {
   const f = fixture();
   rmSync(f.pinFile);
-  f.ports.confirm = pin => {
-    f.calls.push(["confirm", pin]);
-    return false;
-  };
   f.run();
-  expect(f.calls).toEqual([["probe", {
-    enabled: true, stateDir: f.root, home: f.root, botobHome: f.botobHome,
-  }], ["confirm", f.pin]]);
+  expect(f.calls).toEqual([]);
   expect(existsSync(f.pinFile)).toBe(false);
-  expect(f.output.join("\n")).toContain("Managed BoToB staged client");
-  expect(f.output.join("\n")).toContain("cutover declined");
+  expect(f.output.join("\n")).toContain("authorization waits until the selected build");
 });
 
-test("publishes the first confirmed strict build under lock and offers distinct grants", () => {
+test("the first selected build becomes active without a grant, and setup then asks for each grant", () => {
   const f = fixture();
   rmSync(f.pinFile);
-  f.reports.push(f.empty, f.empty, f.ready);
-  f.ports.confirm = () => true;
-  const grant = f.ports.grant!;
-  f.ports.grant = (...args) => {
-    expect(readBotobPin(f.botobHome)).toEqual(f.pin);
-    expect(existsSync(f.botobHome + ".tmb-writer.lock")).toBe(true);
-    return grant(...args);
-  };
+  f.reports.push(f.empty, f.empty);
+  expect(f.activate()).toEqual({ status: "activated", version: f.pin.version });
+  expect(readBotobPin(f.botobHome)).toEqual(f.pin);
+  expect(f.calls.map(call => call[0])).toEqual(["probe", "probe"]);
+  expect(existsSync(f.identity.credentialFile + ".enrollment")).toBe(false);
+  expect(lastBotobActivation(f.root)).toMatchObject({ status: "activated", version: f.pin.version, botobHome: f.botobHome });
+
+  f.calls.length = 0;
+  expect(f.activate()).toEqual({ status: "unchanged" });
+  expect(f.calls).toEqual([]);
   f.run();
-  expect(f.calls.map(call => call[0])).toEqual(["probe", "probe", "helper", "grant", "probe", "grant"]);
+  expect(f.calls.map(call => call[0])).toEqual(["probe", "helper", "grant", "probe", "grant"]);
   expect(f.errors).toEqual([]);
-  expect(existsSync(f.botobHome + ".tmb-writer.lock")).toBe(false);
-  expect(f.output.join("\n")).toContain("Managed BoToB active client");
 });
 
-test.each(["server", "stage", "lock", "refusal"])("preserves an earlier pin on %s during cutover", failure => {
-  const f = fixture();
-  const previous = readFileSync(f.pinFile);
-  const executable = f.stage("0.1.0-dev.24", "b".repeat(40));
-  const candidate = { ...f.ready, version: "0.1.0-dev.24", buildId: "b".repeat(40), executable };
-  f.reports.push(f.ready, candidate, failure === "server"
-    ? { ...candidate, server: { state: "active", pid: 99, schema: 14, version: candidate.version, buildId: candidate.buildId } }
-    : candidate);
-  f.ports.confirm = () => {
-    if (failure === "lock") mkdirSync(f.botobHome + ".tmb-writer.lock", { mode: 0o700 });
-    if (failure === "stage") f.stage("0.1.0-dev.25", "c".repeat(40));
-    return failure !== "refusal";
+type Fixture = ReturnType<typeof fixture>;
+const later = { version: "0.1.0-dev.24", buildId: "b".repeat(40) };
+const activeServer = { state: "active", pid: 99, schema: 14, ...later } as const;
+
+function onProbe(f: Fixture, at: number, change: () => void): () => void {
+  const ports = f.ports.runtimePorts!;
+  const probe = ports.probe!;
+  let count = 0;
+  ports.probe = (...args) => {
+    if (args[1][0] === "capabilities" && ++count === at) change();
+    return probe(...args);
   };
-  f.run();
-  expect(readFileSync(f.pinFile)).toEqual(previous);
-  expect(f.calls.every(([action]) => action === "probe")).toBe(true);
-  expect(existsSync(f.botobHome + ".tmb-writer.lock")).toBe(failure === "lock");
+  return () => { ports.probe = probe; };
+}
+
+test.each<[string, (f: Fixture, candidate: Fixture["ready"]) => () => void]>([
+  ["a server runs", (f, candidate) => { f.reports.push({ ...candidate, server: activeServer }); return () => {}; }],
+  ["a server starts during verification", (f, candidate) => { f.reports.push(candidate, { ...candidate, server: activeServer }); return () => {}; }],
+  ["the server is unknown", (f, candidate) => { f.reports.push({ ...candidate, status: "blocked", reason: "", server: { state: "unknown" } }); return () => {}; }],
+  ["the store schema differs", (f, candidate) => { f.reports.push({ ...candidate, status: "blocked", reason: "", storeSchema: 9 }); return () => {}; }],
+  ["the build can migrate the store", (f, candidate) => { f.reports.push({ ...candidate, integrationNoMigrate: false } as never); return () => {}; }],
+  ["a writer is busy", f => {
+    const lock = f.botobHome + ".tmb-writer.lock";
+    mkdirSync(lock, { mode: 0o700 });
+    return () => rmSync(lock, { recursive: true });
+  }],
+  ["the selection is being updated", f => takeLock(path.join(f.managedDir, "selection.lock"))!],
+  ["the executable is damaged", (f, candidate) => {
+    const bytes = readFileSync(candidate.executable);
+    writeFileSync(candidate.executable, "damaged");
+    return () => writeFileSync(candidate.executable, bytes);
+  }],
+  ["the selection changes before the lock", f => onProbe(f, 1, () => { f.stage("0.1.0-dev.25", "c".repeat(40)); })],
+  ["the selection changes under the lock", f => onProbe(f, 2, () => { f.stage("0.1.0-dev.25", "c".repeat(40)); })],
+])("keeps the earlier pin when %s, then activates at the next try", (_name, prevent) => {
+  const f = fixture();
+  const before = readFileSync(f.pinFile);
+  const executable = f.stage(later.version, later.buildId);
+  const candidate = { ...f.ready, ...later, executable } as unknown as Fixture["ready"];
+  const clear = prevent(f, candidate);
+  expect(f.activate()).toMatchObject({ status: "waiting", version: later.version });
+  expect(readFileSync(f.pinFile)).toEqual(before);
+  expect(lastBotobActivation(f.root)).toMatchObject({ status: "waiting", version: later.version });
+
+  clear();
+  const selected = JSON.parse(readFileSync(path.join(f.managedDir, "selection-arm64.json"), "utf8")).version;
+  const retried = selected === later.version ? candidate
+    : { ...candidate, version: selected, buildId: "c".repeat(40), executable: path.join(f.managedDir, selected + "-arm64", "btb") };
+  f.reports.splice(0, f.reports.length, retried, retried);
+  expect(f.activate()).toEqual({ status: "activated", version: selected });
+  expect(readBotobPin(f.botobHome)?.version).toBe(selected);
+  expect(existsSync(f.botobHome + ".tmb-writer.lock")).toBe(false);
+  expect(existsSync(path.join(f.managedDir, "selection.lock"))).toBe(false);
+});
+
+test("activation leaves a disabled project, an opt-out and an unsafe pin alone", () => {
+  const off = fixture({ enabled: false, deliver_requests: true });
+  rmSync(off.pinFile);
+  expect(off.activate()).toEqual({ status: "skipped" });
+  const f = fixture();
+  rmSync(f.pinFile);
+  for (const name of ["TMB_NO_UPDATE", "TMB_NO_BOTOB_INSTALL"]) expect(f.activate({ [name]: "1" })).toEqual({ status: "skipped" });
+  for (const each of [off, f]) {
+    expect(each.calls).toEqual([]);
+    expect(existsSync(each.pinFile)).toBe(false);
+    expect(lastBotobActivation(each.root)).toBeNull();
+  }
+  writeFileSync(f.pinFile, "{}", { mode: 0o600 });
+  expect(f.activate()).toMatchObject({ status: "waiting" });
+  expect(f.calls).toEqual([]);
+  expect(readFileSync(f.pinFile, "utf8")).toBe("{}");
+});
+
+test("disabling the project during verification prevents the switch", () => {
+  const f = fixture();
+  rmSync(f.pinFile);
+  onProbe(f, 2, () => writeFileSync(path.join(path.dirname(f.recordFile), "config.toml"), "[botob]\nenabled = false\n"));
+  expect(f.activate()).toEqual({ status: "skipped" });
+  expect(existsSync(f.pinFile)).toBe(false);
 });
 
 test("withholds fixture grants when the runtime does not advertise the strict contract", () => {
@@ -296,7 +354,8 @@ test("keeps separate owner approvals and credentials for stores A and B", () => 
 
   f.calls.length = 0;
   f.runtime.env.BTB_HOME = secondHome;
-  f.ports.confirm = () => true;
+  expect(f.activate().status).toBe("activated");
+  f.calls.length = 0;
   f.run();
   expect(grants()).toEqual([
     ["enrollment-authorize", f.scope, f.helper, "--no-migrate"],
@@ -381,6 +440,7 @@ test.each([false, true])("preserves an older TMB record during setup when opt-in
   const filesBefore = readdirSync(recordDir).sort();
   const bytesBefore = filesBefore.map(file => readFileSync(path.join(recordDir, file)));
   rmSync(f.pinFile);
+  f.activate();
   f.run();
   expect(readdirSync(recordDir).sort()).toEqual(filesBefore);
   expect(filesBefore.map(file => readFileSync(path.join(recordDir, file)))).toEqual(bytesBefore);
@@ -390,7 +450,7 @@ test.each([false, true])("preserves an older TMB record during setup when opt-in
   } finally {
     kept.close();
   }
-  expect(f.calls.map(([action]) => action)).toEqual(enabled ? ["probe"] : []);
+  expect(f.calls.map(([action]) => action)).toEqual(enabled ? ["probe", "probe", "probe", "helper", "grant", "probe", "grant"] : []);
   expect(f.errors).toEqual([]);
 });
 

@@ -1,6 +1,6 @@
 import { parseArgs } from "node:util";
-import { listed, ParsedCommand, type Runtime, UsageError } from "../program/index.ts";
-import { botobVersionOf, stageBotobRelease, updateBotob } from "../updates/index.ts";
+import { listed, ParsedCommand, type Runtime, updateManagedBotob, UsageError } from "../program/index.ts";
+import { botobVersionOf, stageBotobRelease } from "../updates/index.ts";
 
 export class BotobCommand extends ParsedCommand<string | null> {
   readonly name = "botob";
@@ -19,7 +19,8 @@ export class BotobCommand extends ParsedCommand<string | null> {
     return `  tmb-dev botob install [<version>]
                             Verify and stage a published BoToB release, then select it
                             for managed updates. With no version, select the latest.
-                            Available on macOS. Activation is separate.`;
+                            Available on macOS. TMB activates it
+                            automatically in projects with BoToB enabled.`;
   }
 
   protected parse(args: readonly string[]): string | null {
@@ -35,6 +36,6 @@ export class BotobCommand extends ParsedCommand<string | null> {
   }
 
   protected execute(version: string | null): Promise<number> {
-    return updateBotob(this.runtime.updater(), this.runtime, { install: { version } }, this.stage);
+    return updateManagedBotob(this.runtime.updater(), this.runtime, { install: { version } }, this.stage);
   }
 }

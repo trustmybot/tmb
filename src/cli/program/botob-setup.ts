@@ -1,14 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { closeSync, fchmodSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, type Stats, writeSync } from "node:fs";
+import { closeSync, fchmodSync, lstatSync, mkdirSync, openSync, realpathSync, type Stats } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { HOST_ADAPTERS } from "../../adapters/index.ts";
 import { botobOn, readProjectSettings, UNATTENDED_VARIABLE } from "../../engine/index.ts";
-import type { Updater } from "../updates/index.ts";
+import { updateBotob, type Updater } from "../updates/index.ts";
+import { activateSelectedBotob } from "./botob-activation.ts";
 import { materializeBotobEnrollmentHelper } from "./botob-enrollment-helper.ts";
 import { hasBotobRoleMarkers } from "./botob-lifecycle.ts";
 import {
-  botobServiceIdentity, inspectActiveBotobRuntime, inspectBotobRuntime, publishBotobPin, readBotobPin,
+  botobServiceIdentity, inspectActiveBotobRuntime, type inspectBotobRuntime, matchesBotobPin, readBotobPin,
   sameBotobPin, stagedBotobPin, withBotobWriterLock, type BotobPin, type BotobRuntime,
 } from "./botob-runtime.ts";
 import { botobCredentialAvailable } from "./botob-service.ts";
@@ -31,7 +32,6 @@ type Grant = (file: string, args: readonly string[], options: GrantOptions) => b
 type SetupPorts = {
   foreground?: (pid: number) => boolean;
   runtimePorts?: Parameters<typeof inspectBotobRuntime>[1];
-  confirm?: (pin: BotobPin) => boolean;
   helper?: typeof materializeBotobEnrollmentHelper;
   grant?: Grant;
 };
@@ -44,24 +44,6 @@ function inForeground(pid: number): boolean {
   if (result.error || result.status !== 0) return false;
   const match = /^\s*([1-9]\d*)\s+([1-9]\d*)\s*$/.exec(result.stdout);
   return match !== null && match[1] === match[2];
-}
-
-function confirmCutover(pin: BotobPin): boolean {
-  const terminal = openSync("/dev/tty", "r+");
-  try {
-    const prompt = [
-      `Activate managed BoToB ${pin.version} (build ${pin.buildId}) for ${JSON.stringify(pin.botobHome)}?`,
-      "Pause all writers and stop earlier BoToB servers. Back up this data home and align all callers on this build.",
-      "If the store needs a schema upgrade, complete the supported BoToB upgrade separately.",
-      "Type activate to confirm these steps are complete: ",
-    ].join("\n");
-    writeSync(terminal, prompt);
-    const response = Buffer.alloc(64);
-    const size = readSync(terminal, response);
-    return /^activate\r?\n$/.test(response.toString("utf8", 0, size));
-  } finally {
-    closeSync(terminal);
-  }
 }
 
 const runGrant: Grant = (executable, args, options) => {
@@ -98,7 +80,7 @@ function prepareGrantDirectory(dir: string): void {
   }
 }
 
-function sayRuntime(runtime: SetupRuntime, report: Exclude<BotobRuntime, { status: "disabled" }>, selection: "active" | "staged"): void {
+function sayRuntime(runtime: SetupRuntime, report: Exclude<BotobRuntime, { status: "disabled" }>): void {
   if (!report.executable) return;
   const client = `client ${report.version} at ${JSON.stringify(report.executable)}, build ${report.buildId}`;
   const store = report.storeSchema === undefined ? "store schema unverified"
@@ -107,7 +89,7 @@ function sayRuntime(runtime: SetupRuntime, report: Exclude<BotobRuntime, { statu
   const server = report.server;
   const running = server?.state === "active" ? `server ${server.version}, build ${server.buildId ?? "unreported"}, schema ${server.schema}, PID ${server.pid}`
     : `server ${server?.state ?? "unverified"}`;
-  runtime.out(`Managed BoToB ${selection} ${client}, ${store}, ${running}.`);
+  runtime.out(`Managed BoToB active ${client}, ${store}, ${running}.`);
 }
 
 function rememberEnrollment(file: string, runtime: SetupRuntime): boolean {
@@ -126,11 +108,6 @@ function rememberEnrollment(file: string, runtime: SetupRuntime): boolean {
 }
 
 type VerifiedRuntime = Extract<BotobRuntime, { status: "ready" | "empty" }>;
-
-function matchesRuntime(report: BotobRuntime, pin: BotobPin): report is VerifiedRuntime {
-  return (report.status === "ready" || report.status === "empty") && report.integrationNoMigrate &&
-    report.executable === pin.executable && report.buildId === pin.buildId && report.version === pin.version;
-}
 
 function offerBotobGrants(
   runtime: SetupRuntime, scope: string, input: Parameters<typeof inspectBotobRuntime>[0],
@@ -182,8 +159,8 @@ function offerBotobGrants(
 
   if (!stillForeground() || botobServiceIdentity(report.managedDir, scope, botobHome)?.credentialFile !== identity.credentialFile) return;
   const current = inspectActiveBotobRuntime(input, ports.runtimePorts);
-  if (current.status !== "ready" || !matchesRuntime(current, pin) || !sameBotobPin(readBotobPin(botobHome), pin)) {
-    if (current.status !== "disabled") sayRuntime(runtime, current, "active");
+  if (current.status !== "ready" || !matchesBotobPin(current, pin) || !sameBotobPin(readBotobPin(botobHome), pin)) {
+    if (current.status !== "disabled") sayRuntime(runtime, current);
     runtime.err("BoToB service approval was skipped because the selected runtime is no longer verified for this store.");
     return;
   }
@@ -201,7 +178,7 @@ function offerBotobGrants(
   runtime.out("BoToB confirmed the owner's authorization for TMB wake delivery.");
 }
 
-function cutoverCandidate(input: Parameters<typeof inspectBotobRuntime>[0], ports: SetupPorts): BotobPin | null {
+function verifiedSelection(input: Parameters<typeof inspectBotobRuntime>[0], ports: SetupPorts): BotobPin | null {
   try {
     return stagedBotobPin(input, ports.runtimePorts);
   } catch {
@@ -209,74 +186,73 @@ function cutoverCandidate(input: Parameters<typeof inspectBotobRuntime>[0], port
   }
 }
 
+const botobHomeOf = (env: NodeJS.ProcessEnv, home: string): string => env.BTB_HOME ?? path.join(home, ".btb");
+
 function setupActiveBuild(runtime: SetupRuntime, stateDir: string, scope: string, ports: SetupPorts): void {
   const home = runtime.env.HOME || homedir();
-  const botobHome = runtime.env.BTB_HOME ?? path.join(home, ".btb");
+  const botobHome = botobHomeOf(runtime.env, home);
   const input = { enabled: true, stateDir, home, botobHome };
-  const stillForeground = () => (ports.foreground ?? inForeground)(runtime.ports.pid);
-  const previous = readBotobPin(botobHome);
-  const staged = cutoverCandidate(input, ports);
-  const switching = staged !== null && !sameBotobPin(staged, previous);
-  if (switching) {
-    if (previous) {
-      const active = inspectActiveBotobRuntime(input, ports.runtimePorts);
-      if (active.status !== "disabled") sayRuntime(runtime, active, "active");
-    } else {
-      runtime.out("No managed BoToB build is active for this home.");
-    }
-    const candidate = inspectBotobRuntime(input, ports.runtimePorts);
-    if (candidate.status === "disabled") return;
-    sayRuntime(runtime, candidate, "staged");
-    if (candidate.status === "blocked") {
-      runtime.err(`BoToB setup paused. ${candidate.reason}`);
-      return;
-    }
-    if (!candidate.integrationNoMigrate) {
-      runtime.err("BoToB setup paused. The staged BoToB build lacks protection against automatic store migration.");
-      return;
-    }
-    if (candidate.server.state !== "absent" || !matchesRuntime(candidate, staged)) {
-      runtime.err("BoToB cutover requires the verified staged client and no running server.");
-      return;
-    }
-    if (!stillForeground() || !(ports.confirm ?? confirmCutover)(staged)) {
-      runtime.out("BoToB cutover declined. The active build selection is unchanged.");
-      return;
-    }
+  const pin = readBotobPin(botobHome);
+  const staged = verifiedSelection(input, ports);
+  if (staged !== null && !sameBotobPin(staged, pin)) {
+    runtime.out(`BoToB authorization waits until the selected build ${staged.version} is active for ${JSON.stringify(botobHome)}.`);
+    return;
   }
-
-  const pin = switching ? staged : previous;
   if (pin === null) {
     runtime.err("BoToB setup needs a verified staged release.");
     return;
   }
 
   const acquired = withBotobWriterLock(botobHome, () => {
-    if (!stillForeground() || !botobOn(readProjectSettings(scope))) return true;
-    if (!sameBotobPin(readBotobPin(botobHome), previous)) {
+    if (!(ports.foreground ?? inForeground)(runtime.ports.pid) || !botobOn(readProjectSettings(scope))) return true;
+    if (!sameBotobPin(readBotobPin(botobHome), pin)) {
       runtime.err("BoToB setup paused because the active build changed. Run the update again.");
       return true;
     }
-    const report = switching ? inspectBotobRuntime(input, ports.runtimePorts) : inspectActiveBotobRuntime(input, ports.runtimePorts);
-    if (!matchesRuntime(report, pin)) {
-      if (report.status !== "disabled") sayRuntime(runtime, report, switching ? "staged" : "active");
+    const report = inspectActiveBotobRuntime(input, ports.runtimePorts);
+    if (!matchesBotobPin(report, pin)) {
+      if (report.status !== "disabled") sayRuntime(runtime, report);
       runtime.err(report.status === "blocked" ? `BoToB setup paused. ${report.reason}`
         : "BoToB setup paused because the build or migration protection changed.");
       return true;
     }
-    if (switching) {
-      if (report.server.state !== "absent" || !sameBotobPin(cutoverCandidate(input, ports), pin)) {
-        runtime.err("BoToB cutover paused because the staged build or server changed.");
-        return true;
-      }
-      if (!stillForeground() || !botobOn(readProjectSettings(scope)) || !sameBotobPin(readBotobPin(botobHome), previous)) return true;
-      publishBotobPin(pin);
-    }
-    sayRuntime(runtime, report, "active");
+    sayRuntime(runtime, report);
     offerBotobGrants(runtime, scope, input, pin, report, ports);
     return true;
   });
   if (acquired === undefined) runtime.err("BoToB setup paused because a writer holds the shared-home lock.");
+}
+
+/** Updates the managed selection, then makes the selected build active when the current folder is in a project with BoToB enabled. The exit code is the update's alone. */
+export async function updateManagedBotob(
+  updater: Updater, runtime: Runtime, options: NonNullable<Parameters<typeof updateBotob>[2]> = {}, stage?: Parameters<typeof updateBotob>[3],
+): Promise<number> {
+  const exitCode = await updateBotob(updater, runtime, options, stage);
+  if (options.checkOnly !== true) activateForProject(updater, runtime, options.quiet === true);
+  return exitCode;
+}
+
+function activateForProject(updater: Updater, runtime: Runtime, quiet: boolean): void {
+  const { env } = runtime;
+  if (!updater.active || updater.program.channel !== "dev" || !runtime.compiled || runtime.installed === null
+      || runtime.ports.platform !== "darwin" || hasBotobRoleMarkers(env)) return;
+  let scope: string;
+  try {
+    const project = projectAt(realpathSync(runtime.cwd()));
+    if (project === null) return;
+    scope = realpathSync(project);
+  } catch {
+    return;
+  }
+  const home = env.HOME || homedir();
+  const botobHome = botobHomeOf(env, home);
+  const activation = activateSelectedBotob({ env, scope, stateDir: updater.options.stateDir, home, botobHome });
+  if (quiet) return;
+  if (activation.status === "activated") runtime.out(`BoToB ${activation.version} is now active for ${JSON.stringify(botobHome)}.`);
+  if (activation.status === "waiting") {
+    const build = activation.version === undefined ? "The selected BoToB build" : `BoToB ${activation.version}`;
+    runtime.err(`${build} is not active yet. ${activation.reason} The earlier choice is unchanged, and TMB tries again automatically.`);
+  }
 }
 
 export function setupBotobForTerminal(runtime: SetupRuntime, updater: SetupUpdater, options: SetupOptions = {}, ports: SetupPorts = {}): void {

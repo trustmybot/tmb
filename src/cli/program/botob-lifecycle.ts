@@ -4,6 +4,7 @@ import path from "node:path";
 import { HOST_ADAPTERS, type HostAdapter } from "../../adapters/index.ts";
 import { botobOn, isOpenMainPlanner, LOCAL_SESSION_VARIABLES, openProjectStore, projectDbPath, readProjectSettings, readSettings, type Store, UNATTENDED_VARIABLE } from "../../engine/index.ts";
 import { botobEnrollmentHandoff, isBotobEnrollmentNonce, isBotobEnrollmentSession, type BotobEnrollmentAttempt, isFreshBotobEnrollment, takeBotobEnrollmentResult } from "./botob-enrollment-helper.ts";
+import { activateSelectedBotob } from "./botob-activation.ts";
 import { inspectActiveBotobRuntime } from "./botob-runtime.ts";
 import type { Runtime } from "./runtime.ts";
 
@@ -11,6 +12,7 @@ type EnrollmentContext = { projectDir: string; hostSessionId: string };
 type LifecyclePorts = {
   trustedParent?: typeof codexParent;
   inspect?: typeof inspectActiveBotobRuntime;
+  activate?: typeof activateSelectedBotob;
   handoff?: typeof botobEnrollmentHandoff;
   onPrepared?: (completion: EnrollmentContext & { stateDir: string; home: string; botobHome: string } & BotobEnrollmentAttempt) => void;
 };
@@ -64,7 +66,7 @@ export function hasBotobRoleMarkers(env: NodeJS.ProcessEnv): boolean {
 
 export function prepareBotobEnrollment(
   runtime: Runtime, adapter: HostAdapter, event: string, stdinText: string, occurredMs: number,
-  { trustedParent = codexParent, inspect = inspectActiveBotobRuntime, handoff = botobEnrollmentHandoff, onPrepared }: LifecyclePorts = {},
+  { trustedParent = codexParent, inspect = inspectActiveBotobRuntime, activate = activateSelectedBotob, handoff = botobEnrollmentHandoff, onPrepared }: LifecyclePorts = {},
 ): { helper: string; args: string[]; env: Record<string, string> } | null {
   if (adapter.id !== "codex" || !runtime.compiled || runtime.installed === null || runtime.ports.platform !== "darwin" ||
       !isFreshBotobEnrollment(occurredMs)) return null;
@@ -95,6 +97,7 @@ export function prepareBotobEnrollment(
       if (!provesSession()) return null;
       if (env.BTB_HOME !== undefined && !path.isAbsolute(env.BTB_HOME)) return null;
       const botobHome = env.BTB_HOME === undefined ? path.join(home, ".btb") : realpathSync(env.BTB_HOME);
+      if (runtime.updater().active) activate({ env, scope: projectDir, stateDir, home, botobHome });
       const selected = inspect({ enabled: true, stateDir, home, botobHome });
       if (selected.status !== "ready" || !selected.integrationNoMigrate || !eligibleSession(store, context) || !provesSession() || !isFreshBotobEnrollment(occurredMs)) return null;
 

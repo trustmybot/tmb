@@ -97,9 +97,11 @@ function readOwnedJson(file: string, forbiddenMode: number): JsonObject {
   return jsonObject(JSON.parse(readOwnedFile(file, BOTOB_MAX_JSON_BYTES, 0o400, forbiddenMode).toString("utf8")));
 }
 
+const selectionPath = (managedDir: string, arch: BotobMacArchitecture): string => path.join(managedDir, "selection-" + arch + ".json");
+
 function stagedVersion(managedDir: string, arch: BotobMacArchitecture): string {
   assertPrivateDirectory(managedDir);
-  const selection = readOwnedJson(path.join(managedDir, "selection-" + arch + ".json"), 0o7022);
+  const selection = readOwnedJson(selectionPath(managedDir, arch), 0o7022);
   const { version, newestWhenChosen } = selection;
   if (!isBotobVersion(version) || (newestWhenChosen !== undefined && !isBotobVersion(newestWhenChosen))) {
     throw new Error("Invalid selection");
@@ -107,7 +109,7 @@ function stagedVersion(managedDir: string, arch: BotobMacArchitecture): string {
   return version;
 }
 
-function verifyRelease(managedDir: string, arch: BotobMacArchitecture, version: string): VerifiedRelease {
+function readRelease(managedDir: string, arch: BotobMacArchitecture, version: string): VerifiedRelease {
   assertPrivateDirectory(managedDir);
   const folder = path.join(managedDir, version + "-" + arch);
   assertPrivateDirectory(folder);
@@ -115,12 +117,16 @@ function verifyRelease(managedDir: string, arch: BotobMacArchitecture, version: 
   if (metadata.version !== version || metadata.arch !== arch || !hasBotobReleaseMetadata(metadata)) {
     throw new Error("Invalid release metadata");
   }
-  const executable = path.join(folder, "btb");
-  const bytes = readOwnedFile(executable, BOTOB_MAX_EXPANDED_BYTES, 0o500, 0o7077);
-  if (!hasBotobArchitecture(bytes, arch) || botobSha256(bytes) !== metadata.executableSha256) {
+  return { managedDir, executable: path.join(folder, "btb"), version, buildId: metadata.commit, executableSha256: metadata.executableSha256 };
+}
+
+function verifyRelease(managedDir: string, arch: BotobMacArchitecture, version: string): VerifiedRelease {
+  const release = readRelease(managedDir, arch, version);
+  const bytes = readOwnedFile(release.executable, BOTOB_MAX_EXPANDED_BYTES, 0o500, 0o7077);
+  if (!hasBotobArchitecture(bytes, arch) || botobSha256(bytes) !== release.executableSha256) {
     throw new Error("Invalid staged executable");
   }
-  return { managedDir, executable, version, buildId: metadata.commit, executableSha256: metadata.executableSha256 };
+  return release;
 }
 
 function normalizedAbsolutePath(file: string): boolean {
@@ -193,7 +199,7 @@ function inspectRuntime(input: RuntimeInputs, ports: RuntimePorts, active: boole
   try {
     if (active) {
       const pin = readBotobPin(botobHome);
-      if (pin === null) return { status: "blocked", managedDir, reason: "No owner-confirmed BoToB build is active for this home." };
+      if (pin === null) return { status: "blocked", managedDir, reason: "No managed BoToB build is active for this home." };
       if (pin.arch !== arch) throw new Error("Active architecture differs");
       verified = verifyRelease(managedDir, arch, pin.version);
       if (!sameBotobPin(pin, pinFor(verified, botobHome, arch))) throw new Error("Active identity differs");
@@ -281,6 +287,21 @@ export function sameBotobPin(first: BotobPin | null, second: BotobPin | null): b
   return first.botobHome === second.botobHome && first.executable === second.executable &&
     first.version === second.version && first.buildId === second.buildId &&
     first.arch === second.arch && first.executableSha256 === second.executableSha256;
+}
+
+/** Whether a runtime report is a migration-protected build with the pin's identity. */
+export function matchesBotobPin(report: BotobRuntime, pin: BotobPin): report is Extract<BotobRuntime, { status: "ready" | "empty" }> {
+  return (report.status === "ready" || report.status === "empty") && report.integrationNoMigrate &&
+    report.executable === pin.executable && report.buildId === pin.buildId && report.version === pin.version;
+}
+
+/** The selected build as its metadata names it, without verifying its executable; null when none is selected. */
+export function selectedBotobPin({ stateDir, botobHome }: Pick<RuntimeInputs, "stateDir" | "botobHome">, ports: RuntimePorts = {}): BotobPin | null {
+  const arch = macArchitecture(ports);
+  if (arch === undefined) return null;
+  const managedDir = botobStateRoot(stateDir);
+  if (lstatSync(selectionPath(managedDir, arch), { throwIfNoEntry: false }) === undefined) return null;
+  return pinFor(readRelease(managedDir, arch, stagedVersion(managedDir, arch)), botobHome, arch);
 }
 
 export function stagedBotobPin(input: RuntimeInputs, ports: RuntimePorts = {}): BotobPin {
