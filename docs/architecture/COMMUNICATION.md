@@ -80,7 +80,7 @@ flowchart LR
 | Host | The name | What a cleared conversation continues |
 |---|---|---|
 | Claude Code | Its command `claude agents --json` lists each open session with its id, its name and whether it is at work | The session that ended by the clear just before: its session end and its session start both say that the conversation was cleared, and neither names the other session |
-| Codex | Its local server lists each session with its id, its title and its status, by the server's own schema. **Not tried,** so tmb names the session for now | **Unconfirmed** |
+| Codex | `session_index.jsonl` in its home folder gives each chat's title by its session id, in a format of Codex's own that may change. A chat has no title until Codex has made one, so its address may be `codex-2` though its shown name follows the title | **Unconfirmed** |
 | Antigravity | Its hooks give no name, so tmb names the session | **Unconfirmed** |
 
 ## 4. Every open session a change concerns hears of it
