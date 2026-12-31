@@ -1,15 +1,13 @@
 // Explore: the pivot the address names, and its reads' answers as the chart, the table and the words the page
 // shows. The reads aggregate and compare; these only name and lay out.
-import type { BasisWords, ImpactSide, InsightChangeImpact, InsightExplore, MeasureUnit, Pivot, PivotAggregate, PivotCell, PivotDimension, PivotMeasure, UsageAmount, VersionImpact } from '../../api/index.ts';
+import type { BasisWords, InsightExplore, MeasureUnit, Pivot, PivotAggregate, PivotCell, PivotDimension, PivotMeasure, UsageAmount } from '../../api/index.ts';
 import { intentName, modelValueName, moneyFormat, NO_INTENT } from '../../shared/index.ts';
 import { addDays, type BarListItem, type Cell, type ChartTable, type ColumnCategory, type OrdinarySeries, OTHER_COLOUR, OTHER_KEY, periodColour, type Series } from '../../ui/index.ts';
 import { periodKey, periodLabel, seriesOfPeriod, valueWords, withPeriodColours } from './compare.ts';
-import { bucketName, exactCount, NOT_MEASURED, NOT_PRICED, measuredWords, percentileBasis, plural, RUNS, sampleWords, TOO_FEW } from './format.ts';
+import { bucketName, exactCount, NOT_MEASURED, NOT_PRICED, measuredWords, percentileBasis, plural, RUNS, sampleWords, TOO_FEW, typeName } from './format.ts';
 import { type CardModel, pullRequestName } from './mappings.ts';
 import { amountState, grouped } from './measure.ts';
-import { hostName } from './models.ts';
 import { dayWords, localToday } from './period.ts';
-import { markName, typeName } from './workMix.ts';
 
 export const PIVOT_MEASURE_PARAM = 'pivot_measure';
 export const PIVOT_AGGREGATE_PARAM = 'pivot_aggregate';
@@ -117,11 +115,11 @@ export function dimensionValueName(dimension: PivotDimension, value: string | nu
     case 'model_id':
       return modelValueName(dimension, value);
     case 'host':
-      return hostName(value);
+      return value ?? 'a host not recorded';
     case 'type':
       return typeName(value);
     case 'area':
-      return markName(value, dimension);
+      return value === null ? 'no area' : value.slice(dimension.length + 1);
     case 'repo':
       return value === PROJECT_FOLDER ? 'project folder' : (value ?? 'no repo');
     case 'work':
@@ -151,7 +149,7 @@ function valueFormat(measure: PivotMeasure, amount: UsageAmount, counted = false
 /** The most values of the first dimension the chart draws; weeks are all drawn. */
 export const CHARTED_GROUPS = 12;
 
-export interface PivotRow {
+interface PivotRow {
   key: string;
   group: string | null;
   split: string | null;
@@ -161,14 +159,7 @@ export interface PivotRow {
 
 export interface PivotModel extends CardModel, ValueFormat {
   pivot: Pivot;
-  periods: Days[];
-  rows: PivotRow[];
-  /** The values and what they rest on, as each cell says them. */
-  valueOf: (cell: PivotCell) => string;
-  basisOf: (cell: PivotCell) => string;
-  nameOf: (dimension: PivotDimension, value: string | null) => string;
-  valueName: string;
-  /** Bars with their names beside them when there is one series; else grouped columns with a legend. */
+  /** Bars with their names beside them when there is one series, the largest first, those on too few runs after them and those not measured last; else grouped columns with a legend. */
   items: BarListItem[] | null;
   series: Series[];
   categories: ColumnCategory[];
@@ -176,6 +167,12 @@ export interface PivotModel extends CardModel, ValueFormat {
 }
 
 const splitKey = (value: string | null) => `=${value ?? ''}`;
+/** How a cell stands beside others: on enough runs, on too few, then not measured. */
+function standingOf({ value, measured, runs }: PivotCell, { aggregate }: Pivot, minSample: number): number {
+  if (measured === 0) return 2;
+  return value === null || (aggregate === 'count' ? runs : measured) < minSample ? 1 : 0;
+}
+
 const byValue = (a: PivotRow, b: PivotRow) => Math.max(-1, ...b.cells.map((cell) => cell?.value ?? -1)) - Math.max(-1, ...a.cells.map((cell) => cell?.value ?? -1));
 
 export function pivotModel(read: InsightExplore): PivotModel {
@@ -197,10 +194,11 @@ export function pivotModel(read: InsightExplore): PivotModel {
     return cell.measured === cell.runs ? rests : `${rests}, of ${plural(cell.runs, 'run')}`;
   };
   const noValue = (cell: PivotCell) => (cell.measured === 0 ? String(written.cell(null)) : TOO_FEW);
-  const valueOf = (cell: PivotCell) => (cell.value === null ? noValue(cell) : written.format(cell.value));
 
   const rows = [...grouped(read.cells, (cell) => JSON.stringify([cell.group, cell.split]))].map(([key, cells]): PivotRow => ({ key, group: cells[0]!.group, split: cells[0]!.split, cells: periods.map((_, place) => cells.find((cell) => cell.period === place)) }));
-  rows.sort(group === 'week' ? (a, b) => a.group!.localeCompare(b.group!) || byValue(a, b) : byValue);
+  const byStanding = (a: PivotCell, b: PivotCell) => standingOf(a, pivot, minSample) - standingOf(b, pivot, minSample) || (b.value ?? -1) - (a.value ?? -1);
+  const largestFirst = comparing ? byValue : (a: PivotRow, b: PivotRow) => byStanding(a.cells[0]!, b.cells[0]!);
+  rows.sort(group === 'week' ? (a, b) => a.group!.localeCompare(b.group!) || largestFirst(a, b) : largestFirst);
 
   const charted = group === 'week' ? read.groups : read.groups.slice(0, CHARTED_GROUPS);
   const hasOther = read.bars.some((bar) => bar.other);
@@ -222,9 +220,9 @@ export function pivotModel(read: InsightExplore): PivotModel {
     };
   });
   const single = series.length === 1 && group !== 'week';
-  const items = single ? charted.flatMap((value) => (barsOf.get(value) ?? []).map((bar): BarListItem => ({ key: splitKey(value), label: nameOf(group, value), value: bar.value ?? 0, basis: `on ${basisOf(bar)}`, ...(bar.value === null ? { verdict: noValue(bar) } : {}) }))) : null;
+  const items = single ? charted.flatMap((value) => barsOf.get(value) ?? []).sort(byStanding).map((bar): BarListItem => ({ key: splitKey(bar.group), label: nameOf(group, bar.group), value: bar.value ?? 0, basis: `on ${basisOf(bar)}`, ...(bar.value === null ? { verdict: noValue(bar) } : {}) })) : null;
 
-  const top = read.bars.filter((bar) => bar.value !== null && charted.includes(bar.group)).sort((a, b) => b.value! - a.value!)[0];
+  const top = read.bars.filter((bar) => bar.value !== null && charted.includes(bar.group)).sort(byStanding)[0];
   const seriesName = (bar: InsightExplore['bars'][number]) => (series.length === 1 ? '' : `, ${(series.find(({ key }) => key === barKey(bar)) as OrdinarySeries).label}`);
   const splitCount = new Set(read.cells.map((cell) => cell.split)).size;
   const remarks = [
@@ -237,12 +235,6 @@ export function pivotModel(read: InsightExplore): PivotModel {
   return {
     ...written,
     pivot,
-    periods,
-    rows,
-    valueOf,
-    basisOf,
-    nameOf,
-    valueName: valueTitle(pivot),
     items,
     series,
     categories,
@@ -257,46 +249,13 @@ export function pivotModel(read: InsightExplore): PivotModel {
   };
 }
 
-function pivotTable({ group, split, ...rest }: Pivot, periods: readonly Days[], rows: readonly PivotRow[], { cell: written }: ValueFormat, nameOf: PivotModel['nameOf']): ChartTable {
+function pivotTable({ group, split, ...rest }: Pivot, periods: readonly Days[], rows: readonly PivotRow[], { cell: written }: ValueFormat, nameOf: (dimension: PivotDimension, value: string | null) => string): ChartTable {
   const value = valueTitle({ group, split, ...rest });
   const headers = (place: number) => [value, 'Runs with a value', 'Runs'].map((column) => (periods.length === 1 ? column : `${periodLabel(place)} ${lowered(column)}`));
   return withPeriodColours({
     columns: [PIVOT_DIMENSION_WORDS[group], ...(split === null ? [] : [PIVOT_DIMENSION_WORDS[split]]), ...periods.flatMap((_, place) => headers(place))],
     rows: rows.map((row) => [nameOf(group, row.group), ...(split === null ? [] : [nameOf(split, row.split)]), ...row.cells.flatMap((held): Cell[] => (held === undefined ? ['', '', ''] : [held.value === null && held.measured > 0 ? TOO_FEW : written(held.value), held.measured, held.runs]))]),
   });
-}
-
-export interface ImpactModel extends CardModel {
-  versions: VersionImpact[];
-  medianOf: (side: ImpactSide) => string;
-  sideBasis: (side: ImpactSide) => string;
-  ratioOf: (version: VersionImpact) => string;
-}
-
-export function impactModel(read: InsightChangeImpact): ImpactModel {
-  const { measure, minSample, versions } = read;
-  const { basis, label } = PIVOT_MEASURE_WORDS[measure];
-  const { format, cell } = valueFormat(measure, read.amount);
-  const medianOf = ({ median }: ImpactSide) => (median === null ? 'no runs' : format(median));
-  const ratioOf = ({ before, after, ratio }: VersionImpact) => {
-    if (before.runs < minSample || after.runs < minSample) return TOO_FEW;
-    return ratio === null ? 'no ratio from a median of 0' : `${ratio.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}×`;
-  };
-  const emptyText = measure === 'runs' ? 'A run count has no median per run. Choose another measure.' : read.runs > 0 && versions.length === 0 ? 'The record holds no tmb version for these runs' : undefined;
-  return {
-    versions,
-    medianOf,
-    sideBasis: ({ runs }) => sampleWords(runs, basis, minSample),
-    ratioOf,
-    label: `Median ${lowered(label)} before and after each tmb version`,
-    table: {
-      columns: ['tmb version', 'First run', 'Median before', 'Runs before', 'Median after', 'Runs after', 'After ÷ before'],
-      rows: versions.map((held) => [held.version, held.firstRunAt, cell(held.before.median), held.before.runs, cell(held.after.median), held.after.runs, held.ratio ?? ratioOf(held)]),
-    },
-    ...(measure === 'amount' ? amountState(read.amount, minSample) : {}),
-    basis: sampleWords(read.runs, RUNS, minSample),
-    ...(emptyText !== undefined || read.runs === 0 ? { empty: true, emptyText } : { empty: measure === 'amount' && read.amount.totals.length !== 1 }),
-  };
 }
 
 /** The local day of an instant, in words. */

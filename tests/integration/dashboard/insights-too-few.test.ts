@@ -6,14 +6,13 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { COMPARE_CARDS, INSIGHT_SECTIONS, TOKEN_KIND_CARDS } from "../../../src/dashboard/web/views/insights/sections.ts";
+import { INSIGHT_SECTIONS } from "../../../src/dashboard/web/views/insights/sections.ts";
 import { type Actor, openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { writeGateDecision } from "../../lib/record-rows.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
-import type { InsightTaskTokens } from "../../../src/dashboard/web/api/index.ts";
-import { readApi, renderSteps } from "./api-fixtures.ts";
+import { renderSteps } from "./api-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -100,11 +99,12 @@ const cardAt = (card: string) => `[data-insights-card="${card}"]`;
 test("every figure with data says too few to compare, in tokens and in amounts, and no other words for it", () => {
   const pages = ["tokens", "amount"].flatMap((measure) => INSIGHT_SECTIONS.map((section) => ({ measure, section })));
   const rendered = render(pages.map(({ measure, section }) => ({ hash: `#/insights/${section.key}?days=7&measure=${measure}`, texts: [section.title], selectors: section.cards.map(cardAt) })));
-  const hidden = (measure: string, card: string) => COMPARE_CARDS.has(card) || (measure === "amount" && TOKEN_KIND_CARDS.has(card));
+  // The signals say it as a state, which insights-signals.test.ts covers, and one period has no comparison.
+  const HIDDEN = new Set(["signals", "compare-periods"]);
   const silent = pages.flatMap(({ measure, section }, i) =>
     section.cards.flatMap((card) => {
       const text = rendered[i]!.found[cardAt(card)]?.[0];
-      return hidden(measure, card) || /too few to compare/i.test(text ?? "") ? [] : [`${measure} ${card}: ${text}`];
+      return HIDDEN.has(card) || /too few to compare/i.test(text ?? "") ? [] : [`${measure} ${card}: ${text}`];
     }),
   );
   expect(silent).toEqual([]);
@@ -112,36 +112,18 @@ test("every figure with data says too few to compare, in tokens and in amounts, 
 });
 
 test("a comparison of two periods on too few rows says so in place of a change", () => {
-  const cards = [...COMPARE_CARDS].map(cardAt);
+  const CARD = cardAt("compare-periods");
   const compared = `from=${dayBack(6)}&to=${dayBack(0)}&p1_from=${dayBack(13)}&p1_to=${dayBack(7)}&compare=1`;
-  const pages = render(["summary", "models"].map((section) => ({ hash: `#/insights/${section}?${compared}`, texts: ["Period 1"], selectors: [...cards, cardAt("headline-measures")] })));
-  const texts = pages.flatMap((page) => Object.values(page.found).flat());
-  expect(texts).toHaveLength(3);
-  for (const text of texts) expect(text).toMatch(/too few to compare/i);
+  const [page] = render([{ hash: `#/insights/summary?${compared}`, texts: ["Period 1"], selectors: [CARD] }]);
+  expect(page!.found[CARD]).toEqual([expect.stringMatching(/too few to compare/i)]);
 });
 
-test("Tokens per task draws a column per task that ended, each a link to its task, and with Compare Periods on a strip under each period's name", async () => {
-  const CARD = cardAt("task-tokens");
-  const read = await readApi<InsightTaskTokens>(new URL(`/api/insights/task-tokens?from=${dayBack(6)}&to=${dayBack(0)}&tz_offset=0`, dashboard.url));
-  expect(read.periods).toHaveLength(1);
-  expect(read.periods[0]!.tasks.map(({ title, runs, tokens }) => [title, runs, tokens?.output])).toEqual([["Task 0", 5, 500], ["Task 1", 3, 300]]);
-  const compared = `from=${dayBack(6)}&to=${dayBack(0)}&p1_from=${dayBack(13)}&p1_to=${dayBack(7)}&compare=1`;
-  const [single, both] = render([
-    { hash: "#/insights/models?days=7", texts: ["Tokens per task"], selectors: [CARD, `${CARD} a[href^="#/tasks/"]`] },
-    { hash: `#/insights/models?${compared}`, texts: ["Tokens per task", "Period 1"], selectors: [`${CARD} h4`, `${CARD} a[href^="#/tasks/"]`] },
-  ]);
-  expect(single!.found[CARD]![0]).toContain("2 closed tasks, too few to compare");
-  expect(single!.found[`${CARD} a[href^="#/tasks/"]`]).toHaveLength(2);
-  expect(both!.found[`${CARD} h4`]!.map((name) => name.replace(/,.*/, ""))).toEqual(["Period 1 (baseline)", "Period 2"]);
-  expect(both!.found[`${CARD} a[href^="#/tasks/"]`]).toHaveLength(2);
-});
-
-test("Escapes to CI lists the pull requests it counts, each with its link, our verdict and the failed check", () => {
+test("Escapes to CI lists the pull requests it counts, each with its link, the day of our review and the failed check, and its heading says our review had passed", () => {
   const CARD = cardAt("remote-failures");
   const [page] = render([{ hash: "#/insights/quality?days=7", texts: ["Escapes to CI"], selectors: [CARD, `${CARD} [data-escape]`, `${CARD} [data-escape] a[href^="#/pulls/"]`, `${CARD} a[href="https://github.com/o/r/runs/1"]`] }]);
-  expect(page!.found[CARD]![0]).toContain("Escapes to CI: 1 pull request");
+  expect(page!.found[CARD]![0]).toContain("Escapes to CI: 1 pull request our local review had passed");
   expect(page!.found[`${CARD} [data-escape]`]).toHaveLength(1);
-  expect(page!.found[`${CARD} [data-escape]`]![0]).toMatch(/Local review: pass/);
+  expect(page!.found[`${CARD} [data-escape]`]![0]).toMatch(/Reviewed \d{1,2} \w{3} \d{4}\. Failed: lint$/);
   expect(page!.found[`${CARD} [data-escape] a[href^="#/pulls/"]`]).toEqual(["Charts #12"]);
   expect(page!.found[`${CARD} a[href="https://github.com/o/r/runs/1"]`]).toEqual(["lint"]);
 });

@@ -1,11 +1,15 @@
 // The Overview's Needs attention and Live activity cards: each exception as a status badge linking to
 // its work, a blank state in words, running runs with an elapsed time in hours and minutes on sliding
-// digits of one width, and ended runs with their outcome; the two cards side by side until 860px.
+// digits of one width, and ended runs with their outcome; the two cards side by side until 860px. And the line that says
+// Summary's sentence, and which cards the page holds on which side.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { InsightSignals, SignalKey, SignalState } from "../../../src/dashboard/answers/index.ts";
+import { SIGNALS } from "../../../src/dashboard/record/signals.ts";
 import { EXCEPTION_CAUSES } from "./engine-values.ts";
 import { textOf } from "./html-text.ts";
 
@@ -20,13 +24,18 @@ type Entry = { delivery: Delivery | null; work_id: string; work_name: string; wo
 type Run = Record<string, unknown> & { running: boolean };
 
 let NeedsAttention: ComponentType<Q<Entry[]>>;
+let CAUSE_LINE: Record<string, { line: string; needsYou: boolean }>;
+let TasksByStatus: ComponentType<{ rows: Array<{ state: string; count: number }> }>;
+let OpenIssues: ComponentType<Q<Array<Record<string, unknown>>>>;
 let LiveActivity: ComponentType<Q<Run[]>>;
 let Elapsed: ComponentType<{ since: unknown; now?: number }>;
 let elapsed: { elapsedText(s: number): string; elapsedWords(s: number): string; elapsedSeconds(since: unknown, now: number): number };
 let status: { STATUS: Record<string, { tone: string; word: string }> };
 
 beforeAll(async () => {
-  ({ NeedsAttention } = await import(path.join(WEB, "views", "overview", "NeedsAttention.tsx")));
+  ({ NeedsAttention, CAUSE_LINE } = await import(path.join(WEB, "views", "overview", "NeedsAttention.tsx")));
+  ({ TasksByStatus } = await import(path.join(WEB, "views", "overview", "TasksByStatus.tsx")));
+  ({ OpenIssues } = await import(path.join(WEB, "views", "overview", "OpenIssues.tsx")));
   ({ LiveActivity } = await import(path.join(WEB, "views", "overview", "LiveActivity.tsx")));
   ({ Elapsed } = await import(path.join(WEB, "ui", "Elapsed.tsx")));
   elapsed = await import(path.join(WEB, "ui", "Elapsed.tsx"));
@@ -55,7 +64,7 @@ describe("Needs attention", () => {
     expect(html).toContain("ticks unconfirmed");
     expect(html).toContain('href="#/pulls/P1"');
     expect(html).toContain('href="#/issues/I1"');
-    for (const word of ["task failed", "review stale", "outcomes unmet", "resolve with the tool"]) expect(textOf(html)).toContain(word);
+    for (const word of ["task failed", "review stale", "outcomes unmet", CAUSE_LINE["task_failed"]!.line]) expect(textOf(html)).toContain(word);
     expect(html.match(/data-status-tone="(bad|warn)"/g)).toHaveLength(7);
     expect(html.match(/<svg/g)!.length).toBeGreaterThanOrEqual(7);
     expect(html).toContain("<time");
@@ -64,7 +73,7 @@ describe("Needs attention", () => {
   test("a row is its words, then its status above its time, which stand under the words in a narrow card", () => {
     const html = renderToStaticMarkup(createElement(NeedsAttention, { q: { data: [entry("task", "task_failed", "T1")], error: null } }));
     const row = html.slice(html.indexOf("data-attention="));
-    const places = [">task T1<", "Task · resolve with", "data-status-tone", "<time"].map((part) => row.indexOf(part));
+    const places = [">task T1<", `Task · ${CAUSE_LINE["task_failed"]!.line}`, "data-status-tone", "<time"].map((part) => row.indexOf(part));
     expect(places).not.toContain(-1);
     expect(places).toEqual(places.toSorted((a, b) => a - b));
     expect(row).toMatch(/^[^>]*class="[^"]*grid-cols-\[minmax\(0,1fr\)\] [^"]*@lg:grid-cols-\[minmax\(0,1fr\)_auto\]/);
@@ -75,11 +84,11 @@ describe("Needs attention", () => {
     const rowOf = (delivery: Delivery) => renderToStaticMarkup(createElement(NeedsAttention, { q: { data: [{ ...entry("feature", "review_failed", "F1"), work_name: "feat/one", delivery }], error: null } }));
     const pullRequest = rowOf({ pull_request: { id: "P1", title: null, url: "https://github.com/o/r/pull/21" }, issues: [], tasks: 2 });
     expect(pullRequest).toMatch(/<a href="#\/pulls\/P1"[^>]*>#21<\/a>/);
-    expect(textOf(pullRequest)).toContain("Delivery · resolve with the tool");
+    expect(textOf(pullRequest)).toContain(`Delivery · ${CAUSE_LINE["review_failed"]!.line}`);
     const waiting = rowOf({ pull_request: null, issues: [{ id: "I1", title: "The goal" }, { id: "I2", title: "Another" }, { id: "I3", title: "A third" }], tasks: 3 });
     expect(waiting).toContain('href="#/issues/I1"');
     expect(textOf(waiting)).toContain("The goal and 2 more");
-    expect(textOf(waiting)).toContain("Delivery · Not in a pull request yet · resolve with the tool");
+    expect(textOf(waiting)).toContain(`Delivery · Not in a pull request yet · ${CAUSE_LINE["review_failed"]!.line}`);
     for (const html of [pullRequest, waiting]) expect(html).not.toMatch(/feature|feat\/one/i);
   });
 
@@ -87,21 +96,36 @@ describe("Needs attention", () => {
     const html = renderToStaticMarkup(createElement(NeedsAttention, { q: { data: [entry("task", "task_failed", "T1"), { ...entry("issue", "decision_waits", "I9"), resolved_by: "the user's decision" }], error: null } }));
     const row = html.slice(html.indexOf('data-attention="decision_waits"'));
     expect(row).toContain('href="#/issues/I9"');
-    expect(textOf(html)).toContain("decision waits for the user");
+    expect(textOf(html)).toContain("decision waits for you");
     expect(row).toContain("issue I9");
     expect(row).toContain("<svg");
     expect(textOf(html)).toMatch(/Needs Attention\s*2/);
   });
 
-  test("an edit or a tick by somebody else tells the user to open the issue, and names no tool; another cause keeps the engine's words", () => {
-    const resolvedBy = "show both versions from issue_get, then issue_answer_edits with the user's words";
-    const lineOf = (cause: string) => textOf(renderToStaticMarkup(createElement(NeedsAttention, { q: { data: [{ ...entry("issue", cause, "I1"), resolved_by: resolvedBy }], error: null } })));
-    const edited = lineOf("text_edited");
-    const ticked = lineOf("ticks_unconfirmed");
-    expect(edited).toContain("Issue · open the issue to compare the texts and choose one");
-    expect(ticked).toContain("Issue · open the issue to confirm the ticked outcomes, or untick them on GitHub");
-    for (const line of [edited, ticked]) expect(line).not.toMatch(/issue_get|issue_answer_edits|resolve with/);
-    expect(lineOf("outcomes_unmet")).toContain("Issue · resolve with show both versions from issue_get, then issue_answer_edits");
+  test("every cause has one short line in plain words, with no tool's name and nothing of the engine's text", () => {
+    expect(Object.keys(CAUSE_LINE).toSorted()).toEqual([...EXCEPTION_CAUSES, "decision_waits"].toSorted());
+    for (const [cause, { line, needsYou }] of Object.entries(CAUSE_LINE)) {
+      const html = renderToStaticMarkup(createElement(NeedsAttention, { q: { data: [{ ...entry("issue", cause, "I1"), resolved_by: "task_start for the user's fix" }], error: null } }));
+      expect(textOf(html)).toContain(`Issue · ${line}`);
+      expect(html).not.toMatch(/task_start|the user/);
+      expect({ line, short: line.length <= 60, plain: !/_|\btool\b|the user/.test(line) }).toEqual({ line, short: true, plain: true });
+      expect({ line, actor: /open the issue/.test(line) }).toEqual({ line, actor: needsYou });
+      if (!needsYou) expect(line).toContain("the planner");
+    }
+  });
+
+  test("an item with several causes is one row with a chip for each, the line of the one that needs the reader and the newest time", () => {
+    const [older, newer] = ["2026-12-20T10:00:00.000Z", "2026-12-22T10:00:00.000Z"];
+    const data = [{ ...entry("issue", "outcomes_missing", "I1"), at: newer }, entry("issue", "close_missed", "I2"), { ...entry("issue", "decision_waits", "I1"), at: older }, { ...entry("issue", "decision_waits", "I1"), at: null, revision: "r2" }];
+    const html = renderToStaticMarkup(createElement(NeedsAttention, { q: { data, error: null } }));
+    expect([...html.matchAll(/data-attention="([^"]*)"/g)].map((m) => m[1])).toEqual(["outcomes_missing decision_waits", "close_missed"]);
+    expect(textOf(html)).toMatch(/Needs Attention\s*2/);
+    const row = html.slice(html.indexOf('data-attention="outcomes'), html.indexOf('data-attention="close'));
+    expect(row.match(/data-status-tone/g)).toHaveLength(2);
+    expect(textOf(row)).toContain(CAUSE_LINE["decision_waits"]!.line);
+    expect(textOf(row)).not.toContain(CAUSE_LINE["outcomes_missing"]!.line);
+    expect(row.match(/<time/g)).toHaveLength(1);
+    expect(row).toContain(newer);
   });
 
   test("says in words that nothing needs attention, rather than disappearing", () => {
@@ -242,12 +266,92 @@ describe("the elapsed time", () => {
   });
 });
 
+describe("the signals' line", () => {
+  type Signals = { data?: InsightSignals; error: Error | null; refetch: () => void };
+  let SignalsLineOf: ComponentType<{ q: Signals }>;
+  let SignalsBody: ComponentType<Record<string, unknown>>;
+  let signalsModel: (read: InsightSignals) => Record<string, unknown>;
+  beforeAll(async () => {
+    const insights = path.join(WEB, "views", "insights");
+    ({ SignalsLineOf } = await import(path.join(insights, "OverviewCards.tsx")));
+    ({ SignalsBody } = await import(path.join(insights, "SignalsCard.tsx")));
+    ({ signalsModel } = await import(path.join(insights, "signals.ts")));
+  });
+
+  const value = { value: 0.5, basis: 50, interval: { low: 0.4, high: 0.6 } };
+  const read = (states: Partial<Record<SignalKey, SignalState>>, others: SignalState = "steady"): InsightSignals => ({
+    signals: SIGNALS.map((measure) => ({ ...measure, latest: value, usual: value, state: states[measure.key] ?? others, since: null, ids: [], needed: 50, course: [] })),
+    split: null,
+    waiting: 0,
+  });
+  const line = (q: Partial<Signals>) => renderToStaticMarkup(createElement(SignalsLineOf, { q: { error: null, refetch: () => undefined, ...q } }));
+  const iconOf = (html: string) => /<path d="([^"]*)"/.exec(html)![1];
+  const headlineOf = (html: string) => {
+    const [, tone, words] = /data-signals-headline="([^"]*)"[^>]*>([^<]*)</.exec(html)!;
+    return { tone, words, icon: iconOf(html) };
+  };
+
+  test.each([
+    ["steady", read({}), "Steady. Nothing is worse than usual."],
+    ["may_be_worse", read({ tasksReopened: "may_be_worse" }), "Worth a look. Tasks may be reopened more often than usual."],
+    ["worse", read({ firstCheckPassed: "worse" }), "Something is wrong. Tasks pass their first check less often than usual."],
+    ["too_little", read({}, "too_little"), "Too little data to say yet."],
+  ] as const)("%s: Summary's own sentence and icon, as one link to Summary", (tone, data, words) => {
+    const html = line({ data });
+    expect(headlineOf(html)).toMatchObject({ tone, words });
+    expect(headlineOf(html)).toEqual(headlineOf(renderToStaticMarkup(createElement(SignalsBody, signalsModel(data)))));
+    expect([...html.matchAll(/<a href="([^"]*)"/g)].map(([, href]) => href)).toEqual(["#/insights/summary"]);
+    expect(html).toContain('data-hover-highlight-host=""');
+  });
+
+  test("each state that needs a look has an icon of its own, so that no state is told by colour alone", () => {
+    const icons = [read({}), read({ tasksReopened: "may_be_worse" }), read({ tasksReopened: "worse" }), read({}, "too_little")].map((data) => iconOf(line({ data })));
+    expect(new Set(icons).size).toBe(icons.length);
+  });
+
+  test("says that it loads, and once the read fails why, with a button to read again", () => {
+    expect(textOf(line({}))).toContain("Loading…");
+    const failed = line({ error: new Error("the record is locked") });
+    expect(failed).toMatch(/role="alert"/);
+    expect(textOf(failed)).toContain("the record is locked");
+    expect(textOf(failed)).toContain("Retry");
+    expect(failed).not.toContain("data-signals-headline");
+  });
+});
+
 describe("the Overview's layout", () => {
+  test("has the signals' line under the totals, and no chart of tokens", async () => {
+    const { Overview } = await import(path.join(WEB, "views", "overview", "Overview.tsx"));
+    const none = { data: [], error: null };
+    const summary = { issues: { open: 1, closed: 0 }, tasks_by_state: [{ state: "done", count: 1 }], tasks_in_no_pull_request: 0, open_runs: 0, recent_runs: [] };
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(Overview, { summary, runs: [], issues: none, attention: none, activity: none })));
+    const places = ['aria-label="Totals"', "data-signals-line", "data-card-columns"].map((part) => html.indexOf(part));
+    expect(places).not.toContain(-1);
+    expect(places).toEqual(places.toSorted((a, b) => a - b));
+    const columns = html.slice(places[2], html.indexOf("Recent Agent Runs"));
+    expect([...columns.matchAll(/<header[^]*?<h[23][^>]*>([^<]*)</g)].map(([, title]) => title)).toEqual(["Needs Attention", "Live Activity", "Closed tasks", "Open Issues", "Tasks by State"]);
+    expect([...columns.matchAll(/data-card-side="(\w+)"/g)].map(([, side]) => side)).toEqual(["left", "left", "right"]);
+    expect(html).not.toMatch(/tokens over time/i);
+  });
+
+  test("Tasks by State's rows share their columns, with the counts at the right of theirs", () => {
+    const html = renderToStaticMarkup(createElement(TasksByStatus, { rows: [{ state: "done", count: 1180 }, { state: "failed", count: 3 }] }));
+    expect(html.match(/grid-cols-\[/g)).toHaveLength(1);
+    expect(html.match(/data-state="[^"]*"[^>]*class="[^"]*col-span-full grid grid-cols-subgrid/g)).toHaveLength(2);
+    expect(html.match(/class="flex justify-self-end"/g)).toHaveLength(2);
+  });
+
+  test("Open Issues has its link in the head, in the look Tasks by State's has", () => {
+    const linkOf = (html: string) => /<a href="[^"]*" class="([^"]*)">View All/.exec(/<header[^]*?<\/header>/.exec(html)![0])?.[1];
+    const issues = renderToStaticMarkup(createElement(OpenIssues, { q: { data: [], error: null } }));
+    expect(linkOf(issues)).toBeDefined();
+    expect(linkOf(issues)).toBe(linkOf(renderToStaticMarkup(createElement(TasksByStatus, { rows: [] })))!);
+    expect(issues.match(/View All Issues/g)).toHaveLength(1);
+  });
+
   test("puts the two cards side by side above 860px and stacks them at 860px and narrower", () => {
     const source = readFileSync(path.join(WEB, "views", "overview", "Overview.tsx"), "utf8");
-    const grid = /<div data-overview-live="" className="([^"]+)">\s*<NeedsAttention[^>]*\/>\s*<LiveActivity/.exec(source);
-    expect(grid).not.toBeNull();
-    expect(grid![1]).toContain("min-[861px]:grid-cols-2");
-    expect(grid![1]).not.toMatch(/(^|\s)grid-cols-2/);
+    const place = /<CardPlace side="left" data-overview-live="" className="([^"]+)">\s*<NeedsAttention[^>]*\/>\s*<LiveActivity/.exec(source);
+    expect(place?.[1]).toBe("max-[861px]:*:col-span-full");
   });
 });

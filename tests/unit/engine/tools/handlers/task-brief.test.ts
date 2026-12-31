@@ -22,6 +22,31 @@ function commitMany(worktree: string, count: number): string[] {
   return subjects;
 }
 
+test("task_brief lists the first occurrence of each check in close order", () => {
+  const started = taskStart(store, PLANNER, spec({ checks: ["echo task check", "echo project check", "echo task check"] }), context());
+  const brief = taskBrief(store, WORKER, { id: started.id }, context());
+  expect(brief.checks).toEqual(["echo project check", "echo task check"]);
+});
+
+test("the compact tool brief retains earlier work and leaves the default brief intact", async () => {
+  const started = taskStart(store, PLANNER, spec({ checks: ["echo task check"] }), context());
+  commitWork(started.worktree);
+  const input = { id: started.id };
+  const full = await OPERATIONS.task_brief.run(store, WORKER, input, context());
+  const compact = await OPERATIONS.task_brief.run(store, WORKER, { ...input, compact: true }, context());
+  expect(compact).toMatchObject({
+    worktree: started.worktree,
+    projectFolder: started.worktree,
+    branch: started.branch,
+    commitsSinceBase: full.commitsSinceBase,
+    checks: ["echo project check", "echo task check"],
+  });
+  expect(compact.spec).not.toHaveProperty("checks");
+  expect(compact).not.toHaveProperty("startLine");
+  expect(full).toMatchObject({ startLine: `task_id=${started.id}`, spec: { checks: ["echo task check"] } });
+  expect(await OPERATIONS.task_brief.run(store, WORKER, { ...input, compact: false }, context())).toEqual(full);
+});
+
 describe("task_brief lists the commits since the base", () => {
   test("a task with no commit past its base has an unchanged brief, with no list", () => {
     const started = taskStart(store, PLANNER, spec(), context());

@@ -2,8 +2,9 @@
 // it uses on the right, each in groups, around its own card, with its details in a side panel. The card
 // sits level with the first groups, not centred on the tallest column, so it stays in the first screen
 // however many entries there are.
-import type { ReactNode } from 'react';
+import { type ReactNode, useRef } from 'react';
 import type { NodeRef } from '../../api/index.ts';
+import { MoreCues, useOverflow } from '../../ui/index.ts';
 import { BORDER, COLUMN_HEADER, CPAD, curve, EDGE, FAINT, FOCUS_ANCHOR, FOCUS_CARD, FOCUS_TOP, GRAPH_CARD, GRAPH_HEADER, GROUP_BOX, GROUP_LABEL, layoutColumn, MUTED, NH, NODE_BOX, PANEL, STAT_TILE, SURFACE2, TOP, type Column } from './graphStyle.ts';
 import { codeKind, type GraphKind, GraphLegend, GRAPHS, type Kind } from './knowledge.tsx';
 import { type GraphPath, refStep, followed, pathHref } from './navigation.tsx';
@@ -35,12 +36,21 @@ export function GraphHeader({ graph, aside, drawn }: { graph: GraphKind; aside?:
 
 /** Auto margins give way before they cut: a graph wider than its room starts at the room's left edge and scrolls. */
 const CENTRE = { across: 'mx-auto', both: 'm-auto' } as const;
+/** As wide as the graph in it, so that the room it leaves out of view is read again as the graph grows. */
+const AT_LEFT = 'sm:w-max sm:min-w-full';
 
-/** A graph beside its side panel, which goes under it on a narrow window. `centre` stands the graph in the middle of its room, across it or down it too; without it, the graph starts at the left. */
+/** A graph beside its side panel, which goes under it on a narrow window. `centre` stands the graph in the middle of its room, across it or down it too; without it, the graph starts at the left. One wider than its room scrolls sideways, with a cue over each edge that hides more. */
 export function GraphAndPanel({ panel, panelLabel, centre, children }: { panel: ReactNode; panelLabel: string; centre?: keyof typeof CENTRE; children: ReactNode }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const overflow = useOverflow(scroller);
   return (
     <div className="grid lg:grid-cols-[minmax(0,1fr)_340px]">
-      <div className={`relative overflow-x-auto overscroll-x-contain ${centre === undefined ? '' : 'grid'}`}>{centre === undefined ? children : <div data-centred={centre} className={CENTRE[centre]}>{children}</div>}</div>
+      <div className="relative grid min-w-0">
+        <div ref={scroller} data-graph-scroller="" className={`relative min-w-0 overflow-x-auto overscroll-x-contain ${centre === undefined ? '' : 'grid'}`}>
+          <div data-centred={centre} className={centre === undefined ? AT_LEFT : CENTRE[centre]}>{children}</div>
+        </div>
+        <MoreCues overflow={overflow} />
+      </div>
       <aside aria-label={panelLabel} className={PANEL}>{panel}</aside>
     </div>
   );

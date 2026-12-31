@@ -20,6 +20,7 @@ import { CodexRoleFiles, commandPair, interactiveCommand, roleCommand } from "./
 import { CodexRunReader } from "./run-stream.ts";
 import { sessionReadingOf, watchThread } from "./rollout.ts";
 import { codexLeftovers } from "./sandbox.ts";
+import { sessionNames } from "./session-names.ts";
 import { hooksNamed, UserWideWiring } from "./user-wide.ts";
 import { wakeSession } from "./wake.ts";
 
@@ -406,6 +407,10 @@ export class CodexAdapter implements HostAdapter {
 
   botobHookEvidence(event: string, stdinText: string) {
     return this.parts.hooks.botobHookEvidence(event, stdinText);
+  }
+
+  sessionNames(): ReadonlyMap<string, string> {
+    return sessionNames();
   }
 
   /** The last write of the thread's rollout. */

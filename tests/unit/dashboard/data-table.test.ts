@@ -53,6 +53,23 @@ describe("DataTable", () => {
     expect(html).toMatch(/class="[^"]*@container[^"]*overflow-x-auto/);
   });
 
+  test("a number column and its heading stand at the right, in digits of equal width, its sort arrow before its name", async () => {
+    const { DataTable } = await import(DATA_TABLE);
+    const html = renderToStaticMarkup(createElement(DataTable, { rows, columns: [columns[0], { ...columns[1], align: "end" }] }));
+    const cells = [...html.matchAll(/<td class="([^"]*)"/g)].map((cell) => ["text-right", "tabular-nums"].map((name) => cell[1]!.split(" ").includes(name)));
+    expect(cells.slice(0, 2)).toEqual([[false, false], [true, true]]);
+    const [first, second] = html.split("<th ").slice(1).map((heading) => heading.split("</th>")[0]!);
+    expect([first!.includes("justify-end"), second!.includes("justify-end")]).toEqual([false, true]);
+    expect(second!.indexOf("<svg")).toBeLessThan(second!.indexOf("</svg>" + columns[1]!.header));
+  });
+
+  test("the figures of Sessions and Days are number columns", async () => {
+    const { SESSION_MEASURE_COLUMNS, DAY_MEASURE_COLUMNS } = await import(path.join(path.dirname(DATA_TABLE), "..", "views", "runs", "RunsView.tsx"));
+    const numbers = (of: { key: string; align?: string }[]) => of.filter(({ align }) => align === "end").map(({ key }) => key);
+    expect(numbers(SESSION_MEASURE_COLUMNS)).toEqual(["runs", "unmeasured", "tokens"]);
+    expect(numbers(DAY_MEASURE_COLUMNS)).toEqual(["runs", "unmeasured", "tokens", "duration_ms"]);
+  });
+
   test("DataTable marks no more content to the side while the table fits its card", async () => {
     const { DataTable } = await import(DATA_TABLE);
     expect(renderToStaticMarkup(createElement(DataTable, { rows, columns }))).not.toContain("data-table-more");

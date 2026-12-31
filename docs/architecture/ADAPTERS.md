@@ -74,7 +74,8 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 **An adapter may give the names its host's open sessions show, each by the host's own id for the session.** tmb asks only when a name is needed: `session_message` when it lists the sessions, looks one up or first needs its own address, and `tmb session list`. A failure of any kind means no names, and a session with none gets its address from the host's id. tmb keeps the last name in the record beside the session's address, which never follows it ([COMMUNICATION.md](COMMUNICATION.md#3-every-session-has-a-name)).
 
 - **Claude Code.** `claude agents --json`, with a limit of 3 seconds. The input of its session start and prompt hooks may carry the session's title too, which costs no command.
-- **Codex and Antigravity.** Neither gives names yet, so their sessions are `codex`, `codex-2` and so on until the user renames one with `tmb session rename`.
+- **Codex.** `session_index.jsonl` in its home folder, `$CODEX_HOME` or else `~/.codex`: one JSON object per line, with the session's `id` and its title in `thread_name`. A renamed chat gets a further line, so its last line counts. The session start and prompt hooks look the main agent's session up there too, so the record follows a rename at the next prompt. The file and its format are Codex's own and may change; a line of another shape is skipped. A chat has no title until Codex has made one, so its address may be `codex` or `codex-2` though its shown name follows the title.
+- **Antigravity.** It gives no names yet, so its sessions are `antigravity`, `antigravity-2` and so on until the user renames one with `tmb session rename`.
 
 ### Waking a host's idle session
 

@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { GraphSession } from "@trustmybot/code-graph/mcp";
-import { graphDbPath, openGraphDb, UNTRUSTED_NOTE } from "../../../../src/engine/graph/index.ts";
+import { EXTRACTOR_VERSION, featureLayer, graphDbPath, openGraphDb, UNTRUSTED_NOTE } from "../../../../src/engine/graph/index.ts";
 import { defaultPermissions, toolsOutOfReach, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store, TaskMove } from "../../../../src/engine/record/index.ts";
 import {
@@ -444,6 +444,36 @@ describe("code_graph_diff", () => {
     expect(added(answer)).toContain("addTax");
   });
 
+  test("a closed task uses its recorded fold range even after the feature advances", async () => {
+    const { taskId, taskCommit } = featureAndTask();
+    const originalBase = store.getTask(taskId)!.baseCommit!;
+    await diff({ feature: "feat/tax" });
+    const db = openGraphDb(project);
+    try {
+      db.query("UPDATE layers SET extractor = ? WHERE layer = ?").run(EXTRACTOR_VERSION + 1, featureLayer(store.findFeature("feat/tax")!.id));
+    } finally {
+      db.close();
+    }
+    git(project, "checkout", "-q", "feat/tax");
+    const sibling = commit(project, { "src/pricing/sibling.ts": "export function addSibling() {}\n" }, "sibling");
+    git(project, "cherry-pick", taskCommit);
+    const folded = git(project, "rev-parse", "HEAD");
+    store.updateTask(WORKER, taskId, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: folded, foldedFrom: sibling });
+    commit(project, { "src/pricing/later.ts": "export function addLater() {}\n" }, "later");
+    git(project, "checkout", "-q", "main");
+
+    const implicit = await diff({ task_id: taskId });
+    expect(implicit.freshness.feature?.commit).toBe(originalBase);
+    expect(implicit.base.commit).toBe(sibling);
+    expect(implicit.candidate.commit).toBe(folded);
+    expect(added(implicit)).toEqual(["addTax"]);
+
+    const explicit = await diff({ task_id: taskId, base: `${originalBase}..${folded}` });
+    expect(explicit.base.commit).toBe(originalBase);
+    expect(explicit.candidate.commit).toBe(folded);
+    expect(added(explicit)).toEqual(["addSibling", "addTax"]);
+  });
+
   test("a base or candidate the caller gives wins over the view's", async () => {
     const { taskCommit } = featureAndTask();
     const tip = git(project, "rev-parse", "feat/tax");
@@ -482,5 +512,37 @@ describe("code_graph_diff", () => {
     const cached = await refusal(diff({ feature: "feat/tax", cached: true }));
     expect(cached.code).toBe("refused");
     expect(cached.message).toContain("cached");
+  });
+});
+
+describe("feature_brief impact evidence", () => {
+  test("keeps groups and bounds aggregate evidence while retaining stale and legacy diagnostics", () => {
+    const issueId = issueCreate(store, HUMAN, { title: "Review callers" }).id;
+    featureStart(store, HUMAN, { name: "feat/callers" }, context());
+    const feature = store.findFeature("feat/callers")!;
+    git(project, "checkout", "-q", feature.name);
+    const base = git(project, "rev-parse", "HEAD");
+    let from = base;
+    const tasks = ["legacy", "stale", "older", "recent", "latest"].map((title) => {
+      const to = commit(project, { [`${title}.ts`]: "export function caller() {}\n" }, title);
+      const spec = title === "legacy" ? "Legacy task intent" : JSON.stringify({
+        intent: title,
+        impactEvidence: title === "stale"
+          ? { from: base, to, status: "available", callers: [] }
+          : { from, to, status: "incomplete", callers: [], gaps: ["x".repeat(3_000)] },
+      });
+      const id = store.appendTask(PLANNER, { issueId, title, spec, state: "done", kind: "code", baseCommit: from, commitSha: to, featureId: feature.id });
+      from = to;
+      return id;
+    });
+    git(project, "checkout", "-q", "main");
+
+    const { groups } = featureBrief(store, PLANNER, { feature: feature.name }, context());
+    expect(groups.map(({ task }) => task)).toEqual(tasks);
+    expect(groups.map(({ impactEvidence }) => impactEvidence?.status)).toEqual([
+      "unavailable", "stale", undefined, "incomplete", "incomplete",
+    ]);
+    expect(groups[1]!.impactEvidence).toMatchObject({ gaps: [expect.stringMatching(/different commit range/)] });
+    expect(groups[1]!.from).not.toBe(base);
   });
 });

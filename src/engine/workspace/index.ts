@@ -30,6 +30,6 @@ export { billingOf, hostRole, hostsSetUp, hostsWithNoBilling, issueRemoteOf, set
 export { type LoginsByRepo, loginsByRepo, remoteNamed, reposByValue, setsItsOwn, type SettingsByRepo, settingsByRepo } from "./repo-settings.ts";
 export { mustAllow, renameSteps, settingsSynced, syncDeciders, syncNoEffect } from "./shared-remotes.ts";
 export { changedSync, NAMED_PRESETS, syncAnswered, syncPresetOf } from "./sync-preset.ts";
-export { type LinkOutcome, SharedFolders, type StaleFolders, staleFoldersLine } from "./shared-folders.ts";
+export { type LinkOutcome, LOCKFILES, SharedFolders, type StaleFolders, staleFoldersLine } from "./shared-folders.ts";
 export { giveTasksTheirRepos, PLUGIN_IMPORT, tasksWithNoRepo } from "./task-repos.ts";
 export { SETTING_LABELS } from "./setting-types.ts";

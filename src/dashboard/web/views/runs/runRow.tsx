@@ -18,8 +18,6 @@ import {
   MayComeFrom,
   Named,
   namedAuthor,
-  PLANNER_COLUMN,
-  plannersOf,
   RanOn,
   recorderOf,
   RemoteLink,
@@ -27,6 +25,7 @@ import {
   RowFigure,
   RowFigures,
   type RowParts,
+  RowPlanner,
   runAmountCell,
   runAuthor,
   runModelText,
@@ -140,16 +139,20 @@ const AMOUNT = amountColumn({ title: "What an agent run's tokens cost at the ven
 
 /** What an agent run used. A press on its amount opens the prices, and never selects the row. */
 const Usage = ({ run }: { run: Row }) => (
-  <RowFigures>
-    <RowFigure of={TOKENS} icon={Coins}>
-      <RunTokens run={run} />
-    </RowFigure>
-    <RowFigure of={AMOUNT} icon={CircleDollarSign}>
-      <span title={AMOUNT.title} onClick={(e) => e.stopPropagation()}>
-        {AMOUNT.cell!(run)}
-      </span>
-    </RowFigure>
-  </RowFigures>
+  <RowFigures
+    tokens={
+      <RowFigure of={TOKENS} icon={Coins}>
+        <RunTokens run={run} />
+      </RowFigure>
+    }
+    amount={
+      <RowFigure of={AMOUNT} icon={CircleDollarSign}>
+        <span title={AMOUNT.title} onClick={(e) => e.stopPropagation()}>
+          {AMOUNT.cell!(run)}
+        </span>
+      </RowFigure>
+    }
+  />
 );
 
 /** Whether the run's end reads the same as its start, such as "8 hours ago"; its row then says both on the start's hover. */
@@ -227,20 +230,13 @@ function Facts({ run, isDetailed }: { run: Row; isDetailed: boolean }) {
   );
 }
 
-/** On a narrow card the planner is its logo alone, its name cut away for the eye. */
-const PLANNER_ROOM = 'w-6.5 overflow-x-clip @min-[40rem]:w-auto @min-[40rem]:overflow-x-visible';
-
-/** An agent run's side has its two parts even with no planner, as a parted side places them by their order. */
-function sideOf(run: Row): ReactNode {
-  const planner = plannersOf(run).length > 0 && <div className={PLANNER_ROOM}>{PLANNER_COLUMN.cell!(run)}</div>;
-  if (!isAgentRun(run)) return planner || null;
-  return (
-    <>
-      <Usage run={run} />
-      <div>{planner}</div>
-    </>
-  );
-}
+/** Every row has both parts, a check's figures being empty, so that a wide list's columns stand at one place. */
+const Side = ({ run }: { run: Row }) => (
+  <>
+    {isAgentRun(run) ? <Usage run={run} /> : <RowFigures />}
+    <RowPlanner row={run} namedFrom="medium" />
+  </>
+);
 
 const nameOf = (r: Row) => `${KIND[kindOf(r)].name} of ${String(r['task_title'] || authorName(String(r['role'] ?? '')) || 'no task')}, started ${String(r['started_at'] ?? 'at no time')}`;
 
@@ -255,8 +251,8 @@ export const runRow = (run: Row, { isDetailed = false }: { isDetailed?: boolean 
     ),
     title: <Title run={run} />,
     facts: <Facts run={run} isDetailed={isDetailed} />,
-    side: sideOf(run),
-    isSideParted: isAgentRun(run),
+    side: <Side run={run} />,
+    isSideParted: true,
     tone,
     name: nameOf(run),
   };

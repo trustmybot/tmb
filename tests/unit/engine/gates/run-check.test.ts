@@ -37,7 +37,7 @@ afterEach(() => {
 });
 
 /** A check that prints each of NAMES as name=value, or name=<unset>. */
-const printNames = () => `"${process.execPath}" -e '${`for (const n of ${JSON.stringify(NAMES)}) console.log(n + "=" + (process.env[n] ?? "<unset>"))`}'`;
+const printNames = (names: readonly string[] = NAMES) => `"${process.execPath}" -e '${`for (const n of ${JSON.stringify(names)}) console.log(n + "=" + (process.env[n] ?? "<unset>"))`}'`;
 
 test("a check sees neither of tmb's handover variables, and still sees the others", async () => {
   const result = await runCheck(printNames(), cwd);
@@ -55,7 +55,10 @@ test("a check sees none of the extra names it is given, and still sees an unrela
 });
 
 test("runChecks keeps the extra names from every command", async () => {
-  const results = await runChecks([printNames(), printNames()], cwd, undefined, [HOST_VARIABLE]);
+  const first = printNames();
+  const second = printNames(NAMES.toReversed());
+  const results = await runChecks([first, first, second], cwd, undefined, [HOST_VARIABLE]);
+  expect(results.map((result) => result.command)).toEqual([first, second]);
   expect(results.map((result) => result.status)).toEqual(["passed", "passed"]);
   for (const result of results) {
     expect(result.outputTail).toContain(`${HOST_VARIABLE}=<unset>`);

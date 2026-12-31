@@ -47,6 +47,16 @@ function valuesSet(issue: Row, change: BatchChange): Row {
 /** The issue with its changes in place. */
 export const withChanges = (issue: Row, changes: IssueChanges | undefined): Row => (changes?.chosen ?? []).reduce<Row>((row, { change }) => ({ ...row, ...valuesSet(row, change) }), issue);
 
+export type SingleField = 'priority' | 'type' | 'milestone' | 'status';
+
+const valueIn = (issue: Row, field: SingleField) => String(issue[field] ?? '');
+
+/** The value an issue has with its changes in place; undefined where the change was chosen over another value than the issue holds now, so that it has to be chosen again. */
+export function chosenValue(issue: Row, changes: IssueChanges | undefined, field: SingleField): string | undefined {
+  const isOutdated = changes?.chosen.some(({ change, over }) => fieldOf(change) === field && valueIn(over, field) !== valueIn(issue, field));
+  return isOutdated ? undefined : valueIn(withChanges(issue, changes), field);
+}
+
 /** A change in short words, such as "Low → High", "Pin" or "+area/dashboard". */
 function wordsOf({ change, over }: ChosenChange<BatchChange>): string[] {
   if (change.kind === 'pin') return [pinWord(change.pin)];

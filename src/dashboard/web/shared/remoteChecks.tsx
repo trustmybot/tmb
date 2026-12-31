@@ -49,6 +49,25 @@ export function RemoteLink({ href, truncate = false, children, title = truncate 
   );
 }
 
+/** An icon right after the name of what is changed on GitHub and not here, linked to it there; nothing when the remote gives no page. Its margins keep the 24px press area from making the name's line taller. */
+export function ChangeOnGitHub({ name, href, 'data-tour': tour }: { name: string; href: string | null; 'data-tour'?: string }) {
+  if (href === null) return null;
+  const action = `Change ${name} on GitHub`;
+  return (
+    <a
+      href={href}
+      title={action}
+      aria-label={action}
+      target="_blank"
+      rel="noreferrer noopener"
+      data-tour={tour}
+      className="tmb-plain-link -my-1.5 -ml-[2px] inline-flex size-[24px] shrink-0 items-center justify-center rounded-chip align-middle text-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)"
+    >
+      <LinkExternalIcon size={12} aria-hidden="true" />
+    </a>
+  );
+}
+
 /** The link to a pull request's own page here, by its number. */
 export const PullRequestLink = ({ id, url }: { id: string; url: string }) => (
   <a href={hrefFor('pull_request', id)} title={url} className={ENTITY_LINK} onClick={(e) => e.stopPropagation()}>

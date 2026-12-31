@@ -12,7 +12,7 @@ import { pricedAt, unpriced } from "../../unit/dashboard/usage-amounts.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
 import { renderSteps } from "./api-fixtures.ts";
-import type { InsightHosts, InsightTokens, UsageAmount } from "../../../src/dashboard/answers/index.ts";
+import type { InsightCost, InsightTokens, UsageAmount } from "../../../src/dashboard/answers/index.ts";
 
 setDefaultTimeout(30_000);
 
@@ -80,11 +80,10 @@ describe("the reads", () => {
   });
 
   test("two currencies stay two sums, and no statistic is taken over both", async () => {
-    const mix = await read<InsightHosts>("hosts");
-    expect(mix.amount).toMatchObject({ runs: 5, priced: 3, partial: true });
-    expect(mix.amount.totals.map(({ currency, low }) => [currency, low]).sort()).toEqual([["CNY", 7], ["USD", 2.5]]);
-    const workers = mix.roles.find(({ role }) => role === "worker")!.hosts[0]!;
-    expect(workers.amount).toMatchObject({ count: 2, tally: pricedAt(2.5, 2, 3, { partial: true, estimates: 2 }) });
+    const { tasks } = await read<InsightCost>("cost");
+    expect(tasks.amount).toMatchObject({ runs: 5, priced: 3, partial: true });
+    expect(tasks.amount.totals.map(({ currency, low }) => [currency, low]).sort()).toEqual([["CNY", 7], ["USD", 2.5]]);
+    expect(tasks.groups.type).toMatchObject([{ amount: { median: null, tally: { runs: 5, priced: 3 } } }]);
   });
 
   /** Every sum of amounts anywhere in an answer. */
@@ -94,7 +93,7 @@ describe("the reads", () => {
   };
 
   test("every read counts its estimates by how the runs were billed: all of them while it is not known, none once billed by the token", async () => {
-    const reads = ["tokens", "time", "quality", "flow", "work-mix", "models", "hosts", "cost", "summary", "prompts", "explore", "change-impact", "compare"];
+    const reads = ["tokens", "quality", "cost", "compare"];
     const counts = async () => Promise.all(reads.map(async (name) => ({ name, sums: sumsIn(await read(name, name === "compare" ? `?days=90&p1_from=${dayAgo(100)}&p1_to=${dayAgo(91)}` : "?days=90")) })));
     for (const { name, sums } of await counts()) {
       expect({ name, priced: sums.some(({ priced }) => priced > 0) }).toEqual({ name, priced: true });
@@ -120,45 +119,45 @@ describe("the switch", () => {
   const TILE = '[data-setting="measure"] .tmb-settings-menu-sub-trigger';
   const CHOICES = '[data-setting="measure"] .tmb-settings-menu-item';
   const ICONS = `${CHOICES} svg`;
-  const COVERAGE = "[data-amount-coverage]";
   const card = (id: string) => `[data-insights-card="${id}"]`;
-  const LINK = 'a[href*="insights/hosts"]';
+  const LINK = 'a[href*="insights/quality"]';
+  const TASKS = card("expensive-tasks");
+  const COMPARISON = card("compare-periods");
 
-  test("it opens on Tokens, offers each measure as an icon and a word, and the choice is kept in the address and across sections", () => {
+  test("it stands on Summary while periods are compared, opens on Tokens, offers each measure as an icon and a word, and the choice is kept in the address and across sections", () => {
+    const COMPARED = `compare=1&from=${dayAgo(6)}&to=${dayAgo(0)}&p1_from=${dayAgo(13)}&p1_to=${dayAgo(7)}&model_id=opus`;
     const [tokens, chosen, moved] = render([
-      { hash: "#/insights/models?model_id=opus", texts: ["Output tokens per run by model"], selectors: [BUTTON, COVERAGE] },
-      { hash: "#/insights/models?model_id=opus", texts: ["Amount per run by model"], press: [BUTTON, TILE, `${CHOICES}:nth-of-type(2)`], selectors: [BUTTON, CHOICES, ICONS, COVERAGE] },
-      { hash: "#/insights/models?model_id=opus&measure=amount", texts: ["Amount per run by host"], press: [LINK], selectors: [BUTTON] },
+      { hash: `#/insights/summary?${COMPARED}`, texts: ["Output tokens, "], selectors: [BUTTON] },
+      { hash: `#/insights/summary?${COMPARED}`, texts: ["Amount, "], press: [BUTTON, TILE, `${CHOICES}:nth-of-type(2)`], selectors: [BUTTON, CHOICES, ICONS, COMPARISON] },
+      { hash: `#/insights/summary?${COMPARED}&measure=amount`, texts: ["How work held up"], press: [LINK], selectors: [BUTTON] },
     ]);
-    expect(tokens!.found).toEqual({ [BUTTON]: ["Measure: Tokens"], [COVERAGE]: [] });
-    expect(chosen!.hash).toBe("#/insights/models?model_id=opus&measure=amount");
+    expect(tokens!.found[BUTTON]).toEqual(["Measure: Tokens"]);
+    expect(chosen!.hash).toContain("measure=amount");
     expect(chosen!.found[BUTTON]).toEqual(["Measure: Amount"]);
     expect(chosen!.found[CHOICES]).toEqual(["Tokens", "Amount"]);
     // One of each choice, and the mark of the chosen one.
     expect(chosen!.found[ICONS]).toHaveLength(3);
-    for (const words of chosen!.found[COVERAGE]!) expect(words).toMatch(/^2 of 3 runs priced, some of their tokens with no price(, too few to compare)?\. An estimate: 2 of 2 priced runs are estimates/);
-    expect(moved!.hash).toContain("#/insights/hosts");
+    expect(chosen!.found[COMPARISON]![0]).toContain("USD 2.50 est.2 of 3 runs priced");
+    expect(moved!.hash).toContain("#/insights/quality");
     expect(moved!.hash).toContain("measure=amount");
-    expect(moved!.found[BUTTON]).toEqual(["Measure: Amount"]);
+    // No card of Quality draws a measure, so it shows no switch for one.
+    expect(moved!.found[BUTTON]).toEqual([expect.stringMatching(/^Period: /)]);
   });
 
-  test("a card with nothing priced, or in two currencies, says so and draws no chart; a table shows both measures", () => {
-    const HOSTS = card("host-tokens");
-    const CHART = `${HOSTS} [role="img"]`;
-    const TABLE = `${HOSTS} table`;
-    const TOGGLE = `${HOSTS} [data-action="toggle-view"]`;
-    const [none, several, inTokens, inAmount] = render([
-      { hash: "#/insights/hosts?model_id=gpt-6&measure=amount", texts: ["No amount to show"], selectors: [HOSTS, CHART] },
-      { hash: "#/insights/hosts?measure=amount", texts: ["never added together"], selectors: [HOSTS, CHART] },
-      { hash: "#/insights/hosts?model_id=opus", texts: ["Amount covers"], press: [TOGGLE], selectors: [TABLE] },
-      { hash: "#/insights/hosts?model_id=opus&measure=amount", texts: ["Amount per run by host", "Amount covers"], selectors: [TABLE] },
+  test("the most expensive tasks rank by tokens and say so with nothing priced, draw no chart in two currencies, and their table shows both measures", () => {
+    const CHART = `${TASKS} [data-item]`;
+    const TABLE = `${TASKS} table`;
+    const TOGGLE = `${TASKS} [data-action="toggle-view"]`;
+    const [none, several, priced] = render([
+      { hash: "#/insights/cost?model_id=gpt-6", texts: ["No task has a price"], selectors: [TASKS, CHART] },
+      { hash: "#/insights/cost", texts: ["never added together"], selectors: [TASKS, CHART] },
+      { hash: "#/insights/cost?model_id=opus", texts: ["Most expensive tasks"], press: [TOGGLE], selectors: [TABLE, TASKS] },
     ]);
-    expect(none!.found[HOSTS]![0]).toContain("0 of 1 run priced");
-    expect(several!.found[HOSTS]![0]).toContain("3 of 5 runs priced");
-    for (const step of [none!, several!]) expect(step.found[CHART]).toEqual([]);
-    // The caption names the drawn measure, and the last columns the other one.
-    expect(inTokens!.found[TABLE]![0]).toMatch(/^Output tokens per run by host.*Median amount/s);
-    expect(inAmount!.found[TABLE]![0]).toMatch(/^Amount per run by host.*Median output tokens/s);
-    for (const step of [inTokens!, inAmount!]) expect(step.found[TABLE]![0]).toContain("2 of 3 runs priced");
+    expect(none!.found[TASKS]![0]).toContain("No task has a price, so the tasks rank by output tokens.");
+    expect(none!.found[CHART]).toEqual(["Task on gpt-6501 run"]);
+    expect(several!.found[TASKS]![0]).toContain("3 of 5 runs priced");
+    expect(several!.found[CHART]).toEqual([]);
+    for (const words of ["Output tokens", "Amount", "1 of 1 run priced", "USD 2.00"]) expect(priced!.found[TABLE]![0]).toContain(words);
+    expect(priced!.found[TASKS]![0]).toContain("1 task with no price is not ranked.");
   });
 });

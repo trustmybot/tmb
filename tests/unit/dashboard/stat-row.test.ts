@@ -11,7 +11,7 @@ setDefaultTimeout(30_000);
 const VIEWS = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views");
 const STAT_ROW = path.join(VIEWS, "overview", "StatRow.tsx");
 const SUMMARY = { issues: { open: 448, closed: 3 }, tasks_by_state: [{ state: "in_progress", count: 2 }], tasks_in_no_pull_request: 2, open_runs: 2, recent_runs: [] };
-const LABELS = ["Open Issues", "Tasks in Progress", "Tasks not in a pull request yet", "Agents Running"];
+const LABELS = ["Open Issues", "Tasks in Progress", "Tasks Not in a Pull Request Yet", "Agents Running"];
 const NO_WRAP = /(^|\s)(truncate|text-ellipsis|whitespace-nowrap|line-clamp-\d+|overflow-hidden)(\s|$)/;
 
 const MINUTE = 60_000;

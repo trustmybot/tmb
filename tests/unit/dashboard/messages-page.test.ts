@@ -13,7 +13,8 @@ import { MessagesRecord } from "./messages-record.ts";
 setDefaultTimeout(30_000);
 
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
-const { MessagesView } = await import(path.join(WEB, "views", "messages", "index.ts"));
+const { MESSAGE_FILTERS, MessagesView } = await import(path.join(WEB, "views", "messages", "index.ts"));
+const { facetOptions, readChoice } = await import(path.join(WEB, "shared", "index.ts"));
 const { clockWords, hearsWords } = await import(path.join(WEB, "views", "messages", "looks.tsx"));
 const { IssuePage } = await import(path.join(WEB, "views", "issues", "IssuePage.tsx"));
 
@@ -56,6 +57,13 @@ function page(id?: string, query = "", offsets = [0]): string {
   const open = id ?? list.rows[0]?.id;
   if (open !== undefined) client.setQueryData([`messages/${open}`], record.detail(open));
   return drawn(client, createElement(MessagesView, { id }));
+}
+
+/** What the filter `key` offers with the filters of `query` in force, each with how many threads hold it; a session by its address, as the page alone knows its name. */
+function offeredIn(key: string, query = ""): string[] {
+  const rows = record.list(query).offered.flatMap(({ count, ...values }) => Array(count).fill(values));
+  const field = MESSAGE_FILTERS.find((filter: { key: string }) => filter.key === key);
+  return facetOptions(rows, MESSAGE_FILTERS, readChoice(new URLSearchParams(query), MESSAGE_FILTERS), field).map(({ name, count }: { name: string; count: number }) => `${name} ${count}`);
 }
 
 const items = (html: string, list = "Threads") => [...(new RegExp(`<ul role="list" aria-label="${list}".*?</ul>`, "s").exec(html)?.[0] ?? "").matchAll(/<li>.*?<\/li>/gs)].map(([item]) => item);
@@ -125,23 +133,17 @@ describe("the list", () => {
     record.as("dashboard").claim({ message: review });
     for (const text of ["Who can review this?", "Who can merge this?"]) record.as("communication").request(text);
     record.user.notice("Stop starting tasks");
-    const menu = (html: string, key: string) => {
-      const [, drawnMenu] = new RegExp(`data-filter-menu="${key}".*?role="menu"[^>]*>(.*?)</div>`, "s").exec(html)!;
-      return [...drawnMenu!.matchAll(/<button.*?<\/button>/gs)].map(([option]) => shown(option).split("|").filter(Boolean).join(" ")).slice(1);
-    };
-    const menus = (html: string) => ["session", "kind", "state"].map((key) => menu(html, key));
-    const all = [
-      ["communication 3", "Codex 1", "dashboard 1"],
+    const menus = (query?: string) => ["session", "kind", "state"].map((key) => offeredIn(key, query));
+    expect(menus()).toEqual([
+      ["Communication 3", "Codex 1", "Dashboard 1"],
       ["Notice 2", "Request 3"],
       ["Not claimed 2", "Claimed 1", "Active 2"],
-    ];
-    expect(menus(page())).toEqual(all);
+    ]);
     const both = page(undefined, "", [0, 3]);
-    expect(menus(both)).toEqual(all);
     expect(items(both, "Your messages")).toHaveLength(1);
     expect(items(both)).toHaveLength(4);
-    expect(menus(page(undefined, "kind=request&state=working"))).toEqual([
-      ["communication 1", "dashboard 1", "Codex 0"],
+    expect(menus("kind=request&state=working")).toEqual([
+      ["Communication 1", "Dashboard 1", "Codex 0"],
       ["Notice 0", "Request 1"],
       ["Not claimed 2", "Claimed 1", "Active 0"],
     ]);
@@ -375,8 +377,8 @@ describe("a session's name", () => {
     record.open("two", "Planner", "codex");
     record.as("one").notice("Hold merges");
     record.as("two").notice("Go on");
-    expect(words(page())).toContain("Planner (Claude Code)");
-    expect(words(page())).toContain("Planner (Codex)");
+    expect(words(page(undefined, "session=planner"))).toContain("BroPlanner (Claude Code)");
+    expect(words(page(undefined, "session=planner-2"))).toContain("BroPlanner (Codex)");
   });
 
   test("tells two of one name on one app apart by when each started, before either has an address", () => {

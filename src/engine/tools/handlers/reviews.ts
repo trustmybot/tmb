@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { newId, PROJECT_DIR_NAME, runningName } from "../../platform/index.ts";
 import { runGit } from "../../platform/index.ts";
-import { comparePrTests, PR_TESTS_TIMEOUT_MS, regressionsText, runTestSuite, type SuiteRun } from "../../gates/index.ts";
+import { acceptedPrTestFile, acceptedPrTestResult, type CleanResult, comparePrTests, keepAcceptedPrTestResult, keptCleanResult, PR_TESTS_TIMEOUT_MS, type PrTestRunContext, prTestRunContexts, regressionsText, runTestSuite, type SuiteRun } from "../../gates/index.ts";
 import { endHostReviewerRun, ensureHostReviewerRun, FINISHED, isReviewerHost, openRunsOf, verdictRunOf } from "../../team/index.ts";
 import type { Actor, Feature, Panel, Store } from "../../record/index.ts";
 import { ABANDONED, APPROVED, DONE, endReadyLine, FEATURE_OPEN, localMergeCommand, type OperationContext, PR_OPEN, type LocalMerge, PANEL_REVIEW, type AskedReview } from "./common.ts";
@@ -63,6 +63,7 @@ type FeatureBriefRequest = { feature: string; from?: number; spawn_alias?: strin
 /** The review of a whole feature branch for one caller: its brief, the verdict and the Human's waiver. */
 export class FeatureReviewService {
   private readonly baseRule: ReviewBaseRule;
+  private readonly acceptedTests = new Map<string, CleanResult>();
 
   constructor(
     private readonly store: Store,
@@ -126,9 +127,26 @@ export class FeatureReviewService {
     const reading = given ?? this.readingOf(named);
     const now = read(reading);
     const strategy = stricterReview(review, reviewPicksOf(store, now.feature).value);
-    if (reviewTestsAt(store, now.dir, now.feature, strategy, now.tip, mergeBaseOf(store, now.dir, now.feature, now.tip, reading), reading).open) return false;
+    const base = mergeBaseOf(store, now.dir, now.feature, now.tip, reading);
+    const suites = suitesOfReview(store, now.dir, now.feature, strategy, now.tip, reading);
+    const contexts = this.prTestContexts(now.feature, now.dir, suites);
+    const verified: CleanResult[] = [];
+    for (const [index, suite] of suites.entries()) {
+      const firstContext = contexts[index]!;
+      const clean = firstContext.reuse ? keptCleanResult(suite, now.tip, base, store.folder, reading.isInTip, firstContext.scope) : null;
+      if (clean === null) break;
+      verified.push(clean);
+    }
+    if (verified.length === suites.length) {
+      for (const [index, result] of verified.entries()) this.acceptSuite(suites[index]!, now.feature, now.tip, base, result);
+      return false;
+    }
     const before = checked(reading);
-    await this.runPrTests(suitesOfReview(store, before.dir, before.feature, strategy, before.tip, reading), before.feature, before.dir, before.tip, before.base, REVIEW_NOT_OPENED);
+    const unchangedBase = before.base === base;
+    if (unchangedBase) {
+      for (const [index, result] of verified.entries()) this.acceptSuite(suites[index]!, before.feature, before.tip, base, result);
+    }
+    await this.runPrTests(suites.slice(unchangedBase ? verified.length : 0), before.feature, before.dir, before.tip, before.base, REVIEW_NOT_OPENED, unchangedBase ? contexts[verified.length] : undefined);
     // Read again on purpose: the tip or the base can have moved while the tests ran.
     const after = checked(this.readingOf(named));
     if (after.tip !== before.tip || after.base !== before.base) {
@@ -153,16 +171,18 @@ export class FeatureReviewService {
     const named = change === undefined ? recorded : { ...recorded, panel: change };
     // The hosts of a panel review do not see each other's work, so a reviewer sees its own host's question alone.
     const asker = actor.kind === "agent" && actor.role === "reviewer" ? actor.host : undefined;
-    const facts = featureBriefOf(store, this.context.projectDir, named, reading);
+    const facts = featureBriefOf(store, this.context.projectDir, named, reading, true);
     const docsOnly = docsOnlyAt(store, featureRepo, named, facts.tip, reading) ? { docsOnly: true as const, docsOnlyMeans: DOCS_ONLY_MEANS } : {};
     const issueIds = store.listFeatureTasks(named.id).filter(({ state }) => state !== ABANDONED).map(({ issueId }) => issueId);
     const lacksBase = facts.base !== null && !facts.holdsBase && takesReview(named) ? this.lacksBaseOf(featureRepo, named, facts.tip, reading) : {};
     const brief = { ...facts, ...lacksBase, ...docsOnly, ...this.tookOf(named, facts.tip, reading), ...openEditsEntry(store, issueIds), ...briefQuestion(store, { featureId: named.id }, this.context.tmbCommand, asker) };
-    const testsOf = (strategy: AskedReview) => reviewTestsAt(store, featureRepo, named, strategy, brief.tip, brief.mergeBase, reading);
+    const opening = asked.review !== undefined && opensReviews(actor) && takesReview(named) && blockedBy === undefined;
     // A reviewer opens nothing, so what it asks for counts for no tests: its brief goes by the recorded strategy.
     const strategy = asked.review !== undefined && opensReviews(actor) ? stricterReview(asked.review, brief.review.value) : brief.review.value;
-    // Only openReview's clean result opens a review, so none is opened by a call that ran past it.
-    if (asked.review !== undefined && opensReviews(actor) && takesReview(named) && blockedBy === undefined && !testsOf(strategy).open) {
+    const testsOf = (value: AskedReview) => reviewTestsAt(store, featureRepo, named, value, brief.tip, brief.mergeBase, reading, (file, suite) =>
+      opening && stricterReview(suite.strategy, strategy) === strategy ? this.acceptedTests.get(file) ?? null : acceptedPrTestResult(file));
+    const reviewTests = opening ? testsOf(strategy) : undefined;
+    if (reviewTests?.open === false) {
       throw new HandlerError("refused", `the tests of ${named.name} have no clean result at ${brief.tip}, so ${REVIEW_NOT_OPENED.notDone}. The planner opens the review again`);
     }
     if (change !== undefined) store.updateFeature(actor, named.id, { panel: change });
@@ -175,7 +195,7 @@ export class FeatureReviewService {
       const reviewRange = reviewRangeOf(dir, store.listFeatureReviews(found.id), brief.mergeBase, brief.tip, brief.base, reading);
       return { ...brief, ...checksOf(store, found, brief.tip), blockedBy, ...(panel === null ? {} : { panel: panelStatusOf(store, this.baseRule, dir, panelStateOf(store, found, panel), undefined, reading) }), reviewRange, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip, reading)), worktree: null, projectFolder: null };
     }
-    const { open, tests } = testsOf(panel === null ? strategy : PANEL_REVIEW);
+    const { open, tests } = panel === null || strategy === PANEL_REVIEW ? reviewTests ?? testsOf(strategy) : testsOf(PANEL_REVIEW);
     const hostStart = hostStartOf(store, actor, "reviewer", this.context.tmbCommand, this.context.localSession);
     const namer = this.context.spawnName;
     const candidate = { kind: "feature", id: found.id, title: found.name } as const;
@@ -439,18 +459,38 @@ export class FeatureReviewService {
    * outcomes kept for either reused; a command that names both commits starts from the branch's last clean one), and a test that fails on the tip and passed on the base, or is new, refuses
    * the call, so no later suite runs. With a `retry`, the failed tests' files run again first, and the base's whole run is left for what that does not settle. A report tmb cannot read refuses too. Returns false when there is no suite.
    */
-  private async runPrTests(suites: readonly ReviewSuite[], feature: Feature, dir: string, tip: string, base: string, refusal: TipRefusal): Promise<boolean> {
-    for (const suite of suites) await this.runSuite(suite, feature, dir, tip, base, refusal);
+  private async runPrTests(suites: readonly ReviewSuite[], feature: Feature, dir: string, tip: string, base: string, refusal: TipRefusal, firstContext?: PrTestRunContext): Promise<boolean> {
+    for (const [index, suite] of suites.entries()) await this.runSuite(suite, feature, dir, tip, base, refusal, index === 0 ? firstContext : undefined);
     return suites.length > 0;
   }
 
+  private prTestContexts(feature: Feature, dir: string, suites: readonly TestSuite[], shared: readonly string[] = sharedFoldersOf(readSettings(this.store), feature.repo)) {
+    return prTestRunContexts(this.store.folder, dir, shared, this.context.prTestsTimeoutMs ?? PR_TESTS_TIMEOUT_MS, this.context.hostCheckVariables ?? [], suites);
+  }
+
+  private acceptSuite(suite: ReviewSuite, feature: Feature, tip: string, base: string, result: CleanResult): void {
+    const file = acceptedPrTestFile(this.store.folder, feature.id, tip, base, suite.strategy, suite);
+    keepAcceptedPrTestResult(file, result);
+    this.acceptedTests.set(file, result);
+  }
+
   /** Runs one suite at the tip, compares it with the base where that run is not clean on its own, and refuses the call when a test regressed. */
-  private async runSuite(suite: ReviewSuite, feature: Feature, dir: string, tip: string, base: string, refusal: TipRefusal): Promise<void> {
+  private async runSuite(suite: ReviewSuite, feature: Feature, dir: string, tip: string, base: string, refusal: TipRefusal, checkedContext?: PrTestRunContext): Promise<void> {
     const setting = suite.strategy === LOWEST_REVIEW ? "pr_tests" : `pr_tests.${suite.strategy}`;
     // A part's own failure is named by its key; the setting's own command needs no word, as every review runs it.
     const which = suite.strategy === LOWEST_REVIEW ? "" : ` (${setting}, which a ${suite.strategy} review adds)`;
     const shared = sharedFoldersOf(readSettings(this.store), feature.repo);
     const limitMs = this.context.prTestsTimeoutMs ?? PR_TESTS_TIMEOUT_MS;
+    const context = checkedContext ?? this.prTestContexts(feature, dir, [suite], shared)[0]!;
+    if (context.reuse && checkedContext === undefined) {
+      const clean = keptCleanResult(suite, tip, base, this.store.folder, pathsAt(dir, tip), context.scope);
+      if (clean !== null) {
+        this.acceptSuite(suite, feature, tip, base, clean);
+        return;
+      }
+    }
+    const inputsChanged = () => context.reuse && this.prTestContexts(feature, dir, [suite])[0]!.scope !== context.scope;
+    const changed = "the test environment or shared dependencies changed during the run";
     const runAt = async (commit: string, named: TestSuite): Promise<SuiteRun> => {
       const worktree = path.join(this.context.projectDir, PROJECT_DIR_NAME, WORKTREES_DIR, `pr-tests-${shortTaskId(newId())}`);
       const added = addDetachedWorktree(dir, worktree, commit, shared);
@@ -466,14 +506,20 @@ export class FeatureReviewService {
           throw error;
         });
         const missing = stillMissing(added, setting);
-        const result = missing === null ? ran : { problem: "problem" in ran ? `${missing}. Also, ${ran.problem}` : missing };
+        const result = missing !== null
+          ? { problem: "problem" in ran ? `${missing}. Also, ${ran.problem}` : missing }
+          : inputsChanged() ? { problem: changed } : ran;
         ended("problem" in result ? result.problem : null);
         return result;
       } finally {
         removeDetachedWorktree(dir, worktree, shared);
       }
     };
-    const compared = await comparePrTests(suite, tip, base, this.store.folder, runAt, pathsAt(dir, tip), limitMs, () => commitsBefore(dir, tip, base), pathsAt(dir, base));
+    const evidence: { clean?: CleanResult } = {};
+    const compared = await comparePrTests(suite, tip, base, this.store.folder, runAt, pathsAt(dir, tip), limitMs, () => commitsBefore(dir, tip, base), pathsAt(dir, base), context, (clean) => { evidence.clean = clean; });
+    if (!("problem" in compared) && inputsChanged()) {
+      throw new HandlerError("refused", `${refusal.notDone}: ${changed}. Run the review tests again.`);
+    }
     if ("problem" in compared) {
       throw new HandlerError(
         "refused",
@@ -494,6 +540,10 @@ export class FeatureReviewService {
         `${refusal.notDone}: ${count} test${count === 1 ? " is" : "s are"} missing from the tip ${tip}'s report though ${count === 1 ? "it" : "they"} passed on the base ${feature.baseBranch} at ${base} and the file still exists on the tip (a test file that crashes on load drops its tests from the report)${which}: ${regressionsText(compared.missing)}. ${TRY_FLAKY} The planner fixes them in a task on ${feature.name}; the user can unset ${setting} to get past this gate.`,
       );
     }
+    if (evidence.clean === undefined) {
+      throw new HandlerError("refused", `${refusal.notDone}: the tests of ${feature.name}${which} have no clean result at ${tip}. Run the review tests again.`);
+    }
+    this.acceptSuite(suite, feature, tip, base, evidence.clean);
   }
 
   private requireFeature(name: string): Feature {

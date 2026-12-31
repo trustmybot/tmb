@@ -59,7 +59,7 @@ test("a new milestone asks for the repo, then shows in the Open tab with its due
     [
       { click: "New milestone" },
       { wait: "Choose the repo to save this milestone in." },
-      { type: "Title", text: " v1 " },
+      { type: "Title (required)", text: " v1 " },
       { type: "Due date (optional)", text: "2099-01-18" },
       { type: "Description (optional)", text: "The first" },
       { menu: "Repo", pick: "api" },
@@ -78,17 +78,17 @@ test("a new milestone asks for the repo, then shows in the Open tab with its due
 });
 
 test("with a repo chosen in the header the form asks for none, and a refusal stands beside the kept fields", async () => {
-  const views = await page([{ click: "New milestone" }, { wait: "Create milestone" }, { type: "Title", text: "late" }, { click: "Create milestone" }, { wait: "already" }], "#/milestones?repo=shop");
+  const views = await page([{ click: "New milestone" }, { wait: "Create milestone" }, { type: "Title (required)", text: "late" }, { click: "Create milestone" }, { wait: "already" }], "#/milestones?repo=shop");
   expect(Object.keys(views[1]!.menus)).not.toContain("Repo");
   const { alerts, values } = views.at(-1)!;
   expect(alerts).toHaveLength(1);
-  expect(values["Title"]).toBe("late");
+  expect(values["Title (required)"]).toBe("late");
   expect((await read<Milestone[]>("milestones?repo=shop")).filter((m) => m.title === "late")).toHaveLength(1);
 });
 
 test("a new milestone cannot be saved before the list of repos is read, and then lands in the repo chosen in the header", async () => {
   const views = await page(
-    [{ holdReads: "graph/repos" }, { click: "New milestone" }, { releaseReads: true }, { type: "Title", text: "waited" }, { click: "Create milestone" }, { wait: "The milestone waited was created." }],
+    [{ holdReads: "graph/repos" }, { click: "New milestone" }, { releaseReads: true }, { type: "Title (required)", text: "waited" }, { click: "Create milestone" }, { wait: "The milestone waited was created." }],
     "#/milestones?repo=shop",
   );
   expect(views[1]!.text).toContain("Loading…");
@@ -115,7 +115,7 @@ test("a milestone whose day has gone by says Past due", async () => {
 
 test("an edit changes the title, the description and the due date, and a second one clears the date", async () => {
   const id = ids["edited"]!;
-  await page([{ click: "Edit edited" }, { type: "Title", text: "renamed" }, { type: "Due date (optional)", text: "2099-02-03" }, { type: "Description (optional)", text: "New words" }, { click: "Save changes" }, { wait: "Due 3 Feb 2099" }]);
+  await page([{ click: "Edit edited" }, { type: "Title (required)", text: "renamed" }, { type: "Due date (optional)", text: "2099-02-03" }, { type: "Description (optional)", text: "New words" }, { click: "Save changes" }, { wait: "Due 3 Feb 2099" }]);
   expect(await held(id)).toMatchObject({ title: "renamed", due_on: "2099-02-03", description: "New words", state: "open" });
   await page([{ click: "Edit renamed" }, { type: "Due date (optional)", text: "" }, { click: "Save changes" }, { wait: "renamedshopNo due date" }]);
   expect(await held(id)).toMatchObject({ title: "renamed", due_on: null, description: "New words" });
@@ -148,7 +148,7 @@ test("an edit of a milestone changed elsewhere is not saved, shows the newer ver
     { click: "Save changes" },
     { wait: "theirsshop" },
   ]);
-  expect(views[4]!.values).toMatchObject({ Title: "theirs", "Description (optional)": "Mine" });
+  expect(views[4]!.values).toMatchObject({ "Title (required)": "theirs", "Description (optional)": "Mine" });
   expect(await held(id)).toMatchObject({ title: "theirs", description: "Mine" });
 });
 

@@ -18,7 +18,7 @@ export function AppHeader({ home, help, filter, live = <LiveControl /> }: { home
       <p data-slogan="" className="hidden flex-1 text-center text-[0.8125rem] whitespace-nowrap text-fg-muted xl:block">
         {SLOGAN}
       </p>
-      <div className="ml-auto flex flex-wrap items-center gap-x-3.5 gap-y-2">
+      <div className="ml-auto flex min-w-0 items-center gap-x-2 sm:flex-wrap sm:gap-x-3.5 sm:gap-y-2">
         {help}
         <ThemeMenu />
         {filter}

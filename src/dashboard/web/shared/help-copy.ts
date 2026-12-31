@@ -76,7 +76,7 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
     { target: 'record-as', title: 'Note or decision', text: 'Pick [Decision] for something the work must follow, or [Note] for anything else. The planner reads both the next time it looks at this issue.' },
     { target: 'earlier-decision', title: 'Earlier decisions', text: 'An [Earlier decision] still counts unless a later one says it replaces it.' },
     { target: 'section-Tasks', title: 'What was done', text: `A line under [Tasks] says what a task took and which pull request it is in; open it to see its [${TRAJECTORY_PAGE_NAME.runs}]. The total beside the heading counts a review of several tasks once.` },
-    { target: 'changed-on-remote', title: 'Changed on GitHub', text: 'A name in this column with this link is changed on GitHub, where the issue comes from. Press the link to change it there.' },
+    { target: 'changed-on-remote', title: 'Changed on GitHub', text: 'This icon after a name means that it is changed on GitHub, where the issue comes from. Press the icon to change it there.' },
   ],
   pulls: [
     { target: 'filter-linked_to', title: 'What it belongs to', text: '[Linked to] tells apart the pull requests of a task, those of an issue, and those not read yet. [Nothing] finds the ones tied to no work in this record.' },
@@ -134,9 +134,9 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
       text: `You can compare up to ${MAX_PERIODS} periods, and this line says which ones the charts show. In the calendar, press a day outside a marked range to start another; each one is measured against Period 1.`,
     },
     {
-      target: 'menu-Measure',
-      title: 'Tokens or money',
-      text: 'This menu switches the charts between [Tokens] and [Amount], the cost in money. The Model menu, in the same row, which says [All models], filters them by vendor, family, model, model ID or effort.',
+      target: 'menu-Model',
+      title: 'Models, tokens and money',
+      text: 'The Model menu, which says [All models], filters the charts by vendor, family, model, model ID or effort. On Cost, the Measure menu beside it switches the charts between [Tokens] and [Amount], the cost in money.',
     },
   ],
   code: [

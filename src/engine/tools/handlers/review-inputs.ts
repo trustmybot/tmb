@@ -6,6 +6,7 @@ import type { Finding as DocFinding } from "../../rules/index.ts";
 import { ASKED_REVIEWS, type AskedReview, type LocalMerge, PR_OPEN, type ReviewPick, type ReviewStrategy, type TaskDoc } from "./common.ts";
 import type { MarkResult } from "./marks.ts";
 import type { QuestionView, TaskAnswers } from "./questions.ts";
+import type { ReviewImpactEvidence } from "./graph-evidence.ts";
 import type { StartOn } from "./start-on.ts";
 import type { BuildsOn, CheckCommandResult } from "../../gates/index.ts";
 import { type InputSchema, NOT_BLANK } from "../input.ts";
@@ -41,7 +42,7 @@ export type ReviewSummary = {
 export type Waiver = { id: string; feature: string; commit: string; reason: string; by: Actor; at: string };
 
 /** One task's commits on the feature branch, the group a reviewer judges it in; `doc` is the design doc the task names, absent when it names none, and `questions` what its runs asked and were answered, absent when nothing was. */
-export type ReviewGroup = { task: string; title: string; kind: string | null; from: string; to: string; doc?: TaskDoc; questions?: TaskAnswers };
+export type ReviewGroup = { task: string; title: string; kind: string | null; from: string; to: string; doc?: TaskDoc; questions?: TaskAnswers; impactEvidence?: ReviewImpactEvidence };
 
 /**
  * The commits a review judges, from..to, as tmb fixes them from the record:

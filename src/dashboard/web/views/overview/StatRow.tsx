@@ -7,7 +7,7 @@ import { runningCount } from '../live/index.ts';
 const stats = (s: Summary, running: number): Stat[] => [
   { label: 'Open Issues', value: s.issues.open, href: pageHref('issues'), icon: IssueOpenedIcon, iconClass: 'text-(--fgColor-open)' },
   { label: 'Tasks in Progress', value: s.tasks_by_state.find((t) => t.state === 'in_progress')?.count ?? 0, href: pageHref('tasks', { state: 'in_progress' }), icon: TasklistIcon, iconClass: 'text-fg-muted' },
-  { label: 'Tasks not in a pull request yet', value: s.tasks_in_no_pull_request, href: pageHref('tasks', { delivery: 'none' }), icon: GitPullRequestIcon, iconClass: 'text-fg-muted' },
+  { label: 'Tasks Not in a Pull Request Yet', value: s.tasks_in_no_pull_request, href: pageHref('tasks', { delivery: 'none' }), icon: GitPullRequestIcon, iconClass: 'text-fg-muted' },
   { label: 'Agents Running', value: running, href: pageHref('runs'), icon: PlayIcon, iconClass: 'text-(--fgColor-attention)' },
 ];
 

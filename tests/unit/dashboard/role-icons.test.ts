@@ -1,6 +1,7 @@
 // The mark of whoever acted: tmb's logo mark, the user's user-hexagon, a planner's app or its own icon, the logo of a
 // subagent's model's maker, every other name's two letters; and the name in words wherever a mark is shown.
-import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement, type ComponentType, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -17,12 +18,17 @@ const PLANNER_ICON = "lucide-cpu";
 type Column = { key: string; cell: (r: Record<string, unknown>) => ReactElement };
 let Avatar: ComponentType<{ author: string; size?: (typeof SIZES)[number] }>;
 let RUN_COLUMNS: Column[];
+let setUserName: (name: string | null) => void;
+let roleMark: (role: string) => ReactElement | null;
 let authorCell: (r: Record<string, unknown>) => ReactElement;
 
 beforeAll(async () => {
   ({ Avatar } = await import(path.join(WEB, "shared", "Avatar.tsx")));
   ({ RUN_COLUMNS, authorCell } = await import(path.join(WEB, "shared", "columns.tsx")));
+  ({ setUserName } = await import(path.join(WEB, "shared", "index.ts")));
+  ({ roleMark } = await import(path.join(WEB, "views", "runs", "filterMarks.tsx")));
 });
+afterEach(() => setUserName(null));
 
 /** Every vendor in the engine's table of model names: the type check fails when the table gains or loses one. */
 const VENDORS: Record<ModelVendor, true> = {
@@ -46,21 +52,46 @@ describe("the planner's tile", () => {
 });
 
 describe("the tiles of tmb and the user", () => {
-  test("tmb shows the header's logo mark, one for day and one for night, and no letters", async () => {
-    const { AppHeader } = await import(path.join(WEB, "ui", "AppHeader.tsx"));
-    const sources = (html: string) => [...html.matchAll(/<img src="([^"]+)"/g)].map((m) => m[1]);
-    const header = sources(renderToStaticMarkup(createElement(AppHeader, { home: "#/" })));
-    expect(header).toHaveLength(2);
-    for (const size of SIZES) {
+  test("tmb shows the logo's blades alone, one image for day and one for night, sized to the tile, and no letters", () => {
+    const drawing = (file: string) => readFileSync(file, "utf8");
+    const paths = (svg: string) => svg.match(/<path [^>]+>/g);
+    for (const [size, px] of [["small", 12], ["medium", 20]] as const) {
       const html = tile("tmb", size);
-      expect(sources(html)).toEqual(header);
-      expect(html).toContain("dark:hidden");
-      expect(html).toContain("hidden dark:block");
+      const images = html.match(/<img [^>]+>/g)!;
+      expect(images).toHaveLength(2);
+      for (const [image, theme, shown] of [[images[0]!, "light", "dark:hidden"], [images[1]!, "dark", "hidden dark:block"]] as const) {
+        expect(image).toContain(`width="${px}" height="${px}"`);
+        expect(image).toContain(shown);
+        const blades = drawing(/src="([^"]+)"/.exec(image)![1]!);
+        expect(paths(blades)).toHaveLength(6);
+        expect(paths(blades)).toEqual(paths(drawing(path.join(WEB, "assets", `trustmybot-mark-${theme}.svg`))));
+        expect(blades).not.toContain("<rect");
+      }
+      expect(html).not.toContain("size-full");
       expect(textOf(html).trim()).toBe("");
     }
   });
 
-  test("the user shows the user-hexagon in the text colour, sized to the tile, and no letters", () => {
+  test("with a name in git the user is that name and its first two letters, with no icon, on a row and in the Role filter", () => {
+    setUserName("Zed Shaw");
+    for (const size of SIZES) {
+      expect(textOf(tile("human", size))).toBe("ZE");
+      expect(tile("human", size)).not.toContain("<svg");
+    }
+    expect(renderToStaticMarkup(roleMark("human")!)).toBe(tile("human", "small"));
+    expect(textOf(renderToStaticMarkup(authorCell({ author: "human" })))).toBe("ZEZed Shaw");
+    expect(textOf(renderToStaticMarkup(authorCell({ author: "octocat" })))).toBe("OCoctocat");
+  });
+
+  test("a user named as a role or as tmb is still by their letters", () => {
+    for (const [name, letters] of [["tmb", "TM"], ["planner", "PL"]] as const) {
+      setUserName(name);
+      expect(textOf(tile("human", "small"))).toBe(letters);
+      expect(tile("human", "small")).not.toMatch(/<svg|<img/);
+    }
+  });
+
+  test("with no name in git the user shows the user-hexagon in the text colour, sized to the tile, and no letters", () => {
     for (const [size, px] of [["small", 12], ["medium", 20]] as const) {
       const html = tile("human", size);
       expect(html).toContain('d="M12 13a3 3 0 1 0 0 -6a3 3 0 0 0 0 6"');

@@ -113,7 +113,7 @@ export const STATUS: Readonly<Record<string, StatusLook>> = {
   close_missed: look('warn', IssueTrackedByIcon, 'close missed'),
   text_edited: look('warn', PencilIcon, 'text edited'),
   ticks_unconfirmed: look('warn', UnverifiedIcon, 'ticks unconfirmed'),
-  decision_waits: look('warn', PersonIcon, 'decision waits for the user'),
+  decision_waits: look('warn', PersonIcon, 'decision waits for you'),
 
   closed: look('neutral', IssueClosedIcon, 'closed'),
   pr_closed: look('neutral', GitPullRequestClosedIcon, 'closed'),

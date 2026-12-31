@@ -16,6 +16,7 @@ import { textOf } from "./html-text.ts";
 setDefaultTimeout(30_000);
 
 const { IssuePage } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "issues", "IssuePage.tsx"));
+const { setUserName } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "shared", "index.ts"));
 const { firstLine } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "ui", "index.ts"));
 
 const SYNCER: Actor = { kind: "tmb", source: "syncer" };
@@ -33,6 +34,7 @@ beforeEach(() => {
   queries = new RecordQueries(db);
 });
 afterEach(() => {
+  setUserName(null);
   db.close();
   record.close();
 });
@@ -51,7 +53,7 @@ function page(id: string, fields: Record<string, unknown> = {}): string {
 const shown = (html: string) => textOf(html, "|").replaceAll("&#x27;", "'").replaceAll("\u00a0", " ").replaceAll(/\|+/g, "|");
 const container = (markup: string, title: string) => new RegExp(`<section data-container="${title}".*?</section>`, "s").exec(markup)?.[0] ?? "";
 const sidebarOf = (markup: string, title: string) => new RegExp(`<section data-sidebar-section="${title}".*?</section>`, "s").exec(markup)?.[0] ?? "";
-const totalOf = (section: string) => textOf(/<span data-total="true"[^>]*>(.*?)<\/span><\/div>/s.exec(section)![1]!).replaceAll("\u00a0", " ").trim();
+const totalOf = (section: string) => textOf(/<span data-total="true"[^>]*>(.*?)<\/span>(?:<\/div>|<div class="ml-auto)/s.exec(section)![1]!).replaceAll("\u00a0", " ").trim();
 const pullRequest = (number: number, fields: Record<string, unknown>) =>
   record.store.mirror.createMirrored(SYNCER, "pull_request", { url: `https://${REMOTE}/pull/${number}`, repo_id: record.store.registerRepo(HUMAN, null), state: "open", remote: REMOTE, remote_id: `P${number}`, link_source: "tmb", ...fields });
 const task = (issueId: string, title: string, state = "in_progress", spec?: string) => record.store.appendTask(PLANNER, { issueId, title, state, spec });
@@ -82,6 +84,22 @@ describe("an issue's comments", () => {
     expect(container(markup, "Comments").indexOf("<form")).toBeGreaterThan(container(markup, "Comments").lastIndexOf("data-comment"));
   });
 
+  test("the user's entries are by git's name for them, with its letters, and by User and the icon when it has none", () => {
+    const id = mirrored({});
+    record.store.appendComment(HUMAN, { issueId: id, kind: "note", body: "Tested on a phone." });
+    const chipOf = (entry: string) => /<span aria-hidden="true" class="tmb-tinted[^>]*>(.*?)<\/span>/s.exec(entry)![1]!;
+    const unnamed = entriesOf(page(id))[1]!;
+    expect(factsOf(unnamed)).toEqual(["Note", "User"]);
+    expect(chipOf(unnamed)).toContain("<svg");
+    setUserName("Ann Lee");
+    const markup = page(id);
+    const named = entriesOf(markup)[1]!;
+    expect(factsOf(named)).toEqual(["Note", "Ann Lee"]);
+    expect(chipOf(named)).toBe("AN");
+    expect(shown(sidebarOf(markup, "Participants"))).toContain("|Ann Lee|");
+    expect(shown(markup)).not.toContain("|User|");
+  });
+
   test("a short note is all on its line, with nothing to open, unless its line leaves out marks", () => {
     const id = mirrored({});
     record.store.appendComment(HUMAN, { issueId: id, kind: "note", body: "Tested on a phone." });
@@ -92,6 +110,18 @@ describe("an issue's comments", () => {
     expect(marked).toContain('href="https://example.com"');
     expect(lineOf(description!)).toBe("No description provided.");
     expect(description).not.toContain("<details");
+  });
+
+  test("the author filter stands in the head of the comments, before the button that opens them all, and not over the entries", () => {
+    const id = mirrored({});
+    for (const body of ["One line.\n\nMore of it.", "Another.\n\nMore of it."]) record.store.appendComment(HUMAN, { issueId: id, kind: "note", body });
+    const comments = page(id).split('data-container="Comments"')[1]!;
+    const head = comments.slice(0, comments.indexOf("<ol"));
+    const [title, filter] = ["section-Comments", 'data-filter-menu="author"'].map((part) => head.indexOf(part));
+    expect(title).toBeGreaterThan(-1);
+    expect(filter).toBeGreaterThan(title!);
+    expect(head.match(/<div class="[^"]*border-b/g)).toHaveLength(1);
+    expect(comments.slice(comments.indexOf("<ol"))).not.toContain('data-filter-menu="author"');
   });
 
   test("each entry's time is a link that names it", () => {
@@ -148,13 +178,15 @@ test("the discussion author filter keeps issue context, clears, and follows navi
       })));
     });
     const lines = () => [...host.querySelectorAll("[data-comment] [data-first-line]")].map((entry) => entry.textContent);
+    let offered: string[] = [];
     const pick = async (name: string) => {
       const menu = host.querySelector('[data-container="Comments"] [data-filter-menu="author"]');
       expect(menu).not.toBeNull();
       await act(async () => menu!.querySelector("button")!.click());
-      const option = [...menu!.querySelectorAll('[role="menuitemradio"]')].find((button) => button.querySelector("span.truncate")?.textContent === name);
-      expect(option).toBeDefined();
-      await act(async () => option!.click());
+      offered = [...menu!.querySelectorAll('[role="option"]')].map((option) => option.querySelector(".truncate")!.textContent!);
+      expect(offered).toContain(name);
+      await act(async () => [...menu!.querySelectorAll('[role="option"]')][offered.indexOf(name)]!.click());
+      await act(async () => menu!.querySelector("button")!.click());
     };
 
     await draw(id);
@@ -173,6 +205,15 @@ test("the discussion author filter keeps issue context, clears, and follows navi
     expect(lines()).toEqual(["The issue description", "An unattributed comment"]);
     await pick("Any author");
     expect(lines()).toEqual(all);
+
+    setUserName("Human");
+    await draw(id);
+    await pick("Human");
+    expect(lines()).toEqual(["The issue description", "The human note", "The mirrored comment"]);
+    expect(offered).not.toContain("@human");
+    setUserName(null);
+    await draw(id);
+    await pick("Any author");
 
     await pick("User");
     await act(async () => {
@@ -237,6 +278,25 @@ describe("who acted on an issue", () => {
     expect(container(markup, "Comments").match(/<ol>.*?<\/ol>/s)?.[0]?.split("data-app-logo")).toHaveLength(2);
   });
 
+  /** An issue mirrored from `login`, with a note of the user's and a mirrored comment of `login`'s. */
+  function writtenBy(login: string): string {
+    const id = mirrored({});
+    comment(HUMAN, id);
+    record.store.mirror.createMirrored({ kind: "tmb", source: "syncer", remote: login }, "comment", { issue_id: id, kind: "comment", body: "Seen.", remote: REMOTE, remote_id: "C1", remote_author: login });
+    return id;
+  }
+
+  test("the user is one participant when git's name for them is their login in another case, and two when it is not", () => {
+    const id = writtenBy("ann-lee");
+    const people = () => [...sidebarOf(page(id), "Participants").matchAll(/<li .*?<\/li>/gs)].map(([line]) => shown(line).split("|").at(-2));
+    setUserName("Ann-Lee");
+    expect(people()).toEqual(["tmb", "Ann-Lee"]);
+    setUserName("Ann Lee");
+    expect(people()).toEqual(["tmb", "Ann Lee", "ann-lee"]);
+    setUserName(null);
+    expect(people()).toEqual(["tmb", "User", "ann-lee"]);
+  });
+
   test("a session the record does not hold is none", () => {
     const id = record.store.createIssue(PLANNER, { title: "The goal", body: "" });
     comment(planner("Dashboard"), id);
@@ -274,9 +334,9 @@ test("an issue's sidebar names each planner behind its tasks, with its app and t
     record.store.appendTask({ kind: "agent", role: "planner", host, session }, { issueId: id, title: name });
   }
   const section = sidebarOf(page(id), "Planner");
-  expect(shown(section)).toBe("|Planner|Dashboard|Claude Code|claude-own-id|Checkout|Codex|codex-own-id|");
+  expect(shown(section)).toBe("|Planner|Dashboard|Claude Code|claude-|Checkout|Codex|codex-o|");
   for (const own of ["codex-own-id", "claude-own-id"]) {
-    expect(section).toMatch(new RegExp(`<code class="[^"]*font-mono[^"]*">${own}</code>`));
+    expect(section).toMatch(new RegExp(`title="${own}"[^>]*><code class="[^"]*font-mono[^"]*">${own.slice(0, 7)}</code>`));
     expect(section).toContain(`aria-label="Copy session id ${own}"`);
   }
   const { planners: _none, ...unread } = queries.issueDetail(id)!.issue as Record<string, unknown>;

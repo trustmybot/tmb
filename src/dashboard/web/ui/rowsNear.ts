@@ -66,7 +66,9 @@ export function useRowWatch(list: RefObject<Element | null>, look: () => void, d
     const again = () => flushSync(() => onLook());
     let last = { y: window.scrollY, at: 0 };
     let resting: ReturnType<typeof setTimeout> | undefined;
-    const scrolled = () => {
+    const scrolled = (e: Event) => {
+      // A box inside the page, such as a card in full screen, moves the rows too where it holds them.
+      if (e.target instanceof Node && !e.target.contains(list.current)) return;
       const now = { y: window.scrollY, at: performance.now() };
       const passes = isPassing(last, now, window.innerHeight);
       last = now;
@@ -74,7 +76,7 @@ export function useRowWatch(list: RefObject<Element | null>, look: () => void, d
       if (passes) resting = setTimeout(again, REST_MS);
       else again();
     };
-    window.addEventListener('scroll', scrolled, heard);
+    window.addEventListener('scroll', scrolled, { ...heard, capture: true });
     window.addEventListener('resize', again, heard);
     list.current!.addEventListener('focusin', () => onLook(), heard);
     window.addEventListener('beforeprint', () => onPrint(true), heard);

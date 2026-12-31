@@ -150,7 +150,7 @@ export function ListRows({ pinned, listed, header, rowOf, selection = null, empt
         {isSideParted ? (
           <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1">
             {content}
-            <div data-row-side="" className="contents items-center justify-end gap-1 text-xs *:first:col-start-1 *:first:row-start-2 *:last:col-start-2 *:last:row-start-1 @min-[48rem]:flex">
+            <div data-row-side="" className="contents items-center justify-end gap-1 text-xs *:first:col-start-1 *:first:row-start-2 *:last:col-start-2 *:last:row-start-1 @min-[48rem]:flex @min-[48rem]:items-start @min-[48rem]:gap-x-3">
               {side}
             </div>
           </div>

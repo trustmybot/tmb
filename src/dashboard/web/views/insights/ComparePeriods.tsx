@@ -70,7 +70,7 @@ export function ValueCell({ measure, place, minSample, tip }: { measure: Compare
 const measureOf = (row: Record<string, unknown>) => row.measureRow as ComparedMeasure;
 
 /** Each period's text wraps from three periods on, so that six fit the card at a common desktop width. */
-const periodCell = (periods: number) => `flex flex-col gap-1 ${periods > 3 ? 'w-40 whitespace-normal' : periods === 3 ? 'w-72 whitespace-normal' : ''}`;
+const periodCell = (periods: number) => `ml-auto flex flex-col gap-1 ${periods > 3 ? 'w-40 whitespace-normal' : periods === 3 ? 'w-72 whitespace-normal' : ''}`;
 
 /** Two periods have their change in a column of its own, which sorts; more have each change under its period's value, so that the table keeps to its card. */
 export const columnsOf = (read: InsightCompare): Column[] => [
@@ -90,6 +90,7 @@ export const columnsOf = (read: InsightCompare): Column[] => [
     header: periodLabel(place),
     title: periodTitle(place),
     colour: periodColour(place),
+    align: 'end',
     cell: (r) => (
       <span className={periodCell(read.periods.length)}>
         <ValueCell measure={measureOf(r)} place={place} minSample={read.minSample} tip={valueTip(read, measureOf(r), place)} />

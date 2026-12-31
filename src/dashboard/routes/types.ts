@@ -3,7 +3,7 @@
 import { type Actor, FROM_REMOTE, listsInForce, readSettings, type Store, typesOf, unsetSetting, workingRepos, writeSetting } from "../../engine/index.ts";
 import type { ProjectTypes } from "../answers/index.ts";
 import { HttpError, type Json } from "../http/index.ts";
-import type { RecordQueries } from "../record/index.ts";
+import { isSameType, type RecordQueries } from "../record/index.ts";
 import { inEnginesWords } from "./setting-refusal.ts";
 
 /**
@@ -11,17 +11,29 @@ import { inEnginesWords } from "./setting-refusal.ts";
  * read only there), written for it or followed from its remote. `unset` when there is no list at all.
  */
 export function typesInForce(store: Store, queries: RecordQueries, repo?: string): ProjectTypes {
+  const inForce = inEnginesWords(() => {
+    const settings = readSettings(store);
+    if (repo !== undefined && (settings.repos?.[repo]?.types !== undefined || settings.types === FROM_REMOTE)) return { ...listOf(store, repo), of_repo: repo };
+    const own_repos = workingRepos(settings.repos ?? {}).filter((name) => settings.repos![name]!.types !== undefined);
+    return { ...listOf(store, null), own_repos };
+  });
   return {
-    ...inEnginesWords(() => {
-      const settings = readSettings(store);
-      if (repo !== undefined && (settings.repos?.[repo]?.types !== undefined || settings.types === FROM_REMOTE)) return { ...listOf(store, repo), of_repo: repo };
-      const own_repos = workingRepos(settings.repos ?? {}).filter((name) => settings.repos![name]!.types !== undefined);
-      return { ...listOf(store, null), own_repos };
-    }),
-    open_issues: queries.openIssuesByType(),
-    issues: queries.issuesByType(repo),
+    ...inForce,
+    open_issues: spelledAsListed(queries.openIssuesByType(), inForce.list),
+    issues: spelledAsListed(queries.issuesByType(repo), inForce.list),
     in_use: queries.issueChoices().types,
   };
+}
+
+/** The counts by type under the list's own spelling, which the page looks them up by; a type not in the list keeps its name. */
+function spelledAsListed<T>(counts: Record<string, T>, list: ProjectTypes["list"]): Record<string, T> {
+  const listed = Object.keys(list);
+  return Object.fromEntries(
+    Object.entries(counts).flatMap(([type, count]) => {
+      const names = listed.filter((name) => isSameType(name, type));
+      return (names.length === 0 ? [type] : names).map((name) => [name, count]);
+    }),
+  );
 }
 
 function listOf(store: Store, repo: string | null): Pick<ProjectTypes, "list" | "unset" | "remote"> {

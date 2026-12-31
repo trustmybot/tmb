@@ -3,19 +3,23 @@ import { useIssueCreate, type IssueOptions } from '../../api/index.ts';
 import { FIELD, hrefFor, repoRead, showsRepoMenu, Subhead, useAccountRead, useRepoFilter } from '../../shared/index.ts';
 import { Button, type Choice, ChoiceMenu, Flash } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
-import { CAPTION, FormFields } from './FormFields.tsx';
+import { CAPTION, FormFields, Required } from './FormFields.tsx';
 import { capitalized, PRIORITIES } from './issueWords.ts';
 import { type Answers, createRequest, type Draft, saveBlocker, triageNotice } from './draft.ts';
+import { milestoneChoices } from './repoChoices.ts';
 import { WriteError } from './WriteError.tsx';
 
 /** The menu entry that asks for a value the project does not have yet. */
 const NEW = '~new';
 const PRIORITY_SEGMENTS = [{ value: '', label: 'None' }, ...PRIORITIES.map((value) => ({ value: value as string, label: capitalized(value) }))];
 
-export function Labelled({ caption, children }: { caption: string; children: ReactNode }) {
+export function Labelled({ caption, required = false, children }: { caption: string; required?: boolean; children: ReactNode }) {
   return (
     <div className="min-w-0 space-y-1">
-      <span className={CAPTION}>{caption}</span>
+      <span className={CAPTION}>
+        {caption}
+        {required && <Required />}
+      </span>
       {children}
     </div>
   );
@@ -49,8 +53,6 @@ function PickOrName({ caption, none, options, value, onChange, children }: { cap
     </Labelled>
   );
 }
-
-export const milestoneName = (m: IssueOptions['milestones'][number]) => (m.state === 'open' ? m.title : `${m.title} (${m.state === 'gone' ? 'gone from the remote' : m.state})`);
 
 /** What saving does with a milestone title typed in: the engine makes a milestone its repo does not have. */
 function MilestoneNote({ milestone, options }: { milestone: Named; options: IssueOptions }) {
@@ -121,7 +123,7 @@ export function NewIssue({ onCancel }: { onCancel: () => void }) {
       <Subhead>New issue</Subhead>
       <div className="grid gap-4 md:grid-cols-2">
         {severalRepos && (
-          <Labelled caption="Repo (required)">
+          <Labelled caption="Repo" required>
             <ChoiceMenu label="Repo" none="No repo chosen" options={filter.repos.map((name) => ({ value: name, name }))} chosen={repo === null ? [] : [repo]} onChange={([next]) => chooseRepo(next ?? null)} />
           </Labelled>
         )}
@@ -138,7 +140,10 @@ export function NewIssue({ onCancel }: { onCancel: () => void }) {
         )}
       </div>
       <label className="block space-y-1">
-        <span className={CAPTION}>Title</span>
+        <span className={CAPTION}>
+          Title
+          <Required />
+        </span>
         <input className={FIELD} autoFocus value={draft.title} onChange={(e) => setTypedTitle(e.target.value)} />
       </label>
       {options && (form === null ? (
@@ -180,7 +185,7 @@ export function NewIssue({ onCancel }: { onCancel: () => void }) {
                 onChange={setLabels}
               />
             </Labelled>
-            <PickOrName caption="Milestone" none="No milestone" options={options.milestones.map((m) => ({ value: m.title, name: milestoneName(m) }))} value={milestone} onChange={setMilestone}>
+            <PickOrName caption="Milestone" none="No milestone" options={milestoneChoices(options.milestones)} value={milestone} onChange={setMilestone}>
               <MilestoneNote milestone={milestone} options={options} />
             </PickOrName>
           </div>

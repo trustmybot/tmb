@@ -1,17 +1,12 @@
 // One filter by a wheel picker, or two a reader narrows together, behind one icon button of a list's head, which says
-// what is chosen in words. It opens a popover with a wheel picker per filter, which loops past both ends. Two are dependent
-// filters: turning one leaves the other only the values that occur with it, at once. While the popover is open the
-// choice is held in it: a click outside, Enter, its own button or the focus leaving it applies the choice in one
-// change, and Escape drops it. The popover stands under the button's left edge, or under its right edge when the window
-// has no room for that; it is placed as it opens and as the window is resized.
-import { CheckIcon } from '@primer/octicons-react';
-import { type CSSProperties, useRef, useState, type KeyboardEvent } from 'react';
+// what is chosen in words. Two are dependent filters: turning one leaves the other only the values that occur with it, at
+// once. The popover holds the choice while it is open and applies it in one change.
+import { useState } from 'react';
 import type { Row } from '../../api/index.ts';
-import { loopRows, useLeaving, useOpened, WheelPicker, WheelPickerWindow } from '../../ui/index.ts';
+import { BETWEEN_WORDS, type Wheel, WheelsMenu } from '../../ui/index.ts';
 import { ANY_VALUE, anyName, type ChoiceChange, type FilterChoice, type FilterField, type FieldIcon, type ListField, occurringOptions, sameValues, type SharedMark, type WheelFields } from './facets.ts';
 import { chosenLook, filterName, Mark, markOf } from './FilterMenu.tsx';
 import { IconTrigger } from './IconMenu.tsx';
-import { usePopoverLeft } from './useMenu.ts';
 
 export interface FilterPairMenuProps extends SharedMark {
   fields: WheelFields;
@@ -34,53 +29,30 @@ const chosenName = (field: FilterField, chosen: readonly string[]) => chosenLook
 
 export const wheelsName = ([first, second]: WheelFields) => (second ? `${first.label} and ${second.label.toLowerCase()}` : first.label);
 
-export function FilterPairMenu({ fields, rows, narrowing, choice, onApply, icon, markBoth, startsOpen = false, onOpen }: FilterPairMenuProps) {
-  const [open, setOpen] = useState(startsOpen);
+export function FilterPairMenu({ fields, rows, narrowing, choice, onApply, icon, markBoth, startsOpen, onOpen }: FilterPairMenuProps) {
   const [draft, setDraft] = useState<Draft>({});
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
   const [first, second] = fields;
   const drafted: FilterChoice = { ...choice, ...Object.fromEntries(Object.entries(draft).map(([key, value]) => [key, value === null ? [] : [value]])) };
   const valuesOf = (field: FilterField, from: FilterChoice) => from[field.key] ?? [];
 
-  useOpened(open, onOpen);
-
-  const apply = () => {
+  const onClose = (outcome: 'kept' | 'dropped') => {
     const changes = fields.filter((field) => !sameValues(valuesOf(field, drafted), valuesOf(field, choice))).map((field): ChoiceChange => [field, valuesOf(field, drafted)]);
-    if (changes.length > 0) onApply(changes);
-  };
-  const left = usePopoverLeft(open, trigger, () => root.current?.querySelector<HTMLElement>('[role="dialog"]'));
-  const close = () => {
-    setOpen(false);
+    if (outcome === 'kept' && changes.length > 0) onApply(changes);
     setDraft({});
   };
-  const keep = () => {
-    apply();
-    close();
-  };
-  useLeaving(open, root, keep);
-  const onTriggerKey = (e: KeyboardEvent) => {
-    if (open && e.key === 'Escape') {
-      e.preventDefault();
-      close();
-    }
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-    e.preventDefault();
-    setOpen(true);
-  };
 
-  const wheelOf = (field: FilterField) => {
+  const unturned: FilterChoice = { ...choice, ...Object.fromEntries(fields.map(({ key }) => [key, []])) };
+  /** Of every name a wheel holds however the pair is turned, so that no turn changes its width. */
+  const longestNameOf = (field: FilterField) => Math.max(...[anyName(field), ...occurringOptions(rows, narrowing, unturned, field).map(({ name }) => name)].map((name) => name.length));
+
+  const wheelOf = (field: FilterField): Wheel => {
     const options = occurringOptions(rows, narrowing, drafted, field);
     const chosen = valuesOf(field, drafted);
     const at = chosen.length === 1 ? 1 + options.findIndex(({ value }) => value === chosen[0]) : 0;
     const markFor = (value: string | null) => field.mark && <Mark>{markOf(field, value)}</Mark>;
     const items = [{ key: ANY_VALUE, label: anyName(field), mark: markFor(null), after: false }, ...options.map(({ value, name }) => ({ key: value, label: name, title: name, mark: markFor(value), after: false }))];
-    return { field, items, at, onTurn: (to: number) => setDraft({ ...draft, [field.key]: to === 0 ? null : options[to - 1]!.value }) };
+    return { key: field.key, label: field.label, items, at, longestName: second && longestNameOf(field), onTurn: (to) => setDraft({ ...draft, [field.key]: to === 0 ? null : options[to - 1]!.value }) };
   };
-  const wheels = open ? fields.map(wheelOf) : [];
-  const rowsAtOpening = useRef<number | null>(null);
-  rowsAtOpening.current = open ? (rowsAtOpening.current ?? loopRows(wheels.map(({ items }) => items.length))) : null;
-  const rowsShown = rowsAtOpening.current ?? undefined;
 
   const dialogName = second ? `Filter by ${wheelsName(fields).toLowerCase()}` : filterName(first);
   const inForce = fields.flatMap((field) => {
@@ -93,43 +65,16 @@ export function FilterPairMenu({ fields, rows, narrowing, choice, onApply, icon,
   });
   const sharedMark = firstValue !== undefined && secondValue !== undefined ? markBoth?.(firstValue, secondValue) : undefined;
   const buttonName = [dialogName, inForce.map(({ said }) => said).join(', ')].filter(Boolean).join(second ? '. ' : ': ');
-  const draftedWords = fields.map((field) => `${field.label}: ${chosenName(field, valuesOf(field, drafted))}`).join(' · ');
-  const toggle = () => (open ? keep() : setOpen(true));
   return (
-    <div ref={root} className="tmb-filter-pair relative shrink-0" style={{ '--tmb-filter-pair-left': `${left}px` } as CSSProperties} {...(second ? { 'data-filter-pair': `${first.key}+${second.key}` } : { 'data-filter-menu': first.key })} data-tour={`filter-${first.key}`}>
-      <IconTrigger ref={trigger} icon={icon} name={buttonName} values={inForce} sharedMark={sharedMark && <Mark>{sharedMark}</Mark>} opens="dialog" open={open} tour={second && `filter-${second.key}`} onClick={toggle} onKeyDown={onTriggerKey} />
-      {open && (
-        <WheelPickerWindow
-          name={dialogName}
-          rows={rowsShown}
-          staysOnPress
-          onEnter={() => {
-            keep();
-            trigger.current?.focus();
-          }}
-          onClose={() => {
-            close();
-            trigger.current?.focus();
-          }}
-        >
-          {fields.map(({ key, label }) => (
-            <span key={key} aria-hidden="true" className="tmb-filter-pair-heading">
-              {label}
-            </span>
-          ))}
-          {wheels.map(({ field, ...wheel }) => (
-            <WheelPicker key={field.key} label={field.label} rows={rowsShown} takesFocus={field === first} {...wheel} />
-          ))}
-          <div className="tmb-filter-pair-foot">
-            <p role="status" data-filter-pair-chosen="" className="flex min-w-0 items-center gap-1.5">
-              <CheckIcon size={12} aria-hidden="true" className="shrink-0" />
-              <span className="min-w-0 truncate" title={draftedWords}>
-                {draftedWords}
-              </span>
-            </p>
-          </div>
-        </WheelPickerWindow>
-      )}
-    </div>
+    <WheelsMenu
+      name={dialogName}
+      wheels={() => fields.map(wheelOf)}
+      words={fields.map((field) => `${field.label}: ${chosenName(field, valuesOf(field, drafted))}`).join(BETWEEN_WORDS)}
+      startsOpen={startsOpen}
+      onOpen={onOpen}
+      onClose={onClose}
+      attributes={{ ...(second ? { 'data-filter-pair': `${first.key}+${second.key}` } : { 'data-filter-menu': first.key }), 'data-tour': `filter-${first.key}` }}
+      trigger={(control) => <IconTrigger {...control} icon={icon} name={buttonName} values={inForce} sharedMark={sharedMark && <Mark>{sharedMark}</Mark>} opens="dialog" tour={second && `filter-${second.key}`} />}
+    />
   );
 }

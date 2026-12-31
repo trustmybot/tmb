@@ -1,11 +1,11 @@
-// A menu on a list's header that chooses a change for the selected rows, in the look of the filters' menus: a check marks what every row holds, a dash what
-// only some hold. One value is taken as it is picked; of a list, values are added and removed, and taken together as the menu closes; Escape drops them.
-import { CheckIcon, DashIcon } from '@primer/octicons-react';
-import { type MouseEvent, type ReactNode, useEffect, useState } from 'react';
-import { MENU_ITEM } from '../../ui/index.ts';
+// A menu on a list's header that chooses a change for the selected rows, in the look of the filters' menus. One value among plain
+// names is chosen by a wheel picker, which starts on a row that says so where the rows hold different ones. In a list a check marks the value
+// every row holds, or a checkbox those of several, and a dash what only some hold. One value is taken as it is picked; of several, values are added and removed, and taken together as the menu closes; Escape drops them.
+import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { MenuMark, opensWheel, WheelMenu } from '../../ui/index.ts';
 import type { FieldIcon } from './facets.ts';
 import { Mark } from './FilterMenu.tsx';
-import { IconMenu } from './IconMenu.tsx';
+import { FILTER_MENU_WIDTH, IconMenu, IconTrigger } from './IconMenu.tsx';
 import { useMenu } from './useMenu.ts';
 
 /** How many of the selected rows hold a value. */
@@ -15,7 +15,7 @@ export interface ChangeChoice {
   value: string;
   name: string;
   mark?: ReactNode;
-  /** Shown on hover, such as a label's meaning. */
+  /** Said under the name, such as a label's meaning; empty for one of a described kind with nothing to say. */
   hint?: string;
   held: ChangeHeld;
   /** It can only be taken off, as one the rows still hold and nothing offers any more. */
@@ -54,7 +54,48 @@ function nextEdit({ held, onlyRemoved }: ChangeChoice, edit: 'add' | 'remove' | 
   return held === 'all' || onlyRemoved ? 'remove' : 'add';
 }
 
-export function ChangeMenu({ buttonKey, name, icon, choices, problem, disabled, startsOpen, onOpen, takes }: ChangeMenuProps) {
+const DIFFERENT = { value: '~different', name: 'Different values' };
+
+const READING = 'Reading the values…';
+
+export function ChangeMenu(props: ChangeMenuProps) {
+  const { takes, choices, startsOpen, onOpen } = props;
+  // Before they are read the choices tell no list from a wheel; a list then takes over an open wheel's popover.
+  const isWheelOpen = useRef(false);
+  if ('pick' in takes && opensWheel(choices ?? [])) {
+    const opened = () => {
+      isWheelOpen.current = true;
+      onOpen();
+    };
+    return <ChangeWheel {...props} pick={takes.pick} onOpen={opened} onClose={() => (isWheelOpen.current = false)} />;
+  }
+  const opened = () => {
+    isWheelOpen.current = false;
+    onOpen();
+  };
+  return <ChangeList {...props} startsOpen={startsOpen || isWheelOpen.current} onOpen={opened} />;
+}
+
+function ChangeWheel({ buttonKey, name, icon, choices, problem, disabled, startsOpen, onOpen, onClose, pick }: Omit<ChangeMenuProps, 'takes'> & { pick: (value: string) => void; onClose: () => void }) {
+  const isMarked = choices?.some(({ mark }) => mark);
+  const optionOf = ({ value, name: named, mark }: Pick<ChangeChoice, 'value' | 'name' | 'mark'>) => ({ value, name: named, mark: isMarked && <Mark>{mark}</Mark> });
+  return (
+    <WheelMenu
+      label={name}
+      options={choices?.map(optionOf)}
+      chosen={optionOf(choices?.find(({ held }) => held === 'all') ?? DIFFERENT)}
+      note={problem ?? READING}
+      onChoose={pick}
+      startsOpen={startsOpen}
+      onOpen={onOpen}
+      onClose={onClose}
+      attributes={{ 'data-header-button': buttonKey }}
+      trigger={(control) => <IconTrigger {...control} icon={icon} name={name} values={[]} opens="dialog" disabled={disabled} />}
+    />
+  );
+}
+
+function ChangeList({ buttonKey, name, icon, choices, problem, disabled, startsOpen, onOpen, takes }: ChangeMenuProps) {
   const [edits, setEdits] = useState<Edits>(new Map());
   const editedTo = (wanted: 'add' | 'remove') => [...edits].flatMap(([value, edit]) => (edit === wanted ? [value] : []));
   const closeList = (outcome: 'kept' | 'dropped') => {
@@ -87,18 +128,22 @@ export function ChangeMenu({ buttonKey, name, icon, choices, problem, disabled, 
   const isMarked = choices?.some(({ mark }) => mark !== undefined && mark !== null);
   return (
     <div ref={root} className="relative shrink-0" data-header-button={buttonKey}>
-      <IconMenu state={state} icon={icon} name={name} menuName={name} disabled={disabled}>
-        {!isRead && <p className="px-2.5 py-1.5 text-[0.8125rem] text-fg-muted">{problem ?? 'Reading the values…'}</p>}
-        {choices?.length === 0 && <p className="px-2.5 py-1.5 text-[0.8125rem] text-fg-muted">No values yet</p>}
+      <IconMenu state={state} icon={icon} name={name} menuName={name} disabled={disabled} widthCap={choices?.some(({ hint }) => hint) ? FILTER_MENU_WIDTH : undefined}>
+        {!isRead && <p className="tmb-menu-note">{problem ?? READING}</p>}
+        {choices?.length === 0 && <p className="tmb-menu-note">No values yet</p>}
         {choices?.map((choice) => {
           const held = heldAfter(choice);
-          const HeldIcon = held === 'some' ? DashIcon : CheckIcon;
           return (
             // A checkbox also where one value is picked, as a radio cannot say that only some rows hold it.
-            <button key={choice.value} type="button" role="menuitemcheckbox" data-hover-highlight-row="" aria-checked={CHECKED[held]} title={choice.hint} tabIndex={-1} className={`${MENU_ITEM} ${held === 'all' ? 'font-semibold' : ''}`} onClick={press(choice)}>
-              <HeldIcon size={14} aria-hidden="true" className={`shrink-0 ${held === 'none' ? 'invisible' : ''}`} />
+            <button key={choice.value} type="button" role="menuitemcheckbox" data-hover-highlight-row="" aria-checked={CHECKED[held]} tabIndex={-1} className={`tmb-menu-row whitespace-nowrap ${held === 'all' ? 'font-semibold' : ''}`} onClick={press(choice)}>
+              <MenuMark held={held} multi={'apply' in takes} />
               {isMarked && <Mark>{choice.mark}</Mark>}
-              <span className="min-w-0 flex-1 truncate">{choice.name}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate" title={choice.name}>
+                  {choice.name}
+                </span>
+                {choice.hint && <span className="tmb-menu-hint whitespace-normal">{choice.hint}</span>}
+              </span>
             </button>
           );
         })}

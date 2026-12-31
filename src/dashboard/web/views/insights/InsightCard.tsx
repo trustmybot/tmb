@@ -6,10 +6,11 @@ import { GraphIcon, SyncIcon, XIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
 import type { Intent } from '../../api/index.ts';
 import { type FilterChoice, queryHref } from '../../shared/index.ts';
-import { Blankslate, Box, BoxHeader, Button, ChartCard, Flash, HoverHighlight } from '../../ui/index.ts';
+import { Blankslate, Button, ChartCard, Flash, HoverHighlight } from '../../ui/index.ts';
 import { activeFilterCount, clearFilterChanges, filtersBeyondIntent, filterWords, intentOnly } from './filters.ts';
 import { type CardModel, noDataText } from './mappings.ts';
 import { type InsightScope, useFilterOptions } from './reads.ts';
+import { TooFewLine } from './TooFewLine.tsx';
 
 export interface InsightQuery<T> {
   data?: T;
@@ -22,22 +23,6 @@ const filtersInForce = (filters: FilterChoice, intents?: readonly Intent[]) => `
 /** The filters in force with each intent by its title, which only the filters' read holds. */
 function NamedFilters({ scope, applied }: { scope: InsightScope; applied: FilterChoice }) {
   return <>{filtersInForce(applied, useFilterOptions(scope).data?.intents)}</>;
-}
-
-function StateCard({ title, subtitle, state, controls, action, children }: { title: string; subtitle: string; state: string; controls?: ReactNode; action?: ReactNode; children: ReactNode }) {
-  return (
-    <Box hoverHighlight={false} className="min-w-0" data-chart-card="" data-card-state={state}>
-      <BoxHeader>
-        <h3 className="text-sm font-semibold text-fg">{title}</h3>
-        <p className="truncate text-xs text-fg-muted">{subtitle}</p>
-      </BoxHeader>
-      <div className="space-y-3 px-4 py-3">
-        {controls}
-        {children}
-        {action && <p className="text-xs text-fg-muted">{action}</p>}
-      </div>
-    </Box>
-  );
 }
 
 const Note = ({ basis, coverage, note, leftOut, ignored, action }: { basis?: string; coverage?: string; note?: string; leftOut?: string; ignored?: string; action?: ReactNode }) =>
@@ -53,6 +38,16 @@ const Note = ({ basis, coverage, note, leftOut, ignored, action }: { basis?: str
   ) : null;
 
 const CLEAR_FILTERS = 'tmb-control inline-flex h-(--tmb-ctl-h) items-center gap-2 px-3 text-[0.8125rem] text-fg hover:border-(--tmb-line-strong) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)';
+
+/** A read's failure, with a button that reads again. */
+export const ReadError = ({ q }: { q: Pick<InsightQuery<unknown>, 'error' | 'refetch'> }) => (
+  <>
+    <Flash variant="danger">{q.error?.message}</Flash>
+    <Button size="small" leadingVisual={SyncIcon} onClick={() => void q.refetch()}>
+      Retry
+    </Button>
+  </>
+);
 
 export function InsightCard<T, M extends CardModel>({
   title,
@@ -81,21 +76,19 @@ export function InsightCard<T, M extends CardModel>({
   footer?: (model: M) => ReactNode;
   children: (model: M) => ReactNode;
 }) {
+  // Every state is a ChartCard in one place, so that a card in full screen stays there from one to the next.
   if (q.error) {
     return (
-      <StateCard title={title} subtitle={subtitle} state="error" action={action}>
-        <Flash variant="danger">{q.error.message}</Flash>
-        <Button size="small" leadingVisual={SyncIcon} onClick={() => void q.refetch()}>
-          Retry
-        </Button>
-      </StateCard>
+      <ChartCard title={title} subtitle={subtitle} table={null} state="error" note={action}>
+        <ReadError q={q} />
+      </ChartCard>
     );
   }
   if (q.data === undefined) {
     return (
-      <StateCard title={title} subtitle={subtitle} state="loading" controls={controls} action={action}>
+      <ChartCard title={title} subtitle={subtitle} table={null} state="loading" controls={controls} note={action}>
         <p className="text-fg-muted">Loading…</p>
-      </StateCard>
+      </ChartCard>
     );
   }
   const m = model(q.data);
@@ -108,7 +101,7 @@ export function InsightCard<T, M extends CardModel>({
     const words = [m.basis && `On ${m.basis}.`, m.coverage && `${m.coverage}.`, m.note && `${m.note}.`, m.leftOut].filter(Boolean).join(' ');
     const inForce = narrowed && (activeFilterCount(byIntent) > 0 ? <NamedFilters scope={scope} applied={applied} /> : filtersInForce(applied));
     return (
-      <StateCard title={title} subtitle={shownSubtitle} state="empty" controls={controls} action={action}>
+      <ChartCard title={title} subtitle={shownSubtitle} table={null} state="empty" controls={controls} note={action}>
         <Blankslate
           icon={GraphIcon}
           heading={m.emptyText ?? noDataText(scope.period)}
@@ -129,7 +122,7 @@ export function InsightCard<T, M extends CardModel>({
             )
           }
         />
-      </StateCard>
+      </ChartCard>
     );
   }
   return (
@@ -143,6 +136,7 @@ export function InsightCard<T, M extends CardModel>({
       note={m.basis || m.coverage || m.note || m.leftOut || ignored || action ? <Note basis={m.basis} coverage={m.coverage} note={m.note} leftOut={m.leftOut} ignored={ignored} action={action} /> : undefined}
     >
       {children(m)}
+      {m.tooFew && <TooFewLine {...m.tooFew} />}
     </ChartCard>
   );
 }

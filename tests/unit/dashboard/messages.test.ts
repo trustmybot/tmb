@@ -213,6 +213,17 @@ describe("a claimed outside change", () => {
     expect(changeSentence(changeFacts(record.store, [event]).get(event)!)).toBe(sentence);
   });
 
+  test("of the reader's own says you, at the start and after checks", () => {
+    const sentenceOf = (kind: "issue" | "pull_request", id: string, data: Record<string, unknown>) => {
+      const event = record.change(kind, id, data);
+      return changeSentence({ ...changeFacts(record.store, [event]).get(event)!, isUser: true });
+    };
+    expect(sentenceOf("issue", record.mirroredIssue("Old", 4), { state: "closed" })).toBe("You closed");
+    const pull = record.ownPullRequest("Old", 9);
+    record.change("pull_request", pull, { locked: false });
+    expect(sentenceOf("pull_request", pull, { checks: "success", title: "New" })).toBe("Checks passed, and you changed the title of");
+  });
+
   test("a dismissed review names its writer, who need not have dismissed it", () => {
     const pull = record.ownPullRequest("Add prices", 8);
     record.review(pull, "approved", "sam");

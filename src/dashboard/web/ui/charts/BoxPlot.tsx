@@ -6,12 +6,15 @@ import { motion } from 'motion/react';
 import type { ReactNode } from 'react';
 import { ChartFrame, ChartSvg, ChartTip, fitText, LABEL_CLASS, Mark, textWidth, useGrowOnce, useTip } from './parts.tsx';
 import { BAR_GROW_MS, BAR_STAGGER_MS, CHIP_RADIUS, defaultFormat, AXIS_HEIGHT, CAP, SMALL } from './series.ts';
+import { useSpareHeight } from './spareHeight.ts';
 
 const ROW = 62;
 const NAME_LINE = 11;
 const BAND_TOP = 17;
 const BAND = 20;
-const TEXT_LINE = BAND_TOP + BAND + 13;
+/** The band's height in a card with height to spare. */
+const LARGEST_BAND = 44;
+const TEXT_GAP = 13;
 const EDGE = 7;
 const DIAMOND = 5;
 const POINT = 3.5;
@@ -19,8 +22,8 @@ const POINT = 3.5;
 const POINT_LANES = [0, -5, 5];
 const LABEL_GAP = 10;
 
-const BOX = { fill: 'var(--tmb-chart-heat-2)', stroke: 'var(--tmb-chart-series-0)' };
-const POINT_LOOK = { fill: 'var(--tmb-chart-heat-3)', stroke: 'var(--tmb-chart-series-0)' };
+const BOX = { fill: 'var(--tmb-chart-box)', stroke: 'var(--tmb-chart-series-0)' };
+const POINT_LOOK = { fill: 'var(--tmb-chart-point)', stroke: 'var(--tmb-chart-series-0)' };
 const LINE_LOOK = { stroke: 'var(--tmb-chart-marker)' };
 const MEAN_LOOK = { fill: 'var(--tmb-popover)', stroke: 'var(--tmb-chart-marker)' };
 
@@ -148,16 +151,19 @@ function Plot({ label, rows, fewLabel, format = defaultFormat, tipFormat = forma
   const x = scaleLog<number>({ domain: [ticks[0]!, ticks.at(-1)!], range: [EDGE, width - EDGE], clamp: true });
   const at = (value: number) => x(Math.max(value, least));
   const labelled = labelledTicks(ticks, at, format, width);
-  const height = rows.length * ROW + AXIS_HEIGHT;
+  const spare = useSpareHeight();
+  const taller = Math.min(LARGEST_BAND - BAND, Math.floor(spare / Math.max(1, rows.length)));
+  const [rowHeight, bandHeight] = [ROW + taller, BAND + taller];
+  const height = rows.length * rowHeight + AXIS_HEIGHT;
 
   return (
     <div className="space-y-2">
       <div className="relative">
-        <ChartSvg label={label} width={width} height={height} focusable={rows.length > 0}>
+        <ChartSvg label={label} width={width} height={height} grown={rows.length * taller} focusable={rows.length > 0}>
           {rows.map((row, i) => {
-            const top = i * ROW;
+            const top = i * rowHeight;
             const band = top + BAND_TOP;
-            const middle = band + BAND / 2;
+            const middle = band + bandHeight / 2;
             const few = row.values !== null;
             const text = few ? fewLabel : `median ${format(row.median!)} · average ${format(row.mean!)}`;
             return (
@@ -169,10 +175,10 @@ function Plot({ label, rows, fewLabel, format = defaultFormat, tipFormat = forma
                   {row.basis}
                 </text>
                 {labelled.map(({ tick }) => (
-                  <line key={tick} x1={at(tick)} x2={at(tick)} y1={band} y2={band + BAND} className="stroke-(--tmb-chart-grid)" />
+                  <line key={tick} x1={at(tick)} x2={at(tick)} y1={band} y2={band + bandHeight} className="stroke-(--tmb-chart-grid)" />
                 ))}
                 <Mark words={`${row.label}: ${rowWords(row, tipFormat, fewLabel)}, on ${row.basis}${row.tip ? `, ${row.tip}` : ''}`} tip={{ x: Math.min(Math.max(at(row.median ?? least), width / 3), (2 * width) / 3), y: band }} onShow={show} onHide={hide}>
-                  <rect x={1} y={band - 2} width={Math.max(width - 2, 0)} height={BAND + 4} rx={CHIP_RADIUS} style={{ fill: 'transparent' }} />
+                  <rect x={1} y={band - 2} width={Math.max(width - 2, 0)} height={bandHeight + 4} rx={CHIP_RADIUS} style={{ fill: 'transparent' }} />
                   <motion.g className="pointer-events-none" initial={grow ? { scale: SMALL } : false} animate={{ scale: 1 }} transition={{ duration: BAR_GROW_MS / 1000, delay: (i * BAR_STAGGER_MS) / 1000, ease: 'easeOut' }}>
                     {few ? (
                       row.values!.map((value, j) => <circle key={j} data-point="" cx={at(value)} cy={middle + POINT_LANES[j % POINT_LANES.length]!} r={POINT} style={POINT_LOOK} />)
@@ -186,14 +192,14 @@ function Plot({ label, rows, fewLabel, format = defaultFormat, tipFormat = forma
                             d={`M${at(row.p10)} ${middle - CAP}V${middle + CAP}M${at(row.p10)} ${middle}H${at(row.q1!)}M${at(row.q3!)} ${middle}H${at(row.p90)}M${at(row.p90)} ${middle - CAP}V${middle + CAP}`}
                           />
                         )}
-                        <rect data-box="" x={at(row.q1!)} y={band + 1} width={Math.max(at(row.q3!) - at(row.q1!), 1)} height={BAND - 2} rx={CHIP_RADIUS} style={BOX} />
-                        <line data-median="" x1={at(row.median!)} x2={at(row.median!)} y1={band - 1} y2={band + BAND + 1} style={LINE_LOOK} strokeWidth={2.5} />
+                        <rect data-box="" x={at(row.q1!)} y={band + 1} width={Math.max(at(row.q3!) - at(row.q1!), 1)} height={bandHeight - 2} rx={CHIP_RADIUS} style={BOX} />
+                        <line data-median="" x1={at(row.median!)} x2={at(row.median!)} y1={band - 1} y2={band + bandHeight + 1} style={LINE_LOOK} strokeWidth={2.5} />
                         <path data-mean="" d={diamond(at(row.mean!), middle)} style={MEAN_LOOK} strokeWidth={1.5} />
                       </>
                     )}
                   </motion.g>
                 </Mark>
-                <text x={0} y={top + TEXT_LINE} className={LABEL_CLASS}>
+                <text x={0} y={band + bandHeight + TEXT_GAP} className={LABEL_CLASS}>
                   {fitText(text, width)}
                 </text>
               </g>

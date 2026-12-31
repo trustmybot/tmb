@@ -180,7 +180,7 @@ describe("every page shows its data", () => {
   }
 
   test("overview", async () => {
-    await show("#/overview", "Open Issues", "Tasks not in a pull request yet", "Add a dark mode switch", "Recent Agent Runs", SEED.taskTitle);
+    await show("#/overview", "Open Issues", "Tasks Not in a Pull Request Yet", "Add a dark mode switch", "Recent Agent Runs", SEED.taskTitle);
   });
 
   test("issues, open and closed", async () => {
@@ -264,7 +264,7 @@ describe("every page shows its data", () => {
 
   test.each(["#/audit", "#/audit?kind=waiver&sort=what&order=asc", "#/audit/1"])("%s, an address of the page that is gone, shows Overview", async (hash) => {
     await show("#/issues", SEED.milestone);
-    await show(hash, "Open Issues", "Tasks not in a pull request yet", "Recent Agent Runs");
+    await show(hash, "Open Issues", "Tasks Not in a Pull Request Yet", "Recent Agent Runs");
     expect(root.textContent).not.toContain("Audit");
     expect(dom().document.title).toStartWith("Overview");
   });

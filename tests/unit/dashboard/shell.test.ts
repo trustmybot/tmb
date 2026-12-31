@@ -167,10 +167,10 @@ describe("the header", () => {
     expect(slogan).not.toContain("style=");
   });
 
-  test("hides the slogan below the xl breakpoint, where the title and controls keep the layout they had", () => {
+  test("hides the slogan below the xl breakpoint, where the title and controls keep their layout, the controls on one line at phone width", () => {
     expect(sloganClasses).toEqual(expect.arrayContaining(["hidden", "xl:block"]));
     expect(html).toMatch(/<header[^>]*class="tmb-glass-bar relative z-\[5\] flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card px-3\.5 py-2"/);
-    expect(html).toMatch(/<div class="ml-auto flex flex-wrap items-center gap-x-3\.5 gap-y-2">/);
+    expect(html).toMatch(/<div class="ml-auto flex min-w-0 items-center gap-x-2 sm:flex-wrap sm:gap-x-3\.5 sm:gap-y-2">/);
   });
 
   test("is a card-radius glass bar", () => {

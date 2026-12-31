@@ -2,7 +2,7 @@
 // a process of its own, as render-page.ts does, and prints what the page showed at each step as JSON.
 //
 // Usage: bun new-issue-render.ts <base url> <hash> '<actions as JSON>'
-// An action clicks the control of that name (its label, or its text), picks a menu's entry, types into the field of that
+// An action clicks the control of that name (its label, or its text), picks a menu's entry or turns its wheel to it, types into the field of that
 // caption, ticks a box, waits for a text, edits a milestone or an issue as another open page would, has the test edit the record by a
 // request to its url, holds the page's own changes on their way
 // to the server and lets the oldest one through, waits until it has sent so many, or holds or refuses its reads of one path from the
@@ -13,9 +13,12 @@ import { printReport } from "../../lib/print-report.ts";
 import { contentOf } from "./manage-card.ts";
 import { DEADLINE_MS, newsTurn, settledPage } from "./settled.ts";
 
-export type NewIssueAction = { click: string } | { menu: string; pick: string } | { type: string; text: string } | { tick: string } | { wait: string } | { milestoneEditedElsewhere: string; fields: Record<string, string> } | { issueEditedElsewhere: string; fields: Record<string, string | string[]> } | { recordEditedElsewhere: string } | { holdWrites: true } | { release: "oldest" } | { waitForWrites: number } | { holdReads: string } | { releaseReads: true } | { refuseReads: string; why: string };
+export type NewIssueAction = { click: string } | { menu: string; pick: string; /** Turned to first, in a wheel. */ through?: string[]; /** The key that ends a wheel, its button when left out. */ end?: "Enter" | "Escape"; /** Ends a wheel by a press on this disabled button, for which a browser sends no click. */ onDisabled?: string } | { type: string; text: string } | { tick: string } | { wait: string } | { milestoneEditedElsewhere: string; fields: Record<string, string> } | { issueEditedElsewhere: string; fields: Record<string, string | string[]> } | { recordEditedElsewhere: string } | { holdWrites: true } | { release: "oldest" } | { waitForWrites: number } | { holdReads: string } | { releaseReads: true } | { refuseReads: string; why: string };
 /** `writes` are the changes the page has sent so far, those held included; `running` how many of them have no answer yet; `warnsOnLeave` whether closing the page would ask first. */
-export type NewIssueView = { writes: { path: string; body: Record<string, unknown> }[]; running: number; warnsOnLeave: boolean; hash: string; text: string; alerts: string[]; statuses: string[]; buttons: string[]; milestones: Record<string, string>; selects: number; saveDisabled: boolean | null; values: Record<string, string>; menus: Record<string, string[]>; sections: Record<string, string>; links: Record<string, string> };
+export type NewIssueView = { writes: { path: string; body: Record<string, unknown> }[]; running: number; focused: string | null; warnsOnLeave: boolean; hash: string; text: string; alerts: string[]; statuses: string[]; buttons: string[]; milestones: Record<string, string>; selects: number; saveDisabled: boolean | null; values: Record<string, string>; menus: Record<string, string[]>; sections: Record<string, string>; links: Record<string, string> };
+
+/** A menu's entries, of a list or a wheel. */
+const ENTRIES = "[role^=menuitem], [role=option]";
 
 type El = {
   textContent: string | null;
@@ -28,7 +31,7 @@ type El = {
   dispatchEvent(event: Event): boolean;
   click(): void;
 };
-type Dom = { document: { body: { appendChild(child: El): void }; createElement(tag: string): El }; window: { location: { hash: string }; confirm: () => boolean } };
+type Dom = { document: { body: { appendChild(child: El): void }; createElement(tag: string): El; activeElement: El | null }; window: { location: { hash: string }; confirm: () => boolean } };
 
 async function main(): Promise<void> {
   const [base, hash, actionsJson] = process.argv.slice(2);
@@ -82,14 +85,26 @@ async function main(): Promise<void> {
   };
   const fields = () => all("form[aria-label] input:not([type=checkbox]), form[aria-label] textarea, [data-sidebar-section] input, form label > input:not([type=checkbox]), form label > textarea[data-edit-body]");
   const menu = (label: string) => all("[data-choice-menu]").find((el) => el.getAttribute("data-choice-menu") === label);
-  const names = (el: El) => Array.from(el.querySelectorAll("[role^=menuitem]"), text);
+  const names = (el: El) => Array.from(el.querySelectorAll(ENTRIES), text);
+  /** What each wheel offered when it was last open. */
+  const offered: Record<string, string[]> = {};
 
   const act = async (action: NewIssueAction): Promise<void> => {
     if ("click" in action) (await until(`the button ${action.click}`, () => all("button").find((b) => (b.getAttribute("aria-label") ?? text(b)) === action.click && !b.disabled))).click();
     else if ("menu" in action) {
       const at = await until(`the menu ${action.menu}`, () => menu(action.menu));
       at.querySelector("button")!.click();
-      (await until(`the entry ${action.pick}`, () => Array.from(at.querySelectorAll("[role^=menuitem]")).find((el) => text(el).startsWith(action.pick)))).click();
+      for (const entry of [...(action.through ?? []), action.pick]) (await until(`the entry ${entry}`, () => Array.from(at.querySelectorAll(ENTRIES)).find((el) => text(el).startsWith(entry)))).click();
+      const wheel = at.querySelector("[role=listbox]");
+      if (wheel) {
+        offered[action.menu] = names(at);
+        await settle();
+        if (action.end) wheel.dispatchEvent(Object.assign(new Event("keydown", { bubbles: true, cancelable: true }), { key: action.end }));
+        else if (action.onDisabled) {
+          const off = await until(`the disabled button ${action.onDisabled}`, () => all("button").find((b) => text(b) === action.onDisabled && b.disabled));
+          for (const type of ["pointerdown", "pointerup"]) off.dispatchEvent(new Event(type, { bubbles: true }));
+        } else at.querySelector("button")!.click();
+      }
     } else if ("type" in action) {
       const at = await until(`the field ${action.type}`, () => fields().find((el) => captionOf(el) === action.type));
       // React ignores a value set through the element's own setter, which it tracks.
@@ -136,6 +151,7 @@ async function main(): Promise<void> {
     views.push({
       writes: [...writes],
       running,
+      focused: dom.document.activeElement?.textContent ?? null,
       warnsOnLeave: leaving.defaultPrevented,
       hash: dom.window.location.hash,
       text: text(page()),
@@ -146,7 +162,7 @@ async function main(): Promise<void> {
       selects: all("select").length,
       saveDisabled: all("button[type=submit]").find((b) => text(b) === "Create issue")?.disabled ?? null,
       values: Object.fromEntries(fields().map((el) => [captionOf(el), el.value])),
-      menus: Object.fromEntries(all("[data-choice-menu]").map((el) => [el.getAttribute("data-choice-menu"), names(el)])),
+      menus: Object.fromEntries(all("[data-choice-menu]").map((el) => [el.getAttribute("data-choice-menu"), el.querySelector("[role=menu]") ? names(el) : (offered[el.getAttribute("data-choice-menu")!] ?? [])])),
       sections: Object.fromEntries(all("[data-sidebar-section]").map((el) => [el.getAttribute("data-sidebar-section"), text(el)])),
       links: Object.fromEntries(all("main a").map((el) => [text(el), el.getAttribute("href") ?? ""])),
     });

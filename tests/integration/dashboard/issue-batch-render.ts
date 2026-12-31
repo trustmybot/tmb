@@ -2,13 +2,13 @@
 // in a process of its own, as new-issue-render.ts does, and prints what the page showed after each step as JSON.
 //
 // Usage: bun issue-batch-render.ts <base url> <hash> '<steps as JSON>'
-// A step presses the head's checkbox, a row (with Shift, or by Space), a button by its name, a menu's items, a key where the focus is, or beside everything, goes to another address, or changes an issue by its id as another page would.
+// A step presses the head's checkbox, a row (with Shift, or by Space), a button by its name, a menu's items, or turns a menu's wheel to each of them and keeps the last by its button unless the menu `stays` open, a key where the focus is, or beside everything, goes to another address, or changes an issue by its id as another page would.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 import { printReport } from "../../lib/print-report.ts";
 import { DEADLINE_MS, newsTurn, settledPage } from "./settled.ts";
 
-export type BatchStep = { box: true } | { row: string; shift?: true; space?: true } | { press: string } | { menu: string; items: string[] } | { key: "Escape" | "Enter" | "Tab" } | { outside: true } | { goTo: string } | { elsewhere: string; change: Record<string, unknown> };
+export type BatchStep = { box: true } | { row: string; shift?: true; space?: true } | { press: string } | { menu: string; items: string[]; stays?: true } | { key: "Escape" | "Enter" | "Tab" } | { outside: true } | { goTo: string } | { elsewhere: string; change: Record<string, unknown> };
 export type BatchView = {
   hash: string;
   box: { name: string | null; checked: boolean; mixed: string | null } | null;
@@ -19,7 +19,7 @@ export type BatchView = {
   live: string | null;
   /** The head's buttons by name, a disabled one in brackets. */
   head: string[];
-  /** The open menu's items: the name, and what is checked of it. */
+  /** The open menu's items: the name, and whether it is checked, or turned to in a wheel. */
   menu: Array<[string, string | null]>;
   report: string | null;
   failures: Array<{ text: string; href: string | null }>;
@@ -28,6 +28,9 @@ export type BatchView = {
   /** The changes sent so far. */
   writes: Array<{ path: string; body: Record<string, unknown> }>;
 };
+
+/** The items of the open menu, a list's or a wheel's. */
+const ITEMS = '[role="menu"]:not([hidden]) [role^="menuitem"], [data-header-button] [role="option"]';
 
 type El = {
   textContent: string | null;
@@ -98,7 +101,9 @@ async function main(): Promise<void> {
     } else if ("press" in step) (await until(`the button ${step.press}`, () => button(step.press))).click();
     else if ("menu" in step) {
       (await until(`the button ${step.menu}`, () => button(step.menu))).click();
-      for (const item of step.items) (await until(`the item ${item}`, () => all('[role="menu"]:not([hidden]) [role^="menuitem"]').find((el) => [text(el), text(el.querySelector("span.truncate"))].includes(item) && !el.disabled))).click();
+      for (const item of step.items) (await until(`the item ${item}`, () => all(ITEMS).find((el) => [text(el), text(el.querySelector("span.truncate"))].includes(item) && !el.disabled))).click();
+      await settle();
+      if (step.items.length > 0 && !step.stays && root.querySelector("[data-header-button] [role=dialog]")) button(step.menu)!.click();
     } else if ("key" in step) (dom.document.activeElement ?? dom.document.body).dispatchEvent(new dom.KeyboardEvent("keydown", { key: step.key, bubbles: true, cancelable: true }));
     else if ("outside" in step) dom.document.body.click();
     else if ("goTo" in step) dom.window.location.hash = step.goTo;
@@ -128,7 +133,7 @@ async function main(): Promise<void> {
       count: count && text(count),
       live: count?.getAttribute("aria-live") ?? null,
       head: all("[data-list-header] button:not([role])").map((el) => (el.disabled ? `[${named(el)}]` : named(el))),
-      menu: all('[role="menu"]:not([hidden]) [role^="menuitem"]').map((el) => [text(el), el.getAttribute("aria-checked")]),
+      menu: all(ITEMS).map((el) => [text(el.querySelector("span.truncate") ?? el), el.getAttribute("aria-checked") ?? el.getAttribute("aria-selected")]),
       report: text(root.querySelector("[data-batch-report] p")) || null,
       failures: all("[data-batch-failure]").map((el) => ({ text: text(el), href: el.querySelector("a")!.getAttribute("href") })),
       listReads,

@@ -32,8 +32,6 @@ export const CHIP_RADIUS = 7;
 export const SMALL = 0.9;
 /** A line of a chart's small text. */
 export const LINE_HEIGHT = 14;
-/** The space between the cells of a grid of cells. */
-export const CELL_GAP = 3;
 /** Half the length of the stroke that ends a whisker or an error bar. */
 export const CAP = 5;
 /** The room under a plot for one row of tick labels. */

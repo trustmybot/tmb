@@ -321,7 +321,7 @@ describe("a pull request's page", () => {
     expect(cell).toContain('title="Dashboard, Checkout"');
     const markup = page(ids.branch);
     for (const own of ["first-id", "second-id"]) expect(markup).toContain(`aria-label="Copy session id ${own}"`);
-    expect(textOf(sidebar(newest), "|").replaceAll(/\|+/g, "|")).toContain("|Planner|Dashboard|Codex|second-id|");
+    expect(textOf(sidebar(newest), "|").replaceAll(/\|+/g, "|")).toContain("|Planner|Dashboard|Codex|second-|");
     expect(textOf(sidebar(newest))).not.toContain("Recorded By");
   });
 
@@ -595,6 +595,15 @@ describe("a task's pull request", () => {
     record.set("repos", { tools: { base_branch: "dev" } });
     expect(taskRow(ids.plainTask).pull_request).toMatchObject({ id: byCommit, state: "open" });
     expect(queries.pullRequestDetail(byCommit)!.tasks.map(({ id }) => id)).toEqual([ids.plainTask]);
+  });
+
+  test("stands beside its worktree, whose path is one line cut at its start, whole on hover and to copy", () => {
+    const worktree = "/home/someone/shop/.tmb/worktrees/till";
+    store.updateTask(PLANNER, ids.plainTask, { worktree });
+    const markup = sidebar(ids.plainTask);
+    expect(markup).toMatch(new RegExp(`<code dir="rtl" title="${worktree}" class="[^"]*truncate[^"]*"><bdi dir="ltr">${worktree}</bdi>`));
+    expect(markup).toContain('aria-label="Copy worktree path"');
+    expect(markup).not.toContain("break-all");
   });
 
   test("is said to be none yet on a task bound to none", () => {

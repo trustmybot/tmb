@@ -164,7 +164,7 @@ describe("the form", () => {
     const views = await page(one, "#/issues", [
       { click: "New issue" },
       { wait: "What went wrong" },
-      { type: "Title", text: "[Bug] It broke" },
+      { type: "Title (required)", text: "[Bug] It broke" },
       { type: "What went wrong (required)", text: "The page is blank" },
       { menu: "Impact", pick: "Cosmetic" },
       { menu: "Hosts", pick: "Mac" },
@@ -178,7 +178,7 @@ describe("the form", () => {
       { wait: "Participants" },
     ]);
     const opened = views[1]!;
-    expect(opened).toMatchObject({ selects: 0, values: { Title: "[Bug] " } });
+    expect(opened).toMatchObject({ selects: 0, values: { "Title (required)": "[Bug] " } });
     expect(opened.text).toContain("Required fields are empty: What went wrong and Checks.");
     expect(opened.text).toContain("it will be marked for triage");
     expect(opened.text).toContain("The issue form broken.yml cannot be used");
@@ -191,11 +191,22 @@ describe("the form", () => {
     expect(issue.body).toBe("### What went wrong\n\nThe page is blank\n\n### Impact\n\nCosmetic\n\n### Hosts\n\nMac, Linux\n\n### Checks\n\n- [x] No secrets");
   });
 
+  test("Enter keeps a wheel's choice and Escape drops it, without saving the issue or leaving the form", async () => {
+    const views = await page(one, "#/issues", [
+      { click: "New issue" },
+      { wait: "What went wrong" },
+      { type: "Title (required)", text: "Not saved by Enter" },
+      { menu: "Impact", pick: "Cosmetic", end: "Enter" },
+      { menu: "Impact", pick: "Nothing chosen", end: "Escape" },
+    ]);
+    for (const view of views.slice(-2)) expect(view).toMatchObject({ writes: [], hash: "#/issues?new=1", saveDisabled: false, focused: "Impact: Cosmetic", values: { "Title (required)": "Not saved by Enter" } });
+  });
+
   test("a refusal is shown beside the form, which keeps everything typed", async () => {
     const views = await page(one, "#/issues", [
       { click: "New issue" },
       { menu: "Issue form", pick: "No form" },
-      { type: "Title", text: "Kept title" },
+      { type: "Title (required)", text: "Kept title" },
       { type: "Body", text: "Kept body" },
       { menu: "Labels", pick: "decision/needs-human" },
       { menu: "Labels", pick: "decision/reviewed" },
@@ -204,12 +215,12 @@ describe("the form", () => {
     ]);
     const refused = views.at(-1)!;
     expect(refused.alerts.join()).toContain("allows at most 1");
-    expect(refused).toMatchObject({ hash: "#/issues?new=1", saveDisabled: false, values: { Title: "Kept title", Body: "Kept body" } });
+    expect(refused).toMatchObject({ hash: "#/issues?new=1", saveDisabled: false, values: { "Title (required)": "Kept title", Body: "Kept body" } });
     expect(refused.text).toContain("decision/needs-human, decision/reviewed");
   });
 
   test("a required field left empty does not stop the save, and the engine marks the issue for triage", async () => {
-    const views = await page(one, "#/issues", [{ click: "New issue" }, { wait: "What went wrong" }, { type: "Title", text: "Half filled" }, { click: "High" }, { menu: "Labels", pick: "area/tests" }, { click: "Create issue" }, { wait: "Participants" }]);
+    const views = await page(one, "#/issues", [{ click: "New issue" }, { wait: "What went wrong" }, { type: "Title (required)", text: "Half filled" }, { click: "High" }, { menu: "Labels", pick: "area/tests" }, { click: "Create issue" }, { wait: "Participants" }]);
     const { issue } = await get<IssueDetail>(one, `issues/${createdId(views.at(-1)!)}`);
     expect(issue.labels).toEqual(["area/tests", "status/triage"]);
   });
@@ -217,7 +228,7 @@ describe("the form", () => {
   test("in a workspace the repo must be chosen, and the form then has that repo's own values", async () => {
     const views = await page(several, "#/issues", [
       { click: "New issue" },
-      { type: "Title", text: "For api" },
+      { type: "Title (required)", text: "For api" },
       { menu: "Repo", pick: "api" },
       { wait: "Milestone" },
       { menu: "Milestone", pick: "api-1" },
@@ -226,6 +237,7 @@ describe("the form", () => {
     ]);
     expect(views[1]).toMatchObject({ saveDisabled: true });
     expect(views[1]!.text).toContain("Choose the repo");
+    expect(views[1]!.text).toContain("Repo (required)");
     expect(views[3]!.menus["Milestone"]).not.toContain("shop-1");
     const id = createdId(views.at(-1)!);
     expect((await get<Row[]>(several, "issues?repo=api")).find((issue) => issue.id === id)).toMatchObject({ title: "For api", milestone: "api-1" });

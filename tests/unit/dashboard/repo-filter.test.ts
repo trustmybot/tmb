@@ -1,5 +1,5 @@
 // The header's Repo filter: shown only in a workspace of several repos, naming the chosen repo in
-// words and marking it with a check and aria-checked, an unknown repo in the address taken out of it,
+// words, an unknown repo in the address taken out of it,
 // and every page link, the dock's included, keeping the chosen repo.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
@@ -34,7 +34,7 @@ beforeAll(async () => {
 
 const step = (name: string): MenuView => stepNamed(report.steps, name);
 
-const marked = (view: MenuView) => view.items.filter((i) => i.checked === "true" || i.checkShown).map((i) => i.name);
+const selected = (view: MenuView) => view.items.filter((i) => i.selected === "true").map((i) => i.name);
 
 describe("the Repo filter's rules", () => {
   test("the address's repo is chosen only when the workspace has it", () => {
@@ -71,28 +71,28 @@ describe("the Repo menu in the header", () => {
     const view = step("unknown repo in the address");
     expect(view.hash).toBe("#/tasks?state=done");
     expect(view.label).toBe("All repos");
-    expect(marked(view)).toEqual(["All repos"]);
+    expect(selected(step("unknown repo, open"))).toEqual(["All repos"]);
   });
 
-  test("names the chosen repo as text and marks it, alone, by a check and aria-checked", () => {
-    const view = step("tools/lint chosen");
-    expect(view.label).toBe("tools/lint");
+  test("names the chosen repo as text and opens on it, said in words", () => {
+    expect(step("tools/lint chosen").label).toBe("tools/lint");
+    const view = step("open");
     expect(view.items.map((i) => i.name)).toEqual(["All repos", "shop", "tools/lint"]);
-    expect(view.items.find((i) => i.name === "tools/lint")).toEqual({ name: "tools/lint", checked: "true", checkShown: true });
-    expect(marked(view)).toEqual(["tools/lint"]);
+    expect([selected(view), view.said]).toEqual([["tools/lint"], "Repo: tools/lint"]);
   });
 
-  test("opens on the chosen entry, moves with the arrow keys, and Escape gives focus back to the button", () => {
-    expect(step("open")).toMatchObject({ expanded: "true", focus: "item:tools/lint" });
-    expect(step("arrow down wraps to the first").focus).toBe("item:All repos");
-    expect(step("arrow down").focus).toBe("item:shop");
+  test("turns with the arrow keys, and Escape gives focus back to the button", () => {
+    expect(step("open")).toMatchObject({ expanded: "true", focus: "wheel" });
+    expect(selected(step("arrow down wraps to the first"))).toEqual(["All repos"]);
+    expect(selected(step("arrow down"))).toEqual(["shop"]);
     expect(step("escape")).toMatchObject({ expanded: "false", focus: "trigger", hash: "#/runs?repo=tools%2Flint" });
-    expect(step("open by keyboard")).toMatchObject({ expanded: "true", focus: "item:tools/lint" });
-    expect(step("arrow up").focus).toBe("item:shop");
+    expect(step("open by keyboard")).toMatchObject({ expanded: "true", focus: "wheel" });
+    expect(selected(step("open by keyboard"))).toEqual(["tools/lint"]);
+    expect([selected(step("arrow up")), step("arrow up").hash]).toEqual([["shop"], "#/runs?repo=tools%2Flint"]);
   });
 
-  test("choosing a repo puts it in the address, closes the menu and gives focus back to the button", () => {
-    expect(step("choose shop")).toMatchObject({ hash: "#/runs?repo=shop", label: "shop", expanded: "false", focus: "trigger" });
+  test("Enter puts the repo turned to in the address, closes the menu and gives focus back to the button", () => {
+    expect(step("enter keeps shop")).toMatchObject({ hash: "#/runs?repo=shop", label: "shop", expanded: "false", focus: "trigger" });
   });
 });
 

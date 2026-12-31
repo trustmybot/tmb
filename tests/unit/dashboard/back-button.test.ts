@@ -65,14 +65,6 @@ describe("the Back button", () => {
   });
 });
 
-describe("the Insights work mix card's Back control", () => {
-  test("is a button showing the Back button's chevron", () => {
-    const card = readFileSync(path.join(WEB, "views", "insights", "WorkMixCards.tsx"), "utf8");
-    expect(card).toMatch(/<Button\b[^<]*\bleadingVisual=\{ChevronLeftIcon\}/);
-    expect(card).not.toContain("ArrowLeftIcon");
-  });
-});
-
 describe("no page writes a back link of its own", () => {
   test("the check reads a hand-written back link in each of its forms", () => {
     expect(handWritten('<a href="#/issues">← Issues</a>')).toEqual(["a left arrow character"]);

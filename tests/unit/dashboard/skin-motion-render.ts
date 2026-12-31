@@ -300,9 +300,9 @@ async function lit(): Promise<void> {
 async function buttons(): Promise<void> {
   GlobalRegistrator.register({ url: "http://127.0.0.1/" });
   const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
-  const [{ Button }, { RepoMenu }, { SegmentedControl }, { createRoot }, react] = await Promise.all([
+  const [{ Button }, { ChoiceMenu }, { SegmentedControl }, { createRoot }, react] = await Promise.all([
     import(path.join(web, "ui", "Button.tsx")),
-    import(path.join(web, "ui", "RepoMenu.tsx")),
+    import(path.join(web, "ui", "ChoiceMenu.tsx")),
     import(path.join(web, "views", "code", "SegmentedControl.tsx")),
     import("react-dom/client"),
     import("react"),
@@ -336,7 +336,7 @@ async function buttons(): Promise<void> {
       createElement(Button, { id: "off", disabled: true }, "Off"),
       createElement(Button, { id: "ariaOff", "aria-disabled": true }, "Aria off"),
       createElement(SegmentedControl, { label: "Tabs", value: "open", onChange() {}, segments: [{ value: "open", label: "Open" }, { value: "closed", label: "Closed" }] }),
-      createElement(RepoMenu, { repos: ["shop"], chosen: null, onChoose() {} }),
+      createElement(ChoiceMenu, { label: "Repo", none: "All repos", options: [{ value: "shop", name: "shop", hint: "" }], chosen: [], onChange() {} }),
     );
   const root = createRoot(mount);
   await act(async () => root.render(page(false)));
@@ -357,7 +357,7 @@ async function buttons(): Promise<void> {
   await (await point("aria-disabled", "#ariaOff"))();
   await (await point("tab", '[role="radio"]:nth-of-type(2)'))();
   await (await point("between tabs", '[data-hover-highlight-host]:has(> [role="radio"])'))();
-  await act(async () => document.querySelector("[data-repo-menu] > button")!.click());
+  await act(async () => document.querySelector("[data-choice-menu] > button")!.click());
   await (await point("menu item", '[role="menuitemradio"]:nth-of-type(2)'))();
   await (await point("menu's edge", '[role="menu"]'))();
   keyboard = true;

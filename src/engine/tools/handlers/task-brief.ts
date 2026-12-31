@@ -15,6 +15,7 @@ import { type PushOutcome } from "./fold.ts";
 import { openEditsEntry } from "./remote-edits.ts";
 import { runGit } from "../../platform/index.ts";
 import type { HostStart, StartOn } from "./start-on.ts";
+import { parseScopeEvidence, type ScopeEvidence } from "./graph-evidence.ts";
 import { type CriterionMark, marksOf, storedSpec } from "./task-checklist.ts";
 
 export const WORKTREES_DIR = "worktrees";
@@ -26,7 +27,7 @@ const DOCS = "docs";
  * What a task is to do. Paths are relative to the project, with `.` for the whole project.
  * `checklist` holds the mark of each criterion once a close gave them; a reopen drops it.
  */
-export type TaskSpec = { intent: string; files: string[]; checks: string[]; criteria: string[]; checklist?: CriterionMark[]; review?: ReviewPick };
+export type TaskSpec = { intent: string; files: string[]; checks: string[]; criteria: string[]; checklist?: CriterionMark[]; review?: ReviewPick; scopeEvidence?: ScopeEvidence };
 
 export type TaskBrief = {
   id: string;
@@ -52,7 +53,8 @@ export type TaskBrief = {
   /** How the feature branch's backup push went at close; null while it is open. */
   push: PushOutcome | null;
   spec: TaskSpec;
-  /** Every check that runs at close, its repo's first (the project's in a single-repo project), then the task's own. */
+  scopeEvidenceStatus?: "current" | "stale";
+  /** Each distinct check that runs at close, its repo's first (the project's in a single-repo project), then the task's own. */
   checks: string[];
   /** The line a worker's start prompt carries so the gate lets it start. */
   startLine: string;
@@ -76,6 +78,21 @@ export type TaskBrief = {
   /** The commits on the task's branch past its base commit; absent when there are none or git cannot read them. */
   commitsSinceBase?: CommitsSinceBase;
 };
+
+export function compactTaskBrief(brief: TaskBrief) {
+  const {
+    startLine: _startLine, spawnName: _spawnName, spawnNameHelp: _spawnNameHelp, startOn: _startOn,
+    abandonReason, replaces, replacedBy, push, spec: { checks: _taskChecks, ...spec }, ...task
+  } = brief;
+  return {
+    ...task,
+    spec,
+    ...(abandonReason === null ? {} : { abandonReason }),
+    ...(replaces === null ? {} : { replaces }),
+    ...(replacedBy.length === 0 ? {} : { replacedBy }),
+    ...(push === null ? {} : { push }),
+  };
+}
 
 /** The commits earlier runs left on the task, so a worker builds on them rather than redoing them. */
 export type CommitsSinceBase = {
@@ -136,7 +153,18 @@ export function specOf(task: Task): TaskSpec {
     criteria: textList(fields.criteria),
     ...marksOf(fields.checklist),
     ...reviewOf(fields.review),
+    ...scopeEvidenceOf(fields.scopeEvidence),
   };
+}
+
+function scopeEvidenceOf(stored: unknown): Pick<TaskSpec, "scopeEvidence"> {
+  try {
+    const scopeEvidence = parseScopeEvidence(stored);
+    return scopeEvidence === undefined ? {} : { scopeEvidence };
+  } catch (error) {
+    if (error instanceof HandlerError) return {};
+    throw error;
+  }
 }
 
 /** The stored review pick; absent when the task names none. */
@@ -210,7 +238,8 @@ export function briefOf(store: Store, task: Task, projectDir: string | null, tmb
     commitSha: task.commitSha,
     push: pushOf(task),
     spec,
-    checks: [...repoChecks(store, task.repo), ...spec.checks],
+    ...(spec.scopeEvidence === undefined ? {} : { scopeEvidenceStatus: spec.scopeEvidence.base === task.baseCommit ? "current" : "stale" }),
+    checks: [...new Set([...repoChecks(store, task.repo), ...spec.checks])],
     startLine: taskStartLine(task.id),
     abandonReason: task.abandonReason,
     replaces: task.replaces,

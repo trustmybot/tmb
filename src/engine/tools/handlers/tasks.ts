@@ -16,6 +16,7 @@ import { graphDbPath, mainAreasOfPaths, openGraphDb, TESTS_AREA } from "../../gr
 import { featureForTask, featureTip, noBaseBranch } from "./feature-branches.ts";
 import { backupPush, isAncestor, moveFeature, rebaseOnto } from "./fold.ts";
 import { branchHoldsWork, checkoutLeftAlone, deleteBranchStep, removeTaskCheckout } from "./fold-checkout-cleanup.ts";
+import { parseScopeEvidence, specWithImpact } from "./graph-evidence.ts";
 import { validateInput } from "../input.ts";
 import { reviewLine } from "./review-brief.ts";
 import { namedRepoOf, resolveIssueRef } from "./operations.ts";
@@ -24,8 +25,8 @@ import { refreshLocalMerges } from "./pull-request-state.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { moveIssues } from "./issue-status.ts";
 import { moveOntoFeatureBranch, ownsBranch } from "./old-tasks.ts";
-import { briefOf, featureName, normalizeSpecPath, pathsOverlap, requireTask, type SharedFile, shortTaskId, specOf, taskDir, type TaskBrief, type TaskSpec, taskWorktreePath, withWorkerStart, worktreeReady } from "./task-brief.ts";
-import { type CheckRunOutcome, checkCommit, claimClose, closeChecks, closeFindings, type CloseFindings, closeResult, committedHead, recordFindings, requireHeadAt, requireInProgressToClose, type TaskCloseResult, undoRebaseAndRethrow } from "./task-close.ts";
+import { briefOf, compactTaskBrief, featureName, normalizeSpecPath, pathsOverlap, requireTask, type SharedFile, shortTaskId, specOf, taskDir, type TaskBrief, type TaskSpec, taskWorktreePath, withWorkerStart, worktreeReady } from "./task-brief.ts";
+import { type CheckRunOutcome, checkCommit, claimClose, closeChecks, closeFindings, type CloseFindings, closeResult, committedHead, compactTaskClose, recordFindings, requireHeadAt, requireInProgressToClose, type TaskCloseResult, undoRebaseAndRethrow } from "./task-close.ts";
 import { saveSpawnAlias } from "./spawn-name.ts";
 import { type HostStart, hostStartOf } from "./start-on.ts";
 import { type CriterionMark, refuseUnfinished, requireEveryMark, specWithMarks } from "./task-checklist.ts";
@@ -92,6 +93,7 @@ type TaskStartRequest = {
   cause_ref?: string;
   review?: ReviewStrategy;
   review_reason?: string;
+  scope_evidence?: unknown;
 };
 type NewTaskRequest = TaskStartRequest & { issue_id: string; kind: TaskKind; intent: string; files: string[]; criteria: string[] };
 
@@ -115,6 +117,7 @@ export function startedIssueOf(store: Store, input: unknown): string | null {
   const request = validateInput<TaskStartRequest>("task_start", taskStartSchema, input);
   requireNotFrozen(store, "task_start");
   reviewPickOf(request);
+  parseScopeEvidence(request.scope_evidence);
   return request.reopen === undefined && request.note === undefined && isNewTaskRequest(request) ? request.issue_id : null;
 }
 
@@ -142,9 +145,10 @@ export class TaskService {
     // Before the reopen branch, so a reopen is refused while frozen too (trustmybot/tmb#64).
     requireNotFrozen(store, "task_start");
     const review = reviewPickOf(request);
+    const scopeEvidence = parseScopeEvidence(request.scope_evidence);
     // Read before anything is written, so a worker's host that cannot be started refuses the start.
     const hostStart = hostStartOf(store, actor, "worker", this.context?.tmbCommand, this.context?.localSession);
-    if (request.reopen !== undefined) return this.reopen(request, request.reopen, hostStart);
+    if (request.reopen !== undefined) return this.reopen(request, request.reopen, hostStart, scopeEvidence);
     if (request.note !== undefined) throw new HandlerError("invalid_input", "note says why a task is reopened: pass it with reopen, or leave it out to start a new task");
     if (!isNewTaskRequest(request)) {
       const missing = NEW_TASK_FIELDS.filter((field) => request[field] === undefined);
@@ -156,6 +160,7 @@ export class TaskService {
       checks: (request.checks ?? []).map((check) => check.trim()),
       criteria: request.criteria,
       ...(review === undefined ? {} : { review }),
+      ...(scopeEvidence === undefined ? {} : { scopeEvidence }),
     };
     this.requireOpenIssue(request.issue_id);
     if (request.replaces !== undefined) this.requireDropped(request.replaces);
@@ -228,7 +233,7 @@ export class TaskService {
    * open with the cause given, or reopened with none, and the note, or stays open with the reopen still recorded. Spec fields given
    * replace the old ones, which stay in the task's events, and the checklist's marks are dropped; a title given replaces the task's. A missing worktree is added again from the task's branch.
    */
-  private reopen(request: TaskStartRequest, id: string, hostStart: HostStart | null): TaskStartResult {
+  private reopen(request: TaskStartRequest, id: string, hostStart: HostStart | null, givenEvidence: TaskSpec["scopeEvidence"]): TaskStartResult {
     const { store, actor } = this;
     const projectDir = this.projectDir();
     const notTaken = NOT_ON_REOPEN.filter((field) => request[field] !== undefined);
@@ -241,6 +246,7 @@ export class TaskService {
     const move = reworkMove(store, request, { taskId: id, featureId: task.featureId, issueId: task.issueId }) ?? { cause: "reopened" as const, causeRef: id };
     const branch = task.branch;
     const old = specOf(task);
+    const scopeEvidence = givenEvidence ?? (request.files === undefined ? old.scopeEvidence : undefined);
     const review = reviewPickOf(request);
     const spec: TaskSpec = {
       intent: request.intent ?? old.intent,
@@ -248,9 +254,10 @@ export class TaskService {
       checks: request.checks === undefined ? old.checks : request.checks.map((check) => check.trim()),
       criteria: request.criteria ?? old.criteria,
       ...(review === undefined ? (old.review === undefined ? {} : { review: old.review }) : { review }),
+      ...(scopeEvidence === undefined ? {} : { scopeEvidence }),
     };
     // The marks of an earlier close go: with new criteria they no longer fit, and without them the work changes again.
-    const amended = old.checklist !== undefined || request.intent !== undefined || request.files !== undefined || request.checks !== undefined || request.criteria !== undefined || review !== undefined;
+    const amended = old.checklist !== undefined || request.intent !== undefined || request.files !== undefined || request.checks !== undefined || request.criteria !== undefined || review !== undefined || givenEvidence !== undefined;
     // A title the planner gave outlives a new intent; one taken from the old intent follows the new one.
     const derived = task.title === titleOf(old.intent);
     const titleSource = request.title ?? (derived ? request.intent : undefined);
@@ -353,12 +360,12 @@ export class TaskService {
     if (recovery && (reason === undefined || reason.trim() === "")) {
       throw new HandlerError("refused", `the planner closes a worker's task only with a reason: pass reason, saying why you close task ${id} and not its worker; tmb keeps it as a note on the task's issue`);
     }
-    const result = await this.closeTask(id, checklist);
+    const result = await this.closeTask(id, checklist, recovery);
     if (recovery) store.appendComment(actor, { issueId: result.brief.issueId, kind: "note", body: `The planner closed task ${id}: ${reason!.trim()}` });
     return result;
   }
 
-  private async closeTask(id: string, checklist: CriterionMark[]): Promise<TaskCloseResult> {
+  private async closeTask(id: string, checklist: CriterionMark[], recovery: boolean): Promise<TaskCloseResult> {
     const { store } = this;
     let task = requireInProgressToClose(store, id);
     const { criteria } = specOf(task);
@@ -368,13 +375,13 @@ export class TaskService {
     const release = claimClose(store, id, worktree, this.git);
     try {
       task = requireInProgressToClose(store, id);
-      return await this.runClaimedClose(task, criteria, marks, worktree);
+      return await this.runClaimedClose(task, criteria, marks, worktree, recovery);
     } finally {
       release();
     }
   }
 
-  private async runClaimedClose(task: Task, criteria: readonly string[], marks: CriterionMark[], worktree: string): Promise<TaskCloseResult> {
+  private async runClaimedClose(task: Task, criteria: readonly string[], marks: CriterionMark[], worktree: string, recovery: boolean): Promise<TaskCloseResult> {
     const { store, actor } = this;
     const context = this.context!;
     const id = task.id;
@@ -401,9 +408,6 @@ export class TaskService {
       return closeResult(store, context.projectDir, id, runs, { fold: null, push: null, cleanupProblems: [], ...findings });
     }
 
-    // Before the fold, which can move the main folder's branch, and on the task's own commit, before any rebase.
-    const findings = await closeFindings(store, task, head, dir, context.projectDir);
-
     // Fold: fast-forward the feature branch to the task's commit. When the feature moved past the task's
     // base, the task is rebased onto its tip first, so the checks run once, on the commit the fold adds.
     requireHeadAt(worktree, head);
@@ -417,6 +421,7 @@ export class TaskService {
       // it recorded the task closed. Only another task recording the commit makes it not the task's own.
       const runs = [await checkCommit(store, actor, task, head, commands, context)];
       if (store.listTasks().some((other) => other.id !== id && other.commitSha === head)) throw alreadyOnFeature();
+      const findings = await closeFindings(store, task, head, dir, context.projectDir, null);
       return this.finishFold(task, head, feature.name, runs, findings, spec);
     }
     let folded = head;
@@ -435,11 +440,16 @@ export class TaskService {
     }
 
     const fold: { undo?: () => void } = {};
+    let findings: CloseFindings;
     try {
+      findings = await closeFindings(store, task, folded, dir, context.projectDir, { from });
+      const acceptedSpec = !recovery && findings.impactEvidence !== undefined
+        ? specWithImpact(task, marks, findings.impactEvidence)
+        : spec;
       store.transaction(() => {
         this.requireUnchanged(task);
         requireHeadAt(worktree, folded);
-        store.updateTask(actor, id, { state: DONE, move: { cause: "folded", causeRef: runs.at(-1)!.id }, spec, commitSha: folded, foldedFrom: from });
+        store.updateTask(actor, id, { state: DONE, move: { cause: "folded", causeRef: runs.at(-1)!.id }, spec: acceptedSpec, commitSha: folded, foldedFrom: from });
         endTaskRuns(store, actor, id, FINISHED);
         // Last, so a refused move rolls the close back; undone below if the close cannot be written.
         fold.undo = moveFeature(dir, feature.name, from, folded, `tmb: merge task ${id} into ${feature.name}`);
@@ -689,12 +699,18 @@ export async function taskStartOnGraph(store: Store, actor: Actor, input: unknow
   return taskStart(store, actor, input, context);
 }
 export const taskBrief = (store: Store, actor: Actor, input: unknown, context: OperationContext): TaskBrief => new TaskService(store, actor, context).brief(input);
+export function taskBriefForTool(store: Store, actor: Actor, input: unknown, context: OperationContext) {
+  const brief = taskBrief(store, actor, input, context);
+  return typeof input === "object" && input !== null && "compact" in input && input.compact === true ? compactTaskBrief(brief) : brief;
+}
 export const taskList = (store: Store, actor: Actor, input: unknown, context?: OperationContext): TaskSummary[] => new TaskService(store, actor, context).list(input);
 export const taskClose = (store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<TaskCloseResult> => new TaskService(store, actor, context).close(input);
 export const taskFail = (store: Store, actor: Actor, input: unknown, context: OperationContext): TaskFailResult => new TaskService(store, actor, context).fail(input);
 /** task_close as its tool takes it: with failed or detail it marks the task failed (trustmybot/tmb#438), otherwise it closes the task. */
-export const taskCloseOrFail = async (store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<TaskCloseResult | TaskFailResult> => {
+export const taskCloseOrFail = async (store: Store, actor: Actor, input: unknown, context: OperationContext) => {
   const given = typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
-  return "failed" in given || "detail" in given ? taskFail(store, actor, input, context) : taskClose(store, actor, input, context);
+  if ("failed" in given || "detail" in given) return taskFail(store, actor, input, context);
+  const result = await taskClose(store, actor, input, context);
+  return given.compact === true ? compactTaskClose(result) : result;
 };
 export const taskDrop = (store: Store, actor: Actor, input: unknown, context: OperationContext): TaskDropResult => new TaskService(store, actor, context).drop(input);

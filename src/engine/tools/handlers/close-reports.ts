@@ -6,11 +6,13 @@ import path from "node:path";
 import type { Database } from "bun:sqlite";
 import { gitFailure, runGit, runningName } from "../../platform/index.ts";
 import { isDocsFile, lacksBaseGraph, noGraph, openView, repoOfRow } from "../../workspace/index.ts";
-import { BASE_LAYER, type CallerFile, callerFilesOf, graphDbPath, laneOf, notReadNote, openGraphDbReadOnly, type SpanSymbol, symbolsInFile, testFilesOf } from "../../graph/index.ts";
+import { BASE_LAYER, type CallerFile, callerFilesOf, graphDbPath, laneOf, layerRow, notReadNote, openGraphDbReadOnly, type SpanSymbol, symbolsInFile, testFilesOf } from "../../graph/index.ts";
 import { CLOSED, MERGED, type Store, type Task } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 import { changesAtClose, CLOSE_READ_MAX_OUTPUT_BYTES } from "./changed-files.ts";
 import { projectPrefix } from "./task-brief.ts";
+import type { SymbolCallers } from "./graph-evidence.ts";
+export type { SymbolCallers } from "./graph-evidence.ts";
 
 /** The changelog a repo keeps, at its root; another name or place is not looked for. */
 const CHANGELOG = "CHANGELOG.md";
@@ -125,25 +127,12 @@ export const CALLER_SYMBOLS_SHOWN = 20;
 /** How many caller files each listed symbol shows; `moreCallers` counts the rest. */
 export const CALLER_FILES_SHOWN = 5;
 
-/** A symbol the commit changed or removed, and the files the commit did not change that call or import it. */
-export type SymbolCallers = {
-  /** Its qualified name, and its file relative to the repo's top. */
-  symbol: string;
-  kind: string;
-  path: string;
-  /** True when the commit removed it: its file at the base had it and at the commit does not. */
-  removed: boolean;
-  /** The first few caller files, by path, each with the tests that cover it. */
-  callers: CallerFile[];
-  moreCallers: number;
-};
-
 /**
  * What the code graph says about the callers of the commit's changed symbols: each symbol with an
  * outside caller, or null when the graph could not tell, with why. `unread` names the changed files
- * in a language the graph does not read.
+ * in a language the graph does not read. Only portable diagnostics belong in `impactGaps`.
  */
-export type CallersReport = { callers: SymbolCallers[] | null; why: string | null; unread: string[] };
+export type CallersReport = { callers: SymbolCallers[] | null; why: string | null; unread: string[]; gaps?: string[]; impactGaps?: string[] };
 
 /** A run of lines a change touched at the head; a pure deletion is the half line between the two lines it sat between. */
 type Touch = { from: number; to: number };
@@ -220,12 +209,19 @@ function withCallers(db: Database, layer: string, symbols: readonly SpanSymbol[]
 export const CALLERS_READ_BOUND_MS = 30_000;
 /** The callers report's why when the read outlasts its bound. */
 export const CALLERS_READ_TOO_LONG = "the graph took too long";
+const STALE_GRAPH_GAP = "The code graph is stale for the integrated commit range. Read the affected files directly or refresh the graph.";
 
 /**
  * The bound on the callers read, the opener of each graph view and the monotonic clock in
  * milliseconds (`performance.now` when left out), each of which a test may replace.
  */
-export type CallersReadOptions = { boundMs?: number; open?: typeof openView; now?: () => number };
+export type CallersReadOptions = {
+  boundMs?: number;
+  open?: typeof openView;
+  now?: () => number;
+  /** Require the graph's base layer to answer from the exact integration base. */
+  requireBaseCommit?: boolean;
+};
 
 /**
  * `work`'s result, or `onTimeout()`'s once `ms` pass first. The timer is cleared when `work`
@@ -260,7 +256,7 @@ export async function downstreamCallers(store: Store, task: Task, base: string, 
   const deadline = now() + boundMs;
   const read = { abandoned: false };
   const tooLate = () => read.abandoned || now() >= deadline;
-  return withBound(readCallers(store, task, base, head, projectDir, options.open ?? openView, tooLate), boundMs, () => {
+  return withBound(readCallers(store, task, base, head, projectDir, options.open ?? openView, tooLate, options.requireBaseCommit === true), boundMs, () => {
     read.abandoned = true;
     return { callers: null, why: CALLERS_READ_TOO_LONG, unread: [] };
   });
@@ -272,11 +268,16 @@ export async function downstreamCallers(store: Store, task: Task, base: string, 
  * opened late is closed by the finally blocks without being read, and the report is that the graph
  * took too long.
  */
-async function readCallers(store: Store, task: Task, base: string, head: string, projectDir: string, open: typeof openView, tooLate: () => boolean): Promise<CallersReport> {
+async function readCallers(store: Store, task: Task, base: string, head: string, projectDir: string, open: typeof openView, tooLate: () => boolean, requireBaseCommit: boolean): Promise<CallersReport> {
   const abandoned: CallersReport = { callers: null, why: CALLERS_READ_TOO_LONG, unread: [] };
   try {
     const repo = repoOfRow(store, projectDir, task);
-    if (lacksBaseGraph(projectDir, repo.name)) return { callers: null, why: noGraph(projectDir, repo.name).message, unread: [] };
+    if (lacksBaseGraph(projectDir, repo.name)) {
+      return {
+        callers: null, why: noGraph(projectDir, repo.name).message, unread: [],
+        impactGaps: ["The base code graph is missing. Read the affected files directly until the graph is built."],
+      };
+    }
     const worktree = task.worktree!;
     const changed = changedPaths(worktree, base, head);
     const touched = touchedLines(worktree, base, head);
@@ -286,8 +287,12 @@ async function readCallers(store: Store, task: Task, base: string, head: string,
     const atHead = await open(projectDir, store, { taskId: task.id });
     try {
       if (tooLate()) return abandoned;
-      // A layer left to a newer reader may be of another commit, whose spans the task's lines would not match.
-      if (atHead.freshness.newerReader !== null && atHead.freshness.task?.commit !== head) return { callers: null, why: atHead.freshness.newerReader, unread: [] };
+      if (atHead.freshness.task?.commit !== head) {
+        return {
+          callers: null, why: atHead.freshness.newerReader ?? `the task's graph does not match the checked commit ${head}`,
+          unread: [], impactGaps: [STALE_GRAPH_GAP],
+        };
+      }
       const feature = baseSide(store, task);
       const atBase = feature === null ? null : await open(projectDir, store, feature);
       try {
@@ -297,7 +302,16 @@ async function readCallers(store: Store, task: Task, base: string, head: string,
         const found: SymbolCallers[] = [];
         const unread: string[] = [];
         let stopped = false;
+        let mismatch: string | null = null;
         const readAll = () => {
+          if (requireBaseCommit && layerRow(baseDb, baseLayer)?.commit_sha !== base) {
+            mismatch = atBase?.freshness.newerReader ?? `the graph does not match the integration base ${base}`;
+            return;
+          }
+          if (layerRow(atHead.db, atHead.layer)?.commit_sha !== head) {
+            mismatch = `the task's graph does not match the checked commit ${head}`;
+            return;
+          }
           for (const file of changed) {
             if (tooLate()) {
               stopped = true;
@@ -320,8 +334,23 @@ async function readCallers(store: Store, task: Task, base: string, head: string,
         if (atBase === null) atHead.db.transaction(readAll).deferred();
         else atBase.db.transaction(() => atHead.db.transaction(readAll).deferred()).deferred();
         if (stopped || tooLate()) return abandoned;
-        if (found.length === 0 && unread.length > 0) return { callers: null, why: `the code graph does not read the language of ${unread.join(", ")}`, unread };
-        return { callers: found, why: null, unread };
+        if (mismatch !== null) return { callers: null, why: mismatch, unread: [], impactGaps: [STALE_GRAPH_GAP] };
+        if (found.length === 0 && unread.length > 0) {
+          return {
+            callers: null, why: `the code graph does not read the language of ${unread.join(", ")}`, unread,
+            impactGaps: ["The code graph cannot read some changed files. Read those files directly."],
+          };
+        }
+        const layers = requireBaseCommit ? [atHead.freshness, atBase?.freshness] : [];
+        const diagnostics = layers.map((layer) => ({
+          warning: layer?.warning,
+          unread: layer?.statementsNotRead ? [`The graph left ${layer.statementsNotRead} statements unread`] : [],
+        }));
+        const gaps = [...new Set(diagnostics.flatMap(({ warning, unread }) => warning ? [warning, ...unread] : unread))];
+        const impactGaps = [...new Set(diagnostics.flatMap(({ warning, unread }) =>
+          warning ? ["The code graph is incomplete. Read the affected files directly for any missing coverage.", ...unread] : unread,
+        ))];
+        return { callers: found, why: null, unread, ...(gaps.length === 0 ? {} : { gaps, impactGaps }) };
       } finally {
         atBase?.db.close();
       }
@@ -352,6 +381,7 @@ export function callersNotes(report: CallersReport): string[] {
       `Files the commit did not change call symbols it changed or removed. The code graph cannot prove that a caller breaks, so the reviewer judges each: ${shown.join("; ")}${more}.`,
     );
   }
+  notes.push(...(report.gaps ?? []));
   if (report.unread.length > 0) notes.push(`The code graph does not read the language of ${report.unread.join(", ")}, so their callers are not listed.`);
   return notes;
 }

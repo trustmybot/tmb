@@ -6,7 +6,8 @@ import type { Answers } from './draft.ts';
 
 export const CAPTION = 'block text-sm font-semibold text-fg';
 
-const Required = () => <span className="font-normal text-fg-muted"> (required)</span>;
+/** The words after a required field's name. */
+export const Required = () => <span className="font-normal text-fg-muted"> (required)</span>;
 
 function Field({ field, answer, onAnswer }: { field: IssueFormField; answer: string | string[] | undefined; onAnswer: (answer: string | string[]) => void }) {
   const id = useId();

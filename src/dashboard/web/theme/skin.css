@@ -52,7 +52,28 @@
   --tmb-wheel-picker-height: 9.4rem;
   --tmb-wheel-picker-item: 1.875rem;
   --tmb-wheel-picker-year: 4.25rem;
-  --tmb-filter-menu-width: 24rem;
+  --tmb-filter-menu-width: 25rem;
+  --tmb-wheel-name-most: 21rem;
+  --tmb-wheel-mark: 1.25rem;
+  --tmb-menu-pad: 0.5rem;
+  --tmb-menu-row-y: 0.5rem;
+  --tmb-menu-row-x: 0.75rem;
+  --tmb-menu-row-gap: 0.5rem;
+  --tmb-menu-hinted-row-y: 0.75rem;
+  --tmb-menu-hinted-row-x: 1rem;
+  --tmb-menu-hinted-row-gap: 0.75rem;
+  --tmb-menu-between-rows: 0.125rem;
+  --tmb-menu-above-hint: 0.375rem;
+  --tmb-menu-check-row-hinted-y: 0.375rem;
+  --tmb-menu-check-row-above-hint: 0.125rem;
+  --tmb-menu-before-count: 0.75rem;
+  --tmb-menu-mark: 16px;
+  --tmb-popover-gap: 0.375rem;
+  --tmb-card-gap: 1.5rem;
+  --tmb-full-card-layer: 60;
+  --tmb-full-card-pad-x: var(--tmb-gutter);
+  --tmb-full-card-pad-y: 0.875rem;
+  --tmb-full-card-fade: 0.15s;
   --tmb-scrollspy-edge: 0.375rem;
   --tmb-scrollspy-top: 5rem;
   --tmb-scrollspy-bottom: var(--tmb-dock-clearance);
@@ -117,7 +138,7 @@
   --tone-ok-text: light-dark(color-mix(in srgb, var(--tmb-teal) 68%, black), var(--tmb-teal));
   --tone-run: light-dark(#5b5fe9, #6e79f6);
   --tone-run-text: light-dark(#3730a3, #a5b4fc);
-  --tone-run-shine: light-dark(#4338ca, #f5f7ff);
+  --tone-run-shine: light-dark(#0f0b3d, #f5f7ff);
   --tone-bad: light-dark(#e5484d, #f85149);
   --tone-bad-text: light-dark(#8e1519, #ff6a60);
   --tone-warn: light-dark(#c98a12, #d29922);
@@ -142,11 +163,8 @@
   --tmb-chart-series-2: light-dark(rgb(13 148 136 / 0.48), rgb(45 212 191 / 0.48));
   --tmb-chart-series-3: light-dark(rgb(13 148 136 / 0.3), rgb(45 212 191 / 0.3));
   --tmb-chart-other: light-dark(rgb(110 119 129 / 0.55), rgb(139 148 158 / 0.55));
-  --tmb-chart-heat-1: light-dark(rgb(13 148 136 / 0.1), rgb(45 212 191 / 0.08));
-  --tmb-chart-heat-2: light-dark(rgb(13 148 136 / 0.22), rgb(45 212 191 / 0.17));
-  --tmb-chart-heat-3: light-dark(rgb(13 148 136 / 0.34), rgb(45 212 191 / 0.26));
-  --tmb-chart-heat-4: light-dark(rgb(13 148 136 / 0.47), rgb(45 212 191 / 0.35));
-  --tmb-chart-heat-5: light-dark(rgb(13 148 136 / 0.6), rgb(45 212 191 / 0.45));
+  --tmb-chart-box: light-dark(rgb(13 148 136 / 0.22), rgb(45 212 191 / 0.17));
+  --tmb-chart-point: light-dark(rgb(13 148 136 / 0.34), rgb(45 212 191 / 0.26));
   --tmb-chart-wash: 0.16;
   --tmb-chart-grid: light-dark(rgb(12 60 54 / 0.1), rgb(255 255 255 / 0.08));
   --tmb-chart-axis: light-dark(rgb(12 60 54 / 0.32), rgb(255 255 255 / 0.26));
@@ -325,6 +343,11 @@
   --tmb-page-muted: light-dark(#242a31, #e3e7eb);
 }
 
+/* The page behind a chart card in full screen stays where it is. */
+:root:has(.tmb-chart-full) {
+  overflow: hidden;
+}
+
 /* The digital rain moves in steps, and a repaint between two steps covers only part of the window. A backdrop
    filter at that part's edge blurs in the surface's own text from the last frame, so the surface flashes.
    Over the rain nothing filters its backdrop: a denser fill quiets the glyphs instead. */
@@ -485,6 +508,73 @@ html[data-tmb-reveal]::view-transition-new(root) {
     box-shadow: inset 0 0 0 1px var(--tmb-line), var(--tmb-hl), var(--tmb-shadow);
   }
 
+  /* Cards in two columns, each stacked on its own. Every card is in one row, as far down as --tmb-card-top
+     says, so the row is as tall as the longer column. Until that is set, and on paper, the cards stand in rows of two.
+     A chart card in full screen leaves its place to the element after it. */
+  .tmb-card-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: var(--tmb-card-gap);
+    min-width: 0;
+  }
+  @media (width >= 48rem) {
+    .tmb-card-columns {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .tmb-card-columns > * > * {
+      grid-column: 1;
+    }
+    .tmb-card-columns > [data-card-side="left"] > :nth-child(even of :not(.tmb-chart-full)),
+    .tmb-card-columns > [data-card-side="right"] > :nth-child(odd of :not(.tmb-chart-full)) {
+      grid-column: 2;
+    }
+    .tmb-card-columns > [data-card-side="both"] > * {
+      grid-column: 1 / -1;
+    }
+  }
+  @media screen and (width >= 48rem) {
+    .tmb-card-columns[data-stacked] > * > :not(.tmb-chart-full) {
+      grid-row: 1;
+      margin-top: var(--tmb-card-top, 0px);
+    }
+  }
+
+  /* A chart card in full screen lies over the whole window, plain rather than glass, and scrolls what does not fit.
+     The page's column, a stacking context, comes with it over the docks. */
+  .tmb-column:has(.tmb-chart-full) {
+    z-index: var(--tmb-full-card-layer);
+  }
+  .tmb-card.tmb-chart-full {
+    position: fixed;
+    inset: 0;
+    z-index: var(--tmb-full-card-layer);
+    height: 100dvh;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    border-radius: 0;
+    background: var(--tmb-popover);
+    box-shadow: none;
+    outline: none;
+    animation: tmb-chart-full-in var(--tmb-full-card-fade) ease-out;
+  }
+  .tmb-chart-full > header {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    padding: var(--tmb-full-card-pad-y) var(--tmb-full-card-pad-x);
+    border-radius: 0;
+    background: inherit;
+  }
+  .tmb-chart-full > header + div {
+    padding: var(--tmb-full-card-pad-y) var(--tmb-full-card-pad-x) calc(var(--tmb-full-card-pad-y) + env(safe-area-inset-bottom, 0px));
+  }
+  @keyframes tmb-chart-full-in {
+    from {
+      opacity: 0;
+    }
+  }
+
   :root[data-background="static"] .tmb-card .tmb-card {
     --tmb-card-veil: var(--tmb-inner-card-veil);
   }
@@ -587,13 +677,16 @@ html[data-tmb-reveal]::view-transition-new(root) {
     appearance: none;
   }
   .tmb-select-box:checked,
-  .tmb-select-box:indeterminate {
+  .tmb-select-box:indeterminate,
+  .tmb-select-box:is([data-held="all"], [data-held="some"]) {
     border-color: var(--tmb-teal);
   }
-  .tmb-select-box:checked {
+  .tmb-select-box:checked,
+  .tmb-select-box[data-held="all"] {
     background: var(--tmb-teal);
   }
-  .tmb-select-box:indeterminate::before {
+  .tmb-select-box:indeterminate::before,
+  .tmb-select-box[data-held="some"]::before {
     width: 8px;
     height: 2px;
     background: var(--tmb-teal);
@@ -603,6 +696,113 @@ html[data-tmb-reveal]::view-transition-new(root) {
     .tmb-select-box {
       appearance: auto;
     }
+    .tmb-select-box[data-held] {
+      --tmb-teal: Highlight;
+      forced-color-adjust: none;
+      border-color: CanvasText;
+    }
+  }
+
+  /* A form's one-line fields are as tall as its dropdowns. */
+  input.tmb-field {
+    height: var(--tmb-ctl-h);
+  }
+
+  /* Every menu's spacing: its popover, its rows, and the words in them. Checkbox rows are roomier in a menu that explains its values; check mark rows stand as close as a wheel's. */
+  .tmb-menu {
+    padding: var(--tmb-menu-pad);
+  }
+  /* A popover that hangs on its button. usePopoverPlace reads its scroll margins, as the gap to the button and what the page dock covers, and writes its side and the room there. */
+  .tmb-popover,
+  .tmb-wheel-menu .tmb-wheel-picker-window {
+    position: absolute;
+    top: calc(100% + var(--tmb-popover-gap));
+    max-height: min(var(--tmb-popover-most, 60vh), var(--tmb-popover-room, 100vh));
+    overflow: hidden auto;
+    scroll-margin-top: var(--tmb-popover-gap);
+    scroll-margin-bottom: var(--tmb-dock-clearance);
+  }
+  .tmb-popover[data-side="above"],
+  .tmb-wheel-menu .tmb-wheel-picker-window[data-side="above"] {
+    top: auto;
+    bottom: calc(100% + var(--tmb-popover-gap));
+  }
+  /* A drawer or a dialog lies over the dock. */
+  [aria-modal="true"] :is(.tmb-popover, .tmb-wheel-menu .tmb-wheel-picker-window) {
+    scroll-margin-bottom: 0;
+  }
+  [data-choice-menu] > .tmb-popover {
+    --tmb-popover-most: min(26rem, 60vh);
+  }
+  .tmb-menu-row {
+    display: flex;
+    align-items: center;
+    gap: var(--tmb-menu-row-gap);
+    width: 100%;
+    padding: var(--tmb-menu-row-y) var(--tmb-menu-row-x);
+    border-radius: var(--radius-inner);
+    color: var(--fgColor-default);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  .tmb-menu > .tmb-menu-row + .tmb-menu-row {
+    margin-top: var(--tmb-menu-between-rows);
+  }
+  .tmb-menu:has(.tmb-menu-hint) > .tmb-menu-row:has(> [data-menu-mark="checkbox"]) {
+    gap: var(--tmb-menu-hinted-row-gap);
+    padding: var(--tmb-menu-hinted-row-y) var(--tmb-menu-hinted-row-x);
+  }
+  .tmb-menu-row:has(> [data-menu-mark="check"]) {
+    padding-block: calc((var(--tmb-wheel-picker-item) - 1lh) / 2 - var(--tmb-menu-row-border, 0px));
+  }
+  .tmb-menu-row:has(> [data-menu-mark="check"]):has(.tmb-menu-hint) {
+    padding-block: var(--tmb-menu-check-row-hinted-y);
+  }
+  .tmb-menu-row:has(> [data-menu-mark="check"]) .tmb-menu-hint {
+    margin-top: var(--tmb-menu-check-row-above-hint);
+  }
+  .tmb-menu > .tmb-menu-row + .tmb-menu-row:has(> [data-menu-mark="check"]) {
+    margin-top: 0;
+  }
+  .tmb-menu-row:focus-visible {
+    outline: 2px solid var(--tmb-teal);
+    outline-offset: -2px;
+  }
+  .tmb-menu-row:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+  /* Level with the first line of the row's name, however many lines follow. */
+  .tmb-menu-mark {
+    flex: none;
+    align-self: flex-start;
+    width: var(--tmb-menu-mark);
+    height: var(--tmb-menu-mark);
+    margin-top: calc((1lh - var(--tmb-menu-mark)) / 2);
+  }
+  .tmb-menu-hint {
+    display: block;
+    margin-top: var(--tmb-menu-above-hint);
+    color: var(--fgColor-muted);
+    font-weight: 400;
+    font-size: 0.75rem;
+    line-height: 1.5;
+  }
+  .tmb-menu-note {
+    padding: var(--tmb-menu-row-y) var(--tmb-menu-row-x);
+    color: var(--fgColor-muted);
+    font-size: 0.8125rem;
+  }
+  .tmb-menu-count {
+    flex: none;
+    margin-left: auto;
+    padding-left: var(--tmb-menu-before-count);
+    color: var(--fgColor-muted);
+    font-weight: 400;
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
   }
 
   .tmb-tinted {
@@ -1107,7 +1307,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     min-width: min(var(--tmb-setting-panel-min), var(--tmb-setting-panel-room));
     max-width: min(var(--tmb-setting-panel-max), var(--tmb-setting-panel-room));
     min-height: 0;
-    padding: 0.5rem;
+    padding: var(--tmb-menu-pad);
     border: 1px solid var(--tmb-line-strong);
     border-radius: var(--radius-control);
     background: var(--tmb-popover);
@@ -1154,7 +1354,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-settings-menu-label {
     display: flex;
     flex-direction: column;
-    padding: 0.1rem 0.5rem 0;
+    padding: 0.1rem var(--tmb-menu-row-x) 0;
     font-weight: 600;
     line-height: 1.2;
   }
@@ -1170,24 +1370,21 @@ html[data-tmb-reveal]::view-transition-new(root) {
     display: flex;
     flex: 0 1 auto;
     flex-direction: column;
-    gap: 0.125rem;
+    gap: var(--tmb-menu-between-rows);
     min-height: calc(var(--tmb-ctl-h) - 0.5rem);
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
   }
+  .tmb-settings-menu-group:has(> .tmb-menu-row > [data-menu-mark="check"]) {
+    gap: 0;
+  }
   .tmb-settings-menu-item {
-    display: flex;
+    --tmb-menu-row-border: 1px;
     flex: none;
-    align-items: center;
-    gap: 0.4rem;
     width: 100%;
-    height: calc(var(--tmb-ctl-h) - 0.5rem);
-    padding: 0 0.5rem;
-    border: 1px solid transparent;
-    border-radius: var(--radius-inner);
+    border: var(--tmb-menu-row-border) solid transparent;
     color: var(--fgColor-muted);
-    text-align: left;
     white-space: nowrap;
     cursor: pointer;
     transition: color 0.2s, background-color 0.2s, border-color 0.2s;
@@ -1195,25 +1392,10 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-settings-menu-group .tmb-settings-menu-item:focus-visible {
     outline-offset: -2px;
   }
-  .tmb-settings-menu-item-indicator {
-    display: grid;
-    flex: none;
-    width: 14px;
-  }
   .tmb-settings-menu-item-name {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-  .tmb-settings-menu-item-count {
-    flex: none;
-    margin-left: auto;
-    padding-left: 0.75rem;
-    font-weight: 400;
-    font-size: 0.75rem;
-    font-variant-numeric: tabular-nums;
-    text-align: right;
-    color: var(--fgColor-muted);
   }
   .tmb-settings-menu-item:hover {
     color: var(--fgColor-default);
@@ -1342,7 +1524,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-shimmer-char {
     display: inline-block;
     white-space: pre;
-    color: var(--tmb-shimmer-base);
+    color: color-mix(in srgb, var(--tmb-shimmer-peak) var(--tmb-shimmer-rise), var(--tmb-shimmer-base));
     animation: tmb-shimmer-wave 2s ease-in-out infinite both;
   }
 
@@ -1869,42 +2051,60 @@ html[data-tmb-reveal]::view-transition-new(root) {
     left: 0;
     transform: none;
   }
-  .tmb-filter-pair .tmb-wheel-picker-window {
+  .tmb-wheel-menu .tmb-wheel-picker-window {
     --tmb-wheel-picker-height: calc(var(--tmb-wheel-picker-rows) * var(--tmb-wheel-picker-item) + 2px);
-    top: calc(100% + var(--tmb-calendar-space-small));
-    left: var(--tmb-filter-pair-left, 0);
+    --tmb-popover-most: 100vh;
+    left: var(--tmb-wheel-menu-left, 0);
     z-index: 50;
-    grid-template-columns: 1fr 1fr;
     grid-template-rows: var(--tmb-wheel-picker-item) calc(var(--tmb-wheel-picker-height) - 2px) auto;
-    width: var(--tmb-filter-menu-width);
     max-width: calc(100vw - 2rem);
     height: auto;
     transform: none;
   }
-  .tmb-filter-pair[data-filter-menu] .tmb-wheel-picker-window {
-    grid-template-columns: 1fr;
+  /* Two wheels: each as wide as its longest name, up to a most, and the two together at least as wide as the words under them can be. `ch` counts in the names' own size. */
+  .tmb-wheel-menu[data-wheels="2"] .tmb-wheel-picker-window {
+    --around-name: calc(2 * var(--tmb-calendar-space) + var(--tmb-wheel-mark) + var(--tmb-calendar-space-small) + 1px);
+    --first: min(var(--tmb-wheel-first-name) * 1ch, var(--tmb-wheel-name-most));
+    --second: min(var(--tmb-wheel-second-name) * 1ch, var(--tmb-wheel-name-most));
+    --names: calc(var(--first) + var(--second) + 2 * var(--around-name));
+    --words: calc((var(--first) + var(--second) + var(--tmb-wheel-labels) * 1ch) * 0.75 / 0.8125 + 2.75rem);
+    --spare: max(0px, var(--words) - var(--names));
+    --first-spare: calc(var(--spare) / 2);
+    grid-template-columns: minmax(0, calc(var(--first) + var(--around-name) + var(--first-spare))) minmax(0, calc(var(--second) + var(--around-name) + var(--spare) - var(--first-spare)));
+    width: calc(max(var(--names), var(--words)) + 2px);
+    font-size: 0.8125rem;
+  }
+  /* With no room for both, the first takes no more than its names need, and the other the rest. */
+  @media (width < 48rem) {
+    .tmb-wheel-menu[data-wheels="2"] .tmb-wheel-picker-window {
+      --first-spare: 0px;
+    }
+  }
+  .tmb-wheel-menu[data-wheels="1"] .tmb-wheel-picker-window {
+    grid-template-columns: minmax(0, 1fr);
     width: max-content;
-    min-width: var(--tmb-wheel-picker-width);
+    min-width: max(var(--tmb-wheel-picker-width), 100%);
     max-width: min(var(--tmb-filter-menu-width), calc(100vw - 2rem));
   }
-  .tmb-filter-pair .tmb-wheel-picker-window::before {
+  /* Under a field it is as wide as the field, so that a card or a drawer around the form does not cut it off. */
+  .tmb-wheel-menu[data-choice-menu] .tmb-wheel-picker-window {
+    width: 100%;
+    max-width: none;
+  }
+  .tmb-wheel-menu .tmb-wheel-picker-window::before {
     inset: calc(var(--tmb-wheel-picker-item) + (var(--tmb-wheel-picker-height) - 2px - var(--tmb-wheel-picker-item)) / 2) var(--tmb-calendar-space-small) auto;
     height: var(--tmb-wheel-picker-item);
   }
-  .tmb-filter-pair .tmb-wheel-picker-item {
-    overflow: hidden;
-    padding-inline: var(--tmb-calendar-space);
-    font-size: 0.8125rem;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .tmb-filter-pair .tmb-wheel-picker-item[data-marked] {
+  .tmb-wheel-menu .tmb-wheel-picker-item {
     display: flex;
     align-items: center;
     gap: var(--tmb-calendar-space-small);
+    padding-inline: var(--tmb-calendar-space);
+    font-size: 0.8125rem;
+    line-height: 1.5;
     text-align: start;
   }
-  .tmb-filter-pair-heading {
+  .tmb-wheel-menu-heading {
     overflow: hidden;
     color: var(--fgColor-muted);
     font-size: 0.75rem;
@@ -1913,7 +2113,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .tmb-filter-pair-foot {
+  .tmb-wheel-menu-foot {
     display: flex;
     grid-column: 1 / -1;
     align-items: center;
@@ -1923,9 +2123,10 @@ html[data-tmb-reveal]::view-transition-new(root) {
     border-top: 1px solid var(--tmb-line);
     font-size: 0.75rem;
   }
-  /* The wheel alone sets the width, which the words of what is chosen would change at each turn. */
-  .tmb-filter-pair[data-filter-menu] .tmb-filter-pair-foot {
-    width: 0;
+  /* As wide as the longest words there can be, not those of the moment, which would change the width at each turn. */
+  .tmb-wheel-menu[data-wheels="1"] .tmb-wheel-menu-foot {
+    width: calc(var(--tmb-wheel-menu-words, 0) * 1ch + 2.75rem);
+    max-width: 100%;
     min-width: 100%;
   }
   .tmb-wheel-picker-window::before {
@@ -2033,15 +2234,22 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
 }
 
+/* The wave moves this share and no colour: a running animation keeps the colours of the mode it started in, unreadable once the mode changes. */
+@property --tmb-shimmer-rise {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+
 @keyframes tmb-shimmer-wave {
   0%,
   60%,
   100% {
-    color: var(--tmb-shimmer-base);
+    --tmb-shimmer-rise: 0%;
     transform: none;
   }
   30% {
-    color: var(--tmb-shimmer-peak);
+    --tmb-shimmer-rise: 100%;
     transform: translateY(-1px) scale(1.06);
   }
 }

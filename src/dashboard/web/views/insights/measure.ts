@@ -2,7 +2,7 @@
 // the drawn one as its value, the other in its tooltip and its table, and what the amount covers in
 // words. The reads decide which runs an amount covers; these only write it.
 import { CircleDollarSign, Coins } from 'lucide-react';
-import type { MeasureSummary, UsageAmount, WithTally } from '../../api/index.ts';
+import type { UsageAmount } from '../../api/index.ts';
 import { amountWords, ESTIMATE_MARK, estimatesIn, exactAmountWords, moneyFormat, sumSourceWords } from '../../shared/index.ts';
 import { exactCount, plural, shortCount, TOO_FEW } from './format.ts';
 
@@ -86,15 +86,7 @@ export function amountState(amount: UsageAmount, minSample = 0) {
 /** A figure in both measures: a sum of output tokens, null when none was measured, and the amount beside it. */
 export interface Used {
   outputTokens: number | null;
-  share?: number | null;
   amount: UsageAmount;
-  amountShare?: number | null;
-}
-
-/** A measure of each run, or of each task, in both measures. */
-export interface UsedPerRun {
-  outputTokens: MeasureSummary;
-  amount: WithTally<MeasureSummary>;
 }
 
 /** How a card draws and names the chosen measure. */
@@ -108,12 +100,8 @@ export interface UsageView {
   /** The value as a tooltip writes it. */
   exact: (value: number) => string;
   valueOf: (used: Used) => number | null;
-  shareOf: (used: Used) => number | null;
   /** The measure not drawn, and what the amount covers, as a tooltip adds them. */
   other: (used: Used) => string;
-  /** The same for a mark whose own words already say what the amount covers. */
-  otherBesideCoverage: (used: Used) => string;
-  otherPerRun: (used: UsedPerRun) => string;
   /** What the card says of its amounts; nothing in tokens. */
   state: Partial<ReturnType<typeof amountState>>;
 }
@@ -137,10 +125,7 @@ export function usageView(measure: UsageMeasure, whole: UsageAmount, minSample?:
       format: shortCount,
       exact: wholeCount,
       valueOf: (used) => used.outputTokens,
-      shareOf: (used) => used.share ?? null,
       other: (used) => markedAmountTip(used.amount),
-      otherBesideCoverage: (used) => markedAmountTip(used.amount),
-      otherPerRun: ({ amount }) => medianAmountTip(amount),
       state: {},
     };
   }
@@ -154,10 +139,7 @@ export function usageView(measure: UsageMeasure, whole: UsageAmount, minSample?:
     format: money,
     exact: money,
     valueOf: ({ amount }) => amount.totals[0]?.low ?? null,
-    shareOf: (used) => used.amountShare ?? null,
     other: (used) => [...rangeWords(used), coverageWords(used.amount), tokensWords(used.outputTokens)].join(', '),
-    otherBesideCoverage: (used) => [...rangeWords(used), tokensWords(used.outputTokens)].join(', '),
-    otherPerRun: ({ outputTokens }) => medianTokensTip(outputTokens.median),
     state: amountState(whole, minSample),
   };
 }
@@ -169,12 +151,6 @@ export const medianTokensTip = (median: number | null) => (median === null ? 'to
 export function periodsState(amounts: readonly UsageAmount[]): Partial<ReturnType<typeof amountState>> {
   const all = addedUp(amounts);
   return { ...amountState(all), coverage: amounts.map((amount, i) => `Period ${i + 1}: ${markedAmountTip(amount)}`).join('; ') };
-}
-
-/** A median amount per run and what it covers, as a tooltip says it. */
-export function medianAmountTip({ median, tally }: { median: number | null; tally: UsageAmount }): string {
-  if (median !== null) return `median amount ${markedFigure(median, tally)}, ${coverageWords(tally)}`;
-  return `${noFigure(tally)}, ${coverageWords(tally)}`;
 }
 
 const noFigure = ({ totals }: UsageAmount) => (totals.length > 1 ? 'several currencies' : NO_AMOUNT);
@@ -196,15 +172,3 @@ function addedUp(amounts: readonly UsageAmount[]): UsageAmount {
   const sum = (key: 'runs' | 'priced' | 'estimates' | 'sessions' | 'pricedSessions' | 'estimatedSessions') => amounts.reduce((total, amount) => total + amount[key], 0);
   return { totals: addedTotals(amounts), partial: amounts.some(({ partial }) => partial), runs: sum('runs'), priced: sum('priced'), estimates: sum('estimates'), sessions: sum('sessions'), pricedSessions: sum('pricedSessions'), estimatedSessions: sum('estimatedSessions') };
 }
-
-/** What a stacked mark that stands for `parts` adds to its tooltip, `column` being what its whole column covers. */
-export function stackedTip(view: UsageView, parts: readonly Used[], column: UsageAmount): string {
-  if (parts.length === 1) return view.other(parts[0]!);
-  const tokens = parts.reduce((sum, part) => sum + (part.outputTokens ?? 0), 0);
-  const covers = `column ${coverageWords(column)}`;
-  const all = addedUp(parts.map(({ amount }) => amount));
-  return view.measure === 'tokens' ? `${hasAmount(all) ? `amount ${marked(amountWords(all), all)}` : NO_AMOUNT}, ${covers}` : `${covers}, ${tokensWords(tokens)}`;
-}
-
-/** Figures by the measure drawn, most first, those without it last and every other order kept. */
-export const mostFirst = <T extends Used>(view: UsageView, rows: readonly T[]): T[] => [...rows].sort((a, b) => (view.valueOf(b) ?? -1) - (view.valueOf(a) ?? -1));

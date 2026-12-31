@@ -123,6 +123,30 @@ describe("changing", () => {
     expect(now["Third"]).toMatchObject({ priority: "low", type: "Bug" });
   });
 
+  test("a wheel over issues that differ starts on a row that says so, and changes them only when a value is turned to and kept", async () => {
+    const views = await page([
+      { box: true },
+      { row: "First" },
+      { menu: "Set priority", items: ["High"] },
+      { row: "Third" },
+      { menu: "Set priority", items: [] },
+      { key: "Enter" },
+      { menu: "Set priority", items: ["Medium"], stays: true },
+      { key: "Escape" },
+      { menu: "Set priority", items: ["Urgent", "Medium"], stays: true },
+      { key: "Enter" },
+      { menu: "Set priority", items: [] },
+    ]);
+    const [opened, unturned, , dropped, , kept, same] = views.slice(4);
+    expect(opened!.menu).toEqual([["Different values", "true"], ...["No priority", "Urgent", "High", "Medium", "Low"].map((name): [string, string] => [name, "false"])]);
+    const untouched = changes(views[3]!);
+    expect([unturned!, dropped!].map((view) => [view.menu, changes(view)])).toEqual(Array(2).fill([[], untouched]));
+    expect(Object.values(changes(kept!)).map((words) => words.filter((change) => change.endsWith("→ Medium")).length)).toEqual([1, 1]);
+    expect(same!.menu.filter(([, turnedTo]) => turnedTo === "true")).toEqual([["Medium", "true"]]);
+    expect(same!.menu.map(([name]) => name)).not.toContain("Different values");
+    expect(same!.writes).toEqual([]);
+  });
+
   test("labels ticked are kept by a click outside and by Enter, dropped by Escape, and none is sent before Apply", async () => {
     const views = await page([
       { box: true },

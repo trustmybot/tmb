@@ -3,8 +3,7 @@ import { XIcon } from '@primer/octicons-react';
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'motion/react';
 import { type CSSProperties, type ReactNode, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { HoverHighlight } from '../ui/index.ts';
-import { useModalFocus } from './modalFocus.ts';
+import { HoverHighlight, useModalFocus } from '../ui/index.ts';
 import { ICON_BUTTON } from './PageHelp.tsx';
 
 /** The part of the viewport's width a drawer takes on a wide screen. */

@@ -1,11 +1,10 @@
 import { type ReactNode, useMemo } from 'react';
-import { IssueOpenedIcon, MilestoneIcon, PeopleIcon, PersonIcon, SyncIcon, TagIcon } from '@primer/octicons-react';
+import { IssueOpenedIcon, MilestoneIcon, PeopleIcon, SyncIcon, TagIcon } from '@primer/octicons-react';
 import type { BatchChange, Row } from '../../api/index.ts';
 import {
   applyFilters,
-  authorName,
+  AUTHOR_FIELD,
   BILLING_FIELD,
-  billingMark,
   type Changing,
   FilteredEmpty,
   type FilterField,
@@ -54,17 +53,20 @@ export const ISSUE_TABS: TabField = { key: 'state', label: 'State', icon: IssueO
 /** The assignees the list starts on when an account is selected: its login as the rows spell it, since logins ignore case. */
 const startingAssignees = (rows: readonly Row[], account: string): readonly string[] => [loginAsSpelled(rows.flatMap(listValues('assignees')), account)];
 
+/** An issue's type in the one spelling the record's reads count it by, whatever the case it is stored in. */
+const typeOf = textValues('type_spelled');
+
 /** The filters, in the order their buttons stand. */
-const issueFilters = (rows: readonly Row[], account: string | null): readonly FilterField[] => [
+export const issueFilters = (rows: readonly Row[], account: string | null): readonly FilterField[] => [
   { key: 'status', label: 'Status', icon: IssueOpenedIcon, values: textValues('status'), name: words, order: ISSUE_STATUS_ORDER, noneLabel: 'No status', mark: statusMark(rows) },
   { key: 'priority', label: 'Priority', icon: PriorityIcon, values: textValues('priority'), name: capitalized, order: PRIORITIES, noneLabel: 'No priority', mark: priorityMark },
-  { key: 'type', label: 'Type', icon: OTHER_TYPE_ICON, values: textValues('type'), noneLabel: 'No type', mark: typeMark },
+  { key: 'type', label: 'Type', icon: OTHER_TYPE_ICON, values: typeOf, valueNamed: (named) => rows.flatMap(typeOf).find((type) => type.toLowerCase() === named.toLowerCase()) ?? named, noneLabel: 'No type', mark: typeMark },
   { key: 'milestone', label: 'Milestone', icon: MilestoneIcon, values: textValues('milestone'), noneLabel: 'No milestone', mark: milestoneMark },
   { key: 'label', label: 'Label', icon: TagIcon, values: listValues('labels'), multi: true, noneLabel: 'No labels' },
-  { key: 'author', label: 'Author', icon: PersonIcon, values: textValues('author'), name: authorName, mark: authorMark },
+  { ...AUTHOR_FIELD, mark: authorMark },
   { key: 'assignee', label: 'Assignee', icon: PeopleIcon, values: listValues('assignees'), multi: true, noneLabel: 'No one', mark: assigneeMark, defaults: account === null ? [] : startingAssignees(rows, account) },
   intentField(intentsIn(rows)),
-  { ...BILLING_FIELD, mark: billingMark },
+  BILLING_FIELD,
   { key: 'sync', label: 'Sync', icon: SyncIcon, values: (row) => [syncStatus(row)], name: syncStatusName, order: SYNC_STATUS_ORDER, mark: syncMark },
 ];
 

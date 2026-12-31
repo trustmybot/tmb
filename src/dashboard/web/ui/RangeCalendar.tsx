@@ -21,6 +21,8 @@ export interface RangeCalendarProps {
   max: number;
   /** Said once a click is refused because `max` periods are picked: why no other can be added. */
   fullReason: string;
+  /** Set where one day alone can be saved, as a range of that day: what the range is called, and the words for its last day until one is picked. */
+  fromOneDay?: { name: string; openEnd: string };
   onSave: (periods: PickedPeriod[]) => void;
 }
 
@@ -28,7 +30,6 @@ type Pointed = { day: string } | { slot: number } | null;
 
 const PART_WORDS: Record<DayPart, string> = { start: 'first day of ', end: 'last day of ', single: 'the one day of ', between: 'in ' };
 
-const periodName = (slot: number) => `Period ${slot + 1}`;
 const datesWords = ({ from, to }: DaySpan) => (from === null ? `Through ${dayWords(to)}` : spanWords(from, to));
 
 function countWords({ from, to }: DaySpan): string {
@@ -54,7 +55,8 @@ const dayUnder = (target: EventTarget) => (target as Element).closest<HTMLButton
 /** The skin's band colours of a day or a row: its period's, and below it that of a second period on the same day. */
 const bandColours = (slot: number, below = slot) => ({ '--period': periodColour(slot), '--period-below': periodColour(below) }) as CSSProperties;
 
-export function RangeCalendar({ today, firstDay, presets, periods, max, fullReason, onSave }: RangeCalendarProps) {
+export function RangeCalendar({ today, firstDay, presets, periods, max, fullReason, fromOneDay, onSave }: RangeCalendarProps) {
+  const periodName = (slot: number) => fromOneDay?.name ?? `Period ${slot + 1}`;
   const [picking, setPicking] = useState<Picking>(() => startPicking(periods));
   const [refused, setRefused] = useState(false);
   const [pointed, setPointed] = useState<Pointed>(null);
@@ -135,8 +137,8 @@ export function RangeCalendar({ today, firstDay, presets, periods, max, fullReas
     setWheelPickerAt(null);
   }, []);
 
-  const whole = wholePeriods(picking);
-  const cannotSave = pivot !== null || whole.length === 0;
+  const whole = fromOneDay && pivot !== null ? [{ from: pivot, to: pivot }] : wholePeriods(picking);
+  const cannotSave = (pivot !== null && !fromOneDay) || whole.length === 0;
 
   const dayButton = (day: string) => {
     const paint = paintDay(day, painted, highlighted);
@@ -257,7 +259,7 @@ export function RangeCalendar({ today, firstDay, presets, periods, max, fullReas
                 {slot + 1}
               </span>
               <span className="tmb-period-name">{periodName(slot)}</span>
-              <span className="tmb-period-dates">{half ? `${dayWords(pivot)} to …` : span ? datesWords(span) : 'No days yet'}</span>
+              <span className="tmb-period-dates">{half ? `${dayWords(pivot)} to ${fromOneDay?.openEnd ?? '…'}` : span ? datesWords(span) : 'No days yet'}</span>
               <span className="tmb-period-count">{span && !half ? countWords(span) : ''}</span>
               <button type="button" className="tmb-calendar-step" data-hover-highlight-row="" aria-label={`Remove ${periodName(slot)}`} onClick={() => remove(slot)}>
                 <XIcon size={16} aria-hidden="true" />

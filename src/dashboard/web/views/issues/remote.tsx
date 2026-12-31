@@ -85,15 +85,6 @@ function OnRemote({ url }: { url: string }) {
   );
 }
 
-/** Says where a field that is not changed here is changed instead, with the issue's link there. */
-export function ChangedOnGitHub({ row }: { row: Row }) {
-  return (
-    <p data-changed-on-remote data-tour="changed-on-remote" className="mt-2 text-fg-muted">
-      <RemoteLink href={remoteUrl(row)}>Change it on GitHub</RemoteLink>
-    </p>
-  );
-}
-
 /** Says plainly that the issue is mirrored from the remote, and links to it there. Nothing for a local one. */
 export function MirroredFrom({ row }: { row: Row }) {
   const url = remoteUrl(row);

@@ -25,7 +25,7 @@ export type ListView = {
   lines: Array<{ mark: string | null; title: string; facts: string[]; side: string; pinned: boolean; buttons: number }>;
   /** A list head's tabs, as "name count", the open one in brackets. */
   tabs: string[];
-  /** The Sort menu of a list's head: its button's name and its choices, the one in force in brackets. */
+  /** The Sort menu of a list's head: its button's name and, while it is open, its choices, the one turned to in brackets. */
   sort: { name: string | null; choices: string[] } | null;
   chips: string[];
   selects: number;
@@ -138,7 +138,7 @@ async function main(): Promise<void> {
   };
   const modelMenuOf = (button: El | null) => button && { text: button.textContent ?? "", disabled: button.getAttribute("aria-disabled"), tooltip: button.getAttribute("title"), open: button.getAttribute("aria-expanded") };
   const sortMenuOf = (menu: El | null) =>
-    menu && { name: menu.querySelector("button")!.getAttribute("aria-label"), choices: all(menu, "[role=menuitemradio]").map((item) => (item.getAttribute("aria-checked") === "true" ? `[${item.textContent}]` : (item.textContent ?? ""))) };
+    menu && { name: menu.querySelector("button")!.getAttribute("aria-label"), choices: all(menu, "[role=option]").map((item) => (item.getAttribute("aria-selected") === "true" ? `[${item.textContent}]` : (item.textContent ?? ""))) };
   /** The Model menu's button, in a filter bar or in a list's head. */
   const modelTrigger = () => root.querySelector('[data-filter-bar] .tmb-settings-menu-trigger, [data-list-header] [data-filter-menu="model"] > button, [data-list-header] [data-filter-menu="model"] [aria-haspopup="dialog"]');
   const amountPanelOf = (panel: El | null) => panel && all(panel, "tr").map((tr) => all(tr, "th, td").map((each) => each.textContent ?? ""));
@@ -191,7 +191,7 @@ async function main(): Promise<void> {
             role: b.getAttribute("role"),
             title: b.getAttribute("title"),
             checked: b.getAttribute("aria-checked"),
-            checkShown: !(b.querySelector("svg")?.classList.contains("invisible") ?? true),
+            checkShown: b.querySelector("[data-menu-mark][data-held=all]") !== null,
           })),
         },
       ]),

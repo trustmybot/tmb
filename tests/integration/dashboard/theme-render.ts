@@ -38,18 +38,26 @@ async function main(): Promise<void> {
     const control = document.querySelector('[data-live] > button[aria-expanded="false"]');
     control?.click();
   };
-  const accountControl = () => document.querySelector('[data-live] [data-choice-menu="Remote account"] button[aria-haspopup="menu"]');
-  const accountItems = () => Array.from(document.querySelectorAll('[data-live] [data-choice-menu="Remote account"] [role="menuitemradio"]'));
-  const accounts = (): ThemeView["accounts"] => {
+  const accountControl = () => document.querySelector('[data-live] [data-choice-menu="Remote account"] button[aria-haspopup="dialog"]');
+  const accountItems = () => Array.from(document.querySelectorAll('[data-live] [data-choice-menu="Remote account"] [role="option"]'));
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
+  /** Opens the menu of accounts to read it, and closes it as it was. */
+  const accounts = async (): Promise<ThemeView["accounts"]> => {
     const control = accountControl();
-    return control === null ? null : { selected: control.textContent ?? "", listed: accountItems().map((item) => [item.textContent ?? "", item.getAttribute("aria-checked")]), hash: location.hash };
+    control?.click();
+    await tick();
+    const read = control === null ? null : { selected: control.textContent ?? "", listed: accountItems().map((item): [string, string | null] => [item.textContent ?? "", item.getAttribute("aria-selected")]), hash: location.hash };
+    accountControl()?.click();
+    await tick();
+    return read;
   };
-  const view = (): ThemeView => ({
-    accounts: accounts(),
+  const view = async (): Promise<ThemeView> => ({
     attributes: Object.fromEntries(NAMES.map((name) => [name, html.getAttribute(`data-${name}`)])),
     stored: Object.fromEntries(NAMES.map((name) => [name, localStorage.getItem(`tmb-${name}`)])),
     alert: document.querySelector('.tmb-settings-menu-panel [role="alert"]')?.textContent ?? null,
-    identity: Array.from(document.querySelectorAll("[data-live] [data-live-detail]"), (row) => row.querySelector('button[aria-haspopup="menu"]')?.textContent ?? `${row.getAttribute("data-live-detail")}: ${row.querySelector("dd")?.textContent}`),
+    identity: Array.from(document.querySelectorAll("[data-live] [data-live-detail]"), (row) => row.querySelector('button[aria-haspopup="dialog"]')?.textContent ?? `${row.getAttribute("data-live-detail")}: ${row.querySelector("dd")?.textContent}`),
+    // Read last, as opening the menu takes time, in which a refused save changes the rest.
+    accounts: await accounts(),
   });
   const served = await (await fetch(base)).text();
   // A template loads nothing, so what the head links to is taken out there.
@@ -58,7 +66,7 @@ async function main(): Promise<void> {
   for (const linked of Array.from(head.content.querySelectorAll("link[href], script[src]"))) linked.remove();
   document.head.innerHTML = head.innerHTML;
   new Function(inlineScript(served))();
-  const views = [view()];
+  const views = [await view()];
   const actions = JSON.parse(actionsJson) as ThemeAction[];
   const loseServer = () => (globalThis.fetch = (() => Promise.reject(new TypeError("Failed to fetch"))) as unknown as typeof fetch);
   if (actions[0] !== undefined && "unreachable" in actions[0]) loseServer();
@@ -71,7 +79,7 @@ async function main(): Promise<void> {
       openLive();
       const found = find();
       if (found) return found;
-      if (Date.now() > deadline) throw new Error(`the page never showed ${what}; it shows ${JSON.stringify(view())}`);
+      if (Date.now() > deadline) throw new Error(`the page never showed ${what}; it shows ${JSON.stringify(await view())}`);
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
   };
@@ -85,7 +93,10 @@ async function main(): Promise<void> {
       const choice = await until(`the choice ${action.choice}`, () => Array.from(document.querySelector(`.tmb-settings-menu-row[data-setting="${action.pick}"]`)!.querySelectorAll(".tmb-settings-menu-item")).find((el) => el.textContent === action.choice));
       choice.click();
     } else if ("account" in action) {
+      (await until("the menu of accounts", accountControl)).click();
       (await until(`the account ${action.account}`, () => accountItems().find((el) => el.textContent === action.account))).click();
+      await tick();
+      accountControl()!.click();
       await until(`${action.account} selected`, () => accountControl()?.textContent === `Remote account: ${action.account}`);
     } else if ("wait" in action) await until(JSON.stringify(action.wait), () => Object.entries(action.wait).every(([name, value]) => html.getAttribute(`data-${name}`) === value));
     else if ("waitText" in action) await until(action.waitText, () => document.body.textContent?.includes(action.waitText));
@@ -111,7 +122,7 @@ async function main(): Promise<void> {
       globalThis.fetch = ((...args: Parameters<typeof fetch>) => (args[0] === "/api/token" ? Promise.resolve(Response.json({ token: "0".repeat(64) })) : served(...args))) as unknown as typeof fetch;
     } else loseServer();
     await settled();
-    views.push(view());
+    views.push(await view());
   }
   await printReport(views);
 }

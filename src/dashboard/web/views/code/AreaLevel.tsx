@@ -3,15 +3,15 @@
 import { ArrowDownIcon, ArrowRightIcon, ArrowUpIcon, ChevronRightIcon, type Icon, LinkIcon } from '@primer/octicons-react';
 import { type CSSProperties, type ReactNode, useId, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { type AreaLink, type AreaResult, type ConceptResult, type GraphRead, useApis } from '../../api/index.ts';
-import { REPO_PARAM, useHashParam } from '../../shared/index.ts';
+import { LoadMoreOnScroll, REPO_PARAM, useHashParam } from '../../shared/index.ts';
 import { ExpandingSearch, useRem } from '../../ui/index.ts';
-import { areaLayout, BLOCK_W, BOX_GAP, BOX_H, CARD_H, COLUMN_W, type ColumnSize, GROUP_HEAD_H, neighbourLink, RAIL, SEARCH_ABOVE, SEARCH_BELOW, searchHeight } from './areaLayout.ts';
+import { areaLayout, BLOCK_W, BOX_GAP, BOX_H, CARD_H, COLUMN_W, type ColumnSize, GROUP_HEAD_H, LIST_MAX_H, neighbourLink, RAIL, SEARCH_ABOVE, SEARCH_BELOW, searchHeight } from './areaLayout.ts';
 import { InsidePanel } from './AreaPanel.tsx';
 import { ArrowMarkers } from './edges.tsx';
 import { TOP } from './folders.ts';
 import { ACCENT_BORDER, CHEAD, CPAD, curve, EDGE, EDGE_DIMMED, EDGE_HI, FAINT, FOCUS_CARD, GRAPH_CARD, GROUP_BOX, MUTED, NODE_BOX, NODE_BOX_STILL } from './graphStyle.ts';
 import { holdersOf } from './holders.ts';
-import { type AreaColumn, boxKey, type ColumnChoice, commonFolder, type ConceptGroup, FIRST_CHOICE, type InsideBox, type InsideColumn, insideColumns, listed, SHOWN_FIRST } from './inside.ts';
+import { type AreaColumn, boxKey, type ColumnChoice, commonFolder, type ConceptGroup, FIRST_CHOICE, type InsideBox, type InsideColumn, insideColumns, listed } from './inside.ts';
 import { AREA_KIND, CONCEPT_KINDS, ConceptCount, type Kind, NO_AREA_KIND, SearchedWords } from './knowledge.tsx';
 import { FocusTitle, GraphAndPanel, GraphHeader } from './LevelGraph.tsx';
 import { areaRead, AT_MAP, conceptRead, currentAddress, type GraphAddress, type GraphPath, LINK, pathHref, placeHref, plural } from './navigation.tsx';
@@ -50,8 +50,10 @@ function useColumnChoices(stage: string) {
   const [, redraw] = useReducer((times: number) => times + 1, 0);
   const choices = CHOICES_LEFT.get(stage) ?? {};
   const choiceOf = (column: string) => choices[column] ?? FIRST_CHOICE;
-  const choose = (column: string, choice: ColumnChoice) => {
-    CHOICES_LEFT.set(stage, { ...choices, [column]: choice });
+  const choose = (column: string, change: Partial<ColumnChoice>) => {
+    // Read anew, as a scroll and the next rows can both come before the page is drawn again.
+    const held = CHOICES_LEFT.get(stage);
+    CHOICES_LEFT.set(stage, { ...held, [column]: { ...FIRST_CHOICE, ...held?.[column], ...change } });
     redraw();
   };
   return { choiceOf, choose };
@@ -68,14 +70,14 @@ function kindsIn(column: InsideColumn, choice: ColumnChoice): Kind[] {
   return column.state === 'area' ? listed(column, choice).groups.map(({ kind }) => CONCEPT_KINDS[kind]) : [];
 }
 
-const NO_GROUPS = { openAt: -1, headings: 0, headingsToOpen: 0 };
+const NO_GROUPS = { openAt: -1, headings: 0, headingsToOpen: 0, scrolled: 0 };
 
 function sizeOf(column: InsideColumn, choice: ColumnChoice, rem: number): ColumnSize {
   if (column.state === 'concept') return { boxes: holdersOf(column.data.steps).map(({ steps }) => steps.length) };
   if (column.state !== 'area') return { rows: 1, atMost: 1, ...NO_GROUPS, head: 0 };
   const { rows, groups, left, hasFilter } = listed(column, choice);
   const isOpen = (box: InsideBox) => boxKey(box) === column.openKey;
-  return { rows: rows.length + (left > 0 ? 1 : 0), atMost: column.boxes.length, openAt: rows.findIndex(isOpen), head: hasFilter ? searchHeight(rem) : 0, headings: groups.length, headingsToOpen: groups.findIndex(({ boxes }) => boxes.some(isOpen)) + 1 };
+  return { rows: rows.length + (left > 0 ? 1 : 0), atMost: column.boxes.length, openAt: rows.findIndex(isOpen), head: hasFilter ? searchHeight(rem) : 0, headings: groups.length, headingsToOpen: groups.findIndex(({ boxes }) => boxes.some(isOpen)) + 1, scrolled: choice.scrolled };
 }
 
 function AreaStage({ choices: { choiceOf, choose }, data, columns, path }: { choices: ReturnType<typeof useColumnChoices>; data: AreaResult; columns: readonly InsideColumn[]; path: GraphPath }) {
@@ -129,7 +131,7 @@ function AreaStage({ choices: { choiceOf, choose }, data, columns, path }: { cho
           <section key={key} ref={i === columns.length - 1 ? newest : undefined} data-column={i} aria-label={column.title} className={`scroll-mb-24 scroll-m-3 ${column.state === 'concept' ? '' : GROUP_BOX} ${PLACED}`} style={{ ...placed(x, y, COLUMN_W), padding: column.state === 'concept' ? 0 : `0 ${CPAD}px ${CPAD}px` }}>
             <Heading icon={ArrowRightIcon} text={column.title} count={holdingOf(column)} />
             {column.state === 'area' ? (
-              <AreaBoxes column={column} choice={choiceOf(key)} onChoose={(choice) => choose(key, choice)} linked={i > 0 ? null : linked} path={at} />
+              <AreaBoxes column={column} choice={choiceOf(key)} onChoose={(change) => choose(key, change)} linked={i > 0 ? null : linked} path={at} />
             ) : column.state === 'concept' ? (
               <StepBoxes label={column.title} data={column.data} path={at} />
             ) : (
@@ -151,9 +153,6 @@ function holdingOf(column: InsideColumn): string {
 
 const BoxList = ({ label, children }: { label: string; children: ReactNode }) => <ul aria-label={label} className="m-0 flex list-none flex-col p-0" style={{ gap: BOX_GAP }}>{children}</ul>;
 
-/** Tells of the kinds that no heading stands for yet, as every one of them is still behind the button. */
-const unlistedText = (unlisted: readonly ConceptGroup[]) => (unlisted.length === 0 ? '' : ` (${unlisted.map(({ kind, matches }) => plural(matches, CONCEPT_KINDS[kind].word.toLowerCase())).join(', ')})`);
-
 function GroupHeading({ group: { kind, matches, count }, isSearched }: { group: ConceptGroup; isSearched: boolean }) {
   const { icon: KindIcon, many } = CONCEPT_KINDS[kind];
   return (
@@ -165,11 +164,37 @@ function GroupHeading({ group: { kind, matches, count }, isSearched }: { group: 
   );
 }
 
+/** The list's room beyond its boxes, taken back by its margin, so that it does not cut their focus outlines. */
+const LIST_BOX: CSSProperties = { maxHeight: LIST_MAX_H + 2 * BOX_GAP, padding: `${BOX_GAP}px ${CPAD}px`, margin: `-${BOX_GAP}px -${CPAD}px 0`, scrollPaddingBlock: BOX_GAP };
+/** As wide as the column, not as what a scrollbar leaves of it, so that the line stays on its box. */
+const LIST_ROWS: CSSProperties = { gap: BOX_GAP, width: '100cqi' };
+
+/** Scrolls the list so far that its open box is in view, when it is not. */
+function showOpenBox(list: HTMLElement) {
+  const box = list.querySelector('[aria-expanded="true"]')?.getBoundingClientRect();
+  const view = list.getBoundingClientRect();
+  if (box && (box.top < view.top || box.bottom > view.bottom)) list.scrollTop += box.top - view.top - (view.height - box.height) / 2;
+}
+
 /** An area's smaller areas and concepts, and under them how much of its code is in no concept. */
-function AreaBoxes({ column, choice, onChoose, linked, path }: { column: AreaColumn; choice: ColumnChoice; onChoose: (choice: ColumnChoice) => void; linked: ReadonlySet<number> | null; path: GraphPath }) {
+function AreaBoxes({ column, choice, onChoose, linked, path }: { column: AreaColumn; choice: ColumnChoice; onChoose: (change: Partial<ColumnChoice>) => void; linked: ReadonlySet<number> | null; path: GraphPath }) {
   const { boxes, name, openKey } = column;
-  const { rows, areas, groups, unlisted, left, next, hasFilter, matches } = listed(column, choice);
+  const { rows, areas, groups, shown, left, next, hasFilter, matches } = listed(column, choice);
   const isSearched = choice.typed.trim() !== '';
+  const scroller = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = choice.scrolled;
+  }, []);
+  useLayoutEffect(() => {
+    if (openKey === null) return;
+    // Kept, so that closing the box does not take the rows down to it away.
+    if (shown > choice.shown) onChoose({ shown });
+    if (scroller.current) showOpenBox(scroller.current);
+  }, [openKey]);
+  const search = (typed: string) => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+    onChoose({ ...FIRST_CHOICE, typed });
+  };
   const list = (label: string, listedBoxes: readonly InsideBox[]) => (
     <BoxList label={label}>
       {listedBoxes.map((box) => (
@@ -183,25 +208,25 @@ function AreaBoxes({ column, choice, onChoose, linked, path }: { column: AreaCol
     <>
       {hasFilter && (
         <div data-search-room style={{ padding: `${SEARCH_ABOVE}px 0 ${SEARCH_BELOW}px` }}>
-          <ExpandingSearch label={`Search what is inside ${name}`} placeholder="Search by name or text" value={choice.typed} onValueChange={(typed) => onChoose({ typed, shown: SHOWN_FIRST })} openWidth="100%" />
+          <ExpandingSearch label={`Search what is inside ${name}`} placeholder="Search by name or text" value={choice.typed} onValueChange={search} openWidth="100%" />
           <span role="status" className="sr-only">{isSearched ? `${matches} of ${boxes.length} match` : ''}</span>
         </div>
       )}
       {boxes.length > 0 && rows.length === 0 && <p data-no-match className={`m-0 text-xs ${MUTED}`}>Nothing here matches.</p>}
       {rows.length > 0 && (
-        <div className="flex flex-col" style={{ gap: BOX_GAP }}>
-          {areas.length > 0 && list('Smaller areas', areas)}
-          {groups.map((group) => (
-            <div key={group.kind} data-group={group.kind} className="flex flex-col" style={{ gap: BOX_GAP }}>
-              <GroupHeading group={group} isSearched={isSearched} />
-              {list(CONCEPT_KINDS[group.kind].many, group.boxes)}
+        <div className="@container">
+          <div ref={scroller} data-list className="relative overflow-x-hidden overflow-y-auto" style={LIST_BOX} onScroll={(event) => onChoose({ scrolled: event.currentTarget.scrollTop })}>
+            <div className="flex flex-col" style={LIST_ROWS}>
+              {areas.length > 0 && list('Smaller areas', areas)}
+              {groups.map((group) => (
+                <div key={group.kind} data-group={group.kind} className="flex flex-col" style={{ gap: BOX_GAP }}>
+                  <GroupHeading group={group} isSearched={isSearched} />
+                  {list(CONCEPT_KINDS[group.kind].many, group.boxes)}
+                </div>
+              ))}
+              {left > 0 && <LoadMoreOnScroll key={`${choice.typed} ${shown}`} onMore={() => onChoose({ shown: shown + next })} />}
             </div>
-          ))}
-          {left > 0 && (
-            <button type="button" data-more onClick={() => onChoose({ ...choice, shown: choice.shown + next })} className={`w-full justify-center border-dashed text-xs ${MUTED} ${NODE_BOX}`} style={{ height: BOX_H }}>
-              {`${left} more${unlistedText(unlisted)}: show ${next === left ? 'all' : next}`}
-            </button>
-          )}
+          </div>
         </div>
       )}
       <SearchedWords query={choice.typed} />

@@ -1,22 +1,19 @@
 import { useState } from 'react';
 import type { InsightFlow } from '../../api/index.ts';
 import { ENTITY_LINK, goQuery, useListParams } from '../../shared/index.ts';
-import { BarList, CalendarHeatmap, type Choice, ChoiceMenu, ColumnChart, ColumnPanels, Heatmap, Histogram, LineChart, StackedBar } from '../../ui/index.ts';
+import { BarList, type Choice, ChoiceMenu, ColumnChart, ColumnPanels, LineChart, StackedBar } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { IGNORED_FILTERS } from './filters.ts';
-import { burnUp, closesPerDay, milestoneChoices, runHours, statusToday } from './flow.ts';
+import { burnUp, milestoneChoices, statusToday } from './flow.ts';
 import { durationWords, exactCount, TOO_FEW } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
-import { byMeasure } from './measure.ts';
-import { BACKLOG_SPLITS, backlogByMilestone, backlogMilestones, type BacklogSplit, backlogTrend, issueTokens, type LeadTimeModel, leadTimes, waitingOnHuman, type WaitingModel } from './mappings.ts';
+import { BACKLOG_SPLITS, backlogByMilestone, backlogMilestones, type BacklogSplit, backlogTrend, type LeadTimeModel, leadTimes, waitingOnHuman, type WaitingModel } from './mappings.ts';
 import { dayWords, localToday } from './period.ts';
 import { BACKLOG_MILESTONE_PARAM, type InsightScope, MILESTONE_PARAM, useInsight } from './reads.ts';
 import { More, Remarks } from './Section.tsx';
 
 /** The read whatever the milestone: what every card but the burn-up draws, and the milestones there are to pick. */
 const useFlow = (scope: InsightScope) => useInsight<InsightFlow>('flow', { ...scope, milestone: null });
-
-const issueNoun = (count: number) => (count === 1 ? 'issue' : 'issues');
 
 function Medians({ medians }: { medians: LeadTimeModel['medians'] }) {
   return (
@@ -87,7 +84,7 @@ export function LeadTimeCard({ scope }: { scope: InsightScope }) {
 export function WaitingCard({ scope }: { scope: InsightScope }) {
   const q = useFlow(scope);
   return (
-    <InsightCard title="Waiting on the user" subtitle="What waits now, whatever the period, oldest first" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.waiting} model={waitingOnHuman}>
+    <InsightCard title="Waiting on you" subtitle="What waits now, whatever the period, oldest first" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.waiting} model={waitingOnHuman}>
       {(m) => <WaitingList model={m} />}
     </InsightCard>
   );
@@ -138,15 +135,6 @@ export function BacklogCard({ scope }: { scope: InsightScope }) {
   );
 }
 
-export function IssueTokensCard({ scope }: { scope: InsightScope }) {
-  const q = useFlow(scope);
-  return (
-    <InsightCard title={byMeasure(scope.measure, { tokens: 'Output tokens per closed issue', amount: 'Amount per closed issue' })} subtitle={byMeasure(scope.measure, { tokens: "Output tokens of the agent runs of each closed issue's tasks, the median marked", amount: "Amount of the priced agent runs of each closed issue's tasks, the median marked" })} q={q} scope={scope} model={(read) => issueTokens(read, scope.measure)}>
-      {(m) => <Histogram label={m.label} buckets={m.buckets} markers={m.markers} series={{ key: 'issues', label: 'issues' }} noun={issueNoun} format={m.view.format} />}
-    </InsightCard>
-  );
-}
-
 export function StatusTodayCard({ scope }: { scope: InsightScope }) {
   return (
     <InsightCard title="Issues by status today" subtitle="As the record stands now, whatever the period" q={useFlow(scope)} scope={scope} ignoredFilters={IGNORED_FILTERS.backlog} model={statusToday} footer={(m) => <Remarks remarks={m.remarks} />}>
@@ -176,21 +164,5 @@ export function BurnUpCard({ scope }: { scope: InsightScope }) {
         {(m) => <LineChart label={m.label} points={m.points} counts={[]} fewLabel={TOO_FEW} format={exactCount} steps={m.steps} overTime name="closed issues" against={m.total} />}
       </InsightCard>
     </div>
-  );
-}
-
-export function ClosesPerDayCard({ scope }: { scope: InsightScope }) {
-  return (
-    <InsightCard title="Issues closed per day" subtitle="A column per week from Monday; a stronger shade is more issues closed" q={useFlow(scope)} scope={scope} ignoredFilters={IGNORED_FILTERS.backlog} model={(data) => closesPerDay(data, scope.period)}>
-      {(m) => <CalendarHeatmap label={m.label} days={m.days} stepLabels={m.stepLabels} />}
-    </InsightCard>
-  );
-}
-
-export function RunHoursCard({ scope }: { scope: InsightScope }) {
-  return (
-    <InsightCard title="When agents run" subtitle="Agent runs by the weekday and hour they started, in your time zone" q={useFlow(scope)} scope={scope} model={(data) => runHours(data, scope.period)}>
-      {(m) => <Heatmap label={m.label} rows={m.rows} columns={m.columns} cells={m.cells} stepLabels={m.stepLabels} fewLabel={TOO_FEW} />}
-    </InsightCard>
   );
 }

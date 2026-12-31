@@ -1,9 +1,7 @@
 // The Insights page's numbers (dashboard-charts-design, "Server"): nearest-rank percentiles, the
-// histogram buckets, the period's days and its parser, the filters, and the top tools, computed in one place on the server.
+// period's days and its parser, and the filters, computed in one place on the server.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { canStandUnder, checkGranularity, placeAt, type DimensionValues, type InsightDimension, type InsightFilters, ModelList, NO_MODEL_LEVELS, NO_FILTERS, bootstrapInterval, byVersion, clearChange, type PromptRun, promptVersionsOf, wilsonInterval, backlogOf, issuesChangedIn, CHANGE_THRESHOLDS, heatStepOf, heatSteps, labelGroupOf, TOP_ISSUES, type LabelledIssue, workMixOf, type WorkRun, COMPARE_MEASURES, SUMMARY_MEASURES, burnUpOf, closesPerDayOf, meanValue, roleTokensOf, runHoursOf, totalValue, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, highPercentile, MIN_SAMPLE, modelChangesOf, type ModelRun, modelsMixOf, PERCENTILE_FLOOR, slotsOf, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, summaryOf, timeBuckets, topWithOther, upperFarFence, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
-import type { HeldAmount } from "../../../src/dashboard/record/amounts.ts";
-import { unpriced } from "./usage-amounts.ts";
+import { canStandUnder, checkGranularity, placeAt, type DimensionValues, type InsightDimension, type InsightFilters, ModelList, NO_MODEL_LEVELS, NO_FILTERS, bootstrapInterval, clearChange, wilsonInterval, backlogOf, issuesChangedIn, CHANGE_THRESHOLDS, labelGroupOf, COMPARE_MEASURES, burnUpOf, meanValue, totalValue, daysBetween, defaultGranularity, FILTER_NONE, measureChange, highPercentile, MIN_SAMPLE, PERCENTILE_FLOOR, slotsOf, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, summaryOf, timeBuckets, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
 
 setDefaultTimeout(30_000);
 
@@ -35,51 +33,13 @@ describe("percentile, by nearest rank", () => {
   });
 });
 
-describe("histogram", () => {
-  test("an empty list has no buckets", () => {
-    expect(histogram([])).toEqual([]);
-  });
-
-  test("one value, or ties only, fill one bucket", () => {
-    expect(histogram([3])).toEqual([{ from: 3, to: 3, count: 1 }]);
-    expect(histogram([3, 3, 3])).toEqual([{ from: 3, to: 3, count: 3 }]);
-  });
-
-  test("equal-width buckets from the smallest to the largest, the largest in the last", () => {
-    const buckets = histogram([0, 1, 5, 10, 10]);
-    expect(buckets).toHaveLength(HISTOGRAM_BUCKETS);
-    expect(buckets[0]).toEqual({ from: 0, to: 1, count: 1 });
-    expect(buckets[1]).toEqual({ from: 1, to: 2, count: 1 });
-    expect(buckets[5]).toEqual({ from: 5, to: 6, count: 1 });
-    expect(buckets[HISTOGRAM_BUCKETS - 1]).toEqual({ from: 9, to: 10, count: 2 });
-    expect(buckets.reduce((n, b) => n + b.count, 0)).toBe(5);
-  });
-});
-
-describe("spreadOf", () => {
-  test("an empty list: no percentiles, no buckets, and the not-measured count kept", () => {
-    expect(spreadOf([], 4)).toEqual({ count: 0, p50: null, p95: null, max: null, buckets: [], notMeasured: 4 });
-  });
-
-  test("an even count with ties: p50 and max from the values only", () => {
-    const spread = spreadOf([2, 2, 8, 4], 1);
-    expect(spread).toMatchObject({ count: 4, p50: 2, p95: null, max: 8, notMeasured: 1 });
-    expect(spread.buckets.reduce((n, b) => n + b.count, 0)).toBe(4);
-  });
-});
-
 describe("the percentile floor", () => {
   const upTo = (count: number) => Array.from({ length: count }, (_, i) => i + 1);
 
-  test("a 90th or 95th percentile exists only from 20 rows; the median does under them too", () => {
+  test("a 90th or 95th percentile exists only from 20 rows", () => {
     expect(PERCENTILE_FLOOR).toBe(20);
     expect([highPercentile(upTo(19), 90), highPercentile(upTo(19), 95)]).toEqual([null, null]);
     expect([highPercentile(upTo(20), 90), highPercentile(upTo(20), 95)]).toEqual([18, 19]);
-    expect(spreadOf(upTo(19), 0)).toMatchObject({ p50: 10, p95: null, max: 19 });
-    expect(spreadOf(upTo(20), 0)).toMatchObject({ p50: 10, p95: 19, max: 20 });
-    const runs = (count: number) => upTo(count).map((n) => ({ runId: `run${n}`, taskId: null, taskTitle: null, startedAt: "2026-12-14T00:00:00.000Z", durationMs: n }));
-    expect(durationSpreadOf(runs(19), 0)).toMatchObject({ p50: 10, p90: null });
-    expect(durationSpreadOf(runs(20), 0)).toMatchObject({ p50: 10, p90: 18 });
   });
 });
 
@@ -87,47 +47,6 @@ describe("a series' slot", () => {
   test("is its place in the names' alphabetical order, each name once and whatever order they come in", () => {
     expect([...slotsOf(["opus", "haiku", "sonnet", "opus"])]).toEqual([["haiku", 0], ["opus", 1], ["sonnet", 2]]);
     expect(slotsOf(["sonnet", "opus", "haiku"])).toEqual(slotsOf(["haiku", "opus", "sonnet"]));
-  });
-});
-
-describe("durations: the median, the 90th percentile and the runs far above the rest", () => {
-  const MINUTE = 60_000;
-  const run = (minutes: number, i: number) => ({ runId: `run${String(i).padStart(2, "0")}`, taskId: null, taskTitle: null, startedAt: "2026-12-14T00:00:00.000Z", durationMs: minutes * MINUTE });
-  const spreadOfMinutes = (...minutes: number[]) => durationSpreadOf(minutes.map(run), 0);
-
-  test("the fence is the third quartile plus three interquartile ranges, by nearest rank", () => {
-    expect(OUTLIER_FENCE).toBe(3);
-    expect(upperFarFence([1, 2, 3, 4, 5, 6, 7, 8])).toBe(6 + 3 * (6 - 2));
-    expect(upperFarFence([])).toBeNull();
-  });
-
-  test("one run of 7 days is listed apart and left out of the buckets, and still counts in the median", () => {
-    const week = 7 * 24 * 60;
-    const spread = spreadOfMinutes(5, 6, 7, 7, 8, 9, 10, week);
-    expect(spread).toMatchObject({ count: 8, p50: 7 * MINUTE, p90: null, outlierCount: 1 });
-    expect(spread.outliers.map((r) => r.durationMs)).toEqual([week * MINUTE]);
-    expect(spread.buckets.at(-1)!.to).toBe(10 * MINUTE);
-    expect(spread.buckets.reduce((n, b) => n + b.count, 0)).toBe(7);
-  });
-
-  test("a run exactly on the fence is no outlier; one above it is", () => {
-    const base = [1, 2, 3, 4, 5, 6, 7];
-    const fence = upperFarFence([...base, 18])!;
-    expect(fence).toBe(18);
-    expect(spreadOfMinutes(...base, fence).outlierCount).toBe(0);
-    expect(spreadOfMinutes(...base, fence + 1).outlierCount).toBe(1);
-  });
-
-  test("past the list's limit only the longest are named, longest first, and all are counted", () => {
-    const outliers = [1000, 3000, 2000, 6000, 5000, 4000, 7000];
-    const spread = spreadOfMinutes(...Array.from({ length: 40 }, (_, i) => 5 + (i % 4)), ...outliers);
-    expect(spread.outliers).toHaveLength(OUTLIER_LIST_LIMIT);
-    expect(spread.outliers.map((r) => r.durationMs / MINUTE)).toEqual([7000, 6000, 5000, 4000, 3000]);
-    expect(spread.outlierCount).toBe(7);
-  });
-
-  test("no ended run has no median, no fence and nothing listed", () => {
-    expect(durationSpreadOf([], 3)).toEqual({ count: 0, p50: null, p90: null, fence: null, buckets: [], outliers: [], outlierCount: 0, notMeasured: 3 });
   });
 });
 
@@ -344,30 +263,6 @@ describe("the filters", () => {
   });
 });
 
-describe("topWithOther", () => {
-  test("the most called first, ties by name, the rest summed", () => {
-    const calls = new Map([
-      ["Read", 5],
-      ["Bash", 9],
-      ["Edit", 5],
-      ["Grep", 1],
-      ["Glob", 2],
-    ]);
-    expect(topWithOther(calls, 3)).toEqual({
-      tools: [
-        { tool: "Bash", calls: 9 },
-        { tool: "Edit", calls: 5 },
-        { tool: "Read", calls: 5 },
-      ],
-      other: { tools: 2, calls: 3 },
-    });
-  });
-
-  test("no tools: an empty list and an empty other row", () => {
-    expect(topWithOther(new Map(), 3)).toEqual({ tools: [], other: { tools: 0, calls: 0 } });
-  });
-});
-
 describe("compare periods", () => {
   const tokens = { unit: "tokens", better: "none" } as const;
   const duration = { unit: "duration", better: "lower" } as const;
@@ -496,169 +391,19 @@ describe("the backlog", () => {
   });
 });
 
-describe("the work mix", () => {
-  const issue = (id: string, type: string | null, ...labels: string[]): LabelledIssue => ({ id, title: `Issue ${id}`, type, labels });
-  const run = (issueId: string | null, outputTokens: number | null, durationMs: number | null = 1000, amount: HeldAmount | null = null): WorkRun => ({ issueId, amount, outputTokens, totalTokens: outputTokens === null ? null : outputTokens * 10, durationMs });
-  const ISSUES = [issue("a", "feature", "area/dashboard", "theme/debt"), issue("b", "bug", "area/dashboard", "area/docs"), issue("c", null, "ui"), issue("d", "task", "area/unused")];
-  const NONE = { withoutIssue: [], pullRequestReviews: [], reviewedIssues: 0, notInPullRequest: 0 };
-  const byName = <T extends { name: string | null }>(groups: T[], name: string | null) => groups.find((group) => group.name === name)!;
-
-  test.each([["area/dashboard", "area"], ["a/b/c", "a"], ["ui", null], ["/x", null], ["area/", null], ["Area: X", null]])("the group of the label %s is %p", (label, group) => {
+describe("the group of a label", () => {
+  test.each([["area/dashboard", "area"], ["a/b/c", "a"], ["ui", null], ["/x", null], ["area/", null], ["Area: X", null]])("of the label %s is %p", (label, group) => {
     expect(labelGroupOf(label)).toBe(group);
   });
-
-  test("tokens and time by label, a run counting under each of its issue's labels, none a group of its own, and shares of every run's tokens", () => {
-    const mix = workMixOf([run("a", 100), run("a", null, null), run("b", 200), run("c", 300)], { withoutIssue: [run(null, 100)], pullRequestReviews: [run(null, 300)], reviewedIssues: 2, notInPullRequest: 1 }, ISSUES, "area");
-    expect(byName(mix.labels, "area/dashboard")).toEqual({ name: "area/dashboard", slot: 0, runs: 3, notMeasured: 1, issues: 2, outputTokens: 300, totalTokens: 3000, durationMs: 2000, notEnded: 1, share: 0.3, amount: unpriced(3), amountShare: null });
-    expect(byName(mix.labels, "area/docs")).toMatchObject({ runs: 1, outputTokens: 200 });
-    expect(byName(mix.labels, null)).toMatchObject({ runs: 1, issues: 1, outputTokens: 300 });
-    expect(mix.taskRuns).toMatchObject({ runs: 4, notMeasured: 1, issues: 3, outputTokens: 600, share: 0.6 });
-    expect(mix.pullRequestReviews).toMatchObject({ notInPullRequest: 1, runs: 1, issues: 2, outputTokens: 300, share: 0.3 });
-    expect(mix.withoutIssue).toMatchObject({ runs: 1, issues: 0, outputTokens: 100 });
-    expect(mix.coverage).toEqual({ labelled: 3, withArea: 3, typed: 3 });
-    expect(mix.counted).toEqual({ severalLabels: 1, severalAreas: 1 });
-    expect(mix.labelGroups).toEqual(["area", "theme"]);
-  });
-
-  test("a group whose runs were all not measured has no tokens, not zero", () => {
-    const mix = workMixOf([run("a", null, null)], NONE, ISSUES, "area");
-    expect(mix.labels).toMatchObject([{ name: "area/dashboard", runs: 1, notMeasured: 1, outputTokens: null, totalTokens: null, durationMs: null, share: null }]);
-    expect(mix.areaByType).toMatchObject({ cells: [{ step: null }], steps: [] });
-    expect(mix.topIssues).toEqual({ count: 0, share: null });
-  });
-
-  test("another label group splits the labels and leaves the types, the areas by type and the issues' order alone", () => {
-    const runs = [run("a", 100), run("b", 200)];
-    const [area, theme] = [workMixOf(runs, NONE, ISSUES, "area"), workMixOf(runs, NONE, ISSUES, "theme")];
-    expect(theme.labels.map((l) => l.name)).toEqual([null, "theme/debt"]);
-    expect(theme.types).toEqual(area.types);
-    expect(theme.areaByType).toEqual(area.areaByType);
-    expect(theme.issues.map((i) => i.id)).toEqual(area.issues.map((i) => i.id));
-  });
-
-  test("a slot is a name's place in the whole record, whichever runs the period and filters keep, the unnamed group after them", () => {
-    const all = workMixOf([run("a", 1), run("b", 1), run("c", 1), run("d", 1)], NONE, ISSUES, "area");
-    const few = workMixOf([run("b", 9), run("c", 1)], NONE, ISSUES, "area");
-    for (const label of few.labels) expect(label.slot).toBe(byName(all.labels, label.name).slot);
-    for (const type of few.types) expect(type.slot).toBe(byName(all.types, type.name).slot);
-    expect(byName(few.labels, null).slot).toBe(3);
-  });
-
-  test("the median per issue sums each issue's runs, and is not given under ten measured runs", () => {
-    const issues = [issue("a", "bug"), issue("b", "bug"), issue("c", "bug")];
-    const nine = [...Array.from({ length: 7 }, () => run("a", 10)), run("b", 5), run("c", 400)];
-    expect(workMixOf([...nine, run("c", null)], NONE, issues, "area").types[0]!.perIssue).toEqual({ issues: 3, median: null, q1: null, q3: null, mean: null });
-    expect(workMixOf([...nine, run("b", 6)], NONE, issues, "area").types[0]!.perIssue).toEqual({ issues: 3, median: 70, q1: 11, q3: 400, mean: 481 / 3 });
-  });
-
-  test("the first ten measured issues' share, those not measured ranked last", () => {
-    const issues = Array.from({ length: TOP_ISSUES + 2 }, (_, i) => issue(`i${String(i).padStart(2, "0")}`, null));
-    const mix = workMixOf(issues.map((held, i) => run(held.id, i === 0 ? null : 10)), NONE, issues, "area");
-    expect(mix.issues.at(-1)!.id).toBe("i00");
-    expect(mix.topIssues).toEqual({ count: TOP_ISSUES, share: TOP_ISSUES / (TOP_ISSUES + 1) });
-  });
-
-  test("a heatmap's steps are equal parts of its largest value; a bound belongs to the step it ends", () => {
-    const steps = heatSteps([100, null, 7]);
-    expect(steps).toEqual([20, 40, 60, 80, 100]);
-    expect([1, 20, 21, 100, 0, null].map((value) => heatStepOf(value, steps))).toEqual([1, 1, 2, 5, null, null]);
-    expect(heatSteps([null, 0])).toEqual([]);
-  });
 });
 
-test("tokens by role count a run each time and a main session once, however many buckets it used tokens in, with each role's share", () => {
-  const slots = new Map([["planner", 0], ["worker", 1]]);
-  const uses = [{ role: "worker", session: null, amount: null, outputTokens: 100 }, { role: "worker", session: null, amount: null, outputTokens: 100 }, { role: "planner", session: 0, amount: null, outputTokens: 500 }, { role: "planner", session: 0, amount: null, outputTokens: 100 }];
-  expect(roleTokensOf(uses, slots)).toEqual([
-    { role: "planner", slot: 0, runs: 0, sessions: 1, outputTokens: 600, share: 0.75, amount: unpriced(0, 1), amountShare: null },
-    { role: "worker", slot: 1, runs: 2, sessions: 0, outputTokens: 200, share: 0.25, amount: unpriced(2), amountShare: null },
-  ]);
-  expect(roleTokensOf([{ role: "worker", session: null, amount: null, outputTokens: 0 }], slots)).toMatchObject([{ share: null }]);
-  expect(roleTokensOf([], slots)).toEqual([]);
-});
-
-describe("models", () => {
-  const LEVELS: Record<string, [family: string, model: string]> = { opus: ["Claude", "Opus"], "claude-opus-5-5": ["Claude", "Opus"], "claude-opus-5-6": ["Claude", "Opus"], "gpt-6": ["GPT", "unknown"], "gemini-3": ["Gemini", "unknown"] };
-  const levelsOf = (id: string | null) => ({ family: id === null ? null : (LEVELS[id]?.[0] ?? "unknown"), model: id === null ? null : (LEVELS[id]?.[1] ?? "unknown"), model_id: id });
-  const recordedOf = (ids: string[], vendor: string[]) => ({ vendor, family: [...new Set(ids.map((id) => levelsOf(id).family!))], model: [...new Set(ids.map((id) => levelsOf(id).model!))], model_id: ids });
-  const run = (id: string | null, outputTokens: number | null, of: Partial<ModelRun> = {}): ModelRun => ({ host: "claude-code", role: "worker", vendor: "Anthropic", ...levelsOf(id), taskId: null, issueKey: crypto.randomUUID(), outputTokens, totalTokens: outputTokens === null ? null : outputTokens * 10, durationMs: 1000, amount: null, ...of });
-  const runs = (count: number, model: string, output: number, of: Partial<ModelRun> = {}) => Array.from({ length: count }, () => run(model, output, of));
-
+describe("a measure's summary", () => {
   test("quartiles only from the sample floor, below it each value; the 10th and 90th percentiles only from twenty", () => {
     const upTo = (n: number) => Array.from({ length: n }, (_, i) => n - i);
     expect(summaryOf(upTo(MIN_SAMPLE - 1), 2)).toEqual({ count: 9, notMeasured: 2, median: 5, mean: 5, q1: null, q3: null, p10: null, p90: null, values: [1, 2, 3, 4, 5, 6, 7, 8, 9] });
     expect(summaryOf(upTo(PERCENTILE_FLOOR - 1), 0)).toMatchObject({ q1: 5, q3: 15, p10: null, p90: null, values: null });
     expect(summaryOf(upTo(PERCENTILE_FLOOR), 0)).toMatchObject({ median: 10, mean: 10.5, p10: 2, p90: 18 });
     expect(summaryOf([], 1)).toMatchObject({ count: 0, median: null, mean: null, values: [] });
-  });
-
-  test("roles and hosts are never pooled, and shares are of one role's runs", () => {
-    const mix = modelsMixOf([...runs(3, "claude-opus-5-5", 10), run("claude-opus-5-5", 10, { role: "reviewer" }), run("gpt-6", 10, { host: "codex", vendor: "OpenAI" })], [], recordedOf(["claude-opus-5-5", "gpt-6"], ["Anthropic", "OpenAI"]));
-    expect(mix.modelIds.map(({ role, host, name, runs: held, few }) => [role, host, name, held, few])).toEqual([["reviewer", "claude-code", "claude-opus-5-5", 1, true], ["worker", "claude-code", "claude-opus-5-5", 3, true], ["worker", "codex", "gpt-6", 1, true]]);
-    expect(mix.shares.map(({ role, vendors }) => [role, vendors.map(({ name, share }) => [name, share])])).toEqual([["reviewer", [["Anthropic", 1]]], ["worker", [["Anthropic", 0.75], ["OpenAI", 0.25]]]]);
-  });
-
-  test("shares are of the output tokens too, over the measured runs alone, and null where none was measured", () => {
-    const mix = modelsMixOf([...runs(3, "opus", 10), run("opus", null), run("gpt-6", 90, { vendor: "OpenAI" }), run("mystery-1", null, { vendor: null }), run("opus", null, { role: "reviewer" })], [], recordedOf(["opus", "gpt-6", "mystery-1"], ["Anthropic", "OpenAI"]));
-    const [reviewer, worker] = mix.shares;
-    expect(worker).toMatchObject({ runs: 6, measured: 4, outputTokens: 120 });
-    expect(worker!.vendors.map(({ name, runs: held, outputTokens, tokenShare }) => [name, held, outputTokens, tokenShare])).toEqual([["Anthropic", 4, 30, 0.25], ["OpenAI", 1, 90, 0.75], [null, 1, null, null]]);
-    expect(worker!.families.map(({ name, tokenShare }) => [name, tokenShare])).toEqual([["Claude", 0.25], ["GPT", 0.75], ["unknown", null]]);
-    expect(reviewer).toMatchObject({ measured: 0, outputTokens: null, vendors: [{ tokenShare: null }] });
-  });
-
-  test("a run not measured is counted so, never as zero, and leaves its task out of the tokens per task", () => {
-    const mix = modelsMixOf([run("opus", 10, { taskId: "a" }), run("opus", null, { taskId: "a" }), run("opus", 30, { taskId: "b" }), run("opus", 50, { taskId: "b" }), run("opus", 5)], [], recordedOf(["opus"], ["Anthropic"]));
-    expect(mix).toMatchObject({ runs: 5, notMeasured: 1 });
-    expect(mix.modelIds[0]).toMatchObject({ tasks: 2, withoutTask: 1, perRun: { outputTokens: { count: 4, notMeasured: 1, mean: 23.75 } }, perTask: { outputTokens: { count: 1, notMeasured: 1, median: 80 }, durationMs: { count: 2, median: 2000 } } });
-  });
-
-  test("a main session is counted apart, in no share", () => {
-    const mix = modelsMixOf([run("opus", 10)], [{ host: "claude-code", role: "planner", model: "opus", outputTokens: 900, totalTokens: 9000, amount: null }], recordedOf(["opus"], ["Anthropic"]));
-    expect(mix.sessions).toMatchObject([{ role: "planner", name: "opus", sessions: 1, outputTokens: { median: 900 } }]);
-    expect(mix.shares.map(({ role }) => role)).toEqual(["worker"]);
-    expect(mix.modelIds[0]!.perRun.outputTokens.median).toBe(10);
-  });
-
-  test("one model served by two vendors is one model and one family, with a share under each vendor", () => {
-    const mix = modelsMixOf([...runs(3, "claude-opus-5-5", 10), run("claude-opus-5-5", 90, { vendor: "OpenRouter" })], [], recordedOf(["claude-opus-5-5"], ["Anthropic", "OpenRouter"]));
-    expect(mix.shares[0]!.vendors.map(({ name, share, tokenShare }) => [name, share, tokenShare])).toEqual([["Anthropic", 0.75, 0.25], ["OpenRouter", 0.25, 0.75]]);
-    expect(mix.vendors.map(({ name, runs: held }) => [name, held])).toEqual([["Anthropic", 3], ["OpenRouter", 1]]);
-    for (const level of ["modelIds", "models", "families"] as const) expect(mix[level]).toMatchObject([{ runs: 4 }]);
-  });
-
-  test("one model over its versions, one unknown and one not recorded are a group each, beside the groups by ID", () => {
-    const mix = modelsMixOf([...runs(2, "claude-opus-5-5", 10), run("claude-opus-5-6", 20), run("mystery-1", 5), run(null, 5)], [], recordedOf(["claude-opus-5-5", "claude-opus-5-6", "mystery-1"], ["Anthropic"]));
-    const held = (groups: ReadonlyArray<{ name: string | null; runs: number }>) => Object.fromEntries(groups.map(({ name, runs: of }) => [String(name), of]));
-    expect(held(mix.modelIds)).toEqual({ "claude-opus-5-5": 2, "claude-opus-5-6": 1, "mystery-1": 1, null: 1 });
-    for (const models of [mix.models, mix.shares[0]!.models]) expect(held(models)).toEqual({ Opus: 3, unknown: 1, null: 1 });
-    for (const families of [mix.families, mix.shares[0]!.families]) expect(held(families)).toEqual({ Claude: 3, unknown: 1, null: 1 });
-  });
-
-  test("slots come from every recorded model and vendor, whichever runs the period keeps", () => {
-    const recorded = recordedOf(["claude-opus-5-5", "gpt-6", "gemini-3"], ["Anthropic", "OpenAI", "Google"]);
-    const all = modelsMixOf(recorded.model_id.map((id, i) => run(id, 1, { vendor: recorded.vendor[i]! })), [], recorded);
-    const one = modelsMixOf([run("gpt-6", 1, { vendor: "OpenAI" })], [], recorded);
-    expect(modelsMixOf([run("gpt-6", 1, { vendor: null })], [], recorded).vendors[0]!.slot).toBe(recorded.vendor.length);
-    for (const level of ["modelIds", "models", "families", "vendors"] as const) expect(one[level][0]!.slot).toBe(all[level].find(({ name }) => name === one[level][0]!.name)!.slot);
-  });
-
-  const changeOf = (before: ModelRun[], after: ModelRun[]) => modelChangesOf(before, [after], ["opus"])[0]![0]!;
-
-  test("a change needs ten measured runs in both periods", () => {
-    const at = (count: number, output: number) => [...runs(count, "opus", output), run("opus", null)];
-    expect(changeOf(at(10, 100), at(10, 150)).change).toMatchObject({ kind: "change", amount: 50, word: "more" });
-    expect(changeOf(at(10, 100), at(10, 50)).change).toMatchObject({ kind: "change", amount: -50, word: "fewer" });
-    expect(changeOf(at(9, 100), at(10, 900)).change.kind).toBe("too_few");
-    expect(changeOf(at(10, 100), at(9, 900)).change.kind).toBe("too_few");
-    expect(changeOf([], at(10, 900))).toMatchObject({ before: { value: null, basis: 0, interval: null }, change: { kind: "too_few" } });
-  });
-
-  test("ten runs are no clear difference where the intervals overlap, or where one issue holds them all", () => {
-    const spread = (from: number, of: Partial<ModelRun> = {}) => Array.from({ length: 12 }, (_, i) => run("opus", from + 100 * i, of));
-    expect(changeOf(spread(100), spread(300)).change).toEqual({ kind: "no_clear_difference" });
-    expect(changeOf(spread(100), spread(5000)).change).toMatchObject({ kind: "change", word: "more" });
-    expect(changeOf(spread(100), spread(5000, { issueKey: "one" }))).toMatchObject({ after: { interval: null }, change: { kind: "no_clear_difference" } });
   });
 });
 
@@ -715,37 +460,6 @@ describe("intervals", () => {
   });
 });
 
-describe("prompt versions", () => {
-  const run = (version: string | null, of: Partial<PromptRun> = {}): PromptRun => ({ version, role: "worker", host: "claude-code", model: "opus", issueKey: crypto.randomUUID(), outputTokens: 100, durationMs: 1000, amount: null, passedFirst: null, reviews: null, ...of });
-  const runs = (count: number, version: string, of: Partial<PromptRun> = {}) => Array.from({ length: count }, () => run(version, of));
-
-  test("semantic versions in their own order, then names that are none, then no version", () => {
-    const versions = [null, "nightly", "0.1.0", "0.1.0-dev.398.gh651", "0.2.0", "0.1.0-dev.98.gh1", "a build"];
-    expect(versions.toSorted(byVersion)).toEqual(["0.1.0-dev.98.gh1", "0.1.0-dev.398.gh651", "0.1.0", "0.2.0", "a build", "nightly", null]);
-    expect(promptVersionsOf(versions.map((version) => run(version)))[0]!.versions.map((held) => [held.version, held.ordered])).toEqual([["0.1.0-dev.98.gh1", true], ["0.1.0-dev.398.gh651", true], ["0.1.0", true], ["0.2.0", true], ["a build", false], ["nightly", false], [null, false]]);
-  });
-
-  test("each role apart, a rate and an average on the runs that hold them alone, against the version before in the same role", () => {
-    const [reviewer, worker] = promptVersionsOf([
-      ...runs(40, "1.0.0", { passedFirst: false, reviews: 3 }),
-      ...runs(40, "1.1.0", { passedFirst: true, reviews: 1, outputTokens: 50, durationMs: null, host: "codex" }),
-      ...runs(5, "1.1.0"),
-      ...runs(3, "1.1.0", { role: "reviewer" }),
-      run(null),
-    ]);
-    expect(reviewer).toMatchObject({ role: "reviewer", runs: 3, versions: [{ firstPassRate: { value: null, basis: 0, interval: null, change: null } }] });
-    expect(worker!.versions.map((held) => held.runs)).toEqual([40, 45, 1]);
-    expect(worker!.versions[1]).toMatchObject({
-      hosts: ["claude-code", "codex"],
-      firstPassRate: { value: 1, basis: 40, change: { kind: "change", direction: "up", word: "better" } },
-      outputTokens: { value: 50, basis: 45, change: { kind: "change", direction: "down", word: "fewer" } },
-      durationMs: { basis: 5, change: { kind: "too_few" } },
-      reviews: { value: 1, basis: 40, change: { kind: "change", direction: "down", word: "better" } },
-    });
-    expect(worker!.versions[2]!.outputTokens.change).toBeNull();
-  });
-});
-
 describe("totals and weighted means", () => {
   const each = (count: number, value: number, issueOf = (i: number) => `issue ${i}`) => Array.from({ length: count }, (_, i) => ({ issueKey: issueOf(i), value }));
   const tokens = { unit: "tokens", better: "none" } as const;
@@ -782,39 +496,5 @@ describe("the Flow tab's counts", () => {
 
   test("a burn-up's scope grows as issues open, a reopened one leaves the closed again, and a day before the record held issues is not measured", () => {
     expect(burnUpOf(timelines, timeBuckets(days, "day"), "2026-12-08").map((b) => [b.from, b.closed, b.total])).toEqual([["2026-12-07", null, null], ["2026-12-08", 1, 1], ["2026-12-09", 2, 2], ["2026-12-10", 1, 2]]);
-  });
-
-  test("closes per day keep a measured 0 apart from a day not measured, neither with a strength", () => {
-    expect(closesPerDayOf(timelines, days, "2026-12-08").days).toEqual([
-      { day: "2026-12-07", closed: null, step: null },
-      { day: "2026-12-08", closed: 1, step: 5 },
-      { day: "2026-12-09", closed: 1, step: 5 },
-      { day: "2026-12-10", closed: 0, step: null },
-    ]);
-  });
-
-  test("runs fall in the weekday and block of the viewer's time zone", () => {
-    const cellOf = (tzOffset: number) => {
-      const { cells, block } = runHoursOf(["2026-12-20T23:30:00.000Z"], tzOffset);
-      expect([cells.length, block]).toEqual([56, 3]);
-      return cells.filter((c) => c.runs > 0);
-    };
-    expect(cellOf(0)).toEqual([{ weekday: 6, block: 7, runs: 1, step: 5 }]);
-    expect(cellOf(60)).toEqual([{ weekday: 0, block: 0, runs: 1, step: 5 }]);
-    expect(cellOf(-480)).toEqual([{ weekday: 6, block: 5, runs: 1, step: 5 }]);
-  });
-});
-
-describe("the headline measures", () => {
-  test("each says too few to compare when it rests on few, whatever it counts", () => {
-    expect(Object.fromEntries(SUMMARY_MEASURES.map((m) => [m.key, m.basis.few]))).toEqual({
-      firstCheckRate: "too few to compare",
-      reopenRate: "too few to compare",
-      closedTasks: "too few to compare",
-      medianLeadMs: "too few to compare",
-      tokensPerClosedIssue: "too few to compare",
-      outputTokensPerRun: "too few to compare",
-      waitingOnHuman: "too few to compare",
-    });
   });
 });

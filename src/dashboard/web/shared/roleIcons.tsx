@@ -1,4 +1,4 @@
-// Icons from Lucide (lucide.dev, ISC licence) for a planner whose app has no logo and from Tabler for the user, both the user's picks.
+// Icons from Lucide (lucide.dev, ISC licence) for a planner whose app has no logo and from Tabler for the user while git has no name for them, both the user's picks.
 import type { ComponentType, SVGProps } from 'react';
 import { Cpu } from 'lucide-react';
 import { UserHexagonIcon } from './UserHexagonIcon.tsx';

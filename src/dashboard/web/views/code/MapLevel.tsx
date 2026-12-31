@@ -1,7 +1,7 @@
 // The first level of the Code Graph: the top areas as cards from left to right, with the links between
 // them. A card opens its area.
 import { StackIcon } from '@primer/octicons-react';
-import { useId, useMemo, useState } from 'react';
+import { type RefObject, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AreaMapResult, AreaNode } from '../../api/index.ts';
 import { Blankslate, Button } from '../../ui/index.ts';
 import { DASH } from './DepGraph.tsx';
@@ -10,7 +10,7 @@ import { TOP } from './folders.ts';
 import { ACCENT_BORDER, EDGE, EDGE_DIMMED, EDGE_HI, edgeOpacity, GRAPH_CARD, MUTED, NODE_CARD } from './graphStyle.ts';
 import { ConceptCount } from './knowledge.tsx';
 import { GraphAndPanel, GraphHeader, StatTiles } from './LevelGraph.tsx';
-import { CARD_H, CARD_W, layoutMap, linkPath, linkWeight } from './mapLayout.ts';
+import { CARD_H, layoutMap, linkPath, linkWeight } from './mapLayout.ts';
 import { AT_MAP, LINK, pathHref, placeHref, plural } from './navigation.tsx';
 
 type MapLink = AreaMapResult['links'][number];
@@ -58,15 +58,37 @@ export function MapLevel({ data }: { data: AreaMapResult }) {
   );
 }
 
+/** The width the map has in the box it scrolls in, its own margins left out; endless until it is measured. */
+function useRoom(stage: RefObject<HTMLElement | null>): number {
+  const [room, setRoom] = useState(Infinity);
+  useLayoutEffect(() => {
+    const map = stage.current;
+    const box = map?.closest('[data-graph-scroller]');
+    if (!map || !box) return;
+    const read = () => {
+      const { marginLeft, marginRight } = getComputedStyle(map);
+      if (box.clientWidth > 0) setRoom(box.clientWidth - (parseFloat(marginLeft) || 0) - (parseFloat(marginRight) || 0));
+    };
+    read();
+    if (typeof ResizeObserver === 'undefined') return;
+    const resize = new ResizeObserver(read);
+    resize.observe(box);
+    return () => resize.disconnect();
+  }, [stage]);
+  return room;
+}
+
 function MapStage({ data: { areas, links } }: { data: AreaMapResult }) {
-  const layout = useMemo(() => layoutMap(areas.map(({ name }) => name), links), [areas, links]);
+  const stage = useRef<HTMLDivElement>(null);
+  const room = useRoom(stage);
+  const layout = useMemo(() => layoutMap(areas.map(({ name }) => name), links, room), [areas, links, room]);
   const [hovered, setHovered] = useState<string | null>(null);
   const arrow = useId().replace(/\W/g, '');
   const isOn = ({ from, to }: MapLink) => hovered !== null && (from === hovered || to === hovered);
   const near = new Set(links.filter(isOn).flatMap(({ from, to }) => [from, to]));
   const sharing = (link: MapLink) => Math.max(links.filter(({ from }) => from === link.from).length, links.filter(({ to }) => to === link.to).length);
   return (
-    <div data-area-map className="relative m-3" style={{ width: layout.width, height: layout.height }}>
+    <div ref={stage} data-area-map className="relative m-3" style={{ width: layout.width, height: layout.height }}>
       <svg aria-hidden="true" className="pointer-events-none absolute left-0 top-0" style={{ width: layout.width, height: layout.height }}>
         <ArrowMarkers id={arrow} />
         {links.map((link) => {
@@ -79,7 +101,7 @@ function MapStage({ data: { areas, links } }: { data: AreaMapResult }) {
               key={keyOf(link)}
               data-from={link.from}
               data-to={link.to}
-              d={linkPath(from, to)}
+              d={linkPath(from, to, layout)}
               fill="none"
               strokeDasharray={(link.calls === 0 ? DASH.imports : DASH.calls) || undefined}
               markerEnd={`url(#${arrow}${on ? '-hi' : ''})`}
@@ -95,7 +117,7 @@ function MapStage({ data: { areas, links } }: { data: AreaMapResult }) {
           <AreaCard
             key={area.name}
             area={area}
-            style={{ left: at.x, top: at.y, width: CARD_W, height: CARD_H }}
+            style={{ left: at.x, top: at.y, width: layout.cardWidth, height: CARD_H }}
             state={hovered === null || hovered === area.name ? '' : near.has(area.name) ? ACCENT_BORDER : 'opacity-30!'}
             onHover={setHovered}
           />
