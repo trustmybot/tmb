@@ -85,9 +85,9 @@ describe("an issue's intent", () => {
     expect(all[0]).toEqual({ id: named.get("Goal")!, title: "Goal", state: "closed" });
   });
 
-  test("an issue's page names it, but not on the intent itself nor on an issue with none", () => {
+  test("an issue's page names it with its status and priority, but not on the intent itself nor on an issue with none", () => {
     const pageIntent = (title: string) => new RecordQueries(db).issueDetail(named.get(title)!)!.intent;
-    expect(pageIntent("Grandchild")).toEqual({ id: named.get("Goal")!, title: "Goal", state: "closed" });
+    expect(pageIntent("Grandchild")).toEqual({ id: named.get("Goal")!, title: "Goal", state: "closed", status: "done", status_category: "completed", priority: null });
     expect([pageIntent("Goal"), pageIntent("Lone")]).toEqual([null, null]);
   });
 });

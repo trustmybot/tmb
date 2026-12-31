@@ -23,7 +23,7 @@ export function Overview({ summary, runs, issues, attention, activity }: { summa
       <CardColumns>
         <CardPlace side="left" data-overview-live="" className="max-[861px]:*:col-span-full">
           <NeedsAttention q={attention} />
-          <LiveActivity q={activity} />
+          <LiveActivity q={activity} runs={runs} />
         </CardPlace>
         <CardPlace side="left">
           <ClosedTasks />

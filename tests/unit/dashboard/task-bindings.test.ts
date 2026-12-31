@@ -200,13 +200,13 @@ describe("a pull request's page reads how each issue shares its tasks", () => {
     expect(detail.tasks.map((task) => task.title)).toEqual(["Early", "Early too", "For the second goal"]);
     expect(detail.issue_tasks).toEqual([
       {
-        issue: { id: issue, title: "The goal", state: "open" },
+        issue: { id: issue, title: "The goal", state: "open", status: null, status_category: null, priority: null },
         here: 2,
         total: 4,
         elsewhere: [{ id: second, number: 22, title: "Round 22", state: "merged", url: `https://${REMOTE}/pull/22`, draft: false, merged: true, opened_at: times.get(second)!, merged_at: times.get(second)!, tasks: 1 }],
         in_no_pull_request: 1,
       },
-      { issue: { id: other, title: "A second goal", state: "open" }, here: 1, total: 1, elsewhere: [], in_no_pull_request: 0 },
+      { issue: { id: other, title: "A second goal", state: "open", status: null, status_category: null, priority: null }, here: 1, total: 1, elsewhere: [], in_no_pull_request: 0 },
     ]);
     expect(queries.pullRequestDetail(second)!.issue_tasks).toMatchObject([{ here: 1, total: 4, elsewhere: [{ id: first, number: 21, tasks: 2 }], in_no_pull_request: 1 }]);
   });

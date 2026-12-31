@@ -97,11 +97,14 @@ export class NamedSessions {
     return { address: session.name, host: session.host, name: session.hostName, started_at: session.startedAt, told_by: toldBy(session, this.othersOf(session)), ...billedOf(session) };
   }
 
-  /** The current sessions of the project's other conversations of this name. */
+  /**
+   * The current sessions of the project's other conversations of this name. One that has not ended is told only from those that have
+   * not either: an earlier session of its name is no longer there to mistake it for. One that has ended is told from all, so its work still says who acted.
+   */
   private othersOf(session: Session): readonly Session[] {
     if (this.namesakes === null) {
       this.namesakes = Map.groupBy(this.store.sessions.currentPlannerSessions(), nameKey);
     }
-    return (this.namesakes.get(nameKey(session)) ?? []).filter(({ id }) => id !== session.id);
+    return (this.namesakes.get(nameKey(session)) ?? []).filter(({ id, endedAt }) => id !== session.id && (session.endedAt !== null || endedAt === null));
   }
 }

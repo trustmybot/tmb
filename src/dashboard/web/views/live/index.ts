@@ -1,2 +1,2 @@
 export { LiveView } from './LiveView.tsx';
-export { runningCount } from './runState.ts';
+export { runningCount, runState } from './runState.ts';

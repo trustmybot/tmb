@@ -169,12 +169,29 @@ describe("Live activity", () => {
     expect(rows.find((r) => r["id"] === newest!["id"])).toMatchObject({ running: false, outcome: "finished" });
   });
 
-  test("the page shows each row's role, task, badge and time", () => {
-    const [shown] = render([{ hash: "#/overview", texts: ["Live Activity", "running for", "ended"], selectors: ['[data-running="true"]', '[data-running="false"]'] }]);
-    expect(shown!.found['[data-running="true"]']).toHaveLength(2);
-    expect(shown!.found['[data-running="false"]']).toHaveLength(LIVE_ACTIVITY_ROWS - 2);
-    expect(shown!.found['[data-running="true"]']![0]).toContain(SEED.taskTitle);
-    expect(shown!.found['[data-running="true"]']![0]).toContain("running");
+  test("the page shows each row's role, task, badge and time, a stalled run by its silence, and counts the working run alone", async () => {
+    const plannersRun = (await api<ActivityRun[]>("live-activity")).find((r) => r.running && r["role"] === "planner")!;
+    withStore((store) => {
+      store.endRun(PLANNER, String(plannersRun["id"]), { endedAt: "2026-02-01T12:30:00.000Z", outcome: "finished" });
+      store.appendRun(WORKER, { taskId: ids.taskId, role: "worker", startedAt: new Date().toISOString(), requestedModel: SEED.workerModel });
+    });
+    // A tile's drawn count is still counting up; the one for screen readers is its value from the start.
+    const [working, idle, tiles, counts] = ['[data-running="true"]', '[data-running="false"]', '[aria-label="Totals"] a', '[aria-label="Totals"] a .sr-only'] as const;
+    const [shown] = render([{ hash: "#/overview", texts: ["Live Activity", "running for", "ended"], selectors: [working, idle, tiles, counts] }]);
+    expect(shown!.found[working]).toHaveLength(1);
+    expect(shown!.found[idle]).toHaveLength(LIVE_ACTIVITY_ROWS - 1);
+    const [workingRow, [stalledRow, ...endedRows]] = [shown!.found[working]![0]!, shown!.found[idle]!];
+    for (const row of [workingRow, stalledRow!]) {
+      expect(row).toMatch(/^worker/i);
+      expect(row).toContain(SEED.taskTitle);
+      expect(row).toContain("running for");
+    }
+    expect(workingRow).toMatch(/running(?! for)/);
+    expect(workingRow).not.toContain("No event");
+    expect(stalledRow).toMatch(/No event for \d+ min/);
+    expect(stalledRow).not.toMatch(/running(?! for)/);
+    for (const row of endedRows) expect(row).toMatch(/finished.*ended/);
+    expect(shown!.found[counts]![shown!.found[tiles]!.findIndex((tile) => tile.endsWith("Agents Running"))]).toBe("1");
   });
 });
 

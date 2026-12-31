@@ -80,13 +80,41 @@ describe("the Live read", () => {
     expect(read.tasks).toHaveLength(2);
   });
 
-  test("a session that shares its name with one of another host is told by its app, also when that one is closed", () => {
+  test("a session that shares its name with one of another host is told by its app, and by its name alone once that one ended", () => {
     for (const host of ["claude-code", "codex"]) {
       const { session, planner } = openSession(host);
       store.sessions.setHostName(planner, session, "Planner");
     }
+    expect(live().sessions.map((s) => [s.host, s.told_by]).sort()).toEqual([["claude-code", "app"], ["codex", "app"]]);
     store.endSession("codex", "codex-1");
-    expect(live().sessions).toMatchObject([{ host: "claude-code", name: "Planner", told_by: "app" }]);
+    expect(live().sessions).toMatchObject([{ host: "claude-code", name: "Planner", told_by: "name" }]);
+  });
+
+  describe("of sessions of one name on one app, some of them ended", () => {
+    /** Each has a run with no end, so the read keeps it once it ended. */
+    const dashboard = (address: string) => {
+      const session = store.openSession({ host: "codex", hostSessionId: address, role: "planner" });
+      store.sessions.setHostName(HUMAN, session, "Dashboard");
+      store.sessions.setName(HUMAN, session, address, "tmb");
+      store.appendRun({ kind: "agent", role: "worker", host: "codex", session }, { role: "worker" });
+    };
+    const toldBy = () => Object.fromEntries(live().sessions.map((s) => [s.address, s.told_by]));
+
+    test("the one open is told by its name alone beside two ended ones, which are told by their addresses", () => {
+      for (const address of ["dashboard", "dashboard-2"]) {
+        dashboard(address);
+        store.endSession("codex", address);
+      }
+      dashboard("dashboard-3");
+      expect(toldBy()).toEqual({ dashboard: "address", "dashboard-2": "address", "dashboard-3": "name" });
+    });
+
+    test("two open ones are told by their addresses, and once one ends only that one still is", () => {
+      for (const address of ["dashboard", "dashboard-2"]) dashboard(address);
+      expect(toldBy()).toEqual({ dashboard: "address", "dashboard-2": "address" });
+      store.endSession("codex", "dashboard");
+      expect(toldBy()).toEqual({ dashboard: "address", "dashboard-2": "name" });
+    });
   });
 
   test("two sessions of one name on one app are told by the address, and each has its own start to be told by without one", () => {
