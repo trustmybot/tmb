@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { type ChoiceFieldName, isRefusal, isStale, type IssueChoices, type PendingChange, type Row, valuesOf } from '../../api/index.ts';
+import { ChangeOnGitHub } from '../../shared/index.ts';
 import { type Choice, ChoiceMenu, Flash } from '../../ui/index.ts';
-import { ChangedOnGitHub } from './remote.tsx';
+import { remoteUrl } from './remote.tsx';
 import { None, Section } from './Section.tsx';
 import { KeptEdit } from './WaitingChanges.tsx';
 
@@ -32,7 +33,10 @@ export function ChoiceField({ title, field, issue, changedOnRemote, made, pendin
   const saving = wanted !== null;
   const shown = wanted ?? saved;
   const chosen = made.chosen(field);
-  const nameOf = (value: string) => choices?.find((choice) => choice.value === value)?.name ?? value;
+  const nameOf = (value: string) => {
+    const choice = choices?.find((offered) => offered.value === value);
+    return choice?.inLine ?? choice?.name ?? value;
+  };
   const named = (values: readonly string[]) => values.map(nameOf).join(', ') || 'None';
 
   // A value the project no longer offers can still be seen and taken off.
@@ -43,10 +47,9 @@ export function ChoiceField({ title, field, issue, changedOnRemote, made, pendin
   const kept = pending.find((change) => change.field === field);
   if (onRemote || choices === undefined) {
     return (
-      <Section title={title}>
+      <Section title={title} afterTitle={onRemote && <ChangeOnGitHub name={title} href={remoteUrl(issue)} data-tour="changed-on-remote" />}>
         {value}
         {kept && <KeptEdit change={kept} />}
-        {onRemote && <ChangedOnGitHub row={issue} />}
       </Section>
     );
   }

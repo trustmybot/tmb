@@ -1,11 +1,14 @@
 import type { ReactNode } from 'react';
 
-/** One part of a sidebar: its title, what stands at the title's end, and its value. */
-export function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
+/** One part of a sidebar: its title, what stands right after the title and at the far end of its line, and its value. */
+export function Section({ title, afterTitle, aside, children }: { title: string; afterTitle?: ReactNode; aside?: ReactNode; children: ReactNode }) {
   return (
     <section data-sidebar-section={title} data-tour={`section-${title}`} className="border-b border-(--tmb-line) py-4 text-xs first:pt-0 last:border-b-0">
       <h3 className="mb-2 flex items-center justify-between gap-2 font-semibold text-fg-muted">
-        {title}
+        <span className="flex items-center">
+          {title}
+          {afterTitle}
+        </span>
         {aside}
       </h3>
       {children}

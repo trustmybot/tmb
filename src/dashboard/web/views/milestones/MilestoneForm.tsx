@@ -2,7 +2,7 @@ import { type ReactNode, useState } from 'react';
 import { isStale, type Milestone, useMilestoneCreate, useMilestoneWrite } from '../../api/index.ts';
 import { FIELD, showsRepoMenu, Subhead, useRepoFilter } from '../../shared/index.ts';
 import { Button, ChoiceMenu, Flash } from '../../ui/index.ts';
-import { CAPTION, Labelled, WriteError } from '../issues/index.ts';
+import { CAPTION, Labelled, Required, WriteError } from '../issues/index.ts';
 
 interface Draft {
   title: string;
@@ -48,7 +48,10 @@ function MilestoneForm({ name, className = '', draft, onChange, blocker, error, 
       <div className="@container">
         <div className="grid gap-4 @md:grid-cols-[minmax(0,1fr)_14rem]">
           <label className="block space-y-1">
-            <span className={CAPTION}>Title</span>
+            <span className={CAPTION}>
+              Title
+              <Required />
+            </span>
             <input className={FIELD} autoFocus value={draft.title} onChange={(e) => onChange({ title: e.target.value })} />
           </label>
           <label className="block space-y-1">
@@ -98,7 +101,7 @@ export function NewMilestone({ onCreated, onCancel }: { onCreated: (title: strin
     >
       <Subhead>New milestone</Subhead>
       {asksRepo && (
-        <Labelled caption="Repo (required)">
+        <Labelled caption="Repo" required>
           <ChoiceMenu label="Repo" none="No repo chosen" options={repos.map((name) => ({ value: name, name }))} chosen={repo === null ? [] : [repo]} onChange={([next]) => setPicked(next ?? null)} />
         </Labelled>
       )}

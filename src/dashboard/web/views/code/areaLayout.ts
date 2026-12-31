@@ -27,10 +27,13 @@ const PER_ROW = 2;
 /** A column grows down from where this many of its rows would stand level with what it opens from. */
 const LEVEL_ROWS = 9;
 
-const listHeight = (rows: number) => CHEAD + Math.max(1, rows) * (BOX_H + BOX_GAP) - BOX_GAP + CPAD;
+const headingsHeight = (count: number) => count * (GROUP_HEAD_H + BOX_GAP);
+const rowsHeight = (rows: number) => Math.max(1, rows) * (BOX_H + BOX_GAP) - BOX_GAP;
+/** The most height a column's list takes before it scrolls in its own box: half a row shows that more follow. */
+export const LIST_MAX_H = headingsHeight(1) + 9.5 * (BOX_H + BOX_GAP);
+const listHeight = (rows: number) => CHEAD + rowsHeight(rows) + CPAD;
 /** The height of a concept's column with so many steps in each of its dotted boxes, under the column's heading. */
 export const stepsHeight = (boxes: readonly number[]) => CHEAD + boxes.reduce((height, steps) => height + groupHeight(steps) + CGAP, -CGAP);
-const headingsHeight = (count: number) => count * (GROUP_HEAD_H + BOX_GAP);
 const rowMiddle = (top: number, row: number) => top + CHEAD + row * (BOX_H + BOX_GAP) + BOX_H / 2;
 
 export type AreaLayout = {
@@ -38,27 +41,29 @@ export type AreaLayout = {
   usedByY: number;
   cardY: number;
   usesY: number;
-  /** Each column's place, the point its line comes from and the height at which it arrives. */
+  /** Each column's place, the point its line comes from, at the edge of a list whose open box is scrolled out of view, and the height at which it arrives. */
   columns: { x: number; y: number; from: { x: number; y: number }; toY: number }[];
   width: number;
   height: number;
 };
 
-/** An area's column: of so many rows with the box open at `openAt`, -1 when none is, `head` the height above them, and `headings` between them, `headingsToOpen` of those over the open one. `atMost` rows, the most it may come to show, set where it stands, so that it stays there as a search shortens it. */
-export type AreaColumnSize = { rows: number; atMost: number; openAt: number; head: number; headings: number; headingsToOpen: number };
+/** An area's column: of so many rows with the box open at `openAt`, -1 when none is, `head` the height above them, and `headings` between them, `headingsToOpen` of those over the open one, its list `scrolled` so far. `atMost` rows, the most it may come to show, set where it stands, so that it stays there as a search shortens it. */
+export type AreaColumnSize = { rows: number; atMost: number; openAt: number; head: number; headings: number; headingsToOpen: number; scrolled: number };
 /** A concept's column: how many steps each of its dotted boxes holds. Nothing opens from it to its right. */
 export type StepColumnSize = { boxes: readonly number[] };
 export type ColumnSize = AreaColumnSize | StepColumnSize;
 
-/** What a column's place depends on: the height it stands level by, its own, and how far down the box open in it is. */
-function heightsOf(size: ColumnSize): { level: number; own: number; open: number } {
+/** What a column's place depends on: the height it stands level by, its own, and how far down the box open in it is, now and with its list not scrolled. */
+function heightsOf(size: ColumnSize): { level: number; own: number; open: number; openAtRest: number } {
   const most = listHeight(LEVEL_ROWS);
   if ('boxes' in size) {
     const own = stepsHeight(size.boxes);
-    return { level: Math.min(own, most), own, open: 0 };
+    return { level: Math.min(own, most), own, open: 0, openAtRest: 0 };
   }
-  const { rows, atMost, openAt, head, headings, headingsToOpen } = size;
-  return { level: Math.min(listHeight(atMost), most), own: head + headingsHeight(headings) + listHeight(rows), open: head + headingsHeight(headingsToOpen) + rowMiddle(0, openAt) };
+  const { rows, atMost, openAt, head, headings, headingsToOpen, scrolled } = size;
+  const openInList = headingsHeight(headingsToOpen) + openAt * (BOX_H + BOX_GAP) + BOX_H / 2;
+  const openWhen = (gone: number) => head + CHEAD + Math.min(Math.max(0, openInList - gone), LIST_MAX_H);
+  return { level: Math.min(listHeight(atMost), most), own: head + CHEAD + Math.min(headingsHeight(headings) + rowsHeight(rows), LIST_MAX_H) + CPAD, open: openWhen(scrolled), openAtRest: openWhen(0) };
 }
 
 /** The layout for so many areas on each side and for these columns. */
@@ -67,13 +72,16 @@ export function areaLayout(usedBy: number, uses: number, columns: readonly Colum
   const cardY = usedByY + listHeight(Math.ceil(usedBy / PER_ROW)) + LINK_H;
   const usesY = cardY + CARD_H + LINK_H;
   let from = { x: GRAPH_MARGIN + BLOCK_W, y: cardY + CARD_H / 2 };
+  // A column stands level with where its box is at rest, so that scrolling the list moves the line alone.
+  let rest = from.y;
   let height = usesY + listHeight(Math.ceil(uses / PER_ROW)) + GRAPH_MARGIN;
   const places = columns.map((size) => {
-    const { level, own, open } = heightsOf(size);
+    const { level, own, open, openAtRest } = heightsOf(size);
     const x = from.x + SPAN;
-    const y = Math.max(GRAPH_MARGIN, from.y - level / 2);
-    const place = { x, y, from, toY: Math.max(from.y, y + CHEAD / 2) };
+    const y = Math.max(GRAPH_MARGIN, rest - level / 2);
+    const place = { x, y, from, toY: Math.max(rest, y + CHEAD / 2) };
     from = { x: x + COLUMN_W - CPAD, y: y + open };
+    rest = y + openAtRest;
     height = Math.max(height, y + own + FOOT_H + GRAPH_MARGIN);
     return place;
   });

@@ -1,102 +1,62 @@
 import { notifyManager, useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { type ComponentType, useEffect, useRef } from 'react';
+import type { InsightSignals } from '../../api/index.ts';
 import { queryHref, useHashParam } from '../../shared/index.ts';
+import { CardColumns, cardSides } from '../../ui/index.ts';
 import { SlowestChecksCard } from './ChecksCard.tsx';
 import { CompareResults } from './ComparePeriods.tsx';
-import { BacklogCard, BurnUpCard, ClosesPerDayCard, IssueTokensCard, LeadTimeCard, RunHoursCard, StatusTodayCard, WaitingCard } from './FlowCards.tsx';
-import { CostPerMillionCard, PullRequestAmountCard, ReworkAmountCard, RoleAmountCard, TaskAmountCard, TaskTokensAmountCard, UsageOverTimeCard } from './CostCards.tsx';
-import { HostBoxCard, HostPassRateCard, HostShareCard, HostUsageCard } from './HostCards.tsx';
-import { ChangeImpactCard, PivotCard, PivotMenu } from './ExploreCards.tsx';
+import { BacklogCard, BurnUpCard, LeadTimeCard, StatusTodayCard, WaitingCard } from './FlowCards.tsx';
+import { PullRequestAmountCard, ReworkAmountCard, TaskAmountCard, UsageOverTimeCard } from './CostCards.tsx';
+import { PivotCard, PivotMenu } from './ExploreCards.tsx';
 import { InsightFilters } from './InsightFilters.tsx';
 import { InsightSectionNav } from './InsightSectionNav.tsx';
-import { RunOutcomesCard, StopCausesCard } from './OutcomeCards.tsx';
-import { byMeasure } from './measure.ts';
+import { StopCausesCard } from './OutcomeCards.tsx';
 import { MeasureMenu } from './MeasureMenu.tsx';
-import { ModelAveragesCard, ModelBoxCard, ModelChangesCard, ModelShareCard, ModelUsageCard } from './ModelCards.tsx';
 import { MAX_PERIODS, modeChanges, periodWords } from './period.ts';
 import { PeriodMenu } from './PeriodMenu.tsx';
-import { PromptCard, PromptsIntro } from './PromptCards.tsx';
-import { ExpensiveTasksCard, FailingChecksCard, FirstChecksCard, GateRefusalsCard, PassRatesCard, ReviewAttemptsCard, ReviewsPassedCard, StoppedRunsCard } from './QualityCards.tsx';
+import { ExpensiveTasksCard, FailingChecksCard, FirstChecksCard, StoppedRunsCard } from './QualityCards.tsx';
 import { RemoteFailuresCard } from './RemoteFailuresCard.tsx';
-import { ReopenCausesCard, RerunTasksCard, ReviewFailuresCard, ReworkRatesCard, TaskRunsCard } from './ReworkCards.tsx';
-import { type InsightScope, SECTION_PARAM, useInsightScope } from './reads.ts';
-import { CardAnchor, CardGrid, scrollToCard, Section } from './Section.tsx';
-import { COMPARE_CARDS, type InsightCardKey, type InsightSection, linkedCard, openSection, sectionOfCard, TOKEN_KIND_CARDS } from './sections.ts';
-import { HeadlinesCard } from './SummaryCards.tsx';
-import { TaskTokensCard } from './TaskTokensCard.tsx';
+import { ReopenCausesCard, RerunTasksCard, ReviewFailuresCard, ReworkRatesCard } from './ReworkCards.tsx';
+import { type InsightScope, SECTION_PARAM, useInsight, useInsightScope } from './reads.ts';
+import { CARD_SIDES, CardAnchor, scrollToCard, Section } from './Section.tsx';
+import { type InsightCardKey, type InsightSection, type InsightSectionKey, linkedCard, openSection, sectionOfCard } from './sections.ts';
+import { SignalsCard } from './SignalsCard.tsx';
+import { splitSpanWords } from './signals.ts';
+import { type Split, splitWords } from './split.ts';
 import { ThroughputCard } from './ThroughputCard.tsx';
-import { RoleMeasureCard, RoleUsageCard, RunDurationCards } from './TimeCards.tsx';
-import { SwitchedTokensCard, TokensCard } from './TokensCard.tsx';
-import { ToolsCard } from './ToolsCard.tsx';
-import { AreaByTypeCard, LabelTokensCard, RoleTokensCard, TopIssuesCard, TypeTokensCard } from './WorkMixCards.tsx';
 
 type ScopedCard = ComponentType<{ scope: InsightScope }>;
 
-const CARDS: Readonly<Record<Exclude<InsightCardKey, 'headline-measures' | 'compare-periods'>, ScopedCard>> = {
-  'label-tokens': LabelTokensCard,
-  'type-tokens': TypeTokensCard,
-  'role-tokens': RoleTokensCard,
-  'area-by-type': AreaByTypeCard,
-  'top-issues': TopIssuesCard,
+const CARDS: Readonly<Record<Exclude<InsightCardKey, 'signals' | 'compare-periods'>, ScopedCard>> = {
   'expensive-tasks': ExpensiveTasksCard,
-  'issue-tokens': IssueTokensCard,
-  'model-share': ModelShareCard,
-  'model-changes': ModelChangesCard,
-  'model-tokens': ModelUsageCard,
-  'model-durations': ({ scope }) => <ModelBoxCard scope={scope} measure="durationMs" />,
-  'model-averages': ModelAveragesCard,
-  'output-tokens': SwitchedTokensCard,
-  'input-tokens': ({ scope }) => <TokensCard scope={scope} measure="input" />,
-  'cache-read-tokens': ({ scope }) => <TokensCard scope={scope} measure="cacheRead" />,
-  'cache-write-tokens': ({ scope }) => <TokensCard scope={scope} measure="cacheWrite" />,
-  'task-tokens': TaskTokensCard,
-  'run-duration': RunDurationCards,
-  'tool-calls-per-run': ({ scope }) => <RoleMeasureCard scope={scope} measure="toolCalls" />,
-  'output-tokens-per-run': RoleUsageCard,
-  'cache-hit-share': ({ scope }) => <RoleMeasureCard scope={scope} measure="cacheHitShare" />,
-  'calls-per-tool': ToolsCard,
-  'cost-per-million': CostPerMillionCard,
-  'task-tokens-amount': TaskTokensAmountCard,
   'usage-over-time': UsageOverTimeCard,
   'amount-per-task': TaskAmountCard,
   'amount-per-pull-request': PullRequestAmountCard,
   'rework-amount': ReworkAmountCard,
-  'role-amount': RoleAmountCard,
-  'host-share': HostShareCard,
-  'host-tokens': HostUsageCard,
-  'host-durations': ({ scope }) => <HostBoxCard scope={scope} measure="durationMs" />,
-  'host-pass-rate': HostPassRateCard,
-  'prompt-pass-rate': ({ scope }) => <PromptCard scope={scope} measure="firstPassRate" />,
-  'prompt-tokens': ({ scope }) => <PromptCard scope={scope} measure={byMeasure(scope.measure, { tokens: 'outputTokens', amount: 'amount' })} />,
-  'prompt-durations': ({ scope }) => <PromptCard scope={scope} measure="durationMs" />,
-  'prompt-reviews': ({ scope }) => <PromptCard scope={scope} measure="reviews" />,
   'first-checks': FirstChecksCard,
   'rework-rates': ReworkRatesCard,
   'remote-failures': RemoteFailuresCard,
   'reopen-causes': ReopenCausesCard,
-  'task-runs': TaskRunsCard,
   'rerun-tasks': RerunTasksCard,
   'review-failures': ReviewFailuresCard,
-  'reviews-passed': ReviewsPassedCard,
-  'pass-rates': PassRatesCard,
-  'review-attempts': ReviewAttemptsCard,
   'failing-checks': FailingChecksCard,
-  'run-outcomes': RunOutcomesCard,
   'stop-causes': StopCausesCard,
   'stopped-runs': StoppedRunsCard,
-  'gate-refusals': GateRefusalsCard,
   'closed-tasks': ThroughputCard,
   backlog: BacklogCard,
   'status-today': StatusTodayCard,
   'burn-up': BurnUpCard,
-  'closes-per-day': ClosesPerDayCard,
-  'run-hours': RunHoursCard,
   'slowest-checks': SlowestChecksCard,
   'lead-time': LeadTimeCard,
   waiting: WaitingCard,
   pivot: PivotCard,
-  'change-impact': ChangeImpactCard,
 };
+
+/** The controls that a section's cards use beside the period and the filters. */
+const controlsOf = (section: InsightSectionKey, { compared }: InsightScope) => ({
+  measure: section === 'summary' && compared.length > 0,
+  granularity: section === 'cost' || section === 'flow' || (section === 'summary' && compared.length > 0),
+});
 
 const SCROLL_KEYS = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '];
 
@@ -132,19 +92,21 @@ function ScrollToCard({ card, open }: { card: InsightCardKey; open: InsightSecti
 
 export function InsightsView({ section }: { section?: string }) {
   const scope = useInsightScope();
-  const card = linkedCard(useHashParam(SECTION_PARAM));
-  const open = openSection(section, card);
+  const linked = useHashParam(SECTION_PARAM);
+  const card = linkedCard(linked);
+  const open = openSection(section, linked);
+  const controls = controlsOf(open.key, scope);
   const period = periodWords(scope.period, scope.today);
   return (
     <div className="tmb-beside-side-dock min-w-0 space-y-6">
       <div className="space-y-3">
         <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
-          <PeriodMenu scope={scope} />
-          {open.key !== 'explore' && <MeasureMenu measure={scope.measure} />}
+          <PeriodMenu scope={scope} isGrouped={controls.granularity} />
+          {controls.measure && <MeasureMenu measure={scope.measure} />}
           <InsightFilters scope={scope} />
         </div>
         <p className="text-sm text-fg-muted" data-tour="period-line" data-period-line="">
-          {scope.compared.length > 0 ? comparedLine(open.key, scope, period) : period}, days in your time zone and weeks from Monday.
+          <PeriodLine section={open.key} scope={scope} period={period} />
         </p>
       </div>
       <InsightSectionNav current={open.key} />
@@ -156,12 +118,30 @@ export function InsightsView({ section }: { section?: string }) {
   );
 }
 
+const lowerFirst = (words: string) => words.replace(/^\w/, (c) => c.toLowerCase());
+
+const DAYS_AND_WEEKS = 'days in your time zone and weeks from Monday.';
+
+/** What the section's charts cover. Summary's signals take no period, so on Summary it says what they compare. */
+function PeriodLine({ section, scope, period }: { section: InsightSectionKey; scope: InsightScope; period: string }) {
+  if (scope.compared.length > 0) return `${comparedLine(section, scope, period)}, ${DAYS_AND_WEEKS}`;
+  if (section !== 'summary') return `${period}, ${DAYS_AND_WEEKS}`;
+  if (scope.split !== null) return <SplitLine scope={scope} split={scope.split} />;
+  return 'Summary compares your latest work with the work before it, whatever the period.';
+}
+
+/** The two spans as the signals' read answers them, which the card under the line reads too. */
+function SplitLine({ scope, split }: { scope: InsightScope; split: Split }) {
+  const spans = useInsight<InsightSignals>('signals', scope).data?.split;
+  return `Summary compares ${spans ? splitSpanWords(spans, 'with') : `your work ${splitWords(split)}`}, days in your time zone.`;
+}
+
 /** Which cards compare the periods, and which show Period 2 alone. */
-function comparedLine(section: InsightSection['key'], { compared, measure }: InsightScope, period: string): string {
+function comparedLine(section: InsightSectionKey, { compared }: InsightScope, period: string): string {
   const periods = `the ${compared.length === 2 ? 'two' : compared.length} periods`;
-  const second = `Period 2: ${period.replace(/^\w/, (c) => c.toLowerCase())}`;
-  if (section === 'explore') return `The pivot compares ${periods}; change impact shows ${second}`;
-  return `Summary compares ${periods}, and Models each model's ${byMeasure(measure, { tokens: "tokens per run and each task's tokens", amount: 'amount per run' })} in them; every other chart shows ${second}`;
+  if (section === 'explore') return `The pivot compares ${periods}`;
+  if (section === 'summary') return `Summary compares ${periods}`;
+  return `Summary compares ${periods}; every other chart shows Period 2: ${lowerFirst(period)}`;
 }
 
 function SectionBody({ section, scope }: { section: InsightSection; scope: InsightScope }) {
@@ -169,11 +149,11 @@ function SectionBody({ section, scope }: { section: InsightSection; scope: Insig
   if (section.key === 'summary') {
     return (
       <div className="grid min-w-0 grid-cols-1 gap-6">
-        <CardAnchor card="headline-measures">
-          <HeadlinesCard scope={scope} />
+        <CardAnchor card="signals" side="both">
+          <SignalsCard scope={scope} />
         </CardAnchor>
         {comparing ? (
-          <CardAnchor card="compare-periods">
+          <CardAnchor card="compare-periods" side="both">
             <CompareResults scope={scope} />
           </CardAnchor>
         ) : (
@@ -182,21 +162,20 @@ function SectionBody({ section, scope }: { section: InsightSection; scope: Insig
       </div>
     );
   }
-  const cards = section.cards.filter((card) => (comparing || !COMPARE_CARDS.has(card)) && (scope.measure === 'tokens' || !TOKEN_KIND_CARDS.has(card)));
+  const sides = cardSides(section.cards.map((card) => CARD_SIDES[card]));
   return (
     <>
       {section.key === 'explore' && <PivotMenu />}
-      {section.key === 'prompts' && <PromptsIntro scope={scope} />}
-      <CardGrid>
-        {cards.map((card) => {
+      <CardColumns>
+        {section.cards.map((card, i) => {
           const Card = CARDS[card];
           return (
-            <CardAnchor key={card} card={card}>
+            <CardAnchor key={card} card={card} side={sides[i]!}>
               <Card scope={scope} />
             </CardAnchor>
           );
         })}
-      </CardGrid>
+      </CardColumns>
     </>
   );
 }

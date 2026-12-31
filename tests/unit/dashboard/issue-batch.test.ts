@@ -252,7 +252,7 @@ describe("the head's controls while selecting", () => {
     expect(drawn(".tmb-select-box")).toContain("background: transparent;");
     expect(drawn(".tmb-select-box:checked")).toContain("background: var(--tmb-teal);");
     expect(drawn(".tmb-select-box:indeterminate")).not.toContain("background");
-    expect(rules.flatMap(({ selectors }) => selectors).filter((selector) => selector.includes("::"))).toEqual([".tmb-select-box:indeterminate::before"]);
+    expect(rules.flatMap(({ selectors }) => selectors).filter((selector) => selector.includes("::"))).toEqual([".tmb-select-box:indeterminate::before", '.tmb-select-box[data-held="some"]::before']);
     expect(drawn(".tmb-select-box:indeterminate::before")).toMatch(/width: 8px;\s+height: 2px;/);
   });
 });

@@ -1,4 +1,4 @@
-// Forked from Motion Primitives TextShimmerWave (github.com/ibelick/motion-primitives, MIT), adapted to a CSS wave of brightness inside the text's own tone that follows the colour mode, read by screen readers as the plain word, and still under reduced motion.
+// Forked from Motion Primitives TextShimmerWave (github.com/ibelick/motion-primitives, MIT), adapted to a CSS wave of contrast, darker by day and brighter by night, inside the text's own tone that follows the colour mode, read by screen readers as the plain word, and still under reduced motion.
 import { useReducedMotion } from 'motion/react';
 
 const WAVE_SECONDS = 1.2;

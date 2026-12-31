@@ -6,7 +6,7 @@ import { CpuIcon, KebabHorizontalIcon, XIcon } from '@primer/octicons-react';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Row } from '../../api/index.ts';
-import { Button, ExpandingSearch, HOVER_HIGHLIGHT_ROW, HoverHighlight, MENU_ITEM, SWALLOWED_CLICK } from '../../ui/index.ts';
+import { Button, ExpandingSearch, HOVER_HIGHLIGHT_ROW, HoverHighlight, SWALLOWED_CLICK } from '../../ui/index.ts';
 import { facetOptions, type FieldIcon, type FilterField, type FilterWheels, isNumberField, type ListField, type NumberField, type SharedMark, valueName, type WheelFields } from './facets.ts';
 import { FilterMenu } from './FilterMenu.tsx';
 import { FilterPairMenu, wheelsName } from './FilterPairMenu.tsx';
@@ -70,10 +70,19 @@ const widthOf = (el: Element | null | undefined) => Math.ceil(el?.getBoundingCli
 /** How wide the search's open field grows where it has the room, and the least it keeps in the second row, in rem. */
 const OPEN_SEARCH = { most: 24, least: 10 };
 
-/** The tabs' own width, also while they scroll in less. */
+/** What the row insets its parts by at each side while the header is not compact, in rem, as its class `px-1` does. */
+const WIDE_INSET = 0.25;
+
+/** What an element's own border and padding take of its width. */
+function frameOf(el: Element): number {
+  const { paddingLeft, paddingRight, borderLeftWidth, borderRightWidth } = getComputedStyle(el);
+  return [paddingLeft, paddingRight, borderLeftWidth, borderRightWidth].reduce((sum, side) => sum + pixels(side), 0);
+}
+
+/** The tabs' own width, read from what scrolls in them: their glass is cut or stretched with the place each layout gives them. */
 function tabsWidth(tabs: Element | null | undefined): number {
-  const scroller = tabs?.firstElementChild;
-  return widthOf(tabs) + (scroller ? scroller.scrollWidth - scroller.clientWidth : 0);
+  const content = tabs?.firstElementChild?.firstElementChild;
+  return tabs && content ? Math.ceil(content.getBoundingClientRect().width + frameOf(tabs)) : 0;
 }
 
 const keyOf = (el: Element) => el.getAttribute('data-filter-menu') ?? el.getAttribute('data-filter-pair') ?? el.getAttribute('data-header-button');
@@ -89,7 +98,7 @@ function More({ buttons, menuName, onPick }: { buttons: readonly HeaderButton[];
     <div ref={state.root} className="relative shrink-0" data-more-filters="">
       <IconMenu state={state} icon={KebabHorizontalIcon} name="More" menuName={menuName} disabled={buttons.every(({ disabled }) => disabled)}>
         {buttons.map((button) => (
-          <button key={button.key} type="button" role="menuitem" data-hover-highlight-row="" tabIndex={-1} title={button.disabledReason} className={`${MENU_ITEM} disabled:cursor-not-allowed disabled:opacity-50`} disabled={button.disabled} onClick={pick(button)}>
+          <button key={button.key} type="button" role="menuitem" data-hover-highlight-row="" tabIndex={-1} title={button.disabledReason} className="tmb-menu-row whitespace-nowrap" disabled={button.disabled} onClick={pick(button)}>
             <button.icon size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
             <span className="min-w-0 flex-1 truncate">{button.label}</span>
           </button>
@@ -191,30 +200,29 @@ export function ListHeader({ list, filters, model, wheels = [], rows, searchLabe
   const iconWidth = useRef(0);
 
   const fit = () => {
-    const header = widthOf(row.current);
-    if (header === 0 || !row.current || !buttons.current || !group.current) return;
+    const headerCompact = widthOf(row.current);
+    if (headerCompact === 0 || !row.current || !buttons.current || !group.current) return;
     const each = [...group.current.children];
-    const glass = getComputedStyle(group.current);
     const buttonOf = (key: string) => each.find((el) => keyOf(el) === key);
     const button = widthOf(loose.map(({ key }) => buttonOf(key)).find((el) => el !== undefined)) || widthOf(each.find((el) => el.hasAttribute('data-more-filters'))) || iconWidth.current;
     iconWidth.current = button;
     const searchSlot = row.current.querySelector('[role="search"]');
-    const search = widthOf(searchSlot);
     const isSearchOpen = searchSlot?.getAttribute('data-open') === 'true';
     const rem = pixels(getComputedStyle(document.documentElement).fontSize);
     const next = headerLayout(
       {
-        header,
+        header: Math.ceil(row.current.getBoundingClientRect().width - 2 * WIDE_INSET * rem),
+        headerCompact,
         gap: pixels(getComputedStyle(row.current).columnGap),
         lead: widthOf(selectBox.current),
         // An open field grows and shrinks with the room, so its own width would turn the layout back and forth.
-        search: isSearchOpen ? Math.max(search, OPEN_SEARCH.most * rem) : search,
-        searchStacked: isSearchOpen ? OPEN_SEARCH.least * rem : search,
+        search: isSearchOpen ? OPEN_SEARCH.most * rem : widthOf(searchSlot),
+        searchStacked: isSearchOpen ? OPEN_SEARCH.least * rem : widthOf(searchSlot),
         tabs: tabsWidth(tabsBox.current?.querySelector('[role="radiogroup"]')),
         kept: offered.filter(isKept).map(({ key }) => widthOf(buttonOf(key))),
         after: each.filter((el) => el.hasAttribute('data-after-filters')).map(widthOf),
-        buttonGap: pixels(glass.columnGap),
-        frame: [glass.paddingLeft, glass.paddingRight, glass.borderLeftWidth, glass.borderRightWidth].reduce((sum, side) => sum + pixels(side), 0),
+        buttonGap: pixels(getComputedStyle(group.current).columnGap),
+        frame: frameOf(group.current),
         beside: [...buttons.current.children].filter((el) => el.hasAttribute('data-beside-group')).map(widthOf),
         actions: widthOf(actionsBox.current),
         button,
@@ -237,8 +245,9 @@ export function ListHeader({ list, filters, model, wheels = [], rows, searchLabe
   }, []);
 
   return (
-    <header className="rounded-t-card border-b border-(--tmb-line) bg-canvas-muted px-3 py-(--tmb-bar-pad) data-[list-header=compact]:px-2" data-list-header={layout.compact ? 'compact' : ''} data-stacked={layout.stacked ? '' : undefined}>
-      <div ref={row} className={`flex flex-wrap items-center gap-y-1 ${BAR_GAP}`}>
+    <header className="rounded-t-card border-b border-(--tmb-line) bg-canvas-muted px-2 py-(--tmb-bar-pad)" data-list-header={layout.compact ? 'compact' : ''} data-stacked={layout.stacked ? '' : undefined}>
+      {/* The inset that a compact header drops is the row's own, so that the row is as wide in both. */}
+      <div ref={row} className={`flex flex-wrap items-center gap-y-1 ${BAR_GAP} ${layout.compact ? '' : 'px-1'}`}>
         {select && (
           <div ref={selectBox} className="shrink-0">
             {select}

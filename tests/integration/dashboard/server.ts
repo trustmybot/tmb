@@ -4,7 +4,7 @@
 import { expect } from "bun:test";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { devNull, tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { type SeededIds, seedRecord } from "./record.ts";
@@ -32,6 +32,9 @@ function pick(dark: boolean): string {
 }
 `;
 
+/** Leaves the dashboard's git only the project's own config, so that the user has no name from the computer the tests run on. */
+const NO_GIT_CONFIG = { GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: "1" };
+
 /** A running `tmb dashboard`: the address it serves, and its process to stop. */
 export type RunningDashboard = { url: string; process: ChildProcess };
 
@@ -42,7 +45,7 @@ export type RunningDashboard = { url: string; process: ChildProcess };
 export function spawnDashboard(projectDir: string, env: Record<string, string> = {}, port = 0): Promise<RunningDashboard> {
   const server = spawn(process.execPath, [`--config=${path.join(ROOT, "bunfig.toml")}`, CLI, "dashboard", "--port", String(port), "--project", projectDir], {
     cwd: projectDir,
-    env: { ...process.env, ...env },
+    env: { ...process.env, ...NO_GIT_CONFIG, ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let stderr = "";

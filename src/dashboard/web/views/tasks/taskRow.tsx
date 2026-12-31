@@ -3,7 +3,7 @@ import { ChecklistIcon, CodeIcon, FileIcon, GitBranchIcon, GitPullRequestIcon, t
 import { CircleDollarSign, Coins } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { BoundPullRequest, Row, TaskAmountTotal } from '../../api/index.ts';
-import { Badge, capitalized, ENTITY_LINK, hasRuns, hrefFor, Named, plannersOf, PlannerTile, pullRequestStatus, RowFigure, RowFigures, type RowParts, StatusCircle, TaskAmountOrNone, TaskPullRequest, taskState, TaskTokens, TokenFigure } from '../../shared/index.ts';
+import { Badge, capitalized, ENTITY_LINK, hasRuns, hrefFor, Named, NamedLink, plannersOf, pullRequestStatus, RowFigure, RowFigures, type RowParts, RowPlanner, StatusCircle, TaskAmountOrNone, TaskPullRequest, taskState, TaskTokens, TokenFigure } from '../../shared/index.ts';
 import { RelativeTime } from '../../ui/index.ts';
 import { AMOUNT_COLUMN, TOKENS_COLUMN } from './taskColumns.ts';
 
@@ -29,9 +29,15 @@ export const kindMark = (kind: string) => <KindShape kind={kind} />;
 export const issueMark = () => <IssueOpenedIcon size={14} aria-hidden="true" />;
 export const deliveryMark = (delivery: string) => (delivery === 'none' ? <GitPullRequestIcon size={14} aria-hidden="true" /> : <DeliveryShape status={pullRequestStatus({ state: delivery })} />);
 
+/** What makes a fact of a wide list take only the room its line has left, up to its whole width, so the facts after it stay on that line. */
+const GIVES_WAY = '@min-[68rem]:max-w-max @min-[68rem]:min-w-16 @min-[68rem]:flex-1';
+
+/** Facts that keep together in a list whose figures stand at the right but whose line is too short for every fact: they go to the next line as one. */
+const TOGETHER = 'contents empty:hidden @min-[48rem]:@max-[68rem]:flex @min-[48rem]:@max-[68rem]:min-w-0 @min-[48rem]:@max-[68rem]:items-center @min-[48rem]:@max-[68rem]:gap-x-3';
+
 /** One part of the second line: its icon, which names it to a screen reader, and its words, one element or one text. */
-export const TaskFact = ({ name, icon: FactIcon, children }: { name: string; icon: Icon; children: ReactNode }) => (
-  <span title={name} className="inline-flex min-w-0 items-center gap-1 wrap-anywhere">
+export const TaskFact = ({ name, icon: FactIcon, givesWay = false, children }: { name: string; icon: Icon; givesWay?: boolean; children: ReactNode }) => (
+  <span title={name} className={`inline-flex min-w-0 items-center gap-1 wrap-anywhere ${givesWay ? GIVES_WAY : ''}`}>
     <FactIcon size={14} aria-label={name} className="shrink-0" />
     {children}
   </span>
@@ -42,61 +48,65 @@ function Facts({ task, more }: { task: Row; more: ReactNode }) {
   const agentRuns = Number(task['agent_runs'] ?? 0);
   return (
     <>
-      {present(task['kind']) && (
-        <TaskFact name="Kind" icon={KIND_ICONS[String(task['kind'])] ?? PackageIcon}>
-          {capitalized(String(task['kind']))}
-        </TaskFact>
-      )}
-      {present(task['issue_id']) && (
-        <TaskFact name="Issue" icon={IssueOpenedIcon}>
-          <a href={hrefFor('issue', task['issue_id'])} className={ENTITY_LINK} onClick={(e) => e.stopPropagation()}>
-            {String(task['issue_title'] ?? task['issue_id'])}
-          </a>
-        </TaskFact>
-      )}
-      {pullRequest === null && <TaskPullRequest pullRequest={null} />}
-      {pullRequest && (
-        <TaskFact name="Pull request" icon={GitPullRequestIcon}>
-          <TaskPullRequest pullRequest={pullRequest} />
-        </TaskFact>
-      )}
-      {present(task['branch']) && (
-        <TaskFact name="Branch" icon={GitBranchIcon}>
-          <span className="font-mono">{String(task['branch'])}</span>
-        </TaskFact>
-      )}
-      {present(task['last_check']) && (
-        <TaskFact name="Last check" icon={ChecklistIcon}>
-          <Badge value={task['last_check']} />
-        </TaskFact>
-      )}
-      {agentRuns > 0 && (
-        <TaskFact name="Agent runs of every role, check runs not counted" icon={PlayIcon}>
-          <span className="tabular-nums">{agentRuns}</span>
-        </TaskFact>
-      )}
-      {present(task['updated_at']) && <RelativeTime value={task['updated_at']} event="Updated" />}
-      {more}
+      <span className={`${TOGETHER} max-w-full *:not-last:shrink-0`}>
+        {present(task['kind']) && (
+          <TaskFact name="Kind" icon={KIND_ICONS[String(task['kind'])] ?? PackageIcon}>
+            {capitalized(String(task['kind']))}
+          </TaskFact>
+        )}
+        {present(task['issue_id']) && (
+          <TaskFact name="Issue" icon={IssueOpenedIcon} givesWay>
+            <NamedLink href={hrefFor('issue', task['issue_id'])} name={String(task['issue_title'] ?? task['issue_id'])} className={`${ENTITY_LINK} min-w-0 @min-[48rem]:truncate`} />
+          </TaskFact>
+        )}
+      </span>
+      <span className={`${TOGETHER} flex-wrap gap-y-1`}>
+        {pullRequest === null && <TaskPullRequest pullRequest={null} />}
+        {pullRequest && (
+          <TaskFact name="Pull request" icon={GitPullRequestIcon}>
+            <TaskPullRequest pullRequest={pullRequest} />
+          </TaskFact>
+        )}
+        {present(task['branch']) && (
+          <TaskFact name="Branch" icon={GitBranchIcon}>
+            <span className="font-mono">{String(task['branch'])}</span>
+          </TaskFact>
+        )}
+        {present(task['last_check']) && (
+          <TaskFact name="Last check" icon={ChecklistIcon}>
+            <Badge value={task['last_check']} />
+          </TaskFact>
+        )}
+        {agentRuns > 0 && (
+          <TaskFact name="Agent runs of every role, check runs not counted" icon={PlayIcon}>
+            <span className="tabular-nums">{agentRuns}</span>
+          </TaskFact>
+        )}
+        {present(task['updated_at']) && <RelativeTime value={task['updated_at']} event="Updated" />}
+        {more}
+      </span>
     </>
   );
 }
 
-/** What a task used. A row whose read says nothing of a figure leaves it out. */
+/** What a task used. A row whose read says nothing of its tokens leaves them out. */
 function Figures({ task }: { task: Row }) {
   const { tokens, amount } = task;
   return (
-    <>
-      {tokens !== undefined && (
-        <RowFigure of={TOKENS_COLUMN} icon={Coins} data-tour="task-tokens">
-          {hasRuns(tokens) ? <TaskTokens tokens={tokens} stacked /> : <TokenFigure total={null} />}
-        </RowFigure>
-      )}
-      {(tokens !== undefined || amount !== undefined) && (
+    <RowFigures
+      tokens={
+        tokens === undefined ? null : (
+          <RowFigure of={TOKENS_COLUMN} icon={Coins} data-tour="task-tokens">
+            {hasRuns(tokens) ? <TaskTokens tokens={tokens} stacked /> : <TokenFigure total={null} />}
+          </RowFigure>
+        )
+      }
+      amount={
         <RowFigure of={AMOUNT_COLUMN} icon={CircleDollarSign}>
           <TaskAmountOrNone amount={amount as TaskAmountTotal | null | undefined} />
         </RowFigure>
-      )}
-    </>
+      }
+    />
   );
 }
 
@@ -119,14 +129,8 @@ export function taskRow(task: Row, { more = null }: { more?: ReactNode } = {}): 
     facts: <Facts task={task} more={more} />,
     side: hasFigures || plannersOf(task).length > 0 ? (
       <>
-        {hasFigures && (
-          <RowFigures>
-            <Figures task={task} />
-          </RowFigures>
-        )}
-        <span className="@min-[48rem]:min-w-6.5">
-          <PlannerTile row={task} />
-        </span>
+        {hasFigures && <Figures task={task} />}
+        <RowPlanner row={task} namedFrom="wide" />
       </>
     ) : null,
     isSideParted: hasFigures,

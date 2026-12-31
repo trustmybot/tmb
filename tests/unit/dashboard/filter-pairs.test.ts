@@ -2,6 +2,8 @@
 // picker per filter: which filters pair on each page, which are wheels and which lists on the Issues page, the
 // wheels as dependent filters, the choice held in an open menu and applied in one change of the address as it
 // closes, the keyboard, and the wheels' looping past both ends.
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -26,7 +28,7 @@ async function render(file: string, component: string, hash: string, steps: List
 }
 const issueList = (hash: string, steps: ListStep[] = [], rows: Row[] = ISSUES) => render("views/issues/IssueList.tsx", "IssueList", hash, steps, { rows });
 
-const issue = (id: string, more: Row): Row => ({ id, title: id, state: "open", author: "ann", priority: null, labels: [], assignees: [], milestone: null, opened_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", ...more });
+const issue = (id: string, more: Row): Row => ({ id, title: id, state: "open", author: "ann", priority: null, labels: [], assignees: [], milestone: null, opened_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", type_spelled: more["type"] ?? null, ...more });
 
 const ISSUES = [
   issue("Alpha", { type: "bug", milestone: "v1", labels: ["area/adapters"] }),
@@ -418,6 +420,59 @@ describe("a filter's wheel pickers loop past both ends", () => {
   });
 });
 
+describe("each wheel of a pair is as wide as its longest name", () => {
+  const Icon = () => null;
+  const field = (key: string, label: string) => ({ key, label, icon: Icon, values: (row: Row) => [String(row[key])] });
+  const FIELDS = [field("kind", "Kind"), field("delivery", "Where it is delivered")];
+  const ROWS = [{ kind: "code", delivery: "Merged" }, { kind: "documentation", delivery: "Closed without being merged" }];
+  const lengths = async (choice: Record<string, string[]>, fields = FIELDS) => {
+    const { FilterPairMenu } = await import(path.join(WEB, "shared", "filters", "FilterPairMenu.tsx"));
+    const html = renderToStaticMarkup(createElement(FilterPairMenu, { fields, rows: ROWS, narrowing: FIELDS, choice, onApply: () => {}, icon: Icon, startsOpen: true }));
+    return ["first-name", "second-name", "labels"].map((name) => Number(new RegExp(`--tmb-wheel-${name}:(\\d+)`).exec(html)?.[1] ?? NaN));
+  };
+  const LABELS = "Kind: · Where it is delivered: ".length + 1;
+
+  test("the widths come from the longest of the names and the wheel's own, and the labels said under the wheels", async () => {
+    expect(await lengths({})).toEqual(["documentation".length, "Closed without being merged".length, LABELS]);
+    expect(await lengths({}, [FIELDS[1]!, FIELDS[0]!])).toEqual(["Closed without being merged".length, "documentation".length, LABELS]);
+  });
+
+  test("a choice in one wheel, which leaves the other fewer names, changes neither width", async () => {
+    expect(await lengths({ kind: ["code"], delivery: ["Merged"] })).toEqual(await lengths({}));
+  });
+
+  test("a wheel alone takes its width from the page's style", async () => {
+    expect(await lengths({}, [FIELDS[0]!])).toEqual([NaN, NaN, NaN]);
+  });
+});
+
+describe("a popover stands off the page dock", () => {
+  type Side = "below" | "above";
+  type SideOf = (popover: { height: number; isCut: boolean }, room: Record<Side, number>, now: Side) => Side;
+  const load = async () => ((await import(path.join(WEB, "ui", "popoverAlign.ts"))) as { popoverSide: SideOf }).popoverSide;
+  const whole = (height: number) => ({ height, isCut: false });
+
+  test("under its button while it is whole there, else over it when that has more room, else under it, cut to the room", async () => {
+    const sideOf = await load();
+    expect(sideOf(whole(200), { below: 200, above: 600 }, "below")).toBe("below");
+    expect(sideOf(whole(201), { below: 200, above: 600 }, "below")).toBe("above");
+    expect(sideOf(whole(500), { below: 300, above: 299 }, "below")).toBe("below");
+  });
+
+  test("it keeps its side while whole there, and one cut to its room moves only to more room, so that it never swings back and forth", async () => {
+    const sideOf = await load();
+    expect(sideOf(whole(200), { below: 600, above: 200 }, "above")).toBe("above");
+    expect(sideOf({ height: 200, isCut: true }, { below: 200, above: 300 }, "below")).toBe("above");
+    expect(sideOf({ height: 300, isCut: true }, { below: 200, above: 300 }, "above")).toBe("above");
+  });
+
+  test("the stylesheet alone says what the dock covers, and gives every popover the rule", () => {
+    const skin = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
+    const [rule] = /\.tmb-popover,\s*\.tmb-wheel-menu \.tmb-wheel-picker-window \{[^}]*\}/.exec(skin)!;
+    for (const line of ["scroll-margin-bottom: var(--tmb-dock-clearance);", "scroll-margin-top: var(--tmb-popover-gap);", "var(--tmb-popover-room"]) expect(rule).toContain(line);
+  });
+});
+
 describe("a pair's popover stays inside the window", () => {
   const BUTTON = { left: 1000, width: 160 };
   const POPOVER = 384;
@@ -452,9 +507,7 @@ describe("a long value in a pair's wheel picker", () => {
 
   test("is cut with an ellipsis on one line", () => {
     const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
-    const rule = /\.tmb-filter-pair \.tmb-wheel-picker-item \{([^}]*)\}/.exec(css)?.[1] ?? "";
-    expect(rule).toContain("text-overflow: ellipsis");
-    expect(rule).toContain("white-space: nowrap");
-    expect(rule).toContain("overflow: hidden");
+    expect(/\.tmb-wheel-menu \.tmb-wheel-picker-item \{([^}]*)\}/.exec(css)?.[1]).toContain("display: flex");
+    expect(readFileSync(path.join(WEB, "ui", "MonthYearWheelPicker.tsx"), "utf8")).toContain('<span className="min-w-0 truncate">{name}</span>');
   });
 });

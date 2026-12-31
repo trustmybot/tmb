@@ -2,6 +2,8 @@
 // and what it sends to issue_create.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { IssueForm, IssueOptions } from "../../../src/dashboard/web/api/index.ts";
 import type { Draft } from "../../../src/dashboard/web/views/issues/draft.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
@@ -11,6 +13,9 @@ setDefaultTimeout(30_000);
 const { createRequest, emptyRequired, saveBlocker, triageNotice } = (await import(
   path.join(REPO_ROOT, "src", "dashboard", "web", "views", "issues", "draft.ts")
 )) as typeof import("../../../src/dashboard/web/views/issues/draft.ts");
+// A non-literal path keeps the page's parts, which the dashboard's own tsconfig checks, out of the root typecheck.
+const { FormFields } = await import(path.join(REPO_ROOT, "src", "dashboard", "web", "views", "issues", "FormFields.tsx"));
+const { Labelled } = await import(path.join(REPO_ROOT, "src", "dashboard", "web", "views", "issues", "NewIssue.tsx"));
 
 const field = (id: string, type: string, required: boolean, options: IssueForm["fields"][number]["options"] = []) => ({ id, type, label: id.toUpperCase(), description: null, required, options, render: null, multiple: false });
 const FORM: IssueForm = {
@@ -84,4 +89,26 @@ test("the request holds what was filled in, with the form's answers in place of 
     labels: ["area/tests"],
     milestone: "v2",
   });
+});
+
+test("a required field says so in the same muted words of normal weight, the repo as an issue form's own field, and no other field does", () => {
+  const required = '<span class="font-normal text-fg-muted"> (required)</span>';
+  const caption = (props: object) => renderToStaticMarkup(createElement(Labelled, { caption: "Repo", ...props }));
+  expect(caption({ required: true })).toContain(`Repo${required}`);
+  expect(caption({})).not.toContain("(required)");
+  const fields = renderToStaticMarkup(createElement(FormFields, { form: FORM, answers: {}, onAnswer: () => {} }));
+  expect(fields.split("(required)")).toHaveLength(3);
+  for (const name of ["WHAT", "Read"]) expect(fields).toContain(`${name}${required}`);
+});
+
+test("the milestones offered list the open ones first, each other one described under its name and named whole where it stands on one line", async () => {
+  const { milestoneChoices } = (await import(path.join(REPO_ROOT, "src", "dashboard", "web", "views", "issues", "repoChoices.ts"))) as { milestoneChoices: (milestones: IssueOptions["milestones"]) => object[] };
+  const milestone = (title: string, state: string) => ({ title, state, on_remote: true });
+  expect(milestoneChoices([milestone("a", "gone"), milestone("b", "closed"), milestone("c", "open"), milestone("d", "closed"), milestone("e", "open")])).toEqual([
+    { value: "c", name: "c", hint: "" },
+    { value: "e", name: "e", hint: "" },
+    { value: "b", name: "b", hint: "Closed", inLine: "b (closed)" },
+    { value: "d", name: "d", hint: "Closed", inLine: "d (closed)" },
+    { value: "a", name: "a", hint: "Gone from the remote", inLine: "a (gone from the remote)" },
+  ]);
 });

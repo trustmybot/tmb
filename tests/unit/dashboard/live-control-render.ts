@@ -70,7 +70,7 @@ async function main(): Promise<void> {
   await act(async () => control.click());
   await act(async () => dom.document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })));
   const afterPressOutside = state(root);
-  const unset = await mount(identityDetails({ account: null, all: false, logins: [], machine: "build-box" }));
+  const unset = await mount(identityDetails({ account: null, all: false, logins: [], machine: "build-box", user: null }));
   await act(async () => unset.querySelector("[data-live] button")!.click());
   const report: LiveControlReport = { plain, closed, opened, afterEscape, afterPressOutside, noAccount: state(unset) };
   await printReport(report);

@@ -46,6 +46,7 @@ export interface Column {
   compare?: (a: Row, b: Row) => number;
   /** Keeps rows with no sort value last in both directions; without it they count as the lowest. */
   emptyLast?: boolean;
+  /** Where a column of numbers stands: at the right with its heading, in digits of equal width. */
   align?: 'end';
 }
 
@@ -235,7 +236,7 @@ export function DataTable({
               'tmb-row-cell border-t border-(--tmb-line) py-2 align-top transition-colors group-first/row:border-t-0 max-sm:px-2',
               density.padding,
               cellWidth(col, density.mainWidth),
-              col.align === 'end' && 'text-right',
+              col.align === 'end' && 'text-right tabular-nums',
               hideClass(col),
               widths !== null && (!col.main || col.truncate) && 'truncate',
             )}
@@ -267,6 +268,8 @@ export function DataTable({
                 {hg.headers.map((h, at) => {
                   const dir = h.column.getIsSorted();
                   const colour = byKey.get(h.column.id)?.colour;
+                  const isEnd = byKey.get(h.column.id)?.align === 'end';
+                  const sortIcon = <SortIcon dir={dir} />;
                   return (
                     <th
                       key={h.id}
@@ -287,15 +290,16 @@ export function DataTable({
                         className={cx(
                           `group flex h-(--tmb-table-head-h) w-full cursor-pointer items-center gap-1 border-b border-(--tmb-line) text-left font-semibold hover:text-fg focus-visible:text-fg max-sm:px-2 ${FOCUS_RING}`,
                           density.padding,
-                          byKey.get(h.column.id)?.align === 'end' && 'flex-row-reverse',
+                          isEnd && 'justify-end',
                           dir && 'text-fg',
                         )}
                         title={byKey.get(h.column.id)?.title}
                         onClick={h.column.getToggleSortingHandler()}
                       >
+                        {isEnd && sortIcon}
                         {colour && <ColourMark colour={colour} />}
                         {flexRender(h.column.columnDef.header, h.getContext())}
-                        <SortIcon dir={dir} />
+                        {!isEnd && sortIcon}
                       </button>
                     </th>
                   );

@@ -14,8 +14,8 @@ export type WalkReport = Record<"map" | "area" | "whileLoading" | "concept" | "d
   inside: Record<"closed" | "reading" | "area" | "concept" | "fn" | "reloaded" | "backOnce" | "backTwice" | "byPath" | "shut" | "connections" | "oldFolder", Inside>;
   /** What was read of the areas and concepts up to where nothing was open yet, then with a smaller area open, then a concept. */
   insideReads: { closed: string[]; area: string[]; concept: string[] };
-  /** Forty concepts: the boxes at first and once more are asked for, what the button says, then what its search is called and leaves, there, on coming back and once closed. */
-  more: { before: string[]; button: string; after: string[]; buttonAfter: string; filtered: string[]; cameBack: string[]; typedAfter: string; search: string; headings: string[]; closed: string[] };
+  /** Forty concepts: how many boxes stand at first and each time the list's end comes near, and the buttons beside its search; then what the search is called and leaves, there, on coming back and once closed, and how many boxes a fresh page shows with one far down open. */
+  more: { counts: number[]; buttons: number; openFarDown: { boxes: number; open: string[] }; filtered: string[]; cameBack: string[]; typedAfter: string; search: string; headings: string[]; closed: string[] };
   /** What each box of the first column says while its area's neighbour has the focus. */
   linked: string[];
 };
@@ -237,13 +237,29 @@ async function main(): Promise<void> {
     await press(`[aria-label="${i % 2 === 0 ? "Uses" : "Used by"}"] a`);
     report.around.push(state());
   }
+  const watching = new Set<() => void>();
+  class Observer {
+    private readonly near: () => void;
+    constructor(see: (seen: { isIntersecting: boolean }[]) => void) {
+      this.near = () => see([{ isIntersecting: true }]);
+    }
+    observe(): void {
+      watching.add(this.near);
+    }
+    disconnect(): void {
+      watching.delete(this.near);
+    }
+  }
+  Object.assign(globalThis, { IntersectionObserver: Observer });
+  const comeNear = () => act(async () => [...watching].forEach((near) => near()));
   await goTo("#/code?area=core");
   const names = () => texts('[data-column="0"] [data-name]');
-  const more = () => page!.querySelector("[data-more]") as unknown as El & { click(): void };
-  report.more = { before: names(), button: more().textContent! } as WalkReport["more"];
-  await act(async () => more().click());
-  report.more.after = names();
-  report.more.buttonAfter = more().textContent!;
+  report.more = { counts: [names().length] } as WalkReport["more"];
+  for (let i = 0; i < 3; i++) {
+    await comeNear();
+    report.more.counts.push(names().length);
+  }
+  report.more.buttons = page!.querySelectorAll('[data-column="0"] [data-list] button').length;
   const trigger = page!.querySelector('[data-column="0"] [role="search"] button[aria-expanded="false"]') as unknown as El & { click(): void };
   report.more.search = trigger.getAttribute("aria-label")!;
   await act(async () => trigger.click());
@@ -260,6 +276,9 @@ async function main(): Promise<void> {
   report.more.typedAfter = filter().value;
   await act(async () => (page!.querySelector('[data-column="0"] [aria-label="Close search"]') as unknown as { click(): void }).click());
   report.more.closed = names();
+  ANSWERS["graph/area?name=far"] = { ...(ANSWERS["graph/area?name=core"] as object), name: "far" };
+  await goTo(`#/code?area=far&open=concept:${encodeURIComponent("Part 45")}`);
+  report.more.openFarDown = { boxes: names().length, open: texts('[data-column="0"] [aria-expanded="true"] [data-name]') };
 
   await printReport(report);
   process.exit(0);

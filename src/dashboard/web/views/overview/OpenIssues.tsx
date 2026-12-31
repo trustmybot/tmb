@@ -39,9 +39,14 @@ function IssueRows({ issues }: { issues: Row[] }) {
 export function OpenIssues({ q }: { q: { data?: Row[]; error: Error | null } }) {
   return (
     <Box className="min-w-0">
-      <BoxHeader className="flex items-center gap-2">
-        <IssueOpenedIcon size={16} className="text-fg-muted" aria-hidden="true" />
-        <h2 className="text-sm font-semibold text-fg">Open Issues</h2>
+      <BoxHeader className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-2">
+          <IssueOpenedIcon size={16} className="text-fg-muted" aria-hidden="true" />
+          <h2 className="text-sm font-semibold text-fg">Open Issues</h2>
+        </span>
+        <a href={pageHref('issues')} className="text-xs tmb-link">
+          View All Issues
+        </a>
       </BoxHeader>
       {q.error || q.data === undefined ? (
         <div className="p-4">
@@ -50,11 +55,6 @@ export function OpenIssues({ q }: { q: { data?: Row[]; error: Error | null } }) 
       ) : (
         <IssueRows issues={q.data} />
       )}
-      <div className="border-t border-(--borderColor-muted) px-4 py-2 text-center text-sm">
-        <a href={pageHref('issues')} className="tmb-link">
-          View All Issues
-        </a>
-      </div>
     </Box>
   );
 }

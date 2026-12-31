@@ -4,11 +4,11 @@ import { Label } from '../../ui/index.ts';
 import { ChoiceField } from './ChoiceField.tsx';
 import { Development } from './Development.tsx';
 import { capitalized, PRIORITIES } from './issueWords.ts';
-import { milestoneName } from './NewIssue.tsx';
 import { Relationships } from './Relationships.tsx';
 import { IssueMessages } from './IssueMessages.tsx';
 import { participantsOf } from './participants.ts';
 import { MirroredFrom, SyncStatus } from './remote.tsx';
+import { milestoneChoices } from './repoChoices.ts';
 import { None, Section } from './Section.tsx';
 import { WriteError } from './WriteError.tsx';
 
@@ -45,14 +45,20 @@ export function Sidebar({ detail, onRefused }: { detail: IssueDetail; onRefused:
       </ChoiceField>
       <ChoiceField title="Labels" field="labels" {...choice} multi choices={options?.label_groups.flatMap((group) => group.labels.map((l) => ({ ...asChoice(l.name), hint: l.description })))}>
         {(labels) => (
-          <span className="flex flex-wrap gap-1">
-            {labels.map((label) => <Label key={label}>{label}</Label>)}
+          <span className="flex flex-wrap gap-1 *:max-w-full">
+            {labels.map((label) => (
+              <Label key={label}>
+                <span className="truncate leading-normal" title={label}>
+                  {label}
+                </span>
+              </Label>
+            ))}
           </span>
         )}
       </ChoiceField>
       <ChoiceField title="Type" field="type" {...choice} choices={options?.types.map(asChoice)} />
       <ChoiceField title="Priority" field="priority" {...choice} choices={PRIORITY_CHOICES} />
-      <ChoiceField title="Milestone" field="milestone" {...choice} choices={milestones?.map((m) => ({ value: m.title, name: milestoneName(m) }))} />
+      <ChoiceField title="Milestone" field="milestone" {...choice} choices={milestones && milestoneChoices(milestones)} />
       {detail.intent && (
         <Section title="Intent">
           <span className="flex items-start gap-2">

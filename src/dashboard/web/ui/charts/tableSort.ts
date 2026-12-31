@@ -36,6 +36,16 @@ function figureOf(cell: Cell): Figure | null {
   return null;
 }
 
+/** Whether the cell is a figure and nothing more, not "60% (too few to compare)". */
+const isFigure = (cell: Cell) => figureOf(cell) !== null && (typeof cell === 'number' || (CHANGE_OR_SHARE.exec(cell)?.[0] ?? cell) === cell);
+
+/** Which columns hold figures alone, or words for one that is missing, such as "not measured"; the first names its row. */
+export const figureColumns = ({ columns, rows }: ChartTable): boolean[] =>
+  columns.map((_, at) => {
+    const cells = rows.map((row) => row[at] ?? '');
+    return at > 0 && cells.some(isFigure) && cells.every((cell) => isFigure(cell) || !/\d/.test(String(cell)));
+  });
+
 const NAMES = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 
 /** The places of the table's rows in the sort's order: figures by their size, then words, such as "not measured", after them in both directions; rows that tie keep the chart's order. */

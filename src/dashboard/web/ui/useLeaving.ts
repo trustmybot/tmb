@@ -32,6 +32,11 @@ export function useLeaving(open: boolean, root: RefObject<HTMLElement | null>, o
     const onRelease = () => {
       isPressing = false;
     };
+    const onPointerUp = (e: Event) => {
+      onRelease();
+      // A browser sends no click for a disabled control.
+      if (isOutside(e) && (e.target as Element).closest(':disabled')) latest.current();
+    };
     const onClick = (e: Event) => {
       if (!isOutside(e)) return;
       swallow(e);
@@ -47,7 +52,7 @@ export function useLeaving(open: boolean, root: RefObject<HTMLElement | null>, o
     const onFocus = (e: Event) => {
       if (!isPressing && isOutside(e)) latest.current();
     };
-    const listeners = [['pointerdown', onPress], ['mousedown', swallow], ['pointerup', onRelease], ['pointercancel', onRelease], ['click', onClick], ['auxclick', onAuxClick], ['focusin', onFocus]] as const;
+    const listeners = [['pointerdown', onPress], ['mousedown', swallow], ['pointerup', onPointerUp], ['pointercancel', onRelease], ['click', onClick], ['auxclick', onAuxClick], ['focusin', onFocus]] as const;
     for (const [type, listener] of listeners) document.addEventListener(type, listener, true);
     return () => {
       for (const [type, listener] of listeners) document.removeEventListener(type, listener, true);

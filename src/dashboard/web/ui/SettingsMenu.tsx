@@ -2,13 +2,15 @@
 // filter, one tile per setting. Pointing at, focusing or tapping a tile opens a panel beside that one
 // tile, its choices listed top to bottom; the others stay tiles. The control shows its icon alone, or
 // beside it a summary of what is chosen.
-import { CheckIcon, type Icon as Octicon, XIcon } from '@primer/octicons-react';
+import { type Icon as Octicon, XIcon } from '@primer/octicons-react';
 import type { LucideIcon } from 'lucide-react';
 import { motion } from 'motion/react';
 import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { Flash } from './Flash.tsx';
 import { HoverHighlight } from './HoverHighlight.tsx';
+import { MenuArrow } from './MenuArrow.tsx';
+import { MenuMark } from './MenuMark.tsx';
 import { REDUCED_MOTION_QUERY, useMediaQuery } from './PageNav.tsx';
 import { useLeaving, useOpened } from './useLeaving.ts';
 
@@ -90,15 +92,15 @@ function onWindowResize(place: () => void) {
   };
 }
 
-function Choice({ pressed, label, title, icon: ChoiceIcon, fontFamily, count, onClick }: { pressed: boolean; label: string; title?: string; icon?: Icon; fontFamily?: string; count?: number; onClick: (event: ReactMouseEvent<HTMLButtonElement>) => void }) {
+function Choice({ pressed, multi, label, title, icon: ChoiceIcon, fontFamily, count, onClick }: { pressed: boolean; multi: boolean; label: string; title?: string; icon?: Icon; fontFamily?: string; count?: number; onClick: (event: ReactMouseEvent<HTMLButtonElement>) => void }) {
   return (
-    <button type="button" data-hover-highlight-row="" aria-pressed={pressed} title={title} className="tmb-settings-menu-item" style={fontFamily ? { fontFamily } : undefined} onClick={onClick}>
-      <span className="tmb-settings-menu-item-indicator">{pressed && <CheckIcon size={14} aria-hidden="true" />}</span>
+    <button type="button" data-hover-highlight-row="" aria-pressed={pressed} title={title} className="tmb-menu-row tmb-settings-menu-item" style={fontFamily ? { fontFamily } : undefined} onClick={onClick}>
+      <MenuMark held={pressed ? 'all' : 'none'} multi={multi} />
       {ChoiceIcon && <ChoiceIcon size={14} aria-hidden="true" className="shrink-0" />}
       <span className="tmb-settings-menu-item-name" title={title ?? label}>
         {label}
       </span>
-      {count !== undefined && <span className="tmb-settings-menu-item-count"> {count}</span>}
+      {count !== undefined && <span className="tmb-menu-count"> {count}</span>}
     </button>
   );
 }
@@ -108,21 +110,21 @@ export function ChoiceGroup<T extends string>({ label, choices, value, onPick }:
   return (
     <div role="group" data-hover-highlight-host="rows" aria-label={label} className="tmb-settings-menu-group">
       {choices.map(({ value: v, ...shown }) => (
-        <Choice key={v} {...shown} pressed={v === value} onClick={(e) => onPick(v, e)} />
+        <Choice key={v} {...shown} multi={false} pressed={v === value} onClick={(e) => onPick(v, e)} />
       ))}
       <HoverHighlight />
     </div>
   );
 }
 
-/** One setting's choices when several can hold at once, each chosen one marked as in ChoiceGroup; `allLabel` clears them. */
+/** One setting's choices when several can hold at once, each with a checkbox, filled on a chosen one, which is marked otherwise as in ChoiceGroup; `allLabel` clears them. */
 export function ChoicesGroup({ label, allLabel, choices, chosen, onChange }: { label: string; allLabel: string; choices: readonly { value: string; label: string; count: number; title?: string }[]; chosen: readonly string[]; onChange: (values: string[]) => void }) {
   return (
     <div role="group" data-hover-highlight-host="rows" aria-label={label} className="tmb-settings-menu-group">
-      <Choice pressed={chosen.length === 0} label={allLabel} onClick={() => onChange([])} />
+      <Choice multi pressed={chosen.length === 0} label={allLabel} onClick={() => onChange([])} />
       {choices.map(({ value, label: text, count, title }) => {
         const pressed = chosen.includes(value);
-        return <Choice key={value} pressed={pressed} label={text} title={title} count={count} onClick={() => onChange(pressed ? chosen.filter((v) => v !== value) : [...chosen, value])} />;
+        return <Choice key={value} multi pressed={pressed} label={text} title={title} count={count} onClick={() => onChange(pressed ? chosen.filter((v) => v !== value) : [...chosen, value])} />;
       })}
       <HoverHighlight />
     </div>
@@ -542,6 +544,7 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryContent = s
               {summaryContent}
             </span>
           )}
+          {summary !== undefined && <MenuArrow open={open} className="ml-2" />}
           <HoverHighlight />
         </button>
       )}

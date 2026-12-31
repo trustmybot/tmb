@@ -7,6 +7,7 @@ import { useId } from 'react';
 import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, fitText, LABEL_CLASS, SeriesPatterns, textWidth, useGrowOnce, useTip } from './parts.tsx';
 import type { ChartLink } from './csv.ts';
 import { defaultFormat, groupSeriesIntoOther, ownColour, type Series, seriesLooks, svgId, Y_TICKS } from './series.ts';
+import { useSpareHeight } from './spareHeight.ts';
 
 const HEIGHT = 200;
 const MARGIN = { top: 8, right: 8, bottom: 22 };
@@ -84,7 +85,9 @@ function yAxisOf(totals: readonly number[], height: number, format: (value: numb
 /** The room a chart's own axis labels take left of its columns. */
 export const axisRoomOf = ({ series, categories, format = defaultFormat, grouped = false, height = HEIGHT, fractionalTicks = false, max }: ColumnChartProps) => yAxisOf(totalsOf(series, categories, grouped), height, format, !fractionalTicks && allWhole(series, categories), max).room;
 
-function Plot({ label, series: givenSeries, categories: givenCategories, format = defaultFormat, tipFormat = format, grouped = false, height: plotHeight = HEIGHT, axisRoom = 0, max, fractionalTicks = false, fitLabels = false, width }: ColumnChartProps & { width: number }) {
+function Plot({ label, series: givenSeries, categories: givenCategories, format = defaultFormat, tipFormat = format, grouped = false, height: usualHeight = HEIGHT, axisRoom = 0, max, fractionalTicks = false, fitLabels = false, width }: ColumnChartProps & { width: number }) {
+  const grown = useSpareHeight();
+  const plotHeight = usualHeight + grown;
   const { series, categories } = groupCategoriesIntoOther(givenSeries, givenCategories);
   const prefix = svgId(useId());
   const grow = useGrowOnce();
@@ -103,7 +106,7 @@ function Plot({ label, series: givenSeries, categories: givenCategories, format 
 
   return (
     <>
-      <ChartSvg label={label} width={width} height={height} focusable={totals.some((total) => total > 0)}>
+      <ChartSvg label={label} width={width} height={height} grown={grown} focusable={totals.some((total) => total > 0)}>
         <SeriesPatterns prefix={prefix} looks={looks} />
         {ticks.map((t) => (
           <Group key={t} top={y(t)} data-tick={t}>

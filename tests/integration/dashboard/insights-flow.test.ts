@@ -1,6 +1,6 @@
-// The Insights page's Flow section, and the closed issues' tokens of its Work mix section, run as `tmb dashboard` over a workspace of two repos: lead time
-// per pull request, what waits on the user now, the backlog's trend and output tokens per closed
-// issue, each with the count it rests on, under a period, a repo and the run filters, and said in
+// The Insights page's Flow section, run as `tmb dashboard` over a workspace of two repos: lead time
+// per pull request, what waits on the user now, and the backlog's
+// trend, each with the count it rests on, under a period, a repo and the run filters, and said in
 // words on the page.
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -260,12 +260,6 @@ describe("the flow read", () => {
     db.close();
   });
 
-  test("tokens per closed issue sum its tasks' runs; an issue with none measured is counted apart, never zero", async () => {
-    expect((await flow()).issueTokens).toMatchObject({ count: 3, p50: 250, max: 5000, notMeasured: 1, withoutRuns: 1, runsNotMeasured: 1 });
-    expect((await flow("days=7&role=reviewer")).issueTokens).toMatchObject({ count: 1, p50: 50, notMeasured: 0, withoutRuns: 4 });
-    expect((await flow(`from=${dayBack(1)}&to=${dayBack(0)}`)).issueTokens).toMatchObject({ count: 0, p50: null });
-  });
-
   test("today's open issues are counted by status in the order work moves, whatever the period, and by repo", async () => {
     expect((await flow()).statusToday).toEqual({ held: true, statuses: [{ status: "backlog", slot: 1, count: 2 }, { status: "in_review", slot: 4, count: 1 }] });
     expect((await flow(`from=${dayBack(20)}&to=${dayBack(20)}&repo=lint`)).statusToday).toEqual({ held: true, statuses: [{ status: "backlog", slot: 1, count: 1 }] });
@@ -299,24 +293,6 @@ describe("the flow read", () => {
     expect(lint.milestones.map((m) => m.title)).toEqual(["Lint first"]);
     expect(lint.chosen).toBe(lint.milestones[0]!.id);
   });
-
-  test("closes per day name every day of the period, by the week too, and none before the record held issues", async () => {
-    const { closes } = await flow(`from=${dayBack(10)}&to=${dayBack(0)}&by=week`);
-    expect(closes.days.map((d) => d.closed)).toEqual([null, 0, 1, 0, 0, 0, 0, 0, 5, 0, 0]);
-    expect(closes.days[0]!.day).toBe(dayBack(10));
-    expect((await flow("days=7&repo=lint")).closes.days.every((d) => d.closed === 0 || d.closed === null)).toBe(true);
-  });
-
-  test("runs by weekday and hour follow the offset, the repo and the run filters", async () => {
-    const started = async (params: string) => (await flow(params)).hours.cells.filter((c) => c.runs > 0).map(({ weekday, block, runs }) => ({ weekday, block, runs }));
-    const weekday = (new Date(at(3)).getUTCDay() + 6) % 7;
-    expect(await started("days=7")).toEqual([{ weekday, block: 4, runs: 6 }]);
-    expect(await started("days=7&tz_offset=-300")).toEqual([{ weekday, block: 2, runs: 6 }]);
-    expect(await started("days=7&role=reviewer")).toEqual([{ weekday, block: 4, runs: 1 }]);
-    expect(await started("days=7&model_id=gpt")).toEqual([]);
-    expect(await started("days=7&effort=high")).toEqual([]);
-    expect(await started("days=7&repo=lint")).toEqual([]);
-  });
 });
 
 describe("the page", () => {
@@ -327,12 +303,10 @@ describe("the page", () => {
     return JSON.parse(result.stdout) as RenderedStep[];
   };
   const SECTION = '[data-insights-section="flow"]';
-  const WORK_MIX = '[data-insights-section="work-mix"]';
 
   test("each card says its figures, what they rest on and too few to compare", () => {
-    const [page, workMix] = render([
-      { hash: "#/insights/flow?days=7", texts: ["Lead time per pull request", "Waiting on the user", "Backlog trend"], selectors: [SECTION] },
-      { hash: "#/insights/work-mix?days=7", texts: ["Output tokens per closed issue"], selectors: [WORK_MIX] },
+    const [page] = render([
+      { hash: "#/insights/flow?days=7", texts: ["Lead time per pull request", "Waiting on you", "Backlog trend"], selectors: [SECTION] },
     ]);
     const text = page!.found[SECTION]![0]!;
     for (const words of [
@@ -349,7 +323,6 @@ describe("the page", () => {
     ]) {
       expect(text).toContain(words);
     }
-    for (const words of ["On 3 closed issues with measured runs, too few to compare", "1 closed issue left out: none of its runs is measured"]) expect(workMix!.found[WORK_MIX]![0]).toContain(words);
   });
 
   test("the backlog's By milestone button draws a titled chart, a legend entry and a table column for each milestone", () => {
@@ -398,30 +371,25 @@ describe("the page", () => {
     const alpha = (await flow()).burnUp.milestones.find((m) => m.title === "Alpha")!;
     const CARD = (card: string) => `[data-insights-card="${card}"]`;
     const PICKER = "[data-milestone-picker]";
-    const cards = ["status-today", "burn-up", "closes-per-day", "run-hours"].map(CARD);
+    const cards = ["status-today", "burn-up"].map(CARD);
     const [page, picked] = render([
       { hash: "#/insights/flow?days=7", texts: ["the issues it holds today", "in review"], selectors: [...cards, PICKER] },
       { hash: `#/insights/flow?days=7&milestone=${alpha.id}`, texts: ["Alpha: the issues it holds today"], selectors: [PICKER] },
     ]);
-    const [status, burnUp, closes, hours] = cards.map((card) => page!.found[card]![0]!);
+    const [status, burnUp] = cards.map((card) => page!.found[card]![0]!);
     for (const words of ["backlog2 (67%)", "in review1 (33%)"]) expect(status).toContain(words);
     expect(burnUp).toContain("Beta: the issues it holds today");
     expect(burnUp).toContain("On 5 issues, too few to compare");
-    expect(closes).toContain("On 5 closings, too few to compare");
-    expect(hours).toContain("On 6 runs, too few to compare");
-    expect(page!.labels.some((label) => label.startsWith("5 issues closed in the last 7 days, most on"))).toBe(true);
     expect(page!.labels).toContain("Beta: 4 of 5 issues closed at the end of the period.");
     expect(picked!.found[PICKER]![0]).toContain("Milestone: Alpha");
   });
 
   test("the cards that cannot apply a run filter say so, and a repo with nothing measured draws no zero", () => {
-    const [filtered, lint, lintMix] = render([
-      { hash: "#/insights/flow?days=7&role=reviewer", texts: ["Waiting on the user", "names no agent run"], selectors: [SECTION] },
+    const [filtered, lint] = render([
+      { hash: "#/insights/flow?days=7&role=reviewer", texts: ["Waiting on you", "names no agent run"], selectors: [SECTION] },
       { hash: "#/insights/flow?days=7&repo=lint", texts: ["Lead time per pull request", "Lint triage"], selectors: [`${SECTION} [data-card-state="empty"]`] },
-      { hash: "#/insights/work-mix?days=7&repo=lint", texts: ["Output tokens per closed issue"], selectors: [`${WORK_MIX} [data-card-state="empty"]`] },
     ]);
-    for (const words of ["a pull request has no one role, model, effort or billing", "what waits on the user names no agent run", "an issue opened or closed names no agent run"]) expect(filtered!.found[SECTION]![0]).toContain(words);
-    const empty = [...lint!.found[`${SECTION} [data-card-state="empty"]`]!, ...lintMix!.found[`${WORK_MIX} [data-card-state="empty"]`]!];
-    for (const title of ["Lead time per pull request", "Output tokens per closed issue"]) expect(empty.find((card) => card.startsWith(title))).toContain("No data in the last 7 days");
+    for (const words of ["a pull request has no one role, model, effort or billing", "what waits on you names no agent run", "an issue opened or closed names no agent run"]) expect(filtered!.found[SECTION]![0]).toContain(words);
+    expect(lint!.found[`${SECTION} [data-card-state="empty"]`]!.find((card) => card.startsWith("Lead time per pull request"))).toContain("No data in the last 7 days");
   });
 });

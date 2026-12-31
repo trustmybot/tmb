@@ -5,6 +5,7 @@ import { BarRounded } from '@visx/shape';
 import { motion, useReducedMotion } from 'motion/react';
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { type ChartLink, linkWords } from './csv.ts';
+import { GROWN } from './spareHeight.ts';
 import { BAR_GROW_MS, BAR_STAGGER_MS, CHIP_RADIUS, MAX_LEGEND_ENTRIES, patternId, type Series, type SeriesLook, seriesLook, type SeriesPattern, svgId, TOOLTIP_OFFSET } from './series.ts';
 
 const PATTERN_SIZE = 6;
@@ -419,10 +420,10 @@ export function ChartFrame({ children }: { children: (width: number) => ReactNod
   );
 }
 
-/** The chart's svg, its label stating its finding, scaled to the frame's width: a group when a mark in it takes focus, so that a screen reader reaches the marks, else one image. */
-export function ChartSvg({ label, width, height, focusable, picture, children }: { label: string; width: number; height: number; focusable: boolean; picture?: Ref<SVGSVGElement>; children: ReactNode }) {
+/** The chart's svg, its label stating its finding, scaled to the frame's width: a group when a mark in it takes focus, so that a screen reader reaches the marks, else one image. A chart that takes its card's spare height says in `grown` how much of it `height` holds. */
+export function ChartSvg({ label, width, height, grown, focusable, picture, children }: { label: string; width: number; height: number; grown?: number; focusable: boolean; picture?: Ref<SVGSVGElement>; children: ReactNode }) {
   return (
-    <svg ref={picture} role={focusable ? 'group' : 'img'} aria-label={label} viewBox={`0 0 ${width} ${height}`} width="100%" height={height} preserveAspectRatio="xMinYMin meet" className="block overflow-visible tabular-nums">
+    <svg ref={picture} role={focusable ? 'group' : 'img'} aria-label={label} viewBox={`0 0 ${width} ${height}`} width="100%" height={height} preserveAspectRatio="xMinYMin meet" className="block overflow-visible tabular-nums" {...{ [GROWN]: grown }}>
       {children}
     </svg>
   );

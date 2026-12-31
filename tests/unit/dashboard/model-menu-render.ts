@@ -87,7 +87,7 @@ async function main(): Promise<void> {
       button: button().textContent ?? "",
       open: button().getAttribute("aria-expanded"),
       expanded: all(".tmb-settings-menu-row[data-expanded]").map((row) => row.dataset["setting"] ?? ""),
-      choices: all(".tmb-settings-menu-item").map((c) => `${c.querySelector("svg") ? "[check] " : ""}${c.textContent}${c.getAttribute("aria-pressed") === "true" ? " (pressed)" : ""}`),
+      choices: all(".tmb-settings-menu-item").map((c) => `${c.querySelector("[data-menu-mark=checkbox][data-held=all]") ? "[filled] " : ""}${c.textContent}${c.getAttribute("aria-pressed") === "true" ? " (pressed)" : ""}`),
       focus: active?.getAttribute("aria-label") ?? active?.textContent ?? "",
       filters: shown,
       applied,

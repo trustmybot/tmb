@@ -4,7 +4,7 @@
 // the filters a narrow header has no room for go into More, and the filters and sort live in the
 // address so a reload or a copied link restores them. Each issue is a row of two lines behind one hollow
 // circle, whose shape says the status and whose colour the priority.
-import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { ISSUE_STATUS_CATEGORIES, ISSUE_STATUSES, STARTED } from "./engine-values.ts";
@@ -12,6 +12,7 @@ import { IssueOpenedIcon } from "@primer/octicons-react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { IssueListView, OpenedView, SelectStep, SelectView } from "./issue-filters-render.ts";
+import type { SettledLayouts } from "./list-header-render.ts";
 
 setDefaultTimeout(30_000);
 
@@ -37,10 +38,10 @@ type Hash = {
 };
 
 const ROWS: Row[] = [
-  { id: "a", author: "human", title: "Alpha", state: "open", status: "in_progress", status_category: "started", type: "bug", priority: "high", labels: ["ui", "dashboard"], assignees: ["zax"], milestone: "M1", opened_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-05T00:00:00Z", sub_issue_count: 7, sub_issues_closed: 3 },
-  { id: "b", author: "octocat", title: "Bravo", state: "open", type: "feature", priority: "low", labels: ["ui"], assignees: [], milestone: null, opened_at: "2026-01-03T00:00:00Z", updated_at: "2026-01-03T00:00:00Z", sub_issue_count: 0, sub_issues_closed: 0 },
-  { id: "c", author: "octocat", title: "Charlie", state: "closed", status: "not_planned", status_category: "not_planned", type: "bug", priority: null, labels: [], assignees: ["kim"], milestone: "M1", opened_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-04T00:00:00Z" },
-  { id: "d", author: "planner", title: "Delta", state: "open", type: null, priority: "high", labels: ["dashboard"], assignees: ["zax", "kim"], milestone: "M2", opened_at: "2026-01-04T00:00:00Z", updated_at: "2026-01-06T00:00:00Z" },
+  { id: "a", author: "human", title: "Alpha", state: "open", status: "in_progress", status_category: "started", type: "bug", type_spelled: "bug", priority: "high", labels: ["ui", "dashboard"], assignees: ["zax"], milestone: "M1", opened_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-05T00:00:00Z", sub_issue_count: 7, sub_issues_closed: 3 },
+  { id: "b", author: "octocat", title: "Bravo", state: "open", type: "feature", type_spelled: "feature", priority: "low", labels: ["ui"], assignees: [], milestone: null, opened_at: "2026-01-03T00:00:00Z", updated_at: "2026-01-03T00:00:00Z", sub_issue_count: 0, sub_issues_closed: 0 },
+  { id: "c", author: "octocat", title: "Charlie", state: "closed", status: "not_planned", status_category: "not_planned", type: "bug", type_spelled: "bug", priority: null, labels: [], assignees: ["kim"], milestone: "M1", opened_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-04T00:00:00Z" },
+  { id: "d", author: "planner", title: "Delta", state: "open", type: null, type_spelled: null, priority: "high", labels: ["dashboard"], assignees: ["zax", "kim"], milestone: "M2", opened_at: "2026-01-04T00:00:00Z", updated_at: "2026-01-06T00:00:00Z" },
 ];
 
 let facets: Facets;
@@ -108,11 +109,69 @@ describe("the Issues page's filters", () => {
     expect(facets.tabCounts(rows, narrowing, { state: ["open"], sync: ["local"] }, tabs).map((t) => [t.name, t.count])).toEqual([["Open", 2], ["Active", 0], ["Closed", 0]]);
   });
 
+  test("the Type filter offers a type held in two cases once, and an address in either case finds both", async () => {
+    const rows = [{ ...ROWS[0]!, type: "bug", type_spelled: "Bug" }, { ...ROWS[1]!, type: "Bug", type_spelled: "Bug" }, ROWS[3]!];
+    expect(facets.facetOptions(rows, fields, {}, field("type")).map((o) => [o.value, o.count])).toEqual([["Bug", 2], [facets.NO_VALUE, 1]]);
+    const { issueFilters } = (await import(path.join(WEB, "views", "issues", "IssueList.tsx"))) as unknown as { issueFilters(rows: Row[], account: null): readonly Field[] };
+    const type = issueFilters(rows, null).find(({ key }) => key === "type")!;
+    for (const typed of ["bug", "Bug"]) expect(facets.applyFilters(rows, [type], { type: facets.chosenValues(new URLSearchParams({ type: typed }), type) }).map((r) => r.id)).toEqual(["a", "b"]);
+    expect(facets.chosenValues(new URLSearchParams({ type: facets.NO_VALUE }), type)).toEqual([facets.NO_VALUE]);
+  });
+
   test("the Author filter names the user User, and an address that holds the stored value still filters", () => {
     expect(facets.facetOptions(ROWS, fields, {}, field("author")).map((o) => [o.value, o.name])).toContainEqual(["human", "User"]);
     const chosen = facets.chosenValues(new URLSearchParams("author=human"), field("author"));
     expect(chosen).toEqual(["human"]);
     expect(ids({ author: chosen })).toEqual(["a"]);
+  });
+
+  test("the Author filter names the user by git's name for them, and keeps the stored value", async () => {
+    const { setUserName } = await import(path.join(WEB, "shared", "index.ts"));
+    setUserName("Ann Lee");
+    try {
+      const offered = facets.facetOptions(ROWS, fields, {}, field("author")).map((o) => [o.value, o.name]);
+      expect(offered).toContainEqual(["human", "Ann Lee"]);
+      expect(offered.map(([, name]) => name)).not.toContain("User");
+      expect(ids({ author: facets.chosenValues(new URLSearchParams("author=human"), field("author")) })).toEqual(["a"]);
+    } finally {
+      setUserName(null);
+    }
+  });
+
+  describe("with an author who may be the user by login", () => {
+    let nameUser: (name: string | null) => void;
+    beforeAll(async () => {
+      nameUser = (await import(path.join(WEB, "shared", "index.ts"))).setUserName;
+    });
+    afterEach(() => nameUser(null));
+    const choices = (lists: readonly Field[]) => facets.facetOptions(ROWS, lists, {}, authorIn(lists)).map((o) => [o.value, o.name, o.count]);
+    const authorIn = (lists: readonly Field[]) => lists.find((f) => f.key === "author")!;
+    const at = (address: string, lists: readonly Field[]) => {
+      const author = facets.chosenValues(new URLSearchParams(address), authorIn(lists));
+      return { author, ids: facets.applyFilters(ROWS, lists, { author }).map((r) => r.id) };
+    };
+    const ADDRESSES = ["author=human", "author=octocat", "author=octocat&author=human"];
+
+    test("git's name that is a login in another case makes one choice of both, with the count of both, which either address selects, in Issues and Pull Requests", async () => {
+      const { PULL_REQUEST_FILTERS } = (await import(path.join(WEB, "views", "pulls", "PullRequestsView.tsx"))) as { PULL_REQUEST_FILTERS: readonly Field[] };
+      nameUser("OctoCat");
+      for (const lists of [fields, PULL_REQUEST_FILTERS]) {
+        expect(choices(lists)).toEqual([["human", "OctoCat", 3], ["planner", "planner", 1]]);
+        for (const address of ADDRESSES) expect(at(address, lists)).toEqual({ author: ["human"], ids: ["a", "b", "c"] });
+      }
+    });
+
+    test("another name, or none, leaves two choices, each finding its own rows", () => {
+      for (const name of ["Octo Cat", null]) {
+        nameUser(name);
+        expect(new Set(choices(fields))).toEqual(new Set([["octocat", "octocat", 2], ["human", name ?? "User", 1], ["planner", "planner", 1]]));
+        expect(ADDRESSES.map((address) => at(address, fields))).toEqual([
+          { author: ["human"], ids: ["a"] },
+          { author: ["octocat"], ids: ["b", "c"] },
+          { author: ["octocat", "human"], ids: ["a", "b", "c"] },
+        ]);
+      }
+    });
   });
 
   test("the Billing filter keeps an issue under each billing its agent runs had, any of those chosen, and one with no run only while nothing is chosen", () => {
@@ -662,7 +721,7 @@ describe("the marks in the filters' menus and on their wheels", () => {
   const MARKED: Row[] = [
     ...STATUSED,
     ...["urgent", "high", "medium", "low"].map((priority) => issue(priority, { priority, remote_url, author: "octocat" })),
-    ...["bug", "feature", "epic"].map((type) => issue(type, { type, remote_url, pending_change: "waiting" })),
+    ...["bug", "feature", "epic"].map((type) => issue(type, { type, type_spelled: type, remote_url, pending_change: "waiting" })),
     issue("rest", { assignees: ["zax"], milestone: "M1", remote_url, pending_change: "conflict" }),
   ];
   let loaded: IssueListView;
@@ -786,7 +845,7 @@ describe("the Sort menu", () => {
   ])("%s orders the rows, equal ones newest first, is the one choice checked, and is in the address", (name, address, titles) => {
     const s = steps.find((view) => view.step === name)!;
     expect(s.titles).toEqual(titles);
-    expect(s.hash).toBe(`#/issues?label=%7Eany${address}`);
+    expect(decodeURIComponent(s.hash)).toBe(`#/issues?label=~any${address}`);
     expect(s.sort.items.filter((item) => item.checked === "true").map((item) => item.name)).toEqual([name]);
     expect([s.sort.name, s.sort.value]).toEqual([`Sort: ${name.charAt(0).toLowerCase()}${name.slice(1)}`, name === "Newest first" ? "" : name]);
   });
@@ -843,6 +902,17 @@ describe("the header where it is too narrow for every filter", () => {
     expect(chosen!.more ?? []).not.toContain("Author and assignee");
   });
 
+  test("settles on one layout for a width, whichever layout it had before", async () => {
+    const EARLIER = { oneRow: 1400, twoRows: 560, compactOneRow: 490, compactTwoRows: 390 };
+    const proc = Bun.spawn([process.execPath, path.join(import.meta.dir, "list-header-render.ts"), "380", "640", JSON.stringify(Object.values(EARLIER))], { stdout: "pipe", stderr: "pipe" });
+    const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+    if (code !== 0) throw new Error(err);
+    const settled = JSON.parse(out) as SettledLayouts;
+    expect(Object.entries(settled).filter(([, layouts]) => new Set(layouts).size > 1 || !/ filters$/.test(layouts[0]!))).toEqual([]);
+    const kinds = new Set(Object.values(settled).map(([layout]) => layout!.replace(/, \d.*/, "")));
+    expect([...kinds].sort()).toEqual(["compact, one row", "compact, two rows", "wide, one row", "wide, two rows"]);
+  });
+
   test("takes one row while the least it must show fits, then two, and never puts one filter alone into More", async () => {
     const { headerLayout } = (await import(path.join(WEB, "shared", "filters", "headerLayout.ts"))) as { headerLayout(widths: object, loose: readonly number[]): { compact: boolean; stacked: boolean; shown: number } };
     const at = (header: number, loose = 10, kept: number[] = [], width = 36, glass: object = {}) => headerLayout({ header, gap: 6, search: 90, searchStacked: 30, tabs: 270, kept, after: [36], buttonGap: 6, frame: 0, beside: [], actions: 78, button: 36, ...glass }, Array<number>(loose).fill(width));
@@ -880,7 +950,7 @@ describe("collecting changes for the selected issues", () => {
     expect(last.rows[0]).toMatchObject({ status: "done", circle: "Done, high priority" });
     expect(last.rows[1]!.labels).toEqual(["api"]);
     expect(views[2]!.count).toBe("1 selected · 1 to save");
-    expect(last.menu.filter(([, checked]) => checked !== "false")).toEqual([["Urgent", "mixed"], ["High", "mixed"]]);
+    expect(last.menu.filter(([, checked]) => checked !== "false")).toEqual([["Different values", "true"]]);
     expect(last.apply).toEqual({ name: "Apply changes to 2 issues", words: "", dimmed: false });
     expect(last.sent).toEqual([]);
     expect(last.reads.filter((read) => !/^(graph\/repos|issues\/new\?repo=shop$)/.test(read))).toEqual([]);

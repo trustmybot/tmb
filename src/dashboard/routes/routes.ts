@@ -10,8 +10,8 @@ import { createMilestone, editMilestone, setMilestoneState } from "../../engine/
 import type { AnsweredRemoteEdits, AnsweredTicks, IssueDetail, NoticeLimits, PinList, RecordVersion, RepoList, WriteToken } from "../answers/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { checkGranularity, type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, namesComparedWith, parseComparedWith, parseDeliveries, parseFilters, parseGranularity, parseMessageFilters, parsePeriod, parsePivot, parsePivotMeasure, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
-import { machineName, projectIdentity } from "./identity.ts";
+import { checkGranularity, type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, namesComparedWith, parseComparedWith, parseDeliveries, parseFilters, parseGranularity, parseMessageFilters, parsePeriod, parsePivot, parseRunFilters, parseRunSort, parseSplit, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
+import { gitUserName, machineName, projectIdentity } from "./identity.ts";
 import { issueOptions } from "./issue-options.ts";
 import { madeOrKept } from "./kept-edit.ts";
 import { labelsInForce, saveLabels } from "./labels.ts";
@@ -107,6 +107,8 @@ type Pull = "wait" | "start" | "none";
 
 export class DashboardRoutes {
   private readonly machine = machineName(hostname());
+  /** Git's `user.name`, kept from one load of the page to the next, as the page reads its identity again at each change of the record. */
+  private user: { name: string | null } | null = null;
 
   constructor(
     private readonly store: Store,
@@ -123,6 +125,11 @@ export class DashboardRoutes {
     private readonly connections?: ConnectionReader,
   ) {}
 
+  private userName(): string | null {
+    this.user ??= { name: gitUserName(this.context.projectDir) };
+    return this.user.name;
+  }
+
   /** Every route, with `page` served at the root. */
   table<Page>(page: Page) {
     const q = this.queries;
@@ -138,7 +145,7 @@ export class DashboardRoutes {
     };
     const pinRepo = (kind: PinKind, id: string) => q.pinRepo(kind, id);
     return {
-      "/": page,
+      "/": typeof page === "function" ? () => ((this.user = null), page()) : page,
       "/favicon.ico": () => new Response(Bun.file(faviconPath), { headers: { "content-type": "image/x-icon" } }),
       "/api/token": this.read((): WriteToken => ({ token: this.guard.token }), "none"),
       // The open page asks this again and again: it starts a poll that is due and never waits for
@@ -181,7 +188,7 @@ export class DashboardRoutes {
         GET: this.read(() => themeInForce(this.store), "none"),
         POST: this.write((_, body) => saveTheme(this.store, this.actor, body), { setting: true }),
       },
-      "/api/identity": this.read((req) => projectIdentity(this.store, this.machine, param(req, "account")), "none"),
+      "/api/identity": this.read((req) => projectIdentity(this.store, { machine: this.machine, user: this.userName() }, param(req, "account")), "none"),
       "/api/tasks": this.read((req) => refreshed(() => q.tasks(this.repoOf(req), deliveriesOf(req)))),
       "/api/tasks/:id": this.read((req) => refreshed(() => q.taskDetail(req.params.id!))),
       // The pull requests as the syncer mirrors them: read only, whatever they are tied to.
@@ -208,35 +215,21 @@ export class DashboardRoutes {
       "/api/run-measures/sessions": this.read((req) => q.sessionMeasures(limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/run-measures/days": this.read((req) => q.dayMeasures(tzOffsetOf(req), limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/insights/tokens": this.read((req) => q.insights.insightTokens(this.insightScopeOf(req))),
-      "/api/insights/time": this.read((req) => q.insights.insightTime(this.insightScopeOf(req))),
       "/api/insights/quality": this.read((req) => q.insights.insightQuality(this.insightScopeOf(req))),
       "/api/insights/flow": this.read((req) => refreshed(() => q.insights.insightFlow(this.context.projectDir, this.insightScopeOf(req), param(req, "milestone") || undefined))),
       "/api/insights/throughput": this.read((req) => q.insights.insightThroughput(this.insightScopeOf(req))),
-      "/api/insights/task-tokens": this.read((req) => {
-        const scope = this.insightScopeOf(req);
-        return q.insights.insightTaskTokens(scope, this.namedComparedWith(req, scope.tzOffset));
-      }),
-      "/api/insights/tools": this.read((req) => q.insights.insightTools(this.insightScopeOf(req))),
       "/api/insights/outcomes": this.read((req) => q.insights.insightOutcomes(this.insightScopeOf(req))),
       "/api/insights/checks": this.read((req) => q.insights.insightChecks(this.insightScopeOf(req))),
-      "/api/insights/work-mix": this.read((req) => q.insights.insightWorkMix(this.insightScopeOf(req), param(req, "label_group") || undefined)),
-      "/api/insights/models": this.read((req) => {
-        const scope = this.insightScopeOf(req);
-        return q.insights.insightModels(scope, this.namedComparedWith(req, scope.tzOffset));
-      }),
       "/api/insights/explore": this.read((req) => {
         const scope = this.insightScopeOf(req);
         return q.insights.insightExplore(scope, this.chosenOf(req, parsePivot), this.namedComparedWith(req, scope.tzOffset));
       }),
-      "/api/insights/change-impact": this.read((req) => q.insights.insightChangeImpact(this.insightScopeOf(req), this.chosenOf(req, parsePivotMeasure))),
-      "/api/insights/hosts": this.read((req) => q.insights.insightHosts(this.insightScopeOf(req))),
       "/api/insights/cost": this.read((req) => q.insights.insightCost(this.insightScopeOf(req))),
-      "/api/insights/summary": this.read((req) => {
+      "/api/insights/signals": this.read((req) => {
         const scope = this.insightScopeOf(req);
-        const compared = this.namedComparedWith(req, scope.tzOffset);
-        return refreshed(() => q.insights.insightSummary(this.context.projectDir, scope, compared));
+        const split = this.chosenOf(req, (params) => parseSplit(params.get("split"), q.insights.today(scope.tzOffset)));
+        return refreshed(() => q.insights.insightSignals(this.context.projectDir, scope, split));
       }),
-      "/api/insights/prompts": this.read((req) => q.insights.insightPrompts(this.insightScopeOf(req))),
       "/api/insights/filters": this.read((req) => q.insights.insightFilterOptions(this.insightScopeOf(req))),
       "/api/insights/compare": this.read((req) => {
         const scope = this.insightScopeOf(req);

@@ -14,6 +14,10 @@ import { answers } from "./run-list-harness.ts";
 
 setDefaultTimeout(30_000);
 
+const OPEN_SORT: ListStep = { clickOn: "[data-sort-menu] > button" };
+/** Turns the Sort wheel to its nth choice and keeps it by the menu's button. */
+const sortBy = (nth: number): ListStep[] => [OPEN_SORT, { clickOn: `[data-sort-menu] [role=option][id$="-${nth - 1}"]` }, OPEN_SORT];
+
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 const RENDER = path.join(import.meta.dir, "list-filters-render.ts");
 const RUN_LIST = path.relative(WEB, path.join(import.meta.dir, "run-list-harness.ts"));
@@ -209,8 +213,8 @@ describe("the Tasks page", () => {
 
   describe("the sorts", () => {
     test("offer every order the table's columns gave, the most recently updated first by default", async () => {
-      const [loaded] = await list("#/tasks");
-      expect([loaded!.sort!.choices, titles(loaded!)]).toEqual([sorts.map(({ name }, at) => (at === 0 ? `[${name}]` : name)), ["Delta task", "Alpha task", "Charlie task", "Bravo task"]]);
+      const [loaded, opened] = await list("#/tasks", [OPEN_SORT]);
+      expect([opened!.sort!.choices, titles(loaded!)]).toEqual([sorts.map(({ name }, at) => (at === 0 ? `[${name}]` : name)), ["Delta task", "Alpha task", "Charlie task", "Bravo task"]]);
       expect([...new Set(sorts.map(({ sort }) => sort.key))].toSorted()).toEqual(columns.map(({ key }) => key).toSorted());
       expect(columns.map(({ key }) => key)).toEqual(["state", "title", "planner", "pull_request", "kind", "issue_title", "branch", "last_check", "agent_runs", "tokens", "amount", "updated_at"]);
     });
@@ -221,8 +225,8 @@ describe("the Tasks page", () => {
     });
 
     test("a choice is kept in the address, and a task that holds nothing for a sort stands last both ways", async () => {
-      const [, sorted] = await list("#/tasks?kind=code", [{ clickOn: '[data-sort-menu] [role="menuitemradio"]:nth-child(3)' }]);
-      expect([sorted!.hash, titles(sorted!)]).toEqual(["#/tasks?kind=code&sort=title&order=asc", ["Alpha task", "Charlie task", "Delta task"]]);
+      const sorted = (await list("#/tasks?kind=code", sortBy(3))).at(-1)!;
+      expect([sorted.hash, titles(sorted)]).toEqual(["#/tasks?kind=code&sort=title&order=asc", ["Alpha task", "Charlie task", "Delta task"]]);
       expect(await titlesAt("#/tasks?sort=pull_request&order=asc")).toEqual(["Alpha task", "Delta task", "Bravo task", "Charlie task"]);
       expect(await titlesAt("#/tasks?sort=tokens&order=desc")).toEqual(["Charlie task", "Alpha task", "Delta task", "Bravo task"]);
       expect(await titlesAt("#/tasks?sort=tokens&order=asc")).toEqual(["Alpha task", "Charlie task", "Delta task", "Bravo task"]);
@@ -381,7 +385,7 @@ describe("the Pull Requests page", () => {
   });
 
   test("the Sort menu keeps its choice in the address", async () => {
-    const chosen = (await list(PULLS, "#/pulls", [{ clickOn: "[data-sort-menu] button" }, { clickOn: "[data-sort-menu] [role=menuitemradio]:nth-child(2)" }])).at(-1)!;
+    const chosen = (await list(PULLS, "#/pulls", sortBy(2))).at(-1)!;
     expect([chosen.hash, titles(chosen)]).toEqual(["#/pulls?sort=opened_at&order=asc", [ONE, TWO, THREE]]);
   });
 
@@ -515,7 +519,6 @@ describe("the Runs & Gates page", () => {
   const show = (hash: string, steps: ListStep[] = [], props: object = EVERY) => render(RUN_LIST, "ServedRunList", props, hash, steps);
   const titles = (view: ListView) => view.lines.map(({ title }) => title);
   const openTab = (nth: number): ListStep => ({ clickOn: `[data-tour="run-tabs"] [role=radio]:nth-of-type(${nth})` });
-  const sortBy = (nth: number): ListStep[] => [{ clickOn: "[data-sort-menu] > button" }, { clickOn: `[data-sort-menu] [role=menuitemradio]:nth-of-type(${nth})` }];
   const NEWEST = ["test on #12", "Alpha task", "Bravo task", "Alpha task", "Alpha task", "lint on #12", "build on #12"];
 
   test("lists agent runs and check runs together, each with its kind, role, host and status", () => {
@@ -716,7 +719,8 @@ describe("the Runs & Gates page", () => {
     const EVERY_SORT = ["Oldest first", "Task name", "Kind", "Role", "Status", "Planner", "Model", "Host", "Most tokens", "Fewest tokens", "Highest amount", "Lowest amount", "Longest", "Shortest"];
 
     test("offers the orders the kinds of its tab have values for, newest first the default", async () => {
-      const [all, runs, checks, remote] = await show("#/runs", [openTab(2), openTab(3), openTab(4)]);
+      const openedOn = async (nth: number) => (await show("#/runs", [openTab(nth), OPEN_SORT])).at(-1);
+      const [all, runs, checks, remote] = await Promise.all([1, 2, 3, 4].map(openedOn));
       expect(all!.sort).toEqual({ name: "Sort: newest first", choices: ["[Newest first]", ...EVERY_SORT] });
       expect(runs!.sort!.choices).toEqual(all!.sort!.choices);
       expect(checks!.sort!.choices).toEqual(["[Newest first]", "Oldest first", "Task name", "Kind", "Status", "Planner", "Host", "Longest", "Shortest"]);

@@ -6,8 +6,8 @@ export type RecordVersion = { data_version: number };
 /** GET /api/token: the token a change must carry. */
 export type WriteToken = { token: string };
 
-/** GET /api/identity: the choice of account in force, which is the selected login, one of the project's `account` setting, or `all` for every account, where `account` is null as it is when none is set; every login to choose from; and the name of the machine the dashboard runs on. */
-export type Identity = { account: string | null; all: boolean; logins: string[]; machine: string };
+/** GET /api/identity: the choice of account in force, which is the selected login, one of the project's `account` setting, or `all` for every account, where `account` is null as it is when none is set; every login to choose from; the name of the machine the dashboard runs on; and `user`, git's `user.name` in the project's folder, null when it has none. */
+export type Identity = { account: string | null; all: boolean; logins: string[]; machine: string; user: string | null };
 
 /** How many issues are open and how many closed. */
 export type IssueCount = { open: number; closed: number };

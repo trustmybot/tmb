@@ -3,15 +3,24 @@
 // percents, and what a figure rests on.
 import type { BasisWords, Granularity, Interval, TimeBucket } from '../../api/index.ts';
 import { exactCount, shortCount } from '../../shared/index.ts';
-import { clockHour, HOUR_MS, MINUTE_MS, SECOND_MS } from '../../ui/index.ts';
+import { clockHour, DAY_MS, HOUR_MS, MINUTE_MS, SECOND_MS } from '../../ui/index.ts';
 
 export { exactCount, shortCount };
 
-/** Round times on a clock, for the axis of a duration. */
-export const ROUND_DURATIONS = [1, 5, 15, 30].map((n) => n * SECOND_MS).concat([1, 2, 5, 10, 15, 30].map((n) => n * MINUTE_MS), [1, 2, 5, 10, 24, 100, 1000].map((n) => n * HOUR_MS));
+/** From here on a duration reads in days. */
+const LEAST_IN_DAYS_MS = 2 * DAY_MS;
+/** Under this many days a tenth of one still tells two durations apart. */
+const WHOLE_DAYS_FROM = 10;
 
-/** A duration in words: "1 h 5 min", "5 min 20 s", "42 s", "350 ms". */
+/** The days fully gone by, as a wait of 22 days and 18 hours has not lasted 23. */
+function daysWords(ms: number): string {
+  const days = ms / DAY_MS;
+  return `${exactCount(days < WHOLE_DAYS_FROM ? Math.floor(days * 10) / 10 : Math.floor(days))} days`;
+}
+
+/** A duration in words: "22 days", "2.5 days", "1 h 5 min", "5 min 20 s", "42 s", "350 ms". */
 export function durationWords(ms: number): string {
+  if (ms >= LEAST_IN_DAYS_MS) return daysWords(ms);
   if (ms < SECOND_MS) return `${Math.round(ms)} ms`;
   if (ms < MINUTE_MS) return `${Math.round(ms / SECOND_MS)} s`;
   if (ms < HOUR_MS) {
@@ -27,32 +36,14 @@ export function durationWords(ms: number): string {
   return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }
 
-/** A count short, with the exact count after it when the short form rounds: "1.2M (1,234,567)". */
-export const countWithExact = (value: number) => {
-  const short = shortCount(value);
-  const exact = exactCount(value);
-  return short === exact ? short : `${short} (${exact})`;
-};
-
 /** A share from 0 to 1 as a whole percent: "60%". */
 export const percentWords = (share: number) => `${Math.round(share * 100)}%`;
-
-/** What stands for the interval of a median or an average whose rows are all of one issue. */
-export const NO_INTERVAL = 'none, one issue';
 
 /** The interval around a figure: "95% interval 52% to 78%". */
 export const intervalWords = (interval: Interval, format: (value: number) => string = percentWords) => `95% interval ${format(interval.low)} to ${format(interval.high)}`;
 
 /** A calendar day, YYYY-MM-DD, as "Dec 21". */
 export const dayLabel = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-
-const INSTANT_DAY = { month: 'short', day: 'numeric' } as const;
-
-/** The day of an instant in the browser's time zone, as "Dec 21". */
-export const instantDay = (instant: string) => new Date(instant).toLocaleDateString('en-US', INSTANT_DAY);
-
-/** An instant in the browser's time zone, as "Dec 21, 14:05". */
-export const instantWords = (instant: string) => new Date(instant).toLocaleString('en-US', { ...INSTANT_DAY, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
 /** A word for a count, singular for one: plural(3, 'run') is "3 runs". */
 export const plural = (count: number, noun: string, many = `${noun}s`) => `${exactCount(count)} ${count === 1 ? noun : many}`;
@@ -119,9 +110,6 @@ export const bucketPhrase = (bucket: TimeBucket, granularity: Granularity) => `$
 /** What a column covers, as a header names it. */
 export const GRANULARITY_NAME: Record<Granularity, string> = { week: 'Week', day: 'Day', hour: 'Hour' };
 
-/** A title as the start of a tooltip, which puts a colon after it. */
-export const withoutFullStop = (title: string) => title.replace(/[.:]+$/, '');
-
 /** The units a figure's sample is counted in. */
 export const RUNS: BasisWords = { one: 'run', many: 'runs', few: TOO_FEW };
 export const TASKS: BasisWords = { one: 'task', many: 'tasks', few: TOO_FEW };
@@ -131,3 +119,5 @@ export const CHECKED_TASKS: BasisWords = { one: 'task with a check run', many: '
 /** What a figure's place says when it has no value. */
 export const NOT_MEASURED = 'not measured';
 export const NOT_PRICED = 'not priced';
+
+export const typeName = (type: string | null) => (type === null ? 'no type' : type.charAt(0).toUpperCase() + type.slice(1));

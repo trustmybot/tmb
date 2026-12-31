@@ -11,7 +11,9 @@ export type MenuView = {
   hash: string;
   label: string | null;
   expanded: string | null;
-  items: Array<{ name: string; checked: string | null; checkShown: boolean }>;
+  items: Array<{ name: string; selected: string | null }>;
+  /** What the open menu says is chosen, in words. */
+  said: string | null;
   focus: string;
 };
 export type RepoFilterReport = {
@@ -61,19 +63,16 @@ async function main(): Promise<void> {
 
   const view = (): MenuView => {
     const menu = document.querySelector("[data-repo-menu]");
-    const trigger = menu?.querySelector('button[aria-haspopup="menu"]') ?? null;
+    const trigger = menu?.querySelector('button[aria-haspopup="dialog"]') ?? null;
     const active = document.activeElement;
     return {
       shown: menu !== null,
       hash: location.hash,
       label: menu?.querySelector("[data-repo-chosen]")?.textContent ?? null,
       expanded: trigger?.getAttribute("aria-expanded") ?? null,
-      items: Array.from(menu?.querySelectorAll('[role="menuitemradio"]') ?? [], (item) => ({
-        name: item.textContent ?? "",
-        checked: item.getAttribute("aria-checked"),
-        checkShown: !item.querySelector("svg")!.classList.contains("invisible"),
-      })),
-      focus: active === trigger && trigger !== null ? "trigger" : active?.getAttribute("role") === "menuitemradio" ? `item:${active.textContent}` : (active?.tagName.toLowerCase() ?? "none"),
+      items: Array.from(menu?.querySelectorAll('[role="option"]') ?? [], (item) => ({ name: item.textContent ?? "", selected: item.getAttribute("aria-selected") })),
+      said: menu?.querySelector("[data-wheel-menu-chosen]")?.textContent ?? null,
+      focus: active === trigger && trigger !== null ? "trigger" : active?.getAttribute("role") === "listbox" ? "wheel" : (active?.tagName.toLowerCase() ?? "none"),
     };
   };
 
@@ -95,7 +94,7 @@ async function main(): Promise<void> {
     await settle(200);
     return () => app.unmount();
   };
-  const trigger = () => document.querySelector('[data-repo-menu] button[aria-haspopup="menu"]')!;
+  const trigger = () => document.querySelector('[data-repo-menu] button[aria-haspopup="dialog"]')!;
   const key = (target: El, k: string) => target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: k }));
 
   let unmount = await mount("#/tasks", ["solo"]);
@@ -108,6 +107,7 @@ async function main(): Promise<void> {
 
   unmount = await mount("#/tasks?state=done&repo=nope", ["shop", "tools/lint"]);
   record("unknown repo in the address");
+  await run("unknown repo, open", () => trigger().click());
   await unmount();
 
   unmount = await mount("#/runs?repo=tools%2Flint", ["shop", "tools/lint"]);
@@ -118,7 +118,7 @@ async function main(): Promise<void> {
   await run("escape", () => key(document.activeElement!, "Escape"));
   await run("open by keyboard", () => key(trigger(), "ArrowDown"));
   await run("arrow up", () => key(document.activeElement!, "ArrowUp"));
-  await run("choose shop", () => (document.activeElement as El).click());
+  await run("enter keeps shop", () => key(document.activeElement!, "Enter"));
   await unmount();
 
   location.hash = "#/tasks/T1?repo=shop";

@@ -16,5 +16,6 @@ export type * from "./pull-requests.ts";
 export type * from "./remote-changes.ts";
 export type * from "./rows.ts";
 export type * from "./runs.ts";
+export type * from "./signals.ts";
 export type * from "./tasks.ts";
 export type * from "./work.ts";

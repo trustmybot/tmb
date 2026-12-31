@@ -17,14 +17,18 @@ const PART_LINKS = ["#/code", "#/code/files", "#/code/databases"];
 const global = globalThis as { window?: unknown };
 
 /** The Code page's part links, rendered at the address `hash`; `repos` the workspace's repos. */
-async function partLinks(hash: string, part?: string, repos: string[] = []): Promise<string[]> {
+async function partNav(hash: string, part?: string, repos: string[] = []): Promise<string> {
   global.window = { location: { hash }, addEventListener() {}, removeEventListener() {} };
   const { CodeView } = await import(CODE_VIEW);
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, enabled: false } } });
   client.setQueryData(["graph/repos"], { repos });
   client.setQueryData(["graph/status?"], { commit: "a", rebuilding: false, since: null, target: "a", due: false });
   const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(CodeView, { part })));
-  const nav = /<nav aria-label="Code page"[^]*?<\/nav>/.exec(html)?.[0] ?? html;
+  return /<nav aria-label="Code page"[^]*?<\/nav>/.exec(html)?.[0] ?? html;
+}
+
+async function partLinks(...at: Parameters<typeof partNav>): Promise<string[]> {
+  const nav = await partNav(...at);
   return Array.from(nav.matchAll(/href="([^"]*)"/g), (m) => m[1]!.replace(/&amp;/g, "&"));
 }
 
@@ -44,6 +48,15 @@ describe("the Code page's part links", () => {
   test("from an open area or concept with a search, they carry no query string", async () => {
     expect(await partLinks("#/code/areas?area=billing&q=pay", "areas")).toEqual(PART_LINKS);
     expect(await partLinks("#/code/concepts?concept=Checkout", "concepts")).toEqual(PART_LINKS);
+  });
+
+  test("they are drawn as the bordered group of the other pages' tabs, the open part marked", async () => {
+    const nav = await partNav("#/code/files", "files");
+    const { SegmentedControl } = await import(path.join(path.dirname(CODE_VIEW), "SegmentedControl.tsx"));
+    const tabs = renderToStaticMarkup(createElement(SegmentedControl, { label: "Tabs", segments: [{ value: "a", label: "A" }, { value: "b", label: "B" }], value: "a", onChange() {} }));
+    const groupOf = (html: string) => /^<\w+[^>]* class="([^"]*)"/.exec(html)![1];
+    expect(groupOf(nav)).toBe(groupOf(tabs)!);
+    expect(Array.from(nav.matchAll(/data-tour="part-(\w+)"[^>]*aria-current="page"/g), ([, part]) => part)).toEqual(["Files"]);
   });
 
   test("a workspace's repo cards link each repo's part with only its name", async () => {

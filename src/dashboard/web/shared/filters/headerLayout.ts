@@ -1,7 +1,9 @@
 /** The widths a list's header is laid out by, in pixels. */
 export interface HeaderWidths {
-  /** The room inside the header. */
+  /** The room inside the header while it is not compact, which alone decides whether it is. */
   header: number;
+  /** The room inside it while it is compact, whose sides are narrower; the same when left out. */
+  headerCompact?: number;
   /** The space between the header's parts. */
   gap: number;
   /** What stands before the search, such as the checkbox that turns on selecting; 0 or left out for none. */
@@ -35,20 +37,21 @@ export interface HeaderLayout {
   shown: number;
 }
 
-/** The header's width in pixels under which it is compact: read from the header alone, so that what it hides cannot bring it back. */
+/** The room in pixels under which the header is compact: read from the header alone, so that what it hides cannot bring it back. */
 const COMPACT_BELOW = 480;
 
 /** How many of the filters whose buttons are `loose` wide stay in the header, and whether it takes two rows: one row while the filters it must show fit in it, with as many of the others as fit. */
-export function headerLayout({ header, gap, lead = 0, search, searchStacked, tabs, kept, after, buttonGap, frame, beside, actions, button }: HeaderWidths, loose: readonly number[]): HeaderLayout {
+export function headerLayout({ header, headerCompact = header, gap, lead = 0, search, searchStacked, tabs, kept, after, buttonGap, frame, beside, actions, button }: HeaderWidths, loose: readonly number[]): HeaderLayout {
   const needed = (shown: number) => {
     const buttons = [...kept, ...after, ...loose.slice(0, shown), ...(shown < loose.length ? [button] : [])];
     const group = buttons.reduce((sum, width) => sum + width, frame) + buttonGap * Math.max(0, buttons.length - 1);
     return beside.reduce((sum, width) => sum + width + gap, group);
   };
-  const fitting = (room: number) => Array.from({ length: loose.length + 1 }, (_, folded) => loose.length - folded).find((shown) => needed(shown) <= room);
+  const fitting = (width: number) => Array.from({ length: loose.length + 1 }, (_, folded) => loose.length - folded).find((shown) => needed(shown) <= width);
   const compact = header < COMPACT_BELOW;
+  const room = compact ? headerCompact : header;
   const others = [lead, search, tabs, actions].filter((width) => width > 0);
-  const oneRow = fitting(header - others.reduce((sum, width) => sum + width + gap, 0));
+  const oneRow = fitting(room - others.reduce((sum, width) => sum + width + gap, 0));
   if (oneRow !== undefined) return { compact, stacked: false, shown: oneRow };
-  return { compact, stacked: true, shown: fitting(header - searchStacked - gap) ?? 0 };
+  return { compact, stacked: true, shown: fitting(room - searchStacked - gap) ?? 0 };
 }

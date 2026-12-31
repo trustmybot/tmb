@@ -56,6 +56,7 @@ import {
 import { listedMilestones, MILESTONE_PRESENT, MILESTONE_SQL, milestoneRow } from "./milestones.ts";
 import { AttentionQueries } from "./attention-queries.ts";
 import { InsightQueries } from "./insight-queries.ts";
+import { typeSpelling } from "./issue-types.ts";
 
 export const LIST_LIMIT_MAX = 1000;
 const LIST_LIMIT_DEFAULT = 300;
@@ -307,9 +308,15 @@ export class RecordQueries {
     return this.listedIssues(this.reader.allIn(repo, ISSUE_LIST_SQL, ISSUE_IN_REPO, [], "ORDER BY i.id")).map(this.withPendingChange()).map(this.work.withIntents((issue) => ({ issue: issue.id }))).map(this.work.withBillings("issue"));
   }
 
+  /** Each issue's row, with `type_spelled` the one spelling its type is filtered and counted by. */
   private listedIssues(issues: Row[]): Row[] {
     const names = new NamedSessions(this.reader.store);
-    return this.work.withPlanners(issues.map(issueRow(names)), names);
+    return this.work.withPlanners(issues.map(issueRow(names)), names).map(this.withSpelledType());
+  }
+
+  private withSpelledType(): (issue: Row) => Row {
+    const spelled = typeSpelling(this.reader);
+    return (issue) => ({ ...issue, type_spelled: issue.type ? spelled(String(issue.type)) : null });
   }
 
   /** Gives an issue's row its `pending_change`: `conflict` when one of its changes waits for the user, else `waiting` when one waits for GitHub, else null. One read, however many rows. */
@@ -326,7 +333,7 @@ export class RecordQueries {
     const state = "CASE WHEN m.remote_gone_at IS NULL THEN m.state ELSE 'gone' END AS state";
     return {
       milestones: this.reader.allIn(repo, `SELECT m.title, ${state}, m.remote_id IS NOT NULL AND m.remote_gone_at IS NULL AS on_remote FROM milestones m`, `m.repo_id = ${CHOSEN_ID}`, [], "ORDER BY m.title").map((m) => ({ ...(m as { title: string; state: string }), on_remote: m.on_remote === 1 })),
-      types: this.reader.allIn(repo, "SELECT DISTINCT i.type FROM issues i", ISSUE_IN_REPO, ["i.type <> ''"], "ORDER BY i.type").map((r) => String(r.type)),
+      types: Object.keys(this.issuesByType(repo)),
       assignees: this.reader.allIn(repo, "SELECT DISTINCT a.value AS name FROM issues i, json_each(i.assignees) a", ISSUE_IN_REPO, [], "ORDER BY lower(a.value), a.value").map((r) => String(r.name)),
     };
   }
@@ -339,8 +346,7 @@ export class RecordQueries {
 
   /** How many open issues have each type, over every repo; a type none has is left out. */
   openIssuesByType(): Record<string, number> {
-    const rows = this.reader.all("SELECT i.type, count(*) AS n FROM issues i WHERE i.state = 'open' AND i.type <> '' GROUP BY i.type");
-    return Object.fromEntries(rows.map((r) => [String(r.type), Number(r.n)]));
+    return Object.fromEntries(Object.entries(this.issuesByType()).flatMap(([type, { open }]) => (open === 0 ? [] : [[type, open]])));
   }
 
   /** The issues of `repo`, or of every repo, that carry each label, by name; a label none carries is left out. */
@@ -350,7 +356,15 @@ export class RecordQueries {
 
   /** The issues of `repo`, or of every repo, that have each type, by name; a type none has is left out. */
   issuesByType(repo?: string): Record<string, IssueCount> {
-    return issueCounts(this.reader.allIn(repo, `SELECT i.type AS name, ${ISSUE_COUNT_COLUMNS} FROM issues i`, ISSUE_IN_REPO, ["i.type <> ''"], "GROUP BY i.type ORDER BY lower(i.type), i.type"));
+    const spelled = typeSpelling(this.reader);
+    const stored = issueCounts(this.reader.allIn(repo, `SELECT i.type AS name, ${ISSUE_COUNT_COLUMNS} FROM issues i`, ISSUE_IN_REPO, ["i.type <> ''"], "GROUP BY i.type ORDER BY lower(i.type), i.type"));
+    const counts: Record<string, IssueCount> = {};
+    for (const [type, { open, closed }] of Object.entries(stored)) {
+      const name = spelled(type);
+      const held = counts[name] ?? { open: 0, closed: 0 };
+      counts[name] = { open: held.open + open, closed: held.closed + closed };
+    }
+    return counts;
   }
 
   /** Asks the engine what it would answer to a change, over the connection that can write nothing. */
@@ -736,7 +750,7 @@ export class RecordQueries {
     const found = this.reader.all(sql, JSON.stringify(ids)).map(row(names));
     const completed: Record<PagePinKind, () => Row[]> = {
       task: () => this.work.listedTasks(found, failedRemoteChecks(this.reader.store), this.work.closingsOf(found)).map(this.work.withIntents((task) => ({ issue: task.issue_id }))).map(this.work.withBillings("task")),
-      issue: () => this.work.withPlanners(found, names).map(this.withPendingChange()).map(this.work.withIntents((issue) => ({ issue: issue.id }))).map(this.work.withBillings("issue")),
+      issue: () => this.work.withPlanners(found, names).map(this.withSpelledType()).map(this.withPendingChange()).map(this.work.withIntents((issue) => ({ issue: issue.id }))).map(this.work.withBillings("issue")),
       run: () => this.work.withDeliveries(this.work.withAmounts(found)),
       check: () => found,
     };

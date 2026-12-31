@@ -20,15 +20,19 @@ export function TasksByStatus({ rows }: { rows: Summary['tasks_by_state'] }) {
       {rows.length === 0 ? (
         <Blankslate icon={TasklistIcon} heading={inRepo('No Tasks Yet', repo)} />
       ) : (
-        byCount(rows).map((t) => (
-          <BoxRow key={t.state} data-state={t.state} className="grid grid-cols-[minmax(0,9rem)_auto_minmax(0,1fr)] items-center gap-3">
-            <span className="min-w-0 truncate">
-              <Badge value={t.state} />
-            </span>
-            <CounterLabel>{t.count}</CounterLabel>
-            <ProgressBar value={t.count} max={total} label={`${t.count} of ${total} tasks`} fill={`${toneClass(statusLook(t.state).tone)} bg-(--tone)`} />
-          </BoxRow>
-        ))
+        <div className="grid grid-cols-[minmax(0,9rem)_auto_minmax(0,1fr)] gap-x-3">
+          {byCount(rows).map((t) => (
+            <BoxRow key={t.state} data-state={t.state} className="col-span-full grid grid-cols-subgrid items-center">
+              <span className="flex min-w-0 overflow-hidden">
+                <Badge value={t.state} />
+              </span>
+              <span className="flex justify-self-end">
+                <CounterLabel>{t.count}</CounterLabel>
+              </span>
+              <ProgressBar value={t.count} max={total} label={`${t.count} of ${total} tasks`} fill={`${toneClass(statusLook(t.state).tone)} bg-(--tone)`} />
+            </BoxRow>
+          ))}
+        </div>
       )}
     </Box>
   );

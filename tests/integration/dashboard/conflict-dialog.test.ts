@@ -366,7 +366,7 @@ describe("a value changed elsewhere while another field is being saved", () => {
   }
 
   test("a priority picked in the sidebar is not sent, and its field says so", async () => {
-    const pickPriority: ConflictStep[] = [{ press: "[data-choice-menu=Priority] button" }, { press: "[data-choice-menu=Priority] [role^=menuitem]", text: "High" }];
+    const pickPriority: ConflictStep[] = [{ press: "[data-choice-menu=Priority] button" }, { press: "[data-choice-menu=Priority] [role=option]", text: "High" }, { press: "[data-choice-menu=Priority] button" }];
     const { last, posts } = await onPage([...pickAssignee, ...pickPriority, { shows: "[data-sidebar-section=Priority]", text: "changed elsewhere" }], annChanges({}, { priority: "urgent" }));
     expect(sentFields(posts)).toEqual([["edit", ["assignees"]]]);
     expect(last.sections["Priority"]).toContain("Priority: Urgent");

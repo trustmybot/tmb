@@ -2,16 +2,14 @@
 // money whichever measure the page draws its usage in, each saying which runs it covers. A run with
 // no price is counted there and never estimated.
 import type { InsightCost, InsightTokens, TaskCostGroup, TaskCostGrouping, UsageAmount } from '../../api/index.ts';
-import { hrefFor, moneyFormat } from '../../shared/index.ts';
-import type { BarListItem, BoxPlotRow, ColumnPanel, ScatterPoint } from '../../ui/index.ts';
+import { modelValueName, moneyFormat } from '../../shared/index.ts';
+import type { BarListItem, BoxPlotRow, ColumnPanel } from '../../ui/index.ts';
+import { foldFew, tooFewOf } from './few.ts';
 import { sessionsLeftOutWords } from './filters.ts';
-import { bucketCell, bucketPhrase, exactCount, GRANULARITY_NAME, measuredWords, percentWords, plural, shortCount, TOO_FEW, withoutFullStop, TASKS, NOT_PRICED, PULL_REQUESTS } from './format.ts';
-import { type BarListModel, bucketColumn, type CardModel, joined, perWords, pullRequestRowLink } from './mappings.ts';
-import { AMOUNT_COLUMNS, amountCells, amountState, amountTip, coverageWords, markedAmountTip, medianTokensTip, NO_AMOUNT, restsOn, sourcedCoverage } from './measure.ts';
-import { FIGURE_NAMES, FIGURES, figureCell, modelName } from './models.ts';
+import { bucketCell, bucketPhrase, exactCount, GRANULARITY_NAME, measuredUnitWords, measuredWords, percentWords, plural, shortCount, TOO_FEW, TASKS, NOT_PRICED, PULL_REQUESTS, typeName } from './format.ts';
+import { type BarListModel, bucketColumn, type CardModel, joined, notMeasuredUnits, perWords, pullRequestRowLink, unitsNotMeasuredNote } from './mappings.ts';
+import { AMOUNT_COLUMNS, amountCells, amountState, amountTip, coverageWords, medianTokensTip, NO_AMOUNT, restsOn, sourcedCoverage } from './measure.ts';
 import { type InsightPeriod, periodPhrase } from './period.ts';
-import { labelName, typeName } from './workMix.ts';
-
 
 interface CostCard extends CardModel {
   format: (value: number) => string;
@@ -26,70 +24,9 @@ const remarksOf = (...remarks: Array<string | false>) => remarks.filter((remark)
 
 export type CostBarsModel = CostCard & BarListModel;
 
-export function costPerMillion(read: InsightCost): CostBarsModel {
-  const { format, ...state } = costState(read.amount, read.minSample);
-  const drawn = read.models.flatMap((of) => (of.perMillion === null ? [] : [{ ...of, perMillion: of.perMillion }]));
-  const none = read.models.filter((of) => of.perMillion === null).map((of) => modelName(of.model));
-  const partly = sum(read.models.map((of) => of.partly));
-  const top = [...drawn].sort((a, b) => b.perMillion - a.perMillion)[0];
-  const unit = shortCount(read.perTokens);
-  return {
-    items: drawn.map(({ model, perMillion, pricedTokens, amount }) => ({ key: model ?? '', label: modelName(model), value: perMillion, basis: restsOn(amount, read.minSample), tip: `${amountTip(amount)} on ${exactCount(pricedTokens)} tokens of every kind` })),
-    label: top === undefined ? 'No model has a cost' : `${modelName(top.model)} costs ${format(top.perMillion)} per ${unit} tokens${drawn.length > 1 ? ', the most of the models with a price' : ''}.`,
-    table: {
-      columns: ['Model ID', `Amount per ${unit} tokens`, 'Tokens of its wholly priced runs', ...AMOUNT_COLUMNS],
-      rows: read.models.map(({ model, perMillion, pricedTokens, amount }) => [modelName(model), perMillion === null ? NO_AMOUNT : format(perMillion), pricedTokens, ...amountCells(amount)]),
-    },
-    remarks: remarksOf(
-      'The amount of a model\'s priced runs divided by all their tokens: input, output, cache read and cache write.',
-      drawn.length > 0 && none.length > 0 && `No priced run: ${none.join(', ')}.`,
-      partly > 0 && `${plural(partly, 'run')} with some tokens that have no price left out.`,
-      'Main sessions are not counted here.',
-    ),
-    format,
-    emptyText: drawn.length === 0 ? 'No run has a price for all its tokens' : undefined,
-    ...state,
-    empty: state.empty || drawn.length === 0,
-  };
-}
-
 /** What a card over tasks says of the ones it leaves out. */
 const notPricedNote = (count: number) => (count > 0 ? `${plural(count, 'task')} with a run that has no price left out` : undefined);
 const NO_WHOLE_TASK = 'No task in this period has a price for each of its runs';
-
-export interface TaskPointsModel extends CostCard {
-  points: ScatterPoint[];
-}
-
-export const PRICED_TASK = { key: 'task', label: 'a task with every run priced' };
-
-export function taskTokensAmount(read: InsightCost): TaskPointsModel {
-  const { amount, tasks, notPriced } = read.tasks;
-  const { format, ...state } = costState(amount, read.minSample);
-  const top = [...tasks].sort((a, b) => (lowOf(b.amount) ?? 0) - (lowOf(a.amount) ?? 0))[0];
-  return {
-    points: state.empty
-      ? []
-      : tasks.map((task) => ({
-          key: task.id,
-          label: withoutFullStop(task.title),
-          x: task.totalTokens,
-          y: lowOf(task.amount)!,
-          group: PRICED_TASK.key,
-          href: hrefFor('task', task.id),
-          words: `${exactCount(task.totalTokens)} tokens, ${amountTip(task.amount)}`,
-        })),
-    label: top === undefined ? NO_WHOLE_TASK : `${plural(tasks.length, 'task')} with every run priced; ${top.title} cost the most, ${format(lowOf(top.amount)!)}.`,
-    table: { columns: ['Task', 'Tokens', ...AMOUNT_COLUMNS], rows: tasks.map((task) => [task.title, task.totalTokens, ...amountCells(task.amount)]) },
-    remarks: ["A task's tokens of every kind and its amount are those of all its own runs, whenever they ran; reviews of the whole pull request it is in are not its own."],
-    format,
-    emptyText: tasks.length === 0 ? NO_WHOLE_TASK : undefined,
-    ...state,
-    empty: state.empty || tasks.length === 0,
-    basis: measuredWords(tasks.length, TASKS, read.minSample),
-    note: notPricedNote(notPriced),
-  };
-}
 
 export interface UsagePanelsModel extends CostCard {
   panels: ColumnPanel[];
@@ -97,8 +34,9 @@ export interface UsagePanelsModel extends CostCard {
 
 const allKinds = (used: { input: number; output: number; cacheRead: number; cacheWrite: number }) => used.input + used.output + used.cacheRead + used.cacheWrite;
 
+/** Tokens over time, and the amount under them on the same dates where one is priced: without a price the tokens still answer what was used. */
 export function usageOverTime(read: InsightTokens, period: InsightPeriod): UsagePanelsModel {
-  const { format, ...state } = costState(read.amount, read.minSample);
+  const { format, empty: hasNoAmount, emptyText: amountText, coverage } = costState(read.amount, read.minSample);
   const buckets = read.buckets.map((bucket) => ({ ...bucket, tokens: sum([...bucket.models, ...bucket.mainModels].map(allKinds)), low: lowOf(bucket.amount), units: bucket.runs + bucket.notMeasured + bucket.sessions + bucket.sessionsNotMeasured }));
   const peak = [...buckets].sort((a, b) => (b.low ?? 0) - (a.low ?? 0))[0];
   const total = sum(buckets.map(({ tokens }) => tokens));
@@ -115,7 +53,7 @@ export function usageOverTime(read: InsightTokens, period: InsightPeriod): Usage
         format: shortCount,
         tipFormat: (value) => `${exactCount(value)} tokens`,
       },
-      {
+      ...(hasNoAmount ? [] : [{
         key: 'amount',
         title: `Amount ${every}`,
         label: `${totalAmount === null ? NO_AMOUNT : format(totalAmount)} ${periodPhrase(period)}, ${coverageWords(read.amount)}.`,
@@ -123,14 +61,18 @@ export function usageOverTime(read: InsightTokens, period: InsightPeriod): Usage
         categories: buckets.map((bucket) => ({ ...bucketColumn(bucket), values: { amount: bucket.low ?? 0 }, notMeasured: bucket.units > 0 && bucket.low === null, tips: { amount: `${coverageWords(bucket.amount)}, ${exactCount(bucket.tokens)} tokens` } })),
         format,
         fractionalTicks: true,
-      },
+      }]),
     ],
     label: peak === undefined || peak.low === null ? 'No amount over time' : `The amount was largest ${bucketPhrase(peak, read.granularity)}, ${format(peak.low)}.`,
     table: { columns: [GRANULARITY_NAME[read.granularity], 'Tokens', ...AMOUNT_COLUMNS], rows: buckets.map((bucket) => [bucketCell(bucket), bucket.tokens, ...amountCells(bucket.amount)]) },
-    remarks: ['The tokens are of every kind and of every run and main session, priced or not; the amount only of the priced ones. No amount is drawn where nothing has a price.'],
-    subtitle: `Tokens above and amount below, ${every}, on the same dates`,
+    remarks: remarksOf('The tokens are of every kind and of every run and main session, priced or not; the amount only of the priced ones. No amount is drawn where nothing has a price.', amountText !== undefined && `${amountText}.`),
+    subtitle: hasNoAmount ? `Tokens ${every}` : `Tokens above and amount below, ${every}, on the same dates`,
     format,
-    ...state,
+    empty: total === 0 && hasNoAmount,
+    emptyText: amountText,
+    coverage,
+    basis: measuredUnitWords(read, read.minSample),
+    note: unitsNotMeasuredNote(notMeasuredUnits(read)),
     leftOut: sessionsLeftOutWords(read.sessionsLeftOut),
   };
 }
@@ -149,8 +91,8 @@ export const costByChange = (by: TaskCostGrouping): Record<string, string | null
 
 const GROUPINGS: Record<TaskCostGrouping, { heading: string; words: string; nameOf: (name: string | null) => string; rule: string; several: string }> = {
   type: { heading: 'Type', words: 'issue type', nameOf: typeName, rule: "A task counts under its issue's type of today.", several: 'types' },
-  area: { heading: 'Area', words: 'area label', nameOf: (name) => labelName(name, 'area'), rule: "A task counts under its issue's area labels of today.", several: 'areas' },
-  model: { heading: 'Model ID', words: 'model', nameOf: modelName, rule: "Under each model stands the amount of the task's runs by that model.", several: 'models' },
+  area: { heading: 'Area', words: 'area label', nameOf: (name) => name ?? 'no area', rule: "A task counts under its issue's area labels of today.", several: 'areas' },
+  model: { heading: 'Model ID', words: 'model', nameOf: (id) => modelValueName('model_id', id), rule: "Under each model stands the amount of the task's runs by that model.", several: 'models' },
 };
 
 export interface AmountBoxModel extends CostCard {
@@ -158,19 +100,27 @@ export interface AmountBoxModel extends CostCard {
 }
 
 const boxOf = (key: string, label: string, { median, mean, q1, q3, p10, p90, values, tally }: TaskCostGroup['amount'], tip: string): BoxPlotRow => ({ key, label, median, mean, q1, q3, p10, p90, values, basis: coverageWords(tally), tip });
-const figureCells = (summary: TaskCostGroup['amount'], format: (value: number) => string) => [summary.count, summary.notMeasured, ...FIGURES.map((figure) => (summary.count > 0 && summary[figure] === null ? TOO_FEW : figureCell(summary, summary[figure], format, NOT_PRICED))), sourcedCoverage(summary.tally)];
+const FIGURES = ['median', 'mean', 'q1', 'q3', 'p10', 'p90'] as const;
+const FIGURE_NAMES = ['Median', 'Average', 'First quartile', 'Third quartile', '10th percentile', '90th percentile'];
+const figureCell = (summary: TaskCostGroup['amount'], figure: (typeof FIGURES)[number], format: (value: number) => string) => {
+  const value = summary[figure];
+  return value !== null ? format(value) : summary.count === 0 ? NOT_PRICED : TOO_FEW;
+};
+const figureCells = (summary: TaskCostGroup['amount'], format: (value: number) => string) => [summary.count, summary.notMeasured, ...FIGURES.map((figure) => figureCell(summary, figure, format)), sourcedCoverage(summary.tally)];
 const figureColumns = (things: string) => [`${things} priced`, `${things} not priced`, ...FIGURE_NAMES, AMOUNT_COLUMNS[1]!];
 
 export function amountPerTask(read: InsightCost, by: TaskCostGrouping): AmountBoxModel {
-  const { amount, tasks, notPriced, groups, several } = read.tasks;
+  const { amount, priced: wholly, notPriced, groups, several } = read.tasks;
   const { format, ...state } = costState(amount, read.minSample);
   const { heading, words, nameOf, rule, several: many } = GROUPINGS[by];
-  const drawn = groups[by].filter((group) => group.amount.count > 0);
+  const priced = groups[by].filter((group) => group.amount.count > 0);
+  const { drawn, few } = foldFew(priced, (group) => group.amount.count >= read.minSample);
   const none = groups[by].filter((group) => group.amount.count === 0).map((group) => nameOf(group.name));
   const top = drawn.filter((group) => group.amount.count >= read.minSample).sort((a, b) => b.amount.median! - a.amount.median!)[0];
   return {
     rows: drawn.map((group) => boxOf(group.name ?? '', nameOf(group.name), group.amount, `${plural(group.amount.count, 'task')}, ${medianTokensOfEveryKind(group.tokens.median)}`)),
-    label: top === undefined ? `No ${words} has enough priced tasks to compare.` : `${nameOf(top.name)} has ${drawn.length > 1 ? 'the highest median amount per task of those with enough tasks' : 'a median amount per task of'}, ${format(top.amount.median!)}, over ${plural(top.amount.count, 'task')}.`,
+    ...tooFewOf('tasks', few.map((group) => ({ key: group.name ?? '', name: nameOf(group.name), restsOn: plural(group.amount.count, 'task') }))),
+    label: top === undefined ? `No ${words} has enough priced tasks to compare.` : `${nameOf(top.name)} has ${priced.length > 1 ? 'the highest median amount per task of those with enough tasks' : 'a median amount per task of'}, ${format(top.amount.median!)}, over ${plural(top.amount.count, 'task')}.`,
     table: { columns: [heading, ...figureColumns('Tasks')], rows: groups[by].map((group) => [nameOf(group.name), ...figureCells(group.amount, format)]) },
     remarks: remarksOf(
       `${rule} Its amount is that of all its own runs, whenever they ran; reviews of the whole pull request it is in are not its own.`,
@@ -179,10 +129,10 @@ export function amountPerTask(read: InsightCost, by: TaskCostGrouping): AmountBo
     ),
     subtitle: `Median and spread by ${words}, on a log axis`,
     format,
-    emptyText: tasks.length === 0 ? NO_WHOLE_TASK : undefined,
+    emptyText: wholly === 0 ? NO_WHOLE_TASK : undefined,
     ...state,
     empty: state.empty || drawn.length === 0,
-    basis: measuredWords(tasks.length, TASKS, read.minSample),
+    basis: measuredWords(wholly, TASKS, read.minSample),
     note: notPricedNote(notPriced),
   };
 }
@@ -242,25 +192,5 @@ export function reworkAmount(read: InsightCost): CostBarsModel {
     ),
     format,
     ...state,
-  };
-}
-
-export function roleAmount(read: InsightCost): CostBarsModel {
-  const { amount, roles } = read.roles;
-  const { format, ...state } = costState(amount, read.minSample);
-  const top = [...roles].sort((a, b) => (lowOf(b.amount) ?? 0) - (lowOf(a.amount) ?? 0))[0];
-  const sessionWords = ({ amount: whole, mainSessions }: (typeof roles)[number]) => (mainSessions === null ? [] : [whole.runs === 0 ? 'all of it main sessions' : `of it main sessions: ${amountTip(mainSessions)}`]);
-  const tipOf = (role: (typeof roles)[number]) => [...sessionWords(role), `${exactCount(role.outputTokens)} output tokens`].join(', ');
-  return {
-    items: roles.map((role) => shareBar(role.role, role.role, role.amount, role.share, tipOf(role), read.minSample)),
-    label: top === undefined || top.share === null ? 'No role has an amount' : `${top.role} took the most, ${percentWords(top.share)} of the priced amount.`,
-    table: {
-      columns: ['Role', 'Share of the priced amount', 'Output tokens', ...AMOUNT_COLUMNS, 'Of it main sessions'],
-      rows: roles.map((role) => [role.role, shareCell(role.share), role.outputTokens, ...amountCells(role.amount), role.mainSessions === null ? 'none' : markedAmountTip(role.mainSessions)]),
-    },
-    remarks: ["Main sessions, where the planner works, count as the planner's."],
-    format,
-    ...state,
-    leftOut: sessionsLeftOutWords(read.sessionsLeftOut),
   };
 }

@@ -1,6 +1,6 @@
-// Whose dashboard this is: the project's remote account, as its settings name it, and the machine it runs on.
+// Whose dashboard this is: the project's remote account, as its settings name it, the machine it runs on, and the user's name in git.
 import { ALL_ACCOUNTS } from "../../account-choice.ts";
-import { readSettings, type Settings, type Store } from "../../engine/index.ts";
+import { readSettings, runGit, type Settings, type Store } from "../../engine/index.ts";
 import type { Identity } from "../answers/index.ts";
 import { inEnginesWords } from "./setting-refusal.ts";
 
@@ -8,6 +8,12 @@ export { ALL_ACCOUNTS };
 
 /** A host name as the page shows it: without the `.local` a Mac adds on its own network. */
 export const machineName = (hostname: string): string => hostname.replace(/\.local$/i, "");
+
+/** Git's `user.name` as git answers it in `folder`, a repo or not; null when it is unset or empty, or git fails. */
+export function gitUserName(folder: string): string | null {
+  const { ok, stdout } = runGit(folder, ["config", "--get", "user.name"]);
+  return ok && stdout !== "" ? stdout : null;
+}
 
 /** The logins the `account` setting names, as it spells them; none when it is not set. */
 export const accountLogins = (account: Settings["account"]): string[] => (account === null ? [] : [account].flat());
@@ -40,8 +46,8 @@ export function withAccounts(names: readonly string[], accounts: readonly string
   return [...names, ...missing].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
 }
 
-/** The choice of account in force: the selected login, or `all` when every account is chosen; with every login to choose from. Both are empty when no account is set. */
-export function projectIdentity(store: Store, machine: string, named: string | null): Identity {
+/** The choice of account in force: the selected login, or `all` when every account is chosen; with every login to choose from. Both are empty when no account is set. `user` is git's name for the user, which no account changes. */
+export function projectIdentity(store: Store, { machine, user }: Pick<Identity, "machine" | "user">, named: string | null): Identity {
   const account = inEnginesWords(() => readSettings(store).account);
-  return { account: selectedAccount(account, named), all: allAccountsChosen(account, named), logins: accountLogins(account), machine };
+  return { account: selectedAccount(account, named), all: allAccountsChosen(account, named), logins: accountLogins(account), machine, user };
 }

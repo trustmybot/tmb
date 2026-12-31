@@ -3,15 +3,17 @@ import { PersonIcon } from '@primer/octicons-react';
 import { type ReactNode, useState } from 'react';
 import type { Actor, Row } from '../../api/index.ts';
 import {
-  applyFilters, type Author, AuthorChip, AuthorName, authorOf, authorText, entryHref, ENTRY_PARAM, EntryRow, exactCount, facetOptions, type FilterField, FilterMenu, MARKER, namedAuthor, useListParams,
+  applyFilters, type Author, AuthorChip, AuthorName, authorOf, authorText, entryHref, ENTRY_PARAM, EntryRow, exactCount, facetOptions, type FilterField, FilterMenu, isUserLogin, MARKER, namedAuthor, USER, useListParams,
 } from '../../shared/index.ts';
-import { firstLine, Label, type LabelVariant, Markdown, RelativeTime } from '../../ui/index.ts';
+import { firstLine, HoverHighlight, Label, type LabelVariant, Markdown, RelativeTime } from '../../ui/index.ts';
 import { Section } from '../tasks/index.ts';
 import { participantKey, participantsOf } from './participants.ts';
 import { openedAt } from './remote.tsx';
 
 /** The id of the description's entry, which is no comment of the record. */
 export const DESCRIPTION = 'description';
+/** The author filter on glass of its own, as high as the small button beside it; it rises over the entries while its menu is open. */
+const FILTER_FRAME = 'tmb-control flex [--tmb-bar-button:calc(var(--control-small-size)-2px)] has-[[aria-expanded=true]]:z-10';
 const SHORT_NOTE = 90;
 const NO_DESCRIPTION = 'No description provided.';
 const NO_TEXT = 'No text to show';
@@ -41,7 +43,8 @@ const writerOf = (row: Row): Author => authorOf(row) ?? namedAuthor('');
 
 function filterAuthorOf(row: Row): Author | null {
   const actor = row['created_by'] as Actor | null | undefined;
-  return actor?.kind === 'tmb' && actor.remote ? namedAuthor(`@${actor.remote}`) : authorOf(row);
+  if (actor?.kind !== 'tmb' || !actor.remote) return authorOf(row);
+  return namedAuthor(isUserLogin(actor.remote) ? USER : `@${actor.remote}`);
 }
 
 const byTime = (a: Row, b: Row) => Date.parse(String(openedAt(a))) - Date.parse(String(openedAt(b))) || (String(a['id']) < String(b['id']) ? -1 : 1);
@@ -118,12 +121,18 @@ export function Comments({ issue, comments, inForce, below, children }: { issue:
     })),
   ];
   return (
-    <Section title="Comments" total={`${exactCount(entries.length)} ${entries.length === 1 ? 'entry' : 'entries'}`}>
-      {(comments.length > 0 || filter.chosen.length > 0) && (
-        <div className="flex justify-end">
-          <FilterMenu field={authorField} options={facetOptions(comments, fields, choice, authorField)} chosen={filter.chosen} onChange={(chosen) => setFilter({ permalink, chosen })} iconOnly />
-        </div>
-      )}
+    <Section
+      title="Comments"
+      total={`${exactCount(entries.length)} ${entries.length === 1 ? 'entry' : 'entries'}`}
+      filter={
+        comments.length > 0 || filter.chosen.length > 0 ? (
+          <div data-hover-highlight-host="rows" className={FILTER_FRAME}>
+            <FilterMenu field={authorField} options={facetOptions(comments, fields, choice, authorField)} chosen={filter.chosen} onChange={(chosen) => setFilter({ permalink, chosen })} iconOnly />
+            <HoverHighlight />
+          </div>
+        ) : null
+      }
+    >
       <ol>
         {entries.map((comment, i) => (
           <CommentEntry key={comment.id} comment={comment} issueId={issueId} rail={i < entries.length - 1} below={below(comment.id)} />

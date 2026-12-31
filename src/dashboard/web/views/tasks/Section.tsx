@@ -20,11 +20,13 @@ type SectionProps = {
   tourName?: string;
   /** What its entries come to, beside the title. */
   total?: ReactNode;
+  /** What stands left of the button that opens all, such as a filter. */
+  filter?: ReactNode;
   children: ReactNode;
 };
 
 /** A main container of an issue's, a task's or a pull request's page: always open, headed by its name and total, with one button that opens or closes all its entries. */
-export function Section({ title, tourName = title, total, children }: SectionProps) {
+export function Section({ title, tourName = title, total, filter, children }: SectionProps) {
   const { folds, count, areAllOpen, setAll } = useFolds();
   const action = areAllOpen ? COLLAPSE_LABEL : EXPAND_LABEL;
   return (
@@ -32,10 +34,15 @@ export function Section({ title, tourName = title, total, children }: SectionPro
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-(--borderColor-muted) pb-2">
         <h3 data-tour={`section-${tourName}`} className="text-base font-semibold text-fg">{title}</h3>
         {total ? <span data-total className="min-w-0 text-xs text-fg-muted">{total}</span> : null}
-        {count > 1 ? (
-          <Button size="small" className="ml-auto" leadingVisual={areAllOpen ? FoldIcon : UnfoldIcon} aria-label={`${action} ${title.toLowerCase()}`} onClick={() => setAll(!areAllOpen)}>
-            {action}
-          </Button>
+        {filter || count > 1 ? (
+          <div className="ml-auto flex items-center gap-2">
+            {filter}
+            {count > 1 ? (
+              <Button size="small" leadingVisual={areAllOpen ? FoldIcon : UnfoldIcon} aria-label={`${action} ${title.toLowerCase()}`} onClick={() => setAll(!areAllOpen)}>
+                {action}
+              </Button>
+            ) : null}
+          </div>
         ) : null}
       </div>
       <FoldsProvider folds={folds}>{children}</FoldsProvider>

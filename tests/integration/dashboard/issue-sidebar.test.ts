@@ -9,6 +9,7 @@ import type { IssueDetail, IssueOptions, Row } from "../../../src/dashboard/web/
 import type { Actor } from "../../../src/engine/record/index.ts";
 import { openProjectStore, type Store, writeSetting } from "../../../src/engine/index.ts";
 import { gitRepo } from "../../lib/project.ts";
+import { renderSteps } from "./api-fixtures.ts";
 import type { NewIssueAction, NewIssueView } from "./new-issue-render.ts";
 import { SEED, type SeededIds, seedRecord } from "./record.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
@@ -182,12 +183,14 @@ describe("a mirrored issue", () => {
     expect((await detail(made["Plain"]!)).changed_on_remote).toEqual([]);
   });
 
-  test("shows its assignees, labels, type and priority with no control and the link to change them on GitHub, and its milestone with a menu", async () => {
+  test("shows its assignees, labels, type and priority with no control and a named link after each name to change it on GitHub, and its milestone with a menu", async () => {
     const [view] = await page(ids.mirroredIssueId, [{ wait: "Milestone: " }]);
-    for (const field of ["Assignees", "Labels", "Type", "Priority"]) expect(view!.sections[field]).toBe(`${field}NoneChange it on GitHub`);
+    for (const field of ["Assignees", "Labels", "Type", "Priority"]) expect(view!.sections[field]).toBe(`${field}None`);
     expect(Object.keys(view!.menus)).toEqual(["Milestone"]);
-    expect(view!.sections["Milestone"]).not.toContain("Change it on GitHub");
-    expect(view!.links["Change it on GitHub"]).toBe(SEED.mirroredUrl);
+    const inTitle = '[data-sidebar-section] h3 a[data-tour="changed-on-remote"][target="_blank"][rel="noreferrer noopener"]';
+    const [rendered] = renderSteps(server.url, [{ hash: `#/issues/${ids.mirroredIssueId}`, texts: ["mirrored from"], selectors: [inTitle] }]);
+    expect(rendered!.found[inTitle]).toEqual(["", "", "", ""]);
+    expect(rendered!.links.filter(({ name }) => name.endsWith(" on GitHub"))).toEqual(["Assignees", "Labels", "Type", "Priority"].map((field) => ({ name: `Change ${field} on GitHub`, href: SEED.mirroredUrl })));
   });
 
   test("its Milestone menu offers only the remote's milestones, while a local issue's offers every one", async () => {
@@ -229,6 +232,25 @@ describe("what the user changes there", () => {
     const { issue } = await detail(id);
     expect(issue["milestone"]).toBeNull();
     expect(issue["labels"]).not.toContain("area/tests");
+  });
+
+  test("a wheel saves once, when it is kept, and only another value; Escape drops it, and the focus goes back to its button", async () => {
+    const id = made["Its copy"]!;
+    const views = await page(id, [
+      { menu: "Priority", pick: "High", through: ["Urgent", "Low"], end: "Escape" },
+      { menu: "Priority", pick: "None", through: ["Medium"], end: "Enter" },
+      { menu: "Priority", pick: "Low", through: ["High", "Medium"], end: "Enter" },
+      { wait: "Priority saved" },
+      { menu: "Priority", pick: "Medium", through: ["Urgent"] },
+      { wait: "Priority: Medium" },
+      { menu: "Priority", pick: "Urgent", onDisabled: "Add Note" },
+      { wait: "Priority: Urgent" },
+    ]);
+    expect(views[0]!.menus["Priority"]).toEqual(["None", "Urgent", "High", "Medium", "Low"]);
+    expect(views.slice(0, 2).map(({ writes, focused }) => [writes, focused])).toEqual(Array(2).fill([[], "Priority: None"]));
+    expect(views[2]!.focused).toStartWith("Priority: ");
+    expect(views.at(-1)!.writes.map(({ body }) => body["priority"])).toEqual(["low", "medium", "urgent"]);
+    expect((await detail(id)).issue["priority"]).toBe("urgent");
   });
 
   test("a choice made on an issue changed elsewhere is not saved, says so, and shows the issue as it is", async () => {

@@ -1,12 +1,24 @@
 import type { ReactNode } from 'react';
 import type { BoundPullRequest, Row, TaskDetail } from '../../api/index.ts';
-import { AuthorLine, Badge, PlannerFact, plannersOf, recorderOf, Sha, statusText, TaskPullRequest } from '../../shared/index.ts';
+import { AuthorLine, Badge, CopyLine, PlannerFact, plannersOf, recorderOf, Sha, statusText, TaskPullRequest } from '../../shared/index.ts';
 import { DescriptionList, RelativeTime } from '../../ui/index.ts';
 
 const DASH = <span className="text-fg-muted">—</span>;
 
 const text = (v: unknown): ReactNode => (v === null || v === undefined || v === '' ? DASH : statusText(v));
-const mono = (v: unknown): ReactNode => (v === null || v === undefined || v === '' ? DASH : <code className="font-mono break-all">{String(v)}</code>);
+
+/** A path on one line, cut at its start so that its last folder stays readable. */
+function PathLine({ path, name }: { path: unknown; name: string }) {
+  if (path === null || path === undefined || path === '') return DASH;
+  const whole = String(path);
+  return (
+    <CopyLine value={whole} label={`Copy ${name}`}>
+      <code dir="rtl" title={whole} className="min-w-0 truncate font-mono">
+        <bdi dir="ltr">{whole}</bdi>
+      </code>
+    </CopyLine>
+  );
+}
 
 /** Why the push was skipped or failed, with the branch it pushes not named; a push that worked needs no words. */
 function pushNote(task: Row): string | null {
@@ -27,7 +39,7 @@ export function TaskSidebar({ task }: { task: TaskDetail['task'] }) {
           { term: 'State', detail: <Badge value={task['state']} /> },
           { term: 'Kind', detail: text(task['kind']) },
           { term: 'Pull request', detail: <TaskPullRequest pullRequest={(task['pull_request'] ?? null) as BoundPullRequest | null} /> },
-          { term: 'Worktree', detail: mono(task['worktree']) },
+          { term: 'Worktree', detail: <PathLine path={task['worktree']} name="worktree path" /> },
           { term: 'Base Commit', detail: <Sha sha={task['base_commit']} /> },
           { term: 'Commit', detail: <Sha sha={task['commit_sha']} /> },
           {

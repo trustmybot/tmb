@@ -6,7 +6,6 @@ import {
   authorName,
   badge,
   BILLING_FIELD,
-  billingMark,
   capitalized,
   type Changing,
   type Column,
@@ -90,17 +89,17 @@ export const SESSION_MEASURE_COLUMNS: Column[] = [
   { key: 'session', header: 'Session', sortValue: (r) => sessionText(sessionIn(r)), cell: (r) => <SessionName session={sessionIn(r)} /> },
   { key: 'role', header: 'Role' },
   { key: 'started_at', header: 'Started', cell: time('started_at') },
-  { key: 'runs', header: 'Runs', cell: count('runs') },
-  { key: 'unmeasured', header: 'Unmeasured', cell: count('unmeasured'), hideBelow: 'sm' },
-  { key: 'tokens', header: 'Tokens', cell: modelTokensCell('tokens') },
+  { key: 'runs', header: 'Runs', align: 'end', cell: count('runs') },
+  { key: 'unmeasured', header: 'Unmeasured', align: 'end', cell: count('unmeasured'), hideBelow: 'sm' },
+  { key: 'tokens', header: 'Tokens', align: 'end', cell: modelTokensCell('tokens') },
 ];
 
 export const DAY_MEASURE_COLUMNS: Column[] = [
   { key: 'day', header: 'Day' },
-  { key: 'runs', header: 'Runs', cell: count('runs') },
-  { key: 'unmeasured', header: 'Unmeasured', cell: count('unmeasured'), hideBelow: 'sm' },
-  { key: 'tokens', header: 'Tokens', cell: modelTokensCell('tokens') },
-  { key: 'duration_ms', header: 'Duration', cell: (r) => durationText(Number(r['duration_ms'] ?? 0)), hideBelow: 'sm' },
+  { key: 'runs', header: 'Runs', align: 'end', cell: count('runs') },
+  { key: 'unmeasured', header: 'Unmeasured', align: 'end', cell: count('unmeasured'), hideBelow: 'sm' },
+  { key: 'tokens', header: 'Tokens', align: 'end', cell: modelTokensCell('tokens') },
+  { key: 'duration_ms', header: 'Duration', align: 'end', cell: (r) => durationText(Number(r['duration_ms'] ?? 0)), hideBelow: 'sm' },
 ];
 
 /** What the page calls the rows of each kind, in running text. */
@@ -186,7 +185,7 @@ const runFilters = (intents: readonly Intent[]): readonly FilterField[] => [
   { key: 'ended_as', label: 'Ended as', anyName: 'Any ending', icon: IterationsIcon, values: textValues('ending'), name: (v) => capitalized(endingWord(v)), noneLabel: capitalized(endingWord(null)), order: ENDINGS, appliesTo: isRemoteCheck, mark: endingMark },
   ...RUN_MODEL_FIELDS,
   { key: 'host', label: 'Host', icon: ServerIcon, values: textValues('host'), noneLabel: 'No host', appliesTo: isLocal, mark: hostMark },
-  { ...BILLING_FIELD, mark: billingMark },
+  BILLING_FIELD,
   { ...intentField(intents), filteredByRead: true },
   { key: 'stop_cause', label: 'Stop cause', icon: StopIcon, values: textValues('stop_cause'), name: capitalized, chipOnly: true, filteredByRead: true },
   timeRangeField({ key: 'started', label: 'Started', icon: CalendarIcon, filteredByRead: true }, (r) => (typeof r['started_at'] === 'string' ? r['started_at'] : null)),

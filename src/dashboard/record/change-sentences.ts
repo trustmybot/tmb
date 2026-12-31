@@ -69,7 +69,7 @@ export function changeSentence(facts: ChangeFacts): string {
   if (typeof changed.remote_gone_at === "string") return event.recordKind === "comment" ? "GitHub no longer has a comment on" : "GitHub no longer has";
   const isChecksAlone = checks !== null && (event.type === "created" || Object.keys(changed).every((column) => column === "checks"));
   if (isChecksAlone) return `Checks ${checks} on`;
-  const who = isUser ? "The user" : (by ?? "Someone");
+  const who = isUser ? "You" : (by ?? "Someone");
   const acts = event.recordKind === "pull_request_review" ? (REVIEW_ACTS[String(event.data.state)] ?? "reviewed") : event.recordKind === "comment" ? commentActs(facts) : itemActs(facts);
-  return checks === null ? `${who} ${acts}` : `Checks ${checks}, and ${isUser ? "the user" : (by ?? "someone")} ${acts}`;
+  return checks === null ? `${who} ${acts}` : `Checks ${checks}, and ${isUser ? "you" : (by ?? "someone")} ${acts}`;
 }

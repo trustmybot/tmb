@@ -38,7 +38,7 @@ const valueNames = (field: { order: string[]; name: (value: string) => string })
 
 /** Each page's own source and the shared pieces it draws, and the labels its code puts together from data. */
 const PAGES: Record<string, { source: string[]; composed?: string[] }> = {
-  overview: { source: ["ui/ThemeMenu.tsx", "ui/Dock.tsx", "views/overview", "views/insights/OverviewCharts.tsx"] },
+  overview: { source: ["ui/ThemeMenu.tsx", "ui/Dock.tsx", "views/overview", "views/insights/OverviewCards.tsx"] },
   live: { source: ["views/live"] },
   issues: { source: ["views/issues/ManageMenu.tsx", "views/manage", SIDE_NAV, "views/issues/IssuesView.tsx", "views/issues/IssueList.tsx", "shared/rows", "views/issues/issueRow.tsx", "views/issues/issueColumns.tsx", "views/issues/NewIssue.tsx", ...LIST], composed: [...TRAJECTORY_NAMES, ...MANAGED_NAMES, ...valueNames(ISSUE_TABS)] },
   issue: { source: ["IssuePage", "IssueEditor", "Comments", "Composer", "Sidebar", "ChoiceField", "Relationships", "Development", "Section", "remote"].map((name) => `views/issues/${name}.tsx`).concat(CONTAINER, "views/tasks/TasksSection.tsx"), composed: [TRAJECTORY_PAGE_NAME.runs] },
@@ -153,10 +153,10 @@ describe("the product tours' steps", () => {
     expect(["section-Spec", "task-tokens"].filter(isWritten)).toEqual([]);
   });
 
-  test("on Insights the steps are the two docks, the period calendar, comparing periods, and the Measure and Model menus", () => {
+  test("on Insights the steps are the two docks, the period calendar, comparing periods, and the Model and Measure menus", () => {
     const steps = textsOf("insights");
-    const topics = [/left edge/, /bottom edge.*\[Docks\].*both docks/, /calendar.*presets/, new RegExp(`compare up to ${MAX_PERIODS} periods.*outside a marked range`), /\[Amount\].*Model menu/];
-    expect(HELP["insights"]!.map(({ target }) => target)).toEqual(["sections-dock", "page-dock", "menu-Period", "period-line", "menu-Measure"]);
+    const topics = [/left edge/, /bottom edge.*\[Docks\].*both docks/, /calendar.*presets/, new RegExp(`compare up to ${MAX_PERIODS} periods.*outside a marked range`), /Model menu.*vendor.*\[Amount\]/];
+    expect(HELP["insights"]!.map(({ target }) => target)).toEqual(["sections-dock", "page-dock", "menu-Period", "period-line", "menu-Model"]);
     expect(steps).toHaveLength(topics.length);
     topics.forEach((topic, at) => expect(steps[at]).toMatch(topic));
     expect(steps.join(" ")).not.toMatch(/first day|last day|shorten|clear|\bcross\b|\[Save\]/i);
