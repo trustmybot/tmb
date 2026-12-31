@@ -101,6 +101,12 @@ function reasonOf(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim() || "no reason given";
 }
 
+function containsPrivateSearchText(text: string, paths: CleanPaths): boolean {
+  const hasAuthorizationHeader = /(?:^|[^\w-])(?:proxy-)?authorization[\s"'`]*:/i.test(text);
+  return hasAuthorizationHeader || /[\r\n]|[\\/]|<project>|[\w.+-]+@[\w.-]+\.[a-z]{2,}/i.test(text) ||
+    cleanText(text, paths) !== text || findBareIds(text).length > 0;
+}
+
 /**
  * Looks for the same failure in the record's earlier reports and, with gh signed in, in the open
  * issues on the repo. Never throws: a search that cannot run is listed as skipped, with why.
@@ -130,14 +136,15 @@ export function findMatches(
     skipped.push({ where: "github", reason: "a GitHub search was not requested" });
     return { matches, skipped };
   }
-  const text = query.replace(/"/g, " ").replace(/\s+/g, " ").trim().slice(0, SEARCH_TEXT_MAX);
+  const normalizedQuery = query.replace(/"/g, " ").replace(/\s+/g, " ").trim();
   if (githubQuery !== undefined && (
-    !text || /[\r\n]|[\\/]|<project>|[\w.+-]+@[\w.-]+\.[a-z]{2,}/i.test(query) ||
-    cleanText(query, githubQuery.paths) !== query || findBareIds(query).length > 0
+    !normalizedQuery || containsPrivateSearchText(query, githubQuery.paths) ||
+    containsPrivateSearchText(normalizedQuery, githubQuery.paths)
   )) {
     skipped.push({ where: "github", reason: "the search query must be a public error excerpt without paths, secrets, or private identifiers" });
     return { matches, skipped };
   }
+  const text = normalizedQuery.slice(0, SEARCH_TEXT_MAX);
   let signedIn = false;
   try {
     signedIn = env.github.signedIn();
