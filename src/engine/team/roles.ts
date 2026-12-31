@@ -69,6 +69,13 @@ export const SUBAGENT_ROLES: readonly SubagentRole[] = [shippedRole(WORKER_FILE,
 /** Each former tool name, with the name the tool has now. Re-exported by src/engine/tools/former-names.ts. */
 export const FORMER_TOOLS: Readonly<Record<string, string>> = { team_role_change: "team_role_permission_set" };
 
+const FORMER_SKILL_REFERENCES: Readonly<Record<string, string>> = {
+  patterns: "references/skills.md",
+  templates: "references/skills.md",
+  checklist: "SKILL.md",
+};
+const FORMER_SKILL_REFERENCE_PATTERN = /(?<![A-Za-z0-9_-])(?:tmb-skill-creator|tmb-prompt-engineering)\/references\/(patterns|templates|checklist)\.md(?![A-Za-z0-9_/-]|\.[A-Za-z0-9_.-])/gu;
+
 const FORMER_NAMES: Readonly<Record<string, string>> = { ...FORMER_SKILLS, ...FORMER_TOOLS };
 const FORMER_NAME_PATTERN = Object.keys(FORMER_NAMES).length === 0
   ? null
@@ -80,14 +87,18 @@ const FORMER_NAME_PATTERN = Object.keys(FORMER_NAMES).length === 0
       "gu",
     );
 
-/** Replaces each former skill or tool name in `text` with the name it has now, matched as a whole name alone. */
 function currentNamesIn(text: string): string {
-  return FORMER_NAME_PATTERN === null ? text : text.replace(FORMER_NAME_PATTERN, (name) => FORMER_NAMES[name]!);
+  const withCurrentReferences = text.replace(FORMER_SKILL_REFERENCE_PATTERN, (_, reference: string) =>
+    `tmb-prompt-engineering/${FORMER_SKILL_REFERENCES[reference]!}`,
+  );
+  return FORMER_NAME_PATTERN === null
+    ? withCurrentReferences
+    : withCurrentReferences.replace(FORMER_NAME_PATTERN, (name) => FORMER_NAMES[name]!);
 }
 
 /**
  * A role the project created, as its agent file is written: the prompt the planner wrote (with any
- * former skill or tool name updated to the name now), then the one line every tmb role carries, so
+ * former skill references and skill or tool names updated), then the one line every tmb role carries, so
  * its tool calls name it, then the rules that apply to every role. It keeps every host tool: a role
  * file takes away only what the role must never use.
  */

@@ -2,7 +2,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { parseSkillFolder, SKILLS, SUBAGENT_ROLES, subagentRolesOf } from "../../../../src/engine/index.ts";
+import { LOADED_FILES, parseSkillFolder, SKILLS, SUBAGENT_ROLES, subagentRolesOf } from "../../../../src/engine/index.ts";
 import { FORMER_SKILLS } from "../../../../src/engine/team/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 import { openRecord } from "../../../lib/record.ts";
@@ -88,6 +88,39 @@ describe("tmb's own skills", () => {
       project.store.createRole({ kind: "human" }, { name: "author", purpose: "Authors prompts.", prompt });
       const role = subagentRolesOf(project.store, "test-host").find(({ name }) => name === "author")!;
       expect(role.prompt).toContain("Read tmb-prompt-engineering/SKILL.md. Keep custom-tmb-skill-creator intact.");
+      expect(project.store.listRoles().find(({ name }) => name === "author")?.prompt).toBe(prompt);
+    } finally {
+      project.close();
+    }
+  });
+
+  test("stored role references resolve to shipped prompt engineering files", () => {
+    const project = openRecord();
+    try {
+      const skill = SKILLS.find(({ name }) => name === "tmb-prompt-engineering")!;
+      const references = [
+        ["references/patterns.md", "references/skills.md"],
+        ["references/templates.md", "references/skills.md"],
+        ["references/checklist.md", "SKILL.md"],
+        ["references/evaluation.md", "references/evaluation.md"],
+      ];
+      const paths = ["tmb-skill-creator", skill.name].flatMap((name) => references.map(([old, current]) => ({
+        before: `[Read](prompts/skills/${name}/${old})`,
+        after: `[Read](prompts/skills/${skill.name}/${current})`,
+        destination: `prompts/skills/${skill.name}/${current}`,
+      })));
+      const nameOnly = "Use the tmb-skill-creator skill.";
+      const unrelated = "Keep references/patterns.md and custom-tmb-skill-creator/references/checklist.md intact.";
+      const prompt = [...paths.map(({ before }) => before), nameOnly, unrelated].join("\n");
+      project.store.createRole({ kind: "human" }, { name: "author", purpose: "Authors prompts.", prompt });
+      const role = subagentRolesOf(project.store, "test-host").find(({ name }) => name === "author")!;
+
+      for (const { after, destination } of paths) {
+        expect(role.prompt).toContain(after);
+        expect(LOADED_FILES).toContain(destination);
+      }
+      const expected = [...paths.map(({ after }) => after), "Use the tmb-prompt-engineering skill.", unrelated].join("\n");
+      expect(role.prompt.startsWith(`${expected}\n\n`)).toBe(true);
       expect(project.store.listRoles().find(({ name }) => name === "author")?.prompt).toBe(prompt);
     } finally {
       project.close();
