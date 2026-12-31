@@ -25,7 +25,7 @@ import { type WorkIntents, workIntents } from "./intents.ts";
 import { failedRemoteCheckCount, failedRemoteChecks, failedRemoteChecksOfTask, shownEnding } from "./failed-checks.ts";
 import { type AmountUse, type DimensionValues, NO_MODEL_LEVELS, usageAmountOf, useOfRun } from "./insights.ts";
 import { type HearingReader, type MessageFilters, messageThread, messageThreads } from "./messages.ts";
-import { NamedSessions } from "./named-sessions.ts";
+import type { NamedSessions } from "./named-sessions.ts";
 import { NOT_RECORDED, type RanOnRow, runRanOn } from "./ran-on.ts";
 import { workBillings } from "./work-billings.ts";
 import { closedIssuesByPullRequest, closingPullRequests, type OpenerReader, PULL_REQUEST_ISSUE_COLUMNS, PULL_REQUEST_STATE_SQL, pullRequestDetail, pullRequestRows } from "./pull-request-reads.ts";
@@ -305,6 +305,11 @@ export class RecordQueries {
     this.attention = new AttentionQueries(this.reader, this.work);
   }
 
+  /** What tells which sessions are open now, for the names of the conversations on every page. */
+  set sessionSigns(signs: SessionSigns) {
+    this.reader.sessionSigns = signs;
+  }
+
   /** Changes whenever another connection commits to the database, so the page knows to refetch. */
   dataVersion(): number {
     return (this.reader.db.query("PRAGMA data_version").get() as { data_version: number }).data_version;
@@ -316,7 +321,7 @@ export class RecordQueries {
 
   /** Each issue's row, with `type_spelled` the one spelling its type is filtered and counted by. */
   private listedIssues(issues: Row[]): Row[] {
-    const names = new NamedSessions(this.reader.store);
+    const names = this.reader.namedSessions();
     return this.work.withPlanners(issues.map(issueRow(names)), names).map(this.withSpelledType());
   }
 
@@ -398,7 +403,7 @@ export class RecordQueries {
   issueDetail(id: string): Omit<IssueDetail, "changed_on_remote"> | null {
     const issue = this.reader.db.query(`${ISSUE_SQL} WHERE i.id = ?`).get(id) as Row | null;
     if (!issue) return null;
-    const names = new NamedSessions(this.reader.store);
+    const names = this.reader.namedSessions();
     const comments = this.reader.all(`${COMMENT_SQL} WHERE d.issue_id = ? ORDER BY d.id`, id).map((r) => shape(names, r));
     const decision = [...comments].reverse().find((d) => d.kind === "decision") ?? null;
     return {
@@ -436,7 +441,7 @@ export class RecordQueries {
 
   /** The Tasks list, narrowed to the tasks in one of `deliveries` when it names any. */
   tasks(repo?: string, deliveries: readonly Delivery[] = []): Row[] {
-    const tasks = this.reader.allIn(repo, TASK_LIST_SQL, TASK_IN_REPO, [], "ORDER BY t.id").map(taskRow(new NamedSessions(this.reader.store)));
+    const tasks = this.reader.allIn(repo, TASK_LIST_SQL, TASK_IN_REPO, [], "ORDER BY t.id").map(taskRow(this.reader.namedSessions()));
     const closings = this.work.closings(repo);
     const boundTo = this.work.bindings(tasks, closings);
     const kept = tasks.filter((task) => {
@@ -449,7 +454,7 @@ export class RecordQueries {
   taskDetail(id: string): TaskDetail | null {
     const task = this.reader.db.query(`${TASK_SQL} WHERE t.id = ?`).get(id) as Row | null;
     if (!task) return null;
-    const names = new NamedSessions(this.reader.store);
+    const names = this.reader.namedSessions();
     const branchReviews = this.work.branchReviewsOfTasks();
     const sharedWith = new Map((branchReviews.get(id) ?? []).map((review) => [review.id, review.sharedWith]));
     return {
@@ -476,7 +481,7 @@ export class RecordQueries {
       const issues = [...(closed.get(id) ?? []), ...(served.get(id) ?? []).map((task) => ({ id: String(task.issue_id), title: String(task.issue_title) }))];
       return [...new Map(issues.map((issue) => [issue.id ?? issue.number, issue])).values()];
     };
-    const names = new NamedSessions(this.reader.store);
+    const names = this.reader.namedSessions();
     const features = new Map(this.reader.all("SELECT f.id, f.created_by FROM features f").map((feature) => [feature.id, feature]));
     const taskOf = new Map(tasks.map((task) => [task.id, task]));
     const tasksOf = ({ id, task_id }: PullRequestRow) => [served.get(id) ?? [], taskOf.get(task_id) ?? []].flat();
@@ -495,7 +500,7 @@ export class RecordQueries {
   }
 
   pullRequestDetail(id: string): PullRequestDetail | null {
-    const names = new NamedSessions(this.reader.store);
+    const names = this.reader.namedSessions();
     const detail = pullRequestDetail(this.reader.db, this.reader.store, id, this.openerReader(names), (pullRequest, closedIssues) => this.pullRequestTasks(pullRequest, closedIssues));
     if (detail === null) return null;
     const { task_id, feature_id } = detail.pull_request;
@@ -519,7 +524,7 @@ export class RecordQueries {
     const counted = Map.groupBy(ofIssues.filter((task) => task.state !== ABANDONED), (task) => String(task.issue_id));
     const issues = new Map(this.reader.all(`SELECT ${PULL_REQUEST_ISSUE_COLUMNS} FROM issues i WHERE i.id IN (SELECT value FROM json_each(?))`, JSON.stringify(issueIds)).map((issue) => [String(issue.id), issue as PullRequestIssue]));
     return {
-      ...this.asPullRequestTasks(this.reader.all(`${TASK_LIST_WITH_SPEC_SQL} WHERE t.id IN (SELECT value FROM json_each(?)) ORDER BY t.id`, JSON.stringify(ofIssues.filter(here).map((task) => task.id))).map(taskRow(new NamedSessions(this.reader.store))), closings),
+      ...this.asPullRequestTasks(this.reader.all(`${TASK_LIST_WITH_SPEC_SQL} WHERE t.id IN (SELECT value FROM json_each(?)) ORDER BY t.id`, JSON.stringify(ofIssues.filter(here).map((task) => task.id))).map(taskRow(this.reader.namedSessions())), closings),
       issue_tasks: issueIds.map((id) => {
         const tasks = counted.get(id) ?? [];
         const elsewhere = new Map<string, BoundPullRequest & { tasks: number }>();
@@ -596,7 +601,7 @@ export class RecordQueries {
   /** The page of Runs & Gates' list from row `offset` on: its rows are filtered, searched and sorted over the whole record before the page is cut. */
   runList(ask: { filters: RunFilters; sort: RunSort; offset: number }, repo?: string): RunListPage {
     const remoteChecks = this.failedChecks(Number.MAX_SAFE_INTEGER, repo);
-    const names = new NamedSessions(this.reader.store);
+    const names = this.reader.namedSessions();
     const intents = workIntents(this.reader.db);
     const models = this.reader.modelList();
     const listed = [
@@ -621,7 +626,7 @@ export class RecordQueries {
   private keptRuns(filters: RunFilters): { conditions: string[]; params: string[] } {
     if (!hasRunFilters(filters)) return { conditions: [], params: [] };
     const intents = workIntents(this.reader.db);
-    const names = new NamedSessions(this.reader.store);
+    const names = this.reader.namedSessions();
     const models = this.reader.modelList();
     const kept = this.reader.all(RUN_FILTER_SQL).filter((run) => passesRunFilters(listedRunOf(run, this.reader.dimensionsOf(run, models), intents, names), filters));
     return { conditions: [`r.id IN ${LISTED}`], params: [JSON.stringify(kept.map((run) => run.id))] };
@@ -679,7 +684,7 @@ export class RecordQueries {
       const uses: AmountUse[] = [...ownUsage.map(({ session }) => ({ conversation: String(session.conversation_id), amount: heldAmountOf(storedAmount(session)) })), ...runs.map((run) => useOfRun(runAmount(run)))];
       return { runs: runs.length, unmeasured: costs.filter((cost) => cost === null).length, tokens: tokens.rows(), amount: usageAmountOf(uses) };
     };
-    const names = new NamedSessions(this.reader.store);
+    const names = this.reader.namedSessions();
     return lastUsed.map(({ id, sessions, last_event_at }) => ({
       ...names.ofConversation(id)!,
       id,
@@ -716,7 +721,7 @@ export class RecordQueries {
   }
 
   checkRuns(limit: number, repo?: string): Row[] {
-    return this.reader.allIn(repo, CHECK_RUN_SQL, TASK_IN_REPO, [], "ORDER BY c.id DESC LIMIT ?", limit).map(checkRow(new NamedSessions(this.reader.store)));
+    return this.reader.allIn(repo, CHECK_RUN_SQL, TASK_IN_REPO, [], "ORDER BY c.id DESC LIMIT ?", limit).map(checkRow(this.reader.namedSessions()));
   }
 
   /** The failed remote checks, newest failure first; narrowed to a repo, those of its pull requests, base branches and merge queues. */
@@ -726,7 +731,7 @@ export class RecordQueries {
 
   /** The page of the gate's decisions from row `offset` on, searched and sorted over the whole record before it is cut; narrowed to a repo, those made in one of its runs. */
   gateDecisions({ search, sort, desc, offset }: GateDecisionsAsk, repo?: string): GateDecisionPage {
-    const names = new NamedSessions(this.reader.store);
+    const names = this.reader.namedSessions();
     const found = search === "" ? { conditions: [], params: [] } : { conditions: [`instr(lower(${GATE_SEARCHED}), lower(?)) > 0`], params: [search] };
     const [counted] = this.reader.allIn(repo, "SELECT count(*) AS matching FROM gate_decisions g", GATE_IN_REPO, found.conditions, "", ...found.params) as [{ matching: number }];
     const order = Object.hasOwn(GATE_SORTS, sort) ? `${GATE_SORTS[sort as keyof typeof GATE_SORTS]} COLLATE NOCASE ${desc ? "DESC" : "ASC"}, g.id DESC` : "g.id DESC";
@@ -773,7 +778,7 @@ export class RecordQueries {
   /** The pinned rows of one kind as their list shows them, by id, in as many reads for many as for one. */
   private pinnedRows(kind: PagePinKind, ids: string[]): Map<string, Row> {
     const { sql, row } = PINNED_ROW[kind];
-    const names = new NamedSessions(this.reader.store);
+    const names = this.reader.namedSessions();
     const found = this.reader.all(sql, JSON.stringify(ids)).map(row(names));
     const completed: Record<PagePinKind, () => Row[]> = {
       task: () => this.work.listedTasks(found, failedRemoteChecks(this.reader.store), this.work.closingsOf(found)).map(this.work.withIntents((task) => ({ issue: task.issue_id }))).map(this.work.withBillings("task")),

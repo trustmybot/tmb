@@ -1,6 +1,6 @@
 // Who a conversation is to a person: the name its host shows, its address and its host, and what tells it from another conversation of that name;
 // and what the run of an agent that is no planner ran on.
-import { type Actor, MINUTE_MS, oneWordName, PLANNER_ROLE, type Session, type Store } from "../../engine/index.ts";
+import { type Actor, MINUTE_MS, oneWordName, PLANNER_ROLE, plannerSessionsNow, type Session, type SessionSigns, type Store } from "../../engine/index.ts";
 import type { NamedSession, RanOn, WorkPlanner } from "../answers/index.ts";
 import { billedOf, NOT_RECORDED, ranOn } from "./ran-on.ts";
 
@@ -31,8 +31,18 @@ export class NamedSessions {
   private readonly starts = new Map<string, string>();
   private readonly plannersOver = new Map<string, string | null>();
   private current: { byConversation: ReadonlyMap<string, Session>; byName: ReadonlyMap<string, readonly Session[]> } | null = null;
+  private openNow: ReadonlyMap<string, Session> | null = null;
 
-  constructor(private readonly store: Store) {}
+  constructor(
+    private readonly store: Store,
+    private readonly signs: SessionSigns,
+  ) {}
+
+  /** The current session of each open conversation, by its id, as the engine judges them; read only once something asks. */
+  open(): ReadonlyMap<string, Session> {
+    this.openNow ??= new Map(plannerSessionsNow(this.store, null, this.signs).open.map((session) => [session.id, session]));
+    return this.openNow;
+  }
 
   /** The session as it is now: the current one of its conversation. */
   now(id: string): NamedSession {
@@ -120,12 +130,14 @@ export class NamedSessions {
 
   /**
    * The current sessions of the project's other conversations of this name; none for a session of no conversation, such as a worker's own.
-   * An open one is told only from the other open ones: an ended one of its name is no longer there to mistake it for. An ended one is
-   * told from all, so its work still says who acted.
+   * An open one is told only from the other open ones: one of its name that is not open is no longer there to mistake it for. One that
+   * is not open is told from all, so its work still says who acted.
    */
   private othersOf(session: Session): readonly Session[] {
     if (session.conversationId === null) return [];
-    return (this.currentSessions().byName.get(nameKey(session)) ?? []).filter(({ conversationId, endedAt }) => conversationId !== session.conversationId && (session.endedAt !== null || endedAt === null));
+    const namesakes = (this.currentSessions().byName.get(nameKey(session)) ?? []).filter(({ conversationId }) => conversationId !== session.conversationId);
+    if (namesakes.length === 0 || !this.open().has(session.id)) return namesakes;
+    return namesakes.filter(({ id }) => this.open().has(id));
   }
 
   /** The current session of each conversation. */

@@ -1,11 +1,14 @@
 // The planners' sessions behind each piece of work on the Trajectory pages: a task's, a run's, a check's, a pull
 // request's and an issue's, on their lists and their own pages, named as each session is now.
 import { Database } from "bun:sqlite";
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, spyOn, test } from "bun:test";
+import type { GraphReads } from "../../../src/dashboard/graph/index.ts";
+import { type RouteRequest, RequestGuard } from "../../../src/dashboard/http/index.ts";
 import { NO_RUN_FILTERS } from "../../../src/dashboard/record/run-filters.ts";
-import { RecordQueries } from "../../../src/dashboard/record/index.ts";
+import { type ConnectionReader, type PullRequestRefresher, RecordQueries } from "../../../src/dashboard/record/index.ts";
+import { DashboardRoutes } from "../../../src/dashboard/routes/index.ts";
 import type { Actor, Store } from "../../../src/engine/index.ts";
-import { openRecord, type TestRecord } from "../../lib/record.ts";
+import { messageActs, openRecord, type TestRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -161,4 +164,85 @@ test("each list runs as many queries for many rows of one session as for one", (
   const one = queriesOf();
   for (let number = 2; number < 12; number += 1) add(number);
   expect(queriesOf()).toEqual(one);
+});
+
+describe("of conversations of one name whose sessions have no end, every page shows", () => {
+  const PORT = 7479;
+  const DAY_AND_A_HALF = 36 * 60 * 60_000;
+  const quietly = <T>(act: () => T): T => {
+    setSystemTime(new Date(Date.now() - DAY_AND_A_HALF));
+    try {
+      return act();
+    } finally {
+      setSystemTime();
+    }
+  };
+
+  /** A conversation with a task, a run and a message of its own, at the address `address`. */
+  function working(address: string, name = "area/botob"): { issueId: string } {
+    const session = store.openSession({ host: "codex", hostSessionId: address, role: "planner" });
+    store.sessions.setHostName(HUMAN, session, name);
+    store.sessions.setName(HUMAN, session, address, "tmb");
+    const actor: Planner = { kind: "agent", role: "planner", host: "codex", session };
+    const issueId = issueBy(actor);
+    store.appendRun(actor, { taskId: taskBy(actor, issueId), role: "worker" });
+    messageActs(store, actor, {}).notice(`From ${address}`);
+    return { issueId };
+  }
+
+  type Named = { address: string; told_by: string };
+  const toldBy = (named: readonly Named[]) => Object.fromEntries(named.map(({ address, told_by }) => [address, told_by]));
+
+  /** What tells each conversation on each page, read through the routes the dashboard serves. */
+  async function pages(issueIds: readonly string[], connections?: ConnectionReader) {
+    const guard = new RequestGuard();
+    guard.listenOn(PORT);
+    const none = { refresh: () => undefined, route: () => () => new Response(null) };
+    const table = new DashboardRoutes(store, HUMAN, queries, guard, none as unknown as GraphReads, none as unknown as PullRequestRefresher, { projectDir: record.dir }, undefined, connections).table(null) as unknown as Record<string, (req: RouteRequest) => Promise<Response>>;
+    const get = async <T>(route: string, params: Record<string, string> = {}): Promise<T> => {
+      const answer = await table[route]!(Object.assign(new Request(`http://127.0.0.1:${PORT}${route}`, { headers: { host: `127.0.0.1:${PORT}` } }), { params }));
+      expect(answer.status).toBe(200);
+      return (await answer.json()) as T;
+    };
+    const live = await get<{ conversations: Named[] }>("/api/live");
+    const runs = await get<{ planners: Named[] }[]>("/api/runs");
+    const messages = await get<{ rows: { sender: Named }[] }>("/api/messages");
+    const issues = await Promise.all(issueIds.map((id) => get<{ issue: { planners: Named[] } }>("/api/issues/:id", { id })));
+    return {
+      live: toldBy(live.conversations),
+      runs: toldBy(runs.flatMap(({ planners }) => planners)),
+      messages: toldBy(messages.rows.map(({ sender }) => sender)),
+      issue: toldBy(issues.flatMap(({ issue }) => issue.planners)),
+    };
+  }
+  const onEach = (told: Record<string, string>) => ({ live: told, runs: told, messages: told, issue: told });
+
+  test("the one in use by its name alone, and one quiet past the engine's window by its address", async () => {
+    const quiet = quietly(() => working("codex-15"));
+    const used = working("codex-21");
+    expect(await pages([quiet.issueId, used.issueId])).toEqual(onEach({ "codex-15": "address", "codex-21": "name" }));
+  });
+
+  test("two in use at once by their addresses", async () => {
+    const made = [working("codex-15"), working("codex-21")];
+    expect(await pages(made.map(({ issueId }) => issueId))).toEqual(onEach({ "codex-15": "address", "codex-21": "address" }));
+  });
+
+  test("one its connection holds open as in use, however quiet it is", async () => {
+    const made = [quietly(() => working("codex-15")), working("codex-21")];
+    const connected: ConnectionReader = () => ({ sessions: ["codex-15", "codex-21"].map((hostSessionId) => ({ host: "codex", hostSessionId })), unnamed: false, namingHosts: ["codex"] });
+    expect(await pages(made.map(({ issueId }) => issueId), connected)).toEqual(onEach({ "codex-15": "address", "codex-21": "address" }));
+  });
+
+  test("what is open read once for a list, and never where no name is shared", () => {
+    let reads = 0;
+    queries.sessionSigns = { connections: () => ((reads += 1), null) };
+    const readsOf = (read: () => unknown) => ((reads = 0), read(), reads);
+    const { issueId } = working("codex-15");
+    working("codex-16", "another");
+    const lists = [() => queries.issues(), () => queries.issueDetail(issueId), () => queries.tasks(), () => list()];
+    expect(lists.map(readsOf)).toEqual([0, 0, 0, 0]);
+    for (const address of ["codex-21", "codex-22"]) working(address);
+    expect(lists.map(readsOf)).toEqual([1, 1, 1, 1]);
+  });
 });
