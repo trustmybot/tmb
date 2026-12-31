@@ -1,6 +1,7 @@
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { botobServiceIdentity, inspectBotobRuntime } from "../../../src/cli/program/botob-runtime.ts";
@@ -231,6 +232,47 @@ test("blocks malformed, oversized, or failed diagnostic probes", () => {
     () => { throw new Error("timed out"); },
   ]) expect(f.inspect({ raw }).status).toBe("blocked");
   expect(f.calls.map(call => call.args[0])).toEqual(["capabilities", "capabilities", "capabilities"]);
+});
+
+test.skipIf(process.platform !== "darwin")("hard-stops a selected client that ignores SIGTERM", () => {
+  const f = fixture();
+  const source = path.join(f.root, "fixture.c");
+  const architecture = process.arch === "x64" ? "x64" : "arm64";
+  const staged = path.join(f.managedDir, VERSION + "-" + architecture);
+  const executable = path.join(staged, "btb");
+  mkdirSync(staged, { recursive: true, mode: 0o700 });
+  writeFileSync(source, String.raw`
+#include <signal.h>
+#include <stdio.h>
+#include <unistd.h>
+
+int main(void) {
+  signal(SIGTERM, SIG_IGN);
+  FILE *marker = fopen("probe.pid", "wx");
+  if (!marker) return 1;
+  fprintf(marker, "%ld\n", (long)getpid());
+  fclose(marker);
+  sleep(10);
+  return 0;
+}
+`);
+  execFileSync("/usr/bin/clang", [source, "-o", executable], { timeout: 10_000, killSignal: "SIGKILL" });
+  chmodSync(executable, 0o700);
+  writeFileSync(path.join(f.managedDir, "selection-" + architecture + ".json"),
+    JSON.stringify({ version: VERSION }), { mode: 0o644 });
+  writeFileSync(path.join(staged, "release.json"), JSON.stringify({
+    ...f.release, arch: architecture, executableSha256: createHash("sha256").update(readFileSync(executable)).digest("hex"),
+  }), { mode: 0o600 });
+
+  const start = performance.now();
+  const result = inspectBotobRuntime(f.input);
+  const elapsed = performance.now() - start;
+  const probePid = Number(readFileSync(path.join(f.root, "probe.pid"), "utf8"));
+
+  expect(result).toMatchObject({ status: "blocked", reason: "The selected BoToB client's runtime diagnostics failed." });
+  expect(probePid).toBeGreaterThan(1);
+  expect(() => process.kill(probePid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
+  expect(elapsed).toBeLessThan(8_000);
 });
 
 test("derives a stable service identity for the exact scope and data home", () => {

@@ -22,7 +22,7 @@ const ROLLOUT_HEADER_BYTES = 64 * 1024;
 function processOf(pid: number): { parent: number; command: string } | null {
   if (!Number.isSafeInteger(pid) || pid <= 1) return null;
   const reply = spawnSync("/bin/ps", ["-ww", "-p", String(pid), "-o", "uid=,ppid=,comm="], {
-    env: { PATH: "/usr/bin:/bin" }, encoding: "utf8", timeout: 250, maxBuffer: 8192,
+    env: { PATH: "/usr/bin:/bin" }, encoding: "utf8", timeout: 250, maxBuffer: 8192, killSignal: "SIGKILL",
   });
   if (reply.error || reply.status !== 0) return null;
   const match = /^(\d+)\s+(\d+)\s+([^\r\n]+)$/.exec(reply.stdout.trim());

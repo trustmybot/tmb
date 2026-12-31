@@ -204,7 +204,7 @@ With [BoToB enabled](../architecture/CONFIG.md#botob-1), `tmb-dev update` from t
 
 Once that contract is available, setup calls for separate approvals for the dedicated Codex helper and for service delivery in the exact project directory. A stored credential alone cannot prove an active grant. Background updates and `--check` skip owner prompts.
 
-The runtime report describes the selected executable, capabilities, build identity, store schema and running server. A mismatched server or a store that needs migration blocks use. Keep the earlier build and pending work intact. Coordinate recovery with BoToB before changing a shared store. TMB never opens its database or replaces the standalone client.
+The runtime report describes the selected executable and build, store schema and running server. It can also explain when required capabilities are missing. A mismatched server or a store that needs migration blocks use. Keep the earlier build and pending work intact. Coordinate recovery with BoToB before changing a shared store. TMB never opens its database or replaces the standalone client.
 
 ### An open session looks for updates
 

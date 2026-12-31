@@ -114,7 +114,7 @@ function normalizedAbsolutePath(file: string): boolean {
 }
 
 const runProbe: Probe = (executable, args, options) => {
-  const ended = spawnSync(executable, args, { ...options, stdio: ["ignore", "pipe", "pipe"] });
+  const ended = spawnSync(executable, args, { ...options, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"] });
   if (ended.error || ended.status !== 0) throw new Error("Runtime probe failed");
   return ended.stdout;
 };
