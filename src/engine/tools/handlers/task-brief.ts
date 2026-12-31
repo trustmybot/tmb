@@ -54,7 +54,7 @@ export type TaskBrief = {
   push: PushOutcome | null;
   spec: TaskSpec;
   scopeEvidenceStatus?: "current" | "stale";
-  /** Every check that runs at close, its repo's first (the project's in a single-repo project), then the task's own. */
+  /** Each distinct check that runs at close, its repo's first (the project's in a single-repo project), then the task's own. */
   checks: string[];
   /** The line a worker's start prompt carries so the gate lets it start. */
   startLine: string;
@@ -224,7 +224,7 @@ export function briefOf(store: Store, task: Task, projectDir: string | null, tmb
     push: pushOf(task),
     spec,
     ...(spec.scopeEvidence === undefined ? {} : { scopeEvidenceStatus: spec.scopeEvidence.base === task.baseCommit ? "current" : "stale" }),
-    checks: [...repoChecks(store, task.repo), ...spec.checks],
+    checks: [...new Set([...repoChecks(store, task.repo), ...spec.checks])],
     startLine: taskStartLine(task.id),
     abandonReason: task.abandonReason,
     replaces: task.replaces,

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { CHECK_TIMEOUT_MS, comparePrTests, JunitParseError, keptCleanResult, keptOutcomesAt, missingTests, outcomesOfNames, parseJunit, PR_TESTS_TIMEOUT_MS, regressionsText, runTestSuite, type SuiteRun, type TestOutcome, type TestOutcomes, type TestReport, testRegressions } from "../../../../src/engine/gates/index.ts";
+import { CHECK_TIMEOUT_MS, comparePrTests, JunitParseError, keptCleanResult, keptOutcomesAt, missingTests, outcomesOfNames, parseJunit, PR_TESTS_TIMEOUT_MS, regressionsText, runChecks, runTestSuite, type SuiteRun, type TestOutcome, type TestOutcomes, type TestReport, testRegressions } from "../../../../src/engine/gates/index.ts";
 import { keepOutcomes, keptOutcomes } from "../../../../src/engine/gates/pr-tests.ts";
 import type { TestSuite } from "../../../../src/engine/workspace/index.ts";
 
@@ -19,6 +19,32 @@ beforeEach(() => {
 
 afterEach(() => {
   rmSync(folder, { recursive: true, force: true });
+});
+
+describe("runChecks", () => {
+  test("runs each exact command once in first-occurrence order, independently for each run", async () => {
+    const first = "echo first>>ran.log";
+    const second = "echo second>>ran.log";
+    const commands = [first, second, first];
+    for (let run = 0; run < 2; run++) {
+      const results = await runChecks(commands, folder);
+      expect(results.map(({ command, status }) => [command, status])).toEqual([[first, "passed"], [second, "passed"]]);
+    }
+    expect(readFileSync(path.join(folder, "ran.log"), "utf8").trim().split(/\r?\n/)).toEqual(["first", "second", "first", "second"]);
+  });
+
+  test("keeps the first failure and records each subsequent unique command as not run", async () => {
+    const first = "echo first>>ran.log";
+    const failed = "echo failure evidence && exit 7";
+    const skipped = "echo skipped>>ran.log";
+    const results = await runChecks([first, first, failed, failed, skipped, skipped], folder);
+    expect(results).toHaveLength(3);
+    expect(results[0]).toMatchObject({ command: first, status: "passed" });
+    expect(results[1]).toMatchObject({ command: failed, status: "failed", exitCode: 7 });
+    expect(results[1]?.outputTail).toContain("failure evidence");
+    expect(results[2]).toMatchObject({ command: skipped, status: "not_run", reason: `not run: \`${failed}\` did not pass` });
+    expect(readFileSync(path.join(folder, "ran.log"), "utf8").trim()).toBe("first");
+  });
 });
 
 /** A report as bun writes it: a suite per file, nested suites per describe, entities in names. */
