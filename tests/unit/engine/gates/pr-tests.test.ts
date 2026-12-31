@@ -298,7 +298,7 @@ describe("comparePrTests", () => {
       const initial = snapshot();
       expect(initial.reuse).toBe(true);
       expect(snapshot()).toEqual(initial);
-      for (const command of [`PATH="${bin}" suite-runner`, "cd /tmp; suite-runner", '"$DYNAMIC_RUNNER"']) {
+      for (const command of [`PATH="${bin}" suite-runner`, "cd /tmp; suite-runner", '"$DYNAMIC_RUNNER"', "suite-runner; n=0; while [ ! -e go ] && [ $n -lt 200 ]; do sleep 0.1; n=$((n+1)); done"]) {
         expect(prTestRunContext(folder, folder, ["deps"], 30_000, [], { ...suite, command }).reuse).toBe(false);
       }
       const ran: string[] = [];
@@ -328,6 +328,62 @@ describe("comparePrTests", () => {
       if (originalPath === undefined) delete process.env.PATH;
       else process.env.PATH = originalPath;
     }
+  });
+
+  test.skipIf(process.platform === "win32")("reruns package scripts after their delegated PATH runner changes", async () => {
+    const bin = path.join(folder, "bin");
+    mkdirSync(bin);
+    const runnerPath = path.join(bin, "suite-runner");
+    symlinkSync(process.execPath, path.join(bin, "bun"));
+    const atTip = path.join(folder, "tip");
+    const atBase = path.join(folder, "base");
+    for (const dir of [atTip, atBase]) {
+      mkdirSync(dir);
+      writeFileSync(path.join(dir, "package.json"), JSON.stringify({ scripts: { test: "suite-runner" } }));
+    }
+    writeFileSync(path.join(atTip, "tip-marker"), "");
+    const passing = `printf '<testsuite name="s"><testcase name="t"/></testsuite>' > out.xml`;
+    const failing = `printf '<testsuite name="s"><testcase name="t"><failure/></testcase></testsuite>' > out.xml`;
+    writeFileSync(runnerPath, `#!/bin/sh\n${passing}\n`, { mode: 0o755 });
+
+    const originalPath = process.env.PATH;
+    process.env.PATH = [bin, originalPath].join(path.delimiter);
+    try {
+      const suite = { command: "bun run test", report: "out.xml" };
+      const ran: string[] = [];
+      const compare = () => comparePrTests(suite, "tip", "base", folder, async (commit, named) => {
+        ran.push(commit);
+        return runTestSuite(named, commit === "tip" ? atTip : atBase);
+      }, undefined, undefined, undefined, undefined, prTestRunContext(folder, folder, [], 30_000, [], suite));
+
+      expect(await compare()).toMatchObject({ regressions: [] });
+      writeFileSync(runnerPath, `#!/bin/sh\nif [ -e tip-marker ]; then ${failing}; exit 1; fi\n${passing}\n`);
+      expect(await compare()).toMatchObject({ regressions: ["s > t"] });
+      expect(ran).toEqual(["tip", "tip", "base"]);
+    } finally {
+      if (originalPath === undefined) delete process.env.PATH;
+      else process.env.PATH = originalPath;
+    }
+  });
+
+  test.skipIf(process.platform === "win32")("keeps direct package-manager test commands and declines opaque dispatch, including retries", () => {
+    for (const name of ["bun", "deno", "node", "npm", "npx", "pnpm", "yarn", "corepack"]) {
+      writeFileSync(path.join(folder, name), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    }
+    const suite = { command: "true", report: "out.xml" };
+    const context = (name: string, args: string, asRetry = false) => {
+      const command = `"${path.join(folder, name)}" ${args}`;
+      return prTestRunContext(folder, folder, [], 30_000, [], asRetry ? { ...suite, retry: command } : { ...suite, command });
+    };
+    expect(context("bun", "test ./tests").reuse).toBe(true);
+    expect(context("deno", "test ./tests").reuse).toBe(true);
+    expect(context("bun", '"test" ./tests').reuse).toBe(true);
+    for (const [name, args] of [["bun", "run test"], ["bun", "some-script"], ["deno", "task test"], ["node", "--run=test"], ["node", "--test --run=test"], ["npm", "test"], ["npx", "vitest"], ["pnpm", "test"], ["yarn", "test"], ["corepack", "pnpm test"]] as const) {
+      expect(context(name, args).reuse).toBe(false);
+      expect(context(name, args, true).reuse).toBe(false);
+    }
+    symlinkSync(path.join(folder, "bun"), path.join(folder, "renamed-runner"));
+    expect(context("renamed-runner", "run test").reuse).toBe(false);
   });
 
   test("missing run identity never reuses a tip or a base", async () => {

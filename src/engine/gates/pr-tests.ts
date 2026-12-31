@@ -248,10 +248,13 @@ const SHELL_BUILTINS = new Set(["[", "done", "echo", "exit", "false", "fi", "pri
 const SHELL_PREFIXES = new Set(["do", "elif", "else", "if", "then", "until", "while"]);
 const SHELL_ASSIGNMENT = /^[a-z][a-z0-9_]*=[0-9]+$/;
 const SHELL_WRAPPERS = new Set([".", "alias", "bash", "builtin", "cd", "command", "dash", "enable", "env", "eval", "exec", "export", "fish", "hash", "ksh", "local", "nice", "read", "readonly", "set", "sh", "source", "time", "timeout", "trap", "typeset", "unalias", "unset", "xargs", "zsh"]);
+const PACKAGE_DISPATCHERS = new Set(["bunx", "corepack", "npm", "npm-cli.js", "npx", "npx-cli.js", "node", "pnpm", "pnpm.cjs", "pnpx", "yarn", "yarn.js", "yarnpkg"]);
 const SHELL_TOKEN = /"(?:[^"`\\]|\\.)*"|'[^']*'|&&|\|\||>>?|<|;|\||[^\s"';&|<>()`\\]+/gy;
 
-function suitePrograms(command: string): string[] {
-  const programs: string[] = [];
+type SuiteProgram = { program: string; directTest: boolean };
+
+function suitePrograms(command: string): SuiteProgram[] {
+  const programs: SuiteProgram[] = [];
   // A literal command substitution has its own runner. More complex expansions fall outside this grammar.
   const text = command.replace(/\$\(\([a-z][a-z0-9_]*[+-][0-9]+\)\)/g, "0").replace(/\$\(([^()]+)\)/g, (_, nested: string) => {
     programs.push(...suitePrograms(nested));
@@ -269,7 +272,8 @@ function suitePrograms(command: string): string[] {
       if (!prefix && !SHELL_BUILTINS.has(word)) {
         const literal = word.replace(/^(['"])(.*)\1$/, "$2");
         if (!/^(?:\/)?[\w.+/-]+$/.test(literal) || SHELL_WRAPPERS.has(path.basename(literal))) throw new Error("unknown suite runner");
-        programs.push(literal);
+        const directTest = /^[ \t]+(?:test|"test"|'test')(?=[ \t;&|<>]|$)/.test(text.slice(offset));
+        programs.push({ program: literal, directTest });
       }
     }
     atCommand = prefix || [";", "&&", "||", "|"].includes(word);
@@ -285,9 +289,15 @@ function snapshotSuiteRunners(suite: TestSuite, searchPath: string | undefined, 
   const relative = search.findIndex((dir) => !path.isAbsolute(dir));
   const where = (relative < 0 ? search : search.slice(0, relative)).join(path.delimiter);
   const runners = new Set<string>();
-  const runner = (program: string): void => {
+  const runner = (program: string, directTest?: boolean): void => {
     const file = path.isAbsolute(program) ? program : program.includes("/") || where === "" ? null : Bun.which(program, { PATH: where });
     if (file === null) throw new Error("unknown suite runner");
+    if (directTest !== undefined) {
+      const names = [path.basename(program), path.basename(realpathSync(file))];
+      if (names.some((name) => PACKAGE_DISPATCHERS.has(name) || (!directTest && (name === "bun" || name === "deno")))) {
+        throw new Error("opaque package script runner");
+      }
+    }
     if (runners.has(file)) return;
     if (runners.size >= DEPENDENCY_DEPTH_MAX || !statSync(file).isFile()) throw new Error("unsupported suite runner");
     runners.add(file);
@@ -313,7 +323,7 @@ function snapshotSuiteRunners(suite: TestSuite, searchPath: string | undefined, 
   };
   runner("/bin/sh");
   for (const command of [suite.command, suite.retry].filter((command) => command !== undefined))
-    for (const program of suitePrograms(command)) runner(program);
+    for (const { program, directTest } of suitePrograms(command)) runner(program, directTest);
 }
 
 /** Private identities for the suites' known local inputs, with one snapshot of their shared dependencies. */
