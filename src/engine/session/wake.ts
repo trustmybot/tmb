@@ -57,8 +57,12 @@ export function wakeFor(store: Store, projectDir: string, id: string, caller: st
     const target = wokenBy(store, store.messages.get(id)!);
     if (target === null || target === "every") return;
     const { open, lastEventAt } = plannerSessionsNow(store, caller, signs);
+    const routes = store.botobDelivery.routesForMessage(id);
+    // A handover is a new action even when it returns a request to its original recipient.
+    const originalWake = routes.length !== 0 && store.history(id).at(-1)?.type === "created";
+    const selected = new Set(originalWake ? routes.map(({ sessionId }) => sessionId) : []);
     const [picked] = open
-      .filter((session) => session.id !== caller && (target === "one" || session.id === target))
+      .filter((session) => session.id !== caller && !selected.has(session.id) && (target === "one" || session.id === target))
       .sort((a, b) => lastEventAt(b).localeCompare(lastEventAt(a)))
       .flatMap((session) => {
         const wake = wayToWake(projectDir, session, wakers);
@@ -79,9 +83,10 @@ export function wakeAllFor(store: Store, projectDir: string, id: string, signs: 
   try {
     const message = store.messages.get(id);
     if (message === null || wokenBy(store, message) !== "every") return;
+    const selected = new Set(store.botobDelivery.routesForMessage(id).map(({ sessionId }) => sessionId));
     for (const session of plannerSessionsNow(store, null, signs).open) {
       try {
-        if (isUntoldOf(store, session.id, id)) wayToWake(projectDir, session, wakers)?.();
+        if (!selected.has(session.id) && isUntoldOf(store, session.id, id)) wayToWake(projectDir, session, wakers)?.();
       } catch {
         // The others are still to be woken.
       }

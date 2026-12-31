@@ -1,7 +1,7 @@
 // The messages between planner sessions (docs/architecture/COMMUNICATION.md): one `session_message` tool sends, claims, answers, hands over,
 // ends and lists them. session/message-acts.ts holds who may do each; this file checks the input and names each refusal.
 import { type Actor, sessionOfActor, type Store } from "../../record/index.ts";
-import { type ActAnswer, hearsThroughBotob, type ListAnswer, messageActs, type Named, sendsThroughBotob, sendThroughBotob, signsOf, type ThreadAnswer, wakeFor } from "../../session/index.ts";
+import { type ActAnswer, botobWakeEvidence, dispatchBotobWakes, type ListAnswer, messageActs, type Named, reconcileBotobWakes, signsOf, type ThreadAnswer, wakeFor, withBotobDispatch } from "../../session/index.ts";
 import type { OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
@@ -47,25 +47,35 @@ export function sessionMessage(store: Store, actor: Actor, input: unknown, conte
   requireFields(request);
   const signs = signsOf(context.projectDir, context);
   const acts = messageActs(store, actor, signs, context.sessionNames);
+  const from = sessionOfActor(actor);
+  const botobService = actor.kind === "agent" && from !== null && !context.unattended && context.localSession === undefined
+    && store.getSession(from)?.host === actor.host ? context.botobService : undefined;
   // Once the act is in the record, so the woken session's hook finds the message.
   const waking = (answer: ActAnswer): ActAnswer => {
     wakeFor(store, context.projectDir, answer.id, sessionOfActor(actor), signs, context.sessionWakers);
     return answer;
   };
-  /** A request's wake goes one way: through BoToB when that was kept with it, unless nothing was sent there, else tmb's own. */
   const requesting = (issueId: string | undefined): ActAnswer => {
-    const from = sessionOfActor(actor);
-    const { botob } = context;
-    if (botob === undefined || request.to === undefined || !sendsThroughBotob(store, from, botob)) return waking(acts.request(text, request.to, issueId));
-    const answer = acts.request(text, request.to, issueId, (target) => hearsThroughBotob(store, target, from!, signs));
-    if (answer.botob === undefined) return waking(answer);
-    const sent = { ...answer, botob: sendThroughBotob(store, answer.id, botob, signs) };
-    return sent.botob === "not_sent" ? waking(sent) : sent;
+    const { projectDir } = context;
+    const answer = withBotobDispatch(request.to === undefined ? undefined : botobService, (provider) => {
+      const sent = acts.request(text, request.to, issueId, provider === undefined ? undefined : { projectDir, provider });
+      return provider === undefined || sent.botob_delivery === undefined ? sent
+        : { ...sent, botob_delivery: dispatchBotobWakes(store, sent.id, projectDir, signs, provider) };
+    });
+    return answer.botob_delivery === undefined ? waking(answer) : answer;
   };
   const { action, text = "", to = "", message = "", issue_id, thread } = request;
   switch (action) {
-    case "list":
-      return thread === undefined ? acts.list() : acts.thread(thread);
+    case "list": {
+      if (thread === undefined) return acts.list();
+      const answer = acts.thread(thread);
+      if (botobService === undefined || from === null) return answer;
+      const messageIds = new Set(answer.messages.filter(message => message.botob_delivery?.length).map(({ id }) => id));
+      if (messageIds.size === 0) return answer;
+      reconcileBotobWakes(store, context.projectDir, signs, botobService, { sessionId: from, messageIds });
+      return { ...answer, messages: answer.messages.map(message => messageIds.has(message.id)
+        ? { ...message, botob_delivery: botobWakeEvidence(store, message.id) } : message) };
+    }
     case "notice":
       return acts.notice(text);
     case "request":

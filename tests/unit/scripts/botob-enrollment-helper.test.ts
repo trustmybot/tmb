@@ -1,0 +1,405 @@
+import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { buildEnrollmentHelper, enrollmentHelperDefine, verifyEnrollmentHelper } from "../../../scripts/botob-enrollment-helper.ts";
+import { compileOptions } from "../../../scripts/build.ts";
+import { materializeBotobEnrollmentHelper, takeBotobEnrollmentResult } from "../../../src/cli/program/botob-enrollment-helper.ts";
+
+setDefaultTimeout(30_000);
+
+const sessionId = "5dc26009-2d7d-45f6-b08b-6130dbec0311";
+const directories: string[] = [];
+
+function temporaryDir(): string {
+  const directory = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-botob-helper-")));
+  directories.push(directory);
+  return directory;
+}
+
+function resultFixture() {
+  const base = temporaryDir();
+  const managedDir = path.join(base, "state");
+  const scope = path.join(base, "project");
+  const results = path.join(managedDir, "enrollment", "results");
+  mkdirSync(scope, { mode: 0o700 });
+  mkdirSync(results, { recursive: true, mode: 0o700 });
+  const botobHome = path.join(base, "store-é");
+  const hash = createHash("sha256").update(scope + "\0" + botobHome).digest("hex");
+  const record = { version: 2 as const, scope, botobHome, nonce: "e".repeat(32), sessionId, name: `codex-${sessionId}`, bindingRef: "a".repeat(32), occurredMs: Date.now() };
+  return { file: path.join(results, `${sessionId}-${hash}.json`), address: { managedDir, sessionId, scope, botobHome }, record };
+}
+
+afterEach(() => {
+  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
+});
+
+test("source builds do not materialize an authority", () => {
+  const dir = temporaryDir();
+  expect(materializeBotobEnrollmentHelper(dir)).toBeNull();
+});
+
+test("only the intended session and scope consume a result and only once", () => {
+  const { address, file, record } = resultFixture();
+  writeFileSync(file, JSON.stringify(record), { mode: 0o600 });
+  expect(takeBotobEnrollmentResult({ ...address, scope: path.dirname(address.scope) })).toBeNull();
+  expect(takeBotobEnrollmentResult({ ...address, sessionId: sessionId.replace(/^5/, "6") })).toBeNull();
+  expect(takeBotobEnrollmentResult(address)).toEqual(record);
+  expect(takeBotobEnrollmentResult(address)).toBeNull();
+});
+
+test("malformed, stale, public and linked results are refused", () => {
+  const { address, file, record } = resultFixture();
+  for (const [value, mode] of [
+    [{ ...record, sessionId: "another" }, 0o600],
+    [{ ...record, occurredMs: Date.now() - 600_000 }, 0o600],
+    [{ ...record, bindingRef: "wrong" }, 0o600],
+    [{ ...record, nonce: "wrong" }, 0o600],
+    [{ ...record, botobHome: address.scope }, 0o600],
+    [record, 0o644],
+  ] as const) {
+    writeFileSync(file, JSON.stringify(value), { mode });
+    expect(takeBotobEnrollmentResult(address)).toBeNull();
+  }
+  const target = path.join(path.dirname(address.scope), "target.json");
+  writeFileSync(target, JSON.stringify(record), { mode: 0o600 });
+  symlinkSync(target, file);
+  expect(takeBotobEnrollmentResult(address)).toBeNull();
+  expect(JSON.parse(readFileSync(target, "utf8"))).toEqual(record);
+});
+
+test.skipIf(process.platform !== "darwin")("signed native helper bundles in dev and materializes the verified binary at a stable private path", async () => {
+  const scratch = temporaryDir();
+  const artifact = path.join(scratch, "helper");
+  buildEnrollmentHelper(artifact);
+  verifyEnrollmentHelper(artifact);
+  const define = enrollmentHelperDefine(artifact);
+  const before = process.env.TMB_BOTOB_ENROLLMENT_HELPER_FILE;
+  const build = { outfile: path.join(scratch, "test"), gitSha: "fixture", version: "0.1.0-dev.1" };
+  try {
+    process.env.TMB_BOTOB_ENROLLMENT_HELPER_FILE = artifact;
+    expect(compileOptions({ ...build, target: "darwin-arm64" }).define?.TMB_BOTOB_ENROLLMENT_HELPER).toBe(define);
+    expect(compileOptions({ ...build, target: "darwin-x64" }).define?.TMB_BOTOB_ENROLLMENT_HELPER).toBe(define);
+    expect(compileOptions({ ...build, target: "linux-x64" }).define?.TMB_BOTOB_ENROLLMENT_HELPER).toBeUndefined();
+    expect(compileOptions({ ...build, version: "0.1.0", target: "darwin-arm64" }).define?.TMB_BOTOB_ENROLLMENT_HELPER).toBeUndefined();
+  } finally {
+    if (before === undefined) delete process.env.TMB_BOTOB_ENROLLMENT_HELPER_FILE;
+    else process.env.TMB_BOTOB_ENROLLMENT_HELPER_FILE = before;
+  }
+
+  const entry = path.join(scratch, "entry.ts");
+  const source = path.resolve(import.meta.dir, "../../../src/cli/program/botob-enrollment-helper.ts");
+  writeFileSync(entry, `
+    import { materializeBotobEnrollmentHelper } from ${JSON.stringify(source)};
+    console.log(materializeBotobEnrollmentHelper(process.argv[2]!) ?? "unavailable");
+  `);
+  const buildResult = await Bun.build({ entrypoints: [entry], compile: { outfile: build.outfile },
+    define: { TMB_BOTOB_ENROLLMENT_HELPER: define } });
+  expect(buildResult.success).toBe(true);
+  const managedDir = path.join(scratch, "state");
+  mkdirSync(managedDir, { mode: 0o700 });
+  const materialize = () => Bun.spawnSync([build.outfile, managedDir]).stdout.toString("utf8").trim();
+  const installed = materialize();
+  expect(installed).toBe(path.join(managedDir, "enrollment", "tmb-codex-enrollment"));
+  expect(statSync(installed).mode & 0o777).toBe(0o700);
+  expect(readFileSync(installed).equals(readFileSync(artifact))).toBe(true);
+  verifyEnrollmentHelper(installed);
+  expect(materialize()).toBe(installed);
+  writeFileSync(installed, "altered");
+  expect(materialize()).toBe(installed);
+  expect(readFileSync(installed).equals(readFileSync(artifact))).toBe(true);
+
+  const call = Bun.spawnSync([installed, "SessionStart", sessionId, scratch, path.join(scratch, "missing"), String(Date.now()), "f".repeat(32)], {
+    cwd: scratch, env: { PATH: "/usr/bin:/bin", HOME: scratch, CODEX_HOME: scratch, BTB_HOME: scratch },
+  });
+  expect(call.exitCode).toBe(0);
+  expect(call.stdout.byteLength).toBe(0);
+  expect(call.stderr.byteLength).toBe(0);
+  expect(takeBotobEnrollmentResult({ managedDir, sessionId, scope: scratch, botobHome: path.join(scratch, ".btb") })).toBeNull();
+});
+
+test.skipIf(process.platform !== "darwin")("native fixture requires the exact capability and never retries enrollment after a restored store is refused", () => {
+  const scratch = temporaryDir();
+  const fixture = path.join(scratch, "contract.m");
+  const runner = path.join(scratch, "contract");
+  const source = path.resolve(import.meta.dir, "../../../native/botob-enrollment/main.m");
+  writeFileSync(fixture, `
+    #define main shippedMain
+    #include ${JSON.stringify(source)}
+    #undef main
+
+    static NSString *advertised;
+    static NSMutableArray *calls;
+    static BOOL grantAccepted;
+    static BOOL restored;
+    static NSInteger schema;
+    static BOOL wokePending;
+
+    static NSDictionary *client(__unused NSString *executable, __unused NSString *scope, __unused NSDictionary *environment,
+                                NSArray<NSString *> *arguments, __unused NSData *input) {
+        [calls addObject:arguments];
+        if ([arguments.firstObject isEqual:@"capabilities"]) {
+            return @{@"version": @1, @"result": @"capabilities", @"capabilities": advertised ? @[advertised] : @[]};
+        }
+        if (restored) schema = 9;
+        if (![arguments.lastObject isEqual:@"--no-migrate"]) schema = 14;
+        wokePending = schema == 14 && grantAccepted;
+        return schema != 14 || !grantAccepted ? nil : @{@"bound": @YES};
+    }
+
+    int main(int argc, const char *argv[]) {
+        @autoreleasepool {
+            if (argc != 4) return 1;
+            advertised = [NSString stringWithUTF8String:argv[1]];
+            grantAccepted = strcmp(argv[2], "accepted") == 0;
+            restored = strcmp(argv[3], "restored") == 0;
+            calls = [NSMutableArray new];
+            schema = 14;
+            NSDictionary *reply = enrollWithoutMigration(@"/fake/btb", @"/fixture", @{}, NSData.data, client, ^BOOL{ return YES; });
+            NSData *result = [NSJSONSerialization dataWithJSONObject:@{
+                @"calls": calls, @"bound": @((BOOL)(reply != nil)), @"schema": @(schema), @"wokePending": @(wokePending),
+            } options:0 error:NULL];
+            puts([[NSString alloc] initWithData:result encoding:NSUTF8StringEncoding].UTF8String);
+            return 0;
+        }
+    }
+  `);
+  const built = Bun.spawnSync(["/usr/bin/xcrun", "clang", "-fobjc-arc", "-framework", "Foundation", fixture, "-o", runner]);
+  expect(built.stderr.toString("utf8")).toBe("");
+  expect(built.exitCode).toBe(0);
+  const run = (advertised: string, grant: string, store: string) => {
+    const call = Bun.spawnSync([runner, advertised, grant, store]);
+    expect(call.exitCode).toBe(0);
+    return JSON.parse(call.stdout.toString("utf8"));
+  };
+
+  const readCapability = ["capabilities", "--json"];
+  const strictEnroll = ["enroll", "--json", "--host", "codex", "--binding-ref", "--no-migrate"];
+  expect(run("integration_no_migrate_v2", "accepted", "restored")).toEqual({
+    calls: [readCapability], bound: false, schema: 14, wokePending: false,
+  });
+  for (const grant of ["accepted", "denied"]) {
+    expect(run("integration_no_migrate_v1", grant, "restored")).toEqual({
+      calls: [readCapability, strictEnroll], bound: false, schema: 9, wokePending: false,
+    });
+  }
+  expect(run("integration_no_migrate_v1", "denied", "current")).toEqual({
+    calls: [readCapability, strictEnroll], bound: false, schema: 14, wokePending: false,
+  });
+  expect(run("integration_no_migrate_v1", "accepted", "current")).toEqual({
+    calls: [readCapability, strictEnroll], bound: true, schema: 14, wokePending: true,
+  });
+});
+
+function nativeGuardFixture() {
+  const scratch = temporaryDir();
+  const fixture = path.join(scratch, "guard.m");
+  const runner = path.join(scratch, "guard");
+  const source = path.resolve(import.meta.dir, "../../../native/botob-enrollment/main.m");
+  writeFileSync(fixture, `
+    #define main shippedMain
+    #include ${JSON.stringify(source)}
+    #undef main
+
+    int main(int argc, const char *argv[]) {
+        @autoreleasepool {
+            if (argc != 6) return 1;
+            umask(077);
+            NSString *operation = @(argv[1]), *root = @(argv[2]), *candidate = @(argv[3]);
+            NSString *home = @(argv[4]), *scope = @(argv[5]);
+            __block BOOL passed = NO;
+            if ([operation isEqual:@"pin"]) {
+                passed = managedExecutable(root, candidate, home) != nil;
+            } else if ([operation isEqual:@"publish"]) {
+                long long time = nowMs() - 1000 + candidate.longLongValue;
+                withWriterLock(home, ^{
+                    passed = publishEnrollmentResult(root, @"${sessionId}", scope, home, @"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                        time, @"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+                });
+            } else if ([operation isEqual:@"older-result"]) {
+                withWriterLock(home, ^{
+                    passed = publishEnrollmentResult(root, @"${sessionId}", scope, home, @"ffffffffffffffffffffffffffffffff",
+                        1, @"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+                });
+            } else if ([operation isEqual:@"marker"]) {
+                passed = approvedEnrollment(root, scope, home);
+            } else if ([operation isEqual:@"lock"]) {
+                withWriterLock(home, ^{ passed = YES; });
+            } else if ([operation isEqual:@"handoff"]) {
+                passed = consumeHandoff(root, candidate, @{@"event": @"SessionStart", @"sessionId": @"session",
+                    @"scope": scope, @"executable": @"/fixture/btb", @"occurredMs": @1234567890123LL, @"botobHome": home}) != nil;
+            } else if ([operation isEqual:@"rollout"]) {
+                passed = mainRollout(root, @"${sessionId}", scope, candidate);
+            } else if ([operation isEqual:@"version"]) {
+                passed = releaseVersion(candidate);
+            } else {
+                NSDictionary *pin = @{@"version": @"0.1.0-dev.23", @"buildId": @"strict"};
+                NSDictionary *store = @{@"state": @"present", @"schema": [operation isEqual:@"legacy"] ? @9 : @14};
+                NSDictionary *server = @{@"state": @"active", @"pid": @42, @"schema": @14, @"version": pin[@"version"],
+                    @"build_id": [operation isEqual:@"mixed"] ? @"old" : @"strict"};
+                passed = runtimeReady(@{@"version": @1, @"result": @"runtime", @"store": store, @"server": server,
+                    @"client": @{@"version": pin[@"version"], @"build_id": @"strict", @"supported_schema": @14},
+                    @"compatibility": @{@"client_store": @"compatible", @"server_store": @"compatible"}}, pin);
+            }
+            return passed ? 0 : 2;
+        }
+    }
+  `);
+  const built = Bun.spawnSync(["/usr/bin/xcrun", "clang", "-fobjc-arc", "-framework", "Foundation", fixture, "-o", runner]);
+  expect(built.stderr.toString("utf8")).toBe("");
+  expect(built.exitCode).toBe(0);
+  const root = path.join(scratch, "managed");
+  const arch = process.arch === "arm64" ? "arm64" : "x64";
+  const version = "0.1.0-dev.23";
+  const buildId = "a".repeat(40);
+  const stage = path.join(root, version + "-" + arch);
+  const executable = path.join(stage, "btb");
+  const botobHome = path.join(scratch, "data");
+  const pin = botobHome + ".tmb-active.json";
+  const lock = botobHome + ".tmb-writer.lock";
+  mkdirSync(stage, { recursive: true, mode: 0o700 });
+  const mach = Buffer.alloc(32);
+  mach.writeUInt32LE(0xfeedfacf);
+  mach.writeUInt32LE(arch === "arm64" ? 0x0100000c : 0x01000007, 4);
+  mach.writeUInt32LE(2, 12);
+  const executableSha256 = createHash("sha256").update(mach).digest("hex");
+  writeFileSync(executable, mach, { mode: 0o700 });
+  const metadata = { version, arch, commit: buildId, executableSha256, archiveId: 1, checksumId: 2,
+    archiveDigest: null, checksumDigest: "a".repeat(64) };
+  const metadataFile = path.join(stage, "release.json");
+  writeFileSync(metadataFile, JSON.stringify(metadata), { mode: 0o600 });
+  const active = { format: 1, botobHome, executable, version, buildId, arch, executableSha256 };
+  const run = (operation: string, parent = root, file = executable, scope = scratch, home = botobHome) =>
+    Bun.spawnSync([runner, operation, parent, file, home, scope]).exitCode;
+  return { scratch, root, arch, executable, botobHome, pin, lock, active, run, metadata, metadataFile };
+}
+
+test.skipIf(process.platform !== "darwin")("native verification follows the active build and refuses unsafe pin, lock and runtime states", () => {
+  const { scratch, root, arch, executable, pin, lock, active, run, metadata, metadataFile } = nativeGuardFixture();
+  const setPin = (contents: unknown = active) => writeFileSync(pin, JSON.stringify(contents), { mode: 0o600 });
+  expect(run("pin")).toBe(2);
+  setPin();
+  writeFileSync(path.join(root, "selection-" + arch + ".json"), JSON.stringify({ version: "0.1.0-dev.24" }));
+  expect(run("pin")).toBe(0);
+  for (const changed of [
+    { archiveId: undefined }, { checksumId: false }, { archiveId: 0.5 }, { checksumId: 2 ** 53 },
+    { checksumDigest: undefined }, { archiveDigest: "not-a-digest" },
+  ]) {
+    writeFileSync(metadataFile, JSON.stringify({ ...metadata, ...changed }));
+    expect(run("pin")).toBe(2);
+  }
+  writeFileSync(metadataFile, JSON.stringify(metadata));
+  for (const changed of [
+    { format: true }, { botobHome: scratch }, { buildId: "b".repeat(40) }, { executable: scratch },
+    { version: "0.1.0-dev.24" }, { executableSha256: "b".repeat(64) },
+    { arch: arch === "arm64" ? "x64" : "arm64" }, { extra: true },
+  ]) {
+    setPin({ ...active, ...changed });
+    expect(run("pin")).toBe(2);
+  }
+  setPin();
+  for (const version of ["0.1.0-dev.23", "1.2.3-rc.0+build.00", "2.0.0", "1.0.0-01beta"]) {
+    expect(run("version", root, version)).toBe(0);
+  }
+  for (const version of ["01.2.3", "1.2.3-00", "1.2.3-rc.01", "1", "1.2.3+wrong..part", "1.2.3+" + "a".repeat(115), "1.2.3\n"]) {
+    expect(run("version", root, version)).toBe(2);
+  }
+  chmodSync(pin, 0o644);
+  expect(run("pin")).toBe(2);
+  chmodSync(pin, 0o600);
+  const other = path.join(scratch, "other-pin");
+  linkSync(pin, other);
+  expect(run("pin")).toBe(2);
+  unlinkSync(pin);
+  symlinkSync(other, pin);
+  expect(run("pin")).toBe(2);
+  unlinkSync(pin);
+  setPin();
+  writeFileSync(executable, "changed");
+  expect(run("pin")).toBe(2);
+  expect(run("lock")).toBe(0);
+  expect(existsSync(lock)).toBe(false);
+  mkdirSync(lock, { mode: 0o700 });
+  expect(run("lock")).toBe(2);
+  expect(existsSync(lock)).toBe(true);
+  expect(run("current")).toBe(0);
+  expect(run("mixed")).toBe(2);
+  expect(run("legacy")).toBe(2);
+});
+
+test.skipIf(process.platform !== "darwin")("native enrollment requires a private approval matching the JavaScript key and consumes handoffs once", () => {
+  const { scratch, root, botobHome, run } = nativeGuardFixture();
+  const services = path.join(root, "services");
+  mkdirSync(services, { mode: 0o700 });
+  for (const directory of ["project", "quoted \" backslash \\ tab \t control \u0001 separator \u2028 \u000b \u000e café 🚀"]) {
+    const scope = path.join(scratch, directory);
+    mkdirSync(scope, { mode: 0o700 });
+    const digest = createHash("sha256").update(JSON.stringify([scope, botobHome])).digest("hex");
+    const marker = path.join(services, digest + ".key.enrollment");
+    expect(run("marker", root, "", scope)).toBe(2);
+    writeFileSync(marker, "", { mode: 0o600 });
+    expect(run("marker", root, "", scope)).toBe(0);
+    writeFileSync(marker, "unexpected");
+    expect(run("marker", root, "", scope)).toBe(2);
+    writeFileSync(marker, "");
+    chmodSync(marker, 0o644);
+    expect(run("marker", root, "", scope)).toBe(2);
+  }
+  const results = path.join(root, "results");
+  mkdirSync(results, { mode: 0o700 });
+  const nonce = "a".repeat(32);
+  const handoff = path.join(results, nonce + ".handoff");
+  const expected = { event: "SessionStart", sessionId: "session", scope: scratch, executable: "/fixture/btb",
+    occurredMs: 1234567890123, botobHome, rollout: "/fixture/rollout" };
+  const consume = () => run("handoff", results, nonce);
+  expect(consume()).toBe(2);
+  writeFileSync(handoff, JSON.stringify({ ...expected, scope: "/wrong" }), { mode: 0o600 });
+  expect(consume()).toBe(2);
+  expect(existsSync(handoff)).toBe(false);
+  writeFileSync(handoff, JSON.stringify(expected), { mode: 0o600 });
+  expect(consume()).toBe(0);
+  expect(consume()).toBe(2);
+});
+
+test.skipIf(process.platform !== "darwin")("native rollout proof binds only the exact user-main chat", () => {
+  const { scratch, root, run } = nativeGuardFixture();
+  const sessions = path.join(root, "sessions");
+  mkdirSync(sessions, { mode: 0o700 });
+  const rollout = path.join(sessions, `rollout-fixture-${sessionId}.jsonl`);
+  const unrelatedId = sessionId.replace(/^5/, "6");
+  const base = { id: sessionId, cwd: scratch, thread_source: "user", originator: "codex-tui", source: "cli" };
+  const write = (file: string, payload: Record<string, unknown> = base) =>
+    writeFileSync(file, JSON.stringify({ type: "session_meta", payload }) + "\n", { mode: 0o600 });
+  write(rollout);
+  expect(run("rollout", root, rollout)).toBe(0);
+  write(rollout, { ...base, forked_from_id: unrelatedId });
+  expect(run("rollout", root, rollout)).toBe(0);
+  for (const changed of [
+    { id: unrelatedId }, { thread_id: unrelatedId }, { root_thread_id: unrelatedId }, { parent_thread_id: sessionId },
+    { agent_id: "worker" }, { thread_source: "subagent" }, { cwd: root },
+  ]) {
+    write(rollout, { ...base, ...changed });
+    expect(run("rollout", root, rollout)).toBe(2);
+  }
+  write(rollout);
+  const linked = path.join(sessions, `rollout-symlink-${sessionId}.jsonl`);
+  symlinkSync(rollout, linked);
+  expect(run("rollout", root, linked)).toBe(2);
+  const another = path.join(sessions, `rollout-fixture-${unrelatedId}.jsonl`);
+  write(another);
+  expect(run("rollout", root, another)).toBe(2);
+});
+
+test.skipIf(process.platform !== "darwin")("native publishes scoped results without letting an older attempt replace them", () => {
+  const { run } = nativeGuardFixture();
+  const { address, file } = resultFixture();
+  const results = path.dirname(file);
+  const secondHome = path.join(path.dirname(address.scope), "other-store");
+  expect(run("publish", results, "0", address.scope, address.botobHome)).toBe(0);
+  expect(run("publish", results, "0", address.scope, secondHome)).toBe(0);
+  expect(run("older-result", results, "0", address.scope, address.botobHome)).toBe(2);
+  expect(takeBotobEnrollmentResult(address)).toMatchObject({ botobHome: address.botobHome, nonce: "e".repeat(32), bindingRef: "a".repeat(32) });
+  expect(takeBotobEnrollmentResult(address)).toBeNull();
+  expect(takeBotobEnrollmentResult({ ...address, botobHome: secondHome })).toMatchObject({ botobHome: secondHome });
+});

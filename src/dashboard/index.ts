@@ -5,7 +5,7 @@
 import { Database } from "bun:sqlite";
 import { get } from "node:http";
 import page from "./web/index.html";
-import { type ActivityProbe, type Actor, openProjectStore, projectDbPath, type RecordReadListener, type RemoteIssueWriter, type SessionWakers, type Store, HUMAN, BUSY_TIMEOUT_MS } from "../engine/index.ts";
+import { type ActivityProbe, type Actor, type BotobServiceProvider, openProjectStore, projectDbPath, type RecordReadListener, type RemoteIssueWriter, type SessionWakers, type Store, HUMAN, BUSY_TIMEOUT_MS } from "../engine/index.ts";
 import { DEFAULT_PORT, HOST, MAX_BODY_BYTES, fail, failure, RequestGuard } from "./http/index.ts";
 import { GraphReads } from "./graph/index.ts";
 import { type ConnectionReader, PullRequestRefresher, RecordQueries, type SubscriptionVendors } from "./record/index.ts";
@@ -53,6 +53,7 @@ export function startDashboard(options: {
   activity?: ActivityProbe;
   connections?: ConnectionReader;
   sessionWakers?: SessionWakers;
+  botobService?: BotobServiceProvider;
   onRecordRead?: RecordReadListener;
 }): Dashboard {
   const opened = openProjectStore(options.projectDir, { create: false });
@@ -69,7 +70,7 @@ export function startDashboard(options: {
     guard,
     graph,
     new PullRequestRefresher(store, HUMAN, options.projectDir),
-    { projectDir: options.projectDir, remoteIssues: options.remoteIssues, activity: options.activity, sessionWakers: options.sessionWakers },
+    { projectDir: options.projectDir, remoteIssues: options.remoteIssues, activity: options.activity, sessionWakers: options.sessionWakers, botobService: options.botobService },
     options.onRecordRead,
     options.connections,
   );

@@ -29,8 +29,9 @@ export { isHolderGone, type MessageStep, messageSteps, readersOf } from "./messa
 export { markMessagesTold, MESSAGES_HEADING, type MessagesPlan, NOT_THE_USER, readMessages, takeMessages, wokenBy } from "./message-news.ts";
 export { PENDING_NEWS_HEADING, PENDING_NEWS_MAX, type PendingNewsPlan, readPendingNews, takePendingNews } from "./pending-news.ts";
 export { endWakeFile, type Hearing, hearingOf, openWakeFile, type SessionWaker, type SessionWakers, WAKE_FILE, wakeAllFor, wakeFor, wakeForComments, type WokenFor } from "./wake.ts";
-export { BOTOB_CHECKS_MAX, botobAddress, type BotobClient, type BotobPrompt, type BotobSendOutcome, type BotobStanding, botobTurn, withBotob } from "./botob.ts";
-export { BOTOB_SIGNAL, type BotobSender, hearsThroughBotob, sendsThroughBotob, sendThroughBotob } from "./botob-route.ts";
+export { isOpenMainPlanner, type BotobStanding, withBotob } from "./botob.ts";
+export { botobWakeEvidence, dispatchBotobWakes, reconcileBotobWakes, withBotobDispatch, type BotobDispatchContext, type BotobServiceProvider, type BotobWakeEvidence } from "./botob-dispatch.ts";
+export { type BotobEnqueueResult, type BotobReceiptResult, type BotobService, type BotobServiceDelivery, type BotobServiceTarget, type BotobServiceUnavailable } from "./botob-service.ts";
 export { plannerTurnOn, reviewsHere, wokenTurnOn } from "./turn-context.ts";
 export { type AskedGroup, isModelQuestion, type MayAsk, mayAsk, pickedGroups, SETUP_LIMITS, type SetupGroup, type SetupGroupName, setupGroups } from "./onboard-setup.ts";
 export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQuestionOf } from "./onboard-question-ids.ts";
