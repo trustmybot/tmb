@@ -95,6 +95,17 @@ flowchart LR
 | Codex | `session_index.jsonl` in its home folder gives each chat's title by its session id, in a format of Codex's own that may change. A chat has no title until Codex has made one, so its address may be `codex-2` though its shown name follows the title | **Unconfirmed** |
 | Antigravity | Its hooks give no name, so tmb names the session | **Unconfirmed** |
 
+### A run belongs to the conversation
+
+**A worker or a reviewer started in one session of a conversation is still the planner's after the conversation goes on under another.** Two sessions are the same planner's when they are one session or belong to one conversation. A session with no conversation, such as a worker's own, matches only itself.
+
+- **What it decides.** An event under any session of the conversation can bind the agent to its run, end the run with its tokens and resume it, and a new start is not refused because of a run of the same conversation. The host's id for the agent still says which run it is. The run keeps the session it was started from.
+- **When its planner is gone.** Only when no session of the conversation is open. Until then the run is [judged](TRAJECTORY.md#10-stuck-work-is-listed-never-ended) by when its agent last did something under any of the sessions, and counts as activity of the current one.
+- **Example.** A planner starts a worker, and the user edits an earlier message. The host goes on under a new session, and the worker's stop comes under it. The stop ends the worker's run and writes its tokens there.
+- **Edge case 1.** A stop, a start or a call comes under a session of another conversation. It changes no run of this one.
+- **Edge case 2.** An event comes under the new session before tmb has joined it to the conversation. It is still another conversation's then, so it changes no run.
+- **Edge case 3.** The new session's first prompt claims a run of its own. It leaves the conversation, and the conversation's other runs stay the planner's.
+
 ## 4. Every open session a change concerns hears of it
 
 **bro2bro picks the sessions by fixed rules over the record, and combines what the rules pick. No model guesses, and the record keeps which rule chose each delivery.** The rules hold for a change on the remote, a mention of the project's account and a change on the dashboard. They need no label and no setting.

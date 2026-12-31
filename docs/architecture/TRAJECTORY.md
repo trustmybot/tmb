@@ -1340,7 +1340,7 @@ flowchart TD
     D --> G[Abandon the task with a reason]
 ```
 
-- **What is listed.** At a session start, and by the health check: runs past their role's threshold, check runs with a start and no end, and code tasks in progress with no run. A check run is left out once its task is done or abandoned, or a check run of the task that started later has ended. A docs task has no run, because the planner writes it, so it is not listed. The planner is told in one line, and the health check lists them in full ([1_INSTALL.md](../flows/1_INSTALL.md)). The health check also lists each session with a start and no end, by its host's session id, role and host, unless its host shows it active in the last 30 minutes. At a session start, the line of a task in progress names the session its run is in.
+- **What is listed.** At a session start, and by the health check: runs past their role's threshold, check runs with a start and no end, and code tasks in progress with no run. A check run is left out once its task is done or abandoned, or a check run of the task that started later has ended. A docs task has no run, because the planner writes it, so it is not listed. The planner is told in one line, and the health check lists them in full ([1_INSTALL.md](../flows/1_INSTALL.md)). The health check also lists each session with a start and no end, by its host's session id, role and host, unless its host shows it active in the last 30 minutes. At a session start, the line of a task in progress names the current session of the conversation it was started in.
 - **One rule for "never ended".** A run with a start and no end. The planner's list of stale runs holds every one of them.
 - **One rule for "may have stalled".** A run with no end that has run longer than its role's threshold. The threshold is the 75th percentile (p75) of how long the role's finished runs of the last 30 days took, read from the project's own record. Runs that ended stopped are left out, because many are closed days later. A run reopened after a stop counts from its reopening. A run under its threshold is running normally, and nothing names it as stuck.
 - **Each such run gets a judgment,** from when its host last saw its subagent do something ([ADAPTERS.md](ADAPTERS.md#when-an-agent-last-did-something)):
@@ -1348,7 +1348,7 @@ flowchart TD
   | Judgment | When |
   |---|---|
   | `slow` | Active less than 30 minutes ago: alive, past its usual time |
-  | `quiet` | Nothing for 30 minutes or more, or its host session ended in the record |
+  | `quiet` | Nothing for 30 minutes or more, or its host session ended in the record and no other session of [its conversation](COMMUNICATION.md#a-run-belongs-to-the-conversation) is open |
   | `unknown` | The host cannot tell |
 
   The list of stale runs gives each one's judgment, how long it has run, its threshold and its last activity. The health check says the same in one line per run. The planner's session start names the quiet and unknown ones in its open work, at most five and then a count; a slow run is alive, so there is nothing to decide.
@@ -2155,7 +2155,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `id` | TEXT | PK |  |  |
 | `task_id` | TEXT | nullable | FK → `tasks.id` |  |
 | `feature_id` | TEXT | nullable | FK → `features.id`, for a branch review |  |
-| `session_id` | TEXT | nullable | FK → `sessions.id`. The session that started the run. NULL on a run older than the session record, or started where the host gave no session id |  |
+| `session_id` | TEXT | nullable | FK → `sessions.id`. The session that started the run, which stays when [its conversation](COMMUNICATION.md#a-run-belongs-to-the-conversation) goes on under another one. NULL on a run older than the session record, or started where the host gave no session id |  |
 | `resumed_from` | TEXT | nullable | FK → `runs.id`, checked when its transaction ends. The latest earlier run of its role on its task, or feature branch, when that one stopped; for a run that continues a conversation with [an answer](#questions), the run that asked. NULL on a run from before version 25 |  |
 | `role` | TEXT | NOT NULL | `worker` or `reviewer`, or a role the project created that is not deleted, checked by the engine; rows of earlier versions may hold `curator`; the planner's turns are no run ([§5](#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent)). A created role's agent opens its run at its start, never gated, naming the task in progress of its start prompt's `task_id=` line, if any. Its stop whose prompt names a task in the record, in any state, ends its host's one open run of it on that task, or, with none there, its one open run naming no task; a stop naming no task, and a failed start, end the one run of it its host has open. With several candidates none is ended |  |
 | `host` | TEXT | nullable | The host that ran the agent, the event's host when the run opens. It can differ from the host of the session that started it. NULL on a run from before version 25 |  |
@@ -2316,7 +2316,7 @@ Named `guard_decisions` before version 32, its indexes too; an older event names
 | `decision` | TEXT | NOT NULL | `pending`, `allow` or `deny`. `asked` before version 33, and an older event's `asked` reads as `pending` |  |
 | `reason` | TEXT | nullable | NULL while `pending` |  |
 | `session_id` | TEXT | nullable | FK → `sessions.id`. The session the event came from. NULL on a decision from before version 24 |  |
-| `run_id` | TEXT | nullable | FK → `runs.id`. The run the event started or was about, set with the answer; for a push, the one open run of the pusher's role that its session started. NULL when that is not known, and before version 24 |  |
+| `run_id` | TEXT | nullable | FK → `runs.id`. The run the event started or was about, set with the answer; for a push, the one open run of the pusher's role that a session of [its conversation](COMMUNICATION.md#a-run-belongs-to-the-conversation) started. NULL when that is not known, and before version 24 |  |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
 | `updated_at` | TEXT | NOT NULL | When it was answered; its `created_at` while `pending` |  |
@@ -2786,4 +2786,4 @@ flowchart TD
     V -->|"newer"| X["Refuse, name the tmb that wrote it"]
 ```
 
-A late subagent stop can fill a missing run cost using its host binding and matching session, or an unambiguous target when no binding exists. The run keeps its end time and outcome. Repeated stops do not add cumulative totals; a resumed run records the later cumulative reading when it stops again.
+A late subagent stop can fill a missing run cost using its host binding and a session of the same [conversation](COMMUNICATION.md#a-run-belongs-to-the-conversation), or an unambiguous target when no binding exists. The run keeps its end time and outcome. Repeated stops do not add cumulative totals; a resumed run records the later cumulative reading when it stops again.
