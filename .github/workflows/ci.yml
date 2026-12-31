@@ -3,10 +3,11 @@ name: ci
 # A pull request and a push to dev run the static checks and tests/lint. The unit tests of the modules
 # a change touches run on the developer's machine, and once here: in the merge queue, on the group's
 # combined result, against the commit the group is built on. Each folder of src/engine is a module there.
+# The queue also runs all of tests/integration/cli, whatever the group changes.
 # A required check that does not run on
 # merge_group never reports, and the queue stalls (trustmybot/tmb#1241). The affected integration,
-# workflow and unit tests run in after-merge.yml, which nothing waits for. The after-merge unit pick
-# includes tests that may have run in the queue. `chain` and
+# workflow and unit tests run in after-merge.yml, which nothing waits for. Its picks include tests
+# that may have run in the queue. `chain` and
 # `update-scenario` run on version tags (rc and stable), where release.yml runs the whole `bun test` on
 # macOS and Linux, so CI never slows a lane down (trustmybot/tmb#164). Needs no secret.
 
@@ -44,6 +45,10 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: bun run test:changed "$BASE_SHA"
+      # A step of this job, since `test` is the one check dev requires. The retry keeps one flaky test
+      # from holding up a merge.
+      - if: github.event_name == 'merge_group'
+        run: bun test --parallel=4 --timeout 60000 --retry=1 ./tests/integration/cli
       - if: github.event_name != 'merge_group'
         run: bun test ./tests/lint
 

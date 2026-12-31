@@ -9,6 +9,7 @@ import { type Actor, openProjectStore } from "../../../src/engine/index.ts";
 import { parseRunFilters, parseRunSort, RecordQueries } from "../../../src/dashboard/record/index.ts";
 import type { Row } from "../../../src/dashboard/web/api/index.ts";
 import { gitRepo } from "../../lib/project.ts";
+import { giveAmount } from "../../lib/priced-usage.ts";
 import { continueCleared, openRecord } from "../../lib/record.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
@@ -265,6 +266,65 @@ test("a run counts for the conversation its session is of or was started by, and
     const row = queries.conversationMeasures(10).find(({ id }) => id === conversation)!;
     expect(row.started_at).toBe(store.getSession(before)!.startedAt);
     expect(row.sessions.map(({ id, ended_at }) => [id, ended_at === null])).toEqual([[after, true], [before, false]]);
+  } finally {
+    db.close();
+    record.close();
+  }
+});
+
+test("a conversation's amount and each session's cover what its tokens count: the sessions' own usage and the runs' over every run, the kept runs' alone under a filter", () => {
+  const record = openRecord();
+  const db = new Database(record.path);
+  try {
+    const { store } = record;
+    const spent = [{ model: "opus", inputTokens: 0, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0 }];
+    const priced = (table: "sessions" | "runs", id: string, low: number | null, { billing = "api", isPartial = false } = {}) => {
+      db.query(`UPDATE ${table} SET billing = ? WHERE id = ?`).run(billing, id);
+      if (low !== null) giveAmount(db, { of: table === "runs" ? "run" : "session", id }, { lines: [{ model: "opus", day: "2026-01-01", currency: "USD", low, high: low, prices: [] }], missing: isPartial ? [{ model: "opus", day: "2026-01-02", why: "no_price" }] : [] });
+    };
+    const open = (hostSessionId: string) => store.openSession({ host: "codex", hostSessionId, role: "planner" });
+    const ran = (session: string, role: string) => {
+      const actor: Actor = { kind: "agent", role, host: "codex", session };
+      const id = store.appendRun(actor, { role, startedAt: "2026-01-01T12:00:00.000Z" });
+      store.endRun(actor, id, { endedAt: "2026-01-01T12:01:00.000Z", outcome: "finished", cost: spent });
+      return id;
+    };
+    const before = open("before");
+    store.sessions.endSession("codex", "before", spent, true);
+    const after = open("after");
+    continueCleared(store, after);
+    priced("sessions", before, 100, { billing: "subscription" });
+    priced("runs", ran(before, "worker"), 1, { isPartial: true });
+    priced("runs", ran(before, "reviewer"), 2);
+    priced("runs", ran(after, "worker"), 4, { billing: "subscription" });
+    priced("runs", ran(after, "reviewer"), null);
+
+    const read = (query: string) => {
+      const [row, ...more] = new RecordQueries(db).conversationMeasures(10, undefined, parseRunFilters(new URLSearchParams(query)));
+      expect(more).toEqual([]);
+      const summed = row!.sessions.reduce((sum, { amount }) => sum + (amount.totals[0]?.low ?? 0), 0);
+      expect(row!.amount.totals).toEqual([{ currency: "USD", low: summed, high: summed }]);
+      return { summed, row: row!.amount, sessions: Object.fromEntries(row!.sessions.map(({ host_session_id, amount }) => [host_session_id, amount])) };
+    };
+    const usd = (amount: number) => [{ currency: "USD", low: amount, high: amount }];
+    const noConversation = { conversations: 0, pricedConversations: 0, estimatedConversations: 0 };
+    const oneEstimated = { conversations: 1, pricedConversations: 1, estimatedConversations: 1 };
+    expect(read("")).toEqual({
+      summed: 107,
+      row: { totals: usd(107), partial: true, runs: 4, priced: 3, estimates: 1, ...oneEstimated },
+      sessions: {
+        before: { totals: usd(103), partial: true, runs: 2, priced: 2, estimates: 0, ...oneEstimated },
+        after: { totals: usd(4), partial: false, runs: 2, priced: 1, estimates: 1, ...noConversation },
+      },
+    });
+    expect(read("role=reviewer")).toEqual({
+      summed: 2,
+      row: { totals: usd(2), partial: false, runs: 2, priced: 1, estimates: 0, ...noConversation },
+      sessions: {
+        before: { totals: usd(2), partial: false, runs: 1, priced: 1, estimates: 0, ...noConversation },
+        after: { totals: [], partial: false, runs: 1, priced: 0, estimates: 0, ...noConversation },
+      },
+    });
   } finally {
     db.close();
     record.close();

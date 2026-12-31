@@ -1,5 +1,5 @@
-// Which sessions have tmb work. The one place that says it: the step to schema version 80 keeps the usage of these sessions only, and so
-// does what records usage after it. It imports nothing, as that step runs it on a record of version 79: a change here that such a
+// Which sessions have tmb work. The one place that says it: the step to schema version 81 keeps the usage of these sessions only, and so
+// does what records usage after it. It imports nothing, as that step runs it on a record of version 80: a change here that such a
 // record cannot run, or that would keep other sessions, first copies this text into the step.
 
 /** The record kinds a session's own write to is work: not its sessions, gate decisions, settings or what tmb writes about a check. */

@@ -1,7 +1,9 @@
 import { CalendarIcon, CommentDiscussionIcon, IterationsIcon, PersonIcon, PlayIcon, SearchIcon, ServerIcon, ShieldCheckIcon, StackIcon, StopIcon, VerifiedIcon, XIcon } from '@primer/octicons-react';
+import { CircleDollarSign } from 'lucide-react';
 import { type ReactNode, useMemo, useState } from 'react';
 import { type ConversationMeasures, type GateDecisionPage, type InsightFilterOptions, type Intent, type PinChange, type Row, type RunKind, type RunListPage, type RunTotals, type SessionMeasures, useApiPages } from '../../api/index.ts';
 import {
+  amountColumn,
   authorCell,
   authorName,
   badge,
@@ -9,6 +11,8 @@ import {
   capitalized,
   type Changing,
   type Column,
+  type ColumnOf,
+  CONVERSATION_MEANING,
   CopyLine,
   DataTable,
   durationText,
@@ -27,12 +31,14 @@ import {
   MODEL_FIELDS,
   type ModelOptionsRead,
   modelTokensCell,
+  modelTokenTotal,
   paramValues,
   type PinnedRows,
   type PinnedShape,
   queryHref,
   readChoice,
   repoRead,
+  RowFigure,
   SessionName,
   sessionText,
   Sha,
@@ -41,6 +47,8 @@ import {
   type TabField,
   tabCounts,
   type TableSort,
+  TaskAmountNote,
+  TaskAmountOrNone,
   textValues,
   time,
   timeRangeField,
@@ -75,7 +83,7 @@ export function gateEventWords(event: string): string {
 /** The server sorts the decisions over every page, so the table keeps the order they come in. */
 const AS_READ = { compare: () => 0 };
 
-export const GATE_DECISION_COLUMNS: Column[] = [
+export const GATE_DECISION_COLUMNS: ColumnOf<Row>[] = [
   { key: 'created_at', header: 'At', cell: time('created_at'), ...AS_READ },
   { key: 'author', header: 'Agent', cell: authorCell, hideBelow: 'sm', ...AS_READ },
   { key: 'event', header: 'Event', truncate: true, cell: (r) => gateEventWords(String(r['event'])), ...AS_READ },
@@ -85,23 +93,40 @@ export const GATE_DECISION_COLUMNS: Column[] = [
 
 const count = (key: string) => (r: Row) => (typeof r[key] === 'number' ? r[key].toLocaleString() : '—');
 
-const FIGURE_COLUMNS: readonly Column[] = [
+type Figures = Pick<SessionMeasures, 'runs' | 'unmeasured' | 'tokens' | 'amount'>;
+export type DayMeasures = Figures & { day: string; duration_ms: number };
+
+const figureColumns = (unmeasuredHiddenBelow: Column['hideBelow']): readonly ColumnOf<Figures>[] => [
   { key: 'runs', header: 'Runs', align: 'end', cell: count('runs') },
-  { key: 'unmeasured', header: 'Unmeasured', align: 'end', cell: count('unmeasured'), hideBelow: 'sm' },
-  { key: 'tokens', header: 'Tokens', align: 'end', cell: modelTokensCell('tokens') },
+  { key: 'unmeasured', header: 'Unmeasured', align: 'end', cell: count('unmeasured'), hideBelow: unmeasuredHiddenBelow },
+  { key: 'tokens', header: 'Tokens', align: 'end', sortValue: modelTokenTotal('tokens'), emptyLast: true, cell: modelTokensCell('tokens') },
 ];
+
+const AMOUNT_COLUMN: ReturnType<typeof amountColumn> = amountColumn({
+  title: "What the same tokens as under Tokens cost at the vendors' list prices, per currency",
+  cell: (r) => (
+    // A long table keeps the widths of its first rows, so without a width of its own the column could cut the start of a later amount or its note off.
+    <span className="flex min-w-40 flex-col items-end">
+      <RowFigure of={AMOUNT_COLUMN} icon={CircleDollarSign}>
+        <TaskAmountOrNone amount={(r as unknown as SessionMeasures).amount} bare />
+      </RowFigure>
+      <TaskAmountNote amount={(r as unknown as SessionMeasures).amount} />
+    </span>
+  ),
+});
 
 const conversationIn = (r: Row) => r as unknown as ConversationMeasures;
 
-export const CONVERSATION_MEASURE_COLUMNS: Column[] = [
-  { key: 'conversation', header: 'Conversation', sortValue: (r) => sessionText(conversationIn(r)), cell: (r) => <SessionName session={conversationIn(r)} /> },
-  { key: 'started_at', header: 'Started', title: 'When its first session started', cell: time('started_at'), hideBelow: 'desktop' },
+export const CONVERSATION_MEASURE_COLUMNS: ColumnOf<ConversationMeasures>[] = [
+  { key: 'conversation', header: 'Conversation', title: CONVERSATION_MEANING, sortValue: (r) => sessionText(conversationIn(r)), cell: (r) => <SessionName session={conversationIn(r)} /> },
+  { key: 'started_at', header: 'Started', title: 'When its first session started', cell: time('started_at'), hideBelow: '2xl' },
   { key: 'last_event_at', header: 'Last event', title: 'The newest event of any of its sessions', cell: time('last_event_at') },
   { key: 'sessions', header: 'Sessions', align: 'end', title: 'How many sessions its app kept of it', sortValue: (r) => conversationIn(r).sessions.length, cell: (r) => conversationIn(r).sessions.length.toLocaleString() },
-  ...FIGURE_COLUMNS,
+  ...figureColumns('desktop'),
+  AMOUNT_COLUMN,
 ];
 
-const SESSION_MEASURE_COLUMNS: Column[] = [
+const SESSION_MEASURE_COLUMNS: ColumnOf<SessionMeasures>[] = [
   {
     key: 'host_session_id',
     header: 'Session',
@@ -117,21 +142,20 @@ const SESSION_MEASURE_COLUMNS: Column[] = [
   },
   { key: 'started_at', header: 'Started', cell: time('started_at') },
   { key: 'ended_at', header: 'Ended', cell: (r) => (r['ended_at'] === null ? 'open' : time('ended_at')(r)) },
-  ...FIGURE_COLUMNS,
+  ...figureColumns('sm'),
+  AMOUNT_COLUMN,
 ];
-
-const sessionRows = (sessions: readonly SessionMeasures[]) => sessions as unknown as Row[];
 
 /** The sessions of a conversation, under its row. */
 const CONVERSATION_SESSIONS = {
   idOf: (r: Row) => conversationIn(r).id,
   label: (r: Row) => `Sessions of ${sessionText(conversationIn(r))}`,
-  render: (r: Row) => <DataTable filter={false} compact rows={sessionRows(conversationIn(r).sessions)} columns={SESSION_MEASURE_COLUMNS} />,
+  render: (r: Row) => <DataTable filter={false} compact rows={conversationIn(r).sessions} columns={SESSION_MEASURE_COLUMNS} />,
 };
 
-export const DAY_MEASURE_COLUMNS: Column[] = [
+export const DAY_MEASURE_COLUMNS: ColumnOf<DayMeasures>[] = [
   { key: 'day', header: 'Day' },
-  ...FIGURE_COLUMNS,
+  ...figureColumns('sm'),
   { key: 'duration_ms', header: 'Duration', align: 'end', cell: (r) => durationText(Number(r['duration_ms'] ?? 0)), hideBelow: 'sm' },
 ];
 
@@ -324,7 +348,7 @@ export function RunList({ pages, onMore, loadingMore = false, isStale = false, p
 }
 
 /** The runs per day, saying above the table when its limit cuts it. */
-export function DayList({ rows, total = rows.length, empty }: { rows: Row[]; total?: number; empty?: ReactNode }) {
+export function DayList({ rows, total = rows.length, empty }: { rows: DayMeasures[]; total?: number; empty?: ReactNode }) {
   return (
     <>
       <CutNote total={total} limit={MEASURE_LIMIT} noun="days" />
@@ -424,7 +448,7 @@ function FiltersInForce({ list }: { list: ListQuery }) {
 
 const useRunTotals = (asked: Array<[string, string]>) => useRepoRead<RunTotals>(withParams('run-totals', asked), { keepPrevious: true }).data;
 
-const noneMatch = (list: ListQuery, rows: Row[], noun: string) => (rows.length === 0 && list.active ? <FilteredEmpty list={list} noun={noun} /> : undefined);
+const noneMatch = (list: ListQuery, rows: readonly unknown[], noun: string) => (rows.length === 0 && list.active ? <FilteredEmpty list={list} noun={noun} /> : undefined);
 
 /** Says how many of the runs no row of Conversations counts, so that the rows and this line add up to every run; nothing without any. */
 function InNoConversation({ runs }: { runs: number }) {
@@ -441,7 +465,7 @@ const LAST_USED_FIRST: TableSort = { key: 'last_event_at', desc: true };
 function ConversationsTab() {
   const [sort, setSort] = useState(LAST_USED_FIRST);
   const { asked, narrowed } = useAskedRuns();
-  const conversations = useRepoRead<Row[]>(withParams(`run-measures/conversations?limit=${MEASURE_LIMIT}`, asked), { keepPrevious: true });
+  const conversations = useRepoRead<ConversationMeasures[]>(withParams(`run-measures/conversations?limit=${MEASURE_LIMIT}`, asked), { keepPrevious: true });
   const totals = useRunTotals(asked);
   return (
     <>
@@ -455,7 +479,7 @@ function ConversationsTab() {
 
 function DaysTab() {
   const { asked, narrowed } = useAskedRuns();
-  const days = useRepoRead<Row[]>(withParams(`run-measures/days?limit=${MEASURE_LIMIT}`, asked), { keepPrevious: true });
+  const days = useRepoRead<DayMeasures[]>(withParams(`run-measures/days?limit=${MEASURE_LIMIT}`, asked), { keepPrevious: true });
   const totals = useRunTotals(asked);
   return (
     <>

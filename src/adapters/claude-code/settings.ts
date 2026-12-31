@@ -20,7 +20,7 @@ import {
   hooksOf,
   writeJsonObject,
 } from "../common/index.ts";
-import { WAKE_FILE } from "../../engine/index.ts";
+import { type OperationName, WAKE_FILE } from "../../engine/index.ts";
 import { ENABLED_SERVERS_KEY, FILES, SERVER_KEY } from "./host.ts";
 
 /** A tmb tool as Claude Code names it. */
@@ -38,11 +38,14 @@ export const TASK_NAMING_TOOLS = TASK_NAMING_TOOL_NAMES.map(toolName);
  */
 export const RUN_TOOLS = RUN_TOOL_NAMES.map(toolName);
 
+/** tmb's session_message as Claude Code names it, which its hook denies to a subagent: the call itself does not say who made it. */
+export const SESSION_MESSAGE_TOOL = toolName("session_message" satisfies OperationName);
+
 /**
- * The tools whose calls raise a tmb event: subagent starts, a worker naming its task, and a subagent's
- * call that needs its run open, or tool_call, which may run one of these. tmb reads no shell command.
+ * The tools whose calls the hook reads: subagent starts, a worker naming its task, a subagent's call
+ * that needs its run open, session_message, or tool_call, which may run one of these. tmb reads no shell command.
  */
-export const GUARDED_TOOLS = ["Agent", "Task", ...TASK_NAMING_TOOLS, ...RUN_TOOLS, TOOL_CALL_TOOL] as const;
+export const GUARDED_TOOLS = ["Agent", "Task", ...TASK_NAMING_TOOLS, ...RUN_TOOLS, SESSION_MESSAGE_TOOL, TOOL_CALL_TOOL] as const;
 
 /**
  * The seconds tmb's SessionEnd hook may take. Without a timeout in the settings, Claude Code cancels all

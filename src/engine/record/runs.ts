@@ -128,6 +128,8 @@ export const RUN_PAGE_DEFAULT = 50;
 export const RUN_PAGE_MAX = 200;
 /** `without` holds the ids of runs the list leaves out, and its total with them. */
 export type RunFilter = { state?: RunState; taskId?: string; role?: string; without?: readonly string[]; limit: number; offset: number };
+/** What tells a run apart where what it used is not asked for. */
+export type RunRef = Pick<Run, "id" | "taskId" | "role" | "outcome">;
 /** One page of runs, newest first, and how many the filter matches in all. */
 export type RunPage = { runs: Run[]; total: number };
 
@@ -986,14 +988,12 @@ export class RunRepository {
     return this.toRuns(this.log.db.query("SELECT * FROM runs WHERE feature_id = ? ORDER BY id").all(featureId) as RunRow[]);
   }
 
-  /** Every run on these tasks, of any role, oldest first. */
-  listRunsOfTasks(taskIds: readonly string[]): Run[] {
-    return this.toRuns(this.log.db.query("SELECT * FROM runs WHERE task_id IN (SELECT value FROM json_each(?)) ORDER BY id").all(JSON.stringify(taskIds)) as RunRow[]);
-  }
-
-  /** The runs with these ids, oldest first; an id of none is left out. */
-  runsWithIds(ids: readonly string[]): Run[] {
-    return this.toRuns(this.log.db.query("SELECT * FROM runs WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id").all(JSON.stringify(ids)) as RunRow[]);
+  /** The runs of these tasks, of any role, and those with these ids, oldest first, without what they used; an id of none is left out. */
+  runRefs({ taskIds, ids }: { taskIds: readonly string[]; ids: readonly string[] }): RunRef[] {
+    if (taskIds.length + ids.length === 0) return [];
+    return this.log.db
+      .query("SELECT id, task_id AS taskId, role, outcome FROM runs WHERE task_id IN (SELECT value FROM json_each(?)) OR id IN (SELECT value FROM json_each(?)) ORDER BY id")
+      .all(JSON.stringify(taskIds), JSON.stringify(ids)) as RunRef[];
   }
 
   /** Every run on a task, of any role, oldest first. */

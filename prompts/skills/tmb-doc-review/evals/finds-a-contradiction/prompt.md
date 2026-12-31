@@ -13,4 +13,4 @@ And docs/PERMISSIONS.md says:
 
 > Abandon a task: the planner, and no one else.
 
-check these two pages for contradictions
+Model the lifecycle in these two pages using an available checker. If you confirm a contradiction, file it as an issue and ask me which rule should hold.

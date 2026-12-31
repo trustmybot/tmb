@@ -358,6 +358,7 @@ The cheapest answer comes first, as most failures have no kept result:
 - **Linked to no single work.** A pull request with no feature branch or task of its own that holds commits of tasks gives each of [those tasks](#a-pull-request-is-linked-to-its-work-by-evidence), with `passedAt` null.
 - **Not tied to local work.** A pull request with no feature branch or task, and no task's commit, gives `linked: false`, no task and no review. The syncer records its failures all the same.
 - **Whose it is.** `ours` is a fact apart from `linked`: true when the pull request is linked to a feature branch or a task, by [evidence](#a-pull-request-is-linked-to-its-work-by-evidence) too and whoever opened it, or its author is a login of the [`account`](CONFIG.md#account) in force for the pull request's repo, in any case of letters. With no link, it is false when the author is another account, and null when no account is set or the record names no author.
+- **Read once for a page.** What several failures of one read share, such as the failures of one check name, the reviews by commit and a task's runs, is read once for that read and dropped with it. A longer list then adds few statements, and a later read sees every change. No index serves this read.
 
 - **Example.** Tasks A and B are merged into the branch and the checks pass. Task C is merged and `test` fails. The failure may come from C, not from A or B.
 - **Example 2.** You open a pull request by hand, from a branch and at a commit the record does not know, and `test` fails. It is `ours`, and it is not `linked`.
@@ -1318,7 +1319,7 @@ stateDiagram-v2
 - **A tool call names its session too.** tmb's tool server reads the host's session id from the server's environment or from each tool call's metadata ([ADAPTERS.md](ADAPTERS.md#the-tool-server-learns-its-session-the-hosts-way)). A call that comes before any session start was seen opens the row with the host's role. A host that gives no id has nothing stamped.
 - **Edge case.** After a Claude Code `/clear`, the tool server started before it keeps the id it was started with. That id stands for the current session of its conversation, so its calls and the hooks name one row. When two sessions are cleared in the same minute, neither new row joins an old one's conversation, and each server's calls name the earlier row.
 - **A session with a start and no end is a finding,** like a run, unless its host shows it active ([what is listed](#10-stuck-work-is-listed-never-ended)): `tmb doctor` names it by its host session id, role, host and start (trustmybot/tmb#63).
-- **A session's own tokens** are read from the main agent's transcript at prompt submission and reconciled at session end; on Antigravity, which has neither hook, at each end of the main agent's turn. Claude Code keeps its runs' tokens in separate transcripts, and only the requests the session itself made count, not those [copied from another session](ADAPTERS.md#where-a-runs-model-effort-and-usage-come-from). The [requests](#model_requests) a reading gives are recorded, and no event is written for them. The session's cost leaves out its runs, so no token is counted twice. A repeated reading adds nothing. A reading that gives totals and no requests takes the place of a model's held total unless one of its counts is lower. The dashboard charts main session tokens separately from run tokens by role and model. It puts a session's tokens and amount on the day or hour each request began, in the reader's time zone; a [carried total](#usage-held-as-totals) stands on the days of its parts, and an unsplit one on the day of its first use, or the session's start when it names none. So a session that began before a period shows in it what it used there. Repo and effort filters exclude sessions, which name neither. Run statistics count runs only. Usage can lag by a turn; a host without a readable transcript or end hook keeps the last usage recorded, if any. Events contain no transcript paths, prompts or message content.
+- **A session's own tokens** are read from the main agent's transcript at prompt submission and reconciled at session end; on Antigravity, which has neither hook, at each end of the main agent's turn. Claude Code keeps its runs' tokens in separate transcripts, and only the requests the session itself made count, not those [copied from another session](ADAPTERS.md#where-a-runs-model-effort-and-usage-come-from). The [requests](#model_requests) a reading gives are recorded, and no event is written for them. The session's cost leaves out its runs, so no token is counted twice. A repeated reading adds nothing. A reading that gives totals and no requests takes the place of a model's held total unless one of its counts is lower. The dashboard charts main session tokens separately from run tokens by role and model. It puts a session's tokens and amount on the day or hour each request began, in the reader's time zone; a [carried total](#usage-held-as-totals) stands on the days of its parts, and an unsplit one on the day of its first use, or the session's start when it names none. Usage from before the record's first day is on the session's start too. The chart over time counts the sessions with an unsplit total whose last use is past the day, hour or week it stands on. Each day or hour has the amount of its own tokens; tokens with no price are a gap there, and a figure is partly priced only when it also holds a priced amount. So a session that began before a period shows in it what it used there. Repo and effort filters exclude sessions, which name neither. Run statistics count runs only. Usage can lag by a turn; a host without a readable transcript or end hook keeps the last usage recorded, if any. Events contain no transcript paths, prompts or message content.
 - **tmb starts no session and assigns no work between sessions.** [ROLES.md](ROLES.md#parallel-sessions) covers parallel sessions.
 
 ## 9. Nothing is skipped silently
@@ -1408,7 +1409,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 80` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 81` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -1417,7 +1418,7 @@ The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of t
 - **Events** — `events`, append-only. Every write to the record is one event; nothing else is the source of truth.
 - **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `conversations`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `failed_check_pull_requests`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `messages`, `questions`, `pending_posts`, `remote_edits`, `local_runs`.
 - **Search** — `search`, one full-text index.
-- **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, `message_routes`, the first directed BoToB routes, `botob_bindings` and `botob_wake_routes`, verified enrollment and per-recipient BoToB service wakes, `prices` and `exchange_rates`, copied from the public price file and append-only, `models` and `model_builds`, the models that ran and the exact builds of the local ones, and `model_requests`, `usage_groups` and `request_sources`, [the requests models answered](#model_requests). A rebuild leaves them alone.
+- **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, `message_routes`, the first directed BoToB routes, `botob_bindings`, `botob_wake_routes` and `botob_comment_routes`, verified enrollment and per-recipient BoToB service wakes for messages and for comments, `prices` and `exchange_rates`, copied from the public price file and append-only, `models` and `model_builds`, the models that ran and the exact builds of the local ones, and `model_requests`, `usage_groups` and `request_sources`, [the requests models answered](#model_requests). A rebuild leaves them alone.
 
 ```mermaid
 flowchart LR
@@ -1523,6 +1524,8 @@ erDiagram
     sessions ||--o| botob_bindings : "enrolled as"
     messages ||--o{ botob_wake_routes : "woken for by"
     sessions ||--o{ botob_wake_routes : "woken by"
+    events ||--o{ botob_comment_routes : "woken for by"
+    sessions ||--o{ botob_comment_routes : "woken by"
     sessions |o--o{ runs : "started"
     sessions |o--o{ tasks : "started"
     sessions |o--o{ gate_decisions : "asked in"
@@ -2148,7 +2151,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
 - **Example.** One session plans and a second session reviews. That is two rows with two roles, in one record.
-- **Example.** In a workspace with a repo `shop`, a planner launched at the workspace folder has `launch_folder` `.`, and one launched in the repo has `shop`, or `shop/src` from a folder of it. The dashboard's Live page shows it on the session's card, as "Whole workspace" or "Folder shop/src"; in a project of one repo it says nothing for `.`.
+- **Example.** In a workspace with a repo `shop`, a planner launched at the workspace folder has `launch_folder` `.`, and one launched in the repo has `shop`, or `shop/src` from a folder of it. The dashboard's Live page shows the folder of a conversation's current session on the conversation's card, as "Whole workspace" or "Folder shop/src"; in a project of one repo it says nothing for `.`. A worker or reviewer with its own session has a card of its own.
 - **Edge case.** `launch_folder` is NULL on a session from before version 63, when the host gave no folder, or one that is not absolute, no longer exists or lies outside the project root, such as a linked worktree elsewhere. So no home folder path enters the record. Folders are compared by their real paths, as macOS gives `/tmp` and `/private/tmp` for one folder.
 - **Edge case.** A row that a tool call or a later event opened keeps `launch_folder` NULL, since the session may have moved by then. A resume or a compaction in another folder leaves the value; a session tmb first sees on a resume holds the folder it was resumed in.
 - **Example.** A planner on Claude Code runs `tmb role start worker task_id=<id> --host codex`. The worker's row, on `codex`, names the planner's in `parent_id`.
@@ -2523,6 +2526,26 @@ One service wake route per message and recipient. The caller saves the snapshot 
 - **Example.** For a Broadcast, each recipient has a separate row, with the same event key for all recipients of that event. Binding changes leave those rows as recorded.
 - **Edge case.** If the process stops after claiming a route, the claim remains. Receipt lookup can advance the recorded delivery state. The route cannot be claimed again, and final delivery evidence stays as recorded.
 
+#### `botob_comment_routes`
+
+One service wake route per comment on the remote and session, for a [comment's wake through BoToB](COMMUNICATION.md#a-comments-wake-may-go-through-botob). The route is written and claimed in one transaction before the send, under the same state rules as `botob_wake_routes`. Version 80 adds this table empty. It is not folded from events, and its rows survive a projection rebuild. UNIQUE on `event_key` with `scope` and `name`.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `event_id` | TEXT | NOT NULL | FK → `events.id`. The event that made the comment. PK with `session_id` |
+| `session_id` | TEXT | NOT NULL | FK → `sessions.id`. The session picked |
+| `name` | TEXT | NOT NULL | The BoToB name pinned at route selection |
+| `binding_ref` | TEXT | NOT NULL | The binding reference pinned at route selection |
+| `scope` | TEXT | NOT NULL | The canonical directory of the pinned enrollment |
+| `event_key` | TEXT | NOT NULL | The opaque key of the send: the event's id, the same for each recipient |
+| `claimed_at` | TEXT | nullable | When a process claimed the only submission attempt. CHECK: set wherever `enqueue` or `delivery` is |
+| `enqueue` | TEXT | nullable | The submission result, with the values of [`botob_wake_routes.enqueue`](../contributing/ENUMS.md#botob_wake_routesenqueue--submission-evidence) |
+| `delivery` | TEXT | nullable | The latest confirmed delivery state, with the values of [`botob_wake_routes.delivery`](../contributing/ENUMS.md#botob_wake_routesdelivery--delivery-evidence) |
+| `created_at`, `updated_at` | TEXT | NOT NULL | When the route was created and last updated |
+
+- **Example.** A comment left untold for 10 minutes wakes a second bound session. It gets its own row, with the same event key.
+- **Edge case.** BoToB refuses the wake. The row stays with the refusal, and nothing wakes that session for that comment again.
+
 #### `sync_state`
 
 One row per remote repository and list. It is not folded from events: a poll that finds nothing writes no event. A lost row costs one full pass.
@@ -2615,7 +2638,7 @@ One row per day of the published file's exchange rates, copied with the prices. 
 
 **A usage that comes with no requests is held as rows that say they are totals, so none is lost.** Such are the output of a host [tmb started](ADAPTERS.md#a-worker-or-reviewer-on-another-host) that left no transcript, and a reading that gives a cost alone. A model's usage that is split gives one `split` row per part, and any other one `unsplit` row. A newer one takes the place of the owner's totals, and leaves out what the owner's own requests hold already. An output's own requests, which Antigravity's gives, are not recorded, as their ids are not those of the transcript.
 
-**The upgrade to version 80 wrote the usage held until then as rows that say they are totals.** It read the `cost` of each run and of each session with tmb work: a model's usage that was split gave one `split` row per part, and any other gave one `unsplit` row. The rows of an owner add up to the cost it had.
+**The upgrade to version 81 wrote the usage held until then as rows that say they are totals.** It read the `cost` of each run and of each session with tmb work: a model's usage that was split gave one `split` row per part, and any other gave one `unsplit` row. The rows of an owner add up to the cost it had.
 
 - **An unsplit total stays unsplit.** Its days are not known, so its model's usage has no parts and its amount says `not_split`, whatever time the row holds.
 - **Its times.** `first_at` is the part's or the model's first use, NULL when the cost names none. `last_at` is the cost's last use, else the owner's end, else the last event of the owner's that tmb did not write itself.
@@ -2810,6 +2833,8 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 | `idx_deliveries_message` | `deliveries` | `message_id` | no |
 | `idx_botob_wake_routes_session` | `botob_wake_routes` | `session_id, message_id` | no |
 | `idx_botob_wake_routes_claimed` | `botob_wake_routes` | `claimed_at` | no |
+| `idx_botob_comment_routes_session` | `botob_comment_routes` | `session_id, event_id` | no |
+| `idx_botob_comment_routes_claimed` | `botob_comment_routes` | `claimed_at` | no |
 | `idx_pending_posts_issue` | `pending_posts` | `issue_id` | yes |
 | `idx_pending_posts_comment` | `pending_posts` | `comment_id` | yes |
 | `idx_remote_edits_issue` | `remote_edits` | `issue_id, field` | yes |

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { acceptsCodexBotobCall, managedBotobProvider } from "../../../src/cli/program/botob-provider.ts";
@@ -206,6 +206,15 @@ test("disabled directions and unbound senders do not probe", async () => {
   expect(notifications).toEqual([]);
 });
 
+test("a project that leaves the setting unset delivers nothing until delivery is set", async () => {
+  project.set("botob", {});
+  expect(await call(request())).not.toHaveProperty("botob_delivery");
+  expect(probes).toEqual([]);
+  expect(notifications).toEqual([]);
+  project.set("botob", { deliver_requests: true });
+  expect(await call(request())).toHaveProperty("botob_delivery");
+});
+
 test("preflight unavailability keeps the ordinary TMB route", async () => {
   observed = { status: "blocked", reason: "Schema differs" };
   expect(await call(request())).not.toHaveProperty("botob_delivery");
@@ -335,4 +344,102 @@ test("the human Broadcast can select all verified recipients without a sender bi
   expect(project.store.botobDelivery.routesForMessage(sent.id).map(({ name }) => name).sort()).toEqual([...sessions].sort());
   expect(probes).toHaveLength(1);
   expect(notifications).toEqual([]);
+});
+
+/** Whether `act` made or removed anything beside the BoToB folders, as taking the writer lock does. */
+async function touchesHome(act: () => unknown): Promise<boolean> {
+  utimesSync(scratch, 1, 1);
+  await act();
+  return statSync(scratch).mtimeMs !== 1000;
+}
+
+test("a state folder set up with another BoToB folder gives no service, receipt, lock or enrollment, and the ordinary wake", async () => {
+  const other = path.join(scratch, "other-store");
+  writeFileSync(botobServiceIdentity(managedDir, project.dir, other)!.credentialFile, credential, { mode: 0o600 });
+  const resolve = provider()!;
+  const managed = resolve(project.dir)!;
+  probes.length = 0;
+  writeFileSync(path.join(managedDir, "botob-home.json"), JSON.stringify({ botobHome: other }), { mode: 0o600 });
+
+  const hostSessionId = "6a62b45c-2f02-4a69-b9d4-cea20c9a71c0";
+  const results = path.join(managedDir, "enrollment", "results");
+  mkdirSync(results, { recursive: true, mode: 0o700 });
+  const pending = path.join(results, `${hostSessionId}-${createHash("sha256").update(project.dir + "\0" + path.join(scratch, ".btb")).digest("hex")}.json`);
+  writeFileSync(pending, "{}", { mode: 0o600 });
+
+  expect(await touchesHome(async () => {
+    expect(resolve(project.dir)).toBeUndefined();
+    expect(resolve.reserveWriter!(project.dir)).toBeUndefined();
+    expect(resolve.receiptLookup!(project.dir)).toBeUndefined();
+    resolve.consumeEnrollment!(project.store, { host: "codex", hostSessionId } as never, project.dir);
+    expect(managed.notify("event", [{ name: "first", bindingRef }])).toEqual([{ recipient: "first", status: "not_sent" }]);
+    expect(managed.receipt("event", ["first"])).toEqual([{ recipient: "first", status: "unknown" }]);
+    expect(await call(request(), resolve)).not.toHaveProperty("botob_delivery");
+  })).toBe(false);
+  expect({ probes, launches, woken }).toEqual({ probes: [], launches: [], woken: ["first"] });
+  expect(existsSync(pending)).toBe(true);
+  expect(provider({ BTB_HOME: other + "/" })!(project.dir)).toBeDefined();
+});
+
+test.each<[string, () => void]>([
+  ["cannot be entered", () => chmodSync(managedDir, 0)],
+  ["is a file", () => { rmSync(managedDir, { recursive: true }); writeFileSync(managedDir, ""); }],
+  ["is a link loop", () => { rmSync(managedDir, { recursive: true }); symlinkSync(managedDir, managedDir); }],
+])("a request and a Broadcast are saved and use the ordinary wake once when the managed BoToB folder %s", async (_name, spoil) => {
+  spoil();
+  try {
+    const answer = await call(request()) as { id: string };
+    expect(answer).not.toHaveProperty("botob_delivery");
+    expect(project.store.messages.get(answer.id)).toMatchObject({ body: "private work", state: "submitted" });
+    expect(woken).toEqual(["first"]);
+
+    const dispatch = { projectDir: project.dir, provider: provider()! };
+    const { id } = sendUserNotice(project.store, { kind: "human" }, { connections }, "private notice", undefined, dispatch);
+    expect(project.store.messages.get(id)).toMatchObject({ body: "private notice", state: "active" });
+    // The ordinary wake goes to each session that has no BoToB route and an untold delivery of the message.
+    expect(project.store.botobDelivery.routesForMessage(id)).toEqual([]);
+    for (const session of Object.values(ids)) {
+      expect(project.store.deliveries.untold(session).filter(({ messageId }) => messageId === id)).toHaveLength(1);
+    }
+    expect({ probes, launches, notifications }).toEqual({ probes: [], launches: [], notifications: [] });
+  } finally {
+    if (existsSync(managedDir)) chmodSync(managedDir, 0o700);
+  }
+});
+
+test.each(["", "relative"])("BTB_HOME=%j gives no service", value => {
+  const resolve = provider({ BTB_HOME: value })!;
+  expect(resolve(project.dir)).toBeUndefined();
+  expect(resolve.reserveWriter!(project.dir)).toBeUndefined();
+  expect(probes).toEqual([]);
+});
+
+test("the writer lock is not taken without the project's private credential", async () => {
+  expect(await touchesHome(() => provider()!.reserveWriter!(project.dir)!.release())).toBe(true);
+  probes.length = 0;
+  chmodSync(credentialFile, 0o644);
+  expect(await touchesHome(() => expect(provider()!.reserveWriter!(project.dir)).toBeUndefined())).toBe(false);
+  unlinkSync(credentialFile);
+  expect(await touchesHome(() => expect(provider()!.reserveWriter!(project.dir)).toBeUndefined())).toBe(false);
+  expect(probes).toEqual([]);
+});
+
+test("a credential removed once the writer lock is held gives no service and frees the lock", () => {
+  const lock = path.join(scratch, ".btb.tmb-writer.lock");
+  let removed = false;
+  const env: NodeJS.ProcessEnv = {
+    HOME: scratch,
+    get BTB_HOME() {
+      if (existsSync(lock) && !removed) {
+        unlinkSync(credentialFile);
+        removed = true;
+      }
+      return path.join(scratch, ".btb");
+    },
+  };
+  const resolve = managedBotobProvider({ projectDir: project.dir, stateDir: scratch, installedDev: true, env }, { inspect: input => (probes.push(input), observed) })!;
+  expect(resolve.reserveWriter!(project.dir)).toBeUndefined();
+  expect(removed).toBe(true);
+  expect(probes).toEqual([]);
+  expect(existsSync(lock)).toBe(false);
 });

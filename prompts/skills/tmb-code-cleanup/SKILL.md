@@ -1,6 +1,6 @@
 ---
 name: tmb-code-cleanup
-description: Finds code a project can remove or merge, and keeps its code and tests inside well-drawn modules, from the code graph - code nothing reaches, code only tests reach, copied helpers, and tests that load another module. Use when the user says "slim the codebase", "find dead code", "what can we delete", "remove duplicates", "the repo is bloated", "reorganize the tests by module" or "does any module break its boundary". Covers classing each candidate by what reaches it, the checks that rule out a false positive, removing a node together with its tests, one area per module and per module's tests, and handing the confirmed list to planning. Do NOT use for scoping or starting the change itself (use tmb-software-planning instead), for writing areas or concepts (use tmb-code-graph-knowledge instead) or for reviewing a finished branch (use tmb-code-review instead).
+description: Finds code a project can remove or merge, and keeps its code and tests inside well-drawn modules, from the code graph - code nothing reaches, code only tests reach, copied helpers, and tests that load another module. Use when the user says "slim the codebase", "find dead code", "what can we delete", "remove duplicates", "the repo is bloated", "reorganize the tests by module" or "does any module break its boundary". Covers classing each candidate by what reaches it, the checks that rule out a false positive, removing a node together with its tests, existing areas and filtered test imports, and handing the confirmed list to planning. Do NOT use for scoping or starting the change itself (use tmb-software-planning instead), for writing areas or concepts (use tmb-code-graph-knowledge instead) or for reviewing a finished branch (use tmb-code-review instead).
 metadata:
   mcp-server: tmb
 ---
@@ -20,7 +20,7 @@ What can go (Phase 1)
 - [ ] Each wrong row recorded (Step 6), the list handed over (Step 7)
 
 Modules (Phase 2)
-- [ ] Each module has a code area and a tests area (Step 8)
+- [ ] Existing areas and gaps identified (Step 8)
 - [ ] Each crossing import judged by its line (Step 9), the rule made a check (Step 10)
 - [ ] The tests of each move run (Step 11)
 ```
@@ -88,30 +88,30 @@ Wait for: the report recorded. Ten rows with one cause make one report.
 
 #### Step 7: Hand the list over
 Group the confirmed candidates by class, surest first, with the lines each removes. Give the user the list, and apart from it the ones only they can rule on (Step 5).
-Then follow tmb-software-planning: one issue and one branch per group, with the tests of the touched modules as its checks. Never prune tests by coverage overlap: line coverage cannot show that a test is redundant.
+For authorized follow-up work, use tmb-software-planning with the tests of the touched modules as checks. Never prune tests by coverage overlap: line coverage cannot show that a test is redundant.
 
 ### Phase 2: Keep code and tests inside their modules
 
-#### Step 8: Give each module two areas
+#### Step 8: Inspect existing areas
 Call MCP tool: `code_graph_area_list`
 Parameters: unplaced 50
 Wait for: the areas and the files in no area.
-A module rule needs one area for each module's code and one for its tests; one area holding both gives one number for both. Write the missing ones with the tmb-code-graph-knowledge skill, then place the unplaced files or name them as candidates for Phase 1.
+Use the existing module areas, even when one area holds code and tests together. Where areas are missing or the graph cannot answer, inspect imports directly and list any proposed area changes in the report. Inspection leaves area definitions unchanged.
 
 #### Step 9: List what crosses a boundary
 Call MCP tool: `code_graph_edges`
-Parameters: from (a module's tests area), to (another module's area), kind `import`
-Wait for: the file pairs, each with its count and sample edges.
-Judge each pair by reading the import line: an import of types alone breaks no rule, and the graph does not mark it. In one reorganization 224 of 230 such imports were type-only. What is left is a test that loads another module's code: move the test to the module it exercises, or load through that module's entry file.
+Parameters: from and to (the module areas), kind `import`, imports `loading`, from_code_type `test`, to_code_type `product`. Use limit and offset to page through the file pairs up to the reported total.
+Read the source for each pair, including further imports beyond the sample edges. Judge whether the import crosses a project boundary. When it does, propose moving the test to the module it exercises or using that module's entry file.
 
 #### Step 10: Make the rule a check
-A rule only prose guards drifts back. Put the project's boundary lint, where it has one, in the checks of every task that moves a file, and name it in the issue. With no such lint, say so to the user and propose one as its own issue.
+For authorized move tasks, include the project's boundary lint in the proposed checks. If none exists, propose one separately.
 
 #### Step 11: Pick the tests a move needs
+For planned moves:
 Call MCP tool: `code_graph_tests_for`
 Parameters: names (the files or symbols that moved)
 Wait for: the tests that reach them, nearest first.
-Run those under the moved module's own tests folder; a long list from other modules is the sign the boundary is still crossed (Step 9).
+Hand these tests to the move task as its verification scope.
 
 ## Examples
 
@@ -125,7 +125,7 @@ Result: three groups for tmb-software-planning (dead exports, re-exports, one sh
 
 Example 2: tests that reach across modules
 User says: "reorganize the tests by module"
-Actions: `code_graph_area_list` shows one area per module holding code and tests → the tests get their own areas → `code_graph_edges` from the cli tests to the engine lists 230 imports → reading them leaves 6 that load code → the boundary lint goes into each task's checks.
+Actions: `code_graph_area_list` shows one area per module holding code and tests. Filter `code_graph_edges` from cli to engine for loading imports from test to product files, page through the pairs and confirm the import lines.
 Result: six tests to move, and a check that fails the next time one crosses.
 
 Example 3: a candidate that is in use

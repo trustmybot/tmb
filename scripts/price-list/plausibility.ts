@@ -2,13 +2,13 @@
 // them wholesale is more likely a page we misread than a market that moved. OpenRouter lists its cheapest provider's
 // price, so a few of its prices jump whenever another provider becomes the cheapest: those are held back by model, and
 // the rest of its page is written.
-import { fileAmountAt, pageAmountAt, rowsByKey } from "./merge.ts";
+import { fileAmountAt, lastAmountAt, pageAmountAt, rowsByKey } from "./merge.ts";
 import { keyId, type Day, type Key, type Listed, type ParsedVendor, type Row, type Vendor } from "./types.ts";
 
 export const MAX_GONE = 0.2;
 export const MAX_CHANGED = 0.5;
 export const MAX_FACTOR = 10;
-/** The largest share of OpenRouter's prices that may jump past MAX_FACTOR with only their models held back. */
+/** The largest share of OpenRouter's prices in force that may jump past MAX_FACTOR with only their models held back. */
 export const MAX_HELD = 0.01;
 
 /** A price that moves past MAX_FACTOR, or to or from 0; `from` is the date of an announced one. */
@@ -29,10 +29,15 @@ export function vendorImplausible(prices: readonly Row[], vendor: Vendor, parsed
   const wild: Jump[] = [];
   for (const [id, rows] of existing) {
     const was = fileAmountAt(rows, now);
-    if (was === null || was === undefined) continue;
-    before++;
     const page = listed.get(id);
     const is = page ? pageAmountAt(page.steps, now) : undefined;
+    if (was === null || was === undefined) {
+      // A price that ended and returns: compared like one that stayed, but in neither share, whose base is the prices in force.
+      const last = lastAmountAt(rows, now);
+      if (last !== undefined && is !== undefined && is !== last && isWild(last, is)) wild.push({ key: rows[0]!, was: last, is });
+      continue;
+    }
+    before++;
     if (is === undefined) gone++;
     else if (is !== was) {
       changed++;
@@ -45,15 +50,17 @@ export function vendorImplausible(prices: readonly Row[], vendor: Vendor, parsed
     for (const step of dated) {
       const start = `${step.from}T00:00:00.000Z`;
       if (fileAmountAt(rows, start) === step.amount) continue; // the file already gives it: this read changes nothing there
-      const just = pageAmountAt(l.steps.filter((s) => s !== step), start); // the amount in force just before this step
-      if (just !== undefined && isWild(just, step.amount)) wild.push({ key: l.key, was: just, is: step.amount, from: step.from! });
+      // the amount in force just before this step, or the last known one when the page lists none until then
+      const just = pageAmountAt(l.steps.filter((s) => s !== step), start) ?? lastAmountAt(rows, now);
+      if (just !== undefined && just !== step.amount && isWild(just, step.amount)) wild.push({ key: l.key, was: just, is: step.amount, from: step.from! });
     }
   }
   if (before === 0 && wild.length === 0) return null;
   if (before > 0 && gone / before > MAX_GONE) return `${gone} of ${before} listed prices are gone from the page (more than ${MAX_GONE * 100}%)`;
   if (before > 0 && changed / before > MAX_CHANGED) return `${changed} of ${before} listed prices change (more than ${MAX_CHANGED * 100}%)`;
   if (wild.length === 0) return null;
-  if (vendor === "openrouter" && wild.length / before <= MAX_HELD) return wild;
+  // With no price in force there is no share to stay within, so any jump refuses the page.
+  if (vendor === "openrouter" && before > 0 && wild.length / before <= MAX_HELD) return wild;
   const { key, was, is, from } = wild[0]!;
   return `${wild.length} prices change by more than ${MAX_FACTOR}x or to or from 0, e.g. ${key.model} ${key.kind} ${was} -> ${is}${from ? ` from ${from}` : ""}`;
 }

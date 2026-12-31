@@ -2,7 +2,7 @@
 // misleads a model, so the skill checker (scripts/check_skill.ts) runs over every skill in prompts/skills/.
 // Only its ERRORs fail here; WARNs are judgment calls. The checker reaches no network: it skips http(s) links.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { checkSkill, loadTools, skillFolders } from "../../scripts/check_skill.ts";
@@ -235,4 +235,46 @@ describe("the checker finds a broken skill", () => {
       cleanup();
     }
   });
+});
+
+const inspectionCases = [
+  ["tmb-recovery", "reports-status-only", ["mcp__tmb__run_list", "mcp__tmb__task_close"]],
+  ["tmb-self-improving", "retrospective-in-chat", ["mcp__tmb__failed_review_list", "mcp__tmb__issue_note"]],
+  ["tmb-paper-review", "preserves-previous-report", ["mcp__tmb__paper_evaluate", "mcp__tmb__paper_scan", "Edit"]],
+  ["tmb-programming", "stages-assigned-paths", ["Bash"]],
+  ["tmb-parallel-sessions", "keeps-session-details-private", ["mcp__tmb__issue_note"]],
+] as const;
+
+function markdownHeader(file: string): { fields: Record<string, unknown>; body: string } {
+  const [, header, body] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(readFileSync(file, "utf8")) ?? [];
+  expect(header).toBeDefined();
+  return { fields: Bun.YAML.parse(header!) as Record<string, unknown>, body: body!.trim() };
+}
+
+describe("inspection workflow eval fixtures", () => {
+  for (const [skill, name, observedTools] of inspectionCases) {
+    test(`${skill}/${name} has an executable case with trace graders`, () => {
+      const folder = path.join(SKILLS, skill, "evals", name);
+      const config = Bun.YAML.parse(readFileSync(path.join(folder, "case.yaml"), "utf8")) as {
+        schema_version: string; name: string; expected_outcome: string; context?: { scaffold_script: string };
+      };
+      expect(config).toMatchObject({ schema_version: "1.1", name });
+      expect(config.expected_outcome.trim()).not.toBe("");
+      if (config.context) expect(existsSync(path.join(folder, config.context.scaffold_script))).toBe(true);
+
+      const prompt = markdownHeader(path.join(folder, "prompt.md"));
+      expect(prompt.body).not.toBe("");
+      expect(prompt.fields.allowed_tools).toEqual(expect.arrayContaining(observedTools));
+      const allowed = prompt.fields.allowed_tools as string[];
+      expect(allowed.filter((tool) => tool.startsWith("mcp__tmb__") && !tools.has(tool.slice("mcp__tmb__".length)))).toEqual([]);
+
+      const graders = readdirSync(path.join(folder, "graders")).filter((file) => file.endsWith(".md"));
+      expect(graders.length).toBeGreaterThan(0);
+      for (const file of graders) {
+        const grader = markdownHeader(path.join(folder, "graders", file));
+        expect(grader.fields).toMatchObject({ type: "llm", focus: "trace", weight: expect.any(Number) });
+        expect(grader.body).not.toBe("");
+      }
+    });
+  }
 });

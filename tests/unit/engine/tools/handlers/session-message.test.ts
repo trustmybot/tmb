@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTi
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { hearingOf, openProjectStore, registerNewsAtStartOnly, sendUserNotice, wakeAllFor } from "../../../../../src/engine/index.ts";
 import { openWakeFile } from "../../../../../src/engine/session/index.ts";
-import { OPERATIONS, type SessionMessageResult, toolsOutOfReach } from "../../../../../src/engine/tools/handlers/index.ts";
+import { OPERATIONS, type SessionMessageResult, subagentMessageRefusal, toolsOutOfReach } from "../../../../../src/engine/tools/handlers/index.ts";
 import { defaultPermissions } from "../../../../../src/engine/gates/index.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
 import { context, HUMAN, PLANNER, project, REVIEWER, refusal, store, useTaskProject, WORKER } from "../../../../lib/tasks-fixtures.ts";
@@ -48,6 +48,17 @@ describe("session_message", () => {
     for (const actor of [HUMAN, WORKER, REVIEWER]) expect(refusal(() => call(actor, { action: "list" })).message).toContain("session.message");
     for (const role of ["worker", "reviewer"]) expect(toolsOutOfReach(new Set(defaultPermissions(role)))).toContain("session_message");
     expect(toolsOutOfReach(new Set(defaultPermissions("planner")))).not.toContain("session_message");
+  });
+});
+
+describe("the refusal of a subagent's call", () => {
+  test.each([undefined, "planner"])("with the role %p, a subagent's is refused and the main session's goes on", (role) => {
+    expect(subagentMessageRefusal({ isFromSubagent: true, role })).toMatch(/planner's own session.*reports to the agent that started it/);
+    expect(subagentMessageRefusal({ isFromSubagent: false, role })).toBeNull();
+  });
+
+  test.each(["worker", "reviewer", "designer"])("one that names the role %s goes on to the permission check, whoever made it", (role) => {
+    for (const isFromSubagent of [true, false]) expect(subagentMessageRefusal({ isFromSubagent, role })).toBeNull();
   });
 });
 

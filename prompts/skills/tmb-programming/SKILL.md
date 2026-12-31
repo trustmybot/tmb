@@ -69,7 +69,7 @@ Run `<the project's test command> <the named test files>` in the brief's project
 A pass exits 0. Fix every failure before you close; one whose fix lies outside your scopes you raise at Step 8. A failure from the environment, not the code (a dependency that does not resolve, a sandbox refusal), is not yours to work around: call `task_close` with `failed` `environment_broken` and a `detail` naming what failed, then report. Never weaken a test to get past it.
 
 #### Step 7: Commit and check the callers
-Run `git -C <worktree> add -A` then `git -C <worktree> commit -m "<what changed>"`, the message in the project's own convention as `git log` shows it.
+In the worktree, use `git status --short` and `git diff -- <intended paths>` to verify the intended paths against the brief. Stage with `git add -- <intended paths>` (use patch staging for files with unrelated changes). Review `git diff --cached` and verify every staged path and hunk belongs to the task before committing. Use the project's commit convention as shown by `git log`.
 Then, once:
 Call MCP tool: `code_graph_diff`
 Parameters: task_id (from Step 1)

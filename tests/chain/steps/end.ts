@@ -5,8 +5,6 @@ import { type Step, sessionStepsRan } from "../chain.ts";
 import { features, RECORD_BUGS, runs, show, strandedRuns, tasks } from "../record.ts";
 import { SESSION_STEPS } from "./session.ts";
 
-type Cost = { model?: string; inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number; toolCalls?: number };
-
 export const endCheck: Step = {
   n: 17,
   name: "The end check: every run ended and kept its measures; no work is left open",
@@ -24,15 +22,15 @@ export const endCheck: Step = {
     checks.ok("every worker and reviewer run ended finished or stopped (trustmybot/tmb#150)", badEnd.length === 0, show(badEnd));
     const noCost = agents.filter((run) => run.cost === null);
     checks.ok("every worker and reviewer run kept its tokens per model (trustmybot/tmb#150)", noCost.length === 0, show(noCost));
-    const costs = agents.map((run) => (run.cost ? (JSON.parse(run.cost) as Cost[]) : []));
-    checks.known(256, "every agent run keeps its number of tool calls, as the plugin's record did", agents.length > 0 && costs.every((cost) => cost.some((each) => typeof each.toolCalls === "number")), `${agents.length} worker and reviewer run(s)`);
+    const costs = agents.map((run) => run.cost ?? []);
+    checks.known(256, "every agent run keeps its number of tool calls, as the plugin's record did", agents.length > 0 && agents.every((run) => run.tool_calls !== null), `${agents.length} worker and reviewer run(s)`);
     checks.known(256, "the planner's session is kept as a run too", all.some((run) => run.role === "planner"), `roles kept: ${[...new Set(all.map((run) => run.role))].join(", ") || "none"}`);
 
     // Per role, on average, for the comparison with the plugin's numbers in trustmybot/tmb#256.
     for (const role of ["worker", "reviewer"]) {
       const mine = agents.map((run, at) => ({ run, cost: costs[at]! })).filter((each) => each.run.role === role);
       if (mine.length === 0) continue;
-      const avg = (key: keyof Cost) => Math.round(mine.reduce((sum, each) => sum + each.cost.reduce((total, part) => total + Number(part[key] ?? 0), 0), 0) / mine.length);
+      const avg = (key: "outputTokens" | "cacheReadTokens" | "cacheWriteTokens") => Math.round(mine.reduce((sum, each) => sum + each.cost.reduce((total, part) => total + part[key], 0), 0) / mine.length);
       const seconds = Math.round(mine.reduce((sum, each) => sum + (Date.parse(each.run.ended_at ?? each.run.started_at) - Date.parse(each.run.started_at)) / 1000, 0) / mine.length);
       console.log(`   ${role}: ${mine.length} run(s); per run on average ${avg("outputTokens")} output, ${avg("cacheReadTokens")} cache read, ${avg("cacheWriteTokens")} cache write, ${seconds}s`);
     }

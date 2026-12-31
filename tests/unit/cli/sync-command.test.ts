@@ -1,7 +1,7 @@
 // `tmb sync` polls every repo's remote now, on recorded answers: it passes the floor, never a live
 // claim, prints one line per repo and exits 1 only when a remote could not be read. No network.
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { SyncCommand, type SyncCommandOptions } from "../../../src/cli/commands/sync.ts";
@@ -329,6 +329,44 @@ describe("tmb sync listen", () => {
     const given = readFileSync(out, "utf8");
     expect(given).toStartWith("queue\n--thread\nthread-1\n--message\nSent by tmb, not typed by the user");
     expect(given).not.toContain("secret");
+  });
+
+  test("hands the listener the BoToB provider of the project, made as the tool server's is", async () => {
+    const scope = realpathSync(dir);
+    set("account", "zax");
+    set("wake_from", ["octo"]);
+    set("botob", { enabled: true, deliver_requests: true });
+    const at = new Date().toISOString();
+    withStore((store) => {
+      const issueId = store.createIssue({ kind: "human" }, { title: "Export" });
+      const sessionId = store.openSession({ host: "codex", hostSessionId: "thread-1", role: "planner" });
+      routeOutsideChanges(store, sessionId);
+      store.botobDelivery.saveBinding({ sessionId, hostSessionId: "thread-1", name: "bound", bindingRef: "reference", scope, verifiedAt: at });
+      store.mirror.createMirrored({ kind: "tmb", source: "syncer" }, "comment", { issue_id: issueId, kind: "comment", body: "@zax the secret", mentioned: true, remote: REMOTE, remote_id: "C1", remote_author: "octo", author_association: "MEMBER", remote_created_at: at, remote_updated_at: at });
+      store.mirror.putSyncRow({ ...emptySyncRow(REMOTE, "listener"), claimedBy: "1@test", claimUntil: "2999-01-01T00:00:00.000Z" });
+    });
+    const oneCheck = (_ms: number, tick: () => void): (() => void) => {
+      queueMicrotask(() => {
+        tick();
+        withStore((store) => store.mirror.putSyncRow(emptySyncRow(REMOTE, "listener")));
+        tick();
+      });
+      return () => undefined;
+    };
+    const env = { ...process.env, TMB_STATE_DIR: join(dir, "state") };
+    const asked: unknown[] = [];
+    const sent: unknown[] = [];
+    const botobProvider: SyncCommandOptions["botobProvider"] = (options) => {
+      asked.push(options);
+      return () => ({
+        notify: (_key, targets) => (sent.push(targets), targets.map(({ name }) => ({ recipient: name, status: "queued", delivery: "queued" }))),
+        receipt: () => [],
+      });
+    };
+    await sync({ botobProvider, listener: { gh: noGh, id: "1@test", every: oneCheck, signs: {}, wakers: () => undefined, readComments: async () => [] } }, ["listen"], env);
+    // A run from source is no installed dev build, so the real one gives no provider.
+    expect(asked).toEqual([{ projectDir: expect.any(String), stateDir: join(dir, "state"), env, installedDev: false }]);
+    expect(sent).toEqual([[{ name: "bound", bindingRef: "reference" }]]);
   });
 
   test("does nothing while sync is off", async () => {

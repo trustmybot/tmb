@@ -14,7 +14,7 @@ import {
   IN_REVIEW,
 } from "../../engine/index.ts";
 import type { ActivityRun, AttentionEntry, AttentionWork, AttentionWorkKind, LiveConversation, LiveRun, LiveSession, LiveTask, LiveWork, Row, Summary } from "../answers/index.ts";
-import { NamedSessions } from "./named-sessions.ts";
+import type { NamedSessions } from "./named-sessions.ts";
 import { ranOn, type RanOnRow, runRanOn } from "./ran-on.ts";
 import { deliveryOf } from "./deliveries.ts";
 import { CHOSEN_REPO, FEATURE_IN_REPO, ISSUE_IN_REPO, PROJECT_FOLDER, type RecordReader, TASK_IN_REPO } from "./record-reader.ts";
@@ -159,7 +159,7 @@ export class AttentionQueries {
   liveWork(project: string, repo?: string, source?: ActivitySource, connections?: Connections | null): LiveWork {
     const now = new Date(this.reader.now());
     const signsOf = runSigns(this.reader.store, now, source);
-    const names = new NamedSessions(this.reader.store);
+    const names = this.reader.namedSessions({ activity: source, connections: () => connections ?? null });
     const runs = this.work.withDeliveries(this.reader.allIn(repo, LIVE_RUN_SQL, RUN_IN_REPO, ["r.ended_at IS NULL"], "ORDER BY r.started_at DESC, r.id DESC")).map(
       ({ feature_id, billing, provider, ...r }) => ({ ...r, ...runRanOn({ ...r, billing, provider } as RanOnRow), author_session: plannerSessionOfRun(names, r.role, r.session_id), ...signsOf(String(r.id), String(r.last_event_at)) }) as LiveRun,
     );

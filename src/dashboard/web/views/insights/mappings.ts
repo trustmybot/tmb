@@ -25,6 +25,8 @@ export interface CardModel {
   note?: string;
   /** Why the card's token figures leave conversations out, when they do. */
   leftOut?: string;
+  /** How many sessions have one total on one column though they went on past it, when any has. */
+  undated?: string;
   /** The subtitle once the read says what it answered, such as by week or by day. */
   subtitle?: string;
   empty: boolean;

@@ -95,8 +95,11 @@ describe("an upgrade from v31 to the adopted table names", () => {
     peek((db) => {
       expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(tableNames(db)).toEqual([
+        "botob_comment_routes",
         "comments",
         "gate_decisions",
+        "idx_botob_comment_routes_claimed",
+        "idx_botob_comment_routes_session",
         "idx_comments_issue",
         "idx_comments_pull_request",
         "idx_comments_remote",
@@ -104,6 +107,8 @@ describe("an upgrade from v31 to the adopted table names", () => {
         "idx_gate_decisions_session",
         "idx_pending_posts_comment",
         "idx_remote_edits_comment",
+        "sqlite_autoindex_botob_comment_routes_1",
+        "sqlite_autoindex_botob_comment_routes_2",
         "sqlite_autoindex_comments_1",
         "sqlite_autoindex_gate_decisions_1",
       ]);

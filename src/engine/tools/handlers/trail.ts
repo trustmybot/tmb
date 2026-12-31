@@ -1,6 +1,6 @@
 // Reads of the record's trail: agent runs, and one task's history from its start to its end, so an
 // agent answers "what ran" and "why did this task fail" with a tool and never with a query of its own.
-import type { Actor, AmountLine, AnsweredBy, CandidateTask, CheckPass, CheckRun, FailedCheckEnding, FailedCheckPlace, FailedCheckWork, MissingAmount, ModelUsage, Question, Run, RunState, StoredEvent, Store, Task } from "../../record/index.ts";
+import type { Actor, AmountLine, AnsweredBy, CandidateTask, CheckPass, CheckRun, FailedCheckEnding, FailedCheckPlace, FailedCheckWork, FailedCheckWorkWithoutRepeats, MissingAmount, ModelUsage, Question, Run, RunState, StoredEvent, Store, Task } from "../../record/index.ts";
 import { ABANDONED, APPROVED, DONE, failedChecksOfTask, pageFailedCheckWork, RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_STATES } from "../../record/index.ts";
 import { stalledAmong, type StallJudgment } from "../../session/index.ts";
 import { IN_REVIEW, type OperationContext } from "./common.ts";
@@ -204,7 +204,7 @@ function reviewTestsOf(failures: readonly string[] | null, keptResults: () => re
 /** Where a failure ran; one on a base branch or a merge queue has that branch, and its tied pull requests' addresses. */
 type RanOn = { pullRequest: string | null; ranOn: FailedCheckPlace; branch?: string | null; pullRequests?: { total: number; addresses: string[] } };
 
-const ranOnOf = ({ check, pullRequestUrl, pullRequests }: FailedCheckWork): RanOn => ({
+const ranOnOf = ({ check, pullRequestUrl, pullRequests }: FailedCheckWorkWithoutRepeats): RanOn => ({
   pullRequest: pullRequestUrl,
   ranOn: check.ranOn,
   ...(check.pullRequestId === null ? { branch: check.branch, pullRequests: { total: pullRequests.length, addresses: pullRequests.slice(0, TIED_MAX).map(({ url }) => url) } } : {}),
@@ -254,7 +254,7 @@ function isOurs(linked: boolean, authors: readonly (string | null)[], logins: Re
 
 function failedCheckView(work: FailedCheckWork, logins: ReadonlySet<string> | null, withholder: TextWithholder, keptResults: () => readonly TestOutcomes[]): FailedCheckView {
   const { check, pullRequests, linked, mayComeFrom, passedAt, passedReviews, fixedBy, ending, repeats } = work;
-  const runRef = (run: Run): RunRef => ({ id: run.id, outcome: run.outcome });
+  const runRef = (run: CandidateTask["workerRuns"][number]): RunRef => ({ id: run.id, outcome: run.outcome });
   const clipped = (title: string): string => {
     const chars = Array.from(title);
     return chars.length <= CANDIDATE_TITLE_MAX ? title : `${chars.slice(0, CANDIDATE_TITLE_MAX - 1).join("")}…`;
@@ -447,10 +447,10 @@ function questionEntry(asked: Question, by: Actor): TrailEntry {
 
 /** The task's failed checks in a few fields each, with how to read the rest; null when it has none. */
 function taskFailedChecks(store: Store, task: Task): TaskFailedChecks | null {
-  const { startedToFix, mayHaveCaused } = failedChecksOfTask(store, task);
+  const { startedToFix, mayHaveCaused } = failedChecksOfTask(store, task, { repeats: false });
   if (startedToFix.length + mayHaveCaused.length === 0) return null;
   const withholder = new TextWithholder(store);
-  const refs = (works: readonly FailedCheckWork[]): FailedCheckRef[] =>
+  const refs = (works: readonly FailedCheckWorkWithoutRepeats[]): FailedCheckRef[] =>
     works.slice(0, HISTORY_FAILED_CHECKS_MAX).map((work) => ({ id: work.check.id, ...ranOnOf(work), ...withholder.checkNames(work.check), conclusion: work.check.conclusion, commit: work.check.headCommit }));
   const left = [startedToFix, mayHaveCaused].reduce((sum, works) => sum + Math.max(0, works.length - HISTORY_FAILED_CHECKS_MAX), 0);
   return {

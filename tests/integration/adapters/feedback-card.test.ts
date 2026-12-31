@@ -9,7 +9,7 @@ import { DRAFT_INPUT, fakeEnv, fakeGithub, PLANNER, project, refusal, setUpEachT
 setDefaultTimeout(30_000);
 setUpEachTest();
 
-const FAILING = { ...DRAFT_INPUT, command: "task_close", error: "Error: boom" };
+const FAILING = { ...DRAFT_INPUT, command: "task_close", error: "Error: boom", github_query: "Error: boom" };
 const issues = (count: number) => Array.from({ length: count }, (_, at) => ({ url: `https://github.com/trustmybot/tmb/issues/${at + 1}`, title: "The same title", login: "mia", role: "MEMBER" }));
 
 function setUp(count: number) {

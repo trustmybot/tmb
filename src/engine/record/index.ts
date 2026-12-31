@@ -7,7 +7,7 @@ export { NewerRecordError } from "./newer-record.ts";
 export { type RecordKind, recordSchemaNames, type StoredEvent } from "./projections.ts";
 export { SCHEMA_VERSION } from "./schema.ts";
 export { type FeatureDependency, featureDependencies, type FeaturePrerequisites, featurePrerequisites, type UnverifiedPrerequisite, type UnverifiedWhy } from "./feature-dependencies.ts";
-export { type BranchReviewTasks, type CandidateTask, type FailedCheckPage, type FailedCheckWork, failedChecksOfTask, pageFailedCheckWork, tasksOfBranchReviews } from "./failed-check-work.ts";
+export { type BranchReviewTasks, type CandidateTask, type FailedCheckPage, type FailedCheckWork, type FailedCheckWorkWithoutRepeats, failedChecksOfTask, pageFailedCheckWork, tasksOfBranchReviews } from "./failed-check-work.ts";
 export { type BaseHeldBy, type IntegrationEntry, type IntegrationGroup, baseReason, integrationOrder, panelOpenAt, rulingOf, type TipOf } from "./integration-order.ts";
 export {
   type EntryDetail,
@@ -168,7 +168,7 @@ export type { Conversation, HostConversation } from "./conversations.ts";
 export type { Delivery, NewDelivery } from "./deliveries.ts";
 export type { MessageRoute } from "./message-routes.ts";
 export { BOTOB_DELIVERY_STATES, BOTOB_EVENT_KEY, type BotobDeliveryState, type BotobEnqueueState, type MessageRouteOutcome } from "./values.ts";
-export type { BotobBinding, BotobWakeRoute } from "./botob-delivery.ts";
+export type { BotobBinding, BotobCommentRoute, BotobRoute, BotobWakeRoute } from "./botob-delivery.ts";
 export type { SessionWork, WorkItem } from "./session-work.ts";
 export type { Message, MessageChanges, NewMessage, RequestClaim } from "./messages.ts";
 export { isFromUser } from "./messages.ts";

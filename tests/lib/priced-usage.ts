@@ -48,7 +48,7 @@ function shareOf(total: Counts, i: number, n: number): Counts {
 }
 
 /** Prices of a tier that make these tokens cost from `low` to `high`: the first kind used costs it, and the others nothing. */
-function addPrices(db: Database, { model, day, currency, low, high }: Extract<Piece, { low: number }>, tier: string, counts: Counts): void {
+export function addPrices(db: Database, { model, day, currency, low, high }: Extract<Piece, { low: number }>, tier: string, counts: Counts): void {
   const vendor = (db.query("SELECT vendor FROM prices WHERE model = ? LIMIT 1").get(model) as { vendor: string } | null)?.vendor ?? "v";
   const paid = counts.findIndex((count) => count > 0);
   const add = db.query(`INSERT INTO prices (vendor, model, kind, tier, prompt_over, prompt_up_to, amount, currency, valid_from, valid_from_basis, fetched_at, source)

@@ -83,7 +83,7 @@ Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
 | `actor_role` | `reviewer` | The agent that judges a branch or a task it did not write |
 | `actor_role` | a created role's name | An agent of a role the project created, in lowercase letters, digits and `-` |
 
-The engine checks it. `runs.role` takes the same values. A `tmb` actor has no role and names its source in `actor_source`: `syncer`, `upgrade`, or `lifecycle`, for what tmb writes on its own: a move it makes after another one, such as closing an issue whose work is all on the base branch, and an amount it computes again when prices arrive. Only the syncer's events may name a remote account in `actor_remote`, and only an agent's may name its session in `actor_session`.
+The engine checks it. `runs.role` takes the same values. A `tmb` actor has no role and names its source in `actor_source`: `syncer`, `upgrade`, or `lifecycle`, for what tmb writes on its own: a move it makes after another one, such as closing an issue whose work is all on the base branch. An amount is no event of its own: it is worked out from the requests, at the prices the record holds, each time it is read. Only the syncer's events may name a remote account in `actor_remote`, and only an agent's may name its session in `actor_session`.
 
 ### `issues.state` — issue lifecycle
 
@@ -596,7 +596,7 @@ Owned by the code (`src/engine/record/values.ts`), which checks it when a send's
 | `unknown` | Submission may have reached BoToB |
 | `not_sent` | No submission reached BoToB |
 
-Owned by the code (`src/engine/record/values.ts`). NULL means no submission response has been recorded. If a claim exists, the result is uncertain until evidence arrives.
+Owned by the code (`src/engine/record/values.ts`). NULL means no submission response has been recorded. If a claim exists, the result is uncertain until evidence arrives. `botob_comment_routes.enqueue` holds the same values.
 
 ### `botob_wake_routes.delivery` — delivery evidence
 
@@ -616,7 +616,7 @@ Owned by the code (`src/engine/record/values.ts`). NULL means no submission resp
 | `host_refused` | The host refused the attempt |
 | `ambiguous` | BoToB could not establish how the attempt ended |
 
-Owned by the code (`src/engine/record/values.ts`). NULL means no delivery evidence. Host acceptance and writing describe the transport outcome. Reading and claiming are recorded separately in TMB.
+Owned by the code (`src/engine/record/values.ts`). NULL means no delivery evidence. Host acceptance and writing describe the transport outcome. Reading and claiming are recorded separately in TMB. `botob_comment_routes.delivery` holds the same values.
 
 ### An amount's source — whose figure an amount of money is
 

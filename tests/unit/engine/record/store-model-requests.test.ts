@@ -1,4 +1,4 @@
-// Schema version 80 (trustmybot/tmb#1436): each request a model answered is one row, held once whoever reads it, and the usage and the
+// Schema version 81 (trustmybot/tmb#1436): each request a model answered is one row, held once whoever reads it, and the usage and the
 // amount of a run or a session are sums of its rows. Writing one makes no event, and a rebuild leaves the rows alone.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -314,10 +314,10 @@ test("a request takes about 100 bytes with its indexes", () => {
   expect((bytes() - before) / 10_000).toBeWithin(80, 116);
 });
 
-test("a version 79 record keeps every row and event, gets the empty tables, and takes requests", () => {
+test("a version 80 record keeps every row and event, gets the empty tables, and takes requests", () => {
   const db = new Database(dbPath, { create: true });
   for (const step of SCHEMA_STEPS.slice(0, 79)) runStep(db, step);
-  db.run("PRAGMA user_version = 79");
+  db.run("PRAGMA user_version = 80");
   const id = new EventLog(db).create(PLANNER, "session", { host: "claude-code", host_session_id: "s", role: "planner", started_at: `${DAY}T00:00:00.000Z`, tmb_version: "2.0.0" });
   db.close();
   const held = () => peek((each) => [besidesConversations(snapshot(each)), each.query(EVENTS_SQL).all()]);

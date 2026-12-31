@@ -2,6 +2,7 @@ import { lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { botobOn, type BotobService, type BotobServiceProvider, readProjectSettings, UNATTENDED_VARIABLE } from "../../engine/index.ts";
 import { isBotobEnrollmentSession } from "./botob-enrollment-helper.ts";
+import { resolveBotobHome } from "./botob-home.ts";
 import { consumeBotobEnrollmentResult, hasBotobRoleMarkers } from "./botob-lifecycle.ts";
 import { botobServiceIdentity, inspectActiveBotobRuntime, inspectBotobRuntime, takeBotobWriterLock, withBotobWriterLock } from "./botob-runtime.ts";
 import { botobCredentialAvailable, botobReceiptLookup, botobService, type BotobServiceOptions } from "./botob-service.ts";
@@ -43,7 +44,6 @@ export function managedBotobProvider(
   const home = env.HOME;
   if (!installedDev || !home || env[UNATTENDED_VARIABLE] === "1"
       || hasBotobRoleMarkers(env)) return undefined;
-  const botobHome = env.BTB_HOME ?? path.join(home, ".btb");
   const managedDir = path.join(stateDir, "botob-releases");
 
   const isProviderScope = (scope: string) => {
@@ -60,21 +60,41 @@ export function managedBotobProvider(
     return botobOn(settings) && settings.botob?.deliver_requests === true;
   };
 
-  const qualifyRuntime = (scope: string, forWrite = false): QualifiedRuntime | undefined => {
+  /** The BoToB folder to use now, asked at each call: a long-lived process must see what the state folder remembers since. */
+  const usableHome = (): string | undefined => {
+    const folder = resolveBotobHome(env, stateDir);
+    return "reason" in folder ? undefined : folder.botobHome;
+  };
+
+  /** The project's service with its private credential on disk; asks no client and takes no lock. */
+  const credentialedService = (scope: string) => {
     try {
       if (!isDeliveryScope(scope)) return undefined;
+      const botobHome = usableHome();
+      if (botobHome === undefined) return undefined;
       const identity = botobServiceIdentity(managedDir, scope, botobHome);
       if (identity === null) return undefined;
       const services = path.dirname(identity.credentialFile);
       const info = lstatSync(services);
       if (!info.isDirectory() || info.uid !== process.geteuid?.() || (info.mode & 0o077) !== 0
           || realpathSync(services) !== services || !botobCredentialAvailable(identity.credentialFile)) return undefined;
+      return { ...identity, botobHome };
+    } catch {
+      return undefined;
+    }
+  };
+
+  const qualifyRuntime = (scope: string, forWrite = false): QualifiedRuntime | undefined => {
+    try {
+      const credentialed = credentialedService(scope);
+      if (credentialed === undefined) return undefined;
+      const { botobHome } = credentialed;
       const input = { enabled: true, stateDir, home, botobHome };
       const active = inspect(input);
       const runtime = forWrite || active.status === "ready" ? active : inspectBotobRuntime(input);
       if (runtime.status !== "ready" || runtime.managedDir !== managedDir || (forWrite && !runtime.integrationNoMigrate)) return undefined;
       return {
-        options: { ...identity, executable: runtime.executable, scope, home, botobHome, integrationNoMigrate: runtime.integrationNoMigrate },
+        options: { ...credentialed, executable: runtime.executable, scope, home, integrationNoMigrate: runtime.integrationNoMigrate },
         version: runtime.version,
         buildId: runtime.buildId,
       };
@@ -97,7 +117,7 @@ export function managedBotobProvider(
       let attempted = false;
       const submit = () => {
         const current = qualifyRuntime(scope, true);
-        if (current === undefined || current.options.executable !== selected.options.executable ||
+        if (current === undefined || current.options.botobHome !== selected.options.botobHome || current.options.executable !== selected.options.executable ||
             current.version !== selected.version || current.buildId !== selected.buildId ||
             !isDeliveryScope(scope)) return unavailable();
 
@@ -106,8 +126,8 @@ export function managedBotobProvider(
         return client.notify(key, targets);
       };
       try {
-        if (!isDeliveryScope(scope)) return unavailable();
-        return reserved ? submit() : withBotobWriterLock(botobHome, submit) ?? unavailable();
+        if (!isDeliveryScope(scope) || usableHome() !== selected.options.botobHome) return unavailable();
+        return reserved ? submit() : withBotobWriterLock(selected.options.botobHome, submit) ?? unavailable();
       } catch {
         return unavailable(attempted ? "unknown" : "not_sent");
       }
@@ -120,11 +140,12 @@ export function managedBotobProvider(
     return selected === undefined ? undefined : qualifiedService(scope, selected, false);
   };
   provider.reserveWriter = (scope) => {
-    if (!isDeliveryScope(scope)) return undefined;
-    const release = takeBotobWriterLock(botobHome);
+    const credentialed = credentialedService(scope);
+    if (credentialed === undefined) return undefined;
+    const release = takeBotobWriterLock(credentialed.botobHome);
     if (release === undefined) return undefined;
     const selected = qualifyRuntime(scope, true);
-    if (selected === undefined) {
+    if (selected?.options.botobHome !== credentialed.botobHome) {
       release();
       return undefined;
     }
@@ -132,7 +153,9 @@ export function managedBotobProvider(
   };
   provider.receiptLookup = scope => qualifyRuntime(scope) === undefined ? undefined : { receipt: receipt(scope) };
   provider.consumeEnrollment = (store, session, scope) => {
-    if (session.host === "codex" && isProviderScope(scope)) {
+    if (session.host !== "codex" || !isProviderScope(scope)) return;
+    const botobHome = usableHome();
+    if (botobHome !== undefined) {
       consumeBotobEnrollmentResult(store, { managedDir, projectDir: scope, hostSessionId: session.hostSessionId, botobHome });
     }
   };

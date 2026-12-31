@@ -709,7 +709,7 @@ describe("an empty record", () => {
 
   test("answers its last day alone with zeros, no buckets and no rates", async () => {
     const byDay = { granularity: "day", minSample: 10 } as const;
-    expect(await readEmpty<InsightTokens>("tokens")).toEqual({ ...byDay, buckets: [{ ...oneDay(0), runs: 0, notMeasured: 0, ...NO_CONVERSATIONS, models: [], mainModels: [], amount: unpriced() }], amount: unpriced(), runs: 0, notMeasured: 0, ...NO_CONVERSATIONS, conversationsLeftOut: [] });
+    expect(await readEmpty<InsightTokens>("tokens")).toEqual({ ...byDay, buckets: [{ ...oneDay(0), runs: 0, notMeasured: 0, ...NO_CONVERSATIONS, models: [], mainModels: [], amount: unpriced() }], amount: unpriced(), runs: 0, notMeasured: 0, ...NO_CONVERSATIONS, undatedSessions: 0, conversationsLeftOut: [] });
     expect(await readEmpty<InsightQuality>("quality")).toEqual({
       minSample: 10,
       firstChecks: { tasks: 0, passed: 0, failedWork: 0, failedSetup: 0, notMeasured: 0, interval: null },

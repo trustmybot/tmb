@@ -200,17 +200,28 @@ flowchart TD
 
 ### Activate the selected BoToB build
 
-**In a project with [BoToB enabled](../architecture/CONFIG.md#botob-1), tmb makes the selected build the active one for the BoToB data home by itself.** No terminal, restart, second command or agent action is needed. The active record applies to that data home across projects.
+**In a project with [BoToB enabled](../architecture/CONFIG.md#botob-1), as it is by default, tmb makes the selected build the active one for the BoToB data home by itself.** No terminal, restart, second command or agent action is needed. The active record applies to that data home across projects.
 
-- **When.** After every managed update that runs in the project: `tmb-dev update`, `tmb-dev botob install`, an `auto` look and the step after tmb updates itself. An eligible Codex main planner also tries at its session start and at each prompt, before it uses BoToB. This covers a project enabled after the build was selected. When the active build is already the selected one, tmb compares two small records and runs no client for it.
+- **When.** After every managed update that runs in the project: `tmb-dev update`, `tmb-dev botob install`, an `auto` look and the step after tmb updates itself. An eligible Codex main planner also tries at its session start and at each prompt, before it uses BoToB. This covers a project enabled after the build was selected. When the active build is already the selected one, tmb compares a few small records and runs no client for it.
 - **Checks.** The executable must match its verified release, support `integration_no_migrate_v1`, and find an empty home or a store of its own schema. No BoToB server may be running. tmb holds the selection lock and the shared-home writer lock, checks all of this again, and only then replaces the active record.
 - **When a check fails.** The earlier build stays active, and tmb tries again at the next of these moments. `tmb-dev update` says why, and `tmb-dev doctor` shows the last result. When the last result is a wait but the active record of the current BoToB data home already names the selected build, doctor reports that build as active. Doctor runs no client and changes no lock. If a writer lock remains after an interruption, see [Writer lock after an interruption](#authorize-botob-for-a-project). tmb never stops a server, migrates a store or replaces a standalone client. If the schema is older, use BoToB's supported upgrade procedure.
 - **Never.** A disabled project, `--check`, a session tmb started for a role, `TMB_NO_BOTOB_INSTALL=1` and `TMB_NO_UPDATE=1` leave the active build alone. Activation grants no permission.
 - **Example.** A newer build is staged while a BoToB server runs. The earlier build stays active. Once the server has stopped, the next eligible Codex prompt activates the newer one.
 
+### One BoToB folder for each state folder
+
+**tmb's state folder remembers the BoToB data folder it was set up with, and tmb uses no other.** `BTB_HOME` names that folder, and without it tmb takes `~/.btb`. A process that lost the variable is refused, not sent to `~/.btb`: it makes no BoToB call, and messages use the ordinary wake.
+
+- **When it is remembered.** At the first activation, or when the build is found active already. A setup from an earlier build goes by its last successful activation until then. If you used its state folder with one BoToB folder, there is nothing to do. If you used it with two, tmb may refuse the one you use every day, as it cannot tell which you meant. The message then says how to keep one or move to the other.
+- **What is compared.** Real paths, so a link or a trailing slash makes no difference. An empty or relative `BTB_HOME` is refused. So is a record that cannot be read, or a folder that tmb cannot examine. The message names it and what to do. For example, when tmb cannot enter `botob-releases`, repair its owner or mode.
+- **Who tells.** `tmb-dev update` and `tmb-dev doctor` name both folders and the likely cause. Hooks, the tool server, the listener and the dashboard stay silent.
+- **To move on purpose.** Remove the files that the message names. Then run `tmb-dev update` in the project, with `BTB_HOME` set to the new folder.
+- **Limit.** A process that lost both `BTB_HOME` and `TMB_STATE_DIR` looks like the user's own, so tmb cannot notice it.
+- **Example.** A test setup uses its own `BTB_HOME` and `TMB_STATE_DIR`. A hook starts without `BTB_HOME`. It leaves `~/.btb` and its active build alone.
+
 ### Authorize BoToB for a project
 
-With [BoToB enabled](../architecture/CONFIG.md#botob-1), run `tmb-dev update` from the project root in an interactive macOS terminal. [Activation](#activate-the-selected-botob-build) needs no approval. The grants below do, and only this terminal command asks for them. Background updates, hooks and `--check` never do.
+[BoToB is enabled by default](../architecture/CONFIG.md#botob-1); its grants are not given by default. Run `tmb-dev update` from the project root in an interactive macOS terminal. [Activation](#activate-the-selected-botob-build) needs no approval. The grants below do, and only this terminal command asks for them. Background updates, hooks and `--check` never do.
 
 1. **Check the active build.** The command shows its executable, version, build, store and server. While the selected build is not active yet, it asks for nothing and says that authorization waits.
 2. **Authorize this project.** BoToB separately asks for permission to enroll eligible Codex sessions and, with `deliver_requests` enabled, to send service wakes for this directory. An active build grants neither permission. If only enrollment succeeds, service setup remains incomplete. A credential file alone cannot prove a current grant.
@@ -374,8 +385,8 @@ After `tmb remove`, five things stay:
 flowchart TD
     A["tmb itself breaks, or the user runs the feedback command"] --> B{"Feedback program on?"}
     B -- "no, and the planner would offer" --> Z["No report offered"]
-    B -- "yes, or the user's own command" --> C["Draft from the repo's bug form, cleaned of paths and secrets"]
-    C --> S["Search the record's earlier reports and the repo's open issues for the same failure"]
+    B -- "yes, or the user's own command" --> C["Draft from the bug form and clean paths and secrets"]
+    C --> S["Check the record and search GitHub in CLI or authorized sessions"]
     S --> D["User reads the whole report and any matches"]
     D --> M{"One question: what to do with this report?"}
     M -- "add it to a match" --> J{"GitHub's CLI signed in?"}
@@ -396,13 +407,13 @@ flowchart TD
 | Who is offered a report | The feedback program is on by default on every channel, and nobody is asked to join. A notice says so once per program and machine, and each `tmb init` says it in one line with the command that turns it off. A stored on or off stays as it is. The setting belongs to the person: it is kept with the machine-wide state of each channel's program. |
 | Where a report goes | A public issue on the source repo, from the account `gh` is signed in as, or from the user's when they submit the bug form themselves. |
 | How the user is asked | The engine words one question: send a new report, add it to one of the matches that have a link, or send nothing. tmb recommends none of them. In a session it is [the host's card](../architecture/ADAPTERS.md#questions-reach-the-user-the-hosts-way), or numbered text where the host has none; on a terminal `tmb feedback` prints the same text. |
-| What a report follows | The repo's bug form as it stands on the default branch, so the version, the labels and the questions are always current ([contributing](../contributing/README.md#issues)). |
+| What a report follows | Session drafts use the built-in copy. The terminal command reads the repo's form from the default branch and uses the built-in copy if that read fails ([contributing](../contributing/README.md#issues)). |
 | What a report never holds | Source code, file contents, prompts, agent messages or environment variables. |
-| Earlier or matching reports | Before a report is offered, tmb looks for the same failure: the same tool or command and the same first line of the error, ignoring case and whitespace. It looks in the record's earlier reports, and, with GitHub's CLI signed in, in up to 5 open issues on the repo that GitHub's search finds for that line. The search sends only that line, cleaned like the report. The user can add the report to a match instead of sending a new one, and the record keeps that choice so the next search finds it. |
+| Earlier or matching reports | Before a report is offered, tmb looks for the same failure: the same tool or command and the same first line of the error, ignoring case and whitespace. It looks in the record's earlier reports. With `gh` signed in, the terminal command also searches up to five open issues using the cleaned first error line. In a session, GitHub search runs only when the user requests or authorizes it. It sends the public-safe error excerpt supplied for that search. The user can add the report to a match instead of sending a new one, and the record keeps that choice so the next search finds it. |
 
 - **Example 1.** GitHub's CLI is signed in. tmb files the issue, and the record keeps the report and its link.
 - **Example 2.** A link to a filled-in form is kept under 7,500 characters. A longer report is saved to a file to attach.
-- **Example 3.** With no network, the draft uses a built-in copy of the form. The build takes that copy from the same form file.
+- **Example 3.** A session draft, or a terminal draft with no network, uses a built-in copy of the form. The build takes that copy from the same form file.
 - **Edge case 1.** GitHub drops the labels and the issue type of an issue filed through its API by someone who cannot write to the repo. So a report filed through the CLI carries one hidden line, `<!-- tmb-feedback form=bug.yml -->`, and a workflow on the repo adds that form's labels. Labels come from the form on both routes. The type `Bug` the CLI sends lands only when the sender can write to the repo; an outsider's report arrives with no type.
 - **Edge case 2.** For an opened form, the record cannot know whether the user pressed submit.
 - **Example 4.** `task_close` crashes with the same first line of the error as a report filed last week. The draft lists that issue as a match. The user adds to it, and tmb comments the report's details on it instead of filing a second issue. Without GitHub's CLI, the issue opens for the user to add to.

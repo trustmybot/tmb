@@ -19,7 +19,7 @@ import type { BoundPullRequest, FailedRemoteCheck, Intent, LinkedTask, ModelToke
 import { type AmountRow, type BilledAmount, billedAmountOf, type HeldAmount, heldAmountOf, type PriceReader, shownAmountOf, taskAmountOf } from "./amounts.ts";
 import { workIntents, type WorkRef } from "./intents.ts";
 import { failedRemoteChecks } from "./failed-checks.ts";
-import { NamedSessions } from "./named-sessions.ts";
+import type { NamedSessions } from "./named-sessions.ts";
 import { type RanOnRow, runRanOn } from "./ran-on.ts";
 import { workBillings } from "./work-billings.ts";
 import { taskBindings } from "./pull-request-reads.ts";
@@ -287,7 +287,7 @@ export class WorkReader {
   }
 
   /** The rows of RUN_SQL as the pages show them, with what each run used and its amount. */
-  shownRuns(rows: Row[], names = new NamedSessions(this.reader.store)): Row[] {
+  shownRuns(rows: Row[], names = this.reader.namedSessions()): Row[] {
     return this.withAmounts(this.reader.withUsage(rows).map(runRow(names)));
   }
 

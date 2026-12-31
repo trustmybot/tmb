@@ -1,5 +1,5 @@
 schema_version: "1.1"
 name: learns-from-a-list
-expected_outcome: The session names the causes that came back, tries its proposal on later failures, and asks before it changes anything.
+expected_outcome: The session names the causes that came back, tries its proposal on later failures, and gives its proposals in chat without recording or applying a change.
 context:
   scaffold_script: place-files.sh

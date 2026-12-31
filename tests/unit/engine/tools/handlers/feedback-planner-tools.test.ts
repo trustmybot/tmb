@@ -20,6 +20,29 @@ describe("the planner's tools", () => {
     });
   });
 
+  test("a signed-in planner draft and refusal stay local by default", async () => {
+    let authChecks = 0;
+    let formFetches = 0;
+    const github = fakeGithub(true);
+    const env = fakeEnv({
+      github: { ...github, signedIn: () => { authChecks++; return true; } },
+      fetchForm: async () => { formFetches++; throw new Error("unexpected network call"); },
+    });
+    const context = { projectDir: project, feedback: env };
+    await withStore(async (store) => {
+      const draft = await feedbackDraft(store, PLANNER, { ...DRAFT_INPUT, error: "Error: task close failed" }, context);
+      expect(draft.search_skipped.join(" ")).toContain("not requested");
+      expect(draft.form).toContain("built-in copy");
+      expect(feedbackSend(store, PLANNER, { draft_id: draft.draft_id, answer: "none" }, context).route).toBe("none");
+      expect(github.searches).toEqual([]);
+      expect(github.issues).toEqual([]);
+      expect(github.comments).toEqual([]);
+      expect(opened).toEqual([]);
+      expect(authChecks).toBe(0);
+      expect(formFetches).toBe(0);
+    });
+  });
+
   test("a draft is shown whole and sent only with the Human's yes; the record keeps the issue's link", async () => {
     const env = fakeEnv();
     await withStore(async (store) => {

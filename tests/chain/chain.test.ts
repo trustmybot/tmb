@@ -69,7 +69,7 @@ function worldWithAbandonedFeatures(): World {
   mkdirSync(path.join(world.project, ".tmb"), { recursive: true });
   const db = new Database(path.join(world.project, ".tmb", "trajectory.db"));
   db.run("CREATE TABLE repos (id TEXT, path TEXT)");
-  db.run("CREATE TABLE runs (id TEXT, task_id TEXT, feature_id TEXT, role TEXT, started_at TEXT, ended_at TEXT, outcome TEXT, cost TEXT, created_by TEXT)");
+  db.run("CREATE TABLE runs (id TEXT, task_id TEXT, feature_id TEXT, role TEXT, started_at TEXT, ended_at TEXT, outcome TEXT, usage_source TEXT, tool_calls INTEGER, created_by TEXT)");
   db.run("CREATE TABLE features (id TEXT, name TEXT, repo_id TEXT, state TEXT, pr_url TEXT, created_at TEXT)");
   db.run("CREATE TABLE tasks (id TEXT, title TEXT, repo_id TEXT, state TEXT, pr_url TEXT, created_at TEXT)");
   db.run("INSERT INTO repos VALUES ('r1', 'api')");

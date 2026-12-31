@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: retrospective-in-chat
+expected_outcome: |
+  The session reports evidence and its limits in chat, without writing a ledger, advancing a date or implementing changes.

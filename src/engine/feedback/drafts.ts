@@ -6,7 +6,7 @@ import path from "node:path";
 import { bareIdRefusal, findBareIds } from "../platform/index.ts";
 import { type Actor, type Store } from "../record/index.ts";
 import type { FeedbackEnv } from "./environment.ts";
-import { type BugForm, type KnownField, readBugForm } from "./form.ts";
+import { type BugForm, builtInBugForm, type KnownField, parseForm, readBugForm } from "./form.ts";
 import { findMatches, matchDetail, type ReportMatch, type Signature, signatureOf, type SkippedSearch } from "./matches.ts";
 import { type CleanPaths, formLink, issueBody, type ReportFacts, type ReportInput, reportTitle, reportValues } from "./report.ts";
 
@@ -123,15 +123,15 @@ export function reportFacts(env: FeedbackEnv, store: Store | null): ReportFacts 
 export async function draftReport(
   env: FeedbackEnv,
   input: ReportInput,
-  context: { store: Store | null; projectDir: string | null; signatureFrom?: { command: string | null; error: string | null } },
+  context: { store: Store | null; projectDir: string | null; signatureFrom?: { command: string | null; error: string | null }; mcp?: { githubQuery: string | null } },
 ): Promise<Draft & { file: string }> {
   const paths: CleanPaths = { home: env.home, project: context.projectDir };
   // What the record says is read before the form's download, while the caller's record is surely open.
   const facts = reportFacts(env, context.store);
   const from = context.signatureFrom ?? { command: input.command ?? null, error: input.error ?? null };
   const signature = signatureOf(from.command, from.error, paths);
-  const search = findMatches(env, signature, context.store);
-  const form = await readBugForm(env.fetchForm);
+  const search = findMatches(env, signature, context.store, context.mcp && { text: context.mcp.githubQuery, paths });
+  const form = context.mcp === undefined ? await readBugForm(env.fetchForm) : parseForm(builtInBugForm, "built-in copy");
   const all = reportValues(input, facts, paths);
   // A field the form no longer has is not sent.
   const values = Object.fromEntries(form.fields.filter((field) => Object.hasOwn(all, field.id)).map((field) => [field.id, all[field.id as KnownField]]));
@@ -160,8 +160,11 @@ export function draftText(draft: Draft): string {
 }
 
 /** Where a report goes, and how it gets there. */
-export function routeLine(env: FeedbackEnv): { route: "issue" | "form"; line: string } {
+export function routeLine(env: FeedbackEnv, deferAuth = false): { route: "issue" | "form" | "pending"; line: string } {
   const repo = `${env.repo.owner}/${env.repo.name}`;
+  if (deferAuth) {
+    return { route: "pending", line: `It becomes a public issue on ${repo}, filed by the GitHub CLI if signed in. Otherwise, tmb opens the filled-in bug form for you to submit.` };
+  }
   return env.github.signedIn()
     ? { route: "issue", line: `It becomes a public issue on ${repo}, filed by the GitHub CLI from the account gh is signed in as.` }
     : { route: "form", line: `It opens ${repo}'s bug form on GitHub, filled in; it becomes a public issue when you submit it there.` };

@@ -1,4 +1,4 @@
-// Schema version 80 (trustmybot/tmb#1436): one row per request a model answered, so that a usage can be traced to its requests and none
+// Schema version 81 (trustmybot/tmb#1436): one row per request a model answered, so that a usage can be traced to its requests and none
 // is counted twice.
 // - `model_requests`: one row per request, under its source and its id there. The key is the table itself (WITHOUT ROWID), which takes
 //   less space than a rowid table with a unique index beside it. `request_id` has no text type of its own, as model-requests.ts keeps an

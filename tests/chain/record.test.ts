@@ -12,7 +12,9 @@ const run = (id: string, task: string | null, ended: boolean, role = "worker"): 
   started_at: "2026-11-21T08:14:45.677Z",
   ended_at: ended ? "2026-11-21T08:15:48.694Z" : null,
   outcome: ended ? "finished" : null,
-  cost: ended ? "[]" : null,
+  usage_source: ended ? "transcript" : null,
+  tool_calls: null,
+  cost: ended ? [] : null,
   created_by: "{}",
 });
 

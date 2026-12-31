@@ -209,15 +209,19 @@ function checkStoredSettings(file: string, text: string, storedFile: Record<stri
   }
 }
 
+/** The settings in the config file in `folder`, every key null when the file is missing. Throws as settingsOfConfigText does. */
+export function readConfigFile(folder: string): Settings {
+  const text = configFileText(folder);
+  return text === null ? defaultSettings() : settingsOfConfigText(folder, text);
+}
+
 /**
- * The settings in the config file in `folder`, every key null when the file is missing. Throws
+ * The settings in `text`, the config file's in `folder`. Throws
  * SettingError naming the file and the line when the file does not parse, when it holds the shape of a key, or when a key breaks the
  * rule a write would check it by: there is no fallback.
  */
-export function readConfigFile(folder: string): Settings {
+export function settingsOfConfigText(folder: string, text: string): Settings {
   const file = configFilePath(folder);
-  if (!existsSync(file)) return defaultSettings();
-  const text = readFileSync(file, "utf8");
   let stored: Record<string, unknown>;
   try {
     stored = Bun.TOML.parse(text) as Record<string, unknown>;
@@ -240,10 +244,13 @@ export function readConfigFile(folder: string): Settings {
 
 /**
  * The settings of the project in `projectDir`, read from its config file alone: for a reader that
- * cannot open the record (CONFIG.md, Example 1). Throws SettingError when the file does not parse.
+ * cannot open the record (CONFIG.md, Example 1). A missing file disables BoToB, as it cannot show
+ * whether the user had turned it off. Throws SettingError when the file does not parse.
  */
 export function readProjectSettings(projectDir: string): Settings {
-  return readConfigFile(path.join(projectDir, PROJECT_DIR_NAME));
+  const folder = path.join(projectDir, PROJECT_DIR_NAME);
+  const text = configFileText(folder);
+  return text === null ? { ...defaultSettings(), botob: { enabled: false } } : settingsOfConfigText(folder, text);
 }
 
 /** Whether the config file in `folder`, which holds `settings`, is missing or lacks the line of a setting left unset. */

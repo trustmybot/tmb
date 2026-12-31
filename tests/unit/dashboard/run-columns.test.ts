@@ -1,8 +1,9 @@
 // An agent run's facts: those a task's timeline lists, in their order, and those its row says on Overview.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
-import type { ReactElement } from "react";
+import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { PLANNER_MEANING } from "../../../src/dashboard/web/shared/help-copy.ts";
 import { textOf } from "./html-text.ts";
 
 setDefaultTimeout(30_000);
@@ -10,12 +11,19 @@ setDefaultTimeout(30_000);
 // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
 const COLUMNS = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "shared", "columns.tsx");
 
+type RunFact = { key: string; header: ReactNode; cell: (run: object) => ReactNode };
+const markup = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
+
+const DASHBOARD = { host: "claude-code", address: null, name: "Dashboard", started_at: "2026-01-01T09:00:00Z", told_by: "name", billed_as: "subscription", api: null };
+const CHECKOUT = { ...DASHBOARD, host: "codex", name: "Checkout" };
+
 describe("a run in a task's timeline", () => {
   test("has its Status right after its Role, and names no task, which the page does", async () => {
-    const { RUN_COLUMNS } = (await import(COLUMNS)) as { RUN_COLUMNS: Array<{ key: string; header: string }> };
-    expect(RUN_COLUMNS.map((c) => c.header)).toEqual([
+    const { RUN_COLUMNS } = (await import(COLUMNS)) as { RUN_COLUMNS: RunFact[] };
+    expect(RUN_COLUMNS.map((c) => (typeof c.header === "string" ? c.header : c.key))).toEqual([
       "Role",
       "Status",
+      "planner",
       "Host",
       "Started",
       "Ended",
@@ -26,6 +34,16 @@ describe("a run in a task's timeline", () => {
       "Tool calls",
       "Stop cause",
     ]);
+  });
+
+  test("names its planner with its app, the word which explains itself, and a dash for none", async () => {
+    const { RUN_COLUMNS } = (await import(COLUMNS)) as { RUN_COLUMNS: RunFact[] };
+    const { header, cell } = RUN_COLUMNS.find(({ key }) => key === "planner")!;
+    expect(markup(header)).toMatch(/<button type="button"[^>]*aria-describedby="([^"]+)"[^>]*>Planner<\/button><div id="\1"[^>]*role="tooltip"/);
+    expect(markup(header)).not.toContain("About Planner");
+    expect(textOf(markup(header), "|").replaceAll(/\|+/g, "|")).toBe(`|Planner|${PLANNER_MEANING}|`);
+    expect(textOf(markup(cell({ planners: [DASHBOARD] })), "|").replaceAll(/\|+/g, "|")).toBe("|Dashboard|Claude Code|");
+    for (const run of [{}, { planners: [] }]) expect(textOf(markup(cell(run)))).toBe("—");
   });
 });
 
@@ -70,5 +88,22 @@ describe("a run's row", () => {
     const running = factsOf({ started_at: hoursAgo(8.5), ended_at: null, outcome: null });
     expect(hovers(running)).toEqual([expect.not.stringContaining("ended")]);
     expect(hovers(factsOf({ started_at: hoursAgo(8.8), ended_at: hoursAgo(8.2) }, false))).toEqual([expect.not.stringContaining("ended")]);
+  });
+
+  test.each([
+    ["one planner", [DASHBOARD], "Planner: Dashboard, Claude Code"],
+    ["several, each with its app", [DASHBOARD, CHECKOUT], "Planner: Dashboard, Claude Code; Checkout, Codex"],
+    ["one billed by the API", [{ ...DASHBOARD, billed_as: "api", api: "Anthropic API" }], "Planner: Dashboard, Claude Code, billed by the API"],
+    ["several with one on a local model", [{ ...CHECKOUT, billed_as: "local" }, DASHBOARD], "Planner: Checkout, Codex, local model; Dashboard, Claude Code"],
+    ["one of a name another app has too", [{ ...DASHBOARD, told_by: "app" }], "Planner: Dashboard, Claude Code"],
+    ["one whose name says its app", [{ ...CHECKOUT, name: "Codex 3", billed_as: "local" }], "Planner: Codex 3, local model"],
+    ["one with no name but its app's", [{ ...CHECKOUT, name: null }], "Planner: Codex"],
+  ])("says on hover and to a screen reader %s", async (_, planners, words) => {
+    const { runRow, runsAndChecks } = (await import(path.join(path.dirname(COLUMNS), "..", "views", "runs", "runRow.tsx"))) as {
+      runRow: (row: object) => { side: ReactNode };
+      runsAndChecks: (runs: object[], checks: object[]) => object[];
+    };
+    const [run] = runsAndChecks([{ ...RUN, planners }], []);
+    expect(markup(runRow(run!).side)).toContain(`role="img" aria-label="${words}" title="${words}"`);
   });
 });

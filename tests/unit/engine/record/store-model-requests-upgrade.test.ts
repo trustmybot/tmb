@@ -1,4 +1,4 @@
-// Schema version 80 (trustmybot/tmb#1436): the usage a version 79 record holds as totals is carried into `model_requests`, none lost and
+// Schema version 81 (trustmybot/tmb#1436): the usage a version 80 record holds as totals is carried into `model_requests`, none lost and
 // none counted twice, and a later reading takes a total's place only when it adds up to it.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -6,12 +6,12 @@ import { type Actor, amountOf, type ModelUsage, type NewModelRequest, openStore,
 import { newId } from "../../../../src/engine/platform/index.ts";
 import { randomFrom } from "../../../lib/random.ts";
 import { openedStore } from "../../../lib/record.ts";
-import { dbPath, downgradeModelRequestsToV79, HUMAN, openTestStore, peek, PLANNER, raw, useStoreFixture, WORKER } from "../../../lib/store-fixtures.ts";
+import { dbPath, downgradeModelRequestsToV80, HUMAN, openTestStore, peek, PLANNER, raw, useStoreFixture, WORKER } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
 let store: Store | undefined;
-/** The cost, whatever its shape, that each run and session has in the version 79 record. */
+/** The cost, whatever its shape, that each run and session has in the version 80 record. */
 const stored = new Map<string, { of: UsageOwner["of"]; cost: unknown }>();
 const storeCost = ({ of, id }: UsageOwner, cost: unknown): void => void stored.set(id, { of, cost });
 useStoreFixture(() => {
@@ -54,13 +54,13 @@ function run(s: Store, cost: ModelUsage[] | null, inSession?: UsageOwner): Usage
   return { of: "run", id };
 }
 
-/** Turns the record back to version 79, with the stored costs, and opens it, which upgrades it. */
+/** Turns the record back to version 80, with the stored costs, and opens it, which upgrades it. */
 function upgraded(): Store {
   store?.close();
   const db = new Database(dbPath);
-  downgradeModelRequestsToV79(db);
+  downgradeModelRequestsToV80(db);
   for (const [id, { of, cost }] of stored) db.query(`UPDATE ${of}s SET cost = ? WHERE id = ?`).run(JSON.stringify(cost), id);
-  db.run("PRAGMA user_version = 79");
+  db.run("PRAGMA user_version = 80");
   db.close();
   return (store = openedStore(openStore(dbPath, { create: false })));
 }

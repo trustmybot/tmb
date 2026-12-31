@@ -24,7 +24,7 @@ const OWNER_SQL = {
   run: "SELECT host, provider, billing, ended_at FROM runs WHERE id = ?",
   session: "SELECT host, provider, billing, ended_at FROM sessions WHERE id = ?",
 } as const;
-/** The host of a run that names none, as the upgrade to version 80 has it. */
+/** The host of a run that names none, as the upgrade to version 81 has it. */
 const UNKNOWN_HOST = "unknown";
 
 const startOf = ({ request, last }: NewModelRequest): number => Date.parse(request.firstUsedAt ?? last ?? "");

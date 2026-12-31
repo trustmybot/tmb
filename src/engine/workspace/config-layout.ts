@@ -4,7 +4,7 @@
 import { DEFAULT_RESOLUTION_STRATEGY, RESOLUTION_STRATEGIES } from "../graph/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
 import type { IgnoredLines } from "./retired-keys.ts";
-import { DEFAULT_ATTRIBUTION, DEFAULT_PR_MERGER, DEFAULT_TMB_FILES, FROM_REMOTE, HOST_BILLINGS, HOST_ROLES, PR_MERGERS, PR_TESTS_PARTS, type PrTests, type PrTestsPart, type TestSuite, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type RepoPolicy, type SettingName, type Settings, type SettingValues, SYNC_DEFAULTS, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncSettings, TMB_FILES_VALUES } from "./setting-types.ts";
+import { DEFAULT_ATTRIBUTION, DEFAULT_BOTOB, DEFAULT_PR_MERGER, DEFAULT_TMB_FILES, FROM_REMOTE, HOST_BILLINGS, HOST_ROLES, PR_MERGERS, PR_TESTS_PARTS, type PrTests, type PrTestsPart, type TestSuite, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type RepoPolicy, type SettingName, type Settings, type SettingValues, SYNC_DEFAULTS, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncSettings, TMB_FILES_VALUES } from "./setting-types.ts";
 import { presetCovers, presetValues, syncPresetOf } from "./sync-preset.ts";
 import { type TomlTable, type TomlValue, tomlComments, tomlInlineTableBlock, tomlLines, tomlTableBlock } from "./toml.ts";
 
@@ -178,7 +178,7 @@ function prTestsNotSet(): string[] {
 
 /** The keys of `[botob]`, each commented out with the value in force when `botob` leaves it out. */
 const botobKeyLines = (botob: NonNullable<Settings["botob"]>): string[] =>
-  (["enabled", "deliver_requests"] as const).flatMap((key) => (botob[key] === undefined ? notSetLines(ON_OR_OFF, tomlLines({ [key]: false })[0]!) : commented(ON_OR_OFF, tomlLines({ [key]: botob[key] }))));
+  (["enabled", "deliver_requests"] as const).flatMap((key) => (botob[key] === undefined ? notSetLines(ON_OR_OFF, tomlLines({ [key]: DEFAULT_BOTOB[key] })[0]!) : commented(ON_OR_OFF, tomlLines({ [key]: botob[key] }))));
 
 /** One commented-out line for a setting, holding `example`. */
 const notSetAs = (name: Exclude<SettingName, KeyedSetting>, example: TomlValue) => ({ notSet: () => notSetLines(VALUE_COMMENTS[name], tomlLines({ [name]: example })[0]!) });

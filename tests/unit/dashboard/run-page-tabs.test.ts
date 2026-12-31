@@ -46,6 +46,8 @@ const CONVERSATIONS: Row[] = [
 ];
 let inNoConversation = 0;
 let conversations = CONVERSATIONS;
+const DAYS: Row[] = [{ day: "2026-01-01", runs: 1, unmeasured: 0, tokens: [], duration_ms: 1000 }];
+let days = DAYS;
 
 let react: typeof import("react");
 let createRoot: (box: El) => { render(node: unknown): void; unmount(): void };
@@ -64,7 +66,7 @@ function answer({ pathname, searchParams }: URL): unknown {
   if (route === "run-list") return RUN_LIST;
   if (route === "insights/filters") return { vendor: [], family: [], model: [], model_id: [], effort: [], intents: [] };
   if (route === "run-totals") return { runs: 1, conversations: 1, runsInNoConversation: inNoConversation, days: 1, checks: 0, failedChecks: 0, gateDecisions: GATES.length };
-  if (route === "run-measures/days") return [{ day: "2026-01-01", runs: 1, unmeasured: 0, tokens: [], duration_ms: 1000 }];
+  if (route === "run-measures/days") return days;
   if (route === "run-measures/conversations") return conversations;
   if (route === "gate-decisions") {
     const offset = Number(searchParams.get("offset"));
@@ -95,6 +97,7 @@ beforeEach(() => {
   reads = [];
   inNoConversation = 0;
   conversations = CONVERSATIONS;
+  days = DAYS;
   globalThis.fetch = (async (input: string | URL | Request) => {
     const url = new URL(String(input), "http://127.0.0.1/");
     reads.push(url);
@@ -189,9 +192,37 @@ describe("the runs' filters", () => {
   });
 });
 
+test("the Conversation heading says on hover that each is a conversation with a planner", async () => {
+  await open("#/runs?list=conversations", "tbody td");
+  const heading = Array.from(page.box.querySelectorAll("thead button")).find((head) => head.textContent === "Conversation")!;
+  expect(heading.getAttribute("title")).toBe("Each is a conversation with a planner, the main agent you talk to");
+});
+
 test.each(["conversations", "days", "gates"])("the heading row of %s stays at the top while the page scrolls", async (list) => {
   await open(`#/runs?list=${list}`, "tbody td");
   for (const head of Array.from(page.box.querySelectorAll("thead th"))) expect(head.getAttribute("class")).toContain("sticky top-0");
+});
+
+test.each(["conversations", "days"])("Tokens sorts %s by the total of the models it shows, one not measured last both ways", async (list) => {
+  const used = (model: string, input: number, output: number) => ({ model, input, output, cacheRead: 999_999_999 - input, cacheWrite: 0 });
+  const tokens = [
+    [used("opus", 50_000_000, 182_712), used("sonnet", 300_000, 100_000)],
+    [],
+    [used("haiku", 9_000_000, 0)],
+    [used("opus", 50_000_000, 82_712), used("sonnet", 50_000, 25_000), used("haiku", 25_000, 0)],
+    [used("sonnet", 100_000_000, 1), used("opus", 1, 0)],
+  ];
+  conversations = tokens.map((each, at) => ({ ...CONVERSATIONS[0], id: `t${at}`, name: `Chat ${at}`, tokens: each }));
+  days = tokens.map((each, at) => ({ ...DAYS[0], day: `2026-01-0${at + 1}`, tokens: each }));
+  await open(`#/runs?list=${list}`, "tbody td");
+  const at = texts("thead th").indexOf("Tokens");
+  const seen: Record<string, (string | null)[]> = {};
+  for (let turn = 0; turn < 2; turn++) {
+    await press(Array.from(page.box.querySelectorAll("[data-sort-target]")).find((head) => head.textContent === "Tokens")!);
+    seen[page.box.querySelectorAll("thead th")[at]!.getAttribute("aria-sort")!] = texts(`tbody td:nth-child(${at + 1})`);
+  }
+  const ascending = ["9,000,000", "50,182,712", "50,582,712", "100,000,002"];
+  expect(seen).toEqual({ ascending: [...ascending, "not measured"], descending: [...ascending.toReversed(), "not measured"] });
 });
 
 describe("the conversations", () => {
@@ -206,7 +237,7 @@ describe("the conversations", () => {
     expect(openers()[0]!.getAttribute("aria-expanded")).toBe("true");
     const detail = page.box.querySelector("tr[data-row-detail]")!;
     expect(detail.getAttribute("id")).toBe(openers()[0]!.getAttribute("aria-controls"));
-    expect(Array.from(detail.querySelectorAll("thead th"), (head) => head.textContent)).toEqual(["Session", "Started", "Ended", "Runs", "Unmeasured", "Tokens"]);
+    expect(Array.from(detail.querySelectorAll("thead th"), (head) => head.textContent)).toEqual(["Session", "Started", "Ended", "Runs", "Unmeasured", "Tokens", "Amount"]);
     expect(Array.from(detail.querySelectorAll("button[aria-label^='Copy session id']"), (el) => el.getAttribute("aria-label"))).toEqual(["Copy session id host-s2", "Copy session id host-s1"]);
     expect(Array.from(detail.querySelectorAll("tbody td:nth-child(3)"), (cell) => cell.textContent === "open")).toEqual([true, false]);
     expect(Array.from(detail.querySelectorAll("tbody td:nth-child(4)"), (cell) => cell.textContent)).toEqual(["2", "1"]);
@@ -227,10 +258,62 @@ describe("the conversations", () => {
     await open("#/runs?list=conversations", "tbody td");
     expect(texts("thead th").slice(0, 3)).toEqual(["Conversation", "Started", "Last event"]);
     expect(Array.from(page.box.querySelectorAll("thead th"), (head) => head.getAttribute("aria-sort")).slice(0, 3)).toEqual(["none", "none", "descending"]);
-    const leftOut = (selector: string) => Array.from(page.box.querySelectorAll(selector), (el) => el.getAttribute("class")!.includes("@max-[85rem]:hidden"));
-    expect([leftOut("thead th").slice(0, 3), leftOut("tbody tr:first-child td").slice(0, 3)]).toEqual([[false, true, false], [false, true, false]]);
     expect(openers().map((el) => el.getAttribute("aria-label"))).toEqual(["Sessions of Release Notes", "Sessions of Dashboard"]);
     expect(Array.from(page.box.querySelectorAll("tbody td:nth-child(3) time"), (el) => el.getAttribute("datetime"))).toEqual(CONVERSATIONS.map((row) => row["last_event_at"] as string));
+  });
+
+  test("a narrower card leaves out Started first and Unmeasured next, and never the tokens or the amount", async () => {
+    await open("#/runs?list=conversations", "tbody td");
+    expect(texts("thead th")).toEqual(["Conversation", "Started", "Last event", "Sessions", "Runs", "Unmeasured", "Tokens", "Amount"]);
+    const hiddenBelow = (selector: string) => Array.from(page.box.querySelectorAll(selector), (el) => /@max-\[(\d+)rem\]:hidden/.exec(el.getAttribute("class")!)?.[1] ?? null);
+    const expected = [null, "96", null, null, null, "85", null, null];
+    expect([hiddenBelow("thead th"), hiddenBelow("tbody tr:first-child td")]).toEqual([expected, expected]);
+  });
+
+  describe("the amount", () => {
+    const usd = (low: number, currency = "USD") => ({ currency, low, high: low });
+    const amount = (totals: Row[], more: Row = {}) => ({ totals, partial: false, runs: 1, priced: 1, estimates: 0, conversations: 1, pricedConversations: 1, estimatedConversations: 0, ...more });
+    const withAmounts = (amounts: Row[]): Row[] => amounts.map((held, at) => ({ ...CONVERSATIONS[0], id: `a${at}`, name: `Chat ${at}`, amount: held, sessions: [{ ...sessionRow(`of-${at}`, "2026-01-01T10:00:00Z", null, 1), amount: held }] }));
+    const cells = () => Array.from(page.box.querySelectorAll("tbody tr td:last-child"));
+    const wordsIn = (cell: El) => cell.textContent!.replace(/\s+/g, " ").trim();
+
+    test.each<[what: string, held: Row, words: string, title: string | null]>([
+      ["priced whole", amount([usd(3)]), "USD 3.00", "USD 3.00"],
+      ["on a subscription", amount([usd(3)], { estimates: 1, estimatedConversations: 1 }), "USD 3.00 est. estimate", "An estimate: 1 of 1 priced run and 1 of 1 priced conversation are estimates"],
+      ["priced in part", amount([usd(3)], { partial: true }), "USD 3.00 partial", "Some of the tokens have no price"],
+      ["without a price for the conversation's own usage", amount([usd(3)], { pricedConversations: 0 }), "USD 3.00 partial", "Some of the tokens have no price"],
+      ["with a run not priced", amount([usd(3)], { runs: 3, priced: 2 }), "USD 3.00 1 not priced", "2 of 3 runs have an amount"],
+      ["priced in part with runs not priced", amount([usd(3)], { partial: true, runs: 483, priced: 467 }), "USD 3.00 partial, 16 not priced", "467 of 483 runs have an amount\nSome of the tokens have no price"],
+      ["in two currencies", amount([usd(5, "CNY"), usd(3)]), "CNY 5.00 USD 3.00", "CNY 5.00, USD 3.00"],
+      ["with nothing priced", amount([], { priced: 0, pricedConversations: 0 }), "not priced", null],
+    ])("of one %s says so behind the money icon, and its session's the same", async (_, held, words, title) => {
+      conversations = withAmounts([held]);
+      await open("#/runs?list=conversations", "tbody td");
+      await press(openers()[0]!);
+      const shown = [cells()[0]!, page.box.querySelector("tr[data-row-detail] tbody td:last-child")!];
+      for (const cell of shown) {
+        expect(wordsIn(cell)).toBe(words);
+        expect(cell.querySelectorAll('svg[role=img][aria-label="Amount"]')).toHaveLength(1);
+        const said = cell.querySelector("[data-amount]")?.getAttribute("title") ?? null;
+        if (title === null) expect(said).toBeNull();
+        else expect(said).toContain(title);
+        for (const note of Array.from(cell.querySelectorAll("[data-amount-note]"))) expect(note.getAttribute("title")).toBe(said);
+      }
+    });
+
+    test("sorts every row of a table longer than it draws, one with none last both ways", async () => {
+      conversations = withAmounts(Array.from({ length: 120 }, (_, at) => (at === 0 ? amount([], { priced: 0 }) : amount([usd((at * 7) % 120)]))));
+      await open("#/runs?list=conversations", "tbody td");
+      const sortByAmount = () => press(Array.from(page.box.querySelectorAll("[data-sort-target]")).find((head) => head.textContent === "Amount")!);
+      const isSorted = () => Array.from(page.box.querySelectorAll("thead th")).at(-1)!.getAttribute("aria-sort");
+      const first = () => cells().slice(0, 3).map(wordsIn);
+      const seen: Record<string, string[]> = {};
+      for (let turn = 0; turn < 2; turn++) {
+        await sortByAmount();
+        seen[isSorted()!] = first();
+      }
+      expect(seen).toEqual({ ascending: ["USD 1.00", "USD 2.00", "USD 3.00"], descending: ["USD 119.00", "USD 118.00", "USD 117.00"] });
+    });
   });
 
   describe("in a long table", () => {

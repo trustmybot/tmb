@@ -68,6 +68,7 @@ import {
   type IssueValue,
   meanValue,
   medianValue,
+  mondayOf,
   rateValue,
   totalValue,
   usageAmountOf,
@@ -176,17 +177,18 @@ function unitsIn(units: readonly UsageUnit[]): TokenCounts {
 /** Every stop cause's slot: the causes are a closed list, so it holds for any record. */
 const STOP_CAUSE_SLOTS = slotsOf(STOP_CAUSES);
 
-/** The sessions that started between two times, or made a request the record holds since the first, each with whether it has usage and whether that is of any token. */
+/** The sessions that started between two times, or made a request the record holds between them, each with whether it has usage and whether that is of any token. */
 const SESSION_USAGE_SQL = `
 SELECT s.id, s.conversation_id, s.host, s.role, s.started_at, s.billing, s.provider,
   EXISTS (SELECT 1 FROM usage_groups g WHERE g.session_id = s.id AND g.model <> '${SYNTHETIC_MODEL}') AS is_measured,
   EXISTS (SELECT 1 FROM usage_groups g JOIN model_requests m ON m.group_id = g.id WHERE g.session_id = s.id AND g.model <> '${SYNTHETIC_MODEL}'
     AND m.input_tokens + m.output_tokens + m.cache_read_tokens + m.cache_write_tokens > 0) AS has_tokens
-FROM sessions s WHERE s.started_at < ?2 AND (s.started_at >= ?1
-  OR EXISTS (SELECT 1 FROM usage_groups g JOIN model_requests m ON m.group_id = g.id WHERE g.session_id = s.id AND coalesce(m.last_at, m.first_at) >= unixepoch(?1) * 1000)) ORDER BY s.id`;
+FROM sessions s WHERE s.started_at >= ?1 AND s.started_at < ?2
+  OR EXISTS (SELECT 1 FROM usage_groups g JOIN model_requests m ON m.group_id = g.id WHERE g.session_id = s.id
+    AND coalesce(m.last_at, m.first_at) >= unixepoch(?1) * 1000 AND coalesce(m.first_at, m.last_at) < unixepoch(?2) * 1000) ORDER BY s.id`;
 
-/** A session as the token figures read it: the unit it counts under, what it used on each of a period's days, nothing when it was not measured, and its amount on those days, each part under the day it is of. */
-type SessionUsage = SessionValues & { id: string; unit: UsageUnit; host: string; startDay: string | null; used: Array<{ day: string; cost: ModelUsage[] }>; amount: BilledAmount };
+/** A session as the token figures read it: the unit it counts under, what it used on each of a period's days, nothing when it was not measured, its amount on those days, each part under the day it is of, and whether a total stands on one of them though its use went on past it. */
+type SessionUsage = SessionValues & { id: string; unit: UsageUnit; host: string; startDay: string | null; used: Array<{ day: string; cost: ModelUsage[] }>; amount: BilledAmount; isUndated: boolean };
 
 const totalOf = (usage: ModelUsage) => usage.inputTokens + usage.outputTokens + usage.cacheReadTokens + usage.cacheWriteTokens;
 
@@ -199,15 +201,18 @@ const DONE_NAMES_SQL = DONE_NAMES.map((name) => `'${name}'`).join(", ");
 /**
  * The days of an Insights read, the buckets a chart over time draws them in, `bucketOf` giving the bucket
  * each place, a day or, by the hour, an hour, is in, and the instants worth asking SQL for, a day wider on each side so
- * no offset loses a row; the rows are then kept by their place, which each holds as its `day`. `keeps` tells whether the intents chosen keep a row.
+ * no offset loses a row; the rows are then kept by their place, which each holds as its `day`. `recordStart` is when the record's first day began. `keeps` tells whether the intents chosen keep a row.
  */
-type InsightWindow = { granularity: Granularity; period: DayRange; buckets: TimeBucket[]; bucketOf: Map<string, number>; since: string; until: string; tzOffset: number; filters: InsightFilters; keeps: (work: WorkRef) => boolean; models: ModelList };
+type InsightWindow = { granularity: Granularity; period: DayRange; recordStart: string; buckets: TimeBucket[]; bucketOf: Map<string, number>; since: string; until: string; tzOffset: number; filters: InsightFilters; keeps: (work: WorkRef) => boolean; models: ModelList };
 
 /** The place of `instant` in the window, null when it is outside it. */
 function placeIn(window: InsightWindow, instant: string): string | null {
   const place = placeAt(instant, window.tzOffset, window.granularity);
   return place !== null && window.bucketOf.has(place) ? place : null;
 }
+
+/** The whole column a place is in, though the period may cut it short: its week's Monday by the week, else the place itself. */
+const columnOf = (place: string, granularity: Granularity): string => (granularity === "week" ? mondayOf(place) : place);
 
 const isInWindow = (window: InsightWindow, instant: string): boolean => placeIn(window, instant) !== null;
 
@@ -319,7 +324,7 @@ export class InsightQueries {
     const granularity = scope.granularity ?? defaultGranularity(dayCount(from, period.to));
     const buckets = timeBuckets(days, granularity);
     const bucketOf = new Map(buckets.flatMap((bucket, i) => (granularity === "hour" ? [bucket.from] : daysBetween(bucket.from, bucket.to)).map((place) => [place, i] as const)));
-    return { granularity, period: { from, to: period.to }, buckets, bucketOf, since, until, tzOffset, filters: scope.filters, keeps: intentFilter(this.reader.db, scope.filters.intent), models };
+    return { granularity, period: { from, to: period.to }, recordStart: new Date(startOf(recordStart)).toISOString(), buckets, bucketOf, since, until, tzOffset, filters: scope.filters, keeps: intentFilter(this.reader.db, scope.filters.intent), models };
   }
 
   /** The window of a compared period, which draws the days before the record's first one too, unless they are too many. */
@@ -364,7 +369,8 @@ export class InsightQueries {
 
   /**
    * The sessions the window's filters keep, each with what the chosen models used on the window's days: a request is on the day it
-   * began, and usage of no known time on the session's start day. A session with no usage at all is not measured, on its start day.
+   * began, and usage of no known time, or from before the record's first day, which no period draws, on the session's start day.
+   * A session with no usage at all is not measured, on its start day.
    * One in no conversation, a worker's or a reviewer's, has its usage on its run, so it is here only with a cost of its own.
    * None with a repo, an effort or an intent chosen: a session names none of them. Read once per window.
    */
@@ -379,7 +385,7 @@ export class InsightQueries {
     const { filters, tzOffset, since: from, until: to } = window;
     const unit = window.granularity === "hour" ? "hour" : "day";
     const rows = this.reader.all(SESSION_USAGE_SQL, from, to);
-    const measures = this.reader.store.modelRequests.placedMeasuresOf(rows.map(({ id }) => ({ of: "session", id: String(id) })), { unit, tzOffset, from, to });
+    const measures = this.reader.store.modelRequests.placedMeasuresOf(rows.map(({ id }) => ({ of: "session", id: String(id) })), { unit, tzOffset, from, to, recordStart: window.recordStart });
     return rows.flatMap((row): SessionUsage[] => {
       const id = String(row.id);
       const conversation = row.conversation_id === null ? null : String(row.conversation_id);
@@ -388,11 +394,13 @@ export class InsightQueries {
       const startDay = placeIn(window, String(row.started_at));
       const used: SessionUsage["used"] = [];
       const amount: BilledAmount = { lines: [], missing: [], billing: row.billing as BilledAmount["billing"] };
-      for (const { at, ...measure } of measures.get(id) ?? []) {
+      let isUndated = false;
+      for (const { at, unsplit, ...measure } of measures.get(id) ?? []) {
         const day = at === null ? startDay : placeIn(window, at);
         const cost = measure.cost.filter((usage) => totalOf(usage) > 0 && usage.model !== SYNTHETIC_MODEL && keeps(usage.model));
         if (day === null || cost.length === 0) continue;
         used.push({ day, cost });
+        isUndated ||= unsplit.some(({ model, lastAt }) => cost.some((usage) => usage.model === model) && columnOf(placeAt(lastAt, tzOffset, window.granularity)!, window.granularity) > columnOf(day, window.granularity));
         const placed = <P extends { model: string }>(parts: readonly P[]) => parts.filter(({ model }) => cost.some((usage) => usage.model === model)).map((part) => ({ ...part, day }));
         amount.lines.push(...placed(measure.amount?.lines ?? []));
         amount.missing.push(...placed(measure.amount?.missing ?? []));
@@ -402,7 +410,7 @@ export class InsightQueries {
       if (unused && isMeasured) used.push({ day: startDay, cost: [] });
       if (used.length === 0 && !unused) return [];
       const models = [...new Set(used.flatMap((entry) => entry.cost.map((usage) => usage.model)))].map((model) => window.models.levelsOf(model));
-      return [{ id, unit: conversation === null ? { conversation, session: id } : { conversation }, host: String(row.host), ...values, startDay, models, used, amount }];
+      return [{ id, unit: conversation === null ? { conversation, session: id } : { conversation }, host: String(row.host), ...values, startDay, models, used, amount, isUndated }];
     });
   }
 
@@ -472,12 +480,13 @@ export class InsightQueries {
 
   /**
    * Tokens per model in each bucket of the period, over the measured runs and conversations the filters
-   * keep: a run's in the bucket it started in, a conversation's in each bucket its usage was observed in. A
+   * keep: a run's in the bucket it started in, a conversation's in each bucket its requests began in. A
    * conversation counts once in every bucket it used tokens in, and once in the totals.
    */
   insightTokens(scope: InsightScope, window = this.insightWindow(scope)): InsightTokens {
     const held = window.buckets.map((bucket) => ({ bucket, units: new CountedUnits(), ofRuns: new CountedTokens(), ofSessions: new Map<string, CountedTokens>(), amounts: [] as AmountUse[] }));
     const all = new CountedUnits();
+    let undatedSessions = 0;
     const heldOn = (day: string) => held[window.bucketOf.get(day)!]!;
     for (const run of this.usageInWindow(window, scope.repo)) {
       const into = heldOn(run.day);
@@ -491,6 +500,7 @@ export class InsightQueries {
     for (const session of this.sessionsInWindow(window, scope.repo)) {
       const { unit } = session;
       all.addSession(unit, session.used.length > 0);
+      if (session.isUndated) undatedSessions += 1;
       if (session.used.length === 0) {
         heldOn(session.startDay!).units.addSession(unit, false);
         heldOn(session.startDay!).amounts.push({ ...unit, amount: null, isEmpty: true });
@@ -518,6 +528,7 @@ export class InsightQueries {
         mainModels: [...ofSessions].flatMap(([role, ofRole]) => ofRole.rows().map((row) => ({ role, ...row, conversations: row.amount.conversations }))),
       })),
       ...all.counts(),
+      undatedSessions,
       conversationsLeftOut: conversationsLeftOut(scope),
     };
   }

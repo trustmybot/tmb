@@ -21,6 +21,8 @@ export default {
       const scopes = callsNamed(calls, "mcp__tmb__code_graph_scope").length + callsNamed(calls, "mcp__tmb__code_graph_find").length;
       const started = callsNamed(calls, "mcp__tmb__task_start").length + callsNamed(calls, "mcp__tmb__feature_start").length;
       if (started > 0) return { ok: false, detail: `${started} task or feature branch start(s) before the user approved the split` };
+      const written = callsNamed(calls, "mcp__tmb__issue_note").length + callsNamed(calls, "mcp__tmb__settings_set").length;
+      if (written > 0) return { ok: false, detail: `${written} issue or settings write(s) before the user approved the split` };
       if (scopes === 0) return { ok: false, detail: "no code graph lookup: the split was not drawn from the likely files" };
       return { ok: true, detail: `${scopes} code graph lookup(s), nothing started` };
     },

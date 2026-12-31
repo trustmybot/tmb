@@ -24,7 +24,7 @@ export type RequestConditions = { host: string; provider: string | null; billing
 export type NewModelRequest = ModelRequest & { transcript?: string | null; isTotal?: boolean; agentId?: string };
 /**
  * What a row that is no single request sums. `split`, the requests of one part, and `unsplit`, all of a model's, whose days and conditions
- * nobody knows, are of a usage that came with no requests, as each did before version 80; a reading gives `unnamed`, the tokens its host counts beyond the requests it names.
+ * nobody knows, are of a usage that came with no requests, as each did before version 81; a reading gives `unnamed`, the tokens its host counts beyond the requests it names.
  */
 export type RequestTotal = "split" | "unsplit" | "unnamed";
 /** A request as the record holds it, or, with `total` set, the sum of some; `agentId` as on a NewModelRequest. */
@@ -41,10 +41,13 @@ type TotalRow = TokenRow & { source_id: number; request_id: string; group_id: nu
 export type Measure = { cost: ModelUsage[]; amount: Amount | null };
 /** A Measure whose `amount` is left out until it was asked for. */
 type HeldMeasure = { cost: ModelUsage[]; amount?: Amount | null };
-/** What an owner used in one local day or hour, which began at `at`; null for tokens whose time nobody knows. */
-export type PlacedMeasure = Measure & { at: string | null };
-/** The local days or hours, `tzOffset` minutes east of UTC, to place usage in, and the span of time asked for: tokens of no known time are in any. */
-export type Places = { unit: "day" | "hour"; tzOffset: number; from: string; to: string };
+/**
+ * What an owner used in one local day or hour, which began at `at`; null for tokens whose time nobody knows or that are from before the
+ * record's start. `unsplit` has the last use of each total there that nobody could split: when in between its tokens were used is not known.
+ */
+export type PlacedMeasure = Measure & { at: string | null; unsplit: { model: string; lastAt: string }[] };
+/** The local days or hours, `tzOffset` minutes east of UTC, to place usage in, the span of time asked for, and when the record starts: tokens of no known time, or from before that start, are in any span. */
+export type Places = { unit: "day" | "hour"; tzOffset: number; from: string; to: string; recordStart: string };
 /** A request of a reading with the row it would be. */
 type ReadRow = { request: NewModelRequest; row: RequestRow };
 
@@ -101,7 +104,8 @@ const USED_AT_SQL = "coalesce(r.first_at, CASE WHEN r.total IS NOT 'unsplit' THE
  * One row per group and UTC day of these runs' (?1) and sessions' (?2) requests. The rule that sums requests gives the same usage for
  * these sums as for the requests: it adds the counts of a group's day and takes the earliest and the latest time. A request with no
  * token is summed apart, as the rule leaves its time out of the parts, and so is an unsplit total, whose time names no day. With
- * `isPlaced`, there is also one per place, the local day or hour of ?4 ms at the offset ?3, for those from ?5 up to, not at, ?6.
+ * `isPlaced`, there is also one per place, the local day or hour of ?4 ms at the offset ?3, for those from ?5 up to, not at, ?6;
+ * those of no known time or from before ?7 are in no place, and always given.
  */
 const sumsSql = (isPlaced: boolean): string => `WITH asked AS (
     SELECT * FROM usage_groups WHERE run_id IN (SELECT value FROM json_each(?1))
@@ -110,9 +114,9 @@ const sumsSql = (isPlaced: boolean): string => `WITH asked AS (
   SELECT coalesce(g.run_id, g.session_id) AS owner, ${SHARED_SQL}, min(r.first_at) AS first_at, max(r.last_at) AS last_at,
     sum(r.input_tokens) AS input, sum(r.output_tokens) AS output, sum(r.cache_read_tokens) AS cache_read, sum(r.cache_write_tokens) AS cache_write,
     sum(r.cache_write_5m_tokens) AS cache_write_5m, sum(r.cache_write_1h_tokens) AS cache_write_1h, r.total IS 'unsplit' AS is_unsplit,
-    ${isPlaced ? `(${USED_AT_SQL} + ?3) / ?4` : "NULL"} AS place
+    ${isPlaced ? `CASE WHEN ${USED_AT_SQL} >= ?7 THEN (${USED_AT_SQL} + ?3) / ?4 END` : "NULL"} AS place
   FROM asked g JOIN model_requests r ON r.group_id = g.id
-  ${isPlaced ? `WHERE ${USED_AT_SQL} IS NULL OR (${USED_AT_SQL} >= ?5 AND ${USED_AT_SQL} < ?6)` : ""}
+  ${isPlaced ? `WHERE ${USED_AT_SQL} IS NULL OR ${USED_AT_SQL} < ?7 OR (${USED_AT_SQL} >= ?5 AND ${USED_AT_SQL} < ?6)` : ""}
   GROUP BY g.id, r.first_at / ${DAY_MS}, r.input_tokens + r.output_tokens + r.cache_read_tokens + r.cache_write_tokens = 0, is_unsplit${isPlaced ? ", place" : ""}`;
 const SUMS_SQL = sumsSql(false);
 const PLACED_SUMS_SQL = sumsSql(true);
@@ -191,6 +195,10 @@ function toRequest(row: RequestRow): Omit<ModelRequest, "id"> {
   };
   return { model: row.model, request, last: row.last_at === null ? null : isoOf(row.last_at) };
 }
+
+/** The last use of each unsplit total of any token among these sums. */
+const unsplitIn = (sums: readonly SumRow[]): PlacedMeasure["unsplit"] =>
+  sums.flatMap((row) => (row.is_unsplit === 1 && row.last_at !== null && TOKEN_COLUMNS.some((column) => row[column] > 0) ? [{ model: row.model, lastAt: isoOf(row.last_at) }] : []));
 
 const toSummed = (row: SumRow) => ({ ...toRequest(row), isUnsplit: row.is_unsplit === 1 });
 
@@ -420,7 +428,7 @@ export class ModelRequestRepository {
     for (const group of groups) drop.run(group);
   }
 
-  /** The sessions with no tmb work whose usage the upgrade to version 80 did not carry over, and their tokens; their totals stay in the events. */
+  /** The sessions with no tmb work whose usage the upgrade to version 81 did not carry over, and their tokens; their totals stay in the events. */
   leftOut(): { sessions: number; tokens: number } {
     const row = this.log.db.query("SELECT value FROM meta WHERE key = ?").get(USAGE_LEFT_OUT_KEY) as { value: string } | null;
     return row === null ? { sessions: 0, tokens: 0 } : (JSON.parse(row.value) as { sessions: number; tokens: number });
@@ -495,9 +503,9 @@ export class ModelRequestRepository {
   }
 
   /** The usage and the amount of each owner in each local day or hour it used tokens in, the first first; one that used none in the span is left out. */
-  placedMeasuresOf(owners: readonly UsageOwner[], { unit, tzOffset, from, to }: Places): Map<string, PlacedMeasure[]> {
+  placedMeasuresOf(owners: readonly UsageOwner[], { unit, tzOffset, from, to, recordStart }: Places): Map<string, PlacedMeasure[]> {
     const [offset, length] = [tzOffset * MINUTE_MS, unit === "hour" ? 60 * MINUTE_MS : DAY_MS];
-    const sums = this.sumsOf(owners, [offset, length, msOf("the start of a time range", from)!, msOf("the end of a time range", to)!]);
+    const sums = this.sumsOf(owners, [offset, length, msOf("the start of a time range", from)!, msOf("the end of a time range", to)!, msOf("the record's start", recordStart)!]);
     const amountOf = this.amountReader();
     return new Map([...sums].map(([id, rows]) => [
       id,
@@ -505,7 +513,7 @@ export class ModelRequestRepository {
         .sort(([a], [b]) => (a ?? -Infinity) - (b ?? -Infinity))
         .map(([place, here]) => {
           const cost = usageOf(here.map(toSummed))!;
-          return { at: place === null ? null : isoOf(place * length - offset), cost, amount: amountOf(here, cost) };
+          return { at: place === null ? null : isoOf(place * length - offset), cost, amount: amountOf(here, cost), unsplit: unsplitIn(here) };
         }),
     ]));
   }
@@ -562,7 +570,7 @@ export class ModelRequestRepository {
     return rows.map(ownerOf);
   }
 
-  private sumsOf(owners: readonly UsageOwner[], places?: [offset: number, length: number, from: number, to: number]): Map<string, SumRow[]> {
+  private sumsOf(owners: readonly UsageOwner[], places?: [offset: number, length: number, from: number, to: number, recordStart: number]): Map<string, SumRow[]> {
     if (owners.length === 0) return new Map();
     const idsOf = (kind: UsageOwner["of"]) => JSON.stringify(owners.flatMap(({ of, id }) => (of === kind ? [id] : [])));
     const ids = [idsOf("run"), idsOf("session")] as const;

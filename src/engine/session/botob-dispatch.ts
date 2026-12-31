@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
-import { type BotobBinding, type BotobDeliveryState, type BotobEnqueueState, type BotobWakeRoute, isFromUser, type Message, type Session, type Store } from "../record/index.ts";
+import { type BotobBinding, type BotobDeliveryState, type BotobEnqueueState, type BotobRoute, type BotobWakeRoute, isFromUser, type Message, type Session, type Store } from "../record/index.ts";
 import { botobDeliversRequests, projectDbPath, readSettings } from "../workspace/index.ts";
 import type { BotobEnqueueResult, BotobReceiptResult, BotobService } from "./botob-service.ts";
 import { isOpenMainPlanner } from "./botob.ts";
@@ -24,7 +24,8 @@ export type BotobWakeEvidence = {
   delivery: BotobDeliveryState | null;
 };
 
-function enabledScope(store: Store, projectDir: string): string | null {
+/** The project's own directory while BoToB may deliver its wakes; null when it may not. */
+export function enabledScope(store: Store, projectDir: string): string | null {
   try {
     if (!botobDeliversRequests(readSettings(store))) return null;
     const scope = realpathSync(projectDir);
@@ -34,13 +35,13 @@ function enabledScope(store: Store, projectDir: string): string | null {
   }
 }
 
-function eligibleBinding(store: Store, session: Session, scope: string): BotobBinding | null {
+export function eligibleBinding(store: Store, session: Session, scope: string): BotobBinding | null {
   if (!isOpenMainPlanner(store, session)) return null;
   const binding = store.botobDelivery.getBinding(session.id);
   return binding?.scope === scope && binding.hostSessionId === session.hostSessionId ? binding : null;
 }
 
-function serviceAt(provider: BotobServiceProvider, scope: string): BotobService | undefined {
+export function serviceAt(provider: BotobServiceProvider, scope: string): BotobService | undefined {
   try {
     return provider(scope);
   } catch {
@@ -62,6 +63,7 @@ export function withBotobDispatch<T>(provider: BotobServiceProvider | undefined,
     return scope === reservedScope ? reservation?.service : undefined;
   };
   scoped.consumeEnrollment = provider?.consumeEnrollment;
+  scoped.receiptLookup = provider?.receiptLookup;
   try {
     return action(scoped);
   } finally {
@@ -75,7 +77,7 @@ export function withBotobDispatch<T>(provider: BotobServiceProvider | undefined,
   }
 }
 
-function receiptsAt(provider: BotobServiceProvider, scope: string): Pick<BotobService, "receipt"> | undefined {
+export function receiptsAt(provider: BotobServiceProvider, scope: string): Pick<BotobService, "receipt"> | undefined {
   try {
     return provider.receiptLookup === undefined ? provider(scope) : provider.receiptLookup(scope);
   } catch {
@@ -114,14 +116,14 @@ export function availableBotobScope(store: Store, signs: SessionSigns, context: 
 export function recordBotobWakes(store: Store, message: Message, scope: string, open: readonly Session[], recipients: readonly Session[]): void {
   if (enabledScope(store, scope) !== scope || !senderIsBound(store, message.fromSession, open, scope)) return;
   const openIds = new Set(open.map(({ id }) => id));
-  const bindings = recipients.flatMap((session) => {
-    if (!openIds.has(session.id) || session.id === message.fromSession) return [];
-    const binding = eligibleBinding(store, session, scope);
-    return binding === null ? [] : [binding];
-  });
-  for (const matches of Map.groupBy(bindings, ({ name }) => name).values()) {
-    if (matches.length === 1) store.botobDelivery.addRoute(message.id, message.id, matches[0]!);
-  }
+  const targets = recipients.filter(({ id }) => openIds.has(id) && id !== message.fromSession);
+  for (const binding of namedOnce(store, targets, scope)) store.botobDelivery.addRoute(message.id, message.id, binding);
+}
+
+/** The eligible bindings of these sessions, without those that share a name, as the name then tells no one session. */
+export function namedOnce(store: Store, sessions: readonly Session[], scope: string): BotobBinding[] {
+  const bindings = sessions.flatMap((session) => eligibleBinding(store, session, scope) ?? []);
+  return [...Map.groupBy(bindings, ({ name }) => name).values()].flatMap((matches) => (matches.length === 1 ? matches : []));
 }
 
 export function botobWakeEvidence(store: Store, messageId: string): BotobWakeEvidence[] {
@@ -134,7 +136,7 @@ export function botobWakeEvidence(store: Store, messageId: string): BotobWakeEvi
   }));
 }
 
-function bindingMatches(store: Store, route: BotobWakeRoute, scope: string, open: ReadonlyMap<string, Session>): boolean {
+export function bindingMatches(store: Store, route: BotobRoute, scope: string, open: ReadonlyMap<string, Session>): boolean {
   if (route.scope !== scope) return false;
   const session = open.get(route.sessionId);
   if (session === undefined) return false;
@@ -165,18 +167,22 @@ function byRecipient<T extends { recipient: string }>(results: readonly T[]): Ma
   return new Map([...groups].flatMap(([name, found]) => found.length === 1 ? [[name, found[0]!] as const] : []));
 }
 
-function notify(store: Store, service: BotobService, eventKey: string, routes: readonly BotobWakeRoute[]): void {
+/** Submits the claimed routes of one event once, and gives each one's result to `settle`; a result that is missing or not sure is `unknown`. */
+export function submitClaimed<Route extends BotobRoute>(
+  service: BotobService, eventKey: string, routes: readonly Route[],
+  settle: (route: Route, enqueue: BotobEnqueueState, delivery?: BotobDeliveryState) => void,
+): void {
   let results = new Map<string, BotobEnqueueResult>();
   try {
     results = byRecipient(service.notify(eventKey, routes.map(({ name, bindingRef }) => ({ name, bindingRef }))));
   } catch {
     // A client exception after a dispatch claim cannot prove the service took nothing.
   }
-  for (const { messageId, sessionId, name } of routes) {
-    const result = results.get(name);
+  for (const route of routes) {
+    const result = results.get(route.name);
     const delivery = result && "delivery" in result ? result.delivery : undefined;
     try {
-      store.botobDelivery.settleEnqueue(messageId, sessionId, result?.status ?? "unknown", delivery);
+      settle(route, result?.status ?? "unknown", delivery);
     } catch {
       // A failed write leaves the claim intact for receipt reconciliation.
     }
@@ -193,8 +199,26 @@ export function dispatchBotobWakes(store: Store, messageId: string, projectDir: 
     const claim = store.botobDelivery.claimDispatch(messageId, sessionId);
     return claim === null ? [] : [claim];
   }));
-  if (claimed.length !== 0) notify(store, service, claimed[0]!.eventKey, claimed);
+  if (claimed.length !== 0) {
+    submitClaimed(service, claimed[0]!.eventKey, claimed, ({ messageId: id, sessionId }, enqueue, delivery) => void store.botobDelivery.settleEnqueue(id, sessionId, enqueue, delivery));
+  }
   return botobWakeEvidence(store, messageId);
+}
+
+/** Looks up the receipts of one event's claimed routes and gives each recorded one to `record`; a lookup that fails tells nothing. */
+export function lookUpReceipts<Route extends BotobRoute>(
+  receipts: Pick<BotobService, "receipt">, eventKey: string, routes: readonly Route[], record: (route: Route, delivery: BotobDeliveryState) => void,
+): void {
+  let results: Map<string, BotobReceiptResult>;
+  try {
+    results = byRecipient(receipts.receipt(eventKey, routes.map(({ name }) => name)));
+  } catch {
+    return;
+  }
+  for (const route of routes) {
+    const result = results.get(route.name);
+    if (result?.status === "recorded") record(route, result.delivery);
+  }
 }
 
 /** Look up receipts for already claimed routes, without a submission or legacy wake. */
@@ -219,15 +243,6 @@ export function reconcileBotobWakes(
     const current = new Map(currentOpen.map((session) => [session.id, session]));
     const matching = routes.filter((route) => bindingMatches(store, route, scope, current));
     if (matching.length === 0) continue;
-    let results: Map<string, BotobReceiptResult>;
-    try {
-      results = byRecipient(receipts.receipt(eventKey, matching.map(({ name }) => name)));
-    } catch {
-      continue;
-    }
-    for (const { messageId, sessionId, name } of matching) {
-      const result = results.get(name);
-      if (result?.status === "recorded") store.botobDelivery.recordReceipt(messageId, sessionId, result.delivery);
-    }
+    lookUpReceipts(receipts, eventKey, matching, ({ messageId, sessionId }, delivery) => void store.botobDelivery.recordReceipt(messageId, sessionId, delivery));
   }
 }

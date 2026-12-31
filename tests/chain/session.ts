@@ -5,6 +5,7 @@
 import { Database } from "bun:sqlite";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { type RunRow, withCost } from "./record.ts";
 import type { World } from "./world.ts";
 
 /**
@@ -74,22 +75,21 @@ export function takeTurns(): Turn[] {
 // ---------------------------------------------------------------------------------------------
 // Tokens
 
-type ModelCost = { model?: string; inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number };
 export type RunTokens = { id: string; role: string; outcome: string | null; model: string; input: number; output: number; cacheRead: number; cacheWrite: number };
 
 /** The agent runs tmb's record holds that started at or after `since`, with their tokens. */
 export function runsSince(world: World, since: string): RunTokens[] {
   const db = new Database(path.join(world.project, ".tmb", "trajectory.db"), { readonly: true });
   try {
-    const rows = db.query("SELECT id, role, outcome, cost FROM runs WHERE started_at >= ? ORDER BY started_at, id").all(since) as { id: string; role: string; outcome: string | null; cost: string | null }[];
-    return rows.map((row) => {
-      const costs = row.cost ? (JSON.parse(row.cost) as ModelCost[]) : [];
-      const sum = (key: keyof ModelCost) => costs.reduce((total, each) => total + Number(each[key] ?? 0), 0);
+    const rows = db.query("SELECT id, role, outcome, usage_source FROM runs WHERE started_at >= ? ORDER BY started_at, id").all(since) as Pick<RunRow, "id" | "role" | "outcome" | "usage_source">[];
+    return withCost(db, rows).map((row) => {
+      const costs = row.cost ?? [];
+      const sum = (key: "inputTokens" | "outputTokens" | "cacheReadTokens" | "cacheWriteTokens") => costs.reduce((total, each) => total + each[key], 0);
       return {
         id: row.id,
         role: row.role,
         outcome: row.outcome,
-        model: costs.map((each) => each.model).filter(Boolean).join("+") || "-",
+        model: costs.map((each) => each.model).join("+") || "-",
         input: sum("inputTokens"),
         output: sum("outputTokens"),
         cacheRead: sum("cacheReadTokens"),

@@ -124,7 +124,7 @@ Then re-read each item's sites at the checked commit, yourself or with one agent
 
 ## 7. The report
 
-Write it from the items. If you cannot write a file, return the report as your answer.
+Report from the merged items in the response. Write the report to a file when authorized.
 
 ```
 # Rules check: <scope> at <commit>

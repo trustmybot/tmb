@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { builtInBugForm, cleanText, feedbackRepoFrom, FORM_LINK_MAX, formLink, issueBody, KNOWN_FIELDS, parseForm, readBugForm, readDraft, REMOVED, reportValues } from "../../../../src/engine/feedback/index.ts";
+import { builtInBugForm, cleanText, draftReport, feedbackRepoFrom, FORM_LINK_MAX, formLink, issueBody, KNOWN_FIELDS, parseForm, readBugForm, readDraft, REMOVED, reportValues } from "../../../../src/engine/feedback/index.ts";
 import { feedbackDraft } from "../../../../src/engine/tools/handlers/index.ts";
 import { DRAFT_INPUT, fakeEnv, HOME, PLANNER, project, ROOT, setUpEachTest, stateDir, withStore } from "./feedback-fixtures.ts";
 
@@ -59,6 +59,21 @@ describe("what a report holds", () => {
     expect(clean).not.toContain("abcdefghijklmnop.qrstu");
     expect(clean).not.toContain(HOME);
     expect(clean.split(REMOVED).length).toBeGreaterThan(4);
+  });
+
+  test.each(["Bearer", "BEARER", "bearer", "bEaReR", "Basic", "BASIC", "basic", "bAsIc", "token", "TOKEN", "Token", "tOkEn"])(
+    "cleans %s credentials by length and header context",
+    (scheme) => {
+      const paths = { home: null, project: null };
+      expect(cleanText(`Error: ${scheme} Ab1cAb1cAb1c`, paths)).toBe(`Error: ${scheme} ${REMOVED}`);
+      expect(cleanText(`AUTHORIZATION: ${scheme} Ab1c==`, paths)).toBe(`AUTHORIZATION: ${REMOVED}`);
+      expect(cleanText(`Proxy-Authorization: ${scheme} Ab1c==`, paths)).toBe(`Proxy-Authorization: ${REMOVED}`);
+    },
+  );
+
+  test("keeps descriptive uses of authentication scheme words", () => {
+    const text = "Error: basic setup rejected bearer access token format";
+    expect(cleanText(text, { home: null, project: null })).toBe(text);
   });
 
   test("a key is removed wherever it stands: after a hyphen, as in a removed diff line, or right after a word (trustmybot/tmb#1059)", () => {
@@ -152,9 +167,9 @@ describe("the issue body and the form link", () => {
     const without = builtInBugForm.replace(/  - type: textarea\n    id: error\n[\s\S]*?(?=  - type: textarea\n    id: environment)/, "");
     expect(without).not.toContain("id: error");
     const env = fakeEnv({ fetchForm: async () => without });
-    const draft = await withStore((store) => feedbackDraft(store, PLANNER, { ...DRAFT_INPUT, error: "Error: boom" }, { projectDir: project, feedback: env }));
-    expect(draft.report).not.toContain("Error: boom");
-    const kept = readDraft(stateDir, draft.draft_id)!;
+    const draft = await withStore((store) => draftReport(env, { ...DRAFT_INPUT, whatHappened: DRAFT_INPUT.what_happened, error: "Error: boom" }, { projectDir: project, store }));
+    expect(draft.body).not.toContain("Error: boom");
+    const kept = readDraft(stateDir, draft.id)!;
     expect(Object.keys(kept.values)).not.toContain("error");
   });
 

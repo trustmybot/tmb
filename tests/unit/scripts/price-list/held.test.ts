@@ -22,6 +22,10 @@ function openrouter(prices: Record<string, Record<string, string>>): Pages {
 }
 const m0 = (prompt: string) => openrouter({ "filler/m0": { prompt } });
 const JUMP = m0("0.00002");
+/** The saved model list without filler/m0. */
+const WITHOUT_M0: Pages = {
+  [MODELS_URL]: JSON.stringify({ data: (JSON.parse(OPENROUTER_MODELS) as { data: { id: string }[] }).data.filter((m) => m.id !== "filler/m0") }),
+};
 const UNREAD: Pages = { [MODELS_URL]: new Error("answered 503") };
 
 /** A price file as the read of December 21 leaves it, and a run on it. */
@@ -83,6 +87,29 @@ describe("a held-back price", () => {
     expect(await t.run(23)).toEqual({ code: 0, err: [] });
     expect(t.known()).toEqual([]);
     expect(await t.run(24, JUMP)).toEqual({ code: 1, err: [line("1 -> 20", "new on 2026-12-24")] });
+    t.done();
+  });
+
+  test("is held back again, as new, when its model was missing and returns at a jump from its last known amount", async () => {
+    const t = await setup();
+    expect((await t.run(22, JUMP)).code).toBe(1);
+    expect(await t.run(23, WITHOUT_M0)).toEqual({ code: 0, err: [] });
+    expect(t.known()).toEqual([]);
+    const ended = t.rows();
+    expect(ended.filter((r) => r.model === "filler/m0" && r.valid_from === day(23)).map((r) => r.amount)).toEqual([null, null]);
+    expect(await t.run(24, JUMP)).toEqual({ code: 1, err: [line("1 -> 20", "new on 2026-12-24")] });
+    expect(t.rows()).toEqual(ended);
+    expect(await t.run(25, JUMP)).toEqual({ code: 0, err: [line("1 -> 20", "known since 2026-12-24")] });
+    expect(t.rows()).toEqual(ended);
+    t.done();
+  });
+
+  test("gets its row without --accept when its model was missing and returns at a plausible amount", async () => {
+    const t = await setup();
+    await t.run(22, JUMP);
+    await t.run(23, WITHOUT_M0);
+    expect(await t.run(24, m0("0.000002"))).toEqual({ code: 0, err: [] });
+    expect(t.rows().filter((r) => r.model === "filler/m0" && r.kind === "input").at(-1)).toMatchObject({ amount: 2, valid_from: day(24) });
     t.done();
   });
 

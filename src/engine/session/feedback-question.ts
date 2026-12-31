@@ -19,17 +19,19 @@ function addOption(match: ReportMatch & { url: string }): QuestionOption {
 }
 
 /** The question on a draft. Its options depend on the draft alone, so a number always stands for the same one. */
-function feedbackQuestion(env: FeedbackEnv, draft: Draft): Question {
+function feedbackQuestion(env: FeedbackEnv, draft: Draft, deferAuth: boolean): Question {
   const matches = draft.matches.flatMap((match) => (match.url === null ? [] : [addOption({ ...match, url: match.url })]));
-  const adding = env.github.signedIn()
-    ? "Added to a report that is there, it becomes a public comment on it, from the account gh is signed in as."
-    : "To add it to a report that is there, tmb opens that report in your browser, and you add the details; they become public.";
+  const adding = deferAuth
+    ? "With gh signed in, tmb adds a public comment from that account. Otherwise, tmb opens the match in your browser for you to add the details."
+    : env.github.signedIn()
+      ? "Added to a report that is there, it becomes a public comment on it, from the account gh is signed in as."
+      : "To add it to a report that is there, tmb opens that report in your browser, and you add the details; they become public.";
   return {
     id: "send",
     topic: "Bug report",
     leadIn: [
       "tmb drafted a bug report about itself.",
-      routeLine(env).line,
+      routeLine(env, deferAuth).line,
       ...(matches.length === 0 ? [] : [adding]),
       "Sending or adding it confirms that you read it whole and that it holds no secrets, private code or personal paths.",
     ].join(" "),
@@ -47,6 +49,6 @@ function feedbackQuestion(env: FeedbackEnv, draft: Draft): Question {
   };
 }
 
-export function feedbackQuestionnaire(env: FeedbackEnv, draft: Draft): Questionnaire {
-  return { name: `feedback ${draft.id}`, questions: [feedbackQuestion(env, draft)] };
+export function feedbackQuestionnaire(env: FeedbackEnv, draft: Draft, deferAuth = false): Questionnaire {
+  return { name: `feedback ${draft.id}`, questions: [feedbackQuestion(env, draft, deferAuth)] };
 }

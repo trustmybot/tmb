@@ -129,7 +129,7 @@ const CONVERSATION_COLUMNS = ["host", "host_conversation_id", "name", "name_sour
 /** The columns of `local_runs` beside its run, as the keys of a run event's `local_run` name them. */
 const LOCAL_RUN_COLUMNS = ["build_id", "server", "server_version", "server_engine", "server_address", "context_window", "sampling", "gpu_share", "chip", "memory_bytes", "os", "read_tokens_per_second", "write_tokens_per_second", "load_ms", "server_answer"] as const;
 
-/** What an event of a run or a session said of its tokens before version 80, which holds the requests they are sums of; the fold never reads it. */
+/** What an event of a run or a session said of its tokens before version 81, which holds the requests they are sums of; the fold never reads it. */
 const RETIRED_USAGE = ["cost", "amount", "usage_delta"] as const;
 
 const RECORDS: Record<RecordKind, RecordShape> = {
