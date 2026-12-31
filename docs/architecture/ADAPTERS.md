@@ -88,7 +88,7 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 
 ### An optional name in BoToB
 
-After [owner setup](../flows/1_INSTALL.md#authorize-botob-for-a-project), an eligible Codex main planner on macOS can enroll at `SessionStart` or `UserPromptSubmit`. TMB checks the original event, parent process, rollout and canonical project directory before handing a fresh, single-use request to its native helper. The helper checks the host evidence, project approval and active build again before enrollment. A simulated session start from a tool call lacks this evidence. A session title or an existing alias cannot prove eligibility.
+After [owner setup](../flows/1_INSTALL.md#authorize-botob-for-a-project), an eligible Codex main planner on macOS can enroll at `SessionStart` or `UserPromptSubmit`. TMB checks the original event, parent process, rollout and canonical project directory before it [activates a pending selected build](../flows/1_INSTALL.md#activate-the-selected-botob-build) and hands a fresh, single-use request to its native helper. Activation needs no owner approval. The handoff does. The helper checks the host evidence, project approval and active build again before enrollment. A simulated session start from a tool call lacks this evidence. A session title or an existing alias cannot prove eligibility.
 
 **The rollout must be the one Codex writes now.** Codex can split a conversation with `history_mode` `paginated` into pages. A rewind starts a new page, `rollout-<time>-<conversation id>_<page id>.jsonl`, and leaves the old file with the same conversation ID in its header. TMB and the helper therefore each check, on their own:
 

@@ -4,7 +4,6 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { takeLock } from "../../../src/engine/index.ts";
 import { activateSelectedBotob, lastBotobActivation } from "../../../src/cli/program/botob-activation.ts";
 import { setupBotobForTerminal } from "../../../src/cli/program/botob-setup.ts";
 import { botobServiceIdentity, readBotobPin, type BotobRuntime } from "../../../src/cli/program/botob-runtime.ts";
@@ -181,7 +180,11 @@ test.each<[string, (f: Fixture, candidate: Fixture["ready"]) => () => void]>([
     mkdirSync(lock, { mode: 0o700 });
     return () => rmSync(lock, { recursive: true });
   }],
-  ["the selection is being updated", f => takeLock(path.join(f.managedDir, "selection.lock"))!],
+  ["the selection is being updated", f => {
+    const lock = path.join(f.managedDir, "selection.lock");
+    writeFileSync(lock, String(process.pid));
+    return () => rmSync(lock);
+  }],
   ["the executable is damaged", (f, candidate) => {
     const bytes = readFileSync(candidate.executable);
     writeFileSync(candidate.executable, "damaged");
