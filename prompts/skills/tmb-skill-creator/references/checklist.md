@@ -4,6 +4,7 @@
 
 - **Portable format.** Use `SKILL.md` with valid YAML frontmatter. The name matches the folder, uses 1–64 lowercase ASCII letters, digits or single hyphens and has no leading or trailing hyphen. The description is 1–1,024 characters and explains when the skill applies. See the [Agent Skills specification](https://agentskills.io/specification) for optional fields.
 - **TMB checks.** Keep `SKILL.md` at or below 500 lines and keep angle brackets out of frontmatter. Use the actual tool catalog and check each action against its role. Verify local links and shipped prompt registration. Use `bun scripts/check_skill.ts <folder>` in the TMB source repository and the prompt lint for shipped changes. The character-based token estimate is advisory. Installation and evaluation apply their own checks.
+- **Built-in headers.** For skills under this repository’s `prompts/skills/`, use unquoted single-line values and indented plain-string entries for `metadata`. The checker compares the built-in loader’s values with the YAML values. Portable project drafts can use YAML quoting and literal multiline descriptions.
 - **Practical guidance.** Start with the shortest path to the result. Put details where they are needed. Add examples, checklists or trigger boundaries where they clarify a real case. Remove repeated rules, steps tools already enforce and questions the project or the user's prior decisions answer.
 
 ## Published skills

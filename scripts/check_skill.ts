@@ -9,13 +9,14 @@
  * is read from the engine's operation table, so a skill naming a tool the server lacks is an ERROR.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { isToolName, OPERATIONS } from "../src/engine/tools/handlers/operation-table.ts";
 import { servedCodeGraphToolNames } from "../src/engine/tools/handlers/code-graph-passthrough.ts";
-import { SKILL_NAME } from "../src/engine/team/prompt-headers.ts";
+import { parseSkillFolder, SKILL_NAME } from "../src/engine/team/prompt-headers.ts";
 import { SKILL_DESCRIPTION_MAX, SKILL_MAX_LINES, SKILL_NAME_MAX } from "../src/engine/team/skill-check.ts";
 import { INLINE_LINK, proseLines, SKIPPED_SCHEME } from "./markdown-links.ts";
 
+const BUILT_IN_SKILLS = resolve(import.meta.dir, "../prompts/skills");
 const SPEC_FIELDS = new Set(["name", "description", "license", "compatibility", "metadata", "allowed-tools"]);
 const HOST_WORDS = /Claude Code|AskUserQuestion|mcp__|\bCodex\b/;
 
@@ -35,17 +36,44 @@ function isMapping(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function builtInLoaderErrors(name: string, source: string, yaml: Record<string, unknown>): string[] {
+  try {
+    const skill = parseSkillFolder(name, source);
+    const loadedFields = {
+      name: skill.name,
+      description: skill.description,
+      license: skill.license,
+      compatibility: skill.compatibility,
+      "allowed-tools": skill.allowedTools,
+    };
+    const mismatch = (field: string) => `TMB built-in loader reads '${field}' differently from YAML`;
+    const errors = Object.entries(loadedFields)
+      .filter(([field, value]) => value !== yaml[field])
+      .map(([field]) => mismatch(field));
+    if (isMapping(yaml.metadata)) {
+      for (const [key, value] of Object.entries(yaml.metadata)) {
+        if (skill.metadata?.[key] !== value) errors.push(mismatch(`metadata.${key}`));
+      }
+    }
+    return errors;
+  } catch (error) {
+    return [`TMB built-in loader: ${(error as Error).message}`];
+  }
+}
+
 /** The ERRORs and WARNs found in one skill folder. */
 export function checkSkill(folderArg: string, tools: ToolCatalog | null = loadTools()): { errs: string[]; warns: string[] } {
   const errs: string[] = [];
   const warns: string[] = [];
   const folder = resolve(folderArg);
+  const shipped = dirname(folder) === BUILT_IN_SKILLS;
   const skill = join(folder, "SKILL.md");
   if (!existsSync(skill) || !readdirSync(folder).includes("SKILL.md")) {
     const others = existsSync(folder) ? readdirSync(folder).filter((n) => n.toLowerCase() === "skill.md") : [];
     return { errs: [`no SKILL.md (exact name)${others.length ? `; found ${others.join(", ")}` : ""}`], warns };
   }
-  const lines = readFileSync(skill, "utf8").split(/\r?\n/u);
+  const source = readFileSync(skill, "utf8");
+  const lines = source.split(/\r?\n/u);
   if (lines.at(-1) === "") lines.pop();
   if (lines[0]?.trim() !== "---") return { errs: ["frontmatter does not open with ---"], warns };
   const end = lines.findIndex((line, index) => index > 0 && line.trim() === "---");
@@ -87,13 +115,15 @@ export function checkSkill(folderArg: string, tools: ToolCatalog | null = loadTo
   }
   if (allowedTools !== undefined && typeof allowedTools !== "string") errs.push("allowed-tools must be one space-separated string");
 
+  if (shipped && errs.length === 0) errs.push(...builtInLoaderErrors(basename(folder), source, fields));
+
   if (lines.length > SKILL_MAX_LINES) errs.push(`SKILL.md is ${lines.length} lines (TMB: at most ${SKILL_MAX_LINES})`);
   const body = lines.slice(end + 1);
   const text = body.join("\n");
   const approxTokens = Math.floor(text.length / 4);
   if (approxTokens > 5000) warns.push(`body has ${approxTokens} estimated tokens; consider moving details into references`);
 
-  if (folder.split(sep).includes("prompts")) {
+  if (shipped) {
     for (const [index, line] of body.entries()) {
       if (HOST_WORDS.test(line)) errs.push(`line ${index + end + 2}: host name in a shipped prompt`);
     }

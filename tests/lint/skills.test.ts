@@ -2,6 +2,7 @@
 // misleads a model, so the skill checker (scripts/check_skill.ts) runs over every skill in prompts/skills/.
 // Only its ERRORs fail here; WARNs are judgment calls. The checker reaches no network: it skips http(s) links.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -12,12 +13,12 @@ setDefaultTimeout(30_000);
 const SKILLS = path.resolve(import.meta.dir, "../../prompts/skills");
 const tools = loadTools();
 
-function skillWith(folderName: string, skillMd: string): { folder: string; cleanup: () => void } {
-  const root = mkdtempSync(path.join(tmpdir(), "check-skill-"));
-  const folder = path.join(root, folderName);
-  mkdirSync(folder);
+function skillWith(folderName: string, skillMd: string, shipped = false): { folder: string; cleanup: () => void } {
+  const root = shipped ? SKILLS : mkdtempSync(path.join(tmpdir(), "check-skill-"));
+  const folder = shipped ? path.join(root, folderName) : path.join(root, "prompts", "skills", folderName);
+  mkdirSync(folder, { recursive: !shipped });
   writeFileSync(path.join(folder, "SKILL.md"), skillMd);
-  return { folder, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+  return { folder, cleanup: () => rmSync(shipped ? folder : root, { recursive: true, force: true }) };
 }
 
 const VALID_HEADER = (name: string) => `---\nname: ${name}\ndescription: Adds catalog entries for new products.\n---\n`;
@@ -34,6 +35,58 @@ describe("shipped skills pass the skill checker", () => {
       expect(checkSkill(folder, tools).errs).toEqual([]);
     });
   }
+});
+
+describe("built-in loader compatibility", () => {
+  test("a literal multiline description is portable and fails the built-in loader", () => {
+    const name = "checker-fixture-" + randomUUID();
+    const text = `---\nname: ${name}\ndescription: |\n  Adds catalog entries.\n  Use for new products.\n---\nAdd a product.\n`;
+    const draft = skillWith(name, text);
+    const shipped = skillWith(name, text, true);
+    try {
+      expect(checkSkill(draft.folder, tools)).toEqual({ errs: [], warns: [] });
+      expect(checkSkill(shipped.folder, tools).errs).toEqual([
+        `TMB built-in loader: prompts/skills/${name}/SKILL.md: header line "  Adds catalog entries." is indented under no field that holds a map (metadata)`,
+      ]);
+    } finally {
+      shipped.cleanup();
+      draft.cleanup();
+    }
+  });
+
+  test("a valid YAML description and metadata retain quotes in the built-in loader", () => {
+    const name = "checker-fixture-" + randomUUID();
+    const text = `---\nname: ${name}\ndescription: "Adds catalog entries."\nmetadata:\n  mcp-server: 'tmb'\n---\nAdd a product.\n`;
+    const { folder, cleanup } = skillWith(name, text, true);
+    try {
+      expect(checkSkill(folder, tools).errs).toEqual([
+        "TMB built-in loader reads 'description' differently from YAML",
+        "TMB built-in loader reads 'metadata.mcp-server' differently from YAML",
+      ]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("a YAML field error is reported once", () => {
+    const name = "checker-fixture-" + randomUUID();
+    const { folder, cleanup } = skillWith(name, `---\nname: ${name}\n---\nAdd a product.\n`, true);
+    try {
+      expect(checkSkill(folder, tools).errs).toEqual(["description must be a non-empty string"]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("host-specific instructions are accepted in a portable project prompts folder", () => {
+    const name = "catalog-entry";
+    const { folder, cleanup } = skillWith(name, VALID_HEADER(name) + "Use the catalog schema in Codex.\n");
+    try {
+      expect(checkSkill(folder, tools)).toEqual({ errs: [], warns: [] });
+    } finally {
+      cleanup();
+    }
+  });
 });
 
 describe("the checker accepts straightforward skills", () => {
