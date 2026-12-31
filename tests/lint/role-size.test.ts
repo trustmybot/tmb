@@ -54,10 +54,12 @@ describe("role size", () => {
   test("the Planner role and full planning skill fit the aggregate source budget", () => {
     const planning = SKILLS.find(({ name }) => name === "tmb-software-planning")!;
     const main = readFileSync(path.join(ROOT, PLANNING_SKILL_PATH, "SKILL.md"), "utf8");
+    const references = planning.references ?? [];
+    expect(references.length).toBeGreaterThan(0);
     const sources = [
       readFileSync(path.join(ROOT, PLANNER_ROLE_PATH), "utf8"),
       main,
-      ...planning.references.map(({ text }) => text),
+      ...references.map((reference) => readFileSync(path.join(ROOT, PLANNING_SKILL_PATH, reference.path), "utf8")),
     ];
     const totals = {
       lines: sources.reduce((sum, source) => sum + lineCount(source), 0),
