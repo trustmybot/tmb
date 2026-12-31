@@ -1,0 +1,318 @@
+// Schema version 80 (trustmybot/tmb#1436): each request a model answered is one row, held once whoever reads it, and the usage and the
+// amount of a run or a session are sums of its rows. Writing one makes no event, and a rebuild leaves the rows alone.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { type Amount, amountOf, type ModelRequest, type NewModelRequest, openStore, type PublishedPrice, type RequestConditions, type Store, type UsageOwner, usageOf } from "../../../../src/engine/record/index.ts";
+import { runStep, SCHEMA_STEPS, SCHEMA_VERSION } from "../../../../src/engine/record/schema.ts";
+import { EventLog } from "../../../../src/engine/record/event-log.ts";
+import { randomFrom } from "../../../lib/random.ts";
+import { openedStore } from "../../../lib/record.ts";
+import { besidesConversations, dbPath, EVENTS_SQL, HUMAN, openTestStore, peek, PLANNER, raw, snapshot, useStoreFixture, WORKER } from "../../../lib/store-fixtures.ts";
+
+setDefaultTimeout(30_000);
+
+let store: Store | undefined;
+useStoreFixture(() => {
+  store?.close();
+  store = undefined;
+});
+
+const CLAUDE: RequestConditions = { host: "claude-code", provider: "anthropic", billing: "subscription" };
+const DAY = "2026-12-20";
+
+type Over = Partial<ModelRequest["request"]> & Partial<Omit<NewModelRequest, "request">>;
+function request(id: string, { model = "a", last = `${DAY}T10:00:05.000Z`, transcript, isTotal, ...over }: Over = {}): NewModelRequest {
+  return {
+    id, model, last,
+    ...(transcript === undefined ? {} : { transcript }),
+    ...(isTotal === undefined ? {} : { isTotal }),
+    request: { firstUsedAt: `${DAY}T10:00:00.000Z`, tier: "standard", region: null, promptOver: null, promptUpTo: 200_000, inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, ...over },
+  };
+}
+
+function session(s: Store, name: string): UsageOwner {
+  s.openSession({ host: "claude-code", hostSessionId: name, role: "planner" });
+  return { of: "session", id: peek((db) => db.query("SELECT id FROM sessions WHERE host_session_id = ?").get(name) as { id: string }).id };
+}
+
+function run(s: Store): UsageOwner {
+  const taskId = s.appendTask(PLANNER, { issueId: s.createIssue(HUMAN, { title: "Goal" }), title: "Work" });
+  return { of: "run", id: s.appendRun(WORKER, { taskId, role: "worker" }) };
+}
+
+const count = (table: string): number => peek((db) => (db.query(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n);
+const outputs = (s: Store, owner: UsageOwner): number[] => s.modelRequests.requestsOf(owner).map((held) => held.request.outputTokens);
+
+const integer = (random: () => number, min: number, max: number): number => min + Math.floor(random() * (max - min + 1));
+const pick = <T>(random: () => number, from: readonly T[]): T => from[integer(random, 0, from.length - 1)]!;
+
+describe("a request is held once", () => {
+  test("a later reading raises its counts and its last time, and an earlier one lowers nothing", () => {
+    const s = (store = openTestStore());
+    const owner = session(s, "s");
+    const early = request("m", { outputTokens: 1, last: `${DAY}T10:00:01.000Z` });
+    const final = request("m", { outputTokens: 90, inputTokens: 250_000, promptOver: 200_000, promptUpTo: null });
+    for (const reading of [early, final, early, final]) s.modelRequests.record(owner, CLAUDE, [reading]);
+    expect(s.modelRequests.requestsOf(owner)).toEqual([{ ...final, ...CLAUDE, transcript: null, isTotal: false }]);
+    expect(s.modelRequests.usageOf(owner)).toEqual(usageOf([final]));
+    // The group of the smaller prompt holds nothing more, so it is gone.
+    expect([count("model_requests"), count("usage_groups")]).toEqual([1, 1]);
+  });
+
+  test("the same id twice in one reading is one row", () => {
+    const s = (store = openTestStore());
+    const owner = session(s, "s");
+    s.modelRequests.record(owner, CLAUDE, [request("m", { outputTokens: 1 }), request("m", { outputTokens: 7 })]);
+    expect(outputs(s, owner)).toEqual([7]);
+  });
+
+  test("a run keeps a request that a session's copy holds too, and takes one a session held", () => {
+    const s = (store = openTestStore());
+    const [planner, worker, later] = [session(s, "s"), run(s), run(s)];
+    s.modelRequests.record(worker, { ...CLAUDE, billing: "api" }, [request("runs")]);
+    s.modelRequests.record(planner, CLAUDE, [request("runs", { outputTokens: 8 }), request("read-early"), request("own")]);
+    s.modelRequests.record(worker, { ...CLAUDE, billing: "api" }, [request("read-early")]);
+    s.modelRequests.record(later, CLAUDE, [request("runs")]);
+    const held = (owner: UsageOwner) => s.modelRequests.requestsOf(owner).map(({ id, billing }) => [id, billing]);
+    expect(held(planner)).toEqual([["own", "subscription"]]);
+    expect(held(worker)).toEqual([["read-early", "api"], ["runs", "api"]]);
+    expect(held(later)).toEqual([]);
+    expect(s.modelRequests.usageOf(later)).toBeNull();
+    expect(s.modelRequests.usageOf(worker)![0]!.outputTokens).toBe(13);
+    expect(count("model_requests")).toBe(3);
+  });
+
+  test("two sessions with a copied transcript count a request once, for the first", () => {
+    const s = (store = openTestStore());
+    const [first, copy] = [session(s, "first"), session(s, "copy")];
+    s.modelRequests.record(first, CLAUDE, [request("m1"), request("m2")]);
+    s.modelRequests.record(copy, CLAUDE, [request("m1"), request("m2"), request("m3")]);
+    expect([first, copy].map((owner) => outputs(s, owner).length)).toEqual([2, 1]);
+  });
+
+  test("an id that is unique only in its transcript, or at another host, is another request", () => {
+    const s = (store = openTestStore());
+    const owner = session(s, "s");
+    s.modelRequests.record(owner, CLAUDE, [request("1"), request("1", { transcript: "x" }), request("1", { transcript: "y" })]);
+    s.modelRequests.record(owner, { ...CLAUDE, host: "codex" }, [request("1", { transcript: "x" })]);
+    s.modelRequests.record(owner, CLAUDE, [request("1", { transcript: "x" })]);
+    expect(s.modelRequests.requestsOf(owner).map(({ host, transcript }) => [host, transcript])).toEqual([["claude-code", null], ["claude-code", "x"], ["claude-code", "y"], ["codex", "x"]]);
+  });
+
+  test("a provider or billing not known at a later reading stays as it was, and one known later is taken", () => {
+    const s = (store = openTestStore());
+    const owner = session(s, "s");
+    const unknown = { host: "claude-code", provider: null, billing: null };
+    for (const conditions of [unknown, CLAUDE, unknown]) s.modelRequests.record(owner, conditions, [request("m")]);
+    expect(s.modelRequests.requestsOf(owner)).toEqual([expect.objectContaining(CLAUDE)]);
+  });
+
+  test("the cache writes' lifetimes are those of one reading", () => {
+    const s = (store = openTestStore());
+    const owner = session(s, "s");
+    const lifetimes = (cacheWriteTokens: number, cacheWrites?: Record<string, number>) => s.modelRequests.record(owner, CLAUDE, [request("m", { cacheWriteTokens, ...(cacheWrites === undefined ? {} : { cacheWrites }) })]);
+    lifetimes(10, { "1h": 10 });
+    lifetimes(10);
+    expect(s.modelRequests.requestsOf(owner)[0]!.request.cacheWrites).toEqual({ "1h": 10 });
+    lifetimes(12, { "5m": 12 });
+    expect(s.modelRequests.requestsOf(owner)[0]!.request.cacheWrites).toEqual({ "5m": 12 });
+  });
+
+  test("each id is given back as it was, a host's own form of it or not", () => {
+    const s = (store = openTestStore());
+    const owner = session(s, "s");
+    const random = randomFrom(1);
+    const own = Array.from({ length: 100 }, () => `msg_${Array.from({ length: 24 }, () => pick(random, [..."0123456789ABCXYZabcxyz"])).join("")}`);
+    const ids = [`msg_${"0".repeat(24)}`, `msg_${"z".repeat(24)}`, "msg_short", `msg_${"-".repeat(24)}`, "", "0b9e6f0c-2f5e-4a51-8f0e-0d6d3c1f2a77", ...own];
+    s.modelRequests.record(owner, CLAUDE, ids.map((id) => request(id)));
+    expect(s.modelRequests.requestsOf(owner).map(({ id }) => id).sort()).toEqual(ids.sort());
+  });
+
+  test("a refused reading writes nothing", () => {
+    const s = (store = openTestStore());
+    const owner = session(s, "s");
+    expect(() => s.modelRequests.record(owner, CLAUDE, [request("m"), request("n", { cacheWriteTokens: 1, cacheWrites: { "1d": 1 } })])).toThrow('a cache write\'s lifetime must be 5m or 1h, got "1d"');
+    expect(() => s.modelRequests.record(owner, CLAUDE, [request("m", { last: "noon" })])).toThrow('a request\'s last time must be a time, got "noon"');
+    expect(() => s.modelRequests.record(owner, { ...CLAUDE, billing: "gift" as "api" }, [request("m")])).toThrow("a request's billing must be one of subscription, api");
+    expect(() => s.modelRequests.record({ of: "run", id: "none" }, CLAUDE, [request("m")])).toThrow("FOREIGN KEY");
+    expect(count("model_requests")).toBe(0);
+    expect(() => raw("INSERT INTO usage_groups (host, model) VALUES ('h', 'm')")).toThrow("CHECK");
+  });
+});
+
+// --- sums -------------------------------------------------------------------------------
+
+const price = (over: Partial<PublishedPrice>): PublishedPrice => ({
+  vendor: "anthropic", model: "a", kind: "input", cacheTtl: null, tier: "standard", promptOver: null, promptUpTo: null, region: null, amount: 3, currency: "USD",
+  validFrom: "2026-12-01T00:00:00.000Z", validFromBasis: "first_seen", fetchedAt: "2026-12-01T00:00:00.000Z", source: "https://example.test/prices", ...over,
+});
+/** Prices of model `a` for each kind, tier, region, prompt range and cache lifetime, one raised on the second day; `b` has an input price only, and `c` none. */
+const PRICES: PublishedPrice[] = [
+  ...["standard", "fast"].flatMap((tier, t) => [null, "us"].flatMap((region, r) => [[null, 200_000], [200_000, null]].flatMap(([promptOver, promptUpTo], p) => {
+    const at = { tier, region, promptOver: promptOver!, promptUpTo: promptUpTo! };
+    const amount = 1 + t + r / 10 + p / 3;
+    return [
+      price({ ...at, amount }), price({ ...at, amount: amount * 2, validFrom: "2026-12-21T00:00:00.000Z" }),
+      price({ ...at, kind: "output", amount: amount * 5 }), price({ ...at, kind: "cache_read", amount: amount / 10 }),
+      price({ ...at, kind: "cache_write", cacheTtl: "5m", amount: amount * 1.25 }), price({ ...at, kind: "cache_write", cacheTtl: "1h", amount: amount * 2 }),
+    ];
+  }))),
+  price({ model: "b" }),
+];
+
+/** A made-up request; one in thirty has no time, and one in four counts of a kind is none. */
+function anyRequest(random: () => number): Omit<ModelRequest, "id"> {
+  const tokens = () => (random() < 0.25 ? 0 : integer(random, 1, 400_000));
+  const at = integer(random, Date.parse("2026-12-19T22:00:00.000Z"), Date.parse("2026-12-22T02:00:00.000Z"));
+  const isTimed = random() > 1 / 30;
+  const isOver = pick(random, [true, false, null]);
+  const [short, long, unknown] = [tokens(), tokens(), pick(random, [0, 0, 7])];
+  const cacheWrites = pick<Record<string, number> | undefined>(random, [{ "5m": short, "1h": long }, { "5m": short }, { "1h": long }, undefined]);
+  return {
+    model: pick(random, ["a", "a", "b", "c"]),
+    last: isTimed ? new Date(at + integer(random, 0, 7_200_000)).toISOString() : null,
+    request: {
+      firstUsedAt: isTimed ? new Date(at).toISOString() : null, tier: pick(random, ["standard", "fast", null]), region: pick(random, [null, "us"]),
+      promptOver: isOver === true ? 200_000 : null, promptUpTo: isOver === false ? 200_000 : null,
+      inputTokens: tokens(), outputTokens: tokens(), cacheReadTokens: tokens(), cacheWriteTokens: short + long + unknown,
+      ...(cacheWrites === undefined ? {} : { cacheWrites }),
+    },
+  };
+}
+
+/** Has the next price copy take the prices of `a` and `b`. */
+function addPrices(s: Store): void {
+  const part = usageOf([request("m")])!;
+  s.openSession({ host: "claude-code", hostSessionId: "priced", role: "planner" });
+  s.endSession("claude-code", "priced", ["a", "b"].map((model) => ({ ...part[0]!, model })));
+  s.prices.addPrices({ prices: PRICES, days: [] });
+}
+
+describe("the usage and the amount of an owner", () => {
+  test("equal, field by field, what the rules give for the same requests, for each of many owners read at once", () => {
+    const s = (store = openTestStore());
+    addPrices(s);
+    let made = 0;
+    for (let seed = 1; seed <= 60; seed += 1) {
+      const random = randomFrom(seed);
+      const perOwner = Array.from({ length: integer(random, 1, 4) }, () => Array.from({ length: integer(random, 0, 25) }, () => anyRequest(random)));
+      const owners = perOwner.map((requests, i): UsageOwner => {
+        const owner = i % 2 === 0 ? session(s, `s${(made += 1)}`) : run(s);
+        s.modelRequests.record(owner, CLAUDE, requests.map((each) => ({ id: String((made += 1)), ...each })));
+        return owner;
+      });
+      const usages = s.modelRequests.usagesOf(owners);
+      const amounts = s.modelRequests.amountsOf(owners);
+      for (const [i, owner] of owners.entries()) {
+        const expected = usageOf(perOwner[i]!);
+        const why = `seed ${seed}, owner ${i}`;
+        expect(usages.get(owner.id) ?? null, why).toEqual(expected);
+        expect(s.modelRequests.usageOf(owner), why).toEqual(expected);
+        const amount = amountOf(expected, s.prices.pricesOf((expected ?? []).map(({ model }) => model), "anthropic"), "anthropic");
+        expect(amounts.get(owner.id) ?? null, why).toEqual(amount);
+        expect(s.modelRequests.amountOf(owner), why).toEqual(amount);
+      }
+    }
+  });
+
+  test("a price that comes later is used with no write", () => {
+    const s = (store = openTestStore());
+    const owner = session(s, "s");
+    s.modelRequests.record(owner, CLAUDE, [request("m", { inputTokens: 1_000_000, outputTokens: 0 })]);
+    expect(s.modelRequests.amountOf(owner)).toEqual({ lines: [], missing: [{ model: "a", day: DAY, why: "no_price" }] });
+    addPrices(s);
+    expect(s.modelRequests.amountOf(owner)).toEqual({ lines: [{ model: "a", day: DAY, currency: "USD", low: 1, high: 1, prices: [1] }], missing: [] });
+  });
+
+  test("requests that two providers served are each priced at their own, in one line of the day", () => {
+    const s = (store = openTestStore());
+    addPrices(s);
+    const owner = session(s, "s");
+    const million = { inputTokens: 1_000_000, outputTokens: 0 };
+    s.modelRequests.record(owner, CLAUDE, [request("m1", million)]);
+    s.modelRequests.record(owner, { ...CLAUDE, provider: "firstParty" }, [request("m2", million)]);
+    expect(s.modelRequests.amountOf(owner)!.lines).toEqual([expect.objectContaining({ model: "a", low: 2, high: 2 })]);
+    s.modelRequests.record(owner, { ...CLAUDE, provider: "bedrock" }, [request("m3", million)]);
+    const whole: Amount = { lines: [], missing: [{ model: "a", day: DAY, why: "no_price" }] };
+    expect(s.modelRequests.amountOf(owner)).toEqual(whole);
+    expect(s.modelRequests.usageOf(owner)).toHaveLength(1);
+  });
+
+  test("are null for an owner with no request", () => {
+    const s = (store = openTestStore());
+    const owner = session(s, "s");
+    expect([s.modelRequests.usageOf(owner), s.modelRequests.amountOf(owner), s.modelRequests.requestsOf(owner), s.modelRequests.usagesOf([]).size]).toEqual([null, null, [], 0]);
+  });
+});
+
+test("an owner's requests come in time order, a carried total marked", () => {
+  const s = (store = openTestStore());
+  const owner = session(s, "s");
+  const at = (hour: string) => ({ firstUsedAt: `${DAY}T${hour}:00:00.000Z`, last: `${DAY}T${hour}:30:00.000Z` });
+  s.modelRequests.record(owner, CLAUDE, [request("x", at("12")), request("z", at("09")), request("y", { ...at("11"), isTotal: true })]);
+  expect(s.modelRequests.requestsOf(owner).map(({ id, isTotal }) => [id, isTotal])).toEqual([["z", false], ["y", true], ["x", false]]);
+});
+
+test("the owners between two times are those with a request under way from the first up to, not at, the second", () => {
+  const s = (store = openTestStore());
+  const [planner, worker, untimed] = [session(s, "s"), run(s), session(s, "untimed")];
+  s.modelRequests.record(planner, CLAUDE, [request("m1"), request("m2")]);
+  s.modelRequests.record(worker, CLAUDE, [request("m3", { firstUsedAt: `${DAY}T09:59:59.000Z`, last: `${DAY}T10:00:02.000Z` })]);
+  s.modelRequests.record(untimed, CLAUDE, [request("m4", { firstUsedAt: null, last: null })]);
+  const between = (from: string, to: string) => s.modelRequests.ownersBetween(`${DAY}T${from}.000Z`, `${DAY}T${to}.000Z`);
+  expect(between("10:00:00", "10:00:01")).toEqual([planner, worker]);
+  expect(between("09:00:00", "10:00:00")).toEqual([worker]);
+  expect(between("10:00:05", "11:00:00")).toEqual([planner]);
+  expect(between("10:00:06", "11:00:00")).toEqual([]);
+});
+
+// --- outside the change log -------------------------------------------------------------
+
+const TABLES = ["request_sources", "usage_groups", "model_requests"] as const;
+const rowsOf = () => peek((db) => TABLES.map((table) => db.query(`SELECT * FROM ${table} ORDER BY 1, 2`).all()));
+
+test("recording requests writes no event, and a rebuild from the events leaves the rows as they are", () => {
+  const s = (store = openTestStore());
+  const [planner, worker] = [session(s, "s"), run(s)];
+  const events = () => peek((db) => db.query("SELECT * FROM events ORDER BY id").all());
+  const before = events();
+  s.modelRequests.record(planner, CLAUDE, [request("m1"), request("m2", { transcript: "x" })]);
+  s.modelRequests.record(worker, CLAUDE, [request("m1"), request("m3")]);
+  expect(events()).toEqual(before);
+  const held = rowsOf();
+  expect(held.map((rows) => rows.length)).toEqual([2, 2, 3]);
+  s.rebuildProjections();
+  expect(rowsOf()).toEqual(held);
+  expect(peek((db) => db.query("PRAGMA foreign_key_check").all())).toEqual([]);
+});
+
+test("a request takes about 100 bytes with its indexes", () => {
+  const s = (store = openTestStore());
+  const owners = Array.from({ length: 200 }, (_, i) => session(s, `s${i}`));
+  const bytes = () => peek((db) => (db.query("SELECT (SELECT page_count FROM pragma_page_count) * (SELECT page_size FROM pragma_page_size) AS n").get() as { n: number }).n);
+  const before = bytes();
+  // Real ids begin with their time, so a later one sorts after an earlier one.
+  const id = (n: number) => `msg_011Ci${String(n).padStart(7, "0")}${Bun.hash(String(n)).toString(36).padStart(12, "0").slice(0, 12)}`;
+  for (const [i, owner] of owners.entries()) {
+    s.modelRequests.record(owner, CLAUDE, Array.from({ length: 50 }, (_, k) => request(id(i * 50 + k), { inputTokens: 3, outputTokens: 400 + k, cacheReadTokens: 90_000 + k * 999, cacheWriteTokens: 2_000 + k, cacheWrites: { "5m": 0, "1h": 2_000 + k } })));
+  }
+  expect(count("model_requests")).toBe(10_000);
+  expect((bytes() - before) / 10_000).toBeWithin(80, 116);
+});
+
+test("a version 79 record keeps every row and event, gets the empty tables, and takes requests", () => {
+  const db = new Database(dbPath, { create: true });
+  for (const step of SCHEMA_STEPS.slice(0, 79)) runStep(db, step);
+  db.run("PRAGMA user_version = 79");
+  const id = new EventLog(db).create(PLANNER, "session", { host: "claude-code", host_session_id: "s", role: "planner", started_at: `${DAY}T00:00:00.000Z`, tmb_version: "2.0.0" });
+  db.close();
+  const held = () => peek((each) => [besidesConversations(snapshot(each)), each.query(EVENTS_SQL).all()]);
+  const before = held();
+
+  const s = (store = openedStore(openStore(dbPath, { create: false })));
+  expect(held()).toEqual(before);
+  expect(rowsOf()).toEqual([[], [], []]);
+  expect(peek((each) => each.query("PRAGMA user_version").get())).toEqual({ user_version: SCHEMA_VERSION });
+  s.modelRequests.record({ of: "session", id }, CLAUDE, [request("m")]);
+  expect(s.modelRequests.usageOf({ of: "session", id })).toEqual(usageOf([request("m")]));
+});

@@ -230,35 +230,47 @@ function lineOf(model: string, day: string, currency: string, counts: readonly P
   };
 }
 
+/** A cost that one provider served, with the rows that may price it. */
+export type ProvidedCost = { cost: ModelUsage[] | null; rows: readonly PriceRow[]; provider: string | null };
+
 /**
  * Prices a cost at its provider's rows in force when each part was first used; null when it is null or empty, so
  * not measured. A model's day is priced whole or is in `missing`: a line without some of its tokens
  * would read as a smaller cost.
  */
 export function amountOf(cost: ModelUsage[] | null, rows: readonly PriceRow[], provider: string | null = null): Amount | null {
-  if (cost === null || cost.length === 0) return null;
+  return amountOfAll([{ cost, rows, provider }]);
+}
+
+/** One amount of what several providers served, as amountOf gives it for one: a model's day is one line per currency, whoever served it. */
+export function amountOfAll(costs: readonly ProvidedCost[]): Amount | null {
+  if (costs.every(({ cost }) => cost === null || cost.length === 0)) return null;
   const notSplit = new Set<string>();
-  const days = new Map<string, { model: string; day: string; parts: UsagePart[] }>();
-  for (const { model, parts } of cost.filter(hasTokens)) {
-    if (parts === undefined || parts.length === 0) notSplit.add(model);
-    for (const part of parts ?? []) {
-      const day = new Date(part.firstUsedAt).toISOString().slice(0, 10);
-      const key = JSON.stringify([day, model]);
-      const held = days.get(key) ?? { model, day, parts: [] };
-      held.parts.push(part);
-      days.set(key, held);
+  const days = new Map<string, { model: string; day: string; served: Map<ProvidedCost, UsagePart[]> }>();
+  for (const provided of costs) {
+    for (const { model, parts } of (provided.cost ?? []).filter(hasTokens)) {
+      if (parts === undefined || parts.length === 0) notSplit.add(model);
+      for (const part of parts ?? []) {
+        const day = new Date(part.firstUsedAt).toISOString().slice(0, 10);
+        const key = JSON.stringify([day, model]);
+        const held = days.get(key) ?? { model, day, served: new Map() };
+        held.served.set(provided, [...(held.served.get(provided) ?? []), part]);
+        days.set(key, held);
+      }
     }
   }
   const lines: AmountLine[] = [];
   const missing: MissingAmount[] = [...notSplit].sort(compare).map((model) => ({ model, why: "not_split" }));
-  for (const { model, day, parts } of [...days.values()].sort((a, b) => compare(a.day, b.day) || compare(a.model, b.model))) {
-    const priced = priceDay(parts, rowsServing(rows, model, provider));
-    if (typeof priced === "string") {
-      missing.push({ model, day, why: priced });
+  for (const { model, day, served } of [...days.values()].sort((a, b) => compare(a.day, b.day) || compare(a.model, b.model))) {
+    const priced = [...served].map(([{ rows, provider }, parts]) => priceDay(parts, rowsServing(rows, model, provider)));
+    const why = priced.find((each) => typeof each === "string");
+    if (why !== undefined) {
+      missing.push({ model, day, why });
       continue;
     }
-    const currencies = [...new Set(priced.map((count) => count.currency))].sort(compare);
-    lines.push(...currencies.map((currency) => lineOf(model, day, currency, priced.filter((count) => count.currency === currency))));
+    const counts = priced.flatMap((each) => (typeof each === "string" ? [] : each));
+    const currencies = [...new Set(counts.map((count) => count.currency))].sort(compare);
+    lines.push(...currencies.map((currency) => lineOf(model, day, currency, counts.filter((count) => count.currency === currency))));
   }
   return { lines, missing };
 }

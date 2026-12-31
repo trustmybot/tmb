@@ -64,6 +64,7 @@ import { PendingChangeRepository } from "./pending-changes.ts";
 import { PendingPostRepository } from "./pending-posts.ts";
 import { RemoteEditRepository } from "./remote-edits.ts";
 import { LocalRunRepository } from "./local-runs.ts";
+import { ModelRequestRepository } from "./model-requests.ts";
 import { addModelsNamedBy, ModelRepository } from "./models.ts";
 import { QuestionRepository } from "./questions.ts";
 import { RemoteGuardRepository } from "./remote-guards.ts";
@@ -178,6 +179,8 @@ export class Store {
   readonly extensions: ExtensionRepository;
   /** The copied price file: its rows, its exchange days and when it was read. */
   readonly prices: PriceRepository;
+  /** The requests models answered, each held once, and the usage and amounts they add up to. */
+  readonly modelRequests: ModelRequestRepository;
   /** The checks that run after a session start: when they were last started, and what they last found. */
   readonly startChecks: StartChecksRepository;
   /** The base commits each repo's `tmb index --commits` runs compared (trustmybot/tmb#1294). */
@@ -189,6 +192,7 @@ export class Store {
     this.models = new ModelRepository(this.log);
     this.localRuns = new LocalRunRepository(this.log);
     this.prices = new PriceRepository(this.log);
+    this.modelRequests = new ModelRequestRepository(this.log, this.prices);
     this.issues = new IssueRepository(this.log);
     this.milestones = new MilestoneRepository(this.log);
     this.labels = new LabelRepository(this.log);

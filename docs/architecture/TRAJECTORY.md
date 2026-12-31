@@ -1415,7 +1415,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 79` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 80` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -1424,7 +1424,7 @@ The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of t
 - **Events** — `events`, append-only. Every write to the record is one event; nothing else is the source of truth.
 - **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `conversations`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `failed_check_pull_requests`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `messages`, `questions`, `pending_posts`, `remote_edits`, `local_runs`.
 - **Search** — `search`, one full-text index.
-- **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, `message_routes`, the first directed BoToB routes, `botob_bindings` and `botob_wake_routes`, verified enrollment and per-recipient BoToB service wakes, `prices` and `exchange_rates`, copied from the public price file and append-only, and `models` and `model_builds`, the models that ran and the exact builds of the local ones. A rebuild leaves them alone.
+- **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, `message_routes`, the first directed BoToB routes, `botob_bindings` and `botob_wake_routes`, verified enrollment and per-recipient BoToB service wakes, `prices` and `exchange_rates`, copied from the public price file and append-only, `models` and `model_builds`, the models that ran and the exact builds of the local ones, and `model_requests`, `usage_groups` and `request_sources`, [the requests models answered](#model_requests). A rebuild leaves them alone.
 
 ```mermaid
 flowchart LR
@@ -1450,7 +1450,7 @@ Every table, and every change to one, meets these requirements.
 
 ### Diagram
 
-A solid line is a required link and a dashed line an optional one, as mermaid draws them. Every foreign key refuses the delete of a row that another row points at (`ON DELETE NO ACTION`), and the record opens with `foreign_keys = ON`. The links to `remotes` are checked when their transaction ends rather than at each statement: a rebuild replays an event from before version 20 that named the remote by its text, then the upgrade's event that points it at its row. The links to `sessions` are checked the same way: a rebuild replays a freeze from before version 23 that named a session by a text no row matches, then the upgrade's event that clears it. So are a review's link to its task and a gate decision's links to its session and its run. So is every link of `messages`, `deliveries`, `message_routes`, `botob_bindings` and `botob_wake_routes`. A rebuild replays `sessions` and `messages` while retaining the delivery and binding records.
+A solid line is a required link and a dashed line an optional one, as mermaid draws them. Every foreign key refuses the delete of a row that another row points at (`ON DELETE NO ACTION`), and the record opens with `foreign_keys = ON`. The links to `remotes` are checked when their transaction ends rather than at each statement: a rebuild replays an event from before version 20 that named the remote by its text, then the upgrade's event that points it at its row. The links to `sessions` are checked the same way: a rebuild replays a freeze from before version 23 that named a session by a text no row matches, then the upgrade's event that clears it. So are a review's link to its task and a gate decision's links to its session and its run. So is every link of `messages`, `deliveries`, `message_routes`, `botob_bindings` and `botob_wake_routes`, and a usage group's link to its run or session. A rebuild replays `runs`, `sessions` and `messages` while retaining the delivery, binding and usage records.
 
 ```mermaid
 erDiagram
@@ -1466,6 +1466,10 @@ erDiagram
     runs ||--o| local_runs : "served locally as"
     models ||--o{ model_builds : "built as"
     model_builds |o--o{ local_runs : "ran in"
+    runs |o--o{ usage_groups : "used"
+    sessions |o--o{ usage_groups : "used"
+    usage_groups ||--o{ model_requests : "groups"
+    request_sources ||--o{ model_requests : "names the ids of"
     features |o--o{ reviews : "judged"
     tasks |o--o{ reviews : "judged"
     reviews |o--o{ reviews : "carried from"
@@ -2588,6 +2592,53 @@ One row per day of the published file's exchange rates, copied with the prices. 
 | `rates` | TEXT | NOT NULL | JSON `{currency: units}`. CHECK: a JSON object |
 | `fetched_at` | TEXT | NOT NULL |  |
 
+#### `model_requests`
+
+**One row per request a model answered, held once whoever reads it.** What a run or a session used is the sum of its rows, one part per UTC day, service tier, region and prompt range, and what that comes to is worked out when it is read, each day's tokens at the [price](#prices) in force then. So a price that comes late needs no write. Nothing in tmb writes or reads these rows yet ([trustmybot/tmb#1436](https://github.com/trustmybot/tmb/issues/1436)): `cost` and `amount` of `runs` and `sessions` still hold the usage.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `source_id` | INTEGER | NOT NULL | → [`request_sources`](#request_sources). With `request_id` the primary key |
+| `request_id` | BLOB | NOT NULL | The request's own id. An id of Anthropic's, `msg_` and 24 digits and letters, is kept as 18 bytes, the number it writes in base 62; any other is kept as its text |
+| `group_id` | INTEGER | NOT NULL | → [`usage_groups`](#usage_groups) |
+| `first_at`, `last_at` | INTEGER | nullable | The time of its first and its last line, in milliseconds since 1970. NULL when the host's log gives none |
+| `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens` | INTEGER | NOT NULL | Its tokens; the input leaves out what was read from or written to the cache |
+| `cache_write_5m_tokens`, `cache_write_1h_tokens` | INTEGER | nullable | The part of `cache_write_tokens` written for five minutes and for an hour, NULL when the host does not say |
+| `is_total` | INTEGER | NOT NULL | 1 on a carried total, which is the sum of requests that are not known one by one. CHECK `is_total IN (0, 1)` |
+
+**It is not in the change log.** No write to it makes an event, and a rebuild leaves it alone, as it does `prices`. A request does not change once it is answered, so its row needs no history, and an event for each would take over ten times the row.
+
+**A row takes about 100 bytes.** 100,000 real requests of Claude Code took 102 bytes each, with the indexes and the groups. The id is in the table and again in its index, so its length decides most of that: hence the packed ids, the short numbers for what rows share, and no index by time.
+
+- **Read again.** A request held already is not added. Its counts and its last time grow to the later reading's and never fall, as a host writes the final usage last.
+- **Who made it.** A request keeps the run it is held under, also when another run's or a session's transcript holds a copy. One held under a session moves to the run that is then found to have made it.
+- **Example.** A run's transcript and a copy of it in the session's both hold `msg_01A`. It is one row, the run's, whichever was read first.
+- **Edge case.** A request with tokens has no time. Its model's usage then has totals and no parts, so its amount says `not_split`.
+- **The upgrade to version 80** made the three tables empty.
+
+#### `usage_groups`
+
+What many requests share, each combination once, a NULL being a value like any other. It is not folded from events; a group that its last request leaves goes.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `id` | INTEGER | PK | SQLite's own row number, not a ULID, so that a request names its group in two or three bytes |
+| `run_id`, `session_id` | TEXT | nullable | → `runs` or → `sessions`: the run that made the requests, else the session that made them itself. CHECK: exactly one |
+| `host`, `model` | TEXT | NOT NULL | As the host spells them |
+| `provider`, `billing` | TEXT | nullable | [How they were billed and by whom served](#how-a-run-was-billed-and-by-whom-its-model-was-served), NULL when not known |
+| `tier`, `region` | TEXT | nullable | In the price file's words. A NULL tier is one the host did not say, a NULL region the vendor's default |
+| `prompt_over`, `prompt_up_to` | INTEGER | nullable | The whole prompt of each request was over the first and up to the second. NULL is no bound, and both NULL is not known |
+
+#### `request_sources`
+
+Where a request's id is unique: at its host, or in one transcript of a host whose own ids are not. It is not folded from events, and it lets a request name both in one short number.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `id` | INTEGER | PK | SQLite's own row number, not a ULID |
+| `host` | TEXT | NOT NULL |  |
+| `transcript` | TEXT | nullable | The transcript's own id, NULL when the host's ids are unique at the host |
+
 #### `models`
 
 **One row per model ID a run or a session names**, in a run's `model` or in an entry of either's `cost`, spelled exactly as they hold it, so a join needs no rewriting. The row is added in the transaction of the event that first names the ID. `<synthetic>`, which Claude Code writes for a message no model made, gets none. The vendor is no column: who served a run is that run's [`provider`](#how-a-run-was-billed-and-by-whom-its-model-was-served).
@@ -2789,6 +2840,9 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 | `idx_model_builds_model` | `model_builds` | `model_id, id` | no |
 | `idx_local_runs_build` | `local_runs` | `build_id, run_id` | no |
 | `idx_prices_model` | `prices` | `model, id` | no |
+| `idx_model_requests_group` | `model_requests` | `group_id` | no |
+| `idx_usage_groups_run`, `idx_usage_groups_session` | `usage_groups` | `run_id` or `session_id`, then every other column but `id`, each that may be NULL read as an empty text or -1 | yes |
+| `idx_request_sources_host` | `request_sources` | `host` and `coalesce(transcript, '')`, so a NULL transcript is one value | yes |
 | `idx_setting_changes_key` | `setting_changes` | `key, repo_id, id` | no |
 | `idx_issues_remote`, `idx_comments_remote`, `idx_milestones_remote`, `idx_pull_requests_remote` | each mirrored table | `remote, remote_id` | yes |
 
