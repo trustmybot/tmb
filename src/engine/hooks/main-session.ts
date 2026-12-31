@@ -8,7 +8,7 @@ import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, 
 import { type ActivityProbe, endWakeFile, goOnInHostConversation, joinHostConversation, keepHostName, mayStartBesideAnother, openWakeFile, plannerTurnOn, type ProjectConnections, signsOf, textSize, type TextUnit, wokenTurnOn } from "../session/index.ts";
 import { type API_BILLING, billingOf, hostRole, openProjectStore } from "../workspace/index.ts";
 import { type Billing, costUnderModel, LOCAL_PROVIDER, MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type StartOptions, type Store, type ToolUse, WORKER } from "../record/index.ts";
-import { answeredRunOf, decideClaimed, decideOn, endRunsOfEndedProcess, type HostSubagent, startLineInRecord, startLineRole, takesDetectedBilling, type TmbEvent } from "./decide.ts";
+import { answeredRunOf, decideClaimed, decideOn, type EndedAgentReader, endRunsOfEndedProcess, type HostSubagent, measureEndedRuns, startLineInRecord, startLineRole, takesDetectedBilling, type TmbEvent } from "./decide.ts";
 import { openTaskHolding, reviewHolding } from "./task-folder.ts";
 
 /** The start of a role by tmb: the line that names its work, an id of this one start (which one session may claim), the model and effort asked for this start alone, `local` when a local server serves its model, `billing` when the user's own API key pays for it, `options` how its host's command was built, `resumes` the question whose answer it goes on with, in the conversation that asked it, and `parent` the record's id of the session it was started from. */
@@ -18,8 +18,8 @@ export type RoleStart = { readonly line: string; readonly id: string; readonly r
  * each when known. `folderIsFallback` is true when the host named no folder and `folder` is only the hook process's own.
  */
 export type MainSession = { projectDir: string; host?: string; hostSessionId?: string; folder?: string; folderIsFallback?: boolean; start?: RoleStart; localSession?: LocalSession };
-/** A main agent's prompt: its text, the model and the configured agent the host names with it, and the tokens its session used before it, the provider of its model and its billing, as its transcript then says. `updateNotice` gives the line about a newer build, called only when the planner is told it, as it is said once. `activity` and `connections` tell which sessions are open, asked only when there is news to share among them. `sessionTitle` is the name the host shows for the session, when its input carries one. `budget` and `budgetUnit` bound the turn's text to the host's limit, cutting only between items. */
-export type MainPrompt = { prompt?: string; requestedModel?: string; runner?: string; cost?: ModelUsage[] | null; provider?: string | null; billing?: Billing | null; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; updateNotice?: () => string | null; budget?: number; budgetUnit?: TextUnit };
+/** A main agent's prompt: its text, the model and the configured agent the host names with it, and the tokens its session used before it, the provider of its model and its billing, as its transcript then says. `updateNotice` gives the line about a newer build, called only when the planner is told it, as it is said once. `activity` and `connections` tell which sessions are open, asked only when there is news to share among them. `sessionTitle` is the name the host shows for the session, when its input carries one. `budget` and `budgetUnit` bound the turn's text to the host's limit, cutting only between items. `endedAgents` reads the subagents whose ended runs have no usage yet. */
+export type MainPrompt = { prompt?: string; requestedModel?: string; runner?: string; cost?: ModelUsage[] | null; provider?: string | null; billing?: Billing | null; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; updateNotice?: () => string | null; budget?: number; budgetUnit?: TextUnit; endedAgents?: EndedAgentReader };
 /** What a main session's own transcript says of it so far; `provider` is the host's own word for who serves its model, never derived from anything else (trustmybot/tmb#838), and `billing` is how the file says the session is billed. */
 export type SessionReading = { cost: ModelUsage[] | null; effort?: string | null; toolCalls?: number; tools?: Record<string, ToolUse>; provider?: string | null; billing?: Billing | null };
 
@@ -255,6 +255,17 @@ function saveTurnUsage(store: Store, session: MainSession, cost: ModelUsage[] | 
   }
 }
 
+/** Fills the usage of the ended runs the session's planner started and no stop measured (measureEndedRuns). Never throws. */
+function saveEndedRunsUsage(store: Store, session: MainSession, endedAgents: EndedAgentReader | undefined): void {
+  const own = rowIdOf(store, session);
+  if (endedAgents === undefined || own === null) return;
+  try {
+    measureEndedRuns(store, session.host!, own, endedAgents);
+  } catch {
+    // As usage accounting, it must never interrupt a host's hook.
+  }
+}
+
 /** Saves the provider the session's transcript names, whether or not it claimed a run. Never throws. */
 function saveProvider(store: Store, { host, hostSessionId }: MainSession, provider: string | null | undefined): void {
   if (host === undefined || hostSessionId === undefined) return;
@@ -333,6 +344,7 @@ export function mainAgentTurn(session: MainSession, prompt: MainPrompt): string 
     if (own !== null) {
       goOnInHostConversation(store, own);
       keepHostName(store, store.getSession(own), prompt.sessionTitle ?? "");
+      saveEndedRunsUsage(store, session, prompt.endedAgents);
     }
     const unit = prompt.budgetUnit ?? "characters";
     const notice = (asSubagent ? null : prompt.updateNotice?.()) ?? "";
@@ -353,12 +365,15 @@ function claimedPart(session: MainSession): { since?: string } | null {
   });
 }
 
-/** Ends the run the session claimed, with what its transcript holds; nothing for a session that claimed none, whose transcript is then not read. */
-export function mainAgentStop(session: MainSession, read: SessionReader): void {
+/** Ends the run the session claimed, with what its transcript holds. The transcript of a session that claimed none is not read; `endedAgents` then gives the runs it started the usage no stop told. */
+export function mainAgentStop(session: MainSession, read: SessionReader, endedAgents?: EndedAgentReader): void {
   const { projectDir, host, hostSessionId } = session;
   if (host === undefined || hostSessionId === undefined) return;
   const claimed = claimedPart(session);
-  if (claimed === null) return;
+  if (claimed === null) {
+    if (endedAgents !== undefined) onRecord(projectDir, undefined, (store) => saveEndedRunsUsage(store, session, endedAgents));
+    return;
+  }
   const { cost, effort, toolCalls, tools, provider, billing } = read(claimed.since);
   decideClaimed({
     type: "after-agent-stop",
@@ -387,9 +402,9 @@ export function mainAgentStop(session: MainSession, read: SessionReader): void {
  * read. A reviewer host's session that ends before its verdict ends its run with none, under that
  * session; one that claimed a run has no such run, and one that started in a task's or a review's worktree only the
  * one its own feature_brief opened. `cleared` says that a clear ended it. `subagents` is given when the session's process
- * ended with it, and the open runs of that process's subagents then end too, before `read`. Never throws, unless `read` does.
+ * ended with it, and the open runs of that process's subagents then end too, before `read`. `endedAgents` is as for `mainAgentStop`. Never throws, unless `read` does.
  */
-export function mainSessionEnd(session: MainSession & { host: string }, read: SessionReader, cleared = false, subagents?: (hostSessionIds: readonly string[]) => HostSubagent[]): void {
+export function mainSessionEnd(session: MainSession & { host: string }, read: SessionReader, cleared = false, subagents?: (hostSessionIds: readonly string[]) => HostSubagent[], endedAgents?: EndedAgentReader): void {
   const { projectDir, host, hostSessionId } = session;
   onRecord(projectDir, undefined, (store) => {
     // The session stays without an end when this fails, which a later start or resume of it clears.
@@ -410,7 +425,7 @@ export function mainSessionEnd(session: MainSession & { host: string }, read: Se
   });
   if (subagents !== undefined && hostSessionId !== undefined) onRecord(projectDir, undefined, (store) => endRunsOfEndedProcess(store, { projectDir, host, hostSessionId }, subagents));
   const reading = read(claimedPart(session)?.since);
-  mainAgentStop(session, () => reading);
+  mainAgentStop(session, () => reading, endedAgents);
   onRecord(projectDir, undefined, (store) => {
     saveProvider(store, session, localProviderOf(reading.provider, session.localSession));
     saveBilling(store, session, reading.billing);

@@ -1,31 +1,54 @@
 export type RawTable = { headers: string[]; rows: string[][]; next: number };
 
-/** [text](url) as text. */
+/** [text](url) as text, read once from left to right. */
 export function stripLinks(cell: string): string {
-  return cell.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
-}
-
-/** The text without the parts from an opening mark to the next closing one, read once from left to right. An opening mark that is never closed is text. */
-function without(text: string, opening: RegExp, closing: string): string {
   let kept = "";
   let from = 0;
   for (;;) {
-    opening.lastIndex = from;
-    const start = opening.exec(text);
-    const end = start ? text.indexOf(closing, opening.lastIndex) : -1;
-    if (!start || end < 0) return kept + text.slice(from);
-    kept += text.slice(from, start.index);
-    from = end + closing.length;
+    const start = cell.indexOf("[", from);
+    const close = start < 0 ? -1 : cell.indexOf("]", start);
+    if (close < 0) return kept + cell.slice(from);
+    if (cell[close + 1] !== "(") {
+      // No other "[" before this "]" can start a link either.
+      kept += cell.slice(from, close + 1);
+      from = close + 1;
+      continue;
+    }
+    const end = cell.indexOf(")", close);
+    if (end < 0) return kept + cell.slice(from);
+    kept += cell.slice(from, start) + cell.slice(start + 1, close);
+    from = end + 1;
   }
 }
+
+/** The text without its footnotes, read once from left to right. One that is never closed is text. */
+function withoutFootnotes(text: string): string {
+  let kept = "";
+  let from = 0;
+  for (;;) {
+    const start = text.indexOf("<sup>", from);
+    const end = start < 0 ? -1 : text.indexOf("</sup>", start);
+    if (end < 0) return kept + text.slice(from);
+    kept += text.slice(from, start);
+    from = end + "</sup>".length;
+  }
+}
+
+/**
+ * The source of a pattern, for any case, of a tag or a comment that is whole: a name follows its "<", and no other "<"
+ * or ">" comes before its end. So "<128K, $9>" and the "<b $9" of "<b $9 <br>" are no tags, and stay in the text.
+ */
+export const WHOLE_TAG = String.raw`<(?:\/?[a-z][a-z0-9:._-]*(?:[\s/][^<>]*)?|!--[^<>]*--)>`;
+/** A whole tag, or a "<" that would start one with what follows, now or once a tag after it is left out. */
+const TAG_OR_START = new RegExp(`${WHOLE_TAG}|<(?=[a-z/!<])`, "gi");
 
 const withoutBackticks = (text: string): string => text.replace(/`/g, "").replace(/\s+/g, " ").trim();
 const withoutBold = (text: string): string => text.replace(/\*\*/g, "").replace(/\\([!-/:-@[-`{-~])/g, "$1").trim();
 
 /** A cell without links, tags and the backticks around a name, on one line. */
 export function plainCell(cell: string): string {
-  // The tags go last, and each from the first "<" on: a "<" that is kept has no ">" after it or cannot start a tag.
-  return withoutBackticks(without(without(stripLinks(cell), /<sup>/g, "</sup>"), /<(?=[a-z/!<])/gi, ">"));
+  // The tags go last. A space after a "<" that is kept keeps it from forming a tag with what follows.
+  return withoutBackticks(withoutFootnotes(stripLinks(cell)).replace(TAG_OR_START, (part) => (part === "<" ? "< " : "")));
 }
 
 /** A cell as plainCell reads it, also without bold marks and the backslash before an escaped character. */

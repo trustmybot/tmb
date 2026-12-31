@@ -1,8 +1,9 @@
 // Codex's hooks in, the engine's events out; the engine's answers back as Codex reads a hook: plain
 // text on stdout for the model, and for a deny or a held turn exit code 2 with the reason on stderr.
-import { costUnderModel, type Decision, decide, handleEvent, LOCAL_PROVIDER, localRoleInstruction, MAIN_AGENT, openProjectStore, PLANNER_ROLE, projectRootOf, projectSubagentRoles, type SpawnNameKind, startableSpawns, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
+import { costUnderModel, type Decision, decide, type EndedAgentReader, handleEvent, LOCAL_PROVIDER, localRoleInstruction, MAIN_AGENT, openProjectStore, PLANNER_ROLE, projectRootOf, projectSubagentRoles, type SpawnNameKind, startableSpawns, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
 import type { BotobHookEvidence, HookReply, HookRun, Leftover } from "../host-adapter.ts";
 import { calledTool, isObject, type JsonObject, leftoversTexts, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES, TOOL_CALL_TOOL } from "../common/index.ts";
+import { rolloutOf } from "./activity.ts";
 import type { HookName } from "./hooks-json.ts";
 import { projectHooksAct } from "./project-hooks.ts";
 import { agentModel } from "./role-files.ts";
@@ -24,6 +25,26 @@ export const CODEX_EVENTS: readonly TmbEventType[] = ["session-start", "before-a
 
 /** What the engine takes of a stop from the subagent's rollout. */
 type StopReading = ReturnType<NonNullable<TmbEvent["readPart"]>>;
+
+/** Reads what the engine takes of a stop from the subagent's rollout at `rollout`, under the model of a local session. */
+const stopReadingOf = (rollout: string | undefined, local: HookRun["localSession"]) => (since?: string, until?: string): StopReading => {
+  const { usage, effort, provider, billing, tools } = readRollout(rollout, since, until);
+  return {
+    cost: usage !== null && local !== undefined ? costUnderModel(usage, local.model) : usage,
+    usageSource: usage === null ? undefined : "transcript",
+    effort: local?.effort ?? effort ?? undefined,
+    provider: (local !== undefined ? LOCAL_PROVIDER : provider) ?? undefined,
+    detectedBilling: (local !== undefined ? null : billing) ?? undefined,
+    toolCalls: tools?.toolCalls,
+    tools: tools?.tools,
+  };
+};
+
+/** Reads a subagent whose run ended with no stop, as Codex raises none for one it interrupts, once the last turn of its rollout is over. */
+const endedAgentsOf = ({ localSession }: HookRun): EndedAgentReader => (hostAgentId) => {
+  const rollout = rolloutOf(hostAgentId) ?? undefined;
+  return turnTimesOf(rollout, undefined)?.endedAt === undefined ? null : stopReadingOf(rollout, localSession);
+};
 
 function stringField(object: JsonObject, key: string): string | undefined {
   const value = object[key];
@@ -320,19 +341,7 @@ export class CodexHookTranslator {
     // A stop that names no agent cannot be matched to a run; read as the main agent's, it would end the host's own.
     if (role === undefined) return "";
     const transcript = stringField(input, "agent_transcript_path");
-    const local = run.localSession;
-    const reading = (since?: string, until?: string): StopReading => {
-      const { usage, effort, provider, billing, tools } = readRollout(transcript, since, until);
-      return {
-        cost: usage !== null && local !== undefined ? costUnderModel(usage, local.model) : usage,
-        usageSource: usage === null ? undefined : "transcript",
-        effort: local?.effort ?? effort ?? undefined,
-        provider: (local !== undefined ? LOCAL_PROVIDER : provider) ?? undefined,
-        detectedBilling: (local !== undefined ? null : billing) ?? undefined,
-        toolCalls: tools?.toolCalls,
-        tools: tools?.tools,
-      };
-    };
+    const reading = stopReadingOf(transcript, run.localSession);
     const turn = turnTimesOf(transcript, stringField(input, "turn_id"));
     const kind = spawnKind(role);
     const { conflicts, name, parentHostSessionId } = rolloutSpawn(transcript, hostAgentIdOf(input));
@@ -360,7 +369,7 @@ export class CodexHookTranslator {
       host: HOST_ID,
       budget: SESSION_TEXT_BUDGET_BYTES,
       budgetUnit: "bytes",
-      ...(main ? { hostSessionId: session, cost, provider, billing, folder: folderOf(input), prompt: stringField(input, "prompt"), requestedModel: stringField(input, "model"), start: run.start, localSession: run.localSession, activity: run.activity, connections: run.connections, sessionTitle: sessionTitleOf(input), updateNotice: run.updateNotice } : {}),
+      ...(main ? { hostSessionId: session, cost, provider, billing, folder: folderOf(input), prompt: stringField(input, "prompt"), requestedModel: stringField(input, "model"), start: run.start, localSession: run.localSession, activity: run.activity, connections: run.connections, sessionTitle: sessionTitleOf(input), updateNotice: run.updateNotice, endedAgents: endedAgentsOf(run) } : {}),
     }).context;
   }
 
@@ -373,14 +382,14 @@ export class CodexHookTranslator {
     if (hostAgentIdOf(input) !== undefined || roleOf(input) !== MAIN_AGENT) return "";
     const waitLeft = run.unattended || run.start !== undefined ? null : cardWaitLeft(input);
     if (waitLeft !== null) return denyReply({ decision: "deny", reason: holdReason(waitLeft) });
-    handleEvent({ type: "main-agent-stop", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), read: (since) => sessionReadingOf(stringField(input, "transcript_path"), since) });
+    handleEvent({ type: "main-agent-stop", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), endedAgents: endedAgentsOf(run), read: (since) => sessionReadingOf(stringField(input, "transcript_path"), since) });
     return "";
   }
 
   /** Codex takes no answer to a session's end; the session's row ends with the main rollout's token use, read from transcript_path, or none when it is unreadable. */
   private sessionEnd(input: JsonObject, run: HookRun): string {
     if (hostAgentIdOf(input) !== undefined || roleOf(input) !== MAIN_AGENT) return "";
-    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), start: run.start, localSession: run.localSession, read: (since) => sessionReadingOf(stringField(input, "transcript_path"), since) });
+    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), start: run.start, localSession: run.localSession, endedAgents: endedAgentsOf(run), read: (since) => sessionReadingOf(stringField(input, "transcript_path"), since) });
     return "";
   }
 

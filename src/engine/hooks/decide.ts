@@ -39,6 +39,9 @@ type StopReading = { [Field in "cost" | "usageSource" | "effort" | "provider" | 
  */
 export type HostSubagent = { hostAgentId: string; role: string | null; endedAt: string | null; start: () => { prompt: string | null; at: string | null }; read: () => Partial<StopReading> };
 
+/** Gives what reads a part of a subagent's file, as a stop's `readPart` does; null when the file is gone or the subagent's last turn goes on. */
+export type EndedAgentReader = (hostAgentId: string) => NonNullable<TmbEvent["readPart"]> | null;
+
 /** A host-neutral event: the same fields whatever host raised it. */
 export type TmbEvent = {
   type: TmbEventType;
@@ -200,8 +203,38 @@ function describeTarget(target: { taskId?: string; featureId?: string }): string
  * The model a stop's transcript shows did most of its run's work (mainModelOf). Null when the stop's
  * cost is not from its transcript, or holds no model (trustmybot/tmb#411).
  */
-function transcriptModel(event: TmbEvent): string | null {
-  return event.cost && event.usageSource === "transcript" ? mainModelOf(event.cost) : null;
+function transcriptModel({ cost, usageSource }: Partial<StopReading>): string | null {
+  return cost && usageSource === "transcript" ? mainModelOf(cost) : null;
+}
+
+/**
+ * What a stop says of its run's usage (trustmybot/tmb#256): the source the host named for its cost,
+ * the host's own report for a cost with none named, not measured when it carried no cost; and its
+ * tool calls when the host counted them.
+ */
+function usageOfStop({ cost, usageSource, toolCalls, tools }: Partial<StopReading>): RunUsage {
+  return { usageSource: cost ? (usageSource ?? "host_report") : "not_measured", ...(toolCalls === undefined ? {} : { toolCalls }), ...(tools === undefined ? {} : { tools }) };
+}
+
+/** Stores who served the model of a stopped agent's run and how the run was billed, each as far as its host says it; `session` is the one asked about for a run that names none. */
+function saveServedBy(store: Store, actor: Actor, runId: string, { provider, detectedBilling }: Partial<StopReading>, session: string | null): void {
+  store.setRunProvider(actor, runId, provider);
+  const run = store.getRun(runId);
+  if (run?.provider !== LOCAL_PROVIDER && takesDetectedBilling(store, run?.sessionId ?? session)) store.setRunBilling(actor, runId, detectedBilling);
+}
+
+/**
+ * From when a file that holds all the turns of the subagent `hostAgentId` is of `run`, so nothing counts on two runs: a later run
+ * than its first takes what was written since that run's start, and after the end of the run before it, which a second start may
+ * have ended while its agent was still in a turn. Undefined for its first run, which takes the file from its beginning.
+ */
+function ownPartStart(store: Store, run: Run, host: string, hostAgentId: string): string | undefined {
+  const startedAt = Date.parse(run.startedAt);
+  const previous = store.agentRuns(run.role, host, hostAgentId).findLast((each) => each.id !== run.id && Date.parse(each.startedAt) <= startedAt);
+  if (previous === undefined) return undefined;
+  // The end may be the time of the last usage the previous run holds, so its own part begins a millisecond later.
+  const afterPrevious = previous.endedAt === null ? startedAt : Date.parse(previous.endedAt) + 1;
+  return new Date(Math.max(startedAt, afterPrevious)).toISOString();
 }
 
 /** The effort a start asks for: the one its call names, else its role's on the host. A settings file tmb cannot read gives none, as it must not stop the start. */
@@ -751,10 +784,10 @@ class EventRules {
       if (run.endedAt === null) return this.endStoppedRun(role, run);
       const { cost, effort } = this.event;
       if (cost !== null && cost !== undefined && known.stopCause !== "not_started" && (known.cost === null || this.readsMore(cost, known.cost))) {
-        this.store.setRunCost(this.actor, known.id, cost, this.stopUsage(), transcriptModel(this.event), event.hostAgentId, effort);
+        this.store.setRunCost(this.actor, known.id, cost, usageOfStop(this.event), transcriptModel(this.event), event.hostAgentId, effort);
         this.run = known.id;
       }
-      if (known.stopCause !== "not_started") this.saveServedBy(known.id);
+      if (known.stopCause !== "not_started") saveServedBy(this.store, this.actor, known.id, this.event, this.session);
       return { decision: "allow", reason: `the stop belongs to ended ${role} run ${known.id}` };
     }
     if (event.spawn !== undefined) {
@@ -834,20 +867,12 @@ class EventRules {
     this.event = { ...event, ...event.readPart(since, until) };
   }
 
-  /**
-   * Narrows the stop to `run`'s part of a file that holds all the subagent's turns, so nothing counts on two runs: a later run
-   * than its first takes what was written since that run's start, and after the end of the run before it, which a second start may
-   * have ended while its agent was still in a turn.
-   */
+  /** Narrows the stop to `run`'s part of a file that holds all the subagent's turns (ownPartStart). */
   private readOwnPart(run: Run): void {
     const { event } = this;
     if (event.readPart === undefined || event.hostAgentId === undefined) return;
-    const startedAt = Date.parse(run.startedAt);
-    const previous = this.store.agentRuns(run.role, event.host, event.hostAgentId).findLast((each) => each.id !== run.id && Date.parse(each.startedAt) <= startedAt);
-    if (previous === undefined) return;
-    // The end may be the time of the last usage the previous run holds, so its own part begins a millisecond later.
-    const afterPrevious = previous.endedAt === null ? startedAt : Date.parse(previous.endedAt) + 1;
-    this.readTurnPart(new Date(Math.max(startedAt, afterPrevious)).toISOString());
+    const since = ownPartStart(this.store, run, event.host, event.hostAgentId);
+    if (since !== undefined) this.readTurnPart(since);
   }
 
   /** True for a claimed session's own later reading that holds more tokens than its ended run's: its transcript goes on after the stop that ended the run. */
@@ -897,16 +922,9 @@ class EventRules {
       ...(event.effort === undefined ? {} : { effort: event.effort }),
       ...(event.hostAgentId === undefined ? {} : { hostAgentId: event.hostAgentId }),
     });
-    this.saveServedBy(run.id);
+    saveServedBy(this.store, this.actor, run.id, this.event, this.session);
     this.run = run.id;
     return { decision: "allow", reason: `${role} run ${run.id} ended, ${outcome}` };
-  }
-
-  /** Stores who served the model of a stopped agent's run and how the run was billed, each as far as its host says it. */
-  private saveServedBy(runId: string): void {
-    this.store.setRunProvider(this.actor, runId, this.event.provider);
-    const run = this.store.getRun(runId);
-    if (run?.provider !== LOCAL_PROVIDER && takesDetectedBilling(this.store, run?.sessionId ?? this.session)) this.store.setRunBilling(this.actor, runId, this.event.detectedBilling);
   }
 
   /**
@@ -941,8 +959,8 @@ class EventRules {
       return { decision: "allow", reason: `${none}, and ${role} runs ${ids} each ended with their task without a cost, so the stop's cost was written to none of them` };
     }
     const run = candidates[0]!;
-    this.store.setRunCost(this.actor, run.id, event.cost, this.stopUsage(), transcriptModel(event), event.hostAgentId, event.effort);
-    this.saveServedBy(run.id);
+    this.store.setRunCost(this.actor, run.id, event.cost, usageOfStop(this.event), transcriptModel(event), event.hostAgentId, event.effort);
+    saveServedBy(this.store, this.actor, run.id, this.event, this.session);
     this.run = run.id;
     return { decision: "allow", reason: `${role} run ${run.id} had ended with its task, so the stop's cost was written to it` };
   }
@@ -954,20 +972,9 @@ class EventRules {
    * (trustmybot/tmb#736). A later run of the same subagent holds only its own part (readOwnPart). A stop that measured nothing keeps what the earlier stop measured.
    */
   private stopCostOn(run: Run): { cost: ModelUsage[] | null; usage: RunUsage } {
-    const usage = this.stopUsage();
+    const usage = usageOfStop(this.event);
     const keepsEarlier = usage.usageSource === "not_measured" && run.cost !== null && run.usageSource !== null;
     return { cost: this.event.cost ?? null, usage: keepsEarlier ? { ...usage, usageSource: run.usageSource! } : usage };
-  }
-
-  /**
-   * What the stop says of its run's usage (trustmybot/tmb#256): the source the host named for its cost,
-   * the host's own report for a cost with none named, not measured when it carried no cost; and its
-   * tool calls when the host counted them.
-   */
-  private stopUsage(): RunUsage {
-    const { event } = this;
-    const usageSource: UsageSource = event.cost ? (event.usageSource ?? "host_report") : "not_measured";
-    return { usageSource, ...(event.toolCalls === undefined ? {} : { toolCalls: event.toolCalls }), ...(event.tools === undefined ? {} : { tools: event.tools }) };
   }
 
   /**
@@ -1131,6 +1138,32 @@ export function endRunsOfEndedProcess(store: Store, ended: EndedSession, subagen
   for (const { run, hostAgentId, read, agentEndedAt } of settleRuns(store, ended, runs, subagentsOf(sessions.map((id) => store.getSession(id)!.hostSessionId)))) {
     decideOn(store, { type: "after-agent-stop", ...ended, role: run.role, action: run.role, endedProcess: { runId: run.id, agentEndedAt }, hostAgentId, ...read?.() });
     if (agentEndedAt === null) deliverInterruptedRun(store, run.id, own.id);
+  }
+}
+
+/**
+ * Gives each ended run of a subagent whose usage nothing told, as a host raises no stop for one it interrupted, its own part of the
+ * subagent's file: those that the session, or another of its conversation, started. The part ends where the subagent's next run
+ * starts. A run keeps its outcome, and one whose file says no usage is left as it is.
+ */
+export function measureEndedRuns(store: Store, host: string, session: string, readerOf: EndedAgentReader): void {
+  for (const { run, hostAgentId } of store.unmeasuredAgentRuns(host, session)) {
+    if (run.sessionId !== null && store.claimedRun(run.sessionId)?.id === run.id) continue;
+    const readPart = readerOf(hostAgentId);
+    if (readPart === null) continue;
+    const next = store.agentRuns(run.role, host, hostAgentId).find((each) => each.startedAt > run.startedAt);
+    const until = next === undefined ? undefined : new Date(Date.parse(next.startedAt) - 1).toISOString();
+    const reading = readPart(ownPartStart(store, run, host, hostAgentId), until);
+    const { cost, effort } = reading;
+    if (cost == null) continue;
+    const actor: Actor = { kind: "agent", role: PLANNER_ROLE, host, session };
+    store.transaction(() => {
+      const held = store.getRun(run.id);
+      // Another hook may have measured or reopened it since the list was read.
+      if (held === null || held.endedAt === null || held.cost !== null || held.usageSource !== null) return;
+      store.setRunCost(actor, run.id, cost, usageOfStop(reading), transcriptModel(reading), hostAgentId, effort);
+      saveServedBy(store, actor, run.id, reading, session);
+    });
   }
 }
 

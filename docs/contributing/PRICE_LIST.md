@@ -6,7 +6,10 @@ What tokens cost at each vendor, and since when: the file's format, and the dail
 flowchart LR
     V["Vendors' price pages<br/>and the ECB's rates"] --> J["Daily job"]
     J -->|"readable and plausible"| F["prices.json,<br/>branch prices"]
-    J -->|"anything else"| R["Not written,<br/>and the run is red"]
+    J -->|"a source unreadable<br/>or implausible"| R["Not written,<br/>and the run is red"]
+    J -->|"a few OpenRouter<br/>prices jump"| H["Their models not written,<br/>the prices kept in held.json"]
+    H -->|"first held back<br/>in this run"| N["The run is red"]
+    H -->|"already held back<br/>the run before"| K["Named in the output,<br/>not red"]
     F --> T["Any tmb, without a login"]
 ```
 
@@ -140,7 +143,9 @@ Copies of these vendors' pages count as one series in the same way, whatever the
 
 ## 7. A source that looks wrong changes nothing
 
-**A page the job cannot read, or whose prices moved implausibly, changes nothing for that source, and the run is red.** The job never writes a guess. The exception is OpenRouter: when only a few of its prices jump, the job holds back just the models that jumped and writes the rest, and the run is still red.
+**A page the job cannot read, or whose prices moved implausibly, changes nothing for that source, and the run is red.** The job never writes a guess. The exception is OpenRouter: when only a few of its prices jump, the job holds back just the models that jumped and writes the rest. The run is red on the day a price is first held back. Later runs still name the price, with its amounts and that day, but are not red for it, so a red run always has something new to look at.
+
+The job keeps the known held prices in `held.json`, beside `prices.json` on the branch `prices`: one entry per price with its key, `was`, `is` and `since`, the time it was first held back. A price is the same known one by its key, whatever amount it moves to. Its entry goes when a read of OpenRouter no longer holds it back, or when you accept `openrouter`.
 
 | Implausible, against the prices the file holds now | Limit |
 |---|---|
@@ -152,9 +157,12 @@ Copies of these vendors' pages count as one series in the same way, whatever the
 - **Example 1.** A page renames a column. The run is red and names the source: fix its reader in `scripts/price-list/`.
 - **Example 2.** Fireworks' page no longer says that a cell is input, cached input and output, in that order. The run is red: the numbers alone do not show a swap.
 - **Example 3.** A vendor really did retire many models. Check the page, then start the workflow by hand from the Actions tab with that vendor as `accept`.
-- **Example 4.** Another provider becomes the cheapest for one OpenRouter model, and its input price goes from $0.10 to $2. The model gets no row, and all its prices stay as the file has them, because they come from one provider. The run names the jump; it stays red until the price moves back or you start the workflow with `openrouter` as `accept`.
+- **Example 4.** Another provider becomes the cheapest for one OpenRouter model, and its input price goes from $0.10 to $2. The model gets no row, and all its prices stay as the file has them, because they come from one provider. The run is red and names the jump. The next runs name it too but are not red, until the price moves back or you start the workflow with `openrouter` as `accept`.
 - **Edge case 1.** More than 1% of OpenRouter's prices jump at once. The whole page is refused, as for any other vendor.
-- **Edge case 2.** `accept` skips the limits above, never a page that cannot be read.
+- **Edge case 2.** A held price moves back and later jumps again. It is new, so that run is red.
+- **Edge case 3.** OpenRouter cannot be read, or its whole page is refused. The run is red, names the known held prices as the last good read showed them, and keeps their entries.
+- **Edge case 4.** `held.json` is missing: no held price is known. When it cannot be read or has another form, the run is red and names it, counts no held price as known and writes the file anew.
+- **Edge case 5.** `accept` skips the limits above, never a page that cannot be read.
 - **Known limit.** A Mistral model page cut off before its `## Pricing` heading is skipped as one without a price, so its model gets no row, or its prices end. The run is red only when that makes more than 20% of Mistral's prices go. The only whole model page saved to build the reader has a price, so no mark is proven to tell a whole page without one from a cut-off page.
 
 ## 8. What has no row

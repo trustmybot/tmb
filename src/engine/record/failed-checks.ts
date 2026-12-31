@@ -291,6 +291,27 @@ export function copiedFrom(db: Database, table: "failed_checks" | "passed_checks
   return alike.find((held) => actionsRunOf(held.url) === run) ?? null;
 }
 
+/** A pull request or a red stretch of a base branch that a failure is on, by the pull request's id or that of the stretch's first failure. */
+type FailurePlace = { key: string; pullRequestUrl: string | null; branch: string | null };
+/** The failures of one check name in one repo, prepared to compare each with the others: those on a place that can count as a repeat, newest first, and the keys of the places each failure is on, whether they can count or not. */
+type FailuresOfName = { ownKeys: Map<string, string[]>; failures: { failure: FailedCheck; places: FailurePlace[]; ending: FailedCheckEnding | null }[] };
+
+/** The repeats of a check among the failures of its name and repo, by the rule of repeatsOf. */
+function repeatsAmong({ ownKeys, failures }: FailuresOfName, check: FailedCheck): RepeatedFailure[] {
+  const own = new Set(ownKeys.get(check.id));
+  const names = new Set(check.failures);
+  const newest = new Map<string, RepeatedFailure>();
+  for (const { failure: other, places: on, ending } of failures) {
+    const places = on.filter(({ key }) => !own.has(key) && !newest.has(key));
+    if (places.length === 0) continue;
+    const sharedFailures = (other.failures ?? []).filter((name) => name !== OUTSIDE_ANY_TEST && names.has(name));
+    const bothNamed = names.size > 0 && other.failures !== null && other.failures.length > 0;
+    if (bothNamed ? sharedFailures.length === 0 : ending !== "merged_red" && ending !== "open") continue;
+    for (const { key, ...place } of places) newest.set(key, { id: other.id, ...place, ending, endedAt: other.endedAt, sharedFailures });
+  }
+  return [...newest.values()];
+}
+
 export class FailedCheckRepository {
   /** The one order of a check's results on a base branch, for the syncer, which finds the passes by it, and what planners are told of a check that no longer runs there. */
   readonly onBranch = { compare: compareOnBranch, passesAround: passesAroundOnBranch, passesHeldBy, endWithoutPassAt, goneAfterCommits: GONE_AFTER_COMMITS };
@@ -410,18 +431,31 @@ export class FailedCheckRepository {
 
   /** The pull requests tied to a failure on a base branch or a merge queue, by their record ids, the last merged or made first; none for one on a pull request. */
   pullRequestsTiedTo(id: string): string[] {
+    return this.pullRequestsTiedToEach([id]).get(id) ?? [];
+  }
+
+  /** `pullRequestsTiedTo` for many failures in one read; one with none is left out. */
+  pullRequestsTiedToEach(ids: readonly string[]): Map<string, string[]> {
     const rows = this.log.db
       .query(
-        `SELECT pr.id FROM failed_check_pull_requests tie JOIN pull_requests pr ON pr.id = tie.pull_request_id
-         WHERE tie.failed_check_id = ? ORDER BY julianday(coalesce(pr.remote_merged_at, pr.created_at)) DESC, pr.id DESC`,
+        `SELECT tie.failed_check_id AS checkId, pr.id FROM failed_check_pull_requests tie JOIN pull_requests pr ON pr.id = tie.pull_request_id
+         WHERE tie.failed_check_id IN (SELECT value FROM json_each(?)) ORDER BY julianday(coalesce(pr.remote_merged_at, pr.created_at)) DESC, pr.id DESC`,
       )
-      .all(id) as { id: string }[];
-    return rows.map((row) => row.id);
+      .all(JSON.stringify(ids)) as { checkId: string; id: string }[];
+    return new Map([...Map.groupBy(rows, (row) => row.checkId)].map(([checkId, tied]) => [checkId, tied.map((row) => row.id)]));
   }
 
   /** The remote repository whose branch a failure ran on, as host/owner/name; null for one on a pull request, which names its own. */
   remoteOf(id: string): string | null {
-    return (this.log.db.query("SELECT remotes.url FROM failed_checks JOIN remotes ON remotes.id = failed_checks.remote WHERE failed_checks.id = ?").get(id) as { url: string } | null)?.url ?? null;
+    return this.remotesOf([id]).get(id) ?? null;
+  }
+
+  /** `remoteOf` for many failures in one read; one on a pull request is left out. */
+  remotesOf(ids: readonly string[]): Map<string, string> {
+    const rows = this.log.db
+      .query("SELECT failed_checks.id, remotes.url FROM failed_checks JOIN remotes ON remotes.id = failed_checks.remote WHERE failed_checks.id IN (SELECT value FROM json_each(?))")
+      .all(JSON.stringify(ids)) as { id: string; url: string }[];
+    return new Map(rows.map(({ id, url }) => [id, url]));
   }
 
   /** The failed checks of a pull request whose passes are still to be read: no later pass is known, and it is open or was not read since it ended. */
@@ -620,6 +654,21 @@ export class FailedCheckRepository {
    * feature branch or task: what is red there is its author's own work.
    */
   repeatsOf(check: FailedCheck): RepeatedFailure[] {
+    return this.repeatsReader()(check);
+  }
+
+  /** `repeatsOf` for many checks: the failures of one name and repo are read once, at the first check that has them. It answers from what it read then, so keep it for one read only. */
+  repeatsReader(): (check: FailedCheck) => RepeatedFailure[] {
+    const read = new Map<string, FailuresOfName>();
+    return (check) => {
+      const key = JSON.stringify([check.repoId, check.name]);
+      let failures = read.get(key);
+      if (failures === undefined) read.set(key, (failures = this.failuresOfName(check)));
+      return repeatsAmong(failures, check);
+    };
+  }
+
+  private failuresOfName({ name, repoId }: Pick<FailedCheck, "name" | "repoId">): FailuresOfName {
     type Alike = FailedCheckRow & { on_id: string | null; on_url: string | null; on_state: string | null; on_work: number };
     const rows = this.log.db
       .query(
@@ -630,28 +679,17 @@ export class FailedCheckRepository {
          WHERE failed_checks.name = $name AND failed_checks.repo_id = $repo
          ORDER BY julianday(coalesce(failed_checks.ended_at, failed_checks.created_at)) DESC, failed_checks.id DESC, pr.id DESC`,
       )
-      .all({ $name: check.name, $repo: check.repoId }) as Alike[];
-    const stretches = new Map(redStretches(rows.filter((row) => row.ran_on === "base_branch").map(toFailedCheck)).flatMap(({ failures }) => failures.map(({ id }) => [id, failures[0]!.id])));
-    const stretchOf = (id: string): string | undefined => stretches.get(id);
-    const own = new Set(check.ranOn === "base_branch" ? [stretchOf(check.id)] : check.pullRequestId === null ? this.pullRequestsTiedTo(check.id) : [check.pullRequestId]);
-    const placesOf = (held: readonly Alike[]): { key: string; pullRequestUrl: string | null; branch: string | null }[] => {
-      const { id, ran_on, branch } = held[0]!;
-      if (ran_on === "base_branch") return [{ key: stretchOf(id)!, pullRequestUrl: null, branch }];
-      return held.filter((row) => row.on_state === "merged" || (row.on_state === "open" && row.on_work === 1)).map((row) => ({ key: row.on_id!, pullRequestUrl: row.on_url, branch: null }));
+      .all({ $name: name, $repo: repoId }) as Alike[];
+    const held = [...Map.groupBy(rows, (row) => row.id).values()].map((on) => ({ failure: toFailedCheck(on[0]!), on }));
+    const stretches = new Map(redStretches(held.flatMap(({ failure }) => (failure.ranOn === "base_branch" ? [failure] : []))).flatMap(({ failures }) => failures.map(({ id }) => [id, failures[0]!.id])));
+    const placesOf = (failure: FailedCheck, on: readonly Alike[]): FailurePlace[] =>
+      failure.ranOn === "base_branch"
+        ? [{ key: stretches.get(failure.id)!, pullRequestUrl: null, branch: failure.branch }]
+        : on.filter((row) => row.on_state === "merged" || (row.on_state === "open" && row.on_work === 1)).map((row) => ({ key: row.on_id!, pullRequestUrl: row.on_url, branch: null }));
+    return {
+      ownKeys: new Map(held.map(({ failure: { id, ranOn }, on }) => [id, ranOn === "base_branch" ? [stretches.get(id)!] : on.flatMap((row) => row.on_id ?? [])])),
+      failures: held.map(({ failure, on }) => ({ failure, places: placesOf(failure, on), ending: endingOf(failure, on.map((row) => row.on_state)) })).filter(({ places }) => places.length > 0),
     };
-    const names = new Set(check.failures);
-    const newest = new Map<string, RepeatedFailure>();
-    for (const held of Map.groupBy(rows, (row) => row.id).values()) {
-      const places = placesOf(held).filter(({ key }) => !own.has(key) && !newest.has(key));
-      if (places.length === 0) continue;
-      const other = toFailedCheck(held[0]!);
-      const ending = endingOf(other, held.map((row) => row.on_state));
-      const sharedFailures = (other.failures ?? []).filter((name) => name !== OUTSIDE_ANY_TEST && names.has(name));
-      const bothNamed = names.size > 0 && other.failures !== null && other.failures.length > 0;
-      if (bothNamed ? sharedFailures.length === 0 : ending !== "merged_red" && ending !== "open") continue;
-      for (const { key, ...place } of places) newest.set(key, { id: other.id, ...place, ending, endedAt: other.endedAt, sharedFailures });
-    }
-    return [...newest.values()];
   }
 
   /**
