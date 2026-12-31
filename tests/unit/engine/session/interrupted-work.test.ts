@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { handleEvent, type HostConversation, registerHostConversations } from "../../../../src/engine/index.ts";
+import { handleEvent, type HostConversation, type HostSubagent, registerHostConversations } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { MESSAGES_HEADING, messageActs, plannerTurnOn, routeOutsideChanges, textSize } from "../../../../src/engine/session/index.ts";
 import { INTERRUPTED_WORK_HEADING, takeInterruptedWork } from "../../../../src/engine/session/interrupted-work.ts";
@@ -39,7 +39,7 @@ const base = (hostSessionId: string) => ({ projectDir: project, host: HOST, host
 const start = (id: string): string => handleEvent({ type: "session-start", ...base(id), unattended: false, texts: { withRole: false } }).context;
 const turn = (id: string): string => handleEvent({ type: "planner-turn", ...base(id), prompt: "go on" }).context;
 /** Ends the session with its host's process. */
-const kill = (id: string): void => void handleEvent({ type: "session-end", ...base(id), subagents: () => [] });
+const kill = (id: string, subagents: HostSubagent[] = []): void => void handleEvent({ type: "session-end", ...base(id), subagents: () => subagents });
 const listAsOneChat = (...hostSessionIds: string[]): void => void (chats = [{ id: "chat-1", hostSessionIds, currentHostSessionId: hostSessionIds.at(-1)! }]);
 const idOf = (id: string): string => store.sessionOf(HOST, id)!.id;
 const planner = (id = "a"): Actor => ({ kind: "agent", role: "planner", host: HOST, session: idOf(id) });
@@ -196,6 +196,17 @@ describe("nothing is said of", () => {
     store.endRun(planner(), run, { outcome: "stopped" });
     kill("a");
     expect(untold()).toEqual([]);
+  });
+
+  test("a run stopped with its task in progress whose agent had ended by itself, beside one that was killed", () => {
+    const [ended, killed] = [newTask("Fix login"), newTask("Fix the menu")];
+    const runs = [ended, killed].map((task) => startWorker(task));
+    const now = new Date().toISOString();
+    const workerOn = (task: string, endedAt: string | null): HostSubagent => ({ hostAgentId: `on-${task}`, role: "worker", endedAt, start: () => ({ prompt: `task_id=${task}`, at: now }), read: () => ({}) });
+    kill("a", [workerOn(ended, now), workerOn(killed, null)]);
+    expect(runs.map((id) => store.getRun(id)!).map(({ outcome, stopCause }) => ({ outcome, stopCause }))).toEqual([{ outcome: "stopped", stopCause: null }, { outcome: "stopped", stopCause: "canceled" }]);
+    start("a");
+    expect(turn("a")).toBe(section(taskLine(killed, "Fix the menu")));
   });
 
   test("a run whose task was closed when the process ended", () => {

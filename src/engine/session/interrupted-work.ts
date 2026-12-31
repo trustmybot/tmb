@@ -12,7 +12,7 @@ const LEAD =
 
 const lastEndOf = (store: Store, runId: string): StoredEvent | undefined => store.history(runId).findLast(({ data }) => "ended_at" in data);
 
-/** Leaves the end of a run that its host's process ended unfinished to the current session of the conversation of `session`, whose planner started it. */
+/** Leaves the end of a run whose agent was killed with its host's process, when its work was not done, to the current session of the conversation of `session`, whose planner started it. */
 export function deliverInterruptedRun(store: Store, runId: string, session: string): void {
   if (store.getRun(runId)?.outcome !== STOPPED) return;
   store.deliveries.add(lastEndOf(store, runId)!.id, [{ sessionId: store.sessions.newestOf(session), rule: "doing" }]);
