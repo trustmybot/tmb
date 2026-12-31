@@ -1,5 +1,5 @@
 // The rollout a hook names, checked against its header and Codex's own state, all in a temporary Codex folder.
-import { Database } from "bun:sqlite";
+import { Database, type SQLQueryBindings } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,6 +13,9 @@ const page = "bbc26009-2d7d-45f6-b08b-6130dbec0311";
 const other = "aac26009-2d7d-45f6-b08b-6130dbec0311";
 const paginated = { history_mode: "paginated" };
 const basedOn = (thread_id: unknown) => ({ ...paginated, history_base: { thread_id, end_ordinal_exclusive: 4, end_byte_offset: 900 } });
+
+// Codex's own columns, without its constraints, so a test can also write a row Codex never would.
+const createThreads = "CREATE TABLE threads (id TEXT, rollout_path, cwd TEXT, archived, archived_at INTEGER)";
 
 let home: string;
 let project: string;
@@ -28,14 +31,42 @@ function writeRollout(file: string, meta: object = {}): void {
 
 function openState(journal = "WAL"): Database {
   writer = new Database(state);
-  writer.exec(`PRAGMA journal_mode = ${journal}; CREATE TABLE threads (id TEXT, rollout_path)`);
+  writer.exec(`PRAGMA journal_mode = ${journal}; ${createThreads}`);
   return writer;
 }
 
-function mapTo(rollout: string, db = writer ?? openState()): void {
-  db.exec("DELETE FROM threads");
-  db.query("INSERT INTO threads VALUES (?, ?)").run(conversation, rollout);
+function addRow(rollout: SQLQueryBindings, archived: SQLQueryBindings = 0, id = conversation): void {
+  (writer ?? openState()).query("INSERT INTO threads (id, rollout_path, cwd, archived) VALUES (?, ?, ?, ?)").run(id, rollout, project, archived);
 }
+
+function mapTo(rollout: string, archived: SQLQueryBindings = 0): void {
+  (writer ?? openState()).exec("DELETE FROM threads");
+  addRow(rollout, archived);
+}
+
+/** Each makes the state exist without proving that `rollout` is the conversation's live one. */
+const unproven: [string, (rollout: string) => void][] = [
+  ["no row", () => openState()],
+  ["a row of another conversation only", (rollout) => addRow(rollout, 0, other)],
+  ["two rows", (rollout) => { addRow(rollout); addRow(rollout); }],
+  ["a live and an archived row", (rollout) => { addRow(rollout); addRow(rollout, 1); }],
+  ["a path that is no text", (rollout) => addRow(Buffer.from(rollout))],
+  ["the exact path archived", (rollout) => mapTo(rollout, 1)],
+  ["a null archived flag", (rollout) => mapTo(rollout, null)],
+  ["a text archived flag", (rollout) => mapTo(rollout, "0")],
+  ["a blob archived flag", (rollout) => mapTo(rollout, Buffer.from("0"))],
+  ["a real archived flag", (rollout) => { mapTo(rollout); writer!.exec("UPDATE threads SET archived = 0.0"); }],
+  ["an unknown archived flag", (rollout) => mapTo(rollout, 2)],
+  ["no archived column", (rollout) => { mapTo(rollout); writer!.exec("ALTER TABLE threads DROP COLUMN archived"); }],
+  ["no threads table", () => openState().exec("DROP TABLE threads")],
+  ["a file that is no database", () => writeFileSync(state, "not a database", { mode: 0o600 })],
+  ["an empty file", () => writeFileSync(state, "", { mode: 0o600 })],
+  ["a folder in its place", () => mkdirSync(state)],
+  ["a dangling link in its place", () => symlinkSync(path.join(home, "gone.sqlite"), state)],
+  ["a file others can write", (rollout) => { mapTo(rollout); chmodSync(state, 0o666); }],
+  ["a file its owner cannot read", (rollout) => { mapTo(rollout); chmodSync(state, 0); }],
+  ["a lock held by a writer", (rollout) => { openState("DELETE"); mapTo(rollout); writer!.exec("BEGIN EXCLUSIVE"); }],
+];
 
 const accepts = (rollout: string, hostSessionId = conversation) =>
   adapter.provesBotobSession({ event: "UserPromptSubmit", hostSessionId, cwd: project, rollout }, home, project);
@@ -75,7 +106,7 @@ describe("a paginated conversation", () => {
 
   test("the page ID never selects the conversation", () => {
     mapTo(later);
-    writer!.query("INSERT INTO threads VALUES (?, ?)").run(page, later);
+    addRow(later, 0, page);
     expect(accepts(later, page)).toBe(false);
     writeRollout(later, { ...basedOn(conversation), id: page });
     expect([conversation, page].map((id) => accepts(later, id))).toEqual([false, false]);
@@ -120,13 +151,8 @@ describe("a paginated conversation", () => {
     expect(accepts(later)).toBe(false);
   });
 
-  test.each<[string, (db: Database) => void]>([
-    ["no row", () => {}],
-    ["two rows", (db) => { mapTo(later); db.query("INSERT INTO threads VALUES (?, ?)").run(conversation, later); }],
-    ["a path that is no text", (db) => db.query("INSERT INTO threads VALUES (?, ?)").run(conversation, Buffer.from(later))],
-    ["no threads table", (db) => db.exec("DROP TABLE threads")],
-  ])("refuses state with %s", (_name, prepare) => {
-    prepare(openState());
+  test.each(unproven)("refuses state with %s", (_name, prepare) => {
+    prepare(later);
     expect(accepts(later)).toBe(false);
   });
 });
@@ -157,11 +183,11 @@ describe("Codex's state", () => {
     const holder = Bun.spawn([process.execPath, "-e", `
       const { Database } = require("bun:sqlite");
       const db = new Database(process.argv[1]);
-      db.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; CREATE TABLE threads (id TEXT, rollout_path)");
-      db.query("INSERT INTO threads VALUES (?, ?)").run(process.argv[2], process.argv[3]);
+      db.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; " + process.argv[4]);
+      db.query("INSERT INTO threads (id, rollout_path, archived) VALUES (?, ?, 0)").run(process.argv[2], process.argv[3]);
       console.log("ready");
       process.stdin.on("end", () => db.close()).resume();
-    `, state, conversation, later], { stdin: "pipe", stdout: "pipe" });
+    `, state, conversation, later, createThreads], { stdin: "pipe", stdout: "pipe" });
     try {
       await holder.stdout.getReader().read();
       const files = ["", "-wal", "-shm"].map((suffix) => state + suffix);
@@ -203,11 +229,10 @@ describe("Codex's state", () => {
 });
 
 describe("a conversation without pages", () => {
-  test.each<[string, object]>([["no mode", {}], ["the legacy mode", { history_mode: "legacy" }]])("with %s needs no state", (_name, meta) => {
+  test.each<[string, object]>([["no mode", {}], ["the legacy mode", { history_mode: "legacy" }]])("with %s needs no state when Codex has none", (_name, meta) => {
     writeRollout(first, meta);
     expect(accepts(first)).toBe(true);
-    writeFileSync(state, "not a database", { mode: 0o600 });
-    expect(accepts(first)).toBe(true);
+    expect(readdirSync(home)).toEqual(["sessions"]);
   });
 
   describe.each<[string, object]>([["no mode", {}], ["the legacy mode", { history_mode: "legacy" }]])("with %s", (_name, meta) => {
@@ -232,13 +257,21 @@ describe("a conversation without pages", () => {
       }
     });
 
-    test("needs no mapping when the state has no single row for it", () => {
+    test.each(unproven)("refuses state with %s", (_state, prepare) => {
       writeRollout(first, meta);
-      openState();
       expect(accepts(first)).toBe(true);
-      mapTo(later);
-      writer!.query("INSERT INTO threads VALUES (?, ?)").run(conversation, first);
-      expect(accepts(first)).toBe(true);
+      prepare(first);
+      expect(accepts(first)).toBe(false);
+    });
+
+    test("refuses a WAL database without its side files", () => {
+      writeRollout(first, meta);
+      mapTo(first);
+      writer!.close();
+      writer = undefined;
+      for (const suffix of ["-wal", "-shm"]) rmSync(state + suffix, { force: true });
+      expect(accepts(first)).toBe(false);
+      expect(readdirSync(home).sort()).toEqual(["sessions", "state_5.sqlite"]);
     });
   });
 });

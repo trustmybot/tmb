@@ -148,10 +148,20 @@ static int stopQuery(__unused void *context) {
     return 1;
 }
 
-// The rollout Codex maps the conversation to now; nil when its state cannot tell. A read-only connection
+static NSString *stateFile(NSString *home) {
+    return [home stringByAppendingPathComponent:@"state_5.sqlite"];
+}
+
+// Whether Codex has no state file at all; one that exists but cannot be read is not absent.
+static BOOL hasNoState(NSString *home) {
+    struct stat info;
+    return lstat(stateFile(home).fileSystemRepresentation, &info) != 0 && errno == ENOENT;
+}
+
+// The rollout of the conversation's one live row in Codex's state; nil when no such row is proven. A read-only connection
 // would still create a missing -wal or -shm file, so a WAL database is opened only when it has both.
-static NSString *mappedRollout(NSString *home, NSString *session) {
-    NSString *file = [home stringByAppendingPathComponent:@"state_5.sqlite"];
+static NSString *liveRollout(NSString *home, NSString *session) {
+    NSString *file = stateFile(home);
     if (!ownFile(file) || (usesWal(file) &&
         (!ownFile([file stringByAppendingString:@"-wal"]) || !ownFile([file stringByAppendingString:@"-shm"])))) return nil;
     NSString *uri = [[NSURL fileURLWithPath:file isDirectory:NO].absoluteString stringByAppendingString:@"?mode=ro&readonly_shm=1"];
@@ -161,16 +171,15 @@ static NSString *mappedRollout(NSString *home, NSString *session) {
     if (sqlite3_open_v2(uri.UTF8String, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI | SQLITE_OPEN_NOFOLLOW, NULL) == SQLITE_OK) {
         sqlite3_busy_timeout(db, 250);
         sqlite3_progress_handler(db, 1000000, stopQuery, NULL);
-        if (sqlite3_prepare_v2(db, "SELECT rollout_path FROM threads WHERE id = ? LIMIT 2", -1, &query, NULL) == SQLITE_OK &&
+        if (sqlite3_prepare_v2(db, "SELECT rollout_path, archived FROM threads WHERE id = ? LIMIT 2", -1, &query, NULL) == SQLITE_OK &&
             sqlite3_bind_text(query, 1, session.UTF8String, -1, SQLITE_TRANSIENT) == SQLITE_OK &&
-            sqlite3_step(query) == SQLITE_ROW && sqlite3_column_type(query, 0) == SQLITE_TEXT) {
+            sqlite3_step(query) == SQLITE_ROW && sqlite3_column_type(query, 0) == SQLITE_TEXT &&
+            sqlite3_column_type(query, 1) == SQLITE_INTEGER && sqlite3_column_int64(query, 1) == 0) {
             const void *text = sqlite3_column_text(query, 0);
             int length = sqlite3_column_bytes(query, 0);
             if (text && length <= PATH_MAX) {
                 mapped = [[NSString alloc] initWithBytes:text length:(NSUInteger)length encoding:NSUTF8StringEncoding];
             }
-            // A mapping that can be no path is still known, so it must differ from every rollout.
-            if (!mapped) mapped = @"";
             if (sqlite3_step(query) != SQLITE_DONE) mapped = nil;
         }
     }
@@ -182,14 +191,13 @@ static NSString *mappedRollout(NSString *home, NSString *session) {
 static BOOL currentHistory(NSDictionary *header, NSString *home, NSString *session, NSString *file, NSString *rolloutId) {
     id mode = header[@"history_mode"], base = header[@"history_base"];
     if (base == NSNull.null) base = nil;
-    NSString *mapped = mappedRollout(home, session);
     if ([mode isEqual:@"paginated"]) {
         if (base && ([rolloutId isEqual:session] || ![base isKindOfClass:NSDictionary.class] ||
             ![base[@"thread_id"] isEqual:session])) return NO;
-        return [mapped isEqual:file];
+        return [liveRollout(home, session) isEqual:file];
     }
     return (!mode || mode == NSNull.null || [mode isEqual:@"legacy"]) && !base &&
-        [rolloutId isEqual:session] && (!mapped || [mapped isEqual:file]);
+        [rolloutId isEqual:session] && (hasNoState(home) || [liveRollout(home, session) isEqual:file]);
 }
 
 static BOOL mainRollout(NSString *home, NSString *session, NSString *scope, NSString *file) {

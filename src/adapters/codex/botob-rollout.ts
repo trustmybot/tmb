@@ -49,11 +49,16 @@ function isOwnFile(file: string): boolean {
   return info !== undefined && info.isFile() && info.uid === process.geteuid?.() && (info.mode & 0o022) === 0 && info.nlink === 1;
 }
 
+/** Whether Codex has no state file at all; one that exists but cannot be read is not absent. */
+function hasNoState(codexHome: string): boolean {
+  return lstatSync(path.join(codexHome, STATE_FILE), { throwIfNoEntry: false }) === undefined;
+}
+
 /**
- * The rollout Codex maps the conversation to now; null when its state cannot tell. A read-only connection
+ * The rollout of the conversation's one live row in Codex's state; null when no such row is proven. A read-only connection
  * would still create a missing -wal or -shm file, so a WAL database is opened only when it has both.
  */
-function mappedRollout(codexHome: string, conversation: string): string | null {
+function liveRollout(codexHome: string, conversation: string): string | null {
   const file = path.join(codexHome, STATE_FILE);
   try {
     if (!isOwnFile(file)) return null;
@@ -63,9 +68,10 @@ function mappedRollout(codexHome: string, conversation: string): string | null {
       sqlite.SQLITE_OPEN_READONLY | sqlite.SQLITE_OPEN_URI | sqlite.SQLITE_OPEN_NOFOLLOW);
     try {
       db.exec(`PRAGMA busy_timeout = ${STATE_BUSY_MS}; PRAGMA query_only = ON`);
-      const rows = db.query<{ rollout_path: unknown }, [string]>("SELECT rollout_path FROM threads WHERE id = ? LIMIT 2").all(conversation);
-      const mapped = rows[0]?.rollout_path;
-      return rows.length === 1 && typeof mapped === "string" ? mapped : null;
+      const rows = db.query<{ rollout_path: unknown; live: unknown }, [string]>(
+        "SELECT rollout_path, typeof(archived) = 'integer' AND archived = 0 AS live FROM threads WHERE id = ? LIMIT 2").all(conversation);
+      const [row] = rows;
+      return rows.length === 1 && row?.live === 1 && typeof row.rollout_path === "string" ? row.rollout_path : null;
     } finally {
       db.close();
     }
@@ -96,10 +102,10 @@ export function isCurrentUserRollout({ rollout, hostSessionId }: BotobHookEviden
     if (rolloutId === null || !rollout.startsWith(path.join(codexHome, "sessions") + path.sep) || realpathSync(rollout) !== rollout) return false;
     const header = headerOf(rollout);
     if (header === null || !isUserMain(header, hostSessionId, projectDir)) return false;
-    const mapped = mappedRollout(codexHome, hostSessionId);
-    if (header.history_mode === "paginated") return hasOwnHistory(header, hostSessionId, rolloutId) && mapped === rollout;
+    const isLive = () => liveRollout(codexHome, hostSessionId) === rollout;
+    if (header.history_mode === "paginated") return hasOwnHistory(header, hostSessionId, rolloutId) && isLive();
     return (header.history_mode == null || header.history_mode === "legacy") && header.history_base == null &&
-      rolloutId === hostSessionId && (mapped === null || mapped === rollout);
+      rolloutId === hostSessionId && (hasNoState(codexHome) || isLive());
   } catch {
     return false;
   }

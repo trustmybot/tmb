@@ -392,6 +392,20 @@ test.skipIf(process.platform !== "darwin")("native rollout proof binds only the 
   expect(run("rollout", root, another)).toBe(2);
 });
 
+/** `state` holds one live row that `accepts` takes; it is left the same. */
+function expectLiveRowRequired(state: Database, accepts: () => boolean) {
+  for (const archived of ["1", "2", "4294967296", "NULL", "'0'", "x'30'", "0.0"]) {
+    state.exec(`UPDATE threads SET archived = ${archived}`);
+    expect([archived, accepts()]).toEqual([archived, false]);
+  }
+  state.exec("UPDATE threads SET archived = 0");
+  expect(accepts()).toBe(true);
+  state.exec("ALTER TABLE threads RENAME COLUMN archived TO other");
+  expect(accepts()).toBe(false);
+  state.exec("ALTER TABLE threads RENAME COLUMN other TO archived");
+  expect(accepts()).toBe(true);
+}
+
 test.skipIf(process.platform !== "darwin")("native rollout proof accepts only the paginated page Codex maps now", () => {
   const { scratch, root, run } = nativeGuardFixture();
   const sessions = path.join(root, "sessions");
@@ -415,9 +429,9 @@ test.skipIf(process.platform !== "darwin")("native rollout proof accepts only th
   const stateFile = path.join(root, "state_5.sqlite");
   const state = new Database(stateFile);
   try {
-    state.exec("PRAGMA journal_mode = WAL; CREATE TABLE threads (id TEXT, rollout_path)");
+    state.exec("PRAGMA journal_mode = WAL; CREATE TABLE threads (id TEXT, rollout_path, cwd TEXT, archived, archived_at INTEGER)");
     expect(accepts(later)).toBe(false);
-    state.query("INSERT INTO threads VALUES (?, ?)").run(sessionId, first);
+    state.query("INSERT INTO threads (id, rollout_path, archived) VALUES (?, ?, 0)").run(sessionId, first);
     expect([first, later, fork].map(accepts)).toEqual([true, false, false]);
     state.query("UPDATE threads SET rollout_path = ?").run(later);
     const files = [stateFile, `${stateFile}-wal`, `${stateFile}-shm`];
@@ -447,13 +461,14 @@ test.skipIf(process.platform !== "darwin")("native rollout proof accepts only th
     }
     expect(accepts(later)).toBe(true);
 
-    state.query("INSERT INTO threads VALUES (?, ?)").run(sessionId, first);
+    state.query("INSERT INTO threads (id, rollout_path, archived) VALUES (?, ?, 0)").run(sessionId, first);
     expect(accepts(later)).toBe(false);
     state.exec("DELETE FROM threads");
-    state.query("INSERT INTO threads VALUES (?, ?)").run(sessionId, Buffer.from(later));
+    state.query("INSERT INTO threads (id, rollout_path, archived) VALUES (?, ?, 0)").run(sessionId, Buffer.from(later));
     expect(accepts(later)).toBe(false);
     state.query("UPDATE threads SET rollout_path = ?").run(later);
     expect(accepts(later)).toBe(true);
+    expectLiveRowRequired(state, () => accepts(later));
     // Apple's SQLite refuses writes once a hard link to an open database is removed, so no write follows.
     for (const suffix of ["", "-wal", "-shm"]) {
       const link = path.join(scratch, `link${suffix}`);
@@ -469,10 +484,10 @@ test.skipIf(process.platform !== "darwin")("native rollout proof accepts only th
   write(first, { ...base, history_mode: "legacy" });
   expect(accepts(first)).toBe(true);
   writeFileSync(stateFile, "not a database", { mode: 0o600 });
-  expect([first, later].map(accepts)).toEqual([true, false]);
+  expect([first, later].map(accepts)).toEqual([false, false]);
 });
 
-test.skipIf(process.platform !== "darwin")("native rollout proof holds a conversation without pages to its session and known mapping", () => {
+test.skipIf(process.platform !== "darwin")("native rollout proof holds a conversation without pages to its session and live row, once Codex has state", () => {
   const { scratch, root, run } = nativeGuardFixture();
   const sessions = path.join(root, "sessions");
   mkdirSync(sessions, { mode: 0o700 });
@@ -493,16 +508,18 @@ test.skipIf(process.platform !== "darwin")("native rollout proof holds a convers
   for (const meta of modes) expectSessionChecked(meta);
 
   write(sibling, base);
-  const state = new Database(path.join(root, "state_5.sqlite"));
+  const stateFile = path.join(root, "state_5.sqlite");
+  const state = new Database(stateFile);
   try {
-    state.exec("PRAGMA journal_mode = WAL; CREATE TABLE threads (id TEXT, rollout_path)");
-    expect(accepts()).toBe(true);
-    state.query("INSERT INTO threads VALUES (?, ?)").run(sessionId, rollout);
+    state.exec("PRAGMA journal_mode = WAL; CREATE TABLE threads (id TEXT, rollout_path, cwd TEXT, archived, archived_at INTEGER)");
+    expect(accepts()).toBe(false);
+    state.query("INSERT INTO threads (id, rollout_path, archived) VALUES (?, ?, 0)").run(sessionId, rollout);
     for (const meta of modes) {
       state.query("UPDATE threads SET rollout_path = ?").run(rollout);
       expectSessionChecked(meta);
       write(rollout, { ...base, ...meta });
       expect(accepts()).toBe(true);
+      expectLiveRowRequired(state, accepts);
       for (const mapped of [sibling, archived, "", "/" + "a".repeat(2_000)]) {
         state.query("UPDATE threads SET rollout_path = ?").run(mapped);
         expect([mapped, accepts()]).toEqual([mapped, false]);
@@ -510,10 +527,34 @@ test.skipIf(process.platform !== "darwin")("native rollout proof holds a convers
       state.exec("UPDATE threads SET rollout_path = CAST(x'2fff' AS TEXT)");
       expect(accepts()).toBe(false);
     }
-    state.query("INSERT INTO threads VALUES (?, ?)").run(sessionId, sibling);
+    state.query("INSERT INTO threads (id, rollout_path, archived) VALUES (?, ?, 0)").run(sessionId, sibling);
+    state.query("UPDATE threads SET rollout_path = ?").run(rollout);
+    expect(accepts()).toBe(false);
+    state.exec("DELETE FROM threads WHERE rowid = (SELECT max(rowid) FROM threads)");
     expect(accepts()).toBe(true);
+    chmodSync(stateFile, 0o666);
+    expect(accepts()).toBe(false);
+    chmodSync(stateFile, 0o600);
+    state.exec("PRAGMA journal_mode = DELETE");
+    expect(accepts()).toBe(true);
+    state.exec("BEGIN EXCLUSIVE");
+    expect(accepts()).toBe(false);
+    state.exec("ROLLBACK; DROP TABLE threads");
+    expect(accepts()).toBe(false);
   } finally {
     state.close();
+  }
+  const removeState = () => {
+    for (const name of readdirSync(root).filter(name => name.startsWith("state_5"))) unlinkSync(path.join(root, name));
+  };
+  removeState();
+  expect(accepts()).toBe(true);
+  symlinkSync(path.join(root, "gone.sqlite"), stateFile);
+  expect(accepts()).toBe(false);
+  removeState();
+  for (const contents of ["", "not a database"]) {
+    writeFileSync(stateFile, contents, { mode: 0o600 });
+    expect([contents, accepts()]).toEqual([contents, false]);
   }
 });
 

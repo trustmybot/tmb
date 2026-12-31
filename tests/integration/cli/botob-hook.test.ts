@@ -431,12 +431,12 @@ describe("managed Codex enrollment", () => {
     const laterPage = { ...paginated, history_base: { thread_id: sessionId, end_ordinal_exclusive: 4, end_byte_offset: 900 } };
     let state: Database | undefined;
 
-    function mapTo(f: { codexHome: string }, rollout: string) {
+    function mapTo(f: { codexHome: string }, rollout: string, archived = 0) {
       if (state === undefined) {
         state = new Database(path.join(f.codexHome, "state_5.sqlite"));
-        state.exec("PRAGMA journal_mode = WAL; CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT NOT NULL)");
+        state.exec("PRAGMA journal_mode = WAL; CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT NOT NULL, cwd TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0, archived_at INTEGER)");
       }
-      state.query("INSERT OR REPLACE INTO threads VALUES (?, ?)").run(sessionId, rollout);
+      state.query("INSERT OR REPLACE INTO threads (id, rollout_path, cwd, archived) VALUES (?, ?, ?, ?)").run(sessionId, rollout, project, archived);
     }
 
     afterEach(() => {
@@ -465,13 +465,33 @@ describe("managed Codex enrollment", () => {
       expect(first.calls.handoffs).toHaveLength(1);
     });
 
-    test("a page replaced during the runtime check gets no handoff", () => {
+    test.each<[string, object]>([["paginated", paginated], ["plain", {}]])("a %s conversation whose exact path is archived is refused", (_name, meta) => {
+      const f = fixture({ meta });
+      mapTo(f, f.rollout, 1);
+      expect(f.outcome()).toBeNull();
+      expect(f.calls).toEqual({ probes: 0, handoffs: [], completions: 0 });
+      mapTo(f, f.rollout);
+      expect(f.outcome()).not.toBeNull();
+    });
+
+    test("a plain conversation is accepted without Codex's state and refused by state that lacks its row", () => {
+      const f = fixture();
+      expect(f.outcome()).not.toBeNull();
+      mapTo(f, f.rollout);
+      state!.exec("DELETE FROM threads");
+      expect(f.outcome()).toBeNull();
+    });
+
+    test.each<[string, (f: { codexHome: string; rollout: string }) => void]>([
+      ["replaced", (f) => mapTo(f, path.join(path.dirname(f.rollout), "rollout-next.jsonl"))],
+      ["archived", (f) => mapTo(f, f.rollout, 1)],
+    ])("a page %s during the runtime check gets no handoff", (_name, change) => {
       const f = fixture({ page, meta: laterPage });
       mapTo(f, f.rollout);
       let handoffs = 0;
       expect(f.prepare({
         inspect: () => {
-          mapTo(f, path.join(path.dirname(f.rollout), "rollout-next.jsonl"));
+          change(f);
           return { status: "ready", integrationNoMigrate: true, managedDir: f.managedDir, executable: f.executable, version: "0.1.0-dev.22.gh22", buildId: "fixture", supportedSchema: 14, storeSchema: 14, server: { state: "absent" } };
         },
         handoff: () => { handoffs++; return null; },
