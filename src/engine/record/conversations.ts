@@ -71,6 +71,12 @@ export function conversationIdOf(log: EventLog, sessionId: string): string | nul
   return (log.db.query("SELECT conversation_id AS id FROM sessions WHERE id = ?").get(sessionId) as { id: string | null } | null)?.id ?? null;
 }
 
+/** The sessions that are the same planner's as this one: all of its conversation, or itself alone when it has none. */
+export function sessionsOfPlanner(log: EventLog, sessionId: string): string[] {
+  const conversationId = conversationIdOf(log, sessionId);
+  return conversationId === null ? [sessionId] : membersOf(log, conversationId).map(({ id }) => id);
+}
+
 /** Makes a conversation, with the name its host shows when that is known, and returns its id. */
 export function createConversation(log: EventLog, host: string, hostName: string | null = null): string {
   return log.create(TMB, "conversation", { host, ...(hostName === null ? {} : { host_name: hostName }) });
@@ -129,6 +135,19 @@ export class ConversationRepository {
   ofSession(sessionId: string): Conversation | null {
     const id = conversationIdOf(this.log, sessionId);
     return id === null ? null : this.get(id);
+  }
+
+  /** Whether two sessions are the same planner's: the same session, or two of one conversation. */
+  isSamePlanner(one: string | null, other: string | null): boolean {
+    return one === other || (one !== null && other !== null && sessionsOfPlanner(this.log, one).includes(other));
+  }
+
+  /** Whether the session ended and no session of its conversation is open. */
+  hasEnded(sessionId: string): boolean {
+    const { held, ended } = this.log.db
+      .query("SELECT count(*) AS held, count(ended_at) AS ended FROM sessions WHERE id IN (SELECT value FROM json_each(?))")
+      .get(JSON.stringify(sessionsOfPlanner(this.log, sessionId))) as { held: number; ended: number };
+    return held > 0 && held === ended;
   }
 
   /** The conversation a run was started in: that of its session, or, when that is no planner's, of the session that started it; null for neither. */

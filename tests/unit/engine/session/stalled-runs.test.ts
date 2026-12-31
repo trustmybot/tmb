@@ -49,6 +49,13 @@ function open(minutes: number, agent: string | null = "agent-1", role = "worker"
   return id;
 }
 
+/** The session the host goes on under in the same conversation, which ends the one before. */
+function joinedSession(hostSessionId: string): string {
+  const later = store.openSession({ host: "host-a", hostSessionId, role: "planner" });
+  store.conversations.join(actor, later, store.getSession(session)!.conversationId!);
+  return later;
+}
+
 const judged = (probe?: ActivityProbe) => stalledRuns(store, now, probe === undefined ? undefined : { projectDir: project, probe });
 const activeAgo = (minutes: number): ActivityProbe => () => new Date(now.getTime() - minutes * MINUTE);
 const thresholdMinutes = (role = "worker") => store.usualDuration(role, now).thresholdMs / MINUTE;
@@ -123,6 +130,44 @@ describe("the judgment of an open run", () => {
     store.endSession("host-a", HOST_SESSION);
     expect(judged()[0]).toMatchObject({ judgment: "quiet", sessionEnded: true });
     expect(judged(activeAgo(1))[0]!.judgment).toBe("quiet");
+  });
+
+  test("under an ended session, is judged by its agent while the conversation is open, and quiet once no session of it is", () => {
+    const run = open(200);
+    const later = joinedSession("host-session-2");
+    expect(store.getSession(session)!.endedAt).not.toBeNull();
+    expect(judged(activeAgo(1))[0]).toMatchObject({ run: { id: run, sessionId: session }, judgment: "slow", sessionEnded: false });
+
+    store.endSession("host-a", store.getSession(later)!.hostSessionId);
+    expect(judged(activeAgo(1))[0]).toMatchObject({ judgment: "quiet", sessionEnded: true });
+  });
+
+  test("another conversation's open session does not keep the run of an ended one alive", () => {
+    open(200);
+    store.openSession({ host: "host-a", hostSessionId: "host-session-2", role: "planner" });
+    store.endSession("host-a", HOST_SESSION);
+    expect(judged(activeAgo(1))[0]).toMatchObject({ judgment: "quiet", sessionEnded: true });
+  });
+
+  test("takes the newest activity any session of the conversation shows for the subagent", () => {
+    open(200);
+    joinedSession("host-session-2");
+    const under = (minutes: Record<string, number>): ActivityProbe => (_host, { hostSessionId, hostAgentId }) =>
+      hostAgentId === "agent-1" && minutes[hostSessionId] !== undefined ? new Date(now.getTime() - minutes[hostSessionId] * MINUTE) : null;
+    expect(judged(under({ [HOST_SESSION]: 90, "host-session-2": 2 }))[0]).toMatchObject({ judgment: "slow", lastActiveAt: ago(2 * MINUTE) });
+    expect(judged(under({ [HOST_SESSION]: 3 }))[0]).toMatchObject({ judgment: "slow", lastActiveAt: ago(3 * MINUTE) });
+    expect(judged(under({ "host-session-3": 1 }))[0]).toMatchObject({ judgment: "unknown", lastActiveAt: null });
+  });
+
+  test("a subagent only a gate decision under the later session names is found", () => {
+    const issueId = store.createIssue(actor, { title: "goal" });
+    const taskId = store.appendTask(actor, { issueId, title: "task", state: "in_progress" });
+    const run = store.appendRun(actor, { role: "worker", taskId, startedAt: ago(200 * MINUTE) });
+    const decided = (id: string, agent: string) => store.askGateDecision({ ...actor, session: id } as Actor, JSON.stringify({ type: "worker-in-folder", role: "worker", task: taskId, hostAgentId: agent }));
+    decided(store.openSession({ host: "host-a", hostSessionId: "elsewhere", role: "planner" }), "agent-other");
+    expect(store.runningAgentId(store.getRun(run)!)).toBeNull();
+    decided(joinedSession("host-session-2"), "agent-1");
+    expect(store.runningAgentId(store.getRun(run)!)).toBe("agent-1");
   });
 
   test("the probe is asked for the run's host, session and subagent", () => {

@@ -258,10 +258,10 @@ const REVIEWABLE_TASK_STATES: readonly string[] = [IN_PROGRESS, "in_review"];
 /**
  * The run a subagent's call reopens (trustmybot/tmb#736): the run of its role that this same subagent's
  * stop ended, when the host resumed it after that stop. Null when the event names no subagent, its role
- * keeps no runs, no stop of it ended one, or the run has moved on: a newer run of its role names the same
- * task and feature branch, or its task or feature branch is past the work the run did. A worker's or a
- * created role's task must still be in progress; a reviewer's task in progress or in review, and its
- * feature branch open.
+ * keeps no runs, no stop of it ended one, the event is of a session of another planner than the run's, or the run
+ * has moved on: a newer run of its role names the same task and feature branch, or its task or feature branch is
+ * past the work the run did. A worker's or a created role's task must still be in progress; a reviewer's task in
+ * progress or in review, and its feature branch open.
  */
 function keepsRuns(store: Store, role: string): boolean {
   return role === WORKER || role === REVIEWER || isCreatedRole(store, role);
@@ -278,7 +278,8 @@ function reopenableRun(store: Store, event: TmbEvent): Run | null {
   if (!keepsRuns(store, role)) return null;
   const run = store.agentStoppedRun(role, event.host, event.hostAgentId);
   if (run === null || run.stopCause === "not_started" || store.hasLaterRun(run)) return null;
-  if (event.spawn !== undefined && run.sessionId !== existingSession(store, event)) return null;
+  const isFromSession = event.spawn !== undefined || (event.parentHostSessionId ?? event.hostSessionId) !== undefined;
+  if (isFromSession && !store.conversations.isSamePlanner(run.sessionId, existingSession(store, event))) return null;
   if (!agentMatchesSpawn(store, event, run)) return null;
   // A prompt goes on with an answer in a run of its own; a tool's call comes from the process that asked, whose work goes on.
   if (run.stopCause === INPUT_REQUIRED && event.action === PROMPT) return null;
@@ -296,7 +297,7 @@ function reopenableRun(store: Store, event: TmbEvent): Run | null {
 }
 
 /**
- * The run a subagent's start binds it to: the newest open run of its role that the event's session
+ * The run a subagent's start binds it to: the newest open run of its role that the planner of the event's session
  * started on its host and that names no subagent yet. Null when the event is no start, names no
  * subagent or session, its role keeps no runs, or a run already names the subagent, as on a resume.
  */
@@ -454,7 +455,7 @@ class EventRules {
     }
     if (spawnWaitsForReply(store, spawn, event.host)) return `“${spawn.title}” is waiting for a user reply.`;
     const elsewhere = store.openRuns(event.role, spawn.kind === "task" ? spawn.id : undefined)
-      .some((run) => run.host === event.host && runOnSpawn(run, spawn) && run.sessionId !== this.session &&
+      .some((run) => run.host === event.host && runOnSpawn(run, spawn) && !store.conversations.isSamePlanner(run.sessionId, this.session) &&
         (!spawnParentEnded(store, run.sessionId) || store.boundAgentId(run.id) !== null));
     return elsewhere ? `A ${event.role} already has an open run on “${spawn.title}” in another session.` : null;
   }
@@ -555,7 +556,7 @@ class EventRules {
     if (role === WORKER) return this.workerStart();
     if (role === REVIEWER) return (this.event.resumes === undefined ? this.hostRunForReview(session) : null) ?? this.reviewerStart();
     const started = this.createdStart(role);
-    const idle = started.decision === "allow" ? this.store.unboundOpenRun(REVIEWER, this.event.host, session) : null;
+    const idle = started.decision === "allow" ? this.store.runs.ownUnboundOpenRun(REVIEWER, this.event.host, session) : null;
     // A host set up as the reviewer opened a reviewer's run at the session's start, which nothing would end now.
     if (idle !== null) this.store.endRun(this.actor, idle.id, { outcome: STOPPED, cost: null, stopCause: "not_started", stopDetail: `its session became the ${role}` });
     return started;
@@ -568,7 +569,7 @@ class EventRules {
   private hostRunForReview(session: string): Decision | null {
     const { store, event } = this;
     const { featureId } = this.reviewTarget();
-    const open = store.unboundOpenRun(REVIEWER, event.host, session);
+    const open = store.runs.ownUnboundOpenRun(REVIEWER, event.host, session);
     if (featureId === undefined || open === null || open.featureId !== null || open.taskId !== null) return null;
     const frozen = this.frozen("a reviewer's start");
     if (frozen !== null) return frozen;
@@ -704,7 +705,7 @@ class EventRules {
     // a start's bind counts, never a stop's naming, and a stop naming something else keeps the rules below.
     const known = event.hostAgentId === undefined ? null : this.store.agentRun(role, event.host, event.hostAgentId);
     if (known !== null) {
-      if ((this.session !== null && known.sessionId !== this.session) || !agentMatchesSpawn(this.store, event, known) ||
+      if (!this.isOfPlanner(known) || !agentMatchesSpawn(this.store, event, known) ||
         (event.spawn === undefined && !this.stopNames(target, known))) {
         return { decision: "allow", reason: "the stop conflicts with its bound run, so no run was changed" };
       }
@@ -734,18 +735,18 @@ class EventRules {
       return { decision: "allow", reason: "The stop has no verified run target, so no run was changed." };
     }
     const own = event.hostAgentId === undefined ? null : this.store.boundAgentRun(role, event.host, event.hostAgentId);
-    if (own !== null && own.endedAt === null && (this.session === null || own.sessionId === this.session) && this.stopNames(target, own)) return this.endStoppedRun(role, own);
+    if (own !== null && own.endedAt === null && this.isOfPlanner(own) && this.stopNames(target, own)) return this.endStoppedRun(role, own);
     let untargeted = false;
     const ownHost = (run: Run) => run.createdBy.kind === "agent" && run.createdBy.host === event.host;
     // A stop ends only a run its own host started: another host's run is not this host's to end.
     let open = this.store
       .openRuns(role, target.taskId)
       .filter(ownHost)
-      .filter((run) => this.session === null || run.sessionId === this.session)
+      .filter((run) => this.isOfPlanner(run))
       .filter((run) => { const bound = this.store.boundAgentId(run.id); return bound === null || bound === event.hostAgentId; })
       .filter((run) => target.featureId === undefined || run.featureId === target.featureId);
     if (open.length === 0 && role !== WORKER && role !== REVIEWER && target.taskId !== undefined) {
-      open = this.store.openRuns(role).filter((run) => ownHost(run) && run.taskId === null && (this.session === null || run.sessionId === this.session) && this.store.boundAgentId(run.id) === null);
+      open = this.store.openRuns(role).filter((run) => ownHost(run) && run.taskId === null && this.isOfPlanner(run) && this.store.boundAgentId(run.id) === null);
       untargeted = true;
     }
     if (open.length === 0) return this.lateCost(role, target);
@@ -776,7 +777,7 @@ class EventRules {
   /**
    * The run a start opened for the follow-up turn that began at `turnStartedAt`, when the host refused that start and the
    * planner gave its work to the subagent of the run `ended`: the one open run on the same work, of the same role, host and
-   * session, that names no subagent and started after `ended` and before the turn. Null when there is none, or several.
+   * conversation, that names no subagent and started after `ended` and before the turn. Null when there is none, or several.
    */
   private refusedStartRun(ended: Run, turnStartedAt: string): Run | null {
     if (ended.sessionId === null || (ended.taskId === null && ended.featureId === null)) return null;
@@ -821,6 +822,11 @@ class EventRules {
   private readsMore(cost: ModelUsage[], held: ModelUsage[]): boolean {
     const tokens = (usage: ModelUsage[]) => usage.reduce((sum, model) => sum + model.inputTokens + model.outputTokens + model.cacheReadTokens + model.cacheWriteTokens, 0);
     return this.event.hostAgentId === this.event.hostSessionId && tokens(cost) > tokens(held);
+  }
+
+  /** Whether the planner of the event's session started `run`; true for an event that names no session. */
+  private isOfPlanner(run: Run): boolean {
+    return this.session === null || this.store.conversations.isSamePlanner(run.sessionId, this.session);
   }
 
   /** True when `run` is on what the stop names (stopTarget), or the stop names nothing. */
@@ -880,7 +886,7 @@ class EventRules {
       .runsEndedSince(role, newest.startedAt)
       .filter((run) => runId === undefined || run.id === runId)
       .filter((run) => run.createdBy.kind === "agent" && run.createdBy.host === event.host)
-      .filter((run) => this.session === null || run.sessionId === this.session)
+      .filter((run) => this.isOfPlanner(run))
       .filter((run) => target.taskId === undefined || run.taskId === target.taskId)
       .filter((run) => target.featureId === undefined || run.featureId === target.featureId)
       .filter((run) => this.store.boundAgentId(run.id) === null)
