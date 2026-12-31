@@ -247,7 +247,7 @@ const prTestProjectScope = (projectDir: string): string => createHash("sha256").
 const SHELL_BUILTINS = new Set(["[", "done", "echo", "exit", "false", "fi", "printf", "test", "true"]);
 const SHELL_PREFIXES = new Set(["do", "elif", "else", "if", "then", "until", "while"]);
 const SHELL_ASSIGNMENT = /^[a-z][a-z0-9_]*=[0-9]+$/;
-const SHELL_WRAPPERS = new Set([".", "alias", "bash", "builtin", "command", "dash", "env", "eval", "exec", "export", "fish", "hash", "ksh", "nice", "read", "set", "sh", "source", "time", "timeout", "trap", "unalias", "unset", "xargs", "zsh"]);
+const SHELL_WRAPPERS = new Set([".", "alias", "bash", "builtin", "cd", "command", "dash", "enable", "env", "eval", "exec", "export", "fish", "hash", "ksh", "local", "nice", "read", "readonly", "set", "sh", "source", "time", "timeout", "trap", "typeset", "unalias", "unset", "xargs", "zsh"]);
 const SHELL_TOKEN = /"(?:[^"`\\]|\\.)*"|'[^']*'|&&|\|\||>>?|<|;|\||[^\s"';&|<>()`\\]+/gy;
 
 function suitePrograms(command: string): string[] {
@@ -263,7 +263,7 @@ function suitePrograms(command: string): string[] {
     const word = SHELL_TOKEN.exec(text)?.[0];
     if (word === undefined) throw new Error("unknown shell syntax");
     offset = SHELL_TOKEN.lastIndex;
-    const prefix = atCommand && (SHELL_PREFIXES.has(word) || SHELL_ASSIGNMENT.test(word));
+    const prefix: boolean = atCommand && (SHELL_PREFIXES.has(word) || SHELL_ASSIGNMENT.test(word));
     if (atCommand) {
       if (offset < text.length && !/^[ \t;&|<>]$/.test(text[offset]!)) throw new Error("compound runner word");
       if (!prefix && !SHELL_BUILTINS.has(word)) {
@@ -279,35 +279,75 @@ function suitePrograms(command: string): string[] {
   return programs;
 }
 
-/** A private identity for the runner's known local inputs. Unverified runs can be displayed after a fresh run. */
-export function prTestRunContext(folder: string, projectDir: string, shared: readonly string[], limitMs: number, hostVariables: readonly string[], suite?: TestSuite): PrTestRunContext {
+function snapshotSuiteRunners(suite: TestSuite, searchPath: string | undefined, snapshot: (file: string) => void): void {
+  if (process.platform === "win32" || searchPath === undefined) throw new Error("unknown shell or search path");
+  const search = searchPath.split(path.delimiter);
+  const relative = search.findIndex((dir) => !path.isAbsolute(dir));
+  const where = (relative < 0 ? search : search.slice(0, relative)).join(path.delimiter);
+  const runners = new Set<string>();
+  const runner = (program: string): void => {
+    const file = path.isAbsolute(program) ? program : program.includes("/") || where === "" ? null : Bun.which(program, { PATH: where });
+    if (file === null) throw new Error("unknown suite runner");
+    if (runners.has(file)) return;
+    if (runners.size >= DEPENDENCY_DEPTH_MAX || !statSync(file).isFile()) throw new Error("unsupported suite runner");
+    runners.add(file);
+    snapshot(file);
+    const descriptor = openSync(file, "r");
+    let start: string;
+    try {
+      const header = Buffer.alloc(256);
+      start = header.toString("utf8", 0, readSync(descriptor, header));
+    } finally {
+      closeSync(descriptor);
+    }
+    if (!start.startsWith("#!")) return;
+    const end = start.indexOf("\n");
+    if (end < 0) throw new Error("unknown script interpreter");
+    const [interpreter, argument, ...rest] = start.slice(2, end).trim().split(/\s+/);
+    if (!path.isAbsolute(interpreter!)) throw new Error("unknown script interpreter");
+    runner(interpreter!);
+    if (interpreter === "/usr/bin/env") {
+      if (argument === undefined || !/^[\w.+-]+$/.test(argument) || rest.length > 0) throw new Error("unknown script interpreter");
+      runner(argument);
+    }
+  };
+  runner("/bin/sh");
+  for (const command of [suite.command, suite.retry].filter((command) => command !== undefined))
+    for (const program of suitePrograms(command)) runner(program);
+}
+
+/** Private identities for the suites' known local inputs, with one snapshot of their shared dependencies. */
+export function prTestRunContexts(folder: string, projectDir: string, shared: readonly string[], limitMs: number, hostVariables: readonly string[], suites: readonly (TestSuite | undefined)[]): PrTestRunContext[] {
   const project = prTestProjectScope(projectDir);
+  const unverified = (): PrTestRunContext => ({ scope: `${project}:unverified:${randomUUID()}`, reuse: false });
+  if (suites.length === 0) return [];
   try {
-    const hash = createHmac("sha256", runContextKey(folder));
+    const key = runContextKey(folder);
+    const hash = createHmac("sha256", key);
     const add = (value: unknown) => hash.update(JSON.stringify(value)).update("\0");
     const env = checkEnvironment(hostVariables);
     add(["v2", realpathSync(projectDir), process.platform, process.arch, process.versions, limitMs, Object.keys(env).sort().map((name) => [name, env[name]])]);
     const seen = new Set<string>();
     let entries = 0;
-    const snapshot = (file: string, depth: number): void => {
+    const snapshot = (file: string, depth: number, record: (value: unknown) => void): void => {
       if (++entries > DEPENDENCY_ENTRIES_MAX || depth > DEPENDENCY_DEPTH_MAX) throw new Error("dependency snapshot limit");
       const link = lstatSync(file, { bigint: true });
       if (link.isSymbolicLink()) {
-        add([file, readlinkSync(file), String(link.ino), String(link.ctimeNs)]);
+        record([file, readlinkSync(file), String(link.ino), String(link.ctimeNs)]);
       }
       let stat = link;
       if (link.isSymbolicLink()) {
         try {
           stat = statSync(file, { bigint: true });
-          add(realpathSync(file));
+          record(realpathSync(file));
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-          add([file, "missing target"]);
+          record([file, "missing target"]);
           return;
         }
       }
       const inode = `${stat.dev}:${stat.ino}`;
-      add([file, inode, String(stat.mode), String(stat.size), String(stat.mtimeNs), String(stat.ctimeNs)]);
+      record([file, inode, String(stat.mode), String(stat.size), String(stat.mtimeNs), String(stat.ctimeNs)]);
       if (stat.isFile()) return;
       if (!stat.isDirectory()) throw new Error("unsupported dependency entry");
       if (seen.has(inode)) return;
@@ -322,58 +362,39 @@ export function prTestRunContext(folder: string, projectDir: string, shared: rea
       } finally {
         directory.closeSync();
       }
-      for (const name of names.sort()) snapshot(path.join(file, name), depth + 1);
+      for (const name of names.sort()) snapshot(path.join(file, name), depth + 1, record);
     };
-    snapshot(process.execPath, 0);
-    if (suite !== undefined) {
-      if (process.platform === "win32" || env.PATH === undefined) throw new Error("unknown shell or search path");
-      const search = env.PATH.split(path.delimiter);
-      const relative = search.findIndex((dir) => !path.isAbsolute(dir));
-      const where = (relative < 0 ? search : search.slice(0, relative)).join(path.delimiter);
-      const runners = new Set<string>();
-      const runner = (program: string): void => {
-        const file = path.isAbsolute(program) ? program : program.includes("/") || where === "" ? null : Bun.which(program, { PATH: where });
-        if (file === null) throw new Error("unknown suite runner");
-        if (runners.has(file)) return;
-        if (runners.size >= DEPENDENCY_DEPTH_MAX || !statSync(file).isFile()) throw new Error("unsupported suite runner");
-        runners.add(file);
-        snapshot(file, 0);
-        const descriptor = openSync(file, "r");
-        let start: string;
-        try {
-          const header = Buffer.alloc(256);
-          start = header.toString("utf8", 0, readSync(descriptor, header));
-        } finally {
-          closeSync(descriptor);
-        }
-        if (!start.startsWith("#!")) return;
-        const end = start.indexOf("\n");
-        if (end < 0) throw new Error("unknown script interpreter");
-        const [interpreter, argument, ...rest] = start.slice(2, end).trim().split(/\s+/);
-        if (!path.isAbsolute(interpreter!)) throw new Error("unknown script interpreter");
-        runner(interpreter!);
-        if (interpreter === "/usr/bin/env") {
-          if (argument === undefined || !/^[\w.+-]+$/.test(argument) || rest.length > 0) throw new Error("unknown script interpreter");
-          runner(argument);
-        }
-      };
-      runner("/bin/sh");
-      for (const command of [suite.command, suite.retry].filter((command) => command !== undefined))
-        for (const program of suitePrograms(command)) runner(program);
-    }
-    for (const name of [...new Set(shared)].sort()) snapshot(path.join(projectDir, name), 0);
+    snapshot(process.execPath, 0, add);
+    for (const name of [...new Set(shared)].sort()) snapshot(path.join(projectDir, name), 0, add);
     if (shared.length > 0) {
       for (const name of LOCKFILES) {
         const file = path.join(projectDir, name);
         const stat = lstatSync(file, { throwIfNoEntry: false });
         if (stat === undefined) add([name, null]);
-        else snapshot(file, 0);
+        else snapshot(file, 0, add);
       }
     }
-    return { scope: `${project}:${hash.digest("hex")}`, reuse: true };
+    const common = hash.digest("hex");
+    const dependencyEntries = entries;
+    return suites.map((suite) => {
+      if (suite === undefined) return { scope: `${project}:${common}`, reuse: true };
+      try {
+        entries = dependencyEntries;
+        const runnerHash = createHmac("sha256", key).update(common);
+        snapshotSuiteRunners(suite, env.PATH, (file) => snapshot(file, 0, (value) => runnerHash.update(JSON.stringify(value)).update("\0")));
+        return { scope: `${project}:${runnerHash.digest("hex")}`, reuse: true };
+      } catch {
+        return unverified();
+      }
+    });
   } catch {
-    return { scope: `${project}:unverified:${randomUUID()}`, reuse: false };
+    return suites.map(unverified);
   }
+}
+
+/** An unverified context can be displayed after a fresh run. */
+export function prTestRunContext(folder: string, projectDir: string, shared: readonly string[], limitMs: number, hostVariables: readonly string[], suite?: TestSuite): PrTestRunContext {
+  return prTestRunContexts(folder, projectDir, shared, limitMs, hostVariables, [suite])[0]!;
 }
 
 const retryKey = (suite: TestSuite): string | null => suite.retry === undefined ? null : createHash("sha256").update(suite.retry).digest("hex");

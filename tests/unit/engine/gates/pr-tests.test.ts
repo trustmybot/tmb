@@ -298,6 +298,9 @@ describe("comparePrTests", () => {
       const initial = snapshot();
       expect(initial.reuse).toBe(true);
       expect(snapshot()).toEqual(initial);
+      for (const command of [`PATH="${bin}" suite-runner`, "cd /tmp; suite-runner", '"$DYNAMIC_RUNNER"']) {
+        expect(prTestRunContext(folder, folder, ["deps"], 30_000, [], { ...suite, command }).reuse).toBe(false);
+      }
       const ran: string[] = [];
       const compare = () => comparePrTests(suite, "tip", "base", folder, async (commit, named) => {
         ran.push(commit);

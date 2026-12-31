@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { newId, PROJECT_DIR_NAME, runningName } from "../../platform/index.ts";
 import { runGit } from "../../platform/index.ts";
-import { acceptedPrTestFile, acceptedPrTestResult, type CleanResult, comparePrTests, keepAcceptedPrTestResult, keptCleanResult, PR_TESTS_TIMEOUT_MS, type PrTestRunContext, prTestRunContext, regressionsText, runTestSuite, type SuiteRun } from "../../gates/index.ts";
+import { acceptedPrTestFile, acceptedPrTestResult, type CleanResult, comparePrTests, keepAcceptedPrTestResult, keptCleanResult, PR_TESTS_TIMEOUT_MS, type PrTestRunContext, prTestRunContexts, regressionsText, runTestSuite, type SuiteRun } from "../../gates/index.ts";
 import { endHostReviewerRun, ensureHostReviewerRun, FINISHED, isReviewerHost, openRunsOf, verdictRunOf } from "../../team/index.ts";
 import type { Actor, Feature, Panel, Store } from "../../record/index.ts";
 import { ABANDONED, APPROVED, DONE, endReadyLine, FEATURE_OPEN, localMergeCommand, type OperationContext, PR_OPEN, type LocalMerge, PANEL_REVIEW, type AskedReview } from "./common.ts";
@@ -129,10 +129,10 @@ export class FeatureReviewService {
     const strategy = stricterReview(review, reviewPicksOf(store, now.feature).value);
     const base = mergeBaseOf(store, now.dir, now.feature, now.tip, reading);
     const suites = suitesOfReview(store, now.dir, now.feature, strategy, now.tip, reading);
+    const contexts = this.prTestContexts(now.feature, now.dir, suites);
     const verified: CleanResult[] = [];
-    let firstContext: PrTestRunContext | undefined;
-    for (const suite of suites) {
-      firstContext = this.prTestContext(now.feature, now.dir, suite);
+    for (const [index, suite] of suites.entries()) {
+      const firstContext = contexts[index]!;
       const clean = firstContext.reuse ? keptCleanResult(suite, now.tip, base, store.folder, reading.isInTip, firstContext.scope) : null;
       if (clean === null) break;
       verified.push(clean);
@@ -146,7 +146,7 @@ export class FeatureReviewService {
     if (unchangedBase) {
       for (const [index, result] of verified.entries()) this.acceptSuite(suites[index]!, before.feature, before.tip, base, result);
     }
-    await this.runPrTests(suites.slice(unchangedBase ? verified.length : 0), before.feature, before.dir, before.tip, before.base, REVIEW_NOT_OPENED, unchangedBase ? firstContext : undefined);
+    await this.runPrTests(suites.slice(unchangedBase ? verified.length : 0), before.feature, before.dir, before.tip, before.base, REVIEW_NOT_OPENED, unchangedBase ? contexts[verified.length] : undefined);
     // Read again on purpose: the tip or the base can have moved while the tests ran.
     const after = checked(this.readingOf(named));
     if (after.tip !== before.tip || after.base !== before.base) {
@@ -464,8 +464,8 @@ export class FeatureReviewService {
     return suites.length > 0;
   }
 
-  private prTestContext(feature: Feature, dir: string, suite: TestSuite, shared: readonly string[] = sharedFoldersOf(readSettings(this.store), feature.repo)) {
-    return prTestRunContext(this.store.folder, dir, shared, this.context.prTestsTimeoutMs ?? PR_TESTS_TIMEOUT_MS, this.context.hostCheckVariables ?? [], suite);
+  private prTestContexts(feature: Feature, dir: string, suites: readonly TestSuite[], shared: readonly string[] = sharedFoldersOf(readSettings(this.store), feature.repo)) {
+    return prTestRunContexts(this.store.folder, dir, shared, this.context.prTestsTimeoutMs ?? PR_TESTS_TIMEOUT_MS, this.context.hostCheckVariables ?? [], suites);
   }
 
   private acceptSuite(suite: ReviewSuite, feature: Feature, tip: string, base: string, result: CleanResult): void {
@@ -481,7 +481,7 @@ export class FeatureReviewService {
     const which = suite.strategy === LOWEST_REVIEW ? "" : ` (${setting}, which a ${suite.strategy} review adds)`;
     const shared = sharedFoldersOf(readSettings(this.store), feature.repo);
     const limitMs = this.context.prTestsTimeoutMs ?? PR_TESTS_TIMEOUT_MS;
-    const context = checkedContext ?? this.prTestContext(feature, dir, suite, shared);
+    const context = checkedContext ?? this.prTestContexts(feature, dir, [suite], shared)[0]!;
     if (context.reuse && checkedContext === undefined) {
       const clean = keptCleanResult(suite, tip, base, this.store.folder, pathsAt(dir, tip), context.scope);
       if (clean !== null) {
@@ -489,7 +489,7 @@ export class FeatureReviewService {
         return;
       }
     }
-    const inputsChanged = () => context.reuse && this.prTestContext(feature, dir, suite).scope !== context.scope;
+    const inputsChanged = () => context.reuse && this.prTestContexts(feature, dir, [suite])[0]!.scope !== context.scope;
     const changed = "the test environment or shared dependencies changed during the run";
     const runAt = async (commit: string, named: TestSuite): Promise<SuiteRun> => {
       const worktree = path.join(this.context.projectDir, PROJECT_DIR_NAME, WORKTREES_DIR, `pr-tests-${shortTaskId(newId())}`);
