@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { BOTOB_MAX_EXPANDED_BYTES, BOTOB_MAX_JSON_BYTES, type BotobMacArchitecture, botobSha256, botobStateRoot, hasBotobArchitecture, hasBotobReleaseMetadata, isBotobVersion } from "../updates/index.ts";
 
@@ -26,6 +27,13 @@ type ActiveServer = { state: "active"; pid: number; version: string; buildId: st
 type Server = { state: "absent" } | ActiveServer;
 type ObservedServer = Server | { state: "legacy"; pid: number; schema: number | null } | { state: "unknown" };
 type Release = { managedDir: string; executable: string; version: string; buildId: string };
+type VerifiedRelease = Release & { executableSha256: string };
+export type BotobPin = Omit<VerifiedRelease, "managedDir"> & {
+  format: 1;
+  botobHome: string;
+  arch: BotobMacArchitecture;
+};
+
 type Diagnostics = { supportedSchema: number; storeSchema: number | null; server: ObservedServer };
 
 export type BotobRuntime =
@@ -58,11 +66,11 @@ function assertPrivateDirectory(dir: string): void {
   }
 }
 
-function readOwnedFile(file: string, limit: number, requiredMode: number, forbiddenMode: number): Buffer {
+function readOwnedFile(file: string, limit: number, requiredMode: number, forbiddenMode: number, singleLink = false): Buffer {
   const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const info = fstatSync(fd);
-    if (!info.isFile() || info.uid !== process.geteuid?.() || info.size > limit ||
+    if (!info.isFile() || info.uid !== process.geteuid?.() || info.size > limit || (singleLink && info.nlink !== 1) ||
         (info.mode & requiredMode) !== requiredMode || (info.mode & forbiddenMode) !== 0 || !canonicalPath(file)) {
       throw new Error("Unsafe managed file");
     }
@@ -75,7 +83,8 @@ function readOwnedFile(file: string, limit: number, requiredMode: number, forbid
     }
     const current = lstatSync(file);
     if (length !== info.size || current.dev !== info.dev || current.ino !== info.ino
-      || current.size !== info.size || current.mtimeMs !== info.mtimeMs || current.mode !== info.mode) {
+      || current.size !== info.size || current.mtimeMs !== info.mtimeMs || current.mode !== info.mode
+      || (singleLink && current.nlink !== 1)) {
       throw new Error("Managed file changed while verifying");
     }
     return result.subarray(0, length);
@@ -88,13 +97,18 @@ function readOwnedJson(file: string, forbiddenMode: number): JsonObject {
   return jsonObject(JSON.parse(readOwnedFile(file, BOTOB_MAX_JSON_BYTES, 0o400, forbiddenMode).toString("utf8")));
 }
 
-function verifyRelease(managedDir: string, arch: BotobMacArchitecture): Release {
+function stagedVersion(managedDir: string, arch: BotobMacArchitecture): string {
   assertPrivateDirectory(managedDir);
   const selection = readOwnedJson(path.join(managedDir, "selection-" + arch + ".json"), 0o7022);
   const { version, newestWhenChosen } = selection;
   if (!isBotobVersion(version) || (newestWhenChosen !== undefined && !isBotobVersion(newestWhenChosen))) {
     throw new Error("Invalid selection");
   }
+  return version;
+}
+
+function verifyRelease(managedDir: string, arch: BotobMacArchitecture, version: string): VerifiedRelease {
+  assertPrivateDirectory(managedDir);
   const folder = path.join(managedDir, version + "-" + arch);
   assertPrivateDirectory(folder);
   const metadata = readOwnedJson(path.join(folder, "release.json"), 0o7077);
@@ -106,7 +120,7 @@ function verifyRelease(managedDir: string, arch: BotobMacArchitecture): Release 
   if (!hasBotobArchitecture(bytes, arch) || botobSha256(bytes) !== metadata.executableSha256) {
     throw new Error("Invalid staged executable");
   }
-  return { managedDir, executable, version, buildId: metadata.commit };
+  return { managedDir, executable, version, buildId: metadata.commit, executableSha256: metadata.executableSha256 };
 }
 
 function normalizedAbsolutePath(file: string): boolean {
@@ -161,23 +175,37 @@ function interpretRuntime(release: Release, runtime: JsonObject, integrationNoMi
   return { ...diagnostics, status: "blocked", reason: "The BoToB server could not be verified as the selected build." };
 }
 
-export function inspectBotobRuntime(input: RuntimeInputs, ports: RuntimePorts = {}): BotobRuntime {
-  if (!input.enabled) return { status: "disabled" };
+function macArchitecture(ports: RuntimePorts): BotobMacArchitecture | undefined {
   const arch = ports.arch ?? process.arch;
-  if ((ports.platform ?? process.platform) !== "darwin" || (arch !== "arm64" && arch !== "x64")) {
-    return { status: "blocked", reason: "Managed BoToB requires macOS arm64 or x64." };
-  }
+  return (ports.platform ?? process.platform) === "darwin" && (arch === "arm64" || arch === "x64") ? arch : undefined;
+}
+
+function inspectRuntime(input: RuntimeInputs, ports: RuntimePorts, active: boolean): BotobRuntime {
+  if (!input.enabled) return { status: "disabled" };
+  const arch = macArchitecture(ports);
+  if (arch === undefined) return { status: "blocked", reason: "Managed BoToB requires macOS arm64 or x64." };
   const { stateDir, home, botobHome } = input;
   if (![stateDir, home, botobHome].every(normalizedAbsolutePath)) {
     return { status: "blocked", reason: "BoToB requires absolute managed state and home paths." };
   }
   const managedDir = botobStateRoot(stateDir);
-  let release: Release;
+  let verified: VerifiedRelease;
   try {
-    release = verifyRelease(managedDir, arch);
+    if (active) {
+      const pin = readBotobPin(botobHome);
+      if (pin === null) return { status: "blocked", managedDir, reason: "No owner-confirmed BoToB build is active for this home." };
+      if (pin.arch !== arch) throw new Error("Active architecture differs");
+      verified = verifyRelease(managedDir, arch, pin.version);
+      if (!sameBotobPin(pin, pinFor(verified, botobHome, arch))) throw new Error("Active identity differs");
+    } else {
+      verified = verifyRelease(managedDir, arch, stagedVersion(managedDir, arch));
+    }
   } catch {
-    return { status: "blocked", managedDir, reason: "The selected managed BoToB release could not be verified." };
+    const reason = active ? "The active BoToB pin or its verified executable is unavailable."
+      : "The selected managed BoToB release could not be verified.";
+    return { status: "blocked", managedDir, reason };
   }
+  const { executableSha256: _, ...release } = verified;
   const probe = (operation: Operation): JsonObject => {
     const stdout = (ports.probe ?? runProbe)(release.executable, [operation, "--json"], {
       cwd: home,
@@ -196,10 +224,22 @@ export function inspectBotobRuntime(input: RuntimeInputs, ports: RuntimePorts = 
       || !CAPABILITIES.every(name => capabilities.includes(name))) {
       return { ...release, status: "blocked", reason: "The selected BoToB client lacks the required enrollment or service capabilities." };
     }
-    return interpretRuntime(release, probe("runtime"), capabilities.includes(NO_MIGRATION_CAPABILITY));
+    const strict = capabilities.includes(NO_MIGRATION_CAPABILITY);
+    if (active && !strict) {
+      return { ...release, status: "blocked", reason: "The active BoToB client lacks protection against automatic store migration." };
+    }
+    return interpretRuntime(release, probe("runtime"), strict);
   } catch {
     return { ...release, status: "blocked", reason: "The selected BoToB client's runtime diagnostics failed." };
   }
+}
+
+export function inspectBotobRuntime(input: RuntimeInputs, ports: RuntimePorts = {}): BotobRuntime {
+  return inspectRuntime(input, ports, false);
+}
+
+export function inspectActiveBotobRuntime(input: RuntimeInputs, ports: RuntimePorts = {}): BotobRuntime {
+  return inspectRuntime(input, ports, true);
 }
 
 function isSafeBotobHome(home: string): boolean {
@@ -210,6 +250,85 @@ function isSafeBotobHome(home: string): boolean {
   if (!container.isDirectory() || container.uid !== process.geteuid?.() || (container.mode & 0o022) !== 0) return false;
   if (lstatSync(home, { throwIfNoEntry: false }) !== undefined) assertPrivateDirectory(home);
   return true;
+}
+
+const PIN_LIMIT = 16 * 1024;
+const pinPath = (botobHome: string): string => botobHome + ".tmb-active.json";
+
+function pinFor(release: VerifiedRelease, botobHome: string, arch: BotobMacArchitecture): BotobPin {
+  const { executable, version, buildId, executableSha256 } = release;
+  return { format: 1, botobHome, executable, version, buildId, arch, executableSha256 };
+}
+
+export function readBotobPin(botobHome: string): BotobPin | null {
+  if (!isSafeBotobHome(botobHome)) throw new Error("Unsafe BoToB home");
+  const file = pinPath(botobHome);
+  const stat = lstatSync(file, { throwIfNoEntry: false });
+  if (stat === undefined) return null;
+  const pin = jsonObject(JSON.parse(readOwnedFile(file, PIN_LIMIT, 0o600, 0o7177, true).toString("utf8")));
+  const { format, executable, version, buildId, arch, executableSha256 } = pin;
+  if (Object.keys(pin).length !== 7 || format !== 1 || pin.botobHome !== botobHome ||
+      typeof executable !== "string" || !normalizedAbsolutePath(executable) || path.basename(executable) !== "btb" ||
+      !isBotobVersion(version) || !matches(buildId, /^[0-9a-f]{40}$/) ||
+      (arch !== "arm64" && arch !== "x64") || !matches(executableSha256, /^[0-9a-f]{64}$/)) {
+    throw new Error("Invalid active pin");
+  }
+  return { format, botobHome, executable, version, buildId, arch, executableSha256 };
+}
+
+export function sameBotobPin(first: BotobPin | null, second: BotobPin | null): boolean {
+  if (first === null || second === null) return first === second;
+  return first.botobHome === second.botobHome && first.executable === second.executable &&
+    first.version === second.version && first.buildId === second.buildId &&
+    first.arch === second.arch && first.executableSha256 === second.executableSha256;
+}
+
+export function stagedBotobPin(input: RuntimeInputs, ports: RuntimePorts = {}): BotobPin {
+  const arch = macArchitecture(ports);
+  if (arch === undefined || !normalizedAbsolutePath(input.stateDir) || !isSafeBotobHome(input.botobHome)) {
+    throw new Error("Unsafe BoToB cutover inputs");
+  }
+  const managedDir = botobStateRoot(input.stateDir);
+  return pinFor(verifyRelease(managedDir, arch, stagedVersion(managedDir, arch)), input.botobHome, arch);
+}
+
+export function withBotobWriterLock<T>(botobHome: string, fn: () => T): T | undefined {
+  if (!isSafeBotobHome(botobHome)) return undefined;
+  const lock = botobHome + ".tmb-writer.lock";
+  try {
+    mkdirSync(lock, { mode: 0o700 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return undefined;
+    throw error;
+  }
+  const acquired = lstatSync(lock);
+  try {
+    return fn();
+  } finally {
+    const current = lstatSync(lock, { throwIfNoEntry: false });
+    if (current?.isDirectory() && current.dev === acquired.dev && current.ino === acquired.ino) rmdirSync(lock);
+  }
+}
+
+export function publishBotobPin(pin: BotobPin): void {
+  const target = pinPath(pin.botobHome);
+  const temporary = target + "." + randomUUID();
+  const descriptor = openSync(temporary, "wx", 0o600);
+  try {
+    try {
+      fchmodSync(descriptor, 0o600);
+      writeFileSync(descriptor, JSON.stringify(pin) + "\n");
+    } finally {
+      closeSync(descriptor);
+    }
+    renameSync(temporary, target);
+  } finally {
+    try {
+      unlinkSync(temporary);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
 }
 
 export function botobServiceIdentity(managedDir: string, scope: string, botobHome: string): { service: string; credentialFile: string } | null {

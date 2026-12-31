@@ -1,10 +1,10 @@
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { botobServiceIdentity, inspectBotobRuntime } from "../../../src/cli/program/botob-runtime.ts";
+import { botobServiceIdentity, inspectActiveBotobRuntime, inspectBotobRuntime, withBotobWriterLock } from "../../../src/cli/program/botob-runtime.ts";
 
 setDefaultTimeout(30_000);
 
@@ -71,9 +71,14 @@ function fixture() {
     runtime?: object;
     capabilities?: string[];
     raw?: () => Buffer;
-  }) => inspectBotobRuntime({ ...input, enabled: options?.enabled ?? true }, {
+    arch?: string;
+    active?: boolean;
+    stateDir?: string;
+  }) => (options?.active ? inspectActiveBotobRuntime : inspectBotobRuntime)({
+    ...input, enabled: options?.enabled ?? true, stateDir: options?.stateDir ?? input.stateDir,
+  }, {
     platform: options?.platform ?? "darwin",
-    arch: "arm64",
+    arch: options?.arch ?? "arm64",
     probe(file, args, probeOptions) {
       calls.push({ file, args, options: probeOptions });
       if (options?.raw) return options.raw();
@@ -86,6 +91,88 @@ function fixture() {
   });
   return { root, managedDir, staged, executable, selection, metadata, bytes, release, input, runtime, calls, inspect };
 }
+
+const strictCapabilities = [...CAPABILITIES, "integration_no_migrate_v1"];
+
+function activePin(f: ReturnType<typeof fixture>) {
+  return {
+    format: 1, executable: f.executable, botobHome: f.input.botobHome, version: VERSION,
+    buildId: BUILD, arch: "arm64", executableSha256: f.release.executableSha256,
+  };
+}
+
+const pinFile = (f: ReturnType<typeof fixture>) => f.input.botobHome + ".tmb-active.json";
+
+test("active inspection keeps the approved build when selection changes or disappears", () => {
+  const f = fixture();
+  writeFileSync(pinFile(f), JSON.stringify(activePin(f)), { mode: 0o600 });
+  writeFileSync(f.selection, JSON.stringify({ version: "0.1.0-dev.24" }));
+  const expectActive = () => expect(f.inspect({ active: true, capabilities: strictCapabilities })).toMatchObject({
+    status: "ready", integrationNoMigrate: true, version: VERSION, buildId: BUILD, executable: f.executable,
+  });
+  expectActive();
+  rmSync(f.selection);
+  expectActive();
+  expect(f.calls.map(({ file }) => file)).toEqual(Array(4).fill(f.executable));
+});
+
+test("active inspection refuses missing, malformed, linked or mismatched pins before any probe", () => {
+  const f = fixture();
+  const file = pinFile(f);
+  const pin = activePin(f);
+  const blocked = () => expect(f.inspect({ active: true, capabilities: strictCapabilities }).status).toBe("blocked");
+  blocked();
+  for (const invalid of [
+    { ...pin, format: 2 }, { ...pin, botobHome: path.join(f.root, "other-store") },
+    { ...pin, executable: path.join(f.root, "btb") }, { ...pin, version: "0.1.0-dev.24" },
+    { ...pin, buildId: "b".repeat(40) }, { ...pin, executableSha256: "c".repeat(64) }, { ...pin, arch: "x64" },
+  ]) {
+    writeFileSync(file, JSON.stringify(invalid), { mode: 0o600 });
+    blocked();
+  }
+  writeFileSync(file, JSON.stringify(pin));
+  chmodSync(file, 0o644);
+  blocked();
+  chmodSync(file, 0o600);
+  const alternate = path.join(f.root, "alternate-pin");
+  linkSync(file, alternate);
+  blocked();
+  rmSync(file);
+  symlinkSync(alternate, file);
+  blocked();
+  rmSync(file);
+  writeFileSync(file, JSON.stringify(pin), { mode: 0o600 });
+  expect(f.inspect({ active: true, arch: "x64" }).status).toBe("blocked");
+  expect(f.inspect({ active: true, stateDir: path.join(f.root, "different-state") }).status).toBe("blocked");
+  expect(f.inspect({ active: true, enabled: false }).status).toBe("disabled");
+  expect(f.calls).toEqual([]);
+});
+
+test("active inspection requires strict capability and a compatible store and server", () => {
+  const f = fixture();
+  writeFileSync(pinFile(f), JSON.stringify(activePin(f)), { mode: 0o600 });
+  expect(f.inspect({ active: true })).toMatchObject({ status: "blocked", reason: expect.stringContaining("lacks protection") });
+  expect(f.calls).toHaveLength(1);
+  for (const runtime of [
+    { ...f.runtime, store: { state: "present", schema: 9 } },
+    { ...f.runtime, server: { state: "legacy", pid: 123, schema: 14 } },
+    { ...f.runtime, server: { state: "active", pid: 123, version: VERSION, schema: 14, build_id: "b".repeat(40) },
+      compatibility: { client_store: "compatible", server_store: "compatible" } },
+  ]) {
+    expect(f.inspect({ active: true, capabilities: strictCapabilities, runtime }).status).toBe("blocked");
+  }
+});
+
+test("the shared-home writer lock is exclusive and is released on errors", () => {
+  const f = fixture();
+  const home = f.input.botobHome;
+  expect(() => withBotobWriterLock(home, () => {
+    expect(withBotobWriterLock(home, () => { throw new Error("unexpected writer"); })).toBeUndefined();
+    throw new Error("writer error");
+  })).toThrow("writer error");
+  expect(existsSync(home + ".tmb-writer.lock")).toBe(false);
+  expect(withBotobWriterLock(home, () => "acquired")).toBe("acquired");
+});
 
 test("uses the verified absolute executable for bounded, credential-free probes against the requested store", () => {
   const f = fixture();

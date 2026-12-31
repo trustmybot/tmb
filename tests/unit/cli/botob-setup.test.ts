@@ -1,17 +1,21 @@
 import { Database } from "bun:sqlite";
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setupBotobForTerminal } from "../../../src/cli/program/botob-setup.ts";
-import { botobServiceIdentity, type BotobRuntime } from "../../../src/cli/program/botob-runtime.ts";
+import { botobServiceIdentity, readBotobPin, type BotobRuntime } from "../../../src/cli/program/botob-runtime.ts";
 import { openRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
 const roots: string[] = [];
 const credentialContents = "0123456789abcdef0123456789abcdef\n";
+const capabilities = [
+  "enrollment", "integration_enrollment", "enrollment_binding_references", "service_notifications",
+  "service_notification_directories", "service_receipts",
+];
 
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -29,9 +33,31 @@ function fixture(botob: { enabled: boolean; deliver_requests: boolean } = { enab
   const record = openRecord({ botob }, scope);
   const recordFile = record.path;
   record.close();
-  const executable = path.join(managedDir, "release-arm64", "btb");
+  const version = "0.1.0-dev.23.gh23";
+  const buildId = "a".repeat(40);
+  const selection = path.join(managedDir, "selection-arm64.json");
+  const bytes = Buffer.alloc(32);
+  bytes.writeUInt32LE(0xfeedfacf, 0);
+  bytes.writeUInt32LE(0x0100000c, 4);
+  bytes.writeUInt32LE(2, 12);
+  const executableSha256 = createHash("sha256").update(bytes).digest("hex");
+  function stage(tag: string, commit: string) {
+    const staged = path.join(managedDir, tag + "-arm64");
+    const file = path.join(staged, "btb");
+    mkdirSync(staged, { mode: 0o700 });
+    writeFileSync(file, bytes, { mode: 0o700 });
+    writeFileSync(path.join(staged, "release.json"), JSON.stringify({
+      version: tag, commit, arch: "arm64", archiveId: 1, checksumId: 2, archiveDigest: null, checksumDigest: null, executableSha256,
+    }), { mode: 0o600 });
+    writeFileSync(selection, JSON.stringify({ version: tag }), { mode: 0o644 });
+    return file;
+  }
+  const executable = stage(version, buildId);
   const helper = path.join(managedDir, "enrollment", "tmb-codex-enrollment");
   const botobHome = path.join(root, "bo-to-b-home");
+  const pinFile = botobHome + ".tmb-active.json";
+  const pin = { format: 1, botobHome, executable, version, buildId, arch: "arm64", executableSha256 } as const;
+  writeFileSync(pinFile, JSON.stringify(pin), { mode: 0o600 });
   const identity = botobServiceIdentity(managedDir, scope, botobHome)!;
   const output: string[] = [];
   const errors: string[] = [];
@@ -50,16 +76,40 @@ function fixture(botob: { enabled: boolean; deliver_requests: boolean } = { enab
     options: { stateDir: root },
   };
   const ready = {
-    status: "ready", integrationNoMigrate: true, managedDir, executable, version: "0.1.0-dev.22.gh22", buildId: "a".repeat(40),
+    status: "ready", integrationNoMigrate: true, managedDir, executable, version, buildId,
     supportedSchema: 14, storeSchema: 14, server: { state: "absent" },
   } as const satisfies BotobRuntime;
   const empty = { ...ready, status: "empty", storeSchema: null } as const satisfies BotobRuntime;
   const reports: BotobRuntime[] = [];
+  let probed: BotobRuntime = ready;
   const ports: NonNullable<Parameters<typeof setupBotobForTerminal>[3]> = {
     foreground: () => true,
-    inspect: input => {
-      calls.push(["probe", input]);
-      return reports.shift() ?? ready;
+    confirm: () => false,
+    runtimePorts: {
+      arch: "arm64", platform: "darwin",
+      probe: (_file, args, options) => {
+        if (args[0] === "capabilities") {
+          calls.push(["probe", { enabled: true, stateDir: root, home: options.env.HOME, botobHome: options.env.BTB_HOME }]);
+          probed = reports.shift() ?? ready;
+          return Buffer.from(JSON.stringify({
+            version: 1, result: "capabilities",
+            capabilities: "integrationNoMigrate" in probed && !probed.integrationNoMigrate
+              ? capabilities : [...capabilities, "integration_no_migrate_v1"],
+          }));
+        }
+        if (probed.status === "disabled") throw new Error("Unexpected disabled report");
+        const server = probed.server?.state === "active" ? { ...probed.server, build_id: probed.server.buildId } : probed.server;
+        return Buffer.from(JSON.stringify({
+          version: 1, result: "runtime",
+          client: { version: probed.version, build_id: probed.buildId, supported_schema: probed.supportedSchema },
+          store: probed.status === "empty" ? { state: "absent" } : { state: "present", schema: probed.storeSchema },
+          server,
+          compatibility: {
+            client_store: probed.status === "empty" ? "not_applicable" : "compatible",
+            server_store: server?.state === "active" ? "compatible" : "not_applicable",
+          },
+        }));
+      },
     },
     helper: dir => {
       calls.push(["helper", dir]);
@@ -72,21 +122,60 @@ function fixture(botob: { enabled: boolean; deliver_requests: boolean } = { enab
     },
   };
   const run = (checkOnly = false) => setupBotobForTerminal(runtime, updater, { checkOnly }, ports);
-  return { run, runtime, updater, ports, ready, empty, reports, calls, output, errors, executable, helper, root, botobHome, managedDir, scope, unrelated, identity, recordFile };
+  return { run, runtime, updater, ports, ready, empty, reports, calls, output, errors, executable, helper, root, botobHome, managedDir, scope, unrelated, identity, recordFile, pin, pinFile, stage };
 }
 
-test("reports the TMB rollout pause for either an empty or current store with migration protection", () => {
+test("requires explicit cutover confirmation and keeps an absent pin absent on refusal", () => {
   const f = fixture();
-  for (const report of [f.empty, f.ready]) {
-    f.reports.push(report);
-    setupBotobForTerminal(f.runtime, f.updater, {}, {
-      foreground: f.ports.foreground,
-      inspect: f.ports.inspect,
-      helper: () => { f.calls.push(["unexpected helper"]); return null; },
-    });
-  }
-  expect(f.calls.map(call => call[0])).toEqual(["probe", "probe"]);
-  expect(f.errors).toEqual(Array(2).fill("BoToB setup is paused in TMB until coordinated rollout is available."));
+  rmSync(f.pinFile);
+  f.ports.confirm = pin => {
+    f.calls.push(["confirm", pin]);
+    return false;
+  };
+  f.run();
+  expect(f.calls).toEqual([["probe", {
+    enabled: true, stateDir: f.root, home: f.root, botobHome: f.botobHome,
+  }], ["confirm", f.pin]]);
+  expect(existsSync(f.pinFile)).toBe(false);
+  expect(f.output.join("\n")).toContain("Managed BoToB staged client");
+  expect(f.output.join("\n")).toContain("cutover declined");
+});
+
+test("publishes the first confirmed strict build under lock and offers distinct grants", () => {
+  const f = fixture();
+  rmSync(f.pinFile);
+  f.reports.push(f.empty, f.empty, f.ready);
+  f.ports.confirm = () => true;
+  const grant = f.ports.grant!;
+  f.ports.grant = (...args) => {
+    expect(readBotobPin(f.botobHome)).toEqual(f.pin);
+    expect(existsSync(f.botobHome + ".tmb-writer.lock")).toBe(true);
+    return grant(...args);
+  };
+  f.run();
+  expect(f.calls.map(call => call[0])).toEqual(["probe", "probe", "helper", "grant", "probe", "grant"]);
+  expect(f.errors).toEqual([]);
+  expect(existsSync(f.botobHome + ".tmb-writer.lock")).toBe(false);
+  expect(f.output.join("\n")).toContain("Managed BoToB active client");
+});
+
+test.each(["server", "stage", "lock", "refusal"])("preserves an earlier pin on %s during cutover", failure => {
+  const f = fixture();
+  const previous = readFileSync(f.pinFile);
+  const executable = f.stage("0.1.0-dev.24", "b".repeat(40));
+  const candidate = { ...f.ready, version: "0.1.0-dev.24", buildId: "b".repeat(40), executable };
+  f.reports.push(f.ready, candidate, failure === "server"
+    ? { ...candidate, server: { state: "active", pid: 99, schema: 14, version: candidate.version, buildId: candidate.buildId } }
+    : candidate);
+  f.ports.confirm = () => {
+    if (failure === "lock") mkdirSync(f.botobHome + ".tmb-writer.lock", { mode: 0o700 });
+    if (failure === "stage") f.stage("0.1.0-dev.25", "c".repeat(40));
+    return failure !== "refusal";
+  };
+  f.run();
+  expect(readFileSync(f.pinFile)).toEqual(previous);
+  expect(f.calls.every(([action]) => action === "probe")).toBe(true);
+  expect(existsSync(f.botobHome + ".tmb-writer.lock")).toBe(failure === "lock");
 });
 
 test("withholds fixture grants when the runtime does not advertise the strict contract", () => {
@@ -94,7 +183,7 @@ test("withholds fixture grants when the runtime does not advertise the strict co
   f.reports.push({ ...f.empty, integrationNoMigrate: false });
   f.run();
   expect(f.calls.map(call => call[0])).toEqual(["probe"]);
-  expect(f.errors).toEqual(["BoToB setup paused. The selected BoToB build lacks protection against automatic store migration."]);
+  expect(f.errors).toEqual(["BoToB setup paused. The active BoToB client lacks protection against automatic store migration."]);
 });
 
 test("does not retry without protection when a legacy store appears during an owner prompt", () => {
@@ -177,6 +266,7 @@ test("keeps separate owner approvals and credentials for stores A and B", () => 
 
   f.calls.length = 0;
   f.runtime.env.BTB_HOME = secondHome;
+  f.ports.confirm = () => true;
   f.run();
   expect(grants()).toEqual([
     ["enrollment-authorize", f.scope, f.helper, "--no-migrate"],
@@ -230,7 +320,7 @@ test("reports an incompatible schema and server without running grant operations
   f.run();
   expect(f.calls.map(call => call[0])).toEqual(["probe"]);
   expect(f.output.join("\n")).toContain("store schema 9, server 0.1.0, build unreported, schema 9, PID 22");
-  expect(f.errors.join("\n")).toContain("Store schema differs");
+  expect(f.errors.join("\n")).toContain("schema differs");
 });
 
 test("stops before service approval when the runtime changes between prompts", () => {
@@ -260,7 +350,8 @@ test.each([false, true])("preserves an older TMB record during setup when opt-in
   const recordDir = path.dirname(f.recordFile);
   const filesBefore = readdirSync(recordDir).sort();
   const bytesBefore = filesBefore.map(file => readFileSync(path.join(recordDir, file)));
-  setupBotobForTerminal(f.runtime, f.updater, {}, { foreground: f.ports.foreground, inspect: f.ports.inspect });
+  rmSync(f.pinFile);
+  f.run();
   expect(readdirSync(recordDir).sort()).toEqual(filesBefore);
   expect(filesBefore.map(file => readFileSync(path.join(recordDir, file)))).toEqual(bytesBefore);
   const kept = new Database(f.recordFile, { readonly: true });
@@ -270,7 +361,7 @@ test.each([false, true])("preserves an older TMB record during setup when opt-in
     kept.close();
   }
   expect(f.calls.map(([action]) => action)).toEqual(enabled ? ["probe"] : []);
-  expect(f.errors).toEqual(enabled ? [expect.stringContaining("paused in TMB")] : []);
+  expect(f.errors).toEqual([]);
 });
 
 test("skips BoToB entirely for an opted-out project or a folder with no project", () => {
