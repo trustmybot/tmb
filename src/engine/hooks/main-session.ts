@@ -355,7 +355,7 @@ export function mainAgentTurn(session: MainSession, prompt: MainPrompt): string 
     const guidance = own === null || session.host === undefined || prompt.plannerGuidance === undefined
       ? ""
       : takePlannerGuidance(store, own, session.host, prompt.plannerGuidance, after(turn, remaining), unit);
-    return [notice, turn, guidance].filter((text) => text !== "").join("\n\n");
+    return [guidance, notice, turn].filter((text) => text !== "").join("\n\n");
   });
 }
 

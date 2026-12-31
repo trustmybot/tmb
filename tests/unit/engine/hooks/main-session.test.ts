@@ -691,6 +691,28 @@ describe("Planner guidance on a turn", () => {
     expect(current(10_000)).toBe("");
   });
 
+  test("refreshed guidance precedes the update notice and pending message once", () => {
+    start(project);
+    const id = session().id;
+    const startup = store.sessions.plannerGuidance(id);
+    expect(startup?.source).toBe("session-start");
+    const notice = "A newer build is ready.";
+    const message = "Finish what you hold.";
+    sendUserNotice(store, HUMAN, {}, message);
+
+    const turn = current(10_000, () => notice);
+    expect(turn).toStartWith("Use the following tmb Planner guidance.");
+    expect(turn).toContain(`Updated host instructions.\n\n${notice}\n\n`);
+    expect(turn).toContain(message);
+    expect(turn.indexOf(notice)).toBeLessThan(turn.indexOf(message));
+    const refreshed = store.sessions.plannerGuidance(id);
+    expect(refreshed?.digest).not.toBe(startup?.digest);
+    expect(refreshed?.source).toBe("user-prompt-submit");
+
+    expect(current(10_000)).toBe("");
+    expect(store.sessions.plannerGuidance(id)).toEqual(refreshed);
+  });
+
   test("a reviewer host never emits or records Planner guidance", () => {
     start(project);
     writeSetting(store, HUMAN, "host_roles", { [HOST]: "reviewer" });
