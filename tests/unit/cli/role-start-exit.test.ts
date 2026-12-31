@@ -5,7 +5,7 @@ import path from "node:path";
 import type { HostAdapter } from "../../../src/adapters/index.ts";
 import { RoleCommand } from "../../../src/cli/commands/role.ts";
 import { HUMAN } from "../../../src/cli/program/index.ts";
-import { type HostCommand, registerHostModels } from "../../../src/engine/index.ts";
+import type { HostCommand } from "../../../src/engine/index.ts";
 import { openRecord, registerRoleCommand, type TestRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -13,6 +13,8 @@ setDefaultTimeout(30_000);
 /** The stand-ins are shell scripts, which Windows does not run. */
 const POSIX = process.platform !== "win32";
 
+/** A host whose own command tmb registered, and which takes an API key; the program it names is the test's. */
+const PAID_HOST = { id: "claude-code", program: "claude" };
 const MADE_UP_KEY = "made-up-key-0123456789";
 /** How often a test starts a host that ends at once: whether it ends before its start returns differs from start to start. */
 const REPEATED_STARTS = 20;
@@ -20,25 +22,26 @@ const REPEATED_STARTS = 20;
 let record: TestRecord;
 
 beforeEach(() => {
-  record = openRecord({ host_roles: { "host-a": "planner" } });
+  record = openRecord({ host_roles: { "host-a": "planner", [PAID_HOST.id]: "planner" } });
   record.store.createRole(HUMAN, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." });
   record.set("role_hosts", { designer: "host-a" });
 });
 
 afterEach(() => record.close());
 
-/** Runs the role on a stand-in host that runs `command`, with `flags`; returns the start's exit code and what it printed. */
-async function startCommand(command: HostCommand, ...flags: string[]): Promise<{ code: number; out: string[]; err: string[] }> {
-  registerRoleCommand("host-a", () => command);
+type Printed = { code: number; out: string[]; err: string[] };
+
+/** Starts the role with `flags` on a stand-in for the host `id`, whose programs are looked up in the record's folder first; returns the start's exit code and what it printed. */
+async function startHost(id: string, ...flags: string[]): Promise<Printed> {
   const said: string[] = [];
   const reader = { read: (line: string) => said.push(line) > 0, end: () => ({ report: { hostSessionId: null, error: null }, answer: said.join("\n") || null, model: null }) };
   const apiKey = { variable: "TMB_HOST_A_KEY", hostVariable: "HOST_A_KEY", vendorVariable: "VENDOR_KEY" };
-  const host = { id: "host-a", name: "Host A", apiKey, runReader: () => reader } as unknown as HostAdapter;
+  const host = { id, name: "Host A", apiKey, runReader: () => reader } as unknown as HostAdapter;
   const out: string[] = [];
   const err: string[] = [];
   const starter = new RoleCommand({ output: { out: (text) => out.push(text), err: (text) => err.push(text) }, cwd: () => record.dir }, [host], {
-    env: process.env,
-    apiKeys: new Map([["host-a", MADE_UP_KEY]]),
+    env: { ...process.env, PATH: `${record.dir}${path.delimiter}${process.env.PATH}` },
+    apiKeys: new Map([[id, MADE_UP_KEY]]),
     stdin: {},
     readStdin: async () => "",
     once: () => {},
@@ -46,9 +49,15 @@ async function startCommand(command: HostCommand, ...flags: string[]): Promise<{
   return { code: await starter.run(["start", "designer", "agent=designer", ...flags]), out, err };
 }
 
-/** The command of a stand-in host that is the shell script `body`. */
-function script(body: string): HostCommand {
-  const program = path.join(record.dir, "host.sh");
+/** Runs the role on a stand-in host that runs `command`. */
+function startCommand(command: HostCommand): Promise<Printed> {
+  registerRoleCommand("host-a", () => command);
+  return startHost("host-a");
+}
+
+/** The command of a stand-in host that is the shell script `body`, a program called `name`. */
+function script(body: string, name = "host.sh"): HostCommand {
+  const program = path.join(record.dir, name);
   writeFileSync(program, `#!/bin/sh\n${body}`, { mode: 0o755 });
   return { argv: [program] };
 }
@@ -78,15 +87,10 @@ describe.skipIf(!POSIX)("a start ends with its host", () => {
   });
 
   test("that the user's API key pays for and that fails at once, with its message shown and the key hidden each time", async () => {
-    registerHostModels("host-a", { takesApiKey: true });
-    try {
-      const command = script('echo "refused $HOST_A_KEY" >&2\nexit 4\n');
-      for (let start = 0; start < REPEATED_STARTS; start += 1) {
-        const { code, err } = await startCommand(command, "--billing", "api");
-        expect({ code, first: err[0] }).toEqual({ code: 4, first: "refused <API key>" });
-      }
-    } finally {
-      registerHostModels("host-a", {});
+    script('echo "refused $HOST_A_KEY" >&2\nexit 4\n', PAID_HOST.program);
+    for (let start = 0; start < REPEATED_STARTS; start += 1) {
+      const { code, err } = await startHost(PAID_HOST.id, "--host", PAID_HOST.id, "--billing", "api");
+      expect({ code, first: err[0] }).toEqual({ code: 4, first: "refused <API key>" });
     }
   });
 
