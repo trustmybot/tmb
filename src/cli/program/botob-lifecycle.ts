@@ -3,7 +3,7 @@ import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } fro
 import path from "node:path";
 import { HOST_ADAPTERS, type HostAdapter } from "../../adapters/index.ts";
 import { botobOn, isOpenMainPlanner, LOCAL_SESSION_VARIABLES, openProjectStore, projectDbPath, readProjectSettings, readSettings, type Store, UNATTENDED_VARIABLE } from "../../engine/index.ts";
-import { botobEnrollmentHandoff, isBotobEnrollmentSession, isFreshBotobEnrollment, takeBotobEnrollmentResult } from "./botob-enrollment-helper.ts";
+import { botobEnrollmentHandoff, isBotobEnrollmentNonce, isBotobEnrollmentSession, type BotobEnrollmentAttempt, isFreshBotobEnrollment, takeBotobEnrollmentResult } from "./botob-enrollment-helper.ts";
 import { inspectActiveBotobRuntime } from "./botob-runtime.ts";
 import type { Runtime } from "./runtime.ts";
 
@@ -12,7 +12,7 @@ type LifecyclePorts = {
   trustedParent?: typeof codexParent;
   inspect?: typeof inspectActiveBotobRuntime;
   handoff?: typeof botobEnrollmentHandoff;
-  onPrepared?: (completion: EnrollmentContext & { stateDir: string; home: string; occurredMs: number }) => void;
+  onPrepared?: (completion: EnrollmentContext & { stateDir: string; home: string; botobHome: string } & BotobEnrollmentAttempt) => void;
 };
 
 const CODEX_PROGRAMS = ["codex", "codex-aarch64-apple-darwin", "codex-x86_64-apple-darwin"];
@@ -69,11 +69,11 @@ function eligibleSession(store: Store, { projectDir, hostSessionId }: Enrollment
     isOpenMainPlanner(store, session) ? session : null;
 }
 
-export function consumeBotobEnrollmentResult(store: Store, options: EnrollmentContext & { managedDir: string }): boolean {
+export function consumeBotobEnrollmentResult(store: Store, options: EnrollmentContext & { managedDir: string; botobHome: string }, attempt?: BotobEnrollmentAttempt): boolean {
   try {
     const session = eligibleSession(store, options);
     if (session === null) return false;
-    const result = takeBotobEnrollmentResult({ managedDir: options.managedDir, scope: options.projectDir, sessionId: options.hostSessionId });
+    const result = takeBotobEnrollmentResult({ managedDir: options.managedDir, scope: options.projectDir, sessionId: options.hostSessionId, botobHome: options.botobHome }, attempt);
     return result !== null && store.botobDelivery.saveBinding({
       sessionId: session.id, hostSessionId: session.hostSessionId, name: result.name, bindingRef: result.bindingRef,
       scope: result.scope, verifiedAt: new Date(result.occurredMs).toISOString(),
@@ -122,13 +122,14 @@ export function prepareBotobEnrollment(
       const selected = inspect({ enabled: true, stateDir, home, botobHome });
       if (selected.status !== "ready" || !selected.integrationNoMigrate || !eligibleSession(store, context) || !isFreshBotobEnrollment(occurredMs)) return null;
 
-      consumeBotobEnrollmentResult(store, { ...context, managedDir: selected.managedDir });
+      consumeBotobEnrollmentResult(store, { ...context, managedDir: selected.managedDir, botobHome });
       const next = handoff({
         managedDir: selected.managedDir, executable: selected.executable, scope: projectDir, botobHome,
         sessionId: hook.hostSessionId, event: hook.event, occurredMs, rollout: hook.rollout,
       });
       if (!next) return null;
-      onPrepared?.({ ...context, stateDir, home, occurredMs });
+      const nonce = next.args.at(-1);
+      if (isBotobEnrollmentNonce(nonce)) onPrepared?.({ ...context, stateDir, home, botobHome, occurredMs, nonce });
       return { ...next, env: {
         HOME: home, CODEX_HOME: codexHome, BTB_HOME: botobHome,
         ...(env.CODEX_THREAD_ID === undefined ? {} : { CODEX_THREAD_ID: hook.hostSessionId }),

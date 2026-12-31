@@ -11,22 +11,23 @@ export class BotobCompletionCommand extends ParsedCommand<readonly string[]> {
   }
 
   usage(): string {
-    return "  tmb complete-botob-enrollment <host-session> <occurred-ms> (called by tmb)";
+    return "  tmb complete-botob-enrollment <host-session> <occurred-ms> <nonce> (called by tmb)";
   }
 
   protected parse(args: readonly string[]): readonly string[] {
     return args;
   }
 
-  protected async execute([hostSessionId, timestamp, ...extra]: readonly string[]): Promise<number> {
+  protected async execute([hostSessionId, timestamp, nonce, ...extra]: readonly string[]): Promise<number> {
     const { runtime } = this;
-    if (!hostSessionId || !timestamp || !/^\d{13}$/.test(timestamp) || extra.length !== 0 ||
+    const botobHome = runtime.env.BTB_HOME;
+    if (!hostSessionId || !nonce || !botobHome || !timestamp || !/^\d{13}$/.test(timestamp) || extra.length !== 0 ||
         !runtime.compiled || runtime.ports.platform !== "darwin" ||
         runtime.env[UNATTENDED_VARIABLE] === "1" || hasBotobRoleMarkers(runtime.env)) return 0;
     const { program, stateDir } = runtime.updaterOptions();
     if (program?.channel === "dev") {
       await completeBotobEnrollment({
-        stateDir, projectDir: runtime.cwd(), hostSessionId, occurredMs: Number(timestamp),
+        stateDir, projectDir: runtime.cwd(), hostSessionId, occurredMs: Number(timestamp), nonce, botobHome,
       });
     }
     return 0;

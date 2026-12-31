@@ -120,7 +120,7 @@ export function managedBotobProvider(
   provider.receiptLookup = scope => qualifyRuntime(scope) === undefined ? undefined : { receipt: receipt(scope) };
   provider.consumeEnrollment = (store, session, scope) => {
     if (session.host === "codex" && isProviderScope(scope)) {
-      consumeBotobEnrollmentResult(store, { managedDir, projectDir: scope, hostSessionId: session.hostSessionId });
+      consumeBotobEnrollmentResult(store, { managedDir, projectDir: scope, hostSessionId: session.hostSessionId, botobHome });
     }
   };
   return provider;

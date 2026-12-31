@@ -45,10 +45,10 @@ afterEach(() => {
 });
 
 function writeResult(sessionId: string, overrides = {}) {
-  const digest = createHash("sha256").update(project.dir).digest("hex");
+  const digest = createHash("sha256").update(project.dir + "\0" + path.join(scratch, ".btb")).digest("hex");
   const file = path.join(managedDir, "enrollment", "results", `${sessionId}-${digest}.json`);
   writeFileSync(file, JSON.stringify({
-    version: 1, scope: project.dir, sessionId, name: `codex-${sessionId}`,
+    version: 2, scope: project.dir, botobHome: path.join(scratch, ".btb"), nonce: "e".repeat(32), sessionId, name: `codex-${sessionId}`,
     bindingRef, occurredMs: Date.now(), ...overrides,
   }), { mode: 0o600 });
   return file;
@@ -108,7 +108,7 @@ test("a single enrollment remains routable after six idle minutes", async () => 
   const occurredMs = Date.now();
   for (const hostSessionId of HOST_SESSIONS) {
     writeResult(hostSessionId, { occurredMs });
-    expect(await completeBotobEnrollment({ stateDir: scratch, projectDir: project.dir, hostSessionId, occurredMs })).toBe(true);
+    expect(await completeBotobEnrollment({ stateDir: scratch, projectDir: project.dir, hostSessionId, occurredMs, botobHome: path.join(scratch, ".btb"), nonce: "e".repeat(32) })).toBe(true);
   }
   const clock = spyOn(Date, "now").mockReturnValue(occurredMs + 6 * 60_000);
   try {

@@ -25,9 +25,10 @@ function resultFixture() {
   const results = path.join(managedDir, "enrollment", "results");
   mkdirSync(scope, { mode: 0o700 });
   mkdirSync(results, { recursive: true, mode: 0o700 });
-  const hash = createHash("sha256").update(scope).digest("hex");
-  const record = { version: 1 as const, scope, sessionId, name: `codex-${sessionId}`, bindingRef: "a".repeat(32), occurredMs: Date.now() };
-  return { file: path.join(results, `${sessionId}-${hash}.json`), address: { managedDir, sessionId, scope }, record };
+  const botobHome = path.join(base, "store-é");
+  const hash = createHash("sha256").update(scope + "\0" + botobHome).digest("hex");
+  const record = { version: 2 as const, scope, botobHome, nonce: "e".repeat(32), sessionId, name: `codex-${sessionId}`, bindingRef: "a".repeat(32), occurredMs: Date.now() };
+  return { file: path.join(results, `${sessionId}-${hash}.json`), address: { managedDir, sessionId, scope, botobHome }, record };
 }
 
 afterEach(() => {
@@ -54,6 +55,8 @@ test("malformed, stale, public and linked results are refused", () => {
     [{ ...record, sessionId: "another" }, 0o600],
     [{ ...record, occurredMs: Date.now() - 600_000 }, 0o600],
     [{ ...record, bindingRef: "wrong" }, 0o600],
+    [{ ...record, nonce: "wrong" }, 0o600],
+    [{ ...record, botobHome: address.scope }, 0o600],
     [record, 0o644],
   ] as const) {
     writeFileSync(file, JSON.stringify(value), { mode });
@@ -113,7 +116,7 @@ test.skipIf(process.platform !== "darwin")("signed native helper bundles in dev 
   expect(call.exitCode).toBe(0);
   expect(call.stdout.byteLength).toBe(0);
   expect(call.stderr.byteLength).toBe(0);
-  expect(takeBotobEnrollmentResult({ managedDir, sessionId, scope: scratch })).toBeNull();
+  expect(takeBotobEnrollmentResult({ managedDir, sessionId, scope: scratch, botobHome: path.join(scratch, ".btb") })).toBeNull();
 });
 
 test.skipIf(process.platform !== "darwin")("native fixture requires the exact capability and never retries enrollment after a restored store is refused", () => {
@@ -202,11 +205,23 @@ function nativeGuardFixture() {
     int main(int argc, const char *argv[]) {
         @autoreleasepool {
             if (argc != 6) return 1;
+            umask(077);
             NSString *operation = @(argv[1]), *root = @(argv[2]), *candidate = @(argv[3]);
             NSString *home = @(argv[4]), *scope = @(argv[5]);
             __block BOOL passed = NO;
             if ([operation isEqual:@"pin"]) {
                 passed = managedExecutable(root, candidate, home) != nil;
+            } else if ([operation isEqual:@"publish"]) {
+                long long time = nowMs() - 1000 + candidate.longLongValue;
+                withWriterLock(home, ^{
+                    passed = publishEnrollmentResult(root, @"${sessionId}", scope, home, @"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                        time, @"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+                });
+            } else if ([operation isEqual:@"older-result"]) {
+                withWriterLock(home, ^{
+                    passed = publishEnrollmentResult(root, @"${sessionId}", scope, home, @"ffffffffffffffffffffffffffffffff",
+                        1, @"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+                });
             } else if ([operation isEqual:@"marker"]) {
                 passed = approvedEnrollment(root, scope, home);
             } else if ([operation isEqual:@"lock"]) {
@@ -250,20 +265,31 @@ function nativeGuardFixture() {
   mach.writeUInt32LE(2, 12);
   const executableSha256 = createHash("sha256").update(mach).digest("hex");
   writeFileSync(executable, mach, { mode: 0o700 });
-  writeFileSync(path.join(stage, "release.json"), JSON.stringify({ version, arch, commit: buildId, executableSha256 }), { mode: 0o600 });
+  const metadata = { version, arch, commit: buildId, executableSha256, archiveId: 1, checksumId: 2,
+    archiveDigest: null, checksumDigest: "a".repeat(64) };
+  const metadataFile = path.join(stage, "release.json");
+  writeFileSync(metadataFile, JSON.stringify(metadata), { mode: 0o600 });
   const active = { format: 1, botobHome, executable, version, buildId, arch, executableSha256 };
-  const run = (operation: string, parent = root, file = executable, scope = scratch) =>
-    Bun.spawnSync([runner, operation, parent, file, botobHome, scope]).exitCode;
-  return { scratch, root, arch, executable, botobHome, pin, lock, active, run };
+  const run = (operation: string, parent = root, file = executable, scope = scratch, home = botobHome) =>
+    Bun.spawnSync([runner, operation, parent, file, home, scope]).exitCode;
+  return { scratch, root, arch, executable, botobHome, pin, lock, active, run, metadata, metadataFile };
 }
 
 test.skipIf(process.platform !== "darwin")("native verification follows the active build and refuses unsafe pin, lock and runtime states", () => {
-  const { scratch, root, arch, executable, pin, lock, active, run } = nativeGuardFixture();
+  const { scratch, root, arch, executable, pin, lock, active, run, metadata, metadataFile } = nativeGuardFixture();
   const setPin = (contents: unknown = active) => writeFileSync(pin, JSON.stringify(contents), { mode: 0o600 });
   expect(run("pin")).toBe(2);
   setPin();
   writeFileSync(path.join(root, "selection-" + arch + ".json"), JSON.stringify({ version: "0.1.0-dev.24" }));
   expect(run("pin")).toBe(0);
+  for (const changed of [
+    { archiveId: undefined }, { checksumId: false }, { archiveId: 0.5 }, { checksumId: 2 ** 53 },
+    { checksumDigest: undefined }, { archiveDigest: "not-a-digest" },
+  ]) {
+    writeFileSync(metadataFile, JSON.stringify({ ...metadata, ...changed }));
+    expect(run("pin")).toBe(2);
+  }
+  writeFileSync(metadataFile, JSON.stringify(metadata));
   for (const changed of [
     { format: true }, { botobHome: scratch }, { buildId: "b".repeat(40) }, { executable: scratch },
     { version: "0.1.0-dev.24" }, { executableSha256: "b".repeat(64) },
@@ -363,4 +389,17 @@ test.skipIf(process.platform !== "darwin")("native rollout proof binds only the 
   const another = path.join(sessions, `rollout-fixture-${unrelatedId}.jsonl`);
   write(another);
   expect(run("rollout", root, another)).toBe(2);
+});
+
+test.skipIf(process.platform !== "darwin")("native publishes scoped results without letting an older attempt replace them", () => {
+  const { run } = nativeGuardFixture();
+  const { address, file } = resultFixture();
+  const results = path.dirname(file);
+  const secondHome = path.join(path.dirname(address.scope), "other-store");
+  expect(run("publish", results, "0", address.scope, address.botobHome)).toBe(0);
+  expect(run("publish", results, "0", address.scope, secondHome)).toBe(0);
+  expect(run("older-result", results, "0", address.scope, address.botobHome)).toBe(2);
+  expect(takeBotobEnrollmentResult(address)).toMatchObject({ botobHome: address.botobHome, nonce: "e".repeat(32), bindingRef: "a".repeat(32) });
+  expect(takeBotobEnrollmentResult(address)).toBeNull();
+  expect(takeBotobEnrollmentResult({ ...address, botobHome: secondHome })).toMatchObject({ botobHome: secondHome });
 });

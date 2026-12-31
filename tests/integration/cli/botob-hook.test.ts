@@ -162,12 +162,12 @@ describe("managed Codex enrollment", () => {
       },
       handoff: input => {
         calls.handoffs.push(input);
-        return fixtureHandoff ? fixtureHandoff(input) : { helper, args: [helper] };
+        return fixtureHandoff ? fixtureHandoff(input) : { helper, args: [helper, "e".repeat(32)] };
       },
     });
-    const resultFile = path.join(results, `${chatId}-${createHash("sha256").update(dir).digest("hex")}.json`);
+    const resultFile = path.join(results, `${chatId}-${createHash("sha256").update(dir + "\0" + (env.BTB_HOME ?? path.join(home, ".btb"))).digest("hex")}.json`);
     const writeResult = (patch = {}) => writeFileSync(resultFile, JSON.stringify({
-      version: 1, scope: dir, sessionId: chatId, name: `codex-${chatId}`, bindingRef: reference, occurredMs, ...patch,
+      version: 2, scope: dir, botobHome: env.BTB_HOME ?? path.join(home, ".btb"), nonce: "e".repeat(32), sessionId: chatId, name: `codex-${chatId}`, bindingRef: reference, occurredMs, ...patch,
     }), { mode: 0o600 });
     const recordId = () => withRecordAt(dir, store => store.sessionOf("codex", chatId)!.id);
     const binding = () => withRecordAt(dir, store => store.botobDelivery.getBinding(store.sessionOf("codex", chatId)!.id));
@@ -265,7 +265,7 @@ describe("managed Codex enrollment", () => {
   test.each(["SessionStart", "UserPromptSubmit"])("the normal %s selects the explicit client and records a prior fresh result once", event => {
     const f = fixture({ event, env: { OPENAI_API_KEY: "excluded-test-value" } });
     f.writeResult();
-    expect(f.outcome()).toEqual({ helper: f.helper, args: [f.helper], env: {
+    expect(f.outcome()).toEqual({ helper: f.helper, args: [f.helper, "e".repeat(32)], env: {
       HOME: f.home, BTB_HOME: path.join(f.home, ".btb"), CODEX_HOME: path.join(f.home, ".codex"), CODEX_THREAD_ID: sessionId,
     } });
     expect(f.calls).toEqual({ probes: 1, completions: 1, handoffs: [{
@@ -273,7 +273,7 @@ describe("managed Codex enrollment", () => {
     }] });
     expect(f.binding()).toMatchObject({ hostSessionId: sessionId, scope: project, name: `codex-${sessionId}`, bindingRef: reference });
     expect(existsSync(f.resultFile)).toBe(false);
-    expect(withRecordAt(project, store => consumeBotobEnrollmentResult(store, { managedDir: f.managedDir, projectDir: project, hostSessionId: sessionId }))).toBe(false);
+    expect(withRecordAt(project, store => consumeBotobEnrollmentResult(store, { managedDir: f.managedDir, projectDir: project, hostSessionId: sessionId, botobHome: path.join(f.home, ".btb") }))).toBe(false);
   });
 
   function handoffFixture(options?: Parameters<typeof fixture>[0]) {

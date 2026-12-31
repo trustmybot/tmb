@@ -1,36 +1,40 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { botobServiceIdentity } from "./botob-runtime.ts";
+import { botobServiceIdentity, withBotobWriterLock } from "./botob-runtime.ts";
 
 type Artifact = { data: string; sha256: string };
 declare const TMB_BOTOB_ENROLLMENT_HELPER: Artifact | undefined;
 
-type EnrollmentAddress = { managedDir: string; sessionId: string; scope: string };
+type EnrollmentAddress = { managedDir: string; sessionId: string; scope: string; botobHome: string };
+export type BotobEnrollmentAttempt = { nonce: string; occurredMs: number };
 type EnrollmentHandoff = EnrollmentAddress & {
-  botobHome: string;
   rollout: string;
   executable: string;
   event: "SessionStart" | "UserPromptSubmit";
   occurredMs: number;
 };
-type EnrollmentResult = {
-  version: 1;
+type EnrollmentResult = BotobEnrollmentAttempt & {
+  version: 2;
+  botobHome: string;
   scope: string;
   sessionId: string;
   name: string;
   bindingRef: string;
-  occurredMs: number;
 };
 
 const EXECUTABLE = "tmb-codex-enrollment";
 const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HASH = /^[0-9a-f]{64}$/;
-const ENROLLMENT_BINDING_REFERENCE = /^[0-9a-f]{32}$/;
+const RESULT_MAX_AGE_MS = 5 * 60_000;
+const MAX_RESULT_BYTES = 16 * 1024;
+const HEX_REFERENCE = /^[0-9a-f]{32}$/;
 const MAX_ARTIFACT_BYTES = 512 * 1024;
 const MAX_HANDOFF_BYTES = 16 * 1024;
 
 export const isBotobEnrollmentSession = (id: string): boolean => SESSION.test(id);
+export const isBotobEnrollmentNonce = (value: unknown): value is string =>
+  typeof value === "string" && value.length === 32 && HEX_REFERENCE.test(value);
 
 export function isFreshBotobEnrollment(occurredMs: number): boolean {
   const age = Date.now() - occurredMs;
@@ -152,46 +156,72 @@ export function botobEnrollmentHandoff(
   }
 }
 
-function enrollmentResultFile({ managedDir, sessionId, scope }: EnrollmentAddress): string {
+function enrollmentResultFile({ managedDir, sessionId, scope, botobHome }: EnrollmentAddress): string {
   const dir = enrollmentResultsDirectory(managedDir);
-  if (!samePath(scope)) throw new Error("The enrollment directory does not match its scope.");
-  return path.join(dir, `${sessionId}-${sha256(scope)}.json`);
+  if (!samePath(scope) || !path.isAbsolute(botobHome) || path.resolve(botobHome) !== botobHome || botobHome.includes("\0")) {
+    throw new Error("The enrollment directory does not match its scope.");
+  }
+  return path.join(dir, `${sessionId}-${sha256(scope + "\0" + botobHome)}.json`);
 }
 
-export function hasBotobEnrollmentResult(address: EnrollmentAddress): boolean {
+export function hasBotobEnrollmentResult(address: EnrollmentAddress, attempt: BotobEnrollmentAttempt): boolean {
   if (!isBotobEnrollmentSession(address.sessionId)) return false;
   try {
-    return lstatSync(enrollmentResultFile(address), { throwIfNoEntry: false })?.isFile() === true;
+    const file = enrollmentResultFile(address);
+    if (lstatSync(file, { throwIfNoEntry: false })?.isFile() !== true) return false;
+    const result = readEnrollmentResult(file, address);
+    return result?.nonce === attempt.nonce && result.occurredMs === attempt.occurredMs;
   } catch {
     return false;
   }
 }
 
-/** Atomically consumes one verified helper result for the requested session and canonical launch directory. */
-export function takeBotobEnrollmentResult({ managedDir, sessionId, scope }: EnrollmentAddress): EnrollmentResult | null {
-  if (!isBotobEnrollmentSession(sessionId)) return null;
-  let taken: string | undefined;
+function readEnrollmentResult(file: string, { sessionId, scope, botobHome }: EnrollmentAddress): EnrollmentResult | null {
+  let fd: number;
   try {
-    const file = enrollmentResultFile({ managedDir, sessionId, scope });
-    const temporary = path.join(path.dirname(file), `.taken-${randomUUID()}`);
-    renameSync(file, temporary);
-    taken = temporary;
-    const fd = openSync(taken, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    try {
-      const info = fstatSync(fd);
-      if (!info.isFile() || info.uid !== process.getuid?.() || (info.mode & 0o077) || info.size > 4096) return null;
-      const value = JSON.parse(readFileSync(fd, "utf8")) as EnrollmentResult;
-      const age = Date.now() - value.occurredMs;
-      if (value.version !== 1 || value.sessionId !== sessionId || value.scope !== scope || value.name !== `codex-${sessionId}` ||
-          typeof value.bindingRef !== "string" || !ENROLLMENT_BINDING_REFERENCE.test(value.bindingRef) ||
-          !Number.isSafeInteger(value.occurredMs) || age < 0 || age > 5 * 60_000) return null;
-      return { version: 1, scope, sessionId, name: value.name, bindingRef: value.bindingRef, occurredMs: value.occurredMs };
-    } finally {
-      closeSync(fd);
+    fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch {
+    return null;
+  }
+  try {
+    const info = fstatSync(fd);
+    if (!info.isFile() || info.uid !== process.geteuid?.() || (info.mode & 0o7777) !== 0o600 ||
+        info.nlink !== 1 || info.size > MAX_RESULT_BYTES) return null;
+    const bytes = Buffer.alloc(MAX_RESULT_BYTES + 1);
+    let length = 0;
+    while (length < bytes.length) {
+      const count = readSync(fd, bytes, length, bytes.length - length, null);
+      if (count === 0) break;
+      length += count;
     }
+    if (length !== info.size) return null;
+    const value = JSON.parse(bytes.toString("utf8", 0, length)) as EnrollmentResult;
+    const age = Date.now() - value?.occurredMs;
+    if (value?.version !== 2 || value.sessionId !== sessionId || value.scope !== scope || value.botobHome !== botobHome ||
+        value.name !== `codex-${sessionId}` || !isBotobEnrollmentNonce(value.bindingRef) ||
+        !isBotobEnrollmentNonce(value.nonce) || !Number.isSafeInteger(value.occurredMs) ||
+        age < 0 || age > RESULT_MAX_AGE_MS) return null;
+    return value;
   } catch {
     return null;
   } finally {
-    if (taken) removeFile(taken);
+    closeSync(fd);
+  }
+}
+
+export function takeBotobEnrollmentResult(address: EnrollmentAddress, attempt?: BotobEnrollmentAttempt): EnrollmentResult | null {
+  if (!isBotobEnrollmentSession(address.sessionId)) return null;
+  try {
+    const file = enrollmentResultFile(address);
+    if (!lstatSync(file, { throwIfNoEntry: false })) return null;
+    return withBotobWriterLock(address.botobHome, () => {
+      const result = readEnrollmentResult(file, address);
+      if (result !== null && attempt !== undefined &&
+          (result.nonce !== attempt.nonce || result.occurredMs !== attempt.occurredMs)) return null;
+      unlinkSync(file);
+      return result;
+    }) ?? null;
+  } catch {
+    return null;
   }
 }

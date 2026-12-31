@@ -295,7 +295,9 @@ BoToB is a local messenger with a client named `btb`. With project integration o
 
 The [owner-confirmed build](../flows/1_INSTALL.md#authorize-botob-for-a-project) is shared by writers for one BoToB home. TMB verifies the executable and requires `integration_no_migrate_v1`, introduced in dev.23. Grants, enrollment and notification use a final `--no-migrate` and never retry without it. This protects downstream opens, including pending delivery startup. TMB serializes these writes with build changes. A busy writer lock or a different active server blocks the operation.
 
-The [Codex lifecycle path](ADAPTERS.md#an-optional-name-in-botob) checks an open, user-started main planner in its exact launch directory. A short-lived TMB process records the private, single-use result after the helper runs. A later eligible hook or a route check can also consume the result within five minutes. A saved binding describes the last verification. BoToB checks the current recipient when it accepts a submission.
+The [Codex lifecycle path](ADAPTERS.md#an-optional-name-in-botob) checks an open, user-started main planner in its exact launch directory. Its `conversation_id` is the concrete thread UUID in the original rollout header. A fork can report its parent’s session tree ID. If that ID differs from the fork’s own rollout UUID, enrollment stops without touching the parent’s binding. The BoToB dev.23 wire field remains `session_id`.
+
+The private, single-use result belongs to one BoToB home, project, conversation and hook attempt. The completion process waits for its own attempt. A later eligible hook or a route check can consume the latest matching result within five minutes. Moving to another BoToB home requires fresh enrollment evidence before relying on delivery. A stale stored binding can be refused by BoToB when it compares the expected binding reference. TMB does not send a second wake for that route.
 
 Workers, reviewers, subagents, automated launches and unknown roles cannot qualify. Claude Code lacks a verified automatic route. An existing alias does not qualify a session.
 
@@ -303,7 +305,7 @@ Workers, reviewers, subagents, automated launches and unknown roles cannot quali
 
 With both [project switches](CONFIG.md#botob-1) on and setup complete, a verified main planner’s directed request or a human Dashboard Broadcast can use BoToB for a Normal wake. A passive planner notice stays passive. A request without a named recipient retains TMB's existing wake policy. Handovers remain separate actions.
 
-TMB rechecks the qualified build before sending. For example, if a cutover changes the executable between route selection and dispatch, the affected recipients get `not_sent`. A previously recorded route can still use the read-only receipt lookup, which needs no migration flag.
+TMB rechecks the build it qualified for dispatch under the writer lock before submission. If that build changed, the affected recipients get `not_sent`. A previously recorded route can still use the read-only receipt lookup, which needs no migration flag.
 
 1. Before committing a route, TMB checks project scope, open sessions, bindings and service availability. Recipients without a service route retain their ordinary TMB wake behavior.
 2. TMB records each selected recipient and expected binding with the message. It claims each dispatch once and sends an opaque event key and conditional targets. Request text and instructions stay in TMB.

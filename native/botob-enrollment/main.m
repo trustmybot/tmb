@@ -174,6 +174,16 @@ static BOOL releaseVersion(NSString *version) {
     return YES;
 }
 
+static BOOL positiveInteger(id value) {
+    if (![value isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID()) return NO;
+    double number = [value doubleValue];
+    return number > 0 && number <= 9007199254740991 && [value longLongValue] == number;
+}
+
+static BOOL assetDigest(id value) {
+    return value == NSNull.null || matches(value, @"[0-9a-f]{64}");
+}
+
 static NSDictionary *managedExecutable(NSString *root, NSString *candidate, NSString *home) {
     if (!safeDataHome(home) || !privateDirectory(root) || ![canonical(root) isEqual:root]) return nil;
     NSString *pinFile = [home stringByAppendingString:@".tmb-active.json"];
@@ -189,7 +199,9 @@ static NSDictionary *managedExecutable(NSString *root, NSString *candidate, NSSt
     if (![candidate isEqual:executable] || ![canonical(candidate) isEqual:executable]) return nil;
     NSDictionary *metadata = jsonObject(readFile([stage stringByAppendingPathComponent:@"release.json"], 65536, NO, YES));
     if (![metadata[@"version"] isEqual:version] || ![metadata[@"arch"] isEqual:architecture] ||
-        ![metadata[@"commit"] isEqual:pin[@"buildId"]] || ![metadata[@"executableSha256"] isEqual:digest]) return nil;
+        ![metadata[@"commit"] isEqual:pin[@"buildId"]] || ![metadata[@"executableSha256"] isEqual:digest] ||
+        !positiveInteger(metadata[@"archiveId"]) || !positiveInteger(metadata[@"checksumId"]) ||
+        !assetDigest(metadata[@"archiveDigest"]) || !assetDigest(metadata[@"checksumDigest"])) return nil;
     NSData *bytes = readFile(executable, 32 * 1024 * 1024, NO, YES);
     struct mach_header_64 header;
     if (bytes.length < sizeof(header) || access(executable.fileSystemRepresentation, X_OK) != 0) return nil;
@@ -298,12 +310,6 @@ static NSDictionary *enrollWithoutMigration(NSString *executable, NSString *scop
     return invokeClient(executable, scope, environment, @[@"enroll", @"--json", @"--host", @"codex", @"--binding-ref", @"--no-migrate"], input);
 }
 
-static BOOL positiveInteger(id value) {
-    if (![value isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID()) return NO;
-    double number = [value doubleValue];
-    return number > 0 && number <= 9007199254740991 && [value longLongValue] == number;
-}
-
 static BOOL runtimeReady(NSDictionary *runtime, NSDictionary *pin) {
     if (![runtime[@"version"] isEqual:@1] || ![runtime[@"result"] isEqual:@"runtime"]) return NO;
     NSDictionary *client = runtime[@"client"], *store = runtime[@"store"], *server = runtime[@"server"];
@@ -319,6 +325,32 @@ static BOOL runtimeReady(NSDictionary *runtime, NSDictionary *pin) {
     return [server[@"state"] isEqual:@"active"] && positiveInteger(server[@"pid"]) && [server[@"version"] isEqual:client[@"version"]] &&
         [server[@"build_id"] isEqual:client[@"build_id"]] && [server[@"schema"] isEqual:store[@"schema"]] &&
         [compatibility[@"server_store"] isEqual:@"compatible"];
+}
+
+static NSString *enrollmentResultPath(NSString *results, NSString *session, NSString *scope, NSString *botobHome) {
+    NSMutableData *address = [[scope dataUsingEncoding:NSUTF8StringEncoding] mutableCopy];
+    const char separator = 0;
+    [address appendBytes:&separator length:1];
+    [address appendData:[botobHome dataUsingEncoding:NSUTF8StringEncoding]];
+    return [results stringByAppendingPathComponent:[NSString stringWithFormat:@"%@-%@.json", session, sha256(address)]];
+}
+
+static BOOL publishEnrollmentResult(NSString *results, NSString *session, NSString *scope, NSString *botobHome,
+                                    NSString *nonce, long long occurred, NSString *bindingRef) {
+    if (!privateDirectory(results) || ![canonical(results) isEqual:results]) return NO;
+    NSString *file = enrollmentResultPath(results, session, scope, botobHome);
+    NSDictionary *previous = jsonObject(readOwnedFile(file, 16384, NO, YES, 0600));
+    id previousTime = previous[@"occurredMs"];
+    NSString *name = [@"codex-" stringByAppendingString:session];
+    if ([previous[@"version"] isEqual:@2] && [previous[@"sessionId"] isEqual:session] &&
+        [previous[@"scope"] isEqual:scope] && [previous[@"botobHome"] isEqual:botobHome] &&
+        [previous[@"name"] isEqual:name] && matches(previous[@"bindingRef"], @"[0-9a-f]{32}") &&
+        matches(previous[@"nonce"], @"[0-9a-f]{32}") && positiveInteger(previousTime) &&
+        [previousTime longLongValue] >= occurred && [previousTime longLongValue] <= nowMs()) return NO;
+    NSData *result = [NSJSONSerialization dataWithJSONObject:@{@"version": @2, @"scope": scope, @"sessionId": session,
+        @"botobHome": botobHome, @"nonce": nonce, @"name": name,
+        @"bindingRef": bindingRef, @"occurredMs": @(occurred)} options:0 error:NULL];
+    return result.length > 0 && result.length <= 16384 && [result writeToFile:file options:NSDataWritingAtomic error:NULL];
 }
 
 static void run(NSArray<NSString *> *args) {
@@ -364,12 +396,7 @@ static void run(NSArray<NSString *> *args) {
         if (![reply[@"version"] isEqual:@2] || ![reply[@"result"] isEqual:@"enrollment"] || ![reply[@"host_app"] isEqual:@"codex"] ||
             ![reply[@"session_id"] isEqual:session] || ![reply[@"name"] isEqual:name] || reply[@"bound"] != (__bridge id)kCFBooleanTrue ||
             !matches(reply[@"binding_ref"], @"[0-9a-f]{32}")) return;
-        NSData *result = [NSJSONSerialization dataWithJSONObject:@{@"version": @1, @"scope": scope, @"sessionId": session,
-            @"name": name, @"bindingRef": reply[@"binding_ref"], @"occurredMs": @(occurred)} options:0 error:NULL];
-        NSString *file = [results stringByAppendingPathComponent:
-            [NSString stringWithFormat:@"%@-%@.json", session, sha256([scope dataUsingEncoding:NSUTF8StringEncoding])]];
-        if (!privateDirectory(results) || ![canonical(results) isEqual:results]) return;
-        [result writeToFile:file options:NSDataWritingAtomic error:NULL];
+        publishEnrollmentResult(results, session, scope, botobHome, nonce, occurred, reply[@"binding_ref"]);
     });
 }
 

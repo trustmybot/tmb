@@ -18,14 +18,16 @@ let stateDir: string;
 let sessionId: string;
 let occurredMs: number;
 let resultFile: string;
+let botobHome: string;
+const nonce = "e".repeat(32);
 
 beforeEach(() => {
   project = openRecord({ host_roles: { codex: "planner" }, botob: { enabled: true } });
   stateDir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-botob-completion-")));
   const managedDir = path.join(stateDir, "botob-releases");
   for (const dir of ["", "enrollment", "enrollment/results"]) mkdirSync(path.join(managedDir, dir), { mode: 0o700 });
-  const digest = createHash("sha256").update(project.dir).digest("hex");
-  resultFile = path.join(managedDir, "enrollment", "results", `${hostSessionId}-${digest}.json`);
+  botobHome = path.join(stateDir, ".btb");
+  resultFile = resultAt(botobHome);
   sessionId = project.store.openSession({ host: "codex", hostSessionId, role: "planner" });
   occurredMs = Date.now();
 });
@@ -35,11 +37,17 @@ afterEach(() => {
   rmSync(stateDir, { recursive: true, force: true });
 });
 
-const request = () => ({ stateDir, projectDir: project.dir, hostSessionId, occurredMs });
+const request = () => ({ stateDir, projectDir: project.dir, hostSessionId, occurredMs, botobHome, nonce });
+const resultAt = (home: string) => path.join(stateDir, "botob-releases", "enrollment", "results",
+  `${hostSessionId}-${createHash("sha256").update(project.dir + "\0" + home).digest("hex")}.json`);
 const binding = () => project.store.botobDelivery.getBinding(sessionId);
+function fastClock() {
+  let now = occurredMs;
+  return { now: () => now, sleep: async (ms: number) => { now += ms; } };
+}
 
-function writeResult(overrides = {}) {
-  writeFileSync(resultFile, JSON.stringify({ version: 1, scope: project.dir, sessionId: hostSessionId, name, bindingRef: reference, occurredMs, ...overrides }), { mode: 0o600 });
+function writeResult(overrides = {}, home = botobHome) {
+  writeFileSync(resultAt(home), JSON.stringify({ version: 2, scope: project.dir, sessionId: hostSessionId, name, bindingRef: reference, occurredMs, nonce, botobHome: home, ...overrides }), { mode: 0o600 });
 }
 
 test("launches the installed executable in the exact project with a minimal environment", () => {
@@ -50,8 +58,8 @@ test("launches the installed executable in the exact project with a minimal envi
   startBotobCompletion("tmb-dev", completion, start);
   startBotobCompletion(null, completion, start);
   expect(calls).toEqual([[
-    "/Applications/tmb-dev", ["complete-botob-enrollment", hostSessionId, String(occurredMs)],
-    { HOME: stateDir, TMB_STATE_DIR: stateDir, TMB_NO_UPDATE: "1" }, project.dir,
+    "/Applications/tmb-dev", ["complete-botob-enrollment", hostSessionId, String(occurredMs), nonce],
+    { HOME: stateDir, BTB_HOME: botobHome, TMB_STATE_DIR: stateDir, TMB_NO_UPDATE: "1" }, project.dir,
   ]]);
 });
 
@@ -70,6 +78,66 @@ test("waits for the exact result and consumes it once across concurrent completi
   sleeping.forEach(resume => resume());
   expect((await Promise.all([first, competing])).filter(Boolean)).toHaveLength(1);
   expect(binding()).toMatchObject({ hostSessionId, name, bindingRef: reference });
+  expect(existsSync(resultFile)).toBe(false);
+});
+
+test("another BoToB home cannot claim this conversation's pending result", async () => {
+  const alternateHome = path.join(stateDir, "other-store");
+  writeResult();
+  let now = occurredMs;
+  expect(await completeBotobEnrollment({ ...request(), botobHome: alternateHome }, {
+    now: () => now,
+    sleep: async ms => { now += ms; },
+  })).toBe(false);
+  expect(existsSync(resultFile)).toBe(true);
+  expect(binding()).toBeNull();
+});
+
+test("overlapping homes and attempts consume only their own pending result", async () => {
+  const alternateHome = path.join(stateDir, "store-é");
+  const newerNonce = "f".repeat(32);
+  writeResult({ nonce: newerNonce });
+  writeResult({}, alternateHome);
+  expect(await completeBotobEnrollment(request(), fastClock())).toBe(false);
+  expect(existsSync(resultFile)).toBe(true);
+  expect(await completeBotobEnrollment({ ...request(), botobHome: alternateHome })).toBe(true);
+  expect(existsSync(resultAt(alternateHome))).toBe(false);
+  expect(existsSync(resultFile)).toBe(true);
+  await completeBotobEnrollment({ ...request(), nonce: newerNonce }, fastClock());
+  expect(existsSync(resultFile)).toBe(false);
+});
+
+test("waits for the requested attempt while the previous result is pending", async () => {
+  const priorNonce = "d".repeat(32);
+  writeResult({ nonce: priorNonce, occurredMs: occurredMs - 1 });
+  const clock = fastClock();
+  expect(await completeBotobEnrollment(request(), {
+    ...clock,
+    sleep: async ms => {
+      expect(binding()).toBeNull();
+      expect(existsSync(resultFile)).toBe(true);
+      writeResult();
+      await clock.sleep(ms);
+    },
+  })).toBe(true);
+  expect(binding()?.bindingRef).toBe(reference);
+  expect(existsSync(resultFile)).toBe(false);
+});
+
+test("retries an exact result while its native writer still holds the lock", async () => {
+  const lock = botobHome + ".tmb-writer.lock";
+  mkdirSync(lock, { mode: 0o700 });
+  writeResult();
+  const clock = fastClock();
+  expect(await completeBotobEnrollment(request(), {
+    ...clock,
+    sleep: async ms => {
+      expect(existsSync(resultFile)).toBe(true);
+      expect(binding()).toBeNull();
+      rmSync(lock, { recursive: true });
+      await clock.sleep(ms);
+    },
+  })).toBe(true);
   expect(existsSync(resultFile)).toBe(false);
 });
 
@@ -98,10 +166,12 @@ test("rechecks project opt-in after a result appears", async () => {
 
 test.each([
   ["mismatched scope", () => ({ scope: stateDir })],
+  ["mismatched home", () => ({ botobHome: stateDir })],
+  ["unscoped format", () => ({ version: 1 })],
   ["expired", () => ({ occurredMs: occurredMs - 6 * 60_000 })],
 ])("ignores %s evidence", async (_name, overrides) => {
   writeResult(overrides());
-  expect(await completeBotobEnrollment(request())).toBe(false);
+  expect(await completeBotobEnrollment(request(), fastClock())).toBe(false);
   expect(binding()).toBeNull();
 });
 
@@ -120,7 +190,7 @@ test("an older result cannot replace a newer binding", async () => {
     verifiedAt: new Date(occurredMs + 1).toISOString(),
   });
   writeResult();
-  expect(await completeBotobEnrollment(request())).toBe(false);
+  expect(await completeBotobEnrollment(request(), fastClock())).toBe(false);
   expect(binding()?.bindingRef).toBe("b".repeat(32));
 });
 
@@ -130,14 +200,14 @@ test("the hidden command persists a valid result and ignores an unknown role mar
     cwd: () => project.dir,
     updaterOptions: () => ({ program: { channel: "dev" }, stateDir }),
   };
-  const args = [hostSessionId, String(occurredMs)];
+  const args = [hostSessionId, String(occurredMs), nonce];
   writeResult();
   const worker = { ...runtime, env: { TMB_START_UNKNOWN_ROLE: "" } } as unknown as Runtime;
   expect(await new BotobCompletionCommand(worker).run(args)).toBe(0);
   expect(existsSync(resultFile)).toBe(true);
   expect(binding()).toBeNull();
 
-  const completion = { ...runtime, env: {} } as unknown as Runtime;
+  const completion = { ...runtime, env: { BTB_HOME: botobHome } } as unknown as Runtime;
   expect(await new BotobCompletionCommand(completion).run(args)).toBe(0);
   expect(binding()).toMatchObject({ hostSessionId, bindingRef: reference });
 });
