@@ -1,7 +1,8 @@
 import { PlayIcon, PulseIcon } from '@primer/octicons-react';
-import type { ActivityRun, WorkDelivery } from '../../api/index.ts';
+import type { ActivityRun, LiveRun, WorkDelivery } from '../../api/index.ts';
 import { AuthorChip, AuthorName, Badge, billedWords, effortWords, ENTITY_LINK, hrefFor, inRepo, joinedFacts, Loading, pageHref, ReviewedDelivery, runAuthor, RUN_STATUS, runModelText, useChosenRepo } from '../../shared/index.ts';
-import { Blankslate, Box, BoxHeader, BoxRow, Elapsed, RelativeTime } from '../../ui/index.ts';
+import { Blankslate, Box, BoxHeader, BoxRow, Elapsed, RelativeTime, useMinute } from '../../ui/index.ts';
+import { runState } from '../live/index.ts';
 
 const text = (value: unknown) => (value === null || value === undefined || value === '' ? null : String(value));
 
@@ -30,11 +31,13 @@ function WorkLink({ run }: { run: ActivityRun }) {
   return <span className="block truncate text-fg-muted">no task</span>;
 }
 
-function ActivityRow({ run }: { run: ActivityRun }) {
+function ActivityRow({ run, liveRun, now }: { run: ActivityRun; liveRun: LiveRun | undefined; now: number }) {
+  const live = run.running && liveRun ? runState(liveRun, now) : null;
+  const stalled = live?.status === 'no_event' ? live : null;
   const author = runAuthor(run);
   const ranOn = joinedFacts([runModelText(run), effortWords(run['effort']), billedWords(run)]);
   return (
-    <BoxRow data-run={String(run['id'])} data-running={run.running} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+    <BoxRow data-run={String(run['id'])} data-running={run.running && stalled === null} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
       <AuthorChip author={author} size="medium" />
       <span className="min-w-0 self-center">
         <span className="flex min-w-0 items-center gap-1.5 font-semibold text-fg">
@@ -49,7 +52,7 @@ function ActivityRow({ run }: { run: ActivityRun }) {
         {ranOn && <span className="block break-words text-xs text-fg-muted">{ranOn}</span>}
       </span>
       <span className={RUN_STATUS}>
-        <Badge value={run.running ? 'running' : (run['outcome'] ?? 'ended')} />
+        {stalled ? <Badge value={stalled.status}>{stalled.words}</Badge> : <Badge value={run.running ? 'running' : (run['outcome'] ?? 'ended')} />}
         {run.running ? (
           <span className="text-sm text-fg">
             <Elapsed since={run['started_at']} />
@@ -64,9 +67,10 @@ function ActivityRow({ run }: { run: ActivityRun }) {
   );
 }
 
-/** Agent runs still running, newest first, then the most recently ended, as the record's read limits them. */
-export function LiveActivity({ q }: { q: { data?: ActivityRun[]; error: Error | null } }) {
+/** Agent runs still running, newest first, then the most recently ended, as the record's read limits them; `runs` are the Live page's open runs, which tell a stalled run by its rule. */
+export function LiveActivity({ q, runs }: { q: { data?: ActivityRun[]; error: Error | null }; runs: readonly LiveRun[] }) {
   const repo = useChosenRepo();
+  const now = useMinute();
   return (
     <Box className="min-w-0" data-tour="live-activity" role="region" aria-labelledby="live-activity-heading">
       <BoxHeader className="flex items-center justify-between gap-2">
@@ -89,7 +93,7 @@ export function LiveActivity({ q }: { q: { data?: ActivityRun[]; error: Error | 
       ) : (
         <div>
           {q.data.map((run) => (
-            <ActivityRow key={String(run['id'])} run={run} />
+            <ActivityRow key={String(run['id'])} run={run} liveRun={runs.find(({ id }) => id === run['id'])} now={now} />
           ))}
         </div>
       )}
