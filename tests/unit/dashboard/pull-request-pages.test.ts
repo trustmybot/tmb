@@ -401,7 +401,7 @@ describe("a pull request's page", () => {
     for (const markup of [page(ids.task), page(pullRequest(40, { feature_id: long, link_source: "tmb" }))]) {
       expect(markup).not.toMatch(/<(input|textarea|select|form)\b/);
       const buttons = [...markup.matchAll(/<button\b[^>]*>(.*?)<\/button>/gs)];
-      expect(buttons.every(([button, label]) => button.includes("data-sort-target") || button.includes('aria-label="About ') || textOf(label!) === "Show all 12")).toBe(true);
+      expect(buttons.every(([button, label]) => button.includes("data-sort-target") || (button.includes('aria-describedby="') && textOf(label!) === "Planner") || textOf(label!) === "Show all 12")).toBe(true);
     }
   });
 });
