@@ -1,5 +1,6 @@
 // The requests models answered, each held once under its host's id, and the usage and amounts they add up to. Like `prices` they are not
 // folded from events: writing one makes no event and a rebuild leaves them alone (upgrade-model-requests.ts says why).
+import { DAY_MS } from "../platform/index.ts";
 import { type Amount, amountOfAll, type PriceRow } from "./amounts.ts";
 import type { EventLog } from "./event-log.ts";
 import type { PriceRepository } from "./prices.ts";
@@ -25,7 +26,6 @@ type HeldRow = RequestRow & { group_id: number; run_id: string | null; session_i
 
 const OWNER_COLUMNS = { run: "run_id", session: "session_id" } as const;
 const TOKEN_COLUMNS = ["input", "output", "cache_read", "cache_write"] as const;
-const DAY_MS = 86_400_000;
 
 const SHARED_SQL = "g.host, g.model, g.provider, g.billing, g.tier, g.region, g.prompt_over, g.prompt_up_to";
 const TOKENS_SQL = `r.input_tokens AS input, r.output_tokens AS output, r.cache_read_tokens AS cache_read, r.cache_write_tokens AS cache_write,
