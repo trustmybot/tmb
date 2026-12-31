@@ -239,6 +239,19 @@ describe("a later reading of an owner with a total", () => {
     expect(after.modelRequests.usageOf(owner)).toEqual(usageOf([...counted, later]));
   });
 
+  test("proves it with the tokens its host counts beyond the requests it names, which stay part of the reading", () => {
+    const s = (store = openTestStore());
+    const owner = run(s, total);
+    const after = upgraded();
+    const reading = [{ ...counted[0]!, isTotal: true }, ...counted.slice(1)];
+    after.modelRequests.record(owner, CLAUDE, reading);
+    expect(ids(after, owner)).toEqual(["m2", "m3", "unnamed"]);
+    // They are no total carried over, so a request from before their last time is still added.
+    const early = request("m0", "09:00:00");
+    after.modelRequests.record(owner, CLAUDE, [early, ...reading]);
+    expect(after.modelRequests.usageOf(owner)).toEqual(usageOf([early, ...counted]));
+  });
+
   test("counts a request read twice once", () => {
     const s = (store = openTestStore());
     const owner = run(s, total);

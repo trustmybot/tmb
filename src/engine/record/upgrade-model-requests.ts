@@ -3,6 +3,7 @@
 // - `model_requests`: one row per request, under its source and its id there. The key is the table itself (WITHOUT ROWID), which takes
 //   less space than a rowid table with a unique index beside it. `request_id` has no text type of its own, as model-requests.ts keeps an
 //   id of a known form packed in bytes.
+//   `total` marks a row that is no single request: `split` and `unsplit` are written here alone, and `unnamed` is a reading's.
 // - `usage_groups`: what many requests share, each combination once: a NULL is a value like any other there, so the unique indexes read
 //   it as an empty text or -1. There is one index per kind of owner, which also finds an owner's groups when a rebuild empties `runs`
 //   and `sessions`.
@@ -56,7 +57,7 @@ CREATE TABLE model_requests (
   cache_write_tokens    INTEGER NOT NULL,
   cache_write_5m_tokens INTEGER,
   cache_write_1h_tokens INTEGER,
-  total                 TEXT CHECK (total IN ('split', 'unsplit')),
+  total                 TEXT CHECK (total IN ('split', 'unsplit', 'unnamed')),
   PRIMARY KEY (source_id, request_id)
 ) WITHOUT ROWID;
 CREATE INDEX idx_model_requests_group ON model_requests(group_id);

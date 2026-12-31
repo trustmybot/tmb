@@ -2604,7 +2604,7 @@ One row per day of the published file's exchange rates, copied with the prices. 
 | `first_at`, `last_at` | INTEGER | nullable | The time of its first and its last line, in milliseconds since 1970. NULL when the host's log gives none |
 | `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens` | INTEGER | NOT NULL | Its tokens; the input leaves out what was read from or written to the cache |
 | `cache_write_5m_tokens`, `cache_write_1h_tokens` | INTEGER | nullable | The part of `cache_write_tokens` written for five minutes and for an hour, NULL when the host does not say |
-| `total` | TEXT | nullable | NULL on a request. On a [total](#totals-carried-over), `split` for one part of a model's usage and `unsplit` for all of it. CHECK: one of the two |
+| `total` | TEXT | nullable | NULL on a request. On a [total carried over](#totals-carried-over), `split` for one part of a model's usage and `unsplit` for all of it. `unnamed` on the tokens a host counts [beyond the requests it names](ADAPTERS.md#each-model-request), which a reading gives beside its requests. CHECK: one of the three |
 
 **It is not in the change log.** No write to it makes an event, and a rebuild leaves it alone, as it does `prices`. A request does not change once it is answered, so its row needs no history, and an event for each would take over ten times the row.
 

@@ -21,10 +21,11 @@ const CLAUDE: RequestConditions = { host: "claude-code", provider: "anthropic", 
 const DAY = "2026-12-20";
 
 type Over = Partial<ModelRequest["request"]> & Partial<Omit<NewModelRequest, "request">>;
-function request(id: string, { model = "a", last = `${DAY}T10:00:05.000Z`, transcript, ...over }: Over = {}): NewModelRequest {
+function request(id: string, { model = "a", last = `${DAY}T10:00:05.000Z`, transcript, isTotal, ...over }: Over = {}): NewModelRequest {
   return {
     id, model, last,
     ...(transcript === undefined ? {} : { transcript }),
+    ...(isTotal === undefined ? {} : { isTotal }),
     request: { firstUsedAt: `${DAY}T10:00:00.000Z`, tier: "standard", region: null, promptOver: null, promptUpTo: 200_000, inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, ...over },
   };
 }
@@ -244,12 +245,12 @@ describe("the usage and the amount of an owner", () => {
   });
 });
 
-test("an owner's requests come in time order", () => {
+test("an owner's requests come in time order, the tokens beyond those the host names marked", () => {
   const s = (store = openTestStore());
   const owner = session(s, "s");
   const at = (hour: string) => ({ firstUsedAt: `${DAY}T${hour}:00:00.000Z`, last: `${DAY}T${hour}:30:00.000Z` });
-  s.modelRequests.record(owner, CLAUDE, [request("x", at("12")), request("z", at("09")), request("y", at("11"))]);
-  expect(s.modelRequests.requestsOf(owner).map(({ id }) => id)).toEqual(["z", "y", "x"]);
+  s.modelRequests.record(owner, CLAUDE, [request("x", at("12")), request("z", at("09")), request("y", { ...at("11"), isTotal: true })]);
+  expect(s.modelRequests.requestsOf(owner).map(({ id, total }) => [id, total])).toEqual([["z", null], ["y", "unnamed"], ["x", null]]);
 });
 
 test("the owners between two times are those with a request under way from the first up to, not at, the second", () => {

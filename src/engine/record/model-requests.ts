@@ -15,11 +15,17 @@ import { assertOneOf, type Billing, BILLINGS, ValueError } from "./values.ts";
 export type UsageOwner = { of: "run" | "session"; id: string };
 /** What the requests of one reading share, in the host's words; null is not known. */
 export type RequestConditions = { host: string; provider: string | null; billing: Billing | null };
-/** A request to record. `transcript` is set where the host's id is unique only within that transcript. */
-export type NewModelRequest = ModelRequest & { transcript?: string | null };
-/** What a row that is no request sums: `split`, the requests of one part, or `unsplit`, all of a model's, whose days and conditions nobody knows. */
-export type RequestTotal = "split" | "unsplit";
-/** A request as the record holds it, or, with `total` set, the sum of some that the upgrade to version 80 carried over. */
+/**
+ * A request to record. `transcript` is set where the host's id is unique only within that transcript. `isTotal` marks tokens of a reading
+ * that its host counts beyond the requests it names: they are part of the reading like a request, and no total carried over.
+ */
+export type NewModelRequest = ModelRequest & { transcript?: string | null; isTotal?: boolean };
+/**
+ * What a row that is no single request sums. The upgrade to version 80 carried over `split`, the requests of one part, and `unsplit`, all of
+ * a model's, whose days and conditions nobody knows; a reading gives `unnamed`, the tokens its host counts beyond the requests it names.
+ */
+export type RequestTotal = "split" | "unsplit" | "unnamed";
+/** A request as the record holds it, or, with `total` set, the sum of some. */
 export type HeldRequest = ModelRequest & RequestConditions & { transcript: string | null; total: RequestTotal | null };
 
 type TokenRow = { input: number; output: number; cache_read: number; cache_write: number; cache_write_5m: number | null; cache_write_1h: number | null };
@@ -39,7 +45,7 @@ const TOKENS_SQL = `r.input_tokens AS input, r.output_tokens AS output, r.cache_
 const HELD_SQL = `SELECT r.group_id, r.first_at, r.last_at, ${TOKENS_SQL}, g.run_id, g.session_id, ${SHARED_SQL}
   FROM model_requests r JOIN usage_groups g ON g.id = r.group_id WHERE r.source_id = ? AND r.request_id = ?`;
 const ADD_SQL = `INSERT INTO model_requests (group_id, first_at, last_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
-  cache_write_5m_tokens, cache_write_1h_tokens, source_id, request_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  cache_write_5m_tokens, cache_write_1h_tokens, source_id, request_id, total) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 const CHANGE_SQL = `UPDATE model_requests SET group_id = ?, first_at = ?, last_at = ?, input_tokens = ?, output_tokens = ?, cache_read_tokens = ?,
   cache_write_tokens = ?, cache_write_5m_tokens = ?, cache_write_1h_tokens = ? WHERE source_id = ? AND request_id = ?`;
 const REQUESTS_OF_SQL = {
@@ -56,7 +62,7 @@ const DROP_EMPTY_GROUP_SQL = "DELETE FROM usage_groups WHERE id = ?1 AND NOT EXI
 
 function totalsSql(column: string): string {
   return `SELECT r.source_id, r.request_id, r.group_id, r.last_at, g.model, ${TOKENS_SQL}
-    FROM usage_groups g JOIN model_requests r ON r.group_id = g.id WHERE g.${column} = ? AND r.total IS NOT NULL`;
+    FROM usage_groups g JOIN model_requests r ON r.group_id = g.id WHERE g.${column} = ? AND r.total IN ('split', 'unsplit')`;
 }
 
 function requestsSql(column: string): string {
@@ -203,7 +209,7 @@ export class ModelRequestRepository {
         const reading = rowOf(request, conditions);
         const before = held.get(source, id) as HeldRow | null;
         if (before === null) {
-          add.run(groupOf(owner, reading), ...valuesOf(reading), source, id);
+          add.run(groupOf(owner, reading), ...valuesOf(reading), source, id, request.isTotal === true ? "unnamed" : null);
           continue;
         }
         const keeper = before.run_id === null && owner.of === "run" ? owner : ownerOf(before);
