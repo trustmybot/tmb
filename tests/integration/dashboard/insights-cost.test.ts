@@ -131,7 +131,9 @@ describe("the section", () => {
     // The most expensive tasks alone follow the measure chosen, so in tokens that card covers no amount.
     expect([tokens, amount].map((step) => step!.found[COVERAGE]!.length)).toEqual([4, 5]);
     for (const words of amount!.found[COVERAGE]!) expect(words).toMatch(/\d+ of \d+ runs? priced/);
-    expect(amount!.found[CARDS]!.slice(0, 4)).toEqual(tokens!.found[CARDS]!.slice(0, 4));
+    const [fixedInAmount, fixedInTokens] = [amount, tokens].map((step) => step!.found[CARDS]!.filter((words) => !words.startsWith("Most expensive tasks")));
+    expect(fixedInAmount).toHaveLength(4);
+    expect(fixedInAmount).toEqual(fixedInTokens);
   });
 
   test("the grouping of the amount per task is a switch in its card, kept in the address", () => {

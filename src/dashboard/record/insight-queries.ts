@@ -1157,9 +1157,9 @@ export class InsightQueries {
 
   private workIssues(repo: string | undefined): LabelledIssue[] {
     const spelled = typeSpelling(this.reader);
-    return this.reader.allIn(repo, "SELECT i.id, i.title, i.type, i.labels FROM issues i", ISSUE_OR_ITS_TASK_IN_REPO, [], "ORDER BY i.id").map((issue) => {
+    return this.reader.allIn(repo, "SELECT i.id, i.type, i.labels FROM issues i", ISSUE_OR_ITS_TASK_IN_REPO, [], "ORDER BY i.id").map((issue) => {
       const labels = parseJson(issue.labels, []);
-      return { id: String(issue.id), title: String(issue.title), type: issue.type ? spelled(String(issue.type)) : null, labels: Array.isArray(labels) ? labels.map(String) : [] };
+      return { id: String(issue.id), type: issue.type ? spelled(String(issue.type)) : null, labels: Array.isArray(labels) ? labels.map(String) : [] };
     });
   }
 

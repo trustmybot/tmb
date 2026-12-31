@@ -22,7 +22,7 @@ const run = (of: Partial<CostRun> = {}): CostRun => {
   return { startedAt: "2026-12-10T00:00:00.000Z", model: "opus", taskId: "t1", tokens: 1_000_000, amount: NONE, ...of };
 };
 const byTask = (runs: readonly CostRun[]) => Map.groupBy(runs, (of) => of.taskId!);
-const issue = (id: string, type: string | null, labels: string[]) => [id, { id, title: id, type, labels }] as const;
+const issue = (id: string, type: string | null, labels: string[]) => [id, { id, type, labels }] as const;
 
 const TASKS = ["t1", "t2", "t3"].map((id, i) => ({ id, issueId: `i${i + 1}` }));
 const ISSUES = new Map([issue("i1", "Bug", ["area/a", "area/b", "theme/x"]), issue("i2", null, []), issue("i3", "Bug", ["area/a"])]);

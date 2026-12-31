@@ -1,5 +1,5 @@
 // The numbers the Insights page draws (dashboard-charts-design, "Server"): its period and filters,
-// its day and week buckets, every percentile and histogram, and Compare Periods' measures and their change,
+// its day and week buckets, every percentile, and Compare Periods' measures and their change,
 // computed here and nowhere else.
 import { dayOfPlace, placeAt } from "../../local-times.ts";
 import { MAX_HOURLY_DAYS, MAX_PERIODS, periodParamNames } from "../../compare-periods.ts";
@@ -562,7 +562,7 @@ export const amountShareOf = (amount: UsageAmount, whole: UsageAmount): number |
   return part === undefined || !total || !inOneCurrency(whole) ? null : part / total;
 };
 
-/** The label group the work mix is read by when none is named, and the one its heatmap always reads. */
+/** The label group that names the areas of an issue. */
 export const DEFAULT_LABEL_GROUP = "area";
 /** The group of a label, the part before its first slash; null for a label of no group. */
 export function labelGroupOf(label: string): string | null {
@@ -570,8 +570,8 @@ export function labelGroupOf(label: string): string | null {
   return slash > 0 && slash < label.length - 1 ? label.slice(0, slash) : null;
 }
 
-/** An issue as the work mix groups it: its type and labels as they stand now. */
-export type LabelledIssue = { id: string; title: string; type: string | null; labels: readonly string[] };
+/** An issue as its runs and tasks are grouped by it: its type and labels as they stand now. */
+export type LabelledIssue = { id: string; type: string | null; labels: readonly string[] };
 export const sumOf = (values: ReadonlyArray<number | null>): number | null => {
   const measured = values.filter((value) => value !== null);
   return measured.length === 0 ? null : measured.reduce((sum, value) => sum + value, 0);
