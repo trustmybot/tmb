@@ -12,14 +12,14 @@ import { parseDeepInfra } from "../../../../scripts/price-list/deepinfra.ts";
 import { parseFireworks } from "../../../../scripts/price-list/fireworks.ts";
 import { parseArchivedGroq, parseGroq, parseGroqHtml } from "../../../../scripts/price-list/groq.ts";
 import { parseTogether } from "../../../../scripts/price-list/together.ts";
+import { VENDOR_SOURCES } from "../../../../scripts/price-list/vendors.ts";
 import { parseDeepSeek } from "../../../../scripts/price-list/deepseek.ts";
-import { parseContextCache } from "../../../../scripts/price-list/alibaba-cache.ts";
 import { parseAlibaba } from "../../../../scripts/price-list/alibaba.ts";
 import { parseMistral, readMistral } from "../../../../scripts/price-list/mistral.ts";
 import { parseMoonshot } from "../../../../scripts/price-list/moonshot.ts";
 import { type PriceRow, amountOf } from "../../../../src/engine/record/amounts.ts";
 import { CEREBRAS_CATALOG, DEEPINFRA_MODELS, FIREWORKS_MODES, FIREWORKS_ORDER_TWO_TIERS, FIREWORKS_PRICING, FIREWORKS_PRICING_AUGUST, FIREWORKS_SPOT, FIREWORKS_US, GROQ_CACHING, GROQ_MODELS, SAVED_PAGES, TOGETHER_MODELS, cerebrasModel, deepInfraModel, groqHtml } from "./fixtures.ts";
-import { ALIBABA_CACHE, ALIBABA_PRICING, MISTRAL_LARGE_URL, MISTRAL_PAGES, MISTRAL_SMALL_URL, MOONSHOT_PRICING, MOONSHOT_PRICING_SEPTEMBER, MOONSHOT_SOURCE, mistralPage, mistralPrices, moonshotPage } from "./fixtures.ts";
+import { ALIBABA_PRICING, MISTRAL_LARGE_URL, MISTRAL_PAGES, MISTRAL_SMALL_URL, MOONSHOT_PRICING, MOONSHOT_PRICING_SEPTEMBER, MOONSHOT_SOURCE, mistralPage, mistralPrices, moonshotPage } from "./fixtures.ts";
 import { asMarkdown, elementsOf, htmlToMarkdown, isHtml } from "../../../../scripts/price-list/html.ts";
 import { plainCell } from "../../../../scripts/price-list/markdown.ts";
 import { parseArchivedMiniMax, parseMiniMax } from "../../../../scripts/price-list/minimax.ts";
@@ -986,7 +986,7 @@ describe("mistral", () => {
 });
 
 describe("alibaba", () => {
-  const parsed = parseAlibaba(ALIBABA_PRICING, ALIBABA_CACHE);
+  const parsed = parseAlibaba(ALIBABA_PRICING);
 
   test("the International scope of the Singapore tab is the default region, with the prompt sizes of spanning rows as limits", () => {
     expect(amount(parsed, { model: "qwen3.7-plus", kind: "input", tier: "standard", prompt_up_to: 256_000 })).toBe(0.4);
@@ -1006,7 +1006,7 @@ describe("alibaba", () => {
   });
 
   test("another scope of the Virginia tab, however close its name, is skipped", () => {
-    const other = parseAlibaba(ALIBABA_PRICING.replace("<td>Virginia</td>", "<td>Virginia Global</td>"), ALIBABA_CACHE);
+    const other = parseAlibaba(ALIBABA_PRICING.replace("<td>Virginia</td>", "<td>Virginia Global</td>"));
     expect(modelsOf(other)).not.toContain("qwen4-max");
     expect(other.skipped).toContainEqual({ model: "qwen4-max (United States (Virginia), Virginia Global)", reason: "a row has no value for this scope" });
   });
@@ -1018,16 +1018,33 @@ describe("alibaba", () => {
     expect(amount(parsed, { model: "kimi-k3.1-pro", kind: "cache_read", tier: "standard" })).toBe(0.2);
   });
 
-  test("other cached input has the price the context cache page states, once for each input price but a batch one", () => {
-    expect(amount(parsed, { model: "glm-5.3", kind: "cache_read", tier: "standard" })).toBe(0.28);
-    expect(amount(parsed, { model: "deepseek-v4.1-flash", kind: "cache_read", tier: "off_peak" })).toBe(0.003);
-    expect(amount(parsed, { model: "deepseek-v4.1-flash", kind: "cache_read", tier: "peak" })).toBe(0.006);
-    expect([...new Set(parsed.listed.filter((l) => l.key.kind === "cache_read").map((l) => l.key.model))].sort()).toEqual(["deepseek-v4.1-flash", "glm-5.3", "kimi-k3.1-pro", "qwen3.8-omni-flash"]);
-    expect(parsed.skipped).toContainEqual({ model: "qwen4-max (cached input, us)", reason: "the context cache page does not state the model's exact price" });
-    expect(parsed.skipped).toContainEqual({ model: "qwen-plus-2025-01-25 (cached input)", reason: "the context cache page does not list the model" });
-    const inTiers = parseAlibaba(ALIBABA_PRICING, ALIBABA_CACHE.replace("Qwen Plus: qwen3.7-plus, qwen3.6-plus", "Qwen Plus: qwen3.6-plus"));
-    expect(amount(inTiers, { model: "qwen3.7-plus", kind: "cache_read", tier: "standard", prompt_up_to: 256_000 })).toBe(0.08);
-    expect(amount(inTiers, { model: "qwen3.7-plus", kind: "cache_read", tier: "standard", prompt_over: 256_000, prompt_up_to: 1_000_000 })).toBe(0.24);
+  test("cached input has a price only where the pricing page states one, and every other model is skipped with the reason", () => {
+    expect(parsed.listed.filter((l) => l.key.kind === "cache_read").map((l) => [l.key.model, l.key.region, l.steps[0]!.amount])).toEqual([
+      ["qwen3.8-omni-flash", null, 0.016],
+      ["kimi-k3.1-pro", null, 0.2],
+    ]);
+    const skipped = parsed.skipped.filter(({ model }) => model.includes("(cached input"));
+    const unstated = "the pricing page states no price for it";
+    expect(skipped).toEqual([
+      { model: "qwen3.7-plus (cached input)", reason: "the pricing page says its context cache enjoys discounts, but states no price" },
+      { model: "qwen-plus-2025-01-25 (cached input)", reason: unstated },
+      { model: "qwen3.8-max (cached input, us)", reason: unstated },
+      { model: "qwen4-max (cached input, us)", reason: unstated },
+      { model: "qwen3.7-flash (cached input)", reason: unstated },
+      { model: "qwen4-35b-a3b (cached input)", reason: unstated },
+      { model: "deepseek-v4.1-flash (cached input)", reason: unstated },
+      { model: "glm-5.3 (cached input)", reason: unstated },
+    ]);
+  });
+
+  test("the pricing page is the only one read", async () => {
+    const asked: string[] = [];
+    const read = await VENDOR_SOURCES.alibaba.read(async (url) => {
+      asked.push(url);
+      return SAVED_PAGES[url]!;
+    });
+    expect(asked).toEqual(["https://www.alibabacloud.com/help/en/model-studio/model-pricing.md"]);
+    expect(read).toEqual(parsed);
   });
 
   test("peak and off-peak prices are tiers of their own", () => {
@@ -1059,7 +1076,7 @@ describe("alibaba", () => {
     ] as const) {
       const changed = ALIBABA_PRICING.replace(from, () => to);
       expect(changed).not.toBe(ALIBABA_PRICING);
-      expect(() => parseAlibaba(changed, ALIBABA_CACHE)).toThrow(why);
+      expect(() => parseAlibaba(changed)).toThrow(why);
     }
   });
 });
@@ -1072,7 +1089,7 @@ describe("a cell with text that is no whole tag", () => {
     const cell = "<td>\\$1.2</td>";
     expect(ALIBABA_PRICING).toContain(cell);
     for (const text of BESIDE) {
-      expect(() => parseAlibaba(ALIBABA_PRICING.replace(cell, () => `<td>\\$1.2${text}</td>`), ALIBABA_CACHE)).toThrow(/cannot read a price from "\$1\.2 ?</);
+      expect(() => parseAlibaba(ALIBABA_PRICING.replace(cell, () => `<td>\\$1.2${text}</td>`))).toThrow(/cannot read a price from "\$1\.2 ?</);
     }
   });
 
@@ -1090,53 +1107,6 @@ describe("a cell with text that is no whole tag", () => {
 
   test("a hidden element with an opening tag that never closes hides no more than up to its first end", () => {
     expect(htmlToMarkdown("<p>$1 <svg </svg>, $9 above</p><svg></svg>")).toBe("$1 , $9 above\n");
-  });
-});
-
-describe("alibaba's context cache page", () => {
-  const priceOf = parseContextCache(ALIBABA_CACHE);
-
-  test("one mode, or two that agree, gives a price; two that differ give none", () => {
-    expect(priceOf("qwen3.6-plus", null)).toEqual({ price: { share: 0.1 } });
-    expect(priceOf("kimi-k2.7-code", null)).toEqual({ price: { share: 0.2 } });
-    expect(priceOf("deepseek-v4-flash-0731", null)).toEqual({ price: { share: 0.1 } });
-    expect(priceOf("deepseek-v4.1-flash", null)).toEqual({ price: { off_peak: 0.003, peak: 0.006 } });
-    expect(priceOf("qwen3.7-plus", null)).toEqual({ reason: "it costs 20% of the input price with the implicit cache and 10% of the input price with the explicit one, and a run does not say which it used" });
-    const agreeing = parseContextCache(ALIBABA_CACHE.replace("- <strong>Cache hit</strong>: Billed at 10%", "- <strong>Cache hit</strong>: Billed at 20%"));
-    expect(agreeing("qwen3.7-plus", null)).toEqual({ price: { share: 0.2 } });
-  });
-
-  test("a price holds in its own scope", () => {
-    expect(priceOf("kimi-k3", "us")).toEqual({ price: { share: 0.1 } });
-    expect(priceOf("kimi-k3", null)).toHaveProperty("reason");
-    expect(priceOf("glm-5.4", null)).toEqual({ price: { share: 0.2 } });
-    expect(priceOf("glm-5.4", "us")).toEqual({ price: { share: 0.25 } });
-    for (const model of ["glm-5.1", "kimi-k2.5", "qwen3.6-plus"]) expect(priceOf(model, "us")).toEqual({ reason: "the context cache page does not list the model" });
-    expect(priceOf("qwen-doc-turbo", null)).toEqual({ reason: "the context cache page does not list the model" });
-  });
-
-  test("a price the page only calls different, or gives as a rounded share, is not known", () => {
-    const reason = "the context cache page does not state the model's exact price";
-    for (const model of ["qwen4-35b-a3b", "glm-5.1", "qwen3.8-omni-flash"]) expect(priceOf(model, null)).toEqual({ reason });
-    expect(priceOf("qwen3.8-max", "us")).toEqual({ reason });
-  });
-
-  test("a changed wording throws", () => {
-    for (const [from, to, why] of [
-      ["### Billing <", "### Prices <", /the heading "Billing" is gone/],
-      ["## Explicit Cache <", "## Manual Cache <", /the heading "Explicit Cache" is gone/],
-      ["Billed at 10% of", "Billed at a tenth of", /no general explicit price/],
-      ["Models other than deepseek-v4.1-flash, ", "Every model but deepseek-v4.1-flash, ", /cannot read a model id/],
-      ["and the US deployment scope in US (Virginia)", "and elsewhere", /unknown clause on GLM's prices/],
-      ["is billed at a fixed unit price, which is", "costs", /unknown implicit price/],
-      ["but the cache hit price is not 10%", "and the cache hit price is about 10%", /unknown explicit price/],
-      ["United States service deployment scope:", "American service deployment scope:", /lists no model for the scope United States/],
-      ["Kimi: kimi-k2.5", "Kimi kimi-k2.5", /unknown line in the models/],
-    ] as const) {
-      const changed = ALIBABA_CACHE.replace(from, () => to);
-      expect(changed).not.toBe(ALIBABA_CACHE);
-      expect(() => parseContextCache(changed)).toThrow(why);
-    }
   });
 });
 
@@ -1234,7 +1204,7 @@ describe("a hostile page", () => {
     ["end tags of cells that never close", "html.ts", 'reader.elementsOf(input, ["td"])', '"<td>".repeat(10_000) + "</td ".repeat(20_000)'],
     ["a list of models that breaks off", "xai.ts", "reader.parseXai(input)", 'fixtures.XAI_PRICING.replace("Currently `grok-4.7` and `grok-4.6` only", "Currently " + "grok-a, and ".repeat(9_000) + "grok-a")'],
     ["a model field with no list of ids", "zai.ts", "reader.parseZai(fixtures.ZAI_PRICING, input)", '"model:\\n" + "        a: b\\n".repeat(9_000)'],
-    ["table rows that never close", "alibaba.ts", "reader.parseAlibaba(input, fixtures.ALIBABA_CACHE)", 'fixtures.ALIBABA_PRICING.replace("<table>", "<table>" + "<tr>".repeat(30_000) + "</table>\\n<table>")'],
+    ["table rows that never close", "alibaba.ts", "reader.parseAlibaba(input)", 'fixtures.ALIBABA_PRICING.replace("<table>", "<table>" + "<tr>".repeat(30_000) + "</table>\\n<table>")'],
     ["cells that never close", "groq.ts", "reader.parseGroqHtml(input)", 'fixtures.groqHtml("0.15", "0.60").replace("</tr></thead>", "<td>".repeat(30_000) + "</tr></thead>")'],
     ["footnotes and tags that never close in a cell", "markdown.ts", "reader.cellText(input)", '"<sup>".repeat(10_000) + "<".repeat(60_000)'],
   ])("%s take well under a second to read", (_, module, call, input) => {
@@ -1245,7 +1215,7 @@ describe("a hostile page", () => {
     const nested = "a<scr<script></script>ipt>b<!<!-- -->-- c -->d<<b>script>e";
     for (const text of [htmlToMarkdown(`<p>${nested}</p>`), plainCell(nested)]) expect(text).not.toMatch(/<(?:!--|\/?[a-z])/i);
     const batch = "[Batch calls](/help/en/model-studio/batch) at half price";
-    const note = (html: string) => () => parseAlibaba(ALIBABA_PRICING.replace(batch, html), ALIBABA_CACHE);
+    const note = (html: string) => () => parseAlibaba(ALIBABA_PRICING.replace(batch, html));
     expect(ALIBABA_PRICING).toContain(batch);
     expect(note("<scr<script></script>ipt>")).toThrow(/unknown note "> <script>"/);
   });
