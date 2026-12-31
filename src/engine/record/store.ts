@@ -23,6 +23,7 @@ import {
   type SettingChange,
   SettingChangeRepository,
 } from "./audit.ts";
+import { ConversationRepository } from "./conversations.ts";
 import { DeliveryRepository } from "./deliveries.ts";
 import { BotobDeliveryRepository } from "./botob-delivery.ts";
 import { MessageRouteRepository } from "./message-routes.ts";
@@ -160,6 +161,8 @@ export class Store {
   readonly remoteGuards: RemoteGuardRepository;
   /** Host sessions, opened and ended by the host's session hooks (trustmybot/tmb#63). */
   readonly sessions: SessionRepository;
+  /** The conversations with a planner, each above its sessions. */
+  readonly conversations: ConversationRepository;
   /** Which sessions work on an issue or a pull request, or did before (trustmybot/tmb#1146). */
   readonly sessionWork: SessionWorkRepository;
   /** The messages between planner sessions (trustmybot/tmb#1146). */
@@ -211,6 +214,7 @@ export class Store {
     this.remoteEdits = new RemoteEditRepository(this.log);
     this.remoteGuards = new RemoteGuardRepository(this.log);
     this.sessions = new SessionRepository(this.log, this.prices);
+    this.conversations = new ConversationRepository(this.log);
     this.sessionWork = new SessionWorkRepository(this.log);
     this.messages = new MessageRepository(this.log);
     this.deliveries = new DeliveryRepository(this.log);

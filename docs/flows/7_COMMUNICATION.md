@@ -43,7 +43,7 @@ flowchart TD
 - **Edge case 1.** The session that should hear is idle. A change does not wake it: it is told at its next turn. The one exception is a new comment by a login in [`wake_from`](../architecture/CONFIG.md#wake_from) that mentions the account or names a session: it [wakes the sessions it is for](../architecture/COMMUNICATION.md#a-comment-wakes-a-session).
 - **Edge case 2.** The closed session opens again before anyone claimed the change. It is told at its session start, and claims the change before it acts, as any session would. The others hear of the claim.
 - **Edge case 3.** The session is open when the change comes and closes before its next turn. When another session next asks for its news, the change is offered to each open one, once.
-- **Edge case 4.** The user clears the conversation of the session that should hear. The session that the clear starts is told, under the same address.
+- **Edge case 4.** The user clears the conversation of the session that should hear, or edits an earlier message in it. The session that goes on is told, under the same address.
 - **Edge case 5.** The session that should hear is on Antigravity, which raises no event for a prompt. It hears before its next model call, [by a hook not yet tried live](../architecture/COMMUNICATION.md#7-a-message-is-saved-first-then-delivered).
 - **Edge case 6.** The session hands the change to a name that no session has. The handover is refused and names the open sessions.
 - **Edge case 7.** Two computers sync one GitHub account. Each picks a session of its own, so both may act. Give each computer an [account](../architecture/CONFIG.md#account) of its own.

@@ -125,7 +125,8 @@ test("after a clear, work reads by the newest session's name with the id of the 
   const issueId = issueBy(HUMAN);
   const before = taskBy(cleared, issueId);
   const next = planner("Next");
-  store.sessions.setContinues(HUMAN, next.session, cleared.session);
+  store.conversations.join(HUMAN, next.session, store.conversations.ofSession(cleared.session)!.id);
+  store.sessions.setHostName(HUMAN, next.session, "Next");
   expect(listed(queries.tasks(), before)).toEqual([["Next", "Cleared-id"]]);
   taskBy(next, issueId);
   expect(ofIssue(issueId)).toEqual(both([["Next", "Next-id", "Cleared-id"]]));

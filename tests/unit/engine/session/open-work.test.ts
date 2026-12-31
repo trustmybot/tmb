@@ -40,6 +40,16 @@ describe("the open tasks at session start", () => {
     expect(taskLine(task)).toBe(`- ${task} Work (issue ${issue}, worktree none) (session host-session-7)`);
   });
 
+  test("a task started before the conversation went on under another session names the current one", () => {
+    const session = store.openSession({ host: "claude-code", hostSessionId: "host-session-7", role: "planner" });
+    const issue = store.createIssue(PLANNER, { title: "Goal" });
+    const task = store.appendTask({ kind: "agent", role: "planner", host: "claude-code", session }, { issueId: issue, title: "Work", state: "in_progress" });
+    const later = store.openSession({ host: "claude-code", hostSessionId: "host-session-8", role: "planner" });
+    expect(taskLine(task)).toContain("(session host-session-7)");
+    store.conversations.join(PLANNER, later, store.getSession(session)!.conversationId!);
+    expect(taskLine(task)).toContain("(session host-session-8)");
+  });
+
   test("a task with no session keeps its line unchanged", () => {
     const issue = store.createIssue(PLANNER, { title: "Goal" });
     const task = store.appendTask(PLANNER, { issueId: issue, title: "Work", state: "in_progress" });

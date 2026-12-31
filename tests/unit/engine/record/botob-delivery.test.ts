@@ -1,10 +1,10 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { EventLog } from "../../../../src/engine/record/event-log.ts";
-import { type BotobBinding, type Store, openStore } from "../../../../src/engine/record/index.ts";
+import { type BotobBinding, type Message, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, SCHEMA_VERSION, runStep } from "../../../../src/engine/record/schema.ts";
 import { openedStore } from "../../../lib/record.ts";
-import { PLANNER, dbPath, downgradeBotobDeliveryToV77, downgradeMessageRoutesToV76, openTestStore, peek, useStoreFixture } from "../../../lib/store-fixtures.ts";
+import { EVENTS_SQL, PLANNER, dbPath, downgradeBotobDeliveryToV77, downgradeMessageRoutesToV76, openTestStore, peek, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -48,6 +48,9 @@ function setup() {
   return { store, sender, first, second, routes, request };
 }
 
+/** A message without its conversations, which an upgrade makes anew. */
+const besidesConversationIds = ({ fromConversationId: _, toConversationId: __, heldByConversationId: ___, ...message }: Message) => message;
+
 test("the schema upgrade preserves existing routes and events", () => {
   const db = new Database(dbPath, { create: true });
   try {
@@ -64,11 +67,11 @@ test("the schema upgrade preserves existing routes and events", () => {
   } finally {
     db.close();
   }
-  const before = peek((db) => db.query("SELECT * FROM events ORDER BY id").all());
+  const before = peek((db) => db.query(EVENTS_SQL).all());
   const previousRoutes = peek((db) => db.query("SELECT * FROM message_routes").all());
   const store = open();
   expect(peek((db) => db.query("PRAGMA user_version").get())).toEqual({ user_version: SCHEMA_VERSION });
-  expect(peek((db) => db.query("SELECT * FROM events ORDER BY id").all())).toEqual(before);
+  expect(peek((db) => db.query(EVENTS_SQL).all())).toEqual(before);
   expect(peek((db) => db.query("SELECT * FROM message_routes").all())).toEqual(previousRoutes);
   expect(store.botobDelivery.pendingReceipts()).toEqual([]);
 });
@@ -79,15 +82,16 @@ test.each([77, 76] as const)("downgraded v%i fixtures reopen with messages and e
   store.messageRoutes.add(id, first.sessionId, "botob");
   const legacyRoute = store.messageRoutes.get(id);
   expect(legacyRoute).not.toBeNull();
-  const message = store.messages.get(id);
-  const events = peek((db) => db.query("SELECT * FROM events ORDER BY id").all());
+  const message = besidesConversationIds(store.messages.get(id)!);
   store.close();
   stores.delete(store);
 
   const db = new Database(dbPath);
+  let events: unknown[];
   try {
     (version === 77 ? downgradeBotobDeliveryToV77 : downgradeMessageRoutesToV76)(db);
     db.run(`PRAGMA user_version = ${version}`);
+    events = db.query(EVENTS_SQL).all();
     expect(db.query("SELECT name FROM sqlite_master WHERE tbl_name IN ('botob_bindings', 'botob_wake_routes')").all()).toEqual([]);
     expect(db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'message_routes'").get())
       .toEqual(version === 77 ? { name: "message_routes" } : null);
@@ -96,8 +100,8 @@ test.each([77, 76] as const)("downgraded v%i fixtures reopen with messages and e
   }
 
   const upgraded = open();
-  expect(upgraded.messages.get(id)).toEqual(message);
-  expect(peek((db) => db.query("SELECT * FROM events ORDER BY id").all())).toEqual(events);
+  expect(besidesConversationIds(upgraded.messages.get(id)!)).toEqual(message);
+  expect(peek((db) => db.query(EVENTS_SQL).all())).toEqual(events);
   expect(upgraded.messageRoutes.get(id)).toEqual(version === 77 ? legacyRoute : null);
   expect(upgraded.botobDelivery.getBinding(first.sessionId)).toBeNull();
   expect(upgraded.botobDelivery.routesForMessage(id)).toEqual([]);

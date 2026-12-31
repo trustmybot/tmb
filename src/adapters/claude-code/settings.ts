@@ -45,7 +45,13 @@ export const RUN_TOOLS = RUN_TOOL_NAMES.map(toolName);
 export const GUARDED_TOOLS = ["Agent", "Task", ...TASK_NAMING_TOOLS, ...RUN_TOOLS, TOOL_CALL_TOOL] as const;
 
 /**
- * Each Claude Code hook tmb wires: the hook event, its matcher, and the `tmb hook` name it runs.
+ * The seconds tmb's SessionEnd hook may take. Without a timeout in the settings, Claude Code cancels all
+ * SessionEnd hooks after 1.5 seconds, too short for a slow start on a loaded computer.
+ */
+const SESSION_END_TIMEOUT_SECONDS = 10;
+
+/**
+ * Each Claude Code hook tmb wires: the hook event, its matcher, the `tmb hook` name it runs, and its options.
  * A session start is two hooks, so the role and the project's state are two texts, each under
  * Claude Code's cap on one hook's text (trustmybot/tmb#295).
  */
@@ -57,9 +63,9 @@ export const TMB_HOOKS = [
   { hookEvent: "SubagentStop", name: "subagent-stop" },
   // Before the main agent's turn: what changed outside its chat, such as the Human's issue changes on the dashboard.
   { hookEvent: "UserPromptSubmit", name: "user-prompt-submit" },
-  { hookEvent: "SessionEnd", name: "session-end" },
+  { hookEvent: "SessionEnd", name: "session-end", options: { timeout: SESSION_END_TIMEOUT_SECONDS } },
   // A message or a comment for the session wrote its wake file, which the session start named to watch: exit code 2 starts a turn in an idle session.
-  { hookEvent: "FileChanged", name: "wake", matcher: WAKE_FILE, asyncRewake: true },
+  { hookEvent: "FileChanged", name: "wake", matcher: WAKE_FILE, options: { asyncRewake: true } },
   // Claude Code drops the files a hook named to watch when the session's folder changes, so this names the wake file again.
   { hookEvent: "CwdChanged", name: "cwd-changed" },
   // The end of the main agent's turn, which ends the run its session claimed. Last, where a refresh of a project wired without it adds it.
@@ -94,14 +100,14 @@ function isTmbHookOf(name: HookName): (hook: unknown) => boolean {
 }
 
 const matcherOf = (hook: TmbHook): string | undefined => ("matcher" in hook ? hook.matcher : undefined);
-const rewakes = (hook: TmbHook): boolean => "asyncRewake" in hook;
+const optionsOf = (hook: TmbHook) => ("options" in hook ? hook.options : undefined);
 
 /** Adds the hook unless it is there already; a tmb hook of the same kind pointing elsewhere is stale and replaced. */
 function addHook(settings: JsonObject, hook: TmbHook, command: string): boolean {
   const hooks = isObject(settings.hooks) ? settings.hooks : {};
   const groups = Array.isArray(hooks[hook.hookEvent]) ? (hooks[hook.hookEvent] as unknown[]) : [];
-  if (wiredOnce(groups, isTmbHookOf(hook.name), command, matcherOf(hook), rewakes(hook))) return false;
-  settings.hooks = { ...hooks, [hook.hookEvent]: [...withoutHooks(groups, isTmbHookOf(hook.name)), commandGroup(command, matcherOf(hook), rewakes(hook))] };
+  if (wiredOnce(groups, isTmbHookOf(hook.name), command, matcherOf(hook), optionsOf(hook))) return false;
+  settings.hooks = { ...hooks, [hook.hookEvent]: [...withoutHooks(groups, isTmbHookOf(hook.name)), commandGroup(command, matcherOf(hook), optionsOf(hook))] };
   return true;
 }
 
@@ -266,7 +272,7 @@ export class SettingsFile {
         ...new Set(
           TMB_HOOKS.filter((hook) => {
             const groups = Array.isArray(hooks[hook.hookEvent]) ? (hooks[hook.hookEvent] as unknown[]) : [];
-            return !wiredOnce(groups, isTmbHookOf(hook.name), hookCommand(tmbCommand, hook.name), matcherOf(hook), rewakes(hook));
+            return !wiredOnce(groups, isTmbHookOf(hook.name), hookCommand(tmbCommand, hook.name), matcherOf(hook), optionsOf(hook));
           }).map((hook) => hook.hookEvent),
         ),
       ];

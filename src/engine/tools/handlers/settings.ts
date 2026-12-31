@@ -369,6 +369,9 @@ export class SettingsService {
     if (session === null) {
       throw new HandlerError("refused", "session_areas belongs to the calling session, and this call names none: the host gave no session id; nothing was written");
     }
+    if (this.store.getSession(session)?.conversationId == null) {
+      throw new HandlerError("refused", "only a planner's session owns areas, and this one is a worker's or a reviewer's, or was opened in a task's or a review's worktree, so session_areas is not set; nothing was written");
+    }
     const areas = [...new Set(value as string[])];
     if (areas.length === 0) return { session, areas };
     const known = this.knownLabels();

@@ -247,6 +247,8 @@ export interface HostAdapter {
   readonly teamFiles?: TeamFilesHost;
   /** The environment variable the host names its session in, for the servers and commands it starts; a host tmb starts from there is not given it. */
   readonly sessionIdVariable?: string;
+  /** The environment variable the host names its conversation in, which whatever starts inside it inherits; a host tmb starts from there is not given it. */
+  readonly conversationIdVariable?: string;
   /**
    * The host's own id for the session that started the tool server, or a command such as `tmb role start`, from that
    * process's environment `env`; null when the host set none. Absent when the host passes no session id to its servers.

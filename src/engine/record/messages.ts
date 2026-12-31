@@ -3,11 +3,11 @@
 // Which sessions may claim, hand over or lift is the caller's to decide; this file keeps that of two claims one is refused.
 import { newId } from "../platform/index.ts";
 import type { Actor } from "./actor.ts";
+import { conversationIdOf, newestInChain } from "./conversations.ts";
 import { type EventLog, actorOf } from "./event-log.ts";
-import { newestInChain } from "./sessions.ts";
 import type { MessageKind, MessageState } from "./values.ts";
 
-/** A message as it stands now: each session it names is the one that carries that session on, when a clear ended it. */
+/** A message as it stands now: each session it names is the current one of that session's conversation, whose id comes with it. */
 export type Message = {
   id: string;
   /** The first message of its thread, itself for that one. */
@@ -15,8 +15,10 @@ export type Message = {
   kind: MessageKind;
   /** Null on a notice the user sent. */
   fromSession: string | null;
+  fromConversationId: string | null;
   /** The session it is for; null for every planner session. */
   toSession: string | null;
+  toConversationId: string | null;
   /** Its text; null on a request about an outside change. */
   body: string | null;
   /** The event of the outside change a request is about. */
@@ -26,6 +28,7 @@ export type Message = {
   state: MessageState | null;
   /** The session that claimed a request. */
   heldBy: string | null;
+  heldByConversationId: string | null;
   createdBy: Actor;
   createdAt: string;
   updatedAt: string;
@@ -102,18 +105,22 @@ export class MessageRepository {
   }
 
   private toMessage(row: MessageRow): Message {
-    const now = (session: string): string => newestInChain(this.log, session);
+    const now = (session: string | null): string | null => (session === null ? null : newestInChain(this.log, session));
+    const conversationOf = (session: string | null): string | null => (session === null ? null : conversationIdOf(this.log, session));
     return {
       id: row.id,
       threadId: row.thread_id,
       kind: row.kind,
-      fromSession: row.from_session === null ? null : now(row.from_session),
-      toSession: row.to_session === null ? null : now(row.to_session),
+      fromSession: now(row.from_session),
+      fromConversationId: conversationOf(row.from_session),
+      toSession: now(row.to_session),
+      toConversationId: conversationOf(row.to_session),
       body: row.body,
       aboutEvent: row.about_event,
       issueId: row.issue_id,
       state: row.state,
-      heldBy: row.held_by === null ? null : now(row.held_by),
+      heldBy: now(row.held_by),
+      heldByConversationId: conversationOf(row.held_by),
       createdBy: actorOf(row.created_by),
       createdAt: row.created_at,
       updatedAt: row.updated_at,

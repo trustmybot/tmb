@@ -23,6 +23,7 @@ export { type ConnectionReader, type Connections, type LiveSignal, openRuns, typ
 export { routeOutsideChanges } from "./routing.ts";
 export { plannerSessionsNow, type SessionSigns, signsOf } from "./open-sessions.ts";
 export { ADDRESS_MAX, continueCleared, keepHostName, type ListedSession, listSessions, oneWordName, readHostNames, renameSession, type SessionNames } from "./addresses.ts";
+export { goOnInHostConversation, groupPastSessions, type HostConversations, joinHostConversation, joinSubagentConversation, mayStartBesideAnother, registerHostConversations, unjoinedHostConversation } from "./host-conversations.ts";
 export { type ActAnswer, type ListAnswer, MESSAGE_TEXT_MAX, messageActs, type Named, type ShownMessage, type ThreadAnswer } from "./message-acts.ts";
 export { endUserNotice, sendUserNotice, type UserNotice } from "./user-notices.ts";
 export { isHolderGone, type MessageStep, messageSteps, readersOf } from "./message-reads.ts";

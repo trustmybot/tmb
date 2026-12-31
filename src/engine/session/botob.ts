@@ -14,7 +14,7 @@ export function withBotob(store: Store, projectDir: string, listed: readonly Lis
     if (!botobOn(readSettings(store))) return [...listed];
     const scope = realpathSync(projectDir);
     if (realpathSync(store.folder) !== realpathSync(path.dirname(projectDbPath(scope)))) return [...listed];
-    const sessions = new Map(store.sessions.plannerSessions().map(session => [session.name, session]));
+    const sessions = new Map(store.sessions.currentPlannerSessions().map(session => [session.name, session]));
     return listed.map(session => {
       const current = sessions.get(session.address);
       if (!current) return session;

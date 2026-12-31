@@ -32,6 +32,9 @@ const open = (hostSessionId: string): string => store.openSession({ host: hostOf
 const by = (id: string): Actor => ({ kind: "agent", role: "planner", host: store.getSession(id)!.host, session: id });
 const signs = { connections: () => ({ sessions: connected.map((hostSessionId) => ({ host: hostOf(hostSessionId), hostSessionId })), unnamed: false, namingHosts: ["host-a", QUIET_HOST] }) };
 const acts = (id: string) => messageActs(store, by(id), signs);
+const conversationOf = (id: string): string => store.getSession(id)!.conversationId!;
+/** How many sessions the conversation of `id` has. */
+const sizeOf = (id: string): number => store.conversations.ofSession(id)!.sessionIds.length;
 const lines = (text: string): string[] => text.split("\n").filter((line) => line.startsWith("- "));
 const ask = (id: string): string[] => {
   routeOutsideChanges(store, id, signs);
@@ -91,12 +94,13 @@ describe("a clear", () => {
     routeOutsideChanges(store, a, signs);
 
     let live = b;
+    const conversation = conversationOf(b);
     for (const next of ["b2", "b3"]) {
       const before = live;
       live = clear(store.getSession(before)!.hostSessionId, next);
       expect(toldAtStart).toContain(waiting);
-      expect(store.getSession(live)).toMatchObject({ name: "billing", hostName: "Billing", areas: ["area/dashboard"], continuesId: before });
-      expect(store.getSession(before)).toMatchObject({ name: null, areas: [] });
+      expect(store.getSession(live)).toMatchObject({ name: "billing", hostName: "Billing", areas: ["area/dashboard"], conversationId: conversation });
+      expect(store.conversations.get(conversation)!.sessionIds.slice(-2)).toEqual([before, live]);
       expect(store.history(before).find(({ data }) => typeof data.ended_at === "string")!.data.end_reason).toBe("clear");
       expect(listSessions(store, a, signs).map(({ address }) => address).toSorted()).toEqual(["billing", "host-a", "host-a-2"]);
       expect([store.messages.get(held)!.heldBy, store.messages.get(sent)!.fromSession, store.messages.get(asked)!.toSession]).toEqual([live, live, live]);
@@ -120,23 +124,23 @@ describe("a clear", () => {
     end("a");
     end("b");
     const [x, y] = [startCleared("a2"), startCleared("b2")];
-    expect([x, y].map((id) => store.getSession(id)!.continuesId)).toEqual([null, null]);
+    expect([x, y].map(sizeOf)).toEqual([1, 1]);
     expect(listSessions(store, null, signs)).toHaveLength(1);
   });
 
   test("one that ended otherwise, on another host, over a minute ago or continued already is not continued", () => {
     end("a", false);
-    expect(store.getSession(startCleared("a2"))!.continuesId).toBeNull();
+    expect(sizeOf(startCleared("a2"))).toBe(1);
     store.endSession(QUIET_HOST, (open("quiet"), "quiet"), null, true);
-    expect(store.getSession(startCleared("a3"))!.continuesId).toBeNull();
+    expect(sizeOf(startCleared("a3"))).toBe(1);
     end("b");
     setSystemTime(new Date(Date.now() + CLEAR_WITHIN_MS + 1_000));
-    expect(store.getSession(startCleared("b2"))!.continuesId).toBeNull();
+    expect(sizeOf(startCleared("b2"))).toBe(1);
     clear("c", "c2");
-    expect(store.getSession(startCleared("c3"))!.continuesId).toBeNull();
+    expect(sizeOf(startCleared("c3"))).toBe(1);
   });
 
-  test("one the user resumes is itself again", () => {
+  test("one the user resumes while the one that carries it on is open has a conversation of its own", () => {
     const live = clear("b", "b2");
     expect(store.sessions.newestOf(b)).toBe(live);
     resume("b");
@@ -144,25 +148,23 @@ describe("a clear", () => {
     expect(listSessions(store, null, signs)).toHaveLength(3);
   });
 
-  test("of one that was cleared, resumed and has worked since is carried on by the newest, and the one that carried it on first stands for itself", () => {
+  test("of one that was cleared and resumed once the one that carried it on had ended is carried on by the newest, with the address and the areas", () => {
     store.sessions.setHostName(HUMAN, b, "Billing");
     store.setSessionAreas(HUMAN, b, ["area/dashboard"]);
     acts(b).list();
     const b2 = clear("b", "b2");
     end("b2", false);
     resume("b");
-    expect([store.getSession(b2), store.getSession(b)]).toMatchObject([
-      { continuesId: null, name: "billing", areas: ["area/dashboard"] },
-      { endedAt: null, name: null, areas: [] },
-    ]);
+    expect(store.getSession(b)).toMatchObject({ conversationId: conversationOf(b2), endedAt: null, name: "billing", areas: ["area/dashboard"] });
+    expect([b, b2].map((id) => store.sessions.newestOf(id))).toEqual([b, b]);
     const issueId = workOf(b);
     const { id: held } = acts(a).request("Fix the check");
     acts(b).claim({ message: held });
 
     const b3 = clear("b", "b3");
-    expect(store.getSession(b3)!.continuesId).toBe(b);
+    expect(store.conversations.ofSession(b3)!.sessionIds).toEqual([b, b2, b3]);
     // The tool server and its lease keep the id "b".
-    expect([store.sessions.newestOf(b), store.sessions.newestOf(b2)]).toEqual([b3, b2]);
+    expect([store.sessions.newestOf(b), store.sessions.newestOf(b2)]).toEqual([b3, b3]);
     expect(listSessions(store, b3, signs).filter(({ you }) => you)).toHaveLength(1);
     expect(listSessions(store, null, signs)).toHaveLength(3);
     expect(store.messages.get(held)!.heldBy).toBe(b3);
@@ -172,12 +174,11 @@ describe("a clear", () => {
     expect(ask(b3)).toEqual([expect.stringContaining("for the newest")]);
   });
 
-  test("keeps its link when an event or a tool call still comes under the old id", () => {
+  test("keeps its conversation when an event other than a prompt, or a tool call, still comes under the old id", () => {
     const b2 = clear("b", "b2");
     handleEvent({ type: "session-in-use", projectDir: project, host: "host-a", hostSessionId: "b" });
-    handleEvent({ type: "planner-turn", projectDir: project, host: "host-a", hostSessionId: "b", prompt: "late" });
     expect(open("b")).toBe(b);
-    expect(store.getSession(b2)!.continuesId).toBe(b);
+    expect(conversationOf(b2)).toBe(conversationOf(b));
     expect(store.sessions.newestOf(b)).toBe(b2);
     expect(store.getSession(b)!.endedAt).not.toBeNull();
     expect(listSessions(store, null, signs)).toHaveLength(3);

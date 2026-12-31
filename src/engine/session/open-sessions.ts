@@ -1,4 +1,4 @@
-// The project's planner sessions as they are now, open and closed: what the routing of news and the messages between sessions both read.
+// The project's conversations as they are now, open and closed, each by its current session: what the routing of news and the messages between sessions both read.
 import type { Session, Store } from "../record/index.ts";
 import { type ConnectionReader, openRuns, type ProjectConnections, sessionLiveness } from "./liveness.ts";
 import type { ActivityProbe, ActivitySource } from "./stalled-runs.ts";
@@ -22,9 +22,10 @@ export type PlannerSessions = {
   isAtWork(session: Session): boolean;
 };
 
-/** The planner sessions now; the session `asking`, when there is one, is open. */
+/** The current session of each conversation, open while any session of the conversation is; the one `asking` is in, when there is one, is open. */
 export function plannerSessionsNow(store: Store, asking: string | null, signs: SessionSigns): PlannerSessions {
   const sessions = store.sessions.plannerSessions();
+  const own = asking === null ? null : store.sessions.newestOf(asking);
   const now = new Date();
   const lastEvents = store.sessions.lastEventsAt(sessions.map(({ id }) => id));
   const lastEventAt = (session: Session): string => lastEvents.get(session.id) ?? session.startedAt;
@@ -32,8 +33,10 @@ export function plannerSessionsNow(store: Store, asking: string | null, signs: S
   const runs = openRuns(store, now, signs.activity);
   const liveBy = sessionLiveness(store, runs, now, signs.activity, connectionsNow(signs.connections));
   const activeBy = sessionLiveness(store, runs, now, signs.activity);
-  const { open = [], closed = [] } = Object.groupBy(sessions, (session) => (session.id === asking || liveBy(seen(session)) !== null ? "open" : "closed"));
-  return { open, closed, lastEventAt, isAtWork: (session) => session.id === asking || activeBy(seen(session)) !== null };
+  const together = Map.groupBy(sessions, ({ conversationId }) => conversationId);
+  const isLive = (session: Session, judge: typeof liveBy): boolean => session.id === own || together.get(session.conversationId)!.some((each) => judge(seen(each)) !== null);
+  const { open = [], closed = [] } = Object.groupBy(store.sessions.currentPlannerSessions(), (session) => (isLive(session, liveBy) ? "open" : "closed"));
+  return { open, closed, lastEventAt, isAtWork: (session) => isLive(session, activeBy) };
 }
 
 /** The connections as they are now; null when they cannot be read, so recent activity tells which session is open. */
