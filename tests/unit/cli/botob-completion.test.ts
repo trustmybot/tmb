@@ -208,6 +208,13 @@ test("the hidden command persists a valid result and ignores an unknown role mar
   expect(binding()).toBeNull();
 
   const completion = { ...runtime, env: { BTB_HOME: botobHome } } as unknown as Runtime;
+  const memory = path.join(stateDir, "botob-releases", "botob-home.json");
+  writeFileSync(memory, JSON.stringify({ botobHome: path.join(stateDir, "other") }), { mode: 0o600 });
+  expect(await new BotobCompletionCommand(completion).run(args)).toBe(0);
+  expect(existsSync(resultFile)).toBe(true);
+  expect(binding()).toBeNull();
+  rmSync(memory);
+
   expect(await new BotobCompletionCommand(completion).run(args)).toBe(0);
   expect(binding()).toMatchObject({ hostSessionId, bindingRef: reference });
 });
