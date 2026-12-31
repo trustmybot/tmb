@@ -28,7 +28,7 @@ async function render(file: string, component: string, hash: string, steps: List
 }
 const issueList = (hash: string, steps: ListStep[] = [], rows: Row[] = ISSUES) => render("views/issues/IssueList.tsx", "IssueList", hash, steps, { rows });
 
-const issue = (id: string, more: Row): Row => ({ id, title: id, state: "open", author: "ann", priority: null, labels: [], assignees: [], milestone: null, opened_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", ...more });
+const issue = (id: string, more: Row): Row => ({ id, title: id, state: "open", author: "ann", priority: null, labels: [], assignees: [], milestone: null, opened_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", type_spelled: more["type"] ?? null, ...more });
 
 const ISSUES = [
   issue("Alpha", { type: "bug", milestone: "v1", labels: ["area/adapters"] }),
