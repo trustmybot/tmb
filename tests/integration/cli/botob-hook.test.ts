@@ -120,9 +120,9 @@ describe("managed Codex enrollment", () => {
 
   function fixture({ dir = project, event = "UserPromptSubmit", meta = {}, hook = {}, env = {}, role = "planner",
       trusted = true, ready = true, integrationNoMigrate = true, supported = true, channel = "dev", compiled = true, age = 0, launchFolder = ".",
-      chatId = sessionId, rolloutId = chatId, ppid = 42, compacted = false, codexHome = path.join(scratch, "home", ".codex") }: {
+      chatId = sessionId, rolloutId = chatId, page, ppid = 42, compacted = false, codexHome = path.join(scratch, "home", ".codex") }: {
     dir?: string; event?: string; meta?: object; hook?: object; env?: Env; role?: string;
-    chatId?: string; rolloutId?: string; ppid?: number; compacted?: boolean; codexHome?: string;
+    chatId?: string; rolloutId?: string; page?: string; ppid?: number; compacted?: boolean; codexHome?: string;
     trusted?: boolean; ready?: boolean; integrationNoMigrate?: boolean; supported?: boolean; channel?: "dev" | "stable"; compiled?: boolean; age?: number; launchFolder?: string | null;
   } = {}) {
     const home = path.join(scratch, "home");
@@ -133,7 +133,7 @@ describe("managed Codex enrollment", () => {
     const results = path.join(managedDir, "enrollment", "results");
     mkdirSync(results, { recursive: true, mode: 0o700 });
     mkdirSync(sessions, { recursive: true, mode: 0o700 });
-    const rollout = path.join(sessions, `rollout-fixture-${rolloutId}.jsonl`);
+    const rollout = path.join(sessions, `rollout-fixture-${rolloutId}${page === undefined ? "" : `_${page}`}.jsonl`);
     writeFileSync(rollout, JSON.stringify({
       type: "session_meta", payload: { id: rolloutId, cwd: dir, originator: "codex-tui", source: "cli", thread_source: "user", ...meta },
     }) + "\n", { mode: 0o600 });
@@ -176,7 +176,7 @@ describe("managed Codex enrollment", () => {
     }), { mode: 0o600 });
     const recordId = () => withRecordAt(dir, store => store.sessionOf("codex", chatId)!.id);
     const binding = () => withRecordAt(dir, store => store.botobDelivery.getBinding(store.sessionOf("codex", chatId)!.id));
-    return { calls, outcome, prepare, occurredMs, home, managedDir, executable, helper, results, resultFile, rollout, writeResult, binding, recordId };
+    return { calls, outcome, prepare, occurredMs, home, codexHome, managedDir, executable, helper, results, resultFile, rollout, writeResult, binding, recordId };
   }
 
   test("the default enrollment refuses a chat without an active pin and leaves its pending result alone", () => {
@@ -423,6 +423,83 @@ describe("managed Codex enrollment", () => {
     expect(fork.calls).toEqual({ probes: 0, handoffs: [], completions: 0 });
     expect(existsSync(root.resultFile)).toBe(true);
     expect(root.binding()?.bindingRef).toBe(reference);
+  });
+
+  describe("paginated history", () => {
+    const page = "bbc26009-2d7d-45f6-b08b-6130dbec0311";
+    const paginated = { history_mode: "paginated" };
+    const laterPage = { ...paginated, history_base: { thread_id: sessionId, end_ordinal_exclusive: 4, end_byte_offset: 900 } };
+    let state: Database | undefined;
+
+    function mapTo(f: { codexHome: string }, rollout: string) {
+      if (state === undefined) {
+        state = new Database(path.join(f.codexHome, "state_5.sqlite"));
+        state.exec("PRAGMA journal_mode = WAL; CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT NOT NULL)");
+      }
+      state.query("INSERT OR REPLACE INTO threads VALUES (?, ?)").run(sessionId, rollout);
+    }
+
+    afterEach(() => {
+      state?.close();
+      state = undefined;
+    });
+
+    test.each([["SessionStart", "startup"], ["SessionStart", "resume"], ["UserPromptSubmit", undefined]])("%s %s hands over the original current page under the conversation's ID", (event, source) => {
+      const f = handoffFixture({ event, page, meta: laterPage, hook: source === undefined ? {} : { source } });
+      writeFileSync(f.marker, "", { mode: 0o600 });
+      mapTo(f, f.rollout);
+      const args = f.prepare()?.args;
+      expect(args?.[2]).toBe(sessionId);
+      expect(JSON.parse(readFileSync(path.join(f.results, `${args?.at(-1)}.handoff`), "utf8"))).toMatchObject({ sessionId, rollout: f.rollout });
+    });
+
+    test("only the page Codex maps now is accepted, before and after a rotation", () => {
+      const first = fixture({ meta: paginated });
+      mapTo(first, first.rollout);
+      expect(first.outcome()).not.toBeNull();
+      const second = fixture({ page, meta: laterPage });
+      expect(second.outcome()).toBeNull();
+      mapTo(second, second.rollout);
+      expect(second.outcome()).not.toBeNull();
+      expect(first.outcome()).toBeNull();
+      expect(first.calls.handoffs).toHaveLength(1);
+    });
+
+    test("a page replaced during the runtime check gets no handoff", () => {
+      const f = fixture({ page, meta: laterPage });
+      mapTo(f, f.rollout);
+      let handoffs = 0;
+      expect(f.prepare({
+        inspect: () => {
+          mapTo(f, path.join(path.dirname(f.rollout), "rollout-next.jsonl"));
+          return { status: "ready", integrationNoMigrate: true, managedDir: f.managedDir, executable: f.executable, version: "0.1.0-dev.22.gh22", buildId: "fixture", supportedSchema: 14, storeSchema: 14, server: { state: "absent" } };
+        },
+        handoff: () => { handoffs++; return null; },
+      })).toBeNull();
+      expect(handoffs).toBe(0);
+    });
+
+    test("a same-directory fork that reports the shared root ID is refused without CODEX_THREAD_ID", () => {
+      const root = fixture({ page, meta: laterPage });
+      mapTo(root, root.rollout);
+      const fork = fixture({ rolloutId: "aac26009-2d7d-45f6-b08b-6130dbec0311", meta: { ...paginated, forked_from_id: sessionId, session_id: sessionId }, env: { CODEX_THREAD_ID: undefined } });
+      expect(fork.outcome()).toBeNull();
+      expect(fork.calls).toEqual({ probes: 0, handoffs: [], completions: 0 });
+    });
+
+    test("missing metadata is refused and creates no database", () => {
+      const f = fixture({ page, meta: laterPage });
+      expect(f.outcome()).toBeNull();
+      expect(f.calls.probes).toBe(0);
+      expect(readdirSync(f.codexHome)).toEqual(["sessions"]);
+    });
+
+    test("a disabled project makes no runtime or metadata check", () => {
+      const f = fixture({ dir: newProject("paginated-off", false), page, meta: laterPage });
+      mapTo(f, f.rollout);
+      expect(f.outcome()).toBeNull();
+      expect(f.calls).toEqual({ probes: 0, handoffs: [], completions: 0 });
+    });
   });
 
   test.each<[string, NonNullable<Parameters<typeof fixture>[0]>]>([

@@ -1,0 +1,220 @@
+// The rollout a hook names, checked against its header and Codex's own state, all in a temporary Codex folder.
+import { Database } from "bun:sqlite";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { adapter } from "../../../../src/adapters/codex/index.ts";
+
+setDefaultTimeout(30_000);
+
+const conversation = "5dc26009-2d7d-45f6-b08b-6130dbec0311";
+const page = "bbc26009-2d7d-45f6-b08b-6130dbec0311";
+const other = "aac26009-2d7d-45f6-b08b-6130dbec0311";
+const paginated = { history_mode: "paginated" };
+const basedOn = (thread_id: unknown) => ({ ...paginated, history_base: { thread_id, end_ordinal_exclusive: 4, end_byte_offset: 900 } });
+
+let home: string;
+let project: string;
+let state: string;
+let first: string;
+let later: string;
+let writer: Database | undefined;
+
+function writeRollout(file: string, meta: object = {}): void {
+  const payload = { id: conversation, cwd: project, thread_source: "user", originator: "Codex Desktop", source: "vscode", ...meta };
+  writeFileSync(file, `${JSON.stringify({ type: "session_meta", payload })}\n`, { mode: 0o600 });
+}
+
+function openState(journal = "WAL"): Database {
+  writer = new Database(state);
+  writer.exec(`PRAGMA journal_mode = ${journal}; CREATE TABLE threads (id TEXT, rollout_path)`);
+  return writer;
+}
+
+function mapTo(rollout: string, db = writer ?? openState()): void {
+  db.exec("DELETE FROM threads");
+  db.query("INSERT INTO threads VALUES (?, ?)").run(conversation, rollout);
+}
+
+const accepts = (rollout: string, hostSessionId = conversation) =>
+  adapter.provesBotobSession({ event: "UserPromptSubmit", hostSessionId, cwd: project, rollout }, home, project);
+
+beforeEach(() => {
+  const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-botob-rollout-")));
+  home = path.join(scratch, "codex ?#% home");
+  project = path.join(scratch, "project");
+  state = path.join(home, "state_5.sqlite");
+  mkdirSync(path.join(home, "sessions"), { recursive: true });
+  mkdirSync(project);
+  first = path.join(home, "sessions", `rollout-2026-12-31T01-00-00-${conversation}.jsonl`);
+  later = path.join(home, "sessions", `rollout-2026-12-31T02-00-00-${conversation}_${page}.jsonl`);
+  writeRollout(first, paginated);
+  writeRollout(later, basedOn(conversation));
+});
+
+afterEach(() => {
+  writer?.close();
+  writer = undefined;
+  rmSync(path.dirname(home), { recursive: true, force: true });
+});
+
+describe("a paginated conversation", () => {
+  test("accepts only the page Codex maps now, whichever it is", () => {
+    mapTo(first);
+    expect([first, later].map((file) => accepts(file))).toEqual([true, false]);
+    mapTo(later);
+    expect([first, later].map((file) => accepts(file))).toEqual([false, true]);
+  });
+
+  test("accepts a mapped later page that starts its history anew", () => {
+    writeRollout(later, paginated);
+    mapTo(later);
+    expect(accepts(later)).toBe(true);
+  });
+
+  test("the page ID never selects the conversation", () => {
+    mapTo(later);
+    writer!.query("INSERT INTO threads VALUES (?, ?)").run(page, later);
+    expect(accepts(later, page)).toBe(false);
+    writeRollout(later, { ...basedOn(conversation), id: page });
+    expect([conversation, page].map((id) => accepts(later, id))).toEqual([false, false]);
+  });
+
+  test.each<[string, object]>([
+    ["another root session", { ...basedOn(conversation), session_id: other }],
+    ["another thread", { ...basedOn(conversation), thread_id: other }],
+    ["another root thread", { ...basedOn(conversation), root_thread_id: other }],
+    ["a parent", { ...basedOn(conversation), parent_thread_id: other }],
+    ["a subagent", { ...basedOn(conversation), thread_source: "subagent" }],
+    ["an agent role", { ...basedOn(conversation), agent_role: "worker" }],
+    ["a base in another thread", basedOn(other)],
+    ["a base with no thread", { ...paginated, history_base: {} }],
+    ["a base that is no object", { ...paginated, history_base: "first" }],
+    ["no history mode", { history_mode: undefined }],
+    ["an unknown history mode", { ...basedOn(conversation), history_mode: "future" }],
+    ["another project", { ...basedOn(conversation), cwd: path.dirname(import.meta.path) }],
+  ])("refuses a mapped page whose header names %s", (_name, meta) => {
+    mapTo(later);
+    expect(accepts(later)).toBe(true);
+    writeRollout(later, meta);
+    expect(accepts(later)).toBe(false);
+  });
+
+  test("refuses a same-directory fork that reports the shared root ID", () => {
+    const fork = path.join(home, "sessions", `rollout-2026-12-31T03-00-00-${other}.jsonl`);
+    writeRollout(fork, { ...paginated, id: other, session_id: conversation, forked_from_id: conversation });
+    mapTo(later);
+    expect(accepts(fork)).toBe(false);
+    mapTo(fork);
+    expect(accepts(fork)).toBe(false);
+  });
+
+  test("refuses a mapped file outside the sessions folder or reached through a link", () => {
+    const outside = path.join(home, path.basename(later));
+    renameSync(later, outside);
+    mapTo(outside);
+    expect(accepts(outside)).toBe(false);
+    symlinkSync(outside, later);
+    mapTo(later);
+    expect(accepts(later)).toBe(false);
+  });
+
+  test.each<[string, (db: Database) => void]>([
+    ["no row", () => {}],
+    ["two rows", (db) => { mapTo(later); db.query("INSERT INTO threads VALUES (?, ?)").run(conversation, later); }],
+    ["a path that is no text", (db) => db.query("INSERT INTO threads VALUES (?, ?)").run(conversation, Buffer.from(later))],
+    ["no threads table", (db) => db.exec("DROP TABLE threads")],
+  ])("refuses state with %s", (_name, prepare) => {
+    prepare(openState());
+    expect(accepts(later)).toBe(false);
+  });
+});
+
+describe("Codex's state", () => {
+  test("a missing database is refused and not created", () => {
+    expect(accepts(later)).toBe(false);
+    expect(readdirSync(home)).toEqual(["sessions"]);
+  });
+
+  test("a WAL database without its side files is refused and gets none", () => {
+    mapTo(later);
+    writer!.close();
+    writer = undefined;
+    for (const suffix of ["-wal", "-shm"]) rmSync(state + suffix, { force: true });
+    expect(accepts(later)).toBe(false);
+    expect(readdirSync(home).sort()).toEqual(["sessions", "state_5.sqlite"]);
+  });
+
+  test("a database with a rollback journal is read", () => {
+    openState("DELETE");
+    mapTo(later);
+    expect(accepts(later)).toBe(true);
+    expect(existsSync(`${state}-wal`)).toBe(false);
+  });
+
+  test("reads another process's uncheckpointed commit and changes no file", async () => {
+    const holder = Bun.spawn([process.execPath, "-e", `
+      const { Database } = require("bun:sqlite");
+      const db = new Database(process.argv[1]);
+      db.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; CREATE TABLE threads (id TEXT, rollout_path)");
+      db.query("INSERT INTO threads VALUES (?, ?)").run(process.argv[2], process.argv[3]);
+      console.log("ready");
+      process.stdin.on("end", () => db.close()).resume();
+    `, state, conversation, later], { stdin: "pipe", stdout: "pipe" });
+    try {
+      await holder.stdout.getReader().read();
+      const files = ["", "-wal", "-shm"].map((suffix) => state + suffix);
+      const snapshot = () => files.map((file) => [statSync(file).ino, statSync(file).mtimeMs, readFileSync(file).toString("base64")]);
+      const before = snapshot();
+      expect([first, later].map((file) => accepts(file))).toEqual([false, true]);
+      expect(snapshot()).toEqual(before);
+    } finally {
+      holder.stdin.end();
+      await holder.exited;
+    }
+  });
+
+  test.each(["", "-wal", "-shm"])("a state file%s that others can write is refused", (suffix) => {
+    mapTo(later);
+    chmodSync(state + suffix, 0o666);
+    expect(accepts(later)).toBe(false);
+  });
+
+  test("a linked database is refused", () => {
+    openState("DELETE");
+    mapTo(later);
+    writer!.close();
+    writer = undefined;
+    const target = path.join(path.dirname(home), "elsewhere.sqlite");
+    renameSync(state, target);
+    symlinkSync(target, state);
+    expect(accepts(later)).toBe(false);
+  });
+
+  test("a locked database is refused after a short wait", () => {
+    openState("DELETE");
+    mapTo(later);
+    writer!.exec("BEGIN EXCLUSIVE");
+    const started = Date.now();
+    expect(accepts(later)).toBe(false);
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+});
+
+describe("a conversation without pages", () => {
+  test.each<[string, object]>([["no mode", {}], ["the legacy mode", { history_mode: "legacy" }]])("with %s needs no state", (_name, meta) => {
+    writeRollout(first, meta);
+    expect(accepts(first)).toBe(true);
+    writeFileSync(state, "not a database", { mode: 0o600 });
+    expect(accepts(first)).toBe(true);
+  });
+
+  test("is refused once Codex maps a later page of it", () => {
+    writeRollout(first);
+    mapTo(path.join(home, "archived", path.basename(first)));
+    expect(accepts(first)).toBe(true);
+    mapTo(later);
+    expect(accepts(first)).toBe(false);
+  });
+});

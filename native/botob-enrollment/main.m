@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <poll.h>
 #include <signal.h>
+#include <sqlite3.h>
 #include <sys/proc_info.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -114,12 +115,89 @@ static BOOL trustedParent(long long occurred) {
         occurred >= (long long)info.pbi_start_tvsec * 1000 + (long long)info.pbi_start_tvusec / 1000;
 }
 
+// The conversation's own rollout ID or a later page's; nil when the name is not of this conversation.
+// src/adapters/codex/botob-rollout.ts makes the same rollout checks, so a change to one needs the same change to the other.
+static NSString *rolloutIdOf(NSString *file, NSString *session) {
+    NSString *leaf = file.lastPathComponent;
+    if (![leaf hasPrefix:@"rollout-"] || ![leaf hasSuffix:@".jsonl"]) return nil;
+    NSString *stem = leaf.stringByDeletingPathExtension, *rolloutId = session;
+    NSRange page = [stem rangeOfString:@"_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\z" options:NSRegularExpressionSearch];
+    if (page.location != NSNotFound) {
+        rolloutId = [stem substringFromIndex:page.location + 1];
+        stem = [stem substringToIndex:page.location];
+    }
+    return [stem hasSuffix:[@"-" stringByAppendingString:session]] ? rolloutId : nil;
+}
+
+static BOOL ownFile(NSString *file) {
+    struct stat info;
+    return lstat(file.fileSystemRepresentation, &info) == 0 && S_ISREG(info.st_mode) &&
+        info.st_uid == geteuid() && !(info.st_mode & 022) && info.st_nlink == 1;
+}
+
+static BOOL usesWal(NSString *file) {
+    int fd = open(file.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return YES;
+    unsigned char readVersion = 0;
+    BOOL wal = pread(fd, &readVersion, 1, 19) == 1 && readVersion == 2;
+    close(fd);
+    return wal;
+}
+
+static int stopQuery(__unused void *context) {
+    return 1;
+}
+
+// The rollout Codex maps the conversation to now; nil when its state cannot tell. A read-only connection
+// would still create a missing -wal or -shm file, so a WAL database is opened only when it has both.
+static NSString *mappedRollout(NSString *home, NSString *session) {
+    NSString *file = [home stringByAppendingPathComponent:@"state_5.sqlite"];
+    if (!ownFile(file) || (usesWal(file) &&
+        (!ownFile([file stringByAppendingString:@"-wal"]) || !ownFile([file stringByAppendingString:@"-shm"])))) return nil;
+    NSString *uri = [[NSURL fileURLWithPath:file isDirectory:NO].absoluteString stringByAppendingString:@"?mode=ro&readonly_shm=1"];
+    sqlite3 *db = NULL;
+    sqlite3_stmt *query = NULL;
+    NSString *mapped = nil;
+    if (sqlite3_open_v2(uri.UTF8String, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI | SQLITE_OPEN_NOFOLLOW, NULL) == SQLITE_OK) {
+        sqlite3_busy_timeout(db, 250);
+        sqlite3_progress_handler(db, 1000000, stopQuery, NULL);
+        if (sqlite3_prepare_v2(db, "SELECT rollout_path FROM threads WHERE id = ? LIMIT 2", -1, &query, NULL) == SQLITE_OK &&
+            sqlite3_bind_text(query, 1, session.UTF8String, -1, SQLITE_TRANSIENT) == SQLITE_OK &&
+            sqlite3_step(query) == SQLITE_ROW && sqlite3_column_type(query, 0) == SQLITE_TEXT) {
+            const void *text = sqlite3_column_text(query, 0);
+            int length = sqlite3_column_bytes(query, 0);
+            if (text && length <= PATH_MAX) {
+                mapped = [[NSString alloc] initWithBytes:text length:(NSUInteger)length encoding:NSUTF8StringEncoding];
+            }
+            if (sqlite3_step(query) != SQLITE_DONE) mapped = nil;
+        }
+    }
+    sqlite3_finalize(query);
+    sqlite3_close(db);
+    return mapped;
+}
+
+static BOOL currentHistory(NSDictionary *header, NSString *home, NSString *session, NSString *file, NSString *rolloutId) {
+    id mode = header[@"history_mode"], base = header[@"history_base"], root = header[@"session_id"];
+    if (base == NSNull.null) base = nil;
+    NSString *mapped = mappedRollout(home, session);
+    if ([mode isEqual:@"paginated"]) {
+        if (root && root != NSNull.null && ![root isEqual:session]) return NO;
+        if (base && ([rolloutId isEqual:session] || ![base isKindOfClass:NSDictionary.class] ||
+            ![base[@"thread_id"] isEqual:session])) return NO;
+        return [mapped isEqual:file];
+    }
+    NSString *current = mapped ? rolloutIdOf(mapped, session) : nil;
+    return (!mode || mode == NSNull.null || [mode isEqual:@"legacy"]) && !base &&
+        [rolloutId isEqual:session] && (!current || [current isEqual:session]);
+}
+
 static BOOL mainRollout(NSString *home, NSString *session, NSString *scope, NSString *file) {
     NSString *sessions = [home stringByAppendingPathComponent:@"sessions"];
     if (![canonical(sessions) isEqual:sessions] || ![file isKindOfClass:NSString.class] ||
-        ![file hasPrefix:[sessions stringByAppendingString:@"/"]] || ![canonical(file) isEqual:file] ||
-        ![file.lastPathComponent hasPrefix:@"rollout-"] ||
-        ![file.lastPathComponent hasSuffix:[NSString stringWithFormat:@"-%@.jsonl", session]]) return NO;
+        ![file hasPrefix:[sessions stringByAppendingString:@"/"]] || ![canonical(file) isEqual:file]) return NO;
+    NSString *rolloutId = rolloutIdOf(file, session);
+    if (!rolloutId) return NO;
     NSDictionary *record = jsonObject(readFile(file, 64 * 1024, YES, NO));
     if (![record[@"type"] isEqual:@"session_meta"] || ![record[@"payload"] isKindOfClass:NSDictionary.class]) return NO;
     NSDictionary *header = record[@"payload"];
@@ -131,7 +209,8 @@ static BOOL mainRollout(NSString *home, NSString *session, NSString *scope, NSSt
         id identity = header[field];
         if (identity && identity != NSNull.null && ![identity isEqual:session]) return NO;
     }
-    if (![header[@"cwd"] isKindOfClass:NSString.class] || ![canonical(header[@"cwd"]) isEqual:scope]) return NO;
+    if (![header[@"cwd"] isKindOfClass:NSString.class] || ![canonical(header[@"cwd"]) isEqual:scope] ||
+        !currentHistory(header, home, session, file, rolloutId)) return NO;
     return ([header[@"originator"] isEqual:@"codex-tui"] && [header[@"source"] isEqual:@"cli"]) ||
         ([header[@"originator"] isEqual:@"Codex Desktop"] && [header[@"source"] isEqual:@"vscode"]);
 }

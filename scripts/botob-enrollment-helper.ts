@@ -31,7 +31,7 @@ export function buildEnrollmentHelper(file: string): void {
   const destination = path.resolve(file);
   mkdirSync(path.dirname(destination), { recursive: true });
   run("/usr/bin/xcrun", ["clang", ...architectures.flatMap(arch => ["-arch", arch]), "-fobjc-arc", "-Wall", "-Wextra", "-Werror",
-    "-mmacosx-version-min=12.0", "-framework", "Foundation", source, "-o", destination]);
+    "-mmacosx-version-min=12.0", "-framework", "Foundation", "-lsqlite3", source, "-o", destination]);
   run("/usr/bin/codesign", ["--force", "--sign", "-", destination]);
   verifyEnrollmentHelper(destination);
 }

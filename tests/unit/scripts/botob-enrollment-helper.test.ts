@@ -1,6 +1,7 @@
+import { Database } from "bun:sqlite";
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildEnrollmentHelper, enrollmentHelperDefine, verifyEnrollmentHelper } from "../../../scripts/botob-enrollment-helper.ts";
@@ -165,7 +166,7 @@ test.skipIf(process.platform !== "darwin")("native fixture requires the exact ca
         }
     }
   `);
-  const built = Bun.spawnSync(["/usr/bin/xcrun", "clang", "-fobjc-arc", "-framework", "Foundation", fixture, "-o", runner]);
+  const built = Bun.spawnSync(["/usr/bin/xcrun", "clang", "-fobjc-arc", "-framework", "Foundation", "-lsqlite3", fixture, "-o", runner]);
   expect(built.stderr.toString("utf8")).toBe("");
   expect(built.exitCode).toBe(0);
   const run = (advertised: string, grant: string, store: string) => {
@@ -246,7 +247,7 @@ function nativeGuardFixture() {
         }
     }
   `);
-  const built = Bun.spawnSync(["/usr/bin/xcrun", "clang", "-fobjc-arc", "-framework", "Foundation", fixture, "-o", runner]);
+  const built = Bun.spawnSync(["/usr/bin/xcrun", "clang", "-fobjc-arc", "-framework", "Foundation", "-lsqlite3", fixture, "-o", runner]);
   expect(built.stderr.toString("utf8")).toBe("");
   expect(built.exitCode).toBe(0);
   const root = path.join(scratch, "managed");
@@ -389,6 +390,86 @@ test.skipIf(process.platform !== "darwin")("native rollout proof binds only the 
   const another = path.join(sessions, `rollout-fixture-${unrelatedId}.jsonl`);
   write(another);
   expect(run("rollout", root, another)).toBe(2);
+});
+
+test.skipIf(process.platform !== "darwin")("native rollout proof accepts only the paginated page Codex maps now", () => {
+  const { scratch, root, run } = nativeGuardFixture();
+  const sessions = path.join(root, "sessions");
+  mkdirSync(sessions, { mode: 0o700 });
+  const pageId = sessionId.replace(/^5/, "b");
+  const forkId = sessionId.replace(/^5/, "a");
+  const first = path.join(sessions, `rollout-first-${sessionId}.jsonl`);
+  const later = path.join(sessions, `rollout-later-${sessionId}_${pageId}.jsonl`);
+  const fork = path.join(sessions, `rollout-fork-${forkId}.jsonl`);
+  const base = { id: sessionId, session_id: sessionId, cwd: scratch, thread_source: "user", originator: "Codex Desktop", source: "vscode", history_mode: "paginated" };
+  const laterBase = { ...base, history_base: { thread_id: sessionId, end_ordinal_exclusive: 4, end_byte_offset: 900 } };
+  const write = (file: string, payload: Record<string, unknown>) =>
+    writeFileSync(file, JSON.stringify({ type: "session_meta", payload }) + "\n", { mode: 0o600 });
+  const accepts = (file: string) => run("rollout", root, file) === 0;
+  write(first, base);
+  write(later, laterBase);
+  write(fork, { ...base, id: forkId, forked_from_id: sessionId });
+  expect([first, later].map(accepts)).toEqual([false, false]);
+  expect(readdirSync(root).filter(name => name.startsWith("state_5"))).toEqual([]);
+
+  const stateFile = path.join(root, "state_5.sqlite");
+  const state = new Database(stateFile);
+  try {
+    state.exec("PRAGMA journal_mode = WAL; CREATE TABLE threads (id TEXT, rollout_path)");
+    expect(accepts(later)).toBe(false);
+    state.query("INSERT INTO threads VALUES (?, ?)").run(sessionId, first);
+    expect([first, later, fork].map(accepts)).toEqual([true, false, false]);
+    state.query("UPDATE threads SET rollout_path = ?").run(later);
+    const files = [stateFile, `${stateFile}-wal`, `${stateFile}-shm`];
+    const snapshot = () => files.map(file => [statSync(file).ino, statSync(file).mtimeMs, readFileSync(file).toString("base64")]);
+    const before = snapshot();
+    expect([first, later, fork].map(accepts)).toEqual([false, true, false]);
+    expect(snapshot()).toEqual(before);
+
+    write(first, { ...base, history_mode: undefined });
+    expect(accepts(first)).toBe(false);
+    write(later, base);
+    expect(accepts(later)).toBe(true);
+    for (const changed of [
+      { id: pageId }, { session_id: forkId }, { thread_id: pageId }, { agent_role: "worker" }, { thread_source: "subagent" }, { cwd: root },
+      { history_mode: undefined }, { history_mode: "legacy" }, { history_mode: "future" },
+      { history_base: { thread_id: forkId } }, { history_base: {} }, { history_base: "other" },
+    ]) {
+      write(later, { ...laterBase, ...changed });
+      expect([changed, accepts(later)]).toEqual([changed, false]);
+    }
+    write(later, laterBase);
+
+    for (const suffix of ["", "-wal", "-shm"]) {
+      chmodSync(stateFile + suffix, 0o666);
+      expect(accepts(later)).toBe(false);
+      chmodSync(stateFile + suffix, 0o600);
+    }
+    expect(accepts(later)).toBe(true);
+
+    state.query("INSERT INTO threads VALUES (?, ?)").run(sessionId, first);
+    expect(accepts(later)).toBe(false);
+    state.exec("DELETE FROM threads");
+    state.query("INSERT INTO threads VALUES (?, ?)").run(sessionId, Buffer.from(later));
+    expect(accepts(later)).toBe(false);
+    state.query("UPDATE threads SET rollout_path = ?").run(later);
+    expect(accepts(later)).toBe(true);
+    // Apple's SQLite refuses writes once a hard link to an open database is removed, so no write follows.
+    for (const suffix of ["", "-wal", "-shm"]) {
+      const link = path.join(scratch, `link${suffix}`);
+      linkSync(stateFile + suffix, link);
+      expect(accepts(later)).toBe(false);
+      unlinkSync(link);
+    }
+    expect(accepts(later)).toBe(true);
+  } finally {
+    state.close();
+  }
+  for (const name of readdirSync(root).filter(name => name.startsWith("state_5"))) unlinkSync(path.join(root, name));
+  write(first, { ...base, history_mode: "legacy" });
+  expect(accepts(first)).toBe(true);
+  writeFileSync(stateFile, "not a database", { mode: 0o600 });
+  expect([first, later].map(accepts)).toEqual([true, false]);
 });
 
 test.skipIf(process.platform !== "darwin")("native publishes scoped results without letting an older attempt replace them", () => {
