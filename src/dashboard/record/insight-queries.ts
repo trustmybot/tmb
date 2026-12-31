@@ -43,6 +43,7 @@ import {
   canStandUnder,
   clearChange,
   COMPARE_MEASURES,
+  comparedGranularity,
   type ComparedWith,
   dayCount,
   dayOfPlace,
@@ -50,6 +51,7 @@ import {
   DEFAULT_LABEL_GROUP,
   defaultGranularity,
   type DimensionValues,
+  firstDayOf,
   type InsightDimension,
   type InsightFilters,
   type InsightScope,
@@ -308,7 +310,7 @@ export class InsightQueries {
   private insightWindow(scope: InsightScope, models = this.reader.modelList(), drawnFrom?: string): InsightWindow {
     const { period, tzOffset } = scope;
     const recordStart = this.firstDay(tzOffset) ?? period.to;
-    const from = period.from ?? (recordStart < period.to ? recordStart : period.to);
+    const from = firstDayOf(period, recordStart);
     const days = daysBetween(drawnFrom ?? (from < recordStart ? recordStart : from), period.to);
     const startOf = (day: string) => Date.parse(`${day}T00:00:00.000Z`) - tzOffset * MINUTE_MS;
     const since = new Date(startOf(days[0] ?? period.to) - DAY_MS).toISOString();
@@ -1294,19 +1296,19 @@ export class InsightQueries {
   /**
    * Compare Periods: every measure of COMPARE_MEASURES over Period 1, the baseline, over
    * `scope`, Period 2, and over each later period, with the same repo and filters, from the reads above;
-   * and each measure's change from Period 1. All are drawn at Period 2's granularity, the one the
-   * page's other charts over time have.
+   * and each measure's change from Period 1. All are drawn at the one granularity comparedGranularity
+   * gives them, whatever the scope's own.
    */
   insightCompare(scope: InsightScope, { baseline, later }: ComparedWith): InsightCompare {
     const works = this.work.workBindings();
     const heldFrom = this.firstDay(scope.tzOffset);
-    const second = this.comparedPeriod(scope, works, heldFrom);
-    const over = (period: Period) => this.comparedPeriod({ ...scope, period, granularity: second.granularity }, works, heldFrom);
+    const granularity = comparedGranularity(scope.period, { baseline, later }, heldFrom);
+    const over = (period: Period) => this.comparedPeriod({ ...scope, period, granularity }, works, heldFrom);
     const first = over(baseline);
-    const compared = [first, second, ...later.map(over)];
+    const compared = [first, over(scope.period), ...later.map(over)];
     const held = heldFrom !== null && first.period.to >= heldFrom;
     return {
-      granularity: second.granularity,
+      granularity,
       minSample: MIN_SAMPLE,
       sessionsLeftOut: sessionsLeftOut(scope),
       periods: compared.map(({ period }) => period),

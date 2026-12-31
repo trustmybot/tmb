@@ -150,10 +150,14 @@ export function defaultGranularity(days: number): Granularity {
   return days > WEEK_DEFAULT_OVER_DAYS ? "week" : "day";
 }
 
-/** What several periods are all drawn by when Period 2's own length does not settle it: days when it is drawn by the hour and another is too long for that, as All Time, whose length is not known here, may be. */
-export function comparedGranularity(second: Period, { baseline, later }: ComparedWith): Granularity | undefined {
-  const isHourly = ({ from, to }: Period) => from !== null && defaultGranularity(dayCount(from, to)) === "hour";
-  return isHourly(second) && ![baseline, ...later].every(isHourly) ? "day" : undefined;
+/** The first day of a period: All Time's is the record's first, or its last day alone when the record starts no earlier. */
+export const firstDayOf = ({ from, to }: Period, recordStart: string | null): string => from ?? (recordStart !== null && recordStart < to ? recordStart : to);
+
+/** What several periods are all drawn by: hours when each is short enough for them, else days or weeks by Period 2's length. All Time has its length in a record that starts on `recordStart`. */
+export function comparedGranularity(second: Period, { baseline, later }: ComparedWith, recordStart: string | null = null): Granularity {
+  const byLength = (period: Period) => defaultGranularity(dayCount(firstDayOf(period, recordStart), period.to));
+  const ofSecond = byLength(second);
+  return ofSecond === "hour" && ![baseline, ...later].every((period) => byLength(period) === "hour") ? "day" : ofSecond;
 }
 
 export { dayOfPlace, placeAt };

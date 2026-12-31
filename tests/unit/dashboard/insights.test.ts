@@ -1,7 +1,7 @@
 // The Insights page's numbers (dashboard-charts-design, "Server"): nearest-rank percentiles, the
 // period's days and its parser, and the filters, computed in one place on the server.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { canStandUnder, placeAt, type DimensionValues, type InsightDimension, type InsightFilters, ModelList, NO_MODEL_LEVELS, NO_FILTERS, bootstrapInterval, clearChange, wilsonInterval, backlogOf, issuesChangedIn, CHANGE_THRESHOLDS, labelGroupOf, COMPARE_MEASURES, burnUpOf, meanValue, totalValue, daysBetween, comparedGranularity, defaultGranularity, FILTER_NONE, measureChange, highPercentile, MIN_SAMPLE, PERCENTILE_FLOOR, slotsOf, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, isSetupFailure, listed, parseFilters, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, summaryOf, timeBuckets, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
+import { canStandUnder, placeAt, type DimensionValues, type InsightDimension, type InsightFilters, ModelList, NO_MODEL_LEVELS, NO_FILTERS, bootstrapInterval, clearChange, wilsonInterval, backlogOf, issuesChangedIn, CHANGE_THRESHOLDS, labelGroupOf, COMPARE_MEASURES, burnUpOf, meanValue, totalValue, daysBetween, comparedGranularity, defaultGranularity, FILTER_NONE, measureChange, highPercentile, MIN_SAMPLE, PERCENTILE_FLOOR, slotsOf, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, isSetupFailure, listed, parseFilters, parsePeriod, type Period, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, summaryOf, timeBuckets, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
 
 setDefaultTimeout(30_000);
 
@@ -58,11 +58,24 @@ describe("Week, Day or Hour", () => {
   test("compared periods are drawn as Period 2 is, but by the day when it is short enough for hours and another is not", () => {
     const threeDays = { from: "2026-12-19", to: "2026-12-21" };
     const fourDays = { from: "2026-12-18", to: "2026-12-21" };
-    const allTime = { from: null, to: "2026-12-21" };
-    expect(comparedGranularity(threeDays, { baseline: threeDays, later: [threeDays] })).toBeUndefined();
-    expect(comparedGranularity(fourDays, { baseline: threeDays, later: [] })).toBeUndefined();
+    expect(comparedGranularity(threeDays, { baseline: threeDays, later: [threeDays] })).toBe("hour");
+    expect(comparedGranularity(fourDays, { baseline: threeDays, later: [] })).toBe("day");
     expect(comparedGranularity(threeDays, { baseline: fourDays, later: [] })).toBe("day");
-    expect(comparedGranularity(threeDays, { baseline: threeDays, later: [allTime] })).toBe("day");
+  });
+
+  test("All time is compared at the length it has in the record", () => {
+    const today = "2026-12-21";
+    const allTime = { from: null, to: today };
+    const oneDay = { from: today, to: today };
+    const thirtyDays = { from: "2026-11-21", to: "2026-12-20" };
+    const from2020 = { from: "2020-01-01", to: "2026-12-20" };
+    const twentyDaysAgo = "2026-12-02";
+    const by = (recordStart: string | null, second: Period, baseline: Period, ...later: Period[]) => comparedGranularity(second, { baseline, later }, recordStart);
+    expect([by(today, allTime, thirtyDays), by(today, allTime, from2020), by(today, allTime, oneDay)]).toEqual(["day", "day", "hour"]);
+    expect([by(today, oneDay, allTime), by(today, oneDay, oneDay, allTime), by(today, thirtyDays, allTime)]).toEqual(["hour", "hour", "week"]);
+    expect([by(twentyDaysAgo, allTime, oneDay), by(twentyDaysAgo, oneDay, allTime)]).toEqual(["week", "day"]);
+    expect([by("2026-12-19", allTime, oneDay), by("2026-12-18", allTime, oneDay)]).toEqual(["hour", "day"]);
+    expect(by(null, allTime, allTime)).toBe("hour");
   });
 
   test("by the hour, each day has its 24 hours, and an instant's place is its local hour", () => {

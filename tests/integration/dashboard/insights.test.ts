@@ -592,6 +592,53 @@ describe("compare periods", () => {
   });
 });
 
+describe("All time compared on a young record", () => {
+  const RECORD_DAYS = [1, 20] as const;
+  const folders: string[] = [];
+  const running = new Map<number, RunningDashboard>();
+
+  beforeAll(async () => {
+    for (const days of RECORD_DAYS) {
+      const folder = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-dashboard-insights-young-")));
+      folders.push(folder);
+      gitRepo(folder, { "README.md": "young\n" });
+      const opened = openProjectStore(folder, { create: true });
+      if (!opened.ok) throw opened.error;
+      opened.store.appendRun(WORKER, { role: "worker", startedAt: at(days - 1, "00:00") });
+      opened.store.close();
+      running.set(days, await spawnDashboard(folder));
+    }
+  }, 60_000);
+
+  afterAll(() => {
+    for (const { process } of running.values()) process.kill("SIGTERM");
+    for (const folder of folders) rmSync(folder, { recursive: true, force: true });
+  });
+
+  const columnsOf = async (recordDays: number, query: string) => {
+    const { granularity, periods } = await readApi<InsightCompare>(new URL(`api/insights/compare?${query}`, running.get(recordDays)!.url));
+    return { granularity, columns: periods.map(({ buckets }) => buckets.length) };
+  };
+  const thirtyDays = `p1_from=${dayBack(30)}&p1_to=${dayBack(1)}`;
+  const daysFrom2020 = (Date.parse(dayBack(1)) - Date.parse("2020-01-01")) / DAY_MS + 1;
+
+  test("as Period 2 on a record of today, hours only beside a period short enough for them, else days", async () => {
+    expect(await columnsOf(1, `${thirtyDays}&days=all`)).toEqual({ granularity: "day", columns: [30, 1] });
+    expect(await columnsOf(1, `p1_from=2020-01-01&p1_to=${dayBack(1)}&days=all`)).toEqual({ granularity: "day", columns: [daysFrom2020, 1] });
+    expect(await columnsOf(1, `p1_from=${dayBack(1)}&p1_to=${dayBack(1)}&days=all`)).toEqual({ granularity: "hour", columns: [24, 24] });
+  });
+
+  test("as Period 1 on a record of today, it counts as one day", async () => {
+    expect(await columnsOf(1, `p1_days=all&from=${dayBack(1)}&to=${dayBack(0)}`)).toEqual({ granularity: "hour", columns: [24, 48] });
+    expect(await columnsOf(1, "p1_days=all&days=7")).toMatchObject({ granularity: "day" });
+  });
+
+  test("on a record of twenty days, weeks as Period 2 and never hours as Period 1", async () => {
+    expect((await columnsOf(20, `${thirtyDays}&days=all`)).granularity).toBe("week");
+    expect(await columnsOf(20, `p1_days=all&from=${dayBack(1)}&to=${dayBack(0)}`)).toEqual({ granularity: "day", columns: [20, 2] });
+  });
+});
+
 describe("the parameters and the time zone", () => {
   const routes = ["tokens", "quality", "throughput", "outcomes", "checks", "filters"];
 
