@@ -1,10 +1,11 @@
 // The Claude Code adapter: one class over small collaborators, each owning one of the host's files
 // or formats. Its names, paths and caps are in host.ts.
 import path from "node:path";
-import { type ActivityTarget, type HostCommand, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, releaseFromGit, type RoleRun, type SkillEvaluator, SKILLS, type SubagentRole, type TeamFilesHost, TMB_EVENT_TYPES, type EndedUsage } from "../../engine/index.ts";
+import { type ActivityTarget, type HostCommand, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostConversations, registerHostModels, releaseFromGit, type RoleRun, type SkillEvaluator, SKILLS, type SubagentRole, type TeamFilesHost, TMB_EVENT_TYPES, type EndedUsage } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, releaseHostFromGit, setUpRecord, shown, LISTENER_LEASE_MS } from "../common/index.ts";
 import type { AskHuman, BotobVariables, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
 import { lastActivityOf, transcriptOf } from "./activity.ts";
+import { APP_CHATS, HOST_CONVERSATION_VARIABLE } from "./app-chats.ts";
 import { askUserQuestion, inSession } from "./ask-user-question.ts";
 import { HookTranslator } from "./hook.ts";
 import { API_KEY, FILES, FULL_MODEL_ID_PREFIX, HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, MODEL_FAMILY, MODELS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET, START_WAYS, WRITE_MARKERS } from "./host.ts";
@@ -23,6 +24,7 @@ import { WorktreeLinks } from "./worktree-links.ts";
 // A role_models of roles straight to pairs is the shape this host's files had before one table per host; it names no model list, as Claude Code takes a full ID or an alias.
 registerHostModels(HOST_ID, { readsOldRoleModels: true, takesServer: true, takesApiKey: true, efforts: MODELS.efforts, isFullModelId: (model) => model.startsWith(FULL_MODEL_ID_PREFIX) });
 registerCommandPair(HOST_ID, commandPair);
+registerHostConversations(HOST_ID, APP_CHATS);
 
 /** What the adapter is made of; each part is passed in, so a test can hand in its own. */
 export type ClaudeCodeParts = {
@@ -92,6 +94,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
   }
 
   readonly sessionIdVariable = "CLAUDE_CODE_SESSION_ID";
+  readonly conversationIdVariable = HOST_CONVERSATION_VARIABLE;
   readonly botob: BotobVariables = { session: this.sessionIdVariable, surface: "CLAUDE_CODE_ENTRYPOINT" };
 
   /**

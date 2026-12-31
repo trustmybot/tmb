@@ -271,6 +271,8 @@ export interface HostAdapter {
   readonly teamFiles?: TeamFilesHost;
   /** The environment variable the host names its session in, for the servers and commands it starts; a host tmb starts from there is not given it. */
   readonly sessionIdVariable?: string;
+  /** The environment variable the host names its conversation in, which whatever starts inside it inherits; a host tmb starts from there is not given it. */
+  readonly conversationIdVariable?: string;
   /** The variables that tell whether a session may have an optional name in BoToB; absent for a host none of whose sessions may. The adapter judges the surface itself. */
   readonly botob?: BotobVariables;
   /**

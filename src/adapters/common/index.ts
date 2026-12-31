@@ -23,5 +23,6 @@ export { type KnownFields, StreamCalls, streamCount, StreamEvents, streamEventOf
 export { type ToolCall, type ToolCounts, toolCountsOf } from "./tool-counts.ts";
 export { splitsIn, type Transcript } from "./splits.ts";
 export { type ModelRequest, promptRange, type RequestUsage, usageOf, usageParts } from "./usage-parts.ts";
+export { ONE_SESSION_CONVERSATIONS } from "./own-conversations.ts";
 export { writeWhole } from "./whole-file.ts";
 export { LISTENER_LEASE_MS } from "./listener-lease.ts";

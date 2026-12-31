@@ -29,6 +29,12 @@ export type Conversation = {
   updatedAt: string;
 };
 
+/** A conversation as its host names it: its permanent id, the host's own ids of all its sessions, and the one of them in use. */
+export type HostConversation = { id: string; hostSessionIds: readonly string[]; currentHostSessionId: string };
+
+/** The key under which the record keeps when the sessions recorded before tmb asked the hosts were grouped into their conversations. */
+const GROUPED_KEY = "conversations_grouped";
+
 type ConversationRow = {
   id: string;
   host: string;
@@ -42,7 +48,8 @@ type ConversationRow = {
   updated_at: string;
 };
 
-type Member = { id: string; started_at: string; ended_at: string | null };
+type Member = { id: string; host_session_id: string; started_at: string; ended_at: string | null };
+type Listed = { id: string; conversation_id: string; name: string | null; host_name: string | null; host_conversation_id: string | null };
 
 /** The order in which the first of a conversation's sessions is its current one. */
 export const CURRENT_FIRST = "ended_at IS NULL DESC, started_at DESC, id DESC";
@@ -51,7 +58,7 @@ export const CURRENT_FIRST = "ended_at IS NULL DESC, started_at DESC, id DESC";
 export const areasOf = (column: string | null): string[] => (column === null ? [] : (JSON.parse(column) as string[]));
 
 const membersOf = (log: EventLog, conversationId: string): Member[] =>
-  log.db.query("SELECT id, started_at, ended_at FROM sessions WHERE conversation_id = ? ORDER BY started_at, id").all(conversationId) as Member[];
+  log.db.query("SELECT id, host_session_id, started_at, ended_at FROM sessions WHERE conversation_id = ? ORDER BY started_at, id").all(conversationId) as Member[];
 
 /** The current session of the session's conversation; the session itself when it has none. */
 export function newestInChain(log: EventLog, id: string): string {
@@ -150,21 +157,82 @@ export class ConversationRepository {
       const members = membersOf(this.log, conversationId);
       const joiner = membersOf(this.log, own.id).find(({ id }) => id === sessionId)!;
 
-      this.log.update(actor, "session", sessionId, { conversation_id: conversationId });
-      leaveUntold(this.log, own.id, sessionId);
-      // With other sessions left in it, the joiner's own conversation keeps what it has.
-      const isLeftEmpty = own.sessionIds.length === 1;
-      if (isLeftEmpty && own.name !== null) this.log.update(actor, "conversation", own.id, { name: null, name_source: null });
-      const taken = isLeftEmpty ? {
-        ...(target.name === null && own.name !== null ? { name: own.name, name_source: own.nameSource } : {}),
-        ...(target.hostName === null && own.hostName !== null ? { host_name: own.hostName } : {}),
-        ...(target.areas.length === 0 && own.areas.length > 0 ? { areas: own.areas } : {}),
-      } : {};
-      if (Object.keys(taken).length > 0) this.log.update(actor, "conversation", conversationId, taken);
+      this.move(actor, [sessionId], conversationId);
       for (const { id, started_at, ended_at } of members) {
         if (ended_at === null && (started_at <= joiner.started_at || joiner.ended_at === null)) this.log.update(actor, "session", id, { ended_at: later(joiner.started_at, started_at) });
       }
       takeUntold(this.log, newestInChain(this.log, sessionId));
     });
+  }
+
+  /**
+   * Brings every planner's session on record that its host lists in one conversation into one here, under the host's id for it, and returns
+   * whether it changed anything. That is the conversation with the host's id; else that of the newest listed session with an address, else of
+   * the newest one, but never one with another id of the host's, which leaves a new one. Only the session the host names as current stays
+   * open, or, when the record has none of that name, the newest: each other ends when the one after it started, or now when none did.
+   */
+  joinListed(actor: Actor, host: string, { id: hostConversationId, hostSessionIds, currentHostSessionId }: HostConversation): boolean {
+    if (hostConversationId.trim() === "") throw new Error(`${host} gave a conversation with no id`);
+    return this.log.transaction(() => {
+      const listed = this.log.db
+        .query(
+          `SELECT sessions.id, conversation_id, name, host_name, host_conversation_id FROM sessions JOIN conversations ON conversations.id = conversation_id
+           WHERE sessions.host = ? AND host_session_id IN (SELECT value FROM json_each(?)) ORDER BY started_at DESC, sessions.id DESC`,
+        )
+        .all(host, JSON.stringify(hostSessionIds)) as Listed[];
+      const [newest] = listed;
+      if (newest === undefined) return false;
+      const held = this.log.db.query("SELECT id FROM conversations WHERE host = ? AND host_conversation_id = ?").get(host, hostConversationId) as { id: string } | null;
+      const free = listed.filter((session) => session.host_conversation_id === null);
+      const target = held?.id ?? (free.find(({ name }) => name !== null) ?? free[0])?.conversation_id ?? createConversation(this.log, host, newest.host_name);
+      if (held === null) this.log.update(actor, "conversation", target, { host_conversation_id: hostConversationId });
+
+      const joining = listed.filter(({ conversation_id }) => conversation_id !== target).map(({ id }) => id);
+      this.move(actor, joining, target);
+      const members = membersOf(this.log, target);
+      const inUse = members.find(({ host_session_id }) => host_session_id === currentHostSessionId) ?? members.at(-1)!;
+      const ending = members.flatMap((member, at) => (member.ended_at === null && member.id !== inUse.id ? [{ id: member.id, ended_at: members[at + 1]?.started_at ?? this.log.now() }] : []));
+      for (const { id, ended_at } of ending) this.log.update(actor, "session", id, { ended_at });
+      if (joining.length > 0 || ending.length > 0) takeUntold(this.log, newestInChain(this.log, inUse.id));
+      return held === null || joining.length > 0 || ending.length > 0;
+    });
+  }
+
+  /** Whether the sessions recorded before tmb asked the hosts are grouped into their conversations. */
+  arePastGrouped(): boolean {
+    return this.log.db.query("SELECT 1 FROM meta WHERE key = ?").get(GROUPED_KEY) !== null;
+  }
+
+  /** Runs `group` over the past sessions and keeps that it is done, both or neither; nothing when it is done already. */
+  groupPastOnce(group: () => void): void {
+    this.log.transaction(() => {
+      if (this.arePastGrouped()) return;
+      group();
+      this.log.write(() => this.log.db.query("INSERT INTO meta (key, value) VALUES (?, ?)").run(GROUPED_KEY, this.log.now()));
+    });
+  }
+
+  /** Moves planner sessions, newest first, into the conversation, which takes what it lacks from those it leaves empty; one with sessions left keeps what it has. */
+  private move(actor: Actor, sessionIds: readonly string[], conversationId: string): void {
+    const left = new Set<string>();
+    for (const id of sessionIds) {
+      const from = conversationIdOf(this.log, id)!;
+      left.add(from);
+      this.log.update(actor, "session", id, { conversation_id: conversationId });
+      leaveUntold(this.log, from, id);
+    }
+    for (const id of left) if (membersOf(this.log, id).length === 0) this.takeOver(actor, id, conversationId);
+  }
+
+  /** Gives a conversation the address, shown name and labels it lacks from one with no session left, whose address is free then. */
+  private takeOver(actor: Actor, emptyId: string, conversationId: string): void {
+    const [empty, target] = [emptyId, conversationId].map((id) => this.log.db.query("SELECT * FROM conversations WHERE id = ?").get(id) as ConversationRow) as [ConversationRow, ConversationRow];
+    if (empty.name !== null) this.log.update(actor, "conversation", emptyId, { name: null, name_source: null });
+    const taken = {
+      ...(target.name === null && empty.name !== null ? { name: empty.name, name_source: empty.name_source } : {}),
+      ...(target.host_name === null && empty.host_name !== null ? { host_name: empty.host_name } : {}),
+      ...(areasOf(target.areas).length === 0 && areasOf(empty.areas).length > 0 ? { areas: areasOf(empty.areas) } : {}),
+    };
+    if (Object.keys(taken).length > 0) this.log.update(actor, "conversation", conversationId, taken);
   }
 }

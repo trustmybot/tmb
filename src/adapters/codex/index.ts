@@ -3,8 +3,8 @@
 // Codex folder, once for all projects, and writes tmb's subagent roles to the project's .codex/agents and its skills to .agents/skills.
 import { existsSync, readdirSync, rmdirSync } from "node:fs";
 import path from "node:path";
-import { type ActivityTarget, type ModelAdvice, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, registerSkillFile, releaseFromGit, type SessionReading, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
-import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, modelAdviceOf, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
+import { type ActivityTarget, type ModelAdvice, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostConversations, registerHostModels, registerSkillFile, releaseFromGit, type SessionReading, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
+import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, modelAdviceOf, ONE_SESSION_CONVERSATIONS, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
 import type { ApiKeyRule, AskHuman, BotobVariables, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, HostStart, Leftover, MachineWiring, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
 import { lastActivityOf, rolloutOf } from "./activity.ts";
 import { requestUserInput } from "./ask-user.ts";
@@ -27,6 +27,7 @@ import { wakeSession } from "./wake.ts";
 // A role's model on this host is one Codex knows, unless a local server serves it: a pair naming another without a server is refused where it is read or written.
 registerHostModels(HOST_ID, { knownModels: CODEX_MODELS, takesServer: true, takesApiKey: true });
 registerCommandPair(HOST_ID, commandPair);
+registerHostConversations(HOST_ID, ONE_SESSION_CONVERSATIONS);
 // Codex looks for skills from the folder it runs in up to its git root, which for a worktree is the worktree itself.
 registerSkillFile(HOST_ID, (projectDir, name) => path.join(projectDir, FILES.skillsDir, name, FILES.skillFile));
 

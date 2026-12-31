@@ -1,0 +1,75 @@
+// What a host says of the conversation a planner's session belongs to (docs/architecture/COMMUNICATION.md, section 3), asked through what its
+// adapter registers, so the engine names no host and reads no host's file; and the joins that rest on the answer.
+import { type HostConversation, type Store, TMB } from "../record/index.ts";
+
+/** How an adapter gives its host's conversations. */
+export type HostConversations = {
+  /** The conversation of the main session with this id of the host's, which asks from this process; null when the host does not list it. */
+  ofSession(hostSessionId: string): HostConversation | null;
+  /** The conversations the host still knows of that hold one of these sessions. Throws when it could not look, so it is asked again later. */
+  holding(hostSessionIds: readonly string[]): readonly HostConversation[];
+};
+
+const hosts = new Map<string, HostConversations>();
+
+/** Records how host `id` gives its conversations; a later call for the same id replaces it. */
+export function registerHostConversations(id: string, conversations: HostConversations): void {
+  hosts.set(id, conversations);
+}
+
+function saidOf(host: string, hostSessionId: string): HostConversation | null {
+  const said = hosts.get(host)?.ofSession(hostSessionId) ?? null;
+  return said?.hostSessionIds.includes(hostSessionId) === true ? said : null;
+}
+
+/** Joins the planner's session `id` with the others of the conversation its host names now; nothing for any other session, or when the host does not say. Never throws. */
+export function joinHostConversation(store: Store, id: string): void {
+  try {
+    const session = store.getSession(id);
+    if (session === null || session.conversationId === null) return;
+    const said = saidOf(session.host, session.hostSessionId);
+    if (said !== null) store.conversations.joinListed(TMB, session.host, said);
+  } catch {
+    // A host's hook must not fail over it; the session's next prompt asks again.
+  }
+}
+
+/** Joins as `joinHostConversation` does for a session that is in use now: one an older answer of its host's had ended is open again once the host names it as current. Never throws. */
+export function goOnInHostConversation(store: Store, id: string): void {
+  joinHostConversation(store, id);
+  try {
+    const session = store.getSession(id);
+    if (session === null || session.conversationId === null || session.endedAt === null) return;
+    if (saidOf(session.host, session.hostSessionId)?.currentHostSessionId === session.hostSessionId) store.openSession({ host: session.host, hostSessionId: session.hostSessionId, role: session.role });
+  } catch {
+    // The session's next prompt asks again.
+  }
+}
+
+/**
+ * Groups the planner sessions recorded before tmb asked the hosts into the conversations their hosts know of, once in a record. A
+ * conversation that has its host's id by then stays as it is, so sessions a clear joined stay together. Never throws: a failure leaves the
+ * record as it was, for a later start to try.
+ */
+export function groupPastSessions(store: Store): void {
+  try {
+    if (store.conversations.arePastGrouped()) return;
+    const newestFirst = store.sessions.plannerSessions().reverse();
+    // Read before the write lock is held, as a host may have many conversations.
+    const said = [...hosts].map(([host, conversations]) => {
+      const ids = newestFirst.filter((session) => session.host === host).map(({ hostSessionId }) => hostSessionId);
+      const holding = ids.length === 0 ? [] : conversations.holding(ids);
+      return { host, bySession: new Map(holding.flatMap((conversation) => conversation.hostSessionIds.map((id) => [id, conversation] as const))) };
+    });
+    store.conversations.groupPastOnce(() => {
+      for (const { host, bySession } of said) {
+        for (const { id, hostSessionId } of newestFirst.filter((session) => session.host === host)) {
+          const conversation = bySession.get(hostSessionId);
+          if (conversation !== undefined && store.conversations.ofSession(id)?.hostConversationId === null) store.conversations.joinListed(TMB, host, conversation);
+        }
+      }
+    });
+  } catch {
+    // The next planner session's start tries again.
+  }
+}

@@ -43,12 +43,12 @@ export const CLEAR_WITHIN_MS = MINUTE_MS;
 
 /**
  * Joins the planner session `id`, which a clear started, to the conversation of its host in this project that a clear just ended.
- * Several could each be the one, so it then joins none; nor does a session that shares its conversation already.
+ * Several could each be the one, so it then joins none; nor does a session that shares its conversation already, or whose host names its conversation.
  */
 export function continueCleared(store: Store, id: string): void {
   store.transaction(() => {
     const own = store.conversations.ofSession(id);
-    if (own === null || own.sessionIds.length > 1) return;
+    if (own === null || own.sessionIds.length > 1 || own.hostConversationId !== null) return;
     const since = new Date(Date.now() - CLEAR_WITHIN_MS).toISOString();
     const cleared = store.sessions.clearedLast().filter(({ host, endedAt, conversationId }) => host === own.host && endedAt! >= since && conversationId !== null && conversationId !== own.id);
     const [from] = cleared;

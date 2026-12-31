@@ -5,7 +5,7 @@ import { realpathSync } from "node:fs";
 import path from "node:path";
 import { agentStartLine, reviewLine, taskStartLine } from "../tools/handlers/index.ts";
 import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, type LocalSession, NO_VERDICT, projectSkillsOf, roleSkillsText, SUBAGENT_ROLES } from "../team/index.ts";
-import { type ActivityProbe, type BotobPrompt, botobTurn, endWakeFile, keepHostName, openWakeFile, plannerTurnOn, type ProjectConnections, signsOf, textSize, type TextUnit, wokenTurnOn } from "../session/index.ts";
+import { type ActivityProbe, type BotobPrompt, botobTurn, endWakeFile, goOnInHostConversation, joinHostConversation, keepHostName, openWakeFile, plannerTurnOn, type ProjectConnections, signsOf, textSize, type TextUnit, wokenTurnOn } from "../session/index.ts";
 import { type API_BILLING, billingOf, hostRole, openProjectStore } from "../workspace/index.ts";
 import { type Billing, costUnderModel, LOCAL_PROVIDER, MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type StartOptions, type Store, type ToolUse, WORKER } from "../record/index.ts";
 import { answeredRunOf, decideClaimed, decideOn, startLineInRecord, startLineRole, takesDetectedBilling, type TmbEvent } from "./decide.ts";
@@ -328,7 +328,10 @@ export function mainAgentTurn(session: MainSession, prompt: MainPrompt): string 
     // A session a person started as one of tmb's agents, with no line that names its work, is no planner's either.
     const asSubagent = [...SUBAGENT_ROLES, ...store.listRoles()].some((role) => role.name === prompt.runner);
     const own = asSubagent ? null : rowIdOf(store, session);
-    if (own !== null) keepHostName(store, store.getSession(own), prompt.sessionTitle ?? "");
+    if (own !== null) {
+      goOnInHostConversation(store, own);
+      keepHostName(store, store.getSession(own), prompt.sessionTitle ?? "");
+    }
     const unit = prompt.budgetUnit ?? "characters";
     const notice = (asSubagent ? null : prompt.updateNotice?.()) ?? "";
     const after = (text: string, budget: number | undefined): number | undefined => (budget === undefined || text === "" ? budget : Math.max(0, budget - textSize(text, unit) - 2));
@@ -392,6 +395,11 @@ export function mainSessionEnd(session: MainSession & { host: string }, read: Se
     if (hostSessionId !== undefined) store.endSession(host, hostSessionId, null, cleared);
   });
   if (hostSessionId !== undefined) endWakeFile(projectDir, hostSessionId);
+  onRecord(projectDir, undefined, (store) => {
+    // An edit starts the next session before this one ends, and only now may the host list it.
+    const own = rowIdOf(store, session);
+    if (own !== null) joinHostConversation(store, own);
+  });
   onRecord(projectDir, undefined, (store) => {
     if (runOf(store, session) !== null || !isReviewerHost(store, host)) return;
     const held = hostSessionId === undefined ? null : store.sessionOf(host, hostSessionId);
