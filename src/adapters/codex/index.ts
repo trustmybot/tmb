@@ -13,7 +13,7 @@ import { clearCreated, forgetWiringFiles, readCreated, recordCreated } from "./c
 import { CODEX_EVENTS, CodexHookTranslator, isSubagentMeta, sessionIdOfMeta, sessionStartInputOf } from "./hook.ts";
 import { CodexHooksFile, type HookName } from "./hooks-json.ts";
 import { tmbHookStates } from "./hooks-trust.ts";
-import { API_KEY, API_RUN, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOOK_TEXT_CAP_BYTES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, KEY_REFUSED, MODEL_FAMILY, MODEL_OFFERS, LISTENER_LEASE_MS, MARKERS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET_BYTES, spawnNameOf, START_NOTES, startWaysOf, trustHooks, turnOnHooks } from "./host.ts";
+import { API_KEY, API_RUN, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOOK_TEXT_CAP_BYTES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, KEY_REFUSED, MODEL_FAMILY, MODEL_OFFERS, LISTENER_LEASE_MS, MARKERS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET_BYTES, spawnNameOf, START_NOTES, startWaysOf, trustHooks, turnOnHooks, USER_FOLDER } from "./host.ts";
 import { appFolders, codexProgram, typedCommand } from "./program.ts";
 import { projectHooksAct } from "./project-hooks.ts";
 import { CodexRoleFiles, commandPair, interactiveCommand, roleCommand } from "./role-files.ts";
@@ -407,6 +407,11 @@ export class CodexAdapter implements HostAdapter {
 
   botobHookEvidence(event: string, stdinText: string) {
     return this.parts.hooks.botobHookEvidence(event, stdinText);
+  }
+
+  userFolder(env: Readonly<Record<string, string | undefined>>, home: string): string | null {
+    const folder = env[USER_FOLDER.variable] ?? path.join(home, USER_FOLDER.name);
+    return path.isAbsolute(folder) ? folder : null;
   }
 
   sessionNames(): ReadonlyMap<string, string> {

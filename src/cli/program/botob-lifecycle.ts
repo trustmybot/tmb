@@ -115,8 +115,8 @@ export function prepareBotobEnrollment(
       const context = { projectDir, hostSessionId: hook.hostSessionId };
       if (!eligibleSession(store, context) || !trustedParent(runtime.ports.ppid) || !env.HOME || !path.isAbsolute(env.HOME)) return null;
       const home = realpathSync(env.HOME);
-      const codexHome = env.CODEX_HOME ?? path.join(home, ".codex");
-      if (!path.isAbsolute(codexHome) || !userRollout(hook.rollout, realpathSync(codexHome), hook.hostSessionId, projectDir)) return null;
+      const codexHome = adapter.userFolder?.(env, home);
+      if (!codexHome || !userRollout(hook.rollout, realpathSync(codexHome), hook.hostSessionId, projectDir)) return null;
       if (env.BTB_HOME !== undefined && !path.isAbsolute(env.BTB_HOME)) return null;
       const botobHome = env.BTB_HOME === undefined ? path.join(home, ".btb") : realpathSync(env.BTB_HOME);
       const selected = inspect({ enabled: true, stateDir, home, botobHome });

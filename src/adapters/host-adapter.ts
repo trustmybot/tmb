@@ -388,6 +388,8 @@ export interface HostAdapter {
   /** The host's own id for the session a hook's input comes from; null when the input names none or cannot be read. Never throws. */
   sessionId?(stdinText: string): string | null;
   botobHookEvidence?(event: string, stdinText: string): BotobHookEvidence | null;
+  /** The user's own folder of this host, from the environment given or else under `home`; null when that is no absolute path. */
+  userFolder?(env: Readonly<Record<string, string | undefined>>, home: string): string | null;
   /** How the session listener follows this host's sessions; absent when the host runs no listener, and the syncer then polls only. */
   readonly sessionListener?: SessionListenerHooks;
   /** The `tmb hook` names of this host that end a run or a session with its usage recorded, after which the prices of a model used for the first time are copied. Absent when the host raises none. */

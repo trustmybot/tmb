@@ -120,14 +120,14 @@ describe("managed Codex enrollment", () => {
 
   function fixture({ dir = project, event = "UserPromptSubmit", meta = {}, hook = {}, env = {}, role = "planner",
       trusted = true, ready = true, integrationNoMigrate = true, supported = true, channel = "dev", compiled = true, age = 0, launchFolder = ".",
-      chatId = sessionId, rolloutId = chatId, ppid = 42, compacted = false }: {
+      chatId = sessionId, rolloutId = chatId, ppid = 42, compacted = false, codexHome = path.join(scratch, "home", ".codex") }: {
     dir?: string; event?: string; meta?: object; hook?: object; env?: Env; role?: string;
-    chatId?: string; rolloutId?: string; ppid?: number; compacted?: boolean;
+    chatId?: string; rolloutId?: string; ppid?: number; compacted?: boolean; codexHome?: string;
     trusted?: boolean; ready?: boolean; integrationNoMigrate?: boolean; supported?: boolean; channel?: "dev" | "stable"; compiled?: boolean; age?: number; launchFolder?: string | null;
   } = {}) {
     const home = path.join(scratch, "home");
     const stateDir = path.join(home, "state");
-    const sessions = path.join(home, ".codex", "sessions");
+    const sessions = path.join(codexHome, "sessions");
     const managedDir = path.join(stateDir, "botob-releases");
     const executable = path.join(managedDir, "0.1.0-dev.22.gh22-arm64", "btb");
     const results = path.join(managedDir, "enrollment", "results");
@@ -281,6 +281,38 @@ describe("managed Codex enrollment", () => {
     expect(withRecordAt(project, store => consumeBotobEnrollmentResult(store, { managedDir: f.managedDir, projectDir: project, hostSessionId: sessionId, botobHome: path.join(f.home, ".btb") }))).toBe(false);
   });
 
+  test("the default Codex folder is under the canonical home", () => {
+    const linkedHome = path.join(scratch, "linked-home");
+    symlinkSync(path.join(scratch, "home"), linkedHome);
+    const f = fixture({ env: { HOME: linkedHome } });
+    expect(f.outcome()?.env).toEqual({
+      HOME: f.home, BTB_HOME: path.join(f.home, ".btb"), CODEX_HOME: path.join(f.home, ".codex"), CODEX_THREAD_ID: sessionId,
+    });
+  });
+
+  test("an absolute CODEX_HOME replaces the default folder for the rollout and the helper", () => {
+    const codexHome = path.join(scratch, "other-codex");
+    const f = fixture({ codexHome, env: { CODEX_HOME: codexHome } });
+    expect(f.outcome()?.env).toEqual({
+      HOME: f.home, BTB_HOME: path.join(f.home, ".btb"), CODEX_HOME: codexHome, CODEX_THREAD_ID: sessionId,
+    });
+    expect(f.calls.handoffs).toMatchObject([{ rollout: f.rollout }]);
+  });
+
+  test("a rollout in the default folder is refused when CODEX_HOME names another", () => {
+    const codexHome = path.join(scratch, "other-codex");
+    mkdirSync(path.join(codexHome, "sessions"), { recursive: true });
+    const f = fixture({ env: { CODEX_HOME: codexHome } });
+    expect(f.outcome()).toBeNull();
+    expect(f.calls).toEqual({ probes: 0, handoffs: [], completions: 0 });
+  });
+
+  test("a relative CODEX_HOME is refused even when it leads to the rollout", () => {
+    const f = fixture({ env: { CODEX_HOME: path.relative(process.cwd(), path.join(scratch, "home", ".codex")) } });
+    expect(f.outcome()).toBeNull();
+    expect(f.calls).toEqual({ probes: 0, handoffs: [], completions: 0 });
+  });
+
   function handoffFixture(options?: Parameters<typeof fixture>[0]) {
     const f = fixture(options);
     const botobHome = path.join(f.home, ".btb");
@@ -413,6 +445,9 @@ describe("managed Codex enrollment", () => {
     ["another platform", { supported: false }],
     ["a stable build", { channel: "stable" }],
     ["a source run", { compiled: false }],
+    ["a relative home", { env: { HOME: "." } }],
+    ["an empty CODEX_HOME", { env: { CODEX_HOME: "" } }],
+    ["a missing CODEX_HOME folder", { env: { CODEX_HOME: "/nonexistent/codex" } }],
   ])("%s causes no runtime probe or helper handoff", (_name, options) => {
     const f = fixture(options);
     f.writeResult();
