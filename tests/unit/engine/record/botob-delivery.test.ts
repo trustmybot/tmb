@@ -4,7 +4,7 @@ import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { type BotobBinding, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, SCHEMA_VERSION, runStep } from "../../../../src/engine/record/schema.ts";
 import { openedStore } from "../../../lib/record.ts";
-import { PLANNER, dbPath, openTestStore, peek, useStoreFixture } from "../../../lib/store-fixtures.ts";
+import { PLANNER, dbPath, downgradeBotobDeliveryToV77, downgradeMessageRoutesToV76, openTestStore, peek, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -71,6 +71,36 @@ test("the schema upgrade preserves existing routes and events", () => {
   expect(peek((db) => db.query("SELECT * FROM events ORDER BY id").all())).toEqual(before);
   expect(peek((db) => db.query("SELECT * FROM message_routes").all())).toEqual(previousRoutes);
   expect(store.botobDelivery.pendingReceipts()).toEqual([]);
+});
+
+test.each([77, 76] as const)("downgraded v%i fixtures reopen with messages and events intact", (version) => {
+  const { store, first, request } = setup();
+  const id = request([first]);
+  store.messageRoutes.add(id, first.sessionId, "botob");
+  const legacyRoute = store.messageRoutes.get(id);
+  expect(legacyRoute).not.toBeNull();
+  const message = store.messages.get(id);
+  const events = peek((db) => db.query("SELECT * FROM events ORDER BY id").all());
+  store.close();
+  stores.delete(store);
+
+  const db = new Database(dbPath);
+  try {
+    (version === 77 ? downgradeBotobDeliveryToV77 : downgradeMessageRoutesToV76)(db);
+    db.run(`PRAGMA user_version = ${version}`);
+    expect(db.query("SELECT name FROM sqlite_master WHERE tbl_name IN ('botob_bindings', 'botob_wake_routes')").all()).toEqual([]);
+    expect(db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'message_routes'").get())
+      .toEqual(version === 77 ? { name: "message_routes" } : null);
+  } finally {
+    db.close();
+  }
+
+  const upgraded = open();
+  expect(upgraded.messages.get(id)).toEqual(message);
+  expect(peek((db) => db.query("SELECT * FROM events ORDER BY id").all())).toEqual(events);
+  expect(upgraded.messageRoutes.get(id)).toEqual(version === 77 ? legacyRoute : null);
+  expect(upgraded.botobDelivery.getBinding(first.sessionId)).toBeNull();
+  expect(upgraded.botobDelivery.routesForMessage(id)).toEqual([]);
 });
 
 test("new binding evidence for the same name does not change a chosen route", () => {
