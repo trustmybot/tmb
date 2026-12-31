@@ -70,6 +70,12 @@ describe("feedback_draft's matches", () => {
     ...["Bearer", "BEARER", "bearer", "bEaReR", "Basic", "BASIC", "basic", "bAsIc", "token", "TOKEN", "Token", "tOkEn"]
       .flatMap((scheme) => [`Error: ${scheme} Ab1cAb1cAb1c`, `Authorization: ${scheme} Ab1c==`]),
     "Proxy-Authorization: bAsIc Ab1c==",
+    "Authorization: basic authentication failed",
+    "Proxy-Authorization: bearer authorization failed",
+    "Error: basic authentication",
+    "Error: bearer authorization-key failed",
+    "Error: basic authenticationAb1c failed",
+    "Error: proxy-bearer authorization failed",
     'Authorization: Bearer "Ab1c=="',
     '"AUTHORIZATION": example',
     "'Proxy-Authorization' : example",
@@ -91,13 +97,18 @@ describe("feedback_draft's matches", () => {
     });
   });
 
-  test("descriptive text about authentication remains a public GitHub query", async () => {
+  test.each([
+    ['Error: basic setup rejected "bearer access token format"', "Error: basic setup rejected bearer access token format"],
+    ["Error: basic authentication failed", "Error: basic authentication failed"],
+    ["Error: bearer authorization failed", "Error: bearer authorization failed"],
+    ["Error: BASIC authentication is required", "Error: BASIC authentication is required"],
+    ["Error: bEaReR authorization was denied", "Error: bEaReR authorization was denied"],
+  ])("descriptive text about authentication remains a public GitHub query: %s", async (github_query, expectedQuery) => {
     const github = fakeGithub(true, [ISSUE]);
-    const github_query = 'Error: basic setup rejected "bearer access token format"';
     await withStore(async (store) => {
       const draft = await feedbackDraft(store, PLANNER, { ...FAILING, github_query }, { projectDir: project, feedback: fakeEnv({ github }) });
       expect(draft.matches).toHaveLength(1);
-      expect(github.searches).toEqual(["Error: basic setup rejected bearer access token format"]);
+      expect(github.searches).toEqual([expectedQuery]);
     });
   });
 
