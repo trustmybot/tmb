@@ -30,4 +30,4 @@ If a host is missing a previously approved copy, `tmb skill restore` can copy it
 
 If the user wants to install the ready draft, give them `tmb skill install <name> --role <role>`, repeating `--role` for each intended role. Summarize what they will approve, including source and capabilities for a published skill. The user runs the command in a terminal and supplies the typed approval. Use the install gate's diagnostics to correct the draft if it refuses.
 
-After a successful approved install, follow the [post-install checklist](references/checklist.md#after-installation) to hand locally authored copies to `tmb-docs`. Keep published copies out of Git.
+After a successful approved install, follow the [post-install checklist](references/checklist.md#after-installation) to choose the docs or code workflow for project skills. Keep published copies out of Git.

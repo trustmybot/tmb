@@ -15,7 +15,7 @@
 
 ## After installation
 
-Use the recorded origin to distinguish project and published skills. For a locally authored project skill, hand the installed folders from the approval preview or installation record to a docs task through the project workflow. Stage only the installed files in the task's scope. Include the checklist results and any evaluation scores actually obtained in the pull request. Published copies stay local through the exclusions the installer adds.
+Use the recorded origin to distinguish project and published skills. For a project skill, use the installed folders from the approval preview or installation record to scope the task in `tmb-software-planning`. Use `tmb-docs` when the change is docs-only and every file is supported by the docs task. Use a code task for scripts, mixed changes, or other files outside that support. Stage only installed files within the task's scope. Include the checklist results and any evaluation scores actually obtained in the pull request. Published copies stay local through the exclusions the installer adds.
 
 ## Prompt audit
 
