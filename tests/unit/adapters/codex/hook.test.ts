@@ -728,6 +728,22 @@ describe("a tool call", () => {
     expect(adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__feature_brief", { name: "x" }), RUN)).toMatchObject({ exitCode: 2 });
   });
 
+  test("the ordinary shared-hook path is silent and parses the same payload once across lease lookups", () => {
+    const input = toolCall("exec_command", { cmd: "git status" }, { transcript_path: null });
+    const parse = spyOn(JSON, "parse");
+    try {
+      expect(adapter.sharedHookStaysSilent(input)).toBe(false);
+      expect(adapter.sessionProject(input)).toBe(project);
+      expect(adapter.answerHook("pre-tool-use", input, RUN)).toBe("");
+      expect(adapter.sessionProject(input)).toBe(project);
+      expect(adapter.sessionId(input)).toBe(SESSION);
+      expect(parse.mock.calls.filter(([text]) => text === input)).toHaveLength(1);
+    } finally {
+      parse.mockRestore();
+    }
+    expect(withStore((store) => gateDecisionsOf(store))).toEqual([]);
+  });
+
   test("of any other tool, or a naming call with no task id, raises nothing", () => {
     for (const input of [toolCall("shell", { command: ["ls"] }), toolCall("mcp__tmb__issue_list", {}), toolCall("mcp__tmb__task_close", {}), JSON.stringify({ cwd: project, hook_event_name: "PreToolUse" })]) {
       expect(adapter.answerHook("pre-tool-use", input, RUN)).toBe("");
