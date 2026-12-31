@@ -80,6 +80,33 @@ describe("task_brief status", () => {
     });
   });
 
+  test("an unended Worker record prompts a check-in and makes stall recovery discoverable", async () => {
+    const { id } = taskStart(store, PLANNER, spec(), context());
+    const runId = store.appendRun(WORKER, { taskId: id, role: "worker" });
+    const run = store.getRun(runId)!;
+    const status = async () => OPERATIONS.task_brief.run(store, PLANNER, { id, status: true }, context());
+    expect(await status()).toMatchObject({
+      runs: { activeCount: 1, active: [{ id: runId, role: "worker", startedAt: run.startedAt }] },
+      next: expect.stringMatching(/Check in.*?If .*?run_list.*?stale.*?tmb-recovery/u),
+    });
+    expect(run.endedAt).toBeNull();
+  });
+
+  test("dispatch, Planner-owned docs and a refused close have distinct next steps", async () => {
+    const code = taskStart(store, PLANNER, spec(), context());
+    const docs = taskStart(store, PLANNER, spec({ kind: "docs", files: ["README.md"] }), context());
+    const status = async (id: string) => OPERATIONS.task_brief.run(store, PLANNER, { id, status: true }, context());
+    expect(await status(code.id)).toMatchObject({ next: expect.stringContaining("start the worker") });
+    expect(await status(docs.id)).toMatchObject({ next: expect.stringContaining("work on the docs task") });
+    store.appendRun(WORKER, { taskId: code.id, role: "worker" });
+    const commitSha = commitWork(code.worktree);
+    store.appendCheckRun(WORKER, { taskId: code.id, commitSha, result: "failed", endedAt: new Date().toISOString() });
+    expect(await status(code.id)).toMatchObject({
+      checks: { result: "failed", commitSha },
+      next: expect.stringMatching(/Check in.*?refused close.*?run_list.*?tmb-recovery/u),
+    });
+  });
+
   test("does not treat a check of an earlier attempt as evidence for a reopened task", async () => {
     const started = taskStart(store, PLANNER, spec(), context());
     const commitSha = commitWork(started.worktree);

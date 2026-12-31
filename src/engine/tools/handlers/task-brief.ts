@@ -312,8 +312,13 @@ function taskNext({ state, kind }: Task, signal: {
   if (signal.unfinished) return "Resolve unfinished criteria in task_brief before reopening.";
   if (signal.frozen) return "Wait for the user to lift the project freeze.";
   if (!signal.worktreeReady) return "Read task_brief and restore the task worktree by reopening, or abandon the task.";
+  if (signal.activeCount > 0) {
+    const checkIn = signal.checkResult === "failed"
+      ? "Check in with the Worker fixing the refused close if progress is unclear."
+      : "Check in with the Worker if progress is unclear.";
+    return `${checkIn} If progress remains unclear, use run_list with this task_id and state stale, then tmb-recovery.`;
+  }
   if (signal.checkResult === "running") return "Read task_history if the recorded check run has not ended.";
-  if (signal.activeCount > 0) return "Check in with the recorded run if progress is unclear.";
   if (signal.latestEnded !== undefined || signal.checkResult !== "not_recorded") {
     return "Read task_history before deciding whether to resume work or close the task.";
   }

@@ -25,6 +25,8 @@ A panel review takes the user's yes and your ruling: [review strategy](review-st
 Then verify the issue's checklist, item by item, with the product check ([acceptance](acceptance.md)), check the pick again, and give the user the delivery report with the pull request.
 
 #### Step 13: Get the pull request open, and merged when the project allows
+Before opening a pull request, including on resume, use `settings_get` to read the repo's effective `required` settings. Check the applicable sidebar fields and fill them using the project's labels, types, fields and milestones and the repo's assignees, projects and links where applicable. Ask the user before creating a label or milestone. Fill any `lacks` returned by the remote or tmb.
+
 One pull request per feature branch. Unless the user or the contributing guide says otherwise, you group tasks and decide when it opens, into the base branch, once you fetched it, the pushed tip holds it (or `lacksBase.reviewHolds`) and a pass or the user's waiver covers that tip. Its title follows the [title guide](titles.md). Its body says how to merge it (as the remote allows, else squash), names no record id and, unless every outcome is met, names an issue by plain reference, not closing keyword. A queued issue gets its number by `tmb sync`, then `issue_get`. Give the user its link.
 When it opens with nobody asked for a review (CODEOWNERS asks by itself), ask `account` (a list's first); GitHub refuses its author: if they opened it, tell the user nobody is asked. Read back an assignee or request you wrote; tell the user if the remote did not keep it.
 tmb tells you each check's result at your next prompt or session start; do not poll pending ones. On a fail, start a fix task on the branch for the failing check.

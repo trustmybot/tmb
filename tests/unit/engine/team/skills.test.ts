@@ -48,7 +48,7 @@ describe("tmb's own skills", () => {
     const references = new Map(planning.references?.map(({ path, text }) => [path, text]));
     const instructions = [
       ["references/issue-setup.md", references.get("references/issue-setup.md")!, "Parameters: title (as agreed"],
-      ["SKILL.md", planning.prompt, "Use a descriptive 3–7 word verb title"],
+      ["SKILL.md", planning.prompt, "Use 3–7 words"],
       ["references/acceptance.md", references.get("references/acceptance.md")!, "| `title` |"],
       ["references/delivery.md", references.get("references/delivery.md")!, "One pull request per feature branch."],
     ] as const;
@@ -61,19 +61,67 @@ describe("tmb's own skills", () => {
     expect(planning.prompt).not.toMatch(/title[^\n]*\d+ characters/);
   });
 
-  test("ordinary planning through task start fits in 40% of the original 19,020 bytes", () => {
-    const main = readFileSync(path.join(SKILLS_DIR, "tmb-software-planning", "SKILL.md"));
-    expect(main.byteLength).toBeLessThanOrEqual(7_608);
+  test("ordinary planning through task start needs only the main file and fits in 7,608 UTF-8 bytes", () => {
+    const folder = path.join(SKILLS_DIR, "tmb-software-planning");
     const planning = SKILLS.find(({ name }) => name === "tmb-software-planning")!;
     const ordinary = planning.prompt.split("## While it runs")[0]!;
-    for (const contract of ["issue_get", "code_graph_scope", "check_dry_run", "task_start", "scope_evidence", "task_id=<id>", "Test scope:", "review_reason"]) {
+    for (const contract of ["issue_get", "code_graph_scope", "check_dry_run", "task_start", "task_id=<id>", "Test scope:", "review_reason"]) {
       expect(ordinary).toContain(contract);
     }
+    expect(ordinary).toContain("brief returned by `task_start`");
+    const evidence = ordinary.split("\n").find((line) => line.startsWith("In `scope_evidence`"));
+    expect(evidence).toBeDefined();
+    for (const field of ["`base`", "full commit", "freshness.feature.commit", "freshness.commit", "`source`", "code_graph_scope", "`anchors`", "`gaps`", "eight", "Omit the field"]) {
+      expect(evidence).toContain(field);
+    }
+
+    const exceptionLinks = [
+      /For issue filing, missing metadata, assignment or links, use \[[^\]]+\]\(references\/issue-setup\.md\)/u,
+      /For checklist questions or product acceptance, see the \[[^\]]+\]\(references\/acceptance\.md\)/u,
+      /For consequential choices, use \[[^\]]+\]\(references\/planning-details\.md#[^)]+\)/u,
+      /For a reported defect, read \[[^\]]+\]\(references\/defects\.md\)/u,
+      /If the graph leaves reach uncertain, use \[[^\]]+\]\(references\/planning-details\.md#[^)]+\)/u,
+      /For substantial changes, uncertain reach or a raised pick, consult \[[^\]]+\]\(references\/review-strategy\.md\)/u,
+      /For title exceptions, see the \[[^\]]+\]\(references\/titles\.md\)/u,
+      /For unusual scope, checklist or edge cases, see the \[[^\]]+\]\(references\/acceptance\.md#[^)]+\)/u,
+      /If a dry run fails, see \[[^\]]+\]\(references\/planning-details\.md#[^)]+\)/u,
+      /For rework, [^\[\n]+ per \[[^\]]+\]\(references\/rework-cause\.md\)/u,
+      /For \[docs work\]\(references\/planning-details\.md#[^)]+\)/u,
+      /For alternate routing or launch failures, see \[[^\]]+\]\(references\/planning-details\.md#[^)]+\)/u,
+    ];
+    const ordinaryLinks = exceptionLinks.reduce((body, exception) => {
+      expect(body).toMatch(exception);
+      return body.replace(exception, "");
+    }, ordinary);
+    const mandatoryReads = [...ordinaryLinks.matchAll(/\]\((references\/[^)#]+)(?:#[^)]*)?\)/gu)].map(([, file]) => file!);
+    expect(mandatoryReads).toEqual([]);
+    const bytes = ["SKILL.md", ...mandatoryReads].reduce((sum, file) => sum + readFileSync(path.join(folder, file)).byteLength, 0);
+    expect(bytes).toBeLessThanOrEqual(7_608);
+  });
+
+  test("monitoring follows recorded next steps and escalates only when a run may be stalled", () => {
+    const planning = SKILLS.find(({ name }) => name === "tmb-software-planning")!;
     const monitoring = planning.prompt.split("## While it runs")[1]!.split("## After a close")[0]!;
     expect(monitoring).toContain("task_brief({id, status: true})");
     expect(monitoring).toContain("full brief when launch fields or details are needed");
-    expect(ordinary).toContain("brief returned by `task_start`");
-    expect(monitoring).not.toContain("run_list");
+    expect(monitoring).toContain("`next`");
+    expect(monitoring).toContain("Check in");
+    expect(monitoring).toMatch(/If progress remains unclear.*?run_list.*?state: "stale".*?tmb-recovery/u);
+    expect(monitoring).toMatch(/Wait (?:only )?while .*?progress/u);
+    expect(monitoring).not.toMatch(/wait while .*?active/iu);
+    expect(monitoring).toContain("refused close");
+    expect(monitoring).toContain("docs tasks");
+  });
+
+  test("delivery resumed at the PR step checks repo metadata before opening", () => {
+    const planning = SKILLS.find(({ name }) => name === "tmb-software-planning")!;
+    const delivery = planning.references?.find(({ path }) => path === "references/delivery.md")?.text;
+    expect(delivery).toBeDefined();
+    const open = delivery!.split("#### Step 13:")[1]!;
+    expect(open).toMatch(/Before opening a pull request, .*?`settings_get`.*?repo.*?`required`.*?sidebar/u);
+    expect(open).toContain("including on resume");
+    expect(open).toContain("labels, types, fields and milestones");
+    expect(open).toContain("`lacks`");
   });
 
   test("every planning reference ships and is linked from the stage that needs it", () => {

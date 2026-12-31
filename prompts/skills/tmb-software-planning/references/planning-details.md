@@ -33,7 +33,7 @@ Wait for: the miss recorded
 
 For a new file or folder, say in the intent which existing folder it belongs to and why.
 
-For `scope_evidence`, use the full commit read as `base` (`freshness.feature.commit` for a feature graph or `freshness.commit` for the base graph) and name the lookup in `source`. Include up to eight short file or symbol pointers in `anchors` and up to eight known `gaps`, such as relevant `unresolvedAnchors` or limits named in `freshness`. Omit the field when the observations have no known commit.
+Use the [scope evidence fields](../SKILL.md#step-7-start-and-dispatch-the-task) to pass these observations to the Worker.
 
 ## Launch on a host or model
 
@@ -49,7 +49,7 @@ Example 1: a feature
 User says: "add a CSV download to the orders report"
 Actions:
 1. Phase 1: `issue_get` → `code_graph_find` shows the project already depends on a CSV library → `issue_note` decision "build on the CSV library" → `code_graph_scope` drafts `src/reports/orders/` and its tests → dry-run the checks → `task_start` → worker.
-2. Phase 2: `task_brief({id, status: true})` shows the task in progress with an active run: wait.
+2. Phase 2: `task_brief({id, status: true})` shows an unended run. Check in if progress is unclear and wait when progress is confirmed.
 3. Phase 3: the close passes → the base merged in → reviewer → pull request.
 Result: one pull request with the button and its tests, from this spec:
 
