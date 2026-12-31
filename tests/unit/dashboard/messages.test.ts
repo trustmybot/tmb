@@ -422,7 +422,7 @@ describe("the list", () => {
     record.open("delta");
     record.as("delta").request("Speed up the export", undefined, other);
     const before = record.list(`issue=${issue}`);
-    record.damage("DELETE FROM sessions WHERE name = 'delta'");
+    record.damage("DELETE FROM sessions WHERE conversation_id = (SELECT id FROM conversations WHERE name = 'delta')");
     expect(() => record.list()).toThrow();
     expect(() => record.list(`issue=${other}`)).toThrow();
     expect(before.rows).toHaveLength(1);

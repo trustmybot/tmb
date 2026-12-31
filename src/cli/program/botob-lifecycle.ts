@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import path from "node:path";
 import { HOST_ADAPTERS, type HostAdapter } from "../../adapters/index.ts";
 import { botobOn, isOpenMainPlanner, LOCAL_SESSION_VARIABLES, openProjectStore, projectDbPath, readProjectSettings, readSettings, type Store, UNATTENDED_VARIABLE } from "../../engine/index.ts";
@@ -17,7 +17,6 @@ type LifecyclePorts = {
 
 const CODEX_PROGRAMS = ["codex", "codex-aarch64-apple-darwin", "codex-x86_64-apple-darwin"];
 const HOOK_SHELLS = ["/bin/sh", "/bin/bash", "/bin/zsh", "/bin/dash"];
-const ROLLOUT_HEADER_BYTES = 64 * 1024;
 
 function processOf(pid: number): { parent: number; command: string } | null {
   if (!Number.isSafeInteger(pid) || pid <= 1) return null;
@@ -34,31 +33,6 @@ function codexParent(ppid: number): boolean {
   if (!parent) return false;
   const host = HOOK_SHELLS.includes(parent.command) ? processOf(parent.parent) : parent;
   return host !== null && CODEX_PROGRAMS.includes(path.basename(host.command));
-}
-
-function userRollout(file: string, codexHome: string, sessionId: string, scope: string): boolean {
-  const sessions = path.join(codexHome, "sessions");
-  const leaf = path.basename(file);
-  if (!file.startsWith(sessions + path.sep) || realpathSync(file) !== file ||
-      !leaf.startsWith("rollout-") || !leaf.endsWith(`-${sessionId}.jsonl`)) return false;
-  const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const info = fstatSync(fd);
-    if (!info.isFile() || info.uid !== process.geteuid?.() || (info.mode & 0o022) !== 0) return false;
-    const buffer = Buffer.alloc(ROLLOUT_HEADER_BYTES);
-    const header = buffer.subarray(0, readSync(fd, buffer));
-    const newline = header.indexOf(10);
-    if (newline < 0) return false;
-    const record = JSON.parse(header.toString("utf8", 0, newline));
-    const meta = record?.payload;
-    return record?.type === "session_meta" && meta?.id === sessionId && meta.thread_source === "user" &&
-      meta.parent_thread_id == null && meta.agent_id == null && meta.agent_nickname == null && meta.agent_role == null &&
-      typeof meta.cwd === "string" && realpathSync(meta.cwd) === scope &&
-      ((meta.originator === "codex-tui" && meta.source === "cli") ||
-        (meta.originator === "Codex Desktop" && meta.source === "vscode"));
-  } finally {
-    closeSync(fd);
-  }
 }
 
 function eligibleSession(store: Store, { projectDir, hostSessionId }: EnrollmentContext) {
@@ -116,11 +90,13 @@ export function prepareBotobEnrollment(
       if (!eligibleSession(store, context) || !trustedParent(runtime.ports.ppid) || !env.HOME || !path.isAbsolute(env.HOME)) return null;
       const home = realpathSync(env.HOME);
       const codexHome = adapter.userFolder?.(env, home);
-      if (!codexHome || !userRollout(hook.rollout, realpathSync(codexHome), hook.hostSessionId, projectDir)) return null;
+      if (!codexHome) return null;
+      const provesSession = () => adapter.provesBotobSession?.(hook, realpathSync(codexHome), projectDir) === true;
+      if (!provesSession()) return null;
       if (env.BTB_HOME !== undefined && !path.isAbsolute(env.BTB_HOME)) return null;
       const botobHome = env.BTB_HOME === undefined ? path.join(home, ".btb") : realpathSync(env.BTB_HOME);
       const selected = inspect({ enabled: true, stateDir, home, botobHome });
-      if (selected.status !== "ready" || !selected.integrationNoMigrate || !eligibleSession(store, context) || !isFreshBotobEnrollment(occurredMs)) return null;
+      if (selected.status !== "ready" || !selected.integrationNoMigrate || !eligibleSession(store, context) || !provesSession() || !isFreshBotobEnrollment(occurredMs)) return null;
 
       consumeBotobEnrollmentResult(store, { ...context, managedDir: selected.managedDir, botobHome });
       const next = handoff({

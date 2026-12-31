@@ -1890,3 +1890,13 @@ describe("the end of a turn with a question card open", () => {
     });
   });
 });
+
+test("a chat's conversation holds its thread's id, from its start and through its end", () => {
+  adapter.answerHook("session-start", sessionStart(), RUN);
+  adapter.answerHook("user-prompt-submit", userPrompt(), RUN);
+  adapter.answerHook("session-end", sessionEnd(), RUN);
+  withStore((store) => {
+    const { id } = store.sessionOf("codex", SESSION)!;
+    expect(store.conversations.ofSession(id)).toMatchObject({ hostConversationId: SESSION, sessionIds: [id], isOpen: false });
+  });
+});

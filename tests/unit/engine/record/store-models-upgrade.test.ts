@@ -5,7 +5,7 @@ import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, SCHEMA_VERSION, runStep } from "../../../../src/engine/record/schema.ts";
 import { openedStore } from "../../../lib/record.ts";
-import { PLANNER, WORKER, dbPath, peek, snapshot, useStoreFixture } from "../../../lib/store-fixtures.ts";
+import { PLANNER, WORKER, dbPath, peek, snapshot, useStoreFixture, EVENTS_SQL, besidesConversations } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -30,7 +30,8 @@ function recordAtV75(write: (log: EventLog) => void): void {
   }
 }
 
-const events = () => peek((db) => db.query("SELECT * FROM events ORDER BY id").all());
+const events = () => peek((db) => db.query(EVENTS_SQL).all());
+const rowsOf = (db: Database) => besidesConversations(snapshot(db));
 const open = (): Store => (store = openedStore(openStore(dbPath, { create: false })));
 
 test("each ID the runs and sessions hold gets one row, filled by the open, with every row and event as it was and a rebuild equal", () => {
@@ -45,7 +46,7 @@ test("each ID the runs and sessions hold gets one row, filled by the open, with 
     log.update(WORKER, "run", renamed, { model: "mystery-1" });
     log.create(PLANNER, "session", { host: "host-a", host_session_id: "S1", role: "planner", started_at: AT, tmb_version: "2.0.0", cost: [usage("gpt-6-luna"), usage("claude-opus-5-6")] });
   });
-  const { local_runs: absent, ...rows } = peek(snapshot);
+  const { local_runs: absent, ...rows } = peek(rowsOf);
   expect(absent).toBeUndefined();
   const before = events();
 
@@ -58,12 +59,12 @@ test("each ID the runs and sessions hold gets one row, filled by the open, with 
     { id: "mystery-1", family: null, model: null, version: null },
   ];
   expect(s.models.list()).toEqual(models);
-  expect(peek(snapshot)).toEqual({ ...rows, local_runs: [] });
+  expect(peek(rowsOf)).toEqual({ ...rows, local_runs: [] });
   expect(events()).toEqual(before);
   expect(peek((db) => db.query("SELECT (SELECT count(*) FROM model_builds) AS builds, (SELECT user_version FROM pragma_user_version) AS version").get())).toEqual({ builds: 0, version: SCHEMA_VERSION });
 
   s.rebuildProjections();
-  expect(peek(snapshot)).toEqual({ ...rows, local_runs: [] });
+  expect(peek(rowsOf)).toEqual({ ...rows, local_runs: [] });
   expect(s.models.list()).toEqual(models);
 });
 

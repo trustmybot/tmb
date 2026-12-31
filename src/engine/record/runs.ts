@@ -2,6 +2,7 @@
 import { type Amount, amountSourceOf, type ListPriceSource, storedAmountOf } from "./amounts.ts";
 import type { PriceRepository } from "./prices.ts";
 import { type Actor, PLANNER_ROLE, ROLES, type RoleName, sessionOfActor } from "./actor.ts";
+import { sessionsOfPlanner } from "./conversations.ts";
 import { type ProcessMark, version } from "../platform/index.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 import { type UsualDuration, usualDurationOf, windowStart } from "./run-durations.ts";
@@ -550,18 +551,27 @@ export class RunRepository {
   }
 
   /**
-   * The newest open run of `role` that session `sessionId` started on `host` and that names no subagent
-   * yet: the run a subagent of that role starting in that session is bound to. Null when there is none.
+   * The newest open run of `role` that the planner of session `sessionId` started on `host` and that names no subagent
+   * yet: the run a subagent of that role starting there is bound to. Null when there is none.
    */
   unboundOpenRun(role: RoleName, host: string, sessionId: string): Run | null {
+    return this.newestUnbound(role, host, sessionsOfPlanner(this.log, sessionId));
+  }
+
+  /** As `unboundOpenRun`, of session `sessionId` alone: what a session that claims a run may take or end, as its conversation's other runs stay the planner's. */
+  ownUnboundOpenRun(role: RoleName, host: string, sessionId: string): Run | null {
+    return this.newestUnbound(role, host, [sessionId]);
+  }
+
+  private newestUnbound(role: RoleName, host: string, sessionIds: readonly string[]): Run | null {
     const row = this.log.db
       .query(
-        `SELECT runs.* FROM runs WHERE role = ? AND ended_at IS NULL AND session_id = ?
+        `SELECT runs.* FROM runs WHERE role = ? AND ended_at IS NULL AND session_id IN (SELECT value FROM json_each(?))
            AND json_extract(created_by, '$.kind') = 'agent' AND json_extract(created_by, '$.host') = ?
            AND id NOT IN (SELECT record_id FROM events WHERE record_kind = 'run' AND json_extract(data, '$.${HOST_AGENT_ID}') IS NOT NULL)
          ORDER BY id DESC LIMIT 1`,
       )
-      .get(role, sessionId, host) as RunRow | null;
+      .get(role, JSON.stringify(sessionIds), host) as RunRow | null;
     return row === null ? null : toRun(row);
   }
 
@@ -581,13 +591,14 @@ export class RunRepository {
     ).get(id)?.name ?? null;
   }
 
+  /** The runs of `role` that the planner of session `sessionId` started on `host` and that name no subagent, but those that never started; oldest first. */
   unresolvedAgentRuns(role: RoleName, host: string, sessionId: string): Run[] {
     return (this.log.db.query(
-      `SELECT runs.* FROM runs WHERE role = ? AND host = ? AND session_id = ?
+      `SELECT runs.* FROM runs WHERE role = ? AND host = ? AND session_id IN (SELECT value FROM json_each(?))
        AND (stop_cause IS NULL OR stop_cause <> 'not_started')
        AND id NOT IN (SELECT record_id FROM events WHERE record_kind = 'run' AND json_extract(data, '$.${HOST_AGENT_ID}') IS NOT NULL)
        ORDER BY id`,
-    ).all(role, host, sessionId) as RunRow[]).map(toRun);
+    ).all(role, host, JSON.stringify(sessionsOfPlanner(this.log, sessionId))) as RunRow[]).map(toRun);
   }
 
   /** How tmb started the host whose session claimed the run; null for a run tmb started no host for, or that an older tmb started. */
@@ -737,11 +748,11 @@ export class RunRepository {
   }
 
   /**
-   * The one run of `role` that session `sessionId` started and that has not ended; null when it
+   * The one run of `role` that the planner of session `sessionId` started and that has not ended; null when it
    * started none or several, as nothing tells several apart (trustmybot/tmb#406).
    */
   openSessionRun(role: string, sessionId: string): string | null {
-    const rows = this.log.db.query("SELECT id FROM runs WHERE role = ? AND session_id = ? AND ended_at IS NULL LIMIT 2").all(role, sessionId) as { id: string }[];
+    const rows = this.log.db.query("SELECT id FROM runs WHERE role = ? AND session_id IN (SELECT value FROM json_each(?)) AND ended_at IS NULL LIMIT 2").all(role, JSON.stringify(sessionsOfPlanner(this.log, sessionId))) as { id: string }[];
     return rows.length === 1 ? rows[0]!.id : null;
   }
 
@@ -752,16 +763,20 @@ export class RunRepository {
 
   /**
    * The newest run of a role an agent on `host` started, by start time, within the given task,
-   * session and feature when specified. Null when that host started none matching.
+   * the planner of the given session, and feature when specified. Null when that host started none matching.
    */
   latestHostRun(role: RoleName, host: string, taskId?: string, sessionId?: string, featureId?: string): Run | null {
     const where = ["role = ?", "json_extract(created_by, '$.kind') = 'agent'", "json_extract(created_by, '$.host') = ?"];
     const parameters = [role, host];
-    for (const [column, value] of [["task_id", taskId], ["session_id", sessionId], ["feature_id", featureId]] as const) {
+    for (const [column, value] of [["task_id", taskId], ["feature_id", featureId]] as const) {
       if (value !== undefined) {
         where.push(`${column} = ?`);
         parameters.push(value);
       }
+    }
+    if (sessionId !== undefined) {
+      where.push("session_id IN (SELECT value FROM json_each(?))");
+      parameters.push(JSON.stringify(sessionsOfPlanner(this.log, sessionId)));
     }
     const row = this.log.db.query(`SELECT * FROM runs WHERE ${where.join(" AND ")} ORDER BY started_at DESC, id DESC LIMIT 1`).get(...parameters) as RunRow | null;
     return row ? toRun(row) : null;
@@ -865,11 +880,11 @@ export class RunRepository {
     const row = this.log.db
       .query(
         `SELECT ${field("hostAgentId")} AS agent FROM gate_decisions
-         WHERE session_id = ? AND created_at >= ? AND ${field("role")} = ? AND ${field("task")} = ?
+         WHERE session_id IN (SELECT value FROM json_each(?)) AND created_at >= ? AND ${field("role")} = ? AND ${field("task")} = ?
            AND ${field("type")} <> 'after-agent-stop' AND ${field("hostAgentId")} IS NOT NULL
          ORDER BY id DESC LIMIT 1`,
       )
-      .get(run.sessionId, run.startedAt, run.role, run.taskId) as { agent: string } | null;
+      .get(JSON.stringify(sessionsOfPlanner(this.log, run.sessionId)), run.startedAt, run.role, run.taskId) as { agent: string } | null;
     return row?.agent ?? null;
   }
 

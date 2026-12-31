@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { OPERATIONS, openProjectStore } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { type ActAnswer, endUserNotice, listSessions, MESSAGE_TEXT_MAX, messageActs, NOT_THE_USER, markMessagesTold, readMessages, renameSession, routeOutsideChanges, sendUserNotice, type SessionNames, takeMessages, takeOutsideChanges } from "../../../../src/engine/session/index.ts";
+import { type ActAnswer, endUserNotice, keepHostName, listSessions, MESSAGE_TEXT_MAX, messageActs, NOT_THE_USER, markMessagesTold, readMessages, renameSession, routeOutsideChanges, sendUserNotice, type SessionNames, takeMessages, takeOutsideChanges } from "../../../../src/engine/session/index.ts";
 import { POST_RULES } from "../../../../src/engine/session/outside-changes.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
@@ -467,7 +467,8 @@ describe("addresses", () => {
     expect(() => messageActs(store, { ...PLANNER, role: "worker", session: a }, signs)).toThrow("only a planner's session");
     expect(() => acts(worker)).toThrow("has no address");
     expect(() => messageActs(store, PLANNER, signs)).toThrow("no id for the session");
-    store.sessions.setHostName(PLANNER, worker, "Helper");
+    expect(() => store.sessions.setHostName(PLANNER, worker, "Helper")).toThrow("has no conversation");
+    keepHostName(store, store.getSession(worker), "Helper");
     expect(() => acts(a).request("Hi", "helper")).toThrow('no session is called "helper"; the open ones are alpha, beta, gamma');
     expect(listSessions(store, null, signs).map(({ address }) => address)).toEqual(["alpha", "beta", "gamma"]);
   });

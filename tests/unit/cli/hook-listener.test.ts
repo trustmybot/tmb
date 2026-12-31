@@ -142,14 +142,25 @@ describe("Claude Code's hooks drive the listener", () => {
     expect(fake.spawned).toHaveLength(1);
   });
 
-  test("a renew hook from a session the record holds as ended does nothing", async () => {
+  test("a renew hook other than a prompt from a session the record holds as ended does nothing", async () => {
+    openSession("s1");
+    endSession("s1");
+    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() - 1).toISOString() });
+    const fake = standIns();
+    await hook("pre-tool-use", { hook_event_name: "PreToolUse", session_id: "s1", tool_name: "Read" }, fake.seams);
+    expect(fake.spawned).toHaveLength(0);
+    expect(listenerRow()!.claimUntil).toBe(new Date(T0.getTime() - 1).toISOString());
+  });
+
+  test("a prompt of a session the record holds as ended opens it again and starts the listener", async () => {
     openSession("s1");
     endSession("s1");
     putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() - 1).toISOString() });
     const fake = standIns();
     await hook("user-prompt-submit", { hook_event_name: "UserPromptSubmit", session_id: "s1", prompt: "go on" }, fake.seams);
-    expect(fake.spawned).toHaveLength(0);
-    expect(listenerRow()!.claimUntil).toBe(new Date(T0.getTime() - 1).toISOString());
+    expect(withStore((store) => store.sessionOf(HOST, "s1")!.endedAt)).toBeNull();
+    expect(fake.spawned).toHaveLength(1);
+    expect(listenerRow()!.claimedBy).toBe(listenerId(4242));
   });
 
   test("a renew hook that names no session does nothing", async () => {

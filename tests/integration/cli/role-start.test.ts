@@ -770,6 +770,7 @@ describe("a role on a local model server through RoleStarter", () => {
         added: process.env.LOCAL_URL ?? null,
         overridden: process.env.OVERRIDE_ME ?? null,
         removed: Object.hasOwn(process.env, "STRIP_ME"),
+        planners: ["CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID"].filter((name) => Object.hasOwn(process.env, name)),
       }));
       handleEvent({ type: "session-start", projectDir: ${JSON.stringify(project)}, unattended: false, host: ${JSON.stringify(LOCAL_HOST)}, hostSessionId: ${JSON.stringify(hostSessionId)}, folder: process.cwd(), start, prompt: start.line, requestedModel: "claude-sonnet-5-5" });
       console.log("EVENT:done");
@@ -789,7 +790,7 @@ describe("a role on a local model server through RoleStarter", () => {
     const starter = new RoleStarter(
       { out: (line) => out.push(line), err: (line) => err.push(line) },
       [adapter, adapterById("claude-code")],
-      { env: { ...process.env, OVERRIDE_ME: "from-parent", STRIP_ME: "secret", CLAUDE_CODE_SESSION_ID: "planner" }, stdin: {}, readStdin: async () => "", once: () => {} },
+      { env: { ...process.env, OVERRIDE_ME: "from-parent", STRIP_ME: "secret", CLAUDE_CODE_SESSION_ID: "planner", CLAUDE_CODE_HOST_SESSION_ID: "local_planner" }, stdin: {}, readStdin: async () => "", once: () => {} },
     );
 
     const code = await starter.start(project, { role: "worker", prompt: `task_id=${task}`, host: LOCAL_HOST });
@@ -809,6 +810,7 @@ describe("a role on a local model server through RoleStarter", () => {
       added: serverUrl(),
       overridden: "from-command",
       removed: false,
+      planners: [],
     });
 
     withStore((store) => {

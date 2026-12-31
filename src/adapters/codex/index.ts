@@ -3,11 +3,12 @@
 // Codex folder, once for all projects, and writes tmb's subagent roles to the project's .codex/agents and its skills to .agents/skills.
 import { existsSync, readdirSync, rmdirSync } from "node:fs";
 import path from "node:path";
-import { type ActivityTarget, type ModelAdvice, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, registerSkillFile, releaseFromGit, type SessionReading, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
-import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, modelAdviceOf, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
+import { type ActivityTarget, type ModelAdvice, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostConversations, registerHostModels, registerSkillFile, releaseFromGit, type SessionReading, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
+import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, modelAdviceOf, ONE_SESSION_CONVERSATIONS, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
 import type { ApiKeyRule, AskHuman, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, HostStart, Leftover, MachineWiring, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
 import { lastActivityOf, rolloutOf } from "./activity.ts";
 import { requestUserInput } from "./ask-user.ts";
+import { isCurrentUserRollout } from "./botob-rollout.ts";
 import { CodexConfigFile } from "./config-toml.ts";
 import { clearCreated, forgetWiringFiles, readCreated, recordCreated } from "./created-marker.ts";
 import { CODEX_EVENTS, CodexHookTranslator, isSubagentMeta, sessionIdOfMeta, sessionStartInputOf } from "./hook.ts";
@@ -27,6 +28,7 @@ import { wakeSession } from "./wake.ts";
 // A role's model on this host is one Codex knows, unless a local server serves it: a pair naming another without a server is refused where it is read or written.
 registerHostModels(HOST_ID, { knownModels: CODEX_MODELS, takesServer: true, takesApiKey: true });
 registerCommandPair(HOST_ID, commandPair);
+registerHostConversations(HOST_ID, ONE_SESSION_CONVERSATIONS);
 // Codex looks for skills from the folder it runs in up to its git root, which for a worktree is the worktree itself.
 
 /** tmb's mark on Codex's skill files: a YAML comment right after the frontmatter's `---`, then the checksum line. */
@@ -407,6 +409,8 @@ export class CodexAdapter implements HostAdapter {
   botobHookEvidence(event: string, stdinText: string) {
     return this.parts.hooks.botobHookEvidence(event, stdinText);
   }
+
+  readonly provesBotobSession = isCurrentUserRollout;
 
   userFolder(env: Readonly<Record<string, string | undefined>>, home: string): string | null {
     const folder = env[USER_FOLDER.variable] ?? path.join(home, USER_FOLDER.name);

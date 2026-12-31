@@ -339,7 +339,7 @@ export class RoleStarter {
     }
   }
 
-  /** Builds the child's environment from `baseEnv`, `unsetEnvPrefixes`, `variables` and `commandEnv` (undefined values delete keys), with no API key of the user's and no session of the host this command runs in. */
+  /** Builds the child's environment from `baseEnv`, `unsetEnvPrefixes`, `variables` and `commandEnv` (undefined values delete keys), with no API key of the user's and no session or conversation of the host this command runs in. */
   private childEnv(
     baseEnv: NodeJS.ProcessEnv,
     variables: Record<string, string>,
@@ -352,7 +352,9 @@ export class RoleStarter {
         if (unsetEnvPrefixes.some((prefix) => key.startsWith(prefix))) delete env[key];
       }
     }
-    for (const { sessionIdVariable } of this.adapters) if (sessionIdVariable !== undefined) delete env[sessionIdVariable];
+    for (const { sessionIdVariable, conversationIdVariable } of this.adapters) {
+      for (const variable of [sessionIdVariable, conversationIdVariable]) if (variable !== undefined) delete env[variable];
+    }
     Object.assign(env, variables);
     for (const [key, value] of Object.entries(commandEnv ?? {})) {
       if (value === undefined) delete env[key];

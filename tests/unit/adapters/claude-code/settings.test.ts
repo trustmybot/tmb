@@ -123,6 +123,26 @@ describe("settings: setup", () => {
     expect(readJson(settingsFile.path(project))).toEqual(tmbSettings);
   });
 
+  test("only the SessionEnd hook carries a timeout, of 10 seconds", () => {
+    settingsFile.install(project, BINARY);
+    const { hooks } = readJson(settingsFile.path(project)) as { hooks: Record<string, { hooks: { timeout?: number }[] }[]> };
+    const timeouts = Object.entries(hooks).flatMap(([event, groups]) => groups.flatMap((group) => group.hooks.filter((hook) => "timeout" in hook).map((hook) => [event, hook.timeout])));
+    expect(timeouts).toEqual([["SessionEnd", 10]]);
+  });
+
+  test.each([undefined, 5])("a SessionEnd hook wired with timeout %p is a gap that init closes, and another program's hook there stays", (timeout) => {
+    const other = { hooks: [{ type: "command", command: "bye.sh" }] };
+    const old = { hooks: [{ type: "command", command: hookCommand(BINARY, "session-end"), timeout }] };
+    const current = tmbHooks(BINARY);
+    mkdirSync(path.dirname(settingsFile.path(project)), { recursive: true });
+    writeFileSync(settingsFile.path(project), JSON.stringify({ ...tmbSettings, hooks: { ...current, SessionEnd: [old, other] } }));
+
+    expect(settingsFile.gaps(project, BINARY)).toEqual([".claude/settings.local.json lacks tmb's current SessionEnd hook"]);
+    expect(settingsFile.install(project, BINARY).hooksAdded).toEqual(["SessionEnd"]);
+    expect(readJson(settingsFile.path(project))).toEqual({ ...tmbSettings, hooks: { ...current, SessionEnd: [other, ...current.SessionEnd] } });
+    expect(settingsFile.gaps(project, BINARY)).toEqual([]);
+  });
+
   test("quotes a Windows executable path", () => {
     const winExe = "C:\\Users\\Jo Doe\\AppData\\Local\\tmb\\bin\\tmb.exe";
     settingsFile.install(project, [winExe]);

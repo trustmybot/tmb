@@ -1,13 +1,13 @@
 // Which sessions work on an issue or a pull request, or did before (trustmybot/tmb#1146), from who wrote the record's own events. A change
 // of a label or a field is no work. Which of these sessions hears of a change is decided elsewhere; this file only finds them.
 import type { EventLog } from "./event-log.ts";
-import { newestInChain } from "./sessions.ts";
+import { newestInChain } from "./conversations.ts";
 import { ABANDONED, DONE, OPEN_FEATURE_STATES } from "./values.ts";
 
 /** What a change is about: an issue, or a pull request with the issues it belongs to. */
 export type WorkItem = { issueIds: readonly string[]; pullRequestId: string | null };
 
-/** A session, or the one that carries it on after a clear, and the newest event by which it did the work. */
+/** The current session of the conversation that did the work, and the newest event by which it did the work. */
 export type SessionWork = { sessionId: string; eventId: string };
 
 const listed = (values: readonly string[]): string => values.map((value) => `'${value}'`).join(", ");

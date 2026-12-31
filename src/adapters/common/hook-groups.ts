@@ -57,17 +57,23 @@ export function withoutHooks(groups: readonly unknown[], isOurs: (hook: unknown)
   return kept;
 }
 
-/** A group of one command hook, with its matcher when given; `asyncRewake` has a host that knows the flag run it in the background and start a turn when it exits with 2. */
-export function commandGroup(command: string, matcher?: string, asyncRewake = false): JsonObject {
+/**
+ * What a hook's entry says beside its command, to a host that knows it: `asyncRewake` runs the hook in the
+ * background and starts a turn when it exits with 2; `timeout` is the seconds it may take.
+ */
+type HookOptions = { readonly asyncRewake?: true; readonly timeout?: number };
+
+/** A group of one command hook, with its matcher when given, and its options. */
+export function commandGroup(command: string, matcher?: string, options: HookOptions = {}): JsonObject {
   const group: JsonObject = matcher === undefined ? {} : { matcher };
-  group.hooks = [{ type: "command", command, ...(asyncRewake ? { asyncRewake } : {}) }];
+  group.hooks = [{ type: "command", command, ...options }];
   return group;
 }
 
-/** True when the groups hold exactly one hook `isOurs` picks, and it runs `command` in a group with `matcher` (none when undefined), and with the flag when `asyncRewake` asks for it. */
-export function wiredOnce(groups: readonly unknown[], isOurs: (hook: unknown) => boolean, command: string, matcher?: string, asyncRewake = false): boolean {
+/** True when the groups hold exactly one hook `isOurs` picks, and it runs `command` in a group with `matcher` (none when undefined), and with each of `options` at its value. */
+export function wiredOnce(groups: readonly unknown[], isOurs: (hook: unknown) => boolean, command: string, matcher?: string, options: HookOptions = {}): boolean {
   const wired = groups.flatMap((group) => hooksOf(group).filter(isOurs).map((found) => ({ group: group as HookGroup, found })));
   if (wired.length !== 1) return false;
   const { group, found } = wired[0]!;
-  return commandOf(found) === command && group.matcher === matcher && (!asyncRewake || (found as JsonObject).asyncRewake === true);
+  return commandOf(found) === command && group.matcher === matcher && Object.entries(options).every(([key, value]) => (found as JsonObject)[key] === value);
 }

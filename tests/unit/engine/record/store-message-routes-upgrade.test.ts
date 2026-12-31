@@ -5,7 +5,7 @@ import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, SCHEMA_VERSION, runStep } from "../../../../src/engine/record/schema.ts";
 import { openedStore } from "../../../lib/record.ts";
-import { PLANNER, dbPath, peek, snapshot, useStoreFixture } from "../../../lib/store-fixtures.ts";
+import { PLANNER, dbPath, peek, snapshot, useStoreFixture, EVENTS_SQL, besidesConversations } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -16,7 +16,8 @@ useStoreFixture(() => {
 });
 
 const AT = "2026-12-01T00:00:00.000Z";
-const events = () => peek((db) => db.query("SELECT * FROM events ORDER BY id").all());
+const events = () => peek((db) => db.query(EVENTS_SQL).all());
+const rowsOf = (db: Database) => besidesConversations(snapshot(db));
 
 test("a held request has no route after the upgrade, and a route kept later outlives a rebuild", () => {
   const db = new Database(dbPath, { create: true });
@@ -26,10 +27,10 @@ test("a held request has no route after the upgrade, and a route kept later outl
   const session = (id: string) => log.create(PLANNER, "session", { host: "host-a", host_session_id: id, role: "planner", started_at: AT, tmb_version: "2.0.0" });
   const [from, to] = [session("a"), session("b")];
   db.close();
-  const [rows, before] = [peek(snapshot), events()];
+  const [rows, before] = [peek(rowsOf), events()];
 
   const s = (store = openedStore(openStore(dbPath, { create: false })));
-  expect(peek(snapshot)).toEqual(rows);
+  expect(peek(rowsOf)).toEqual(rows);
   expect(events()).toEqual(before);
   expect(peek((held) => held.query("SELECT (SELECT count(*) FROM message_routes) AS routes, (SELECT user_version FROM pragma_user_version) AS version").get())).toEqual({ routes: 0, version: SCHEMA_VERSION });
 

@@ -247,6 +247,8 @@ export interface HostAdapter {
   readonly teamFiles?: TeamFilesHost;
   /** The environment variable the host names its session in, for the servers and commands it starts; a host tmb starts from there is not given it. */
   readonly sessionIdVariable?: string;
+  /** The environment variable the host names its conversation in, which whatever starts inside it inherits; a host tmb starts from there is not given it. */
+  readonly conversationIdVariable?: string;
   /**
    * The host's own id for the session that started the tool server, or a command such as `tmb role start`, from that
    * process's environment `env`; null when the host set none. Absent when the host passes no session id to its servers.
@@ -388,6 +390,8 @@ export interface HostAdapter {
   /** The host's own id for the session a hook's input comes from; null when the input names none or cannot be read. Never throws. */
   sessionId?(stdinText: string): string | null;
   botobHookEvidence?(event: string, stdinText: string): BotobHookEvidence | null;
+  /** Whether the hook's own transcript is the one the host writes now for a main conversation the user started in `projectDir`. `userFolder` is canonical. Never throws. */
+  provesBotobSession?(evidence: BotobHookEvidence, userFolder: string, projectDir: string): boolean;
   /** The user's own folder of this host, from the environment given or else under `home`; null when that is no absolute path. */
   userFolder?(env: Readonly<Record<string, string | undefined>>, home: string): string | null;
   /** How the session listener follows this host's sessions; absent when the host runs no listener, and the syncer then polls only. */
