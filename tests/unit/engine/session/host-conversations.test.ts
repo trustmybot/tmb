@@ -7,6 +7,7 @@ import path from "node:path";
 import { handleEvent, type HostConversation, registerHostConversations } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { groupPastSessions, joinSubagentConversation, listSessions, messageActs } from "../../../../src/engine/session/index.ts";
+import { writeSetting } from "../../../../src/engine/workspace/index.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -455,6 +456,82 @@ describe("an earlier session that the user resumes on its own in a terminal, whe
     start("c", 15);
     expect(conversationOf("a")).toMatchObject({ name: "terminal", sessionIds: [idOf("a")], isOpen: true });
     expect(conversationOf("c").sessionIds).toEqual([idOf("b"), idOf("c")]);
+  });
+});
+
+describe("a session that starts beside an open one of its conversation, which has no host's id yet", () => {
+  /** A chat from before the upgrade: "a", resumed in a terminal and cleared there into "t", which is open and which the host does not list. */
+  function clearedBeforeUpgrade(): { claim: string; untold: string } {
+    open("other", 0);
+    open("a", 1);
+    store.sessions.setName(HUMAN, idOf("a"), "billing", "user");
+    store.setSessionAreas(HUMAN, idOf("a"), ["area/billing"]);
+    store.endSession(HOST, "a", null, true);
+    open("t", 2);
+    store.conversations.join(HUMAN, idOf("t"), conversationOf("a").id);
+    const { id: claim } = acts(idOf("other")).request("Fix the check", "billing");
+    acts(idOf("t")).claim({ message: claim });
+    return { claim, untold: ask() };
+  }
+  const ask = (): string => acts(idOf("other")).request("Run the tests", "billing").id;
+
+  function expectHeldBy(current: string, claims: string[], other: string): void {
+    expect(conversationOf(current)).toMatchObject({ name: "billing", areas: ["area/billing"], sessionId: idOf(current), isOpen: true });
+    expect(claims.map((id) => store.conversations.isSamePlanner(store.messages.get(id)!.heldBy, idOf(current)))).toEqual(claims.map(() => true));
+    expect(conversationOf(other)).toMatchObject({ hostConversationId: null, name: null, areas: [], sessionIds: [idOf(other)], isOpen: true });
+    expect([sessionOf(current).endedAt, sessionOf(other).endedAt]).toEqual([null, null]);
+  }
+
+  test.each([
+    ["the first after the upgrade", false],
+    ["one after another planner's", true],
+  ])("and that its host names as current, keeps the address, labels, claims and untold news at its start, %s, and at a second one", (_, isAnotherFirst) => {
+    const { claim, untold } = clearedBeforeUpgrade();
+    say(chat("chat-1", "a"));
+    if (isAnotherFirst) start("other", 5);
+    expect(start("a", 6)).toContain(untold);
+    expectHeldBy("a", [claim], "t");
+    expect(conversationOf("a")).toMatchObject({ hostConversationId: "chat-1", sessionIds: [idOf("a")] });
+    acts(idOf("a")).claim({ message: untold });
+    const later = ask();
+    expect(turn("t", 7)).not.toContain(later);
+    expect(start("a", 8)).toContain(later);
+    expectHeldBy("a", [claim, untold], "t");
+  });
+
+  test.each([
+    ["that its host lists but does not name as current", () => say(chat("chat-1", "a", "b"))],
+    ["of which its host says nothing", () => say()],
+    ["whose host fails", () => void (failure = new Error("the host's folder cannot be read"))],
+  ])("and %s, goes on in a conversation of its own", (_, answers) => {
+    const { claim, untold } = clearedBeforeUpgrade();
+    answers();
+    expect(start("a", 6)).not.toContain(untold);
+    expectHeldBy("t", [claim], "a");
+    expect(turn("t", 7)).toContain(untold);
+  });
+
+  test("and that its host names as current, is open again on a host set up as the reviewer since", () => {
+    const { claim } = clearedBeforeUpgrade();
+    writeSetting(store, HUMAN, "host_roles", { [HOST]: "reviewer" });
+    say(chat("chat-1", "a"));
+    start("a", 6);
+    expectHeldBy("a", [claim], "t");
+  });
+});
+
+describe("a prompt whose hook runs after its session's end", () => {
+  test("opens the session again, with its conversation, and nothing ends it until its next end", () => {
+    say(chat("chat-1", "a"));
+    start("a", 0);
+    store.sessions.setName(HUMAN, idOf("a"), "billing", "user");
+    end("a", 1);
+    turn("a", 1.1);
+    expect(conversationOf("a")).toMatchObject({ hostConversationId: "chat-1", name: "billing", sessionIds: [idOf("a")], isOpen: true });
+    start("other", 5);
+    expect(sessionOf("a").endedAt).toBeNull();
+    end("a", 6);
+    expect(sessionOf("a").endedAt).toBe(at(6));
   });
 });
 

@@ -10,7 +10,7 @@ import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownS
 import { DOCTOR_NOT_RUN_LINE, DOCTOR_SHORT_LINE, graphShortLine, notComparedShortLine, onboardingShortLine, type OpenPoints } from "./short-lines.ts";
 import { briefToReview } from "./spawn-candidates.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { type ActivityProbe, askedReads, backfillsSection, continueCleared, cutNote, fitted, frozenLine, goOnInHostConversation, groupPastSessions, hasWithheldTitle, joined, keepHostName, type ListSizes, listSizes, listsReads, markMessagesTold, markOutsideChangesTold, memoisedTipOf, type MessagesPlan, missingRequiredSection, oneLineText, openWorkAt, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapAt, readMessages, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, syncUnset, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
+import { type ActivityProbe, askedReads, backfillsSection, continueCleared, cutNote, fitted, frozenLine, goOnInHostConversation, groupPastSessions, hasWithheldTitle, joined, keepHostName, type ListSizes, listSizes, listsReads, markMessagesTold, markOutsideChangesTold, mayStartBesideAnother, memoisedTipOf, type MessagesPlan, missingRequiredSection, oneLineText, openWorkAt, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapAt, readMessages, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, syncUnset, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
 import { attributionOn, billingOf, DEFAULT_SYNC_PRESET, hostNameOf, hostRole, loginsByRepo, NAMED_PRESETS, readSettings, reposByValue, type Settings } from "../workspace/index.ts";
@@ -122,7 +122,7 @@ function awaitingReview(store: Store, projectDir: string): string {
 function startedSession(store: Store, host: string | undefined, hostSessionId: string | undefined, launchFolder: string | null): string | null {
   if (host === undefined || hostSessionId === undefined || hostSessionId.trim() === "") return null;
   try {
-    return store.openSession({ host, hostSessionId, role: hostRole(store, host), launchFolder, billing: billingOf(store, host), starting: true });
+    return store.openSession({ host, hostSessionId, role: hostRole(store, host), launchFolder, billing: billingOf(store, host), starting: mayStartBesideAnother(host, hostSessionId) });
   } catch {
     return null;
   }
@@ -139,6 +139,7 @@ function reviewerState(projectDir: string, host: string, hostSessionId: string |
   if (!opened.ok) return unopenedLine(opened.error);
   try {
     const session = startedSession(opened.store, host, hostSessionId, launchFolder);
+    if (session !== null) goOnInHostConversation(opened.store, session);
     const state = awaitingReview(opened.store, projectDir);
     // A host may raise a session start again on resume, clear or compact: one run per session.
     ensureHostReviewerRun(opened.store, host, session ?? undefined);

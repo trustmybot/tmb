@@ -15,8 +15,8 @@ import type { Billing, SessionNameSource } from "./values.ts";
  * A session to open: the host, the host's own id for it, the role its main agent takes, the session that
  * started it, the task or the feature branch in whose task or review worktree it started, if any, the
  * folder it was launched in, relative to the project root, and how its host is billed, each when that is known.
- * `starting` is true only when the session starts or is resumed now, as the host says or a prompt of one recorded as ended shows, not for
- * another event or a tool call of it.
+ * `starting` is true only when the session starts or is resumed now, as the host says or a prompt of one recorded as ended shows, and its
+ * host does not name it as its conversation's current one; not for another event or a tool call of it.
  */
 export type NewSession = { host: string; hostSessionId: string; role: string; parentId?: string | null; startedInTask?: string; startedInReview?: string; launchFolder?: string | null; billing?: Billing | null; starting?: boolean };
 

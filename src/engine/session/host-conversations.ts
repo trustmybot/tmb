@@ -24,6 +24,18 @@ function saidOf(host: string, hostSessionId: string): HostConversation | null {
   return said?.hostSessionIds.includes(hostSessionId) === true ? said : null;
 }
 
+/**
+ * Whether the start of this session may be a resume beside another open one of its conversation: not when its host names it as the current
+ * one, which `goOnInHostConversation` then gives the conversation and opens. Never throws.
+ */
+export function mayStartBesideAnother(host: string, hostSessionId: string): boolean {
+  try {
+    return saidOf(host, hostSessionId)?.currentHostSessionId !== hostSessionId;
+  } catch {
+    return true;
+  }
+}
+
 /** Returns whether the host names the session as its conversation's current one. */
 function joinSaidConversation(store: Store, id: string, { isInUse }: { isInUse: boolean }): boolean {
   try {
