@@ -435,6 +435,16 @@ describe("a pull request's issues and tasks", () => {
     expect(issueLines(page(ids.issueOnly))).toBe("|Issues|Closes|The goal|open|None of this issue's tasks shipped here|2 tasks will ship in|o/r#43|open|1 task is in no pull request yet|");
   });
 
+  test("a long label in the sidebar is cut with an ellipsis inside its chip and keeps its full name as its title", () => {
+    const long = "area/communication-between-every-agent-and-person";
+    const markup = page(pullRequest(44, { labels: JSON.stringify(["bug", long]) }));
+    for (const label of ["bug", long]) {
+      const [, chip, text] = new RegExp(`<span class="(tmb-tinted[^"]*)"><span class="([^"]*)" title="${label}">${label}</span></span>`).exec(markup)!;
+      expect(chip!.split(" ")).toContain("max-w-full");
+      expect(text!.split(" ")).toEqual(expect.arrayContaining(["overflow-hidden", "text-ellipsis"]));
+    }
+  });
+
   test("the share line counts the issue's tasks in the pull request against all of them, in the words its state allows, and says all, none and the only one in words", () => {
     expect(shareLine("merged", 3, 5)).toBe("3 of this issue's 5 tasks shipped here");
     expect(shareLine("merged", 1, 1)).toBe("This issue's only task shipped here");
