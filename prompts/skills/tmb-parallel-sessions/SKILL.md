@@ -57,9 +57,11 @@ Show the user, for each session: its issues, and the files that tie them togethe
 Ask the user to approve or change the split. Wait for a yes; a change sends you back to Step 3. Never start a session or a task for this split before the yes.
 
 ### Step 5: Record the approved split
+Keep session identifiers, links and conversation details in chat. Synced issue notes and decisions contain only the approved issue grouping and overlap information.
+
 For each issue:
 Call MCP tool: `issue_note`
-Parameters: issue_id (from Step 1), kind `decision`, body (its session, the other issues in it, and the overlaps that touch it)
+Parameters: issue_id (from Step 1), kind `decision`, body (the approved group of related issues, their shared files, and remaining overlaps)
 Wait for: the decision on the issue, so every session reads the split from the record.
 The user starts the sessions. In each, the planner plans its issues with the tmb-software-planning skill.
 When the user gives a session an area ("you own Dashboard"), record it there with `settings_set` and `session_areas`, such as `["area/dashboard"]`. Start from that area's open issues, and file what belongs elsewhere under that area's label instead of doing it.
