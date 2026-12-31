@@ -25,7 +25,7 @@ export function claudeModelFamily(model: string): string | undefined {
   return /^claude-([a-z]+)-\d+(?:[.-]\d+)*$/u.exec(name)?.[1] ?? /^claude-\d+(?:[.-]\d+)*-([a-z]+)(?:-\d+)*$/u.exec(name)?.[1];
 }
 
-registerRoleModelFamily(claudeModelFamily);
+registerRoleModelFamily(claudeModelFamily, (model) => withoutContextSize(model) !== model);
 /** The model family the planner's attribution line names when the session start names no model. */
 export const MODEL_FAMILY = "Claude";
 export const HOST_NAME = "Claude Code";

@@ -228,7 +228,7 @@ describe("the default pairs tmb init writes", () => {
     const codex = path.join(process.env.CODEX_HOME!, "config.toml");
     const claude = path.join(process.env.CLAUDE_CONFIG_DIR!, "settings.json");
     const codexSettings = 'model = "gpt-6.1-astra"\nmodel_reasoning_effort = "xhigh"\n';
-    const claudeSettings = JSON.stringify({ model: "claude-opus-5-7[1m]", effortLevel: "high" });
+    const claudeSettings = JSON.stringify({ model: "claude-opus-5-7", effortLevel: "high" });
     writeFileSync(codex, codexSettings);
     writeFileSync(claude, claudeSettings);
     writeFileSync(path.join(process.env.CODEX_HOME!, "models_cache.json"), JSON.stringify({ models: [{ slug: "gpt-6.3-astra" }] }));
@@ -391,7 +391,8 @@ const PROVIDERS: readonly Row[] = [
     [`${provider}, a word Claude Code resolves`, "claude-code", claude(env, "opusplan"), high("opusplan"), "--model opusplan --effort high", null],
   ]),
   ["plain login, an exact ID", "claude-code", claude({}, "claude-opus-5-5"), high("opus"), "--model opus --effort high", null],
-  ["plain login, a qualified ID", "claude-code", claude({}, "claude-opus-5-5[1m]"), high("opus"), "--model opus --effort high", null],
+  ["plain login, a qualified ID", "claude-code", claude({}, "claude-opus-5-5[1m]"), high("claude-opus-5-5[1m]"), "--model claude-opus-5-5[1m] --effort high", null],
+  ["plain login, a qualified family", "claude-code", claude({}, "opus[1m]"), high("opus[1m]"), "--model opus[1m] --effort high", null],
   ["plain login, a qualified word Claude Code resolves", "claude-code", claude({}, "opusplan[1m]"), high("opusplan[1m]"), "--model opusplan[1m] --effort high", null],
   ["plain login, the word default", "claude-code", claude({}, "default"), medium("opus"), "--model opus --effort medium", '"default" is a choice for a session'],
   ["Bedrock, an exact ID", "claude-code", claude(BEDROCK, BEDROCK_ID), high(BEDROCK_ID), `--model ${BEDROCK_ID} --effort high`, null],
@@ -420,6 +421,7 @@ const PROVIDERS: readonly Row[] = [
   ["a custom provider, a name of its own", "codex", codex("custom-sage", {}, CUSTOM), high("custom-sage"), "-m custom-sage -c model_reasoning_effort=high", null],
   ["a configured catalog, no default", "codex", codex(undefined, { catalog: listing("gpt-6.4-luna") }, CATALOG), medium("luna"), "-m gpt-6.4-luna -c model_reasoning_effort=medium", "name no default model"],
   ["a configured catalog, an ID it lists", "codex", codex("anthropic/claude-opus-4.6", { catalog: listing("anthropic/claude-opus-4.7") }, CUSTOM + CATALOG), high("opus"), "-m anthropic/claude-opus-4.7 -c model_reasoning_effort=high", null],
+  ["a configured catalog, an ID with a variant", "codex", codex("anthropic/claude-opus-4.6:free", { catalog: listing("anthropic/claude-opus-4.6:free", "anthropic/claude-opus-4.7") }, CUSTOM + CATALOG), high("anthropic/claude-opus-4.6:free"), "-m anthropic/claude-opus-4.6:free -c model_reasoning_effort=high", null],
   ["a configured catalog, an ID it leaves out", "codex", codex("gpt-6.3-astra", { catalog: listing("gpt-6.2-sol") }, CATALOG), medium("sol"), "-m gpt-6.2-sol -c model_reasoning_effort=medium", 'does not list the model "gpt-6.3-astra"'],
 
   ["its model list", "antigravity", { agy: ["gemini-5-neon-medium"] }, medium("neon"), "--model gemini-5-neon-medium --effort medium", "name no default model"],
@@ -460,6 +462,8 @@ describe("the pair init stores starts", () => {
       const issueId = store.createIssue(PLANNER, { title: "Models" });
       const task = store.appendTask(PLANNER, { issueId, title: "Models", state: "in_progress", worktree: project });
       expect(hostStartToRun(store, project, { role: "worker", host, prompt: `task_id=${task}` }).argv.join(" ")).toContain(started);
+      const reviewer = subagentRolesOf(store, host).find((role) => role.name === "reviewer")!;
+      expect(adapterById(host).roleCommand(reviewer, "feature=fixture", project, project).argv.join(" ")).toContain(started);
       const told = lines.filter((line) => line.includes("runs the worker and the reviewer on"));
       expect(told).toEqual(said === null ? [] : [expect.stringContaining(said)]);
     });

@@ -60,22 +60,31 @@ export type ModelAdvice = {
   plainPair?(pair: RoleModel): RoleModel;
 };
 
-const familyReaders = new Set<(model: string) => string | undefined>();
+const familyReaders = new Map<(model: string) => string | undefined, (model: string) => boolean>();
 
-/** Registers how an adapter recognizes family keywords in its provider's model IDs. */
-export function registerRoleModelFamily(read: (model: string) => string | undefined): void {
-  familyReaders.add(read);
+/**
+ * Registers how an adapter recognizes family keywords in its provider's model IDs. `isQualified` says whether an ID names
+ * more than its provider, family, version and date, such as a context size, which its family alone would lose.
+ */
+export function registerRoleModelFamily(read: (model: string) => string | undefined, isQualified: (model: string) => boolean = () => false): void {
+  familyReaders.set(read, isQualified);
 }
 
-/** The family an adapter's provider names its model IDs by; undefined for a name of a form no adapter knows. */
-function knownFamilyOf(model: string): string | undefined {
+/** The family an adapter's provider names its model IDs by, and whether the name says more than that family's version; undefined for a name of a form no adapter knows. */
+function readFamily(model: string): { family: string; qualified: boolean } | undefined {
   if (hasKeyShape(model)) return undefined;
   const name = model.trim().toLowerCase();
-  for (const read of familyReaders) {
-    const family = read(name.slice(name.lastIndexOf("/") + 1).split(":", 1)[0]!);
-    if (family !== undefined && isRoleModelFamily(family)) return family;
+  const [id, ...suffixes] = name.slice(name.lastIndexOf("/") + 1).split(":") as [string, ...string[]];
+  for (const [read, isQualified] of familyReaders) {
+    const family = read(id);
+    // A number after a colon is a version, as in `-v1:0`; anything else, such as `:free`, picks a variant.
+    if (family !== undefined && isRoleModelFamily(family)) return { family, qualified: isQualified(id) || suffixes.some((suffix) => !/^\d+$/u.test(suffix)) };
   }
   return undefined;
+}
+
+function knownFamilyOf(model: string): string | undefined {
+  return readFamily(model)?.family;
 }
 
 /** The unversioned family keyword for a hosted model: its known family, or the name itself when it has a keyword's form. */
@@ -313,8 +322,8 @@ export function startPair(host: string, role: string, preference: RoleModel | un
 export type SetupRoleModel = { pair?: RoleModelPair; why?: string };
 
 /**
- * What setup stores for a role: a pair that starts now. The user's default comes first, as its family when that resolves to one
- * of its models, else as written; then the first recommendation that starts, by its family when that is known to resolve.
+ * What setup stores for a role: a pair that starts now. The user's default comes first, as its family when that loses only a
+ * version or a date and resolves to one of its models, else as written; then the first recommendation that starts, by its family when that is known to resolve.
  */
 export function setupRoleModel(host: string, role: string, configured: RoleModelPair | undefined, recommended: readonly ModelChoice[], source: ModelSource): SetupRoleModel {
   const withModel = (model: string, { effort }: RoleModelPair): RoleModelPair => ({ model, ...(effort === undefined ? {} : { effort }) });
@@ -329,7 +338,7 @@ export function setupRoleModel(host: string, role: string, configured: RoleModel
   if (configured !== undefined) {
     if (modelRulesOf(host).isSettingWord?.(configured.model) === true) why = `"${configured.model}" is a choice for a session and names no model a role can run on`;
     else {
-      const family = byFamily(configured);
+      const family = readFamily(configured.model)?.qualified === true ? undefined : byFamily(configured);
       if (family !== undefined && !family.unverified) return { pair: family.pair };
       const exact = resolveRoleModel(host, configured, source);
       if (!("error" in exact)) return { pair: configured };
