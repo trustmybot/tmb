@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { handleEvent, type HostConversation, registerHostConversations } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { groupPastSessions, messageActs } from "../../../../src/engine/session/index.ts";
+import { groupPastSessions, listSessions, messageActs } from "../../../../src/engine/session/index.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -132,11 +132,146 @@ describe("a session that its host lists beside an older one", () => {
     start("a", 0);
     start("b", 5);
     start("a", 9);
-    expect([sessionOf("a").endedAt, sessionOf("b").endedAt]).toEqual([at(5), null]);
+    expect([sessionOf("a").endedAt, sessionOf("b").endedAt]).toEqual([null, null]);
+    expect(conversationOf("a").id).not.toBe(conversationOf("b").id);
     say(chat("chat-1", "b", "a"));
     turn("a", 10);
     expect([sessionOf("a").endedAt, sessionOf("b").endedAt]).toEqual([null, at(10)]);
     expect(conversationOf("a")).toMatchObject({ sessionId: idOf("a"), sessionIds: [idOf("a"), idOf("b")] });
+  });
+});
+
+describe("an earlier session that the user resumes on its own in a terminal, where the host says nothing", () => {
+  const planner = (hostSessionId: string): Actor => ({ kind: "agent", role: "planner", host: HOST, session: idOf(hostSessionId) });
+  const inTerminal = (hook: () => string): string => {
+    const said = chats;
+    say();
+    try {
+      return hook();
+    } finally {
+      say(...said);
+    }
+  };
+  const claimed = (by: string, to: string): string => {
+    const { id } = acts(idOf("other")).request("Fix the check", to);
+    acts(idOf(by)).claim({ message: id });
+    return id;
+  };
+  const request = (to: string): string => acts(idOf("other")).request("Run the tests", to).id;
+  const holder = (id: string): string | null => store.messages.get(id)!.heldBy;
+  const run = (hostSessionId: string): string => store.appendRun(planner(hostSessionId), { role: "worker" });
+
+  /** A chat that an edit took from "a" to "b", with the address, a label and a request that "a" claimed before the edit. */
+  function editedChat(): string {
+    say(chat("chat-1", "a"));
+    start("a", 0);
+    store.sessions.setName(HUMAN, idOf("a"), "billing", "user");
+    store.sessions.setHostName(HUMAN, idOf("a"), "Billing");
+    store.setSessionAreas(HUMAN, idOf("a"), ["area/billing"]);
+    start("other", 1);
+    const held = claimed("a", "billing");
+    say(chat("chat-1", "a", "b"));
+    start("b", 5);
+    end("a", 5.1);
+    return held;
+  }
+
+  function expectApart(chatsClaim: string): void {
+    expect(conversationOf("b")).toMatchObject({ hostConversationId: "chat-1", name: "billing", areas: ["area/billing"], sessionId: idOf("b"), sessionIds: [idOf("b")], isOpen: true });
+    expect(conversationOf("a")).toMatchObject({ hostConversationId: null, hostName: "Billing", areas: [], sessionIds: [idOf("a")] });
+    expect(holder(chatsClaim)).toBe(idOf("b"));
+  }
+
+  test("while the chat is open: keeps its address, claims, untold news, runs and open state through later prompts of both, and after it ended", () => {
+    const chatsClaim = editedChat();
+    const chatsNews = request("billing");
+    inTerminal(() => start("a", 10));
+    expectApart(chatsClaim);
+    store.sessions.setName(HUMAN, idOf("a"), "terminal", "user");
+    const ownClaim = claimed("a", "terminal");
+    const [ownRun, chatsRun] = [run("a"), run("b")];
+    for (const minute of [12, 14, 16]) {
+      const ownNews = request("terminal");
+      const told = turn("b", minute);
+      expect(told.includes(chatsNews)).toBe(minute === 12);
+      expect(told).not.toContain(ownNews);
+      expect(inTerminal(() => turn("a", minute + 1))).toContain(ownNews);
+      expectApart(chatsClaim);
+      expect(conversationOf("a")).toMatchObject({ name: "terminal", isOpen: true });
+      expect(holder(ownClaim)).toBe(idOf("a"));
+      expect([ownRun, chatsRun].map((id) => store.conversations.ofRun(id)!.id)).toEqual([conversationOf("a").id, conversationOf("b").id]);
+    }
+    end("a", 18);
+    turn("b", 19);
+    say(chat("chat-1", "a", "b", "c"));
+    start("c", 20);
+    expect(conversationOf("a")).toMatchObject({ name: "terminal", sessionIds: [idOf("a")], isOpen: false });
+    expect(sessionOf("a").endedAt).toBe(at(18));
+    expect(conversationOf("c")).toMatchObject({ name: "billing", sessionIds: [idOf("b"), idOf("c")] });
+  });
+
+  test.each([
+    ["at a prompt", (minute: number) => turn("b", minute)],
+    ["at a start", (minute: number) => start("b", minute)],
+  ])("with nothing else open: is split off when the chat goes on %s, and leaves it the address, labels, claims and untold news", (_, goOn) => {
+    const chatsClaim = editedChat();
+    end("b", 8);
+    inTerminal(() => start("a", 10));
+    expect(conversationOf("a")).toMatchObject({ name: "billing", sessionId: idOf("a"), sessionIds: [idOf("a"), idOf("b")] });
+    const sharedClaim = claimed("a", "billing");
+    const untold = request("billing");
+    expect(goOn(12)).toContain(untold);
+    for (const minute of [14, 16, 18]) {
+      expectApart(chatsClaim);
+      expect(holder(sharedClaim)).toBe(idOf("b"));
+      expect(store.messages.get(untold)!.toSession).toBe(idOf("b"));
+      expect([sessionOf("a").endedAt, sessionOf("b").endedAt, conversationOf("a").name]).toEqual([null, null, null]);
+      expect(inTerminal(() => turn("a", minute))).not.toContain(untold);
+      turn("b", minute + 1);
+    }
+    expect(listSessions(store, idOf("other"), {}).map(({ address }) => address)).toContain("billing-2");
+  });
+
+  test("joins the chat again once the host names it as current, with what it got since", () => {
+    const chatsClaim = editedChat();
+    inTerminal(() => start("a", 10));
+    store.sessions.setName(HUMAN, idOf("a"), "terminal", "user");
+    const ownClaim = claimed("a", "terminal");
+    say(chat("chat-1", "b", "a"));
+    turn("a", 12);
+    expect(conversationOf("a")).toMatchObject({ hostConversationId: "chat-1", name: "billing", areas: ["area/billing"], sessionId: idOf("a"), sessionIds: [idOf("a"), idOf("b")] });
+    expect([sessionOf("a").endedAt, sessionOf("b").endedAt]).toEqual([null, at(12)]);
+    expect([holder(chatsClaim), holder(ownClaim)]).toEqual([idOf("a"), idOf("a")]);
+    say(chat("chat-1", "a", "b"));
+    start("b", 15);
+    expect(conversationOf("b")).toMatchObject({ name: "billing", sessionId: idOf("b"), sessionIds: [idOf("a"), idOf("b")] });
+  });
+
+  test("before the edit that starts the chat's next session: joins as any earlier one, and ends no earlier than it was resumed", () => {
+    say(chat("chat-1", "a"));
+    start("a", 0);
+    end("a", 1);
+    inTerminal(() => start("a", 3));
+    say(chat("chat-1", "a", "b"));
+    start("b", 5);
+    expect(conversationOf("b").sessionIds).toEqual([idOf("a"), idOf("b")]);
+    expect(sessionOf("a").endedAt).toBe(at(5));
+  });
+
+  test("before the past sessions are grouped: stays apart then and after a later edit, with the address it had", () => {
+    open("a", 0);
+    store.sessions.setName(HUMAN, idOf("a"), "terminal", "user");
+    store.endSession(HOST, "a");
+    open("b", 5);
+    say(chat("chat-1", "a", "b"));
+    clock(10);
+    open("a", 10);
+    groupPastSessions(store);
+    expect(conversationOf("b")).toMatchObject({ hostConversationId: "chat-1", sessionIds: [idOf("b")] });
+    say(chat("chat-1", "a", "b", "c"));
+    start("c", 15);
+    expect(conversationOf("a")).toMatchObject({ name: "terminal", sessionIds: [idOf("a")], isOpen: true });
+    expect(conversationOf("c").sessionIds).toEqual([idOf("b"), idOf("c")]);
   });
 });
 

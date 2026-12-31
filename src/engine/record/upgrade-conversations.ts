@@ -1,6 +1,7 @@
 // Schema version 78: a `conversations` table, one row per conversation the user has with a planner, above the sessions its host keeps
 // of it. The address, the shown name and the labels move there from `sessions`, whose rows name their conversation in its place. The
 // sessions that `continues_id` links are one conversation, with what its newest session holds; every other planner session has its own.
+// `sessions.apart` says whether a session is in use on its own, which nothing says of an older one.
 // Each row and each link is made by one event, so a rebuild from the events gives the same rows. A session that is no planner's gets
 // none; one whose older events set a column that goes gets an event too, as a rebuild no longer counts those events as its changes.
 // Nothing here reads today's projection code or lists, so a later change to either never changes this step.
@@ -23,6 +24,7 @@ CREATE TABLE conversations (
 CREATE UNIQUE INDEX idx_conversations_name ON conversations(name COLLATE NOCASE) WHERE name IS NOT NULL;
 CREATE UNIQUE INDEX idx_conversations_host ON conversations(host, host_conversation_id) WHERE host_conversation_id IS NOT NULL;
 ALTER TABLE sessions ADD COLUMN conversation_id TEXT REFERENCES conversations(id) DEFERRABLE INITIALLY DEFERRED;
+ALTER TABLE sessions ADD COLUMN apart INTEGER CHECK (apart IN (0, 1));
 CREATE INDEX idx_sessions_conversation ON sessions(conversation_id);
 `;
 

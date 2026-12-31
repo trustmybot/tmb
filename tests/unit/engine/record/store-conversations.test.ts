@@ -152,6 +152,15 @@ describe("a join", () => {
     expect(s.sessions.newestOf(past)).toBe(live);
   });
 
+  test("ends no session before it was last resumed", () => {
+    const { s, open, end, join } = setUp();
+    const [a, b] = [open("a", 0), open("b", 5)];
+    end("a", 6);
+    open("a", 9, true);
+    join(b, a);
+    expect(s.getSession(a)!.endedAt).toBe(at(9));
+  });
+
   test("is refused for a session that is no planner's and between two hosts, and writes nothing then", () => {
     const { s, open, conversation } = setUp();
     const a = open("a", 0);
@@ -210,6 +219,49 @@ describe("the current session", () => {
     expect(s.conversations.ofSession(b)).toMatchObject({ name: "billing", sessionIds: [b], isOpen: true });
     expect([a, b].map((id) => s.deliveries.untold(id).length)).toEqual([0, 1]);
     expectRebuildEqual(s);
+  });
+});
+
+describe("a conversation as its host lists it", () => {
+  const listed = (s: Store, current: string, ...hostSessionIds: string[]): boolean => s.conversations.joinListed(PLANNER, HOST, { id: "chat-1", hostSessionIds, currentHostSessionId: current });
+
+  test("splits off a session resumed on its own, whichever way, keeps it out by the list alone, and a rebuild gives the same rows", () => {
+    const { s, open, end, conversation } = setUp();
+    const [a, b] = [open("a", 0, true), open("b", 5, true)];
+    expect(listed(s, "b", "a", "b")).toBe(true);
+    const chat = conversation(b);
+    s.sessions.setName(HUMAN, b, "billing", "user");
+    end("b", 6);
+    open("a", 10, true);
+    expect(conversation(a)).toBe(chat);
+    const { id: request } = s.messages.create(PLANNER, { kind: "request", fromSession: a, body: "Review it" });
+    s.messages.claim(PLANNER, request, a);
+    expect(listed(s, "b", "a", "b")).toBe(true);
+    expect([conversation(a) === chat, conversation(b) === chat, s.getSession(a)!.endedAt]).toEqual([false, true, null]);
+    expect(s.messages.get(request)!.heldBy).toBe(b);
+    expectRebuildEqual(s);
+
+    const newest = s.newestEventId();
+    expect(listed(s, "b", "a", "b")).toBe(false);
+    expect(s.newestEventId()).toBe(newest);
+    expect(listed(s, "unknown", "a")).toBe(false);
+    expect(listed(s, "a", "b", "a")).toBe(true);
+    expect([conversation(a), conversation(b)]).toEqual([chat, chat]);
+    open("b", 20, true);
+    expect(conversation(b)).not.toBe(chat);
+    expectRebuildEqual(s);
+  });
+
+  test("ends a session at the start of the one after it, but not before it was last resumed", () => {
+    const { s, open, end } = setUp();
+    const [a, b, c] = [open("a", 0, true), open("b", 5, true), open("c", 6, true)];
+    listed(s, "b", "a", "b");
+    end("b", 6);
+    open("a", 9, true);
+    listed(s, "a", "b", "a");
+    open("c2", 12, true);
+    listed(s, "c2", "b", "a", "c2");
+    expect([a, b, c].map((id) => s.getSession(id)!.endedAt)).toEqual([at(9), at(6), null]);
   });
 });
 

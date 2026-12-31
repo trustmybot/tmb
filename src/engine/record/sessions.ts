@@ -2,10 +2,10 @@
 // it. The host's session hooks open and end it; a tool call opens it when no hook has yet. A resume
 // of an ended session clears its end, so the row stays one across a compaction and a resume.
 import { newId, version } from "../platform/index.ts";
-import { type Actor, PLANNER_ROLE } from "./actor.ts";
+import { type Actor, PLANNER_ROLE, sessionActor } from "./actor.ts";
 import { type Amount, amountSourceOf, type ListPriceSource, storedAmountOf } from "./amounts.ts";
 import type { PriceRepository } from "./prices.ts";
-import { areasOf, CURRENT_FIRST, createConversation, newestInChain, leaveUntold, takeUntold } from "./conversations.ts";
+import { areasOf, CURRENT_FIRST, createConversation, newestInChain, leaveUntold, notNamedSince, splitOff, takeUntold } from "./conversations.ts";
 import { CLAIMED_RUN_IDS } from "./runs.ts";
 import { type ModelUsage, runCostOf } from "./usage.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
@@ -127,11 +127,6 @@ function nonBlank(what: string, value: unknown): string {
   return value;
 }
 
-/** The session's main agent, acting in it: the writer of its own row's events. */
-function sessionActor(session: { id: string; host: string; role: string }): Actor {
-  return { kind: "agent", role: session.role, host: session.host, session: session.id };
-}
-
 const TOKEN_COUNTS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
 
 const sameTotals = (a: ModelUsage, b: ModelUsage): boolean => TOKEN_COUNTS.every((key) => a[key] === b[key]);
@@ -202,7 +197,7 @@ export class SessionRepository {
    * made active again by clearing its end, its launch folder kept. Opening an active session writes nothing.
    * A planner's session starts in a conversation of its own. One resumed while another session of its conversation
    * is open goes on in a conversation of its own, and only by its own start, as its host may still send events and
-   * tool calls under its id for the other; with none open it goes on in the conversation.
+   * tool calls under its id for the other; with none open it goes on in the conversation, until its host's list splits it off.
    */
   openSession(session: NewSession): string {
     const host = nonBlank("host", session.host);
@@ -212,9 +207,13 @@ export class SessionRepository {
       if (held !== null) {
         const isOutOfUse = this.newestOf(held.id) !== held.id && this.getSession(this.newestOf(held.id))!.endedAt === null;
         if (isOutOfUse && session.starting !== true) return held.id;
-        const changes = { ...(isOutOfUse ? { conversation_id: createConversation(this.log, host, held.hostName) } : {}), ...(held.endedAt === null ? {} : { ended_at: null }) };
-        if (Object.keys(changes).length === 0) return held.id;
-        this.log.update(sessionActor(held), "session", held.id, changes);
+        const reopened = held.endedAt === null ? {} : { ended_at: null };
+        if (isOutOfUse) {
+          splitOff(this.log, sessionActor(held), held.id, reopened);
+          return held.id;
+        }
+        if (held.endedAt === null) return held.id;
+        this.log.update(sessionActor(held), "session", held.id, { ...reopened, ...(session.starting === true ? notNamedSince(this.log, held.id) : {}) });
         takeUntold(this.log, held.id);
         return held.id;
       }

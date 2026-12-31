@@ -251,7 +251,8 @@ export type ProjectionTable = (typeof PROJECTION_TABLES)[number];
 // on an upgraded record; upgrade-message-routes.ts.
 // Version 78: a `conversations` table holds each conversation with a planner, with the address, the shown name and the labels that its
 // sessions held, and `sessions.conversation_id` names it in place of `continues_id`; an upgraded record has one for each chain of
-// planner sessions a clear linked and one for each other planner session; upgrade-conversations.ts.
+// planner sessions a clear linked and one for each other planner session. `sessions.apart` says whether a session is in use on its own;
+// upgrade-conversations.ts.
 
 /** One step: SQL, or code for a step SQL alone cannot take. A step's code is frozen with it and never reads today's projections. */
 export type SchemaStep = string | ((db: Database) => void);

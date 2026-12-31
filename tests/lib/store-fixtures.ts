@@ -111,7 +111,7 @@ export function snapshot(db: Database): Record<string, unknown[]> {
 
 /** A session's row without what the upgrade to version 78 changes: the columns that moved to its conversation, its link and when it last changed. */
 export function besidesConversation(row: unknown): Record<string, unknown> {
-  const { conversation_id: _, areas: __, name: ___, name_source: ____, host_name: _____, continues_id: ______, updated_at: _______, ...rest } = row as Record<string, unknown>;
+  const { conversation_id: _, areas: __, name: ___, name_source: ____, host_name: _____, continues_id: ______, updated_at: _______, apart: ________, ...rest } = row as Record<string, unknown>;
   return rest;
 }
 
@@ -152,6 +152,7 @@ export function downgradeConversationsToV77(db: Database): void {
   db.run(`
     DROP INDEX idx_sessions_conversation;
     ALTER TABLE sessions DROP COLUMN conversation_id;
+    ALTER TABLE sessions DROP COLUMN apart;
     DROP TABLE conversations;
     ALTER TABLE sessions ADD COLUMN areas TEXT CHECK (areas IS NULL OR json_valid(areas));
     ALTER TABLE sessions ADD COLUMN name TEXT;
@@ -163,7 +164,7 @@ export function downgradeConversationsToV77(db: Database): void {
   `);
   rewritingEvents(db, () => {
     db.run("DELETE FROM events WHERE record_kind = 'conversation'");
-    db.run("UPDATE events SET data = json_remove(data, '$.conversation_id') WHERE record_kind = 'session'");
+    db.run("UPDATE events SET data = json_remove(data, '$.conversation_id', '$.apart') WHERE record_kind = 'session'");
     db.run("DELETE FROM events WHERE record_kind = 'session' AND type = 'updated' AND data = '{}'");
   });
 }

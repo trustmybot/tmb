@@ -67,6 +67,14 @@ describe("the chat of a session", () => {
     write({ sessionId: CHAT, cliSessionId: "b", priorCliSessionIds: ["a"] }, { account: "b-older", minute: 1 });
     expect(read("b")).toEqual({ id: CHAT, hostSessionIds: ["a", "b", "c"], currentHostSessionId: "c" });
   });
+
+  test("takes the current one from no copy that is behind, though it was written last, unless each copy is behind another", () => {
+    write({ sessionId: CHAT, cliSessionId: "a" }, { account: "behind", minute: 9 });
+    write({ sessionId: CHAT, cliSessionId: "b", priorCliSessionIds: ["a"] }, { account: "ahead", minute: 1 });
+    expect(read("a")).toEqual({ id: CHAT, hostSessionIds: ["a", "b"], currentHostSessionId: "b" });
+    write({ sessionId: CHAT, cliSessionId: "a", priorCliSessionIds: ["b"] }, { account: "behind", minute: 9 });
+    expect(read("a")).toMatchObject({ currentHostSessionId: "a" });
+  });
 });
 
 test("the chats that hold a recorded session are found with no variable, without the broken ones, and none in a folder that is not there", () => {

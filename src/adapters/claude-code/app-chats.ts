@@ -29,13 +29,16 @@ function listedIn(file: string, chat: string): string[] | null {
   return [...priorCliSessionIds, cliSessionId];
 }
 
-/** The chat as all copies of its file say together, with the current session of the copy written last; null when one is not as tmb knows it. */
+/**
+ * The chat as all copies of its file say together; null when one is not as tmb knows it. A copy whose current session another lists as an
+ * earlier one is behind, so the current session is that of the copy written last among the others, or among all when each is behind another.
+ */
 function chatOf(chat: string, files: readonly string[]): HostConversation | null {
   try {
-    const copies = files.map((file) => ({ writtenAt: statSync(file).mtimeMs, listed: listedIn(file, chat) })).sort((one, other) => one.writtenAt - other.writtenAt);
-    const listed = copies.flatMap((copy) => copy.listed ?? []);
-    const current = copies.at(-1)?.listed?.at(-1);
-    return current === undefined || copies.some((copy) => copy.listed === null) ? null : { id: chat, hostSessionIds: [...new Set(listed)], currentHostSessionId: current };
+    const oldestFirst = files.map((file) => ({ writtenAt: statSync(file).mtimeMs, listed: listedIn(file, chat) })).sort((one, other) => one.writtenAt - other.writtenAt);
+    const copies = oldestFirst.flatMap(({ listed }) => (listed === null ? [] : [{ listed, earlier: listed.slice(0, -1), current: listed.at(-1)! }]));
+    const newest = copies.findLast((copy) => !copies.some((other) => other !== copy && other.earlier.includes(copy.current))) ?? copies.at(-1);
+    return newest === undefined || copies.length < files.length ? null : { id: chat, hostSessionIds: [...new Set(copies.flatMap(({ listed }) => listed))], currentHostSessionId: newest.current };
   } catch {
     return null;
   }

@@ -1,7 +1,7 @@
 // The conversations the user has with a planner, above the sessions its host keeps of each: a clear, and whatever else makes a host start
 // another transcript file, gives a conversation a new session. The conversation alone holds the address, the shown name and the labels, so
 // they stay whichever of its sessions is in use. One with no session left is read nowhere.
-import { type Actor, TMB } from "./actor.ts";
+import { type Actor, sessionActor, TMB } from "./actor.ts";
 import { moveUntold } from "./deliveries.ts";
 import { type EventLog, actorOf } from "./event-log.ts";
 import type { SessionNameSource } from "./values.ts";
@@ -49,7 +49,13 @@ type ConversationRow = {
 };
 
 type Member = { id: string; host_session_id: string; started_at: string; ended_at: string | null };
-type Listed = { id: string; conversation_id: string; name: string | null; host_name: string | null; host_conversation_id: string | null };
+type Listed = { id: string; host_session_id: string; role: string; started_at: string; apart: Apart; conversation_id: string; name: string | null; host_name: string | null; host_conversation_id: string | null };
+
+/**
+ * `sessions.apart`: 1 for a session in use on its own, 0 once its host named it as its conversation's current session, and null when
+ * neither was said since it was last started or resumed.
+ */
+type Apart = 1 | 0 | null;
 
 /** The order in which the first of a conversation's sessions is its current one. */
 export const CURRENT_FIRST = "ended_at IS NULL DESC, started_at DESC, id DESC";
@@ -94,7 +100,39 @@ export function leaveUntold(log: EventLog, conversationId: string, leftBy: strin
   if (member !== undefined) moveUntold(log, [leftBy], newestInChain(log, member.id));
 }
 
+/**
+ * Gives a session that its user resumed on its own a conversation of its own, with the name its host shows and `changes` in the same event.
+ * The address, the labels, the open requests and notices it held or was sent, and what it was not told of stay with the sessions it leaves.
+ */
+export function splitOff(log: EventLog, actor: Actor, id: string, changes: Record<string, unknown> = {}): void {
+  const left = log.db.query("SELECT conversations.id, conversations.host, host_name FROM conversations JOIN sessions ON conversation_id = conversations.id WHERE sessions.id = ?").get(id) as { id: string; host: string; host_name: string | null };
+  log.update(actor, "session", id, { conversation_id: createConversation(log, left.host, left.host_name), apart: 1, ...changes });
+  leaveUntold(log, left.id, id);
+  const current = newestInChain(log, membersOf(log, left.id)[0]!.id);
+  const open = log.db.query("SELECT id, held_by, to_session FROM messages WHERE state IN ('active', 'submitted', 'working') AND ?1 IN (held_by, to_session) ORDER BY id").all(id) as { id: string; held_by: string | null; to_session: string | null }[];
+  for (const message of open) log.update(actor, "message", message.id, { ...(message.held_by === id ? { held_by: current } : {}), ...(message.to_session === id ? { to_session: current } : {}) });
+}
+
+/** What a resume changes of a session its host had named as current: whether it still is, the host has yet to say. */
+export function notNamedSince(log: EventLog, id: string): { apart?: null } {
+  const { apart } = log.db.query("SELECT apart FROM sessions WHERE id = ?").get(id) as { apart: Apart };
+  return apart === 0 ? { apart: null } : {};
+}
+
 const later = (one: string, other: string): string => (one > other ? one : other);
+
+/** When the session was last started or resumed: each resume is an event that clears its end. */
+function lastStartOf(log: EventLog, { id, started_at }: Pick<Member, "id" | "started_at">): string {
+  const { at } = log.db.query("SELECT max(at) AS at FROM events WHERE record_id = ? AND type = 'updated' AND json_type(data, '$.ended_at') = 'null'").get(id) as { at: string | null };
+  return at === null ? started_at : later(at, started_at);
+}
+
+/**
+ * Whether a session that its host lists in a conversation is in use on its own, which the list alone never joins, ends or tells for: it was
+ * split off before, or started or resumed after the current one first started. One that its host names as current, or did since then, is not.
+ */
+const isOnItsOwn = (log: EventLog, session: Listed, current: Listed | undefined): boolean =>
+  session.id !== current?.id && (session.apart === 1 || (session.apart === null && current !== undefined && lastStartOf(log, session) > current.started_at));
 
 export class ConversationRepository {
   constructor(private readonly log: EventLog) {}
@@ -161,8 +199,9 @@ export class ConversationRepository {
   /**
    * Joins a planner's session to a conversation of its host, for whatever reason the caller has. The conversation keeps its address, shown
    * name and labels, and takes those of the joiner's own where it has none; that one's address is free once no session is left in it. The
-   * sessions of the conversation that are still open end when the joiner started, or at their own start when that is later. One that started
-   * after a joiner that has ended itself is still in use, and stays open. What none of them was told of is its current session's to hear.
+   * sessions of the conversation that are still open end when the joiner started, or at their own last start or resume when that is later.
+   * One that started after a joiner that has ended itself is still in use, and stays open. What none of them was told of is its current
+   * session's to hear.
    * A session that is in the conversation already changes nothing.
    */
   join(actor: Actor, sessionId: string, conversationId: string): void {
@@ -178,7 +217,7 @@ export class ConversationRepository {
 
       this.move(actor, [sessionId], conversationId);
       for (const { id, started_at, ended_at } of members) {
-        if (ended_at === null && (started_at <= joiner.started_at || joiner.ended_at === null)) this.log.update(actor, "session", id, { ended_at: later(joiner.started_at, started_at) });
+        if (ended_at === null && (started_at <= joiner.started_at || joiner.ended_at === null)) this.log.update(actor, "session", id, { ended_at: later(joiner.started_at, lastStartOf(this.log, { id, started_at })) });
       }
       takeUntold(this.log, newestInChain(this.log, sessionId));
     });
@@ -186,34 +225,47 @@ export class ConversationRepository {
 
   /**
    * Brings every planner's session on record that its host lists in one conversation into one here, under the host's id for it, and returns
-   * whether it changed anything. That is the conversation with the host's id; else that of the newest listed session with an address, else of
-   * the newest one, but never one with another id of the host's, which leaves a new one. Only the session the host names as current stays
-   * open, or, when the record has none of that name, the newest: each other ends when the one after it started, or now when none did.
+   * whether it changed anything. One in use on its own (`isOnItsOwn`) stays out, and is split off when it is in that conversation. That is
+   * the conversation with the host's id; else that of the newest other session listed with an address, else of the newest one, but never one
+   * with another id of the host's, which leaves a new one. Only the session the host names as current stays open, or, when the record has
+   * none of that name, the newest: each other ends when the one after it started, or now when none did, but never before its own last start
+   * or resume.
    */
   joinListed(actor: Actor, host: string, { id: hostConversationId, hostSessionIds, currentHostSessionId }: HostConversation): boolean {
     if (hostConversationId.trim() === "") throw new Error(`${host} gave a conversation with no id`);
     return this.log.transaction(() => {
       const listed = this.log.db
         .query(
-          `SELECT sessions.id, conversation_id, name, host_name, host_conversation_id FROM sessions JOIN conversations ON conversations.id = conversation_id
+          `SELECT sessions.id, host_session_id, role, started_at, apart, conversation_id, name, host_name, host_conversation_id FROM sessions JOIN conversations ON conversations.id = conversation_id
            WHERE sessions.host = ? AND host_session_id IN (SELECT value FROM json_each(?)) ORDER BY started_at DESC, sessions.id DESC`,
         )
         .all(host, JSON.stringify(hostSessionIds)) as Listed[];
-      const [newest] = listed;
+      const current = listed.find(({ host_session_id }) => host_session_id === currentHostSessionId);
+      const { own = [], shared = [] } = Object.groupBy(listed, (session) => (isOnItsOwn(this.log, session, current) ? "own" : "shared"));
+      const [newest] = shared;
       if (newest === undefined) return false;
       const held = this.log.db.query("SELECT id FROM conversations WHERE host = ? AND host_conversation_id = ?").get(host, hostConversationId) as { id: string } | null;
-      const free = listed.filter((session) => session.host_conversation_id === null);
+      const free = shared.filter((session) => session.host_conversation_id === null);
       const target = held?.id ?? (free.find(({ name }) => name !== null) ?? free[0])?.conversation_id ?? createConversation(this.log, host, newest.host_name);
       if (held === null) this.log.update(actor, "conversation", target, { host_conversation_id: hostConversationId });
 
-      const joining = listed.filter(({ conversation_id }) => conversation_id !== target).map(({ id }) => id);
+      const isNewlyNamed = current !== undefined && current.apart !== 0;
+      if (isNewlyNamed) this.log.update(actor, "session", current.id, { apart: 0 });
+      const joining = shared.filter(({ conversation_id }) => conversation_id !== target).map(({ id }) => id);
       this.move(actor, joining, target);
+      const parting = own.filter(({ apart }) => apart !== 1);
+      for (const { id, conversation_id } of parting) {
+        if (conversation_id === target) splitOff(this.log, current === undefined ? actor : sessionActor({ ...current, host }), id);
+        else this.log.update(actor, "session", id, { apart: 1 });
+      }
       const members = membersOf(this.log, target);
-      const inUse = members.find(({ host_session_id }) => host_session_id === currentHostSessionId) ?? members.at(-1)!;
-      const ending = members.flatMap((member, at) => (member.ended_at === null && member.id !== inUse.id ? [{ id: member.id, ended_at: members[at + 1]?.started_at ?? this.log.now() }] : []));
+      const inUse = members.find(({ id }) => id === current?.id) ?? members.at(-1)!;
+      const ending = members.flatMap((member, at) =>
+        member.ended_at === null && member.id !== inUse.id ? [{ id: member.id, ended_at: later(members[at + 1]?.started_at ?? this.log.now(), lastStartOf(this.log, member)) }] : [],
+      );
       for (const { id, ended_at } of ending) this.log.update(actor, "session", id, { ended_at });
       if (joining.length > 0 || ending.length > 0) takeUntold(this.log, newestInChain(this.log, inUse.id));
-      return held === null || joining.length > 0 || ending.length > 0;
+      return held === null || isNewlyNamed || joining.length > 0 || parting.length > 0 || ending.length > 0;
     });
   }
 

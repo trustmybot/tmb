@@ -135,6 +135,11 @@ export function actorFromColumns(columns: ActorColumns): Actor {
   return session === null ? agent : { ...agent, session };
 }
 
+/** The session's main agent, acting in it. */
+export function sessionActor(session: { id: string; host: string; role: string }): Actor {
+  return { kind: "agent", role: session.role, host: session.host, session: session.id };
+}
+
 /** The `sessions` row an actor acted in; null for the Human, tmb, and an agent whose host gave none. */
 export function sessionOfActor(actor: Actor): string | null {
   return actor.kind === "agent" ? (actor.session ?? null) : null;

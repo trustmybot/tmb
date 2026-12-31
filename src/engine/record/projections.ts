@@ -366,7 +366,7 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   session: {
     table: "sessions",
     columns: ["host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "cost", "amount", "tmb_version", "launch_folder", "billing", "conversation_id"],
-    updatable: ["ended_at", "cost", "amount", "role", "provider", "billing", "conversation_id"],
+    updatable: ["ended_at", "cost", "amount", "role", "provider", "billing", "conversation_id", "apart"],
     // Before version 78 a session held them itself; the upgrade's events make its conversation.
     retired: ["areas", "name", "name_source", "host_name", "continues_id"],
     hasUpdatedAt: true,

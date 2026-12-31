@@ -173,7 +173,7 @@ The tool server's front also writes the session into its own lease: at its start
 | Antigravity | The main conversation's id, which is its session id | That one |
 
 - **The variable alone proves nothing.** A `claude` started from inside a chat inherits it, so the adapter answers only when the chat's file lists the asking session. A role tmb starts is not given it.
-- **Several copies.** A chat can have a copy of its file in several folders, and they can differ. The sessions of all copies count, and the copy written last names the current one.
+- **Several copies.** A chat can have a copy of its file in several folders, and they can differ. The sessions of all copies count. A copy whose current session another copy lists as an earlier one is behind. The current session is that of the copy written last that is not behind, or of the copy written last when each is behind another.
 - **The format is the app's own and may change.** Every field is checked. No file, no variable, a file tmb cannot read or a field of another shape means no answer, never an error.
 - **In a test run** (`TMB_TEST=1`) the app's folder is not read, so no test reaches the developer's own chats.
 
