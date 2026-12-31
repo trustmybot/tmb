@@ -386,21 +386,23 @@ function writtenByCodex(payload: JsonObject): boolean {
   return Array.isArray(kinds) && kinds.length > 0 && kinds.every((kind) => text(kind) !== null && kind !== "unknown" && !String(kind).startsWith("user."));
 }
 
-const isTurnMark = (type: "task_started" | "task_complete", turnId?: unknown) => (line: RolloutLine): boolean =>
-  line.type === "event_msg" && line.payload.type === type && (turnId === undefined || line.payload.turn_id === turnId);
+const TURN_ENDS: readonly unknown[] = ["task_complete", "turn_aborted"];
+
+const isTurnMark = (types: readonly unknown[], turnId?: unknown) => (line: RolloutLine): boolean =>
+  line.type === "event_msg" && types.includes(line.payload.type) && (turnId === undefined || line.payload.turn_id === turnId);
 
 /**
  * When the turn `turnId` of the rollout at `file`, or its last turn when no id is given, began, and when it ended once the rollout
- * says so: Codex raises a turn's stop before it writes the turn's end. Null when the rollout does not say when that turn began.
+ * says so, as completed or interrupted: Codex raises a turn's stop before it writes the turn's end, and none for an interrupted one. Null when the rollout does not say when that turn began.
  */
 export function turnTimesOf(file: string | undefined, turnId: string | undefined): NonNullable<TmbEvent["turn"]> | null {
   if (file === undefined) return null;
   try {
     const lines = linesOf(readFileSync(file, "utf8"));
-    const start = lines.findLastIndex(isTurnMark("task_started", turnId));
+    const start = lines.findLastIndex(isTurnMark(["task_started"], turnId));
     const startedAt = timestamp(lines[start]?.timestamp);
     if (startedAt === null) return null;
-    const endedAt = timestamp(lines.slice(start).find(isTurnMark("task_complete", lines[start]!.payload.turn_id))?.timestamp);
+    const endedAt = timestamp(lines.slice(start).find(isTurnMark(TURN_ENDS, lines[start]!.payload.turn_id))?.timestamp);
     return { startedAt, ...(endedAt === null ? {} : { endedAt }) };
   } catch {
     return null;
@@ -409,7 +411,7 @@ export function turnTimesOf(file: string | undefined, turnId: string | undefined
 
 /** The lines of the turn `turnId` from its start on; none when the rollout names no such turn. */
 function linesOfTurn(lines: readonly RolloutLine[], turnId: string): readonly RolloutLine[] {
-  const start = lines.findLastIndex(isTurnMark("task_started", turnId));
+  const start = lines.findLastIndex(isTurnMark(["task_started"], turnId));
   return start === -1 ? [] : lines.slice(start);
 }
 
