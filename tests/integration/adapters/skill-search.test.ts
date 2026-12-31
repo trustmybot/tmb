@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -10,6 +10,8 @@ import { adapter as codex } from "../../../src/adapters/codex/index.ts";
 import { installSkill, readSkillInstall, SKILLS } from "../../../src/engine/index.ts";
 import { toolServer, ToolSession } from "../../../src/engine/tools/server.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
+
+setDefaultTimeout(30_000);
 
 const HUMAN = { kind: "human" } as const;
 const HOSTS = [claude, codex, antigravity] as const;

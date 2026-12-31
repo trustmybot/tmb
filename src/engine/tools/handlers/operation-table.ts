@@ -614,7 +614,7 @@ const DEFINITIONS = {
   skill_search: {
     title: "Find installed skills",
     permission: "record.read",
-    description: "Find an available skill by name or topic when you do not know which skill to load. Returns ranked names, short descriptions and SKILL.md paths for this host and role.",
+    description: "Find skills by name or topic. Returns ranked names, short descriptions and SKILL.md paths for this host and role. Use it when you do not know which skill to load.",
     inputSchema: skillSearch.skillSearchSchema,
     run: skillSearch.skillSearch,
     annotations: { readOnlyHint: true, openWorldHint: false },
