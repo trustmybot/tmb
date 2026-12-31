@@ -32,8 +32,8 @@ export type Actor = { kind: "human" } | { kind: "agent"; role: string; host: str
 /** What a run ran on, and whether its model is clearly not the one requested. */
 export type RunRanOn = RanOn & { ran_another_model: boolean };
 
-/** A conversation with a planner behind a piece of work, named as it is now; `host_session_ids` are its host's own ids of its sessions that did the work, more than one when a clear came between. */
-export type WorkPlanner = NamedSession & { host_session_ids: string[] };
+/** A conversation with a planner behind a piece of work, named as it is now. */
+export type WorkPlanner = NamedSession;
 
 /** An issue or a task by its title and state. */
 export type TitledState = { id: string; title: string; state: string };

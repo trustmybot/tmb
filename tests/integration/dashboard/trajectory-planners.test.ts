@@ -44,19 +44,19 @@ const feature = (actor: Actor, name: string) => store.createFeature(actor, { nam
 const pullRequest = (number: number, fields: AnyRow) =>
   store.mirror.createMirrored(SYNCER, "pull_request", { url: `https://${REMOTE}/pull/${number}`, repo_id: store.registerRepo(HUMAN, null), state: "open", remote: REMOTE, remote_id: `P${number}`, link_source: "tmb", ...fields });
 
-/** Each planner a row names, with its host's own session ids. */
-const plannersIn = (row: unknown) => ((row as AnyRow)["planners"] as { name: string; host_session_ids: string[] }[]).map(({ name, host_session_ids }) => [name, ...host_session_ids]);
+/** Each planner a row names. */
+const plannersIn = (row: unknown) => ((row as AnyRow)["planners"] as { name: string }[]).map(({ name }) => name);
 const listed = (rows: readonly unknown[], id: string) => plannersIn((rows as AnyRow[]).find((row) => row["id"] === id));
 const list = (key: "planner" | "started_at" = "started_at", desc = true) => queries.runList({ filters: NO_RUN_FILTERS, sort: { key, desc }, offset: 0 }).rows.map(({ row }) => row as AnyRow);
 const ofIssue = (id: string) => ({ list: listed(queries.issues(), id), page: plannersIn(queries.issueDetail(id)!["issue"]) });
 const ofPullRequest = (id: string) => ({ list: listed(queries.pullRequests(), id), page: plannersIn(queries.pullRequestDetail(id)!.pull_request) });
-const both = (planners: string[][]) => ({ list: planners, page: planners });
+const both = (planners: string[]) => ({ list: planners, page: planners });
 
 describe("the planner behind", () => {
   test("a task is the session that made it", () => {
     const id = taskBy(planner("Dashboard"));
-    expect(listed(queries.tasks(), id)).toEqual([["Dashboard", "Dashboard-id"]]);
-    expect(plannersIn(queries.taskDetail(id)!["task"])).toEqual([["Dashboard", "Dashboard-id"]]);
+    expect(listed(queries.tasks(), id)).toEqual(["Dashboard"]);
+    expect(plannersIn(queries.taskDetail(id)!["task"])).toEqual(["Dashboard"]);
   });
 
   test("a run or a check is the session it ran under, its parent when it ran in a subagent's own, else its task's planner", () => {
@@ -73,7 +73,7 @@ describe("the planner behind", () => {
     ] as const;
     const made = cases.map(([actor, name]) => ({ name, run: store.appendRun(actor, { taskId, role: "worker" }), check: store.appendCheckRun(actor, { taskId, commitSha: "a".repeat(40) }) }));
     const rows = list();
-    for (const { name, run, check } of made) for (const id of [run, check]) expect(listed(rows, id)).toEqual([[name, `${name}-id`]]);
+    for (const { name, run, check } of made) for (const id of [run, check]) expect(listed(rows, id)).toEqual([name]);
   });
 
   test("a pull request is each session that made its tasks, the newest task's first, else the one that made its feature branch", () => {
@@ -81,18 +81,18 @@ describe("the planner behind", () => {
     const worked = feature(brancher, "feat/worked");
     const issueId = issueBy(HUMAN);
     for (const actor of [first, second, first, second]) taskBy(actor, issueId, worked);
-    expect(ofPullRequest(pullRequest(1, { feature_id: worked }))).toEqual(both([["Second", "Second-id"], ["First", "First-id"]]));
-    expect(ofPullRequest(pullRequest(2, { feature_id: feature(brancher, "feat/empty") }))).toEqual(both([["Brancher", "Brancher-id"]]));
-    expect(ofPullRequest(pullRequest(3, { task_id: taskBy(first) }))).toEqual(both([["First", "First-id"]]));
+    expect(ofPullRequest(pullRequest(1, { feature_id: worked }))).toEqual(both(["Second", "First"]));
+    expect(ofPullRequest(pullRequest(2, { feature_id: feature(brancher, "feat/empty") }))).toEqual(both(["Brancher"]));
+    expect(ofPullRequest(pullRequest(3, { task_id: taskBy(first) }))).toEqual(both(["First"]));
     expect(ofPullRequest(pullRequest(4, {}))).toEqual(both([]));
   });
 
   test("an issue is each session that made its tasks, the newest task's first, and with no task the one that wrote it", () => {
     const [writer, first, second] = [planner("Writer"), planner("First"), planner("Second")];
     const id = issueBy(writer);
-    expect(ofIssue(id)).toEqual(both([["Writer", "Writer-id"]]));
+    expect(ofIssue(id)).toEqual(both(["Writer"]));
     for (const actor of [second, first]) taskBy(actor, id);
-    expect(ofIssue(id)).toEqual(both([["First", "First-id"], ["Second", "Second-id"]]));
+    expect(ofIssue(id)).toEqual(both(["First", "Second"]));
     expect(ofIssue(issueBy(HUMAN))).toEqual(both([]));
   });
 
@@ -116,25 +116,26 @@ test("a renamed session reads by its new name on the work it did before", () => 
   const issueId = issueBy(HUMAN);
   const taskId = taskBy(actor, issueId);
   store.sessions.setHostName(HUMAN, actor.session, "After");
-  expect(listed(queries.tasks(), taskId)).toEqual([["After", "Before-id"]]);
-  expect(ofIssue(issueId)).toEqual(both([["After", "Before-id"]]));
+  expect(listed(queries.tasks(), taskId)).toEqual(["After"]);
+  expect(ofIssue(issueId)).toEqual(both(["After"]));
 });
 
-test("after a clear, work reads by the newest session's name with the id of the one that did it, and one name holds both ids when both worked", () => {
+test("after a clear, work reads by the newest session's name and is one planner when both worked", () => {
   const cleared = planner("Cleared");
   const issueId = issueBy(HUMAN);
   const before = taskBy(cleared, issueId);
   const next = planner("Next");
   store.conversations.join(HUMAN, next.session, store.conversations.ofSession(cleared.session)!.id);
   store.sessions.setHostName(HUMAN, next.session, "Next");
-  expect(listed(queries.tasks(), before)).toEqual([["Next", "Cleared-id"]]);
+  expect(listed(queries.tasks(), before)).toEqual(["Next"]);
   taskBy(next, issueId);
-  expect(ofIssue(issueId)).toEqual(both([["Next", "Next-id", "Cleared-id"]]));
+  expect(ofIssue(issueId)).toEqual(both(["Next"]));
+  expect(JSON.stringify(queries.issueDetail(issueId)!["issue"])).not.toMatch(/host_session_ids|Next-id|Cleared-id/);
 });
 
 test("the runs list sorts by the planner's name", () => {
   for (const actor of [planner("Zeta"), planner("alpha"), NO_SESSION]) store.appendRun(actor, { taskId: taskBy(actor), role: "worker" });
-  const names = (desc: boolean) => list("planner", desc).map((row) => plannersIn(row)[0]?.[0] ?? null);
+  const names = (desc: boolean) => list("planner", desc).map((row) => plannersIn(row)[0] ?? null);
   expect(names(true)).toEqual(["Zeta", "alpha", null]);
   expect(names(false)).toEqual([null, "alpha", "Zeta"]);
 });

@@ -17,6 +17,10 @@ export const CONCEPT_MEANING = 'One thing the code does: a flow (steps in order)
 /** A meaning in the middle of a sentence. */
 const meaning = (sentence: string) => `${sentence[0]!.toLowerCase()}${sentence.slice(1, -1)}`;
 
+/** What a planner is, beside each field that names one and over the list of conversations. */
+export const PLANNER_MEANING = 'The planner is the main agent on your machine, the one you talk to. Its name here is the name of that conversation in your app.';
+export const CONVERSATION_MEANING = 'Each is a conversation with a planner, the main agent you talk to';
+
 export type StepPart = { text: string; control: boolean };
 
 /** A step's text in order, each control's name apart and without its brackets. */

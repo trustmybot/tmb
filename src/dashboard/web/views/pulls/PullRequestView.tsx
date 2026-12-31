@@ -21,6 +21,7 @@ import {
   MarkerTile,
   MUTED_DASH,
   PlannerFact,
+  PlannerTerm,
   pullRequestStatus,
   RemoteLink,
   Sha,
@@ -166,7 +167,7 @@ function PullRequestSidebar({ detail }: { detail: PullRequestDetail }) {
           { term: 'Checks', detail: <ChecksCell row={pull} /> },
           { term: 'Review Decision', detail: pull['review_decision'] ? capitalized(String(pull['review_decision'])) : MUTED_DASH },
           ...(pull['auto_merge'] ? [{ term: 'Auto-merge', detail: `on (${String(pull['auto_merge'])})` }] : []),
-          { term: 'Planner', detail: <PlannerFact row={pull} /> },
+          { term: <PlannerTerm />, detail: <PlannerFact row={pull} /> },
           { term: 'Author', detail: author === null ? MUTED_DASH : <AuthorLine author={author} inText /> },
           {
             term: 'Labels',

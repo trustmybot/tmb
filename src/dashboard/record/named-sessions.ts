@@ -58,14 +58,9 @@ export class NamedSessions {
     return named;
   }
 
-  /** The planners' sessions these ids name, in their order, each conversation once; a null and one the record does not hold are left out. */
+  /** The conversations of the sessions these ids name, in their order, each once; a null and one the record does not hold are left out. */
   behind(ids: ReadonlyArray<string | null>): WorkPlanner[] {
-    const idsOf = new Map<NamedSession, Set<string>>();
-    for (const id of ids) {
-      const named = id === null ? null : this.find(id);
-      if (named !== null) idsOf.set(named, (idsOf.get(named) ?? new Set()).add(this.sessionOf(id!)!.hostSessionId));
-    }
-    return [...idsOf].map(([named, hostSessionIds]) => ({ ...named, host_session_ids: [...hostSessionIds] }));
+    return [...new Set(ids.map((id) => (id === null ? null : this.find(id))))].filter((named) => named !== null);
   }
 
   /** The planner's session that work in the session `id` ran under: itself when it is a planner's, else its parent when that is; null for neither. */

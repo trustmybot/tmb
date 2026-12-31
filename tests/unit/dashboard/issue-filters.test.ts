@@ -372,7 +372,7 @@ describe("an issue's row", () => {
   const FULL: Row = {
     id: "full", title: "A title long enough that a table would have cut it after a few of its words", state: "open", status: "in_review", status_category: "started", type: "Bug", priority: "high", labels: ["ui", "area/dashboard", "good first issue"],
     remote_url: "https://github.com/o/shop/issues/9", author: "octocat", opened_at: "2020-01-02T00:00:00Z", updated_at: "2021-03-04T00:00:00Z", milestone: "v1", task_count: 3, tasks_done: 1, sub_issue_count: 7, sub_issues_closed: 3,
-    planners: [{ host: "claude-code", name: "Checkout", told_by: "name", host_session_ids: ["s1"] }], assignees: ["zax", "kim"],
+    planners: [{ host: "claude-code", name: "Checkout", told_by: "name" }], assignees: ["zax", "kim"],
   };
   const BARE: Row = { id: "bare", title: "Bare", state: "open", labels: [], assignees: [], opened_at: "2020-01-01T00:00:00Z" };
   let full: IssueListView["rows"][number];
@@ -410,7 +410,7 @@ describe("an issue's row", () => {
 
   test("has the planner's tile and each assignee's at its right edge", () => {
     expect(full.people).toHaveLength(3);
-    expect(full.people[0]).toContain("Checkout");
+    expect(full.people[0]).toBe("Planner: Checkout");
     expect(full.people.slice(1)).toEqual(["Assigned to zax", "Assigned to kim"]);
   });
 

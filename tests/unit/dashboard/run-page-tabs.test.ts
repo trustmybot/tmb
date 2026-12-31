@@ -192,6 +192,12 @@ describe("the runs' filters", () => {
   });
 });
 
+test("the Conversation heading says on hover that each is a conversation with a planner", async () => {
+  await open("#/runs?list=conversations", "tbody td");
+  const heading = Array.from(page.box.querySelectorAll("thead button")).find((head) => head.textContent === "Conversation")!;
+  expect(heading.getAttribute("title")).toBe("Each is a conversation with a planner, the main agent you talk to");
+});
+
 test.each(["conversations", "days", "gates"])("the heading row of %s stays at the top while the page scrolls", async (list) => {
   await open(`#/runs?list=${list}`, "tbody td");
   for (const head of Array.from(page.box.querySelectorAll("thead th"))) expect(head.getAttribute("class")).toContain("sticky top-0");

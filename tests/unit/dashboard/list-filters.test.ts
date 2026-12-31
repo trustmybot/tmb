@@ -183,10 +183,11 @@ describe("the Tasks page", () => {
     });
 
     test("has once, at the right or in a narrow list under the second line, its tokens and amount, each explained on its icon, then its planner", () => {
-      const planners = [{ host: "claude-code", id: "s1", name: "Ada", told_by: "name", host_session_ids: ["h1"], billed_as: "subscription" }];
+      const planners = [{ host: "claude-code", id: "s1", name: "Ada", told_by: "name", billed_as: "subscription" }];
       const { side, facts } = taskRow({ ...TASKS[0]!, planners });
       const beside = markup(side);
       expect(said(beside)).toMatch(/Tokens ?9\.5k ?1 of 4 runs not measured ?Amount ?not priced.+/);
+      expect(beside).toContain('role="img" aria-label="Planner: Ada" title="Planner: Ada"');
       expect(beside.match(/data-row-figures=/g)).toHaveLength(1);
       expect(beside).toContain('data-tour="task-tokens"');
       expect(markup(facts)).not.toContain("9.5k");

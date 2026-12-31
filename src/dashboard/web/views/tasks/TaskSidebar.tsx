@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { BoundPullRequest, Row, TaskDetail } from '../../api/index.ts';
-import { AuthorLine, Badge, CopyLine, PlannerFact, plannersOf, recorderOf, Sha, statusText, TaskPullRequest } from '../../shared/index.ts';
+import { AuthorLine, Badge, CopyLine, PlannerFact, plannersOf, PlannerTerm, recorderOf, Sha, statusText, TaskPullRequest } from '../../shared/index.ts';
 import { DescriptionList, RelativeTime } from '../../ui/index.ts';
 
 const DASH = <span className="text-fg-muted">—</span>;
@@ -53,7 +53,7 @@ export function TaskSidebar({ task }: { task: TaskDetail['task'] }) {
               DASH
             ),
           },
-          { term: 'Planner', detail: <PlannerFact row={task} /> },
+          { term: <PlannerTerm />, detail: <PlannerFact row={task} /> },
           ...(isRecordedByPlanner ? [] : [{ term: 'Recorded By', detail: recorder === null ? DASH : <AuthorLine author={recorder} inText /> }]),
           { term: 'Created', detail: <RelativeTime value={task['created_at']} /> },
           { term: 'Updated', detail: <RelativeTime value={task['updated_at']} /> },

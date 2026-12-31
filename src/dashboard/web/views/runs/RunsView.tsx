@@ -12,6 +12,7 @@ import {
   type Changing,
   type Column,
   type ColumnOf,
+  CONVERSATION_MEANING,
   CopyLine,
   DataTable,
   durationText,
@@ -117,7 +118,7 @@ const AMOUNT_COLUMN: ReturnType<typeof amountColumn> = amountColumn({
 const conversationIn = (r: Row) => r as unknown as ConversationMeasures;
 
 export const CONVERSATION_MEASURE_COLUMNS: ColumnOf<ConversationMeasures>[] = [
-  { key: 'conversation', header: 'Conversation', sortValue: (r) => sessionText(conversationIn(r)), cell: (r) => <SessionName session={conversationIn(r)} /> },
+  { key: 'conversation', header: 'Conversation', title: CONVERSATION_MEANING, sortValue: (r) => sessionText(conversationIn(r)), cell: (r) => <SessionName session={conversationIn(r)} /> },
   { key: 'started_at', header: 'Started', title: 'When its first session started', cell: time('started_at'), hideBelow: '2xl' },
   { key: 'last_event_at', header: 'Last event', title: 'The newest event of any of its sessions', cell: time('last_event_at') },
   { key: 'sessions', header: 'Sessions', align: 'end', title: 'How many sessions its app kept of it', sortValue: (r) => conversationIn(r).sessions.length, cell: (r) => conversationIn(r).sessions.length.toLocaleString() },

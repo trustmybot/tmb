@@ -11,6 +11,7 @@ import { RecordQueries } from "../../../src/dashboard/record/index.ts";
 import type { Actor, Store } from "../../../src/engine/index.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { textOf } from "./html-text.ts";
+import { PLANNER_MEANING } from "../../../src/dashboard/web/shared/help-copy.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -303,10 +304,11 @@ describe("a pull request's page", () => {
     expect(authorOf(ids.nothing)).toBe("");
   });
 
-  test("names the planner behind it at the right of its row and with its app's own session id on its page, as its task's page does in place of who recorded it", () => {
+  test("names the planner behind it at the right of its row and with its app, no session id and the word explained on its page, as its task's page does in place of who recorded it", () => {
     const rowOf = (id: string) => queries.pullRequests().find((row) => row.id === id)!;
     expect(pullRequestRow(rowOf(ids.branch)).side).toBeNull();
-    expect(textOf(page(ids.branch), "|").replaceAll(/\|+/g, "|")).toContain("|Planner|—|");
+    const HELP = `|Planner|Planner|${PLANNER_MEANING}|`;
+    expect(textOf(page(ids.branch), "|").replaceAll(/\|+/g, "|")).toContain(`${HELP}—|`);
     const sidebar = (id: string) => renderToStaticMarkup(createElement(TaskSidebar, { task: queries.taskDetail(id)!.task }));
     expect(textOf(sidebar(ids.branchTask))).toContain("Recorded By");
 
@@ -319,10 +321,12 @@ describe("a pull request's page", () => {
     const newest = started("second-id", "Dashboard");
     const cell = partOf(rowOf(ids.branch), "side");
     expect(textOf(cell)).toBe("Dashboard+1");
-    expect(cell).toContain('title="Dashboard, Checkout"');
-    const markup = page(ids.branch);
-    for (const own of ["first-id", "second-id"]) expect(markup).toContain(`aria-label="Copy session id ${own}"`);
-    expect(textOf(sidebar(newest), "|").replaceAll(/\|+/g, "|")).toContain("|Planner|Dashboard|Codex|second-|");
+    expect(cell).toContain('role="img" aria-label="Planner: Dashboard, Checkout" title="Planner: Dashboard, Checkout"');
+    for (const markup of [page(ids.branch), sidebar(newest)]) {
+      expect(markup).toContain('aria-label="About Planner"');
+      expect(markup).not.toMatch(/first-id|second-id|Copy session id/);
+    }
+    expect(textOf(sidebar(newest), "|").replaceAll(/\|+/g, "|")).toContain(`${HELP}Dashboard|Codex|`);
     expect(textOf(sidebar(newest))).not.toContain("Recorded By");
   });
 
@@ -390,13 +394,13 @@ describe("a pull request's page", () => {
     expect(page(ids.task)).not.toContain("Auto-merge");
   });
 
-  test("offers no control that changes it: its only buttons sort the failed checks or show the rest of a long list", () => {
+  test("offers no control that changes it: its only buttons sort the failed checks, show the rest of a long list or explain a word", () => {
     const long = store.createFeature(PLANNER, { name: "feat/long", baseBranch: "dev", baseCommit: "base", repo: "tools" });
     for (let n = 0; n < 12; n++) store.appendTask(PLANNER, { issueId: ids.issue, title: `Done ${n}`, featureId: long, state: "done", repo: "tools" });
     for (const markup of [page(ids.task), page(pullRequest(40, { feature_id: long, link_source: "tmb" }))]) {
       expect(markup).not.toMatch(/<(input|textarea|select|form)\b/);
       const buttons = [...markup.matchAll(/<button\b[^>]*>(.*?)<\/button>/gs)];
-      expect(buttons.every(([button, label]) => button.includes("data-sort-target") || textOf(label!) === "Show all 12")).toBe(true);
+      expect(buttons.every(([button, label]) => button.includes("data-sort-target") || button.includes('aria-label="About ') || textOf(label!) === "Show all 12")).toBe(true);
     }
   });
 });
