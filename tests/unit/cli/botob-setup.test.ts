@@ -1,6 +1,7 @@
+import { Database } from "bun:sqlite";
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setupBotobForTerminal } from "../../../src/cli/program/botob-setup.ts";
@@ -26,6 +27,7 @@ function fixture(botob: { enabled: boolean; deliver_requests: boolean } = { enab
   for (const dir of [scope, unrelated, managedDir]) mkdirSync(dir, { mode: 0o700 });
   symlinkSync(scope, link);
   const record = openRecord({ botob }, scope);
+  const recordFile = record.path;
   record.close();
   const executable = path.join(managedDir, "release-arm64", "btb");
   const helper = path.join(managedDir, "enrollment", "tmb-codex-enrollment");
@@ -70,7 +72,7 @@ function fixture(botob: { enabled: boolean; deliver_requests: boolean } = { enab
     },
   };
   const run = (checkOnly = false) => setupBotobForTerminal(runtime, updater, { checkOnly }, ports);
-  return { run, runtime, updater, ports, ready, empty, reports, calls, output, errors, executable, helper, root, botobHome, managedDir, scope, unrelated, identity };
+  return { run, runtime, updater, ports, ready, empty, reports, calls, output, errors, executable, helper, root, botobHome, managedDir, scope, unrelated, identity, recordFile };
 }
 
 test("a diagnostic for either an empty or current store cannot permit a migration-prone owner prompt", () => {
@@ -214,6 +216,30 @@ test("honors the service delivery switch independently of enrollment", () => {
   expect(f.errors).toEqual([]);
 });
 
+test.each([false, true])("preserves an older TMB record during setup when opt-in is %s", enabled => {
+  const f = fixture({ enabled, deliver_requests: true });
+  const old = new Database(f.recordFile);
+  try {
+    old.run("DROP TABLE botob_wake_routes; DROP TABLE botob_bindings; PRAGMA user_version = 77");
+  } finally {
+    old.close();
+  }
+  const recordDir = path.dirname(f.recordFile);
+  const filesBefore = readdirSync(recordDir).sort();
+  const bytesBefore = filesBefore.map(file => readFileSync(path.join(recordDir, file)));
+  setupBotobForTerminal(f.runtime, f.updater, {}, { foreground: f.ports.foreground, inspect: f.ports.inspect });
+  expect(readdirSync(recordDir).sort()).toEqual(filesBefore);
+  expect(filesBefore.map(file => readFileSync(path.join(recordDir, file)))).toEqual(bytesBefore);
+  const kept = new Database(f.recordFile, { readonly: true });
+  try {
+    expect(kept.query("PRAGMA user_version").get()).toEqual({ user_version: 77 });
+  } finally {
+    kept.close();
+  }
+  expect(f.calls.map(([action]) => action)).toEqual(enabled ? ["probe"] : []);
+  expect(f.errors).toEqual(enabled ? [expect.stringContaining("without automatic store migration")] : []);
+});
+
 test("skips BoToB entirely for an opted-out project or a folder with no project", () => {
   const f = fixture({ enabled: false, deliver_requests: true });
   f.run();
@@ -221,6 +247,17 @@ test("skips BoToB entirely for an opted-out project or a folder with no project"
   expect(f.calls).toEqual([]);
   expect(f.output).toEqual([]);
   expect(f.errors).toEqual([]);
+});
+
+test("requires readable owner configuration before probing BoToB", () => {
+  const f = fixture();
+  const config = path.join(path.dirname(f.recordFile), "config.toml");
+  rmSync(config);
+  f.run();
+  writeFileSync(config, "[botob", "utf8");
+  f.run();
+  expect(f.calls).toEqual([]);
+  expect(f.errors).toEqual([expect.stringContaining("Check the project settings")]);
 });
 
 test("skips check-only, unattended, background, host agents, roles, Linux, source and opt-outs", () => {

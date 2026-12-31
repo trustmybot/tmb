@@ -3,7 +3,7 @@ import { lstatSync, mkdirSync, realpathSync, type Stats, writeFileSync } from "n
 import { homedir } from "node:os";
 import path from "node:path";
 import { HOST_ADAPTERS } from "../../adapters/index.ts";
-import { botobOn, openProjectStore, readSettings, takeLock, UNATTENDED_VARIABLE } from "../../engine/index.ts";
+import { botobOn, readProjectSettings, takeLock, UNATTENDED_VARIABLE } from "../../engine/index.ts";
 import type { Updater } from "../updates/index.ts";
 import { materializeBotobEnrollmentHelper } from "./botob-enrollment-helper.ts";
 import { hasBotobRoleMarkers } from "./botob-lifecycle.ts";
@@ -48,16 +48,6 @@ function eligibleUpdate(runtime: SetupRuntime, updater: SetupUpdater, checkOnly:
     && !hasBotobRoleMarkers(env) && !env.CI && !env.CODEX_CI && !env.CODEX_THREAD_ID
     && !HOST_ADAPTERS.some(host => host.askHuman?.inSession(env)
       || (host.sessionIdVariable !== undefined && Boolean(env[host.sessionIdVariable])));
-}
-
-function setupSettings(scope: string) {
-  const opened = openProjectStore(scope, { create: false });
-  if (!opened.ok) return null;
-  try {
-    return readSettings(opened.store);
-  } finally {
-    opened.store.close();
-  }
 }
 
 function privateFile(info: Stats): boolean {
@@ -143,8 +133,8 @@ function offerBotobGrants(runtime: SetupRuntime, stateDir: string, scope: string
       }
       runtime.out("TMB previously recorded owner approval for Codex enrollment. BoToB checks whether the authorization still applies during enrollment.");
     } else {
-      const settings = setupSettings(scope);
-      if (!stillForeground() || settings === null || !botobOn(settings)) return;
+      const settings = readProjectSettings(scope);
+      if (!stillForeground() || !botobOn(settings)) return;
       runtime.out(`BoToB will request owner approval to enroll eligible Codex main sessions in ${JSON.stringify(scope)}.`);
       if (!grant(report.executable, ["enrollment-authorize", scope, helper], grantOptions)) {
         runtime.err("BoToB did not confirm owner authorization for Codex enrollment. Service approval was skipped.");
@@ -154,8 +144,8 @@ function offerBotobGrants(runtime: SetupRuntime, stateDir: string, scope: string
       rememberEnrollment(marker, runtime);
     }
 
-    const settings = setupSettings(scope);
-    if (settings === null || !botobOn(settings) || settings.botob?.deliver_requests !== true) return;
+    const settings = readProjectSettings(scope);
+    if (!botobOn(settings) || settings.botob?.deliver_requests !== true) return;
     const credential = lstatSync(identity.credentialFile, { throwIfNoEntry: false });
     if (credential !== undefined) {
       if (!privateFile(credential)) runtime.err("BoToB service setup paused because the existing service credential is unsafe.");
@@ -195,8 +185,8 @@ export function setupBotobForTerminal(runtime: SetupRuntime, updater: SetupUpdat
     const project = projectAt(realpathSync(runtime.cwd()));
     if (project === null) return;
     const scope = realpathSync(project);
-    const settings = setupSettings(scope);
-    if (settings === null || !botobOn(settings)) return;
+    const settings = readProjectSettings(scope);
+    if (!botobOn(settings)) return;
     offerBotobGrants(runtime, updater.options.stateDir, scope, ports);
   } catch {
     runtime.err("TMB could not finish BoToB setup. Check the project settings and private managed state.");
