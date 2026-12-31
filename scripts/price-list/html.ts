@@ -13,14 +13,29 @@ const TAG_NAME = /<(\/?)([a-z][a-z0-9-]*)/iy;
 const MARKUP_START = /<(?=\/?[a-z]|!--|(?:\/|!-?)?<)/iy;
 const FIRST_TAG = /<(?:!doctype html|html)\b/iy;
 const SPACE = /\s*/y;
-const COMMENT = "<!--";
+export const COMMENT = "<!--";
 const COMMENT_END = /--!?>/g;
 /** Tags that stand inside a line of text; any other one ends the line. */
 const INLINE = new Set(["a", "b", "strong", "em", "i", "span", "code", "s", "del", "sup", "sub", "small", "button"]);
 
+/** A whole value of an attribute in quotes. */
+const QUOTED_VALUE = /=\s*(?:"[^"]*"|'[^']*')/g;
+/**
+ * The most columns or rows a cell may span. The saved pages use up to 6, and a table of prices has no use for a hundred;
+ * without a limit, a few characters would ask for any number of cells.
+ */
+export const MAX_SPAN = 100;
+
 type Cell = { text: string; colspan: number; rowspan: number };
 
 const attribute = (attributes: string, name: string): string | null => new RegExp(`(?:^|\\s)${name}="([^"]*)"`, "i").exec(attributes)?.[1] ?? null;
+/** How many columns or rows a cell spans, 1 when it does not say; more than the limit throws. A markdown page writes the number in braces. */
+export function spanOf(attributes: string, side: "colspan" | "rowspan"): number {
+  const span = Number(new RegExp(`(?:^|\\s)${side}=["{](\\d+)`, "i").exec(attributes)?.[1] ?? 1);
+  if (span > MAX_SPAN) throw new Error(`cannot read a table: a cell spans ${span} ${side === "colspan" ? "columns" : "rows"}, more than ${MAX_SPAN}`);
+  return Math.max(1, span);
+}
+
 /** The text with its numbered entities decoded as well: each once, as decode does. */
 const plain = (text: string): string =>
   decode(text.replace(/&#(?:x([0-9a-f]{1,6})|(\d{1,7}));/gi, (entity, hex?: string, digits?: string) => {
@@ -36,7 +51,9 @@ const matchAt = (sticky: RegExp, text: string, at: number): RegExpExecArray | nu
 
 /** Where the comment that opens here ends, as in a browser, or -1 when it never closes. */
 function commentEnd(html: string, at: number): number {
-  COMMENT_END.lastIndex = at + COMMENT.length;
+  // "<!-->" and "<!--->" are whole comments.
+  const isEmpty = html.startsWith(">", at + COMMENT.length) || html.startsWith("->", at + COMMENT.length);
+  COMMENT_END.lastIndex = at + (isEmpty ? 2 : COMMENT.length);
   return COMMENT_END.test(html) ? COMMENT_END.lastIndex : -1;
 }
 
@@ -49,7 +66,14 @@ function endTag(html: string, name: string, from: number): { start: number; end:
   return start === undefined || end === 0 ? null : { start, end };
 }
 
-type Token = { text: string } | { name: string; closes: boolean; attributes: string };
+/**
+ * A text, a tag, or a comment or hidden element as one part, with its place in the page. `cut` is set on the "<" of a tag
+ * or a comment that never closes, and names it.
+ */
+type Token = { start: number; end: number } & ({ text: string; cut?: string } | { hidden: string } | { name: string; closes: boolean; attributes: string });
+
+/** The error for a tag or a comment whose end cannot be told, so neither can which text it hides. */
+export const unknownEnd = (html: string, at: number): Error => new Error(`cannot tell where a tag ends: ${html.slice(at, at + 80)}`);
 
 /**
  * For each place in a tag, outside its quotes: where the ">" is that ends the tag, or -1 when there is none before the
@@ -74,11 +98,10 @@ function tagEnds(html: string): Int32Array {
 }
 
 /**
- * The page's text and tags in order, without its comments and the content of the hidden elements. A comment, a tag or a
- * hidden element that never closes is text, so a price reader sees it; a space after its "<" keeps it from forming a tag
- * with what follows.
+ * The page's parts in order. A comment, a tag or a hidden element that never closes is text, so a price reader sees it; a
+ * space after its "<" keeps it from forming a tag with what follows. A tag that a stray quote carries over another one throws.
  */
-function* tokensOf(html: string): Generator<Token> {
+export function* tokensOf(html: string): Generator<Token> {
   const ends = tagEnds(html);
   /** The comments and hidden elements that no longer close from here on, so their end is looked for once. */
   const unclosed = new Set<string>();
@@ -86,6 +109,9 @@ function* tokensOf(html: string): Generator<Token> {
   const hiddenEnd = (at: number): number => {
     const name = html.startsWith(COMMENT, at) ? COMMENT : matchAt(HIDDEN, html, at)?.[1]!.toLowerCase();
     if (name === undefined || unclosed.has(name)) return -1;
+    // Only an svg can close itself; a "/" at the end of another one's tag says nothing.
+    const tagEnd = name === "svg" ? ends[at + 1 + name.length]! : -1;
+    if (tagEnd >= 0 && html[tagEnd - 1] === "/") return tagEnd + 1;
     const end = name === COMMENT ? commentEnd(html, at) : (endTag(html, name, at + 1 + name.length)?.end ?? -1);
     if (end < 0) unclosed.add(name);
     return end;
@@ -95,12 +121,13 @@ function* tokensOf(html: string): Generator<Token> {
     if (html[at] !== "<") {
       const next = html.indexOf("<", at);
       const end = next < 0 ? html.length : next;
-      yield { text: html.slice(at, end) };
+      yield { start: at, end, text: html.slice(at, end) };
       at = end;
       continue;
     }
     const shownFrom = hiddenEnd(at);
     if (shownFrom >= 0) {
+      yield { start: at, end: shownFrom, hidden: html.startsWith(COMMENT, at) ? COMMENT : "element" };
       at = shownFrom;
       continue;
     }
@@ -108,36 +135,43 @@ function* tokensOf(html: string): Generator<Token> {
     const attributesFrom = at + (tag?.[0].length ?? 0);
     const end = tag ? ends[attributesFrom]! : -1;
     if (tag && end >= 0) {
-      yield { name: tag[2]!.toLowerCase(), closes: tag[1] === "/", attributes: html.slice(attributesFrom, end) };
+      const attributes = html.slice(attributesFrom, end);
+      if (/[<>]/.test(attributes) && /[<>]/.test(attributes.replace(QUOTED_VALUE, ""))) throw unknownEnd(html, at);
+      yield { start: at, end: end + 1, name: tag[2]!.toLowerCase(), closes: tag[1] === "/", attributes };
       at = end + 1;
     } else {
-      yield { text: matchAt(MARKUP_START, html, at) ? "< " : "<" };
+      const cut = html.startsWith(COMMENT, at) ? COMMENT : tag?.[2]!.toLowerCase();
+      yield { start: at, end: at + 1, text: matchAt(MARKUP_START, html, at) ? "< " : "<", cut };
       at++;
     }
   }
 }
 
-/** The elements of one of these names, each from its opening tag to its first closing one. One that has no end is left out; a tag of theirs that another tag cuts short throws. */
+/**
+ * The elements of one of these names (lower case), each from its opening tag to its first closing one, outside comments,
+ * attributes and hidden elements. One that has no end, or another of them inside, throws; so does a tag of theirs that never closes.
+ */
 export function elementsOf(html: string, names: readonly string[]): { name: string; attributes: string; content: string }[] {
   const found: { name: string; attributes: string; content: string }[] = [];
-  const opening = new RegExp(`<(${names.join("|")})(?=[\\s>])`, "g");
-  const unclosed = new Set<string>();
-  for (let start = opening.exec(html); start; start = opening.exec(html)) {
-    const name = start[1]!;
-    if (unclosed.has(name)) continue;
-    const inside = html.indexOf(">", opening.lastIndex) + 1;
-    const closing = inside === 0 ? null : endTag(html, name, inside);
-    if (!closing) {
-      unclosed.add(name);
+  let open: { name: string; attributes: string; start: number; inside: number } | null = null;
+  const withoutEnd = (at: number): Error => new Error(`cannot tell where an element ends: ${html.slice(at, at + 80)}`);
+  for (const token of tokensOf(html)) {
+    if ("hidden" in token) continue;
+    if ("text" in token) {
+      if (token.cut !== undefined && names.includes(token.cut)) throw unknownEnd(html, token.start);
       continue;
     }
-    const attributes = html.slice(opening.lastIndex, inside - 1);
-    if (attributes.includes("<")) throw new Error(`cannot tell where a tag ends: <${name}${attributes.slice(0, 80)}`);
-    const endText = html.slice(closing.start, closing.end);
-    if (endText.includes("<", 1)) throw new Error(`cannot tell where a tag ends: ${endText.slice(0, 80)}`);
-    found.push({ name, attributes, content: html.slice(inside, closing.start) });
-    opening.lastIndex = closing.end;
+    const { name, closes, attributes, start, end } = token;
+    if (!names.includes(name)) continue;
+    if (!closes) {
+      if (open) throw withoutEnd(open.start);
+      open = { name, attributes, start, inside: end };
+    } else if (open?.name === name) {
+      found.push({ name, attributes: open.attributes, content: html.slice(open.inside, start) });
+      open = null;
+    }
   }
+  if (open) throw withoutEnd(open.start);
   return found;
 }
 
@@ -185,9 +219,9 @@ export function htmlToMarkdown(html: string): string {
     text = "";
     if (line !== "") put(`${mark}${line}`);
   };
-  const span = (attributes: string, name: string): number => Math.max(1, Number(attribute(attributes, name) ?? 1) || 1);
 
   for (const token of tokensOf(html)) {
+    if ("hidden" in token) continue;
     if ("text" in token) {
       text += token.text;
       continue;
@@ -201,7 +235,7 @@ export function htmlToMarkdown(html: string): string {
       if (name === "tr" && !closes) rows.push([]);
       else if ((name === "td" || name === "th") && !closes) {
         text = "";
-        cells?.push({ text: "", colspan: span(attributes, "colspan"), rowspan: span(attributes, "rowspan") });
+        cells?.push({ text: "", colspan: spanOf(attributes, "colspan"), rowspan: spanOf(attributes, "rowspan") });
       } else if (name === "td" || name === "th") {
         const cell = cells?.at(-1);
         if (cell) cell.text = oneLine(text).replaceAll("|", "\\|");

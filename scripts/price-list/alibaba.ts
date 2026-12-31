@@ -5,8 +5,8 @@
 // others' comes from the page on context caching.
 import { parseContextCache } from "./alibaba-cache.ts";
 import { parseDollars, round } from "./amounts.ts";
-import { elementsOf } from "./html.ts";
-import { cellText, readTable, taglessText } from "./markdown.ts";
+import { elementsOf, spanOf } from "./html.ts";
+import { WHOLE_TAG, cellText, readTable, taglessText } from "./markdown.ts";
 import { Collector, type Key, type Listed, type ParsedVendor, type Skipped } from "./types.ts";
 
 export const PRICING_URL = "https://www.alibabacloud.com/help/en/model-studio/model-pricing.md";
@@ -49,7 +49,7 @@ type Price = number | { peak: number; off_peak: number };
 type Table = { headers: string[]; rows: string[][] };
 
 /** An escaped "<", a whole tag, or text. A "<" that starts no whole tag is text, so what reads the cell sees it. */
-const CELL_PART = /\\<|<[^<>]*>|[^<\\]+|[<\\]/g;
+const CELL_PART = new RegExp(String.raw`\\<|${WHOLE_TAG}|[^<\\]+|[<\\]`, "gi");
 
 /** The text of a cell without its tags and footnotes, a line per paragraph. */
 function linesOf(cell: string): string[] {
@@ -57,11 +57,12 @@ function linesOf(cell: string): string[] {
   /** What has been read of an open footnote; it counts as text when the footnote never closes. */
   let note: string | null = null;
   for (const [part] of cell.matchAll(CELL_PART)) {
+    const tag = part.toLowerCase();
     let shown = "";
     if (!part.startsWith("<") || part === "<") shown = part;
-    else if (part === "</p>" || /^<br\s*\/?>$/.test(part)) shown = "\n";
-    else if (part === "<sup>") note ??= "";
-    else if (part === "</sup>") note = null;
+    else if (tag === "</p>" || /^<br\s*\/?>$/.test(tag)) shown = "\n";
+    else if (tag === "<sup>") note ??= "";
+    else if (tag === "</sup>") note = null;
     if (note === null) text += shown;
     else note += shown;
   }
@@ -75,13 +76,12 @@ const headerText = (cell: string): string => linesOf(cell).filter((line) => !lin
 function readHtmlTable(html: string): Table {
   const rows = elementsOf(html, ["tr"]).map(({ content: row }) => {
     const cells = elementsOf(row, ["th", "td"]).map(({ name, attributes, content }) => {
-      const span = (side: string): number => Number(new RegExp(`\\b${side}span=["{](\\d+)`, "i").exec(attributes)?.[1] ?? 1);
-      return { isHeader: name === "th", text: content, down: span("row"), across: span("col") };
+      return { isHeader: name === "th", text: content, down: spanOf(attributes, "rowspan"), across: spanOf(attributes, "colspan") };
     });
-    if (cells.length === 0 || cells.length !== (row.match(/<t[hd]\b/g) ?? []).length) throw new Error(`cannot read the cells of a table row: ${row.trim().slice(0, 80)}`);
+    if (cells.length === 0) throw new Error(`cannot read the cells of a table row: ${row.trim().slice(0, 80)}`);
     return cells;
   });
-  if (rows.length === 0 || rows.length !== (html.match(/<tr\b/g) ?? []).length) throw new Error("cannot read the rows of a table");
+  if (rows.length === 0) throw new Error("cannot read the rows of a table");
   const width = rows[0]!.reduce((sum, cell) => sum + cell.across, 0);
   /** Per column, the spanning cell that still reaches down into the next rows. */
   const above: ({ text: string; left: number } | undefined)[] = [];
@@ -243,11 +243,11 @@ function parsePricing(text: string): ParsedVendor {
     if (opened) tab = opened[1]!;
     if (/<\/Tab>/.test(line)) tab = null;
     let table: Table | null = null;
-    if (/<table\b/.test(line)) {
-      const end = lines.findIndex((l, n) => n >= i && l.includes("</table>"));
-      const html = lines.slice(i, end + 1).join("\n");
-      if (end < 0 || html.match(/<table\b/g)!.length !== 1) throw new Error(`${heading}: cannot tell where a table ends`);
-      table = readHtmlTable(html);
+    if (/<table\b/i.test(line)) {
+      const end = lines.findIndex((l, n) => n >= i && /<\/table\b/i.test(l));
+      const found = end < 0 ? [] : elementsOf(lines.slice(i, end + 1).join("\n"), ["table"]);
+      if (found.length !== 1) throw new Error(`${heading}: cannot tell where a table ends`);
+      table = readHtmlTable(found[0]!.content);
       i = end;
     } else {
       const piped = readTable(lines, i);
