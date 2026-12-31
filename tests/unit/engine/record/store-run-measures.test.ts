@@ -6,7 +6,6 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { RecordQueries } from "../../../../src/dashboard/record/index.ts";
 import { decide, handleEvent, openProjectStore, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { SCHEMA_VERSION, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
@@ -287,31 +286,23 @@ test("a run is of the conversation its session is in, else of the one that start
   expect([before, after, child, alone, undefined].map(ofRunIn)).toEqual([conversation, conversation, conversation, null, null]);
 });
 
-test("conversations stand by the last event of any of their sessions, before the limit cuts them, and by their start with none", () => {
+test("the last event of each of a conversation's two sessions is its own, the earlier one's too when it wrote last, and none for a session that wrote nothing", () => {
   const s = (store = openTestStore());
-  const open = (minute: number, hostSessionId: string) => {
-    setSystemTime(new Date(at(minute)));
-    return s.openSession({ host: HOST_ID, hostSessionId, role: "planner" });
-  };
   const writes = (second: number, session: string) => {
     setSystemTime(new Date(at(second)));
-    s.createIssue({ ...PLANNER, session }, { title: `At ${second}` });
+    s.createIssue({ kind: "agent", role: "planner", host: HOST_ID, session }, { title: `At ${second}` });
   };
   try {
-    const before = open(1, "before");
+    setSystemTime(new Date(at(1)));
+    const before = s.openSession({ host: HOST_ID, hostSessionId: "before", role: "planner" });
     s.sessions.endSession(HOST_ID, "before", null, true);
-    const after = open(2, "after");
+    setSystemTime(new Date(at(2)));
+    const after = s.openSession({ host: HOST_ID, hostSessionId: "after", role: "planner" });
     continueCleared(s, after);
-    const newer = open(3, "newer");
-    writes(4, newer);
     writes(5, after);
     writes(6, before);
-    const [twoSessions, one] = [before, newer].map((id) => s.getSession(id)!.conversationId!);
-    const read = (limit: number) => peek((db) => new RecordQueries(db).conversationMeasures(limit).map(({ id, started_at, last_event_at }) => [id, started_at, last_event_at]));
-    expect(read(10)).toEqual([[twoSessions!, at(1), at(6)], [one!, at(3), at(4)]]);
-    expect(read(1)).toEqual([[twoSessions!, at(1), at(6)]]);
-    writes(7, newer);
-    expect(read(1)).toEqual([[one!, at(3), at(7)]]);
+    expect(s.getSession(before)!.conversationId).toBe(s.getSession(after)!.conversationId);
+    expect(s.sessions.lastEventsAt([before, after, newId()])).toEqual(new Map([[before, at(6)], [after, at(5)]]));
   } finally {
     setSystemTime();
   }

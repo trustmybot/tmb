@@ -1,7 +1,7 @@
 // Runs & Gates' lists of runs, conversations and days under every filter of the page and its search, run as
 // `tmb dashboard`: the three count the same agent runs, in their reads and on the page.
 import { Database } from "bun:sqlite";
-import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -158,7 +158,7 @@ describe("the three reads", () => {
 describe("the page", () => {
   const LIST = "main li[data-hover-highlight-row]";
   const ROWS = "tbody tr[data-hover-highlight-row]";
-  const [CONVERSATION_RUNS, DAY_RUNS] = [`${ROWS} td:nth-child(4)`, `${ROWS} td:nth-child(2)`];
+  const [CONVERSATION_RUNS, DAY_RUNS] = [`${ROWS} td:nth-child(5)`, `${ROWS} td:nth-child(2)`];
   /** The page under one query on each tab whose list answers it. */
   const tabs = (query: string): RenderStep[] => [
     { hash: `#/runs?${query}`, texts: ["Remote checks"], selectors: [LIST] },
@@ -266,6 +266,41 @@ test("a run counts for the conversation its session is of or was started by, and
     expect(row.started_at).toBe(store.getSession(before)!.startedAt);
     expect(row.sessions.map(({ id, ended_at }) => [id, ended_at === null])).toEqual([[after, true], [before, false]]);
   } finally {
+    db.close();
+    record.close();
+  }
+});
+
+test("conversations stand by the last event of any of their sessions, before the limit cuts them", () => {
+  const record = openRecord();
+  const db = new Database(record.path);
+  const at = (second: number) => `2026-01-01T00:00:0${second}.000Z`;
+  try {
+    const { store } = record;
+    const open = (second: number, hostSessionId: string) => {
+      setSystemTime(new Date(at(second)));
+      return store.openSession({ host: "codex", hostSessionId, role: "planner" });
+    };
+    const writes = (second: number, session: string) => {
+      setSystemTime(new Date(at(second)));
+      store.createIssue({ ...PLANNER, session }, { title: `At ${second}` });
+    };
+    const before = open(1, "before");
+    store.sessions.endSession("codex", "before", null, true);
+    const after = open(2, "after");
+    continueCleared(store, after);
+    const newer = open(3, "newer");
+    writes(4, newer);
+    writes(5, after);
+    writes(6, before);
+    const [twoSessions, one] = [before, newer].map((id) => store.getSession(id)!.conversationId!);
+    const read = (limit: number) => new RecordQueries(db).conversationMeasures(limit).map(({ id, started_at, last_event_at }) => [id, started_at, last_event_at]);
+    expect(read(10)).toEqual([[twoSessions!, at(1), at(6)], [one!, at(3), at(4)]]);
+    expect(read(1)).toEqual([[twoSessions!, at(1), at(6)]]);
+    writes(7, newer);
+    expect(read(1)).toEqual([[one!, at(3), at(7)]]);
+  } finally {
+    setSystemTime();
     db.close();
     record.close();
   }
