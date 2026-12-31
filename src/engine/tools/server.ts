@@ -7,7 +7,7 @@ import type { ActivityProbe, BotobServiceProvider, CommandPlans, ProjectConnecti
 import { type LocalModelsFinder, type LocalSession, localRoleTools, type ModelAdvice, resumeOf, SUBAGENT_ROLES, TOOL_CALL } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
-import { type CodeGraphListing, codeGraphListingOf, codeGraphTools, HandlerError, inputFieldsOf, isToolName, type LocalRoleStart, NO_GRAPH_LISTING, NOT_A_SUBAGENTS_MESSAGE, OPERATIONS, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, SESSION_MESSAGE_TOOL, type ShownQuestions, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
+import { type CodeGraphListing, codeGraphListingOf, codeGraphTools, HandlerError, inputFieldsOf, isToolName, type LocalRoleStart, NO_GRAPH_LISTING, OPERATIONS, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, SESSION_MESSAGE_TOOL, type ShownQuestions, type SkillEvaluator, type SpawnNamer, subagentMessageRefusal } from "./handlers/index.ts";
 import { currentInput, currentToolName } from "./former-names.ts";
 import { namesByToolCall, readToolCall, toolCallDefinition, type ToolCallRequest } from "./tool-call.ts";
 import { checkSessionStartInput, NOT_THE_MAIN_SESSION, SESSION_START_TOOL, sessionStartAnswer, sessionStartDefinition, type UnrunHooks, unrunHooksInstructions } from "./session-start.ts";
@@ -302,9 +302,8 @@ export class ToolSession {
     if (role !== undefined && (typeof role !== "string" || !isRoleName(role) || role === HUMAN_ROLE)) {
       return textResult(`role must be ${ROLES.join(", ")} or a role the project created, got ${JSON.stringify(role)}`, true);
     }
-    // Another role gets the permission check's answer below.
-    const asPlanner = role === undefined || role === PLANNER_ROLE;
-    if (name === SESSION_MESSAGE_TOOL && asPlanner && this.isSubagentCall?.(meta) === true) return textResult(NOT_A_SUBAGENTS_MESSAGE, true);
+    const refusal = name === SESSION_MESSAGE_TOOL ? subagentMessageRefusal({ isFromSubagent: this.isSubagentCall?.(meta) === true, role }) : null;
+    if (refusal !== null) return textResult(refusal, true);
     const settled = RECORD_READ_TOOLS.includes(name) ? await this.recordRead() : true;
     let ran = false;
     try {

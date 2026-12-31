@@ -1,5 +1,5 @@
 // Claude Code's hooks in, the engine's events out; the engine's answers back as Claude Code's hook output.
-import { costUnderModel, type Decision, decide, decideClaimed, handleEvent, LOCAL_PROVIDER, MAIN_AGENT, NOT_A_SUBAGENTS_MESSAGE, PLANNER_ROLE, projectRootOf, type SessionReading, sessionWakeFile, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
+import { costUnderModel, type Decision, decide, decideClaimed, handleEvent, LOCAL_PROVIDER, MAIN_AGENT, projectRootOf, type SessionReading, sessionWakeFile, subagentMessageRefusal, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
 import type { HookReply, HookRun } from "../host-adapter.ts";
 import { calledTool, isObject, type JsonObject, leftoversTexts } from "../common/index.ts";
 import { DEFAULT_SUBAGENT, HOOK_TEXT_CAP, HOST_ID, MODEL_FAMILY, MODELS, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
@@ -183,10 +183,10 @@ export class HookTranslator {
     return "";
   }
 
-  /** A subagent's session_message, which would act as the main session, is denied with nothing recorded. The main agent's goes on, and so does one that names another role, which the tool's own permission check answers. */
+  /** A session_message call, whose role the engine judges with whether a subagent made it: a refusal becomes Claude Code's deny, with nothing recorded. */
   private sessionMessageCall(input: JsonObject, role: unknown): string {
-    const asPlanner = role === undefined || role === PLANNER_ROLE;
-    return hostAgentIdOf(input) !== undefined && asPlanner ? denial(NOT_A_SUBAGENTS_MESSAGE) : "";
+    const refusal = subagentMessageRefusal({ isFromSubagent: hostAgentIdOf(input) !== undefined, role });
+    return refusal === null ? "" : denial(refusal);
   }
 
   /** A deny becomes Claude Code's deny; an allow says nothing, so Claude Code's own permission prompts still apply. */
