@@ -107,10 +107,22 @@ export function newModels(held: readonly LookedForModels[], used: readonly UsedM
 }
 
 export class PriceRepository {
+  /** What pricesOf read while `last` was the newest row: rows are only ever added, so until one is they stay right. */
+  private held: { last: number; read: Map<string, PriceRow[]> } = { last: 0, read: new Map() };
+
   constructor(private readonly log: EventLog) {}
 
   /** The price rows that may price these models as `provider` served them, by id: the published file's order for each model. */
-  pricesOf(models: readonly string[], provider: string | null = null): PriceRow[] {
+  pricesOf(models: readonly string[], provider: string | null = null): readonly PriceRow[] {
+    const { last } = this.log.db.query("SELECT coalesce(max(id), 0) AS last FROM prices").get() as { last: number };
+    if (last !== this.held.last) this.held = { last, read: new Map() };
+    const key = JSON.stringify([provider, models]);
+    const rows = this.held.read.get(key) ?? this.readPricesOf(models, provider);
+    this.held.read.set(key, rows);
+    return rows;
+  }
+
+  private readPricesOf(models: readonly string[], provider: string | null): PriceRow[] {
     const listed = this.log.db.query("SELECT DISTINCT vendor, model FROM prices").all() as { vendor: string; model: string }[];
     const serving = models.flatMap((model) => rowsServing(listed, model, provider));
     const rows = this.log.db

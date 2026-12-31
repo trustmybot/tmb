@@ -1,7 +1,7 @@
 // The requests models answered, each held once under its host's id, and the usage and amounts they add up to. Like `prices` they are not
 // folded from events: writing one makes no event and a rebuild leaves them alone (upgrade-model-requests.ts says why).
 import { DAY_MS, MINUTE_MS } from "../platform/index.ts";
-import { type Amount, amountOfAll, type PriceRow } from "./amounts.ts";
+import { type Amount, amountOf, amountOfAll, type PriceRow } from "./amounts.ts";
 import type { EventLog } from "./event-log.ts";
 import { addModels } from "./models.ts";
 import type { PriceRepository, UsedModels } from "./prices.ts";
@@ -124,13 +124,17 @@ const PRICED_MODELS_SQL = `SELECT DISTINCT g.provider, g.model FROM usage_groups
 const OWNERS_SQL = `SELECT DISTINCT g.run_id, g.session_id FROM model_requests r JOIN usage_groups g ON g.id = r.group_id
   WHERE coalesce(r.first_at, r.last_at) < ? AND coalesce(r.last_at, r.first_at) >= ? ORDER BY g.run_id, g.session_id`;
 
-type PriceReader = (models: readonly string[], provider: string | null) => PriceRow[];
+type PriceReader = (models: readonly string[], provider: string | null) => readonly PriceRow[];
 
 /**
  * What these sums come to at the prices held now, each day's at the price in force then; null for none. What names no day is priced
  * apart from the rest, so that it takes no price from the days that are known.
  */
-function amountOfSums(sums: readonly SumRow[], pricesOf: PriceReader): Amount | null {
+function amountOfSums(sums: readonly SumRow[], pricesOf: PriceReader, cost = usageOf(sums.map(toSummed))): Amount | null {
+  const [first] = sums;
+  if (cost !== null && first !== undefined && sums.every(({ provider, is_unsplit }) => provider === first.provider && is_unsplit === first.is_unsplit)) {
+    return amountOf(cost, pricesOf(cost.map(({ model }) => model), first.provider), first.provider);
+  }
   const served = Map.groupBy(sums, ({ provider, is_unsplit }) => JSON.stringify([provider, is_unsplit]));
   return amountOfAll([...served.values()].map((rows) => {
     const { provider } = rows[0]!;
@@ -446,7 +450,10 @@ export class ModelRequestRepository {
   /** The usage and the amount of each owner, by its id; one with no request is left out. */
   measuresOf(owners: readonly UsageOwner[]): Map<string, Measure> {
     const amountOf = this.amountReader();
-    return new Map([...this.sumsOf(owners)].map(([id, sums]) => [id, { cost: usageOf(sums.map(toSummed))!, amount: amountOf(sums) }]));
+    return new Map([...this.sumsOf(owners)].map(([id, sums]) => {
+      const cost = usageOf(sums.map(toSummed))!;
+      return [id, { cost, amount: amountOf(sums, cost) }];
+    }));
   }
 
   /** The usage and the amount of each owner in each local day or hour it used tokens in, the first first; one that used none in the span is left out. */
@@ -458,7 +465,10 @@ export class ModelRequestRepository {
       id,
       [...Map.groupBy(rows, ({ place }) => place)]
         .sort(([a], [b]) => (a ?? -Infinity) - (b ?? -Infinity))
-        .map(([place, here]) => ({ at: place === null ? null : isoOf(place * length - offset), cost: usageOf(here.map(toSummed))!, amount: amountOf(here) })),
+        .map(([place, here]) => {
+          const cost = usageOf(here.map(toSummed))!;
+          return { at: place === null ? null : isoOf(place * length - offset), cost, amount: amountOf(here, cost) };
+        }),
     ]));
   }
 
@@ -476,7 +486,7 @@ export class ModelRequestRepository {
 
   /** Reads each list of models' prices once. */
   private priceReader(): PriceReader {
-    const read = new Map<string, PriceRow[]>();
+    const read = new Map<string, readonly PriceRow[]>();
     return (models, provider) => {
       const key = JSON.stringify([provider, models]);
       const rows = read.get(key) ?? this.prices.pricesOf(models, provider);
@@ -486,11 +496,11 @@ export class ModelRequestRepository {
   }
 
   /** Prices sums; null when the prices cannot be read, as a missing amount must never fail a stop, a prompt or a page. */
-  private amountReader(): (sums: readonly SumRow[]) => Amount | null {
+  private amountReader(): (sums: readonly SumRow[], cost: ModelUsage[]) => Amount | null {
     const pricesOf = this.priceReader();
-    return (sums) => {
+    return (sums, cost) => {
       try {
-        return amountOfSums(sums, pricesOf);
+        return amountOfSums(sums, pricesOf, cost);
       } catch {
         return null;
       }
@@ -515,6 +525,7 @@ export class ModelRequestRepository {
   }
 
   private sumsOf(owners: readonly UsageOwner[], places?: [offset: number, length: number, from: number, to: number]): Map<string, SumRow[]> {
+    if (owners.length === 0) return new Map();
     const idsOf = (kind: UsageOwner["of"]) => JSON.stringify(owners.flatMap(({ of, id }) => (of === kind ? [id] : [])));
     const ids = [idsOf("run"), idsOf("session")] as const;
     const rows = (places === undefined ? this.log.db.query(SUMS_SQL).all(...ids) : this.log.db.query(PLACED_SUMS_SQL).all(...ids, ...places)) as SumRow[];

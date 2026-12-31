@@ -143,7 +143,10 @@ export function tasksOfBranchReviews(store: Store): BranchReviewTasks[] {
   });
 }
 
-function passedReviewsOf(store: Store, check: FailedCheck): PassedReview[] {
+/** FailedCheckWork before its runs are read: a page reads those of all its checks at once. */
+type WorkWithoutRuns = Omit<FailedCheckWork, "mayComeFrom" | "passedReviews" | "fixedBy"> & { mayComeFrom: Task[]; passedReviews: (Omit<PassedReview, "run"> & { runId: string | null })[]; fixedBy: Task[] };
+
+function passedReviewsOf(store: Store, check: FailedCheck): WorkWithoutRuns["passedReviews"] {
   return passesBefore(store, check).map(({ pullRequestId, review }) => {
     let judged = review;
     while (judged.runId === null && judged.carriedFrom !== null) {
@@ -151,7 +154,7 @@ function passedReviewsOf(store: Store, check: FailedCheck): PassedReview[] {
       if (from === null) break;
       judged = from;
     }
-    return { id: review.id, at: review.createdAt, pullRequestId, commit: review.commitSha, run: judged.runId === null ? null : store.getRun(judged.runId) };
+    return { id: review.id, at: review.createdAt, pullRequestId, commit: review.commitSha, runId: judged.runId };
   });
 }
 
@@ -165,11 +168,20 @@ class WorkReader {
     this.fixes = fixTasks(store);
   }
 
-  private withRuns(task: Task): CandidateTask {
-    return { task, workerRuns: this.store.listTaskRuns(task.id).filter((run) => run.role === WORKER) };
+  worksOf(checks: readonly FailedCheck[]): FailedCheckWork[] {
+    const works = checks.map((check) => this.workOf(check));
+    const workerRuns = Map.groupBy(this.store.runs.listRunsOfTasks(works.flatMap((work) => [...work.mayComeFrom, ...work.fixedBy].map((task) => task.id))).filter((run) => run.role === WORKER), (run) => run.taskId);
+    const reviewerRuns = new Map(this.store.runs.runsWithIds(works.flatMap((work) => work.passedReviews.flatMap(({ runId }) => runId ?? []))).map((run) => [run.id, run]));
+    const withRuns = (task: Task): CandidateTask => ({ task, workerRuns: workerRuns.get(task.id) ?? [] });
+    return works.map((work) => ({
+      ...work,
+      mayComeFrom: work.mayComeFrom.map(withRuns),
+      passedReviews: work.passedReviews.map(({ runId, ...review }) => ({ ...review, run: (runId === null ? undefined : reviewerRuns.get(runId)) ?? null })),
+      fixedBy: work.fixedBy.map(withRuns),
+    }));
   }
 
-  workOf(check: FailedCheck): FailedCheckWork {
+  private workOf(check: FailedCheck): WorkWithoutRuns {
     const { store } = this;
     const held = pullRequestsOf(store, check).map(({ id, commit }) => ({ commit, row: store.mirror.rowOf("pull_request", id)! }));
     const own = check.pullRequestId === null ? undefined : held[0]?.row;
@@ -185,10 +197,10 @@ class WorkReader {
       ending: endingOf(check, held.map(({ row }) => row.state)),
       repeats: store.failedChecks.repeatsOf(check),
       linked,
-      mayComeFrom: tasks.map((task) => this.withRuns(task)),
+      mayComeFrom: tasks,
       passedAt,
       passedReviews: linked ? passedReviewsOf(store, check) : [],
-      fixedBy: (this.fixes.get(check.id) ?? []).map((task) => this.withRuns(task)),
+      fixedBy: this.fixes.get(check.id) ?? [],
     };
   }
 
@@ -249,6 +261,5 @@ export function pageFailedCheckWork(store: Store, { escapedReview = false, ...fi
     checks = escaped.slice(filter.offset, filter.offset + filter.limit);
     total = escaped.length;
   }
-  const reader = new WorkReader(store);
-  return { checks: checks.map((check) => reader.workOf(check)), total };
+  return { checks: new WorkReader(store).worksOf(checks), total };
 }

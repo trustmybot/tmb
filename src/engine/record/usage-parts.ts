@@ -34,7 +34,7 @@ export function usageParts(requests: readonly RequestUsage[]): UsagePart[] | und
       if (tokens > 0) part.cacheWrites = { ...part.cacheWrites, [lifetime]: (part.cacheWrites?.[lifetime] ?? 0) + tokens };
     }
   }
-  if (parts.size === 0) return undefined;
+  if (parts.size < 2) return parts.size === 0 ? undefined : [...parts.values()];
   return [...parts.values()].sort((a, b) => (orderOf(a) < orderOf(b) ? -1 : 1));
 }
 

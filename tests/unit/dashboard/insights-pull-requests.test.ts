@@ -228,10 +228,11 @@ test("the reads take a fixed number of queries, whatever the number of tasks, re
       }),
     );
   readCommits(longBranch());
-  // The first read of the flow also fills the cache of branch tips.
+  // The first reads also fill the caches of branch tips and prices; what runs used is read again after each change of the record.
   reads.flow!();
-  const few = counts();
+  reads.quality!();
   const goal = issue("More", "engine");
+  const few = counts();
   for (let n = 0; n < 12; n++) {
     task(goal, `Late ${n}`, 18.5, 19, `late${n}`);
     review(`late${n}`, n % 2 === 0 ? "fail" : "pass", 19.5);

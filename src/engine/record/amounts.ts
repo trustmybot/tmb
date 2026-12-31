@@ -179,7 +179,7 @@ export function rowsServing<Row extends Pick<PriceRow, "vendor" | "model">>(rows
 /** The rows that may price one model of a provider, with those in force from each time on that a price of them starts. */
 class ModelPrices {
   private readonly starts: number[];
-  private readonly inForce = new Map<number, PriceRow[]>();
+  private readonly inForce = new Map<number, InForce>();
   /** Whether they are of one vendor's one model: any other match is one nothing decides. */
   readonly isOneModel: boolean;
 
@@ -189,11 +189,25 @@ class ModelPrices {
   }
 
   /** The rows in force at `at`; null before the first price. */
-  at(at: number): PriceRow[] | null {
+  at(at: number): InForce | null {
     const start = this.starts.find((from) => from <= at);
     if (start === undefined) return null;
-    const held = this.inForce.get(start) ?? rowsInForce(this.rows, start);
+    const held = this.inForce.get(start) ?? new InForce(rowsInForce(this.rows, start));
     this.inForce.set(start, held);
+    return held;
+  }
+}
+
+/** The rows in force at one time, with those that fit each condition a part was used under. */
+class InForce {
+  private readonly fitting = new Map<string, PriceRow[]>();
+
+  constructor(readonly rows: readonly PriceRow[]) {}
+
+  fittingTo(part: UsagePart): readonly PriceRow[] {
+    const key = `${part.tier}\n${part.region}\n${part.promptOver}\n${part.promptUpTo}`;
+    const held = this.fitting.get(key) ?? this.rows.filter((row) => fits(row, part));
+    this.fitting.set(key, held);
     return held;
   }
 }
@@ -214,11 +228,12 @@ function pricesServing(rows: readonly PriceRow[], model: string, provider: strin
 function priceDay(parts: readonly UsagePart[], prices: ModelPrices): PricedCount[] | "before_first_price" | "no_price" {
   if (!prices.isOneModel) return "no_price";
   const counts: PricedCount[] = [];
-  for (const part of [...parts].sort((a, b) => Date.parse(a.firstUsedAt) - Date.parse(b.firstUsedAt))) {
+  const byTime = parts.length === 1 ? parts : [...parts].sort((a, b) => Date.parse(a.firstUsedAt) - Date.parse(b.firstUsedAt));
+  for (const part of byTime) {
     const inForce = prices.at(Date.parse(part.firstUsedAt));
     if (inForce === null) return "before_first_price";
-    const fitting = inForce.filter((row) => fits(row, part));
-    for (const count of countsOf(part, inForce)) {
+    const fitting = inForce.fittingTo(part);
+    for (const count of countsOf(part, inForce.rows)) {
       const priced = priceCount(count, fitting);
       if (priced === null) return "no_price";
       counts.push(priced);
@@ -237,6 +252,8 @@ function lineOf(model: string, day: string, currency: string, counts: readonly P
     prices: [...new Set(counts.flatMap((count) => count.prices))].sort((a, b) => a - b),
   };
 }
+
+const utcDayOf = (at: string): string => (at.endsWith("Z") ? at : new Date(at).toISOString()).slice(0, 10);
 
 /** A cost that one provider served, with the rows that may price it. */
 export type ProvidedCost = { cost: ModelUsage[] | null; rows: readonly PriceRow[]; provider: string | null };
@@ -259,7 +276,7 @@ export function amountOfAll(costs: readonly ProvidedCost[]): Amount | null {
     for (const { model, parts } of (provided.cost ?? []).filter(hasTokens)) {
       if (parts === undefined || parts.length === 0) notSplit.add(model);
       for (const part of parts ?? []) {
-        const day = new Date(part.firstUsedAt).toISOString().slice(0, 10);
+        const day = utcDayOf(part.firstUsedAt);
         const key = JSON.stringify([day, model]);
         const held = days.get(key) ?? { model, day, served: new Map() };
         held.served.set(provided, [...(held.served.get(provided) ?? []), part]);

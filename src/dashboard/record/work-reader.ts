@@ -300,8 +300,8 @@ export class WorkReader {
 
   /** Reads amounts as the pages show them, the same prices read once. */
   private amountReader(): (run: Row) => ShownAmount | null {
-    const held = new Map<string, PriceRow[]>();
-    const once = (key: unknown, read: () => PriceRow[]): PriceRow[] => {
+    const held = new Map<string, readonly PriceRow[]>();
+    const once = (key: unknown, read: () => readonly PriceRow[]): readonly PriceRow[] => {
       const text = JSON.stringify(key);
       if (!held.has(text)) held.set(text, read());
       return held.get(text)!;
@@ -379,7 +379,7 @@ export class WorkReader {
   workBindings(): WorkBindings {
     const tasks = this.reader.all("SELECT t.id, t.issue_id, t.feature_id, t.commit_sha FROM tasks t ORDER BY t.id");
     const reviews = this.reader.all("SELECT v.id, v.feature_id, v.commit_sha, v.created_at AS at FROM reviews v WHERE v.feature_id IS NOT NULL");
-    const runs = this.reader.all("SELECT r.id, r.feature_id, NULL AS commit_sha, r.ended_at AS at FROM runs r WHERE r.task_id IS NULL AND r.feature_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM reviews v WHERE v.run_id = r.id)");
+    const runs = this.reader.all("SELECT r.id, r.feature_id, NULL AS commit_sha, r.ended_at AS at FROM runs r WHERE r.task_id IS NULL AND r.feature_id IS NOT NULL AND r.id NOT IN (SELECT v.run_id FROM reviews v WHERE v.run_id IS NOT NULL)");
     const boundTo = this.bindings([...tasks, ...reviews, ...runs], [...this.closings(undefined), ...reviews, ...runs]);
     const pullRequestOf = (work: unknown) => boundTo.get(String(work)) ?? null;
     const held = tasks.map((task): WorkTask => ({ id: String(task.id), issue_id: String(task.issue_id), feature_id: task.feature_id as string | null }));

@@ -986,6 +986,16 @@ export class RunRepository {
     return this.toRuns(this.log.db.query("SELECT * FROM runs WHERE feature_id = ? ORDER BY id").all(featureId) as RunRow[]);
   }
 
+  /** Every run on these tasks, of any role, oldest first. */
+  listRunsOfTasks(taskIds: readonly string[]): Run[] {
+    return this.toRuns(this.log.db.query("SELECT * FROM runs WHERE task_id IN (SELECT value FROM json_each(?)) ORDER BY id").all(JSON.stringify(taskIds)) as RunRow[]);
+  }
+
+  /** The runs with these ids, oldest first; an id of none is left out. */
+  runsWithIds(ids: readonly string[]): Run[] {
+    return this.toRuns(this.log.db.query("SELECT * FROM runs WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id").all(JSON.stringify(ids)) as RunRow[]);
+  }
+
   /** Every run on a task, of any role, oldest first. */
   listTaskRuns(taskId: string): Run[] {
     return this.toRuns(this.log.db.query("SELECT * FROM runs WHERE task_id = ? ORDER BY id").all(taskId) as RunRow[]);
