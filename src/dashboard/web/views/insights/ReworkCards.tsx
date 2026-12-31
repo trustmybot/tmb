@@ -29,7 +29,7 @@ export function ReworkRatesCard({ scope }: { scope: InsightScope }) {
 export function ReopenCausesCard({ scope }: { scope: InsightScope }) {
   return (
     <InsightCard title="Why tasks were reopened" subtitle="Each time a task went back to work, by its recorded cause" q={useQuality(scope)} scope={scope} ignoredFilters={IGNORED_FILTERS.rework} model={reopenCauses}>
-      {(m) => <BarList label={m.label} items={m.items} series={{ key: 'reopenings', label: 'reopenings' }} />}
+      {(m) => (m.onlyCause ? <p className="text-sm text-fg" data-only-cause="">{m.onlyCause}</p> : <BarList label={m.label} items={m.items} series={{ key: 'reopenings', label: 'reopenings' }} />)}
     </InsightCard>
   );
 }

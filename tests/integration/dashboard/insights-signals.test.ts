@@ -193,8 +193,8 @@ describe("the page", () => {
       [],
       { TZ: "UTC" },
     );
-    expect(usual!.found[LINE]![0]).toMatch(/^Summary compares your latest work with the work before it, whatever the period; every other chart shows the last 30 days, /);
-    expect(split!.found[LINE]![0]).toMatch(/^Summary reads before and after .+; every other chart shows the last 30 days, /);
+    expect(usual!.found[LINE]![0]).toBe("Summary compares your latest work with the work before it, whatever the period.");
+    expect(split!.found[LINE]![0]).toMatch(/^Summary compares \d{1,2} \w{3}.* to \d{1,2} \w{3} \d{4} with \d{1,2} \w{3}.* to \d{1,2} \w{3} \d{4}, days in your time zone\.$/);
     expect(flow!.found[LINE]![0]).toMatch(/^The last 30 days, /);
   });
 

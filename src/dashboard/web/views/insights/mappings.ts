@@ -1,14 +1,14 @@
 // Each Insights read's answer as the props its charts draw, with the rows of each card's table and
 // CSV, the finding in words, and the not-measured count. The reads compute every statistic; these
 // only pick, order, sum for a total and name.
-import type { BasisWords, Granularity, InsightChecks, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTokens, Interval, StopCause, TimeBucket, TokenCounts, WaitingGroup, WaitingItem, WaitingWork } from '../../api/index.ts';
+import type { BasisWords, ExpensiveTask, Granularity, InsightChecks, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTokens, Interval, StopCause, TimeBucket, TokenCounts, WaitingGroup, WaitingItem, WaitingWork } from '../../api/index.ts';
 import { hrefFor, pageHref, runModelText, statusLook } from '../../shared/index.ts';
 import { type BarListItem, type ChartLink, type ChartTable, type Choice, type ColumnCategory, type ColumnPanel, groupSeriesIntoOther, type LegendEntry, type Series, type StackedSegment, type StatusSeries } from '../../ui/index.ts';
 import { bucketAxis, bucketCell, bucketName, bucketPhrase, durationWords, exactCount, GRANULARITY_NAME, intervalWords, measuredUnitWords, measuredWords, percentileBasis, percentWords, plural, sampleWords, shortCount, TOO_FEW, type UnitCounts, unitWords, NOT_MEASURED, RUNS, CHECKED_TASKS, PULL_REQUESTS } from './format.ts';
 import { closedTasksLink, type DrillScope, runsLink } from './drill.ts';
 import type { TooFew } from './few.ts';
 import { sessionsLeftOutWords } from './filters.ts';
-import { AMOUNT_COLUMNS, amountCells, coverageWords, DEFAULT_MEASURE, grouped, stackedTip, type UsageMeasure, usageView, type Viewed } from './measure.ts';
+import { AMOUNT_COLUMNS, amountCells, coverageWords, grouped, stackedTip, usageView, type Viewed } from './measure.ts';
 import { type InsightPeriod, periodPhrase } from './period.ts';
 
 /** What every card shows besides its chart: its finding, its rows, and whether it has anything to draw. */
@@ -280,18 +280,25 @@ export function failingChecks(read: InsightQuality): ListedModel {
   };
 }
 
-/** One bar per task, linked to it, the most output tokens or the largest amount first, each on its runs. */
-export function expensiveTasks(read: InsightQuality, measure: UsageMeasure = DEFAULT_MEASURE): ListedModel & Viewed {
-  const { amount, tasks: byTokens, byAmount, measuredTasks, notMeasured, withoutTask } = read.expensiveTasks;
-  const view = usageView(measure, amount, read.minSample);
-  const inTokens = measure === 'tokens';
+/** One bar per task, linked to it, the largest amount first on its output tokens; with nothing priced, the most output tokens first on its runs. */
+export function expensiveTasks(read: InsightQuality): ListedModel & Viewed & { remarks: string[] } {
+  const { amount, tasks: byTokens, byAmount, measuredTasks, notPriced, notMeasured, withoutTask } = read.expensiveTasks;
+  const inTokens = byAmount.rows.length === 0;
+  const view = usageView(inTokens ? 'tokens' : 'amount', amount, read.minSample);
   const tasks = inTokens ? byTokens : byAmount;
   const top = tasks.rows[0];
   const withoutWords = withoutTask > 0 ? `${plural(withoutTask, 'run')} that ${withoutTask === 1 ? 'names' : 'name'} no task left out` : undefined;
+  const second = (t: ExpensiveTask) =>
+    inTokens
+      ? { basis: joined(plural(t.runs, 'run'), notMeasuredNote(t.notMeasured)), tip: view.other(t) }
+      : { basis: joined(t.runs === t.notMeasured ? 'tokens not measured' : `${shortCount(t.outputTokens)} output tokens`, t.amount.priced < t.runs || t.amount.partial ? coverageWords(t.amount) : undefined), tip: view.other({ ...t, outputTokens: t.runs === t.notMeasured ? null : t.outputTokens }) };
+  const priceRemark = inTokens ? 'No task has a price, so the tasks rank by output tokens.' : notPriced > 0 ? `${plural(notPriced, 'task')} with no price ${notPriced === 1 ? 'is' : 'are'} not ranked.` : undefined;
   return {
-    items: tasks.rows.map((t) => ({ key: t.id, label: t.title, value: view.valueOf(t)!, href: hrefFor('task', t.id), ...(inTokens ? { basis: joined(plural(t.runs, 'run'), notMeasuredNote(t.notMeasured)), tip: view.other(t) } : { basis: view.other(t) }) })),
+    items: tasks.rows.map((t) => ({ key: t.id, label: t.title, value: view.valueOf(t)!, href: hrefFor('task', t.id), ...second(t) })),
     more: moreWords(tasks.more, 'task'),
+    remarks: priceRemark === undefined ? [] : [priceRemark],
     empty: top === undefined,
+    subtitle: inTokens ? "Output tokens of each task's agent runs" : "Amount of each task's priced agent runs",
     label: top === undefined ? 'No task has a measured run' : inTokens ? `${top.title} used the most output tokens, ${shortCount(top.outputTokens)} over ${plural(top.runs, 'run')}.` : `${top.title} cost the most, ${view.format(view.valueOf(top)!)}, ${coverageWords(top.amount)}.`,
     table: { columns: ['Task', 'Output tokens', 'Runs', 'Runs not measured', ...AMOUNT_COLUMNS], rows: tasks.rows.map((t) => [t.title, t.outputTokens, t.runs, t.notMeasured, ...amountCells(t.amount)]) },
     basis: measuredWords(measuredTasks, MEASURED_TASKS, read.minSample),
@@ -524,14 +531,20 @@ export function stopCauses(read: InsightOutcomes, scope?: DrillScope): StackedMo
   };
 }
 
-/** How many commands are shown when none ran often enough to be ranked. */
-const SLOWEST_WITH_FEW_RUNS = 5;
+/** The most commands the card draws. */
+const SLOWEST_LISTED = 5;
 
-/** One bar per check command, slowest first: its median time, with its p90 marked where it rests on enough runs for one. Only a command with enough runs is ranked; with none, the slowest few stand marked as too few. */
+/** One bar per check command, slowest first: its median time, with its p90 marked where it rests on enough runs for one. Only a command with enough runs is ranked; with none, the slowest stand marked as too few. */
 export function slowestChecks(read: InsightChecks): ListedModel {
   const enough = read.commands.filter((c) => c.runs >= read.minSample);
-  const shown = enough.length > 0 ? enough : read.commands.slice(0, SLOWEST_WITH_FEW_RUNS);
-  const leftOut = read.commands.length - shown.length;
+  const shown = (enough.length > 0 ? enough : read.commands).slice(0, SLOWEST_LISTED);
+  const withFewRuns = read.commands.length - enough.length;
+  const rest =
+    enough.length > 0
+      ? joined(moreWords(enough.length - shown.length, 'command'), withFewRuns > 0 ? `${plural(withFewRuns, 'command')} with fewer than ${plural(read.minSample, 'run')} left out` : undefined)
+      : read.commands.length > shown.length
+        ? `No command has ${plural(read.minSample, 'run')}; these are the ${shown.length} slowest of ${exactCount(read.commands.length)}`
+        : undefined;
   const items = shown.map((c) => ({
     key: c.command,
     label: c.command,
@@ -545,7 +558,7 @@ export function slowestChecks(read: InsightChecks): ListedModel {
   };
   return {
     items,
-    more: leftOut === 0 ? undefined : `${enough.length > 0 ? `${plural(leftOut, 'command')} with fewer than ${plural(read.minSample, 'run')} left out` : `No command has ${plural(read.minSample, 'run')}; these are the ${shown.length} slowest of ${exactCount(read.commands.length)}`}. The table has every command.`,
+    more: rest && `${rest}. The table has every command.`,
     empty: items.length === 0,
     label: items.length === 0 ? 'No timed check command' : `Check command times. ${leadWords(shown.map((c) => ({ name: c.command, count: c.runs })), read.minSample, lead)}`,
     table: { columns: ['Command', 'Runs', 'Median', 'p90'], rows: read.commands.map((c) => [c.command, c.runs, durationWords(c.p50Ms), highCell(c.p90Ms, durationWords)]) },

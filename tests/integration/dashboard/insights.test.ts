@@ -610,7 +610,6 @@ describe("an empty record", () => {
   });
 
   const NO_RATE = { count: 0, total: 0, interval: null };
-  const NO_REWORK = { passedFirst: NO_RATE, reopened: NO_RATE };
 
   const readEmpty = async <T>(route: string): Promise<T> => {
     const res = await fetch(new URL(`api/insights/${route}?days=7`, emptyDashboard.url));
@@ -627,9 +626,9 @@ describe("an empty record", () => {
       minSample: 10,
       firstChecks: { tasks: 0, passed: 0, failedWork: 0, failedSetup: 0, notMeasured: 0, interval: null },
       failingChecks: { commands: { rows: [], more: 0 }, runs: 0, failed: 0, notRun: 0 },
-      expensiveTasks: { amount: unpriced(), byAmount: { rows: [], more: 0 }, tasks: { rows: [], more: 0 }, measuredTasks: 0, notMeasured: 0, withoutTask: 0 },
+      expensiveTasks: { amount: unpriced(), byAmount: { rows: [], more: 0 }, tasks: { rows: [], more: 0 }, measuredTasks: 0, notPriced: 0, notMeasured: 0, withoutTask: 0 },
       stoppedRuns: { runs: { rows: [], more: 0 }, stopped: 0, ended: 0, notMeasured: 0 },
-      rework: { tasks: NO_REWORK, pullRequests: NO_REWORK, notInPullRequest: 0, causes: [], tasksReopened: 0 },
+      rework: { tasks: { reopened: NO_RATE }, pullRequests: { passedFirst: NO_RATE, reopened: NO_RATE }, notInPullRequest: 0, causes: [], tasksReopened: 0 },
       remoteFailures: { pullRequestReviews: { failed: NO_RATE, pullRequests: 0, pullRequestsFailed: 0, failedAfter: NO_RATE, pullRequestsFailedAfter: 0, notInPullRequest: 0 }, passedReview: NO_RATE, escapes: [], endings: [], tasks: { failedAfter: NO_RATE, reviewedAlone: 0, reviewedTogether: 0, withoutReview: 0 } },
       rerunTasks: { tasks: { rows: [], more: 0 }, rerun: 0, withRuns: 0 },
       reviewFailures: { reviews: 0, failed: 0, findings: 0, areas: [], severalAreas: 0, withoutBlocking: 0, notInPullRequest: 0 },

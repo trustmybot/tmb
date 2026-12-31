@@ -152,6 +152,7 @@ describe("the quality read", () => {
         more: 0,
       },
       measuredTasks: 2,
+      notPriced: 3,
       notMeasured: 2,
       withoutTask: 1,
     });

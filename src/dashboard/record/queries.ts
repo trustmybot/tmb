@@ -311,8 +311,12 @@ export class RecordQueries {
   /** Each issue's row, with `type_spelled` the one spelling its type is filtered and counted by. */
   private listedIssues(issues: Row[]): Row[] {
     const names = new NamedSessions(this.reader.store);
+    return this.work.withPlanners(issues.map(issueRow(names)), names).map(this.withSpelledType());
+  }
+
+  private withSpelledType(): (issue: Row) => Row {
     const spelled = typeSpelling(this.reader);
-    return this.work.withPlanners(issues.map(issueRow(names)), names).map((issue) => ({ ...issue, type_spelled: issue.type ? spelled(String(issue.type)) : null }));
+    return (issue) => ({ ...issue, type_spelled: issue.type ? spelled(String(issue.type)) : null });
   }
 
   /** Gives an issue's row its `pending_change`: `conflict` when one of its changes waits for the user, else `waiting` when one waits for GitHub, else null. One read, however many rows. */
@@ -746,7 +750,7 @@ export class RecordQueries {
     const found = this.reader.all(sql, JSON.stringify(ids)).map(row(names));
     const completed: Record<PagePinKind, () => Row[]> = {
       task: () => this.work.listedTasks(found, failedRemoteChecks(this.reader.store), this.work.closingsOf(found)).map(this.work.withIntents((task) => ({ issue: task.issue_id }))).map(this.work.withBillings("task")),
-      issue: () => this.work.withPlanners(found, names).map(this.withPendingChange()).map(this.work.withIntents((issue) => ({ issue: issue.id }))).map(this.work.withBillings("issue")),
+      issue: () => this.work.withPlanners(found, names).map(this.withSpelledType()).map(this.withPendingChange()).map(this.work.withIntents((issue) => ({ issue: issue.id }))).map(this.work.withBillings("issue")),
       run: () => this.work.withDeliveries(this.work.withAmounts(found)),
       check: () => found,
     };

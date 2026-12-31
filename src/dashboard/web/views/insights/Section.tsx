@@ -3,8 +3,10 @@ import type { ReactNode } from 'react';
 import { CardPlace, type CardSide, scrollToStacked } from '../../ui/index.ts';
 import type { InsightCardKey, InsightSectionKey } from './sections.ts';
 
-/** The cards with a side of their own; the others take the left and the right in turn. */
+/** The cards with a side of their own, so that both columns of a month of a busy project end near each other; the others take the left and the right in turn. */
 export const CARD_SIDES: Readonly<Partial<Record<InsightCardKey, CardSide>>> = {
+  'stopped-runs': 'right',
+  'status-today': 'right',
   'amount-per-task': 'right',
   pivot: 'both',
 };

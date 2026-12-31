@@ -600,13 +600,7 @@ export class InsightQueries {
     const measured = tasks.filter((task) => task.runs > task.notMeasured).sort((a, b) => b.outputTokens - a.outputTokens || a.id.localeCompare(b.id));
     const lowOf = (task: ExpensiveTask) => task.amount.totals[0]!.low;
     const byAmount = tasks.filter((task) => isPriced(task.amount)).sort((a, b) => lowOf(b) - lowOf(a) || a.id.localeCompare(b.id));
-    return { amount: usageAmountOf([...byTask.values()].flatMap((task) => task.amounts)), tasks: listed(measured), byAmount: listed(byAmount), measuredTasks: measured.length, notMeasured, withoutTask };
-  }
-
-  /** Whether each checked task's first check run passed; a task whose first one has no result is in none. */
-  private firstCheckPassed(repo: string | undefined): Map<string, boolean> {
-    const checks = this.reader.allIn(repo, "SELECT c.task_id, c.result FROM check_runs c JOIN tasks t ON t.id = c.task_id", TASK_IN_REPO, [FIRST_CHECK_RUN, `c.result IN ('${CHECK_PASSED}', '${CHECK_FAILED}')`], "");
-    return new Map(checks.map((check) => [String(check.task_id), check.result === CHECK_PASSED]));
+    return { amount: usageAmountOf([...byTask.values()].flatMap((task) => task.amounts)), tasks: listed(measured), byAmount: listed(byAmount), measuredTasks: measured.length, notPriced: tasks.length - byAmount.length, notMeasured, withoutTask };
   }
 
   /** Every move of a task back to work, with why; a task newly started to fix something was never at work before, so its start is none. */
@@ -627,9 +621,7 @@ export class InsightQueries {
     const reopened = new Set(moves.map((move) => move.taskId));
     const reopeningRecorded = moves.some((move) => inPeriod(move.at));
 
-    const passedFirst = this.firstCheckPassed(repo);
     const checked = this.checksInWindow(window, repo, "c.task_id", [FIRST_CHECK_RUN]).map((check) => String(check.task_id));
-    const tasks = checked.filter((id) => passedFirst.has(id));
 
     const byPullRequest = this.reviewedPullRequests(window, repo, works);
     const notInPullRequest = (byPullRequest.get(null) ?? []).filter((review) => inPeriod(review.created_at)).length;
@@ -639,7 +631,6 @@ export class InsightQueries {
     const movesInPeriod = moves.filter((move) => inPeriod(move.at) && window.keeps({ issue: move.issueId }));
     return {
       tasks: {
-        passedFirst: rateOf(tasks.filter((id) => passedFirst.get(id)).length, tasks.length),
         reopened: recordedRateOf(checked.filter((id) => reopened.has(id)).length, checked.length, reopeningRecorded),
       },
       pullRequests: {

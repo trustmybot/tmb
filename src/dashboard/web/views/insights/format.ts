@@ -7,8 +7,21 @@ import { clockHour, HOUR_MS, MINUTE_MS, SECOND_MS } from '../../ui/index.ts';
 
 export { exactCount, shortCount };
 
-/** A duration in words: "1 h 5 min", "5 min 20 s", "42 s", "350 ms". */
+const DAY_MS = 24 * HOUR_MS;
+/** From here on a duration reads in days. */
+const LEAST_IN_DAYS_MS = 2 * DAY_MS;
+/** Under this many days a tenth of one still tells two durations apart. */
+const WHOLE_DAYS_FROM = 10;
+
+/** The days fully gone by, as a wait of 22 days and 18 hours has not lasted 23. */
+function daysWords(ms: number): string {
+  const days = ms / DAY_MS;
+  return `${exactCount(days < WHOLE_DAYS_FROM ? Math.floor(days * 10) / 10 : Math.floor(days))} days`;
+}
+
+/** A duration in words: "22 days", "2.5 days", "1 h 5 min", "5 min 20 s", "42 s", "350 ms". */
 export function durationWords(ms: number): string {
+  if (ms >= LEAST_IN_DAYS_MS) return daysWords(ms);
   if (ms < SECOND_MS) return `${Math.round(ms)} ms`;
   if (ms < MINUTE_MS) return `${Math.round(ms / SECOND_MS)} s`;
   if (ms < HOUR_MS) {

@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ComparedMeasure, InsightChecks, InsightCompare, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTokens, TimeBucket } from "../../../src/dashboard/web/api/index.ts";
 import type { StopCause } from "../../../src/engine/index.ts";
 import { textOf } from "./html-text.ts";
-import { unpriced } from "./usage-amounts.ts";
+import { pricedAt, unpriced } from "./usage-amounts.ts";
 
 setDefaultTimeout(30_000);
 
@@ -64,6 +64,10 @@ describe("the number formats", () => {
     [3_900_000, "1 h 5 min"],
     [7_200_000, "2 h"],
     [3_599_800, "1 h"],
+    [48 * 3_600_000 - 60_000, "47 h 59 min"],
+    [48 * 3_600_000, "2 days"],
+    [131 * 3_600_000, "5.4 days"],
+    [546 * 3_600_000 + 57 * 60_000, "22 days"],
   ])("a duration of %d ms reads %s", (ms, words) => expect(format.durationWords(ms)).toBe(words));
 
   test.each([
@@ -634,7 +638,7 @@ const quality: InsightQuality = {
     failed: 3,
     notRun: 4,
   },
-  expensiveTasks: { amount: unpriced(3), byAmount: { rows: [], more: 0 }, tasks: { rows: [{ id: "t1", title: "Dear", outputTokens: 12_345, runs: 3, notMeasured: 1, amount: unpriced(3) }], more: 1 }, measuredTasks: 2, notMeasured: 1, withoutTask: 2 },
+  expensiveTasks: { amount: unpriced(3), byAmount: { rows: [], more: 0 }, tasks: { rows: [{ id: "t1", title: "Dear", outputTokens: 12_345, runs: 3, notMeasured: 1, amount: unpriced(3) }], more: 1 }, measuredTasks: 2, notPriced: 2, notMeasured: 1, withoutTask: 2 },
   stoppedRuns: {
     runs: { rows: [{ runId: "r1", taskId: null, taskTitle: null, role: "reviewer", model: null, requestedModel: null, ranAnotherModel: false, startedAt: "2026-12-21T12:00:00.000Z", durationMs: null, stopCause: null }], more: 4 },
     stopped: 5,
@@ -642,7 +646,7 @@ const quality: InsightQuality = {
     notMeasured: 0,
   },
   rework: {
-    tasks: { passedFirst: { count: 9, total: 12, interval: { low: 0.47, high: 0.91 } }, reopened: { count: 3, total: 13, interval: { low: 0.08, high: 0.5 } } },
+    tasks: { reopened: { count: 3, total: 13, interval: { low: 0.08, high: 0.5 } } },
     pullRequests: { passedFirst: { count: 1, total: 4, interval: { low: 0.05, high: 0.7 } }, reopened: { count: 0, total: 4, interval: { low: 0, high: 0.49 } } },
     notInPullRequest: 2,
     causes: [{ cause: "reopened", count: 3 }, { cause: "pull_request_fix", count: 1 }],
@@ -666,20 +670,20 @@ describe("rework", () => {
   test("tasks and pull requests apart, each rate with its count and interval, and one with nothing to rate named as not measured", () => {
     const m = rework.reworkRates(quality);
     expect(m.strips.map((strip: { title: string; items: { label: string }[] }) => [strip.title, strip.items.map((item) => item.label)])).toEqual([
-      ["Tasks", ["passed first time", "reopened"]],
-      ["Pull requests", ["passed first time (too few to compare)", "reopened (too few to compare)"]],
+      ["Tasks", ["reopened"]],
+      ["Pull requests", ["passed first review (too few to compare)", "reopened (too few to compare)"]],
     ]);
-    expect(m.strips[0].items[0]).toMatchObject({ value: 0.75, interval: { low: 0.47, high: 0.91 }, basis: "9 of 12 tasks · 95% interval 47% to 91%" });
-    const unrated = rework.reworkRates({ ...quality, rework: { ...quality.rework, tasks: { ...quality.rework.tasks, passedFirst: { count: 0, total: 0, interval: null } } } });
-    expect(unrated.table.rows).toContainEqual(["Tasks", "passed first time", 0, 0, "not measured", "not measured"]);
-    expect(unrated.remarks).toContain("Tasks, passed first time: not measured in this period.");
+    expect(m.strips[0].items[0]).toMatchObject({ value: 3 / 13, interval: { low: 0.08, high: 0.5 }, basis: "3 of 13 tasks · 95% interval 8% to 50%" });
+    const unrated = rework.reworkRates({ ...quality, rework: { ...quality.rework, pullRequests: { ...quality.rework.pullRequests, passedFirst: { count: 0, total: 0, interval: null } } } });
+    expect(unrated.table.rows).toContainEqual(["Pull requests", "passed first review", 0, 0, "not measured", "not measured"]);
+    expect(unrated.remarks).toContain("Pull requests, passed first review: not measured in this period.");
     expect(m.basis).toBe("13 tasks; 4 pull requests, too few to compare");
     expect(m.strips[1].items[1]).toMatchObject({ value: 0 });
   });
 
   test("a reopen rate in a period with no reopening is not measured and draws no 0%", () => {
     const m = rework.reworkRates({ ...quality, rework: { ...quality.rework, pullRequests: { ...quality.rework.pullRequests, reopened: { count: null, total: 4, interval: null } } } });
-    expect(m.strips[1].items.map((item: { label: string }) => item.label)).toEqual(["passed first time (too few to compare)"]);
+    expect(m.strips[1].items.map((item: { label: string }) => item.label)).toEqual(["passed first review (too few to compare)"]);
     expect(m.strips[1].label).not.toContain("reopened");
     expect(m.table.rows).toContainEqual(["Pull requests", "reopened", "not measured", 4, "not measured", "not measured"]);
     expect(m.remarks).toContain("Pull requests, reopened: not measured in this period.");
@@ -693,6 +697,14 @@ describe("rework", () => {
     expect(rework.reopenCauses({ ...quality, rework: { ...quality.rework, causes: [], tasksReopened: 0 } })).toMatchObject({ empty: true, emptyText: "No task was reopened in this period" });
     const unmeasured = { ...quality.rework.tasks, reopened: { count: null, total: 13, interval: null } };
     expect(rework.reopenCauses({ ...quality, rework: { ...quality.rework, tasks: unmeasured, causes: [], tasksReopened: 0 } })).toMatchObject({ empty: true, emptyText: "Reopenings were not measured in this period", label: "Reopenings were not measured in this period" });
+  });
+
+  test("a single cause of reopening is one sentence with its count, and several are a chart", () => {
+    const sentence = (causes: InsightQuality["rework"]["causes"], tasksReopened: number) => rework.reopenCauses({ ...quality, rework: { ...quality.rework, causes, tasksReopened } }).onlyCause;
+    expect(sentence([{ cause: "reopened", count: 12 }], 8)).toBe("8 tasks went back to work 12 times, with one cause: reopened for more work.");
+    expect(sentence([{ cause: "review_comment", count: 1 }], 1)).toBe("1 task went back to work 1 time, with one cause: fix for a pull request comment.");
+    expect(rework.reopenCauses(quality).onlyCause).toBeUndefined();
+    expect(sentence([], 0)).toBeUndefined();
   });
 
   test("the tasks with the most worker runs in the read's order, each opening its task, with how many tasks it rests on", () => {
@@ -914,10 +926,21 @@ describe("quality", () => {
     expect(map.failingChecks({ ...quality, failingChecks: { ...clean, commands: { rows: [], more: 0 }, runs: 0 } })).toMatchObject({ empty: true, emptyText: undefined });
   });
 
-  test("the most expensive tasks link to their task and say their runs, measured and not", () => {
-    const m: Items & Card & { more?: string } = map.expensiveTasks(quality);
+  test("the most expensive tasks rank by amount with their tokens under it, and say how many have no price", () => {
+    const priced = (low: number, runs = 2) => pricedAt(low, runs, 2);
+    const task = (id: string, outputTokens: number, amount: ReturnType<typeof pricedAt>, notMeasured = 0) => ({ id, title: id, outputTokens, runs: 2, notMeasured, amount });
+    const [dear, partly, untold] = [task("dear", 5_000, priced(9)), task("partly", 90_000, priced(4, 1)), task("untold", 0, priced(1), 2)];
+    const read = { ...quality.expensiveTasks, amount: pricedAt(14, 5, 9), byAmount: { rows: [dear, partly, untold], more: 0 }, notPriced: 3 };
+    const m: Items & Card & { remarks: string[] } = map.expensiveTasks({ ...quality, expensiveTasks: read });
+    expect(m.items.map(({ key, value, basis }) => [key, value, basis])).toEqual([["dear", 9, "5k output tokens"], ["partly", 4, "90k output tokens; 1 of 2 runs priced"], ["untold", 1, "tokens not measured"]]);
+    expect(m.remarks).toEqual(["3 tasks with no price are not ranked."]);
+    expect(map.expensiveTasks({ ...quality, expensiveTasks: { ...read, notPriced: 0 } }).remarks).toEqual([]);
+  });
+
+  test("with nothing priced the most expensive tasks rank by tokens and say so, link to their task and say their runs, measured and not", () => {
+    const m: Items & Card & { more?: string; remarks: string[] } = map.expensiveTasks(quality);
     expect(m.items).toEqual([expect.objectContaining({ label: "Dear", value: 12_345, href: "#/tasks/t1", basis: "3 runs; 1 run not measured" })]);
-    expect(m).toMatchObject({ more: "and 1 more task", basis: "2 tasks with measured runs, too few to compare", note: "1 run not measured; 2 runs that name no task left out" });
+    expect(m).toMatchObject({ more: "and 1 more task", basis: "2 tasks with measured runs, too few to compare", note: "1 run not measured; 2 runs that name no task left out", remarks: ["No task has a price, so the tasks rank by output tokens."] });
     const markup = renderToStaticMarkup(createElement(BarList, { label: m.label, items: m.items }));
     expect(markup).toContain('<a href="#/tasks/t1" aria-label="Dear"');
     expect(markup).toContain('<svg role="group"');
@@ -1131,6 +1154,17 @@ describe("checks", () => {
     expect(m.table.rows).toEqual([[read.commands[0]!.command, 20, "20 s", "30 s"], ["tsc", 12, "10 s", "too few to compare"]]);
     expect(m.table.columns).toEqual(["Command", "Runs", "Median", "p90"]);
     expect(m.note).toBe("1 command run not measured");
+  });
+
+  test("the five slowest are drawn and the rest counted, the table holding every one", () => {
+    const commands = [...Array.from({ length: 18 }, (_, i) => ({ command: `c${i}`, runs: 10, p50Ms: 90_000 - i, p90Ms: null })), { command: "once", runs: 1, p50Ms: 1, p90Ms: null }];
+    const shown = (held: InsightChecks["commands"]): Items & Card & { more?: string } => map.slowestChecks({ minSample: 10, commands: held, notMeasured: 0 });
+    const m = shown(commands);
+    expect(m.items.map((item) => item.key)).toEqual(["c0", "c1", "c2", "c3", "c4"]);
+    expect(m.more).toBe("and 13 more commands; 1 command with fewer than 10 runs left out. The table has every command.");
+    expect(m.table.rows).toHaveLength(19);
+    expect(shown(commands.slice(0, 6)).more).toBe("and 1 more command. The table has every command.");
+    expect(shown(commands.slice(0, 5)).more).toBeUndefined();
   });
 
   test("only commands with the least sample of runs are ranked, and a line says how many are left out and that the table has them", () => {

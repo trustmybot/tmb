@@ -132,6 +132,9 @@ function detailOf({ state, since, needed, latest, usual, basis }: Signal, isSpli
   return `Needs ${plural(needed, basis.one, basis.many)} ${isSplit ? 'on each side' : 'in each value'}`;
 }
 
+/** The days after the picked date and as many before it, by their dates. */
+export const splitSpanWords = ({ after, before }: NonNullable<InsightSignals['split']>, between: string) => `${spanWords(after.from, after.to)} ${between} ${spanWords(before.from, before.to)}`;
+
 export function signalsModel(read: InsightSignals): SignalsModel {
   const { signals, split, waiting } = read;
   const headline = headlineOf(read);
@@ -147,7 +150,7 @@ export function signalsModel(read: InsightSignals): SignalsModel {
     rows,
     waiting: { words: `${waiting === 0 ? 'Nothing waits' : `${plural(waiting, 'item')} ${waiting === 1 ? 'waits' : 'wait'}`} on you, as of now`, href: cardHref('waiting') },
     empty: false,
-    subtitle: split === null ? 'Your latest work against the work before it, whatever the period' : `${spanWords(split.after.from, split.after.to)} against ${spanWords(split.before.from, split.before.to)}`,
+    subtitle: split === null ? 'Your latest work against the work before it, whatever the period' : splitSpanWords(split, 'against'),
     label: headline.words,
     ...(signals.find(({ key }) => key === AMOUNT)?.latest.tally && { coverage: `Amounts: ${sourcedCoverage(signals.find(({ key }) => key === AMOUNT)!.latest.tally!)}` }),
     table: {
@@ -164,7 +167,7 @@ export function signalsModel(read: InsightSignals): SignalsModel {
 export const SIGNALS_HELP: readonly string[] = [
   'Each key figure sets your latest tasks or pull requests against the usual: the ones right before them. Better or worse means the 95% intervals of the two do not overlap, and did not at the last steps either.',
   "May be worse or better is likely, not proven: the intervals overlap, but each value lies outside the other's.",
-  'Steady means unchanged, not good. Too little data means too few items to tell.',
+  'Steady means unchanged, not good. Too little data means too few to compare.',
   'With a date picked under Period, the days after it stand against as many right before it, and nothing has to last.',
   'It says what changed and where to look, never why.',
 ];

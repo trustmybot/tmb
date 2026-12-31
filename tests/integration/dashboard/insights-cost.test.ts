@@ -123,17 +123,18 @@ function render(steps: RenderStep[]): RenderedStep[] {
 describe("the section", () => {
   const CARDS = "[data-insights-card]";
   const COVERAGE = "[data-amount-coverage]";
+  const MEASURE = '[data-setting="measure"]';
+  const RANKED = '[data-insights-card="expensive-tasks"] [data-item]';
   const GROUPING = '[aria-label="Group tasks by"] [aria-checked="true"]';
 
-  test("its five cards are the same in Tokens and in Amount, each amount saying how many runs it covers", () => {
-    const [tokens, amount] = render(["", "?measure=amount"].map((query) => ({ hash: `#/insights/cost${query}`, texts: ["Amount per task", "Most expensive tasks", "Tokens per week"], selectors: [CARDS, COVERAGE] })));
-    expect(tokens!.found[CARDS]).toHaveLength(5);
-    // The most expensive tasks alone follow the measure chosen, so in tokens that card covers no amount.
-    expect([tokens, amount].map((step) => step!.found[COVERAGE]!.length)).toEqual([4, 5]);
-    for (const words of amount!.found[COVERAGE]!) expect(words).toMatch(/\d+ of \d+ runs? priced/);
-    const [fixedInAmount, fixedInTokens] = [amount, tokens].map((step) => step!.found[CARDS]!.filter((words) => !words.startsWith("Most expensive tasks")));
-    expect(fixedInAmount).toHaveLength(4);
-    expect(fixedInAmount).toEqual(fixedInTokens);
+  test("its five cards take no measure from the address, each amount saying how many runs it covers, and the most expensive tasks rank by amount", () => {
+    const [plain, inTokens] = render(["", "?measure=tokens"].map((query) => ({ hash: `#/insights/cost${query}`, texts: ["Amount per task", "Most expensive tasks", "Tokens per week"], selectors: [CARDS, COVERAGE, MEASURE, RANKED] })));
+    expect(plain!.found[CARDS]).toHaveLength(5);
+    expect(plain!.found[COVERAGE]).toHaveLength(5);
+    expect(plain!.found[MEASURE]).toEqual([]);
+    expect(plain!.found[RANKED]).toEqual(["Reworked" + "USD 4.00200k output tokens", "Failed its review" + "USD 2.00200k output tokens; 1 of 2 runs priced"]);
+    for (const words of plain!.found[COVERAGE]!) expect(words).toMatch(/\d+ of \d+ runs? priced/);
+    expect(inTokens!.found[CARDS]).toEqual(plain!.found[CARDS]);
   });
 
   test("the grouping of the amount per task is a switch in its card, kept in the address", () => {

@@ -119,43 +119,45 @@ describe("the switch", () => {
   const TILE = '[data-setting="measure"] .tmb-settings-menu-sub-trigger';
   const CHOICES = '[data-setting="measure"] .tmb-settings-menu-item';
   const ICONS = `${CHOICES} svg`;
-  const COVERAGE = "[data-amount-coverage]";
   const card = (id: string) => `[data-insights-card="${id}"]`;
   const LINK = 'a[href*="insights/quality"]';
   const TASKS = card("expensive-tasks");
+  const COMPARISON = card("compare-periods");
 
-  test("it opens on Tokens, offers each measure as an icon and a word, and the choice is kept in the address and across sections", () => {
+  test("it stands on Summary while periods are compared, opens on Tokens, offers each measure as an icon and a word, and the choice is kept in the address and across sections", () => {
+    const COMPARED = `compare=1&from=${dayAgo(6)}&to=${dayAgo(0)}&p1_from=${dayAgo(13)}&p1_to=${dayAgo(7)}&model_id=opus`;
     const [tokens, chosen, moved] = render([
-      { hash: "#/insights/cost?model_id=opus", texts: ["Tokens per week"], selectors: [BUTTON, TASKS] },
-      { hash: "#/insights/cost?model_id=opus", texts: ["Amount per week"], press: [BUTTON, TILE, `${CHOICES}:nth-of-type(2)`], selectors: [BUTTON, CHOICES, ICONS, COVERAGE] },
-      { hash: "#/insights/cost?model_id=opus&measure=amount", texts: ["How work held up"], press: [LINK], selectors: [BUTTON] },
+      { hash: `#/insights/summary?${COMPARED}`, texts: ["Output tokens, "], selectors: [BUTTON] },
+      { hash: `#/insights/summary?${COMPARED}`, texts: ["Amount, "], press: [BUTTON, TILE, `${CHOICES}:nth-of-type(2)`], selectors: [BUTTON, CHOICES, ICONS, COMPARISON] },
+      { hash: `#/insights/summary?${COMPARED}&measure=amount`, texts: ["How work held up"], press: [LINK], selectors: [BUTTON] },
     ]);
     expect(tokens!.found[BUTTON]).toEqual(["Measure: Tokens"]);
-    expect(tokens!.found[TASKS]![0]).toContain("Task on opus500");
-    expect(chosen!.hash).toBe("#/insights/cost?model_id=opus&measure=amount");
+    expect(chosen!.hash).toContain("measure=amount");
     expect(chosen!.found[BUTTON]).toEqual(["Measure: Amount"]);
     expect(chosen!.found[CHOICES]).toEqual(["Tokens", "Amount"]);
     // One of each choice, and the mark of the chosen one.
     expect(chosen!.found[ICONS]).toHaveLength(3);
-    expect(chosen!.found[COVERAGE]![0]).toMatch(/^2 of 3 runs priced, some of their tokens with no price(, too few to compare)?\. An estimate: 2 of 2 priced runs are estimates/);
+    expect(chosen!.found[COMPARISON]![0]).toContain("USD 2.50 est.2 of 3 runs priced");
     expect(moved!.hash).toContain("#/insights/quality");
     expect(moved!.hash).toContain("measure=amount");
     // No card of Quality draws a measure, so it shows no switch for one.
     expect(moved!.found[BUTTON]).toEqual([expect.stringMatching(/^Period: /)]);
   });
 
-  test("a card with nothing priced, or in two currencies, says so and draws no chart; a table shows both measures", () => {
+  test("the most expensive tasks rank by tokens and say so with nothing priced, draw no chart in two currencies, and their table shows both measures", () => {
     const CHART = `${TASKS} [data-item]`;
     const TABLE = `${TASKS} table`;
     const TOGGLE = `${TASKS} [data-action="toggle-view"]`;
-    const [none, several, inTokens] = render([
-      { hash: "#/insights/cost?model_id=gpt-6&measure=amount", texts: ["Most expensive tasks", "No amount to show"], selectors: [TASKS, CHART] },
-      { hash: "#/insights/cost?measure=amount", texts: ["never added together"], selectors: [TASKS] },
-      { hash: "#/insights/cost?model_id=opus", texts: ["Most expensive tasks"], press: [TOGGLE], selectors: [TABLE] },
+    const [none, several, priced] = render([
+      { hash: "#/insights/cost?model_id=gpt-6", texts: ["No task has a price"], selectors: [TASKS, CHART] },
+      { hash: "#/insights/cost", texts: ["never added together"], selectors: [TASKS, CHART] },
+      { hash: "#/insights/cost?model_id=opus", texts: ["Most expensive tasks"], press: [TOGGLE], selectors: [TABLE, TASKS] },
     ]);
-    expect(none!.found[TASKS]![0]).toContain("0 of 1 run priced");
-    expect(none!.found[CHART]).toEqual([]);
+    expect(none!.found[TASKS]![0]).toContain("No task has a price, so the tasks rank by output tokens.");
+    expect(none!.found[CHART]).toEqual(["Task on gpt-6501 run"]);
     expect(several!.found[TASKS]![0]).toContain("3 of 5 runs priced");
-    for (const words of ["Output tokens", "Amount", "0 of 1 run priced", "USD 2.00"]) expect(inTokens!.found[TABLE]![0]).toContain(words);
+    expect(several!.found[CHART]).toEqual([]);
+    for (const words of ["Output tokens", "Amount", "1 of 1 run priced", "USD 2.00"]) expect(priced!.found[TABLE]![0]).toContain(words);
+    expect(priced!.found[TASKS]![0]).toContain("1 task with no price is not ranked.");
   });
 });

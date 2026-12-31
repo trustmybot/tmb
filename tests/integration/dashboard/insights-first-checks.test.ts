@@ -98,18 +98,17 @@ async function read<T>(route: string): Promise<T> {
 describe("the rework of the quality read", () => {
   test("tasks and pull requests apart, and no failed remote check inferred from a pull request's result or a fix of it", async () => {
     const { rework, remoteFailures, firstChecks } = await read<InsightQuality>("quality");
-    expect(rework.tasks).toMatchObject({ passedFirst: { count: 13, total: 25 }, reopened: { count: 2, total: 25 } });
+    expect(firstChecks).toMatchObject({ passed: 13, tasks: 25 });
+    expect(rework.tasks).toMatchObject({ reopened: { count: 2, total: 25 } });
     expect(remoteFailures).toMatchObject({ passedReview: { count: 0, total: 0, interval: null }, endings: [], tasks: { failedAfter: { count: 0 } } });
     expect(rework.pullRequests).toMatchObject({ passedFirst: { count: 1, total: 2 }, reopened: { count: 0, total: 2 } });
-    expect(rework.tasks.passedFirst.interval).toEqual(firstChecks.interval);
-    expect(rework.tasks.passedFirst.count).toBe(firstChecks.passed);
     expect(rework).toMatchObject({ causes: [{ cause: "pull_request_fix", count: 1 }, { cause: "reopened", count: 1 }], tasksReopened: 2 });
   });
 
   test("the period places a task by its first check run; the rework ignores the filters", async () => {
-    expect((await read<InsightQuality>("quality?days=7")).rework.tasks.passedFirst).toMatchObject({ count: 13, total: 13 });
+    expect((await read<InsightQuality>("quality?days=7")).rework.tasks.reopened.total).toBe(13);
     const high = await read<InsightQuality>("quality?effort=high");
-    expect(high.rework.tasks.passedFirst.total).toBe(25);
+    expect(high.rework.tasks.reopened.total).toBe(25);
   });
 });
 
@@ -123,6 +122,7 @@ test("the tab draws them: the rate strips and the causes", () => {
     { hash: "#/insights/quality?role=worker", texts: ["fix for its open pull request"], selectors: [STRIPS] },
   ]);
   expect(quality!.found[STRIPS]).toEqual(["Tasks", "Pull requests"]);
-  expect(quality!.text).toContain("13 of 25 tasks · 95% interval 33% to 70%");
+  expect(quality!.text).toContain("2 of 25 tasks · 95% interval 2% to 25%");
+  expect(quality!.text.match(/13 of 25 tasks/g)).toHaveLength(1);
   expect(quality!.text).toContain("a task or a pull request has no one role, model, effort or billing");
 });

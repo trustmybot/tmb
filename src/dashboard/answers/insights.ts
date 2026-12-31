@@ -41,8 +41,8 @@ export type FailingChecks = { commands: Listed<{ command: string; runs: number; 
 
 export type ExpensiveTask = { id: string; title: string; outputTokens: number; runs: number; notMeasured: number; amount: UsageAmount };
 
-/** The tasks whose measured runs wrote the most output tokens, and those whose priced runs cost the most; a task with no measured run is in none, and its runs are among `notMeasured`. */
-export type ExpensiveTasks = { amount: UsageAmount; tasks: Listed<ExpensiveTask>; byAmount: Listed<ExpensiveTask>; measuredTasks: number; notMeasured: number; withoutTask: number };
+/** The tasks whose measured runs wrote the most output tokens, and those whose priced runs cost the most, beside how many tasks have none priced; a task with no measured run is in none, and its runs are among `notMeasured`. */
+export type ExpensiveTasks = { amount: UsageAmount; tasks: Listed<ExpensiveTask>; byAmount: Listed<ExpensiveTask>; measuredTasks: number; notPriced: number; notMeasured: number; withoutTask: number };
 
 /** One stopped run; its duration is null when it has no end, its cause when none was recorded. */
 export type StoppedRun = { runId: string; taskId: string | null; taskTitle: string | null; role: string; model: string | null; requestedModel: string | null; ranAnotherModel: boolean; startedAt: string; durationMs: number | null; stopCause: string | null };
@@ -56,8 +56,6 @@ export type ReworkRate = { count: number; total: number; interval: Interval | nu
 /** `count` is null when the record holds nothing of the kind it counts, so none was measured. */
 export type RecordedRate = Omit<ReworkRate, "count"> & { count: number | null };
 
-export type ReworkRates = { passedFirst: ReworkRate; reopened: RecordedRate };
-
 /** Why a task that had ended, or was in review, went back to work. */
 export type ReworkCause = "reopened" | "failed_check" | "review_comment" | "human_feedback" | "pull_request_fix" | "review_failed" | "rebase_conflict" | "rebase_checks_failed";
 
@@ -67,7 +65,7 @@ export type ReworkCause = "reopened" | "failed_check" | "review_comment" | "huma
  * went back to work. `notInPullRequest` reviews of the period judged work in no pull request yet.
  * `causes` are why tasks went back to work in the period, most first, in `tasksReopened` tasks.
  */
-export type Rework = { tasks: ReworkRates; pullRequests: ReworkRates; notInPullRequest: number; causes: Array<{ cause: ReworkCause; count: number }>; tasksReopened: number };
+export type Rework = { tasks: { reopened: RecordedRate }; pullRequests: { passedFirst: ReworkRate; reopened: RecordedRate }; notInPullRequest: number; causes: Array<{ cause: ReworkCause; count: number }>; tasksReopened: number };
 
 /**
  * `failed` are, of the reviews of a pull request that passed in the period, those with a failed remote check, at any time,

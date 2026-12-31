@@ -29,9 +29,9 @@ describe("a card's side", () => {
     expect(cardSides([undefined, "left", undefined, "right", undefined])).toEqual(["left", "left", "right", "right", "left"]);
   });
 
-  test("puts Quality and Flow in two columns in turn, Cost with the amount per task under that per pull request, and Explore over both", () => {
+  test("puts Quality and Flow in two columns in turn but for their last card on the right, Cost with the amount per task under that per pull request, and Explore over both", () => {
     const sidesOf = (key: string): Side[] => cardSides(INSIGHT_SECTIONS.find((s: { key: string }) => s.key === key).cards.map((c: string) => CARD_SIDES[c]));
-    for (const key of ["quality", "flow"]) expect(sidesOf(key)).toEqual(sidesOf(key).map((_, i) => (i % 2 === 0 ? "left" : "right")));
+    for (const key of ["quality", "flow"]) expect(sidesOf(key)).toEqual(sidesOf(key).map((_, i, all) => (i % 2 === 0 && i < all.length - 1 ? "left" : "right")));
     expect(sidesOf("cost")).toEqual(["left", "right", "right", "left", "right"]);
     expect(sidesOf("explore")).toEqual(["both"]);
   });
