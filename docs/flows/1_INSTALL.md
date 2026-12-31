@@ -202,11 +202,22 @@ flowchart TD
 
 **In a project with [BoToB enabled](../architecture/CONFIG.md#botob-1), as it is by default, tmb makes the selected build the active one for the BoToB data home by itself.** No terminal, restart, second command or agent action is needed. The active record applies to that data home across projects.
 
-- **When.** After every managed update that runs in the project: `tmb-dev update`, `tmb-dev botob install`, an `auto` look and the step after tmb updates itself. An eligible Codex main planner also tries at its session start and at each prompt, before it uses BoToB. This covers a project enabled after the build was selected. When the active build is already the selected one, tmb compares two small records and runs no client for it.
+- **When.** After every managed update that runs in the project: `tmb-dev update`, `tmb-dev botob install`, an `auto` look and the step after tmb updates itself. An eligible Codex main planner also tries at its session start and at each prompt, before it uses BoToB. This covers a project enabled after the build was selected. When the active build is already the selected one, tmb compares a few small records and runs no client for it.
 - **Checks.** The executable must match its verified release, support `integration_no_migrate_v1`, and find an empty home or a store of its own schema. No BoToB server may be running. tmb holds the selection lock and the shared-home writer lock, checks all of this again, and only then replaces the active record.
 - **When a check fails.** The earlier build stays active, and tmb tries again at the next of these moments. `tmb-dev update` says why, and `tmb-dev doctor` shows the last result. When the last result is a wait but the active record of the current BoToB data home already names the selected build, doctor reports that build as active. Doctor runs no client and changes no lock. If a writer lock remains after an interruption, see [Writer lock after an interruption](#authorize-botob-for-a-project). tmb never stops a server, migrates a store or replaces a standalone client. If the schema is older, use BoToB's supported upgrade procedure.
 - **Never.** A disabled project, `--check`, a session tmb started for a role, `TMB_NO_BOTOB_INSTALL=1` and `TMB_NO_UPDATE=1` leave the active build alone. Activation grants no permission.
 - **Example.** A newer build is staged while a BoToB server runs. The earlier build stays active. Once the server has stopped, the next eligible Codex prompt activates the newer one.
+
+### One BoToB folder for each state folder
+
+**tmb's state folder remembers the BoToB data folder it was set up with, and tmb uses no other.** `BTB_HOME` names that folder, and without it tmb takes `~/.btb`. A process that lost the variable is refused, not sent to `~/.btb`: it makes no BoToB call, and messages use the ordinary wake.
+
+- **When it is remembered.** At the first activation, or when the build is found active already. A setup from an earlier build goes by its last successful activation until then. If you used its state folder with one BoToB folder, there is nothing to do. If you used it with two, tmb may refuse the one you use every day, as it cannot tell which you meant. The message then says how to keep one or move to the other.
+- **What is compared.** Real paths, so a link or a trailing slash makes no difference. An empty or relative `BTB_HOME` is refused. So is a record that cannot be read, or a folder that tmb cannot examine. The message names it and what to do. For example, when tmb cannot enter `botob-releases`, repair its owner or mode.
+- **Who tells.** `tmb-dev update` and `tmb-dev doctor` name both folders and the likely cause. Hooks, the tool server, the listener and the dashboard stay silent.
+- **To move on purpose.** Remove the files that the message names. Then run `tmb-dev update` in the project, with `BTB_HOME` set to the new folder.
+- **Limit.** A process that lost both `BTB_HOME` and `TMB_STATE_DIR` looks like the user's own, so tmb cannot notice it.
+- **Example.** A test setup uses its own `BTB_HOME` and `TMB_STATE_DIR`. A hook starts without `BTB_HOME`. It leaves `~/.btb` and its active build alone.
 
 ### Authorize BoToB for a project
 

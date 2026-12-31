@@ -343,7 +343,7 @@ Workers, reviewers, subagents, automated launches and unknown roles cannot quali
 
 With both [project switches](CONFIG.md#botob-1) on and setup complete, a verified main planner’s directed request or a human Dashboard Broadcast can use BoToB for a Normal wake. A passive planner notice stays passive. A request without a named recipient retains TMB's existing wake policy. Handovers remain separate actions.
 
-TMB reserves the writer before committing any BoToB route and holds the lock through submission. If another writer holds the lock, the message takes the ordinary TMB wake path. TMB rechecks the qualified build before submission. If that build changed, the affected recipients get `not_sent`. A previously recorded route can still use the read-only receipt lookup, which needs no migration flag.
+TMB reserves the writer before committing any BoToB route and holds the lock through submission. It takes this lock for a message only when the project's private credential is there. If another writer holds the lock, the message takes the ordinary TMB wake path. TMB rechecks the qualified build before submission. If that build changed, the affected recipients get `not_sent`. A previously recorded route can still use the read-only receipt lookup, which needs no migration flag.
 
 1. Before committing a route, TMB checks project scope, open sessions, bindings and service availability. Recipients without a service route retain their ordinary TMB wake behavior.
 2. TMB records each selected recipient and expected binding with the message. It claims each dispatch once and sends an opaque event key and conditional targets. Request text and instructions stay in TMB.

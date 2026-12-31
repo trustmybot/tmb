@@ -823,6 +823,7 @@ An old `branching_strategy` line is ignored; a write keeps a string value and th
 | `DO_NOT_TRACK=1` | The same as `TMB_NO_FEEDBACK=1`. |
 | `TMB_FEEDBACK_REPO=owner/name` | Sends reports to another repo. |
 | `TMB_STATE_DIR` | Names the program's machine-wide state folder. |
+| `BTB_HOME` | Names the BoToB data folder, as an absolute path. tmb keeps to [one folder for each state folder](../flows/1_INSTALL.md#one-botob-folder-for-each-state-folder). |
 | `TMB_TEST=1` | Marks a test run: the record is looked for only in the folder given, never in its parents. Only `1` counts. Set by the test preload. |
 | `TMB_RELEASES_URL`, `TMB_RELEASES_API` | Name another release repo for the installer and the updater. |
 | `TMB_CODE_GRAPH_RELEASES_URL` | Names another code-graph release repo to download code-graph from. |
