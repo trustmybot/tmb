@@ -2,8 +2,9 @@
 // clear each start another. The format is the app's own and may change, so every field is checked, and a surprise means no answer.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { type HostConversation, type HostConversations, isTestRun } from "../../engine/index.ts";
+import { type HostConversation, isTestRun, registerHostConversations } from "../../engine/index.ts";
 import { entriesIn, homeFolder, type HostEnv, isFileNameId, isObject } from "../common/index.ts";
+import { HOST_ID } from "./host.ts";
 
 /** The variable the app names its chat in. Every command started from inside the chat inherits it, another `claude` too, so it alone proves nothing. */
 export const HOST_CONVERSATION_VARIABLE = "CLAUDE_CODE_HOST_SESSION_ID";
@@ -68,8 +69,10 @@ export function chatsHolding(hostSessionIds: readonly string[], folder: string |
   });
 }
 
-/** The app's chats, as the environment of this process names them. */
-export const APP_CHATS: HostConversations = {
-  ofSession: (hostSessionId) => chatOfSession(hostSessionId, process.env),
-  holding: (hostSessionIds) => chatsHolding(hostSessionIds, appChatsFolder(process.env)),
-};
+/** Gives the engine the app's chats, as the environment of the asking process names them. */
+export function registerAppChats(env: HostEnv = process.env, folder: () => string | null = () => appChatsFolder(env)): void {
+  registerHostConversations(HOST_ID, {
+    ofSession: (hostSessionId) => chatOfSession(hostSessionId, env, folder()),
+    holding: (hostSessionIds) => chatsHolding(hostSessionIds, folder()),
+  });
+}

@@ -2098,15 +2098,15 @@ One row per check that passed on a pull request linked to local work (trustmybot
 
 #### `conversations`
 
-One row per conversation the user has with a planner, above the [sessions](#sessions) its host keeps of it: a clear gives a conversation another session. Record kind `conversation`. Its rules are in [COMMUNICATION.md](COMMUNICATION.md#3-every-session-has-a-name). It has no column for its sessions or for being open: `sessions.conversation_id` says the first, and a session of it with no `ended_at` the second.
+One row per conversation the user has with a planner, above the [sessions](#sessions) its host keeps of it: an edit and a clear each give a conversation another session. Record kind `conversation`. Its rules are in [COMMUNICATION.md](COMMUNICATION.md#3-every-session-has-a-name). It has no column for its sessions or for being open: `sessions.conversation_id` says the first, and a session of it with no `ended_at` the second.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
 | `id` | TEXT | PK | A ULID, the same through every clear |
 | `host` | TEXT | NOT NULL | The host's id. A session joins only a conversation of its own host |
-| `host_conversation_id` | TEXT | nullable | The host's own permanent id for the conversation, an opaque text. UNIQUE with `host` where it is set. NULL when the host gives none; nothing sets it yet |
+| `host_conversation_id` | TEXT | nullable | The host's own permanent id for the conversation, an opaque text. UNIQUE with `host` where it is set. Set once [the host lists one of its sessions](COMMUNICATION.md#3-every-session-has-a-name). NULL when the host gives none |
 | `name` | TEXT | nullable | tmb's own address for the conversation, which it shows and routes by. UNIQUE where it is set, among open and closed ones, ignoring the case of ASCII letters. Made once, when one of its sessions is first listed, named or sends a message, from the host's name or its id, and changed by the user alone. NULL until then |
-| `name_source` | TEXT | nullable | Where the `name` came from: [ENUMS.md](../contributing/ENUMS.md#sessionsname_source--where-a-sessions-name-came-from). NULL when `name` is |
+| `name_source` | TEXT | nullable | Where the `name` came from: [ENUMS.md](../contributing/ENUMS.md#conversationsname_source--where-a-conversations-name-came-from). NULL when `name` is |
 | `host_name` | TEXT | nullable | The name as the host last gave it. A rename on the host changes this column and never `name`. Several conversations may have the same one |
 | `areas` | TEXT | nullable | A JSON list of the labels of the areas the conversation owns, replaced by `settings_set`'s `session_areas` on the user's word, as an updated event. NULL or empty when it owns none. CHECK `areas IS NULL OR json_valid(areas)`. The session start of a session whose conversation owns some lists their open issues first |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
@@ -2114,6 +2114,7 @@ One row per conversation the user has with a planner, above the [sessions](#sess
 - **Example.** The user clears a Claude Code conversation twice. It has three rows in `sessions` and one here, whose `name` and `areas` never changed.
 - **Edge case.** A conversation has the `name` `billing`, and its host then calls it "Session 4". `name` stays `billing`, and `host_name` is "Session 4". No other conversation can take the name `Billing`, also once this one is closed.
 - **Edge case.** A session joins another conversation and leaves its own with none. That one's row stays, with `name` NULL, and no read gives it. A row whose only session claimed a run keeps its `name`.
+- **Past sessions.** The first planner session start after the upgrade groups the sessions recorded before into the conversations their hosts know of. `meta` keeps under `conversations_grouped` that it is done, written with the joins or not at all.
 - **Edge case.** The upgrade to version 78 made one row for each chain of planner sessions that a clear had linked, with what the newest one held, and one for each other planner session. Its events are made by tmb, so `created_at` is the upgrade's time.
 
 #### `sessions`

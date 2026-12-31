@@ -55,6 +55,7 @@ The words host, engine, host adapter and gate are in [the glossary](README.md#gl
 | Restart the host | Says how the user restarts the host, for a session whose tool server cannot move to a new build by itself. |
 | Reload tool definitions | Says what loads a tool's full new definition in a running session, for the line of a session's move ([Hot update](../flows/1_INSTALL.md#hot-update)); a host with no such way names a new session. |
 | Name the session | Says where the tool server finds the host's own id for the session that calls it ([The tool server learns its session the host's way](#the-tool-server-learns-its-session-the-hosts-way)). |
+| Name the conversation | Says which conversation of the host a session belongs to, and which sessions that one has ([The conversation a session belongs to](#the-conversation-a-session-belongs-to)). |
 | Judge the surface for a name in BoToB | Names the variables that tell the session and its surface, and says whether a session is a chat of the user's on a supported surface; Claude Code and Codex for now ([An optional name in BoToB](#an-optional-name-in-botob)). |
 | Name its subscription's vendor | Says whose subscription the host signs in with. The dashboard takes that vendor as who served a subscription run that names no provider. |
 | Continue a role | Says how the host goes on with a session that ended to wait for an answer; Claude Code and Codex for now ([A role that asks a question](#a-role-that-asks-a-question)). |
@@ -159,6 +160,22 @@ The tool server's front also writes the session into its own lease: at its start
 - **Example 4.** The user clears a Claude Code conversation. The tool server runs on with the id of its start, which now stands for [the session that carries that one on](COMMUNICATION.md#3-every-session-has-a-name). The adapter tells the engine that the one session ended, and the other started, by a clear.
 - **Edge case 1.** A host gives the id in neither place. The adapter names no source, and tmb cannot tie a call to a session of the host.
 - **Edge case 2.** A call's metadata names another session than the one before it, on the same server. The server records each call under the id that call carries, and the front adds each session to the server's lease and keeps every one until the server ends; a closed conversation on a server still running therefore reads as live.
+
+## The conversation a session belongs to
+
+**An adapter says, for a main session's own id, the host's permanent id of its conversation, the ids of all its sessions and the current one, or nothing.** It registers this with the engine, which [joins the sessions](COMMUNICATION.md#3-every-session-has-a-name). It also gives all the conversations the host still knows of that hold a recorded session, for grouping the past ones once.
+
+| Host | The conversation's id | Its sessions |
+|---|---|---|
+| Claude Code, desktop app | `sessionId` in the app's own file for the chat, `claude-code-sessions/<folder>/<folder>/<chat>.json` in its data folder: `~/Library/Application Support/Claude` on macOS, `%APPDATA%\Claude` on Windows. `CLAUDE_CODE_HOST_SESSION_ID` names the chat | `priorCliSessionIds`, then `cliSessionId`, the current one |
+| Claude Code in a terminal | None | None |
+| Codex | The thread's id, which is a chat's session id | That one |
+| Antigravity | The main conversation's id, which is its session id | That one |
+
+- **The variable alone proves nothing.** A `claude` started from inside a chat inherits it, so the adapter answers only when the chat's file lists the asking session. A role tmb starts is not given it.
+- **Several copies.** A chat can have a copy of its file in several folders, and they can differ. The sessions of all copies count, and the copy written last names the current one.
+- **The format is the app's own and may change.** Every field is checked. No file, no variable, a file tmb cannot read or a field of another shape means no answer, never an error.
+- **In a test run** (`TMB_TEST=1`) the app's folder is not read, so no test reaches the developer's own chats.
 
 ## What a host needs before its first session
 

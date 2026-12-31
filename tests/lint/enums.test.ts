@@ -132,7 +132,7 @@ const SOURCES: ReadonlyArray<{ section: string; column?: string; source: Source 
   { section: "`questions.answered_by` — who gave an answer", source: ANSWERED_BY },
   { section: "`runs.usage_source` — where a run's tokens came from", source: USAGE_SOURCES },
   { section: "`runs.billing` and `sessions.billing` — how the host was billed", source: BILLINGS },
-  { section: "`sessions.name_source` — where a session's name came from", source: SESSION_NAME_SOURCES },
+  { section: "`conversations.name_source` — where a conversation's name came from", source: SESSION_NAME_SOURCES },
   { section: "`messages.kind` — what a message between sessions is", source: MESSAGE_KINDS },
   { section: "`messages.state` — how a notice or a request stands", source: MESSAGE_STATES },
   { section: "`deliveries.rule` — why news was delivered to a session", source: DELIVERY_RULES },

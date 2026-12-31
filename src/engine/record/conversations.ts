@@ -208,7 +208,7 @@ export class ConversationRepository {
     this.log.transaction(() => {
       if (this.arePastGrouped()) return;
       group();
-      this.log.write(() => this.log.db.query("INSERT INTO meta (key, value) VALUES (?, ?)").run(GROUPED_KEY, this.log.now()));
+      this.log.write(() => this.log.db.query("INSERT INTO meta (key, value) VALUES (?, ?)").run(GROUPED_KEY, JSON.stringify({ at: this.log.now() })));
     });
   }
 

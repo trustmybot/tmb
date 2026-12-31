@@ -1,0 +1,109 @@
+// The desktop app's chat files, read from folders each test makes: never the developer's own.
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { appChatsFolder, chatOfSession, chatsHolding, HOST_CONVERSATION_VARIABLE, registerAppChats } from "../../../../src/adapters/claude-code/app-chats.ts";
+import { adapter } from "../../../../src/adapters/claude-code/index.ts";
+import { openRecord } from "../../../lib/record.ts";
+import { ATTENDED, createRecord, project, useTempProject } from "./hook-fixture.ts";
+
+setDefaultTimeout(30_000);
+useTempProject();
+
+const CHAT = "local_1";
+let folder: string;
+
+beforeEach(() => void (folder = mkdtempSync(path.join(tmpdir(), "tmb-app-chats-"))));
+afterEach(() => rmSync(folder, { recursive: true, force: true }));
+
+/** Writes a copy of a chat's file, last written at `minute`. */
+function write(held: unknown, { chat = CHAT, account = "account", minute = 0 }: { chat?: string; account?: string; minute?: number } = {}): void {
+  const dir = path.join(folder, account, "workspace");
+  mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${chat}.json`);
+  writeFileSync(file, typeof held === "string" ? held : JSON.stringify(held));
+  utimesSync(file, minute * 60, minute * 60);
+}
+const inChat = (chat = CHAT) => ({ [HOST_CONVERSATION_VARIABLE]: chat });
+const read = (session: string, env: Record<string, string> = inChat()) => chatOfSession(session, env, folder);
+
+describe("the chat of a session", () => {
+  test("is the one the variable names, for its current session and for an earlier one", () => {
+    write({ sessionId: CHAT, cliSessionId: "b", priorCliSessionIds: ["a"], title: "Billing" });
+    const chat = { id: CHAT, hostSessionIds: ["a", "b"], currentHostSessionId: "b" };
+    expect(read("b")).toEqual(chat);
+    expect(read("a")).toEqual(chat);
+    write({ sessionId: CHAT, cliSessionId: "a" });
+    expect(read("a")).toEqual({ id: CHAT, hostSessionIds: ["a"], currentHostSessionId: "a" });
+  });
+
+  test("is none for a session that only inherits the variable, with no variable, one that names no file, or no app folder", () => {
+    write({ sessionId: CHAT, cliSessionId: "a" });
+    expect(read("inside")).toBeNull();
+    expect(read("a", {})).toBeNull();
+    expect(read("a", inChat("local_2"))).toBeNull();
+    expect(read("a", inChat("../workspace/local_1"))).toBeNull();
+    expect(chatOfSession("a", inChat(), path.join(folder, "none"))).toBeNull();
+    expect(chatOfSession("a", inChat(), null)).toBeNull();
+  });
+
+  test.each([
+    ["broken JSON", '{"sessionId":"local_1","cliSessionId":"a"'],
+    ["no object", ["a"]],
+    ["another chat's id", { sessionId: "local_2", cliSessionId: "a" }],
+    ["no current session", { sessionId: CHAT, priorCliSessionIds: ["a"] }],
+    ["earlier sessions of another shape", { sessionId: CHAT, cliSessionId: "a", priorCliSessionIds: "a" }],
+    ["an earlier session that is no text", { sessionId: CHAT, cliSessionId: "a", priorCliSessionIds: [1] }],
+  ])("is none when a copy of its file holds %s", (_, held) => {
+    write(held);
+    expect(read("a")).toBeNull();
+    write({ sessionId: CHAT, cliSessionId: "a" }, { account: "second", minute: 5 });
+    expect(read("a")).toBeNull();
+  });
+
+  test("takes the sessions of all copies that differ, and the current one from the copy written last", () => {
+    write({ sessionId: CHAT, cliSessionId: "c", priorCliSessionIds: ["a"] }, { account: "a-newer", minute: 9 });
+    write({ sessionId: CHAT, cliSessionId: "b", priorCliSessionIds: ["a"] }, { account: "b-older", minute: 1 });
+    expect(read("b")).toEqual({ id: CHAT, hostSessionIds: ["a", "b", "c"], currentHostSessionId: "c" });
+  });
+});
+
+test("the chats that hold a recorded session are found with no variable, without the broken ones, and none in a folder that is not there", () => {
+  write({ sessionId: CHAT, cliSessionId: "b", priorCliSessionIds: ["a"] });
+  write({ sessionId: "local_2", cliSessionId: "x" }, { chat: "local_2" });
+  write("{", { chat: "local_3" });
+  write(["a"], { chat: "plugins" });
+  expect(chatsHolding(["a", "unknown"], folder)).toEqual([{ id: CHAT, hostSessionIds: ["a", "b"], currentHostSessionId: "b" }]);
+  expect(chatsHolding(["a"], path.join(folder, "none"))).toEqual([]);
+  expect(chatsHolding(["a"], null)).toEqual([]);
+});
+
+test("the app's folder is its data folder on macOS and Windows, none elsewhere, and none in a test run", () => {
+  const env = { HOME: path.join("/", "home"), APPDATA: path.join("/", "roaming") };
+  expect(appChatsFolder(env, "darwin")).toBe(path.join("/", "home", "Library", "Application Support", "Claude", "claude-code-sessions"));
+  expect(appChatsFolder(env, "win32")).toBe(path.join("/", "roaming", "Claude", "claude-code-sessions"));
+  expect(appChatsFolder({ HOME: env.HOME }, "win32")).toBeNull();
+  expect(appChatsFolder(env, "linux")).toBeNull();
+  expect(appChatsFolder({ ...env, TMB_TEST: "1" }, "darwin")).toBeNull();
+});
+
+test("an edited chat goes on in its conversation, and a session started from inside it has one of its own", () => {
+  createRecord();
+  registerAppChats(inChat(), () => folder);
+  const { store } = openRecord({}, project);
+  try {
+    const start = (session: string) => adapter.answerHook("session-start", JSON.stringify({ cwd: project, session_id: session, source: "startup" }), ATTENDED);
+    write({ sessionId: CHAT, cliSessionId: "a" });
+    start("a");
+    start("inside");
+    write({ sessionId: CHAT, cliSessionId: "b", priorCliSessionIds: ["a"] });
+    start("b");
+    const conversation = (session: string) => store.conversations.ofSession(store.sessionOf("claude-code", session)!.id)!;
+    expect(conversation("a")).toMatchObject({ hostConversationId: CHAT, sessionIds: ["a", "b"].map((id) => store.sessionOf("claude-code", id)!.id) });
+    expect(conversation("inside")).toMatchObject({ hostConversationId: null, sessionIds: [store.sessionOf("claude-code", "inside")!.id] });
+  } finally {
+    store.close();
+    registerAppChats();
+  }
+});

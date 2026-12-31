@@ -558,3 +558,11 @@ describe("before a model call", () => {
     expect(answer()).toContain("Look at this");
   });
 });
+
+test("a planner's conversation holds the main conversation's id", () => {
+  adapter.answerHook("session-start", payload("sessionStartMain"), RUN);
+  withStore((store) => {
+    const { id } = store.sessionOf("antigravity", ROOT)!;
+    expect(store.conversations.ofSession(id)).toMatchObject({ hostConversationId: ROOT, sessionIds: [id], isOpen: true });
+  });
+});

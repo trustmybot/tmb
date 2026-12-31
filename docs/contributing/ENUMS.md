@@ -512,7 +512,7 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL on
 
 Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL is unknown: [the host's own session file did not say](../architecture/ADAPTERS.md#how-a-run-was-billed), and the user gave no answer, or answered `unknown`, in the setting [`host_billing`](../architecture/CONFIG.md#host_billing). So is a row from before version 65 whose host said nothing since (trustmybot/tmb#838).
 
-### `sessions.name_source` — where a session's name came from
+### `conversations.name_source` — where a conversation's name came from
 
 | Value | Meaning |
 |---|---|
@@ -520,7 +520,7 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL is
 | `tmb` | A name tmb gave, as the host gave none |
 | `user` | The user gave it |
 
-Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL on a conversation with no name. It is held in `conversations.name_source`; until version 78 it was a column of `sessions`.
+Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL on a conversation with no name. Until version 78 it was a column of `sessions`.
 
 ### `messages.kind` — what a message between sessions is
 
