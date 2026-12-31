@@ -358,11 +358,12 @@ export function closeResult(
 
 export function specWithCloseWarnings(task: Task, spec: string | undefined, warnings: readonly string[]): string | undefined {
   if (warnings.length === 0) return spec;
+  const fields = storedSpec({ spec: spec ?? task.spec });
+  if (typeof fields.intent !== "string") return spec;
   const maxWarnings = 10;
   const closeWarnings = warnings.slice(0, maxWarnings).map(taskStatusLine);
   if (warnings.length > maxWarnings) closeWarnings.push(`${warnings.length - maxWarnings} more warnings in the close receipt.`);
-  const fields = storedSpec({ spec: spec ?? task.spec });
-  return JSON.stringify({ ...fields, intent: typeof fields.intent === "string" ? fields.intent : specOf(task).intent, closeWarnings });
+  return JSON.stringify({ ...fields, closeWarnings });
 }
 
 export function compactTaskClose(result: TaskCloseResult) {
