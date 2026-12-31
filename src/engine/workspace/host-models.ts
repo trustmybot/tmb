@@ -1,4 +1,7 @@
-export type CatalogModel = { id: string; efforts?: readonly string[]; effort?: string; releasedAt?: number };
+export type CatalogModel = { id: string; efforts?: readonly string[]; effort?: string; releasedAt?: number;
+  /** The provider hides the model or does not serve it as this start pays, so a family never picks it. */
+  notOffered?: true;
+};
 export type ModelSource = {
   projectDir: string;
   /** Current working directory for a native start, or launch directory for a generated command. */
@@ -9,7 +12,12 @@ export type ModelSource = {
   sessionModel?: string;
   billing?: "api";
 };
-export type ModelCatalog = { provider: string; models: readonly CatalogModel[] };
+/**
+ * The models a host can run, as far as tmb can read. `configured`: the user named this catalog, so a model it leaves out does
+ * not run. `shipped`: the host's own list could not be read and these are tmb's recommendations. With neither, it is the
+ * host's own list, which can be out of date: it resolves a family, and the host answers for an ID it leaves out.
+ */
+export type ModelCatalog = { provider: string; models: readonly CatalogModel[]; origin?: "configured" | "shipped" };
 
 // What the engine is told about each host and its models, by the host's adapter when it loads: the host's name, the models
 // a host knows, whether its agent files take an effort, and whether it is the host an old `role_models` of roles straight to pairs belonged
@@ -19,8 +27,10 @@ export type HostModelRules = {
   /** Model IDs or aliases known by the adapter. Dynamic catalogs may include further IDs. */
   knownModels?: readonly string[];
   modelCatalog?: (source: ModelSource) => ModelCatalog | undefined;
-  modelAlias?: (family: string, source: ModelSource, effort?: string) => string | { error: string } | undefined;
-  modelFallback?: (family: string, source: ModelSource, effort?: string) => string | undefined;
+  /** The model a word of the host's own stands for; `unverified` when only the host can tell which model that is. */
+  modelAlias?: (family: string, source: ModelSource, effort?: string) => { model: string; unverified?: true } | undefined;
+  /** Whether a word of the host's own settings chooses models for a session and is no model a role can run on. */
+  isSettingWord?: (model: string) => boolean;
   modelVariantEffort?: (model: string) => string | undefined;
   needsCommandForModel?: (pair: { model: string; effort?: string }) => boolean;
   nativeModelPair?: (source: ModelSource, role: string) => { model?: string; effort?: string } | undefined;
@@ -102,7 +112,7 @@ export function effortsOf(id: string): readonly string[] | null {
 /** What a host may add to a full id for the very same model: its context size, such as `[1m]`. */
 const CONTEXT_SIZE = /\[[^\]]*\]$/u;
 /** The release date that ends an id's dated form: `-20251001`, `@20251001` or `-2025-10-01`. */
-const RELEASE_DATE = /(?:[-@]\d{8}|-\d{4}-\d{2}-\d{2})$/u;
+export const RELEASE_DATE = /(?:[-@]\d{8}|-\d{4}-\d{2}-\d{2})$/u;
 
 /** Whether `reported` is another model than the full id `named` on host `id`; false for an alias, which names no one model. The dated form of `named` is the same model. */
 export function isAnotherModel(id: string, named: string, reported: string): boolean {

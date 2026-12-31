@@ -5,6 +5,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { configFilePath, decide, registerHostModels, SESSION_MODEL, type TmbEvent, writeSetting } from "../../../../src/engine/index.ts";
 import type { Run } from "../../../../src/engine/record/index.ts";
+import { setHostModelRulesForTest } from "../../../lib/host-model-rules.ts";
 import { createRecord, event, project, useDecideProject, withStore } from "./decide-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -156,6 +157,37 @@ describe("the effort a start asks for", () => {
     writeFileSync(configFilePath(withStore((store) => store.folder)), '[role_models.host-a.worker]\nmodel = 1\n');
     expect(start(task)).toMatchObject({ decision: "deny", reason: expect.stringContaining("model") });
     expect(runOf(task)).toBeUndefined();
+  });
+});
+
+describe("a native start and the role's choices", () => {
+  const ADVISER = "adviser";
+  const startAs = (role: string, task: string, over: Partial<TmbEvent> = {}) => decide(event({ type: "before-agent-start", role, action: `task_id=${task}`, ...over }));
+  const latestRun = (role: string) => withStore((store) => store.pageRuns({ role, limit: 1, offset: 0 }).runs[0]);
+
+  test.each(["worker", "reviewer", ADVISER])("bounds the %s, a created role included", (role) => {
+    const task = openTask();
+    if (role === ADVISER) withStore((store) => store.createRole(PLANNER, { name: ADVISER, purpose: "advise", prompt: "You advise." }));
+    const pair = { model: "allowed", effort: "high" };
+    setModels({ "host-a": { [role]: { ...pair, choices: [pair] } } });
+    for (const over of [{ requestedModel: "wrong", effort: "high" }, { requestedModel: "allowed", effort: "low" }]) {
+      expect(startAs(role, task, over)).toMatchObject({ decision: "deny", reason: expect.stringContaining("outside its allowed choices") });
+    }
+    expect(latestRun(role)).toBeUndefined();
+    expect(startAs(role, task, { requestedModel: "allowed", effort: "high" }).decision).toBe("allow");
+    expect(latestRun(role)).toMatchObject({ requestedModel: "allowed", effort: "high" });
+  });
+
+  test.each([
+    ["missing", undefined],
+    ["edited", { model: "another", effort: "low" }],
+  ])("a role with no choices starts with its agent file %s, whatever its catalog lists", (_state, file) => {
+    setHostModelRulesForTest("host-a", { nativeModelPair: () => file, modelCatalog: () => ({ provider: "maker", models: [], origin: "configured" }), needsCommandForModel: () => true });
+    const task = openTask();
+    setModels({ "host-a": { worker: { model: "x", effort: "high" } } });
+    expect(startAs("worker", task).decision).toBe("allow");
+    expect(runOf(task)).toMatchObject({ requestedModel: null, effort: "high", effortSource: "asked" });
+    expect(startAs("worker", task, { requestedModel: "y" }).decision).toBe("allow");
   });
 });
 

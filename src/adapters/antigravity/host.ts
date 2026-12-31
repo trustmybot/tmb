@@ -128,11 +128,14 @@ export const MODEL_OFFERS: readonly ModelChoice[] = [
 /** The levels a model's name in an agy transcript ends in, after a `-`: the effort the model ran at, as in `gemini-4-neon-medium`; those `agy models` of 1.6.1 lists. */
 export const EFFORT_LEVELS: readonly string[] = ["low", "medium", "high", "xhigh"];
 
-export function geminiModelFamily(model: string): string | undefined {
+function familyOfId(model: string): string | undefined {
   const matched = /^gemini-(?:[0-9]+(?:\.[0-9]+)*-)?([a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)*)$/.exec(model)?.[1];
   const effort = matched?.split("-").at(-1);
   return effort !== undefined && EFFORT_LEVELS.includes(effort) ? matched!.slice(0, -effort.length - 1) : matched;
 }
+const KNOWN_FAMILIES: readonly (string | undefined)[] = MODEL_IDS.map(familyOfId);
+/** The family of a model agy names by its id, or the word itself for a family of the ids tmb knows. */
+export const geminiModelFamily = (model: string): string | undefined => (KNOWN_FAMILIES.includes(model) ? model : familyOfId(model));
 
 registerRoleModelFamily(geminiModelFamily);
 

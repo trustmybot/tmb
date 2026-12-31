@@ -9,7 +9,7 @@ import { adoptWorktree, agentNameInPrompt, agentStartLine, currentSpawn, feature
 import { frozenRefusal } from "../gates/index.ts";
 import { deliverInterruptedRun, joinSubagentConversation, unjoinedHostConversation } from "../session/index.ts";
 import { API_BILLING, openProjectStore, billingOf, hostRole, readNativeRoleModels, readSettings, modelRulesOf } from "../workspace/index.ts";
-import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun, subagentRolesOf, resolveRoleModel, selectRoleModel, SESSION_MODEL, startsByCommand } from "../team/index.ts";
+import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun, subagentRolesOf, startPair, startsByCommand } from "../team/index.ts";
 import { type Actor, type Billing, IN_PROGRESS, LOCAL_PROVIDER, MAIN_AGENT, mainModelOf, OPEN, OPEN_FEATURE_STATES, type ModelUsage, PLANNER_ROLE, ROLES, UNNAMED_AGENT, type RoleName, type OpenResult, type Question, type Run, type RunUsage, type StartOptions, type StopCause, stopDetailOf, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
 import { spawnParentEnded, spawnWaitsForReply, waitsForReview } from "./spawn-candidates.ts";
 import { openTaskHolding } from "./task-folder.ts";
@@ -495,9 +495,11 @@ class EventRules {
     }
     if (event.type === "main-agent-prompt") return this.claim();
     if (event.endedProcess !== undefined) return this.endWithProcess(event.endedProcess.runId);
-    if ((event.role === WORKER || event.role === REVIEWER) && event.type === "before-agent-start") {
+    const created = isCreatedRole(this.store, event.role);
+    if ((event.role === WORKER || event.role === REVIEWER || created) && event.type === "before-agent-start") {
       const checked = this.nativeStart();
       if ("decision" in checked) return checked;
+      if (created) return this.createdStart(event.role, checked);
       return event.role === WORKER ? this.workerStart(checked) : this.reviewerStart(checked);
     }
     if ((event.role === WORKER || event.role === REVIEWER) && event.type === "after-agent-stop") return this.runStop(event.role);
@@ -508,8 +510,7 @@ class EventRules {
       const answer = this.workerInFolder();
       return reopened === null ? answer : { ...answer, reason: `${reopened.reason}; ${answer.reason ?? NO_RULE_DENIES}` };
     }
-    if (isCreatedRole(this.store, event.role)) {
-      if (event.type === "before-agent-start") return this.createdStart(event.role);
+    if (created) {
       if (event.type === "after-agent-stop") return this.runStop(event.role);
       if (event.type === "agent-start-failed") return this.startFailed(event.role);
     }
@@ -560,11 +561,11 @@ class EventRules {
    * denies it like any agent start. Its start is recorded as a run of that role, naming the task of its
    * prompt's task_id= line when that task is open.
    */
-  private createdStart(role: RoleName): Decision {
+  private createdStart(role: RoleName, event = this.event): Decision {
     const frozen = this.frozen(`a ${role}'s start`);
     if (frozen !== null) return frozen;
     const openTask = this.createdRunTask(this.event.action);
-    const runId = this.store.appendRun(this.actor, { role, ...(openTask === undefined ? {} : { taskId: openTask }), billing: billingOf(this.store, this.event.host), ...runStart(this.store, this.event, this.session) });
+    const runId = this.store.appendRun(this.actor, { role, ...(openTask === undefined ? {} : { taskId: openTask }), billing: billingOf(this.store, event.host), ...runStart(this.store, event, this.session) });
     this.run = runId;
     return { decision: "allow", reason: `${role} run ${runId} started${openTask === undefined ? "" : ` on open task ${openTask}`}` };
   }
@@ -581,18 +582,17 @@ class EventRules {
     return taskId === null ? null : this.store.getTask(taskId);
   }
 
+  /** The start as its host makes it, with the pair it was judged on when the role's `choices` bound it; a role with none is the host's to judge. */
   private nativeStart(): TmbEvent | Decision {
     const event = this.event;
     const { host, role, projectDir, folder, hostProjectDir, requestedModel, effort, sessionModel } = event;
     const requiresSettings = event.fromLocalSession || (event.billing ?? ownBillingOf(this.store, this.session)) === API_BILLING;
     const models = requiresSettings ? readSettings(this.store).role_models : readNativeRoleModels(this.store);
     const preference = models?.[host]?.[role];
-    if (preference === undefined) return event;
+    if (preference?.choices === undefined) return event;
     const command = `Use the brief's startOn command or \`tmb role start ${role} --host ${host}\` with its start line and an allowed pair.`;
     const deny = (reason: string): Decision => ({ decision: "deny", reason: `${reason} ${command}` });
     if (startsByCommand(preference) || event.fromLocalSession) return deny(`The configured ${role} must start in its own host session to keep its model, effort, server and billing.`);
-    if (preference.model === SESSION_MODEL || (preference.choices === undefined && modelRulesOf(host).nativeModelPair === undefined &&
-        modelRulesOf(host).needsCommandForModel?.(preference) !== true)) return event;
     const source = { projectDir, folder, hostProjectDir, sessionModel };
     const file = modelRulesOf(host).nativeModelPair?.(source, role);
     const model = requestedModel ?? file?.model;
@@ -600,14 +600,13 @@ class EventRules {
     if (model === undefined || (requestedModel !== undefined && file === undefined && effort === undefined)) {
       return deny(`The ${role}'s native start does not establish its model and effort.`);
     }
-    const actual = resolveRoleModel(host, { model, ...(level === undefined ? {} : { effort: level }) }, source);
+    const actual = startPair(host, role, preference, { model, ...(level === undefined ? {} : { effort: level }) }, source);
     if ("error" in actual) return deny(actual.error);
     if (actual.pair.model !== model && modelRulesOf(host).modelAlias?.(model, source, level) === undefined) {
       return deny(`The native start must name the resolved model "${actual.pair.model}".`);
     }
-    if (!selectRoleModel(preference, actual.pair)) return deny(`The ${role}'s native pair "${actual.pair.model}" at "${actual.pair.effort ?? "default"}" effort is outside its allowed choices.`);
     if (requestedModel === undefined) {
-      const preferred = resolveRoleModel(host, preference, source);
+      const preferred = startPair(host, role, preference, preference, source);
       if ("error" in preferred) return deny(preferred.error);
       if (preferred.pair.model !== actual.pair.model || (effort === undefined && preferred.pair.effort !== actual.pair.effort)) {
         return deny(`The loaded ${role} agent file does not supply its current preferred pair.`);

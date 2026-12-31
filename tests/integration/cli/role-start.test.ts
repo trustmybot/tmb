@@ -592,7 +592,11 @@ describe.skipIf(!POSIX)("a hosted model named for one start", () => {
       expect({ status, stdout }).toEqual({ status: 1, stdout: "" });
       return stderr;
     };
-    expect(refused(codex, "--model", "gpt-none")).toContain('model discovery is unavailable for codex');
+    const home = path.join(project, ".codex");
+    mkdirSync(home, { recursive: true });
+    writeFileSync(path.join(home, "config.toml"), 'model_catalog_json = "catalog.json"\n');
+    writeFileSync(path.join(home, "catalog.json"), JSON.stringify({ models: [{ slug: "gpt-6.2-sol" }] }));
+    expect(refused(codex, "--model", "gpt-none")).toContain('openai does not list the model "gpt-none"');
     expect(refused(antigravity, "--model", "gemini-4-neon-low", "--effort", "high")).toContain('does not run "gemini-4-neon-low" at the effort "high"; it would run at "low"');
     expect(refused(claude, "--effort", "turbo")).toContain('does not take the effort "turbo"; it takes low, medium, high, xhigh, max');
     expect(existsSync(told)).toBe(false);

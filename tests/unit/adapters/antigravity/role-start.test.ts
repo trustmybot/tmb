@@ -56,9 +56,9 @@ describe("the model of a role's command", () => {
     }
   });
 
-  test("refuses a configured model missing from the installed catalog", () => {
+  test("is the id the project set even when `agy models` leaves it out, for agy to answer", () => {
     record.set("role_models", { [HOST]: { reviewer: { model: "gemini-4-neon-low" } } });
-    expect(() => argvOf("reviewer")).toThrow(/does not list the model "gemini-4-neon-low" in its model catalog/);
+    expect(flag(argvOf("reviewer"), "--model")).toBe("gemini-4-neon-low");
   });
 });
 

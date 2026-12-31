@@ -2,12 +2,13 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { type CatalogModel, type ModelCatalog, type ModelSource } from "../../engine/index.ts";
 import { isObject } from "../common/index.ts";
-import { codexModelFamily, MODEL_OFFERS } from "./host.ts";
+import { CODEX_MODELS } from "./host.ts";
 import { CodexConfigFile } from "./config-toml.ts";
 import { foldersRead, projectRootOverride } from "./project-hooks.ts";
 import { UserWideWiring } from "./user-wide.ts";
 
-function modelEntry(value: unknown): CatalogModel | undefined {
+/** An entry of Codex's catalog; one it hides, or the API does not serve to a start the API bills, is not offered. */
+function modelEntry(value: unknown, billing: ModelSource["billing"]): CatalogModel | undefined {
   if (!isObject(value)) return undefined;
   const id = value.slug ?? value.id;
   if (typeof id !== "string" || id === "") return undefined;
@@ -18,16 +19,17 @@ function modelEntry(value: unknown): CatalogModel | undefined {
     id,
     ...(efforts === undefined ? {} : { efforts }),
     ...(typeof value.created === "number" ? { releasedAt: value.created } : {}),
+    ...((value.visibility !== undefined && value.visibility !== "list") || (billing === "api" && value.supported_in_api === false) ? { notOffered: true as const } : {}),
   };
 }
 
-function readCatalog(file: string): readonly CatalogModel[] | undefined {
+function readCatalog(file: string, billing: ModelSource["billing"]): readonly CatalogModel[] | undefined {
   try {
     const data: unknown = JSON.parse(readFileSync(file, "utf8"));
     if (!isObject(data)) return undefined;
     const models = data.models ?? data.data;
     if (!Array.isArray(models)) return undefined;
-    return models.flatMap((entry) => modelEntry(entry) ?? []);
+    return models.flatMap((entry) => modelEntry(entry, billing) ?? []);
   } catch {
     return undefined;
   }
@@ -49,13 +51,10 @@ function catalogSource({ projectDir, folder = projectDir, billing }: ModelSource
   return { provider, catalogFile, usesDefaultCatalog: provider === "openai" && !useConfigured };
 }
 
+/** The models of the provider a start uses: the catalog the user configured, else OpenAI's as Codex cached it, else, for OpenAI with no usable cache, the ones tmb recommends. */
 export function codexModelCatalog(source: ModelSource): ModelCatalog | undefined {
   const { provider, catalogFile, usesDefaultCatalog } = catalogSource(source);
-  const models = catalogFile === undefined ? undefined : readCatalog(catalogFile);
-  return models === undefined || (usesDefaultCatalog && models.length === 0) ? undefined : { provider, models };
-}
-
-export function codexModelFallback(family: string, source: ModelSource, effort?: string): string | undefined {
-  if (!catalogSource(source).usesDefaultCatalog) return undefined;
-  return MODEL_OFFERS.find((offer) => codexModelFamily(offer.model) === family && (effort === undefined || offer.effort === effort))?.model;
+  const models = catalogFile === undefined ? undefined : readCatalog(catalogFile, source.billing);
+  if (!usesDefaultCatalog) return models === undefined ? undefined : { provider, models, origin: "configured" };
+  return models === undefined || models.length === 0 ? { provider, models: CODEX_MODELS.map((id) => ({ id })), origin: "shipped" } : { provider, models };
 }

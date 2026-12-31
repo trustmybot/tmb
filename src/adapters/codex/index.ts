@@ -3,7 +3,7 @@
 // Codex folder, once for all projects, and writes tmb's subagent roles to the project's .codex/agents and its skills to .agents/skills.
 import { existsSync, readdirSync, rmdirSync } from "node:fs";
 import path from "node:path";
-import { type ActivityTarget, type ModelAdvice, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostConversations, registerHostModels, registerSkillFile, releaseFromGit, type SessionReading, SKILLS, type SubagentRole, type TeamFilesHost, configuredRoleModel, resolveRoleModel, type RoleModelPair, SESSION_MODEL } from "../../engine/index.ts";
+import { type ActivityTarget, type ModelAdvice, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostConversations, registerHostModels, registerSkillFile, releaseFromGit, type SessionReading, SKILLS, type SubagentRole, type TeamFilesHost, configuredRoleModel, SESSION_MODEL } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, modelAdviceOf, ONE_SESSION_CONVERSATIONS, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
 import type { ApiKeyRule, AskHuman, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, HostStart, Leftover, MachineWiring, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
 import { lastActivityOf, rolloutOf } from "./activity.ts";
@@ -15,7 +15,7 @@ import { CODEX_EVENTS, CodexHookTranslator, isSubagentMeta, sessionIdOfMeta, ses
 import { CodexHooksFile, type HookName } from "./hooks-json.ts";
 import { tmbHookStates } from "./hooks-trust.ts";
 import { API_KEY, API_RUN, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOOK_TEXT_CAP_BYTES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, KEY_REFUSED, MODEL_FAMILY, MODEL_OFFERS, LISTENER_LEASE_MS, MARKERS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET_BYTES, spawnNameOf, START_NOTES, startWaysOf, trustHooks, turnOnHooks, USER_FOLDER, codexModelFamily } from "./host.ts";
-import { codexModelCatalog, codexModelFallback } from "./model-catalog.ts";
+import { codexModelCatalog } from "./model-catalog.ts";
 import { appFolders, codexProgram, typedCommand } from "./program.ts";
 import { projectHooksAct } from "./project-hooks.ts";
 import { CodexRoleFiles, commandPair, interactiveCommand, nativeModelPair, roleCommand } from "./role-files.ts";
@@ -26,7 +26,7 @@ import { sessionNames } from "./session-names.ts";
 import { hooksNamed, UserWideWiring } from "./user-wide.ts";
 import { wakeSession } from "./wake.ts";
 
-registerHostModels(HOST_ID, { knownModels: CODEX_MODELS, modelCatalog: codexModelCatalog, modelFallback: codexModelFallback, nativeModelPair, needsCommandForModel: ({ model }) => model !== SESSION_MODEL && !CODEX_MODELS.includes(model), takesServer: true, takesApiKey: true });
+registerHostModels(HOST_ID, { knownModels: CODEX_MODELS, modelCatalog: codexModelCatalog, nativeModelPair, needsCommandForModel: ({ model }) => model !== SESSION_MODEL && !CODEX_MODELS.includes(model), takesServer: true, takesApiKey: true });
 registerCommandPair(HOST_ID, commandPair);
 registerHostConversations(HOST_ID, ONE_SESSION_CONVERSATIONS);
 // Codex looks for skills from the folder it runs in up to its git root, which for a worktree is the worktree itself.
@@ -101,18 +101,11 @@ export class CodexAdapter implements HostAdapter {
 
   /** No variable that Codex sets for the commands it runs is known, so no command knows that it runs in a session. */
   readonly askHuman: AskHuman = { ...requestUserInput, inSession: () => false };
-  readonly recommendModels: ModelAdvice = modelAdviceOf(MODEL_OFFERS.map((offer) => ({ ...offer, model: codexModelFamily(offer.model) ?? offer.model })));
+  readonly recommendModels: ModelAdvice = modelAdviceOf(MODEL_OFFERS.map((offer) => ({ ...offer, model: codexModelFamily(offer.model) ?? offer.model, fullId: offer.model })));
 
   defaultRoleModel(): ReturnType<typeof configuredRoleModel> {
     const { model, model_reasoning_effort } = this.parts.userWide.config.settings();
     return configuredRoleModel(model, model_reasoning_effort);
-  }
-  setupModelFilter(projectDir: string): ((pair: RoleModelPair) => boolean) | undefined {
-    const { model_provider } = this.parts.userWide.config.settings();
-    const provider = typeof model_provider === "string" ? model_provider : "openai";
-    const source = { projectDir };
-    if (codexModelCatalog(source)?.provider !== provider) return undefined;
-    return (pair) => "pair" in resolveRoleModel(HOST_ID, pair, source);
   }
 
   readonly roleCommand = roleCommand;

@@ -207,14 +207,15 @@ describe("native starts with a model preference", () => {
     });
   }
 
-  test("denies a native Codex start whose agent file names another model than the setting", () => {
+  test("leaves a native Codex start to the host when its pair has no choices, whatever its agent file names, and denies it with choices", () => {
     const task = openTask();
     const home = process.env.CODEX_HOME;
     const codexDir = path.join(project, ".codex");
     mkdirSync(codexDir, { recursive: true });
     process.env.CODEX_HOME = codexDir;
     try {
-      writeSettings(project, { role_models: { codex: { worker: { model: "gpt-6.2-sol", effort: "medium" } } } });
+      const pair = { model: "sol", effort: "medium" };
+      writeSettings(project, { role_models: { codex: { worker: { ...pair, choices: [pair, { model: "luna", effort: "medium" }] } } } });
       codex.setup(project, ["tmb"]);
       const file = path.join(codexDir, "agents", "worker.toml");
       const current = readFileSync(file, "utf8");
@@ -228,6 +229,12 @@ describe("native starts with a model preference", () => {
       writeFileSync(file, current);
       expect(spawn()).toBe("");
       expect(runOf(task)).toMatchObject({ requestedModel: "gpt-6.2-sol", effort: "medium" });
+      writeSettings(project, { role_models: { codex: { worker: pair } } });
+      for (const [text, requestedModel] of [[current.replace("gpt-6.2-sol", "gpt-6-luna"), "gpt-6-luna"], ["", null]] as const) {
+        writeFileSync(file, text);
+        expect(spawn()).toBe("");
+        expect(withStore((store) => store.listTaskRuns(task)).map((run) => run.requestedModel)).toContain(requestedModel);
+      }
     } finally {
       if (home === undefined) delete process.env.CODEX_HOME;
       else process.env.CODEX_HOME = home;
@@ -249,7 +256,7 @@ describe("native starts with a model preference", () => {
   });
 });
 
-test("refuses a legacy Codex pin missing from the selected provider on both launch paths", () => {
+test("a Codex pin the default cache leaves out starts on both launch paths", () => {
   const task = openTask();
   const home = path.join(project, ".codex");
   mkdirSync(home, { recursive: true });
@@ -265,10 +272,10 @@ test("refuses a legacy Codex pin missing from the selected provider on both laun
       tool_name: "collaborationspawn_agent",
       tool_input: { agent_type: "worker", task_name: withStore((store) => codexWorkerName(store, task)), message: "" },
     }), ATTENDED);
-    expect(JSON.stringify(answer)).toContain("openai does not list");
-    expect(withStore((store) => store.listTaskRuns(task))).toEqual([]);
-    expect(() => codex.roleCommand({ name: "worker", configuredModel: true, model: "gpt-6.2-sol", effort: "medium" }, `task_id=${task}`, project, project))
-      .toThrow("openai does not list");
+    expect(answer).toBe("");
+    expect(runOf(task)).toMatchObject({ requestedModel: "gpt-6.2-sol", effort: "medium" });
+    expect(codex.roleCommand({ name: "worker", configuredModel: true, model: "gpt-6.2-sol", effort: "medium" }, `task_id=${task}`, project, project).argv.join(" "))
+      .toContain("-m gpt-6.2-sol -c model_reasoning_effort=medium");
   } finally {
     if (previous === undefined) delete process.env.CODEX_HOME;
     else process.env.CODEX_HOME = previous;

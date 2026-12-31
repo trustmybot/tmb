@@ -6,7 +6,7 @@ import { calledTool, isObject, type JsonObject, leftoversTexts, RUN_TOOL_NAMES, 
 import { rolloutOf } from "./activity.ts";
 import type { HookName } from "./hooks-json.ts";
 import { projectHooksAct } from "./project-hooks.ts";
-import { agentModel } from "./role-files.ts";
+import { agentModel, nativeModelPair } from "./role-files.ts";
 import { openCardsOf, readRollout, sessionReadingOf, spawnOfRollout, turnTimesOf } from "./rollout.ts";
 import { ASK_USER_NOTE, ASK_WAIT_MS, DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOLD_LIMIT, holdReason, HOST_ID, LOCAL_RUN, MODEL_FAMILY, SESSION_TEXT_BUDGET_BYTES, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, spawnNameOf, START_SUBAGENT_NOTE, legacySpawnTarget, toolName } from "./host.ts";
 import { sessionNames } from "./session-names.ts";
@@ -147,11 +147,13 @@ function editRefusal(projectDir: string, role: string): string | null {
   return `The ${role} role may not edit files: its tools are ${subagent.capabilities.join(", ") || "none"}, with no edit-files. Report the change instead of making it.`;
 }
 
-/** The model tmb writes into the agent file of `role` in the project; undefined when the file names none, the role is not tmb's, or its settings cannot be read, as that must not refuse a start. */
+/** The model the agent file of `role` names in the project, or the one tmb writes into it when it cannot be read; undefined when it names none, the role is not tmb's, or its settings cannot be read, as that must not refuse a start. */
 function agentFileModel(projectDir: string, role: string): string | undefined {
   try {
     const subagent = projectSubagentRoles(projectDir, HOST_ID).find((each) => each.name === role);
-    return subagent === undefined ? undefined : agentModel(subagent);
+    if (subagent === undefined) return undefined;
+    const file = nativeModelPair({ projectDir }, role);
+    return file === undefined ? agentModel(subagent) : file.model;
   } catch {
     return undefined;
   }

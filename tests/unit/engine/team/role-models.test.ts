@@ -1,5 +1,8 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { configuredRoleModel, isSessionModel, mergedRoleModels, parseRoleModel, roleModelBounds, roleModelText, sameRoleModelPair, selectRoleModel, SESSION_MODEL } from "../../../../src/engine/index.ts";
+import { configuredRoleModel, isSessionModel, mergedRoleModels, parseRoleModel, registerRoleModelFamily, resolveRoleModel, roleModelBounds, roleModelText, sameRoleModelPair, selectRoleModel, SESSION_MODEL } from "../../../../src/engine/index.ts";
+import { startPair } from "../../../../src/engine/team/index.ts";
+import type { CatalogModel, ModelCatalog, ModelSource } from "../../../../src/engine/workspace/index.ts";
+import { setHostModelRulesForTest } from "../../../lib/host-model-rules.ts";
 
 setDefaultTimeout(30_000);
 
@@ -32,14 +35,85 @@ describe("role model preferences", () => {
 });
 
 describe("a preference read from the user's host settings", () => {
-  test("keeps an ID of no known family as it stands, with its effort", () => {
-    const model = "us.anthropic.claude-opus-4-1-20250805-v1:0";
+  test("keeps an ID as it stands, with its qualifier and effort", () => {
+    const model = "us.anthropic.claude-opus-4-1-20250805-v1:0[1m]";
     expect(configuredRoleModel(` ${model} `, "high")).toEqual({ model, effort: "high" });
     expect(configuredRoleModel(model, undefined)).toEqual({ model });
   });
 
   test("is none for a blank or missing model, or one shaped as a key", () => {
     for (const model of ["", "  ", undefined, 7, `sk-ant-${"a1".repeat(24)}`]) expect(configuredRoleModel(model, "high")).toBeUndefined();
+  });
+});
+
+describe("the pair a start is judged on", () => {
+  const HOST = "host-models";
+  // A maker's IDs, as its adapter would read them: maker-<family>-<version> or maker-<version>-<family>.
+  registerRoleModelFamily((model) => /^maker-(?:[\d.-]+-)?([a-z]+)(?:-|$)/.exec(model)?.[1]);
+  const source: ModelSource = { projectDir: "/nowhere" };
+  const entry = (id: string, over: Partial<CatalogModel> = {}): CatalogModel => ({ id, ...over });
+  const catalogOf = (...models: CatalogModel[]): ModelCatalog => ({ provider: "maker", models });
+  const withCatalog = (catalog: ModelCatalog | undefined) => setHostModelRulesForTest(HOST, { modelCatalog: () => catalog });
+  const latest = (...models: CatalogModel[]) => {
+    withCatalog(catalogOf(...models));
+    const resolved = resolveRoleModel(HOST, { model: "opus" }, source);
+    return "pair" in resolved ? resolved.pair.model : resolved.error;
+  };
+
+  test("a family's latest model is the one of the highest version, whatever date its ID ends in", () => {
+    for (const models of [["maker-opus-4-20250514", "maker-opus-4-1"], ["maker-opus-4-1-20250805", "maker-opus-4-7"], ["maker-opus-4.6", "maker-opus-4-7"], ["maker-opus-4.9", "maker-opus-4.10"], ["maker-3-opus-20240229", "maker-opus-4"]]) {
+      const [older, newer] = models.map((id) => entry(id)) as [CatalogModel, CatalogModel];
+      expect([latest(older, newer), latest(newer, older)]).toEqual([newer.id, newer.id]);
+    }
+  });
+
+  test("release dates order a family only when each of its models has one", () => {
+    const [early, late] = [entry("maker-opus-4-7", { releasedAt: 1 }), entry("maker-opus-4-6", { releasedAt: 2 })];
+    expect([latest(early, late), latest(late, early)]).toEqual([late.id, late.id]);
+    const undated = entry("maker-opus-4-5");
+    expect([latest(early, late, undated), latest(undated, late, early)]).toEqual([early.id, early.id]);
+    expect(latest(entry("maker-opus-4-6", { releasedAt: 9 }), entry("maker-opus-4-7"))).toBe("maker-opus-4-7");
+  });
+
+  test("a model its provider does not offer is never a family's latest, and still starts by its ID", () => {
+    const hidden = entry("maker-opus-9", { notOffered: true });
+    expect(latest(hidden, entry("maker-opus-4-7"))).toBe("maker-opus-4-7");
+    expect(resolveRoleModel(HOST, { model: hidden.id }, source)).toEqual({ pair: { model: hidden.id } });
+  });
+
+  test("an ID is refused by a catalog the user configured, and else is the host's to answer for", () => {
+    const pair = { model: "maker-opus-4-7", effort: "high" };
+    const models = [entry("maker-opus-4-6")];
+    withCatalog({ provider: "maker", models, origin: "configured" });
+    expect(resolveRoleModel(HOST, pair, source)).toEqual({ error: 'maker does not list the model "maker-opus-4-7" in its model catalog' });
+    for (const catalog of [{ provider: "maker", models }, undefined]) {
+      withCatalog(catalog);
+      expect(resolveRoleModel(HOST, pair, source)).toEqual({ pair, unverified: true });
+    }
+  });
+
+  test("an ID that carries its effort runs at that one, and is no choice at another", () => {
+    setHostModelRulesForTest(HOST, { modelCatalog: () => undefined, modelVariantEffort: (model) => /-(low|high)$/.exec(model)?.[1] });
+    const asked = { model: "maker-opus-4-low", effort: "high" };
+    expect(startPair(HOST, "worker", asked, asked, source)).toEqual({ pair: { model: asked.model, effort: "low" }, unverified: true });
+    const choice = { model: "opus", effort: "high" };
+    expect(startPair(HOST, "worker", { ...choice, choices: [choice] }, asked, source)).toEqual({ error: expect.stringContaining("outside its allowed choices") });
+  });
+
+  test("a choice is judged as asked, and then refused only for a model known to be of another family", () => {
+    const pair = { model: "opus", effort: "medium" };
+    const preference = { ...pair, choices: [pair] };
+    const start = (mapped: string, asked = pair) => {
+      setHostModelRulesForTest(HOST, { modelAlias: (model) => (model === "opus" ? { model: mapped } : undefined) });
+      return startPair(HOST, "worker", preference, asked, source);
+    };
+    for (const id of ["maker-opus-5-6", "cloud/maker-opus-5-6:0", "arn:cloud:profile/ab12cd", "team-large"]) {
+      expect(start(id)).toEqual({ pair: { model: id, effort: "medium" } });
+    }
+    for (const id of ["maker-sonnet-5-6", "maker-3-5-sonnet-20241022"]) expect(start(id)).toEqual({ error: expect.stringContaining("outside its allowed choices") });
+    expect(start("team-large", { model: "sonnet", effort: "medium" })).toEqual({ error: expect.stringContaining("outside its allowed choices") });
+    expect(start("team-large", { model: "opus", effort: "high" })).toEqual({ error: expect.stringContaining("outside its allowed choices") });
+    expect(start("team-large", { model: "maker-opus-5-6", effort: "medium" })).toMatchObject({ pair: { model: "maker-opus-5-6" } });
   });
 });
 

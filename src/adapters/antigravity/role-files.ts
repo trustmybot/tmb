@@ -6,7 +6,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { CAPABILITIES, type CommandPair, HandlerError, type HostAgentFile, type HostCommand, type ModelCatalog, type ModelSource, resolveRoleModel, SESSION_MODEL, projectRootOf, type RoleRun, type SubagentRole } from "../../engine/index.ts";
+import { CAPABILITIES, type CatalogModel, type CommandPair, HandlerError, type HostAgentFile, type HostCommand, type ModelCatalog, type ModelSource, resolveRoleModel, SESSION_MODEL, projectRootOf, type RoleRun, type SubagentRole } from "../../engine/index.ts";
 import { isObject, MarkedFiles, programCall, TmbMark } from "../common/index.ts";
 import { AGENT_KEYS, ALLOW_RULE, CAPABILITY_TOOLS, CHECKSUM_LINE_PREFIX, COMMAND_RULE, FALLBACK_TOOLS, FILES, HOST_COMMAND, HOST_ID, INHERIT_MODEL, MARKERS, MODEL_ALIASES, MODEL_COUNTERPARTS, MODEL_IDS, ROLE_RUN, SANDBOX_NOTE } from "./host.ts";
 import { effortOfModel } from "./transcript.ts";
@@ -17,7 +17,7 @@ export const AGENT_FILE_MARK = new TmbMark({ opening: ["---"], current: MARKERS.
 /** The model the role's agent file names: its alias, its counterpart's, or the one of its id's family, a counterpart's family included, as the file takes no id; else the session's, `inherit`. */
 export function agentModel({ model, configuredModel, effort }: RoleRun): string {
   if (configuredModel && model !== undefined && model !== SESSION_MODEL) {
-    const wanted = modelAlias(model, { projectDir: "" }, effort) ?? model;
+    const wanted = modelAlias(model, undefined, effort)?.model ?? model;
     return [...MODEL_ALIASES].find(([, alias]) => `${alias.family}-${alias.effort}` === wanted)?.[0] ?? INHERIT_MODEL;
   }
   if (model === undefined) return INHERIT_MODEL;
@@ -167,9 +167,21 @@ export class AntigravityRoleFiles extends MarkedFiles<SubagentRole> {
 const MODEL_DISCOVERY_TIMEOUT_MS = 3_000;
 const MODEL_ID = /\bgemini-[a-z0-9]+(?:[.-][a-z0-9]+)*(?![a-z0-9.-])/gu;
 
-export function modelCatalog({ projectDir, folder = projectDir }: ModelSource): ModelCatalog | undefined {
+const catalogEntry = (id: string): CatalogModel => {
+  const effort = effortOfModel(id);
+  return { id, ...(effort === null ? {} : { effort }) };
+};
+
+/** The ids `agy models` lists here, or the ones tmb knows when it fails, is slow or lists none. */
+export function modelCatalog({ projectDir, folder = projectDir }: ModelSource): ModelCatalog {
+  const listed = listedModels(folder);
+  const provider = "Antigravity";
+  return listed.length === 0 ? { provider, models: MODEL_IDS.map(catalogEntry), origin: "shipped" } : { provider, models: listed.map(catalogEntry) };
+}
+
+function listedModels(folder: string): string[] {
   const binary = Bun.which(HOST_COMMAND, { PATH: process.env.PATH });
-  if (binary === null) return undefined;
+  if (binary === null) return [];
   const call = programCall(binary, ["models"]);
   const result = spawnSync(call.file, call.args, {
     cwd: folder,
@@ -178,21 +190,15 @@ export function modelCatalog({ projectDir, folder = projectDir }: ModelSource): 
     timeout: MODEL_DISCOVERY_TIMEOUT_MS,
     ...(call.verbatim ? { windowsVerbatimArguments: true } : {}),
   });
-  if (result.status !== 0) return undefined;
-  const ids = new Set(result.stdout.match(MODEL_ID));
-  if (ids.size === 0) return undefined;
-  return {
-    provider: "Antigravity",
-    models: Array.from(ids, (id) => {
-      const effort = effortOfModel(id);
-      return { id, ...(effort === null ? {} : { effort }) };
-    }),
-  };
+  return result.status === 0 ? [...new Set(result.stdout.match(MODEL_ID))] : [];
 }
 
-export function modelAlias(model: string, _source: ModelSource, effort?: string): string | undefined {
+/** The id an agent file's word stands for, at the effort asked for when agy has the model at it, else at the word's own. */
+export function modelAlias(model: string, _source?: ModelSource, effort?: string): { model: string } | undefined {
   const alias = MODEL_ALIASES.get(model);
-  return alias === undefined ? undefined : `${alias.family}-${effort ?? alias.effort}`;
+  if (alias === undefined) return undefined;
+  const asked = `${alias.family}-${effort?.trim()}`;
+  return { model: MODEL_IDS.includes(asked) ? asked : `${alias.family}-${alias.effort}` };
 }
 
 export function nativeModelPair({ projectDir, sessionModel }: ModelSource, role: string): CommandPair | undefined {

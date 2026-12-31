@@ -223,11 +223,9 @@ export interface HostAdapter {
   managesFile?(projectDir: string, file: string): boolean;
   /** The host's question UI; absent when it has none, and a questionnaire then goes out as tmb words it. */
   readonly askHuman?: AskHuman;
-  /** The user's configured default hosted model and effort, read from the host's settings. */
+  /** The user's configured default hosted model and effort, as the host's settings write them. */
   defaultRoleModel?(): RoleModelPair | undefined;
 
-  /** At setup, checks hosted pairs against the user's provider catalog, when its availability is known. */
-  setupModelFilter?(projectDir: string): ((pair: RoleModelPair) => boolean) | undefined;
   /**
    * "Recommend models": the host's model-and-effort pairs for each role, the recommended one first,
    * used by init when the user's default is unavailable, and how one start names another.

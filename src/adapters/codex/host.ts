@@ -139,17 +139,24 @@ export const FILES = {
 /** A file or folder of tmb's under the project in `/` form: its parts joined by `/`. */
 export const posixPath = (relative: string): string => relative.split(path.sep).join("/");
 
-export const codexModelFamily = (model: string): string | undefined =>
-  /^gpt-\d+(?:\.\d+)*(?:-\d{8}|-\d{4}-\d{2}-\d{2})?$/.test(model) ? "gpt" : /^gpt-(?:[0-9]+(?:\.[0-9]+)*-)([a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)*?)(?:-\d{8}|-\d{4}-\d{2}-\d{2})?$/.exec(model)?.[1];
-
-registerRoleModelFamily(codexModelFamily);
-
 /**
  * The Codex models a role may name, which its agent file then sets with its effort, each one a real run of
  * codex-cli 0.179.0 used: gpt-6.2-sol at medium effort on 2026-12-21, gpt-6-luna in the research note, fifth
  * pass, on issue 01MA7YWZN2XSBK52XG99ABJA7R.
  */
 export const CODEX_MODELS: readonly string[] = ["gpt-6.2-sol", "gpt-6-luna"];
+
+const GPT_ID = /^gpt-\d+(?:\.\d+)*(?:-([a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)*?))?(?:-\d{8}|-\d{4}-\d{2}-\d{2})?$/u;
+/** The family in a GPT model's ID, `gpt` for one with a number alone. */
+const familyOfId = (model: string): string | undefined => {
+  const matched = GPT_ID.exec(model);
+  return matched === null ? undefined : (matched[1] ?? "gpt");
+};
+const KNOWN_FAMILIES: readonly (string | undefined)[] = ["gpt", ...CODEX_MODELS.map(familyOfId)];
+/** The family of a model Codex names by its ID, or the word itself for a family of the models tmb knows. */
+export const codexModelFamily = (model: string): string | undefined => (KNOWN_FAMILIES.includes(model) ? model : familyOfId(model));
+
+registerRoleModelFamily(codexModelFamily);
 
 /** The pairs onboarding offers for the worker and reviewer, the fallback recommendation first. */
 export const MODEL_OFFERS: readonly ModelChoice[] = [

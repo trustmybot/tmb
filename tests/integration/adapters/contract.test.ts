@@ -274,7 +274,6 @@ for (const harness of HARNESSES) {
       if (antigravity) {
         const workerFile = path.join(project, ".agents", "agents", "worker.md");
         expect(readFileSync(workerFile, "utf8")).toContain("model: inherit");
-        expect(raise(project, start).deny).toContain("does not supply its current preferred pair");
         const pair = { model: "neon", effort: "medium" };
         writeSettings(project, { role_models: { antigravity: { worker: { ...pair, choices: [pair] } } } });
         expect(raise(project, start).deny).toContain('"gemini-helium-low" at "low" effort is outside its allowed choices');
@@ -298,7 +297,7 @@ for (const harness of HARNESSES) {
       expect(raise(project, guardedStart).deny).toBeNull();
       if (antigravity) expect(withStore(project, (store) => store.listTaskRuns(task)[0])).toMatchObject({ requestedModel: "gemini-4-neon-medium", effort: "medium" });
       const decisions = added();
-      expect(decisions.map((row) => row.decision)).toEqual(antigravity ? ["deny", "deny", "deny", "deny", "deny", "allow"] : ["deny", "allow"]);
+      expect(decisions.map((row) => row.decision)).toEqual(antigravity ? ["deny", "deny", "deny", "deny", "allow"] : ["deny", "allow"]);
       expect(decisions.length).toBeGreaterThan(0);
       for (const decision of decisions) expect(decision.createdBy).toMatchObject({ kind: "agent", host: adapter.id });
     });

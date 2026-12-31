@@ -6,12 +6,12 @@ import path from "node:path";
 import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
 import { adapter as antigravity } from "../../../src/adapters/antigravity/index.ts";
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
-import { hostStartOf } from "../../../src/engine/tools/handlers/start-on.ts";
+import { agentStartLine, hostStartOf } from "../../../src/engine/tools/handlers/start-on.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { git } from "../../lib/git.ts";
 import { appendOpenTask } from "../../lib/task-fixtures.ts";
 import { useParentClimb } from "../../lib/test-flag.ts";
-import { defaultRoleModel, readSettings, resolveRoleModel, subagentRolesOf, writeSetting } from "../../../src/engine/index.ts";
+import { readSettings, resolveRoleModel, subagentRolesOf, writeSetting } from "../../../src/engine/index.ts";
 import { hostStartPlan, hostStartToRun, taskStart } from "../../../src/engine/tools/handlers/index.ts";
 import { context, HUMAN, PLANNER, project, spec, store, useTaskProject } from "../../lib/tasks-fixtures.ts";
 
@@ -69,7 +69,8 @@ const DEFAULT_WORDS: Record<string, string> = {
 
 test.each(HOST_ADAPTERS.filter(({ id }) => id !== "antigravity" || process.platform !== "win32"))("$id starts a worker on the first pair its adapter recommends", (host) => {
   writeSetting(store, HUMAN, "host_roles", { [host.id]: "planner" });
-  writeSetting(store, HUMAN, "role_models", { [host.id]: { worker: defaultRoleModel(host.recommendModels, "worker")! } });
+  const { model, effort } = host.recommendModels!.choices("worker")[0]!;
+  writeSetting(store, HUMAN, "role_models", { [host.id]: { worker: { model, effort } } });
   const { id } = taskStart(store, { kind: "agent", role: "planner", host: host.id }, spec(), context());
   expect(hostStartPlan(store, project, { role: "worker", prompt: `task_id=${id}`, host: host.id }).argv.join(" ")).toContain(DEFAULT_WORDS[host.id]!);
 });
@@ -118,7 +119,8 @@ test("Codex's generated and direct paid starts use the OpenAI catalog from a loc
         expect(plan.paidProvider).toStartWith("tmb_openai_");
         expect(plan.argv.join(" ")).toContain("-m gpt-6.3-astra -c model_reasoning_effort=medium");
       }
-      expect(() => hostStartToRun(store, project, { ...request, model: "gpt-6.9-astra" }, local)).toThrow("openai does not list");
+      // OpenAI's cache can be out of date, so OpenAI answers for an ID it leaves out.
+      expect(hostStartToRun(store, project, { ...request, model: "gpt-6.9-astra" }, local).argv.join(" ")).toContain("-m gpt-6.9-astra -c model_reasoning_effort=medium");
     }
   } finally {
     if (previous === undefined) delete process.env.CODEX_HOME;
@@ -218,7 +220,7 @@ test("a Claude Code user's gateway settings supply and validate the effective al
   }
 });
 
-test("a Claude Code family keeps its native alias where the environment names Anthropic's own API, and not another server", () => {
+test("a Claude Code family keeps its native alias where the environment names Anthropic's own API, and leaves it to Claude Code on another server", () => {
   const pair = { model: "opus", effort: "medium" };
   const previous = process.env.ANTHROPIC_BASE_URL;
   const resolved = (address: string) => {
@@ -228,7 +230,7 @@ test("a Claude Code family keeps its native alias where the environment names An
   try {
     for (const address of ["https://api.anthropic.com", "https://api.anthropic.com/"]) expect(resolved(address)).toEqual({ pair });
     for (const address of ["https://api.anthropic.com.gateway.invalid", "http://127.0.0.1:4444", "gateway"]) {
-      expect(resolved(address)).toEqual({ error: expect.stringContaining("no verified mapping") });
+      expect(resolved(address)).toEqual({ pair, unverified: true });
     }
   } finally {
     if (previous === undefined) delete process.env.ANTHROPIC_BASE_URL;
@@ -384,8 +386,9 @@ describe("Claude Code gateway settings in nested directories", () => {
 
     for (const alias of ["", "opus"]) {
       configure(alias);
-      expect(() => command()).toThrow("configured Claude Code provider");
-      expect(JSON.stringify(native())).toContain("configured Claude Code provider");
+      expect(command().argv.join(" ")).toContain("--model opus --effort medium");
+      expect(native()).toBe("");
+      expect(store.listTaskRuns(id).map(({ requestedModel }) => requestedModel)).toContain("opus");
     }
 
     writeSetting(store, HUMAN, "role_models", { "claude-code": { worker: { ...pair, choices: [pair], billing: "api", max_usd: 2.5 } } });
@@ -419,4 +422,93 @@ test.skipIf(process.platform === "win32")("Antigravity starts on the installed c
     if (previous === undefined) delete process.env.PATH;
     else process.env.PATH = previous;
   }
+});
+
+describe("a role with choices behind a mapped provider", () => {
+  const PAIR = { model: "opus", effort: "medium" };
+  const map = (model: string) => writeFileSync(path.join(project, "settings.json"), JSON.stringify({ env: { CLAUDE_CODE_USE_BEDROCK: "1", ANTHROPIC_DEFAULT_OPUS_MODEL: model } }));
+  const spawn = (role: string, prompt: string, over: Record<string, string> = {}) => JSON.stringify(claudeCode.answerHook("pre-tool-use", JSON.stringify({
+    session_id: "session-1", cwd: project, hook_event_name: "PreToolUse",
+    tool_name: "Agent", tool_input: { subagent_type: role, prompt, ...over },
+  }), { unattended: false }));
+
+  test.each(["worker", "adviser"])("starts the %s inside them on a Bedrock-style or unknown ID, and refuses it outside them, by command and natively", (role) => {
+    if (role !== "worker") store.createRole(PLANNER, { name: role, purpose: "Advises.", prompt: "You advise." });
+    const task = openTask();
+    writeSettings(project, { host_roles: { "claude-code": "planner" }, role_models: { "claude-code": { [role]: { ...PAIR, choices: [PAIR] } } } });
+    claudeCode.setup(project, ["tmb"]);
+    claudeCode.writeRoles(project, subagentRolesOf(store, "claude-code"));
+    const prompt = role === "worker" ? `task_id=${task}` : agentStartLine(role);
+    const command = (over: Record<string, string> = {}) => hostStartToRun(store, project, { role, host: "claude-code", prompt, ...over });
+    const requested = () => store.pageRuns({ role, limit: 1, offset: 0 }).runs[0]?.requestedModel;
+    for (const id of ["us.anthropic.claude-opus-5-6-v1:0", "team-large"]) {
+      map(id);
+      expect(command().argv.join(" ")).toContain(`--model ${id} --effort medium`);
+      expect(spawn(role, prompt)).toBe('""');
+      expect(requested()).toBe(id);
+    }
+    map("us.anthropic.claude-sonnet-5-6-v1:0");
+    expect(() => command()).toThrow("outside its allowed choices");
+    expect(spawn(role, prompt)).toContain("outside its allowed choices");
+    map("team-large");
+    for (const over of [{ model: "sonnet" }, { effort: "high" }] as Record<string, string>[]) {
+      expect(() => command(over)).toThrow("outside its allowed choices");
+      expect(spawn(role, prompt, over)).toContain("outside its allowed choices");
+    }
+  });
+});
+
+describe("a stored pair with no choices", () => {
+  const withoutProgram = () => { process.env.PATH = path.join(project, "empty"); };
+
+  test.each([["pro", undefined, "gemini-helium-xhigh"], ["pro", "medium", "gemini-helium-medium"], ["pro", "max", "gemini-helium-xhigh"], ["gemini-4-neon-medium", "high", "gemini-4-neon-medium"], ["gemini-4-neon-low", undefined, "gemini-4-neon-low"]])(
+    "starts on Antigravity as %s at %s effort, with its model list or without",
+    (model, effort, started) => {
+      const task = openTask();
+      writeSettings(project, { host_roles: { antigravity: "planner" }, role_models: { antigravity: { worker: { model, ...(effort === undefined ? {} : { effort }) } } } });
+      const request = { role: "worker", host: "antigravity", prompt: `task_id=${task}` };
+      const words = `--model ${started} --effort ${started.split("-").at(-1)}`;
+      expect(hostStartToRun(store, project, request).argv.join(" ")).toContain(words);
+      withoutProgram();
+      expect(hostStartToRun(store, project, request).argv.join(" ")).toContain(words);
+      expect(() => hostStartToRun(store, project, { ...request, model: "gemini-4-neon-medium", effort: "high" })).toThrow('it would run at "medium"');
+    },
+  );
+
+  test.each([undefined, "api"] as const)("starts on a Codex ID its default cache leaves out, and not on one the user's own catalog does (billing %s)", (billing) => {
+    const task = openTask();
+    const home = path.join(project, ".codex");
+    mkdirSync(home, { recursive: true });
+    const catalog = JSON.stringify({ models: [{ slug: "gpt-6.3-astra" }] });
+    writeFileSync(path.join(home, "models_cache.json"), catalog);
+    const previous = process.env.CODEX_HOME;
+    process.env.CODEX_HOME = home;
+    try {
+      writeSettings(project, { host_roles: { codex: "planner" }, role_models: { codex: { worker: { model: "gpt-6.2-sol", effort: "medium", ...(billing === undefined ? {} : { billing, max_usd: 2 }) } } } });
+      const start = () => hostStartToRun(store, project, { role: "worker", host: "codex", prompt: `task_id=${task}` }).argv.join(" ");
+      expect(start()).toContain("-m gpt-6.2-sol -c model_reasoning_effort=medium");
+      writeFileSync(path.join(home, "catalog.json"), catalog);
+      writeFileSync(path.join(home, "config.toml"), 'model_catalog_json = "catalog.json"\n');
+      expect(start).toThrow("does not list the model");
+    } finally {
+      if (previous === undefined) delete process.env.CODEX_HOME;
+      else process.env.CODEX_HOME = previous;
+    }
+  });
+
+  test.each([[undefined, "gpt-6.3-astra"], ["api", "gpt-6.2-astra"]] as const)("a Codex family skips hidden models, and with billing %s starts on %s", (billing, latest) => {
+    const home = path.join(project, ".codex");
+    mkdirSync(home, { recursive: true });
+    writeFileSync(path.join(home, "models_cache.json"), JSON.stringify({ models: [
+      { slug: "gpt-6.4-astra", visibility: "hide" }, { slug: "gpt-6.3-astra", visibility: "list", supported_in_api: false }, { slug: "gpt-6.2-astra", visibility: "list", supported_in_api: true },
+    ] }));
+    const previous = process.env.CODEX_HOME;
+    process.env.CODEX_HOME = home;
+    try {
+      expect(resolveRoleModel("codex", { model: "astra" }, { projectDir: project, ...(billing === undefined ? {} : { billing }) })).toEqual({ pair: { model: latest } });
+    } finally {
+      if (previous === undefined) delete process.env.CODEX_HOME;
+      else process.env.CODEX_HOME = previous;
+    }
+  });
 });

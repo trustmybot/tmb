@@ -1,7 +1,7 @@
 // Onboarding on Claude Code end to end: the engine's questions over the adapter's model offers, laid
 // out for AskUserQuestion, the Human's picks stored, and each shipped role's pair in its agent file.
 // Then the default pairs on every host: what init writes, what onboarding asks, and what a role starts on.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,6 +19,7 @@ import { type HostRoleModels, readSettings, subagentRolesOf, writeSetting } from
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { isolateCodexHome, isolateCodexProgram } from "../../lib/codex-home.ts";
 import { fakeEnv } from "../../lib/feedback.ts";
+import { antigravityNotInstalledFolder } from "../../lib/fake-host.ts";
 import { initLogLines } from "../../lib/init-log.ts";
 import { questionsAsGiven } from "../../lib/questions-as-given.ts";
 import { olderSessionQuestions } from "../../lib/setup-questions.ts";
@@ -27,6 +28,18 @@ import { openRecord } from "../../lib/record.ts";
 setDefaultTimeout(30_000);
 isolateCodexProgram();
 isolateCodexHome();
+
+// Init asks Antigravity for its models, so a stand-in that fails every call hides the machine's own.
+const machinePath = process.env.PATH;
+let noAntigravity: string;
+beforeAll(() => {
+  noAntigravity = mkdtempSync(path.join(tmpdir(), "tmb-no-agy-"));
+  process.env.PATH = [antigravityNotInstalledFolder(noAntigravity), machinePath ?? ""].join(path.delimiter);
+});
+afterAll(() => {
+  process.env.PATH = machinePath;
+  rmSync(noAntigravity, { recursive: true, force: true });
+});
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
 
@@ -127,17 +140,18 @@ const agentFiles = () =>
   Object.fromEntries([".claude", ".codex", ".agents"].flatMap((dir) => readdirSync(path.join(project, dir, "agents")).map((name) => [`${dir}/${name}`, readFileSync(path.join(project, dir, "agents", name), "utf8")])));
 
 describe("the default pairs tmb init writes", () => {
-  test("uses the Codex recommendation with no cache while storing a family", async () => {
+  test("stores the Codex recommendation's full ID with no cache, as nothing resolves its family then", async () => {
     await init(["codex"]);
-    expect(readSettings(store).role_models).toEqual({ codex: DEFAULTS.codex! });
+    const pair = { model: "gpt-6.2-sol", effort: "medium" };
+    expect(readSettings(store).role_models).toEqual({ codex: { worker: pair, reviewer: pair } });
     const role = subagentRolesOf(store, "codex").find(({ name }) => name === "worker")!;
     expect(adapterById("codex")!.roleCommand(role, "task_id=fixture", project, project).argv.join(" "))
       .toContain("-m gpt-6.2-sol -c model_reasoning_effort=medium");
   });
 
-  test("replaces an unavailable Codex family with a recommendation the catalog supports", async () => {
+  test("replaces a Codex default the user's own catalog leaves out with a recommendation it lists", async () => {
     availableCodexModels();
-    writeFileSync(path.join(process.env.CODEX_HOME!, "config.toml"), 'model = "gpt-6.1-astra"\nmodel_reasoning_effort = "medium"\n');
+    writeFileSync(path.join(process.env.CODEX_HOME!, "config.toml"), 'model = "gpt-6.1-astra"\nmodel_reasoning_effort = "medium"\nmodel_catalog_json = "models_cache.json"\n');
     await init(["codex"]);
     expect(readSettings(store).role_models).toEqual({ codex: DEFAULTS.codex! });
     for (const role of subagentRolesOf(store, "codex")) {
@@ -188,7 +202,7 @@ describe("the default pairs tmb init writes", () => {
   });
 
   test("leaves missing Codex preferences unset when the catalog supports no recommendation", async () => {
-    writeFileSync(path.join(process.env.CODEX_HOME!, "config.toml"), 'model = "gpt-6.1-astra"\n');
+    writeFileSync(path.join(process.env.CODEX_HOME!, "config.toml"), 'model = "gpt-6.1-astra"\nmodel_catalog_json = "models_cache.json"\n');
     writeFileSync(path.join(process.env.CODEX_HOME!, "models_cache.json"), JSON.stringify({ models: [{ slug: "gpt-5.4" }] }));
     await init(["codex"]);
     expect(readSettings(store).role_models?.codex).toBeUndefined();
@@ -196,17 +210,18 @@ describe("the default pairs tmb init writes", () => {
 
   test("keeps numeric-only GPT defaults separate from Codex's named tiers", async () => {
     writeFileSync(path.join(process.env.CODEX_HOME!, "config.toml"), 'model = "gpt-5.4"\nmodel_reasoning_effort = "high"\n');
+    writeFileSync(path.join(process.env.CODEX_HOME!, "models_cache.json"), JSON.stringify({ models: [
+      { slug: "gpt-5.4" }, { slug: "gpt-6.2-sol" },
+    ] }));
     await init(["codex"]);
     expect(readSettings(store).role_models).toEqual({ codex: {
       worker: { model: "gpt", effort: "high" }, reviewer: { model: "gpt", effort: "high" },
     } });
     const role = subagentRolesOf(store, "codex").find(({ name }) => name === "worker")!;
     const command = () => adapterById("codex")!.roleCommand(role, "task_id=fixture", project, project).argv.join(" ");
-    expect(command).toThrow('model discovery is unavailable for codex');
-    writeFileSync(path.join(process.env.CODEX_HOME!, "models_cache.json"), JSON.stringify({ models: [
-      { slug: "gpt-5.4" }, { slug: "gpt-6.2-sol" },
-    ] }));
     expect(command()).toContain("-m gpt-5.4 -c model_reasoning_effort=high");
+    rmSync(path.join(process.env.CODEX_HOME!, "models_cache.json"));
+    expect(command).toThrow('model discovery is unavailable for codex');
   });
 
   test("read Codex Astra and Claude Opus from the configured homes and persist their families and efforts", async () => {
@@ -216,6 +231,7 @@ describe("the default pairs tmb init writes", () => {
     const claudeSettings = JSON.stringify({ model: "claude-opus-5-7[1m]", effortLevel: "high" });
     writeFileSync(codex, codexSettings);
     writeFileSync(claude, claudeSettings);
+    writeFileSync(path.join(process.env.CODEX_HOME!, "models_cache.json"), JSON.stringify({ models: [{ slug: "gpt-6.3-astra" }] }));
     try {
       await init(["codex", "claude-code"]);
       const expected = {
@@ -270,6 +286,7 @@ describe("the default pairs tmb init writes", () => {
     writeFileSync(path.join(process.env.CODEX_HOME!, "config.toml"), "");
     const claude = path.join(process.env.CLAUDE_CONFIG_DIR!, "settings.json");
     writeFileSync(claude, "{}");
+    availableCodexModels();
     try {
       const lines = await init(IDS);
       expect(readSettings(store).role_models).toEqual(DEFAULTS);
@@ -348,6 +365,114 @@ describe("the default pairs tmb init writes", () => {
   });
 });
 
+/** The host settings of one row: Claude Code's user settings, Codex's config and catalog files, and the ids `agy models` lists. */
+type Machine = { claude?: Record<string, unknown>; codex?: string; cache?: unknown; catalog?: unknown; agy?: readonly string[] };
+type Row = readonly [name: string, host: string, machine: Machine, stored: { model: string; effort?: string }, started: string, said: string | null];
+
+const claude = (env: Record<string, string>, model?: string): Machine => ({ claude: { env, ...(model === undefined ? {} : { model, effortLevel: "high" }) } });
+const codex = (model: string | undefined, over: Machine = {}, config = ""): Machine =>
+  ({ ...over, codex: `${model === undefined ? "" : `model = "${model}"\nmodel_reasoning_effort = "high"\n`}${config}` });
+const BEDROCK = { CLAUDE_CODE_USE_BEDROCK: "1" };
+const VERTEX = { CLAUDE_CODE_USE_VERTEX: "1" };
+const GATEWAY = { ANTHROPIC_BASE_URL: "https://gateway.invalid" };
+const BEDROCK_ID = "us.anthropic.claude-opus-5-6-v1:0";
+const mappedTo = (id: string) => ({ ANTHROPIC_DEFAULT_OPUS_MODEL: id });
+const high = (model: string) => ({ model, effort: "high" });
+const medium = (model: string) => ({ model, effort: "medium" });
+const listing = (...slugs: string[]) => ({ models: slugs.map((slug) => ({ slug })) });
+const CUSTOM = 'model_provider = "custom"\n';
+const CATALOG = 'model_catalog_json = "catalog.json"\n';
+
+const PROVIDERS: readonly Row[] = [
+  // Claude Code resolves an alias itself, whoever serves its models.
+  ...([["plain login", {}], ["Bedrock", BEDROCK], ["Vertex", VERTEX], ["a gateway", GATEWAY]] as const).flatMap(([provider, env]): Row[] => [
+    [`${provider}, no default`, "claude-code", claude(env), medium("opus"), "--model opus --effort medium", "name no default model"],
+    [`${provider}, a family`, "claude-code", claude(env, "opus"), high("opus"), "--model opus --effort high", null],
+    [`${provider}, a word Claude Code resolves`, "claude-code", claude(env, "opusplan"), high("opusplan"), "--model opusplan --effort high", null],
+  ]),
+  ["plain login, an exact ID", "claude-code", claude({}, "claude-opus-5-5"), high("opus"), "--model opus --effort high", null],
+  ["plain login, a qualified ID", "claude-code", claude({}, "claude-opus-5-5[1m]"), high("opus"), "--model opus --effort high", null],
+  ["plain login, a qualified word Claude Code resolves", "claude-code", claude({}, "opusplan[1m]"), high("opusplan[1m]"), "--model opusplan[1m] --effort high", null],
+  ["plain login, the word default", "claude-code", claude({}, "default"), medium("opus"), "--model opus --effort medium", '"default" is a choice for a session'],
+  ["Bedrock, an exact ID", "claude-code", claude(BEDROCK, BEDROCK_ID), high(BEDROCK_ID), `--model ${BEDROCK_ID} --effort high`, null],
+  ["Bedrock, a qualified ID", "claude-code", claude(BEDROCK, `${BEDROCK_ID}[1m]`), high(`${BEDROCK_ID}[1m]`), `--model ${BEDROCK_ID}[1m] --effort high`, null],
+  ["Bedrock, a qualified family", "claude-code", claude(BEDROCK, "opus[1m]"), high("opus[1m]"), "--model opus[1m] --effort high", null],
+  ["Vertex, an exact ID", "claude-code", claude(VERTEX, "claude-opus-4-5@20251101"), high("claude-opus-4-5@20251101"), "--model claude-opus-4-5@20251101 --effort high", null],
+  ["a gateway, a name of its own", "claude-code", claude(GATEWAY, "team-model"), high("team-model"), "--model team-model --effort high", null],
+  ["a mapped gateway, no default", "claude-code", claude({ ...GATEWAY, ...mappedTo(BEDROCK_ID) }), medium("opus"), `--model ${BEDROCK_ID} --effort medium`, "name no default model"],
+  ["a mapped gateway, a family", "claude-code", claude({ ...GATEWAY, ...mappedTo("team-large") }, "opus"), high("opus"), "--model team-large --effort high", null],
+  ["a mapped gateway, an exact ID", "claude-code", claude({ ...GATEWAY, ...mappedTo(BEDROCK_ID) }, "claude-opus-5-5"), high("opus"), `--model ${BEDROCK_ID} --effort high`, null],
+  ["a gateway that maps opus to another family, an exact ID", "claude-code", claude({ ...GATEWAY, ...mappedTo("claude-sonnet-5-6") }, "claude-opus-5-5"), high("claude-opus-5-5"), "--model claude-opus-5-5 --effort high", null],
+
+  ["OpenAI, no default", "codex", codex(undefined, { cache: listing("gpt-6.2-sol") }), medium("sol"), "-m gpt-6.2-sol -c model_reasoning_effort=medium", "name no default model"],
+  ["OpenAI, a family", "codex", codex("astra", { cache: listing("gpt-6.3-astra") }), high("astra"), "-m gpt-6.3-astra -c model_reasoning_effort=high", null],
+  ["OpenAI, an exact ID", "codex", codex("gpt-6.1-astra", { cache: listing("gpt-6.3-astra") }), high("astra"), "-m gpt-6.3-astra -c model_reasoning_effort=high", null],
+  ["no cache, no default", "codex", codex(undefined), medium("gpt-6.2-sol"), "-m gpt-6.2-sol -c model_reasoning_effort=medium", "name no default model"],
+  ["no cache, an exact ID", "codex", codex("gpt-6.3-astra"), high("gpt-6.3-astra"), "-m gpt-6.3-astra -c model_reasoning_effort=high", null],
+  ["no cache, a family only a catalog resolves", "codex", codex("sol"), high("sol"), "-m gpt-6.2-sol -c model_reasoning_effort=high", null],
+  ["a stale cache, no default", "codex", codex(undefined, { cache: listing("gpt-5.4") }), medium("gpt-6.2-sol"), "-m gpt-6.2-sol -c model_reasoning_effort=medium", "name no default model"],
+  ["a stale cache, an exact ID", "codex", codex("gpt-6.3-astra", { cache: listing("gpt-5.4") }), high("gpt-6.3-astra"), "-m gpt-6.3-astra -c model_reasoning_effort=high", null],
+  ["a stale cache, a family it lacks", "codex", codex("sol", { cache: listing("gpt-5.4") }), medium("gpt-6.2-sol"), "-m gpt-6.2-sol -c model_reasoning_effort=medium", 'does not list the family "sol"'],
+  ["a cache that rules out the effort", "codex", codex("gpt-6.3-astra", { cache: { models: [{ slug: "gpt-6.3-astra", supported_reasoning_levels: [{ effort: "low" }] }, { slug: "gpt-6.2-sol" }] } }), medium("sol"), "-m gpt-6.2-sol -c model_reasoning_effort=medium", 'at the effort "high"; it takes low'],
+  ["a custom provider, no default", "codex", codex(undefined, {}, CUSTOM), medium("gpt-6.2-sol"), "-m gpt-6.2-sol -c model_reasoning_effort=medium", "name no default model"],
+  ["a custom provider, an exact ID", "codex", codex("gpt-6.3-astra", { cache: listing("gpt-5.4") }, CUSTOM), high("gpt-6.3-astra"), "-m gpt-6.3-astra -c model_reasoning_effort=high", null],
+  ["a custom provider, a qualified ID", "codex", codex("anthropic/claude-opus-4.7", {}, CUSTOM), high("anthropic/claude-opus-4.7"), "-m anthropic/claude-opus-4.7 -c model_reasoning_effort=high", null],
+  ["a custom provider, a name of its own", "codex", codex("custom-sage", {}, CUSTOM), high("custom-sage"), "-m custom-sage -c model_reasoning_effort=high", null],
+  ["a configured catalog, no default", "codex", codex(undefined, { catalog: listing("gpt-6.4-luna") }, CATALOG), medium("luna"), "-m gpt-6.4-luna -c model_reasoning_effort=medium", "name no default model"],
+  ["a configured catalog, an ID it lists", "codex", codex("anthropic/claude-opus-4.6", { catalog: listing("anthropic/claude-opus-4.7") }, CUSTOM + CATALOG), high("opus"), "-m anthropic/claude-opus-4.7 -c model_reasoning_effort=high", null],
+  ["a configured catalog, an ID it leaves out", "codex", codex("gpt-6.3-astra", { catalog: listing("gpt-6.2-sol") }, CATALOG), medium("sol"), "-m gpt-6.2-sol -c model_reasoning_effort=medium", 'does not list the model "gpt-6.3-astra"'],
+
+  ["its model list", "antigravity", { agy: ["gemini-5-neon-medium"] }, medium("neon"), "--model gemini-5-neon-medium --effort medium", "name no default model"],
+  ["a model list without the first recommendation", "antigravity", { agy: ["gemini-helium-medium"] }, medium("helium"), "--model gemini-helium-medium --effort medium", "name no default model"],
+  ["no model list", "antigravity", { agy: [] }, medium("neon"), "--model gemini-4-neon-medium --effort medium", "name no default model"],
+];
+
+describe("the pair init stores starts", () => {
+  let saved: { PATH: string | undefined; CLAUDE_CONFIG_DIR: string | undefined };
+  beforeEach(() => {
+    saved = { PATH: process.env.PATH, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
+  });
+  afterEach(() => {
+    process.env.PATH = saved.PATH;
+    process.env.CLAUDE_CONFIG_DIR = saved.CLAUDE_CONFIG_DIR;
+  });
+
+  function prepare({ claude: settings, codex: config, cache, catalog, agy }: Machine): void {
+    const home = path.join(project, ".tmb", "host-home");
+    mkdirSync(home, { recursive: true });
+    process.env.CLAUDE_CONFIG_DIR = home;
+    if (settings !== undefined) writeFileSync(path.join(home, "settings.json"), JSON.stringify(settings));
+    for (const [name, content] of [["config.toml", config], ["models_cache.json", cache && JSON.stringify(cache)], ["catalog.json", catalog && JSON.stringify(catalog)]] as const) {
+      if (typeof content === "string") writeFileSync(path.join(process.env.CODEX_HOME!, name), content);
+    }
+    if (agy === undefined) return;
+    const program = path.join(home, "agy");
+    writeFileSync(program, agy.length === 0 ? "#!/bin/sh\nexit 1\n" : `#!/bin/sh\n[ "$1" = models ] || exit 1\nprintf '%s\\n' ${agy.join(" ")}\n`);
+    chmodSync(program, 0o755);
+    process.env.PATH = `${home}${path.delimiter}${saved.PATH ?? ""}`;
+  }
+
+  for (const [name, host, machine, stored, started, said] of PROVIDERS) {
+    test.skipIf(host === "antigravity" && process.platform === "win32")(`${host}: ${name}`, async () => {
+      prepare(machine);
+      const lines = await init([host]);
+      expect(readSettings(store).role_models).toEqual({ [host]: { worker: stored, reviewer: stored } });
+      const issueId = store.createIssue(PLANNER, { title: "Models" });
+      const task = store.appendTask(PLANNER, { issueId, title: "Models", state: "in_progress", worktree: project });
+      expect(hostStartToRun(store, project, { role: "worker", host, prompt: `task_id=${task}` }).argv.join(" ")).toContain(started);
+      const told = lines.filter((line) => line.includes("runs the worker and the reviewer on"));
+      expect(told).toEqual(said === null ? [] : [expect.stringContaining(said)]);
+    });
+  }
+
+  test("nothing is stored, and init says why, when the user's own catalog lists no recommendation", async () => {
+    prepare(codex("gpt-6.3-astra", { catalog: listing("other-model") }, CATALOG));
+    const lines = await init(["codex"]);
+    expect(readSettings(store).role_models?.codex).toBeUndefined();
+    expect(lines.filter((line) => line.includes("on no stored model, as"))).toHaveLength(1);
+  });
+});
+
 describe("a role on its default pair", () => {
   const FILES: Record<string, { file: (role: string) => string; model: string }> = {
     "claude-code": { file: (role) => `.claude/${role}.md`, model: 'model: "opus"' },
@@ -389,6 +514,7 @@ describe("a role on its default pair", () => {
 describe("the subagent roles' models on an older session's cards", () => {
   for (const id of IDS) {
     test(`${id}: asks each, the default first, recommended and stored after init, and stores the answer under that host`, async () => {
+      availableCodexModels();
       await init(IDS);
       const planner: Actor = { kind: "agent", role: "planner", host: id };
       const on = { projectDir: project, modelAdvice: adapterById(id).recommendModels, host: id, questionUi: questionsAsGiven };

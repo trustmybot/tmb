@@ -9,12 +9,20 @@ export { SERVER_KEY };
 export { CHECKSUM_LINE_PREFIX } from "../common/index.ts";
 
 export const HOST_ID = "claude-code";
+
+const withoutContextSize = (model: string): string => model.replace(/\[\d+[km]\]$/u, "");
+
+/** `default` clears a session's model choice and names no model an agent file takes; Claude Code resolves its other words, such as `opusplan` and `best`, itself (2.1.328). */
+export const isSettingWord = (model: string): boolean => withoutContextSize(model.trim().toLowerCase()) === "default";
+
+/** The family of a model Claude Code names: an alias, or an ID in Anthropic's form or a cloud provider's, such as `us.anthropic.claude-opus-5-6-v1:0`. */
 export function claudeModelFamily(model: string): string | undefined {
-  const context = /\[\d+[km]\]$/.exec(model);
-  const name = context === null ? model : model.slice(0, context.index);
-  return /^claude-([a-z]+)-\d+(?:[.-]\d+)*(?:@\d{8})?$/.exec(name)?.[1]
-    ?? /^claude-\d+(?:\.\d+)?-([a-z]+)(?:-\d+)*$/.exec(name)?.[1]
-    ?? (context === null ? undefined : /^[a-z]+$/.exec(name)?.[0]);
+  const name = withoutContextSize(model)
+    .replace(/^(?:[a-z-]+\.)?anthropic\./u, "")
+    .replace(/@\d{8}$/u, "")
+    .replace(/-v\d+(?::\d+)?$/u, "");
+  if (MODELS.aliases.some((alias) => alias === name)) return name;
+  return /^claude-([a-z]+)-\d+(?:[.-]\d+)*$/u.exec(name)?.[1] ?? /^claude-\d+(?:[.-]\d+)*-([a-z]+)(?:-\d+)*$/u.exec(name)?.[1];
 }
 
 registerRoleModelFamily(claudeModelFamily);

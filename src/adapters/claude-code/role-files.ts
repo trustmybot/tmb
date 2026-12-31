@@ -500,18 +500,16 @@ function isGateway(address: string | undefined): boolean {
   return url === null || url.origin !== ANTHROPIC_API_ORIGIN;
 }
 
-export function claudeAlias(model: string, source: ModelSource): string | { error: string } | undefined {
+/** The model an alias stands for: the ID the user's settings map it to, else the alias itself, which Claude Code resolves; behind another provider only Claude Code can tell to what. */
+export function claudeAlias(model: string, source: ModelSource): { model: string; unverified?: true } | undefined {
   if (!MODELS.aliases.some((alias) => alias === model)) return undefined;
-  if (source.billing === "api") return model;
+  if (source.billing === "api") return { model };
   const settings = new SettingsFile().modelEnvironment(source);
   const env = { ...process.env, ...inheritedLocalOverrides(process.env) };
   const variable = (name: string): string | undefined => settings[name] ?? env[name];
-  const alias = `ANTHROPIC_DEFAULT_${model.toUpperCase()}_MODEL`;
-  const selected = variable(alias)?.trim();
-  if (selected && selected !== model) return selected;
-  if (["ANTHROPIC_BASE_URL", "CLAUDE_CODE_API_BASE_URL"].some((name) => isGateway(variable(name))) ||
-      ["BEDROCK", "VERTEX", "FOUNDRY", "GATEWAY", "ANTHROPIC_AWS", "ANTHROPIC_GOOGLE_CLOUD"].some((provider) => variable(`CLAUDE_CODE_USE_${provider}`) === "1")) {
-    return { error: `the configured Claude Code provider has no verified mapping for "${model}"; set ${alias} to its model ID or name a full model ID` };
-  }
-  return model;
+  const selected = variable(`ANTHROPIC_DEFAULT_${model.toUpperCase()}_MODEL`)?.trim();
+  if (selected && selected !== model) return { model: selected };
+  const elsewhere = ["ANTHROPIC_BASE_URL", "CLAUDE_CODE_API_BASE_URL"].some((name) => isGateway(variable(name))) ||
+    ["BEDROCK", "VERTEX", "FOUNDRY", "GATEWAY", "ANTHROPIC_AWS", "ANTHROPIC_GOOGLE_CLOUD"].some((provider) => variable(`CLAUDE_CODE_USE_${provider}`) === "1");
+  return elsewhere ? { model, unverified: true } : { model };
 }
