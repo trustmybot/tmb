@@ -8,6 +8,7 @@ import { isUntoldOf } from "./message-news.ts";
 import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
 
 export type BotobServiceProvider = ((scope: string) => BotobService | undefined) & {
+  receiptLookup?: (scope: string) => Pick<BotobService, "receipt"> | undefined;
   consumeEnrollment?: (store: Store, session: Session, scope: string) => void;
 };
 export type BotobDispatchContext = { projectDir: string; provider: BotobServiceProvider };
@@ -39,6 +40,14 @@ function eligibleBinding(store: Store, session: Session, scope: string): BotobBi
 function serviceAt(provider: BotobServiceProvider, scope: string): BotobService | undefined {
   try {
     return provider(scope);
+  } catch {
+    return undefined;
+  }
+}
+
+function receiptsAt(provider: BotobServiceProvider, scope: string): Pick<BotobService, "receipt"> | undefined {
+  try {
+    return provider.receiptLookup === undefined ? provider(scope) : provider.receiptLookup(scope);
   } catch {
     return undefined;
   }
@@ -171,8 +180,8 @@ export function reconcileBotobWakes(
   const eligible = store.botobDelivery.pendingReceipts().filter((route) =>
     (selection === undefined || selection.messageIds.has(route.messageId)) && bindingMatches(store, route, scope, byId));
   if (eligible.length === 0) return;
-  const service = serviceAt(provider, scope);
-  if (service === undefined) return;
+  const receipts = receiptsAt(provider, scope);
+  if (receipts === undefined) return;
   for (const [eventKey, routes] of Map.groupBy(eligible, (route) => route.eventKey)) {
     if (enabledScope(store, projectDir) !== scope) return;
     const { open: currentOpen } = plannerSessionsNow(store, null, signs);
@@ -182,7 +191,7 @@ export function reconcileBotobWakes(
     if (matching.length === 0) continue;
     let results: Map<string, BotobReceiptResult>;
     try {
-      results = byRecipient(service.receipt(eventKey, matching.map(({ name }) => name)));
+      results = byRecipient(receipts.receipt(eventKey, matching.map(({ name }) => name)));
     } catch {
       continue;
     }

@@ -11,7 +11,6 @@ import { inspectBotobRuntime, botobServiceIdentity, type BotobRuntime } from "./
 import { projectAt } from "./project-home.ts";
 import type { Runtime } from "./runtime.ts";
 
-const OWNER_GRANT_TIMEOUT_MS = 130_000; // BoToB allows the owner up to two minutes to answer.
 const SYSTEM_PATH = "/usr/bin:/bin";
 
 type SetupRuntime = Pick<Runtime, "env" | "cwd" | "compiled" | "installed" | "attended" | "out" | "err"> & {
@@ -40,13 +39,6 @@ function inForeground(pid: number): boolean {
   const match = /^\s*([1-9]\d*)\s+([1-9]\d*)\s*$/.exec(result.stdout);
   return match !== null && match[1] === match[2];
 }
-
-const grantWithOwnerPrompt: Grant = (file, args, options) => {
-  const result = spawnSync(file, args, {
-    ...options, stdio: "ignore", timeout: OWNER_GRANT_TIMEOUT_MS, killSignal: "SIGKILL",
-  });
-  return result.error === undefined && result.status === 0;
-};
 
 function eligibleUpdate(runtime: SetupRuntime, updater: SetupUpdater, checkOnly: boolean): boolean {
   const { env } = runtime;
@@ -116,6 +108,13 @@ function offerBotobGrants(runtime: SetupRuntime, stateDir: string, scope: string
     return;
   }
 
+  // A runtime snapshot cannot protect the store while an owner prompt is open.
+  const { grant } = ports;
+  if (grant === undefined) {
+    runtime.err("BoToB setup paused until grants and notifications can run without automatic store migration.");
+    return;
+  }
+
   const identity = botobServiceIdentity(report.managedDir, scope, botobHome);
   if (identity === null) {
     runtime.err("BoToB setup needs a canonical project directory and a private BoToB home.");
@@ -134,7 +133,6 @@ function offerBotobGrants(runtime: SetupRuntime, stateDir: string, scope: string
   }
   try {
     const stillForeground = () => (ports.foreground ?? inForeground)(runtime.ports.pid);
-    const grant = ports.grant ?? grantWithOwnerPrompt;
     const grantOptions = { cwd: scope, env: { HOME: home, BTB_HOME: botobHome, PATH: SYSTEM_PATH } };
     const marker = identity.credentialFile + ".enrollment";
     const recorded = lstatSync(marker, { throwIfNoEntry: false });

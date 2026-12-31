@@ -57,19 +57,21 @@ afterEach(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-function provider(overrides: NodeJS.ProcessEnv = {}, installedDev = true) {
+function provider(overrides: NodeJS.ProcessEnv = {}, installedDev = true, allowFixtureNotify = true) {
+  const service = (options: BotobServiceOptions): BotobService => {
+    launches.push(options);
+    return {
+      notify: (...args) => (notifications.push(args), enqueue(...args)),
+      receipt: (...args) => (receipts.push(args), args[1].map(recipient => ({ recipient, status: "recorded", delivery: "host_accepted" }))),
+    };
+  };
   return managedBotobProvider({
     projectDir: project.dir, stateDir: scratch, installedDev,
     env: { HOME: scratch, PATH: "/stale", ...overrides },
   }, {
     inspect: (input) => (probes.push(input), observed),
-    service: (options) => {
-      launches.push(options);
-      return {
-        notify: (...args) => (notifications.push(args), enqueue(...args)),
-        receipt: (...args) => (receipts.push(args), args[1].map(recipient => ({ recipient, status: "recorded", delivery: "host_accepted" }))),
-      };
-    },
+    ...(allowFixtureNotify && { service }),
+    receiptLookup: options => ({ receipt: service(options).receipt }),
   });
 }
 
@@ -168,6 +170,19 @@ test("preflight unavailability keeps the ordinary TMB route", async () => {
   expect(woken).toEqual(["first"]);
 });
 
+test("production declines directed and Broadcast routes even with a verified runtime and credential", async () => {
+  const gated = managedBotobProvider({
+    projectDir: project.dir, stateDir: scratch, installedDev: true, env: { HOME: scratch },
+  }, { inspect: input => (probes.push(input), observed) })!;
+  expect(await call(request(), gated)).not.toHaveProperty("botob_delivery");
+  expect(woken).toEqual(["first"]);
+  const notice = sendUserNotice(project.store, { kind: "human" }, { connections }, "private notice", undefined, {
+    projectDir: project.dir, provider: gated,
+  });
+  expect(project.store.botobDelivery.routesForMessage(notice.id)).toEqual([]);
+  expect(probes).toEqual([]);
+});
+
 test("directed wake records uncertainty once and a bound planner's thread read only looks up its receipt", async () => {
   const answer = await call(request()) as { id: string };
   expect(answer).toMatchObject({ botob_delivery: [{ sessionId: ids.first, enqueue: "unknown" }] });
@@ -178,7 +193,9 @@ test("directed wake records uncertainty once and a bound planner's thread read o
   const unbound = project.store.openSession({ host: "codex", hostSessionId: "unbound", role: "planner" });
   await call({ action: "list", thread: answer.id }, provider(), {}, unbound);
   expect(receipts).toEqual([]);
-  const thread = await call({ action: "list", thread: answer.id });
+  const receiptOnly = provider({}, true, false)!;
+  expect(receiptOnly(project.dir)).toBeUndefined();
+  const thread = await call({ action: "list", thread: answer.id }, receiptOnly);
   expect(thread).toMatchObject({ messages: [{ id: answer.id, botob_delivery: [{ sessionId: ids.first, enqueue: "unknown", delivery: "host_accepted" }] }] });
   expect(receipts).toEqual([[answer.id, ["first"]]]);
   expect(notifications).toHaveLength(2);

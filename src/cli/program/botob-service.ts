@@ -121,8 +121,7 @@ function serviceBatch<Result>(
   }
 }
 
-/** The caller supplies a verified executable, compatible runtime and an owner-approved grant for this scope. */
-export function botobService(options: BotobServiceOptions, timeout = TIMEOUT_MS): BotobService {
+function botobServiceRunner(options: BotobServiceOptions, timeout: number) {
   const { scope, executable, credentialFile, home, botobHome, service } = options;
   const env = {
     PATH: "/usr/bin:/bin",
@@ -169,9 +168,20 @@ export function botobService(options: BotobServiceOptions, timeout = TIMEOUT_MS)
     return results;
   }
 
+  return run;
+}
+
+export function botobReceiptLookup(options: BotobServiceOptions, timeout = TIMEOUT_MS): Pick<BotobService, "receipt"> {
+  const run = botobServiceRunner(options, timeout);
+  return { receipt: (eventKey, names) => run("service-receipt", 1, eventKey, names, receiptResult) };
+}
+
+/** The caller supplies a verified executable, compatible runtime and an owner-approved grant for this scope. */
+export function botobService(options: BotobServiceOptions, timeout = TIMEOUT_MS): BotobService {
+  const run = botobServiceRunner(options, timeout);
   return {
     notify: (eventKey, targets) => run("service-notify", 2, eventKey,
       targets.map(({ name, bindingRef }) => ({ name, expected_binding_ref: bindingRef })), enqueueResult),
-    receipt: (eventKey, names) => run("service-receipt", 1, eventKey, names, receiptResult),
+    ...botobReceiptLookup(options, timeout),
   };
 }

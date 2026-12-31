@@ -1,9 +1,9 @@
 import { lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { type BotobServiceProvider, UNATTENDED_VARIABLE } from "../../engine/index.ts";
+import { type BotobService, type BotobServiceProvider, UNATTENDED_VARIABLE } from "../../engine/index.ts";
 import { consumeBotobEnrollmentResult, hasBotobRoleMarkers } from "./botob-lifecycle.ts";
 import { botobServiceIdentity, inspectBotobRuntime } from "./botob-runtime.ts";
-import { botobCredentialAvailable, botobService, type BotobServiceOptions } from "./botob-service.ts";
+import { botobCredentialAvailable, botobReceiptLookup, type BotobServiceOptions } from "./botob-service.ts";
 
 type ProviderOptions = {
   projectDir: string;
@@ -14,7 +14,8 @@ type ProviderOptions = {
 
 type ProviderPorts = {
   inspect?: typeof inspectBotobRuntime;
-  service?: typeof botobService;
+  service?: (options: BotobServiceOptions) => BotobService;
+  receiptLookup?: typeof botobReceiptLookup;
 };
 
 export function acceptsCodexBotobCall(meta: unknown, hostSessionId: string, environmentSessionId?: string): boolean {
@@ -30,7 +31,7 @@ export function acceptsCodexBotobCall(meta: unknown, hostSessionId: string, envi
 /** The engine calls this after checking project settings, sender and recipients. */
 export function managedBotobProvider(
   { projectDir, stateDir, installedDev, env }: ProviderOptions,
-  { inspect = inspectBotobRuntime, service = botobService }: ProviderPorts = {},
+  { inspect = inspectBotobRuntime, service, receiptLookup = botobReceiptLookup }: ProviderPorts = {},
 ): BotobServiceProvider | undefined {
   const home = env.HOME;
   if (!installedDev || !home || env[UNATTENDED_VARIABLE] === "1"
@@ -56,7 +57,8 @@ export function managedBotobProvider(
   };
 
   const provider: BotobServiceProvider = (scope) => {
-    if (readyOptions(scope) === undefined) return undefined;
+    // Production has no atomic no-migration contract for service notifications.
+    if (service === undefined || readyOptions(scope) === undefined) return undefined;
     const requalified = () => {
       const options = readyOptions(scope);
       return options === undefined ? undefined : service(options);
@@ -66,6 +68,17 @@ export function managedBotobProvider(
         ?? targets.map(({ name }) => ({ recipient: name, status: "not_sent" })),
       receipt: (key, names) => requalified()?.receipt(key, names)
         ?? names.map(recipient => ({ recipient, status: "unknown" })),
+    };
+  };
+  provider.receiptLookup = (scope) => {
+    if (readyOptions(scope) === undefined) return undefined;
+    return {
+      receipt: (key, names) => {
+        const options = readyOptions(scope);
+        return options === undefined
+          ? names.map(recipient => ({ recipient, status: "unknown" }))
+          : receiptLookup(options).receipt(key, names);
+      },
     };
   };
   provider.consumeEnrollment = (store, session, scope) => {

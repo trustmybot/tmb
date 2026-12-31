@@ -289,24 +289,26 @@ A2A leaves three things out, and tmb adds them: one message to every session, a 
 
 ## An optional name in BoToB
 
-**TMB owns every message, recipient, claim, handover and authorization decision. BoToB can wake an eligible planner.** The model never needs to run a join command. See [project settings](CONFIG.md#botob-1) and [owner setup](../flows/1_INSTALL.md#authorize-botob-for-a-project).
+**TMB owns every message, recipient, claim, handover and authorization decision.** The model never needs to run a join command. See [project settings](CONFIG.md#botob-1) and [owner setup](../flows/1_INSTALL.md#authorize-botob-for-a-project).
 
 BoToB is a local messenger with a client named `btb`. With project integration off, hooks and messaging make no BoToB calls. The [managed update path](../flows/1_INSTALL.md#managed-botob-releases) can still run isolated verification probes on downloaded candidates.
 
-After setup, a trusted [Codex lifecycle event](ADAPTERS.md#an-optional-name-in-botob) can enroll an open, user-started main planner in its exact launch directory. The native helper returns the host session, name, directory and binding reference through a private, single-use result. A short-lived TMB process records the fresh result after the hook hands control to the native helper. A later eligible hook or the routing check before a directed request or Broadcast can also consume the result. This lets a planner receive a wake before its next prompt. An unused result expires after five minutes. If it expires before TMB records it, another trusted lifecycle event can supply fresh evidence. A saved binding describes the last verification. BoToB still checks the actual recipient at submission.
+With existing owner authorization, a trusted [Codex lifecycle event](ADAPTERS.md#an-optional-name-in-botob) can enroll an open, user-started main planner in its exact launch directory. The native helper returns the host session, name, directory and binding reference through a private, single-use result. A short-lived TMB process records the fresh result after the hook hands control to the native helper. A later eligible hook or the routing check before a directed request or Broadcast can also consume the result. This makes the binding available for route selection before the planner’s next prompt. An unused result expires after five minutes. If it expires before TMB records it, another trusted lifecycle event can supply fresh evidence. A saved binding describes the last verification. BoToB still checks the actual recipient at submission.
 
 A worker, reviewer, subagent, automated launch or unknown role cannot enroll. Missing host evidence, a blocked process check or an incompatible runtime leaves the planner on ordinary TMB communication. Claude Code has no verified automatic route in this integration. An existing alias does not qualify a session.
 
 ### A request's wake may go through BoToB
 
-With both switches on, a directed request from a verified main planner and a human Dashboard Broadcast can use Normal service notifications. A passive planner notice stays passive. A request without a named recipient retains TMB's existing wake policy. Handovers remain separate actions.
+TMB submits no new BoToB notifications with the current contract. Directed requests and human Dashboard Broadcasts use ordinary TMB wakes even when both switches are on. Reading an existing route can still check its receipt through BoToB’s read-only lookup.
+
+Isolated fixtures cover the conditional Normal delivery path for a future contract that protects the store from automatic migration. That path covers directed requests from verified main planners and human Dashboard Broadcasts. A passive planner notice stays passive. A request without a named recipient retains TMB's existing wake policy. Handovers remain separate actions.
 
 1. Before committing a route, TMB checks project scope, open sessions, bindings and service availability. Recipients without a service route retain their ordinary TMB wake behavior.
 2. TMB records each selected recipient and expected binding with the message. It claims each dispatch once and sends an opaque event key and conditional targets. Request text and instructions stay in TMB.
 3. Once a route is recorded, TMB suppresses a second wake for that recipient and message. If a submission times out, a receipt lookup can resolve the uncertainty without sending again. A crash after the claim can leave a wake unconfirmed. The message remains available on the recipient's next turn.
 4. The response and thread can include `botob_delivery` for each routed recipient. A dispatch claim records intent, enqueue describes service acceptance, and delivery describes the transport receipt. Only TMB's `read_by` records who read the message.
 
-For example, a Broadcast may reach two bound planners through the service while a third retains its ordinary route. If a binding changes before submission, the service can reject that target. TMB never redirects the wake to the new holder.
+A fixture covers a Broadcast to two bound service recipients and a third recipient with an ordinary route. If a binding changes before submission, the service can reject that target. TMB never redirects the wake to the new holder.
 
 ## When the syncer runs
 

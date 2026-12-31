@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { botobService, type BotobServiceOptions } from "../../../src/cli/program/botob-service.ts";
+import { botobReceiptLookup, botobService, type BotobServiceOptions } from "../../../src/cli/program/botob-service.ts";
 
 setDefaultTimeout(30_000);
 
@@ -123,7 +123,9 @@ test("receipt uses v1 and only looks up the original names and key", () => {
       { recipient: names[2], status: "recorded", delivery: "ambiguous" },
     ] }));
   `);
-  expect(botobService(options).receipt(eventKey, ["alice", "bob", "charlie"])).toEqual([
+  const lookup = botobReceiptLookup(options);
+  expect(lookup).not.toHaveProperty("notify");
+  expect(lookup.receipt(eventKey, ["alice", "bob", "charlie"])).toEqual([
     { recipient: "alice", status: "recorded", delivery: "host_accepted" },
     { recipient: "bob", status: "unknown" },
     { recipient: "charlie", status: "recorded", delivery: "ambiguous" },

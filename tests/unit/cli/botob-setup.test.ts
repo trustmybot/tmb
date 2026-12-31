@@ -73,6 +73,21 @@ function fixture(botob: { enabled: boolean; deliver_requests: boolean } = { enab
   return { run, runtime, updater, ports, ready, empty, reports, calls, output, errors, executable, helper, root, botobHome, managedDir, scope, unrelated, identity };
 }
 
+test("a diagnostic for either an empty or current store cannot permit a migration-prone owner prompt", () => {
+  const f = fixture();
+  for (const report of [f.empty, f.ready]) {
+    f.reports.push(report);
+    setupBotobForTerminal(f.runtime, f.updater, {}, {
+      foreground: f.ports.foreground,
+      inspect: f.ports.inspect,
+      helper: () => { f.calls.push(["unexpected helper"]); return null; },
+    });
+  }
+  expect(f.calls.map(call => call[0])).toEqual(["probe", "probe"]);
+  expect(f.errors).toHaveLength(2);
+  expect(f.errors.every(line => line.includes("without automatic store migration"))).toBe(true);
+});
+
 test("requests the two owner approvals separately through the verified build and canonical project", () => {
   const f = fixture();
   f.reports.push(f.empty, f.ready);
