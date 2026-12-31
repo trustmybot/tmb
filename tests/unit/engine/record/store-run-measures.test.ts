@@ -1,11 +1,12 @@
 // Schema version 25 (trustmybot/tmb#256, trustmybot/tmb#254): a run names its host, the stopped run it
 // resumes, why it stopped and where its usage came from, with its tool calls; a session's end writes its
 // own tokens.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { RecordQueries } from "../../../../src/dashboard/record/index.ts";
 import { decide, handleEvent, openProjectStore, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { SCHEMA_VERSION, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
@@ -284,4 +285,34 @@ test("a run is of the conversation its session is in, else of the one that start
   const conversation = s.getSession(before)!.conversationId!;
   const ofRunIn = (session?: string) => s.conversations.ofRun(s.appendRun({ kind: "agent", role: "worker", host: HOST_ID, ...(session === undefined ? {} : { session }) }, { role: "worker" }))?.id ?? null;
   expect([before, after, child, alone, undefined].map(ofRunIn)).toEqual([conversation, conversation, conversation, null, null]);
+});
+
+test("conversations stand by the last event of any of their sessions, before the limit cuts them, and by their start with none", () => {
+  const s = (store = openTestStore());
+  const open = (minute: number, hostSessionId: string) => {
+    setSystemTime(new Date(at(minute)));
+    return s.openSession({ host: HOST_ID, hostSessionId, role: "planner" });
+  };
+  const writes = (second: number, session: string) => {
+    setSystemTime(new Date(at(second)));
+    s.createIssue({ ...PLANNER, session }, { title: `At ${second}` });
+  };
+  try {
+    const before = open(1, "before");
+    s.sessions.endSession(HOST_ID, "before", null, true);
+    const after = open(2, "after");
+    continueCleared(s, after);
+    const newer = open(3, "newer");
+    writes(4, newer);
+    writes(5, after);
+    writes(6, before);
+    const [twoSessions, one] = [before, newer].map((id) => s.getSession(id)!.conversationId!);
+    const read = (limit: number) => peek((db) => new RecordQueries(db).conversationMeasures(limit).map(({ id, started_at, last_event_at }) => [id, started_at, last_event_at]));
+    expect(read(10)).toEqual([[twoSessions!, at(1), at(6)], [one!, at(3), at(4)]]);
+    expect(read(1)).toEqual([[twoSessions!, at(1), at(6)]]);
+    writes(7, newer);
+    expect(read(1)).toEqual([[one!, at(3), at(7)]]);
+  } finally {
+    setSystemTime();
+  }
 });

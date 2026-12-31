@@ -13,8 +13,8 @@ export type SummedRuns = { runs: number; unmeasured: number; tokens: ModelTokens
 /** One session of a conversation; `host_session_id` is its host's own id for it. */
 export type SessionMeasures = SummedRuns & { id: string; host_session_id: string; started_at: string; ended_at: string | null };
 
-/** GET /api/run-measures/conversations: a conversation, by its own `id` and as it is named now, and its sessions, newest first. */
-export type ConversationMeasures = NamedSession & SummedRuns & { id: string; sessions: SessionMeasures[] };
+/** GET /api/run-measures/conversations: a conversation, by its own `id` and as it is named now, when any of its sessions last wrote to the record, and its sessions, newest first. */
+export type ConversationMeasures = NamedSession & SummedRuns & { id: string; last_event_at: string; sessions: SessionMeasures[] };
 
 export type RunKind = "run" | "check" | "remote_check";
 

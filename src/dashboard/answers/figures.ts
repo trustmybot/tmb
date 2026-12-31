@@ -54,7 +54,7 @@ export type IntervalValue = ComparedValue & { interval: Interval | null };
 export type AmountValue = WithTally<IntervalValue>;
 
 /** Why a read leaves conversations out: a conversation's own cost is in no repo, and a conversation has no effort and no intent. */
-export type SessionsLeftOut = "repo" | "effort" | "intent";
+export type ConversationsLeftOut = "repo" | "effort" | "intent";
 
 /** What every read of counted rows says of its figures: below this many rows, a figure is one of few. */
 export type Sampled = { minSample: number };
@@ -72,7 +72,7 @@ export type ModelTokens = Tokens & { model: string };
 export type TokenCounts = { runs: number; notMeasured: number; conversations: number; conversationsNotMeasured: number };
 
 /** What a read with token figures says of conversations: why they are left out, empty when they are counted. */
-export type WithConversations = { conversationsLeftOut: SessionsLeftOut[] };
+export type WithConversations = { conversationsLeftOut: ConversationsLeftOut[] };
 
 /** The first `rows` of a ranked list, and how many are past it. */
 export type Listed<T> = { rows: T[]; more: number };

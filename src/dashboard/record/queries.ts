@@ -648,7 +648,7 @@ export class RecordQueries {
   }
 
   /**
-   * One row per conversation, the one with the newest session first: its name, when its first session started, its runs, those
+   * One row per conversation, the last used first: its name, when its first session started, when any of them last wrote to the record, or started when none did, its runs, those
    * with no cost, and its tokens per model, its sessions' own cost and its runs' summed; and the same of each of its
    * `sessions`, newest first. A run counts for the session of the conversation it was started in. Narrowed to a repo or
    * filtered: only the conversations with a run kept, each with only those runs and their tokens, as a session's own cost is no run's.
@@ -658,15 +658,15 @@ export class RecordQueries {
     const kept = this.keptRuns(filters);
     const runsOf = Map.groupBy(this.reader.allIn(repo, `SELECT ${RUN_CONVERSATION_SESSION} AS session_id, r.cost${RUN_FROM}`, RUN_IN_REPO, kept.conditions, "", ...kept.params), (run) => run.session_id);
     const among = every ? "conversation_id IS NOT NULL" : `conversation_id IN (SELECT conversation_id FROM sessions WHERE id IN ${LISTED})`;
-    const newest = this.reader.all(
-      `SELECT conversation_id AS id FROM sessions WHERE ${among} GROUP BY conversation_id ORDER BY max(started_at) DESC, conversation_id DESC LIMIT ?`,
+    const members = this.reader.all(
+      `SELECT id, conversation_id, host_session_id, started_at, ended_at, cost FROM sessions WHERE ${among} ORDER BY started_at DESC, id DESC`,
       ...(every ? [] : [JSON.stringify([...runsOf.keys()])]),
-      limit,
     );
-    const sessionsOf = Map.groupBy(
-      this.reader.all(`SELECT id, conversation_id, host_session_id, started_at, ended_at, cost FROM sessions WHERE conversation_id IN ${LISTED} ORDER BY started_at DESC, id DESC`, JSON.stringify(newest.map(({ id }) => id))),
-      (session) => session.conversation_id,
-    );
+    const lastEvents = this.reader.store.sessions.lastEventsAt(members.map((session) => String(session.id)));
+    const lastUsed = [...Map.groupBy(members, (session) => String(session.conversation_id))]
+      .map(([id, sessions]) => ({ id, sessions, last_event_at: sessions.map((session) => lastEvents.get(String(session.id)) ?? String(session.started_at)).reduce((a, b) => (a > b ? a : b)) }))
+      .sort((a, b) => b.last_event_at.localeCompare(a.last_event_at) || b.id.localeCompare(a.id))
+      .slice(0, limit);
     const measuresOf = (sessions: readonly Row[]): SummedRuns => {
       const costs = sessions.flatMap((session) => runsOf.get(session.id) ?? []).map((run) => runCostOf(run.cost));
       const tokens = new TokensPerModel();
@@ -675,16 +675,13 @@ export class RecordQueries {
       return { runs: costs.length, unmeasured: costs.filter((cost) => cost === null).length, tokens: tokens.rows() };
     };
     const names = new NamedSessions(this.reader.store);
-    return newest.map((conversation) => {
-      const id = String(conversation.id);
-      const sessions = sessionsOf.get(id)!;
-      return {
-        ...names.ofConversation(id)!,
-        id,
-        ...measuresOf(sessions),
-        sessions: sessions.map((session) => ({ id: String(session.id), host_session_id: String(session.host_session_id), started_at: String(session.started_at), ended_at: session.ended_at as string | null, ...measuresOf([session]) })),
-      };
-    });
+    return lastUsed.map(({ id, sessions, last_event_at }) => ({
+      ...names.ofConversation(id)!,
+      id,
+      last_event_at,
+      ...measuresOf(sessions),
+      sessions: sessions.map((session) => ({ id: String(session.id), host_session_id: String(session.host_session_id), started_at: String(session.started_at), ended_at: session.ended_at as string | null, ...measuresOf([session]) })),
+    }));
   }
 
   /**

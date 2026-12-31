@@ -96,6 +96,7 @@ const conversationIn = (r: Row) => r as unknown as ConversationMeasures;
 export const CONVERSATION_MEASURE_COLUMNS: Column[] = [
   { key: 'conversation', header: 'Conversation', sortValue: (r) => sessionText(conversationIn(r)), cell: (r) => <SessionName session={conversationIn(r)} /> },
   { key: 'started_at', header: 'Started', title: 'When its first session started', cell: time('started_at') },
+  { key: 'last_event_at', header: 'Last event', title: 'The newest event of any of its sessions', cell: time('last_event_at') },
   { key: 'sessions', header: 'Sessions', align: 'end', title: 'How many sessions its app kept of it', sortValue: (r) => conversationIn(r).sessions.length, cell: (r) => conversationIn(r).sessions.length.toLocaleString() },
   ...FIGURE_COLUMNS,
 ];
@@ -247,11 +248,11 @@ export const RUN_PINS: PinnedShape = {
 const MEASURE_LIMIT = 1000;
 
 /** Says that a list is cut at its limit, how many rows it has in all and that the filters reach the rest; nothing for a whole list. */
-function CutNote({ total, limit, noun }: { total: number; limit: number; noun: string }) {
+function CutNote({ total, limit, noun, first = 'newest' }: { total: number; limit: number; noun: string; first?: string }) {
   if (total <= limit) return null;
   return (
     <p data-cut-list className="text-sm text-fg-muted">
-      Shown: the newest {limit.toLocaleString()} of {total.toLocaleString()} {noun}. The filters narrow the list and reach the older ones too.
+      Shown: the {first} {limit.toLocaleString()} of {total.toLocaleString()} {noun}. The filters narrow the list and reach the older ones too.
     </p>
   );
 }
@@ -435,16 +436,19 @@ function InNoConversation({ runs }: { runs: number }) {
   );
 }
 
+const LAST_USED_FIRST: TableSort = { key: 'last_event_at', desc: true };
+
 function ConversationsTab() {
+  const [sort, setSort] = useState(LAST_USED_FIRST);
   const { asked, narrowed } = useAskedRuns();
   const conversations = useRepoRead<Row[]>(withParams(`run-measures/conversations?limit=${MEASURE_LIMIT}`, asked), { keepPrevious: true });
   const totals = useRunTotals(asked);
   return (
     <>
       <FiltersInForce list={narrowed} />
-      {totals && <CutNote total={totals.conversations} limit={MEASURE_LIMIT} noun="conversations" />}
+      {totals && <CutNote total={totals.conversations} limit={MEASURE_LIMIT} noun="conversations" first="most recently used" />}
       {totals && <InNoConversation runs={totals.runsInNoConversation} />}
-      <Loading q={conversations}>{(rows) => <DataTable stickyHead rows={rows} columns={CONVERSATION_MEASURE_COLUMNS} detail={CONVERSATION_SESSIONS} empty={noneMatch(narrowed, rows, 'conversations')} />}</Loading>
+      <Loading q={conversations}>{(rows) => <DataTable stickyHead rows={rows} columns={CONVERSATION_MEASURE_COLUMNS} sort={sort} onSort={(next) => setSort(next ?? LAST_USED_FIRST)} detail={CONVERSATION_SESSIONS} empty={noneMatch(narrowed, rows, 'conversations')} />}</Loading>
     </>
   );
 }

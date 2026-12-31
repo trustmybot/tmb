@@ -10,13 +10,27 @@ type Row = Record<string, unknown>;
 type El = {
   textContent: string | null;
   getAttribute(name: string): string | null;
+  tagName: string;
+  children: ArrayLike<El>;
+  parentElement: El | null;
+  style: { height: string };
+  isConnected: boolean;
+  hasAttribute(name: string): boolean;
   querySelector(selector: string): El | null;
   querySelectorAll(selector: string): ArrayLike<El>;
+  focus(): void;
   appendChild(child: El): void;
   dispatchEvent(event: Event): boolean;
   click(): void;
 };
-type Dom = { IS_REACT_ACT_ENVIRONMENT: boolean; document: { body: El; createElement(tag: string): El }; location: { hash: string } };
+type Dom = {
+  IS_REACT_ACT_ENVIRONMENT: boolean;
+  document: { body: El; activeElement: El | null; createElement(tag: string): El };
+  HTMLElement: { prototype: { getBoundingClientRect(): unknown } };
+  location: { hash: string };
+  scrollY: number;
+  dispatchEvent(event: Event): boolean;
+};
 const dom = globalThis as unknown as Dom;
 
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
@@ -27,10 +41,11 @@ const RUN_LIST = { rows: [], matching: 0, offered: [], intents: [] };
 
 const sessionRow = (id: string, started_at: string, ended_at: string | null, runs: number) => ({ id, host_session_id: `host-${id}`, started_at, ended_at, runs, unmeasured: 0, tokens: [] });
 const CONVERSATIONS: Row[] = [
-  { id: "c1", host: "codex", name: "Release Notes", told_by: "name", started_at: "2026-01-01T10:00:00Z", runs: 3, unmeasured: 0, tokens: [], sessions: [sessionRow("s2", "2026-01-02T10:00:00Z", null, 2), sessionRow("s1", "2026-01-01T10:00:00Z", "2026-01-02T09:00:00Z", 1)] },
-  { id: "c2", host: "codex", name: "Dashboard", told_by: "name", started_at: "2026-01-03T10:00:00Z", runs: 5, unmeasured: 0, tokens: [], sessions: [sessionRow("s3", "2026-01-03T10:00:00Z", null, 5)] },
+  { id: "c1", host: "codex", name: "Release Notes", told_by: "name", started_at: "2026-01-01T10:00:00Z", last_event_at: "2026-01-05T10:00:00Z", runs: 3, unmeasured: 0, tokens: [], sessions: [sessionRow("s2", "2026-01-02T10:00:00Z", null, 2), sessionRow("s1", "2026-01-01T10:00:00Z", "2026-01-02T09:00:00Z", 1)] },
+  { id: "c2", host: "codex", name: "Dashboard", told_by: "name", started_at: "2026-01-03T10:00:00Z", last_event_at: "2026-01-04T10:00:00Z", runs: 5, unmeasured: 0, tokens: [], sessions: [sessionRow("s3", "2026-01-03T10:00:00Z", null, 5)] },
 ];
 let inNoConversation = 0;
+let conversations = CONVERSATIONS;
 
 let react: typeof import("react");
 let createRoot: (box: El) => { render(node: unknown): void; unmount(): void };
@@ -50,7 +65,7 @@ function answer({ pathname, searchParams }: URL): unknown {
   if (route === "insights/filters") return { vendor: [], family: [], model: [], model_id: [], effort: [], intents: [] };
   if (route === "run-totals") return { runs: 1, conversations: 1, runsInNoConversation: inNoConversation, days: 1, checks: 0, failedChecks: 0, gateDecisions: GATES.length };
   if (route === "run-measures/days") return [{ day: "2026-01-01", runs: 1, unmeasured: 0, tokens: [], duration_ms: 1000 }];
-  if (route === "run-measures/conversations") return CONVERSATIONS;
+  if (route === "run-measures/conversations") return conversations;
   if (route === "gate-decisions") {
     const offset = Number(searchParams.get("offset"));
     return { rows: GATES.slice(offset, offset + GATE_PAGE), matching: GATES.length };
@@ -79,6 +94,7 @@ beforeAll(async () => {
 beforeEach(() => {
   reads = [];
   inNoConversation = 0;
+  conversations = CONVERSATIONS;
   globalThis.fetch = (async (input: string | URL | Request) => {
     const url = new URL(String(input), "http://127.0.0.1/");
     reads.push(url);
@@ -204,6 +220,86 @@ describe("the conversations", () => {
     await press(Array.from(page.box.querySelectorAll("[data-sort-target]")).find((head) => head.textContent === "Conversation")!);
     expect(openers().map((el) => [el.getAttribute("aria-label"), el.getAttribute("aria-expanded")])).toEqual([["Sessions of Dashboard", "true"], ["Sessions of Release Notes", "false"]]);
     expect(page.box.querySelectorAll("tr[data-row-detail] button[aria-label='Copy session id host-s3']")).toHaveLength(1);
+  });
+
+  test("each shows its last event after its start, the most recent first, as the heading says, whatever order they come in", async () => {
+    conversations = CONVERSATIONS.toReversed();
+    await open("#/runs?list=conversations", "tbody td");
+    expect(texts("thead th").slice(0, 3)).toEqual(["Conversation", "Started", "Last event"]);
+    expect(Array.from(page.box.querySelectorAll("thead th"), (head) => head.getAttribute("aria-sort")).slice(0, 3)).toEqual(["none", "none", "descending"]);
+    expect(openers().map((el) => el.getAttribute("aria-label"))).toEqual(["Sessions of Release Notes", "Sessions of Dashboard"]);
+    expect(Array.from(page.box.querySelectorAll("tbody td:nth-child(3) time"), (el) => el.getAttribute("datetime"))).toEqual(CONVERSATIONS.map((row) => row["last_event_at"] as string));
+  });
+
+  describe("in a long table", () => {
+    const [WINDOW_PX, ROW_PX, DETAIL_PX] = [900, 37, 140];
+    const START = Date.parse("2026-01-01T00:00:00Z");
+    const manyOf = (count: number): Row[] =>
+      Array.from({ length: count }, (_, at) => {
+        const last = new Date(START - at * 60_000).toISOString();
+        return { ...CONVERSATIONS[0], id: `long-${at}`, name: `Chat ${at}`, last_event_at: last, sessions: [sessionRow(`of-${at}`, last, null, 1)] };
+      });
+    let layout: Dom["HTMLElement"]["prototype"]["getBoundingClientRect"];
+
+    const body = () => page.box.querySelector("tbody")!;
+    const items = () => Array.from(body().children);
+    const isGap = (item: El) => item.hasAttribute("data-rows-not-drawn");
+    const heightOf = (item: El) => (isGap(item) ? parseFloat(item.style.height) : item.hasAttribute("data-row-detail") ? DETAIL_PX : ROW_PX);
+    const bodyHeight = () => items().reduce((sum, item) => sum + heightOf(item), 0);
+    const topOf = (item: El) => items().slice(0, items().indexOf(item)).reduce((sum, other) => sum + heightOf(other), 0) - dom.scrollY;
+    const openerOf = (at: number) => page.box.querySelector(`button[aria-label="Sessions of Chat ${at}"]`);
+    const rowOf = (at: number) => items().find((item) => item.querySelector(`button[aria-label="Sessions of Chat ${at}"]`) !== null);
+    const detailOf = (at: number) => items().find((item) => item.hasAttribute("data-row-detail") && item.querySelector(`button[aria-label="Copy session id host-of-${at}"]`) !== null);
+    const scrollTo = async (y: number) => {
+      dom.scrollY = y;
+      await react.act(async () => void dom.dispatchEvent(new Event("scroll")));
+      await react.act(() => new Promise<void>((resolve) => setTimeout(resolve, 130)));
+    };
+    const pressWithFocus = async (at: number) => {
+      await react.act(async () => openerOf(at)!.focus());
+      await press(openerOf(at)!);
+    };
+
+    beforeEach(() => {
+      Object.defineProperty(globalThis, "innerHeight", { value: WINDOW_PX, configurable: true, writable: true });
+      Object.defineProperty(globalThis, "scrollY", { value: 0, configurable: true, writable: true });
+      Object.defineProperty(globalThis, "scrollBy", { value: ({ top }: { top: number }) => void (dom.scrollY += top), configurable: true, writable: true });
+      layout = dom.HTMLElement.prototype.getBoundingClientRect;
+      // happy-dom lays nothing out, so the heights and the window's place on the page are the test's own.
+      dom.HTMLElement.prototype.getBoundingClientRect = function (this: El) {
+        const isItem = this.tagName === "TR" && this.parentElement === body();
+        const [top, height] = this === body() ? [-dom.scrollY, bodyHeight()] : isItem ? [topOf(this), heightOf(this)] : [0, 0];
+        return { top, height, bottom: top + height, left: 0, right: 400, width: 400 };
+      };
+    });
+    afterEach(() => {
+      dom.HTMLElement.prototype.getBoundingClientRect = layout;
+    });
+
+    test("an opened row stays open and every row keeps its place after a scroll away and back", async () => {
+      conversations = manyOf(300);
+      await open("#/runs?list=conversations", "tbody td");
+      await pressWithFocus(5);
+      await react.act(async () => openerOf(0)!.focus());
+      const whole = 300 * ROW_PX + DETAIL_PX;
+      for (let y = 0; y < whole; y += WINDOW_PX) await scrollTo(y);
+      expect(bodyHeight()).toBeCloseTo(whole, 3);
+      expect([rowOf(5), detailOf(5)]).toEqual([undefined, undefined]);
+      expect(items().filter((item) => isGap(item) && topOf(item) < WINDOW_PX && topOf(item) + heightOf(item) > 0)).toEqual([]);
+      await scrollTo(0);
+      expect(openerOf(5)!.getAttribute("aria-expanded")).toBe("true");
+      expect(items().indexOf(detailOf(5)!)).toBe(items().indexOf(rowOf(5)!) + 1);
+      expect([topOf(rowOf(5)!), topOf(detailOf(5)!), topOf(rowOf(6)!), topOf(rowOf(20)!)]).toEqual([5 * ROW_PX, 6 * ROW_PX, 6 * ROW_PX + DETAIL_PX, 20 * ROW_PX + DETAIL_PX]);
+      expect(bodyHeight()).toBeCloseTo(whole, 3);
+    });
+
+    test("opening a row of a table drawn whole draws no new body, so its button keeps the focus", async () => {
+      conversations = manyOf(50);
+      await open("#/runs?list=conversations", "tbody td");
+      const [opener, drawn] = [openerOf(10)!, body()];
+      await pressWithFocus(10);
+      expect([opener.isConnected, dom.document.activeElement === opener, body() === drawn, detailOf(10) !== undefined]).toEqual([true, true, true, true]);
+    });
   });
 
   test.each([

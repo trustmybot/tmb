@@ -1,4 +1,4 @@
-import { DeviceDesktopIcon, GitPullRequestIcon, PlayIcon, PulseIcon, TasklistIcon } from '@primer/octicons-react';
+import { CommentDiscussionIcon, GitPullRequestIcon, PlayIcon, PulseIcon, TasklistIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
 import type { LiveConversation, LiveSession, LiveWork } from '../../api/index.ts';
 import { Badge, inRepo, pageHref, type Stat, StatTiles, useChosenRepo } from '../../shared/index.ts';
@@ -11,7 +11,7 @@ const OPEN_TASKS_LABEL = 'Open Tasks';
 const NOT_LIVE_LABEL = 'Not live';
 
 const liveStats = (work: LiveWork, now: number): Stat[] => [
-  { label: 'Live Conversations', value: work.conversations.filter((conversation) => conversation.live).length, href: pageHref('runs'), icon: DeviceDesktopIcon, iconClass: 'text-fg-muted' },
+  { label: 'Live Conversations', value: work.conversations.filter((conversation) => conversation.live).length, href: pageHref('runs'), icon: CommentDiscussionIcon, iconClass: 'text-fg-muted' },
   { label: 'Runs Running', value: runningCount(work.runs, now), href: pageHref('runs'), icon: PlayIcon, iconClass: 'text-(--fgColor-attention)' },
   { label: OPEN_TASKS_LABEL, value: work.tasks.length, href: pageHref('tasks'), icon: TasklistIcon, iconClass: 'text-fg-muted' },
   { label: 'Tasks Not in a Pull Request Yet', value: work.tasks_in_no_pull_request, href: pageHref('tasks', { delivery: 'none' }), icon: GitPullRequestIcon, iconClass: 'text-fg-muted' },

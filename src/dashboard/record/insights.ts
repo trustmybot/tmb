@@ -4,7 +4,7 @@
 import { dayOfPlace, placeAt } from "../../local-times.ts";
 import { DEFAULT_PERIOD_DAYS, MAX_PERIODS, periodParamNames } from "../../compare-periods.ts";
 import { isDay, UNKNOWN_GROUP } from "../../engine/index.ts";
-import type { AmountSum, AmountValue, BacklogBucket, BasisWords, BurnUpBucket, ChangeWord, CompareMeasure, Granularity, Interval, IntervalValue, Listed, MeasureChange, MeasureSummary, SessionsLeftOut, TimeBucket, UsageAmount, WithTally } from "../answers/index.ts";
+import type { AmountSum, AmountValue, BacklogBucket, BasisWords, BurnUpBucket, ChangeWord, CompareMeasure, Granularity, Interval, IntervalValue, Listed, MeasureChange, MeasureSummary, ConversationsLeftOut, TimeBucket, UsageAmount, WithTally } from "../answers/index.ts";
 import { type HeldAmount, isEstimate, taskAmountOf } from "./amounts.ts";
 import { DAY_MS } from "../../engine/index.ts";
 
@@ -512,7 +512,7 @@ export function passesFilters(values: DimensionValues, filters: InsightFilters, 
 const intentKeepsConversations = ({ intent }: InsightFilters) => intent.length === 0 || intent.includes(null);
 
 /** What in the scope leaves conversations out of its token figures; empty when they are counted. */
-export function conversationsLeftOut(scope: Pick<InsightScope, "repo" | "filters">): SessionsLeftOut[] {
+export function conversationsLeftOut(scope: Pick<InsightScope, "repo" | "filters">): ConversationsLeftOut[] {
   return [...(scope.repo === undefined ? [] : ["repo" as const]), ...(scope.filters.effort.length === 0 ? [] : ["effort" as const]), ...(intentKeepsConversations(scope.filters) ? [] : ["intent" as const])];
 }
 

@@ -236,7 +236,8 @@ export function DataTable({
     () => (detail === undefined || opened.size === 0 ? matching : matching.flatMap((row): TableRow[] => (opened.has(detail.idOf(row.original)) ? [row, { id: `${row.id}-detail`, original: row.original, isDetail: true }] : [row]))),
     [matching, opened, detail],
   );
-  const isLong = shown.length > DRAWN_WHOLE;
+  // By its rows alone, as a detail opened under the last row drawn whole would draw a new body, and drop the focus from its button.
+  const isLong = matching.length > DRAWN_WHOLE;
   const grid = useRef<HTMLTableElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const overflow = useOverflow(scroller);
