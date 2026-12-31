@@ -135,6 +135,14 @@ describe("tmb's own skills", () => {
     expect(open).toContain("`lacks`");
   });
 
+  test("product acceptance refreshes issue intent, including parent decisions, before ticking outcomes", () => {
+    const planning = SKILLS.find(({ name }) => name === "tmb-software-planning")!;
+    const acceptance = planning.references.find(({ path }) => path === "references/acceptance.md")!.text;
+    const productCheck = acceptance.split("## The product check")[1]!.split("## The delivery report")[0]!;
+    expect(productCheck).toMatch(/before ticking.*`issue_get`.*`intent`/iu);
+    expect(productCheck).toMatch(/parent decisions.*even if the child issue.*unchanged/iu);
+  });
+
   test("an unopened review can only launch a local reading pass and defers the verdict", () => {
     const planning = SKILLS.find(({ name }) => name === "tmb-software-planning")!;
     const review = planning.references.find(({ path }) => path === "references/review-strategy.md")!.text;

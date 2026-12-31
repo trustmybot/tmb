@@ -19,7 +19,7 @@ The closer marks each criterion with evidence or a reason it is unfinished. An u
 
 ## The product check
 
-Run at the first stable slice and before claiming an outcome, even after a review waiver. Read every Required outcome. Reuse evidence that applies to the current revision, inputs and environment. Run only the missing representative checks. Read the current remote issue body immediately before updating its ticks.
+Run at the first stable slice and before claiming an outcome, even after a review waiver. Before ticking outcomes, refresh `issue_get` and read `intent`. Check parent decisions since dispatch even if the child issue is unchanged. Read every Required outcome. Reuse evidence that applies to the current revision, inputs and environment. Run only the missing representative checks. Read the current remote issue body immediately before updating its ticks.
 
 Name unmet outcomes early and plan a fix task. If an outcome fails despite passing unit tests, explain the gap and revisit [review depth](review-strategy.md#pick). An intermediate PR may deliver a valid slice with open outcomes. State which are open.
 
