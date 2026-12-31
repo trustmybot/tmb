@@ -62,11 +62,15 @@ function builtInLoaderErrors(name: string, source: string, yaml: Record<string, 
 }
 
 /** The ERRORs and WARNs found in one skill folder. */
-export function checkSkill(folderArg: string, tools: ToolCatalog | null = loadTools()): { errs: string[]; warns: string[] } {
+export function checkSkill(
+  folderArg: string,
+  tools: ToolCatalog | null = loadTools(),
+  options: { shipped?: boolean } = {},
+): { errs: string[]; warns: string[] } {
   const errs: string[] = [];
   const warns: string[] = [];
   const folder = resolve(folderArg);
-  const shipped = dirname(folder) === BUILT_IN_SKILLS;
+  const shipped = options.shipped ?? dirname(folder) === BUILT_IN_SKILLS;
   const skill = join(folder, "SKILL.md");
   if (!existsSync(skill) || !readdirSync(folder).includes("SKILL.md")) {
     const others = existsSync(folder) ? readdirSync(folder).filter((n) => n.toLowerCase() === "skill.md") : [];
@@ -76,7 +80,7 @@ export function checkSkill(folderArg: string, tools: ToolCatalog | null = loadTo
   const lines = source.split(/\r?\n/u);
   if (lines.at(-1) === "") lines.pop();
   if (lines[0]?.trim() !== "---") return { errs: ["frontmatter does not open with ---"], warns };
-  const end = lines.findIndex((line, index) => index > 0 && line.trim() === "---");
+  const end = lines.findIndex((line, index) => index > 0 && /^---[ \t]*$/u.test(line));
   if (end < 0) return { errs: ["frontmatter does not close with ---"], warns };
 
   const header = lines.slice(1, end).join("\n");
