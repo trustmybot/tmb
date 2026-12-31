@@ -76,7 +76,7 @@ A published date without a time starts at 00:00 UTC.
 
 | Source | Name | Read from |
 |---|---|---|
-| Alibaba Cloud Model Studio (Qwen) | `alibaba` | [Model invocation price](https://www.alibabacloud.com/help/en/model-studio/model-pricing.md), and cached input from [Context Cache](https://www.alibabacloud.com/help/en/model-studio/context-cache.md) |
+| Alibaba Cloud Model Studio (Qwen) | `alibaba` | [Model invocation price](https://www.alibabacloud.com/help/en/model-studio/model-pricing.md), also for cached input, where it states a price |
 | Anthropic | `anthropic` | [Pricing](https://platform.claude.com/docs/en/about-claude/pricing.md), and the exact ids from [model deprecations](https://platform.claude.com/docs/en/about-claude/model-deprecations.md) |
 | Cerebras | `cerebras` | [Model catalog](https://inference-docs.cerebras.ai/models/overview.md), the page of each model it lists, and the price of cached input from [prompt caching](https://inference-docs.cerebras.ai/capabilities/prompt-caching.md) |
 | DeepInfra | `deepinfra` | [Models API](https://api.deepinfra.com/models/list) |
@@ -181,7 +181,8 @@ The job keeps the known held prices in `held.json`, beside `prices.json` on the 
 - A Z.ai model whose name in lower case is not an id in the API reference. These are 12 older ones, such as GLM-4.5-Air and GLM-4.6V: four have their id only on a page each that Z.ai's index of its documentation no longer lists, and the others on none.
 - Alibaba's regions and scopes other than the Singapore tab's International and the Virginia tab's own, which it calls United States or Virginia.
 - An Alibaba model whose output price depends on the thinking mode, such as `qwen-plus`, or whose prices depend on the kind of input, such as `qwen3.5-omni-plus`.
-- An Alibaba model's cached input, unless a page states one exact price for it. The implicit and the explicit cache often cost different shares of the input price, as for `qwen3.7-plus`, and a run does not say which it used. For others, such as `qwen4-max`, the pages name no price or a rounded share. Its cache writes. Its time-limited discounts: the row holds the list price beside them.
+- An Alibaba model's cached input, unless its pricing page states the price in a column or in the input price's cell, as for `qwen3.8-omni-flash` and `kimi-k3.1-pro`. The others have none, such as `qwen4-max` and `glm-5.3`, also where the page says that a model's context cache "enjoys discounts": the job's output names each with the reason. The 10% the page gives for cache hits is an example, not a price.
+- An Alibaba model's cache writes, and its time-limited discounts: the row holds the list price beside them.
 - A Mistral model whose page has no price or names no id of the API, its audio, OCR, embedding and moderation models, and an id that two pages give different prices.
 - A Mistral model's "Aliases" that are not among its API model IDs, which hold the `-latest` names: some are names of documentation pages, and nothing on the page tells them apart.
 - Moonshot's batch prices, but for the models its pricing page names with their share of the standard price.

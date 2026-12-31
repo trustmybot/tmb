@@ -1,13 +1,12 @@
 // Alibaba Cloud Model Studio's pricing page (markdown with HTML tables): the text generation sections, Qwen and
 // third-party, each with a tab per region. Read are the Singapore tab's International scope, the default of the
 // international service, and what the Virginia tab lists for its own scope, which it calls United States or Virginia.
-// A price list row has no value for the other regions and scopes. Few models have a cached input price there: the
-// others' comes from the page on context caching.
-import { parseContextCache } from "./alibaba-cache.ts";
+// A price list row has no value for the other regions and scopes. Few models have a cached input price there; the page
+// says of others that caching is cheaper, and gives a share of the input price as an example only, so they get none.
 import { parseDollars, round } from "./amounts.ts";
 import { elementsOf, spanOf } from "./html.ts";
 import { WHOLE_TAG, cellText, readTable, taglessText } from "./markdown.ts";
-import { Collector, type Key, type Listed, type ParsedVendor, type Skipped } from "./types.ts";
+import { Collector, type Key, type ParsedVendor } from "./types.ts";
 
 export const PRICING_URL = "https://www.alibabacloud.com/help/en/model-studio/model-pricing.md";
 
@@ -37,10 +36,10 @@ const COLUMN_OF_HEADER: Record<string, Column> = {
 /** The headers of a price for one kind of input or output, such as audio. */
 const BY_MODALITY = /(?:^(?:input|output):| \/) (?:text|audio|image|video)\b/;
 
-/** What a cell says under a model's id, and whether it states a batch price. Another note may change a price, so it throws. */
-const NOTES: readonly { text: RegExp; isBatch?: true }[] = [
+/** What a cell says under a model's id, and whether it states a batch price or a cheaper cached input. Another note may change a price, so it throws. */
+const NOTES: readonly { text: RegExp; isBatch?: true; isCacheDiscount?: true }[] = [
   { text: /^(?:The )?current capabilities are equivalent to (?:those of )?[a-z0-9.-]+$/i },
-  { text: /^Context cache enjoys discounts$/ },
+  { text: /^Context cache enjoys discounts$/, isCacheDiscount: true },
   { text: /^Batch calls at half price$/, isBatch: true },
 ];
 const BATCH_SHARE = 0.5;
@@ -129,7 +128,7 @@ function columnsOf(headers: readonly string[], place: string): Partial<Record<Co
   return at;
 }
 
-function readModel(cell: string): { model: string; hasBatch: boolean } {
+function readModel(cell: string): { model: string; hasBatch: boolean; hasCacheDiscount: boolean } {
   const [model, ...notes] = linesOf(cell);
   if (!model || !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(model)) throw new Error(`cannot read a model id from "${model ?? ""}"`);
   const known = notes.map((line) => {
@@ -137,7 +136,7 @@ function readModel(cell: string): { model: string; hasBatch: boolean } {
     if (!note) throw new Error(`${model}: unknown note "${line}"`);
     return note;
   });
-  return { model, hasBatch: known.some((note) => note.isBatch) };
+  return { model, hasBatch: known.some((note) => note.isBatch), hasCacheDiscount: known.some((note) => note.isCacheDiscount) };
 }
 
 /** "32K<Token≤128K" as prompt limits; the page says K is 1,000 and M is 1,000,000. */
@@ -186,38 +185,10 @@ function addRow(out: Collector, row: readonly string[], at: Partial<Record<Colum
   return null;
 }
 
-/** The cached input prices the pricing page leaves out, one for each input price, and the models without one and why. */
-function cachedInput(listed: readonly Listed[], contextCache: string): { listed: Listed[]; skipped: Skipped[] } {
-  const priceOf = parseContextCache(contextCache);
-  const idOf = ({ model, region }: Key): string => `${model} (cached input${region === null ? "" : `, ${region}`})`;
-  const hasOwn = new Set(listed.filter(({ key }) => key.kind === "cache_read").map(({ key }) => idOf(key)));
-  const added: Listed[] = [];
-  const reasons = new Map<string, string>();
-  // A batch request has no cache discount.
-  for (const { key, steps } of listed) {
-    if (key.kind !== "input" || key.tier === "batch" || hasOwn.has(idOf(key))) continue;
-    const cached = priceOf(key.model, key.region);
-    if ("reason" in cached) {
-      reasons.set(idOf(key), cached.reason);
-      continue;
-    }
-    const amountOf = (input: number): number => {
-      if ("share" in cached.price) return round(input * cached.price.share);
-      if (key.tier !== "peak" && key.tier !== "off_peak") throw new Error(`${key.model}: its cached input has a price by the hour, and its input has not`);
-      return cached.price[key.tier];
-    };
-    added.push({ key: { ...key, kind: "cache_read" }, steps: steps.map((step) => ({ ...step, amount: amountOf(step.amount) })) });
-  }
-  return { listed: added, skipped: [...reasons].map(([model, reason]) => ({ model, reason })) };
-}
+/** How a model's cached input is named among the skipped. */
+const cachedInputOf = (model: string, region: Key["region"]): string => `${model} (cached input${region === null ? "" : `, ${region}`})`;
 
-export function parseAlibaba(pricing: string, contextCache: string): ParsedVendor {
-  const parsed = parsePricing(pricing);
-  const cached = cachedInput(parsed.listed, contextCache);
-  return { listed: [...parsed.listed, ...cached.listed], skipped: [...parsed.skipped, ...cached.skipped] };
-}
-
-function parsePricing(text: string): ParsedVendor {
+export function parseAlibaba(text: string): ParsedVendor {
   const lines = text.split("\n");
   const out = new Collector();
   const skipped = new Set<string>();
@@ -227,6 +198,8 @@ function parsePricing(text: string): ParsedVendor {
   };
   const seen = new Set<string>();
   const pricedByMode = new Set<string>();
+  /** The cached inputs the page calls cheaper. */
+  const discounted = new Set<string>();
   let section: string | null = null;
   let heading = "";
   let tab: string | null = null;
@@ -273,6 +246,8 @@ function parsePricing(text: string): ParsedVendor {
       if (read.scopes.includes(scope)) {
         const model = addRow(out, row, at, read.region);
         if (model !== null) pricedByMode.add(model);
+        const noted = readModel(row[at.model!]!);
+        if (noted.hasCacheDiscount) discounted.add(cachedInputOf(noted.model, read.region));
         if (tab === DEFAULT_TAB) seen.add(section);
       } else skipOnce(`${readModel(row[at.model!]!).model} (${tab}, ${scope})`, "a row has no value for this scope");
     }
@@ -280,6 +255,12 @@ function parsePricing(text: string): ParsedVendor {
   for (const name of SECTIONS) if (!seen.has(name)) throw new Error(`no ${SCOPE_OF_TAB[DEFAULT_TAB]!.scopes[0]} price under "${name}"`);
   for (const model of pricedByMode) out.skip(model, "its output price depends on the thinking mode, which a row cannot say");
   // Such a model can have one price for its smaller prompts: alone, that would pass for the price of them all.
-  const { listed, ...rest } = out.result();
-  return { ...rest, listed: listed.filter(({ key }) => !pricedByMode.has(key.model)) };
+  const listed = out.result().listed.filter(({ key }) => !pricedByMode.has(key.model));
+  const cachedInputs = (kind: Key["kind"]): Set<string> => new Set(listed.filter(({ key }) => key.kind === kind).map(({ key }) => cachedInputOf(key.model, key.region)));
+  const stated = cachedInputs("cache_read");
+  for (const name of cachedInputs("input")) {
+    if (stated.has(name)) continue;
+    out.skip(name, discounted.has(name) ? "the pricing page says its context cache enjoys discounts, but states no price" : "the pricing page states no price for it");
+  }
+  return { listed, skipped: out.skipped };
 }
