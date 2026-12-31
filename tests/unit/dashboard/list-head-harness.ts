@@ -26,7 +26,7 @@ const ROWS: Row[] = [
   { kind: "docs", status: "failed", vendor: "OpenAI", family: "GPT", agent_runs: 9, stop_cause: "limit", started_at: "2026-01-04T12:00:00Z" },
 ];
 
-const offered = (field: string, rows: Row[]) => [...new Set(rows.map((row) => row[field]))].map((value) => ({ value, runs: rows.filter((row) => row[field] === value).length, sessions: 0 }));
+const offered = (field: string, rows: Row[]) => [...new Set(rows.map((row) => row[field]))].map((value) => ({ value, runs: rows.filter((row) => row[field] === value).length, conversations: 0 }));
 
 const useOptions = ({ vendor = [] }: Choice) => ({ data: { vendor: offered("vendor", ROWS), family: offered("family", ROWS.filter((row) => vendor.length === 0 || vendor.includes(String(row.vendor)))), model: [], model_id: [], effort: [] }, isPlaceholderData: false });
 

@@ -27,10 +27,10 @@ type Dom = {
   IS_REACT_ACT_ENVIRONMENT?: boolean;
 };
 
-const held = (value: string | null, runs: number) => ({ value, runs, sessions: 0 });
+const held = (value: string | null, runs: number) => ({ value, runs, conversations: 0 });
 const OPTIONS = {
   role: [],
-  vendor: [held("OpenAI", 4), { value: "Anthropic", runs: 5, sessions: 2 }, held(null, 1)],
+  vendor: [held("OpenAI", 4), { value: "Anthropic", runs: 5, conversations: 2 }, held(null, 1)],
   family: [held("Claude", 7), held(null, 1)],
   model: [held("Opus", 7), held("unknown", 2), held(null, 1)],
   model_id: [held("claude-opus-5-6", 7)],

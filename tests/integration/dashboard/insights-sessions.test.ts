@@ -271,14 +271,14 @@ describe("Runs & Gates under the same filters", () => {
     const [opened, old, sessions, excluded] = render([
       { hash: "#/runs", texts: ["Conversations"], press: ['[data-filter-menu="model"] button', '[data-setting="model_id"] .tmb-settings-menu-sub-trigger'], selectors: ['[data-setting="model_id"] .tmb-settings-menu-item'] },
       { hash: "#/runs?model_id=haiku", texts: ["No runs match these filters", "Model ID: haiku"], selectors: ['[data-filter-menu="model"] button'] },
-      { hash: "#/runs?list=sessions&model_id=haiku", texts: ["No conversations match these filters", "Model ID: haiku"] },
-      { hash: "#/runs?list=sessions&family=GPT&model_id=haiku", texts: ["No conversations match these filters"] },
+      { hash: "#/runs?list=conversations&model_id=haiku", texts: ["No conversations match these filters", "Model ID: haiku"] },
+      { hash: "#/runs?list=conversations&family=GPT&model_id=haiku", texts: ["No conversations match these filters"] },
     ]);
     expect(opened!.found['[data-setting="model_id"] .tmb-settings-menu-item']).toEqual(["All model IDs", "haiku 1", "opus 6"]);
     expect(old!.found['[data-filter-menu="model"] button']).toEqual(["haiku"]);
     expect(old!.reads.some((read) => read.includes("run-list?sort=started_at&order=desc&model_id=haiku"))).toBe(true);
     expect(sessions!.reads.some((read) => read.includes("run-measures/conversations?limit=1000&model_id=haiku"))).toBe(true);
-    expect(excluded!.hash).toBe("#/runs?list=sessions&family=GPT");
+    expect(excluded!.hash).toBe("#/runs?list=conversations&family=GPT");
   });
 });
 
