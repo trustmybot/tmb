@@ -1,13 +1,13 @@
 ---
 name: tmb-code-review
-description: Reviews a finished change the reviewer did not write, a whole feature branch, and records a pass or fail verdict. Use when a reviewer starts from a line that starts with feature= and a name, or the user says "review this branch", "review the new commits", "is this safe to merge" or "review it again after the fix". Covers reading the brief, a later round that judges the commits since the last verdict and what a carried checklist item names, callers and tests found through the code graph on every review, reporting its wrong answers, read-only probes, the checklist, and recording the verdict before the report. Do NOT use for checking docs for contradictions or drift (use tmb-doc-review instead) or for acting on a failed review (use tmb-recovery instead).
+description: Independently reviews a finished change for regressions and records a verdict when acting as the authorized TMB reviewer. Use when a reviewer starts from a line that starts with feature= and a name, or the user says "review this branch", "review the new commits", "is this safe to merge" or "review it again after the fix". Covers reading the brief, a later round that judges the commits since the last verdict and what a carried checklist item names, reuse of caller and test evidence, targeted graph lookups, read-only probes, the checklist, and recording the verdict before the report. Do NOT use for checking docs for contradictions or drift (use tmb-doc-review instead) or for acting on a failed review (use tmb-recovery instead).
 metadata:
   mcp-server: tmb
 ---
 
 # Reviewing a change
 
-A review answers one question: does this diff break behaviour beyond what it meant to change? Every finding needs a file, a line and a scenario someone can run. The verdict counts only once tmb has recorded it, and tmb records it only while your run is open, so record it before you report and never end your turn with a review half done, except to report an early read (Step 1).
+A review answers one question: does this diff break behaviour beyond what it meant to change? Every finding needs a file, a line and a scenario someone can run. An authorized TMB reviewer with an open run records the official verdict before reporting (Step 10). For ordinary review advice, read the requested Git range and any available task and check evidence, then report findings in chat. Do Steps 2 to 9 as applicable without opening a reviewer run or recording a verdict.
 
 ## Instructions
 
@@ -18,7 +18,7 @@ The brief's `checklist` (Step 1) is yours. Copy it into your working notes, tick
 #### Step 1: Read the brief
 Call MCP tool: `feature_brief`
 Parameters: feature (the name on the line)
-Wait for: the tip, `review` (standard or deep; your prompt may raise it to deep, never lower it), `panel` when you are part of a panel review, `tests`, `checks`, `reviewRange`, `docFindings`, `checklist`, each task's group of commits, earlier reviews and `projectFolder`, a clean worktree at the tip. Work only in that folder. When the brief carries `notLinkedStale`, install the dependencies there with the project's own command before you run a test. When `answer_cut` names a `from`, call again with it, then with each `next`, until you have the whole `checklist`.
+Wait for: the tip, `review` (standard or deep; your prompt may raise it to deep, never lower it), `panel` when you are part of a panel review, `tests`, `checks`, `reviewRange`, `docFindings`, `checklist`, each task's group of commits, earlier reviews and `projectFolder`, a clean worktree at the tip. Work only in that folder. `notLinkedStale` flags a possible dependency gap for probes. When `answer_cut` names a `from`, call again with it, then with each `next`, until you have the whole `checklist`.
 `tests` holds the result of each suite tmb ran once when the planner opened the review, or says that the project names none. `noCleanResult` names the strategies whose tests did not run or failed, `noTestsSet` those with none set. A result with `buildsOn` ran only what changed since that earlier clean commit reaches, so read the two together; without it, one with `noTest` shows nothing. One with `baseNotRun` skipped the base. Those in `failingOnBoth` fail on the base too, so are not the branch's; judge yourself those in `failingSkippedOnBase`, which the base skipped. `flaky` names tests that failed first and passed when they ran again: a note, unless the diff reaches one. When `projectFolder` is null and `tests` says that the review is not opened, stop: judge nothing, record nothing, and tell the planner to open it. The one exception is a prompt that asks you to read first.
 
 **When your prompt asks you to read first,** the review is not open yet, so the brief has no folder and no checklist. Do Steps 2 to 4 from the commits alone: `git -C <the repo's folder> show <tip>:<file>` and `git -C <the repo's folder> diff <from>..<to>`, never the files that lie in that folder, which may be at another commit. Make no worktree and run no test. Then report each finding that would block, with its scenario, or that you found none, and end your turn with no verdict. The planner resumes you once the tests are clean, or once a fix landed: call `feature_brief` again. At the same tip, go on from Step 5; at a new one, read what changed since the tip you read, then go on.
@@ -33,7 +33,7 @@ With `panel`, its `part` says which you are:
 | `answer` | You judge the other hosts' findings in the `checklist`, not the whole range again: skip Steps 2 to 9. Try to refute each, by a scenario you run or, for a contradiction in text, by the lines you quote. Mark it done, with a note that opens with "holds", "does not hold" or "not shown", then what you ran or the lines. "Holds" means against this branch: a defect that was on the base already does not hold, unless the branch widens it or newly reaches it. A finding that holds changes neither your verdict nor `blocking`: a new or wider fault goes in `blocking` or `notes`; the verdict is `fail` only when `blocking` names one. Your answer settles nothing: the planner rules |
 
 #### Step 2: Judge the brief's reviewRange
-The brief's `reviewRange` is what you judge: `from`..`to`. tmb fixes it from the record, and its `why` says which rule applied; you never choose another. The one exception is a panel's `answer`: it judges its `checklist`, and looks things up in the range without reading it all again. Only when your prompt asks for the whole branch again, take the brief's `mergeBase` as `from`, and read every file that range changes, not only `reviewRange`'s. On a first round, read each task's group of commits with its spec, to know what it meant to change, then judge the whole range. On a later round, the range holds only the commits since the last recorded verdict. Go in this order: check that each blocking finding of an earlier fail is fixed, by running its scenario again; judge the new commits, their callers and whatever they call, import or read; finish each item the last fail left undone, which the `checklist` carries, over the range it names. Then stop. Read further only for a reason the new commits give, and name it in the report: the rest was judged before.
+The brief's `reviewRange` is what you judge: `from`..`to`. tmb fixes it from the record, and its `why` says which rule applied; you never choose another. The one exception is a panel's `answer`: it judges its `checklist`, and looks things up in the range without reading it all again. Only when your prompt asks for the whole branch again, take the brief's `mergeBase` as `from`, and read every file that range changes, not only `reviewRange`'s. On a first round, read each task's group of commits with its spec, to know what it meant to change, then judge the whole range. On a later round, the range holds only the commits since the last recorded verdict. Go in this order: check each earlier blocking finding against its scenario, reusing current results or running a read-only probe if needed; judge the new commits, their callers and whatever they call, import or read; finish each item the last fail left undone, which the `checklist` carries, over the range it names. Then stop. Read further only for a reason the new commits give, and name it in the report: the rest was judged before.
 
 Run `git -C <projectFolder> log --oneline <from>..<to>` to see the range, then read its change with `git -C <projectFolder> diff <from>..<to> -- <the range's files>`. A feature branch's range lists in `baseMerges` each merge of the base branch inside it: for each one, read only what the merge changed itself, its conflict resolutions and any edit made in it, with `git -C <projectFolder> show --remerge-diff <commit>`. The base's own commits a merge brought in are not the branch's work and never a finding, a file outside the spec included. A prompt may highlight a risk. Review the entire assigned range before passing it. If you cannot finish and no finding blocks, report what is left to the planner and record no verdict.
 
@@ -45,25 +45,9 @@ Wait for: the intent, the files, the kind (`code` or `docs`) and the task's chec
 ### Phase 2: Find what the change reaches
 
 #### Step 4: Find the callers and tests
-Use `groups[].impactEvidence` as a lead for each group's `from` and `to`. Read the relevant source for gaps, stale or unavailable evidence, and groups without evidence. Judge the Git diff independently against the affected contracts. Trust passing checks for the same inputs and investigate risks they leave open.
+Read the Git diff yourself and judge it against the affected contracts. Reuse each group's `impactEvidence` when its `from` and `to` match the group under review. Use its caller files and tests to guide your reading. Inspect the relevant source, callers, imports and tests, including changed code and references the summary cannot cover. Treat `gaps`, `moreCallers`, and incomplete, stale or absent evidence as leads for targeted reading or search. Include indirect callers and interactions between tasks when the review is deep.
 
-Run the first two lookups on every review but a `docsOnly` one, even when the diff looks small: they are how the reviewer finds what a change reaches, and their answers are checked in Step 6.
-
-Call MCP tool: `code_graph_diff`
-Parameters: feature (the branch's name); tmb fills in both commits. On a later round, base and candidate instead (`from` and `to` of the brief's `reviewRange`), and repo in a workspace.
-Wait for: the symbols the change added, removed and changed, with the callers and tests of each removed or changed one and the calls it gained or lost. The first call on a commit can take minutes. When the answer has `answer_cut`, call it again with paths, a few of the range's files at a time, until you have read every changed symbol.
-Read each caller it names. A symbol listed as removed and as added in another file has moved: check that its old callers now reach the new one.
-
-Then, for the changed symbols together:
-Call MCP tool: `code_graph_tests_for`
-Parameters: names (the changed symbols), feature or task_id
-Wait for: the tests that reach them, nearest first; a symbol with no test is a finding to weigh
-
-The diff leaves out references it could not resolve, without saying so, so a caller list can be short. For each symbol whose signature or behaviour changed or that was removed, and for who imports a changed file or reads a changed table:
-Call MCP tool: `code_graph_symbol`
-Parameters: name (the symbol, file or table), feature or task_id, so the graph reads the code under review; with neither it reads the base branch
-Wait for: what calls, imports, reads and tests it, and the references it could not resolve
-Then search the code for each unresolved reference and for what the graph does not index, such as a name built from a string.
+Use a graph lookup only when an open material question needs it. For example, use `code_graph_diff` with base and candidate for an uncovered range, `code_graph_tests_for` with names for missing test links, or `code_graph_symbol` with name (and path when ambiguous) for missing call or import links. Set feature or task_id for the revision the lookup covers, and repo in a workspace when needed. Match the lookup's actual layer commit to the revision (see tmb-doc-review, Step 3). Read the target commit directly for stale results or unclear links, including uses the graph cannot resolve.
 
 In a standard review, follow the change to its direct callers. In a deep one, follow each changed symbol to its callers at any depth, and look at how the tasks of the branch meet: a shape, a rule or a state one task changed and another relies on.
 
@@ -80,12 +64,11 @@ Pass the same `feature` or `task_id` to each lookup below, and call one only whe
 #### Step 5: Probe
 Do not run the tests in the brief's `tests` again: with a doubt, run that one test and say why in your report.
 Never run again a command that passed at the commit under review: the brief's `checks` give each command's newest recorded result and its commit, and `atTip` says whether that commit is the one you review; the remote's checks on that commit count too. For a command that ran only at an earlier commit, as after a merge of the base (`uncheckedTip`), or that the list leaves out (`checksLeftOut` counts the older ones), look at what changed since: run it once when those commits can change its result, and reuse the result when they cannot. Beyond that, run a probe only for a question no recorded result answers, the smallest one that answers it.
-Try to break the change with throwaway tests in a scratch copy, never committed: in a standard review the change and its direct callers, in a deep one callers at any depth and where the tasks meet.
-Probes are read-only commands in the brief's folder: git, searches, one test, a call of the changed function on an edge input from a scratch copy. Run them in the foreground and wait for each: a job left in the background ends your run before you can record the verdict. Never change the worktree, a branch or the record.
+Use read-only Git, source searches and probes that can run with the available dependencies and without writing files. Run probes in the foreground. A review requires no installs, scratch writes or file moves. Ask the planner for material evidence that needs those actions, and withhold approval until the evidence is available.
 
 #### Step 6: Check the graph's answers
 Compare each answer from Steps 4 and 5 with what reading, searching and the probes found: a caller, an import or a test the graph left out, one it named that does not exist, or lookups that disagree.
-For each wrong or missed answer:
+When authorized to record graph feedback, report each wrong or missed answer:
 Call MCP tool: `code_graph_feedback`
 Parameters: lookup (the lookup that answered), query (what you asked it), detail (what was wrong or missing, and where the real answer is, as file and line)
 Wait for: the miss recorded. A graph answer that was wrong is a note about the graph, never a finding about the change.
@@ -124,7 +107,7 @@ Style, naming, placement and design fit are the planner's call, not findings. A 
 ### Phase 4: Record, then report
 
 #### Step 10: Record the verdict
-CRITICAL: record before you write the report, in the same turn.
+For an official TMB review with `review.record` and an open reviewer run, record before you write the report, in the same turn. For ordinary advice or a read-first review, proceed directly to Step 11.
 Call MCP tool: `feature_review`
 Parameters: feature, commit (the tip from Step 1), verdict (`pass` when no finding blocks, `fail` when one does), blocking (each blocking finding), notes (each other finding), checklist (one entry per item of the brief's: item, its number; done, true or false; note, one line: why it is not done, or for a panel's finding that is done, "holds" or "does not hold", then what you ran; an `answer` opens it as Step 1 says). A pass needs every item done and no panel's finding that holds; a fail keeps each that holds as blocking, so do not name it in `blocking` again, and each undone one as a finding that does not block. A panel's `report` or `answer` settles nothing, so its pass may leave an item undone, with why. In an `answer` a finding that holds changes neither the verdict nor `blocking`, which names only new faults
 Wait for: the review's id. Where the project sets `pr_tests`, a pass reuses the results from the review's opening; a suite whose result is gone runs before it is recorded, which can take many minutes: wait for it. When the call gives up first, make it again; a clean run is not repeated. A refusal that names failing tests is not a verdict: report it to the planner, who fixes them on the branch
@@ -132,7 +115,7 @@ Wait for: the review's id. Where the project sets `pr_tests`, a pass reuses the 
 When the change cannot be judged, because the spec is ambiguous or evidence is missing, record nothing and say what you would need.
 
 #### Step 11: Report
-The verdict and the review's id first, then each finding with its class, then the probes you ran and their results, then what you did not check. End with a **Code graph** section: each lookup you ran, whether its answer was right, and each `code_graph_feedback` you recorded.
+Give the feature title and verdict if recorded, then each finding with its class. Name the evidence reused, probes run, material gaps and graph issues that affected the review.
 
 ## Examples
 
@@ -140,7 +123,7 @@ Example 1: a first review
 User says: "feature=feat/csv-export"
 Actions:
 1. `feature_brief` gives the tip, two tasks and the review folder; `task_brief` on each gives what it meant to change.
-2. `code_graph_diff` lists `formatRow` as changed and shows the invoice export calls it too; `code_graph_tests_for` names the invoice test, which still passes in the review folder. A search finds a third caller the graph left out: `code_graph_feedback` records it.
+2. The Git diff changes `formatRow`. Current impact evidence points to the invoice export and its test. The reviewer reads that caller and checks the recorded test result.
 3. A probe with a note holding a quote shows the cell splits: blocking, with the file, line and input.
 4. `feature_review` with `fail` and that finding, then the report, ending with its Code graph section.
 Result: a recorded fail the planner turns into one fix task.
