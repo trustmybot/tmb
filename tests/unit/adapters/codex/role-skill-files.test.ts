@@ -327,8 +327,9 @@ describe.each([
     expect(claimed).toContain(`${oldLink}#minimal-fixture`);
     expect(claimed).toContain(skillPath(creator));
     expect(claimed).not.toContain(newLink);
-    expect(host.wiringGaps(dir).some((gap) => gap.includes(`${path.relative(dir, custom)} is not tmb's`))).toBe(true);
-    expect(host.wiringGaps(dir).some((gap) => gap.includes(`${path.relative(dir, skillPath(creator))} is tmb's skill file for a skill this version no longer has`))).toBe(false);
+    const gaps = host.wiringGaps(dir, COMMAND);
+    expect(gaps.some((gap) => gap.includes(`${path.relative(dir, custom)} is not tmb's`))).toBe(true);
+    expect(gaps.some((gap) => gap.includes(`${path.relative(dir, skillPath(creator))} is tmb's skill file for a skill this version no longer has`))).toBe(false);
 
     rmSync(custom);
     refresh();
