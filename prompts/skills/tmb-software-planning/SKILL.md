@@ -77,7 +77,7 @@ Then settle the task's reach, which sets its test scope and review (`references/
 
 Something you learned here that no concept says: record it now (tmb-code-graph-knowledge).
 
-Check the proposed scope against the user’s outcome, design and decisions. Resolve architecture changes before assigning work. Give the worker the relevant entry points, affected contracts and known gaps, omitting unrelated discussion and raw graph output. Read the source needed to settle what the graph cannot answer. For each miss or wrong answer:
+Check the proposed scope against the user’s outcome, design and decisions. Resolve architecture changes before assigning work. Keep the intended change and affected contracts in the intent. Put the relevant observed entry points and gaps in `scope_evidence` at task start. Read the source needed to settle what the graph cannot answer. For each miss or wrong answer:
 Call MCP tool: `code_graph_feedback`
 Parameters: lookup, query, detail (what was wrong)
 Wait for: the miss recorded
@@ -96,8 +96,10 @@ The project's checks pass on the tip, and each new test check runs and fails onl
 
 #### Step 7: Start the task
 Call MCP tool: `task_start`
-Parameters: issue_id, kind (`code` or `docs`), feature, title (by the [title guide](references/titles.md)), intent, files, criteria, checks, doc, review, review_reason (from Step 5), replaces (an abandoned task this one takes over), and for rework cause and cause_ref (`references/rework-cause.md`)
+Parameters: issue_id, kind (`code` or `docs`), feature, title (by the [title guide](references/titles.md)), intent, files, criteria, checks, doc, review, review_reason (from Step 5), scope_evidence (when Step 4 produced grounded observations), replaces (an abandoned task this one takes over), and for rework cause and cause_ref (`references/rework-cause.md`)
 Wait for: the task id, its worktree, and the open tasks that share a file with this one: git settles overlaps at the merge.
+
+For `scope_evidence`, use the full commit read as `base` (`freshness.feature.commit` for a feature graph or `freshness.commit` for the base graph) and name the lookup in `source`. Include up to eight short file or symbol pointers in `anchors` and up to eight known `gaps`, such as relevant `unresolvedAnchors` or limits named in `freshness`. Leave the field out when the observations have no known commit.
 Leave `repo` out, and always name `feature`: without it a task may land on another. An open pull request on the branch grows with the reviewed tip: say so; never ask whether to stack.
 A code task's worktree links the main folder's dependencies. Keep them installed and current. Start the worker's prompt with the brief's `task_id=<id>` line, then give the task title and work. Use work titles in progress and completion reports. Write docs tasks yourself (tmb-docs).
 

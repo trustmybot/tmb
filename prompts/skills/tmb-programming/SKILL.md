@@ -31,7 +31,7 @@ Parameters: id (the `task_id=` line at the head of your prompt)
 Wait for: the intent, the files in scope, the success criteria, the checks and the worktree. The criteria are your checklist, numbered from 1 in the brief's order: the code items first, then the tests to write, each part ending with its scope. Each gets a mark in Step 8. The planner set both scopes with the full context: keep to them, and never widen one yourself. Verify first that each is actionable: one that is unclear, or that nothing could show is done, you mark not done with why at Step 8 before you write any code, then report it.
 
 #### Step 2: Find what already does part of the work
-Start at the entry points in the brief and read the affected implementation. Reuse scope evidence that still fits this revision. For a missing dependency or an open question:
+Read the affected implementation at the brief's entry points. If the brief has `spec.scopeEvidence`, check `scopeEvidenceStatus` and whether the anchors still apply to the code in the worktree. Reuse current anchors. For stale or missing evidence and for each relevant gap, read the affected source or make one targeted lookup. For a missing dependency or an open question:
 Call MCP tool: `code_graph_find`
 Parameters: query (what the change needs, in plain words), task_id (from Step 1)
 Wait for: the symbols and files that already do it, and the tests that cover them

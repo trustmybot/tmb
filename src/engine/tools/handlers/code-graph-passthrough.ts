@@ -195,7 +195,7 @@ function viewSides(store: Store, view: GraphView, target: { task_id?: string; fe
   const task = store.getTask(target.task_id);
   if (task === null) throw new HandlerError("not_found", `no task ${target.task_id}`);
   // An open task's commit is its worktree's HEAD, as the view read it; one folded into a feature branch keeps the commit it closed on.
-  const candidate = view.freshness.task?.commit ?? task.commitSha;
+  const candidate = task.state === DONE ? task.commitSha : view.freshness.task?.commit ?? task.commitSha;
   const fold = task.state === IN_PROGRESS || task.commitSha === null
     ? undefined
     : store.history(task.id).findLast(({ data }) => data.state === DONE && data.commit_sha === task.commitSha);

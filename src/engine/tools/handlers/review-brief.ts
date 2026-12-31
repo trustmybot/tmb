@@ -38,6 +38,8 @@ export function featureNameInPrompt(prompt: string): string | null {
   return name === "" ? null : name;
 }
 
+const BRIEF_IMPACT_BYTE_LIMIT = 8192;
+
 /**
  * Each closed task's commits on the branch, in the order they landed: along the branch's own line
  * of commits from where it leaves the base branch. A merge of the base branch starts the next
@@ -62,12 +64,22 @@ function groupsOf(store: Store, projectDir: string, feature: Feature, mergeBase:
       groups.push({
         task: task.id, title: task.title, kind: task.kind, from, to: sha!,
         ...docOf(store, task), ...answers.get(task.id),
-        ...(includeImpact ? { impactEvidence: impactForRange(task, from, sha!) } : {}),
       });
       from = sha!;
     } else if (parents.length > 1) {
       // A merge of the base branch: what came in with it is the base's, not the next task's.
       from = sha!;
+    }
+  }
+  if (includeImpact) {
+    let remaining = BRIEF_IMPACT_BYTE_LIMIT;
+    for (let index = groups.length - 1; index >= 0; index--) {
+      const group = groups[index]!;
+      const impactEvidence = impactForRange(tasks.get(group.to)!, group.from, group.to);
+      const bytes = Buffer.byteLength(JSON.stringify({ impactEvidence }));
+      if (bytes > remaining) continue;
+      group.impactEvidence = impactEvidence;
+      remaining -= bytes;
     }
   }
   return groups;

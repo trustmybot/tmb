@@ -105,8 +105,9 @@ describe("graph evidence at task integration", () => {
     try {
       const issue = await callJson(client, "issue_create", { title: "Discount changes" });
       await callJson(client, "feature_start", { name: "feat/discount" });
+      const scopeEvidence = { base, source: "code_graph_scope", anchors: ["discount.ts#applyDiscount"], gaps: ["Check sibling callers"] };
       const start = (file: string, checks: string[] = []) => callJson(client, "task_start", {
-        issue_id: issue.id, kind: "code", intent: `Change ${file}`, files: [file], criteria: ["SC1: changed"], checks,
+        issue_id: issue.id, kind: "code", intent: `Change ${file}`, files: [file], criteria: ["SC1: changed"], checks, scope_evidence: scopeEvidence,
       });
       const close = (task: Parameters<typeof closing>[0]) =>
         callJson(client, "task_close", { ...closing(task), role: "worker" });
@@ -134,12 +135,48 @@ describe("graph evidence at task integration", () => {
         symbol: "applyDiscount",
         callers: [{ path: "cart.ts", tests: [] }, { path: "sibling.ts", tests: [] }],
       })]);
+      expect(closed.brief.spec).toMatchObject({
+        scopeEvidence, criteria: ["SC1: changed"], checklist: closing(b).checklist,
+      });
+      const brief = await callJson(client, "feature_brief", { feature: "feat/discount", role: "reviewer" });
+      const group = brief.groups.find((group: { task: string }) => group.task === b.id);
+      expect(group).toMatchObject({
+        from: aHead, to: closed.fold.to,
+        impactEvidence: {
+          from: aHead, to: closed.fold.to, status: expect.stringMatching(/^(available|incomplete)$/), callers: closed.callers,
+        },
+      });
+      if (group.impactEvidence.status === "incomplete") {
+        expect(group.impactEvidence.gaps).toEqual(expect.arrayContaining([expect.stringMatching(/incomplete/)]));
+      }
       const diff = await callJson(client, "code_graph_diff", { task_id: b.id, role: "reviewer" });
       expect(diff.base.commit).toBe(aHead);
       expect(diff.candidate.commit).toBe(closed.fold.to);
       expect(diff.added.items).toEqual([]);
       const explicit = await callJson(client, "code_graph_diff", { task_id: b.id, base, candidate: closed.fold.to, role: "reviewer" });
       expect(explicit.added.items).toEqual([expect.objectContaining({ qualifiedName: "siblingTotal" })]);
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("a planner recovery fold keeps the checklist without recording caller evidence", async () => {
+    const project = setUpProject("true", FILES);
+    const client = await connect(project);
+    try {
+      const issue = await callJson(client, "issue_create", { title: "Discount changes" });
+      await callJson(client, "feature_start", { name: "feat/discount" });
+      const task = await callJson(client, "task_start", {
+        issue_id: issue.id, kind: "code", intent: "Change discount", files: ["discount.ts"], criteria: ["SC1: changed"],
+      });
+      commitFile(task.worktree, "discount.ts", FILES["discount.ts"].replace("0.9", "0.8"), "change discount");
+      const closed = await callJson(client, "task_close", { ...closing(task), role: "planner", reason: "Worker run ended" });
+      expect(closed.brief.spec).toMatchObject({ criteria: ["SC1: changed"], checklist: closing(task).checklist });
+      const brief = await callJson(client, "feature_brief", { feature: "feat/discount", role: "reviewer" });
+      expect(brief.groups[0].impactEvidence).toEqual({
+        from: closed.fold.from, to: closed.fold.to, status: "unavailable",
+        gaps: ["No integrated impact was recorded for this task."],
+      });
     } finally {
       await client.close();
     }
@@ -160,6 +197,11 @@ describe("graph evidence at task integration", () => {
       expect(closed.brief.state).toBe("done");
       expect(closed.callers).toBeNull();
       expect(closed.notes).toEqual(expect.arrayContaining([expect.stringMatching(/could not tell.*graph/)]));
+      const brief = await callJson(client, "feature_brief", { feature: "feat/discount", role: "reviewer" });
+      expect(brief.groups[0].impactEvidence).toEqual({
+        from: closed.fold.from, to: closed.fold.to, status: "unavailable",
+        gaps: [expect.stringMatching(/graph/)],
+      });
     } finally {
       await client.close();
     }

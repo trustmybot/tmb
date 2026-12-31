@@ -16,6 +16,7 @@ import { graphDbPath, mainAreasOfPaths, openGraphDb, TESTS_AREA } from "../../gr
 import { featureForTask, featureTip, noBaseBranch } from "./feature-branches.ts";
 import { backupPush, isAncestor, moveFeature, rebaseOnto } from "./fold.ts";
 import { branchHoldsWork, checkoutLeftAlone, deleteBranchStep, removeTaskCheckout } from "./fold-checkout-cleanup.ts";
+import { parseScopeEvidence, specWithImpact } from "./graph-evidence.ts";
 import { validateInput } from "../input.ts";
 import { reviewLine } from "./review-brief.ts";
 import { namedRepoOf, resolveIssueRef } from "./operations.ts";
@@ -37,8 +38,6 @@ export { type OperationContext, TASK_BRANCH_PREFIX } from "./common.ts";
 /** The feature branch states in which task_start's areaWarnings counts a branch as holding its area. */
 const HOLDS_AREA: ReadonlySet<string> = new Set([FEATURE_OPEN, PR_OPEN, APPROVED]);
 /** The role whose close of a task needs a reason. */
-import { parseScopeEvidence } from "./graph-evidence.ts";
-
 const PLANNER = "planner";
 
 /** The repo a call names, or the only one; null when resolveRepo would refuse, which the start then does in its own words. */
@@ -361,12 +360,12 @@ export class TaskService {
     if (recovery && (reason === undefined || reason.trim() === "")) {
       throw new HandlerError("refused", `the planner closes a worker's task only with a reason: pass reason, saying why you close task ${id} and not its worker; tmb keeps it as a note on the task's issue`);
     }
-    const result = await this.closeTask(id, checklist);
+    const result = await this.closeTask(id, checklist, recovery);
     if (recovery) store.appendComment(actor, { issueId: result.brief.issueId, kind: "note", body: `The planner closed task ${id}: ${reason!.trim()}` });
     return result;
   }
 
-  private async closeTask(id: string, checklist: CriterionMark[]): Promise<TaskCloseResult> {
+  private async closeTask(id: string, checklist: CriterionMark[], recovery: boolean): Promise<TaskCloseResult> {
     const { store } = this;
     let task = requireInProgressToClose(store, id);
     const { criteria } = specOf(task);
@@ -376,13 +375,13 @@ export class TaskService {
     const release = claimClose(store, id, worktree, this.git);
     try {
       task = requireInProgressToClose(store, id);
-      return await this.runClaimedClose(task, criteria, marks, worktree);
+      return await this.runClaimedClose(task, criteria, marks, worktree, recovery);
     } finally {
       release();
     }
   }
 
-  private async runClaimedClose(task: Task, criteria: readonly string[], marks: CriterionMark[], worktree: string): Promise<TaskCloseResult> {
+  private async runClaimedClose(task: Task, criteria: readonly string[], marks: CriterionMark[], worktree: string, recovery: boolean): Promise<TaskCloseResult> {
     const { store, actor } = this;
     const context = this.context!;
     const id = task.id;
@@ -444,10 +443,13 @@ export class TaskService {
     let findings: CloseFindings;
     try {
       findings = await closeFindings(store, task, folded, dir, context.projectDir, { from });
+      const acceptedSpec = !recovery && findings.impactEvidence !== undefined
+        ? specWithImpact(task, marks, findings.impactEvidence)
+        : spec;
       store.transaction(() => {
         this.requireUnchanged(task);
         requireHeadAt(worktree, folded);
-        store.updateTask(actor, id, { state: DONE, move: { cause: "folded", causeRef: runs.at(-1)!.id }, spec, commitSha: folded, foldedFrom: from });
+        store.updateTask(actor, id, { state: DONE, move: { cause: "folded", causeRef: runs.at(-1)!.id }, spec: acceptedSpec, commitSha: folded, foldedFrom: from });
         endTaskRuns(store, actor, id, FINISHED);
         // Last, so a refused move rolls the close back; undone below if the close cannot be written.
         fold.undo = moveFeature(dir, feature.name, from, folded, `tmb: merge task ${id} into ${feature.name}`);
