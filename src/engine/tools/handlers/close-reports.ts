@@ -130,9 +130,9 @@ export const CALLER_FILES_SHOWN = 5;
 /**
  * What the code graph says about the callers of the commit's changed symbols: each symbol with an
  * outside caller, or null when the graph could not tell, with why. `unread` names the changed files
- * in a language the graph does not read.
+ * in a language the graph does not read. Only portable diagnostics belong in `impactGaps`.
  */
-export type CallersReport = { callers: SymbolCallers[] | null; why: string | null; unread: string[]; gaps?: string[] };
+export type CallersReport = { callers: SymbolCallers[] | null; why: string | null; unread: string[]; gaps?: string[]; impactGaps?: string[] };
 
 /** A run of lines a change touched at the head; a pure deletion is the half line between the two lines it sat between. */
 type Touch = { from: number; to: number };
@@ -209,6 +209,7 @@ function withCallers(db: Database, layer: string, symbols: readonly SpanSymbol[]
 export const CALLERS_READ_BOUND_MS = 30_000;
 /** The callers report's why when the read outlasts its bound. */
 export const CALLERS_READ_TOO_LONG = "the graph took too long";
+const STALE_GRAPH_GAP = "The code graph is stale for the integrated commit range. Read the affected files directly or refresh the graph.";
 
 /**
  * The bound on the callers read, the opener of each graph view and the monotonic clock in
@@ -271,7 +272,12 @@ async function readCallers(store: Store, task: Task, base: string, head: string,
   const abandoned: CallersReport = { callers: null, why: CALLERS_READ_TOO_LONG, unread: [] };
   try {
     const repo = repoOfRow(store, projectDir, task);
-    if (lacksBaseGraph(projectDir, repo.name)) return { callers: null, why: noGraph(projectDir, repo.name).message, unread: [] };
+    if (lacksBaseGraph(projectDir, repo.name)) {
+      return {
+        callers: null, why: noGraph(projectDir, repo.name).message, unread: [],
+        impactGaps: ["The base code graph is missing. Read the affected files directly until the graph is built."],
+      };
+    }
     const worktree = task.worktree!;
     const changed = changedPaths(worktree, base, head);
     const touched = touchedLines(worktree, base, head);
@@ -282,7 +288,10 @@ async function readCallers(store: Store, task: Task, base: string, head: string,
     try {
       if (tooLate()) return abandoned;
       if (atHead.freshness.task?.commit !== head) {
-        return { callers: null, why: atHead.freshness.newerReader ?? `the task's graph does not match the checked commit ${head}`, unread: [] };
+        return {
+          callers: null, why: atHead.freshness.newerReader ?? `the task's graph does not match the checked commit ${head}`,
+          unread: [], impactGaps: [STALE_GRAPH_GAP],
+        };
       }
       const feature = baseSide(store, task);
       const atBase = feature === null ? null : await open(projectDir, store, feature);
@@ -325,13 +334,23 @@ async function readCallers(store: Store, task: Task, base: string, head: string,
         if (atBase === null) atHead.db.transaction(readAll).deferred();
         else atBase.db.transaction(() => atHead.db.transaction(readAll).deferred()).deferred();
         if (stopped || tooLate()) return abandoned;
-        if (mismatch !== null) return { callers: null, why: mismatch, unread: [] };
-        if (found.length === 0 && unread.length > 0) return { callers: null, why: `the code graph does not read the language of ${unread.join(", ")}`, unread };
-        const gaps = requireBaseCommit ? [...new Set([atHead.freshness, atBase?.freshness].flatMap((freshness) => [
-          ...(freshness?.warning ? [freshness.warning] : []),
-          ...(freshness?.statementsNotRead ? [`The graph left ${freshness.statementsNotRead} statements unread`] : []),
-        ]))] : [];
-        return { callers: found, why: null, unread, ...(gaps.length === 0 ? {} : { gaps }) };
+        if (mismatch !== null) return { callers: null, why: mismatch, unread: [], impactGaps: [STALE_GRAPH_GAP] };
+        if (found.length === 0 && unread.length > 0) {
+          return {
+            callers: null, why: `the code graph does not read the language of ${unread.join(", ")}`, unread,
+            impactGaps: ["The code graph cannot read some changed files. Read those files directly."],
+          };
+        }
+        const layers = requireBaseCommit ? [atHead.freshness, atBase?.freshness] : [];
+        const diagnostics = layers.map((layer) => ({
+          warning: layer?.warning,
+          unread: layer?.statementsNotRead ? [`The graph left ${layer.statementsNotRead} statements unread`] : [],
+        }));
+        const gaps = [...new Set(diagnostics.flatMap(({ warning, unread }) => warning ? [warning, ...unread] : unread))];
+        const impactGaps = [...new Set(diagnostics.flatMap(({ warning, unread }) =>
+          warning ? ["The code graph is incomplete. Read the affected files directly for any missing coverage.", ...unread] : unread,
+        ))];
+        return { callers: found, why: null, unread, ...(gaps.length === 0 ? {} : { gaps, impactGaps }) };
       } finally {
         atBase?.db.close();
       }

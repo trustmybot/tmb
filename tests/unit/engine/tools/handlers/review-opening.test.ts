@@ -85,6 +85,10 @@ describe("opening a review", () => {
     let shown: FeatureBrief["tests"];
     for (const review of REVIEWS) {
       const opened = await open(review);
+      expect(opened.groups[0]?.impactEvidence).toMatchObject({
+        status: "unavailable",
+        gaps: ["The base code graph is missing. Read the affected files directly until the graph is built."],
+      });
       expect(runs()).toBe(2);
       expect(startsOf(opened).length).toBeGreaterThan(0);
       expect(opened.tests).toEqual({

@@ -8,6 +8,7 @@ import { graphDbPath } from "../../src/engine/graph/index.ts";
 import { closing } from "../lib/checklist.ts";
 import { RULES } from "../../src/engine/index.ts";
 import { PROJECT_MAP_HEADING } from "../../src/engine/session/project-map.ts";
+import { recordFirstBuild } from "../../src/engine/workspace/graph-tools-state.ts";
 import { callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
 
 setDefaultTimeout(30_000);
@@ -193,15 +194,22 @@ describe("graph evidence at task integration", () => {
       });
       commitFile(task.worktree, "discount.ts", FILES["discount.ts"].replace("0.9", "0.8"), "change discount");
       rmSync(graphDbPath(project));
+      const buildFailure = `Could not open ${task.worktree}/.tmb/reader.log`;
+      recordFirstBuild(project, null, buildFailure);
       const closed = await callJson(client, "task_close", { ...closing(task), role: "worker" });
       expect(closed.brief.state).toBe("done");
       expect(closed.callers).toBeNull();
       expect(closed.notes).toEqual(expect.arrayContaining([expect.stringMatching(/could not tell.*graph/)]));
-      const brief = await callJson(client, "feature_brief", { feature: "feat/discount", role: "reviewer" });
-      expect(brief.groups[0].impactEvidence).toEqual({
+      expect(closed.notes).toEqual(expect.arrayContaining([
+        expect.stringContaining(project),
+        expect.stringContaining(buildFailure),
+      ]));
+      const impact = {
         from: closed.fold.from, to: closed.fold.to, status: "unavailable",
-        gaps: [expect.stringMatching(/graph/)],
-      });
+        gaps: ["The base code graph is missing. Read the affected files directly until the graph is built."],
+      };
+      const brief = await callJson(client, "feature_brief", { feature: "feat/discount", role: "reviewer" });
+      expect(brief.groups[0].impactEvidence).toEqual(impact);
     } finally {
       await client.close();
     }

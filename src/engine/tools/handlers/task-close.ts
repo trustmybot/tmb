@@ -16,6 +16,7 @@ import { type PushOutcome, undoRebase } from "./fold.ts";
 import { dropMainFolderSnapshot, type MainFolderReport, mainFolderNotes, mainFolderReport } from "./main-folder.ts";
 import {
   CALLER_SYMBOLS_SHOWN,
+  CALLERS_READ_TOO_LONG,
   type CallersReport,
   callersNotes,
   changelogUntouched,
@@ -269,10 +270,13 @@ export async function closeFindings(
 }
 
 function impactOfCallers(from: string, to: string, report: CallersReport): ImpactEvidence {
-  if (report.callers === null) return { from, to, status: "unavailable", gaps: [report.why ?? "the caller graph could not be read"] };
+  if (report.callers === null) {
+    const reason = report.why === CALLERS_READ_TOO_LONG ? "The code graph took too long to read." : "The code graph could not be read.";
+    return { from, to, status: "unavailable", gaps: report.impactGaps ?? [`${reason} Read the affected files directly.`] };
+  }
   const callers = report.callers.slice(0, CALLER_SYMBOLS_SHOWN);
   const gaps = [
-    ...(report.gaps ?? []),
+    ...(report.impactGaps ?? []),
     ...(report.unread.length > 0 ? [`The graph does not read ${report.unread.length} changed files`] : []),
     ...(report.callers.length > callers.length ? [`The report omits ${report.callers.length - callers.length} changed or removed symbols with callers`] : []),
     ...(callers.some(({ moreCallers }) => moreCallers > 0) ? ["The report omits additional callers for some symbols"] : []),
