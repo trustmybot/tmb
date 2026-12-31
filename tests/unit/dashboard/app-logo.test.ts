@@ -5,15 +5,18 @@ import { type ComponentType, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { textOf } from "./html-text.ts";
 import type { NamedSession } from "../../../src/dashboard/answers/index.ts";
+import { NamedSessions } from "../../../src/dashboard/record/named-sessions.ts";
+import { openRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
 const SHARED = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "shared", "index.ts");
 type LogoProps = { host: string | null; size?: "text" | "small" | "medium"; isNamedBeside?: boolean; billedAs?: NamedSession["billed_as"] };
-const { AppLogo, SessionName, sessionText } = (await import(SHARED)) as {
+const { AppLogo, SessionName, sessionText, sessionWords } = (await import(SHARED)) as {
   AppLogo: ComponentType<LogoProps>;
   SessionName: ComponentType<{ session: NamedSession }>;
   sessionText: (session: NamedSession) => string;
+  sessionWords: (session: NamedSession) => string;
 };
 
 const APPS = [["claude-code", "Claude Code", "0 0 24 24"], ["codex", "Codex", "0 0 24 24"], ["antigravity", "Antigravity", "0 0 113 113"]] as const;
@@ -89,7 +92,7 @@ describe("a session", () => {
 
   test("of one name on two apps has its app in parentheses only where there is no logo", () => {
     expect(both({ name: "Fix login", told_by: "app" })).toEqual(["Fix login", "Fix login (Codex)"]);
-    expect(both({ name: "Codex 3", told_by: "app" })).toEqual(["Codex 3", "Codex 3"]);
+    for (const name of ["Codex", "Codex 3"]) expect(both({ name, told_by: "app" })).toEqual([name, name]);
   });
 
   test("of one name on one app has its address in parentheses, else when it started", () => {
@@ -97,6 +100,25 @@ describe("a session", () => {
     expect(both({ name: "TMB", address: "tmb-3", told_by: "app_and_address" })).toEqual(["TMB (tmb-3)", "TMB (Codex, tmb-3)"]);
     for (const words of [...both({ name: "Fix login", told_by: "address" }), ...both({ told_by: "address" })]) started(words);
   });
+
+  for (const name of ["dashboard", "Dashboard", "DASHBOARD"]) {
+    test(`that ended shows its address beside an open one also named ${name}, which shows its name alone`, () => {
+      const record = openRecord();
+      try {
+        const [ended, open] = ["dashboard", "dashboard-2"].map((address) => {
+          const id = record.store.openSession({ host: "codex", hostSessionId: address, role: "planner" });
+          record.store.sessions.setHostName({ kind: "human" }, id, name);
+          record.store.sessions.setName({ kind: "human" }, id, address, "tmb");
+          return id;
+        }) as [string, string];
+        record.store.endSession("codex", "dashboard");
+        const names = new NamedSessions(record.store);
+        for (const words of [sessionWords, sessionText]) expect([ended, open].map((id) => words(names.now(id)))).toEqual([`${name} (dashboard)`, name]);
+      } finally {
+        record.close();
+      }
+    });
+  }
 
   test("on a host with no logo has the host's name before its own, said once", () => {
     expect(inLine({ host: "host-quiet", name: "Schema" })).toBe("Host Quiet · Schema");

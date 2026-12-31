@@ -79,9 +79,9 @@ describe("a session's repeated readings", () => {
     expect(s.cost()).toEqual([split("a", first, second), split("b", first, second)]);
   });
 
-  test("totals that match no reading have no parts, until a later reading matches them", () => {
+  test("totals recorded without parts that match no reading have none, until a later reading matches them", () => {
     const s = session();
-    s.record(split("a", first));
+    s.record(totals("a", 10));
     s.record({ ...split("a", part(4, { outputTokens: 3 })), outputTokens: 3 });
     expect(s.cost()).toStrictEqual([{ ...totals("a", 10), outputTokens: 3 }]);
     const whole = { ...totals("a", 12), outputTokens: 4, parts: [part(12, { outputTokens: 4 })] };

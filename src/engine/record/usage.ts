@@ -47,6 +47,51 @@ export const hasTokens = (usage: ModelUsage): boolean => USAGE_COUNTS.some((key)
 /** Whether some of a cost's tokens are not split into parts. */
 export const lacksSplit = (cost: readonly ModelUsage[]): boolean => cost.some((usage) => hasTokens(usage) && usage.parts === undefined);
 
+type TokenCounts = Pick<ModelUsage, (typeof USAGE_COUNTS)[number]>;
+
+const addedCounts = (a: TokenCounts, b: TokenCounts): TokenCounts => ({
+  inputTokens: a.inputTokens + b.inputTokens,
+  outputTokens: a.outputTokens + b.outputTokens,
+  cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens,
+  cacheWriteTokens: a.cacheWriteTokens + b.cacheWriteTokens,
+});
+
+function addedPart(a: UsagePart, b: UsagePart): UsagePart {
+  const cacheWrites = { ...a.cacheWrites };
+  for (const [lifetime, tokens] of Object.entries(b.cacheWrites ?? {})) cacheWrites[lifetime] = (cacheWrites[lifetime] ?? 0) + tokens;
+  return {
+    ...a,
+    ...addedCounts(a, b),
+    firstUsedAt: a.firstUsedAt < b.firstUsedAt ? a.firstUsedAt : b.firstUsedAt,
+    ...(Object.keys(cacheWrites).length === 0 ? {} : { cacheWrites }),
+  };
+}
+
+/** One part per UTC day and set of conditions, by time. */
+function mergedParts(parts: readonly UsagePart[]): UsagePart[] {
+  const merged = new Map<string, UsagePart>();
+  for (const part of parts) {
+    const key = JSON.stringify([part.firstUsedAt.slice(0, 10), part.tier, part.region, part.promptOver, part.promptUpTo]);
+    const held = merged.get(key);
+    merged.set(key, held === undefined ? part : addedPart(held, part));
+  }
+  return [...merged.values()].sort((a, b) => a.firstUsedAt.localeCompare(b.firstUsedAt));
+}
+
+/** Two usages as one of the first's model, from the first use to the last; split into parts only when all their tokens are. */
+export function addedUsage(a: ModelUsage, b: ModelUsage): ModelUsage {
+  const firstUsedAt = [a.firstUsedAt, b.firstUsedAt].filter((time) => time !== undefined).sort()[0];
+  const lastUsedAt = [a.lastUsedAt, b.lastUsedAt].filter((time) => time !== undefined).sort().at(-1);
+  const parts = lacksSplit([a, b]) ? [] : mergedParts([...(a.parts ?? []), ...(b.parts ?? [])]);
+  return {
+    model: a.model,
+    ...addedCounts(a, b),
+    ...(firstUsedAt === undefined ? {} : { firstUsedAt }),
+    ...(lastUsedAt === undefined ? {} : { lastUsedAt }),
+    ...(parts.length === 0 ? {} : { parts }),
+  };
+}
+
 const isCount = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
 function usageTimes(value: Record<string, unknown>): { firstUsedAt?: string; lastUsedAt?: string } {

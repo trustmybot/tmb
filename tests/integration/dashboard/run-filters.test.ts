@@ -178,7 +178,7 @@ describe("the page", () => {
     const logoOf = (app: string) => `${NAMES} [role=img][aria-label="${app}"][title="${app}"]`;
     const [shown] = render([{ hash: "#/runs?list=sessions", texts: ["Unmeasured"], selectors: [HEADER, HEADERS, NAMES, ...["Claude Code", "Codex"].map(logoOf)] }]);
     expect(shown!.found[HEADER]).toEqual(["Session"]);
-    expect(shown!.found[NAMES]!.toSorted()).toEqual(["Claude Code", "Claude Code 2", "Release Notes", "Release Notes (release-notes-1)", "Release Notes (release-notes-2)"]);
+    expect(shown!.found[NAMES]!.toSorted()).toEqual(["Claude Code", "Claude Code 2", "Release Notes", "Release Notes", "Release Notes (release-notes-1)"]);
     expect(shown!.found[HEADERS]).not.toContain("Host");
     expect(["Claude Code", "Codex"].map((app) => shown!.found[logoOf(app)]!.length)).toEqual([2, 1]);
   });
