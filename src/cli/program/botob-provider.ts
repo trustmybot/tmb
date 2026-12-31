@@ -41,7 +41,7 @@ export function managedBotobProvider(
   const readyOptions = (scope: string): BotobServiceOptions | undefined => {
     try {
       if (realpathSync(projectDir) !== scope) return undefined;
-      const identity = botobServiceIdentity(managedDir, scope);
+      const identity = botobServiceIdentity(managedDir, scope, botobHome);
       if (identity === null) return undefined;
       const services = path.dirname(identity.credentialFile);
       const info = lstatSync(services);

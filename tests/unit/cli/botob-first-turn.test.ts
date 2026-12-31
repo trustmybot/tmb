@@ -33,7 +33,7 @@ beforeEach(() => {
   for (const dir of ["", "enrollment", "enrollment/results", "services"]) {
     mkdirSync(path.join(managedDir, dir), { mode: 0o700 });
   }
-  writeFileSync(botobServiceIdentity(managedDir, project.dir)!.credentialFile, "2".repeat(32), { mode: 0o600 });
+  writeFileSync(botobServiceIdentity(managedDir, project.dir, path.join(scratch, ".btb"))!.credentialFile, "2".repeat(32), { mode: 0o600 });
   ids = new Map(HOST_SESSIONS.map(hostSessionId => [hostSessionId, project.store.openSession({ host: "codex", hostSessionId, role: "planner" })]));
   notifications = [];
 });

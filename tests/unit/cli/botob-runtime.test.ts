@@ -221,16 +221,37 @@ test("blocks malformed, oversized, or failed diagnostic probes", () => {
   expect(f.calls.map(call => call.args[0])).toEqual(["capabilities", "capabilities", "capabilities"]);
 });
 
-test("derives a stable service identity only for a canonical directory scope", () => {
+test("derives a stable service identity for the exact scope and data home", () => {
   const f = fixture();
   const scope = path.join(f.root, "scope");
   mkdirSync(scope);
-  const identity = botobServiceIdentity(f.managedDir, scope)!;
+  const identity = botobServiceIdentity(f.managedDir, scope, f.input.botobHome)!;
   expect(identity.service).toMatch(/^tmb-[0-9a-f]{60}$/);
   expect(path.dirname(identity.credentialFile)).toBe(path.join(f.managedDir, "services"));
-  expect(botobServiceIdentity(f.managedDir, scope)).toEqual(identity);
-  expect(botobServiceIdentity(f.managedDir, f.root)).not.toEqual(identity);
+  expect(botobServiceIdentity(f.managedDir, scope, f.input.botobHome)).toEqual(identity);
+  expect(botobServiceIdentity(f.managedDir, f.root, f.input.botobHome)).not.toEqual(identity);
+  const otherStore = path.join(f.root, "other-store");
+  mkdirSync(otherStore, { mode: 0o700 });
+  const otherIdentity = botobServiceIdentity(f.managedDir, scope, otherStore)!;
+  expect(otherIdentity.service).not.toBe(identity.service);
+  expect(otherIdentity.credentialFile).not.toBe(identity.credentialFile);
   const alias = path.join(f.root, "alias");
   symlinkSync(scope, alias);
-  expect(botobServiceIdentity(f.managedDir, alias)).toBeNull();
+  expect(botobServiceIdentity(f.managedDir, alias, f.input.botobHome)).toBeNull();
+});
+
+test("rejects relative, symlinked and shared data homes", () => {
+  const f = fixture();
+  const store = f.input.botobHome;
+  mkdirSync(store, { mode: 0o700 });
+  const alias = path.join(f.root, "store-alias");
+  symlinkSync(store, alias);
+  const shared = path.join(f.root, "shared");
+  mkdirSync(shared);
+  chmodSync(shared, 0o777);
+  const publicStore = path.join(f.root, "public-store");
+  mkdirSync(publicStore, { mode: 0o755 });
+  for (const home of ["", "store", alias, path.join(shared, "missing"), publicStore]) {
+    expect(botobServiceIdentity(f.managedDir, f.root, home)).toBeNull();
+  }
 });

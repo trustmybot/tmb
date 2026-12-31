@@ -201,11 +201,21 @@ export function inspectBotobRuntime(input: RuntimeInputs, ports: RuntimePorts = 
   }
 }
 
-export function botobServiceIdentity(managedDir: string, scope: string): { service: string; credentialFile: string } | null {
+function isSafeBotobHome(home: string): boolean {
+  if (!normalizedAbsolutePath(home)) return false;
+  const parent = path.dirname(home);
+  if (parent === home || !canonicalPath(parent)) return false;
+  const container = lstatSync(parent);
+  if (!container.isDirectory() || container.uid !== process.geteuid?.() || (container.mode & 0o022) !== 0) return false;
+  if (lstatSync(home, { throwIfNoEntry: false }) !== undefined) assertPrivateDirectory(home);
+  return true;
+}
+
+export function botobServiceIdentity(managedDir: string, scope: string, botobHome: string): { service: string; credentialFile: string } | null {
   try {
     assertPrivateDirectory(managedDir);
-    if (!canonicalPath(scope) || !lstatSync(scope).isDirectory()) return null;
-    const digest = botobSha256(scope);
+    if (!canonicalPath(scope) || !lstatSync(scope).isDirectory() || !isSafeBotobHome(botobHome)) return null;
+    const digest = botobSha256(JSON.stringify([scope, botobHome]));
     const service = "tmb-" + digest.slice(0, 60);
     return { service, credentialFile: path.join(managedDir, "services", digest + ".key") };
   } catch {

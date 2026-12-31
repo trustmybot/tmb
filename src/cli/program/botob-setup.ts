@@ -1,5 +1,4 @@
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, realpathSync, type Stats, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -117,10 +116,14 @@ function offerBotobGrants(runtime: SetupRuntime, stateDir: string, scope: string
     return;
   }
 
+  const identity = botobServiceIdentity(report.managedDir, scope, botobHome);
+  if (identity === null) {
+    runtime.err("BoToB setup needs a canonical project directory and a private BoToB home.");
+    return;
+  }
   const helper = (ports.helper ?? materializeBotobEnrollmentHelper)(report.managedDir);
-  const identity = botobServiceIdentity(report.managedDir, scope);
-  if (helper === null || identity === null) {
-    runtime.err("BoToB setup needs the verified macOS Codex enrollment helper and a canonical project directory.");
+  if (helper === null) {
+    runtime.err("BoToB setup needs the verified macOS Codex enrollment helper.");
     return;
   }
   prepareGrantDirectory(path.dirname(identity.credentialFile));
@@ -133,8 +136,7 @@ function offerBotobGrants(runtime: SetupRuntime, stateDir: string, scope: string
     const stillForeground = () => (ports.foreground ?? inForeground)(runtime.ports.pid);
     const grant = ports.grant ?? grantWithOwnerPrompt;
     const grantOptions = { cwd: scope, env: { HOME: home, BTB_HOME: botobHome, PATH: SYSTEM_PATH } };
-    const homeKey = createHash("sha256").update(botobHome).digest("hex");
-    const marker = `${identity.credentialFile}.${homeKey}.enrollment`;
+    const marker = identity.credentialFile + ".enrollment";
     const recorded = lstatSync(marker, { throwIfNoEntry: false });
     if (recorded !== undefined) {
       if (!privateFile(recorded) || recorded.size !== 0) {
@@ -163,7 +165,7 @@ function offerBotobGrants(runtime: SetupRuntime, stateDir: string, scope: string
       return;
     }
 
-    if (!stillForeground()) return;
+    if (!stillForeground() || botobServiceIdentity(report.managedDir, scope, botobHome)?.credentialFile !== identity.credentialFile) return;
     const current = inspect();
     if (current.status !== "ready" || current.executable !== report.executable || current.buildId !== report.buildId) {
       if (current.status !== "disabled") sayRuntime(runtime, current);

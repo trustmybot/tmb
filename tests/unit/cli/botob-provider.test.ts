@@ -39,7 +39,7 @@ beforeEach(() => {
   managedDir = path.join(scratch, "botob-releases");
   mkdirSync(managedDir, { mode: 0o700 });
   mkdirSync(path.join(managedDir, "services"), { mode: 0o700 });
-  credentialFile = botobServiceIdentity(managedDir, project.dir)!.credentialFile;
+  credentialFile = botobServiceIdentity(managedDir, project.dir, path.join(scratch, ".btb"))!.credentialFile;
   writeFileSync(credentialFile, credential, { mode: 0o600 });
   executable = path.join(managedDir, "published", "btb");
   observed = { status: "ready", managedDir, executable, version: "0.1.0-dev.22.gh22", buildId, supportedSchema: 14, storeSchema: 14, server: { state: "absent" } };
@@ -104,20 +104,42 @@ test("source, unattended, role and local starts cannot create a provider", () =>
 
 test("checks scope and credential before probing and ignores managed install opt-out for existing integration", () => {
   const userStore = path.join(scratch, "exact-btb-home");
+  const localCredential = botobServiceIdentity(managedDir, project.dir, userStore)!.credentialFile;
+  writeFileSync(localCredential, credential, { mode: 0o600 });
   const resolve = provider({ TMB_NO_BOTOB_INSTALL: "1", BTB_HOME: userStore })!;
   expect(probes).toEqual([]);
   expect(resolve(scratch)).toBeUndefined();
-  chmodSync(credentialFile, 0o644);
+  chmodSync(localCredential, 0o644);
   expect(resolve(project.dir)).toBeUndefined();
-  unlinkSync(credentialFile);
+  unlinkSync(localCredential);
   expect(resolve(project.dir)).toBeUndefined();
   expect(probes).toEqual([]);
-  writeFileSync(credentialFile, credential, { mode: 0o600 });
+  writeFileSync(localCredential, credential, { mode: 0o600 });
   const qualified = resolve(project.dir)!;
   expect(qualified).toBeDefined();
   qualified.receipt("event", ["first"]);
   expect(probes).toEqual(Array(2).fill({ enabled: true, stateDir: scratch, home: scratch, botobHome: userStore }));
-  expect(launches).toEqual([expect.objectContaining({ executable, credentialFile, scope: project.dir, home: scratch, botobHome: userStore })]);
+  expect(launches).toEqual([expect.objectContaining({ executable, credentialFile: localCredential, scope: project.dir, home: scratch, botobHome: userStore })]);
+});
+
+test("uses each store’s own credential and keeps the ordinary route before approval", async () => {
+  const otherStore = path.join(scratch, "other-store");
+  mkdirSync(otherStore, { mode: 0o700 });
+  expect(await call(request(), provider({ BTB_HOME: otherStore }))).not.toHaveProperty("botob_delivery");
+  expect(probes).toEqual([]);
+  expect(notifications).toEqual([]);
+  expect(woken).toEqual(["first"]);
+
+  const otherCredential = botobServiceIdentity(managedDir, project.dir, otherStore)!.credentialFile;
+  writeFileSync(otherCredential, "2".repeat(32), { mode: 0o600 });
+  const other = provider({ BTB_HOME: otherStore })!(project.dir)!;
+  other.receipt("event", ["first"]);
+  const original = provider()!(project.dir)!;
+  original.receipt("event", ["first"]);
+  expect(launches.map(call => [call.botobHome, call.credentialFile])).toEqual([
+    [otherStore, otherCredential],
+    [path.join(scratch, ".btb"), credentialFile],
+  ]);
 });
 
 test("requalifies runtime before an operation and never uses a stale adapter", () => {

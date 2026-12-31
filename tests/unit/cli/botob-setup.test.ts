@@ -1,4 +1,5 @@
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -26,10 +27,10 @@ function fixture(botob: { enabled: boolean; deliver_requests: boolean } = { enab
   symlinkSync(scope, link);
   const record = openRecord({ botob }, scope);
   record.close();
-  const identity = botobServiceIdentity(managedDir, scope)!;
   const executable = path.join(managedDir, "release-arm64", "btb");
   const helper = path.join(managedDir, "enrollment", "tmb-codex-enrollment");
   const botobHome = path.join(root, "bo-to-b-home");
+  const identity = botobServiceIdentity(managedDir, scope, botobHome)!;
   const output: string[] = [];
   const errors: string[] = [];
   const calls: unknown[][] = [];
@@ -103,6 +104,44 @@ test("skips prior approvals while acknowledging that revocation can invalidate t
   expect(f.output.join("\n")).toContain("checks whether the authorization still applies");
   expect(f.output.join("\n")).toContain("does not establish that the service grant is still active");
   expect(readFileSync(f.identity.credentialFile, "utf8")).toBe(credentialContents);
+});
+
+test("keeps separate owner approvals and credentials for stores A and B", () => {
+  const f = fixture();
+  const legacyDir = path.dirname(f.identity.credentialFile);
+  mkdirSync(legacyDir, { mode: 0o700 });
+  const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+  const legacyCredential = path.join(legacyDir, digest(f.scope) + ".key");
+  const legacyMarker = legacyCredential + "." + digest(f.botobHome) + ".enrollment";
+  writeFileSync(legacyCredential, "a".repeat(32), { mode: 0o600 });
+  writeFileSync(legacyMarker, "", { mode: 0o600 });
+
+  const secondHome = path.join(f.root, "other-store");
+  const secondIdentity = botobServiceIdentity(f.managedDir, f.scope, secondHome)!;
+  const grants = () => f.calls.filter(call => call[0] === "grant").map(call => call[2]);
+  f.run();
+  expect(grants()).toEqual([
+    ["enrollment-authorize", f.scope, f.helper],
+    ["service-enroll", f.identity.service, f.identity.credentialFile, "--directory", f.scope],
+  ]);
+
+  f.calls.length = 0;
+  f.runtime.env.BTB_HOME = secondHome;
+  f.run();
+  expect(grants()).toEqual([
+    ["enrollment-authorize", f.scope, f.helper],
+    ["service-enroll", secondIdentity.service, secondIdentity.credentialFile, "--directory", f.scope],
+  ]);
+  expect(secondIdentity.credentialFile).not.toBe(f.identity.credentialFile);
+
+  f.calls.length = 0;
+  f.runtime.env.BTB_HOME = f.botobHome;
+  f.run();
+  expect(grants()).toEqual([]);
+  expect(readFileSync(f.identity.credentialFile, "utf8")).toBe(credentialContents);
+  expect(readFileSync(secondIdentity.credentialFile, "utf8")).toBe(credentialContents);
+  expect(readFileSync(legacyCredential, "utf8")).toBe("a".repeat(32));
+  expect(readFileSync(legacyMarker, "utf8")).toBe("");
 });
 
 test("leaves setup unconfirmed when enrollment is denied or interrupted", () => {
