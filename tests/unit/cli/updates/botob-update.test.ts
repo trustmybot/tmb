@@ -361,7 +361,7 @@ describe.skipIf(process.platform !== "darwin")("activation after an update", () 
     await run.update();
     expect(activeVersion()).toBeUndefined();
     expect(updateCheck(run.runtime.doctorEnvironment(root))).toContainEqual(expect.objectContaining({
-      status: "warn", summary: expect.stringContaining("Writer lock after an interruption"),
+      status: "warn", summary: expect.stringContaining("If a writer was interrupted, stop every writer for this home"),
     }));
     expect(existsSync(lock)).toBe(true);
   });

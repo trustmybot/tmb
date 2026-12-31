@@ -78,7 +78,7 @@ function switchBuild(input: ActivationInput, pin: BotobPin, ports: RuntimePorts)
       publishBotobPin(pin);
       return { status: "activated", version: pin.version };
     });
-    if (switched === undefined) throw new ActivationWait("A writer holds the shared-home lock. If a writer was interrupted, follow \"Writer lock after an interruption\" in TMB's install guide, docs/flows/1_INSTALL.md.");
+    if (switched === undefined) throw new ActivationWait("A writer holds the shared-home lock. If a writer was interrupted, stop every writer for this home, verify that none still uses the lock, then remove the empty .tmb-writer.lock directory next to the home.");
     return switched;
   } finally {
     releaseSelection();
