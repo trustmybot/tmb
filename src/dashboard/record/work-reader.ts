@@ -248,9 +248,11 @@ export class WorkReader {
   }
 
   /** Tasks as the Tasks page lists them: their totals, the pull request each is bound to, their failed remote checks and when each was closed. */
-  listedTasks(tasks: Row[], checks: ReturnType<typeof failedRemoteChecks>, closings: Row[], boundTo = this.bindings(tasks, closings), branchReviews = this.branchReviewsOfTasks()): Row[] {
+  listedTasks(tasks: Row[], checksOf: () => ReturnType<typeof failedRemoteChecks>, closings: Row[], boundTo = this.bindings(tasks, closings), branchReviews = this.branchReviewsOfTasks()): Row[] {
     const closedAt = new Map(closings.map((task) => [task.id, task.at]));
-    return this.withRemoteChecks(this.withTotals(withPullRequests(tasks, boundTo), branchReviews), checks).map((task) => ({ ...task, closed_at: closedAt.get(task.id) ?? null }));
+    // The totals first: they read what all the runs used at once, which the failed checks ask for again.
+    const counted = this.withTotals(withPullRequests(tasks, boundTo), branchReviews);
+    return this.withRemoteChecks(counted, checksOf()).map((task) => ({ ...task, closed_at: closedAt.get(task.id) ?? null }));
   }
 
   /** The tasks given, each with how `checks` tie it to a failed remote check: one may come from it, or it fixes one. */

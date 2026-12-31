@@ -39,6 +39,8 @@ type HeldRow = RequestRow & { group_id: number; run_id: string | null; session_i
 type TotalRow = TokenRow & { source_id: number; request_id: string; group_id: number; last_at: number | null; model: string };
 /** What an owner used, per model, and what that comes to at the prices held now; the amount is null when the prices cannot be read. */
 export type Measure = { cost: ModelUsage[]; amount: Amount | null };
+/** A Measure whose `amount` is left out until it was asked for. */
+type HeldMeasure = { cost: ModelUsage[]; amount?: Amount | null };
 /** What an owner used in one local day or hour, which began at `at`; null for tokens whose time nobody knows. */
 export type PlacedMeasure = Measure & { at: string | null };
 /** The local days or hours, `tzOffset` minutes east of UTC, to place usage in, and the span of time asked for: tokens of no known time are in any. */
@@ -237,6 +239,9 @@ const isSame = (held: RequestRow, after: RequestRow): boolean => ROW_KEYS.every(
 const valuesOf = (row: RequestRow): (number | null)[] => [row.first_at, row.last_at, row.input, row.output, row.cache_read, row.cache_write, row.cache_write_5m, row.cache_write_1h];
 
 export class ModelRequestRepository {
+  /** What owners used, by their id, as read since the record last changed, null for one with no request. */
+  private held: { version: string; measures: Map<string, HeldMeasure | null> } | null = null;
+
   constructor(
     private readonly log: EventLog,
     private readonly prices: PriceRepository,
@@ -433,7 +438,7 @@ export class ModelRequestRepository {
 
   /** The tokens per model of each owner's requests, by the owner's id; one with no request is left out. */
   usagesOf(owners: readonly UsageOwner[]): Map<string, ModelUsage[]> {
-    return new Map([...this.sumsOf(owners)].map(([id, sums]) => [id, usageOf(sums.map(toSummed))!]));
+    return new Map([...this.measured(owners, false)].map(([id, { cost }]) => [id, cost]));
   }
 
   /** What the owner's requests come to at the prices held now, each day's at the price in force then; null when it has none. */
@@ -449,10 +454,43 @@ export class ModelRequestRepository {
 
   /** The usage and the amount of each owner, by its id; one with no request is left out. */
   measuresOf(owners: readonly UsageOwner[]): Map<string, Measure> {
-    const amountOf = this.amountReader();
+    return this.measured(owners, true) as Map<string, Measure>;
+  }
+
+  /** From now on, keeps what measuresOf and usagesOf read until the record changes, for a reader that asks for the same owners again and changes no answer it gets. */
+  holdMeasures(): void {
+    this.held ??= { version: "", measures: new Map() };
+  }
+
+  private measured(owners: readonly UsageOwner[], isPriced: boolean): Map<string, HeldMeasure> {
+    const held = this.heldNow();
+    if (held === null) return this.readMeasures(owners, isPriced);
+    const asked = [...new Map(owners.map((owner) => [owner.id, owner])).values()].filter(({ id }) => {
+      const measure = held.get(id);
+      return measure === undefined || (isPriced && measure !== null && measure.amount === undefined);
+    });
+    const read = this.readMeasures(asked, isPriced);
+    for (const { id } of asked) held.set(id, read.get(id) ?? null);
+    return new Map(owners.flatMap(({ id }) => {
+      const measure = held.get(id);
+      return measure ? [[id, measure] as const] : [];
+    }));
+  }
+
+  /** What is held of the record as it is now. Null when nothing is to be held, as inside a transaction, whose changes may be undone. */
+  private heldNow(): Map<string, HeldMeasure | null> | null {
+    if (this.held === null || this.log.db.inTransaction) return null;
+    // The first number grows with every other connection's commit, the second with this one's own changes.
+    const { version } = this.log.db.query("SELECT data_version || ':' || total_changes() AS version FROM pragma_data_version").get() as { version: string };
+    if (version !== this.held.version) this.held = { version, measures: new Map() };
+    return this.held.measures;
+  }
+
+  private readMeasures(owners: readonly UsageOwner[], isPriced: boolean): Map<string, HeldMeasure> {
+    const amountOf = isPriced ? this.amountReader() : null;
     return new Map([...this.sumsOf(owners)].map(([id, sums]) => {
       const cost = usageOf(sums.map(toSummed))!;
-      return [id, { cost, amount: amountOf(sums, cost) }];
+      return [id, amountOf === null ? { cost } : { cost, amount: amountOf(sums, cost) }];
     }));
   }
 

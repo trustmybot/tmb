@@ -1,6 +1,6 @@
 // The connection every read of the dashboard goes through: its read helpers, the condition that narrows a read to one repo, and the clock and the cache a read of git goes by.
 import type { Database } from "bun:sqlite";
-import { type Amount, costOfRun, type FeatureTipOf, featureTipReader, type ModelUsage, readSettings, SettingError, type Settings, Store, type UsageSource } from "../../engine/index.ts";
+import { costOfRun, type FeatureTipOf, featureTipReader, readSettings, SettingError, type Settings, Store, type UsageSource } from "../../engine/index.ts";
 import type { Row } from "../answers/index.ts";
 import { type DimensionValues, ModelList, NO_MODEL_LEVELS, placeAt, RUN_DIMENSIONS, type RunDimension } from "./insights.ts";
 import { billedName, billedOf, type BillingSource, servedBy, type SubscriptionVendors, type VendorSource } from "./ran-on.ts";
@@ -77,14 +77,14 @@ const dimensionValues = (row: Row, subscriptionVendors: SubscriptionVendors, mod
 /** The values of a JSON list given as a parameter. */
 export const LISTED = "(SELECT value FROM json_each(?))";
 
+const ownersOf = (runs: readonly Row[]) => runs.map(({ id }) => ({ of: "run" as const, id: String(id) }));
+
 /** The read-only connection to the record, held once for all the dashboard's reads. */
 export class RecordReader {
   /** The engine's reads over the same read-only connection, for the derivations the dashboard shows as the engine computes them. */
   readonly store: Store;
   /** Each feature branch's last tip read from git, by its project folder, repo and name, with when it was read. */
   private readonly tips = new Map<string, { at: number; commit: string | null }>();
-  /** What runs used, by their id, as read since the record last changed: the reads of one page ask for the same runs. Null for a run with no request; `amount` left out until it was asked for. */
-  private used: { version: string; runs: Map<string, { cost: ModelUsage[]; amount?: Amount | null } | null> } = { version: "", runs: new Map() };
 
   constructor(
     readonly db: Database,
@@ -96,6 +96,8 @@ export class RecordReader {
     readonly subscriptionVendors: SubscriptionVendors = new Map(),
   ) {
     this.store = new Store(db);
+    // The reads of one page ask for the same runs.
+    this.store.modelRequests.holdMeasures();
   }
 
   dimensionsOf(row: Row, models: ModelList): DimensionValues {
@@ -119,34 +121,17 @@ export class RecordReader {
 
   /** The runs given, by their `id` and `usage_source`, each with the `cost` and the `amount` of its requests, all in one read. */
   withUsage<T extends Row>(runs: readonly T[]): T[] {
-    const used = this.usedBy(runs, "amount");
+    const measures = this.store.modelRequests.measuresOf(ownersOf(runs));
     return runs.map((run) => {
-      const measure = used.get(String(run.id)) ?? undefined;
+      const measure = measures.get(String(run.id));
       return { ...run, cost: costOfRun(measure?.cost, run.usage_source as UsageSource | null), amount: measure?.amount ?? null };
     });
   }
 
   /** As withUsage, without the amounts, which take longer. */
   withCost<T extends Row>(runs: readonly T[]): T[] {
-    const used = this.usedBy(runs, "cost");
-    return runs.map((run) => ({ ...run, cost: costOfRun(used.get(String(run.id))?.cost, run.usage_source as UsageSource | null) }));
-  }
-
-  /** What at least the runs given used, only those not held yet read. */
-  private usedBy(runs: readonly Row[], what: "cost" | "amount"): ReadonlyMap<string, { cost: ModelUsage[]; amount?: Amount | null } | null> {
-    // The first number grows with every other connection's commit, the second with this one's own changes.
-    const { version } = this.db.query("SELECT data_version || ':' || total_changes() AS version FROM pragma_data_version").get() as { version: string };
-    if (version !== this.used.version) this.used = { version, runs: new Map() };
-    const held = this.used.runs;
-    const asked = [...new Set(runs.map(({ id }) => String(id)))].filter((id) => {
-      const measure = held.get(id);
-      return measure === undefined || (what === "amount" && measure !== null && measure.amount === undefined);
-    });
-    const { modelRequests } = this.store;
-    const owners = asked.map((id) => ({ of: "run" as const, id }));
-    const read = what === "amount" ? modelRequests.measuresOf(owners) : new Map([...modelRequests.usagesOf(owners)].map(([id, cost]) => [id, { cost }]));
-    for (const id of asked) held.set(id, read.get(id) ?? null);
-    return held;
+    const usages = this.store.modelRequests.usagesOf(ownersOf(runs));
+    return runs.map((run) => ({ ...run, cost: costOfRun(usages.get(String(run.id)), run.usage_source as UsageSource | null) }));
   }
 
   /** As withUsage, for one of the runs given at a time: what they used is read once, when the first is asked for. */

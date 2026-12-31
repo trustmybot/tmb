@@ -441,7 +441,7 @@ export class RecordQueries {
       const delivery = deliveryOf(String(task.state), boundTo.get(String(task.id)) ?? null);
       return deliveries.length === 0 || (delivery !== null && deliveries.includes(delivery));
     });
-    return this.work.listedTasks(kept, failedRemoteChecks(this.reader.store), closings, boundTo).map(this.work.withIntents((task) => ({ issue: task.issue_id }))).map(this.work.withBillings("task"));
+    return this.work.listedTasks(kept, () => failedRemoteChecks(this.reader.store), closings, boundTo).map(this.work.withIntents((task) => ({ issue: task.issue_id }))).map(this.work.withBillings("task"));
   }
 
   taskDetail(id: string): TaskDetail | null {
@@ -560,7 +560,7 @@ export class RecordQueries {
     const ids = JSON.stringify(listed.map((task) => task.id));
     const workOf = Map.groupBy(this.reader.all(WORKER_RUNS_SQL, WORKER, ids), (run) => run.task_id);
     const issueStates = new Map(this.reader.all("SELECT i.id, i.state FROM issues i WHERE i.id IN (SELECT t.issue_id FROM tasks t WHERE t.id IN (SELECT value FROM json_each(?)))", ids).map((issue) => [issue.id, String(issue.state)]));
-    const tasks = this.work.listedTasks(listed, [], closings, undefined, branchReviews).map((task): PullRequestTask => {
+    const tasks = this.work.listedTasks(listed, () => [], closings, undefined, branchReviews).map((task): PullRequestTask => {
       const work = workOf.get(task.id) ?? [];
       const newest = work.at(-1);
       const ended = work.filter((run) => run.ended_at !== null);
@@ -776,7 +776,7 @@ export class RecordQueries {
     const names = new NamedSessions(this.reader.store);
     const found = this.reader.all(sql, JSON.stringify(ids)).map(row(names));
     const completed: Record<PagePinKind, () => Row[]> = {
-      task: () => this.work.listedTasks(found, failedRemoteChecks(this.reader.store), this.work.closingsOf(found)).map(this.work.withIntents((task) => ({ issue: task.issue_id }))).map(this.work.withBillings("task")),
+      task: () => this.work.listedTasks(found, () => failedRemoteChecks(this.reader.store), this.work.closingsOf(found)).map(this.work.withIntents((task) => ({ issue: task.issue_id }))).map(this.work.withBillings("task")),
       issue: () => this.work.withPlanners(found, names).map(this.withSpelledType()).map(this.withPendingChange()).map(this.work.withIntents((issue) => ({ issue: issue.id }))).map(this.work.withBillings("issue")),
       run: () => this.work.withDeliveries(this.work.shownRuns(found, names)),
       check: () => found,
