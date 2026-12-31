@@ -9,7 +9,7 @@ import { adoptWorktree, agentNameInPrompt, agentStartLine, currentSpawn, feature
 import { frozenRefusal } from "../gates/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { billingOf, hostRole } from "../workspace/index.ts";
-import { claimedRunOf, type CommandPair, commandPairOf, FINISHED, openRunsOf, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun, subagentRolesOf } from "../team/index.ts";
+import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun, subagentRolesOf } from "../team/index.ts";
 import { type Actor, type Billing, IN_PROGRESS, LOCAL_PROVIDER, MAIN_AGENT, mainModelOf, OPEN, OPEN_FEATURE_STATES, type ModelUsage, PLANNER_ROLE, ROLES, UNNAMED_AGENT, type RoleName, type OpenResult, type Question, type Run, type RunUsage, type StartOptions, type StopCause, stopDetailOf, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
 import { spawnParentEnded, spawnWaitsForReply, waitsForReview } from "./spawn-candidates.ts";
 import { openTaskHolding } from "./task-folder.ts";
@@ -66,8 +66,8 @@ export type TmbEvent = {
   runner?: string;
   /** For an agent stopping: when the turn that stopped began, and when it ended once its host's file says so. A host that names none has every stop judged as its run's own. */
   turn?: { startedAt: string; endedAt?: string };
-  /** For an agent stopping whose host keeps all its turns in one file: what the file says from `since` on, for a later run of the same subagent. */
-  readSince?: (since: string) => StopReading;
+  /** For an agent stopping whose host keeps all its turns in one file: what the file says from `since` to `until`, both included, each open when left out. */
+  readPart?: (since?: string, until?: string) => StopReading;
   /** For an agent stopping: the prompt it started with, when its host gives it; the stop is matched to its run by what it names. */
   prompt?: string;
   /** For an agent whose start failed: the host's words for why. */
@@ -199,13 +199,17 @@ function askedEffort(store: Store, event: TmbEvent): string | undefined {
   }
 }
 
-/** The model and effort the event's role is set to on its host, as tmb's own command for it names them. A settings file tmb cannot read gives none, as it must not stop the start. */
-function askedByCommand(store: Store, event: TmbEvent): CommandPair {
+/**
+ * What tmb's own command for a claimed run's role asks for on its host: that role's agent, on the model and
+ * effort the command names. A settings file tmb cannot read gives the agent alone, as it must not stop the claim.
+ */
+function askedByCommand(store: Store, event: TmbEvent): RunStart {
   try {
     const role = subagentRolesOf(store, event.host).find(({ name }) => name === event.role);
-    return role === undefined ? {} : commandPairOf(event.host, role);
+    const { model, effort } = role === undefined ? {} : commandPairOf(event.host, role);
+    return { runner: event.role, ...(model === undefined ? {} : { requestedModel: model }), ...(effort === undefined ? {} : { effort }) };
   } catch {
-    return {};
+    return { runner: event.role };
   }
 }
 
@@ -231,16 +235,12 @@ export function takesDetectedBilling(store: Store, session: string | null): bool
   return options?.billing === undefined && options?.server === undefined && store.getSession(session)?.provider !== LOCAL_PROVIDER;
 }
 
-/**
- * What the start of an agent says of the run it opens in `session`. The model it asks for is the one its call names, else
- * its role's on the host; for a main session's claim, the agent and the effort its host does not say come from tmb's own command too.
- */
+/** What the start of an agent says of the run it opens in `session`; for a main session's claim, what its host does not say comes from tmb's own command. */
 function runStart(store: Store, event: TmbEvent, session: string | null): RunStart {
-  const claims = event.type === "main-agent-prompt";
-  const command = askedByCommand(store, event);
-  const effort = event.effort !== undefined ? (event.effort ?? undefined) : ((claims ? command.effort : undefined) ?? askedEffort(store, event));
-  const requestedModel = event.requestedModel ?? command.model;
-  const runner = event.runner ?? (claims ? event.role : undefined);
+  const command: RunStart = event.type === "main-agent-prompt" ? askedByCommand(store, event) : {};
+  const effort = event.effort !== undefined ? (event.effort ?? undefined) : (command.effort ?? askedEffort(store, event));
+  const requestedModel = event.requestedModel ?? command.requestedModel;
+  const runner = event.runner ?? command.runner;
   const billing = event.billing ?? ownBillingOf(store, session);
   return {
     ...(effort === undefined ? {} : { effort }),
@@ -692,8 +692,10 @@ class EventRules {
    * naming a task with no open run on it ends, by the same rules, its role's one open run that names no task.
    * A stop of a subagent whose newest run ended ends nothing, but for a follow-up turn's: one that began after that end, for
    * which the host raises no start. It ends the open run the turn is of (refusedStartRun), else a run opened for the turn (openTurnRun).
+   * A stop given again later counts nothing written after its turn's end, and ends no run that began or was reopened after it.
    */
   private runStop(role: RoleName): Decision {
+    this.readTurnPart();
     const { event } = this;
     const target = this.stopTarget(role);
     const named = target.taskId !== undefined || target.featureId !== undefined;
@@ -705,6 +707,10 @@ class EventRules {
       if ((this.session !== null && known.sessionId !== this.session) || !agentMatchesSpawn(this.store, event, known) ||
         (event.spawn === undefined && !this.stopNames(target, known))) {
         return { decision: "allow", reason: "the stop conflicts with its bound run, so no run was changed" };
+      }
+      const turnEndedAt = event.turn?.endedAt;
+      if (turnEndedAt !== undefined && known.endedAt === null && Date.parse(turnEndedAt) < Date.parse(this.store.runs.runOpenSince(known))) {
+        return { decision: "allow", reason: `the stop is of a turn that ended before ${role} run ${known.id} went on, so no run was changed` };
       }
       const followsUp = event.turn !== undefined && known.endedAt !== null && Date.parse(event.turn.startedAt) > Date.parse(known.endedAt);
       const run = followsUp ? (this.refusedStartRun(known, event.turn!.startedAt) ?? this.openTurnRun(known, event.turn!.startedAt)) : known;
@@ -787,6 +793,14 @@ class EventRules {
     return this.store.getRun(this.store.appendRun(this.actor, { role, taskId, featureId, runner, effort, billing, startedAt, resumedFrom: ended.id }))!;
   }
 
+  /** Narrows the stop to what its host's file holds from `since` to the turn's end, or to the file's own end while it does not say when the turn ended, as at a live stop. */
+  private readTurnPart(since?: string): void {
+    const { event } = this;
+    const until = event.turn?.endedAt;
+    if (event.readPart === undefined || (since === undefined && until === undefined)) return;
+    this.event = { ...event, ...event.readPart(since, until) };
+  }
+
   /**
    * Narrows the stop to `run`'s part of a file that holds all the subagent's turns, so nothing counts on two runs: a later run
    * than its first takes what was written since that run's start, and after the end of the run before it, which a second start may
@@ -794,13 +808,13 @@ class EventRules {
    */
   private readOwnPart(run: Run): void {
     const { event } = this;
-    if (event.readSince === undefined || event.hostAgentId === undefined) return;
+    if (event.readPart === undefined || event.hostAgentId === undefined) return;
     const startedAt = Date.parse(run.startedAt);
     const previous = this.store.agentRuns(run.role, event.host, event.hostAgentId).findLast((each) => each.id !== run.id && Date.parse(each.startedAt) <= startedAt);
     if (previous === undefined) return;
     // The end may be the time of the last usage the previous run holds, so its own part begins a millisecond later.
     const afterPrevious = previous.endedAt === null ? startedAt : Date.parse(previous.endedAt) + 1;
-    this.event = { ...event, ...event.readSince(new Date(Math.max(startedAt, afterPrevious)).toISOString()) };
+    this.readTurnPart(new Date(Math.max(startedAt, afterPrevious)).toISOString());
   }
 
   /** True for a claimed session's own later reading that holds more tokens than its ended run's: its transcript goes on after the stop that ended the run. */

@@ -65,14 +65,20 @@ function ownLines(lines: readonly RolloutLine[]): readonly RolloutLine[] | null 
   return start === -1 ? null : lines.slice(start);
 }
 
-/** The index of the first line written at `since` or later, as Codex goes on in one file when it resumes a thread; the number of lines when there is none. */
-function firstLineSince(lines: readonly RolloutLine[], since: string): number {
+/** The index of the first line whose time `matches`; the number of lines when there is none. */
+function firstLineAt(lines: readonly RolloutLine[], matches: (at: string) => boolean): number {
   const first = lines.findIndex((line) => {
     const at = timestamp(line.timestamp);
-    return at !== null && at >= since;
+    return at !== null && matches(at);
   });
   return first === -1 ? lines.length : first;
 }
+
+/** The index of the first line written at `since` or later, as Codex goes on in one file when it resumes a thread; the number of lines when there is none. */
+const firstLineSince = (lines: readonly RolloutLine[], since: string): number => firstLineAt(lines, (at) => at >= since);
+
+/** The lines before the first one written after `until`. */
+const linesUntil = (lines: readonly RolloutLine[], until: string): readonly RolloutLine[] => lines.slice(0, firstLineAt(lines, (at) => at > until));
 
 const isTokenCount = ({ type, payload }: RolloutLine): boolean => type === "event_msg" && payload.type === "token_count";
 
@@ -133,14 +139,16 @@ function toolsOf(lines: readonly RolloutLine[]): ToolCounts {
 /**
  * Read cumulative advances under the model active when each total was reported. With `since`, only the advances and the calls
  * written then or later count; the lines before say what the thread had used, and the model and effort until a later line names them.
+ * With `until`, nothing written after it counts.
  */
-export function readingOfRollout(rollout: string, since?: string): RolloutReading {
+export function readingOfRollout(rollout: string, since?: string, until?: string): RolloutReading {
   let model: string | null = null;
   let effort: string | null = null;
   const previous = new Map<string, number>();
   const perModel = new Map<string, ModelUsage>();
   const requests = new Map<string, RequestUsage[]>();
-  const lines = linesOf(rollout);
+  const everyLine = linesOf(rollout);
+  const lines = until === undefined ? everyLine : linesUntil(everyLine, until);
   const start = since === undefined ? 0 : firstLineSince(lines, since);
   for (const [index, entry] of lines.entries()) {
     const { payload } = entry;
@@ -201,11 +209,11 @@ export function readingOfRollout(rollout: string, since?: string): RolloutReadin
   return { model, effort, providerId, provider, billing, usage: perModel.size === 0 ? null : [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model)), tools };
 }
 
-/** Reads the rollout at `file`, from `since` on when it is given; nothing when the path is missing, null or unreadable. */
-export function readRollout(file: string | undefined | null, since?: string): RolloutReading {
+/** Reads the rollout at `file`, from `since` on and up to `until` when they are given; nothing when the path is missing, null or unreadable. */
+export function readRollout(file: string | undefined | null, since?: string, until?: string): RolloutReading {
   if (file === undefined || file === null || file === "") return NOTHING;
   try {
-    return readingOfRollout(readFileSync(file, "utf8"), since);
+    return readingOfRollout(readFileSync(file, "utf8"), since, until);
   } catch {
     return NOTHING;
   }

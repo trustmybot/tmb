@@ -206,6 +206,19 @@ describe("the part of a resumed thread's rollout from a time on", () => {
     expect(totalBefore(path.join(folder, "absent.jsonl"), SINCE)).toBeNull();
     expect(totalBefore(null, SINCE)).toBeNull();
   });
+
+  test("ends at a given time: nothing written after it counts, for tokens, tool calls, model and effort", () => {
+    const second = [at("11:00:00", "turn_context", { model: "m", effort: "high" }), call("11:00:02", "c2"), output("11:00:03", "c2"), totals("11:00:04", 130, 7), at("11:00:05", "event_msg", { type: "task_complete", turn_id: "t2" })];
+    const third = [at("12:00:00", "turn_context", { model: "n", effort: "max" }), call("12:00:01", "c3"), totals("12:00:02", 190, 12)];
+    const file = rollout(...FIRST, ...second, ...third);
+    const UNTIL = "2026-12-01T11:00:05.000Z";
+    const part = readRollout(file, SINCE, UNTIL);
+    expect(part).toEqual(readRollout(rollout(...FIRST, ...second), SINCE));
+    expect(part).toMatchObject({ model: "m", effort: "high", usage: [{ model: "m", inputTokens: 30, outputTokens: 2 }], tools: { toolCalls: 1 } });
+    expect(readRollout(file, undefined, UNTIL)).toMatchObject({ model: "m", effort: "high", usage: [{ model: "m", inputTokens: 130, outputTokens: 7 }], tools: { toolCalls: 2 } });
+    expect(readRollout(file, undefined, "2026-12-01T11:00:04.000Z").usage).toMatchObject([{ inputTokens: 130, outputTokens: 7 }]);
+    expect(readRollout(file, "2026-12-01T12:00:00.000Z", UNTIL)).toMatchObject({ usage: null, tools: { toolCalls: 0 } });
+  });
 });
 
 describe("the times of a turn", () => {

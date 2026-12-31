@@ -5,6 +5,7 @@ import { botobPrompt, type HookReply, type HookRun, type Leftover } from "../hos
 import { calledTool, isObject, type JsonObject, leftoversTexts, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
 import type { HookName } from "./hooks-json.ts";
 import { projectHooksAct } from "./project-hooks.ts";
+import { agentModel } from "./role-files.ts";
 import { isUserChat, openCardsOf, readRollout, sessionReadingOf, spawnOfRollout, turnTimesOf } from "./rollout.ts";
 import { ASK_USER_NOTE, ASK_WAIT_MS, DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOLD_LIMIT, holdReason, HOST_ID, LOCAL_RUN, MODEL_FAMILY, SESSION_TEXT_BUDGET_BYTES, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, spawnNameOf, START_SUBAGENT_NOTE, legacySpawnTarget, toolName } from "./host.ts";
 import { sessionNames } from "./session-names.ts";
@@ -21,7 +22,7 @@ const RUN_TOOLS: readonly string[] = RUN_TOOL_NAMES.map(toolName);
 export const CODEX_EVENTS: readonly TmbEventType[] = ["session-start", "before-agent-start", "after-agent-stop", "worker-in-folder", "agent-tool-call", "main-agent-prompt"];
 
 /** What the engine takes of a stop from the subagent's rollout. */
-type StopReading = ReturnType<NonNullable<TmbEvent["readSince"]>>;
+type StopReading = ReturnType<NonNullable<TmbEvent["readPart"]>>;
 
 function stringField(object: JsonObject, key: string): string | undefined {
   const value = object[key];
@@ -124,6 +125,16 @@ function editRefusal(projectDir: string, role: string): string | null {
   return `The ${role} role may not edit files: its tools are ${subagent.capabilities.join(", ") || "none"}, with no edit-files. Report the change instead of making it.`;
 }
 
+/** The model tmb writes into the agent file of `role` in the project; undefined when the file names none, the role is not tmb's, or its settings cannot be read, as that must not refuse a start. */
+function agentFileModel(projectDir: string, role: string): string | undefined {
+  try {
+    const subagent = projectSubagentRoles(projectDir, HOST_ID).find((each) => each.name === role);
+    return subagent === undefined ? undefined : agentModel(subagent);
+  } catch {
+    return undefined;
+  }
+}
+
 /** The engine's deny as Codex's: exit code 2 with the reason on stderr, which Codex gives the model. An allow says nothing. */
 function denyReply(answer: Decision): string | HookReply {
   if (answer.decision === "allow") return "";
@@ -222,14 +233,14 @@ export class CodexHookTranslator {
   /**
    * The main agent's start of a subagent: the gate judges it under the agent it names, Codex's default
    * agent when it names none, from the start line its `task_name` stands for, as Codex encrypts its
-   * message. An allowed start of a tmb role opens its run; a denied one says how to set `task_name`.
+   * message. The model it asks for is the one the call names, else the one its agent file does. An allowed start of a tmb role opens its run; a denied one says how to set `task_name`.
    */
   private spawn(input: JsonObject, toolInput: JsonObject, run: HookRun): string | HookReply {
     const role = stringField(toolInput, SPAWN_FIELDS.role) ?? DEFAULT_SUBAGENT;
     const local = run.localSession;
-    const requestedModel = local !== undefined ? local.model : stringField(toolInput, SPAWN_FIELDS.model);
-    const effort = local?.effort;
     const projectDir = projectDirOf(input);
+    const requestedModel = local !== undefined ? local.model : (stringField(toolInput, SPAWN_FIELDS.model) ?? agentFileModel(projectDir, role));
+    const effort = local?.effort;
     const kind = spawnKind(role);
     const action = kind === null ? stringField(toolInput, SPAWN_FIELDS.prompt) ?? "" : "";
     const answer = decide({
@@ -296,7 +307,7 @@ export class CodexHookTranslator {
    * A subagent's turn ended: the engine ends its run and records the subagent on it, so a later resume
    * reopens it. The subagent's rollout, named by agent_transcript_path, gives its resolved model, effort, provider, billing,
    * token use and tool calls; with none readable the run has no cost and guesses no model. It holds the whole thread, so the engine
-   * can read it from a later run's start on, and it says when the turn began and ended, which tells a follow-up turn. Codex takes no answer.
+   * can read it from a later run's start on and up to the turn's end, and it says when the turn began and ended, which tells a follow-up turn. Codex takes no answer.
    */
   private subagentStop(input: JsonObject, run: HookRun): string {
     const role = stringField(input, "agent_type");
@@ -304,8 +315,8 @@ export class CodexHookTranslator {
     if (role === undefined) return "";
     const transcript = stringField(input, "agent_transcript_path");
     const local = run.localSession;
-    const reading = (since?: string): StopReading => {
-      const { usage, effort, provider, billing, tools } = readRollout(transcript, since);
+    const reading = (since?: string, until?: string): StopReading => {
+      const { usage, effort, provider, billing, tools } = readRollout(transcript, since, until);
       return {
         cost: usage !== null && local !== undefined ? costUnderModel(usage, local.model) : usage,
         usageSource: usage === null ? undefined : "transcript",
@@ -326,7 +337,7 @@ export class CodexHookTranslator {
       parentHostSessionId,
       ...(spawn === undefined ? {} : { spawn, spawnLabel: name }),
       ...reading(),
-      readSince: reading,
+      readPart: reading,
       ...(turn === null ? {} : { turn }),
     });
     return "";

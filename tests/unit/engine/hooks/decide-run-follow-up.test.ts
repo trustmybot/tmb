@@ -31,8 +31,8 @@ afterEach(() => {
 
 const usage = (outputTokens: number, lastUsed: string): ModelUsage => ({ model: "m-1", inputTokens: 0, outputTokens, cacheReadTokens: 0, cacheWriteTokens: 0, lastUsedAt: at(lastUsed) });
 
-function reading(since = "") {
-  const held = requests.filter(([time]) => at(time) >= since);
+function reading(since = "", until = "9999") {
+  const held = requests.filter(([time]) => at(time) >= since && at(time) <= until);
   return {
     cost: held.length === 0 ? null : [usage(held.reduce((sum, [, tokens]) => sum + tokens, 0), held.at(-1)![0])],
     usageSource: held.length === 0 ? undefined : ("transcript" as const),
@@ -73,7 +73,7 @@ function stopAt(time: string, began: string, ended?: string, fields: Partial<Tmb
       hostAgentId: AGENT,
       hostSessionId: SESSION,
       ...reading(),
-      readSince: reading,
+      readPart: reading,
       turn: { startedAt: at(began), ...(ended === undefined ? {} : { endedAt: at(ended) }) },
       ...fields,
     }),
@@ -229,11 +229,11 @@ describe("a follow-up no start opened a run for", () => {
     decide(event({ type: "before-agent-start", role: "reviewer", action: `feature=${BRANCH}`, hostSessionId: SESSION, runner: "reviewer", effort: "max" }));
     bind();
     stopAt("10:05:00", "10:00:01", undefined, { effort: undefined });
-    stopAt("10:15:00", "10:10:00", undefined, { effort: undefined, readSince: undefined });
+    stopAt("10:15:00", "10:10:00", undefined, { effort: undefined, readPart: undefined });
     const runs = agentRuns();
     expect(runs).toHaveLength(2);
     expect(runs[1]).toMatchObject({ runner: "reviewer", effort: "max" });
-    stopAt("11:00:00", "10:10:00", "10:15:01", { effort: undefined, readSince: undefined });
+    stopAt("11:00:00", "10:10:00", "10:15:01", { effort: undefined, readPart: undefined });
     expect(agentRuns()).toEqual(runs);
   });
 
@@ -289,6 +289,49 @@ describe("a follow-up no start opened a run for", () => {
     bind("reviewer", "agent-b");
     stopAt("10:35:00", "10:30:00");
     expect(openRuns()).toEqual([other.id, bound.id]);
+  });
+});
+
+describe("a stop given after later turns are in the host's file", () => {
+  const figures = () => agentRuns().map(({ startedAt, endedAt, cost, toolCalls }) => [startedAt, endedAt, cost?.[0]?.outputTokens, toolCalls]);
+
+  test("gives a follow-up's run nothing written after its turn's end, and the next turn a run of its own", () => {
+    seedFeature();
+    reviewedOnce();
+    spawnAt("10:10:00");
+    requests.push(["10:12:00", 7], ["10:22:00", 3]);
+    stopAt("20:00:00", "10:10:04", "10:15:00");
+    expect(openRuns()).toEqual([]);
+    expect(figures()[1]).toEqual([at("10:10:00"), at("10:15:00"), 7, 1]);
+    stopAt("20:01:00", "10:20:00", "10:25:00");
+    expect(figures()[2]).toEqual([at("10:20:00"), at("10:25:00"), 3, 1]);
+    const runs = agentRuns();
+    stopAt("20:02:00", "10:10:04", "10:15:00");
+    stopAt("20:03:00", "10:20:00", "10:25:00");
+    expect(agentRuns()).toEqual(runs);
+  });
+
+  for (const bound of [true, false]) {
+    test(`bounds the subagent's first run too, ${bound ? "with" : "without"} a start bound to it`, () => {
+      seedFeature();
+      const run = spawnAt("10:00:00");
+      if (bound) bind();
+      requests.push(["10:04:00", 10], ["10:12:00", 7]);
+      stopAt("20:00:00", "10:00:01", "10:05:00");
+      expect(runOf(run.id)).toMatchObject({ endedAt: at("10:05:00"), cost: [usage(10, "10:04:00")], toolCalls: 1 });
+    });
+  }
+
+  test("leaves a run open that a later turn reopened, which that turn's own stop ends", () => {
+    seedFeature();
+    const run = reviewedOnce();
+    clock("10:11:00");
+    decide(event({ type: "agent-tool-call", role: "reviewer", action: "mcp__tmb__feature_review", hostAgentId: AGENT, hostSessionId: SESSION }));
+    requests.push(["10:12:00", 7]);
+    stopAt("10:13:00", "10:00:01", "10:05:00");
+    expect(openRuns()).toEqual([run.id]);
+    stopAt("20:00:00", "10:10:00", "10:15:00");
+    expect(figures()).toEqual([[at("10:00:00"), at("10:15:00"), 17, 2]]);
   });
 });
 

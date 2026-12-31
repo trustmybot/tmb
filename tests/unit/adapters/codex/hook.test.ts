@@ -11,7 +11,7 @@ import type { Store } from "../../../../src/engine/index.ts";
 import { isolateCodexHome } from "../../../lib/codex-home.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
-import { messageActs, openRecord, sendUserNotice, withRecordAt } from "../../../lib/record.ts";
+import { messageActs, openRecord, readSettings, sendUserNotice, subagentRolesOf, withRecordAt } from "../../../lib/record.ts";
 import { routed } from "../../../lib/outside-changes.ts";
 import { breakRecord as breakRecordOf } from "../../../lib/project.ts";
 import { gateDecisionsOf } from "../../../lib/record-rows.ts";
@@ -1293,7 +1293,6 @@ describe("a reviewer given follow-up turns after a second start Codex refused", 
   test("the first follow-up's stop ends the second run, the next gets its own, and each holds its own turn's tokens", () => {
     const [first, second] = refusedSecondStart();
     expect(runOf(second)).toMatchObject({ endedAt: null, model: null });
-    expect(typeof runOf(second).requestedModel).toBe("string");
     turnBegins("t2", "10:10:04", "10:14:00", 130);
     hookAt("10:15:00", "SubagentStop", "t2");
     turnCompletes("t2", "10:15:01");
@@ -1326,6 +1325,138 @@ describe("a reviewer given follow-up turns after a second start Codex refused", 
     const ended = runs();
     hookAt("21:00:00", "SubagentStop", "t2");
     expect(runs()).toEqual(ended);
+  });
+
+  describe("whose later turns are all in the rollout when their stops are given", () => {
+    const LATER = ["t2", "t3", "t4"];
+    const T1 = [at("10:00:00"), at("10:05:00"), 100];
+    const T2 = [at("10:10:04"), at("10:15:01"), 30];
+    const T3 = [at("10:20:00"), at("10:25:01"), 5];
+    const T4 = [at("14:00:00"), at("14:05:01"), 7];
+
+    function firstTurn(): void {
+      spawnAt("10:00:00", "feat_x");
+      hookAt("10:00:01", "SubagentStart", "t1");
+      turnBegins("t1", "10:00:02", "10:04:00", 100);
+      hookAt("10:05:00", "SubagentStop", "t1");
+      turnCompletes("t1", "10:05:01");
+    }
+    function laterTurns(): void {
+      turnBegins("t2", "10:10:04", "10:14:00", 130);
+      turnCompletes("t2", "10:15:01");
+      turnBegins("t3", "10:20:00", "10:24:00", 135);
+      turnCompletes("t3", "10:25:01");
+      turnBegins("t4", "14:00:00", "14:04:00", 142);
+      turnCompletes("t4", "14:05:01");
+    }
+    const runs = () => withStore((store) => store.agentRuns("reviewer", "codex", AGENT_ID));
+    const figures = () => runs().map((run) => [run.startedAt, run.endedAt, run.cost?.[0]?.outputTokens]);
+    /** Gives the stops in order, then each of them, the first turn's too, once more. */
+    function giveStops(): void {
+      for (const turnId of LATER) hookAt("20:00:00", "SubagentStop", turnId);
+      const given = runs();
+      for (const turnId of ["t1", ...LATER]) hookAt("21:00:00", "SubagentStop", turnId);
+      expect(runs()).toEqual(given);
+      expect(openCount()).toBe(0);
+    }
+
+    test("each turn gets its own run and figures, the first of them in the run the refused start left open", () => {
+      refusedSecondStart();
+      laterTurns();
+      giveStops();
+      expect(figures()).toEqual([T1, [at("10:10:00"), at("10:15:01"), 30], T3, T4]);
+    });
+
+    test("the first follow-up's stop alone ends the open run at that turn's end with that turn's figures", () => {
+      const [, second] = refusedSecondStart();
+      laterTurns();
+      hookAt("20:00:00", "SubagentStop", "t2");
+      expect(openCount()).toBe(0);
+      expect(runOf(second).endedAt).toBe(at("10:15:01"));
+      expect(outputOf(second)).toEqual([30]);
+    });
+
+    test("each turn gets a run of its own when no start left one open", () => {
+      firstTurn();
+      laterTurns();
+      giveStops();
+      expect(figures()).toEqual([T1, T2, T3, T4]);
+    });
+
+    test("a run opened during a turn goes to the next one", () => {
+      firstTurn();
+      spawnAt("10:12:00", "feat_x__attempt_2");
+      laterTurns();
+      giveStops();
+      expect(figures()).toEqual([T1, T2, [at("10:12:00"), at("10:25:01"), 5], T4]);
+    });
+
+    test("the first turn's stop, which never came, ends the first run with that turn's figures only", () => {
+      spawnAt("10:00:00", "feat_x");
+      turnBegins("t1", "10:00:02", "10:04:00", 100);
+      turnCompletes("t1", "10:05:01");
+      laterTurns();
+      hookAt("19:00:00", "SubagentStop", "t1");
+      expect(figures()).toEqual([[at("10:00:00"), at("10:05:01"), 100]]);
+      giveStops();
+      expect(figures()).toEqual([[at("10:00:00"), at("10:05:01"), 100], T2, T3, T4]);
+    });
+  });
+});
+
+describe("the model a subagent's start asks for", () => {
+  isolateCodexHome();
+
+  function askedModel(role: "worker" | "reviewer", set: Record<string, unknown> | undefined, model?: string, run: Parameters<typeof adapter.answerHook>[2] = RUN, beforeStart: () => void = () => {}): string | null {
+    const task = openTask();
+    withStore((store) => store.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: "0".repeat(40) }));
+    if (set !== undefined) openRecord({ role_models: { codex: { [role]: set } } }, project).store.close();
+    const name = role === "worker" ? taskName(task) : "feat_x";
+    beforeStart();
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: role, task_name: name, ...(model === undefined ? {} : { model }) }), run)).toBe("");
+    const started = withStore((store) => store.openRuns(role)[0]!);
+    expect(started.model).toBeNull();
+    return started.requestedModel;
+  }
+  /** The model the role's agent file names, once tmb wrote it for this project. */
+  function fileModel(role: string): unknown {
+    adapter.writeRoles(project, withStore((store) => subagentRolesOf(store, "codex")));
+    return (Bun.TOML.parse(readFileSync(path.join(project, ".codex", "agents", `${role}.toml`), "utf8")) as Record<string, unknown>).model;
+  }
+
+  test("is the one its call names, whatever the role is set to", () => {
+    expect(askedModel("worker", { model: "gpt-6-luna" }, "gpt-6.2-sol")).toBe("gpt-6.2-sol");
+  });
+
+  for (const role of ["worker", "reviewer"] as const) {
+    test(`is the one the ${role}'s agent file names when the call names none`, () => {
+      expect(askedModel(role, { model: "gpt-6-luna", effort: "high" })).toBe("gpt-6-luna");
+      expect(fileModel(role)).toBe("gpt-6-luna");
+    });
+  }
+
+  test("is the Codex counterpart the agent file names for a role with no setting", () => {
+    const asked = askedModel("worker", undefined);
+    expect(asked).toBe("gpt-6.2-sol");
+    expect(fileModel("worker")).toBe("gpt-6.2-sol");
+  });
+
+  test("is none for a role on the session's model", () => {
+    expect(askedModel("worker", { model: "session" })).toBeNull();
+    expect(fileModel("worker")).toBeUndefined();
+  });
+
+  test("is none when the settings cannot be read, and the start is not refused", () => {
+    const breakSettings = () => {
+      adapter.answerHook("session-start", sessionStart(), RUN);
+      writeFileSync(path.join(withStore((store) => store.folder), "config.toml"), "not = [toml");
+      expect(() => withStore(readSettings)).toThrow();
+    };
+    expect(askedModel("worker", undefined, undefined, RUN, breakSettings)).toBeNull();
+  });
+
+  test("is the session's own in a local session", () => {
+    expect(askedModel("worker", { model: "gpt-6-luna" }, undefined, { unattended: false, localSession: { server: "http://127.0.0.1:11434", model: "gpt-oss:20b" } })).toBe("gpt-oss:20b");
   });
 });
 
