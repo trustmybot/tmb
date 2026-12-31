@@ -284,16 +284,18 @@ describe("comparePrTests", () => {
     mkdirSync(deps);
     const runnerPath = path.join(bin, "suite-runner");
     const retryPath = path.join(bin, "retry-runner");
-    const executable = (exit: number) => `#!/bin/sh\nprintf '<testsuite name="s"><testcase name="t"/></testsuite>' > out.xml\nexit ${exit}\n`;
-    writeFileSync(runnerPath, executable(0), { mode: 0o755 });
-    writeFileSync(retryPath, executable(0), { mode: 0o755 });
+    const successful = Bun.which("true")!;
+    const unsuccessful = Bun.which("false")!;
+    symlinkSync(successful, runnerPath);
+    symlinkSync(successful, retryPath);
+    writeFileSync(path.join(folder, "results.xml"), '<testsuite name="s"><testcase name="t"/></testsuite>');
     const missing = path.join(folder, "missing");
     const link = path.join(deps, "link");
     symlinkSync(missing, link);
     const originalPath = process.env.PATH;
     process.env.PATH = [bin, originalPath].join(path.delimiter);
     try {
-      const suite = { command: "suite-runner", report: "out.xml", retry: "retry-runner {files}" };
+      const suite = { command: "cp results.xml out.xml; suite-runner", report: "out.xml", retry: "retry-runner {files}" };
       const snapshot = () => prTestRunContext(folder, folder, ["deps"], 30_000, [], suite);
       const initial = snapshot();
       expect(initial.reuse).toBe(true);
@@ -309,12 +311,14 @@ describe("comparePrTests", () => {
       expect(await compare()).toMatchObject({ regressions: [] });
       await compare();
       expect(ran).toEqual(["tip"]);
-      writeFileSync(runnerPath, executable(1));
+      rmSync(runnerPath);
+      symlinkSync(unsuccessful, runnerPath);
       const changed = snapshot();
       expect(changed.scope).not.toBe(initial.scope);
       await compare();
       expect(ran).toEqual(["tip", "tip", "base"]);
-      writeFileSync(retryPath, executable(1));
+      rmSync(retryPath);
+      symlinkSync(unsuccessful, retryPath);
       const retried = snapshot();
       expect(retried.scope).not.toBe(changed.scope);
       writeFileSync(missing, "now present");
@@ -330,45 +334,52 @@ describe("comparePrTests", () => {
     }
   });
 
-  test.skipIf(process.platform === "win32")("reruns package scripts after their delegated PATH runner changes", async () => {
-    const bin = path.join(folder, "bin");
-    mkdirSync(bin);
-    const runnerPath = path.join(bin, "suite-runner");
-    symlinkSync(process.execPath, path.join(bin, "bun"));
-    const atTip = path.join(folder, "tip");
-    const atBase = path.join(folder, "base");
-    for (const dir of [atTip, atBase]) {
-      mkdirSync(dir);
-      writeFileSync(path.join(dir, "package.json"), JSON.stringify({ scripts: { test: "suite-runner" } }));
-    }
-    writeFileSync(path.join(atTip, "tip-marker"), "");
-    const passing = `printf '<testsuite name="s"><testcase name="t"/></testsuite>' > out.xml`;
-    const failing = `printf '<testsuite name="s"><testcase name="t"><failure/></testcase></testsuite>' > out.xml`;
-    writeFileSync(runnerPath, `#!/bin/sh\n${passing}\n`, { mode: 0o755 });
+  for (const { label, command, wrapper } of [
+    { label: "a Bun package script", command: "bun run test", wrapper: "" },
+    { label: "an executable shell wrapper", command: "suite-wrapper", wrapper: "#!/bin/sh\nsuite-delegate\n" },
+    { label: "a shell wrapper without a shebang", command: "suite-wrapper", wrapper: "suite-delegate\n" },
+  ]) {
+    test.skipIf(process.platform === "win32")(`reruns ${label} after its delegated PATH runner changes`, async () => {
+      const bin = path.join(folder, "bin");
+      mkdirSync(bin);
+      const runnerPath = path.join(bin, "suite-delegate");
+      writeFileSync(path.join(bin, "suite-wrapper"), wrapper, { mode: 0o755 });
+      symlinkSync(process.execPath, path.join(bin, "bun"));
+      const atTip = path.join(folder, "tip");
+      const atBase = path.join(folder, "base");
+      for (const dir of [atTip, atBase]) {
+        mkdirSync(dir);
+        writeFileSync(path.join(dir, "package.json"), JSON.stringify({ scripts: { test: "suite-delegate" } }));
+      }
+      writeFileSync(path.join(atTip, "tip-marker"), "");
+      const passing = `printf '<testsuite name="s"><testcase name="t"/></testsuite>' > out.xml`;
+      const failing = `printf '<testsuite name="s"><testcase name="t"><failure/></testcase></testsuite>' > out.xml`;
+      writeFileSync(runnerPath, `#!/bin/sh\n${passing}\n`, { mode: 0o755 });
 
-    const originalPath = process.env.PATH;
-    process.env.PATH = [bin, originalPath].join(path.delimiter);
-    try {
-      const suite = { command: "bun run test", report: "out.xml" };
-      const ran: string[] = [];
-      const compare = () => comparePrTests(suite, "tip", "base", folder, async (commit, named) => {
-        ran.push(commit);
-        return runTestSuite(named, commit === "tip" ? atTip : atBase);
-      }, undefined, undefined, undefined, undefined, prTestRunContext(folder, folder, [], 30_000, [], suite));
+      const originalPath = process.env.PATH;
+      process.env.PATH = [bin, originalPath].join(path.delimiter);
+      try {
+        const suite = { command, report: "out.xml" };
+        const ran: string[] = [];
+        const compare = () => comparePrTests(suite, "tip", "base", folder, async (commit, named) => {
+          ran.push(commit);
+          return runTestSuite(named, commit === "tip" ? atTip : atBase);
+        }, undefined, undefined, undefined, undefined, prTestRunContext(folder, folder, [], 30_000, [], suite));
 
-      expect(await compare()).toMatchObject({ regressions: [] });
-      writeFileSync(runnerPath, `#!/bin/sh\nif [ -e tip-marker ]; then ${failing}; exit 1; fi\n${passing}\n`);
-      expect(await compare()).toMatchObject({ regressions: ["s > t"] });
-      expect(ran).toEqual(["tip", "tip", "base"]);
-    } finally {
-      if (originalPath === undefined) delete process.env.PATH;
-      else process.env.PATH = originalPath;
-    }
-  });
+        expect(await compare()).toMatchObject({ regressions: [] });
+        writeFileSync(runnerPath, `#!/bin/sh\nif [ -e tip-marker ]; then ${failing}; exit 1; fi\n${passing}\n`);
+        expect(await compare()).toMatchObject({ regressions: ["s > t"] });
+        expect(ran).toEqual(["tip", "tip", "base"]);
+      } finally {
+        if (originalPath === undefined) delete process.env.PATH;
+        else process.env.PATH = originalPath;
+      }
+    });
+  }
 
   test.skipIf(process.platform === "win32")("keeps direct package-manager test commands and declines opaque dispatch, including retries", () => {
     for (const name of ["bun", "deno", "node", "npm", "npx", "pnpm", "yarn", "corepack"]) {
-      writeFileSync(path.join(folder, name), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      symlinkSync(name === "bun" ? process.execPath : Bun.which("true")!, path.join(folder, name));
     }
     const suite = { command: "true", report: "out.xml" };
     const context = (name: string, args: string, asRetry = false) => {

@@ -1,7 +1,7 @@
 // Opening a review: the planner's feature_brief with a review runs the review's tests once, before any reviewer
 // starts, and every brief shows the result. The suite is a stand-in that copies a committed JUnit report and logs each run.
 import { afterAll, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { registerRoleCommand, writeSetting } from "../../../../../src/engine/index.ts";
 import type { GhResult, GithubGuardReader } from "../../../../../src/engine/platform/index.ts";
@@ -172,13 +172,16 @@ describe("opening a review", () => {
   test("opening refuses a PATH runner that stopped writing its report after a successful opening", async () => {
     await freshBranchForRunnerEvidence();
     const executable = path.join(scratch, "suite-runner");
-    writeFileSync(executable, '#!/bin/sh\ncp results.xml out.xml\n', { mode: 0o755 });
+    symlinkSync(Bun.which("cp")!, executable);
     const original = process.env.PATH;
     process.env.PATH = [scratch, original].join(path.delimiter);
-    writeSetting(store, HUMAN, "pr_tests", { command: "suite-runner", report: "out.xml" });
+    writeSetting(store, HUMAN, "pr_tests", { command: `suite-runner results.xml out.xml && echo run >> "$${LOG}"`, report: "out.xml" });
     try {
       expect((await open("standard")).reviewLine).toBeDefined();
-      writeFileSync(executable, "#!/bin/sh\nexit 1\n");
+      expect((await open("standard")).reviewLine).toBeDefined();
+      expect(runs()).toBe(1);
+      rmSync(executable);
+      symlinkSync(Bun.which("false")!, executable);
       for (const strategy of ["standard", "panel"]) {
         const { message } = await asyncRefusal(() => open(strategy));
         expect(message).toStartWith("the review was not opened:");
@@ -769,9 +772,9 @@ describe("tests of each strategy's own", () => {
    */
   function holdDeepUntilWaitedFor(count: number) {
     const go = path.join(scratch, "go");
-    const wait = path.join(scratch, "wait-for-openings");
-    writeFileSync(wait, `#!/bin/sh\nn=0; while [ ! -e '${go}' ] && [ $n -lt 200 ]; do /bin/sleep 0.1; n=$((n+1)); done\n`, { mode: 0o755 });
-    writeSetting(store, HUMAN, "pr_tests", { ...suite("standard"), deep: { ...suite("deep"), command: `${suite("deep").command}; "${wait}"` } });
+    const deadline = Math.floor(Date.now() / 1000) + 20;
+    const wait = `while [ ! -e '${go}' ] && [ "$(date +%s)" -lt ${deadline} ]; do /bin/sleep 0.1; done`;
+    writeSetting(store, HUMAN, "pr_tests", { ...suite("standard"), deep: { ...suite("deep"), command: `${suite("deep").command}; ${wait}` } });
     const sleep = Bun.sleep;
     let waiting = 0;
     // A waiting call sleeps between its looks, and nothing else in these calls does.

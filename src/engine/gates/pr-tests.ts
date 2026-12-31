@@ -249,6 +249,7 @@ const SHELL_PREFIXES = new Set(["do", "elif", "else", "if", "then", "until", "wh
 const SHELL_ASSIGNMENT = /^[a-z][a-z0-9_]*=[0-9]+$/;
 const SHELL_WRAPPERS = new Set([".", "alias", "bash", "builtin", "cd", "command", "dash", "enable", "env", "eval", "exec", "export", "fish", "hash", "ksh", "local", "nice", "read", "readonly", "set", "sh", "source", "time", "timeout", "trap", "typeset", "unalias", "unset", "xargs", "zsh"]);
 const PACKAGE_DISPATCHERS = new Set(["bunx", "corepack", "npm", "npm-cli.js", "npx", "npx-cli.js", "node", "pnpm", "pnpm.cjs", "pnpx", "yarn", "yarn.js", "yarnpkg"]);
+const MACH_O_MAGIC = new Set(["feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe", "bebafeca", "cafebabf", "bfbafeca"]);
 const SHELL_TOKEN = /"(?:[^"`\\]|\\.)*"|'[^']*'|&&|\|\||>>?|<|;|\||[^\s"';&|<>()`\\]+/gy;
 
 type SuiteProgram = { program: string; directTest: boolean };
@@ -289,37 +290,28 @@ function snapshotSuiteRunners(suite: TestSuite, searchPath: string | undefined, 
   const relative = search.findIndex((dir) => !path.isAbsolute(dir));
   const where = (relative < 0 ? search : search.slice(0, relative)).join(path.delimiter);
   const runners = new Set<string>();
-  const runner = (program: string, directTest?: boolean): void => {
+  const runner = (program: string, directTest = false): void => {
     const file = path.isAbsolute(program) ? program : program.includes("/") || where === "" ? null : Bun.which(program, { PATH: where });
     if (file === null) throw new Error("unknown suite runner");
-    if (directTest !== undefined) {
-      const names = [path.basename(program), path.basename(realpathSync(file))];
-      if (names.some((name) => PACKAGE_DISPATCHERS.has(name) || (!directTest && (name === "bun" || name === "deno")))) {
-        throw new Error("opaque package script runner");
-      }
+    const names = [path.basename(program), path.basename(realpathSync(file))];
+    if (names.some((name) => PACKAGE_DISPATCHERS.has(name) || (!directTest && (name === "bun" || name === "deno")))) {
+      throw new Error("opaque package script runner");
     }
     if (runners.has(file)) return;
     if (runners.size >= DEPENDENCY_DEPTH_MAX || !statSync(file).isFile()) throw new Error("unsupported suite runner");
-    runners.add(file);
-    snapshot(file);
     const descriptor = openSync(file, "r");
-    let start: string;
     try {
-      const header = Buffer.alloc(256);
-      start = header.toString("utf8", 0, readSync(descriptor, header));
+      const header = Buffer.alloc(4);
+      const size = readSync(descriptor, header);
+      const magic = header.toString("hex");
+      if (size !== header.length || (magic !== "7f454c46" && !(process.platform === "darwin" && MACH_O_MAGIC.has(magic)))) {
+        throw new Error("opaque suite runner");
+      }
     } finally {
       closeSync(descriptor);
     }
-    if (!start.startsWith("#!")) return;
-    const end = start.indexOf("\n");
-    if (end < 0) throw new Error("unknown script interpreter");
-    const [interpreter, argument, ...rest] = start.slice(2, end).trim().split(/\s+/);
-    if (!path.isAbsolute(interpreter!)) throw new Error("unknown script interpreter");
-    runner(interpreter!);
-    if (interpreter === "/usr/bin/env") {
-      if (argument === undefined || !/^[\w.+-]+$/.test(argument) || rest.length > 0) throw new Error("unknown script interpreter");
-      runner(argument);
-    }
+    runners.add(file);
+    snapshot(file);
   };
   runner("/bin/sh");
   for (const command of [suite.command, suite.retry].filter((command) => command !== undefined))
