@@ -1311,10 +1311,10 @@ stateDiagram-v2
     ended --> [*]
 ```
 
-- **One row per host session id.** A compaction and a resume keep the host's id, so they keep the row. A Claude Code `/clear` starts a new session with a new id: a new row, whose `continues_id` names the one before.
+- **One row per host session id.** A compaction and a resume keep the host's id, so they keep the row. A Claude Code `/clear` starts a new session with a new id: a new row in the same [conversation](#conversations).
 - **A session ends** when the host reports it ended, once. The user's resume makes it active again: its end is cleared.
 - **A tool call names its session too.** tmb's tool server reads the host's session id from the server's environment or from each tool call's metadata ([ADAPTERS.md](ADAPTERS.md#the-tool-server-learns-its-session-the-hosts-way)). A call that comes before any session start was seen opens the row with the host's role. A host that gives no id has nothing stamped.
-- **Edge case.** After a Claude Code `/clear`, the tool server started before it keeps the id it was started with. That id stands for the newest session that carries the first one on, so its calls and the hooks name one row. When two sessions are cleared in the same minute, no new row continues an old one, and each server's calls name the earlier row.
+- **Edge case.** After a Claude Code `/clear`, the tool server started before it keeps the id it was started with. That id stands for the current session of its conversation, so its calls and the hooks name one row. When two sessions are cleared in the same minute, neither new row joins an old one's conversation, and each server's calls name the earlier row.
 - **A session with a start and no end is a finding,** like a run, unless its host shows it active ([what is listed](#10-stuck-work-is-listed-never-ended)): `tmb doctor` names it by its host session id, role, host and start (trustmybot/tmb#63).
 - **A session's own tokens** are read from the main agent's transcript at prompt submission and reconciled at session end; on Antigravity, which has neither hook, at each end of the main agent's turn. Claude Code keeps its runs' tokens in separate transcripts. Each session updated event with new usage contains `usage_delta`, an array of positive per-model increments with available host time evidence, and `cost`, the cumulative replacement projected onto the session row, with its [`amount`](#an-amount-is-at-list-prices-not-the-bill). The session's cost leaves out its runs, so the two amounts never count a token twice. Sum deltas for reporting; replay uses the replacement cost. The dashboard charts main session tokens separately from run tokens by role and model. It buckets deltas by observation day and places any legacy balance on the session start day. Repo and effort filters exclude sessions, which name neither. Run statistics count runs only. Existing cost is the baseline, and stale or repeated readings add nothing. For Codex, an untimed single model legacy balance with no recorded deltas can be redistributed when a multi model reading includes that model and covers every legacy counter in aggregate. Only usage above that balance becomes a delta; the redistributed balance remains on the session start day. Attribution is inferred from cumulative counts and cannot recover historical usage times. Readings that do not cover the balance retain the prior coverage. Usage can lag by a turn; a host without a readable transcript or end hook retains the last measured cost, if any. Events contain no transcript paths, prompts or message content.
 - **tmb starts no session and assigns no work between sessions.** [ROLES.md](ROLES.md#parallel-sessions) covers parallel sessions.
@@ -1406,14 +1406,14 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 77` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 78` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
 The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of truth for workflow state. Its tables fall into four groups:
 
 - **Events** — `events`, append-only. Every write to the record is one event; nothing else is the source of truth.
-- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `failed_check_pull_requests`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `messages`, `questions`, `pending_posts`, `remote_edits`, `local_runs`.
+- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `conversations`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `failed_check_pull_requests`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `messages`, `questions`, `pending_posts`, `remote_edits`, `local_runs`.
 - **Search** — `search`, one full-text index.
 - **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, `message_routes`, the requests whose wake goes through BoToB, `prices` and `exchange_rates`, copied from the public price file and append-only, and `models` and `model_builds`, the models that ran and the exact builds of the local ones. A rebuild leaves them alone.
 
@@ -1502,7 +1502,7 @@ erDiagram
     features |o--o{ pull_requests : "carried by"
     tasks |o--o{ pull_requests : "carried by"
     sessions |o--o{ sessions : "started"
-    sessions |o--o| sessions : "continued by"
+    conversations |o--o{ sessions : "holds"
     sessions |o--o{ messages : "sent"
     sessions |o--o{ messages : "addressed in"
     sessions |o--o{ messages : "holds"
@@ -2096,6 +2096,26 @@ One row per check that passed on a pull request linked to local work (trustmybot
 | `created_at` | TEXT | NOT NULL |  |  |
 | `updated_at` | TEXT | NOT NULL |  |  |
 
+#### `conversations`
+
+One row per conversation the user has with a planner, above the [sessions](#sessions) its host keeps of it: a clear gives a conversation another session. Record kind `conversation`. Its rules are in [COMMUNICATION.md](COMMUNICATION.md#3-every-session-has-a-name). It has no column for its sessions or for being open: `sessions.conversation_id` says the first, and a session of it with no `ended_at` the second.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `id` | TEXT | PK | A ULID, the same through every clear |
+| `host` | TEXT | NOT NULL | The host's id. A session joins only a conversation of its own host |
+| `host_conversation_id` | TEXT | nullable | The host's own permanent id for the conversation, an opaque text. UNIQUE with `host` where it is set. NULL when the host gives none; nothing sets it yet |
+| `name` | TEXT | nullable | tmb's own address for the conversation, which it shows and routes by. UNIQUE where it is set, among open and closed ones, ignoring the case of ASCII letters. Made once, when one of its sessions is first listed, named or sends a message, from the host's name or its id, and changed by the user alone. NULL until then |
+| `name_source` | TEXT | nullable | Where the `name` came from: [ENUMS.md](../contributing/ENUMS.md#sessionsname_source--where-a-sessions-name-came-from). NULL when `name` is |
+| `host_name` | TEXT | nullable | The name as the host last gave it. A rename on the host changes this column and never `name`. Several conversations may have the same one |
+| `areas` | TEXT | nullable | A JSON list of the labels of the areas the conversation owns, replaced by `settings_set`'s `session_areas` on the user's word, as an updated event. NULL or empty when it owns none. CHECK `areas IS NULL OR json_valid(areas)`. The session start of a session whose conversation owns some lists their open issues first |
+| `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
+
+- **Example.** The user clears a Claude Code conversation twice. It has three rows in `sessions` and one here, whose `name` and `areas` never changed.
+- **Edge case.** A conversation has the `name` `billing`, and its host then calls it "Session 4". `name` stays `billing`, and `host_name` is "Session 4". No other conversation can take the name `Billing`, also once this one is closed.
+- **Edge case.** A session joins another conversation and leaves its own with none. That one's row stays, with `name` NULL, and no read gives it. A row whose only session claimed a run keeps its `name`.
+- **Edge case.** The upgrade to version 78 made one row for each chain of planner sessions that a clear had linked, with what the newest one held, and one for each other planner session. Its events are made by tmb, so `created_at` is the upgrade's time.
+
 #### `sessions`
 
 One row per host session, by the host's own id for it (trustmybot/tmb#63). The host's session start opens it, or makes an ended one active again, and its session end ends it; a tool call opens it when no session start was seen. Record kind `session`.
@@ -2113,13 +2133,9 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `amount` | TEXT | nullable | As [`runs.amount`](#runs), for the session's own `cost`. CHECK `amount IS NULL OR json_valid(amount)` |
 | `tmb_version` | TEXT | NOT NULL | The tmb program that served it |
 | `launch_folder` | TEXT | nullable | The folder the host session was launched in, as its session start gave it: relative to the project root, with forward slashes, `.` for the root itself (trustmybot/tmb#1021). Written with the row and never changed after. NULL when it is not known or lies outside the project |
-| `areas` | TEXT | nullable | A JSON list of the labels of the areas the session owns, replaced by `settings_set`'s `session_areas` on the user's word, as an updated event. NULL or empty when it owns none. The session start of a session that owns some lists their open issues first |
 | `billing` | TEXT | nullable | As [`runs.billing`](#runs), for the session itself |
 | `provider` | TEXT | nullable | As [`runs.provider`](#runs), for the session's own model |
-| `name` | TEXT | nullable | tmb's own address for the session, which it shows and routes by ([COMMUNICATION.md](COMMUNICATION.md#3-every-session-has-a-name)). UNIQUE where it is set, among open and closed sessions, ignoring the case of ASCII letters. It moves to another session by two events, the first of which clears it here. NULL on a row from before version 69 and on a worker's or a reviewer's session. Made once, when the session is first listed, named or sends a message, from the host's name or its id, and changed by the user alone |
-| `name_source` | TEXT | nullable | Where the `name` came from: [ENUMS.md](../contributing/ENUMS.md#sessionsname_source--where-a-sessions-name-came-from). NULL when `name` is |
-| `host_name` | TEXT | nullable | The name as the host last gave it. A rename on the host changes this column and never `name`. Several sessions may have the same one |
-| `continues_id` | TEXT | nullable | FK → `sessions.id`. The planner session it took over from after a clear, which ended within the minute before this one started. Another value is refused while it is set. It is NULL again once the user resumes that session. UNIQUE where it is set, so one session is continued by one other |
+| `conversation_id` | TEXT | nullable | FK → `conversations.id`, checked when its transaction ends. The conversation the session is a transcript file of. Written with the row of a planner's session, and changed when it joins another one, when it is resumed while another session of its conversation is open, and to NULL when it claims a run. NULL for a session that is no planner's |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
 - **Example.** One session plans and a second session reviews. That is two rows with two roles, in one record.
@@ -2128,8 +2144,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 - **Edge case.** A row that a tool call or a later event opened keeps `launch_folder` NULL, since the session may have moved by then. A resume or a compaction in another folder leaves the value; a session tmb first sees on a resume holds the folder it was resumed in.
 - **Example.** A planner on Claude Code runs `tmb role start worker task_id=<id> --host codex`. The worker's row, on `codex`, names the planner's in `parent_id`.
 - **Edge case.** A role that asked a question is continued from another planner session. Its row is the same one, so `parent_id` still names the session that first started it.
-- **Edge case.** A Claude Code `/clear` gives the session a new id, so it is a new row. The event that ends the old one holds `end_reason` `clear`. In one write the new row takes the old one's `name`, `host_name`, `areas` and untold deliveries, and points at it with `continues_id`. What others wrote with the old id, such as a message's `held_by`, stays as it is and is read as the new session. When the user resumes the old one, `continues_id` of the new row goes back to NULL, and each id is read as its own session again.
-- **Edge case.** A session has the `name` `billing`, and its host then calls it "Session 4". `name` stays `billing`, and `host_name` is "Session 4". No other session can take the name `Billing`, also once this one is closed.
+- **Edge case.** A Claude Code `/clear` gives the session a new id, so it is a new row. The event that ends the old one holds `end_reason` `clear`. In one write the new row joins the old one's conversation and takes its untold deliveries. What others wrote with the old id, such as a message's `held_by`, stays as it is and is read as the conversation's current session. When the user resumes the old one while the new one is open, the old one's `conversation_id` names a new conversation, and each id is read as its own session again.
 - **No parallel sessions table.** A parallel session is a session; what it holds is the tasks and runs that name it.
 
 #### `runs`
@@ -2666,8 +2681,9 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 | `idx_issue_links_target` | `issue_links` | `target_id, id` | no |
 | `idx_pending_changes_live` | `pending_changes` | `issue_id, field` | no |
 | `idx_pending_changes_issue` | `pending_changes` | `issue_id, id` | no |
-| `idx_sessions_name` | `sessions` | `name` | yes |
-| `idx_sessions_continues` | `sessions` | `continues_id` | yes |
+| `idx_conversations_name` | `conversations` | `name` | yes |
+| `idx_conversations_host` | `conversations` | `host, host_conversation_id` | yes |
+| `idx_sessions_conversation` | `sessions` | `conversation_id` | no |
 | `idx_messages_about_event` | `messages` | `about_event` | yes |
 | `idx_messages_thread` | `messages` | `thread_id, id` | no |
 | `idx_deliveries_untold` | `deliveries` | `session_id` | no |
