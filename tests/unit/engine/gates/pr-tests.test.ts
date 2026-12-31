@@ -2,10 +2,11 @@
 // write it; the regressions from the base to the tip; the base's outcomes kept per base commit and
 // command; and a suite run whose report is missing or unreadable.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { CHECK_TIMEOUT_MS, comparePrTests, JunitParseError, keptCleanResult, keptOutcomesAt, missingTests, outcomesOfNames, parseJunit, PR_TESTS_TIMEOUT_MS, prTestRunContext, regressionsText, runChecks, runTestSuite, type SuiteRun, type TestOutcome, type TestOutcomes, type TestReport, testRegressions } from "../../../../src/engine/gates/index.ts";
+import { CHECK_TIMEOUT_MS, comparePrTests, JunitParseError, keptCleanResult, keptHistoricalPrTestResult, keptOutcomesAt, missingTests, outcomesOfNames, parseJunit, PR_TESTS_TIMEOUT_MS, prTestRunContext, regressionsText, runChecks, runTestSuite, type SuiteRun, type TestOutcome, type TestOutcomes, type TestReport, testRegressions } from "../../../../src/engine/gates/index.ts";
 import { keepOutcomes, keptOutcomes } from "../../../../src/engine/gates/pr-tests.ts";
 import type { TestSuite } from "../../../../src/engine/workspace/index.ts";
 
@@ -648,6 +649,29 @@ describe("a later tip starts from the newest clean commit before it", () => {
     await compare("other", [], { outcomes: { a: "failed" } }, { base: "t1", atBase: PASSING });
     expect((await compare("t2", ["t1"], PASSING)).ran).toEqual(["t2: t b t2"]);
   });
+});
+
+test("a historical comparison labels a legacy base report and rejects a known retry mismatch", () => {
+  const suite = { command: "run", report: "out.xml", retry: "retry {files}" };
+  const outcomes: TestOutcomes = { flaky: "passed", failing: "failed" };
+  keepOutcomes(folder, "tip", suite, { outcomes }, { setting: suite.command, buildsOn: null, base: "base", flaky: ["flaky"] });
+  const suiteHash = createHash("sha256").update(JSON.stringify([suite.command, suite.report])).digest("hex").slice(0, 16);
+  writeFileSync(path.join(folder, "pr-tests", `base-${suiteHash}.json`), JSON.stringify({
+    base: "base",
+    command: suite.command,
+    report: suite.report,
+    outcomes: { failing: "failed" },
+    origins: {},
+    exitedZero: false,
+  }));
+
+  expect(keptHistoricalPrTestResult(suite, "tip", "base", folder)).toMatchObject({
+    result: { flaky: ["flaky"], failingOnBoth: ["failing"], baseNotRun: false },
+    retryUnknown: true,
+  });
+  expect(keptCleanResult(suite, "tip", "base", folder, undefined, "current context")).toBeNull();
+  keepOutcomes(folder, "base", { command: suite.command, report: suite.report }, { outcomes: { failing: "failed" } });
+  expect(keptHistoricalPrTestResult(suite, "tip", "base", folder)).toBeNull();
 });
 
 describe("a suite with a retry", () => {

@@ -77,12 +77,15 @@ export function reviewTestsAt(store: Store, dir: string, feature: Feature, strat
   const results: SuiteResult[] = [];
   const noCleanResult: AskedReview[] = [];
   const historical: AskedReview[] = [];
+  const unknownRetry: AskedReview[] = [];
   for (const suite of suites) {
     const accepted = readResult(acceptedPrTestFile(store.folder, feature.id, tip, base, suite.strategy, suite), suite);
     if (accepted === null) noCleanResult.push(suite.strategy);
-    const clean = accepted ?? keptHistoricalPrTestResult(suite, tip, base, store.folder, reading.isInTip);
-    if (clean === null) continue;
-    if (accepted === null) historical.push(suite.strategy);
+    const previous = accepted === null ? keptHistoricalPrTestResult(suite, tip, base, store.folder, reading.isInTip) : null;
+    const clean = accepted ?? previous?.result;
+    if (clean === undefined) continue;
+    if (previous !== null) historical.push(suite.strategy);
+    if (previous?.retryUnknown) unknownRetry.push(suite.strategy);
     const both = capped(clean.failingOnBoth);
     const skipped = capped(clean.skippedOnBase);
     const flaky = capped(clean.flaky ?? [], REGRESSIONS_NAMED);
@@ -109,6 +112,7 @@ export function reviewTestsAt(store: Store, dir: string, feature: Feature, strat
   const means = [
     !open ? NOT_OPENED : results.length === historical.length ? NONE_FOR_THIS : RAN,
     historical.length === 0 ? "" : ` The ${listed(historical)} summaries are historical and are shown for reference only.`,
+    unknownRetry.length === 0 ? "" : ` Retry settings are unknown for the ${listed(unknownRetry)} historical summaries.`,
     open && results.some((result) => result.failingSkippedOnBase !== undefined) ? SKIPPED_ON_BASE : "",
     results.some((result) => result.flaky !== undefined) ? FLAKY : "",
     buildsOnNote(strategiesOf((result) => result.buildsOn !== undefined)),

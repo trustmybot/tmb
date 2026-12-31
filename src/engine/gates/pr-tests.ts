@@ -418,10 +418,11 @@ type KeptFile = Required<Omit<TestReport, "finished" | "interruption">> & { comm
 
 function readKept(file: string): KeptFile | null {
   try {
-    const kept = JSON.parse(readFileSync(file, "utf8")) as { base?: unknown; command?: unknown; report?: unknown; outcomes?: unknown; origins?: unknown; exitedZero?: unknown; clean?: CleanMark; runContext?: string; retry?: string | null };
+    const kept = JSON.parse(readFileSync(file, "utf8")) as { base?: unknown; command?: unknown; report?: unknown; outcomes?: unknown; origins?: unknown; exitedZero?: unknown; clean?: CleanMark; runContext?: string; retry?: unknown };
     if (typeof kept.base !== "string" || typeof kept.command !== "string" || typeof kept.report !== "string" || typeof kept.outcomes !== "object" || kept.outcomes === null) return null;
     // A file kept before origins were recorded has none; the base then runs again.
     if (typeof kept.origins !== "object" || kept.origins === null) return null;
+    if (kept.retry !== undefined && kept.retry !== null && typeof kept.retry !== "string") return null;
     return {
       commit: kept.base,
       suite: { command: kept.command, report: kept.report },
@@ -430,7 +431,7 @@ function readKept(file: string): KeptFile | null {
       exitedZero: kept.exitedZero === true,
       clean: kept.clean ?? null,
       runContext: typeof kept.runContext === "string" ? kept.runContext : undefined,
-      retry: typeof kept.retry === "string" ? kept.retry : null,
+      retry: kept.retry,
     };
   } catch {
     return null;
@@ -594,17 +595,22 @@ export function acceptedPrTestResult(file: string): CleanResult | null {
 export const keepAcceptedPrTestResult = (file: string, result: CleanResult): void => writeWhole(file, result);
 
 /** Read the exact unscoped reports for a historical summary in the brief. Only accepted receipts can open a review. */
-export function keptHistoricalPrTestResult(suite: TestSuite, tip: string, base: string, folder: string, fileExistsAtTip?: (file: string) => boolean): CleanResult | null {
+export function keptHistoricalPrTestResult(suite: TestSuite, tip: string, base: string, folder: string, fileExistsAtTip?: (file: string) => boolean): { result: CleanResult; retryUnknown: boolean } | null {
   const named = suiteFor(suite, tip, base);
   const retry = retryKey(suite);
   const atTip = keptFor(folder, tip, named);
-  if (atTip === null || atTip.retry !== retry) return null;
+  if (atTip === null || (atTip.retry !== undefined && atTip.retry !== retry)) return null;
   const { clean } = atTip;
   if (clean !== null && (clean.setting !== suite.command || clean.buildsOn !== null || (clean.base !== undefined && clean.base !== base))) return null;
-  if (isCleanAlone(atTip, null)) return summarizeCleanResult(named, atTip, null, clean?.flaky, null);
-  const atBase = keptFor(folder, base, named);
-  if (atBase === null || atBase.retry !== retry || !isClean(comparedReports(atTip, atBase, fileExistsAtTip))) return null;
-  return summarizeCleanResult(named, atTip, null, clean?.flaky, atBase);
+  let atBase: KeptFile | null = null;
+  if (!isCleanAlone(atTip, null)) {
+    atBase = keptFor(folder, base, named);
+    if (atBase === null || (atBase.retry !== undefined && atBase.retry !== retry) || !isClean(comparedReports(atTip, atBase, fileExistsAtTip))) return null;
+  }
+  return {
+    result: summarizeCleanResult(named, atTip, null, clean?.flaky, atBase),
+    retryUnknown: atTip.retry === undefined || (atBase !== null && atBase.retry === undefined),
+  };
 }
 
 /** The clean result kept in `folder` for `tip` compared with `base`, whichever commit its run started from, or null when the tip was not run or, unless its run is clean on its own, the base was not, the two were not compared yet or something regressed. Runs nothing. */
