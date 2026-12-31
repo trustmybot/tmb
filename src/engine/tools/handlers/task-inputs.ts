@@ -125,7 +125,11 @@ export type AreaWarning = { area: string; feature: string; message: string };
 
 export const taskBriefSchema: InputSchema = {
   type: "object",
-  properties: { id: { type: "string", description: "The task's id.", pattern: RECORD_ID }, spawn_alias: SPAWN_ALIAS_FIELD },
+  properties: {
+    id: { type: "string", description: "The task's id.", pattern: RECORD_ID },
+    spawn_alias: SPAWN_ALIAS_FIELD,
+    compact: { type: "boolean", description: "Return the Worker brief without launch instructions or duplicate checks. Defaults to false." },
+  },
   required: ["id"],
   additionalProperties: false,
 };
@@ -152,6 +156,7 @@ export const taskCloseSchema: InputSchema = {
   properties: {
     id: { type: "string", description: "The task's id.", pattern: RECORD_ID },
     reason: { type: "string", description: "The planner's, for a worker's task." },
+    compact: { type: "boolean", description: "Return a smaller successful close receipt with checks, proofs and findings. Defaults to false." },
     checklist: {
       type: "array",
       description: "One entry per criterion: item, its number in the brief from 1; done, true only when the criterion is met; note, one line: the proof, or why it could not be finished. Not with failed.",

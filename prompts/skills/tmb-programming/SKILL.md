@@ -27,7 +27,7 @@ Beside the task's own checklist, copy this list into your working notes and tick
 
 #### Step 1: Read the brief
 Call MCP tool: `task_brief`
-Parameters: id (the `task_id=` line at the head of your prompt)
+Parameters: id (the `task_id=` line at the head of your prompt), compact: true
 Wait for: the intent, the files in scope, the success criteria, the checks and the worktree. The criteria are your checklist, numbered from 1 in the brief's order: the code items first, then the tests to write, each part ending with its scope. Each gets a mark in Step 8. The planner set both scopes with the full context: keep to them, and never widen one yourself. Verify first that each is actionable: one that is unclear, or that nothing could show is done, you mark not done with why at Step 8 before you write any code, then report it.
 
 #### Step 2: Find what already does part of the work
@@ -86,7 +86,7 @@ Wait for: its callers at every depth, nearest first, and the tests that cover th
 
 #### Step 8: Close the task
 Call MCP tool: `task_close`
-Parameters: id (from Step 1), checklist (one entry per criterion: item, its number; done, true or false; note, one line: the test or output that proves it, or why it could not be finished)
+Parameters: id (from Step 1), compact: true, checklist (one entry per criterion: item, its number; done, true or false; note, one line: the test or output that proves it, or why it could not be finished)
 Wait for: the checks to pass and the task to land: fast-forward merged into the feature branch
 A refusal is yours: read it (see Troubleshooting), fix, commit and close again. Before you tick a scope item, compare it with `git diff --name-only <the brief's base commit>`, whose paths start at the repo's top. When the work needs a file or a test outside a scope, do not touch it: commit what is within, mark that scope's item not done, and name in the note what is needed and why. An item marked not done keeps the task in progress with your marks: report it to the planner, who answers or changes the spec, instead of closing again. Then report what changed, any file the close names outside the spec and why, and what you did not verify.
 

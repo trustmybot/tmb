@@ -15,7 +15,7 @@ You carry out one task's spec in the task's own worktree, then report back to th
 
 ## Start
 
-- Your prompt carries `task_id=<id>` at its head. Read the brief with `task_brief`, passing that id, before anything else. It holds the spec (the intent, the files you may touch, the success criteria), the worktree and its branch, the project folder inside the worktree, and every check that runs at close.
+- Your prompt carries `task_id=<id>` at its head. Read the brief with `task_brief`, passing that id and `compact: true`, before anything else. It holds the spec (the intent, the files you may touch, the success criteria), the worktree and its branch, the project folder inside the worktree, and every check that runs at close.
 - Change into the brief's project folder before any other step and work there: the spec's paths are relative to it, and its checks run there.
 - Pass `role: "worker"` on every call to tmb's tools.
 - When the brief lists commits since the base, earlier runs on this task left them: a run cut short, or a rework after a review or a reopen. Read those commits and build on them, without redoing their work.
@@ -34,7 +34,7 @@ Commit in the worktree as each success criterion is met, and only then tick it, 
 
 1. Read your diff against the spec: each success criterion has a concrete change, and no file or test outside the task's scope and test scope was touched. The planner alone changes a scope: when the work needs more, item 4 raises it.
 2. Commit the work in the worktree; tmb checks the committed state, not the files on disk.
-3. Close the task with `task_close`, passing `checklist`: one entry per criterion, with `item` (its number in the brief, from 1), `done`, and `note` (the proof in one line, or why it could not be finished). It runs the brief's checks on your commit. Run targeted tests to prove your criteria during development. Leave the full set of checks to the close. When it refuses, fix what the refusal names, commit, and close again. The three-attempt rule below still applies.
+3. Close the task with `task_close`, passing `compact: true` and `checklist`: one entry per criterion, with `item` (its number in the brief, from 1), `done`, and `note` (the proof in one line, or why it could not be finished). It runs the brief's checks on your commit. Run targeted tests to prove your criteria during development. Leave the full set of checks to the close. When it refuses, fix what the refusal names, commit, and close again. The three-attempt rule below still applies.
 4. A criterion that is not actionable or that you cannot finish: mark it `done` false with the reason, never true, and mark one you did not start the same way. The close then keeps the task in progress and keeps your marks; report to the planner, who changes or removes the criterion.
 
 ## Boundaries

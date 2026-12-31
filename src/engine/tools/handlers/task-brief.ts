@@ -79,6 +79,21 @@ export type TaskBrief = {
   commitsSinceBase?: CommitsSinceBase;
 };
 
+export function compactTaskBrief(brief: TaskBrief) {
+  const {
+    startLine: _startLine, spawnName: _spawnName, spawnNameHelp: _spawnNameHelp, startOn: _startOn,
+    abandonReason, replaces, replacedBy, push, spec: { checks: _taskChecks, ...spec }, ...task
+  } = brief;
+  return {
+    ...task,
+    spec,
+    ...(abandonReason === null ? {} : { abandonReason }),
+    ...(replaces === null ? {} : { replaces }),
+    ...(replacedBy.length === 0 ? {} : { replacedBy }),
+    ...(push === null ? {} : { push }),
+  };
+}
+
 /** The commits earlier runs left on the task, so a worker builds on them rather than redoing them. */
 export type CommitsSinceBase = {
   resume: string;

@@ -84,6 +84,8 @@ Product acceptance is the planner's (trustmybot/tmb#306, [PRINCIPLES.md](../arch
 
 The worker checks `scopeEvidenceStatus` in `task_brief` before reusing `spec.scopeEvidence`. It reads the affected source when the evidence is stale, missing or leaves a gap.
 
+Workers pass `compact: true` to `task_brief` and `task_close`. The compact brief keeps the task spec, recovery information and effective `checks`, including any checks declared in the spec. Launch instructions are available in the full brief. The compact close receipt keeps the task state and commit, checklist proofs, check commands and outcomes, nonempty check output and close findings. Use its `checkRunId` to find the full recorded results in `task_history`. Refusals and failure receipts use the same format with either setting. Leave `compact` out to get the full responses.
+
 A normal code fold records bounded caller evidence for the integrated commit range. An explicit `feature_brief` supplies it in `groups[].impactEvidence` within a shared size limit. The reviewer uses it to locate callers and gaps, checks the range independently, and reads the affected files when evidence is missing, stale or incomplete.
 
 **A close refuses only on its [checklist](#the-checklist-at-the-close), its checks, its commit, a clash and a defect on a doc line it wrote.**

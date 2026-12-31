@@ -25,8 +25,8 @@ import { refreshLocalMerges } from "./pull-request-state.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { moveIssues } from "./issue-status.ts";
 import { moveOntoFeatureBranch, ownsBranch } from "./old-tasks.ts";
-import { briefOf, featureName, normalizeSpecPath, pathsOverlap, requireTask, type SharedFile, shortTaskId, specOf, taskDir, type TaskBrief, type TaskSpec, taskWorktreePath, withWorkerStart, worktreeReady } from "./task-brief.ts";
-import { type CheckRunOutcome, checkCommit, claimClose, closeChecks, closeFindings, type CloseFindings, closeResult, committedHead, recordFindings, requireHeadAt, requireInProgressToClose, type TaskCloseResult, undoRebaseAndRethrow } from "./task-close.ts";
+import { briefOf, compactTaskBrief, featureName, normalizeSpecPath, pathsOverlap, requireTask, type SharedFile, shortTaskId, specOf, taskDir, type TaskBrief, type TaskSpec, taskWorktreePath, withWorkerStart, worktreeReady } from "./task-brief.ts";
+import { type CheckRunOutcome, checkCommit, claimClose, closeChecks, closeFindings, type CloseFindings, closeResult, committedHead, compactTaskClose, recordFindings, requireHeadAt, requireInProgressToClose, type TaskCloseResult, undoRebaseAndRethrow } from "./task-close.ts";
 import { saveSpawnAlias } from "./spawn-name.ts";
 import { type HostStart, hostStartOf } from "./start-on.ts";
 import { type CriterionMark, refuseUnfinished, requireEveryMark, specWithMarks } from "./task-checklist.ts";
@@ -699,12 +699,18 @@ export async function taskStartOnGraph(store: Store, actor: Actor, input: unknow
   return taskStart(store, actor, input, context);
 }
 export const taskBrief = (store: Store, actor: Actor, input: unknown, context: OperationContext): TaskBrief => new TaskService(store, actor, context).brief(input);
+export function taskBriefForTool(store: Store, actor: Actor, input: unknown, context: OperationContext) {
+  const brief = taskBrief(store, actor, input, context);
+  return typeof input === "object" && input !== null && "compact" in input && input.compact === true ? compactTaskBrief(brief) : brief;
+}
 export const taskList = (store: Store, actor: Actor, input: unknown, context?: OperationContext): TaskSummary[] => new TaskService(store, actor, context).list(input);
 export const taskClose = (store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<TaskCloseResult> => new TaskService(store, actor, context).close(input);
 export const taskFail = (store: Store, actor: Actor, input: unknown, context: OperationContext): TaskFailResult => new TaskService(store, actor, context).fail(input);
 /** task_close as its tool takes it: with failed or detail it marks the task failed (trustmybot/tmb#438), otherwise it closes the task. */
-export const taskCloseOrFail = async (store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<TaskCloseResult | TaskFailResult> => {
+export const taskCloseOrFail = async (store: Store, actor: Actor, input: unknown, context: OperationContext) => {
   const given = typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
-  return "failed" in given || "detail" in given ? taskFail(store, actor, input, context) : taskClose(store, actor, input, context);
+  if ("failed" in given || "detail" in given) return taskFail(store, actor, input, context);
+  const result = await taskClose(store, actor, input, context);
+  return given.compact === true ? compactTaskClose(result) : result;
 };
 export const taskDrop = (store: Store, actor: Actor, input: unknown, context: OperationContext): TaskDropResult => new TaskService(store, actor, context).drop(input);

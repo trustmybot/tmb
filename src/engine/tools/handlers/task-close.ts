@@ -350,6 +350,32 @@ export function closeResult(
   return { brief: briefOf(store, requireTask(store, id), projectDir), checkRunId: last.id, checks: last.results, checkRunIds: runs.map((run) => run.id), cleanedUp: [], ...outcome };
 }
 
+export function compactTaskClose(result: TaskCloseResult) {
+  const { brief, checks, checkRunIds, ...outcome } = result;
+  const { id, issueId, title, state, commitSha, worktree, projectFolder, question, openEdits, spec: { checklist } } = brief;
+  return {
+    ...outcome,
+    brief: {
+      id, issueId, title, state, commitSha,
+      ...(worktree === null ? {} : { worktree, projectFolder }),
+      ...(question === undefined ? {} : { question }),
+      ...(openEdits === undefined ? {} : { openEdits }),
+      ...(checklist === undefined ? {} : { spec: { checklist } }),
+    },
+    checks: checks.map((check) => {
+      if (check.status !== "passed") return check;
+      const { command, status, outputTail, reason } = check;
+      return {
+        command,
+        status,
+        ...(outputTail === "" ? {} : { outputTail }),
+        ...(reason === undefined ? {} : { reason }),
+      };
+    }),
+    ...(checkRunIds.length === 1 && checkRunIds[0] === outcome.checkRunId ? {} : { checkRunIds }),
+  };
+}
+
 /** Every check a task's close runs; refuses when there is none, since a task never closes unchecked. */
 export function closeChecks(store: Store, task: Task): string[] {
   const commands = briefOf(store, task, null).checks;
