@@ -805,7 +805,7 @@ describe("tests of each strategy's own", () => {
     expect(tests).toMatchObject({ results: [{ strategy: "standard", passed: 0, noTest: true }], noCleanResult: ["panel"], noTestsSet: ["deep"] });
     expect(tests!.means).toContain("The report of the standard tests held no test");
     expect(tests!.means).toContain("The setting pr_tests sets no tests of its own for deep");
-    expect(tests!.means).toContain("Those in noCleanResult have none at this tip: they did not run, or failed");
+    expect(tests!.means).toContain("Those in noCleanResult have no accepted test result at this tip.");
   });
 
   test("a waiver runs the standard part alone, whatever the pick", async () => {
