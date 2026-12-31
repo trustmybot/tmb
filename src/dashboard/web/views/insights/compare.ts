@@ -1,7 +1,7 @@
 // Compare Periods: the compare read, and its answer in words and as the rows and aligned columns the page
 // draws, each period under its number and each change from Period 1. The read decides each change's amount and
 // word; these only write them.
-import type { ComparedBucket, ComparedMeasure, ComparedPeriod, ComparedValue, Granularity, InsightCompare, MeasureChange, MeasureUnit, UsageAmount } from '../../api/index.ts';
+import type { ComparedBucket, ComparedMeasure, ComparedPeriod, ComparedValue, InsightCompare, MeasureChange, MeasureUnit, UsageAmount } from '../../api/index.ts';
 import { type FilterChoice, repoRead } from '../../shared/index.ts';
 import { type ChartTable, type ColumnCategory, daysIn, type LegendEntry, type OrdinarySeries, periodColour, type Series } from '../../ui/index.ts';
 import { filterParams, sessionsLeftOutWords } from './filters.ts';
@@ -9,7 +9,6 @@ import { bucketCell, durationWords, exactCount, GRANULARITY_NAME, measuredUnitWo
 import { AMOUNT_COLUMNS, amountCells, amountFigure, coverageWords, DEFAULT_MEASURE, markedAmountTip, markedFigure, periodsState, sourcedCoverage, type UsageMeasure, usageView, type Viewed } from './measure.ts';
 import type { CardModel } from './mappings.ts';
 import { baselineName, comparedParams, type InsightPeriod, periodName, periodParams, spanWords } from './period.ts';
-import { granularityParams } from './reads.ts';
 
 /** The most characters the period button gives the periods' names before it counts them. */
 const SUMMARY_NAMES_LENGTH = 64;
@@ -28,17 +27,16 @@ function comparedNames([first, ...others]: readonly InsightPeriod[], today: stri
   return wordsOf(names).length <= SUMMARY_NAMES_LENGTH ? names : [{ words: `${others.length} periods with ${periodName(first!)}` }];
 }
 
-/** What the period button says while collapsed: "Last 30 days · by week", "Compare: last 30 days with the 30 before · by week"; more than two periods are counted once their names are too long; no "by" until the granularity is known. */
-export function periodSummaryParts(period: InsightPeriod, compared: readonly InsightPeriod[], today: string, by: Granularity | undefined): SummaryPart[] {
-  const chosen = compared.length === 0 ? [{ words: periodName(period).replace(/^\w/, (c) => c.toUpperCase()) }] : [{ words: 'Compare: ' }, ...comparedNames(compared, today)];
-  return by === undefined ? chosen : [...chosen, { words: ` · by ${by}` }];
+/** What the period button says while collapsed: "Last 30 days", "Compare: last 30 days with the 30 before"; more than two periods are counted once their names are too long. */
+export function periodSummaryParts(period: InsightPeriod, compared: readonly InsightPeriod[], today: string): SummaryPart[] {
+  return compared.length === 0 ? [{ words: periodName(period).replace(/^\w/, (c) => c.toUpperCase()) }] : [{ words: 'Compare: ' }, ...comparedNames(compared, today)];
 }
 
 export const periodSummary = (...chosen: Parameters<typeof periodSummaryParts>): string => wordsOf(periodSummaryParts(...chosen));
 
-/** The path of the compare read: every period, the time zone offset, the filters, the granularity chosen and the repo. */
-export const compareRead = (compared: readonly InsightPeriod[], filters: FilterChoice, tzOffset: number, repo: string | null, by: Granularity | null = null) =>
-  repoRead(`insights/compare?${new URLSearchParams([...periodParams(compared[1]!), ...comparedParams(compared), ['tz_offset', String(tzOffset)], ...filterParams(filters), ...granularityParams(by)])}`, repo);
+/** The path of the compare read: every period, the time zone offset, the filters and the repo. */
+export const compareRead = (compared: readonly InsightPeriod[], filters: FilterChoice, tzOffset: number, repo: string | null) =>
+  repoRead(`insights/compare?${new URLSearchParams([...periodParams(compared[1]!), ...comparedParams(compared), ['tz_offset', String(tzOffset)], ...filterParams(filters)])}`, repo);
 
 /** A period as its number names it, from its place among those compared. */
 export const periodLabel = (place: number) => `Period ${place + 1}`;

@@ -1,8 +1,8 @@
 // Whether a key figure of delivery is better, steady or worse than usual for this project. It compares the
-// latest items with the ones before them by their 95% intervals, or the items after a date with those before it, and names no cause.
+// latest items with the ones before them by their 95% intervals, or the items of the days picked with those right before them, and names no cause.
 import type { DayRange, Granularity, IntervalValue, Signal, SignalKey, SignalMeasure, SignalPoint, SignalState } from "../answers/index.ts";
 import { parseTimeRange } from "../../local-times.ts";
-import { addDays, type AmountUse, daysBetween, defaultGranularity, medianValue, MIN_SAMPLE, overlap, PeriodError, rateValue, timeBuckets, usageAmountOf } from "./insights.ts";
+import { addDays, type AmountUse, dayCount, daysBetween, defaultGranularity, medianValue, MIN_SAMPLE, overlap, PeriodError, rateValue, timeBuckets, usageAmountOf } from "./insights.ts";
 
 /** How many items the latest value and the usual one, right before it, each rest on: counts and not days, as work comes in bursts. */
 export const SIGNAL_WINDOWS = {
@@ -38,14 +38,17 @@ export type SignalItems = { items: readonly SignalItem[]; recorded?: boolean };
 /** What tells a signal's value from any of its items. */
 type ValueOf = (items: readonly SignalItem[]) => IntervalValue;
 
-/** The days after the date the `split` parameter names, from it through today or through the end of its range, and as many right before; null when it names none. */
+/** The first day a YYYY-MM-DD can name. */
+const EARLIEST_DAY = "0000-01-01";
+const nameable = (day: string) => (day < EARLIEST_DAY ? EARLIEST_DAY : day);
+
+/** The days the `split` parameter names, a day or a range, and as many right before, as far back as a day can be named; null when it names none. */
 export function parseSplit(split: string | null, today: string): { before: DayRange; after: DayRange } | null {
   if (!split) return null;
   const named = parseTimeRange(split);
   if (named === null || named.from.length !== today.length) throw new PeriodError(`split must be a day or a range of days, as YYYY-MM-DD or YYYY-MM-DD..YYYY-MM-DD, got ${JSON.stringify(split)}`);
-  const after = { from: named.from, to: named.from === named.to ? today : named.to };
-  if (after.from > today || after.to > today) throw new PeriodError(`split ${split} is after today, ${today}`);
-  return { before: { from: addDays(after.from, -daysBetween(after.from, after.to).length), to: addDays(after.from, -1) }, after };
+  if (named.to > today) throw new PeriodError(`split ${split} is after today, ${today}`);
+  return { before: { from: nameable(addDays(named.from, -dayCount(named.from, named.to))), to: nameable(addDays(named.from, -1)) }, after: named };
 }
 
 const valueOfMeasure = ({ unit }: SignalMeasure, recorded: boolean): ValueOf => (items) => {
@@ -133,14 +136,16 @@ export function signalOf(measure: SignalMeasure, { items, recorded = true }: Sig
   };
 }
 
-/** The signal after a date against before it: every item of both spans counts, and as the reader chose the split nothing has to last. */
+/** The signal over the days picked against those before them: every item of both spans counts, and as the reader chose the days nothing has to last. Its course starts no earlier than its first item, and draws days at the least, as an item has no hour. */
 export function splitSignalOf(measure: SignalMeasure, { items, recorded = true }: SignalItems, { before, after }: { before: DayRange; after: DayRange }): Signal {
   const valueOf = valueOfMeasure(measure, recorded);
   const within = ({ from, to }: DayRange) => items.filter(({ day }) => day >= from && day <= to);
   const [usualItems, latestItems] = [within(before), within(after)];
   const [usual, latest] = [valueOf(usualItems), valueOf(latestItems)];
-  const granularity: Granularity = defaultGranularity(daysBetween(before.from, after.to).length);
-  const buckets = [before, after].flatMap(({ from, to }) => timeBuckets(daysBetween(from, to), granularity));
+  const byLength = defaultGranularity(dayCount(before.from, after.to));
+  const granularity: Granularity = byLength === "hour" ? "day" : byLength;
+  const firstDay = items[0]?.day ?? after.to;
+  const buckets = [before, after].flatMap(({ from, to }) => timeBuckets(daysBetween(from < firstDay ? firstDay : from, to), granularity));
   return {
     ...measure,
     latest,

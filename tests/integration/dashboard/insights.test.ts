@@ -138,14 +138,16 @@ const opusTokens = (input: number, output: number, cacheRead: number, cacheWrite
 const HAIKU = { model: "haiku", input: 10, output: 1, cacheRead: 0, cacheWrite: 0, runs: 1, amount: unpriced(1) };
 const oneDay = (daysAgo: number) => ({ from: dayBack(daysAgo), to: dayBack(daysAgo), partial: false });
 
+/** The longest period drawn by the day. */
+const FORTNIGHT = `from=${dayBack(13)}&to=${dayBack(0)}`;
+
 describe("tokens over time, by model", () => {
-  test("30 days by the day, oldest first, a day with no runs present with no models, a run with no cost not measured", async () => {
-    const tokens = await read<InsightTokens>("tokens?by=day");
-    expect(tokens).toEqual(await read<InsightTokens>("tokens?days=30&tz_offset=0&by=day"));
+  test("14 days by the day, oldest first, a day with no runs present with no models, a run with no cost not measured", async () => {
+    const tokens = await read<InsightTokens>(`tokens?${FORTNIGHT}`);
     expect(tokens).toMatchObject({ granularity: "day", minSample: 10 });
-    expect(tokens.buckets).toHaveLength(30);
+    expect(tokens.buckets).toHaveLength(14);
     expect(tokens.buckets.at(-1)!.from).toBe(dayBack(0));
-    expect(tokens.buckets[0]!.from).toBe(dayBack(29));
+    expect(tokens.buckets[0]!.from).toBe(dayBack(13));
     const on = (daysAgo: number) => tokens.buckets.find((d) => d.from === dayBack(daysAgo))!.models;
     expect(on(1)).toEqual([HAIKU, opusTokens(300, 150, 300, 100, 2)]);
     expect(on(2)).toEqual([opusTokens(0, 0, 0, 0)]);
@@ -156,11 +158,16 @@ describe("tokens over time, by model", () => {
     expect(tokens.buckets.at(-1)).toMatchObject({ runs: 0, notMeasured: 2, models: [] });
   });
 
+  test("no period named is the last 30 days", async () => {
+    const tokens = await read<InsightTokens>("tokens");
+    expect(tokens).toEqual(await read<InsightTokens>("tokens?days=30&tz_offset=0"));
+    expect([tokens.buckets[0]!.from, tokens.buckets.at(-1)!.to]).toEqual([dayBack(29), dayBack(0)]);
+  });
+
   test("90 days reach the run of 40 days ago; an hour east, the 23:30 run moves to its next day", async () => {
-    const wide = await read<InsightTokens>("tokens?days=90&by=day");
-    expect(wide.buckets).toHaveLength(90);
-    expect(wide.buckets.find((d) => d.from === dayBack(40))!.models).toEqual([opusTokens(1000, 10, 0, 0)]);
-    const east = await read<InsightTokens>("tokens?tz_offset=60&by=day");
+    const wide = await read<InsightTokens>("tokens?days=90");
+    expect(wide.buckets.find((d) => d.from <= dayBack(40) && dayBack(40) <= d.to)!.models).toEqual([opusTokens(1000, 10, 0, 0)]);
+    const east = await read<InsightTokens>(`tokens?tz_offset=60&${FORTNIGHT}`);
     const models = (instant: string) => east.buckets.find((d) => d.from === dayOf(instant, 60))!.models;
     expect(models(RUN.finished)).toEqual([opusTokens(100, 50, 300, 100)]);
     expect(models(RUN.lateStopped)).toEqual([HAIKU, opusTokens(200, 100, 0, 0)]);
@@ -172,16 +179,12 @@ describe("week, day or hour", () => {
   const timed = ["tokens", "throughput"] as const;
   type Buckets = { granularity: string; buckets: Array<{ from: string; to: string; partial: boolean }> };
 
-  test("a period of more than 14 days answers by the week, 14 days or fewer by the day, and by names either", async () => {
-    const byOf = async (query: string) => Promise.all(timed.map(async (name) => (await read<Buckets>(`${name}?${query}`)).granularity));
-    expect(await byOf("days=30")).toEqual(["week", "week"]);
-    expect(await byOf("days=7")).toEqual(["day", "day"]);
-    expect(await byOf(`from=${dayBack(13)}&to=${dayBack(0)}`)).toEqual(["day", "day"]);
-    expect(await byOf(`from=${dayBack(14)}&to=${dayBack(0)}`)).toEqual(["week", "week"]);
-    const ofFilters = async (query: string) => (await read<Buckets>(`filters?${query}`)).granularity;
-    expect([await ofFilters("days=30"), await ofFilters("days=7")]).toEqual(["week", "day"]);
-    expect(await byOf("days=30&by=day")).toEqual(["day", "day"]);
-    expect(await byOf("days=7&by=week")).toEqual(["week", "week"]);
+  test("a period answers by the hour up to three days, by the day up to 14, else by the week, whatever an old link's by says", async () => {
+    const reads = [...timed, "filters", "flow"];
+    const byOf = async (query: string) => [...new Set(await Promise.all(reads.map(async (name) => (await read<Buckets>(`${name}?${query}`)).granularity)))];
+    const lasting = (days: number) => byOf(`from=${dayBack(days - 1)}&to=${dayBack(0)}`);
+    expect([await lasting(1), await lasting(3), await lasting(4), await lasting(14), await lasting(15)]).toEqual([["hour"], ["hour"], ["day"], ["day"], ["week"]]);
+    expect(await byOf("days=7&by=week")).toEqual(["day"]);
   });
 
   test("weeks start on Monday, cover every day of the period once, and only those its edges cut short are partial", async () => {
@@ -197,36 +200,27 @@ describe("week, day or hour", () => {
     }
   });
 
-  test("a week sums its days: the same totals by the week as by the day", async () => {
-    const total = (tokens: InsightTokens) => tokens.buckets.flatMap((b) => b.models).reduce((n, m) => n + m.output, 0);
-    expect(total(await read<InsightTokens>("tokens?by=week"))).toBe(total(await read<InsightTokens>("tokens?by=day")));
-  });
-
-  test("anything but week, day or hour is refused, and hours for more than three days, of any period compared", async () => {
-    const refusal = async (route: string) => {
-      const res = await fetch(new URL(`api/insights/${route}`, dashboard.url));
-      return [res.status, ((await res.json()) as { message: string }).message];
-    };
-    expect(await refusal("tokens?by=month")).toEqual([400, 'by must be one of week, day, hour, got "month"']);
-    const tooLong = [400, "by=hour takes a period of 3 days at most"];
-    expect(await refusal("tokens?by=hour")).toEqual(tooLong);
-    expect(await refusal(`compare?by=hour&from=${dayBack(1)}&to=${dayBack(0)}&p1_from=${dayBack(9)}&p1_to=${dayBack(2)}`)).toEqual(tooLong);
+  test("a week sums its days: the same output by the week as by the day", async () => {
+    const outputOf = (tokens: InsightTokens, from: string) => tokens.buckets.filter((b) => b.to >= from).flatMap((b) => b.models).reduce((n, m) => n + m.output, 0);
+    const weeks = await read<InsightTokens>(`tokens?from=${dayBack(14)}&to=${dayBack(0)}`);
+    expect(weeks.granularity).toBe("week");
+    expect(outputOf(weeks, dayBack(14))).toBe(outputOf(await read<InsightTokens>(`tokens?${FORTNIGHT}`), dayBack(13)));
   });
 
   test("a two-day period by the hour counts each run in the reader's own hour, and as much as by the day", async () => {
     const runsIn = (bucket: InsightTokens["buckets"][number] | undefined) => bucket && [bucket.runs, bucket.notMeasured];
-    const startsOn = (tzOffset: number, by: string) => read<InsightTokens>(`tokens?from=${dayBack(2)}&to=${dayBack(1)}&by=${by}&tz_offset=${tzOffset}`);
-    const at0530 = await read<InsightTokens>(`tokens?from=${dayBack(1)}&to=${dayBack(0)}&by=hour&tz_offset=330`);
+    const startsFrom = (tzOffset: number, daysAgo: number) => read<InsightTokens>(`tokens?from=${dayBack(daysAgo)}&to=${dayBack(1)}&tz_offset=${tzOffset}`);
+    const at0530 = await read<InsightTokens>(`tokens?from=${dayBack(1)}&to=${dayBack(0)}&tz_offset=330`);
     const inHour = (hour: string) => at0530.buckets.find((b) => b.from === hour);
     expect(runsIn(inHour(`${dayBack(1)}T15`))).toEqual([1, 0]);
     expect(runsIn(inHour(`${dayBack(0)}T05`))).toEqual([1, 2]);
     expect(runsIn(inHour(`${dayBack(1)}T10`))).toEqual([0, 0]);
     for (const tzOffset of [0, 330, -480]) {
-      const byHour = await startsOn(tzOffset, "hour");
-      const byDay = await startsOn(tzOffset, "day");
+      const byHour = await startsFrom(tzOffset, 2);
+      const byDay = await startsFrom(tzOffset, 4);
       expect(byHour.granularity).toBe("hour");
       expect(byHour.buckets).toHaveLength(48);
-      for (const day of byDay.buckets) {
+      for (const day of byDay.buckets.slice(-2)) {
         const hours = byHour.buckets.filter((b) => b.from.startsWith(day.from));
         expect(hours).toHaveLength(24);
         expect([hours.reduce((n, b) => n + b.runs, 0), hours.reduce((n, b) => n + b.notMeasured, 0)]).toEqual(runsIn(day)!);
@@ -234,10 +228,11 @@ describe("week, day or hour", () => {
     }
   });
 
-  test("every read over time answers by the hour, and compared periods by their hours", async () => {
-    const twoDays = `from=${dayBack(1)}&to=${dayBack(0)}&by=hour`;
+  test("every read over time answers by the hour, and compared periods by their hours unless one is too long", async () => {
+    const twoDays = `from=${dayBack(1)}&to=${dayBack(0)}`;
     for (const name of timed) expect((await read<Buckets>(`${name}?${twoDays}`)).buckets).toHaveLength(48);
     for (const name of ["flow", "compare"]) expect((await read<Buckets>(`${name}?${twoDays}&p1_from=${dayBack(3)}&p1_to=${dayBack(2)}`)).granularity).toBe("hour");
+    for (const long of [`p1_from=${dayBack(9)}&p1_to=${dayBack(2)}`, `p1_from=${dayBack(3)}&p1_to=${dayBack(2)}&p3_days=all`]) expect((await read<Buckets>(`compare?${twoDays}&${long}`)).granularity).toBe("day");
   });
 });
 
@@ -309,12 +304,14 @@ describe("the runs and tasks behind a mark", () => {
 
 describe("the period", () => {
   test("from and to name any period, both days inclusive, every read over its days", async () => {
-    const period = `from=${dayBack(2)}&to=${dayBack(1)}`;
+    const period = `from=${dayBack(4)}&to=${dayBack(1)}`;
     const tokens = await read<InsightTokens>(`tokens?${period}`);
-    expect(tokens.buckets.map((d) => d.from)).toEqual([dayBack(2), dayBack(1)]);
-    expect(tokens.buckets[1]!.models).toEqual([HAIKU, opusTokens(300, 150, 300, 100, 2)]);
+    expect(tokens.buckets.map((d) => d.from)).toEqual([4, 3, 2, 1].map(dayBack));
+    expect(tokens.buckets[3]!.models).toEqual([HAIKU, opusTokens(300, 150, 300, 100, 2)]);
     expect(tokens.notMeasured).toBe(0);
     expect((await read<InsightThroughput>(`throughput?${period}`)).buckets).toEqual([
+      { ...oneDay(4), closed: 0 },
+      { ...oneDay(3), closed: 1 },
       { ...oneDay(2), closed: 0 },
       { ...oneDay(1), closed: 0 },
     ]);
@@ -324,9 +321,9 @@ describe("the period", () => {
   });
 
   test("All Time starts on the record's first day, the run of 40 days ago included, and ends today", async () => {
-    const tokens = await read<InsightTokens>("tokens?days=all&by=day");
+    const tokens = await read<InsightTokens>("tokens?days=all");
     expect(tokens.buckets[0]!.from).toBe(dayBack(40));
-    expect(tokens.buckets.at(-1)!.from).toBe(dayBack(0));
+    expect(tokens.buckets.at(-1)!.to).toBe(dayBack(0));
     expect(tokens.buckets[0]!.models).toEqual([opusTokens(1000, 10, 0, 0)]);
     expect((await read<InsightChecks>("checks?days=all")).commands[0]).toEqual({ command: "bun test", runs: 3, p50Ms: 30_000, p90Ms: null });
   });
@@ -667,10 +664,12 @@ describe("main session attribution", () => {
         expect(response.status).toBe(200);
         return await response.json() as T;
       };
-      const all = await get<InsightTokens>("tokens?days=all&by=day&role=planner&model_id=opus");
+      const all = await get<InsightTokens>("tokens?days=all&role=planner&model_id=opus");
       expect(all.buckets[0]!.from).toBe(dayBack(40));
       const main = (n: number) => ({ role: "planner", model: "opus", input: 10 * n, output: 2 * n, cacheRead: 3 * n, cacheWrite: 4 * n, sessions: 1, amount: unpriced(0, 1) });
-      for (const day of [40, 2, 1]) expect(all.buckets.find((b) => b.from === dayBack(day))!.mainModels).toEqual([main(1)]);
+      expect(all.buckets[0]!.mainModels).toEqual([main(1)]);
+      const lately = await get<InsightTokens>(`tokens?${FORTNIGHT}&role=planner&model_id=opus`);
+      for (const day of [2, 1]) expect(lately.buckets.find((b) => b.from === dayBack(day))!.mainModels).toEqual([main(1)]);
       expect(all.sessions).toBe(1);
       expect((await get<InsightTokens>("tokens?role=planner&model_id=other")).buckets.every((d) => d.mainModels.length === 0)).toBe(true);
       const mixed = await get<InsightTokens>("tokens?days=all");
@@ -686,8 +685,8 @@ describe("main session attribution", () => {
       const facets = await get<{ role: Array<{ value: string; sessions: number }>; model_id: Array<{ value: string; sessions: number }> }>("filters?days=all");
       expect(facets.role).toContainEqual(expect.objectContaining({ value: "planner", sessions: 1 }));
       expect(facets.model_id).toContainEqual(expect.objectContaining({ value: "opus", sessions: 1 }));
-      const ofModel = (await get<InsightTokens>("tokens?days=all&by=day&role=planner&model_id=opus")).buckets;
-      expect((await get<InsightTokens>("tokens?days=all&by=day&role=planner&vendor=Anthropic&family=Claude&model=Opus")).buckets).toEqual(ofModel);
+      const ofModel = (await get<InsightTokens>("tokens?days=all&role=planner&model_id=opus")).buckets;
+      expect((await get<InsightTokens>("tokens?days=all&role=planner&vendor=Anthropic&family=Claude&model=Opus")).buckets).toEqual(ofModel);
       expect((await get<InsightTokens>("tokens?role=planner&vendor=OpenAI")).buckets.every((d) => d.mainModels.length === 0)).toBe(true);
     } finally {
       server?.process.kill("SIGTERM");

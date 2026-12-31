@@ -10,8 +10,8 @@ setDefaultTimeout(30_000);
 
 const INSIGHTS = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "insights");
 const words = await import(path.join(INSIGHTS, "signals.ts"));
-const splits = await import(path.join(INSIGHTS, "split.ts"));
-const { savedChanges } = await import(path.join(INSIGHTS, "period.ts"));
+const { insightRead } = await import(path.join(INSIGHTS, "reads.ts"));
+const periods = await import(path.join(INSIGHTS, "period.ts"));
 
 const measureOf = (key: SignalKey) => SIGNALS.find((measure) => measure.key === key)!;
 const dayAt = (place: number) => new Date(Date.UTC(2026, 0, 1 + Math.floor(place / 4))).toISOString().slice(0, 10);
@@ -46,7 +46,7 @@ describe("a state", () => {
 
   test("of a median may be a change by the same rule, after a date without lasting", () => {
     const merge = measureOf("timeToMerge");
-    const split = parseSplit(dayAt(40), dayAt(79))!;
+    const split = parseSplit(`${dayAt(40)}..${dayAt(79)}`, dayAt(79))!;
     const after = (add: number) => splitSignalOf(merge, { items: Array.from({ length: 80 }, (_, i) => ({ id: `p${i}`, day: dayAt(i), value: ((i * 7) % 40) + (i < 40 ? 0 : add) })) }, split);
     expect([0, 10, -10, 60, -60].map((add) => after(add).state)).toEqual(["steady", "may_be_worse", "may_be_better", "worse", "better"]);
     expect(after(10).latest.interval!.low).toBeLessThan(after(10).usual.interval!.high);
@@ -72,7 +72,7 @@ describe("a state", () => {
   });
 
   test("before and after a date needs no lasting, only ten items on each side", () => {
-    const split = parseSplit(dayAt(40), dayAt(79))!;
+    const split = parseSplit(`${dayAt(40)}..${dayAt(79)}`, dayAt(79))!;
     const read = (counts: (place: number) => boolean, count = 80) => splitSignalOf(checks, { items: items(count, counts) }, split);
     expect(split).toEqual({ before: { from: dayAt(0), to: dayAt(39) }, after: { from: dayAt(40), to: dayAt(79) } });
     expect(read((i) => i < 40)).toMatchObject({ state: "worse", latest: { value: 0, basis: 40 }, usual: { value: 1, basis: 40 }, since: null });
@@ -157,23 +157,48 @@ test("a row says both values with their counts, since when, what is missing, and
   expect(waiting.words).toBe("1 item waits on you, as of now");
 });
 
-describe("the date in the address", () => {
+describe("the days the signals compare", () => {
   const TODAY = "2026-12-30";
-  const splitOf = (query: string) => splits.splitOf(new URLSearchParams(query), TODAY);
 
-  test("one day runs through today and two are the range after it; any other word is no date", () => {
-    expect(splitOf("split=2026-12-01")).toEqual({ from: "2026-12-01", to: "2026-12-01" });
-    expect(splitOf("split=2026-12-01..2026-12-10")).toEqual({ from: "2026-12-01", to: "2026-12-10" });
-    for (const query of ["", "split=soon", "split=2027-01-01", "split=2026-12-01T09"]) expect(splitOf(query)).toBeNull();
-    expect(parseSplit("2026-12-29", TODAY)).toEqual({ before: { from: "2026-12-27", to: "2026-12-28" }, after: { from: "2026-12-29", to: TODAY } });
+  test("a day or a range stands against as many days right before it", () => {
+    expect(parseSplit("2026-12-29", TODAY)).toEqual({ before: { from: "2026-12-28", to: "2026-12-28" }, after: { from: "2026-12-29", to: "2026-12-29" } });
     expect(parseSplit("2026-12-01..2026-12-10", TODAY)!.before).toEqual({ from: "2026-11-21", to: "2026-11-30" });
   });
 
-  test("Compare Periods takes its place, and a date saved ends the comparison and leaves the period", () => {
-    expect(splitOf("compare=1&split=2026-12-01")).toBeNull();
-    const changes = splits.splitChanges({ from: "2026-12-01", to: "2026-12-10" });
-    expect(changes).toMatchObject({ split: "2026-12-01..2026-12-10", compare: null });
-    expect(changes).not.toHaveProperty("days");
-    expect({ ...splits.splitChanges(null), ...savedChanges([{ preset: "7" }]) }).toMatchObject({ split: null, days: "7" });
+  test("a period of centuries answers at once, from the earliest day that can be named, and draws nothing before the first item", () => {
+    const start = performance.now();
+    const split = parseSplit(`0001-01-01..${TODAY}`, TODAY)!;
+    const { course, usual, latest } = splitSignalOf(measureOf("firstCheckPassed"), { items: [{ id: "t", day: "2026-12-20", value: 1 }] }, split);
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(split.before).toEqual({ from: "0000-01-01", to: "0000-12-31" });
+    expect(course.map(({ from, to }) => [from, to])).toEqual([["2026-12-20", "2026-12-20"], ["2026-12-21", "2026-12-27"], ["2026-12-28", TODAY]]);
+    expect([usual.basis, latest.basis]).toEqual([0, 1]);
+  });
+
+  test("a course of a day and the day before it is drawn by the day", () => {
+    const { course } = splitSignalOf(measureOf("firstCheckPassed"), { items: ["2026-12-28", "2026-12-29"].map((day) => ({ id: day, day, value: 1 })) }, parseSplit("2026-12-29", TODAY)!);
+    expect(course.map(({ from, basis }) => [from, basis])).toEqual([["2026-12-28", 1], ["2026-12-29", 1]]);
+  });
+
+  test("the read is sent the days of a single period the address names; none for the default, All time or compared periods", () => {
+    const sent = (query: string) => {
+      const params = new URLSearchParams(query);
+      const scope = { period: periods.periodOf(params, TODAY), compared: periods.comparedPeriods(params, TODAY), isPicked: periods.namesPeriod(params, TODAY), today: TODAY, filters: {} };
+      return new URLSearchParams(insightRead("signals", scope, 0, null).split("?")[1]).get("split");
+    };
+    expect(sent("days=7")).toBe("2026-12-24..2026-12-30");
+    expect(sent("days=30")).toBe("2026-12-01..2026-12-30");
+    expect(sent("days=last-week")).toBe("2026-12-21..2026-12-27");
+    expect(sent("days=2026-q3")).toBe("2026-07-01..2026-09-30");
+    expect(sent("from=2026-12-01&to=2026-12-10")).toBe("2026-12-01..2026-12-10");
+    expect(sent("from=2026-12-01&to=2026-12-01")).toBe("2026-12-01");
+    for (const query of ["", "days=all", "days=soon", "split=2026-12-01", "compare=1", "compare=1&days=7&p1_days=30"]) expect(sent(query)).toBeNull();
+  });
+
+  test("Back to default drops every period and the comparison, and nothing else", () => {
+    const dropped = Object.entries(periods.defaultChanges());
+    expect(dropped.every(([, value]) => value === null)).toBe(true);
+    expect(dropped.map(([name]) => name)).toEqual(expect.arrayContaining(["compare", "days", "from", "to", "p1_days", "p1_from", "p1_to", "p6_days"]));
+    expect(dropped.map(([name]) => name)).not.toContain("role");
   });
 });

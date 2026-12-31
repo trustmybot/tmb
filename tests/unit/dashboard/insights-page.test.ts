@@ -208,53 +208,31 @@ describe("the sections", () => {
 describe("the reads", () => {
   const none = { role: [], model: [], effort: [] };
   test("each read names the period, the time zone offset, the filters and the chosen repo", () => {
-    expect(reads.insightRead("tokens", { period: { preset: "7" }, filters: none, by: null }, -480, null)).toBe("insights/tokens?days=7&tz_offset=-480");
-    expect(reads.insightRead("checks", { period: { preset: "all" }, filters: none, by: null }, 60, "tmb")).toBe("insights/checks?days=all&tz_offset=60&repo=tmb");
-    expect(reads.insightRead("quality", { period: { preset: "custom", from: "2026-12-01", to: "2026-12-14" }, filters: { role: ["worker", "~none"], model_id: ["opus"], effort: [] }, by: null }, 0, null)).toBe(
+    expect(reads.insightRead("tokens", { period: { preset: "7" }, filters: none }, -480, null)).toBe("insights/tokens?days=7&tz_offset=-480");
+    expect(reads.insightRead("checks", { period: { preset: "all" }, filters: none }, 60, "tmb")).toBe("insights/checks?days=all&tz_offset=60&repo=tmb");
+    expect(reads.insightRead("quality", { period: { preset: "custom", from: "2026-12-01", to: "2026-12-14" }, filters: { role: ["worker", "~none"], model_id: ["opus"], effort: [] } }, 0, null)).toBe(
       "insights/quality?from=2026-12-01&to=2026-12-14&tz_offset=0&role=worker&role=%7Enone&model_id=opus",
     );
   });
 });
 
 test("the milestone chosen reaches the flow read alone, and the default names none", () => {
-  const scope = { period: { preset: "30" }, filters: { role: [], model: [], effort: [] }, by: null, milestone: "M1" };
+  const scope = { period: { preset: "30" }, filters: { role: [], model: [], effort: [] }, milestone: "M1" };
   expect(reads.insightRead("flow", scope, 0, null)).toBe("insights/flow?days=30&tz_offset=0&milestone=M1");
   expect(reads.insightRead("flow", { ...scope, milestone: null }, 0, null)).toBe("insights/flow?days=30&tz_offset=0");
   expect(reads.insightRead("signals", scope, 0, null)).not.toContain("milestone");
 });
 
-test("the periods compared reach the explore read and not the signals, which take no granularity either, and Single Period names none", () => {
-  const scope = { period: { preset: "30" }, filters: { role: [], model: [], effort: ["high"] }, by: null, compared: [{ preset: "custom", from: "2026-11-01", to: "2026-11-30" }, { preset: "30" }] };
+test("the periods compared reach the explore read and not the signals, and Single Period names none", () => {
+  const scope = { period: { preset: "30" }, filters: { role: [], model: [], effort: ["high"] }, compared: [{ preset: "custom", from: "2026-11-01", to: "2026-11-30" }, { preset: "30" }] };
   expect(reads.insightRead("explore", scope, 0, "tmb")).toBe("insights/explore?days=30&tz_offset=0&effort=high&p1_from=2026-11-01&p1_to=2026-11-30&repo=tmb");
   expect(reads.insightRead("explore", { ...scope, compared: [] }, 0, null)).toBe("insights/explore?days=30&tz_offset=0&effort=high");
-  expect(reads.insightRead("signals", { ...scope, by: "day" }, 0, null)).toBe("insights/signals?days=30&tz_offset=0&effort=high");
+  expect(reads.insightRead("signals", scope, 0, null)).toBe("insights/signals?days=30&tz_offset=0&effort=high");
   expect(reads.insightRead("cost", scope, 0, null)).not.toContain("p1_");
   expect(reads.insightRead("explore", { ...scope, compared: [...scope.compared, { preset: "7" }] }, 0, null)).toBe("insights/explore?days=30&tz_offset=0&effort=high&p1_from=2026-11-01&p1_to=2026-11-30&p3_days=7");
 });
 
 describe("Week, Day or Hour", () => {
-  const scope = (by: string | null) => ({ period: { preset: "30" }, filters: { role: [], model: [], effort: [] }, by });
-
-  test("the address names it under by; anything else leaves it to the period's length", () => {
-    expect(reads.granularityOf(new URLSearchParams("by=week"))).toBe("week");
-    expect(reads.granularityOf(new URLSearchParams("by=day"))).toBe("day");
-    expect(reads.granularityOf(new URLSearchParams(""))).toBeNull();
-    expect(reads.granularityOf(new URLSearchParams("by=month"))).toBeNull();
-  });
-
-  test("hours are offered beside days and weeks for a period of three days or fewer, and one named for a longer period is left to its length", () => {
-    const today = "2026-12-21";
-    const days = (from: string) => ({ preset: "custom", from, to: today });
-    const offered = (chosen: object, compared: object[] = []) => reads.granularityChoices({ period: chosen, compared, today }).map((c: { label: string }) => c.label);
-    expect(offered(days("2026-12-20"))).toEqual(["Week", "Day", "Hour"]);
-    expect(offered(days("2026-12-19"))).toEqual(["Week", "Day", "Hour"]);
-    for (const longer of [days("2026-12-18"), { preset: "7" }, { preset: "all" }]) expect(offered(longer)).toEqual(["Week", "Day"]);
-    expect(offered(days("2026-12-20"), [days("2026-12-01"), days("2026-12-20")])).toEqual(["Week", "Day"]);
-    const hour = new URLSearchParams("by=hour");
-    expect(reads.granularityOf(hour, reads.granularityChoices({ period: days("2026-12-20"), compared: [], today }))).toBe("hour");
-    expect(reads.granularityOf(hour, reads.granularityChoices({ period: { preset: "7" }, compared: [], today }))).toBeNull();
-  });
-
   test("an hour is named with its day, by the clock under its column, and the day at the first hour of each", () => {
     const hour = (place: string) => ({ from: place, to: place, partial: false });
     expect(format.bucketName(hour("2026-12-21T09"))).toBe("Dec 21, 09:00 to 10:00");
@@ -262,12 +240,6 @@ describe("Week, Day or Hour", () => {
     expect(format.bucketAxis(hour("2026-12-21T09"))).toEqual({ text: "09:00" });
     expect(format.bucketAxis(hour("2026-12-21T00"))).toEqual({ text: "00:00", note: "Dec 21" });
     expect(format.bucketPhrase(hour("2026-12-21T23"), "hour")).toBe("on Dec 21, 23:00 to 24:00");
-  });
-
-  test("the reads over time take the one chosen, the others and an unchosen one name none", () => {
-    for (const name of ["tokens", "throughput"]) expect(reads.insightRead(name, scope("day"), 0, null)).toBe(`insights/${name}?days=30&tz_offset=0&by=day`);
-    expect(reads.insightRead("cost", scope("day"), 0, null)).toBe("insights/cost?days=30&tz_offset=0");
-    expect(reads.insightRead("tokens", scope(null), 0, null)).toBe("insights/tokens?days=30&tz_offset=0");
   });
 });
 
@@ -317,7 +289,7 @@ describe("the period", () => {
     expect(address.toString()).toBe("days=14");
     expect(daysOn(address, today)).toEqual({ from: "2026-12-08", to: "2026-12-21" });
     expect(daysOn(address, "2027-01-05")).toEqual({ from: "2026-12-23", to: "2027-01-05" });
-    expect(reads.insightRead("cost", { period: period.periodOf(address, "2027-01-05"), filters: { role: [], model: [], effort: [] }, by: null }, 0, null)).toBe("insights/cost?from=2026-12-23&to=2027-01-05&tz_offset=0");
+    expect(reads.insightRead("cost", { period: period.periodOf(address, "2027-01-05"), filters: { role: [], model: [], effort: [] } }, 0, null)).toBe("insights/cost?from=2026-12-23&to=2027-01-05&tz_offset=0");
   });
 
   test("every preset of every group is named by its button when reopened, that day and on a later one", () => {
@@ -1191,7 +1163,7 @@ describe("compare periods", () => {
     expect(compare.compareRead([{ preset: "custom", from: "2026-11-01", to: "2026-11-30" }, { preset: "30" }], { role: ["worker"], model: [], effort: [] }, 60, "tmb")).toBe(
       "insights/compare?days=30&p1_from=2026-11-01&p1_to=2026-11-30&tz_offset=60&role=worker&repo=tmb",
     );
-    expect(compare.compareRead([{ preset: "all" }, { preset: "7" }, { preset: "90" }], none, 0, null, "week")).toBe("insights/compare?days=7&p1_days=all&p3_days=90&tz_offset=0&by=week");
+    expect(compare.compareRead([{ preset: "all" }, { preset: "7" }, { preset: "90" }], none, 0, null)).toBe("insights/compare?days=7&p1_days=all&p3_days=90&tz_offset=0");
     expect(compare.compareRead([{ preset: "all" }, { preset: "7" }], none, 0, null)).toBe("insights/compare?days=7&p1_days=all&tz_offset=0");
   });
 
@@ -1341,14 +1313,14 @@ describe("compare periods", () => {
     expect(marked(table)).toEqual(named([0, "Period 1"], [1, "Period 2"]));
     expect(marked(renderToStaticMarkup(createElement(ui.ChartTableView, { caption: "", table: compare.alignedTable(both) }))).slice(5, 8)).toEqual(named([0, "Period 1 amount covers"], [1, "Period 2 day"], [1, "Period 2 output tokens"]));
 
-    const parts = compare.periodSummaryParts({ preset: "7" }, [period.baselineOf(params(""), today), { preset: "7" }, { preset: "all" }], today, "day");
-    expect(marked(renderToStaticMarkup(createElement(PeriodSummary, { parts })))).toEqual(named([1, "last 7 days and "], [2, "all time with "], [0, "23 Oct to 21 Nov 2026 · by day"]));
+    const parts = compare.periodSummaryParts({ preset: "7" }, [period.baselineOf(params(""), today), { preset: "7" }, { preset: "all" }], today);
+    expect(marked(renderToStaticMarkup(createElement(PeriodSummary, { parts })))).toEqual(named([1, "last 7 days and "], [2, "all time with "], [0, "23 Oct to 21 Nov 2026"]));
     const days = { preset: "custom", from: "2026-12-01", to: "2026-12-14" };
-    expect(compare.periodSummaryParts(days, [days, days, days], today, "day").some(({ place }: { place?: number }) => place !== undefined)).toBe(false);
+    expect(compare.periodSummaryParts(days, [days, days, days], today).some(({ place }: { place?: number }) => place !== undefined)).toBe(false);
   });
 
   test("one period alone has no mark, and its charts keep their usual colours", () => {
-    expect(marked(renderToStaticMarkup(createElement(PeriodSummary, { parts: compare.periodSummaryParts({ preset: "7" }, [], today, "day") })))).toEqual([]);
+    expect(marked(renderToStaticMarkup(createElement(PeriodSummary, { parts: compare.periodSummaryParts({ preset: "7" }, [], today) })))).toEqual([]);
     expect(seriesLook({ key: "a", label: "a", slot: 0 }).colour).toBe("var(--tmb-chart-series-0)");
   });
 
@@ -1379,32 +1351,32 @@ describe("compare periods", () => {
   });
 
   test.each([
-    ["single", { preset: "30" }, "week", "Last 30 days · by week"],
-    ["single", { preset: "all" }, "week", "All time · by week"],
-    ["single", { preset: "custom", from: "2026-12-01", to: "2026-12-14" }, "day", "1 Dec to 14 Dec 2026 · by day"],
-    ["single", { preset: "7" }, undefined, "Last 7 days"],
-    ["compare", { preset: "30" }, "week", "Compare: last 30 days with the 30 before · by week"],
-    ["compare", { preset: "7" }, "day", "Compare: last 7 days with 23 Oct to 21 Nov 2026 · by day"],
-    ["compare", { preset: "custom", from: "2026-11-22", to: "2026-12-21" }, "day", "Compare: 22 Nov to 21 Dec 2026 with the 30 days before · by day"],
-    ["compare", { preset: "all" }, "week", "Compare: all time with 23 Oct to 21 Nov 2026 · by week"],
-  ])("the collapsed button in %s says %o by %s as %s", (mode, chosen, by, words) => {
-    expect(compare.periodSummary(chosen, mode === "single" ? [] : [period.baselineOf(params(""), today), chosen], today, by)).toBe(words);
+    ["single", { preset: "30" }, "Last 30 days"],
+    ["single", { preset: "all" }, "All time"],
+    ["single", { preset: "custom", from: "2026-12-01", to: "2026-12-14" }, "1 Dec to 14 Dec 2026"],
+    ["single", { preset: "7" }, "Last 7 days"],
+    ["compare", { preset: "30" }, "Compare: last 30 days with the 30 before"],
+    ["compare", { preset: "7" }, "Compare: last 7 days with 23 Oct to 21 Nov 2026"],
+    ["compare", { preset: "custom", from: "2026-11-22", to: "2026-12-21" }, "Compare: 22 Nov to 21 Dec 2026 with the 30 days before"],
+    ["compare", { preset: "all" }, "Compare: all time with 23 Oct to 21 Nov 2026"],
+  ])("the collapsed button in %s says %o as %s", (mode, chosen, words) => {
+    expect(compare.periodSummary(chosen, mode === "single" ? [] : [period.baselineOf(params(""), today), chosen], today)).toBe(words);
   });
 
   test("the collapsed button names every saved preset by its name, and other days by their dates", () => {
     const saved = (picked: object) => period.periodOfPick(picked, today);
-    const words = (picked: object) => compare.periodSummary(saved(picked), [], today, undefined);
+    const words = (picked: object) => compare.periodSummary(saved(picked), [], today);
     for (const { key, label } of period.presetRanges(today, null)) expect(words({ preset: key })).toBe(label);
     expect(words({ from: "2026-10-01", to: today, quarter: true })).toBe("Q4 2026");
     expect(words({ from: "2026-12-14", to: "2026-12-20" })).toBe("14 Dec to 20 Dec 2026");
-    expect(compare.periodSummary(saved({ preset: "last-week" }), [saved({ preset: "two-weeks-ago" }), saved({ preset: "last-week" })], today, undefined)).toBe("Compare: last week with two weeks ago");
+    expect(compare.periodSummary(saved({ preset: "last-week" }), [saved({ preset: "two-weeks-ago" }), saved({ preset: "last-week" })], today)).toBe("Compare: last week with two weeks ago");
   });
 
   test("the collapsed button names three periods or more in words, and counts them once the names are too long", () => {
     const [week, month, all] = [{ preset: "7" }, { preset: "30" }, { preset: "all" }];
     const custom = { preset: "custom", from: "2025-12-29", to: "2026-01-04" };
-    expect(compare.periodSummary(week, [month, week, all], today, "week")).toBe("Compare: last 7 days and all time with last 30 days · by week");
-    expect(compare.periodSummary(week, [month, week, custom, all], today, "week")).toBe("Compare: 3 periods with last 30 days · by week");
+    expect(compare.periodSummary(week, [month, week, all], today)).toBe("Compare: last 7 days and all time with last 30 days");
+    expect(compare.periodSummary(week, [month, week, custom, all], today)).toBe("Compare: 3 periods with last 30 days");
   });
 
   test("a baseline of one day, of another length, or not just before Period 2 is named by what it is", () => {

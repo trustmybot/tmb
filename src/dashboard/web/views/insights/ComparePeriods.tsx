@@ -104,7 +104,7 @@ export const columnsOf = (read: InsightCompare): Column[] => [
 /** The comparison card and the output tokens chart, over the compare read. */
 export function CompareResults({ scope }: { scope: InsightScope }) {
   const { chosen, ready } = useRepoFilter();
-  const q = useApi<InsightCompare>(compareRead(scope.compared, scope.filters, browserTzOffset(), chosen, scope.by), { enabled: ready });
+  const q = useApi<InsightCompare>(compareRead(scope.compared, scope.filters, browserTzOffset(), chosen), { enabled: ready });
   if (q.error) {
     return (
       <Box hoverHighlight={false} data-compare="" data-card-state="error">
