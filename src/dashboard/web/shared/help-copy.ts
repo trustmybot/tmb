@@ -131,7 +131,7 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
     {
       target: 'period-line',
       title: 'Compare periods',
-      text: `You can compare up to ${MAX_PERIODS} periods, and this line says which ones the charts show. In the calendar, press a day outside a marked range to start another; each one is measured against Period 1.`,
+      text: `You can compare up to ${MAX_PERIODS} periods, and this line says which ones the charts show. In the calendar, press two days to mark a range, then a day outside a marked range to start another; each one is measured against Period 1.`,
     },
     {
       target: 'menu-Model',

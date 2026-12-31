@@ -323,20 +323,20 @@ describe("the period", () => {
     expect(period.comparedPeriods(address, today).map(period.pickedOf)).toEqual(picks);
   });
 
-  test("an address with days=7, 30 or 90 keeps that range, all is All Time, and anything else is the last 30 days", () => {
+  test("an address with days=7, 30 or 90 keeps that range, all is All Time, and anything else is the last 7 days", () => {
     expect(at("days=7")).toEqual({ preset: "7" });
     expect(at("days=30")).toEqual({ preset: "30" });
     expect(at("days=90")).toEqual({ preset: "90" });
     expect(at("days=all")).toEqual({ preset: "all" });
-    expect(at("")).toEqual({ preset: "30" });
-    for (const other of ["15", "custom", "next-week", "2026-q5", "2027-q1"]) expect(at(`days=${other}`)).toEqual({ preset: "30" });
+    expect(at("")).toEqual({ preset: "7" });
+    for (const other of ["15", "custom", "next-week", "2026-q5", "2027-q1"]) expect(at(`days=${other}`)).toEqual({ preset: "7" });
   });
 
   test("an address with a good From and To is that custom period; a refused pair falls back", () => {
     expect(at("from=2026-12-01&to=2026-12-14")).toEqual({ preset: "custom", from: "2026-12-01", to: "2026-12-14" });
-    expect(at("from=2026-12-14&to=2026-12-01&days=7")).toEqual({ preset: "7" });
-    expect(at("from=2026-12-01&to=2026-12-30")).toEqual({ preset: "30" });
-    expect(at("from=2026-12-01")).toEqual({ preset: "30" });
+    expect(at("from=2026-12-14&to=2026-12-01&days=90")).toEqual({ preset: "90" });
+    expect(at("from=2026-12-01&to=2026-12-30")).toEqual({ preset: "7" });
+    expect(at("from=2026-12-01")).toEqual({ preset: "7" });
   });
 
   test("a From after its To, a date after today and a date not whole are refused in words", () => {
@@ -1132,11 +1132,11 @@ describe("compare periods", () => {
     expect(period.modeChanges("single")).toEqual({ compare: null, ...NO_COMPARED });
   });
 
-  test("Period 1 has its own names in the address, the 30 days before the last 30 when it names none, and Period 2 keeps today's names", () => {
-    expect(period.baselineOf(params("compare=1"), today)).toEqual({ preset: "custom", from: "2026-10-23", to: "2026-11-21" });
+  test("Period 1 has its own names in the address, the 7 days before the last 7 when it names none, and Period 2 keeps today's names", () => {
+    expect(period.baselineOf(params("compare=1"), today)).toEqual({ preset: "custom", from: "2026-12-08", to: "2026-12-14" });
     expect(period.baselineOf(params("compare=1&p1_days=90&days=7"), today)).toEqual({ preset: "90" });
     expect(period.baselineOf(params("compare=1&p1_from=2026-11-01&p1_to=2026-11-30"), today)).toEqual({ preset: "custom", from: "2026-11-01", to: "2026-11-30" });
-    expect(period.baselineOf(params("compare=1&p1_from=2026-11-30&p1_to=2026-11-01"), today)).toEqual({ preset: "custom", from: "2026-10-23", to: "2026-11-21" });
+    expect(period.baselineOf(params("compare=1&p1_from=2026-11-30&p1_to=2026-11-01"), today)).toEqual({ preset: "custom", from: "2026-12-08", to: "2026-12-14" });
     expect(period.periodOf(params("compare=1&p1_days=90&days=7"), today)).toEqual({ preset: "7" });
     expect(period.periodChanges({ preset: "7" }, period.BASELINE_NAMES)).toEqual({ p1_days: "7", p1_from: null, p1_to: null });
   });
@@ -1333,7 +1333,7 @@ describe("compare periods", () => {
     expect(marked(renderToStaticMarkup(createElement(ui.ChartTableView, { caption: "", table: compare.alignedTable(both) }))).slice(5, 8)).toEqual(named([0, "Period 1 amount covers"], [1, "Period 2 day"], [1, "Period 2 output tokens"]));
 
     const parts = compare.periodSummaryParts({ preset: "7" }, [period.baselineOf(params(""), today), { preset: "7" }, { preset: "all" }], today);
-    expect(marked(renderToStaticMarkup(createElement(PeriodSummary, { parts })))).toEqual(named([1, "last 7 days and "], [2, "all time with "], [0, "23 Oct to 21 Nov 2026"]));
+    expect(marked(renderToStaticMarkup(createElement(PeriodSummary, { parts })))).toEqual(named([1, "last 7 days and "], [2, "all time with "], [0, "8 Dec to 14 Dec 2026"]));
     const days = { preset: "custom", from: "2026-12-01", to: "2026-12-14" };
     expect(compare.periodSummaryParts(days, [days, days, days], today).some(({ place }: { place?: number }) => place !== undefined)).toBe(false);
   });
@@ -1374,10 +1374,10 @@ describe("compare periods", () => {
     ["single", { preset: "all" }, "All time"],
     ["single", { preset: "custom", from: "2026-12-01", to: "2026-12-14" }, "1 Dec to 14 Dec 2026"],
     ["single", { preset: "7" }, "Last 7 days"],
-    ["compare", { preset: "30" }, "Compare: last 30 days with the 30 before"],
-    ["compare", { preset: "7" }, "Compare: last 7 days with 23 Oct to 21 Nov 2026"],
-    ["compare", { preset: "custom", from: "2026-11-22", to: "2026-12-21" }, "Compare: 22 Nov to 21 Dec 2026 with the 30 days before"],
-    ["compare", { preset: "all" }, "Compare: all time with 23 Oct to 21 Nov 2026"],
+    ["compare", { preset: "30" }, "Compare: last 30 days with 8 Dec to 14 Dec 2026"],
+    ["compare", { preset: "7" }, "Compare: last 7 days with the 7 before"],
+    ["compare", { preset: "custom", from: "2026-12-15", to: "2026-12-21" }, "Compare: 15 Dec to 21 Dec 2026 with the 7 days before"],
+    ["compare", { preset: "all" }, "Compare: all time with 8 Dec to 14 Dec 2026"],
   ])("the collapsed button in %s says %o as %s", (mode, chosen, words) => {
     expect(compare.periodSummary(chosen, mode === "single" ? [] : [period.baselineOf(params(""), today), chosen], today)).toBe(words);
   });

@@ -128,7 +128,7 @@ describe("the section", () => {
   const GROUPING = '[aria-label="Group tasks by"] [aria-checked="true"]';
 
   test("its five cards take no measure from the address, each amount saying how many runs it covers, and the most expensive tasks rank by amount", () => {
-    const [plain, inTokens] = render(["", "?measure=tokens"].map((query) => ({ hash: `#/insights/cost${query}`, texts: ["Amount per task", "Most expensive tasks", "Tokens per week"], selectors: [CARDS, COVERAGE, MEASURE, RANKED] })));
+    const [plain, inTokens] = render(["", "&measure=tokens"].map((query) => ({ hash: `#/insights/cost?days=30${query}`, texts: ["Amount per task", "Most expensive tasks", "Tokens per week"], selectors: [CARDS, COVERAGE, MEASURE, RANKED] })));
     expect(plain!.found[CARDS]).toHaveLength(5);
     expect(plain!.found[COVERAGE]).toHaveLength(5);
     expect(plain!.found[MEASURE]).toEqual([]);

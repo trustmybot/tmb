@@ -47,6 +47,7 @@ function PeriodCalendar({ scope, onDone }: { scope: InsightScope; onDone: () => 
       firstDay={firstDay}
       presets={presetRanges(today, firstDay)}
       periods={(compared.length > 0 ? compared : [period]).map(pickedOf)}
+      isDefault={!isPicked}
       max={MAX_PERIODS}
       fullReason={`Insights compares ${MAX_PERIODS} periods at most. Remove one to add another.`}
       onSave={(picked) => leaveWith(savedChanges(picked.map((pick) => periodOfPick(pick, today))))}

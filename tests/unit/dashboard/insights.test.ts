@@ -130,9 +130,9 @@ describe("parsePeriod", () => {
     throw new Error("the period was not refused");
   };
 
-  test("no parameters is the last 30 days, today included", () => {
-    expect(named(null)).toEqual({ from: "2026-11-15", to: TODAY });
-    expect(named("")).toEqual({ from: "2026-11-15", to: TODAY });
+  test("no parameters is the last 7 days, today included", () => {
+    expect(named(null)).toEqual({ from: "2026-12-08", to: TODAY });
+    expect(named("")).toEqual({ from: "2026-12-08", to: TODAY });
   });
 
   test("days=7, 30 and 90 keep their meaning: that many days ending today", () => {
@@ -328,10 +328,10 @@ describe("compare periods", () => {
     expect(measureChange(tokens, 40, null)).toEqual({ kind: "no_data" });
   });
 
-  test("Period 1 is parsed as any period, the 30 days before the last 30 when none is named", () => {
+  test("Period 1 is parsed as any period, the 7 days before the last 7 when none is named", () => {
     const today = "2026-12-21";
-    expect(parseBaselinePeriod({ days: null, from: null, to: null }, today)).toEqual({ from: "2026-10-23", to: "2026-11-21" });
-    expect(daysBetween("2026-10-23", "2026-11-21")).toHaveLength(30);
+    expect(parseBaselinePeriod({ days: null, from: null, to: null }, today)).toEqual({ from: "2026-12-08", to: "2026-12-14" });
+    expect(daysBetween("2026-12-08", "2026-12-14")).toHaveLength(7);
     expect(parseBaselinePeriod({ days: "7", from: null, to: null }, today)).toEqual({ from: "2026-12-15", to: today });
     expect(parseBaselinePeriod({ days: null, from: "2026-11-01", to: "2026-11-30" }, today)).toEqual({ from: "2026-11-01", to: "2026-11-30" });
     expect(() => parseBaselinePeriod({ days: "14", from: null, to: null }, today)).toThrow(PeriodError);

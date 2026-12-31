@@ -97,7 +97,7 @@ async function read<T>(route: string): Promise<T> {
 
 describe("the rework of the quality read", () => {
   test("tasks and pull requests apart, and no failed remote check inferred from a pull request's result or a fix of it", async () => {
-    const { rework, remoteFailures, firstChecks } = await read<InsightQuality>("quality");
+    const { rework, remoteFailures, firstChecks } = await read<InsightQuality>("quality?days=30");
     expect(firstChecks).toMatchObject({ passed: 13, tasks: 25 });
     expect(rework.tasks).toMatchObject({ reopened: { count: 2, total: 25 } });
     expect(remoteFailures).toMatchObject({ passedReview: { count: 0, total: 0, interval: null }, endings: [], tasks: { failedAfter: { count: 0 } } });
@@ -107,7 +107,7 @@ describe("the rework of the quality read", () => {
 
   test("the period places a task by its first check run; the rework ignores the filters", async () => {
     expect((await read<InsightQuality>("quality?days=7")).rework.tasks.reopened.total).toBe(13);
-    const high = await read<InsightQuality>("quality?effort=high");
+    const high = await read<InsightQuality>("quality?days=30&effort=high");
     expect(high.rework.tasks.reopened.total).toBe(25);
   });
 });
@@ -119,7 +119,7 @@ function render(steps: RenderStep[]): RenderedStep[] {
 test("the tab draws them: the rate strips and the causes", () => {
   const STRIPS = "[data-rate-strip] h4";
   const [quality] = render([
-    { hash: "#/insights/quality?role=worker", texts: ["fix for its open pull request"], selectors: [STRIPS] },
+    { hash: "#/insights/quality?days=30&role=worker", texts: ["fix for its open pull request"], selectors: [STRIPS] },
   ]);
   expect(quality!.found[STRIPS]).toEqual(["Tasks", "Pull requests"]);
   expect(quality!.text).toContain("2 of 25 tasks · 95% interval 2% to 25%");
