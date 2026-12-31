@@ -8,6 +8,7 @@ import type { PriceRepository } from "./prices.ts";
 import { areasOf, CURRENT_FIRST, createConversation, newestInChain, leaveUntold, notNamedSince, splitOff, takeUntold } from "./conversations.ts";
 import { CLAIMED_RUN_IDS } from "./runs.ts";
 import { type ModelUsage, runCostOf } from "./usage.ts";
+import type { RequestReading, UsageRecorder } from "./usage-recorder.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 import type { Billing, SessionNameSource } from "./values.ts";
 
@@ -191,7 +192,11 @@ function legacyCodexBaseline(previous: ModelUsage[] | null, measured: ModelUsage
 }
 
 export class SessionRepository {
-  constructor(private readonly log: EventLog, private readonly prices: PriceRepository) {}
+  constructor(
+    private readonly log: EventLog,
+    private readonly prices: PriceRepository,
+    private readonly usage: UsageRecorder,
+  ) {}
 
   /**
    * The session's id: its row is made on first sight, started now by this tmb, and an ended one is
@@ -234,19 +239,22 @@ export class SessionRepository {
   /**
    * Record a cumulative reading with its amount, and optionally end the session under the same write lock;
    * with "again", an ended session's end moves to now, and with "clear" its event says that a clear ended it.
-   * With "after", the reading of a session whose end was recorded first is added, and its end stays as it is.
+   * With "after", the reading of a session whose end was recorded first is added, and its end stays as it is. `reading` holds the
+   * requests of the cost; a cost with none is held as totals. The caller asks first whether the session's usage is kept (hasTmbWork).
    */
-  recordUsage(host: string, hostSessionId: string, cost: ModelUsage[] | null | undefined, end: boolean | "again" | "clear" | "after" = false): boolean {
+  recordUsage(host: string, hostSessionId: string, cost: ModelUsage[] | null | undefined, end: boolean | "again" | "clear" | "after" = false, reading: RequestReading = {}): boolean {
     return this.log.transaction(() => {
       const held = this.sessionOf(host, hostSessionId);
       if (held === null || (!end && held.endedAt !== null)) return false;
       const legacyCandidate = host === "codex" && held.cost?.length === 1 && held.cost[0]?.firstUsedAt === undefined && held.cost[0]?.lastUsedAt === undefined
         && (cost?.length ?? 0) > 1 && !this.log.history(held.id).some((event) => Array.isArray(event.data.usage_delta));
       const baseline = legacyCandidate ? legacyCodexBaseline(held.cost, cost) : null;
-      const merged = legacyCandidate && baseline === null
+      const isRefused = legacyCandidate && baseline === null;
+      const merged = isRefused
         ? { cost: held.cost!, delta: [] }
         : reconcileUsage(baseline ?? held.cost, cost);
       const ending = end === "again" || ((end === true || end === "clear") && held.endedAt === null);
+      if (cost != null && !isRefused) this.usage.record({ of: "session", id: held.id }, merged.cost, reading);
       if (!ending && merged.delta.length === 0 && baseline === null) return false;
       this.log.update(sessionActor(held), "session", held.id, {
         ...(ending ? { ended_at: nowIso(), ...(end === "clear" ? { [END_REASON]: end } : {}) } : {}),
@@ -258,16 +266,16 @@ export class SessionRepository {
   }
 
   /** End a known session, by a clear when `cleared` says so, preserving the last measured cost if no reading is available. */
-  endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null, cleared = false): boolean {
-    return this.recordUsage(host, hostSessionId, cost, cleared ? "clear" : true);
+  endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null, cleared = false, reading?: RequestReading): boolean {
+    return this.recordUsage(host, hostSessionId, cost, cleared ? "clear" : true, reading);
   }
 
   /**
    * Ends a known session at the end of a turn, for a host that has no session end event: one a turn's end
    * had ended ends again now, so its end is its last turn's.
    */
-  endTurn(host: string, hostSessionId: string, cost?: ModelUsage[] | null): boolean {
-    return this.recordUsage(host, hostSessionId, cost, "again");
+  endTurn(host: string, hostSessionId: string, cost?: ModelUsage[] | null, reading?: RequestReading): boolean {
+    return this.recordUsage(host, hostSessionId, cost, "again", reading);
   }
 
   /** Stores the provider a known session's host names for its model, in the host's own word (trustmybot/tmb#838), with the amount of all its cost at that provider's prices; writes nothing when it names none, or the one the session has. */
@@ -275,7 +283,9 @@ export class SessionRepository {
     if (provider == null) return;
     this.log.transaction(() => {
       const held = this.sessionOf(host, hostSessionId);
-      if (held !== null && held.provider !== provider) this.log.update(sessionActor(held), "session", held.id, this.prices.providerData(provider, held.cost));
+      if (held === null || held.provider === provider) return;
+      this.log.update(sessionActor(held), "session", held.id, this.prices.providerData(provider, held.cost));
+      this.usage.setConditions({ of: "session", id: held.id }, { provider });
     });
   }
 
@@ -284,7 +294,9 @@ export class SessionRepository {
     if (billing == null) return;
     this.log.transaction(() => {
       const held = this.sessionOf(host, hostSessionId);
-      if (held !== null && held.billing !== billing) this.log.update(sessionActor(held), "session", held.id, { billing });
+      if (held === null || held.billing === billing) return;
+      this.log.update(sessionActor(held), "session", held.id, { billing });
+      this.usage.setConditions({ of: "session", id: held.id }, { billing });
     });
   }
 

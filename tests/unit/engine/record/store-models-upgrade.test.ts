@@ -46,7 +46,8 @@ test("each ID the runs and sessions hold gets one row, filled by the open, with 
     log.update(WORKER, "run", renamed, { model: "mystery-1" });
     log.create(PLANNER, "session", { host: "host-a", host_session_id: "S1", role: "planner", started_at: AT, tmb_version: "2.0.0", cost: [usage("gpt-6-luna"), usage("claude-opus-5-6")] });
   });
-  const { local_runs: absent, ...rows } = peek(rowsOf);
+  const { local_runs: absent, ...old } = peek(rowsOf);
+  const rows = { ...old, runs: (old.runs as object[]).map((row) => ({ ...row, missing_requests: null })) };
   expect(absent).toBeUndefined();
   const before = events();
 

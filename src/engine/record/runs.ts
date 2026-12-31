@@ -7,14 +7,14 @@ import { type ProcessMark, version } from "../platform/index.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 import { type UsualDuration, usualDurationOf, windowStart } from "./run-durations.ts";
 import { installedAgentOf } from "./extensions.ts";
+import { HOST_AGENT_ID } from "./run-agents.ts";
+import type { MissingCounts, RequestReading, UsageRecorder } from "./usage-recorder.ts";
 import { type HostProcess, type HostReport, type HostRunReading, type HostToolCounts, type SourcedVendorCost, vendorReportedCostOf } from "./host-report.ts";
 import { addedUsage, mainModelOf, type ModelUsage, runCostOf, type ToolUse } from "./usage.ts";
 import { type Billing, type EffortSource, type StopCause, type UsageSource, ValueError } from "./values.ts";
 
 /** What a run's stop says of its usage: where its tokens came from, and its tool calls when the host's transcript gave them. */
 export type RunUsage = { usageSource: UsageSource; toolCalls?: number | null; tools?: Record<string, ToolUse> | null };
-/** The event data key that names the host's subagent whose stop ended a run (trustmybot/tmb#736). */
-const HOST_AGENT_ID = "host_agent_id";
 /** The event data key that marks a subagent named on a run by its start's bind (bindRunAgent), not by a stop. */
 const BOUND_AT_START = "bound_at_start";
 /** The event data key that names the subagent a host resumed, on the event that reopened its run. */
@@ -90,6 +90,8 @@ export type Run = {
   billing: Billing | null;
   /** The provider that served its model, in its host's own word; null when the host names none (trustmybot/tmb#838). */
   provider: string | null;
+  /** How many agents may have been started inside it whose requests the record does not hold, per cause; null when none is known to be missing. */
+  missingRequests: MissingCounts | null;
   /** The tmb that served it, when the record has it (trustmybot/tmb#406). */
   tmbVersion: string | null;
   createdBy: Actor;
@@ -99,9 +101,10 @@ export type Run = {
  * A run's end; its `model`, when given, is the one its host reported it ran on (trustmybot/tmb#834), and
  * its `effort` the one the host's transcript says it ran at. `hostAgentId`
  * is the host's own id for the subagent whose stop ended it, kept in the end's event data so a resumed
- * subagent finds its run again (trustmybot/tmb#736).
+ * subagent finds its run again (trustmybot/tmb#736). `requests` are those `cost` is the sum of, with those of the agents started inside
+ * the run; a cost with none is held as totals.
  */
-export type RunEnd = { endedAt?: string; outcome?: string | null; cost?: ModelUsage[] | null; stopCause?: StopCause; stopDetail?: string; usage?: RunUsage; model?: string | null; effort?: string | null; hostAgentId?: string };
+export type RunEnd = RequestReading & { endedAt?: string; outcome?: string | null; cost?: ModelUsage[] | null; stopCause?: StopCause; stopDetail?: string; usage?: RunUsage; model?: string | null; effort?: string | null; hostAgentId?: string };
 export type CheckRun = {
   id: string;
   taskId: string;
@@ -208,6 +211,7 @@ type RunRow = {
   billing: Billing | null;
   provider: string | null;
   host_report: string | null;
+  missing_requests: string | null;
   tmb_version: string | null;
   created_by: string;
 };
@@ -252,6 +256,7 @@ function toRun(row: RunRow): Run {
     extensionId: row.extension_id,
     billing: row.billing,
     provider: row.provider,
+    missingRequests: row.missing_requests === null ? null : (JSON.parse(row.missing_requests) as MissingCounts),
     tmbVersion: row.tmb_version ?? null,
     createdBy: actorOf(row.created_by),
   };
@@ -376,7 +381,11 @@ function unfinishedDetail(answer: string | null): string {
 }
 
 export class RunRepository {
-  constructor(private readonly log: EventLog, private readonly prices: PriceRepository) {}
+  constructor(
+    private readonly log: EventLog,
+    private readonly prices: PriceRepository,
+    private readonly usage: UsageRecorder,
+  ) {}
 
   /** The event data a measured cost sets, its amount with it. Read under the lock the event is written in, so a price copied meanwhile is not missed. */
   private costData(cost: NonNullable<NewRun["cost"]>, provider: string | null): Record<string, unknown> {
@@ -399,25 +408,30 @@ export class RunRepository {
     const host = run.host ?? (actor.kind === "agent" ? actor.host : null);
     const resumedFrom = run.resumedFrom === undefined ? this.stoppedRunBefore(run.role, run.taskId ?? null, run.featureId ?? null) : run.resumedFrom;
     const startedAt = run.startedAt ?? nowIso();
-    return this.log.transaction(() => this.log.create(actor, "run", {
-      ...(host === null ? {} : { host }),
-      ...effortData(run.effort, "asked"),
-      ...(run.requestedModel === undefined || run.requestedModel === null ? {} : { requested_model: run.requestedModel }),
-      ...(run.runner === undefined || run.runner === null ? {} : { runner: run.runner }),
-      ...(run.spawnName === undefined ? {} : { [SPAWN_NAME]: run.spawnName }),
-      ...(extensionId === null ? {} : { extension_id: extensionId }),
-      ...(run.billing == null ? {} : { billing: run.billing }),
-      ...(resumedFrom === null ? {} : { resumed_from: resumedFrom }),
-      ...(session === null ? {} : { session_id: session }),
-      task_id: run.taskId ?? null,
-      role: run.role,
-      started_at: startedAt,
-      ended_at: run.endedAt ?? null,
-      outcome: run.outcome ?? null,
-      ...(run.cost === undefined || run.cost === null ? { cost: null } : this.costData(costNotBefore(run.cost, startedAt), null)),
-      feature_id: run.featureId ?? null,
-      tmb_version: version,
-    }, run.id));
+    const cost = run.cost === undefined || run.cost === null ? null : costNotBefore(run.cost, startedAt);
+    return this.log.transaction(() => {
+      const id = this.log.create(actor, "run", {
+        ...(host === null ? {} : { host }),
+        ...effortData(run.effort, "asked"),
+        ...(run.requestedModel === undefined || run.requestedModel === null ? {} : { requested_model: run.requestedModel }),
+        ...(run.runner === undefined || run.runner === null ? {} : { runner: run.runner }),
+        ...(run.spawnName === undefined ? {} : { [SPAWN_NAME]: run.spawnName }),
+        ...(extensionId === null ? {} : { extension_id: extensionId }),
+        ...(run.billing == null ? {} : { billing: run.billing }),
+        ...(resumedFrom === null ? {} : { resumed_from: resumedFrom }),
+        ...(session === null ? {} : { session_id: session }),
+        task_id: run.taskId ?? null,
+        role: run.role,
+        started_at: startedAt,
+        ended_at: run.endedAt ?? null,
+        outcome: run.outcome ?? null,
+        ...(cost === null ? { cost: null } : this.costData(cost, null)),
+        feature_id: run.featureId ?? null,
+        tmb_version: version,
+      }, run.id);
+      if (cost !== null) this.usage.record({ of: "run", id }, runCostOf(cost), {});
+      return id;
+    });
   }
 
   /** Refuses a run's role that is neither a shipped agent role nor an active role the project created (trustmybot/tmb#437). */
@@ -471,7 +485,9 @@ export class RunRepository {
         ...modelData(end.model),
         ...effortData(end.effort, "transcript"),
         ...(end.hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: end.hostAgentId }),
+        ...this.usage.missingData(id, end),
       });
+      this.usage.record({ of: "run", id }, cost, end);
     });
   }
 
@@ -691,6 +707,11 @@ export class RunRepository {
         ...(cutShort ? { outcome: STOPPED_OUTCOME } : {}),
         ...((cutShort || run.outcome === STOPPED_OUTCOME) && run.stopCause === null ? stop : {}),
       });
+      const owner = { of: "run", id } as const;
+      if (isLocal) this.usage.setConditions(owner, { provider: LOCAL_PROVIDER, model: localModel });
+      else if (run.provider === null && reading.provider !== null) this.usage.setConditions(owner, { provider: reading.provider });
+      // The output's own requests, which one host gives, have other ids than the transcript's, so only its totals are held.
+      if (reported !== null) this.usage.record(owner, reported, {});
       this.endAfterUsage(actor, id, reported);
     });
   }
@@ -700,7 +721,9 @@ export class RunRepository {
     if (provider == null) return;
     this.log.transaction(() => {
       const run = this.getRun(id);
-      if (run?.provider !== provider) this.log.update(actor, "run", id, this.prices.providerData(provider, run?.cost ?? null));
+      if (run?.provider === provider) return;
+      this.log.update(actor, "run", id, this.prices.providerData(provider, run?.cost ?? null));
+      this.usage.setConditions({ of: "run", id }, { provider });
     });
   }
 
@@ -708,7 +731,9 @@ export class RunRepository {
   setRunBilling(actor: Actor, id: string, billing: Billing | null | undefined): void {
     if (billing == null) return;
     this.log.transaction(() => {
-      if (this.getRun(id)?.billing !== billing) this.log.update(actor, "run", id, { billing });
+      if (this.getRun(id)?.billing === billing) return;
+      this.log.update(actor, "run", id, { billing });
+      this.usage.setConditions({ of: "run", id }, { billing });
     });
   }
 
@@ -798,15 +823,25 @@ export class RunRepository {
   /**
    * Writes a cost and its amount onto a run, ended or not, with the usage its stop carried; its end and outcome stay
    * as they are (trustmybot/tmb#133). A model, when given, is the one its host reported it ran on
-   * (trustmybot/tmb#834), and an effort the one the host's transcript says it ran at.
+   * (trustmybot/tmb#834), and an effort the one the host's transcript says it ran at. `reading` holds the requests of the cost, as RunEnd's do.
    */
-  setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null, hostAgentId?: string, effort?: string | null): void {
+  setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null, hostAgentId?: string, effort?: string | null, reading: RequestReading = {}): void {
     assertName("model", model);
     this.log.transaction(() => {
       const run = this.getRun(id);
       const kept = costNotBefore(cost, run?.startedAt ?? null);
-      this.log.update(actor, "run", id, { ...this.costData(kept, run?.provider ?? null), ...(usage === undefined ? {} : usageData(usage)), ...modelData(model), ...effortData(effort, "transcript"), ...(hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: hostAgentId }) });
+      this.log.update(actor, "run", id, { ...this.costData(kept, run?.provider ?? null), ...(usage === undefined ? {} : usageData(usage)), ...modelData(model), ...effortData(effort, "transcript"), ...(hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: hostAgentId }), ...this.usage.missingData(id, reading) });
+      this.usage.record({ of: "run", id }, kept, reading);
       this.endAfterUsage(actor, id, kept);
+    });
+  }
+
+  /** Records the requests of a reading whose cost the run holds already: they may prove its totals, or be of agents started inside it that went on. */
+  setRunRequests(actor: Actor, id: string, reading: RequestReading): void {
+    this.log.transaction(() => {
+      const missing = this.usage.missingData(id, reading);
+      if ("missing_requests" in missing) this.log.update(actor, "run", id, missing);
+      this.usage.record({ of: "run", id }, null, reading);
     });
   }
 

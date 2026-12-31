@@ -3,12 +3,15 @@
 // - `model_requests`: one row per request, under its source and its id there. The key is the table itself (WITHOUT ROWID), which takes
 //   less space than a rowid table with a unique index beside it. `request_id` has no text type of its own, as model-requests.ts keeps an
 //   id of a known form packed in bytes.
-//   `total` marks a row that is no single request: `split` and `unsplit` are written here alone, and `unnamed` is a reading's.
+//   `total` marks a row that is no single request: `split` and `unsplit` are of a usage with no requests, as each here is, and
+//   `unnamed` is a reading's.
 // - `usage_groups`: what many requests share, each combination once: a NULL is a value like any other there, so the unique indexes read
-//   it as an empty text or -1. There is one index per kind of owner, which also finds an owner's groups when a rebuild empties `runs`
+//   it as an empty text or -1. `agent_id` names the host's agent that made them, when it was started inside the run and is not its own.
+//   There is one index per kind of owner, which also finds an owner's groups when a rebuild empties `runs`
 //   and `sessions`.
 // - `request_sources`: where an id is unique, a host or one transcript of it, so that a request names both in one small number.
-// None is folded from events, as `prices` is not: a request never changes once it is answered, and an event for each would take about ten
+// - `runs.missing_requests`: how many agents' requests a run's reading may miss, per cause. It is folded from the run's events.
+// None of the tables is folded from events, as `prices` is not: a request never changes once it is answered, and an event for each would take about ten
 // times its row. So a rebuild leaves them alone, and their links to `runs` and `sessions` are checked when their transaction ends.
 // The usage held so far, the `cost` of the runs and of the sessions with tmb work, is carried over as rows that say they are totals: one
 // for each part a model's usage was split in, else one for the model. A cost stays where it is, so no event is written. How much the
@@ -18,7 +21,7 @@
 import type { Database } from "bun:sqlite";
 import { HAS_TMB_WORK } from "./tmb-work.ts";
 
-const SHARED = "host, model, coalesce(provider, ''), coalesce(billing, ''), coalesce(tier, ''), coalesce(region, ''), coalesce(prompt_over, -1), coalesce(prompt_up_to, -1)";
+const SHARED = "host, model, coalesce(provider, ''), coalesce(billing, ''), coalesce(tier, ''), coalesce(region, ''), coalesce(prompt_over, -1), coalesce(prompt_up_to, -1), coalesce(agent_id, '')";
 
 const MODEL_REQUESTS_SQL = `
 CREATE TABLE request_sources (
@@ -40,6 +43,7 @@ CREATE TABLE usage_groups (
   region       TEXT,
   prompt_over  INTEGER,
   prompt_up_to INTEGER,
+  agent_id     TEXT,
   CHECK ((run_id IS NULL) <> (session_id IS NULL))
 );
 CREATE UNIQUE INDEX idx_usage_groups_run ON usage_groups(run_id, ${SHARED}) WHERE run_id IS NOT NULL;
@@ -61,6 +65,7 @@ CREATE TABLE model_requests (
   PRIMARY KEY (source_id, request_id)
 ) WITHOUT ROWID;
 CREATE INDEX idx_model_requests_group ON model_requests(group_id);
+ALTER TABLE runs ADD COLUMN missing_requests TEXT CHECK (missing_requests IS NULL OR json_valid(missing_requests));
 `;
 
 /** The `meta` key of how many sessions with no tmb work had a cost, and its tokens, as `{sessions, tokens}`; no row when none had. */
@@ -185,7 +190,7 @@ function carryTotals(db: Database): void {
   if (leftOut.sessions > 0) db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(USAGE_LEFT_OUT_KEY, JSON.stringify(leftOut));
 }
 
-/** Adds `request_sources`, `usage_groups` and `model_requests`, with the usage held so far as totals. */
+/** Adds `request_sources`, `usage_groups`, `model_requests` and `runs.missing_requests`, with the usage held so far as totals. */
 export function upgradeModelRequests(db: Database): void {
   db.run(MODEL_REQUESTS_SQL);
   carryTotals(db);

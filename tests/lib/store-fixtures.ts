@@ -150,6 +150,7 @@ export function downgradeRemoteEditsToV73(db: Database): void {
 /** Turns a current database back into what version 79 stored: no request a model answered and no total carried over. The caller sets the user_version. */
 export function downgradeModelRequestsToV79(db: Database): void {
   for (const table of ["model_requests", "usage_groups", "request_sources"]) db.run(`DROP TABLE ${table}`);
+  db.run("ALTER TABLE runs DROP COLUMN missing_requests");
   db.run("DELETE FROM meta WHERE key = 'usage_left_out'");
 }
 

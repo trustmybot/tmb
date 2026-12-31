@@ -161,7 +161,7 @@ test("a v60 record keeps its runs and events, with no host report, and takes one
   store = result.store;
   peek((now) => {
     expect(now.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
-    expect(now.query("SELECT * FROM runs").get()).toEqual({ ...before.run, host_report: null, billing: null, provider: null });
+    expect(now.query("SELECT * FROM runs").get()).toEqual({ ...before.run, host_report: null, missing_requests: null, billing: null, provider: null });
     expect(events(now)).toEqual(before.events);
   });
   store.setHostReport(TMB, id, reading(), ENDED);

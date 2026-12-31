@@ -2,6 +2,7 @@
 // start of a subagent gated, bound by its PostToolUse and ended by its Stop, a subagent's edits and tmb
 // tool calls under the role its start named, and the session a tool call's _meta names. The inputs are
 // real agy 1.6.1 payloads (fixtures/agy-1.6.1-hooks.json), trimmed and with their paths made generic.
+import { expectRequestsAsCostAt, workIn } from "../../../lib/model-requests.ts";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -46,6 +47,7 @@ beforeEach(() => {
 
 afterEach(() => {
   setSystemTime();
+  expectRequestsAsCostAt(project);
   rmSync(project, { recursive: true, force: true });
 });
 
@@ -268,6 +270,7 @@ describe("a subagent's start", () => {
     boundWorker();
     const session = () => withStore((store) => store.sessionOf("antigravity", ROOT)!);
     const events = () => withStore((store) => store.history(session().id).length);
+    withStore((store) => workIn(store, "antigravity", ROOT));
     const unmeasured = events();
     expect(adapter.answerHook("stop", payload("stopMain", { fullyIdle: false, transcriptPath: TRANSCRIPT }), RUN)).toBe("{}");
     expect(session()).toMatchObject({ endedAt: null, cost: TRANSCRIPT_USAGE, provider: null });
@@ -284,6 +287,7 @@ describe("a subagent's start", () => {
   test("the main agent's Stop with nothing left running ends its session's row, as the last one of an `agy --print` run must", () => {
     adapter.answerHook("session-start", payload("sessionStartMain"), RUN);
     const session = () => withStore((store) => store.sessionOf("antigravity", ROOT)!);
+    withStore((store) => workIn(store, "antigravity", ROOT));
     adapter.answerHook("stop", payload("stopMain", { fullyIdle: false, transcriptPath: TRANSCRIPT }), RUN);
     expect(session().endedAt).toBeNull();
     for (const idle of [{ fullyIdle: true }, { fullyIdle: undefined }]) {

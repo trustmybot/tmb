@@ -1,6 +1,7 @@
 // Schema version 25 (trustmybot/tmb#256, trustmybot/tmb#254): a run names its host, the stopped run it
 // resumes, why it stopped and where its usage came from, with its tool calls; a session's end writes its
 // own tokens.
+import { workIn } from "../../../lib/model-requests.ts";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -82,7 +83,7 @@ describe("an upgrade from v24 (trustmybot/tmb#256)", () => {
     peek((db) => {
       expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       const nulls = Object.fromEntries(MEASURES.map((column) => [column, null]));
-      expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, ...nulls, model: null, runner: null, extension_id: null, requested_model: null, amount: null, host_report: null, billing: null, provider: null, effort_source: null, ...(row.ended_at === null ? {} : BACKFILLED_EFFORT) })));
+      expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, ...nulls, model: null, runner: null, extension_id: null, requested_model: null, amount: null, host_report: null, missing_requests: null, billing: null, provider: null, effort_source: null, ...(row.ended_at === null ? {} : BACKFILLED_EFFORT) })));
       // No row changed, so no event was written before version 39.
       expectOnlyRepoRequiredEvents(db, oldEvents);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
@@ -237,6 +238,7 @@ describe("a session's own tokens (trustmybot/tmb#254)", () => {
     withProject((s) => {
       s.openSession({ host: HOST_ID, hostSessionId: "cc-1", role: "planner" });
       s.openSession({ host: HOST_ID, hostSessionId: "cc-2", role: "planner" });
+      workIn(s, HOST_ID, "cc-1");
     }, true);
     const end = () => handleEvent({ type: "session-end", projectDir: project, host: HOST_ID, hostSessionId: "cc-1", cost: USED });
     end();

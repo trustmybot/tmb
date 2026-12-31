@@ -140,6 +140,7 @@ export { DURATION_WINDOW_DAYS, type UsualDuration, windowStart } from "./run-dur
 export { hasTokens, mainModelOf, runCostOf, type UsagePart } from "./usage.ts";
 export { type ModelRequest, type RequestUsage, usageOf, usageParts } from "./usage-parts.ts";
 export type { HeldRequest, NewModelRequest, RequestConditions, RequestTotal, UsageOwner } from "./model-requests.ts";
+export type { MissingCounts, MissingRequests, RequestReading } from "./usage-recorder.ts";
 export { pricesModel, type Spent, spentOf } from "./spending.ts";
 export type { ComparedRange, RepoCompared } from "./compared-commits.ts";
 export type { StartChecksState } from "./start-checks.ts";

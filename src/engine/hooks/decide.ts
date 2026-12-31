@@ -221,7 +221,16 @@ function usageOfStop({ cost, usageSource, toolCalls, tools }: Partial<StopReadin
   return { usageSource: cost ? (usageSource ?? "host_report") : "not_measured", ...(toolCalls === undefined ? {} : { toolCalls }), ...(tools === undefined ? {} : { tools }) };
 }
 
-/** Stores who served the model of a stopped agent's run and how the run was billed, each as far as its host says it; `session` is the one asked about for a run that names none. */
+/** The requests of a stop's reading, for the write of its cost. */
+const requestsIn = ({ requests, missingRequests }: Partial<StopReading>): RequestReading => ({ ...(requests === undefined ? {} : { requests }), ...(missingRequests === undefined ? {} : { missingRequests }) });
+
+/** Whether two costs hold the same tokens of each kind. */
+function sameTokens(a: readonly ModelUsage[], b: readonly ModelUsage[]): boolean {
+  const sum = (cost: readonly ModelUsage[], key: "inputTokens" | "outputTokens" | "cacheReadTokens" | "cacheWriteTokens") => cost.reduce((tokens, usage) => tokens + usage[key], 0);
+  return (["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const).every((key) => sum(a, key) === sum(b, key));
+}
+
+/** Stores who served the model of a stopped agent's run and how the run was billed, each as far as its host says it; `session` is the one asked about for a run that names none. Called before the stop's cost is written, whose requests take both from the run. */
 function saveServedBy(store: Store, actor: Actor, runId: string, { provider, detectedBilling }: Partial<StopReading>, session: string | null): void {
   store.setRunProvider(actor, runId, provider);
   const run = store.getRun(runId);
@@ -788,11 +797,13 @@ class EventRules {
       this.readOwnPart(run);
       if (run.endedAt === null) return this.endStoppedRun(role, run);
       const { cost, effort } = this.event;
-      if (cost !== null && cost !== undefined && known.stopCause !== "not_started" && (known.cost === null || this.readsMore(cost, known.cost))) {
-        this.store.setRunCost(this.actor, known.id, cost, usageOfStop(this.event), transcriptModel(this.event), event.hostAgentId, effort);
-        this.run = known.id;
-      }
       if (known.stopCause !== "not_started") saveServedBy(this.store, this.actor, known.id, this.event, this.session);
+      if (cost !== null && cost !== undefined && known.stopCause !== "not_started" && (known.cost === null || this.readsMore(cost, known.cost))) {
+        this.store.setRunCost(this.actor, known.id, cost, usageOfStop(this.event), transcriptModel(this.event), event.hostAgentId, effort, requestsIn(this.event));
+        this.run = known.id;
+      } else if (cost != null && known.stopCause !== "not_started" && known.cost !== null && sameTokens(cost, known.cost)) {
+        this.store.runs.setRunRequests(this.actor, known.id, requestsIn(this.event));
+      }
       return { decision: "allow", reason: `the stop belongs to ended ${role} run ${known.id}` };
     }
     if (event.spawn !== undefined) {
@@ -869,7 +880,8 @@ class EventRules {
     const { event } = this;
     const until = event.turn?.endedAt;
     if (event.readPart === undefined || (since === undefined && until === undefined)) return;
-    this.event = { ...event, ...event.readPart(since, until) };
+    // What the whole file may miss says nothing of the part.
+    this.event = { ...event, missingRequests: undefined, ...event.readPart(since, until) };
   }
 
   /** Narrows the stop to `run`'s part of a file that holds all the subagent's turns (ownPartStart). */
@@ -917,6 +929,7 @@ class EventRules {
     // The stop's transcript names the model the run ran on; with no transcript evidence the model stays as it was,
     // empty unless an earlier stop reported one (trustmybot/tmb#834). Its effort goes the same way.
     // The stop names its subagent on the run, so a resume of it reopens the run (trustmybot/tmb#736).
+    saveServedBy(this.store, this.actor, run.id, event, this.session);
     this.store.endRun(this.actor, run.id, {
       outcome,
       ...(endedAt === undefined || Date.parse(endedAt) < Date.parse(run.startedAt) ? {} : { endedAt }),
@@ -926,8 +939,8 @@ class EventRules {
       model: transcriptModel(event),
       ...(event.effort === undefined ? {} : { effort: event.effort }),
       ...(event.hostAgentId === undefined ? {} : { hostAgentId: event.hostAgentId }),
+      ...requestsIn(event),
     });
-    saveServedBy(this.store, this.actor, run.id, this.event, this.session);
     this.run = run.id;
     return { decision: "allow", reason: `${role} run ${run.id} ended, ${outcome}` };
   }
@@ -964,8 +977,8 @@ class EventRules {
       return { decision: "allow", reason: `${none}, and ${role} runs ${ids} each ended with their task without a cost, so the stop's cost was written to none of them` };
     }
     const run = candidates[0]!;
-    this.store.setRunCost(this.actor, run.id, event.cost, usageOfStop(this.event), transcriptModel(event), event.hostAgentId, event.effort);
     saveServedBy(this.store, this.actor, run.id, this.event, this.session);
+    this.store.setRunCost(this.actor, run.id, event.cost, usageOfStop(this.event), transcriptModel(event), event.hostAgentId, event.effort, requestsIn(event));
     this.run = run.id;
     return { decision: "allow", reason: `${role} run ${run.id} had ended with its task, so the stop's cost was written to it` };
   }
@@ -1166,8 +1179,8 @@ export function measureEndedRuns(store: Store, host: string, session: string, re
       const held = store.getRun(run.id);
       // Another hook may have measured or reopened it since the list was read.
       if (held === null || held.endedAt === null || held.cost !== null || held.usageSource !== null) return;
-      store.setRunCost(actor, run.id, cost, usageOfStop(reading), transcriptModel(reading), hostAgentId, effort);
       saveServedBy(store, actor, run.id, reading, session);
+      store.setRunCost(actor, run.id, cost, usageOfStop(reading), transcriptModel(reading), hostAgentId, effort, requestsIn(reading));
     });
   }
 }

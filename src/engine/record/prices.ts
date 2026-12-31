@@ -133,7 +133,11 @@ export function newModels(held: readonly LookedForModels[], used: readonly UsedM
 }
 
 export class PriceRepository {
-  constructor(private readonly log: EventLog) {}
+  /** `afterSplit` runs in the transaction that writes a split found later, with the cost as it is then. */
+  constructor(
+    private readonly log: EventLog,
+    private readonly afterSplit: (of: "run" | "session", id: string, cost: ModelUsage[]) => void = () => {},
+  ) {}
 
   /** The price rows that may price these models as `provider` served them, by id: the published file's order for each model. */
   pricesOf(models: readonly string[], provider: string | null = null): PriceRow[] {
@@ -239,7 +243,9 @@ export class PriceRepository {
         if (held === null || JSON.stringify(runCostOf(held.cost)) !== JSON.stringify(searched)) continue;
         const cost = withParts(held.cost, found.get(id) ?? []);
         if (cost !== null) {
-          this.log.update(REPRICER, of, id, { cost, amount: this.priced(runCostOf(cost), held.provider) });
+          const usage = runCostOf(cost)!;
+          this.log.update(REPRICER, of, id, { cost, amount: this.priced(usage, held.provider) });
+          this.afterSplit(of, id, usage);
           split += 1;
           continue;
         }

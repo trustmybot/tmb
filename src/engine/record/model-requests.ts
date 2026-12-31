@@ -6,6 +6,7 @@ import type { EventLog } from "./event-log.ts";
 import { addModels } from "./models.ts";
 import type { PriceRepository } from "./prices.ts";
 import { packedRequestId, requestIdOf } from "./request-ids.ts";
+import { agentIdsOf, isInside } from "./run-agents.ts";
 import type { ModelUsage, UsagePart } from "./usage.ts";
 import { type ModelRequest, type RequestUsage, usageOf } from "./usage-parts.ts";
 import { USAGE_LEFT_OUT_KEY } from "./upgrade-model-requests.ts";
@@ -18,32 +19,42 @@ export type RequestConditions = { host: string; provider: string | null; billing
 /**
  * A request to record. `transcript` is set where the host's id is unique only within that transcript. `isTotal` marks tokens of a reading
  * that its host counts beyond the requests it names: they are part of the reading like a request, and no total carried over.
+ * `agentId` is the host's own id for the agent that made it, when that is one started inside the run and not the run's own: the run's
+ * `cost` leaves its tokens out.
  */
-export type NewModelRequest = ModelRequest & { transcript?: string | null; isTotal?: boolean };
+export type NewModelRequest = ModelRequest & { transcript?: string | null; isTotal?: boolean; agentId?: string };
 /**
- * What a row that is no single request sums. The upgrade to version 80 carried over `split`, the requests of one part, and `unsplit`, all of
- * a model's, whose days and conditions nobody knows; a reading gives `unnamed`, the tokens its host counts beyond the requests it names.
+ * What a row that is no single request sums. `split`, the requests of one part, and `unsplit`, all of a model's, whose days and conditions
+ * nobody knows, are of a usage that came with no requests, as each did before version 80; a reading gives `unnamed`, the tokens its host counts beyond the requests it names.
  */
 export type RequestTotal = "split" | "unsplit" | "unnamed";
-/** A request as the record holds it, or, with `total` set, the sum of some. */
-export type HeldRequest = ModelRequest & RequestConditions & { transcript: string | null; total: RequestTotal | null };
+/** A request as the record holds it, or, with `total` set, the sum of some; `agentId` as on a NewModelRequest. */
+export type HeldRequest = ModelRequest & RequestConditions & { transcript: string | null; total: RequestTotal | null; agentId?: string };
 
 type TokenRow = { input: number; output: number; cache_read: number; cache_write: number; cache_write_5m: number | null; cache_write_1h: number | null };
 type TimeRow = { first_at: number | null; last_at: number | null };
-type SharedRow = { host: string; model: string; provider: string | null; billing: Billing | null; tier: string | null; region: string | null; prompt_over: number | null; prompt_up_to: number | null };
+type SharedRow = { host: string; model: string; provider: string | null; billing: Billing | null; tier: string | null; region: string | null; prompt_over: number | null; prompt_up_to: number | null; agent_id: string | null };
 type RequestRow = TokenRow & TimeRow & SharedRow;
 type SumRow = RequestRow & { owner: string; is_unsplit: number };
 type HeldRow = RequestRow & { group_id: number; run_id: string | null; session_id: string | null };
+type TotalRow = TokenRow & { source_id: number; request_id: string; group_id: number; last_at: number | null; model: string };
+/** A request of a reading with the row it would be. */
+type ReadRow = { request: NewModelRequest; row: RequestRow };
 
 const OWNER_COLUMNS = { run: "run_id", session: "session_id" } as const;
+const COUNT_KEYS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
 const TOKEN_COLUMNS = ["input", "output", "cache_read", "cache_write"] as const;
 
-const SHARED_SQL = "g.host, g.model, g.provider, g.billing, g.tier, g.region, g.prompt_over, g.prompt_up_to";
+const SHARED_SQL = "g.host, g.model, g.provider, g.billing, g.tier, g.region, g.prompt_over, g.prompt_up_to, g.agent_id";
 const TOKENS_SQL = `r.input_tokens AS input, r.output_tokens AS output, r.cache_read_tokens AS cache_read, r.cache_write_tokens AS cache_write,
   r.cache_write_5m_tokens AS cache_write_5m, r.cache_write_1h_tokens AS cache_write_1h`;
 
 const HELD_SQL = `SELECT r.group_id, r.first_at, r.last_at, ${TOKENS_SQL}, g.run_id, g.session_id, ${SHARED_SQL}
   FROM model_requests r JOIN usage_groups g ON g.id = r.group_id WHERE r.source_id = ? AND r.request_id = ?`;
+const HELD_OF_SQL = {
+  run: heldOfSql("run_id"),
+  session: heldOfSql("session_id"),
+} as const;
 const ADD_SQL = `INSERT INTO model_requests (group_id, first_at, last_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
   cache_write_5m_tokens, cache_write_1h_tokens, source_id, request_id, total) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 const CHANGE_SQL = `UPDATE model_requests SET group_id = ?, first_at = ?, last_at = ?, input_tokens = ?, output_tokens = ?, cache_read_tokens = ?,
@@ -59,6 +70,11 @@ const TOTALS_OF_SQL = {
 } as const;
 const DROP_TOTAL_SQL = "DELETE FROM model_requests WHERE source_id = ? AND request_id = ?";
 const DROP_EMPTY_GROUP_SQL = "DELETE FROM usage_groups WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM model_requests WHERE group_id = ?1)";
+
+function heldOfSql(column: string): string {
+  return `SELECT r.source_id, r.request_id, r.group_id, g.run_id, g.session_id, r.first_at, r.last_at, ${TOKENS_SQL}, ${SHARED_SQL}
+    FROM usage_groups g JOIN model_requests r ON r.group_id = g.id WHERE g.${column} = ?`;
+}
 
 function totalsSql(column: string): string {
   return `SELECT r.source_id, r.request_id, r.group_id, r.last_at, g.model, ${TOKENS_SQL}
@@ -102,7 +118,7 @@ function timeOf(pick: (...times: number[]) => number, a: number | null, b: numbe
   return a === null ? b : b === null ? a : pick(a, b);
 }
 
-function rowOf({ model, request, last }: NewModelRequest, { host, provider, billing }: RequestConditions): RequestRow {
+function rowOf({ model, request, last, agentId }: NewModelRequest, { host, provider, billing }: RequestConditions): RequestRow {
   const { "5m": fiveMinutes = null, "1h": oneHour = null, ...others } = request.cacheWrites ?? {};
   const [unknown] = Object.keys(others);
   if (unknown !== undefined) throw new ValueError(`a cache write's lifetime must be 5m or 1h, got ${JSON.stringify(unknown)}`);
@@ -112,6 +128,7 @@ function rowOf({ model, request, last }: NewModelRequest, { host, provider, bill
     first_at: msOf("a request's first time", request.firstUsedAt), last_at: msOf("a request's last time", last),
     input: request.inputTokens, output: request.outputTokens, cache_read: request.cacheReadTokens, cache_write: request.cacheWriteTokens,
     cache_write_5m: fiveMinutes, cache_write_1h: oneHour,
+    agent_id: agentId ?? null,
   };
 }
 
@@ -160,6 +177,8 @@ function readAgain(held: RequestRow, reading: RequestRow, isOwners: boolean): Re
   const lifetimes = isLater && (reading.cache_write_5m !== null || reading.cache_write_1h !== null) ? reading : held;
   return {
     host: held.host, model, tier, region, prompt_over, prompt_up_to,
+    // The run's own reading of a request is surer than one that names an agent started inside it.
+    agent_id: reading.agent_id === null ? null : held.agent_id,
     provider: (isOwners ? reading.provider : null) ?? held.provider,
     billing: (isOwners ? reading.billing : null) ?? held.billing,
     first_at: timeOf(Math.min, held.first_at, reading.first_at),
@@ -173,6 +192,10 @@ function readAgain(held: RequestRow, reading: RequestRow, isOwners: boolean): Re
   };
 }
 
+const ROW_KEYS = ["first_at", "last_at", ...TOKEN_COLUMNS, "cache_write_5m", "cache_write_1h", "model", "provider", "billing", "tier", "region", "prompt_over", "prompt_up_to", "agent_id"] as const;
+/** Whether a request read again is as it was held, so nothing is written. */
+const isSame = (held: RequestRow, after: RequestRow): boolean => ROW_KEYS.every((key) => held[key] === after[key]);
+
 const valuesOf = (row: RequestRow): (number | null)[] => [row.first_at, row.last_at, row.input, row.output, row.cache_read, row.cache_write, row.cache_write_5m, row.cache_write_1h];
 
 export class ModelRequestRepository {
@@ -183,39 +206,46 @@ export class ModelRequestRepository {
 
   /**
    * Records the requests of one reading that `owner` made. One not held is added. One held already, whoever read it, stays one row: its
-   * counts and its last time grow to the reading's and never fall. It keeps its owner, but that a run takes it from a session. Not an event.
-   * While the owner has a carried total, only what replaceTotal leaves of the reading is recorded, so none is counted twice.
+   * counts and its last time grow to the reading's and never fall. It keeps its owner, but for the moves `takes` names. Not an event.
+   * While the owner has a total, only what replaceTotal leaves of the reading is recorded, so none is counted twice. `isWhole` is false
+   * for a reading that may hold only some of the owner's requests, which proves no total.
    */
-  record(owner: UsageOwner, conditions: RequestConditions, reading: readonly NewModelRequest[]): void {
+  record(owner: UsageOwner, conditions: RequestConditions, reading: readonly NewModelRequest[], { isWhole = true }: { isWhole?: boolean } = {}): void {
     if (conditions.billing !== null) assertOneOf("a request's billing", BILLINGS, conditions.billing);
+    if (reading.length === 0) return;
     this.log.write(() => {
-      const requests = this.replaceTotal(owner, conditions, reading);
-      addModels(this.log.db, [...new Set(requests.map(({ model }) => model))]);
-      const [held, add, change] = [this.log.db.query(HELD_SQL), this.log.db.query(ADD_SQL), this.log.db.query(CHANGE_SQL)];
+      // A long session is read again at each prompt, so most of a reading is held already: what is as it was held is left at once.
+      const requests = this.replaceTotal(owner, reading.map((request) => ({ request, row: rowOf(request, conditions) })), isWhole);
+      addModels(this.log.db, [...new Set(requests.map(({ row }) => row.model))]);
+      const held = this.heldBy(owner);
+      const [add, change] = [this.log.db.query(ADD_SQL), this.log.db.query(CHANGE_SQL)];
       const sources = new Map<string | null, number>();
       const groups = new Map<string, number>();
       const groupOf = (of: UsageOwner, row: RequestRow): number => {
-        const key = JSON.stringify([of.id, row.host, row.model, row.provider, row.billing, row.tier, row.region, row.prompt_over, row.prompt_up_to]);
+        const key = JSON.stringify([of.id, row.host, row.model, row.provider, row.billing, row.tier, row.region, row.prompt_over, row.prompt_up_to, row.agent_id]);
         const known = groups.get(key) ?? this.groupId(of, row);
         groups.set(key, known);
         return known;
       };
+      const takes = this.takerFor(owner);
       const left = new Set<number>();
-      for (const request of requests) {
+      for (const { request, row } of requests) {
         const transcript = request.transcript ?? null;
         const source = sources.get(transcript) ?? this.sourceId(conditions.host, transcript);
         sources.set(transcript, source);
         const id = packedRequestId(request.id);
-        const reading = rowOf(request, conditions);
-        const before = held.get(source, id) as HeldRow | null;
+        const before = held(source, id);
+        if (before !== null && (before.run_id ?? before.session_id) === owner.id && isSame(before, row)) continue;
         if (before === null) {
-          add.run(groupOf(owner, reading), ...valuesOf(reading), source, id, request.isTotal === true ? "unnamed" : null);
+          add.run(groupOf(owner, row), ...valuesOf(row), source, id, request.isTotal === true ? "unnamed" : null);
           continue;
         }
-        const keeper = before.run_id === null && owner.of === "run" ? owner : ownerOf(before);
-        const after = readAgain(before, reading, keeper.id === owner.id);
+        const holder = ownerOf(before);
+        const isTaken = holder.id !== owner.id && takes(before, row);
+        const keeper = isTaken ? owner : holder;
+        const after = { ...readAgain(before, row, keeper.id === owner.id), ...(isTaken ? { agent_id: row.agent_id } : holder.id === owner.id ? {} : { agent_id: before.agent_id }) };
+        if (keeper.id === holder.id && isSame(before, after)) continue;
         const group = groupOf(keeper, after);
-        if (group === before.group_id && JSON.stringify(valuesOf(after)) === JSON.stringify(valuesOf(before))) continue;
         change.run(group, ...valuesOf(after), source, id);
         if (group !== before.group_id) left.add(before.group_id);
       }
@@ -224,29 +254,121 @@ export class ModelRequestRepository {
   }
 
   /**
-   * The requests of the owner's reading to record beside, or in place of, the total carried for it; all of them when it has none. The
-   * reading proves the total when its requests up to the total's last time add up to it, per model and in all four counts: the total
-   * then goes, in the caller's transaction. Else it stays, and only requests that began after its last time are given, as it may count
-   * any other: also one that was under way then.
+   * Finds a request the record holds, whoever's it is. The owner's own come from one query at the start, as asking for each of a long
+   * session's takes longer than all the rest: one that was written since, or is another's, is asked for.
    */
-  private replaceTotal(owner: UsageOwner, conditions: RequestConditions, reading: readonly NewModelRequest[]): readonly NewModelRequest[] {
-    const totals = this.log.db.query(TOTALS_OF_SQL[owner.of]).all(owner.id) as (TokenRow & { source_id: number; request_id: string; group_id: number; last_at: number | null; model: string })[];
-    if (totals.length === 0) return reading;
-    const through = Math.max(...totals.map(({ last_at }) => last_at ?? Infinity));
-    const counted = new Map<string, RequestRow>();
-    const later: NewModelRequest[] = [];
-    for (const request of reading) {
-      const row = rowOf(request, conditions);
-      if ((row.first_at ?? row.last_at ?? -Infinity) > through) later.push(request);
-      if ((row.last_at ?? row.first_at ?? -Infinity) > through) continue;
-      const key = JSON.stringify([request.transcript ?? null, request.id]);
-      const before = counted.get(key);
-      counted.set(key, before === undefined ? row : readAgain(before, row, true));
-    }
-    if (counted.size === 0 || tokensPerModel(counted.values()) !== tokensPerModel(totals)) return later;
+  private heldBy(owner: UsageOwner): (source: number, id: string | Uint8Array) => HeldRow | null {
+    const keyOf = (source: number, id: string | Uint8Array) => (typeof id === "string" ? `${source} text ${id}` : `${source} ${Buffer.from(id.buffer, id.byteOffset, id.byteLength).toString("latin1")}`);
+    const rows = this.log.db.query(HELD_OF_SQL[owner.of]).all(owner.id) as (HeldRow & { source_id: number; request_id: string | Uint8Array })[];
+    const own = new Map(rows.map((row) => [keyOf(row.source_id, row.request_id), row]));
+    const held = this.log.db.query(HELD_SQL);
+    return (source, id) => {
+      const key = keyOf(source, id);
+      const row = own.get(key);
+      if (row === undefined) return held.get(source, id) as HeldRow | null;
+      // Read twice in one reading, it is asked for, as the first may have changed it.
+      own.delete(key);
+      return row;
+    };
+  }
+
+  /**
+   * Whether `owner` takes a request that another owner holds. A run takes any a session holds. Of another run's it takes only one that run
+   * holds for an agent started inside it: its own agent's, or, for an agent started inside both, when it is the nearer one. So a copy in
+   * another transcript moves nothing, and a resumed agent's earlier run keeps what it holds.
+   */
+  private takerFor(owner: UsageOwner): (held: HeldRow, reading: RequestRow) => boolean {
+    if (owner.of === "session") return () => false;
+    let own: Set<string> | undefined;
+    const nearer = new Map<string, boolean>();
+    return (held, reading) => {
+      if (held.run_id === null) return true;
+      if (held.agent_id === null) return false;
+      if (reading.agent_id === null) return (own ??= agentIdsOf(this.log, owner.id)).has(held.agent_id);
+      const isNearer = nearer.get(held.run_id) ?? isInside(this.log, owner.id, held.run_id);
+      nearer.set(held.run_id, isNearer);
+      return isNearer;
+    };
+  }
+
+  /**
+   * Holds `cost`, all the owner used up to now, as totals, for a reading that gives no requests. They take the place of the totals held
+   * before, and leave out what the owner's own requests hold already. `until` is the last time of a usage that names none.
+   */
+  recordTotal(owner: UsageOwner, conditions: RequestConditions, cost: readonly ModelUsage[], until: string): void {
+    if (conditions.billing !== null) assertOneOf("a request's billing", BILLINGS, conditions.billing);
+    this.log.write(() => {
+      this.dropTotals(this.totalsOf(owner));
+      const held = new Map((usageOf(this.requestsOf(owner).filter(({ agentId }) => agentId === undefined)) ?? []).map((usage) => [usage.model, usage]));
+      addModels(this.log.db, [...new Set(cost.map(({ model }) => model))]);
+      const source = this.sourceId(conditions.host, null);
+      const add = this.log.db.query(ADD_SQL);
+      let place = 0;
+      for (const { model, firstUsedAt, lastUsedAt, parts, ...counts } of cost) {
+        const known = held.get(model);
+        const rest = Object.fromEntries(COUNT_KEYS.map((key) => [key, Math.max(0, counts[key] - (known?.[key] ?? 0))])) as Record<(typeof COUNT_KEYS)[number], number>;
+        if (known !== undefined && COUNT_KEYS.every((key) => rest[key] === 0)) continue;
+        const isSplit = parts !== undefined && known === undefined;
+        for (const request of isSplit ? parts : [{ firstUsedAt: firstUsedAt ?? null, tier: null, region: null, promptOver: null, promptUpTo: null, ...rest }]) {
+          const id = `total:${owner.id}:${place}:${model}`;
+          const row = rowOf({ id, model, request, last: lastUsedAt ?? until }, conditions);
+          add.run(this.groupId(owner, row), ...valuesOf(row), source, id, isSplit ? "split" : "unsplit");
+          place += 1;
+        }
+      }
+    });
+  }
+
+  /** Has all the owner's requests served by `provider` and made by `model`, each when given, and those of an unknown billing billed as `billing`. */
+  setConditions(owner: UsageOwner, { provider, billing, model }: { provider?: string; billing?: Billing; model?: string }): void {
+    if (billing !== undefined) assertOneOf("a request's billing", BILLINGS, billing);
+    this.log.write(() => {
+      if (model !== undefined) addModels(this.log.db, [model]);
+      const groups = this.log.db.query(`SELECT g.id, ${SHARED_SQL} FROM usage_groups g WHERE g.${OWNER_COLUMNS[owner.of]} = ?`).all(owner.id) as (SharedRow & { id: number })[];
+      const move = this.log.db.query("UPDATE model_requests SET group_id = ? WHERE group_id = ?");
+      const left = new Set<number>();
+      for (const group of groups) {
+        const to = this.groupId(owner, { ...group, provider: provider ?? group.provider, billing: group.billing ?? billing ?? null, model: model ?? group.model });
+        if (to === group.id) continue;
+        move.run(to, group.id);
+        left.add(group.id);
+      }
+      this.dropEmptyGroups(left);
+    });
+  }
+
+  private totalsOf(owner: UsageOwner): TotalRow[] {
+    return this.log.db.query(TOTALS_OF_SQL[owner.of]).all(owner.id) as TotalRow[];
+  }
+
+  private dropTotals(totals: readonly TotalRow[]): void {
     const drop = this.log.db.query(DROP_TOTAL_SQL);
     for (const { source_id, request_id } of totals) drop.run(source_id, request_id);
     this.dropEmptyGroups(new Set(totals.map(({ group_id }) => group_id)));
+  }
+
+  /**
+   * The requests of the owner's reading to record beside, or in place of, the total held for it; all of them when it has none. The
+   * reading proves the total when its requests up to the total's last time add up to it, per model and in all four counts: the total
+   * then goes, in the caller's transaction. Else it stays, and only requests that began after its last time are given, as it may count
+   * any other: also one that was under way then. Those of agents started inside a run were never in its total, so all of them are given.
+   */
+  private replaceTotal(owner: UsageOwner, reading: readonly ReadRow[], isWhole: boolean): readonly ReadRow[] {
+    const totals = this.totalsOf(owner);
+    if (totals.length === 0) return reading;
+    const through = Math.max(...totals.map(({ last_at }) => last_at ?? Infinity));
+    const counted = new Map<string, RequestRow>();
+    const beside: ReadRow[] = [];
+    for (const read of reading) {
+      const { request, row } = read;
+      if (row.agent_id !== null || (row.first_at ?? row.last_at ?? -Infinity) > through) beside.push(read);
+      if (row.agent_id !== null || (row.last_at ?? row.first_at ?? -Infinity) > through) continue;
+      const key = `${request.transcript ?? ""}\n${request.id}`;
+      const before = counted.get(key);
+      counted.set(key, before === undefined ? row : readAgain(before, row, true));
+    }
+    if (!isWhole || counted.size === 0 || tokensPerModel(counted.values()) !== tokensPerModel(totals)) return beside;
+    this.dropTotals(totals);
     return reading;
   }
 
@@ -300,6 +422,7 @@ export class ModelRequestRepository {
     return (this.log.db.query(REQUESTS_OF_SQL[owner.of]).all(owner.id) as Row[]).map((row) => ({
       id: requestIdOf(row.request_id), transcript: row.transcript, total: row.total,
       host: row.host, provider: row.provider, billing: row.billing,
+      ...(row.agent_id === null ? {} : { agentId: row.agent_id }),
       ...toRequest(row),
     }));
   }
@@ -323,17 +446,17 @@ export class ModelRequestRepository {
   }
 
   /** The number of the owner's group with these conditions, a missing one equal to a missing one. */
-  private groupId(owner: UsageOwner, { host, model, provider, billing, tier, region, prompt_over, prompt_up_to }: SharedRow): number {
-    const values = [owner.id, host, model, provider, billing, tier, region, prompt_over, prompt_up_to];
+  private groupId(owner: UsageOwner, { host, model, provider, billing, tier, region, prompt_over, prompt_up_to, agent_id }: SharedRow): number {
+    const values = [owner.id, host, model, provider, billing, tier, region, prompt_over, prompt_up_to, agent_id];
     const column = OWNER_COLUMNS[owner.of];
     const held = this.log.db
       .query(
         `SELECT id FROM usage_groups WHERE ${column} = ? AND host = ? AND model = ? AND coalesce(provider, '') = coalesce(?, '') AND coalesce(billing, '') = coalesce(?, '')
-         AND coalesce(tier, '') = coalesce(?, '') AND coalesce(region, '') = coalesce(?, '') AND coalesce(prompt_over, -1) = coalesce(?, -1) AND coalesce(prompt_up_to, -1) = coalesce(?, -1)`,
+         AND coalesce(tier, '') = coalesce(?, '') AND coalesce(region, '') = coalesce(?, '') AND coalesce(prompt_over, -1) = coalesce(?, -1) AND coalesce(prompt_up_to, -1) = coalesce(?, -1) AND coalesce(agent_id, '') = coalesce(?, '')`,
       )
       .get(...values) as { id: number } | null;
     if (held !== null) return held.id;
-    const add = this.log.db.query(`INSERT INTO usage_groups (${column}, host, model, provider, billing, tier, region, prompt_over, prompt_up_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    const add = this.log.db.query(`INSERT INTO usage_groups (${column}, host, model, provider, billing, tier, region, prompt_over, prompt_up_to, agent_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     return Number(add.run(...values).lastInsertRowid);
   }
 }

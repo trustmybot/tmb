@@ -8,12 +8,26 @@ const BYTES = 18;
 const PACKABLE = new RegExp(`^${PREFIX}[0-9A-Za-z]{${LENGTH}}$`);
 const BASE = BigInt(DIGITS.length);
 
+/** Eight digits make a number that is still exact, so an id takes three steps with a BigInt and not one per digit: a long session has 20,000. */
+const CHUNK = 8;
+const CHUNK_BASE = BASE ** BigInt(CHUNK);
+const VALUES = new Map([...DIGITS].map((digit, value) => [digit.charCodeAt(0), value]));
+
 /** The value that `request_id` holds for an id. Packed ids sort as their texts do, so a newer one is added at the table's end. */
 export function packedRequestId(id: string): string | Uint8Array {
   if (!PACKABLE.test(id)) return id;
   let number = 0n;
-  for (const digit of id.slice(PREFIX.length)) number = number * BASE + BigInt(DIGITS.indexOf(digit));
-  return Uint8Array.from(Buffer.from(number.toString(16).padStart(BYTES * 2, "0"), "hex"));
+  for (let start = PREFIX.length; start < id.length; start += CHUNK) {
+    let chunk = 0;
+    for (let i = start; i < start + CHUNK; i++) chunk = chunk * DIGITS.length + VALUES.get(id.charCodeAt(i))!;
+    number = number * CHUNK_BASE + BigInt(chunk);
+  }
+  const bytes = new Uint8Array(BYTES);
+  const view = new DataView(bytes.buffer);
+  view.setBigUint64(BYTES - 8, BigInt.asUintN(64, number));
+  view.setBigUint64(BYTES - 16, BigInt.asUintN(64, number >> 64n));
+  view.setUint16(0, Number(number >> 128n));
+  return bytes;
 }
 
 /** The id that `request_id` holds. */

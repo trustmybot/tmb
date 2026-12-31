@@ -1,4 +1,5 @@
 // Claude Code's PreToolUse, PostToolUseFailure and SubagentStop hooks, translated into tmb events and answered.
+import { workIn } from "../../../lib/model-requests.ts";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -16,7 +17,7 @@ import { openRecord } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
-useTempProject();
+useTempProject({ checkRequests: true });
 
 describe("hook pre-tool-use", () => {
   test("translates each guarded tool into its tmb event and action, allowing with no output", () => {
@@ -378,13 +379,15 @@ describe("hook subagent-stop", () => {
     createRecord();
     const own = path.join(project, "agent.jsonl");
     const main = path.join(project, "main.jsonl");
-    writeFileSync(own, JSON.stringify({ type: "assistant", message: { id: "m1", model: "claude-opus-5-5", usage: { input_tokens: 10, output_tokens: 5 } } }));
+    const reply = (id: string) => writeFileSync(own, JSON.stringify({ type: "assistant", message: { id, model: "claude-opus-5-5", usage: { input_tokens: 10, output_tokens: 5 } } }));
+    reply("m1");
     writeFileSync(main, JSON.stringify({ type: "api-request-route", provider: "anthropic", credential: "login", sessionId: "cc-1" }));
     const stop = (transcript_path: string) => adapter.answerHook("subagent-stop", JSON.stringify({ cwd: project, agent_type: "reviewer", agent_transcript_path: own, transcript_path }), ATTENDED);
     preToolUse("Agent", { subagent_type: "reviewer", prompt: "review it" });
     stop(main);
     expect(reviewerRun().provider).toBe("anthropic");
     preToolUse("Agent", { subagent_type: "reviewer", prompt: "review it again" });
+    reply("m2");
     stop(path.join(project, "missing.jsonl"));
     expect(reviewerRun().provider).toBeNull();
   });
@@ -519,6 +522,16 @@ describe("the session start's attribution lines on Claude Code", () => {
   });
 });
 
+/** Gives the session tmb work, without which none of its usage is kept. */
+function giveWork(sessionId: string): void {
+  const { store } = openRecord({}, project);
+  try {
+    workIn(store, "claude-code", sessionId);
+  } finally {
+    store.close();
+  }
+}
+
 test.each(["user-prompt-submit", "session-end"])("a main session's totals at its %s leave out the requests copied from another session", (event) => {
   createRecord();
   const session_id = "edited-chat";
@@ -527,6 +540,7 @@ test.each(["user-prompt-submit", "session-end"])("a main session's totals at its
   writeFileSync(transcript_path, [request("copied", "first-chat", 100), request("own", session_id, 7)].join("\n"));
   const input = JSON.stringify({ cwd: project, session_id, transcript_path });
   adapter.answerHook("session-start", input, ATTENDED);
+  giveWork(session_id);
   adapter.answerHook(event, input, ATTENDED);
   const { store } = openRecord({}, project);
   try {
@@ -584,6 +598,7 @@ describe.each(["user-prompt-submit", "session-end"])("a local planner session's 
     const transcript_path = path.join(project, `${session_id}.jsonl`);
     const input = JSON.stringify({ cwd: project, session_id, transcript_path });
     adapter.answerHook("session-start", input, localRun);
+    giveWork(session_id);
     readings.forEach((requests, i) => {
       writeFileSync(transcript_path, requests.join("\n"));
       adapter.answerHook(i === readings.length - 1 ? event : "user-prompt-submit", input, localRun);

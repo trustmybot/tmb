@@ -9,7 +9,7 @@ import { type ActivityProbe, endWakeFile, goOnInHostConversation, joinHostConver
 import { type API_BILLING, billingOf, hostRole, openProjectStore } from "../workspace/index.ts";
 import { type Billing, costUnderModel, LOCAL_PROVIDER, MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type StartOptions, type Store, type ToolUse, WORKER } from "../record/index.ts";
 import { answeredRunOf, decideClaimed, decideOn, type EndedAgentReader, endRunsOfEndedProcess, type HostSubagent, measureEndedRuns, startLineInRecord, startLineRole, takesDetectedBilling, type TmbEvent } from "./decide.ts";
-import type { RequestReading } from "./model-request.ts";
+import { type RequestReading, requestsUnderModel } from "./model-request.ts";
 import { openTaskHolding, reviewHolding } from "./task-folder.ts";
 
 /** The start of a role by tmb: the line that names its work, an id of this one start (which one session may claim), the model and effort asked for this start alone, `local` when a local server serves its model, `billing` when the user's own API key pays for it, `options` how its host's command was built, `resumes` the question whose answer it goes on with, in the conversation that asked it, and `parent` the record's id of the session it was started from. */
@@ -19,8 +19,8 @@ export type RoleStart = { readonly line: string; readonly id: string; readonly r
  * each when known. `folderIsFallback` is true when the host named no folder and `folder` is only the hook process's own.
  */
 export type MainSession = { projectDir: string; host?: string; hostSessionId?: string; folder?: string; folderIsFallback?: boolean; start?: RoleStart; localSession?: LocalSession };
-/** A main agent's prompt: its text, the model and the configured agent the host names with it, and the tokens its session used before it, the provider of its model and its billing, as its transcript then says. `updateNotice` gives the line about a newer build, called only when the planner is told it, as it is said once. `activity` and `connections` tell which sessions are open, asked only when there is news to share among them. `sessionTitle` is the name the host shows for the session, when its input carries one. `budget` and `budgetUnit` bound the turn's text to the host's limit, cutting only between items. `endedAgents` reads the subagents whose ended runs have no usage yet. */
-export type MainPrompt = { prompt?: string; requestedModel?: string; runner?: string; cost?: ModelUsage[] | null; provider?: string | null; billing?: Billing | null; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; updateNotice?: () => string | null; budget?: number; budgetUnit?: TextUnit; endedAgents?: EndedAgentReader };
+/** A main agent's prompt: its text, the model and the configured agent the host names with it, and the tokens its session used before it with their requests, the provider of its model and its billing, as its transcript then says. `updateNotice` gives the line about a newer build, called only when the planner is told it, as it is said once. `activity` and `connections` tell which sessions are open, asked only when there is news to share among them. `sessionTitle` is the name the host shows for the session, when its input carries one. `budget` and `budgetUnit` bound the turn's text to the host's limit, cutting only between items. `endedAgents` reads the subagents whose ended runs have no usage yet. */
+export type MainPrompt = { prompt?: string; requestedModel?: string; runner?: string; cost?: ModelUsage[] | null; provider?: string | null; billing?: Billing | null; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; updateNotice?: () => string | null; budget?: number; budgetUnit?: TextUnit; endedAgents?: EndedAgentReader } & RequestReading;
 /** What a main session's own transcript says of it so far; `provider` is the host's own word for who serves its model, never derived from anything else (trustmybot/tmb#838), and `billing` is how the file says the session is billed. */
 export type SessionReading = { cost: ModelUsage[] | null; effort?: string | null; toolCalls?: number; tools?: Record<string, ToolUse>; provider?: string | null; billing?: Billing | null } & RequestReading;
 
@@ -248,12 +248,29 @@ export function sessionWake({ projectDir, host, hostSessionId }: MainSession, bu
   });
 }
 
-/** A session that claimed a run has its tokens on the run, never on its row too. Never throws: a later turn or session end can reconcile the next reading. */
-function saveTurnUsage(store: Store, session: MainSession, cost: ModelUsage[] | null | undefined): void {
+/** The tokens of a main session so far and the requests they are the sum of. */
+type SessionUsage = { cost?: ModelUsage[] | null } & RequestReading;
+
+/**
+ * What of a session's reading the record keeps on its row, under a local session's model: nothing while the session has no tmb work, and
+ * nothing when it claimed a run, which has it. A reading covers the whole transcript, so the first one after the work starts brings all
+ * that came before it.
+ */
+function keptUsage(store: Store, session: MainSession, { cost, requests }: SessionUsage): { cost: ModelUsage[]; requests?: RequestReading["requests"] } | null {
+  const own = rowIdOf(store, session);
+  if (cost == null || own === null || runOf(store, session) !== null || !store.sessionWork.hasTmbWork(own)) return null;
+  const { localSession } = session;
+  if (localSession === undefined) return { cost, requests };
+  return { cost: costUnderModel(cost, localSession.model), requests: requests === undefined ? undefined : requestsUnderModel(requests, localSession.model) };
+}
+
+/** Saves what of the session's tokens the record keeps (keptUsage). Never throws: a later turn or session end can reconcile the next reading. */
+function saveTurnUsage(store: Store, session: MainSession, usage: SessionUsage): void {
   const { host, hostSessionId } = session;
-  if (host === undefined || hostSessionId === undefined || cost == null) return;
+  if (host === undefined || hostSessionId === undefined) return;
   try {
-    if (runOf(store, session) === null) store.sessions.recordUsage(host, hostSessionId, cost);
+    const kept = keptUsage(store, session, usage);
+    if (kept !== null) store.sessions.recordUsage(host, hostSessionId, kept.cost, false, kept);
   } catch {
     // Usage accounting must never interrupt a host's hook.
   }
@@ -292,11 +309,6 @@ function saveBilling(store: Store, session: MainSession, billing: Billing | null
   }
 }
 
-/** Relabels every usage entry under the local planner session's model when running in one. */
-function localCostOf(cost: ModelUsage[] | null | undefined, localSession?: LocalSession): ModelUsage[] | null | undefined {
-  return cost == null || localSession === undefined ? cost : costUnderModel(cost, localSession.model);
-}
-
 /** Uses `local` as the provider when running in a local planner session, whatever the host's transcript said. */
 function localProviderOf(provider: string | null | undefined, localSession?: LocalSession): string | null | undefined {
   return localSession === undefined ? provider : LOCAL_PROVIDER;
@@ -307,13 +319,14 @@ function localProviderOf(provider: string | null | undefined, localSession?: Loc
  * left running, the only end a host with no session end event gives: the session's row ends now, again
  * when it had ended, so its end is its last turn's. `sessionInUse` clears that end. Never throws.
  */
-export function recordTurnUsage(session: MainSession, cost: ModelUsage[] | null | undefined, idle = false): void {
+export function recordTurnUsage(session: MainSession, usage: SessionUsage, idle = false): void {
   const { projectDir, host, hostSessionId } = session;
-  const recordedCost = localCostOf(cost, session.localSession);
   onRecord(projectDir, undefined, (store) => {
     if (session.localSession !== undefined || ownStart(store, session)?.local === true) saveProvider(store, session, LOCAL_PROVIDER);
-    if (!idle) return saveTurnUsage(store, session, recordedCost);
-    if (host !== undefined && hostSessionId !== undefined) store.endSessionTurn(host, hostSessionId, runOf(store, session) === null ? recordedCost : null);
+    if (!idle) return saveTurnUsage(store, session, usage);
+    if (host === undefined || hostSessionId === undefined) return;
+    const kept = keptUsage(store, session, usage);
+    store.endSessionTurn(host, hostSessionId, kept?.cost, kept ?? undefined);
   });
 }
 
@@ -340,7 +353,7 @@ export function mainAgentTurn(session: MainSession, prompt: MainPrompt): string 
     saveProvider(store, session, localProviderOf(prompt.provider, session.localSession));
     saveBilling(store, session, prompt.billing);
     if (claimed) return session.start?.resumes !== undefined ? continuedText(store, session) : (ownText(store, session) ?? "");
-    saveTurnUsage(store, session, localCostOf(prompt.cost, session.localSession));
+    saveTurnUsage(store, session, prompt);
     if (ownText(store, session) !== null) return "";
     // A session a person started as one of tmb's agents, with no line that names its work, is no planner's either.
     const asSubagent = [...SUBAGENT_ROLES, ...store.listRoles()].some((role) => role.name === prompt.runner);
@@ -403,7 +416,7 @@ export function mainAgentStop(session: MainSession, read: SessionReader, endedAg
 }
 
 /**
- * A session's end: its `sessions` row ends, with its own tokens unless it claimed a run, which then ends
+ * A session's end: its `sessions` row ends, with its own tokens when it has tmb work, unless it claimed a run, which then ends
  * with them. The end is recorded before `read` reads them, as a host may stop its hook during a long
  * read. A reviewer host's session that ends before its verdict ends its run with none, under that
  * session; one that claimed a run has no such run, and one that started in a task's or a review's worktree only the
@@ -436,6 +449,7 @@ export function mainSessionEnd(session: MainSession & { host: string }, read: Se
   onRecord(projectDir, undefined, (store) => {
     saveProvider(store, session, localProviderOf(reading.provider, session.localSession));
     saveBilling(store, session, reading.billing);
-    if (hostSessionId !== undefined && runOf(store, session) === null) store.sessions.recordUsage(host, hostSessionId, localCostOf(reading.cost, session.localSession), "after");
+    const kept = keptUsage(store, session, reading);
+    if (hostSessionId !== undefined && kept !== null) store.sessions.recordUsage(host, hostSessionId, kept.cost, "after", kept);
   });
 }

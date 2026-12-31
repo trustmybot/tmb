@@ -1,5 +1,6 @@
 // A host's main session as a task's worker or a branch's reviewer (trustmybot/tmb#802): the first prompt that
 // claims the run, what the session is told and may do, and the end of the run with the session's own usage.
+import { expectEveryRequestAsCost, workIn } from "../../../lib/model-requests.ts";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -43,6 +44,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  expectEveryRequestAsCost(store);
   store.close();
   rmSync(scratch, { recursive: true, force: true });
 });
@@ -600,6 +602,7 @@ describe("the end of a turn on a host with no session end event", () => {
 
   test("ends the session's row with its usage when nothing is left running, and not while something is", () => {
     start(project);
+    workIn(store, HOST, SESSION);
     turnEnd(usage(10), false);
     expect(session()).toMatchObject({ endedAt: null, cost: usage(10) });
     turnEnd(usage(20), true);
@@ -609,6 +612,7 @@ describe("the end of a turn on a host with no session end event", () => {
 
   test("of a later turn moves the end and keeps the later usage, and a sign of use makes the row active again", () => {
     start(project);
+    workIn(store, HOST, SESSION);
     turnEnd(usage(10), true);
     const first = session().endedAt!;
     inUse();
@@ -652,6 +656,7 @@ describe("a local planner session", () => {
     ];
     handleEvent({ type: "session-start", projectDir: project, unattended: false, host: HOST, hostSessionId: SESSION, folder: project, localSession });
     expect(session()).toMatchObject({ role: "planner", provider: "local" });
+    workIn(store, HOST, SESSION);
 
     handleEvent({ type: "planner-turn", projectDir: project, host: HOST, hostSessionId: SESSION, folder: project, prompt: "hi", cost, provider: "anthropic", localSession });
     expect(session()).toMatchObject({ role: "planner", provider: "local", amountSource: null });

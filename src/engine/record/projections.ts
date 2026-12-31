@@ -189,7 +189,7 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     // `model`, and by the claim of a run its reviewer host had opened at the session's start.
     // The billing at the start is the user's answer or tmb's own start's; what the host then says of it replaces it, and the provider is set once the host names one (trustmybot/tmb#838).
     // The host's own report is set once its process ends, by the tmb that started it (trustmybot/tmb#802).
-    updatable: ["ended_at", "outcome", "cost", "amount", "feature_id", "stop_cause", "stop_detail", "usage_source", "tool_calls", "tools", "model", "requested_model", "runner", "effort", "effort_source", "host_report", "provider", "billing"],
+    updatable: ["ended_at", "outcome", "cost", "amount", "feature_id", "stop_cause", "stop_detail", "usage_source", "tool_calls", "tools", "model", "requested_model", "runner", "effort", "effort_source", "host_report", "provider", "billing", "missing_requests"],
     // What is known of a run a local server served, in `local_runs`.
     ownTable: ["local_run"],
     hasUpdatedAt: false,

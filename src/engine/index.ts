@@ -64,7 +64,7 @@ export function handleEvent(event: EngineEvent): EngineAnswer {
       mainAgentStop(event, event.read, event.endedAgents);
       return { context: "" };
     case "session-usage":
-      recordTurnUsage(event, event.cost, event.idle === true);
+      recordTurnUsage(event, event, event.idle === true);
       return { context: "" };
     case "session-in-use":
       sessionInUse(event);

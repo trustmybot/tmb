@@ -21,7 +21,7 @@ import { appendOpenTask, codexWorkerName, codexWorkerRollout } from "../../lib/t
 
 setDefaultTimeout(30_000);
 
-useTempProject();
+useTempProject({ checkRequests: true });
 useParentClimb();
 
 const PLANNER = { kind: "agent", role: "planner", host: "test" } as const;
@@ -175,13 +175,16 @@ const unnamed = (hooks: readonly Hook[]) => hooks.map(([name, { model: _model, m
 
 const filled = (row: Record<string, unknown>) => Object.keys(row).filter((column) => row[column] !== null).sort();
 
+/** The host's transcript in a file of its own; each `name` gives other requests of the same tokens. */
+function transcriptOf(host: Host, name = "transcript"): string {
+  const file = path.join(project, `${name}.jsonl`);
+  writeFileSync(file, host.transcript.map((line) => JSON.stringify(line)).join("\n").replaceAll('"m-1"', `"m-${name}"`));
+  return file;
+}
+
 for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
   describe(`a claimed run on ${host.adapter.name}`, () => {
-    function transcript(): string {
-      const file = path.join(project, "transcript.jsonl");
-      writeFileSync(file, host.transcript.map((line) => JSON.stringify(line)).join("\n"));
-      return file;
-    }
+    const transcript = () => transcriptOf(host);
 
     test("sets every column a subagent's run sets, once, with none of its usage on the session", () => {
       // Both runs start before the transcript's usage, so each keeps the times the transcript gives.
@@ -189,7 +192,7 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
       const file = transcript();
       const [task, other] = withStore((store) => [appendOpenTask(store, project, PLANNER), appendOpenTask(store, project, PLANNER)]);
       // One folder per task: the subagent's task leaves the shared one to the claimed task.
-      raise(host, host.subagent(other!, file));
+      raise(host, host.subagent(other!, transcriptOf(host, "subagent")));
       withStore((store) => store.updateTask(PLANNER, other!, { state: "failed", move: { cause: "environment_broken", causeRef: null, note: "test" } }));
 
       const claimed = `${SESSION.slice(0, -1)}f`;
@@ -273,11 +276,7 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
     const REPORTED = { projectDir: "", host: host.adapter.id, startId: "start-1" };
     const PROMPT = "Do the work.";
 
-    function transcript(): string {
-      const file = path.join(project, "transcript.jsonl");
-      writeFileSync(file, host.transcript.map((line) => JSON.stringify(line)).join("\n"));
-      return file;
-    }
+    const transcript = () => transcriptOf(host);
 
     test("claims its task at its session start from the environment, whatever its prompt says", () => {
       const task = withStore((store) => appendOpenTask(store, project, PLANNER));
@@ -326,7 +325,7 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
     test("has every column a subagent's run fills, and the host's report, once its process ends", () => {
       const file = transcript();
       const [task, other] = withStore((store) => [appendOpenTask(store, project, PLANNER), appendOpenTask(store, project, PLANNER)]);
-      raise(host, host.subagent(other!, file));
+      raise(host, host.subagent(other!, transcriptOf(host, "subagent")));
       withStore((store) => store.updateTask(PLANNER, other!, { state: "failed", move: { cause: "environment_broken", causeRef: null, note: "test" } }));
       const claimed = `${SESSION.slice(0, -1)}f`;
       raise(host, asSession(host.claim(PROMPT, file), claimed), started(`task_id=${task}`));

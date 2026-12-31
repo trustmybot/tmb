@@ -7,6 +7,7 @@ import { type DeliveryRule, type Message, type MessageState, openStore, SCHEMA_V
 import type { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { runStep, SCHEMA_STEPS } from "../../../../src/engine/record/schema.ts";
 import { SessionRepository } from "../../../../src/engine/record/sessions.ts";
+import { UsageRecorder } from "../../../../src/engine/record/usage-recorder.ts";
 import { upgradeUserNotices } from "../../../../src/engine/record/upgrade-user-notices.ts";
 import { besidesConversation, dbPath, downgradeConversationsToV78, downgradeMessagesToV68, EVENTS_SQL, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
@@ -133,7 +134,7 @@ test("when sessions were last active is read from an index, and no events table 
   let asked = "";
   peek((db) => {
     const log = { db: { query: (sql: string) => db.query((asked = sql)) } } as unknown as EventLog;
-    expect(new SessionRepository(log, s.prices).lastEventsAt([a, b])).toEqual(s.sessions.lastEventsAt([a, b]));
+    expect(new SessionRepository(log, s.prices, new UsageRecorder(log, s.modelRequests)).lastEventsAt([a, b])).toEqual(s.sessions.lastEventsAt([a, b]));
     const plan = (db.query(`EXPLAIN QUERY PLAN ${asked}`).all(JSON.stringify([a, b])) as { detail: string }[]).map(({ detail }) => detail);
     expect(plan).toContainEqual(expect.stringMatching(/^SEARCH events USING COVERING INDEX idx_events_actor_session /));
     expect(plan.filter((detail) => detail.startsWith("SCAN events"))).toEqual([]);

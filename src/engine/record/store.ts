@@ -65,6 +65,7 @@ import { PendingPostRepository } from "./pending-posts.ts";
 import { RemoteEditRepository } from "./remote-edits.ts";
 import { LocalRunRepository } from "./local-runs.ts";
 import { ModelRequestRepository } from "./model-requests.ts";
+import { type RequestReading, UsageRecorder } from "./usage-recorder.ts";
 import { addModelsNamedBy, ModelRepository } from "./models.ts";
 import { QuestionRepository } from "./questions.ts";
 import { RemoteGuardRepository } from "./remote-guards.ts";
@@ -191,14 +192,15 @@ export class Store {
     this.log = new EventLog(db, (event) => addModelsNamedBy(db, event));
     this.models = new ModelRepository(this.log);
     this.localRuns = new LocalRunRepository(this.log);
-    this.prices = new PriceRepository(this.log);
+    this.prices = new PriceRepository(this.log, (of, id, cost) => usage.resplit({ of, id }, cost));
     this.modelRequests = new ModelRequestRepository(this.log, this.prices);
+    const usage = new UsageRecorder(this.log, this.modelRequests);
     this.issues = new IssueRepository(this.log);
     this.milestones = new MilestoneRepository(this.log);
     this.labels = new LabelRepository(this.log);
     this.tasks = new TaskRepository(this.log);
     this.features = new FeatureRepository(this.log);
-    this.runs = new RunRepository(this.log, this.prices);
+    this.runs = new RunRepository(this.log, this.prices, usage);
     this.questions = new QuestionRepository(this.log);
     this.reviews = new ReviewRepository(this.log);
     this.settingChanges = new SettingChangeRepository(this.log);
@@ -217,7 +219,7 @@ export class Store {
     this.pendingPosts = new PendingPostRepository(this.log);
     this.remoteEdits = new RemoteEditRepository(this.log);
     this.remoteGuards = new RemoteGuardRepository(this.log);
-    this.sessions = new SessionRepository(this.log, this.prices);
+    this.sessions = new SessionRepository(this.log, this.prices, usage);
     this.conversations = new ConversationRepository(this.log);
     this.sessionWork = new SessionWorkRepository(this.log);
     this.messages = new MessageRepository(this.log);
@@ -411,8 +413,8 @@ export class Store {
   // --- host sessions --------------------------------------------------------------------
 
   openSession(session: NewSession): string { return this.sessions.openSession(session); }
-  endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null, cleared?: boolean): boolean { return this.sessions.endSession(host, hostSessionId, cost, cleared); }
-  endSessionTurn(host: string, hostSessionId: string, cost?: ModelUsage[] | null): boolean { return this.sessions.endTurn(host, hostSessionId, cost); }
+  endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null, cleared?: boolean, reading?: RequestReading): boolean { return this.sessions.endSession(host, hostSessionId, cost, cleared, reading); }
+  endSessionTurn(host: string, hostSessionId: string, cost?: ModelUsage[] | null, reading?: RequestReading): boolean { return this.sessions.endTurn(host, hostSessionId, cost, reading); }
   sessionOf(host: string, hostSessionId: string): Session | null { return this.sessions.sessionOf(host, hostSessionId); }
   getSession(id: string): Session | null { return this.sessions.getSession(id); }
   setSessionAreas(actor: Actor, id: string, areas: readonly string[]): boolean { return this.sessions.setAreas(actor, id, areas); }
@@ -469,7 +471,7 @@ export class Store {
   latestHostRun(role: RoleName, host: string, taskId?: string, sessionId?: string, featureId?: string): Run | null { return this.runs.latestHostRun(role, host, taskId, sessionId, featureId); }
   setRunProvider(actor: Actor, id: string, provider: string | null | undefined): void { this.runs.setRunProvider(actor, id, provider); }
   setRunBilling(actor: Actor, id: string, billing: Billing | null | undefined): void { this.runs.setRunBilling(actor, id, billing); }
-  setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null, hostAgentId?: string, effort?: string | null): void { this.runs.setRunCost(actor, id, cost, usage, model, hostAgentId, effort); }
+  setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null, hostAgentId?: string, effort?: string | null, reading?: RequestReading): void { this.runs.setRunCost(actor, id, cost, usage, model, hostAgentId, effort, reading); }
   pageRuns(filter: RunFilter): RunPage { return this.runs.pageRuns(filter); }
   listFeatureRuns(featureId: string): Run[] { return this.runs.listFeatureRuns(featureId); }
   listTaskRuns(taskId: string): Run[] { return this.runs.listTaskRuns(taskId); }
