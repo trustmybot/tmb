@@ -31,6 +31,9 @@ const RULES_LINES_MAX = 200;
  */
 const PROGRAM_NAMES = ["tmb", programName("rc"), programName("dev"), LOCAL_PROGRAM];
 
+const PLANNER_ROLE_PATH = "prompts/roles/planner/ROLE.md";
+const PLANNING_SKILL_PATH = "prompts/skills/tmb-software-planning";
+
 const lineCount = (text: string) => text.trimEnd().split("\n").length;
 
 describe("role size", () => {
@@ -44,8 +47,27 @@ describe("role size", () => {
   const subagents: [string, string][] = SUBAGENT_ROLES.map((role): [string, string] => [role.name, role.prompt]);
 
   test("the permanent Planner role is at most half the 7,106-byte baseline", () => {
-    const body = readFileSync(path.join(ROOT, "prompts/roles/planner/ROLE.md"));
+    const body = readFileSync(path.join(ROOT, PLANNER_ROLE_PATH));
     expect(body.byteLength).toBeLessThanOrEqual(3_553);
+  });
+
+  test("the Planner role and full planning skill fit the aggregate source budget", () => {
+    const planning = SKILLS.find(({ name }) => name === "tmb-software-planning")!;
+    const main = readFileSync(path.join(ROOT, PLANNING_SKILL_PATH, "SKILL.md"), "utf8");
+    const sources = [
+      readFileSync(path.join(ROOT, PLANNER_ROLE_PATH), "utf8"),
+      main,
+      ...planning.references.map(({ text }) => text),
+    ];
+    const totals = {
+      lines: sources.reduce((sum, source) => sum + lineCount(source), 0),
+      words: sources.reduce((sum, source) => sum + (source.match(/\S+/gu)?.length ?? 0), 0),
+      bytes: sources.reduce((sum, source) => sum + Buffer.byteLength(source), 0),
+    };
+    expect(lineCount(main), "SKILL.md lines").toBeLessThanOrEqual(80);
+    expect(totals.lines, "aggregate lines").toBeLessThanOrEqual(320);
+    expect(totals.words, "aggregate words").toBeLessThanOrEqual(4_500);
+    expect(totals.bytes, "aggregate UTF-8 bytes").toBeLessThanOrEqual(30_000);
   });
 
   test("rendered Planner instructions include the standing trust and delivery boundaries", () => {
