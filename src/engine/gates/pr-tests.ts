@@ -601,6 +601,20 @@ export function acceptedPrTestResult(file: string): CleanResult | null {
 
 export const keepAcceptedPrTestResult = (file: string, result: CleanResult): void => writeWhole(file, result);
 
+/** Read the exact unscoped reports for a historical summary in the brief. Only accepted receipts can open a review. */
+export function keptHistoricalPrTestResult(suite: TestSuite, tip: string, base: string, folder: string, fileExistsAtTip?: (file: string) => boolean): CleanResult | null {
+  const named = suiteFor(suite, tip, base);
+  const retry = retryKey(suite);
+  const atTip = keptFor(folder, tip, named);
+  if (atTip === null || atTip.retry !== retry) return null;
+  const { clean } = atTip;
+  if (clean !== null && (clean.setting !== suite.command || clean.buildsOn !== null || (clean.base !== undefined && clean.base !== base))) return null;
+  if (isCleanAlone(atTip, null)) return summarizeCleanResult(named, atTip, null, clean?.flaky, null);
+  const atBase = keptFor(folder, base, named);
+  if (atBase === null || atBase.retry !== retry || !isClean(comparedReports(atTip, atBase, fileExistsAtTip))) return null;
+  return summarizeCleanResult(named, atTip, null, clean?.flaky, atBase);
+}
+
 /** The clean result kept in `folder` for `tip` compared with `base`, whichever commit its run started from, or null when the tip was not run or, unless its run is clean on its own, the base was not, the two were not compared yet or something regressed. Runs nothing. */
 export function keptCleanResult(suite: TestSuite, tip: string, base: string, folder: string, fileExistsAtTip?: (file: string) => boolean, runContext?: string): CleanResult | null {
   const named = suiteFor(suite, tip, base);

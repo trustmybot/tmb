@@ -1,6 +1,6 @@
 // The review's tests as the brief shows them, read from the outcomes tmb kept: no suite runs here.
 import { expect, setDefaultTimeout, test } from "bun:test";
-import { keepOutcomes } from "../../../../../src/engine/gates/pr-tests.ts";
+import { acceptedPrTestFile, comparePrTests, keepAcceptedPrTestResult, keepOutcomes } from "../../../../../src/engine/gates/pr-tests.ts";
 import type { Feature } from "../../../../../src/engine/record/index.ts";
 import { reviewTestsAt } from "../../../../../src/engine/tools/handlers/review-tests.ts";
 import { openRecord } from "../../../../lib/record.ts";
@@ -35,6 +35,46 @@ test("the flaky tests are named up to 20, then counted", () => {
     keepOutcomes(store.folder, "the tip", suite, { outcomes: Object.fromEntries(flaky.map((name) => [name, "passed" as const])), exitedZero: true }, { setting: suite.command, buildsOn: null, flaky });
     const { tests } = reviewTestsAt(store, dir, { repo: null, name: "feat/x", baseBranch: "main" } as Partial<Feature> as Feature, "standard", "the tip", "the base");
     expect(tests.results).toMatchObject([{ passed: 23, flaky: flaky.slice(0, 20), flakyLeftOut: 3 }]);
+  } finally {
+    close();
+  }
+});
+
+test("historical evidence is shown only for its run and cannot satisfy review gates", async () => {
+  const { store, dir, set, close } = openRecord();
+  try {
+    const suite = { command: "run the suite", report: "out.xml" };
+    const feature = { id: "feature", repo: null, name: "feat/x", baseBranch: "main" } as Partial<Feature> as Feature;
+    set("pr_tests", suite);
+    const reviewAt = (tip: string, base: string) => reviewTestsAt(store, dir, feature, "standard", tip, base);
+    const report = { outcomes: { passed: "passed" as const }, exitedZero: true };
+    const clean = { setting: suite.command, buildsOn: null, base: "base" };
+
+    keepOutcomes(store.folder, "tip", suite, report, clean, "another context");
+    expect(reviewAt("tip", "base").tests.results).toEqual([]);
+
+    keepOutcomes(store.folder, "tip", suite, report, clean);
+    const historical = reviewAt("tip", "base");
+    expect(historical.open).toBe(false);
+    expect(historical.tests.noCleanResult).toContain("standard");
+    expect(historical.tests.results).toMatchObject([{ strategy: "standard", passed: 1 }]);
+    expect(historical.tests.means).toContain("historical");
+    const current = { scope: "current context", reuse: true };
+    const compare = await comparePrTests(suite, "tip", "base", store.folder, async () => ({ problem: "current suite failed" }), undefined, undefined, undefined, undefined, current);
+    expect(compare).toEqual({ problem: "current suite failed", commit: "tip" });
+    expect(reviewAt("tip", "another base").tests.results).toEqual([]);
+    expect(reviewAt("new tip", "base").tests.results).toEqual([]);
+
+    set("pr_tests", { ...suite, retry: "retry {files}" });
+    expect(reviewAt("tip", "base").tests.results).toEqual([]);
+    set("pr_tests", suite);
+
+    const receipt = acceptedPrTestFile(store.folder, feature.id, "tip", "base", "standard", suite);
+    keepAcceptedPrTestResult(receipt, { command: suite.command, passed: 2, buildsOn: null, noTest: false, baseNotRun: true, failingOnBoth: [], skippedOnBase: [] });
+    const accepted = reviewAt("tip", "base");
+    expect(accepted.open).toBe(true);
+    expect(accepted.tests.noCleanResult).toEqual([]);
+    expect(accepted.tests.results).toMatchObject([{ strategy: "standard", passed: 2 }]);
   } finally {
     close();
   }
