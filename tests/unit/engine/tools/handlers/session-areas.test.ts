@@ -1,5 +1,5 @@
-// settings_set's session_areas: the areas the Human gives the calling session, kept on its own row
-// in the record, never in config.toml.
+// settings_set's session_areas: the areas the Human gives the calling session, kept on its
+// conversation's row in the record, never in config.toml.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -57,11 +57,11 @@ describe("settings_set: session_areas", () => {
     expect(areasOf(planner("two"))).toBeUndefined();
   });
 
-  test("is written as an updated event on the session's own row, and replayed by a rebuild", () => {
+  test("is written as an updated event on the row of the session's conversation, and replayed by a rebuild", () => {
     const mine = planner("one");
     set(mine, ["area/tests"]);
     const id = mine.kind === "agent" ? mine.session! : "";
-    expect(store.history(id).at(-1)).toMatchObject({ type: "updated", data: { areas: ["area/tests"] }, actor: mine });
+    expect(store.history(store.conversations.ofSession(id)!.id).at(-1)).toMatchObject({ type: "updated", data: { areas: ["area/tests"] }, actor: mine });
     store.rebuildProjections();
     expect(store.getSession(id)!.areas).toEqual(["area/tests"]);
   });
@@ -98,6 +98,13 @@ describe("settings_set: session_areas", () => {
     const error = refusal(() => settingsSet(store, { kind: "agent", role: "planner", host: "test" }, { session_areas: ["area/tests"] }, context()));
     expect(error.code).toBe("refused");
     expect(error.message).toContain("this call names none");
+  });
+
+  test("refuses a session that is no planner's, as it has no conversation to own areas", () => {
+    const session = store.openSession({ host: "test", hostSessionId: "w", role: "worker" });
+    const error = refusal(() => set({ kind: "agent", role: "worker", host: "test", session }, ["area/tests"]));
+    expect(error.code).toBe("refused");
+    expect(error.message).toContain("only a planner's session owns areas");
   });
 
   test("refuses an unattended run, even to give areas up", () => {
