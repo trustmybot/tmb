@@ -67,6 +67,9 @@ describe("feedback_draft's matches", () => {
   });
 
   test.each([
+    ...["Bearer", "BEARER", "bearer", "bEaReR", "Basic", "BASIC", "basic", "bAsIc", "token", "TOKEN", "Token", "tOkEn"]
+      .flatMap((scheme) => [`Error: ${scheme} Ab1cAb1cAb1c`, `Authorization: ${scheme} Ab1c==`]),
+    "Proxy-Authorization: bAsIc Ab1c==",
     "Error in /Users/someone/private.ts",
     "password=an-example-password",
     "Error on 01M9XVA5B5T2183QBHN0BNTTPJ",
@@ -79,6 +82,16 @@ describe("feedback_draft's matches", () => {
       expect(draft.matches).toEqual([]);
       expect(draft.search_skipped.join(" ")).toContain("must be a public error excerpt");
       expect(github.searches).toEqual([]);
+    });
+  });
+
+  test("descriptive text about authentication remains a public GitHub query", async () => {
+    const github = fakeGithub(true, [ISSUE]);
+    const github_query = "Error: basic setup rejected bearer access token format";
+    await withStore(async (store) => {
+      const draft = await feedbackDraft(store, PLANNER, { ...FAILING, github_query }, { projectDir: project, feedback: fakeEnv({ github }) });
+      expect(draft.matches).toHaveLength(1);
+      expect(github.searches).toEqual([github_query]);
     });
   });
 
