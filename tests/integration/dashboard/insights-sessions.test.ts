@@ -2,7 +2,7 @@
 // over a workspace of two repos: a conversation counts once however many sessions it has, one with no cost is not
 // measured, a worker host's session with a cost of its own counts as a run, and a repo or an effort filter leaves
 // conversations out in words.
-import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { Database } from "bun:sqlite";
 import { tmpdir } from "node:os";
@@ -393,5 +393,99 @@ describe("a conversation of several sessions", () => {
     const measures = Object.fromEntries(compared().measures.map((m) => [m.key, m.periods[1]!]));
     expect(measures["outputTokens"]).toMatchObject({ basis: 7, conversations: 6 });
     expect(measures["totalAmount"]).toMatchObject({ basis: 7, conversations: 6 });
+  });
+});
+
+describe("the days a session's tokens and amount stand on", () => {
+  type Counts = [input: number, output: number];
+  type Part = [at: string, ...Counts];
+  const part = ([firstUsedAt, inputTokens, outputTokens]: Part) => ({ firstUsedAt, tier: null, region: null, promptOver: null, promptUpTo: null, inputTokens, outputTokens, cacheReadTokens: 0, cacheWriteTokens: 0 });
+  const costOf = (parts: Part[]) => ({ ...usage("opus", parts.reduce((sum, [, input]) => sum + input, 0), parts.reduce((sum, [, , output]) => sum + output, 0), 0, 0), firstUsedAt: parts[0]![0], parts: parts.map(part) });
+
+  let record: TestRecord;
+  let db: Database;
+  let queries: RecordQueries;
+
+  beforeEach(() => {
+    record = openRecord();
+    db = new Database(record.path);
+    queries = new RecordQueries(db);
+    session("2026-02-20T12:00:00.000Z", null, {});
+  });
+  afterEach(() => {
+    db.close();
+    record.close();
+  });
+
+  /** A session with this cost, a price for each UTC day, and what each reading added. */
+  function session(startedAt: string, cost: object | null, prices: Record<string, number>, readings: Part[] = []): void {
+    const hostSessionId = `days-${startedAt}`;
+    const id = record.store.backdated(startedAt, () => record.store.openSession({ host: "claude-code", hostSessionId, role: "planner" }));
+    const lines = Object.entries(prices).map(([day, price]) => ({ model: "opus", day, currency: "USD", low: price, high: price, prices: [1] }));
+    db.query("UPDATE sessions SET started_at = ?, cost = ?, amount = ? WHERE id = ?").run(startedAt, cost && JSON.stringify([cost]), cost && JSON.stringify({ lines, missing: [] }), id);
+    for (const [at, input, output] of readings) {
+      db.query("INSERT INTO events (at, data, record_kind, record_id, type, actor_kind) SELECT ?, ?, record_kind, record_id, 'updated', 'human' FROM events WHERE record_id = ? LIMIT 1").run(at, JSON.stringify({ usage_delta: [usage("opus", input, output, 0, 0)] }), id);
+    }
+  }
+
+  const read = (from: string | null, to: string, tzOffset = 0, granularity?: "hour" | "day") => queries.insights.insightTokens({ period: { from, to }, filters: parseFilters(() => []), tzOffset, granularity });
+  /** Output tokens and price of each bucket that has either. */
+  const shown = (...scope: Parameters<typeof read>) =>
+    Object.fromEntries(read(...scope).buckets.flatMap(({ from, mainModels, amount }) => {
+      const output = mainModels.reduce((sum, model) => sum + model.output, 0);
+      const price = amount.totals[0]?.low ?? 0;
+      return output === 0 && price === 0 ? [] : [[from, [output, price]]];
+    }));
+
+  const LONG: Part[] = [["2026-03-02T03:00:00.000Z", 1, 100], ["2026-03-04T20:00:00.000Z", 2, 200], ["2026-03-06T12:00:00.000Z", 3, 400]];
+  const LONG_PRICES = { "2026-03-02": 1, "2026-03-04": 2, "2026-03-06": 4 };
+
+  test("a session with no reading has each day's tokens and amount on the reader's day they were used", () => {
+    session("2026-03-02T02:00:00.000Z", costOf(LONG), LONG_PRICES);
+    expect(shown("2026-03-01", "2026-03-10")).toEqual({ "2026-03-02": [100, 1], "2026-03-04": [200, 2], "2026-03-06": [400, 4] });
+    expect(shown("2026-03-01", "2026-03-10", -300)).toEqual({ "2026-03-01": [100, 1], "2026-03-04": [200, 2], "2026-03-06": [400, 4] });
+    expect(shown("2026-03-01", "2026-03-10", 480)).toEqual({ "2026-03-02": [100, 1], "2026-03-05": [200, 2], "2026-03-06": [400, 4] });
+  });
+
+  test("by the hour each part is on the hour it was first used in", () => {
+    session("2026-03-02T02:00:00.000Z", costOf(LONG), LONG_PRICES);
+    expect(shown("2026-03-02", "2026-03-06", 480, "hour")).toEqual({ "2026-03-02T11": [100, 1], "2026-03-05T04": [200, 2], "2026-03-06T20": [400, 4] });
+  });
+
+  test("a session started before the period counts there with what it used in it, and not on days it used nothing", () => {
+    session("2026-03-02T02:00:00.000Z", costOf(LONG), LONG_PRICES);
+    expect(shown("2026-03-05", "2026-03-10")).toEqual({ "2026-03-06": [400, 4] });
+    expect(read("2026-03-05", "2026-03-10")).toMatchObject({ conversations: 1, conversationsNotMeasured: 0 });
+    expect(read("2026-03-08", "2026-03-10")).toMatchObject({ conversations: 0, conversationsNotMeasured: 0 });
+  });
+
+  test("the parts give only what the readings do not account for, the oldest first", () => {
+    session("2026-03-02T02:00:00.000Z", costOf(LONG), LONG_PRICES, [["2026-03-05T12:00:00.000Z", 1, 150], ["2026-03-06T13:00:00.000Z", 3, 400]]);
+    expect(shown("2026-03-01", "2026-03-10")).toEqual({ "2026-03-02": [100, 1], "2026-03-04": [50, 2], "2026-03-05": [150, 0], "2026-03-06": [400, 4] });
+  });
+
+  test("a negative reading comes off the tokens it corrects, and off the nearest day's when its own has too few", () => {
+    const cost = costOf([["2026-03-02T03:00:00.000Z", 0, 100], ["2026-03-04T03:00:00.000Z", 0, 50]]);
+    const readings: Part[] = [["2026-03-02T04:00:00.000Z", 0, 700], ["2026-03-02T04:00:00.000Z", 0, -600], ["2026-03-04T04:00:00.000Z", 0, 80], ["2026-03-05T04:00:00.000Z", 0, -30]];
+    session("2026-03-02T02:00:00.000Z", cost, { "2026-03-02": 1, "2026-03-04": 2 }, readings);
+    expect(shown("2026-03-01", "2026-03-10")).toEqual({ "2026-03-02": [100, 1], "2026-03-04": [50, 2] });
+  });
+
+  test("an amount of a day with no tokens is on the nearest day the session used that model", () => {
+    session("2026-03-02T02:00:00.000Z", costOf(LONG), LONG_PRICES, [["2026-03-05T12:00:00.000Z", 6, 700]]);
+    expect(shown("2026-03-01", "2026-03-10")).toEqual({ "2026-03-05": [700, 7] });
+    expect(shown("2026-03-02", "2026-03-04")).toEqual({});
+  });
+
+  test("usage with no part is at its model's first use, else at the session's start, and an amount of a model with no tokens at the start", () => {
+    session("2026-03-02T02:00:00.000Z", { ...usage("opus", 1, 10, 0, 0), firstUsedAt: "2026-03-03T02:00:00.000Z" }, {});
+    session("2026-03-05T02:00:00.000Z", usage("opus", 1, 20, 0, 0), {});
+    session("2026-03-07T02:00:00.000Z", usage("haiku", 1, 0, 0, 0), { "2026-03-09": 3 });
+    expect(shown("2026-03-01", "2026-03-10")).toEqual({ "2026-03-03": [10, 0], "2026-03-05": [20, 0], "2026-03-07": [0, 3] });
+  });
+
+  test("use from before the record began is on the session's start, so all time holds every token", () => {
+    session("2026-03-02T02:00:00.000Z", costOf([["2026-01-05T03:00:00.000Z", 1, 100], ["2026-03-03T03:00:00.000Z", 1, 50]]), { "2026-01-05": 1, "2026-03-03": 2 });
+    expect(shown(null, "2026-03-10", 0, "day")).toEqual({ "2026-03-02": [100, 1], "2026-03-03": [50, 2] });
   });
 });
