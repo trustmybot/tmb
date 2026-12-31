@@ -240,25 +240,60 @@ describe("tmb's own skills", () => {
     try {
       const skill = SKILLS.find(({ name }) => name === "tmb-prompt-engineering")!;
       const references = [
-        ["references/patterns.md", "references/skills.md"],
-        ["references/patterns.md#workflow-examples", "references/skills.md"],
-        ["references/templates.md", "references/skills.md"],
-        ["references/templates.md#a-short-skill", "references/skills.md"],
-        ["references/checklist.md", "SKILL.md"],
-        ["references/checklist.md#authoring-checks", "references/skills.md#authoring-checks"],
-        ["references/checklist.md#prompt-audit", "references/audit.md#prompt-audit"],
-        ["references/checklist.md#published-skills", "references/installation.md#published-skills"],
-        ["references/checklist.md#after-installation", "references/installation.md#install-and-verify"],
-        ["references/evaluation.md", "references/evaluation.md"],
-        ["references/evaluation.md#evaluate-skill-behavior", "references/evaluation.md#evaluate-prompt-behavior"],
-        ["references/evaluation.md#minimal-fixture", "references/evaluation.md#skill-fixtures"],
-        ["references/evaluation.md#2-promptmd", "references/evaluation.md#skill-fixtures"],
-        ["references/evaluation.md#run-and-interpret", "references/evaluation.md#run-and-diagnose"],
-        ["references/evaluation.md#run-and-diagnose", "references/evaluation.md#run-and-diagnose"],
-        ["references/installation.md#rollout-and-rollback", "references/installation.md#rollout-and-rollback"],
-      ];
-      const paths = ["tmb-skill-creator", skill.name].flatMap((name) => references.map(([old, current]) => ({
-        before: `[Read](prompts/skills/${name}/${old})`,
+        ["SKILL.md", [
+          "SKILL.md", "SKILL.md#", "SKILL.md#creating-installing-and-evaluating-a-skill",
+          "SKILL.md#instructions", "SKILL.md#examples", "SKILL.md#troubleshooting", "SKILL.md#custom.section",
+        ]],
+        ["references/skills.md", [
+          "SKILL.md#phase-1-create", "SKILL.md#step-1-decide-it-is-a-skill-at-all", "SKILL.md#step-2-write-the-use-cases",
+          "SKILL.md#step-3-write-the-skill", "SKILL.md#one-text-for-every-host",
+          "references/patterns.md", "references/patterns.md#workflow-examples",
+          "references/patterns.md#the-five-skill-patterns-over-tmbs-tools", "references/patterns.md#1-sequential-workflow-orchestration",
+          "references/patterns.md#2-multi-mcp-coordination", "references/patterns.md#3-iterative-refinement",
+          "references/patterns.md#4-context-aware-tool-selection", "references/patterns.md#5-domain-specific-intelligence",
+          "references/patterns.md#tool-first-or-problem-first",
+          "references/templates.md", "references/templates.md#a-short-skill", "references/templates.md#templates-for-a-tmb-skill",
+          "references/templates.md#contents", "references/templates.md#1-skill-folder", "references/templates.md#2-frontmatter",
+          "references/templates.md#3-description", "references/templates.md#4-body-one-phase", "references/templates.md#5-body-several-phases",
+          "references/templates.md#6-step-lines", "references/templates.md#7-troubleshooting-entry",
+        ]],
+        ["references/skills.md#authoring-checks", [
+          "SKILL.md#step-8-walk-the-checklist", "references/checklist.md#authoring-checks",
+          "references/checklist.md#a-before-you-write", "references/checklist.md#b-folder-and-file",
+          "references/checklist.md#c-frontmatter", "references/checklist.md#d-description",
+          "references/checklist.md#e-tool-steps", "references/checklist.md#f-body-and-wording",
+        ]],
+        ["references/audit.md#prompt-audit", ["references/checklist.md#prompt-audit"]],
+        ["references/installation.md#published-skills", [
+          "SKILL.md#a-published-skill-vet-it-draft-it-fit-it", "references/checklist.md#published-skills",
+        ]],
+        ["references/installation.md#install-and-verify", ["SKILL.md#step-9-hand-it-to-the-user", "references/checklist.md#after-installation"]],
+        ["references/installation.md#rollout-and-rollback", ["references/checklist.md#j-after-shipping"]],
+        ["references/installation.md", ["SKILL.md#phase-3-ship"]],
+        ["SKILL.md", [
+          "references/checklist.md", "references/checklist.md#skill-checklist", "references/checklist.md#contents", "references/checklist.md#custom-section",
+        ]],
+        ["references/evaluation.md", [
+          "SKILL.md#phase-2-evaluate", "references/checklist.md#i-evaluation", "references/evaluation.md",
+          "references/evaluation.md#contents", "references/evaluation.md#8-comparing-versions-by-what-they-produce",
+          "references/evaluation.md#before-the-first-new-version", "references/evaluation.md#a-round",
+          "references/evaluation.md#reading-the-result", "references/evaluation.md#when-to-stop",
+          "references/evaluation.md#what-it-costs-to-get-wrong", "references/evaluation.md#custom-section",
+        ]],
+        ["references/evaluation.md#evaluate-prompt-behavior", ["references/evaluation.md#evaluate-skill-behavior"]],
+        ["references/evaluation.md#skill-fixtures", [
+          "SKILL.md#step-4-write-its-cases", "references/evaluation.md#minimal-fixture", "references/evaluation.md#a-skills-cases",
+          "references/evaluation.md#1-the-folder", "references/evaluation.md#2-promptmd", "references/evaluation.md#3-caseyaml",
+          "references/evaluation.md#4-a-grader", "references/evaluation.md#5-a-load-case-and-a-near-miss", "references/evaluation.md#6-input-files",
+        ]],
+        ["references/evaluation.md#run-and-diagnose", [
+          "SKILL.md#step-5-start-a-run", "SKILL.md#step-6-read-the-result", "SKILL.md#step-7-improve-and-run-again",
+          "references/evaluation.md#7-when-it-misfires", "references/evaluation.md#run-and-interpret",
+          "references/evaluation.md#run-and-diagnose",
+        ]],
+      ] as const;
+      const paths = references.flatMap(([current, former]) => former.map((old) => ({
+        before: `[Read](prompts/skills/tmb-skill-creator/${old})`,
         after: `[Read](prompts/skills/${skill.name}/${current})`,
         destination: `prompts/skills/${skill.name}/${current}`,
       })));
@@ -268,7 +303,15 @@ describe("tmb's own skills", () => {
         destination: "prompts/skills/tmb-prompt-engineering/references/installation.md#install-and-verify",
       });
       const nameOnly = "Use the tmb-skill-creator skill.";
-      const unrelated = "Keep references/patterns.md and custom-tmb-skill-creator/references/checklist.md intact.";
+      const unrelated = [
+        "Keep references/patterns.md and custom-tmb-skill-creator/references/checklist.md intact.",
+        "[My skill](tmb-prompt-engineering/SKILL.md#a-published-skill-vet-it-draft-it-fit-it)",
+        "[My evaluation](tmb-prompt-engineering/references/evaluation.md#evaluate-skill-behavior)",
+        "[My checklist](tmb-prompt-engineering/references/checklist.md#authoring-checks)",
+        "[My templates](tmb-prompt-engineering/references/templates.md#a-short-skill)",
+        "[My patterns](tmb-prompt-engineering/references/patterns.md#workflow-examples)",
+        "[My tool notes](tmb-prompt-engineering/references/team_role_change.md#tmb-skill-creator)",
+      ].join("\n");
       const prompt = [...paths.map(({ before }) => before), nameOnly, unrelated].join("\n");
       project.store.createRole({ kind: "human" }, { name: "author", purpose: "Authors prompts.", prompt });
       const role = subagentRolesOf(project.store, "test-host").find(({ name }) => name === "author")!;
@@ -280,7 +323,7 @@ describe("tmb's own skills", () => {
         if (fragment) expect(anchorsOf(readFileSync(path.join(REPO_ROOT, file!), "utf8")).has(fragment)).toBe(true);
       }
       const expected = [...paths.map(({ after }) => after), "Use the tmb-prompt-engineering skill.", unrelated].join("\n");
-      expect(role.prompt.startsWith(`${expected}\n\n`)).toBe(true);
+      expect(role.prompt.split("\n\n")[0]).toBe(expected);
       expect(project.store.listRoles().find(({ name }) => name === "author")?.prompt).toBe(prompt);
     } finally {
       project.close();

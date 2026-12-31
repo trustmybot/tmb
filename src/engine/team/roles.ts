@@ -72,12 +72,34 @@ export const SUBAGENT_ROLES: readonly SubagentRole[] = [shippedRole(WORKER_FILE,
 export const FORMER_TOOLS: Readonly<Record<string, string>> = { team_role_change: "team_role_permission_set" };
 
 const FORMER_SKILL_REFERENCES: Readonly<Record<string, string>> = {
+  SKILL: "SKILL.md",
   patterns: "references/skills.md",
   templates: "references/skills.md",
   checklist: "SKILL.md",
+  evaluation: "references/evaluation.md",
 };
 const FORMER_SKILL_FRAGMENTS: Readonly<Record<string, string>> = {
+  "SKILL#phase-1-create": "references/skills.md",
+  "SKILL#step-1-decide-it-is-a-skill-at-all": "references/skills.md",
+  "SKILL#step-2-write-the-use-cases": "references/skills.md",
+  "SKILL#step-3-write-the-skill": "references/skills.md",
+  "SKILL#one-text-for-every-host": "references/skills.md",
+  "SKILL#a-published-skill-vet-it-draft-it-fit-it": "references/installation.md#published-skills",
+  "SKILL#step-4-write-its-cases": "references/evaluation.md#skill-fixtures",
+  "SKILL#phase-2-evaluate": "references/evaluation.md",
+  "SKILL#step-5-start-a-run": "references/evaluation.md#run-and-diagnose",
+  "SKILL#step-6-read-the-result": "references/evaluation.md#run-and-diagnose",
+  "SKILL#step-7-improve-and-run-again": "references/evaluation.md#run-and-diagnose",
+  "SKILL#phase-3-ship": "references/installation.md",
+  "SKILL#step-8-walk-the-checklist": "references/skills.md#authoring-checks",
+  "SKILL#step-9-hand-it-to-the-user": "references/installation.md#install-and-verify",
   "checklist#authoring-checks": "references/skills.md#authoring-checks",
+  "checklist#a-before-you-write": "references/skills.md#authoring-checks",
+  "checklist#b-folder-and-file": "references/skills.md#authoring-checks",
+  "checklist#c-frontmatter": "references/skills.md#authoring-checks",
+  "checklist#d-description": "references/skills.md#authoring-checks",
+  "checklist#e-tool-steps": "references/skills.md#authoring-checks",
+  "checklist#f-body-and-wording": "references/skills.md#authoring-checks",
   "checklist#published-skills": "references/installation.md#published-skills",
   "checklist#after-installation": "references/installation.md#install-and-verify",
   "checklist#prompt-audit": "references/audit.md#prompt-audit",
@@ -86,8 +108,8 @@ const FORMER_SKILL_FRAGMENTS: Readonly<Record<string, string>> = {
   "evaluation#evaluate-skill-behavior": "references/evaluation.md#evaluate-prompt-behavior",
   "evaluation#minimal-fixture": "references/evaluation.md#skill-fixtures",
   "evaluation#run-and-interpret": "references/evaluation.md#run-and-diagnose",
+  "evaluation#run-and-diagnose": "references/evaluation.md#run-and-diagnose",
   "evaluation#a-skills-cases": "references/evaluation.md#skill-fixtures",
-  "evaluation#contents": "references/evaluation.md",
   "evaluation#1-the-folder": "references/evaluation.md#skill-fixtures",
   "evaluation#2-promptmd": "references/evaluation.md#skill-fixtures",
   "evaluation#3-caseyaml": "references/evaluation.md#skill-fixtures",
@@ -95,35 +117,30 @@ const FORMER_SKILL_FRAGMENTS: Readonly<Record<string, string>> = {
   "evaluation#5-a-load-case-and-a-near-miss": "references/evaluation.md#skill-fixtures",
   "evaluation#6-input-files": "references/evaluation.md#skill-fixtures",
   "evaluation#7-when-it-misfires": "references/evaluation.md#run-and-diagnose",
-  "evaluation#8-comparing-versions-by-what-they-produce": "references/evaluation.md",
-  "evaluation#before-the-first-new-version": "references/evaluation.md",
-  "evaluation#a-round": "references/evaluation.md",
-  "evaluation#reading-the-result": "references/evaluation.md",
-  "evaluation#when-to-stop": "references/evaluation.md",
-  "evaluation#what-it-costs-to-get-wrong": "references/evaluation.md",
 };
-const FORMER_SKILL_REFERENCE_PATTERN = /(?<![A-Za-z0-9_-])(?:tmb-skill-creator|tmb-prompt-engineering)\/references\/(patterns|templates|checklist|evaluation)\.md(?![A-Za-z0-9_/-]|\.[A-Za-z0-9_.-])(?:#([\p{L}\p{N}_%-]+))?/gu;
+const CURRENT_SKILL_NAME = FORMER_SKILLS[FORMER_CREATOR];
+const CURRENT_SKILL_PATH = String.raw`${CURRENT_SKILL_NAME}/[^\s<>()\[\]\x60"']*`;
+const FORMER_SKILL_PATH = String.raw`${FORMER_CREATOR}/(SKILL|references/(?:patterns|templates|checklist|evaluation))\.md(?![A-Za-z0-9_/-]|\.[A-Za-z0-9_.-])(?:#([\p{L}\p{N}_%.-]*[\p{L}\p{N}_%-]|))?`;
 
 const FORMER_NAMES: Readonly<Record<string, string>> = { ...FORMER_SKILLS, ...FORMER_TOOLS };
-const FORMER_NAME_PATTERN = Object.keys(FORMER_NAMES).length === 0
-  ? null
-  : new RegExp(
-      `(?<![A-Za-z0-9_-])(?:${Object.keys(FORMER_NAMES)
-        .sort((a, b) => b.length - a.length)
-        .map((name) => name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
-        .join("|")})(?![A-Za-z0-9_-])`,
-      "gu",
-    );
+const FORMER_NAMES_ALTERNATION = Object.keys(FORMER_NAMES)
+  .sort((a, b) => b.length - a.length)
+  .map((name) => name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
+  .join("|");
+const PROMPT_NAME_PATTERN = new RegExp(
+  String.raw`(?<![A-Za-z0-9_-])(?:${CURRENT_SKILL_PATH}|${FORMER_SKILL_PATH}|(${FORMER_NAMES_ALTERNATION})(?![A-Za-z0-9_-]))`,
+  "gu",
+);
 
 function currentNamesIn(text: string, keepFormerCreator: boolean): string {
-  const withCurrentReferences = text.replace(FORMER_SKILL_REFERENCE_PATTERN, (match, reference: string, fragment?: string) => {
-    if (keepFormerCreator && match.startsWith(FORMER_CREATOR + "/")) return match;
-    const destination = FORMER_SKILL_FRAGMENTS[`${reference}#${fragment?.toLowerCase()}`] ?? FORMER_SKILL_REFERENCES[reference];
-    return destination === undefined ? match : `tmb-prompt-engineering/${destination}`;
+  return text.replace(PROMPT_NAME_PATTERN, (match, formerPath: string | undefined, fragment: string | undefined, name: string | undefined) => {
+    if (formerPath !== undefined && !keepFormerCreator) {
+      const file = path.posix.basename(formerPath);
+      const destination = FORMER_SKILL_FRAGMENTS[`${file}#${fragment?.toLowerCase()}`] ?? FORMER_SKILL_REFERENCES[file];
+      return `${CURRENT_SKILL_NAME}/${destination}`;
+    }
+    return name === undefined || (keepFormerCreator && name === FORMER_CREATOR) ? match : FORMER_NAMES[name]!;
   });
-  return FORMER_NAME_PATTERN === null
-    ? withCurrentReferences
-    : withCurrentReferences.replace(FORMER_NAME_PATTERN, (name) => keepFormerCreator && name === FORMER_CREATOR ? name : FORMER_NAMES[name]!);
 }
 
 /**

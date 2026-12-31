@@ -1,6 +1,7 @@
 // The Codex adapter's role and skill files: one .codex/agents/<role>.toml per subagent role and tmb's
 // skills in .agents/skills/<name>/SKILL.md, marked as tmb's, kept as the Human's once edited, named by
 // doctor when missing or stale, kept out of git, and taken out by remove.
+import { anchorsOf } from "../../../../scripts/markdown-links.ts";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, readdirSync, renameSync } from "node:fs";
@@ -280,35 +281,48 @@ describe.each([
 
   test("renders working role links through a handwritten collision and migrates them after resolution", () => {
     const host = newHost();
-    const oldLink = `${hostFolder}/skills/tmb-skill-creator/references/evaluation.md`;
-    const newLink = `${hostFolder}/skills/tmb-prompt-engineering/references/evaluation.md`;
-    const prompt = `Read [evaluation](${oldLink}#minimal-fixture) before editing. Call team_role_change if needed.`;
+    const oldEvaluation = `${hostFolder}/skills/tmb-skill-creator/references/evaluation.md`;
+    const oldMainPath = `${hostFolder}/skills/tmb-skill-creator/SKILL.md`;
+    const newEvaluation = `${hostFolder}/skills/tmb-prompt-engineering/references/evaluation.md`;
+    const newInstallation = `${hostFolder}/skills/tmb-prompt-engineering/references/installation.md`;
+    const customLink = `[My evaluation](${newEvaluation}#evaluate-skill-behavior)`;
+    const formerMainLink = `[Published skills](${oldMainPath}#a-published-skill-vet-it-draft-it-fit-it)`;
+    const formerEvaluationLink = `[Evaluation](${oldEvaluation}#minimal-fixture)`;
+    const prompt = `Read ${formerMainLink}, ${formerEvaluationLink}, and ${customLink}. Call team_role_change if needed.`;
     const opened = openRecord({}, dir);
     try {
       opened.store.createRole({ kind: "human" }, { name: "skill-editor", purpose: "Edits skills.", prompt });
+      opened.store.createRole({ kind: "human" }, { name: "custom-author", purpose: "Edits custom skills.", prompt: customLink });
     } finally {
       opened.store.close();
     }
-    const shippedCreator = { ...creator, references: [releasedReference, { path: "references/evaluation.md", text: "# Minimal fixture\n\nFormer evaluation.\n" }] };
+    const formerEvaluation = "# Minimal fixture\n\nFormer evaluation.\n";
+    const shippedCreator = {
+      ...creator,
+      prompt: `${creator.prompt}\n## A published skill: vet it, draft it, fit it\n`,
+      references: [releasedReference, { path: "references/evaluation.md", text: formerEvaluation }],
+    };
     host.parts.skillFiles.write(dir, [shippedCreator]);
     const oldMain = readFileSync(skillPath(creator), "utf8");
     const custom = skillPath(promptEngineering);
     const customRef = skillPath(promptEngineering, "references/custom.md");
+    const customEvaluation = "# Evaluate skill behavior\n\nMy own evaluation.\n";
     const handwritten = "---\nname: tmb-prompt-engineering\ndescription: My own skill\n---\n";
     mkdirSync(path.dirname(customRef), { recursive: true });
     writeFileSync(custom, handwritten);
     writeFileSync(customRef, "My own reference.\n");
+    writeFileSync(path.join(dir, newEvaluation), customEvaluation);
 
     const refresh = () => host instanceof CodexAdapter ? host.refresh(dir, COMMAND) : host.setup(dir, COMMAND);
-    const roleText = () => readFileSync(host.parts.roleFiles.filePath(dir, "skill-editor"), "utf8");
-    const claim = (hostSessionId: string) => handleEvent({
+    const roleText = (name: string) => readFileSync(host.parts.roleFiles.filePath(dir, name), "utf8");
+    const claim = (hostSessionId: string, role: string) => handleEvent({
       type: "session-start",
       projectDir: dir,
       unattended: true,
       host: host.id,
       hostSessionId,
       folder: dir,
-      start: { line: "agent=skill-editor", id: hostSessionId },
+      start: { line: `agent=${role}`, id: hostSessionId },
       prompt: "Edit a skill.",
     }).context;
 
@@ -317,31 +331,44 @@ describe.each([
       expect(lines.some((line) => line.includes(`${path.relative(dir, custom)} is not tmb's`))).toBe(true);
       expect(readFileSync(custom, "utf8")).toBe(handwritten);
       expect(readFileSync(customRef, "utf8")).toBe("My own reference.\n");
+      expect(readFileSync(path.join(dir, newEvaluation), "utf8")).toBe(customEvaluation);
       expect(readFileSync(skillPath(creator), "utf8")).toBe(oldMain);
-      expect(readFileSync(path.join(dir, oldLink), "utf8")).toBe("# Minimal fixture\n\nFormer evaluation.\n");
-      expect(roleText()).toContain(`${oldLink}#minimal-fixture`);
-      expect(roleText()).toContain("team_role_permission_set");
-      expect(roleText()).not.toContain(newLink);
+      expect(readFileSync(path.join(dir, oldEvaluation), "utf8")).toBe(formerEvaluation);
+      const mixed = roleText("skill-editor");
+      expect(mixed).toContain(formerMainLink);
+      expect(mixed).toContain(formerEvaluationLink);
+      expect(mixed).toContain(customLink);
+      expect(mixed).toContain("team_role_permission_set");
+      expect(roleText("custom-author")).toContain(customLink);
     }
-    const claimed = claim("collision");
-    expect(claimed).toContain(`${oldLink}#minimal-fixture`);
+    const claimed = claim("collision", "skill-editor");
+    expect(claimed).toContain(formerMainLink);
+    expect(claimed).toContain(formerEvaluationLink);
+    expect(claimed).toContain(customLink);
     expect(claimed).toContain(skillPath(creator));
-    expect(claimed).not.toContain(newLink);
+    expect(claim("custom-collision", "custom-author")).toContain(customLink);
     const gaps = host.wiringGaps(dir, COMMAND);
     expect(gaps.some((gap) => gap.includes(`${path.relative(dir, custom)} is not tmb's`))).toBe(true);
     expect(gaps.some((gap) => gap.includes(`${path.relative(dir, skillPath(creator))} is tmb's skill file for a skill this version no longer has`))).toBe(false);
 
     rmSync(custom);
+    rmSync(path.join(dir, newEvaluation));
     refresh();
     expect(existsSync(skillPath(creator))).toBe(false);
     expect(existsSync(skillPath(creator, releasedReference.path))).toBe(false);
     expect(readFileSync(customRef, "utf8")).toBe("My own reference.\n");
-    expect(readFileSync(path.join(dir, newLink), "utf8")).toContain("## Skill fixtures");
-    expect(roleText()).toContain(`${newLink}#skill-fixtures`);
-    expect(roleText()).not.toContain(oldLink);
-    const resolved = claim("resolved");
-    expect(resolved).toContain(`${newLink}#skill-fixtures`);
-    expect(resolved).not.toContain(oldLink);
+    expect(anchorsOf(readFileSync(path.join(dir, newInstallation), "utf8")).has("published-skills")).toBe(true);
+    expect(anchorsOf(readFileSync(path.join(dir, newEvaluation), "utf8")).has("skill-fixtures")).toBe(true);
+    const resolved = claim("resolved", "skill-editor");
+    for (const text of [roleText("skill-editor"), resolved]) {
+      expect(text).toContain(`[Published skills](${newInstallation}#published-skills)`);
+      expect(text).toContain(`[Evaluation](${newEvaluation}#skill-fixtures)`);
+      expect(text).toContain(customLink);
+      expect(text).not.toContain(oldMainPath);
+      expect(text).not.toContain(oldEvaluation);
+    }
+    expect(roleText("custom-author")).toContain(customLink);
+    expect(claim("custom-resolved", "custom-author")).toContain(customLink);
   });
 
   test("retires the creator trigger while preserving edited, unknown and user-added references", () => {
