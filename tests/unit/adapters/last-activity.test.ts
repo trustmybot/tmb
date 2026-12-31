@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { lastActivityOf as claudeCodeActivity } from "../../../src/adapters/claude-code/activity.ts";
-import { lastActivityOf as codexActivity } from "../../../src/adapters/codex/activity.ts";
+import { lastActivityOf as codexActivity, rolloutOf } from "../../../src/adapters/codex/activity.ts";
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
 import { activityProbeOf, adapterById, HOST_ADAPTERS } from "../../../src/adapters/index.ts";
 import type { Store } from "../../../src/engine/record/index.ts";
@@ -113,6 +113,35 @@ describe("Codex", () => {
   test("gives null when no rollout names the thread", () => {
     expect(codexActivity(target(SESSION, "019b4c2e-0000-7d30-a8e1-3c4d5e6f7a8b"), { HOME: home })).toBeNull();
     expect(codexActivity(target(SESSION, THREAD), { HOME: path.join(home, "none") })).toBeNull();
+  });
+
+  describe("of a thread with edited messages", () => {
+    const PAGE = "019b4c30-0000-7000-8000-000000000001";
+    const NEXT_PAGE = "019b4c31-0000-7000-8000-000000000001";
+    const NEWEST = new Date("2026-12-01T13:00:00.000Z");
+    const page = (at: Date, day: string, time: string, thread: string, id: string) => written(at, ".codex", "sessions", "2026", "12", day, `rollout-2026-12-${day}T${time}-${thread}_${id}.jsonl`);
+    const rolloutIn = (day: string, name: string) => path.join(home, ".codex", "sessions", "2026", "12", day, `rollout-2026-12-${day}T${name}.jsonl`);
+
+    test("comes from its newest page", () => {
+      page(NEWEST, "02", "09-00-00", THREAD, PAGE);
+      expect(codexActivity(target(SESSION, THREAD), { HOME: home })).toEqual(NEWEST);
+      expect(rolloutOf(THREAD, { HOME: home })).toBe(rolloutIn("02", `09-00-00-${THREAD}_${PAGE}`));
+    });
+
+    test("takes the newest page by its id, as a clock change can put an earlier time in its name", () => {
+      page(LATE, "02", "01-50-00", THREAD, PAGE);
+      page(NEWEST, "01", "23-10-00", THREAD, NEXT_PAGE);
+      expect(codexActivity(target(SESSION, THREAD), { HOME: home })).toEqual(NEWEST);
+      expect(rolloutOf(THREAD, { HOME: home })).toBe(rolloutIn("01", `23-10-00-${THREAD}_${NEXT_PAGE}`));
+    });
+
+    test("is not that of another thread's page, a page's id or an id that is only the end of a thread's", () => {
+      page(NEWEST, "02", "09-00-00", SESSION, PAGE);
+      expect(codexActivity(target(SESSION, THREAD), { HOME: home })).toEqual(LATE);
+      for (const id of [PAGE, `${SESSION}_${PAGE}`, THREAD.slice(THREAD.indexOf("-") + 1), SESSION.slice(SESSION.lastIndexOf("-") + 1)]) {
+        expect(rolloutOf(id, { HOME: home })).toBeNull();
+      }
+    });
   });
 });
 

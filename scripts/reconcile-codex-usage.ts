@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { legacySpawnTarget } from "../src/adapters/codex/host.ts";
-import { readingOfRollout } from "../src/adapters/codex/rollout.ts";
+import { firstPageMissing, readRollout } from "../src/adapters/codex/rollout.ts";
 import { openProjectStore, projectDbPath, SCHEMA_VERSION, Store, type ModelUsage } from "../src/engine/index.ts";
 
 type ObjectValue = Record<string, unknown>;
@@ -31,7 +31,8 @@ export function readEvidence(file: string): Evidence {
     if (!spawn || !(parent = text(spawn.parent_thread_id)) || !(agentPath = text(spawn.agent_path))) throw new Error("incomplete subagent metadata");
     role = text(spawn.agent_role);
   }
-  const usage = readingOfRollout(contents).usage;
+  if (firstPageMissing(file)) throw new Error("the thread's first page is missing");
+  const usage = readRollout(file).usage;
   if (!usage?.length) throw new Error("no measured usage");
   return { id: text(meta.id)!, parent, agentPath, role, usage };
 }

@@ -163,6 +163,6 @@ From the repository checkout, preview explicitly selected local rollout files:
 bun scripts/reconcile-codex-usage.ts --project /path/to/workspace /path/to/rollout.jsonl
 ```
 
-Review the target IDs and rejection reasons, then repeat with `--apply` before the file paths to write the matched measurements. Apply rechecks matches in one transaction. The project must already have a current record schema. No directories are searched. Use only rollouts you are authorized to read.
+Review the target IDs and rejection reasons, then repeat with `--apply` before the file paths to write the matched measurements. Apply rechecks matches in one transaction. The project must already have a current record schema. No directories are searched, except that for a later page of a thread, which Codex starts when a sent message is edited, the earlier pages of the same thread are looked up in the sessions folder that holds it. The measurement covers every page up to the file given, and a file whose first page is missing is rejected. Use only rollouts you are authorized to read.
 
 Main rollouts can checkpoint active Codex sessions. Subagent rollouts must name a recorded parent session and an unambiguous ended worker or reviewer run; a thread binding, when present, must agree. Recovery records the Codex role and parent session as the actor and the rollout thread as the subagent identity, without claiming a start binding. Existing run measurements are retained. Missing metadata, ambiguous runs and duplicate inputs are rejected. Tests use synthetic rollouts only.
