@@ -44,7 +44,7 @@ const FIELDS: Readonly<Record<SessionMessageAction, { needs: readonly Field[]; t
 /** What the tool answers: the message an act leaves, or what a list finds. */
 export type SessionMessageResult = ActAnswer | ListAnswer | ThreadAnswer;
 
-/** The refusal of a subagent's call: it shares the main session's id, so the call would act as that session. */
+/** The refusal of a subagent's call, by the tool server or a host's hook: it shares the main session's id, so the call would act as that session. */
 export const NOT_A_SUBAGENTS_MESSAGE = `only a planner's own session uses ${SESSION_MESSAGE_TOOL}, and a subagent made this call: a subagent reports to the agent that started it`;
 
 export function sessionMessage(store: Store, actor: Actor, input: unknown, context: OperationContext): SessionMessageResult {

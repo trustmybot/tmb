@@ -88,7 +88,7 @@ export { parseRuleFile, parseRuleFolder, parseSkillFolder } from "./team/index.t
 export { type ReferenceFile, type RoleFile, type RoleHeader, type RuleFile } from "./team/index.ts";
 export { createMilestone, editMilestone, type MilestoneChange, setMilestoneState } from "./tools/handlers/index.ts";
 export { type PinChange, type PinnedRowRepo, pinListRow, unpinListRow } from "./tools/handlers/index.ts";
-export { OPERATIONS, runTool, servedCodeGraphToolNames, toolsOutOfReach, nameSpawn, type NamedSpawn, type SpawnCandidate, type SpawnNameKind, type SpawnNamer, type SkillEvalCase, type SkillEvalScores, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./tools/handlers/index.ts";
+export { NOT_A_SUBAGENTS_MESSAGE, OPERATIONS, runTool, servedCodeGraphToolNames, toolsOutOfReach, nameSpawn, type NamedSpawn, type SpawnCandidate, type SpawnNameKind, type SpawnNamer, type SkillEvalCase, type SkillEvalScores, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./tools/handlers/index.ts";
 export { judgePush, parsePushRefs, type PushRef, startableSpawns } from "./hooks/index.ts";
 export { hasProject, installPushGate, installPushGates, PUSH_GATE_NOT_WRITTEN, pushGateGaps, pushGateNothingWritten, removePushGate, removePushGates, projectElsewhereInWorktree, projectElsewhereLine } from "./gates/index.ts";
 export {

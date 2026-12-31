@@ -1,5 +1,5 @@
 // Claude Code's hooks in, the engine's events out; the engine's answers back as Claude Code's hook output.
-import { costUnderModel, type Decision, decide, decideClaimed, handleEvent, LOCAL_PROVIDER, MAIN_AGENT, PLANNER_ROLE, projectRootOf, type SessionReading, sessionWakeFile, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
+import { costUnderModel, type Decision, decide, decideClaimed, handleEvent, LOCAL_PROVIDER, MAIN_AGENT, NOT_A_SUBAGENTS_MESSAGE, PLANNER_ROLE, projectRootOf, type SessionReading, sessionWakeFile, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
 import type { HookReply, HookRun } from "../host-adapter.ts";
 import { calledTool, isObject, type JsonObject, leftoversTexts } from "../common/index.ts";
 import { DEFAULT_SUBAGENT, HOOK_TEXT_CAP, HOST_ID, MODEL_FAMILY, MODELS, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
@@ -16,9 +16,6 @@ const TOOL_EVENTS: Readonly<Record<string, { readonly type: TmbEventType; readon
   Agent: { type: "before-agent-start", actionField: "prompt", roleField: "subagent_type" },
   Task: { type: "before-agent-start", actionField: "prompt", roleField: "subagent_type" },
 };
-
-/** Why a subagent's session_message is denied, as the tool server refuses one on a host whose calls name the subagent. */
-const NOT_A_SUBAGENTS_MESSAGE = "only a planner's own session uses session_message, and a subagent made this call: a subagent reports to the agent that started it";
 
 /** The reasons of a session's end after which the same process goes on, and its subagents with it: a typed `/clear`, and a switch to another session. */
 const REASONS_PROCESS_GOES_ON: readonly unknown[] = ["clear", "resume"];
