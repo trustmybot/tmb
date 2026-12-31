@@ -172,10 +172,3 @@ function addedUp(amounts: readonly UsageAmount[]): UsageAmount {
   const sum = (key: 'runs' | 'priced' | 'estimates' | 'sessions' | 'pricedSessions' | 'estimatedSessions') => amounts.reduce((total, amount) => total + amount[key], 0);
   return { totals: addedTotals(amounts), partial: amounts.some(({ partial }) => partial), runs: sum('runs'), priced: sum('priced'), estimates: sum('estimates'), sessions: sum('sessions'), pricedSessions: sum('pricedSessions'), estimatedSessions: sum('estimatedSessions') };
 }
-
-/** What a stacked mark of tokens that stands for `parts` adds to its tooltip, `column` being what its whole column covers. */
-export function stackedTip(parts: readonly UsageAmount[], column: UsageAmount): string {
-  if (parts.length === 1) return markedAmountTip(parts[0]!);
-  const all = addedUp(parts);
-  return `${hasAmount(all) ? `amount ${marked(amountWords(all), all)}` : NO_AMOUNT}, column ${coverageWords(column)}`;
-}

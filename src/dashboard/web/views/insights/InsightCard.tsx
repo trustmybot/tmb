@@ -39,6 +39,16 @@ const Note = ({ basis, coverage, note, leftOut, ignored, action }: { basis?: str
 
 const CLEAR_FILTERS = 'tmb-control inline-flex h-(--tmb-ctl-h) items-center gap-2 px-3 text-[0.8125rem] text-fg hover:border-(--tmb-line-strong) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)';
 
+/** A read's failure, with a button that reads again. */
+export const ReadError = ({ q }: { q: Pick<InsightQuery<unknown>, 'error' | 'refetch'> }) => (
+  <>
+    <Flash variant="danger">{q.error?.message}</Flash>
+    <Button size="small" leadingVisual={SyncIcon} onClick={() => void q.refetch()}>
+      Retry
+    </Button>
+  </>
+);
+
 export function InsightCard<T, M extends CardModel>({
   title,
   subtitle,
@@ -70,10 +80,7 @@ export function InsightCard<T, M extends CardModel>({
   if (q.error) {
     return (
       <ChartCard title={title} subtitle={subtitle} table={null} state="error" note={action}>
-        <Flash variant="danger">{q.error.message}</Flash>
-        <Button size="small" leadingVisual={SyncIcon} onClick={() => void q.refetch()}>
-          Retry
-        </Button>
+        <ReadError q={q} />
       </ChartCard>
     );
   }

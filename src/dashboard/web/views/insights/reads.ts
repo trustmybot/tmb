@@ -59,7 +59,7 @@ export interface InsightScope {
   split: Split | null;
 }
 
-/** The Overview's scope: the default period, no filters, and tokens. */
+/** The Overview's scope: the default period and no filters. */
 export const defaultScope = (): InsightScope => ({ period: DEFAULT_PERIOD, filters: NO_FILTERS, today: localToday(), by: null, milestone: null, measure: DEFAULT_MEASURE, compared: [], split: null });
 
 /** The granularity the address names among `choices`; null, for the period's own, when it names none of them. */

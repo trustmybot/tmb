@@ -1,11 +1,15 @@
 // The Overview's Needs attention and Live activity cards: each exception as a status badge linking to
 // its work, a blank state in words, running runs with an elapsed time in hours and minutes on sliding
-// digits of one width, and ended runs with their outcome; the two cards side by side until 860px.
+// digits of one width, and ended runs with their outcome; the two cards side by side until 860px. And the line that says
+// Summary's sentence, and which cards the page holds on which side.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { InsightSignals, SignalKey, SignalState } from "../../../src/dashboard/answers/index.ts";
+import { SIGNALS } from "../../../src/dashboard/record/signals.ts";
 import { EXCEPTION_CAUSES } from "./engine-values.ts";
 import { textOf } from "./html-text.ts";
 
@@ -262,7 +266,74 @@ describe("the elapsed time", () => {
   });
 });
 
+describe("the signals' line", () => {
+  type Signals = { data?: InsightSignals; error: Error | null; refetch: () => void };
+  let SignalsLineOf: ComponentType<{ q: Signals }>;
+  let SignalsBody: ComponentType<Record<string, unknown>>;
+  let signalsModel: (read: InsightSignals) => Record<string, unknown>;
+  beforeAll(async () => {
+    const insights = path.join(WEB, "views", "insights");
+    ({ SignalsLineOf } = await import(path.join(insights, "OverviewCards.tsx")));
+    ({ SignalsBody } = await import(path.join(insights, "SignalsCard.tsx")));
+    ({ signalsModel } = await import(path.join(insights, "signals.ts")));
+  });
+
+  const value = { value: 0.5, basis: 50, interval: { low: 0.4, high: 0.6 } };
+  const read = (states: Partial<Record<SignalKey, SignalState>>, others: SignalState = "steady"): InsightSignals => ({
+    signals: SIGNALS.map((measure) => ({ ...measure, latest: value, usual: value, state: states[measure.key] ?? others, since: null, ids: [], needed: 50, course: [] })),
+    split: null,
+    waiting: 0,
+  });
+  const line = (q: Partial<Signals>) => renderToStaticMarkup(createElement(SignalsLineOf, { q: { error: null, refetch: () => undefined, ...q } }));
+  const iconOf = (html: string) => /<path d="([^"]*)"/.exec(html)![1];
+  const headlineOf = (html: string) => {
+    const [, tone, words] = /data-signals-headline="([^"]*)"[^>]*>([^<]*)</.exec(html)!;
+    return { tone, words, icon: iconOf(html) };
+  };
+
+  test.each([
+    ["steady", read({}), "Steady. Nothing is worse than usual."],
+    ["may_be_worse", read({ tasksReopened: "may_be_worse" }), "Worth a look. Tasks may be reopened more often than usual."],
+    ["worse", read({ firstCheckPassed: "worse" }), "Something is wrong. Tasks pass their first check less often than usual."],
+    ["too_little", read({}, "too_little"), "Too little data to say yet."],
+  ] as const)("%s: Summary's own sentence and icon, as one link to Summary", (tone, data, words) => {
+    const html = line({ data });
+    expect(headlineOf(html)).toMatchObject({ tone, words });
+    expect(headlineOf(html)).toEqual(headlineOf(renderToStaticMarkup(createElement(SignalsBody, signalsModel(data)))));
+    expect([...html.matchAll(/<a href="([^"]*)"/g)].map(([, href]) => href)).toEqual(["#/insights/summary"]);
+    expect(html).toContain('data-hover-highlight-host=""');
+  });
+
+  test("each state that needs a look has an icon of its own, so that no state is told by colour alone", () => {
+    const icons = [read({}), read({ tasksReopened: "may_be_worse" }), read({ tasksReopened: "worse" }), read({}, "too_little")].map((data) => iconOf(line({ data })));
+    expect(new Set(icons).size).toBe(icons.length);
+  });
+
+  test("says that it loads, and once the read fails why, with a button to read again", () => {
+    expect(textOf(line({}))).toContain("Loading…");
+    const failed = line({ error: new Error("the record is locked") });
+    expect(failed).toMatch(/role="alert"/);
+    expect(textOf(failed)).toContain("the record is locked");
+    expect(textOf(failed)).toContain("Retry");
+    expect(failed).not.toContain("data-signals-headline");
+  });
+});
+
 describe("the Overview's layout", () => {
+  test("has the signals' line under the totals, and no chart of tokens", async () => {
+    const { Overview } = await import(path.join(WEB, "views", "overview", "Overview.tsx"));
+    const none = { data: [], error: null };
+    const summary = { issues: { open: 1, closed: 0 }, tasks_by_state: [{ state: "done", count: 1 }], tasks_in_no_pull_request: 0, open_runs: 0, recent_runs: [] };
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(Overview, { summary, runs: [], issues: none, attention: none, activity: none })));
+    const places = ['aria-label="Totals"', "data-signals-line", "data-card-columns"].map((part) => html.indexOf(part));
+    expect(places).not.toContain(-1);
+    expect(places).toEqual(places.toSorted((a, b) => a - b));
+    const columns = html.slice(places[2], html.indexOf("Recent Agent Runs"));
+    expect([...columns.matchAll(/<header[^]*?<h[23][^>]*>([^<]*)</g)].map(([, title]) => title)).toEqual(["Needs Attention", "Live Activity", "Closed tasks", "Open Issues", "Tasks by State"]);
+    expect([...columns.matchAll(/data-card-side="(\w+)"/g)].map(([, side]) => side)).toEqual(["left", "left", "right"]);
+    expect(html).not.toMatch(/tokens over time/i);
+  });
+
   test("Tasks by State's rows share their columns, with the counts at the right of theirs", () => {
     const html = renderToStaticMarkup(createElement(TasksByStatus, { rows: [{ state: "done", count: 1180 }, { state: "failed", count: 3 }] }));
     expect(html.match(/grid-cols-\[/g)).toHaveLength(1);

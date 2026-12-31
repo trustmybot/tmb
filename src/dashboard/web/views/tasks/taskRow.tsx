@@ -30,7 +30,10 @@ export const issueMark = () => <IssueOpenedIcon size={14} aria-hidden="true" />;
 export const deliveryMark = (delivery: string) => (delivery === 'none' ? <GitPullRequestIcon size={14} aria-hidden="true" /> : <DeliveryShape status={pullRequestStatus({ state: delivery })} />);
 
 /** What makes a fact of a wide list take only the room its line has left, up to its whole width, so the facts after it stay on that line. */
-const GIVES_WAY = '@min-[48rem]:max-w-max @min-[48rem]:min-w-16 @min-[48rem]:flex-1';
+const GIVES_WAY = '@min-[68rem]:max-w-max @min-[68rem]:min-w-16 @min-[68rem]:flex-1';
+
+/** Facts that keep together in a list whose figures stand at the right but whose line is too short for every fact: they go to the next line as one. */
+const TOGETHER = 'contents empty:hidden @min-[48rem]:@max-[68rem]:flex @min-[48rem]:@max-[68rem]:min-w-0 @min-[48rem]:@max-[68rem]:items-center @min-[48rem]:@max-[68rem]:gap-x-3';
 
 /** One part of the second line: its icon, which names it to a screen reader, and its words, one element or one text. */
 export const TaskFact = ({ name, icon: FactIcon, givesWay = false, children }: { name: string; icon: Icon; givesWay?: boolean; children: ReactNode }) => (
@@ -45,39 +48,43 @@ function Facts({ task, more }: { task: Row; more: ReactNode }) {
   const agentRuns = Number(task['agent_runs'] ?? 0);
   return (
     <>
-      {present(task['kind']) && (
-        <TaskFact name="Kind" icon={KIND_ICONS[String(task['kind'])] ?? PackageIcon}>
-          {capitalized(String(task['kind']))}
-        </TaskFact>
-      )}
-      {present(task['issue_id']) && (
-        <TaskFact name="Issue" icon={IssueOpenedIcon} givesWay>
-          <NamedLink href={hrefFor('issue', task['issue_id'])} name={String(task['issue_title'] ?? task['issue_id'])} className={`${ENTITY_LINK} min-w-0 @min-[48rem]:truncate`} />
-        </TaskFact>
-      )}
-      {pullRequest === null && <TaskPullRequest pullRequest={null} />}
-      {pullRequest && (
-        <TaskFact name="Pull request" icon={GitPullRequestIcon}>
-          <TaskPullRequest pullRequest={pullRequest} />
-        </TaskFact>
-      )}
-      {present(task['branch']) && (
-        <TaskFact name="Branch" icon={GitBranchIcon}>
-          <span className="font-mono">{String(task['branch'])}</span>
-        </TaskFact>
-      )}
-      {present(task['last_check']) && (
-        <TaskFact name="Last check" icon={ChecklistIcon}>
-          <Badge value={task['last_check']} />
-        </TaskFact>
-      )}
-      {agentRuns > 0 && (
-        <TaskFact name="Agent runs of every role, check runs not counted" icon={PlayIcon}>
-          <span className="tabular-nums">{agentRuns}</span>
-        </TaskFact>
-      )}
-      {present(task['updated_at']) && <RelativeTime value={task['updated_at']} event="Updated" />}
-      {more}
+      <span className={`${TOGETHER} max-w-full *:not-last:shrink-0`}>
+        {present(task['kind']) && (
+          <TaskFact name="Kind" icon={KIND_ICONS[String(task['kind'])] ?? PackageIcon}>
+            {capitalized(String(task['kind']))}
+          </TaskFact>
+        )}
+        {present(task['issue_id']) && (
+          <TaskFact name="Issue" icon={IssueOpenedIcon} givesWay>
+            <NamedLink href={hrefFor('issue', task['issue_id'])} name={String(task['issue_title'] ?? task['issue_id'])} className={`${ENTITY_LINK} min-w-0 @min-[48rem]:truncate`} />
+          </TaskFact>
+        )}
+      </span>
+      <span className={`${TOGETHER} flex-wrap gap-y-1`}>
+        {pullRequest === null && <TaskPullRequest pullRequest={null} />}
+        {pullRequest && (
+          <TaskFact name="Pull request" icon={GitPullRequestIcon}>
+            <TaskPullRequest pullRequest={pullRequest} />
+          </TaskFact>
+        )}
+        {present(task['branch']) && (
+          <TaskFact name="Branch" icon={GitBranchIcon}>
+            <span className="font-mono">{String(task['branch'])}</span>
+          </TaskFact>
+        )}
+        {present(task['last_check']) && (
+          <TaskFact name="Last check" icon={ChecklistIcon}>
+            <Badge value={task['last_check']} />
+          </TaskFact>
+        )}
+        {agentRuns > 0 && (
+          <TaskFact name="Agent runs of every role, check runs not counted" icon={PlayIcon}>
+            <span className="tabular-nums">{agentRuns}</span>
+          </TaskFact>
+        )}
+        {present(task['updated_at']) && <RelativeTime value={task['updated_at']} event="Updated" />}
+        {more}
+      </span>
     </>
   );
 }

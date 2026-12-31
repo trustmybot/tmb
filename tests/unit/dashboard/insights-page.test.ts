@@ -5,7 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ComparedMeasure, InsightChecks, InsightCompare, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTokens, TimeBucket } from "../../../src/dashboard/web/api/index.ts";
+import type { ComparedMeasure, InsightChecks, InsightCompare, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, TimeBucket } from "../../../src/dashboard/web/api/index.ts";
 import type { StopCause } from "../../../src/engine/index.ts";
 import { textOf } from "./html-text.ts";
 import { pricedAt, unpriced } from "./usage-amounts.ts";
@@ -476,136 +476,6 @@ describe("the filters", () => {
     const chosen = { role: ["worker"], vendor: ["OpenAI"], family: ["Claude", "GPT"], model: ["Opus", "Sol"], model_id: ["claude-opus-5-5"], effort: ["~none"] };
     expect(filters.excludedChanges(chosen, options)).toEqual({ family: ["GPT"], model: ["Sol"], model_id: [] });
     expect(filters.excludedChanges({ ...chosen, family: ["GPT"], model: ["Sol"], model_id: [] }, options)).toBeNull();
-  });
-});
-
-const SLOTS: Record<string, number> = { "planner opus": 0, haiku: 1, opus: 2 };
-const tokens = (model: string, input: number, output: number, runs = 1, slot = SLOTS[model] ?? 0) => ({ model, input, output, cacheRead: 5000, cacheWrite: 1, runs, slot, amount: unpriced(runs) });
-const mainTokens = (role: string, model: string, input: number, output: number, sessions = 1) => ({ role, model, input, output, cacheRead: 5000, cacheWrite: 1, sessions, amount: unpriced(0, sessions), slot: SLOTS[`${role} ${model}`] ?? 0 });
-type TokenBuckets = InsightTokens["buckets"];
-type GivenBucket = Omit<TokenBuckets[number], "sessions" | "sessionsNotMeasured" | "mainModels" | "amount"> & Partial<TokenBuckets[number]>;
-/** A tokens read of these buckets, its counts summed over them; a bucket that names no session counts none. */
-const tokensRead = (given: GivenBucket[], over: { granularity: "day" | "week"; minSample: number } = byDay, sessionsLeftOut: InsightTokens["sessionsLeftOut"] = []): InsightTokens => {
-  const buckets = given.map((b) => ({ sessions: 0, sessionsNotMeasured: 0, mainModels: [], amount: unpriced(b.runs + b.notMeasured, (b.sessions ?? 0) + (b.sessionsNotMeasured ?? 0)), ...b }));
-  const total = (key: "runs" | "notMeasured" | "sessions" | "sessionsNotMeasured") => buckets.reduce((n, b) => n + b[key], 0);
-  return { ...over, buckets, amount: unpriced(total("runs") + total("notMeasured"), total("sessions") + total("sessionsNotMeasured")), sessionsLeftOut, runs: total("runs"), notMeasured: total("notMeasured"), sessions: total("sessions"), sessionsNotMeasured: total("sessionsNotMeasured") };
-};
-
-describe("tokens over time", () => {
-  const read = tokensRead([
-    { ...day("2026-12-20"), runs: 2, notMeasured: 1, models: [tokens("opus", 100, 50, 2), tokens("haiku", 10, 1)] },
-    { ...day("2026-12-21"), runs: 0, notMeasured: 2, models: [] },
-  ]);
-
-  test("the lead card is output tokens, one stacked series per source and model, with the other kinds' totals beside it", () => {
-    const m: Column & Card & { others: { title: string; value: string }[] } = map.tokensChart(read, { preset: "30" });
-    expect(m.series.map((x) => x.label)).toEqual(["Runs · opus", "Runs · haiku"]);
-    expect(m.categories[0]!.values).toEqual({ "run:opus": 50, "run:haiku": 1 });
-    expect(m.label).toContain("51 output tokens in the last 30 days, most on Dec 20");
-    expect(m.legend!.map((l) => l.value)).toEqual(["50", "1"]);
-    expect(m.others).toEqual([
-      { title: "Input tokens", value: "110" },
-      { title: "Cache read tokens", value: "10k" },
-      { title: "Cache write tokens", value: "2" },
-    ]);
-    expect(m.table.columns).toEqual(["Day", "Source", "Model ID", "Runs", "Main sessions", "Output tokens", "Input tokens", "Cache read tokens", "Cache write tokens", "Total tokens", "Amount", "Amount covers"]);
-    expect(m.table.rows[0]).toEqual(["2026-12-20", "Runs", "opus", 2, 0, 50, 100, 5000, 1, 5151, "no amount", "0 of 2 runs priced"]);
-  });
-
-  test("runs not measured are counted on the card, and a bucket of only such runs draws no column and reads not measured", () => {
-    const m: Column & Card = map.tokensChart(read, { preset: "30" });
-    expect(m.basis).toBe("2 measured runs, too few to compare");
-    expect(m.note).toBe("3 runs not measured");
-    expect(m.categories.map((c) => c.notMeasured ?? false)).toEqual([false, true]);
-    expect(m.table.rows.at(-1)).toEqual(["2026-12-21", "not measured", "not measured", 2, 0, ...Array(7).fill("not measured")]);
-    const markup = renderToStaticMarkup(createElement(ui.ColumnChart, { label: m.label, series: m.series, categories: m.categories }));
-    expect(markup).toMatch(/data-category="2026-12-21" data-not-measured=""><text/);
-    expect(markup).toContain('aria-label="Dec 20, Runs · opus: 50, column on 2 measured runs, too few to compare, no amount, 0 of 2 runs priced"');
-    expect(ui.toCsv(m.table)).toContain("2026-12-21,not measured,not measured,2,0,not measured");
-  });
-
-  test("by the week, a column names its days and a cut week is marked partial under it, in its tooltip and in the table", () => {
-    const weeks = tokensRead([{ ...week("2026-12-14", "2026-12-20"), runs: 12, notMeasured: 0, models: [tokens("opus", 1, 50, 12)] }, { ...week("2026-12-21", "2026-12-22", true), runs: 1, notMeasured: 0, models: [tokens("opus", 1, 5)] }], byWeek);
-    const m: Column & Card = map.tokensChart(weeks, { preset: "30" });
-    expect(m.subtitle).toBe("Output tokens per week, stacked by source and model");
-    expect(m.label).toContain("most in the week Dec 14 to Dec 20");
-    expect(m.categories.map((c) => [c.label, c.axis])).toEqual([
-      ["Dec 14 to Dec 20", { text: "Dec 14" }],
-      ["Dec 21 to Dec 22 (partial)", { text: "Dec 21", note: "partial" }],
-    ]);
-    expect(m.table.columns[0]).toBe("Week");
-    expect(m.table.rows[1]![0]).toBe("2026-12-21 to 2026-12-22 (partial)");
-    expect(m.basis).toBe("13 measured runs");
-    const markup = renderToStaticMarkup(createElement(ui.ColumnChart, { label: m.label, series: m.series, categories: m.categories }));
-    expect(markup).toContain(">partial</text>");
-  });
-
-  test("main sessions are counted beside the runs, named apart in the basis, the column, the table and the not-measured note", () => {
-    const m: Column & Card = map.tokensChart(
-      tokensRead([
-        { ...day("2026-12-20"), runs: 158, notMeasured: 12, sessions: 16, sessionsNotMeasured: 21, models: [tokens("opus", 100, 50, 158)], mainModels: [mainTokens("planner", "opus", 20, 3, 16)] },
-        { ...day("2026-12-21"), runs: 0, notMeasured: 0, sessions: 0, sessionsNotMeasured: 1, models: [] },
-      ]),
-      { preset: "30" },
-    );
-    expect(m.basis).toBe("158 measured runs and 16 measured main sessions");
-    expect(m.note).toBe("12 runs and 22 main sessions not measured");
-    expect(m.categories[0]!.basis).toBe("column on 158 measured runs and 16 measured main sessions");
-    expect(m.categories[1]!.notMeasured).toBe(true);
-    expect(m.series.map((s) => s.label)).toEqual(["Runs · opus", "Main session · planner · opus"]);
-    expect(m.categories[0]!.values).toEqual({ "run:opus": 50, "main:planner:opus": 3 });
-    expect(m.table.rows.slice(0, 2)).toEqual([
-      ["2026-12-20", "Runs", "opus", 158, 0, 50, 100, 5000, 1, 5151, "no amount", "0 of 158 runs priced"],
-      ["2026-12-20", "Main session · planner", "opus", 0, 16, 3, 20, 5000, 1, 5024, "no amount", "0 of 16 main sessions priced"],
-    ]);
-    expect(m.table.rows.at(-1)!.slice(0, 6)).toEqual(["2026-12-21", "not measured", "not measured", 0, 1, "not measured"]);
-  });
-
-  test("with main sessions alone, the basis names only them, and few of them are too few to compare", () => {
-    const m: Card = map.tokensChart(tokensRead([{ ...day("2026-12-20"), runs: 0, notMeasured: 0, sessions: 1, models: [], mainModels: [mainTokens("planner", "opus", 1, 5)] }]), { preset: "30" });
-    expect(m.basis).toBe("1 measured main session, too few to compare");
-    expect(m.note).toBeUndefined();
-  });
-
-  test("a read that left main sessions out says why in words, on a card with rows and on an empty one", () => {
-    const card = (read: InsightTokens) =>
-      textOf(
-        renderToStaticMarkup(
-          createElement(InsightCard, { title: "Output tokens", subtitle: "", q: { refetch: () => undefined, error: null, data: read }, scope: { period: { preset: "30" }, filters: { role: [], model: [], effort: [] }, today: "2026-12-21" }, model: (data: InsightTokens) => map.tokensChart(data, { preset: "30" }), children: () => null }),
-        ),
-        " ",
-      );
-    const rows = [{ ...day("2026-12-20"), runs: 1, notMeasured: 0, models: [tokens("opus", 1, 5)] }];
-    expect(card(tokensRead(rows, byDay, ["repo"]))).toContain("Main sessions are not counted for one repo");
-    expect(card(tokensRead([], byDay, ["repo"]))).toContain("Main sessions are not counted for one repo");
-    expect(card(tokensRead(rows, byDay, ["effort"]))).toContain("Main sessions are left out while the effort filter is set");
-    expect(card(tokensRead(rows))).not.toContain("Main sessions");
-  });
-
-  test("past the seven series with the most output tokens the rest are one other series, and the table names them all", () => {
-    const MODELS = Array.from({ length: 10 }, (_, i) => `model-${i}`);
-    const many = tokensRead([{ ...day("2026-12-21"), runs: 5, notMeasured: 0, models: MODELS.map((model, i) => tokens(model, i, 100 - i, 1, i)) }]);
-    const m: Column & Card = map.tokensChart(many, { preset: "7" });
-    const top = MODELS.slice(0, 7);
-    expect(m.series.map((x) => x.label)).toEqual([...top.map((model) => `Runs · ${model}`), "other"]);
-    expect(m.categories[0]!.values).toEqual({ ...Object.fromEntries(top.map((model, i) => [`run:${model}`, 100 - i])), other: 93 + 92 + 91 });
-    expect(m.legend!.at(-1)).toMatchObject({ series: { key: "other" }, value: "276" });
-    expect(m.table.rows.map((r) => r[2])).toEqual(MODELS);
-  });
-
-  test("a model keeps its pattern and tint when the period or a filter leaves other models out or turns the ranking", () => {
-    const lookOf = (read: InsightTokens, key: string) => seriesLook(map.tokensChart(read, { preset: "7" }).series.find((s: { key: string }) => s.key === key));
-    const of = (...models: ReturnType<typeof tokens>[]) => tokensRead([{ ...day("2026-12-21"), runs: 5, notMeasured: 0, models }]);
-    const look = lookOf(of(tokens("opus", 1, 90), tokens("haiku", 1, 5)), "run:opus");
-    expect(lookOf(of(tokens("opus", 1, 5)), "run:opus")).toEqual(look);
-    expect(lookOf(of(tokens("haiku", 1, 900), tokens("opus", 1, 5)), "run:opus")).toEqual(look);
-  });
-
-  test("a range with no runs is empty with no note; measured runs that used no output tokens say 0, not no data", () => {
-    const none: Card = map.tokensChart(tokensRead([{ ...day("2026-12-21"), runs: 0, notMeasured: 0, models: [] }]), { preset: "7" });
-    expect(none).toMatchObject({ empty: true, emptyText: undefined, note: undefined });
-    const zero: Card = map.tokensChart(tokensRead([{ ...day("2026-12-21"), runs: 1, notMeasured: 0, models: [tokens("opus", 5, 0)] }]), { preset: "7" });
-    expect(zero).toMatchObject({ empty: true, emptyText: "0 output tokens in the last 7 days" });
   });
 });
 

@@ -2,7 +2,7 @@ import { PlayIcon } from '@primer/octicons-react';
 import type { ActivityRun, AttentionEntry, LiveRun, Row, Summary } from '../../api/index.ts';
 import { inRepo, ListRows, pageHref, useChosenRepo } from '../../shared/index.ts';
 import { Blankslate, CardColumns, CardPlace } from '../../ui/index.ts';
-import { OverviewCharts } from '../insights/index.ts';
+import { ClosedTasks, SignalsLine } from '../insights/index.ts';
 import { runRow, runsAndChecks } from '../runs/index.ts';
 import { LiveActivity } from './LiveActivity.tsx';
 import { NeedsAttention } from './NeedsAttention.tsx';
@@ -19,14 +19,17 @@ export function Overview({ summary, runs, issues, attention, activity }: { summa
   return (
     <div className="min-w-0 space-y-6">
       <StatRow summary={summary} runs={runs} />
+      <SignalsLine />
       <CardColumns>
         <CardPlace side="left" data-overview-live="" className="max-[861px]:*:col-span-full">
           <NeedsAttention q={attention} />
           <LiveActivity q={activity} />
         </CardPlace>
-        <OverviewCharts />
-        <CardPlace side="left" className="max-lg:*:col-span-full">
+        <CardPlace side="left">
+          <ClosedTasks />
           <OpenIssues q={issues} />
+        </CardPlace>
+        <CardPlace side="right">
           <TasksByStatus rows={summary.tasks_by_state} />
         </CardPlace>
       </CardColumns>

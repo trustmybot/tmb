@@ -134,9 +134,6 @@ class CountedTokens {
     return this.tokens.rows().map((row) => ({ ...row, users: this.uses.get(row.model)!.length, amount: usageAmountOf(this.uses.get(row.model)!) }));
   }
 }
-/** A token series' name: the agent runs of one model, or the main sessions of one role and model. */
-const runSeries = (model: string) => `run:${model}`;
-const sessionSeries = (role: string, model: string) => `main:${role}:${model}`;
 
 /** Every stop cause's slot: the causes are a closed list, so it holds for any record. */
 const STOP_CAUSE_SLOTS = slotsOf(STOP_CAUSES);
@@ -441,14 +438,6 @@ export class InsightQueries {
     return { granularity: window.granularity, role: optionsOf("role"), vendor: optionsOf("vendor"), family: optionsOf("family"), model: optionsOf("model"), model_id: optionsOf("model_id"), effort: optionsOf("effort"), billing: optionsOf("billing"), intent: intentOptions(), intents: intents.all };
   }
 
-  /** The slot of every token series the record holds in the scope's repo, whatever the period and filters. */
-  private tokenSlots({ tzOffset, repo }: InsightScope, models: ModelList): Map<string, number> {
-    const window = this.insightWindow({ period: { from: null, to: this.today(tzOffset) }, filters: NO_FILTERS, tzOffset, repo }, models);
-    const ofRuns = this.runsInWindow(window, repo, "r.cost, r.usage_source").flatMap((run) => (measuredCost(run) ?? []).map((usage) => runSeries(usage.model)));
-    const ofSessions = this.sessionsInWindow(window, repo).flatMap(({ role, models }) => models.map(({ model_id }) => sessionSeries(role, model_id)));
-    return slotsOf([...ofRuns, ...ofSessions]);
-  }
-
   /**
    * Tokens per model in each bucket of the period, over the measured runs and main sessions the filters
    * keep: a run's in the bucket it started in, a session's in each bucket its usage was observed in. A
@@ -484,7 +473,6 @@ export class InsightQueries {
         into.amounts.push({ session: i, amount: heldAmountOf(session.amount, isHere) });
         }
     }
-    const slots = this.tokenSlots(scope, window.models);
     const measuredSessions = sessions.filter((session) => session.used.length > 0).length;
     return {
       granularity: window.granularity,
@@ -494,8 +482,8 @@ export class InsightQueries {
         ...bucket,
         ...counts,
         amount: usageAmountOf(amounts),
-        models: ofRuns.rows().map(({ users, ...tokens }) => ({ ...tokens, runs: users, slot: slots.get(runSeries(tokens.model))! })),
-        mainModels: [...ofSessions].flatMap(([role, ofRole]) => ofRole.rows().map(({ users, ...tokens }) => ({ role, ...tokens, sessions: users, slot: slots.get(sessionSeries(role, tokens.model))! }))),
+        models: ofRuns.rows().map(({ users, ...tokens }) => ({ ...tokens, runs: users })),
+        mainModels: [...ofSessions].flatMap(([role, ofRole]) => ofRole.rows().map(({ users, ...tokens }) => ({ role, ...tokens, sessions: users }))),
       })),
       runs: held.reduce((sum, h) => sum + h.runs, 0),
       notMeasured: held.reduce((sum, h) => sum + h.notMeasured, 0),

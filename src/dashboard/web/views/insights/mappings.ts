@@ -1,14 +1,13 @@
 // Each Insights read's answer as the props its charts draw, with the rows of each card's table and
 // CSV, the finding in words, and the not-measured count. The reads compute every statistic; these
 // only pick, order, sum for a total and name.
-import type { BasisWords, ExpensiveTask, Granularity, InsightChecks, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTokens, Interval, StopCause, TimeBucket, TokenCounts, WaitingGroup, WaitingItem, WaitingWork } from '../../api/index.ts';
+import type { BasisWords, ExpensiveTask, Granularity, InsightChecks, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, Interval, StopCause, TimeBucket, TokenCounts, WaitingGroup, WaitingItem, WaitingWork } from '../../api/index.ts';
 import { hrefFor, pageHref, runModelText, statusLook } from '../../shared/index.ts';
-import { type BarListItem, type ChartLink, type ChartTable, type Choice, type ColumnCategory, type ColumnPanel, groupSeriesIntoOther, type LegendEntry, type Series, type StackedSegment, type StatusSeries } from '../../ui/index.ts';
-import { bucketAxis, bucketCell, bucketName, bucketPhrase, durationWords, exactCount, GRANULARITY_NAME, intervalWords, measuredUnitWords, measuredWords, percentileBasis, percentWords, plural, sampleWords, shortCount, TOO_FEW, type UnitCounts, unitWords, NOT_MEASURED, RUNS, CHECKED_TASKS, PULL_REQUESTS } from './format.ts';
+import { type BarListItem, type ChartLink, type ChartTable, type Choice, type ColumnCategory, type ColumnPanel, type LegendEntry, type Series, type StackedSegment, type StatusSeries } from '../../ui/index.ts';
+import { bucketAxis, bucketCell, bucketName, bucketPhrase, durationWords, exactCount, GRANULARITY_NAME, intervalWords, measuredWords, percentileBasis, percentWords, plural, sampleWords, shortCount, TOO_FEW, type UnitCounts, unitWords, NOT_MEASURED, RUNS, CHECKED_TASKS, PULL_REQUESTS } from './format.ts';
 import { closedTasksLink, type DrillScope, runsLink } from './drill.ts';
 import type { TooFew } from './few.ts';
-import { sessionsLeftOutWords } from './filters.ts';
-import { AMOUNT_COLUMNS, amountCells, coverageWords, grouped, stackedTip, usageView, type Viewed } from './measure.ts';
+import { AMOUNT_COLUMNS, amountCells, coverageWords, usageView, type Viewed } from './measure.ts';
 import { type InsightPeriod, periodPhrase } from './period.ts';
 
 /** What every card shows besides its chart: its finding, its rows, and whether it has anything to draw. */
@@ -112,86 +111,7 @@ function peakOf<T extends TimeBucket>(buckets: readonly T[], value: (bucket: T) 
   return best;
 }
 
-type TokenMeasure = 'output' | 'input' | 'cacheRead' | 'cacheWrite';
-
-/** Each kind of token; output leads, as cache reads would swamp any sum. */
-const TOKEN_MEASURES: readonly { measure: TokenMeasure; title: string }[] = [
-  { measure: 'output', title: 'Output tokens' },
-  { measure: 'input', title: 'Input tokens' },
-  { measure: 'cacheRead', title: 'Cache read tokens' },
-  { measure: 'cacheWrite', title: 'Cache write tokens' },
-];
-
-export interface TokensModel extends ColumnModel {
-  /** The other kinds' totals, shown beside the output tokens. */
-  others: { title: string; value: string }[];
-}
-
 export const perWords = (granularity: Granularity) => `per ${granularity}`;
-
-/** A bucket's tokens as the chart stacks them: the runs' per model, then the main sessions' per role and model. */
-const tokenEntries = (bucket: InsightTokens['buckets'][number]) => [
-  ...bucket.models.map((m) => ({ ...m, sessions: 0, source: 'Runs', key: `run:${m.model}`, label: `Runs · ${m.model}` })),
-  ...bucket.mainModels.map((m) => ({ ...m, runs: 0, source: `Main session · ${m.role}`, key: `main:${m.role}:${m.model}`, label: `Main session · ${m.role} · ${m.model}` })),
-];
-
-type TokenEntry = ReturnType<typeof tokenEntries>[number];
-
-/** The output tokens over time, stacked by source and model: the series with the most, then the rest as one. The table names every one, with its other kinds of token and its amount. */
-export function tokensChart(read: InsightTokens, period: InsightPeriod): TokensModel {
-  const buckets = read.buckets.map((bucket) => ({ ...bucket, entries: tokenEntries(bucket) }));
-  const entries = buckets.flatMap((b) => b.entries);
-  const totalOf = (measure: TokenMeasure, key?: string) => sum(entries.filter((e) => key === undefined || e.key === key).map((e) => e[measure]));
-  const named = new Map(entries.map((e) => [e.key, { label: e.label, slot: e.slot }]));
-  const rank = new Map([...named.keys()].map((key) => [key, totalOf('output', key)]));
-  const ranked = [...named.keys()].sort((a, b) => rank.get(b)! - rank.get(a)! || a.localeCompare(b));
-  const { series, drawnKey } = groupSeriesIntoOther(ranked.map((key) => ({ key, ...named.get(key)! })));
-  const drawn = (of: readonly TokenEntry[]) => {
-    const values: Record<string, number> = {};
-    for (const e of of) values[drawnKey(e.key)] = (values[drawnKey(e.key)] ?? 0) + e.output;
-    return values;
-  };
-  const totals = drawn(entries);
-  const categories = buckets.map((b) => ({
-    ...bucketColumn(b),
-    values: drawn(b.entries),
-    tips: Object.fromEntries([...grouped(b.entries, (e) => drawnKey(e.key))].map(([key, held]) => [key, stackedTip(held.map(({ amount }) => amount), b.amount)])),
-    ...columnRests(b, read.minSample),
-  }));
-  const total = totalOf('output');
-  const peak = peakOf(buckets, (b) => sum(b.entries.map((e) => e.output)));
-  const top = ranked[0];
-  const headers = [...TOKEN_MEASURES.map((t) => t.title), 'Total tokens'];
-  return {
-    series,
-    categories,
-    legend: series.map((s) => ({ series: s, value: shortCount(totals[s.key] ?? 0) })),
-    others: TOKEN_MEASURES.filter((t) => t.measure !== 'output').map(({ measure, title }) => ({ title, value: shortCount(totalOf(measure)) })),
-    empty: total === 0,
-    emptyText: read.runs + read.sessions > 0 ? `0 output tokens ${periodPhrase(period)}` : undefined,
-    subtitle: `Output tokens ${perWords(read.granularity)}, stacked by source and model`,
-    label:
-      peak === null || top === undefined
-        ? `No output tokens ${periodPhrase(period)}`
-        : `${shortCount(total)} output tokens ${periodPhrase(period)}, most ${bucketPhrase(peak.bucket, read.granularity)} with ${shortCount(peak.value)}; ${named.get(top)!.label} used ${percentWords(rank.get(top)! / total)} of them.`,
-    table: {
-      columns: [GRANULARITY_NAME[read.granularity], 'Source', 'Model ID', 'Runs', 'Main sessions', ...headers, ...AMOUNT_COLUMNS],
-      rows: buckets.flatMap((b) => [
-        ...b.entries.map((e) => [bucketCell(b), e.source, e.model, e.runs, e.sessions, ...TOKEN_MEASURES.map((t) => e[t.measure]), sum(TOKEN_MEASURES.map((t) => e[t.measure])), ...amountCells(e.amount)]),
-        ...(b.notMeasured + b.sessionsNotMeasured > 0 ? [[bucketCell(b), NOT_MEASURED, NOT_MEASURED, b.notMeasured, b.sessionsNotMeasured, ...headers.map(() => NOT_MEASURED), ...AMOUNT_COLUMNS.map(() => NOT_MEASURED)]] : []),
-      ]),
-    },
-    basis: measuredUnitWords(read, read.minSample),
-    note: unitsNotMeasuredNote(notMeasuredUnits(read)),
-    leftOut: sessionsLeftOutWords(read.sessionsLeftOut),
-  };
-}
-
-/** What a column of tokens rests on, or that its bucket holds only rows not measured. */
-function columnRests(bucket: TokenCounts, minSample: number): { notMeasured?: true; basis?: string } {
-  if (bucket.runs + bucket.sessions > 0) return { basis: `column on ${measuredUnitWords(bucket, minSample)}` };
-  return bucket.notMeasured + bucket.sessionsNotMeasured > 0 ? { notMeasured: true } : {};
-}
 
 /** What the card is drawn over, for the links from its marks to their runs or tasks, which it has none of when left out. */
 type Drill = Omit<DrillScope, 'period'>;

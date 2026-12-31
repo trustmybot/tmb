@@ -134,9 +134,8 @@ async function read<T>(route: string): Promise<T> {
 
 /** A record with no main session: each count of sessions is 0. */
 const NO_SESSIONS = { sessions: 0, sessionsNotMeasured: 0 };
-/** The record's token series in alphabetical order: its runs on haiku, then its runs on opus. */
-const opusTokens = (input: number, output: number, cacheRead: number, cacheWrite: number, runs = 1) => ({ model: "opus", input, output, cacheRead, cacheWrite, runs, slot: 1, amount: unpriced(runs) });
-const HAIKU = { model: "haiku", input: 10, output: 1, cacheRead: 0, cacheWrite: 0, runs: 1, slot: 0, amount: unpriced(1) };
+const opusTokens = (input: number, output: number, cacheRead: number, cacheWrite: number, runs = 1) => ({ model: "opus", input, output, cacheRead, cacheWrite, runs, amount: unpriced(runs) });
+const HAIKU = { model: "haiku", input: 10, output: 1, cacheRead: 0, cacheWrite: 0, runs: 1, amount: unpriced(1) };
 const oneDay = (daysAgo: number) => ({ from: dayBack(daysAgo), to: dayBack(daysAgo), partial: false });
 
 describe("tokens over time, by model", () => {
@@ -165,13 +164,6 @@ describe("tokens over time, by model", () => {
     const models = (instant: string) => east.buckets.find((d) => d.from === dayOf(instant, 60))!.models;
     expect(models(RUN.finished)).toEqual([opusTokens(100, 50, 300, 100)]);
     expect(models(RUN.lateStopped)).toEqual([HAIKU, opusTokens(200, 100, 0, 0)]);
-  });
-});
-
-describe("a series' slot", () => {
-  test("is the same whatever the period, the filters and the other series they leave", async () => {
-    const slotsIn = async (query: string) => new Set((await read<InsightTokens>(`tokens?${query}`)).buckets.flatMap((b) => b.models.filter((m) => m.model === "opus").map((m) => m.slot)));
-    for (const query of ["days=30", "days=90", "days=all", "days=30&model_id=opus", "days=30&effort=high", `from=${dayBack(40)}&to=${dayBack(40)}`]) expect(await slotsIn(query)).toEqual(new Set([1]));
   });
 });
 
@@ -677,7 +669,7 @@ describe("main session attribution", () => {
       };
       const all = await get<InsightTokens>("tokens?days=all&by=day&role=planner&model_id=opus");
       expect(all.buckets[0]!.from).toBe(dayBack(40));
-      const main = (n: number) => ({ role: "planner", model: "opus", input: 10 * n, output: 2 * n, cacheRead: 3 * n, cacheWrite: 4 * n, sessions: 1, slot: 0, amount: unpriced(0, 1) });
+      const main = (n: number) => ({ role: "planner", model: "opus", input: 10 * n, output: 2 * n, cacheRead: 3 * n, cacheWrite: 4 * n, sessions: 1, amount: unpriced(0, 1) });
       for (const day of [40, 2, 1]) expect(all.buckets.find((b) => b.from === dayBack(day))!.mainModels).toEqual([main(1)]);
       expect(all.sessions).toBe(1);
       expect((await get<InsightTokens>("tokens?role=planner&model_id=other")).buckets.every((d) => d.mainModels.length === 0)).toBe(true);

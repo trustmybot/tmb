@@ -27,10 +27,10 @@ export type InsightFilterOptions = {
   granularity: Granularity;
 };
 
-/** One bucket's tokens per model, over the runs that used it, and per role and model, over the main sessions that did, each with its series' slot; each with its amount; and how many of its runs and sessions were measured and not. */
-export type TokenBucket = TimeBucket & TokenCounts & { amount: UsageAmount; models: Array<ModelTokens & { runs: number; slot: number; amount: UsageAmount }>; mainModels: Array<ModelTokens & { role: string; sessions: number; slot: number; amount: UsageAmount }> };
+/** One bucket's tokens per model, over the runs that used it, and per role and model, over the main sessions that did, each with its amount; and how many of its runs and sessions were measured and not. */
+export type TokenBucket = TimeBucket & TokenCounts & { amount: UsageAmount; models: Array<ModelTokens & { runs: number; amount: UsageAmount }>; mainModels: Array<ModelTokens & { role: string; sessions: number; amount: UsageAmount }> };
 
-/** GET /api/insights/tokens: each day or week of the period, oldest first, with its tokens per model over the measured runs, each in the bucket it started in, and per role and model over the measured main sessions, in the buckets their usage was observed in. A series' slot is its place among every series the record holds. */
+/** GET /api/insights/tokens: each day or week of the period, oldest first, with its tokens per model over the measured runs, each in the bucket it started in, and per role and model over the measured main sessions, in the buckets their usage was observed in. */
 export type InsightTokens = TimedRead & WithSessions & TokenCounts & { amount: UsageAmount; buckets: TokenBucket[] };
 
 /** The period's tasks by how their first check run ended: passed, failed on the work, or failed on the worktree's setup. */
