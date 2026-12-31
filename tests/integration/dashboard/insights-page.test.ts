@@ -458,3 +458,55 @@ describe("the Insights page", () => {
     }
   });
 });
+
+describe("the Overview", () => {
+  const CLOSED_LINK = 'a[href="#/insights/flow?days=30&section=closed-tasks"]';
+  const LINE = "[data-signals-line]";
+  const HEADLINE = "[data-signals-headline]";
+
+  test("says Summary's sentence as one link to Summary and draws closed tasks by the week, linked to their card, with no chart of tokens", () => {
+    const [overview, summary] = render([
+      { hash: "#/overview", texts: ["Needs Attention", "Live Activity", "Closed tasks", "Too little data to say yet."], selectors: [HEADLINE, `${LINE} a[href="#/insights/summary"]`, `${LINE} a`, "[data-insights-link]", CLOSED_LINK] },
+      { hash: "#/insights/summary", texts: ["on you, as of now"], selectors: [HEADLINE] },
+    ]);
+    expect(overview!.found[HEADLINE]).toEqual(["Too little data to say yet."]);
+    expect(overview!.found[HEADLINE]).toEqual(summary!.found[HEADLINE]!);
+    expect(overview!.found[`${LINE} a[href="#/insights/summary"]`]).toHaveLength(1);
+    expect(overview!.found[`${LINE} a`]).toHaveLength(1);
+    expect(overview!.found["[data-insights-link]"]).toEqual(["Open Closed Tasks in Insights"]);
+    expect(overview!.found[CLOSED_LINK]).toHaveLength(1);
+    const shown = words(overview!);
+    expect(shown).toContain("1 task closed in the last 30 days");
+    expect(shown).not.toContain("output tokens in the last 30 days");
+    expect(insightReads(overview!, "tokens")).toEqual([]);
+    for (const name of ["signals", "throughput"]) expect(insightReads(overview!, name).every((url) => url.endsWith(`?days=30&tz_offset=${PAGE_TZ_OFFSET}`))).toBe(true);
+  });
+
+  test("a failed read of the signals or of the closed tasks leaves the rest of the page", () => {
+    const [overview] = render([{ hash: "#/overview", texts: ["Closed tasks", "Needs Attention", "Retry"], selectors: ["[data-insights-link]", '[data-card-state="error"]', `${LINE} [role="alert"]`, HEADLINE] }], ["/api/insights/throughput?", "/api/insights/signals?"]);
+    expect(overview!.found['[data-card-state="error"]']).toHaveLength(1);
+    expect(overview!.found["[data-insights-link]"]).toEqual(["Open Closed Tasks in Insights"]);
+    expect(overview!.found[`${LINE} [role="alert"]`]).toHaveLength(1);
+    expect(overview!.found[HEADLINE]).toEqual([]);
+  });
+
+  test("a chart card shows its section link while loading, when empty and on error", async () => {
+    // Non-literal paths keep the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
+    const insights = path.join(REPO_ROOT, "src", "dashboard", "web", "views", "insights");
+    const [{ InsightCard }, { renderToStaticMarkup }, react] = await Promise.all([import(path.join(insights, "InsightCard.tsx")), import("react-dom/server"), import("react")]);
+    const link = react.createElement("a", { "data-insights-link": "throughput" }, "Open Throughput in Insights");
+    const emptyModel = { label: "Closed tasks", table: { columns: [], rows: [] }, empty: true };
+    const queries = {
+      loading: { data: undefined, error: null, refetch: () => undefined },
+      empty: { data: {}, error: null, refetch: () => undefined },
+      error: { data: undefined, error: new Error("HTTP 500"), refetch: () => undefined },
+    };
+    for (const [state, q] of Object.entries(queries)) {
+      const html = renderToStaticMarkup(
+        react.createElement(InsightCard, { title: "Closed tasks", subtitle: "", q, scope: { period: { preset: "30" }, filters: { role: [], model: [], effort: [] }, today: "2026-12-21", by: null }, model: () => emptyModel, action: link, children: () => null }),
+      );
+      expect(html).toContain(`data-card-state="${state}"`);
+      expect(html).toContain("Open Throughput in Insights");
+    }
+  });
+});
