@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { acceptsCodexBotobCall, managedBotobProvider } from "../../../src/cli/program/botob-provider.ts";
 import { botobServiceIdentity, type BotobRuntime } from "../../../src/cli/program/botob-runtime.ts";
-import type { BotobService, OperationContext } from "../../../src/engine/index.ts";
+import { type BotobService, dispatchBotobWakes, type OperationContext, wakeAllFor } from "../../../src/engine/index.ts";
 import type { BotobServiceOptions } from "../../../src/cli/program/botob-service.ts";
 import { openRecord, runTool, sendUserNotice, type TestRecord } from "../../lib/record.ts";
 
@@ -379,6 +379,31 @@ test("a state folder set up with another BoToB folder gives no service, receipt,
   expect({ probes, launches, woken }).toEqual({ probes: [], launches: [], woken: ["first"] });
   expect(existsSync(pending)).toBe(true);
   expect(provider({ BTB_HOME: other + "/" })!(project.dir)).toBeDefined();
+});
+
+test.each<[string, () => void]>([
+  ["cannot be entered", () => chmodSync(managedDir, 0)],
+  ["is a file", () => { rmSync(managedDir, { recursive: true }); writeFileSync(managedDir, ""); }],
+  ["is a link loop", () => { rmSync(managedDir, { recursive: true }); symlinkSync(managedDir, managedDir); }],
+])("a request and a Broadcast are saved and use the ordinary wake once when the managed BoToB folder %s", async (_name, spoil) => {
+  spoil();
+  try {
+    const answer = await call(request()) as { id: string };
+    expect(answer).not.toHaveProperty("botob_delivery");
+    expect(project.store.messages.get(answer.id)).toMatchObject({ body: "private work", state: "submitted" });
+    expect(woken).toEqual(["first"]);
+
+    woken.length = 0;
+    const dispatch = { projectDir: project.dir, provider: provider()! };
+    const { id } = sendUserNotice(project.store, { kind: "human" }, { connections }, "private notice", undefined, dispatch);
+    expect(project.store.messages.get(id)).toMatchObject({ body: "private notice", state: "active" });
+    expect(dispatchBotobWakes(project.store, id, project.dir, { connections }, dispatch.provider)).toEqual([]);
+    wakeAllFor(project.store, project.dir, id, { connections }, () => (session: string) => void woken.push(session));
+    expect(woken.sort()).toEqual([...sessions].sort());
+    expect({ probes, launches, notifications }).toEqual({ probes: [], launches: [], notifications: [] });
+  } finally {
+    if (existsSync(managedDir)) chmodSync(managedDir, 0o700);
+  }
 });
 
 test.each(["", "relative"])("BTB_HOME=%j gives no service", value => {

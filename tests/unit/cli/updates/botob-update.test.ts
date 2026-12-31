@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { updateCheck } from "../../../../src/cli/commands/doctor/update-checks.ts";
@@ -282,6 +282,30 @@ test.skipIf(process.platform === "win32")("the installer requests managed stagin
   expect(out).toContain("Could not stage managed BoToB");
   expect(err).toBe("");
   expect(existsSync(path.join(root, ".local", "bin", "tmb-dev"))).toBe(true);
+});
+
+test.each<[string, (folder: string) => void]>([
+  ["cannot be entered", folder => { mkdirSync(folder, { recursive: true }); chmodSync(folder, 0); }],
+  ["is a file", folder => { mkdirSync(path.dirname(folder), { recursive: true }); writeFileSync(folder, ""); }],
+  ["is a link loop", folder => { mkdirSync(path.dirname(folder), { recursive: true }); symlinkSync(folder, folder); }],
+])("doctor adds the BoToB folder to its other update findings when the managed folder %s", (_name, spoil) => {
+  const run = fixture();
+  const folder = path.join(run.stateDir, "botob-releases");
+  const check = () => updateCheck(run.runtime.doctorEnvironment(root));
+  mkdirSync(run.stateDir);
+  writeFileSync(path.join(run.stateDir, "last-check.json"), JSON.stringify({ outcome: "failed", at: new Date().toISOString(), error: "channel unreachable" }));
+  const others = check();
+  expect(others).toHaveLength(2);
+  spoil(folder);
+  try {
+    const found = check();
+    expect(found.filter(({ check: name }) => name !== "BoToB folder")).toEqual(others);
+    expect(found.filter(({ check: name }) => name === "BoToB folder")).toEqual([
+      expect.objectContaining({ status: "warn", summary: expect.stringContaining(folder), fix: expect.objectContaining({ say: expect.stringContaining(`Repair ${JSON.stringify(folder)}`) }) }),
+    ]);
+  } finally {
+    if (existsSync(folder)) chmodSync(folder, 0o700);
+  }
 });
 
 describe.skipIf(process.platform !== "darwin")("activation after an update", () => {

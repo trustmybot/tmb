@@ -5,7 +5,7 @@ import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, rea
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { activateSelectedBotob } from "../../../src/cli/program/botob-activation.ts";
-import { lastBotobActivation } from "../../../src/cli/program/botob-home.ts";
+import { lastBotobActivation, resolveBotobHome } from "../../../src/cli/program/botob-home.ts";
 import { setupBotobForTerminal } from "../../../src/cli/program/botob-setup.ts";
 import { botobServiceIdentity, readBotobPin, type BotobRuntime } from "../../../src/cli/program/botob-runtime.ts";
 import { openRecord } from "../../lib/record.ts";
@@ -686,6 +686,48 @@ describe("the BoToB folder a state folder was set up with", () => {
     f.run();
     expect(f.calls).toEqual([]);
     expect(serviceFiles(f)).toEqual([]);
+  });
+
+  test.each<[string, (f: Fixture) => { at: string; undo?: () => void }]>([
+    ["the managed folder cannot be entered", f => { chmodSync(f.managedDir, 0); return { at: f.managedDir, undo: () => chmodSync(f.managedDir, 0o700) }; }],
+    ["the managed folder is a file", f => { rmSync(f.managedDir, { recursive: true }); writeFileSync(f.managedDir, ""); return { at: f.managedDir }; }],
+    ["the managed folder is a link loop", f => { rmSync(f.managedDir, { recursive: true }); symlinkSync(f.managedDir, f.managedDir); return { at: f.managedDir }; }],
+    ["the record cannot be read", f => { chmodSync(f.memory, 0); return { at: f.memory }; }],
+    ["only an earlier build's activation is there and cannot be read", f => {
+      rmSync(f.memory);
+      const activation = path.join(f.managedDir, "last-activation.json");
+      chmodSync(activation, 0);
+      return { at: activation };
+    }],
+  ])("is refused with what to repair, and nothing to remove, when %s", (_name, spoil) => {
+    const f = setUp();
+    const { at, undo } = spoil(f);
+    try {
+      for (const BTB_HOME of [f.botobHome, path.join(f.root, "other")]) {
+        const refused = resolveBotobHome({ ...f.runtime.env, BTB_HOME }, f.root);
+        expect(refused).toEqual({ reason: expect.stringContaining(JSON.stringify(at)), fix: expect.stringContaining(`Repair ${JSON.stringify(at)}, such as its owner or mode`) });
+        expect(JSON.stringify(refused)).not.toContain("remove");
+      }
+    } finally {
+      undo?.();
+    }
+  });
+
+  test.each([false, true])("is refused when the recorded folder cannot be examined, also for an earlier build: %s", earlierBuild => {
+    const f = setUp();
+    const closed = path.join(f.root, "closed");
+    mkdirSync(closed);
+    const record = earlierBuild ? path.join(f.managedDir, "last-activation.json") : f.memory;
+    if (earlierBuild) rmSync(f.memory);
+    writeFileSync(record, JSON.stringify({ status: "activated", botobHome: path.join(closed, "btb") }), { mode: 0o600 });
+    chmodSync(closed, 0);
+    try {
+      const refused = resolveBotobHome(f.runtime.env, f.root);
+      expect(refused).toEqual({ reason: expect.stringContaining(JSON.stringify(closed)), fix: expect.stringContaining(`Repair ${JSON.stringify(closed)}`) });
+      expect(JSON.stringify(refused)).toContain(`remove ${JSON.stringify(record)}`.replaceAll('"', '\\"'));
+    } finally {
+      chmodSync(closed, 0o700);
+    }
   });
 
   test("stays the one value when another process remembers its own first", () => {
