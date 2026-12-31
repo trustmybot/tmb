@@ -1,6 +1,6 @@
 # Prompt cases
 
-Each of tmb's skills has its cases here, except those that keep them in their own `evals/` folder: the situations that should load it, the near ones that should not, and where its output has a shape, a function case. How to write them is step 8 of the [prompt guide](../../docs/prompt-engineering/PROMPT_ENGINEERING.md#8-write-the-cases).
+This suite checks when shipped skills should load, when they should stay out and, where a result can be checked, how the skill performs. Its cases supplement the [evaluations beside each skill](../../docs/prompt-engineering/SKILLS_EVAL.md). See [the prompt guide](../../docs/prompt-engineering/PROMPT_ENGINEERING.md#8-write-the-cases) for how to write them.
 
 | File | Holds |
 |---|---|

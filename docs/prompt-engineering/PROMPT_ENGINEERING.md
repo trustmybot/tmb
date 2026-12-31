@@ -200,7 +200,7 @@ Also:
 
 ### 8. Write the cases
 
-A prompt is done when its cases pass, not when it reads well. Each skill has `tests/prompts/<skill>.ts`, or an `evals/` folder of its own ([SKILLS_EVAL.md](SKILLS_EVAL.md)):
+A prompt is done when its cases pass. Each shipped skill has an `evals/` folder. Some also have a `tests/prompts/<skill>.ts` file for the [standalone runner](../../tests/prompts/README.md). The table below describes those standalone cases.
 
 | Kind | Id | Passes when |
 |---|---|---|
@@ -210,7 +210,7 @@ A prompt is done when its cases pass, not when it reads well. Each skill has `te
 
 Draft the messages in a user's plain words, with no tmb terms they would not know. The user you work for approves the wording, and a message is never changed to make a case pass. Run them by hand with `bun run test:prompts <skill>`; `--baseline` runs the function case with the skill removed, so you see whether the skill helped. They run before `dev` becomes an rc, never on a pull request.
 
-A skill made in a tmb project, by a user or for one, keeps its cases in its own `evals/` folder instead and runs them with the planner's `skill_eval` tool, with the skill and without it, in a fresh copy of the project with tmb set up. The tmb-skill-creator skill covers the steps; [SKILLS_EVAL.md](SKILLS_EVAL.md) the background.
+Run skill-local cases with the planner's `skill_eval` tool. It compares runs with and without the skill in fresh copies of the project. See [skill evaluation](SKILLS_EVAL.md) for the supported hosts and what the scores mean.
 
 ### 9. Check and ship
 

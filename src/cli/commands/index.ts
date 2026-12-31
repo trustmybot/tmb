@@ -1,5 +1,6 @@
 // The entry point to the commands, one per file. Other cli folders import this folder only through this file.
 export { connectionsOf } from "./connections.ts";
+export { BotobCommand } from "./botob.ts";
 export { CodeGraphCommand } from "./code-graph.ts";
 export { ConfigCommand } from "./config.ts";
 export { DashboardCommand } from "./dashboard.ts";
