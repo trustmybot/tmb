@@ -12,7 +12,7 @@ import type { SubagentRole } from "../../../src/engine/index.ts";
 import { excludeLines, git } from "../../lib/git.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { runSkill } from "../../lib/skill-command.ts";
-import { addTestCase, skillText, writeSkillFolder } from "../../lib/skill-folder.ts";
+import { addTestCase, writeSkillFolder } from "../../lib/skill-folder.ts";
 
 setDefaultTimeout(30_000);
 
