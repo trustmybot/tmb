@@ -1753,6 +1753,52 @@ describe("who wrote a post decides what the planner is told of it (issue 978)", 
       expect(pending.fit().told).toEqual([full.told[0]!]);
     });
 
+    test("a passing check cannot overtake an unfit failure on the same pull request", () => {
+      const feature = store.createFeature(PLANNER, { name: "feat/order", baseBranch: "dev", baseCommit: "abc1234" });
+      const pr = pull(27, MEMBER, { feature_id: feature, link_source: "tmb" });
+      takeOutsideChanges(store);
+      store.mirror.updateMirrored(SYNCER, "pull_request", pr, { checks: "failure", head_commit: "aaa2222" });
+      store.mirror.updateMirrored(SYNCER, "pull_request", pr, { checks: "success", head_commit: "bbb2222" });
+
+      const session = routed(store);
+      const full = readOutsideChanges(store, session).fit();
+      const [header, failed, passed] = full.text.split("\n- ");
+      expect(failed).toContain("checks failed");
+      expect(passed).toContain("checks passed");
+      const budget = textSize(`${header}\n- ${passed}`, "bytes");
+
+      expect(takeOutsideChanges(store, undefined, budget, "bytes", true)).toBe("");
+      expect(readOutsideChanges(store, session).fit()).toEqual(full);
+      expect(takeOutsideChanges(store, undefined, textSize(full.text, "bytes"), "bytes", true)).toBe(full.text);
+      expect(takeOutsideChanges(store)).toBe("");
+    });
+
+    test("an unrelated issue fits behind twenty pending pull request failures", () => {
+      const feature = store.createFeature(PLANNER, { name: "feat/order", baseBranch: "dev", baseCommit: "abc1234" });
+      const pulls = Array.from({ length: 20 }, (_, index) => pull(index + 1, MEMBER, { feature_id: feature, link_source: "tmb" }));
+      takeOutsideChanges(store);
+      for (const pr of pulls) store.mirror.updateMirrored(SYNCER, "pull_request", pr, { checks: "failure" });
+      const issue = store.createIssue(HUMAN, { title: "Local follow-up" });
+
+      const session = routed(store);
+      const full = readOutsideChanges(store, session).fit();
+      expect(full.text).toContain("…and 1 more changes");
+      const header = full.text.split("\n- ")[0]!;
+      const budget = textSize(header, "bytes") + 120;
+      const first = takeOutsideChanges(store, undefined, budget, "bytes", true);
+      expect(textSize(first, "bytes")).toBeLessThanOrEqual(budget);
+      expect(first).toContain(`- ${issue} "Local follow-up": recorded, by the user`);
+      expect(first).not.toContain("checks failed");
+      expect(takeOutsideChanges(store, undefined, budget, "bytes", true)).toBe("");
+
+      const pending = readOutsideChanges(store, session).fit();
+      expect(pending.text.match(/checks failed/g)).toHaveLength(20);
+      expect(pending.text).not.toContain(issue);
+      expect(pending.told).toEqual(full.told.slice(0, 20));
+      expect(takeOutsideChanges(store)).toBe(pending.text);
+      expect(takeOutsideChanges(store)).toBe("");
+    });
+
     test("an unfit waking comment keeps priority over ordinary changes", () => {
       const url = `https://github.com/o/${"review-".repeat(80)}repo/pull/27`;
       const pr = pull(27, MEMBER, { url });

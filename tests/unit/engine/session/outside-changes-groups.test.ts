@@ -251,6 +251,33 @@ describe("what a cut text marks told", () => {
     expect(told()).toEqual([]);
   });
 
+  test("a grouped failure cannot bypass an intervening check result on the same pull request", () => {
+    const pr = pullRequest(7, { feature: "feat/a" });
+    const oversized = pullRequest(8, { feature: "feat/large", url: `https://github.com/o/${"long".repeat(300)}/pull/8` });
+    takeOutsideChanges(store);
+    store.mirror.updateMirrored(SYNCER, "pull_request", oversized, { checks: "failure" });
+    failOnPull(pr, ["unit"], 3);
+    store.mirror.updateMirrored(SYNCER, "pull_request", pr, { checks: "success" });
+    failOnPull(pr, ["lint"], 3);
+    const issue = store.createIssue(HUMAN, { title: "Local follow-up" });
+
+    const session = routed(store);
+    const full = readOutsideChanges(store, session).fit();
+    const [header, oversizedLine, group, passed] = full.text.split("\n- ");
+    expect(oversizedLine).toContain("checks failed");
+    expect(group).toContain("2 failed checks");
+    expect(passed).toContain("checks passed");
+    const budget = textSize(`${header}\n- ${group}`, "bytes");
+    const first = takeOutsideChanges(store, undefined, budget, "bytes", true);
+    expect(lines(first)).toEqual([expect.stringContaining(issue)]);
+    expect(takeOutsideChanges(store, undefined, budget, "bytes", true)).toBe("");
+
+    const remaining = readOutsideChanges(store, session).fit();
+    expect(remaining.told).toEqual(full.told.slice(0, -1));
+    expect(takeOutsideChanges(store)).toBe(remaining.text);
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
   test.each(Array.from({ length: 25 }, (_, seed) => seed + 1))("seed %i: tellings with any count and budget give each failure and note once until nothing is left", (seed) => {
     let state = seed;
     const int = (min: number, max: number): number => {

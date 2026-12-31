@@ -1111,7 +1111,7 @@ function sharedWith(store: Store, { own: [own, ...more], all }: LineDeliveries, 
 }
 
 /** The changes of a telling that one line stands for, and what ends that line. */
-type Unit = { changes: Told; shared: string };
+type Unit = { changes: Told; shared: string; requestId: string | null; late: ReadonlySet<string> };
 
 /** The changes line by line, each line where its first change stood: those of one workflow's checks on one commit at one place are one, when the same request, or none, holds them and the line's ending is true for all of them. */
 function unitsOf(store: Store, changes: readonly Change[], own: ReadonlyMap<string, Delivery>): Unit[] {
@@ -1127,8 +1127,78 @@ function unitsOf(store: Store, changes: readonly Change[], own: ReadonlyMap<stri
   return [...Map.groupBy(ended, ({ key }) => key).values()].map((alike) => {
     const [first, ...others] = alike;
     const given: LineDeliveries = { own: [first!.mine, ...others.map(({ mine }) => mine)], all: alike.flatMap(({ all }) => all) };
-    return { changes: [first!.change, ...others.map(({ change }) => change)], shared: sharedWith(store, given, first!.request) };
+    const late = new Set(alike.filter(({ mine, all }) => all.some(({ createdAt }) => createdAt < mine.createdAt)).map(({ change }) => change.event.id));
+    return {
+      changes: [first!.change, ...others.map(({ change }) => change)],
+      shared: sharedWith(store, given, first!.request),
+      requestId: first!.request?.id ?? null,
+      late,
+    };
   });
+}
+
+/** The records and branches whose earlier notices must be delivered first. */
+function noticeSubjects(store: Store, { recordKind, recordId, data }: StoredEvent, pullSubjects: (id: string) => string[]): string[] {
+  switch (recordKind) {
+    case "pull_request":
+      return [...pullSubjects(recordId)];
+    case "comment":
+    case "pull_request_review": {
+      const row = store.mirror.rowOf(recordKind, recordId);
+      const pull = data.pull_request_id ?? row?.pull_request_id;
+      const issue = data.issue_id ?? row?.issue_id;
+      if (typeof pull === "string") return [recordId, ...pullSubjects(pull)];
+      return typeof issue === "string" ? [recordId, issue] : [recordId];
+    }
+    case "failed_check": {
+      const check = store.getFailedCheck(recordId);
+      if (check === null) return [recordId];
+      if (check.pullRequestId !== null) return [recordId, ...pullSubjects(check.pullRequestId)];
+      const pulls = new Set([...store.failedChecks.pullRequestsTiedTo(recordId), ...names(data.pull_requests)]);
+      return [recordId, JSON.stringify([check.repoId, check.branch]), ...[...pulls].flatMap((id) => typeof id === "string" ? pullSubjects(id) : [])];
+    }
+    default:
+      return [recordId];
+  }
+}
+
+/** A grouped notice may span intervening events, so check each constituent before letting its line overtake another. */
+function* independentNoticesAfterGap(store: Store, units: readonly Unit[], events: readonly StoredEvent[]): Iterable<{ unit: Unit; at: number }> {
+  const unitOf = new Map(units.flatMap((unit) => unit.changes.map(({ event }) => [event.id, unit] as const)));
+  const subjectsByPull = new Map<string, string[]>();
+  const pullSubjects = (id: string): string[] => {
+    let keys = subjectsByPull.get(id);
+    if (keys === undefined) {
+      keys = [id, ...store.sessionWork.issuesOfPullRequest(id)];
+      subjectsByPull.set(id, keys);
+    }
+    return keys;
+  };
+  const earlier = new Map<string, { id: string; unit: Unit }[]>();
+  const subjects = new Map<string, string[]>();
+  let index = 0;
+  for (const [at, unit] of units.entries()) {
+    const last = unit.changes.reduce((id, { event }) => event.id > id ? event.id : id, "");
+    while (index < events.length && events[index]!.id <= last) {
+      const event = events[index++]!;
+      const owner = unitOf.get(event.id);
+      if (owner === undefined) continue;
+      const keys = noticeSubjects(store, event, pullSubjects);
+      if (owner.requestId !== null) keys.push(owner.requestId);
+      subjects.set(event.id, keys);
+      for (const key of keys) {
+        const previous = earlier.get(key) ?? [];
+        // The first two distinct notices suffice: a candidate can only exclude its own line.
+        if (previous.length >= 2 || previous[0]?.unit === owner) continue;
+        previous.push({ id: event.id, unit: owner });
+        earlier.set(key, previous);
+      }
+    }
+    if (at === 0) continue;
+    if (unit.changes.every(({ event }) => subjects.get(event.id)?.every((key) =>
+      !earlier.get(key)?.some((other) => other.id < event.id && other.unit !== unit)
+    ))) yield { unit, at };
+  }
 }
 
 /** Whether a change tells of failures: a failed check's own, or a pull request's finished checks that did not all pass. */
@@ -1149,8 +1219,8 @@ export type OutsideChangesPlan = {
   /**
    * The section whose items fit in `budget` (unlimited when omitted), and the events whose deliveries to mark told,
    * none when nothing should be marked. With `shorten` true (an empty turn's whole
-   * budget), an abbreviated first item is told if its actionable form fits. An unfit ordinary
-   * item waits while a later ordinary item may be told.
+   * budget), an abbreviated first item is told if its actionable form fits. With the store open,
+   * a later independent ordinary item can also be read and told while an unfit item waits.
    */
   fit(budget?: number, unit?: TextUnit, shorten?: boolean): { text: string; told: readonly string[] };
 };
@@ -1203,11 +1273,8 @@ export function readOutsideChanges(store: Store, session: string | null, max: nu
   const units = unitsOf(store, events, deliveries);
   const all = [...unitsOf(store, waking, deliveries), ...units];
   const [shown, left] = [all.slice(0, max), all.slice(max)];
-  const firstGiven = new Map<string, string>();
-  for (const { eventId, createdAt } of store.deliveries.ofEvents(shown.flatMap(({ changes }) => changes.map(({ event }) => event.id)))) if (createdAt < (firstGiven.get(eventId) ?? "~")) firstGiven.set(eventId, createdAt);
-  const late = new Set([...firstGiven].filter(([eventId, at]) => deliveries.get(eventId)!.createdAt > at).map(([eventId]) => eventId));
-  // Every form of a line is built here, as `fit` can run after the store is closed.
-  const allItems = shown.map(({ changes, shared }) => {
+  // Startup fits whole items after the store closes. A turn can render extra candidates on demand.
+  const itemOf = ({ changes, shared, late }: Unit) => {
     const [first] = changes;
     const counted = countedLine(store, first, logins);
     const route = (line: NoticeLine): NoticeLine => ({ ...line, suffix: line.suffix + shared });
@@ -1217,7 +1284,8 @@ export function readOutsideChanges(store: Store, session: string | null, max: nu
       line: route(lineOf(store, changes, logins, late)),
       counted: counted === null ? null : { ...counted, line: route(counted.line) },
     };
-  });
+  };
+  const allItems = shown.map(itemOf);
   // Failures that the line of what was left out only counts wait for the next telling, with those the line of their pull request would name.
   const waiting = left.flatMap(({ changes }) => changes).filter((change) => tellsOfFailures(store, change));
   const failedOnHeads = (changes: readonly Change[]): string[] => changes.flatMap(({ event }) => (event.recordKind === "pull_request" ? failedOnHead(store, event).map(({ id }) => id) : []));
@@ -1300,14 +1368,11 @@ export function readOutsideChanges(store: Store, session: string | null, max: nu
         if (textSize(text, unit) <= budget) return { text, told: toldBy(through, [first], short === noticeText(baseLine) ? [first] : [], future, unit) };
       }
 
-      // Without a contiguous prefix, only acknowledge the events that the notice represents.
-      const futureAfterGap = futureFailedChecks(BEFORE_ANY_EVENT);
-      for (const item of items) {
-        const line = cutItemLine(item, futureAfterGap, unit);
-        const later = shortenNotice(line, budget - textSize(header, unit), unit);
-        if (later === null) continue;
-        const whole = later === noticeText(line) ? [item] : [];
-        return { text: `${header}${later}`, told: toldBy(BEFORE_ANY_EVENT, [item], whole, futureAfterGap, unit) };
+      const space = budget - textSize(header, unit);
+      for (const { unit: candidate, at } of independentNoticesAfterGap(store, units, rawEvents)) {
+        const item = items[at] ?? itemOf(candidate);
+        const later = shortenNotice(item.counted?.line ?? item.line, space, unit);
+        if (later !== null) return { text: `${header}${later}`, told: item.ids };
       }
     }
     return { text: "", told: [] };
@@ -1341,7 +1406,7 @@ export function readOutsideChanges(store: Store, session: string | null, max: nu
  * those changes told; empty when nothing is new. The read and the mark are one transaction, so two turns at
  * once tell each change once. With `budget`, whole items that fit are returned
  * and marked told; with `shorten` true (an empty turn's whole budget), a first item longer than the
- * budget is told only when its abbreviated form fits. A later ordinary item may fit while it waits.
+ * budget is told only when its abbreviated form fits. A later independent ordinary item may fit while it waits.
  */
 export function takeOutsideChanges(store: Store, session: string | null, max: number = OUTSIDE_CHANGES_MAX, budget?: number, unit: TextUnit = "characters", shorten: boolean = true): string {
   // Most turns have nothing new, and take no write lock to find that out.
