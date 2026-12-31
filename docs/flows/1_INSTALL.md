@@ -327,6 +327,14 @@ The line then says that the host may still show the old definition, that a call 
 - **Edge case 1.** The copy cannot be written, as on a full disk. The upgrade does not run and the command is refused, with the reason and the fix: free space, then try again. The record is unchanged, the older build still reads it, and the copy before stays.
 - **Edge case 2.** An older tmb refuses a record that a newer one reshaped. It names the program that wrote it and the command that moves on, never a version number. Such a project never holds this tmb's update back.
 
+### Planner guidance in an open conversation
+
+In Codex and Claude Code, keep working after an update. At the next prompt submission the existing hook compares the current Planner instructions with the session's recorded revision. A change to the role, shared rules or host guidance sends the updated instructions once, as space permits. An older session without a revision gets the same refresh. An unchanged revision adds no prompt text.
+
+The new guidance supersedes earlier TMB guidance in the conversation. The host keeps the conversation and controls compaction. A tool call alone does not trigger this prompt refresh. Hosts without a prompt submission hook receive their instructions at session start.
+
+The local record distinguishes the guidance revision and time from the installed version. With separate startup hooks it can record that the role was scheduled. Neither scheduling nor returning text proves that the model used it. The revision covers Planner guidance. [Skills](4_EXTENDING.md#skills) load separately.
+
 ### The host files follow at a session start
 
 **When the program in the project's wiring starts a session, and another version of it or another program last wired the project, the session start redoes init's wiring:** the host's project files and git's push hook. The wiring names the program; the record keeps the version that last wired it.

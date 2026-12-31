@@ -66,6 +66,12 @@ The procedures tmb's skills hold:
 
 ## Skills
 
+**Finding a skill.** Install a skill and attach it to the role that needs it. The role can find it by the name and description in `SKILL.md` without an edit to its prompt. Describe the work in words a user would use. Put detailed procedures in linked references so the agent can read one without loading the rest.
+
+Known work follows the role's existing instructions. For example, a reviewer starts with code review. For unfamiliar work the Planner can [search skills](../reference/README.md#find-a-skill) by goal. A request to check a design and its documentation can lead to two skills. Search returns metadata. The agent chooses which instructions to read.
+
+Hosts can also list skills independently. The size of that list depends on the host. TMB uses MCP `tools/list` for available tools and keeps tool permissions separate from skill discovery.
+
 Flow 4.2. A recurring pattern becomes a project skill: the planner drafts it, the user approves it, and it is attached to a role.
 
 ```mermaid
