@@ -2,15 +2,15 @@ import { spawnSync } from "node:child_process";
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { HOST_ADAPTERS, type HostAdapter } from "../../adapters/index.ts";
-import { botobOn, isOpenMainPlanner, LOCAL_SESSION_VARIABLES, openProjectStore, projectDbPath, readSettings, type Store, UNATTENDED_VARIABLE } from "../../engine/index.ts";
-import { type botobEnrollmentHandoff, isBotobEnrollmentSession, isFreshBotobEnrollment, takeBotobEnrollmentResult } from "./botob-enrollment-helper.ts";
-import type { inspectBotobRuntime } from "./botob-runtime.ts";
+import { botobOn, isOpenMainPlanner, LOCAL_SESSION_VARIABLES, openProjectStore, projectDbPath, readProjectSettings, readSettings, type Store, UNATTENDED_VARIABLE } from "../../engine/index.ts";
+import { botobEnrollmentHandoff, isBotobEnrollmentSession, isFreshBotobEnrollment, takeBotobEnrollmentResult } from "./botob-enrollment-helper.ts";
+import { inspectActiveBotobRuntime } from "./botob-runtime.ts";
 import type { Runtime } from "./runtime.ts";
 
 type EnrollmentContext = { projectDir: string; hostSessionId: string };
 type LifecyclePorts = {
   trustedParent?: typeof codexParent;
-  inspect?: typeof inspectBotobRuntime;
+  inspect?: typeof inspectActiveBotobRuntime;
   handoff?: typeof botobEnrollmentHandoff;
   onPrepared?: (completion: EnrollmentContext & { stateDir: string; home: string; occurredMs: number }) => void;
 };
@@ -90,11 +90,9 @@ export function hasBotobRoleMarkers(env: NodeJS.ProcessEnv): boolean {
 
 export function prepareBotobEnrollment(
   runtime: Runtime, adapter: HostAdapter, event: string, stdinText: string, occurredMs: number,
-  { trustedParent = codexParent, inspect, handoff, onPrepared }: LifecyclePorts = {},
+  { trustedParent = codexParent, inspect = inspectActiveBotobRuntime, handoff = botobEnrollmentHandoff, onPrepared }: LifecyclePorts = {},
 ): { helper: string; args: string[]; env: Record<string, string> } | null {
-  // Even a denied enrollment can start delivery and reopen the store with migration enabled.
-  if (!inspect || !handoff) return null;
-  if (adapter.id !== "codex" || !runtime.compiled || runtime.ports.platform !== "darwin" ||
+  if (adapter.id !== "codex" || !runtime.compiled || runtime.installed === null || runtime.ports.platform !== "darwin" ||
       !isFreshBotobEnrollment(occurredMs)) return null;
   const { env } = runtime;
   if (env[UNATTENDED_VARIABLE] === "1" ||
@@ -109,6 +107,7 @@ export function prepareBotobEnrollment(
         realpathSync(hook.cwd) !== projectDir || realpathSync(runtime.cwd()) !== projectDir ||
         (env.CODEX_THREAD_ID !== undefined && env.CODEX_THREAD_ID !== hook.hostSessionId)) return null;
 
+    if (!botobOn(readProjectSettings(projectDir))) return null;
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) return null;
     const { store } = opened;

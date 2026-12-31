@@ -145,20 +145,24 @@ describe("managed Codex enrollment", () => {
     const source = JSON.stringify({ session_id: chatId, cwd: dir, transcript_path: rollout, hook_event_name: event, ...hook });
     const calls = { probes: 0, handoffs: [] as unknown[], completions: 0 };
     const helper = path.join(managedDir, "enrollment", "tmb-codex-enrollment");
-    const outcome = (fixtureHandoff: boolean | typeof botobEnrollmentHandoff = true, afterRuntimeSnapshot?: () => void) => prepareBotobEnrollment(runtime, adapter, event === "SessionStart" ? "session-start" : "user-prompt-submit", source, occurredMs, {
-      trustedParent: pid => trusted && pid === ppid,
+    const prepare = (ports: Parameters<typeof prepareBotobEnrollment>[5] = {}) => prepareBotobEnrollment(
+      runtime, adapter, event === "SessionStart" ? "session-start" : "user-prompt-submit", source, occurredMs, {
+        trustedParent: pid => trusted && pid === ppid,
+        onPrepared: () => { calls.completions++; },
+        ...ports,
+      },
+    );
+    const outcome = (fixtureHandoff?: typeof botobEnrollmentHandoff) => prepare({
       inspect: () => {
         calls.probes++;
-        afterRuntimeSnapshot?.();
         return ready
           ? { status: "ready", integrationNoMigrate, managedDir, executable, version: "0.1.0-dev.22.gh22", buildId: "fixture", supportedSchema: 14, storeSchema: 14, server: { state: "absent" } }
           : { status: "blocked", reason: "Store schema differs." };
       },
-      ...(fixtureHandoff ? { handoff: input => {
+      handoff: input => {
         calls.handoffs.push(input);
-        return typeof fixtureHandoff === "function" ? fixtureHandoff(input) : { helper, args: [helper] };
-      } } : {}),
-      onPrepared: () => { calls.completions++; },
+        return fixtureHandoff ? fixtureHandoff(input) : { helper, args: [helper] };
+      },
     });
     const resultFile = path.join(results, `${chatId}-${createHash("sha256").update(dir).digest("hex")}.json`);
     const writeResult = (patch = {}) => writeFileSync(resultFile, JSON.stringify({
@@ -166,21 +170,86 @@ describe("managed Codex enrollment", () => {
     }), { mode: 0o600 });
     const recordId = () => withRecordAt(dir, store => store.sessionOf("codex", chatId)!.id);
     const binding = () => withRecordAt(dir, store => store.botobDelivery.getBinding(store.sessionOf("codex", chatId)!.id));
-    return { calls, outcome, occurredMs, home, managedDir, executable, helper, results, resultFile, rollout, writeResult, binding, recordId };
+    return { calls, outcome, prepare, occurredMs, home, managedDir, executable, helper, results, resultFile, rollout, writeResult, binding, recordId };
   }
 
-  test.each(["authorized", "denied"])("the production gate precedes probing a compatible store for a would-be %s enrollment", grant => {
+  test("the default enrollment refuses a chat without an active pin and leaves its pending result alone", () => {
     const f = fixture({ event: "SessionStart" });
-    const currentStore = { schema: 14, pendingDelivery: true };
-    const restoredStore = { schema: 9, pendingDelivery: true };
-    let storeAtStartup = currentStore;
-    const suppliesFreshResult = grant === "authorized";
-    if (suppliesFreshResult) f.writeResult();
-    expect(f.outcome(false, () => { storeAtStartup = restoredStore; })).toBeNull();
-    expect(storeAtStartup).toBe(currentStore);
+    f.writeResult();
+    expect(f.prepare()).toBeNull();
     expect(f.calls).toEqual({ probes: 0, handoffs: [], completions: 0 });
     expect(f.binding()).toBeNull();
-    expect(existsSync(f.resultFile)).toBe(suppliesFreshResult);
+    expect(existsSync(f.resultFile)).toBe(true);
+    expect(readdirSync(f.results)).toEqual([path.basename(f.resultFile)]);
+  });
+
+  test.skipIf(process.platform !== "darwin")("default runtime and handoff require an active build and enrollment approval", () => {
+    const f = fixture({ event: "SessionStart" });
+    const botobHome = path.join(f.home, ".btb");
+    const arch = process.arch === "arm64" ? "arm64" : "x64";
+    const version = "0.1.0-dev.23.gh23";
+    const buildId = "a".repeat(40);
+    const release = path.join(f.managedDir, `${version}-${arch}`);
+    const client = path.join(release, "btb");
+    const source = path.join(f.home, "client.c");
+    mkdirSync(release, { mode: 0o700 });
+    const report = (result: string, fields: object) => JSON.stringify(JSON.stringify({ version: 1, result, ...fields }));
+    const capabilities = report("capabilities", { capabilities: [
+      "enrollment", "integration_enrollment", "enrollment_binding_references", "service_notifications",
+      "service_notification_directories", "service_receipts", "integration_no_migrate_v1",
+    ] });
+    const runtime = report("runtime", {
+      client: { version, build_id: buildId, supported_schema: 14 },
+      store: { state: "present", schema: 14 },
+      server: { state: "absent" },
+      compatibility: { client_store: "compatible", server_store: "not_applicable" },
+    });
+    writeFileSync(source, `
+      #include <stdio.h>
+      #include <string.h>
+      int main(int argc, char **argv) {
+        if (argc != 3 || strcmp(argv[2], "--json")) return 1;
+        if (!strcmp(argv[1], "capabilities")) puts(${capabilities});
+        else if (!strcmp(argv[1], "runtime")) puts(${runtime});
+        else return 1;
+        return 0;
+      }
+    `);
+    const built = Bun.spawnSync(["/usr/bin/xcrun", "clang", "-arch", arch === "arm64" ? arch : "x86_64", source, "-o", client]);
+    expect(built.exitCode).toBe(0);
+    chmodSync(client, 0o700);
+    const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+    const executableSha256 = sha256(readFileSync(client));
+    writeFileSync(path.join(release, "release.json"), JSON.stringify({
+      version, commit: buildId, arch, archiveId: 1, checksumId: 2, archiveDigest: null, checksumDigest: null, executableSha256,
+    }), { mode: 0o600 });
+    writeFileSync(botobHome + ".tmb-active.json", JSON.stringify({
+      format: 1, botobHome, executable: client, version, buildId, arch, executableSha256,
+    }), { mode: 0o600 });
+    const marker = botobServiceIdentity(f.managedDir, project, botobHome)!.credentialFile + ".enrollment";
+    mkdirSync(path.dirname(marker), { mode: 0o700 });
+    const artifact = Buffer.from("#!/bin/sh\nexit 1\n");
+    const bindingName = "TMB_BOTOB_ENROLLMENT_HELPER";
+    const previous = Object.getOwnPropertyDescriptor(globalThis, bindingName);
+    Object.defineProperty(globalThis, bindingName, { configurable: true, value: {
+      sha256: sha256(artifact), data: artifact.toString("base64"),
+    } });
+    try {
+      expect(f.prepare()).toBeNull();
+      expect(readdirSync(f.results)).toEqual([]);
+      writeFileSync(marker, "", { mode: 0o600 });
+      const handoff = f.prepare();
+      expect(handoff?.args.slice(0, -1)).toEqual([f.helper, "SessionStart", sessionId, project, client, String(f.occurredMs)]);
+      expect(f.calls.completions).toBe(1);
+      const nonce = handoff?.args.at(-1);
+      expect(nonce).toMatch(/^[0-9a-f]{32}$/);
+      expect(JSON.parse(readFileSync(path.join(f.results, nonce + ".handoff"), "utf8"))).toMatchObject({
+        sessionId, executable: client, rollout: f.rollout, botobHome,
+      });
+    } finally {
+      if (previous) Object.defineProperty(globalThis, bindingName, previous);
+      else Reflect.deleteProperty(globalThis, bindingName);
+    }
   });
 
   test("fixture enrollment requires the advertised no-migration capability before preparing the helper", () => {

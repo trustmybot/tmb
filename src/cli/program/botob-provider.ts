@@ -1,9 +1,10 @@
 import { lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { type BotobService, type BotobServiceProvider, UNATTENDED_VARIABLE } from "../../engine/index.ts";
+import { botobOn, type BotobService, type BotobServiceProvider, readProjectSettings, UNATTENDED_VARIABLE } from "../../engine/index.ts";
+import { isBotobEnrollmentSession } from "./botob-enrollment-helper.ts";
 import { consumeBotobEnrollmentResult, hasBotobRoleMarkers } from "./botob-lifecycle.ts";
-import { botobServiceIdentity, inspectBotobRuntime } from "./botob-runtime.ts";
-import { botobCredentialAvailable, botobReceiptLookup, type BotobServiceOptions } from "./botob-service.ts";
+import { botobServiceIdentity, inspectActiveBotobRuntime, inspectBotobRuntime, withBotobWriterLock } from "./botob-runtime.ts";
+import { botobCredentialAvailable, botobReceiptLookup, botobService, type BotobServiceOptions } from "./botob-service.ts";
 
 type ProviderOptions = {
   projectDir: string;
@@ -19,7 +20,7 @@ type QualifiedRuntime = {
 };
 
 type ProviderPorts = {
-  inspect?: typeof inspectBotobRuntime;
+  inspect?: typeof inspectActiveBotobRuntime;
   service?: (options: BotobServiceOptions) => BotobService;
   receiptLookup?: typeof botobReceiptLookup;
 };
@@ -28,16 +29,16 @@ export function acceptsCodexBotobCall(meta: unknown, hostSessionId: string, envi
   if (!meta || typeof meta !== "object" || Array.isArray(meta)) return false;
   const call = meta as Record<string, unknown>;
   const turn = call["x-codex-turn-metadata"];
-  return hostSessionId !== "" && call.sessionId === hostSessionId
+  return isBotobEnrollmentSession(hostSessionId) && call.sessionId === hostSessionId
     && (environmentSessionId === undefined || environmentSessionId === hostSessionId)
-    && (call.threadId === undefined || call.threadId === hostSessionId)
+    && call.threadId === hostSessionId
     && turn !== null && typeof turn === "object" && "thread_source" in turn && turn.thread_source === "user";
 }
 
 /** The engine calls this after checking project settings, sender and recipients. */
 export function managedBotobProvider(
   { projectDir, stateDir, installedDev, env }: ProviderOptions,
-  { inspect = inspectBotobRuntime, service, receiptLookup = botobReceiptLookup }: ProviderPorts = {},
+  { inspect = inspectActiveBotobRuntime, service = botobService, receiptLookup = botobReceiptLookup }: ProviderPorts = {},
 ): BotobServiceProvider | undefined {
   const home = env.HOME;
   if (!installedDev || !home || env[UNATTENDED_VARIABLE] === "1"
@@ -45,16 +46,32 @@ export function managedBotobProvider(
   const botobHome = env.BTB_HOME ?? path.join(home, ".btb");
   const managedDir = path.join(stateDir, "botob-releases");
 
+  const isProviderScope = (scope: string) => {
+    try {
+      return realpathSync(projectDir) === scope;
+    } catch {
+      return false;
+    }
+  };
+
+  const isDeliveryScope = (scope: string): boolean => {
+    if (!isProviderScope(scope)) return false;
+    const settings = readProjectSettings(scope);
+    return botobOn(settings) && settings.botob?.deliver_requests === true;
+  };
+
   const qualifyRuntime = (scope: string, forWrite = false): QualifiedRuntime | undefined => {
     try {
-      if (realpathSync(projectDir) !== scope) return undefined;
+      if (!isDeliveryScope(scope)) return undefined;
       const identity = botobServiceIdentity(managedDir, scope, botobHome);
       if (identity === null) return undefined;
       const services = path.dirname(identity.credentialFile);
       const info = lstatSync(services);
       if (!info.isDirectory() || info.uid !== process.geteuid?.() || (info.mode & 0o077) !== 0
           || realpathSync(services) !== services || !botobCredentialAvailable(identity.credentialFile)) return undefined;
-      const runtime = inspect({ enabled: true, stateDir, home, botobHome });
+      const input = { enabled: true, stateDir, home, botobHome };
+      const active = inspect(input);
+      const runtime = forWrite || active.status === "ready" ? active : inspectBotobRuntime(input);
       if (runtime.status !== "ready" || runtime.managedDir !== managedDir || (forWrite && !runtime.integrationNoMigrate)) return undefined;
       return {
         options: { ...identity, executable: runtime.executable, scope, home, botobHome, integrationNoMigrate: runtime.integrationNoMigrate },
@@ -66,40 +83,43 @@ export function managedBotobProvider(
     }
   };
 
+  const receipt = (scope: string): BotobService["receipt"] => (key, names) => {
+    const options = qualifyRuntime(scope)?.options;
+    return options === undefined
+      ? names.map(recipient => ({ recipient, status: "unknown" }))
+      : receiptLookup(options).receipt(key, names);
+  };
+
   const provider: BotobServiceProvider = (scope) => {
-    if (service === undefined) return undefined;
     const selected = qualifyRuntime(scope, true);
     if (selected === undefined) return undefined;
     return {
       notify: (key, targets) => {
-        const current = qualifyRuntime(scope, true);
-        if (current === undefined || current.options.executable !== selected.options.executable
-            || current.version !== selected.version || current.buildId !== selected.buildId) {
-          return targets.map(({ name }) => ({ recipient: name, status: "not_sent" }));
+        const unavailable = (status: "not_sent" | "unknown" = "not_sent") =>
+          targets.map(({ name }) => ({ recipient: name, status }));
+        let attempted = false;
+        try {
+          if (!isDeliveryScope(scope)) return unavailable();
+          return withBotobWriterLock(botobHome, () => {
+            const current = qualifyRuntime(scope, true);
+            if (current === undefined || current.options.executable !== selected.options.executable ||
+                current.version !== selected.version || current.buildId !== selected.buildId ||
+                !isDeliveryScope(scope)) return unavailable();
+
+            const client = service(current.options);
+            attempted = true;
+            return client.notify(key, targets);
+          }) ?? unavailable();
+        } catch {
+          return unavailable(attempted ? "unknown" : "not_sent");
         }
-        return service(current.options).notify(key, targets);
       },
-      receipt: (key, names) => {
-        const current = qualifyRuntime(scope);
-        return current === undefined
-          ? names.map(recipient => ({ recipient, status: "unknown" }))
-          : service(current.options).receipt(key, names);
-      },
+      receipt: receipt(scope),
     };
   };
-  provider.receiptLookup = (scope) => {
-    if (qualifyRuntime(scope) === undefined) return undefined;
-    return {
-      receipt: (key, names) => {
-        const options = qualifyRuntime(scope)?.options;
-        return options === undefined
-          ? names.map(recipient => ({ recipient, status: "unknown" }))
-          : receiptLookup(options).receipt(key, names);
-      },
-    };
-  };
+  provider.receiptLookup = scope => qualifyRuntime(scope) === undefined ? undefined : { receipt: receipt(scope) };
   provider.consumeEnrollment = (store, session, scope) => {
-    if (session.host === "codex") {
+    if (session.host === "codex" && isProviderScope(scope)) {
       consumeBotobEnrollmentResult(store, { managedDir, projectDir: scope, hostSessionId: session.hostSessionId });
     }
   };
