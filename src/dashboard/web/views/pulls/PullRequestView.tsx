@@ -74,27 +74,32 @@ function ShipsElsewhere({ share: { elsewhere, in_no_pull_request: unbound } }: {
   );
 }
 
-type LinkedIssue = { key: string; name: ReactNode; share: IssueTaskShare | undefined };
+type LinkedIssue = { key: string; circle?: ReactNode; name: ReactNode; share: IssueTaskShare | undefined };
 
-const issueName = (issue: IssueTaskShare['issue']) => (
-  <span className="flex items-start gap-2">
+const heldIssue = (issue: IssueTaskShare['issue']) => ({
+  circle: (
     <span className="flex h-[1lh] shrink-0 items-center">
       <IssueStatusCircle issue={issue} />
     </span>
-    <a href={hrefFor('issue', issue.id)} className={`${ENTITY_LINK} min-w-0 break-words`}>
+  ),
+  name: (
+    <a href={hrefFor('issue', issue.id)} className={`${ENTITY_LINK} break-words`}>
       {issue.title}
     </a>
-  </span>
-);
+  ),
+});
 
 /** Issues by name and status, each with how many of its tasks are here and where the rest are. */
 const IssueList = ({ issues, state }: { issues: readonly LinkedIssue[]; state: string }) => (
   <ul className="space-y-3">
-    {issues.map(({ key, name, share }) => (
-      <li key={key} data-linked-issue className="space-y-1 text-fg-muted">
-        {name}
-        {share ? <p>{shareLine(state, share.here, share.total)}</p> : null}
-        {share ? <ShipsElsewhere share={share} /> : null}
+    {issues.map(({ key, circle, name, share }) => (
+      <li key={key} data-linked-issue className="flex items-start gap-2 text-fg-muted">
+        {circle}
+        <div className="min-w-0 flex-1 space-y-1">
+          <div>{name}</div>
+          {share ? <p>{shareLine(state, share.here, share.total)}</p> : null}
+          {share ? <ShipsElsewhere share={share} /> : null}
+        </div>
       </li>
     ))}
   </ul>
@@ -106,10 +111,10 @@ function LinkedIssues({ detail: { pull_request: pull, issues, issue_tasks: share
   const closed = new Set(issues.flatMap(({ issue }) => issue?.id ?? []));
   const closes = issues.map(({ number, url, issue }) => ({
     key: issue?.id ?? `#${number}`,
-    name: issue === null ? <RemoteLink href={url}>{`#${number}, not in this record`}</RemoteLink> : issueName(issue),
+    ...(issue === null ? { name: <RemoteLink href={url}>{`#${number}, not in this record`}</RemoteLink> } : heldIssue(issue)),
     share: shares.find((share) => share.issue.id === issue?.id),
   }));
-  const cites = shares.filter(({ issue }) => !closed.has(issue.id)).map((share) => ({ key: share.issue.id, name: issueName(share.issue), share }));
+  const cites = shares.filter(({ issue }) => !closed.has(issue.id)).map((share) => ({ key: share.issue.id, ...heldIssue(share.issue), share }));
   return (
     <SidebarSection title="Issues">
       <SidebarGroup title="Closes">

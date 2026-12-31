@@ -26,7 +26,8 @@ const STAGES = [
   { value: 'integration', name: 'Integration', hint: 'It cannot be merged' },
 ];
 
-const LeadingCircle = ({ issue }: { issue: Row }) => (
+/** An issue's circle before its title, centred on the title's first line. */
+export const LeadingCircle = ({ issue }: { issue: Row }) => (
   <span className="flex h-[1lh] shrink-0 items-center">
     <IssueStatusCircle issue={issue} />
   </span>

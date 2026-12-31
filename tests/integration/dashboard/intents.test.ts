@@ -54,6 +54,7 @@ beforeAll(async () => {
     issues.past = issue("Past goal");
     issues.pastChild = issue("Past child", issues.past);
     issues.lone = issue("Lone");
+    store.updateIssue(HUMAN, issues.goal, { status: "in_progress", priority: "high" });
     store.updateIssue(HUMAN, issues.past, { state: "closed" });
     const feature = store.createFeature(PLANNER, { name: "feat/both", baseBranch: "main", baseCommit: "0123456789abcdef0123456789abcdef01234567" });
     const task = (issueId: string, title: string, featureId?: string) => store.appendTask(PLANNER, { issueId, title, state: "in_progress", kind: "code", ...(featureId === undefined ? {} : { featureId }) });
@@ -234,10 +235,15 @@ describe("Insights", () => {
   });
 });
 
-test("an issue's page links to its intent, and the intent's own page names none", () => {
+test("an issue's page links to its intent, led by the circle of its status and priority with no badge, and the intent's own page names none", async () => {
   const section = '[data-sidebar-section="Intent"]';
-  const [child, goal, lone] = render([issues.grandchild, issues.goal, issues.lone].map((id) => ({ hash: `#/issues/${id}`, texts: ["Participants", id], selectors: [section, `${section} a[href="#/issues/${issues.goal}"]`] })));
-  expect(child!.found[section]).toEqual(["IntentGoalopen"]);
+  const circle = (name: string) => `${section} [data-issue-status][aria-label="${name}"]:has(svg)`;
+  const [started, closed] = [circle("In progress, high priority"), circle("Done, no priority")];
+  const [child, pastChild, goal, lone] = render([issues.grandchild, issues.pastChild, issues.goal, issues.lone].map((id) => ({ hash: `#/issues/${id}`, texts: ["Participants", id], selectors: [section, started, closed, `${section} [data-status-tone]`, `${section} a[href="#/issues/${issues.goal}"]`] })));
+  expect(child!.found[section]).toEqual(["IntentGoal"]);
+  expect(pastChild!.found[section]).toEqual(["IntentPast goal"]);
+  expect([child, pastChild].map((page) => [started, closed, `${section} [data-status-tone]`].map((selector) => page!.found[selector]!.length))).toEqual([[1, 0, 0], [0, 1, 0]]);
+  expect((await read<{ intent: Row }>(`issues/${issues.grandchild}`)).intent).toMatchObject({ id: issues.goal, status: "in_progress", priority: "high" });
   expect(child!.found[`${section} a[href="#/issues/${issues.goal}"]`]).toEqual(["Goal"]);
   expect([goal!.found[section], lone!.found[section]]).toEqual([[], []]);
 });

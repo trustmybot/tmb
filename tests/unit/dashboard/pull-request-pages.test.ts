@@ -448,6 +448,7 @@ describe("a pull request's issues and tasks", () => {
       expect(circleIn(item)).toBe(circleIn(listed.get(id)!)!);
       expect(item.indexOf("data-issue-status")).toBeLessThan(item.indexOf(`href="#/issues/${id}"`));
     }
+    expect(started).toMatch(/<\/svg><\/span><\/span><div [^>]*><div><a [^>]*>The goal<\/a><\/div><p>/);
     expect(namesIn(notHeld)).toEqual([]);
     expect(notHeld).toContain("#99, not in this record");
     expect(markup).not.toContain("data-status-tone");

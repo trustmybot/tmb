@@ -402,13 +402,19 @@ export class RecordQueries {
       ticks_to_confirm: ticksToConfirm(this.reader.store, id),
       repo: (this.reader.db.query("SELECT path FROM repos WHERE id = ?").get(issue.repo_id as string | null) as { path: string } | null)?.path ?? null,
       relationships: this.relationships(id),
-      intent: workIntents(this.reader.db).of({ issue: id }).find((intent) => intent.id !== id) ?? null,
+      intent: this.intentOf(id),
       pull_requests: this.reader.all(ISSUE_PULL_REQUEST_SQL, id).map((r) => ({ ...(r as Omit<IssuePullRequest, "draft">), draft: r.draft === 1 })),
       comments,
       decision_in_force: (decision?.id ?? null) as string | null,
       ...this.taskGroups(id, names),
       milestones: this.reader.all("SELECT DISTINCT m.title AS milestone FROM issues i JOIN milestones m ON m.id = i.milestone_id ORDER BY m.title").map((r) => r.milestone as string),
     };
+  }
+
+  /** The top-level parent issue of an issue, with what its status circle draws; null for an issue that has none or is itself one. */
+  private intentOf(id: string): IssueDetail["intent"] {
+    const intent = workIntents(this.reader.db).of({ issue: id }).find((found) => found.id !== id);
+    return intent ? (this.reader.db.query(`SELECT ${PULL_REQUEST_ISSUE_COLUMNS} FROM issues i WHERE i.id = ?`).get(intent.id) as PullRequestIssue) : null;
   }
 
   /** The issues linked to this one by live links, each group oldest link first; `links` are its own, `linked` those other issues hold to it. */
