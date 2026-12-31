@@ -667,24 +667,19 @@ describe("a local planner session", () => {
 });
 
 describe("planner context after BoToB lifecycle enrollment", () => {
-  let clientCalls: number;
-  const client = { ready: () => (clientCalls++, true), holds: () => (clientCalls++, true) };
   const asked = (folder: string, extra: { hostSessionId?: string; prompt?: string; runner?: string; budget?: number; updateNotice?: () => string } = {}) =>
-    handleEvent({ type: "planner-turn", projectDir: project, host: HOST, hostSessionId: SESSION, folder, prompt: "hi", botob: { client, attended: true, startNamed: false, otherHostSession: false, supportedSurface: () => true }, ...extra }).context;
+    handleEvent({ type: "planner-turn", projectDir: project, host: HOST, hostSessionId: SESSION, folder, prompt: "hi", ...extra }).context;
 
   beforeEach(() => {
-    clientCalls = 0;
     writeSetting(store, HUMAN, "botob", { enabled: true });
   });
 
   test("keeps the update notice and never asks the model to join", () => {
     const notice = "A newer build is ready.";
     expect(asked(project, { updateNotice: () => notice, budget: 200 })).toBe(notice);
-    expect(clientCalls).toBe(0);
     const told = asked(project, { updateNotice: () => notice, budget: 2_000 });
     expect(told).toStartWith(notice);
     expect(told).not.toContain("btb join");
-    expect(clientCalls).toBe(0);
     expect(told.length).toBeLessThanOrEqual(2_000);
   });
 
@@ -700,6 +695,5 @@ describe("planner context after BoToB lifecycle enrollment", () => {
     expect(asked(worktree, { hostSessionId: "in-review" })).not.toContain("btb");
     roleCreate(store, PLANNER, { name: "tester", purpose: "Tests.", prompt: "You test.", permissions: [] });
     expect(asked(project, { hostSessionId: "tester", runner: "tester" })).not.toContain("btb");
-    expect(clientCalls).toBe(0);
   });
 });

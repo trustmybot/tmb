@@ -2,7 +2,7 @@
 // states and branch names they use.
 import type { FeedbackEnv } from "../../feedback/index.ts";
 import { type GithubGuardReader, type GithubRepo, hasNoCommit } from "../../platform/index.ts";
-import type { ActivityProbe, BotobSender, BotobServiceProvider, CommandPlans, ProjectConnections, Question, Questionnaire, QuestionUi, SessionNames, SessionWakers } from "../../session/index.ts";
+import type { ActivityProbe, BotobServiceProvider, CommandPlans, ProjectConnections, Question, Questionnaire, QuestionUi, SessionNames, SessionWakers } from "../../session/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
 import type { LocalModelsFinder, LocalSession, ModelAdvice } from "../../team/index.ts";
 import type { RemoteListsReader } from "../../workspace/index.ts";
@@ -46,7 +46,6 @@ export type Asking = {
 /** `connections` names the sessions whose tool servers run, given by the entry point; without it recent activity tells which are open. */
 /** `sessionNames` gives the names a host's sessions show, from the adapters; without it no session has one from there. */
 /** `sessionWakers` gives a host's command that wakes an idle session, from the adapters; without it only a session whose host watches a wake file is woken. */
-/** `botob` is the installed BoToB client with what the server's process says of its session, given by the entry point on a host whose sessions may have a name there; without it no request's wake goes through BoToB. */
 /** `toolCatalog` is tmb's tools as the rules scan reads them; the operation table gives it to every operation it runs. */
 /** `hostFamily` is the family of the host's own models, such as Claude, given by the entry point from the host's adapter; without it an entry whose agent's model is not known names no family. */
 /** `hostCheckVariables` names the host's environment variables a check must not inherit, given by the entry point from the host's adapter; without it a check loses only tmb's own. */
@@ -90,7 +89,6 @@ export type OperationContext = {
   connections?: ProjectConnections;
   sessionNames?: SessionNames;
   sessionWakers?: SessionWakers;
-  botob?: BotobSender;
   botobService?: BotobServiceProvider;
   toolCatalog?: ToolCatalog;
   /** Told that a call queued a post for the remote, once it is recorded, so a sync can start by itself; it must not wait for one. */

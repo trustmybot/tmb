@@ -72,7 +72,7 @@ function codexPrompt(session: string, meta: object | null, env: Env = {}): Promi
 }
 
 const filesOf = (folder = project) => (existsSync(path.join(folder, ".tmb", "botob")) ? readdirSync(path.join(folder, ".tmb", "botob")) : []);
-const list = async (folder = project) => JSON.parse(await tmb(["session", "list", "--json"], folder)) as { address: string; botob?: { state: string; proven_at?: string } }[];
+const list = async (folder = project) => JSON.parse(await tmb(["session", "list", "--json"], folder)) as { address: string; botob?: { state: string; verified_at?: string } }[];
 const standings = async (folder = project) => (await list(folder)).map(({ botob }) => botob?.state).sort();
 
 describe("with the setting off", () => {
@@ -88,9 +88,8 @@ describe("with the setting off", () => {
 
 describe("ordinary hooks without a managed enrollment helper", () => {
   test("Claude keeps its prompt behavior with no model-run join or PATH call", async () => {
-    btb.hang("--version");
     expect(await claudePrompt("chat")).toBe("");
-    expect(await standings()).toEqual(["not_asked"]);
+    expect(await standings()).toEqual([undefined]);
     expect(btb.calls()).toEqual([]);
     expect(filesOf()).toEqual([]);
   });
@@ -100,7 +99,7 @@ describe("ordinary hooks without a managed enrollment helper", () => {
     { originator: "codex-tui", source: "cli" },
   ])("Codex keeps its prompt behavior with no model-run join or PATH call", async meta => {
     expect(await codexPrompt("chat", meta)).toBe("");
-    expect(await standings()).toEqual(["not_asked"]);
+    expect(await standings()).toEqual([undefined]);
     expect(btb.calls()).toEqual([]);
     expect(filesOf()).toEqual([]);
   });
@@ -231,25 +230,18 @@ describe("managed Codex enrollment", () => {
 });
 
 describe("a request through the tool server", () => {
-  /** Two proven sessions, `from` on `host` and `to` on Claude Code; returns the names they hold. */
-  async function twoProven(host: Host): Promise<{ from: string; to: string }> {
-    const prompt = { from: () => (host === "codex" ? codexPrompt("from", {}) : claudePrompt("from")), to: () => claudePrompt("to") };
-    const names = { from: "", to: "" };
-    for (const session of ["to", "from"] as const) {
-      await prompt[session]();
-      names[session] = withRecordAt(project, (store) => {
-        const row = store.sessionOf(session === "from" ? host : "claude-code", session)!;
-        const dir = path.join(store.folder, "botob");
-        mkdirSync(dir, { recursive: true });
-        const at = new Date().toISOString();
-        writeFileSync(path.join(dir, `${row.id}.json`), JSON.stringify({ asked_at: at, proven_at: at, checks: 1 }));
-        return `tmb-${row.id.toLowerCase()}`;
-      });
-      btb.hold(session, names[session]);
-    }
-    expect(await standings()).toEqual(["proven", "proven"]);
-    btb.forget();
-    return names;
+  async function writeLegacyProofs(host: Host): Promise<void> {
+    await claudePrompt("to");
+    await (host === "codex" ? codexPrompt("from", {}) : claudePrompt("from"));
+    withRecordAt(project, (store) => {
+      const proofDir = path.join(store.folder, "botob");
+      mkdirSync(proofDir);
+      const at = new Date().toISOString();
+      for (const [owner, id] of [[host, "from"], ["claude-code", "to"]] as const) {
+        const session = store.sessionOf(owner, id)!;
+        writeFileSync(path.join(proofDir, `${session.id}.json`), JSON.stringify({ asked_at: at, proven_at: at, checks: 1 }));
+      }
+    });
   }
 
   async function ask(host: Host, to: string) {
@@ -263,21 +255,14 @@ describe("a request through the tool server", () => {
   }
   const deliver = () => writeFileSync(path.join(project, ".tmb", "config.toml"), readFileSync(path.join(project, ".tmb", "config.toml"), "utf8").replace("# deliver_requests = false", "deliver_requests = true"));
 
-  test.each<Host>(["claude-code", "codex"])("goes out once as the signal from a %s session, and the recipient is told of it at its next turn", async (host) => {
-    const { from, to } = await twoProven(host);
+  test.each<Host>(["claude-code", "codex"])("ignores legacy proof from %s and leaves the request for the recipient", async (host) => {
+    await writeLegacyProofs(host);
     deliver();
-    const { id, botob } = await ask(host, "to");
-    expect(botob).toBe("accepted");
-    expect(btb.calls()).toEqual(["from --version", `from history ${from}`, `from send ${to}`].map((call) => (host === "codex" ? call.replace("from --version", "- --version") : call)));
-    expect(btb.sent()).toEqual([expect.stringContaining("tmb has a request for you.")]);
-    expect(btb.sent()[0]).not.toContain("export");
-    expect(await claudePrompt("to")).toContain(id);
-  });
-
-  test("runs no client while deliver_requests is not set", async () => {
-    await twoProven("claude-code");
-    expect(await ask("claude-code", "to")).not.toHaveProperty("botob");
+    const answer = await ask(host, "to");
+    expect(answer).not.toHaveProperty("botob");
+    expect(answer).not.toHaveProperty("botob_delivery");
     expect(btb.calls()).toEqual([]);
+    expect(await claudePrompt("to")).toContain(answer.id);
   });
 });
 
@@ -324,6 +309,6 @@ describe("is never asked", () => {
   ])("a %s session variable set too", async (_kind, prompt, variable) => {
     expect(await prompt({ [variable]: "outer" })).not.toContain("btb");
     expect({ calls: btb.calls(), files: filesOf() }).toEqual({ calls: [], files: [] });
-    expect(await standings()).toEqual(["not_asked"]);
+    expect(await standings()).toEqual([undefined]);
   });
 });

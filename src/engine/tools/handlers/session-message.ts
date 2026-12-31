@@ -1,7 +1,7 @@
 // The messages between planner sessions (docs/architecture/COMMUNICATION.md): one `session_message` tool sends, claims, answers, hands over,
 // ends and lists them. session/message-acts.ts holds who may do each; this file checks the input and names each refusal.
 import { type Actor, sessionOfActor, type Store } from "../../record/index.ts";
-import { type ActAnswer, botobWakeEvidence, dispatchBotobWakes, hearsThroughBotob, type ListAnswer, messageActs, type Named, reconcileBotobWakes, sendsThroughBotob, sendThroughBotob, signsOf, type ThreadAnswer, wakeFor } from "../../session/index.ts";
+import { type ActAnswer, botobWakeEvidence, dispatchBotobWakes, type ListAnswer, messageActs, type Named, reconcileBotobWakes, signsOf, type ThreadAnswer, wakeFor } from "../../session/index.ts";
 import type { OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
@@ -55,19 +55,14 @@ export function sessionMessage(store: Store, actor: Actor, input: unknown, conte
     wakeFor(store, context.projectDir, answer.id, sessionOfActor(actor), signs, context.sessionWakers);
     return answer;
   };
-  /** A request's wake goes one way: through BoToB when that was kept with it, unless nothing was sent there, else tmb's own. */
   const requesting = (issueId: string | undefined): ActAnswer => {
-    const { botob, projectDir } = context;
+    const { projectDir } = context;
     if (botobService !== undefined && request.to !== undefined) {
-      const answer = acts.request(text, request.to, issueId, undefined, { projectDir, provider: botobService });
+      const answer = acts.request(text, request.to, issueId, { projectDir, provider: botobService });
       if (answer.botob_delivery === undefined) return waking(answer);
       return { ...answer, botob_delivery: dispatchBotobWakes(store, answer.id, projectDir, signs, botobService) };
     }
-    if (context.botobService !== undefined || botob === undefined || request.to === undefined || !sendsThroughBotob(store, from, botob)) return waking(acts.request(text, request.to, issueId));
-    const answer = acts.request(text, request.to, issueId, (target) => hearsThroughBotob(store, target, from!, signs));
-    if (answer.botob === undefined) return waking(answer);
-    const sent = { ...answer, botob: sendThroughBotob(store, answer.id, botob, signs) };
-    return sent.botob === "not_sent" ? waking(sent) : sent;
+    return waking(acts.request(text, request.to, issueId));
   };
   const { action, text = "", to = "", message = "", issue_id, thread } = request;
   switch (action) {

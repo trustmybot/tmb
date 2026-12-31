@@ -3,7 +3,7 @@
 import { type CallToolResult, ProtocolError, ProtocolErrorCode, Server, type Tool } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { runningName } from "../platform/index.ts";
-import type { ActivityProbe, BotobSender, BotobServiceProvider, CommandPlans, ProjectConnections, QuestionUi, SessionNames, SessionWakers } from "../session/index.ts";
+import type { ActivityProbe, BotobServiceProvider, CommandPlans, ProjectConnections, QuestionUi, SessionNames, SessionWakers } from "../session/index.ts";
 import { type LocalModelsFinder, type LocalSession, localRoleTools, type ModelAdvice, resumeOf, SUBAGENT_ROLES, TOOL_CALL } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
@@ -226,7 +226,6 @@ export class ToolSession {
     /** The program the project's wiring calls: the command line hands it the wiring's reader. */
     private readonly wiredProgram?: () => string | null,
     /** What a request's wake goes through BoToB with: the command line hands it the installed client. */
-    private readonly botob?: BotobSender,
     private readonly botobService?: BotobServiceProvider,
     private readonly botobServiceCaller?: (meta: unknown, hostSessionId: string) => boolean,
   ) {
@@ -344,7 +343,6 @@ export class ToolSession {
         connections: this.connections,
         sessionNames: this.sessionNames,
         sessionWakers: this.sessionWakers,
-        botob: this.botob,
         botobService,
         onPostQueued: () => void this.recordRead(),
       });
@@ -594,7 +592,6 @@ export async function serveTools(options: {
   /** The program the project's wiring calls, by name, which the adapters' files tell; the running one when not given. */
   wiredProgram?: () => string | null;
   /** What a request's wake goes through BoToB with; tmb's own wake alone when not given. */
-  botob?: BotobSender;
   botobService?: BotobServiceProvider;
   /** Confirms that a message tool call came from the bound main thread. */
   botobServiceCaller?: (meta: unknown, hostSessionId: string) => boolean;
@@ -632,7 +629,6 @@ export async function serveTools(options: {
     options.namesInToolCall,
     options.unrunHooks,
     options.wiredProgram,
-    options.botob,
     options.botobService,
     options.botobServiceCaller,
   );

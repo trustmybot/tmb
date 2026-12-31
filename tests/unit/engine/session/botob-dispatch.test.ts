@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { OPERATIONS } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { type ActAnswer, botobWakeEvidence, type BotobSender, type BotobService, type BotobServiceProvider, dispatchBotobWakes, endUserNotice, reconcileBotobWakes, sendUserNotice, takeMessages, type ThreadAnswer, wakeAllFor, wakeFor } from "../../../../src/engine/session/index.ts";
+import { type ActAnswer, botobWakeEvidence, type BotobService, type BotobServiceProvider, dispatchBotobWakes, endUserNotice, reconcileBotobWakes, sendUserNotice, takeMessages, type ThreadAnswer, wakeAllFor, wakeFor } from "../../../../src/engine/session/index.ts";
 import { writeSetting } from "../../../../src/engine/workspace/index.ts";
 import { openCopiedProjectStore, openedStore } from "../../../lib/record.ts";
 import { connectionsOf } from "./connections-fixtures.ts";
@@ -46,18 +46,9 @@ const service: BotobService = {
   receipt: (...args) => (receipts.push(args), receipt(...args)),
 };
 const provider: BotobServiceProvider = (scope) => (providerCalls.push(scope), service);
-const oldBotob: BotobSender = {
-  attended: true, startNamed: false, otherHostSession: false,
-  client: {
-    ready: () => { throw new Error("legacy ready called"); },
-    holds: () => (legacy.push("old binding"), true),
-    send: () => (legacy.push("old alias"), "accepted"),
-  },
-};
-
 function call<T = ActAnswer>(name: Name, input: Record<string, unknown>, botobService = provider): T {
   return OPERATIONS.session_message.run(store, actor(name), input, {
-    projectDir: project, connections: signs.connections, sessionWakers: wakers, botobService, botob: oldBotob,
+    projectDir: project, connections: signs.connections, sessionWakers: wakers, botobService,
   }) as T;
 }
 
@@ -113,7 +104,11 @@ test("a directed request commits its binding and TMB content before submitting t
   wakeFor(store, project, sent.id, ids.sender, signs, wakers);
   expect(legacy).toEqual([]);
   expect(takeMessages(store, ids.first)).toContain("Read the private TMB request");
-  expect(call<ThreadAnswer>("first", { action: "list", thread: sent.id }).messages[0]?.botob_delivery).toEqual(sent.botob_delivery);
+  expect(call<ThreadAnswer>("first", { action: "list", thread: sent.id }).messages[0]?.botob_delivery).toEqual([
+    { sessionId: ids.first, transport: "botob", dispatchClaimed: true, enqueue: "queued", delivery: "host_accepted" },
+  ]);
+  expect(receipts).toEqual([[sent.id, [nameOf("first")]]]);
+  expect(notifications).toHaveLength(1);
 });
 
 test("Broadcast persists one route per bound recipient and legacy wakes only the unselected recipient", () => {

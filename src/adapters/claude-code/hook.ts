@@ -1,8 +1,8 @@
 // Claude Code's hooks in, the engine's events out; the engine's answers back as Claude Code's hook output.
 import { costUnderModel, type Decision, decide, decideClaimed, handleEvent, LOCAL_PROVIDER, MAIN_AGENT, projectRootOf, type SessionReading, sessionWakeFile, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
-import { botobPrompt, type HookReply, type HookRun } from "../host-adapter.ts";
+import type { HookReply, HookRun } from "../host-adapter.ts";
 import { calledTool, isObject, type JsonObject, leftoversTexts } from "../common/index.ts";
-import { BOTOB_SURFACES, DEFAULT_SUBAGENT, HOOK_TEXT_CAP, HOST_ID, MODEL_FAMILY, MODELS, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
+import { DEFAULT_SUBAGENT, HOOK_TEXT_CAP, HOST_ID, MODEL_FAMILY, MODELS, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
 import { START_ON_ANOTHER_MODEL } from "./models.ts";
 import type { SessionRoute, SessionTranscript, SubagentTranscript } from "./usage.ts";
 import { type HookName, RUN_TOOLS, type SettingsFile, TASK_CLOSE_TOOL, TASK_NAMING_TOOLS } from "./settings.ts";
@@ -88,9 +88,6 @@ function denyOutput(answer: Decision): string {
   if (answer.decision === "allow") return "";
   return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: answer.reason } });
 }
-
-/** What the prompt says of the session for a name in BoToB; Claude Code names its surface in the environment. */
-const botobOf = (run: HookRun) => botobPrompt(run, () => BOTOB_SURFACES.includes(run.botob?.surface ?? ""));
 
 /** Reads a main session's transcript once for its prompt: its tokens, the provider of its model and its billing, each null when it cannot. */
 export type SessionTranscriptReader = (transcriptFile: string | undefined) => SessionTranscript;
@@ -266,7 +263,7 @@ export class HookTranslator {
     const session = hostSessionIdOf(input);
     const { usage: cost, provider, billing } = this.readSession(session === undefined ? undefined : stringField(input, "transcript_path"));
     const turn = { projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: session, cost, provider, billing, folder: stringField(input, "cwd"), prompt: stringField(input, "prompt"), runner: stringField(input, "agent_type"), start: run.start, localSession: run.localSession };
-    return addedText(handleEvent({ type: "planner-turn", ...turn, activity: run.activity, connections: run.connections, sessionTitle: stringField(input, "session_title"), updateNotice: run.updateNotice, ...botobOf(run), budget: HOOK_TEXT_CAP, budgetUnit: "characters" }).context, "UserPromptSubmit");
+    return addedText(handleEvent({ type: "planner-turn", ...turn, activity: run.activity, connections: run.connections, sessionTitle: stringField(input, "session_title"), updateNotice: run.updateNotice, budget: HOOK_TEXT_CAP, budgetUnit: "characters" }).context, "UserPromptSubmit");
   }
 
   /** A main session's own transcript, from `since` on when it is given: its tokens, effort, provider, billing and tool calls. */

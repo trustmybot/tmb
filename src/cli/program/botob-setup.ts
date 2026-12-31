@@ -53,9 +53,9 @@ function eligibleUpdate(runtime: SetupRuntime, updater: SetupUpdater, checkOnly:
   return !checkOnly && updater.active && updater.program.channel === "dev"
     && runtime.compiled && runtime.installed !== null && runtime.attended && runtime.ports.platform === "darwin"
     && env.TMB_NO_UPDATE !== "1" && env.TMB_NO_BOTOB_INSTALL !== "1" && env[UNATTENDED_VARIABLE] !== "1"
-    && ![...ROLE_START_VARIABLES, ...LOCAL_SESSION_VARIABLES, "CI", "CODEX_CI"].some(name => Boolean(env[name]))
+    && ![...ROLE_START_VARIABLES, ...LOCAL_SESSION_VARIABLES, "CI", "CODEX_CI", "CODEX_THREAD_ID"].some(name => Boolean(env[name]))
     && !HOST_ADAPTERS.some(host => host.askHuman?.inSession(env)
-      || (host.botob !== undefined && Boolean(env[host.botob.session])));
+      || (host.sessionIdVariable !== undefined && Boolean(env[host.sessionIdVariable])));
 }
 
 function setupSettings(scope: string) {

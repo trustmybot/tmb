@@ -251,11 +251,11 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
     const { unattended } = this.runtime.hookRun();
     const { env } = this.runtime;
     const { stateDir, program } = this.runtime.updaterOptions();
-    const otherHost = HOST_ADAPTERS.some(candidate => candidate.id !== host && candidate.botob !== undefined && Boolean(env[candidate.botob.session]));
+    const otherHost = HOST_ADAPTERS.some(candidate => candidate.id !== host && candidate.sessionIdVariable !== undefined && Boolean(env[candidate.sessionIdVariable]));
     const botobService = host === "codex" && !otherHost ? managedBotobProvider({
       projectDir, stateDir, env, installedDev: this.runtime.compiled && program?.channel === "dev",
     }) : undefined;
-    const botobServiceCaller = (meta: unknown, id: string) => acceptsCodexBotobCall(meta, id, adapter?.botob && env[adapter.botob.session]);
+    const botobServiceCaller = (meta: unknown, id: string) => acceptsCodexBotobCall(meta, id, env.CODEX_THREAD_ID);
     // A check that starts tmb must not find the host's variables naming the real project.
     await serveTools({ projectDir, host, version: this.runtime.version, codeGraph: loadedCodeGraph(), unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, readRemoteIssue: remoteIssueReader(), remoteLists: readListsThroughGh, localModels: (roleModels) => findLocalModels({ roleModels }), questionUi: adapter?.askHuman, commandPlans, modelAdvice: adapter?.recommendModels, skillEvaluator: adapter?.evaluateSkill, hostOwnFiles, hostSessionId, hostSessionOf, hostCheckVariables: adapter?.checkHiddenVariables, spawnName: adapter?.spawnName, tmbCommand: this.runtime.tmbCommand(), localSession: localSessionOf(this.runtime.env), localRoleStart, hostFamily: adapter?.modelFamily, activity: activityProbeOf(HOST_ADAPTERS), connections: connectionsOf(this.runtime.updater()), sessionNames: sessionNamesOf(HOST_ADAPTERS), sessionWakers: sessionWakersOf(HOST_ADAPTERS), onTmbFiles, namesInToolCall: adapter?.namesInToolCall, unrunHooks, wiredProgram: () => wiredProgramAt(projectDir, HOST_ADAPTERS)?.program ?? null, botobService, botobServiceCaller });
     onEnd();
