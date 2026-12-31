@@ -28,7 +28,9 @@ import {
   type SymbolCallers,
   type TestGraph,
 } from "./close-reports.ts";
-import { briefOf, pathsOverlap, projectInWorktree, projectPrefix, requireTask, specOf, type TaskBrief } from "./task-brief.ts";
+import { briefOf, pathsOverlap, projectInWorktree, projectPrefix, requireTask, specOf, taskStatusLine, type TaskBrief } from "./task-brief.ts";
+
+import { storedSpec } from "./task-checklist.ts";
 
 const DIRTY_LINES_SHOWN = 10;
 /** The lock file held in the worktree's own git folder while a close of the task is running. */
@@ -352,6 +354,15 @@ export function closeResult(
   const last = runs[runs.length - 1]!;
   const { impactEvidence: _impactEvidence, ...outcome } = rest;
   return { brief: briefOf(store, requireTask(store, id), projectDir), checkRunId: last.id, checks: last.results, checkRunIds: runs.map((run) => run.id), cleanedUp: [], ...outcome };
+}
+
+export function specWithCloseWarnings(task: Task, spec: string | undefined, warnings: readonly string[]): string | undefined {
+  if (warnings.length === 0) return spec;
+  const maxWarnings = 10;
+  const closeWarnings = warnings.slice(0, maxWarnings).map(taskStatusLine);
+  if (warnings.length > maxWarnings) closeWarnings.push(`${warnings.length - maxWarnings} more warnings in the close receipt.`);
+  const fields = storedSpec({ spec: spec ?? task.spec });
+  return JSON.stringify({ ...fields, intent: typeof fields.intent === "string" ? fields.intent : specOf(task).intent, closeWarnings });
 }
 
 export function compactTaskClose(result: TaskCloseResult) {

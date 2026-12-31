@@ -34,6 +34,7 @@ test("the compact tool brief retains earlier work and leaves the default brief i
   const input = { id: started.id };
   const full = await OPERATIONS.task_brief.run(store, WORKER, input, context());
   const compact = await OPERATIONS.task_brief.run(store, WORKER, { ...input, compact: true }, context());
+  if (!("spec" in full) || !("spec" in compact)) throw new Error("Expected worker briefs");
   expect(compact).toMatchObject({
     worktree: started.worktree,
     projectFolder: started.worktree,
@@ -45,6 +46,68 @@ test("the compact tool brief retains earlier work and leaves the default brief i
   expect(compact).not.toHaveProperty("startLine");
   expect(full).toMatchObject({ startLine: `task_id=${started.id}`, spec: { checks: ["echo task check"] } });
   expect(await OPERATIONS.task_brief.run(store, WORKER, { ...input, compact: false }, context())).toEqual(full);
+});
+
+describe("task_brief status", () => {
+  test("lists the newest open runs, the last ended run, and retry links without a spec", async () => {
+    const { id } = taskStart(store, PLANNER, spec(), context());
+    const stopped = store.appendRun(WORKER, { taskId: id, role: "worker" });
+    store.endRun(WORKER, stopped, { outcome: "stopped", stopCause: "escalated", stopDetail: "Needs a retry" });
+    const retry = store.appendRun(WORKER, { taskId: id, role: "worker", resumedFrom: stopped });
+    const parallel = ["one", "two", "three", "four", "five"].map(() =>
+      store.appendRun(WORKER, { taskId: id, role: "worker", resumedFrom: null }));
+    const input = { id, status: true };
+    const before = store.newestEventId();
+    const result = await OPERATIONS.task_brief.run(store, PLANNER, input, context());
+    expect(result).toMatchObject({
+      id, state: "in_progress", commitSha: null,
+      outstandingCriteria: [{ item: 1 }],
+      checks: { result: "not_recorded" },
+      runs: {
+        activeCount: 6, total: 7,
+        active: parallel.reverse().map((id) => ({ id })),
+        latestEnded: { id: stopped, outcome: "stopped", stopCause: "escalated" },
+      },
+    });
+    expect(result).not.toHaveProperty("spec");
+    expect(result).not.toHaveProperty("startLine");
+    expect(await OPERATIONS.task_brief.run(store, PLANNER, input, context())).toEqual(result);
+    expect(store.newestEventId()).toBe(before);
+
+    store.endRun(WORKER, parallel[0]!, { outcome: "finished" });
+    expect(await OPERATIONS.task_brief.run(store, PLANNER, input, context())).toMatchObject({
+      runs: { activeCount: 5, active: expect.arrayContaining([{ id: retry, role: "worker", startedAt: expect.any(String), resumedFrom: stopped }]) },
+    });
+  });
+
+  test("does not treat a check of an earlier attempt as evidence for a reopened task", async () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+    const commitSha = commitWork(started.worktree);
+    store.appendCheckRun(WORKER, { taskId: started.id, commitSha, result: "failed", endedAt: new Date().toISOString() });
+    const status = async () => OPERATIONS.task_brief.run(store, PLANNER, { id: started.id, status: true }, context());
+    expect(await status()).toMatchObject({ checks: { result: "failed", commitSha } });
+    taskStart(store, PLANNER, { reopen: started.id, note: "Retry with the new test" }, context());
+    expect(await status()).toMatchObject({ checks: { result: "not_recorded" } });
+  });
+
+  test("reports unavailable evidence without inferring a pass from a legacy done task", async () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+    const commit = commitWork(started.worktree);
+    store.updateTask(PLANNER, started.id, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: commit });
+    const result = await OPERATIONS.task_brief.run(store, PLANNER, { id: started.id, status: true }, context());
+    expect(result).toMatchObject({
+      commitSha: commit, checks: { result: "not_recorded" }, impact: { status: "not_recorded" },
+      outstandingCriteria: [{ item: 1 }], next: expect.stringContaining("feature_brief"),
+    });
+  });
+
+  test("rejects incompatible inputs before resolving a launch", async () => {
+    const { id } = taskStart(store, PLANNER, spec(), context());
+    const read = async (extra: Record<string, unknown>) => OPERATIONS.task_brief.run(store, PLANNER, { id, status: true, ...extra }, context());
+    await expect(read({ compact: true })).rejects.toThrow("cannot be used");
+    await expect(read({ spawn_alias: "Retry task" })).rejects.toThrow("cannot be used");
+    expect(await read({ compact: false })).toHaveProperty("runs");
+  });
 });
 
 describe("task_brief lists the commits since the base", () => {

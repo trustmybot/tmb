@@ -25,13 +25,14 @@ import { refreshLocalMerges } from "./pull-request-state.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { moveIssues } from "./issue-status.ts";
 import { moveOntoFeatureBranch, ownsBranch } from "./old-tasks.ts";
-import { briefOf, compactTaskBrief, featureName, normalizeSpecPath, pathsOverlap, requireTask, type SharedFile, shortTaskId, specOf, taskDir, type TaskBrief, type TaskSpec, taskWorktreePath, withWorkerStart, worktreeReady } from "./task-brief.ts";
-import { type CheckRunOutcome, checkCommit, claimClose, closeChecks, closeFindings, type CloseFindings, closeResult, committedHead, compactTaskClose, recordFindings, requireHeadAt, requireInProgressToClose, type TaskCloseResult, undoRebaseAndRethrow } from "./task-close.ts";
+import { briefOf, compactTaskBrief, featureName, normalizeSpecPath, pathsOverlap, requireTask, type SharedFile, shortTaskId, specOf, taskDir, type TaskBrief, type TaskSpec, taskStatusOf, taskWorktreePath, withWorkerStart, worktreeReady } from "./task-brief.ts";
+import { type CheckRunOutcome, checkCommit, claimClose, closeChecks, closeFindings, type CloseFindings, closeResult, committedHead, compactTaskClose, recordFindings, requireHeadAt, requireInProgressToClose, specWithCloseWarnings, type TaskCloseResult, undoRebaseAndRethrow } from "./task-close.ts";
+import { runsHiddenFrom } from "./panel-review.ts";
 import { saveSpawnAlias } from "./spawn-name.ts";
 import { type HostStart, hostStartOf } from "./start-on.ts";
 import { type CriterionMark, refuseUnfinished, requireEveryMark, specWithMarks } from "./task-checklist.ts";
 import { reworkMove } from "./rework-cause.ts";
-import { type AreaWarning, type TaskDropResult, type TaskFailResult, type TaskKind, type TaskListState, type TaskStartResult, type TaskSummary, NEW_TASK_FIELDS, NOT_ON_REOPEN, type ReworkCause, taskBriefSchema, type TaskCloseRequest, taskCloseSchema, taskDropSchema, taskListSchema, taskStartSchema } from "./task-inputs.ts";
+import { type AreaWarning, type TaskDropResult, type TaskFailResult, type TaskKind, type TaskListState, type TaskStartResult, type TaskSummary, NEW_TASK_FIELDS, NOT_ON_REOPEN, type ReworkCause, type TaskBriefRequest, taskBriefSchema, type TaskCloseRequest, taskCloseSchema, taskDropSchema, taskListSchema, taskStartSchema } from "./task-inputs.ts";
 
 export { type OperationContext, TASK_BRANCH_PREFIX } from "./common.ts";
 
@@ -305,9 +306,8 @@ export class TaskService {
     return { id, branch, worktree, brief: withWorkerStart(store, briefOf(store, requireTask(store, id), projectDir), this.context?.spawnName, hostStart), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }), ...(stale === null ? {} : { notLinkedStale: staleFoldersLine(stale) }), ...warnings };
   }
 
-  brief(input: unknown): TaskBrief {
+  brief({ id, spawn_alias }: TaskBriefRequest): TaskBrief {
     const { store, actor } = this;
-    const { id, spawn_alias } = validateInput<{ id: string; spawn_alias?: string }>("task_brief", taskBriefSchema, input);
     const task = requireTask(store, id);
     const brief = briefOf(store, task, this.projectDir(), this.context?.tmbCommand);
     const hostStart = hostStartOf(store, actor, "worker", this.context?.tmbCommand, this.context?.localSession);
@@ -401,7 +401,7 @@ export class TaskService {
       store.transaction(() => {
         this.requireUnchanged(task);
         requireHeadAt(worktree, head);
-        store.updateTask(actor, id, { state: DONE, move: { cause: "folded", causeRef: runs.at(-1)!.id }, spec, commitSha: head });
+        store.updateTask(actor, id, { state: DONE, move: { cause: "folded", causeRef: runs.at(-1)!.id }, spec: specWithCloseWarnings(task, spec, findings.notes), commitSha: head });
         endTaskRuns(store, actor, id, FINISHED);
       });
       recordFindings(task, dir);
@@ -449,7 +449,7 @@ export class TaskService {
       store.transaction(() => {
         this.requireUnchanged(task);
         requireHeadAt(worktree, folded);
-        store.updateTask(actor, id, { state: DONE, move: { cause: "folded", causeRef: runs.at(-1)!.id }, spec: acceptedSpec, commitSha: folded, foldedFrom: from });
+        store.updateTask(actor, id, { state: DONE, move: { cause: "folded", causeRef: runs.at(-1)!.id }, spec: specWithCloseWarnings(task, acceptedSpec, findings.notes), commitSha: folded, foldedFrom: from });
         endTaskRuns(store, actor, id, FINISHED);
         // Last, so a refused move rolls the close back; undone below if the close cannot be written.
         fold.undo = moveFeature(dir, feature.name, from, folded, `tmb: merge task ${id} into ${feature.name}`);
@@ -463,7 +463,9 @@ export class TaskService {
     recordFindings(task, dir);
     const cleanup = task.branch === null ? { problems: [], dropped: [] } : removeTaskCheckout(store, task, dir, worktree, task.branch);
     const push = backupPush(store, dir, feature.name, actor);
-    store.updateTask(actor, id, { pushResult: push.result, pushDetail: push.detail });
+    const cleanupSpec = cleanup.problems.length === 0 ? undefined
+      : specWithCloseWarnings(requireTask(store, id), undefined, [...cleanup.problems, ...findings.notes]);
+    store.updateTask(actor, id, { pushResult: push.result, pushDetail: push.detail, spec: cleanupSpec });
     const result = closeResult(store, context.projectDir, id, runs, { fold: { feature: feature.name, from, to: folded, rebased }, push, cleanupProblems: cleanup.problems, cleanedUp: cleanup.dropped, ...findings });
     return withOldTaskNext(result, task, feature.name);
   }
@@ -665,14 +667,16 @@ export class TaskService {
     store.transaction(() => {
       this.requireUnchanged(task);
       requireHeadAt(worktree, head);
-      store.updateTask(actor, id, { state: DONE, move: { cause: "folded", causeRef: runs.at(-1)!.id }, spec, commitSha: head });
+      store.updateTask(actor, id, { state: DONE, move: { cause: "folded", causeRef: runs.at(-1)!.id }, spec: specWithCloseWarnings(task, spec, findings.notes), commitSha: head });
       endTaskRuns(store, actor, id, FINISHED);
     });
     const dir = taskDir(store, projectDir, task);
     recordFindings(task, dir);
     const cleanup = task.branch === null ? { problems: [], dropped: [] } : removeTaskCheckout(store, task, dir, worktree, task.branch);
     const push = backupPush(store, dir, featureName, actor);
-    store.updateTask(actor, id, { pushResult: push.result, pushDetail: push.detail });
+    const cleanupSpec = cleanup.problems.length === 0 ? undefined
+      : specWithCloseWarnings(requireTask(store, id), undefined, [...cleanup.problems, ...findings.notes]);
+    store.updateTask(actor, id, { pushResult: push.result, pushDetail: push.detail, spec: cleanupSpec });
     const result = closeResult(store, projectDir, id, runs, { fold: { feature: featureName, from: head, to: head, rebased: false }, push, cleanupProblems: cleanup.problems, cleanedUp: cleanup.dropped, ...findings });
     return withOldTaskNext(result, task, featureName);
   }
@@ -698,10 +702,18 @@ export async function taskStartOnGraph(store: Store, actor: Actor, input: unknow
   if (fault !== null) throw fault;
   return taskStart(store, actor, input, context);
 }
-export const taskBrief = (store: Store, actor: Actor, input: unknown, context: OperationContext): TaskBrief => new TaskService(store, actor, context).brief(input);
+export const taskBrief = (store: Store, actor: Actor, input: unknown, context: OperationContext): TaskBrief =>
+  new TaskService(store, actor, context).brief(validateInput<TaskBriefRequest>("task_brief", taskBriefSchema, input));
 export function taskBriefForTool(store: Store, actor: Actor, input: unknown, context: OperationContext) {
-  const brief = taskBrief(store, actor, input, context);
-  return typeof input === "object" && input !== null && "compact" in input && input.compact === true ? compactTaskBrief(brief) : brief;
+  const given = validateInput<TaskBriefRequest>("task_brief", taskBriefSchema, input);
+  if (given.status === true) {
+    if (given.compact === true || given.spawn_alias !== undefined) {
+      throw new HandlerError("invalid_input", "status: true cannot be used with compact: true or spawn_alias");
+    }
+    return taskStatusOf(store, requireTask(store, given.id), runsHiddenFrom(store, actor));
+  }
+  const brief = new TaskService(store, actor, context).brief(given);
+  return given.compact === true ? compactTaskBrief(brief) : brief;
 }
 export const taskList = (store: Store, actor: Actor, input: unknown, context?: OperationContext): TaskSummary[] => new TaskService(store, actor, context).list(input);
 export const taskClose = (store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<TaskCloseResult> => new TaskService(store, actor, context).close(input);

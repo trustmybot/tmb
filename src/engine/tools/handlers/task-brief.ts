@@ -4,8 +4,8 @@ import { statSync } from "node:fs";
 import path from "node:path";
 import { PROJECT_DIR_NAME } from "../../platform/index.ts";
 import { repoChecks, repoDirOf, repoOfRow } from "../../workspace/index.ts";
-import type { Store, Task } from "../../record/index.ts";
-import { docOf, IN_PROGRESS, type ReviewPick, type TaskDoc } from "./common.ts";
+import type { CheckRun, Run, StoredEvent, Store, Task } from "../../record/index.ts";
+import { ABANDONED, APPROVED, docOf, DONE, FAILED, IN_PROGRESS, IN_REVIEW, type ReviewPick, type TaskDoc } from "./common.ts";
 import { nameSpawn, spawnNameHelp, type SpawnNamer } from "./spawn-name.ts";
 
 export type { TaskDoc };
@@ -15,7 +15,7 @@ import { type PushOutcome } from "./fold.ts";
 import { openEditsEntry } from "./remote-edits.ts";
 import { runGit } from "../../platform/index.ts";
 import type { HostStart, StartOn } from "./start-on.ts";
-import { parseScopeEvidence, type ScopeEvidence } from "./graph-evidence.ts";
+import { impactForRange, parseScopeEvidence, type ScopeEvidence } from "./graph-evidence.ts";
 import { type CriterionMark, marksOf, storedSpec } from "./task-checklist.ts";
 
 export const WORKTREES_DIR = "worktrees";
@@ -248,6 +248,146 @@ export function briefOf(store: Store, task: Task, projectDir: string | null, tmb
     ...briefQuestion(store, { taskId: task.id }, tmbCommand),
     ...openEditsEntry(store, [task.issueId]),
     ...commitsSinceBaseOf(task),
+  };
+}
+
+const STATUS_ACTIVE_RUNS = 5;
+const STATUS_LINE_LIMIT = 300;
+
+export function taskStatusLine(text: string): string {
+  const line = text.replace(/\s+/gu, " ").trim();
+  return line.length <= STATUS_LINE_LIMIT ? line : `${line.slice(0, STATUS_LINE_LIMIT - 1)}…`;
+}
+
+function statusRun(run: Run) {
+  const { id, role, startedAt, endedAt, outcome, resumedFrom, stopCause, stopDetail } = run;
+  return {
+    id, role, startedAt,
+    ...(endedAt === null ? {} : { endedAt, outcome }),
+    ...(resumedFrom === null ? {} : { resumedFrom }),
+    ...(stopCause === null ? {} : { stopCause }),
+    ...(stopDetail === null ? {} : { stopDetail: taskStatusLine(stopDetail) }),
+  };
+}
+
+function taskCheckStatus(store: Store, task: Task, move: StoredEvent | undefined, reopened: StoredEvent | undefined) {
+  const runs = store.listCheckRuns(task.id);
+  const { cause_ref: causeRef } = move?.data ?? {};
+  let check: CheckRun | undefined;
+  if (task.state === DONE) {
+    check = task.commitSha === null ? undefined : runs.find((run) => run.id === causeRef && run.commitSha === task.commitSha);
+  } else {
+    const latest = runs.at(-1);
+    if (latest !== undefined && (reopened === undefined ||
+      (store.history(latest.id)[0]?.id ?? "") > reopened.id)) check = latest;
+  }
+  if (check === undefined) return { result: "not_recorded" };
+  const { id, commitSha, endedAt, result } = check;
+  const failed = check.commands.find((command) => command !== null && typeof command === "object" &&
+    "status" in command && command.status !== "passed") as { command?: unknown; exitCode?: unknown; reason?: unknown } | undefined;
+  const failure = failed === undefined ? undefined : {
+    ...(typeof failed.command === "string" ? { command: taskStatusLine(failed.command) } : {}),
+    ...(typeof failed.exitCode === "number" ? { exitCode: failed.exitCode } : {}),
+    ...(typeof failed.reason === "string" ? { reason: taskStatusLine(failed.reason) } : {}),
+  };
+  return {
+    result: endedAt === null ? "running" : result ?? "not_recorded", id, commitSha,
+    ...(failure === undefined ? {} : { failure }),
+  };
+}
+
+function taskNext({ state, kind }: Task, signal: {
+  activeCount: number; latestEnded: Run | undefined; worktreeReady: boolean;
+  frozen: boolean; unfinished: boolean;
+  question: "waiting" | "answered" | "replaced" | undefined; checkResult: string; feature: string | null;
+}) {
+  if (state === ABANDONED) return "Read task_brief for replacement work.";
+  if (state === DONE) return signal.feature === null
+    ? "Read task_history for the close record."
+    : "Read feature_brief for review readiness at the feature tip.";
+  if (state === IN_REVIEW || state === APPROVED) return "Read task_history for this legacy task's review and merge status.";
+  if (state === FAILED) return "Review the failure and decide whether to reopen or abandon the task.";
+  if (signal.question === "waiting") return "Read and answer the worker's question.";
+  if (signal.question === "answered") return "Read task_brief for how to continue the answered question.";
+  if (signal.unfinished) return "Resolve unfinished criteria in task_brief before reopening.";
+  if (signal.frozen) return "Wait for the user to lift the project freeze.";
+  if (!signal.worktreeReady) return "Read task_brief and restore the task worktree by reopening, or abandon the task.";
+  if (signal.checkResult === "running") return "Read task_history if the recorded check run has not ended.";
+  if (signal.activeCount > 0) return "Check in with the recorded run if progress is unclear.";
+  if (signal.latestEnded !== undefined || signal.checkResult !== "not_recorded") {
+    return "Read task_history before deciding whether to resume work or close the task.";
+  }
+  return kind === DOCS ? "Read task_brief to work on the docs task." : "Read task_brief to start the worker.";
+}
+
+export function taskStatusOf(store: Store, task: Task, hiddenRuns: readonly string[]) {
+  const { id, issueId, state, title, kind, commitSha, abandonReason } = task;
+  const feature = featureName(store, task);
+  const filter = { taskId: id, without: hiddenRuns, offset: 0 } as const;
+  const active = store.pageRuns({ ...filter, state: "stale", limit: STATUS_ACTIVE_RUNS });
+  const ended = store.pageRuns({ ...filter, state: "ended", limit: 1 });
+  const latestEnded = ended.runs[0];
+  const runs = {
+    active: active.runs.map(statusRun),
+    activeCount: active.total,
+    ...(latestEnded === undefined ? {} : { latestEnded: statusRun(latestEnded) }),
+    total: active.total + ended.total,
+  };
+  const moves = store.history(id).filter(({ type, data }) => type === "updated" && typeof data.state === "string");
+  const move = moves.at(-1);
+  const checks = taskCheckStatus(store, task, move, moves.findLast(({ data }) => data.state === IN_PROGRESS));
+  const { criteria, checklist = [], scopeEvidence } = specOf(task);
+  const marks = new Map(checklist.map((mark) => [mark.item, mark]));
+  const outstandingCriteria = criteria.flatMap((_, index) => {
+    const item = index + 1;
+    const mark = marks.get(item);
+    if (mark === undefined) return [{ item }];
+    return mark.done ? [] : [{ item, note: taskStatusLine(mark.note) }];
+  });
+  const closeWarnings = state === DONE ? textList(storedSpec(task).closeWarnings) : [];
+  const push = pushOf(task);
+  if (push !== null && push.result !== "pushed") closeWarnings.push(taskStatusLine(push.detail));
+  const { from } = move?.data ?? {};
+  const recordedImpact = state === DONE && typeof from === "string" && commitSha !== null
+    ? impactForRange(task, from, commitSha) : null;
+  const impact = kind === "code" && state === DONE ? {
+    status: recordedImpact?.status ?? "not_recorded",
+    ...(recordedImpact?.gaps === undefined ? {} : { gaps: recordedImpact.gaps }),
+    ...(recordedImpact !== null && "callers" in recordedImpact && recordedImpact.callers !== undefined
+      ? { symbolsWithCallers: recordedImpact.callers.length } : {}),
+  } : undefined;
+  const shown = state === IN_PROGRESS ? store.questions.shownOn({ taskId: id }) : null;
+  const question = shown === null || hiddenRuns.includes(shown.runId) ? undefined : {
+    id: shown.id,
+    state: shown.answer === null ? "waiting" as const
+      : store.questions.over(shown)?.reason === "replaced" ? "replaced" as const : "answered" as const,
+  };
+  const { openEdits } = openEditsEntry(store, [issueId]);
+  const freeze = state === IN_PROGRESS ? store.activeFreeze() : null;
+  const ready = worktreeReady(task);
+  const next = taskNext(task, {
+    activeCount: active.total, latestEnded, worktreeReady: ready, frozen: freeze !== null,
+    unfinished: outstandingCriteria.some((item) => "note" in item),
+    question: question?.state, checkResult: checks.result, feature,
+  });
+  return {
+    id, title, state, kind, feature, commitSha, next,
+    runs, outstandingCriteria, checks,
+    ...(state === IN_PROGRESS && !ready ? { worktreeMissing: true } : {}),
+    ...(state === FAILED && typeof move?.data.note === "string" ? { failure: {
+      cause: move.data.cause, detail: taskStatusLine(move.data.note),
+    } } : {}),
+    ...(abandonReason === null ? {} : { abandonReason: taskStatusLine(abandonReason) }),
+    ...(freeze === null ? {} : { frozen: taskStatusLine(freeze.reason) }),
+    ...(closeWarnings.length === 0 ? {} : { closeWarnings }),
+    ...(scopeEvidence === undefined ? {} : { scope: {
+      status: scopeEvidence.base === task.baseCommit ? "current" : "stale",
+      ...(scopeEvidence.gaps === undefined ? {} : { gaps: scopeEvidence.gaps }),
+    } }),
+    ...(impact === undefined ? {} : { impact }),
+    ...(question === undefined ? {} : { question }),
+    ...(openEdits === undefined ? {} : { openEdits }),
+    details: ["task_brief", "task_history", "run_list", ...(feature === null ? [] : ["feature_brief"])],
   };
 }
 
