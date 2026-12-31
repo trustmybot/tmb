@@ -6,7 +6,10 @@ What tokens cost at each vendor, and since when: the file's format, and the dail
 flowchart LR
     V["Vendors' price pages<br/>and the ECB's rates"] --> J["Daily job"]
     J -->|"readable and plausible"| F["prices.json,<br/>branch prices"]
-    J -->|"anything else"| R["Not written,<br/>and the run is red"]
+    J -->|"a source unreadable<br/>or implausible"| R["Not written,<br/>and the run is red"]
+    J -->|"a few OpenRouter<br/>prices jump"| H["Their models not written,<br/>the prices kept in held.json"]
+    H -->|"first held back<br/>in this run"| N["The run is red"]
+    H -->|"already held back<br/>the run before"| K["Named in the output,<br/>not red"]
     F --> T["Any tmb, without a login"]
 ```
 
@@ -73,7 +76,7 @@ A published date without a time starts at 00:00 UTC.
 
 | Source | Name | Read from |
 |---|---|---|
-| Alibaba Cloud Model Studio (Qwen) | `alibaba` | [Model invocation price](https://www.alibabacloud.com/help/en/model-studio/model-pricing.md), and cached input from [Context Cache](https://www.alibabacloud.com/help/en/model-studio/context-cache.md) |
+| Alibaba Cloud Model Studio (Qwen) | `alibaba` | [Model invocation price](https://www.alibabacloud.com/help/en/model-studio/model-pricing.md), also for cached input, where it states a price |
 | Anthropic | `anthropic` | [Pricing](https://platform.claude.com/docs/en/about-claude/pricing.md), and the exact ids from [model deprecations](https://platform.claude.com/docs/en/about-claude/model-deprecations.md) |
 | Cerebras | `cerebras` | [Model catalog](https://inference-docs.cerebras.ai/models/overview.md), the page of each model it lists, and the price of cached input from [prompt caching](https://inference-docs.cerebras.ai/capabilities/prompt-caching.md) |
 | DeepInfra | `deepinfra` | [Models API](https://api.deepinfra.com/models/list) |
@@ -140,21 +143,27 @@ Copies of these vendors' pages count as one series in the same way, whatever the
 
 ## 7. A source that looks wrong changes nothing
 
-**A page the job cannot read, or whose prices moved implausibly, changes nothing for that source, and the run is red.** The job never writes a guess. The exception is OpenRouter: when only a few of its prices jump, the job holds back just the models that jumped and writes the rest, and the run is still red.
+**A page the job cannot read, or whose prices moved implausibly, changes nothing for that source, and the run is red.** The job never writes a guess. The exception is OpenRouter: when only a few of its prices jump, the job holds back just the models that jumped and writes the rest. The run is red on the day a price is first held back. Later runs still name the price, with its amounts and that day, but are not red for it, so a red run always has something new to look at.
+
+The job keeps the known held prices in `held.json`, beside `prices.json` on the branch `prices`: one entry per price with its key, `was`, `is` and `since`, the time it was first held back. A price is the same known one by its key, whatever amount it moves to. Its entry goes when a read of OpenRouter no longer holds it back, or when you accept `openrouter`.
 
 | Implausible, against the prices the file holds now | Limit |
 |---|---|
 | Prices gone | More than 20% |
 | Prices changed at once | More than 50% |
-| One price's change | More than 10 times, or to or from zero; a price announced for a later date counts, against the one in force just before it. On OpenRouter, up to 1% of its prices may jump with only their models held back |
+| One price's change | More than 10 times, or to or from zero; a price announced for a later date counts, against the one in force just before it. A price that returns after it ended is compared with its last known amount; a price the file never had is not compared. On OpenRouter, jumps hold back only their models while they number at most 1% of its prices in force; with none in force, any jump refuses the page |
 | A price of a model still on Google's page that the job can no longer read | Any |
 
 - **Example 1.** A page renames a column. The run is red and names the source: fix its reader in `scripts/price-list/`.
 - **Example 2.** Fireworks' page no longer says that a cell is input, cached input and output, in that order. The run is red: the numbers alone do not show a swap.
 - **Example 3.** A vendor really did retire many models. Check the page, then start the workflow by hand from the Actions tab with that vendor as `accept`.
-- **Example 4.** Another provider becomes the cheapest for one OpenRouter model, and its input price goes from $0.10 to $2. The model gets no row, and all its prices stay as the file has them, because they come from one provider. The run names the jump; it stays red until the price moves back or you start the workflow with `openrouter` as `accept`.
+- **Example 4.** Another provider becomes the cheapest for one OpenRouter model, and its input price goes from $0.10 to $2. The model gets no row, and all its prices stay as the file has them, because they come from one provider. The run is red and names the jump. The next runs name it too but are not red, until the price moves back or you start the workflow with `openrouter` as `accept`.
 - **Edge case 1.** More than 1% of OpenRouter's prices jump at once. The whole page is refused, as for any other vendor.
-- **Edge case 2.** `accept` skips the limits above, never a page that cannot be read.
+- **Edge case 2.** A held price moves back and later jumps again. It is new, so that run is red.
+- **Edge case 3.** A held price's model is missing from OpenRouter's list for a day, so its prices end, and it returns at the jumped amount. The price is compared with its last known amount and held back again. It is new, so that run is red. Had it returned within the limits, it would get its row without you.
+- **Edge case 4.** OpenRouter cannot be read, or its whole page is refused. The run is red, names the known held prices as the last good read showed them, and keeps their entries.
+- **Edge case 5.** `held.json` is missing: no held price is known. When it cannot be read or has another form, the run is red and names it, counts no held price as known and writes the file anew.
+- **Edge case 6.** `accept` skips the limits above, never a page that cannot be read.
 - **Known limit.** A Mistral model page cut off before its `## Pricing` heading is skipped as one without a price, so its model gets no row, or its prices end. The run is red only when that makes more than 20% of Mistral's prices go. The only whole model page saved to build the reader has a price, so no mark is proven to tell a whole page without one from a cut-off page.
 
 ## 8. What has no row
@@ -173,7 +182,8 @@ Copies of these vendors' pages count as one series in the same way, whatever the
 - A Z.ai model whose name in lower case is not an id in the API reference. These are 12 older ones, such as GLM-4.5-Air and GLM-4.6V: four have their id only on a page each that Z.ai's index of its documentation no longer lists, and the others on none.
 - Alibaba's regions and scopes other than the Singapore tab's International and the Virginia tab's own, which it calls United States or Virginia.
 - An Alibaba model whose output price depends on the thinking mode, such as `qwen-plus`, or whose prices depend on the kind of input, such as `qwen3.5-omni-plus`.
-- An Alibaba model's cached input, unless a page states one exact price for it. The implicit and the explicit cache often cost different shares of the input price, as for `qwen3.7-plus`, and a run does not say which it used. For others, such as `qwen4-max`, the pages name no price or a rounded share. Its cache writes. Its time-limited discounts: the row holds the list price beside them.
+- An Alibaba model's cached input, unless its pricing page states the price in a column or in the input price's cell, as for `qwen3.8-omni-flash` and `kimi-k3.1-pro`. The others have none, such as `qwen4-max` and `glm-5.3`, also where the page says that a model's context cache "enjoys discounts": the job's output names each with the reason. The 10% the page gives for cache hits is an example, not a price.
+- An Alibaba model's cache writes, and its time-limited discounts: the row holds the list price beside them.
 - A Mistral model whose page has no price or names no id of the API, its audio, OCR, embedding and moderation models, and an id that two pages give different prices.
 - A Mistral model's "Aliases" that are not among its API model IDs, which hold the `-latest` names: some are names of documentation pages, and nothing on the page tells them apart.
 - Moonshot's batch prices, but for the models its pricing page names with their share of the standard price.

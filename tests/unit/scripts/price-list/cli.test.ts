@@ -212,6 +212,28 @@ describe("a source that fails", () => {
     t.done();
   });
 
+  test("Alibaba's cached prices that its page no longer states end without --accept, at the share of its prices they had", async () => {
+    const ALIBABA_URL = "https://www.alibabacloud.com/help/en/model-studio/model-pricing.md";
+    const row = "<tr><td>glm-5.3</td>";
+    expect(ALIBABA_PRICING).toContain(row);
+    /** The saved page with 112 more models, of which the first ones state a price of cached input. */
+    const page = (stating: number): string => {
+      const models = Array.from({ length: 112 }, (_, i) => `<tr><td>filler-${i}</td><td>International</td><td>\\$1${i < stating ? " Cache hit input: \\$0.1" : ""}</td><td>\\$2</td></tr>`);
+      return ALIBABA_PRICING.replace(row, () => models.join("") + row);
+    };
+    const t = setup();
+    expect(await main([t.file], t.io({ [ALIBABA_URL]: page(35) }))).toBe(0);
+    const before = rowsOf(t.file).prices;
+    const priced = before.filter((r) => r.vendor === "alibaba");
+    expect([priced.filter((r) => r.kind === "cache_read").length, priced.length]).toEqual([37, 287]);
+    expect(await main([t.file], t.io({ [ALIBABA_URL]: page(0) }, "2026-12-22T17:17:00.000Z"))).toBe(0);
+    expect(t.err).toEqual([]);
+    const ended = rowsOf(t.file).prices.slice(before.length);
+    expect(ended).toHaveLength(35);
+    expect(ended.every((r) => r.vendor === "alibaba" && r.kind === "cache_read" && r.amount === null)).toBe(true);
+    t.done();
+  });
+
   test("a price dated later that is more than 10 times the one before it is refused", async () => {
     const t = setup();
     await main([t.file], t.io());
@@ -261,7 +283,7 @@ describe("OpenRouter prices that jump", () => {
     const before = rowsOf(t.file).prices;
     expect(await main([t.file], t.io(oneJump, DAY_2))).toBe(1);
     expect(t.err).toEqual([
-      "openrouter: held back openai/gpt-6.3-astra input (standard, prompt up to 272000) 8 -> 100; nothing is written for this model: check the page, then run with --accept openrouter",
+      "openrouter: held back openai/gpt-6.3-astra input (standard, prompt up to 272000) 8 -> 100, new on 2026-12-22; nothing is written for this model: check the page, then run with --accept openrouter",
     ]);
     const held = rowsOf(t.file);
     expect(held.prices.slice(before.length).map((r) => [r.vendor, r.model, r.kind, r.amount])).toEqual([
@@ -281,15 +303,15 @@ describe("OpenRouter prices that jump", () => {
     t.done();
   });
 
-  test("the run stays red while the jump lasts and is clean once the price moves back", async () => {
+  test("the run names the jump while it lasts and is clean once the price moves back", async () => {
     const t = setup();
     await main([t.file], t.io());
     const toZero = edited((models) => price(models, "filler/m0", { prompt: "0" }));
     const before = openrouterOf(t.file);
     expect(await main([t.file], t.io(toZero, DAY_2))).toBe(1);
-    expect(await main([t.file], t.io(toZero, "2026-12-23T17:17:00.000Z"))).toBe(1);
+    expect(await main([t.file], t.io(toZero, "2026-12-23T17:17:00.000Z"))).toBe(0);
     expect(t.err.length).toBe(2);
-    expect(t.err[1]).toMatch(/held back filler\/m0 input \(standard\) 1 -> 0;/);
+    expect(t.err[1]).toMatch(/held back filler\/m0 input \(standard\) 1 -> 0, known since 2026-12-22;/);
     expect(await main([t.file], t.io({}, "2026-12-24T17:17:00.000Z"))).toBe(0);
     expect(openrouterOf(t.file)).toEqual(before);
     t.done();

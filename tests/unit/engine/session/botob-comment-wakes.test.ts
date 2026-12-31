@@ -9,7 +9,7 @@ import { type BotobService, type BotobServiceProvider, routeOutsideChanges, take
 import { reconcileCommentWakes } from "../../../../src/engine/session/botob-comment-wakes.ts";
 import { plannerSessionsNow } from "../../../../src/engine/session/open-sessions.ts";
 import { WAKE_NEXT_AFTER_MS } from "../../../../src/engine/session/wake.ts";
-import { writeSetting } from "../../../../src/engine/workspace/index.ts";
+import { configFilePath, writeSetting } from "../../../../src/engine/workspace/index.ts";
 import { openCopiedProjectStore, openedStore } from "../../../lib/record.ts";
 import { bindSession, nameOf, refOf } from "./botob-fixtures.ts";
 import { connectionsOf } from "./connections-fixtures.ts";
@@ -42,7 +42,7 @@ const signs = { connections: () => connectionsOf(connected) };
 const wakers = () => (hostSessionId: string) => void own.push(hostSessionId);
 const actor = (name: Name): Actor => ({ kind: "agent", role: "planner", host: "host-a", session: ids[name] });
 const reopen = (): Store => openedStore(openCopiedProjectStore(project));
-const allow = (settings = { enabled: true, deliver_requests: true }) => writeSetting(store, HUMAN, "botob", settings);
+const allow = (settings: { enabled?: boolean; deliver_requests?: boolean } = { enabled: true, deliver_requests: true }) => writeSetting(store, HUMAN, "botob", settings);
 const sendTo = (event: string, name: Name): (typeof sends)[number] => [event, [{ name: nameOf(name), bindingRef: refOf(name) }]];
 
 const bind = (name: Name, overrides?: Parameters<typeof bindSession>[4]): void => bindSession(store, ids[name], name, project, overrides);
@@ -131,6 +131,8 @@ test("the route is stored and claimed before one send, which holds only the key,
 const UNAVAILABLE: [string, () => void, Partial<BotobServiceProvider> | null][] = [
   ["off", () => allow({ enabled: false, deliver_requests: true }), {}],
   ["without delivery", () => allow({ enabled: true, deliver_requests: false }), {}],
+  ["without deliver_requests", () => allow({ enabled: true }), {}],
+  ["with an empty table", () => allow({}), {}],
   ["with no provider", () => undefined, null],
   ["busy or unavailable", () => undefined, { reserveWriter: () => undefined }],
   ["failing at the reservation", () => undefined, { reserveWriter: () => { throw new Error("no lock"); } }],
@@ -144,6 +146,32 @@ test.each(UNAVAILABLE)("with BoToB %s the session is woken its host's own way an
   expect(sends).toEqual([]);
   expect(routesOf(event)).toEqual([]);
   expect(released).toBe(reserved);
+});
+
+test("with enabled left out and deliver_requests on, the wake goes through BoToB", () => {
+  allow({ deliver_requests: true });
+  const event = comment();
+  check();
+  expect(sends).toEqual([sendTo(event, "second")]);
+  expect(own).toEqual([]);
+});
+
+test("a config file that goes missing during the check leaves the wake to the host's own way, with no BoToB call", () => {
+  const event = comment();
+  const enrollments: string[] = [];
+  const connections = () => (rmSync(configFilePath(store.folder), { force: true }), signs.connections());
+  wakeForComments(store, project, woken, new Date(), { connections }, wakers, providerOf({ consumeEnrollment: (_, { id }) => void enrollments.push(id) }));
+  expect(own).toEqual(["second"]);
+  expect([sends, receipts, enrollments, reserved]).toEqual([[], [], [], 0]);
+  expect(routesOf(event)).toEqual([]);
+});
+
+test("with the config file missing no comment wakes anyone, as wake_from is unset with it", () => {
+  const event = comment();
+  rmSync(configFilePath(store.folder));
+  check();
+  expect([sends, receipts, own, reserved]).toEqual([[], [], [], 0]);
+  expect(routesOf(event)).toEqual([]);
 });
 
 test("the writer is reserved only for a pick that goes through BoToB", () => {

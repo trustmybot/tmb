@@ -87,6 +87,12 @@ describe("the file is the value in force", () => {
   test("the store-free reader of a project with no file reads every key as null", () => {
     expect(readProjectSettings(projectDir).base_branch).toBeNull();
   });
+
+  test("the store-free reader disables BoToB for a project with no file, and leaves it unset for one with a file", () => {
+    expect(readProjectSettings(projectDir).botob).toEqual({ enabled: false });
+    writeSetting(store, HUMAN, "base_branch", "main");
+    expect(readProjectSettings(projectDir).botob).toBeNull();
+  });
 });
 
 describe("writes go through tmb", () => {
@@ -195,7 +201,7 @@ describe("writes go through tmb", () => {
         "",
         "# BoToB: a local messenger planner sessions may join",
         "# [botob] # not set",
-        "# enabled = false # not set: true | false",
+        "# enabled = true # not set: true | false",
         "# deliver_requests = false # not set: true | false",
         "",
         "# Repo defaults: what a repo follows when it sets none",
@@ -646,7 +652,7 @@ describe("a setting left unset", () => {
   });
 
   test("botob, uncommented with its table, is read", () => {
-    expect(read(EMPTY.replace("# [botob]", "[botob]").replace("# enabled = false", "enabled = true"))).toEqual({ ...read(EMPTY), botob: { enabled: true } });
+    expect(read(EMPTY.replace("# [botob]", "[botob]").replace("# enabled = true", "enabled = true"))).toEqual({ ...read(EMPTY), botob: { enabled: true } });
   });
 
   test("each key of sync, uncommented as it stands, is read with the value in force, unset or set in part", () => {
@@ -686,8 +692,8 @@ describe("botob, a table the user writes by hand", () => {
     [{ enabled: true }, "enabled = true # true | false\n# deliver_requests = false # not set: true | false"],
     [{ enabled: false }, "enabled = false # true | false\n# deliver_requests = false # not set: true | false"],
     [{ enabled: true, deliver_requests: true }, "enabled = true # true | false\ndeliver_requests = true # true | false"],
-    [{ deliver_requests: false }, "# enabled = false # not set: true | false\ndeliver_requests = false # true | false"],
-    [{}, "# enabled = false # not set: true | false\n# deliver_requests = false # not set: true | false"],
+    [{ deliver_requests: false }, "# enabled = true # not set: true | false\ndeliver_requests = false # true | false"],
+    [{}, "# enabled = true # not set: true | false\n# deliver_requests = false # not set: true | false"],
   ])("%j stays its own table with that value through a write, beside the other tables", (botob, line) => {
     const byHand = `[botob]\n${Object.entries(botob).map(([key, value]) => `${key} = ${value}\n`).join("")}`;
     writeFileSync(configFilePath(tmbDir), `${byHand}\n[dashboard]\nfont = "geist"\n\n[repo_defaults]\nissue_remote = "upstream"\n\n[repos.web]\nbase_branch = "main"\n`);
@@ -702,7 +708,7 @@ describe("botob, a table the user writes by hand", () => {
 
   test("unset, it still reads as unset after a write", () => {
     writeSetting(store, HUMAN, "account", ["octo"]);
-    expect(block()).toBe("# BoToB: a local messenger planner sessions may join\n# [botob] # not set\n# enabled = false # not set: true | false\n# deliver_requests = false # not set: true | false");
+    expect(block()).toBe("# BoToB: a local messenger planner sessions may join\n# [botob] # not set\n# enabled = true # not set: true | false\n# deliver_requests = false # not set: true | false");
     expect(readSettings(store).botob).toBeNull();
   });
 });
@@ -721,6 +727,20 @@ describe("completing the file of an earlier tmb", () => {
     expect(configText()).toContain("\n# checks = [] # not set: commands run at each task's close\n");
   });
 
+  test("the commented-out enabled = false of an earlier tmb becomes the default in force, while an explicit false stays", () => {
+    writeSetting(store, HUMAN, "base_branch", "main");
+    const whole = configText();
+    writeFileSync(configFilePath(tmbDir), whole.replace("# enabled = true # not set", "# enabled = false # not set"));
+    expect(completeConfigFile(store)).toBe(true);
+    expect(configText()).toBe(whole);
+    expect(readSettings(store).botob).toBeNull();
+
+    writeFileSync(configFilePath(tmbDir), "[botob]\nenabled = false\ndeliver_requests = true\n");
+    expect(completeConfigFile(store)).toBe(true);
+    expect(configText()).toContain("\n[botob]\nenabled = false # true | false\ndeliver_requests = true # true | false\n");
+    expect(readSettings(store).botob).toEqual({ enabled: false, deliver_requests: true });
+  });
+
   test("writes nothing when no line is missing, whatever else a hand edit changed", () => {
     writeSetting(store, HUMAN, "base_branch", "main");
     const edited = `${configText().replace('base_branch = "main" # a branch name', "base_branch='main'")}# the user's note\n`;
@@ -729,7 +749,7 @@ describe("completing the file of an earlier tmb", () => {
     expect(configText()).toBe(edited);
   });
 
-  test.each(["# checks = [] # not set: commands run at each task's close\n", 'pr_merger = "human" # human | planner\n', 'docks = "shown" # hide | shown\n', "# sync.enabled = true # not set: true | false\n", "# [repos.<name>]\n", "# [botob] # not set\n", "# enabled = false # not set: true | false\n"])("a file that lacks only %j gets it back", (line) => {
+  test.each(["# checks = [] # not set: commands run at each task's close\n", 'pr_merger = "human" # human | planner\n', 'docks = "shown" # hide | shown\n', "# sync.enabled = true # not set: true | false\n", "# [repos.<name>]\n", "# [botob] # not set\n", "# enabled = true # not set: true | false\n"])("a file that lacks only %j gets it back", (line) => {
     writeSetting(store, HUMAN, "base_branch", "main");
     const whole = configText();
     expect(whole).toContain(line);

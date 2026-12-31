@@ -445,6 +445,7 @@ export class Store {
   boundAgentRun(role: RoleName, host: string, hostAgentId: string): Run | null { return this.runs.boundAgentRun(role, host, hostAgentId); }
   unboundOpenRun(role: RoleName, host: string, sessionId: string): Run | null { return this.runs.unboundOpenRun(role, host, sessionId); }
   boundAgentId(id: string): string | null { return this.runs.boundAgentId(id); }
+  unmeasuredAgentRuns(host: string, sessionId: string): { run: Run; hostAgentId: string }[] { return this.runs.unmeasuredAgentRuns(host, sessionId); }
   bindRunAgent(actor: Actor, id: string, hostAgentId: string, startId?: string, options?: StartOptions): void { this.runs.bindRunAgent(actor, id, hostAgentId, startId, options); }
   runOfStart(startId: string): Run | null { return this.runs.runOfStart(startId); }
   setHostReport(actor: Actor, id: string, reading: HostRunReading, process: HostProcess, workOpen?: boolean): void { this.runs.setHostReport(actor, id, reading, process, workOpen); }

@@ -1,6 +1,6 @@
 // The failed remote checks the pages show. The engine's read works out how each ended, the tasks it may
 // come from and the tasks that fix it (failed-check-work.ts); this only shapes its answer and links nothing itself.
-import { type FailedCheckPlace, failedChecksOfTask, type FailedCheckWork, pageFailedCheckWork, type Store } from "../../engine/index.ts";
+import { type FailedCheckPlace, failedChecksOfTask, type FailedCheckWorkWithoutRepeats, pageFailedCheckWork, type Store } from "../../engine/index.ts";
 import type { FailedRemoteCheck, LinkedTask, ShownEnding, TaskDetail } from "../answers/index.ts";
 
 export const shownEnding = ({ ending, ran_on }: Pick<FailedRemoteCheck, "ending" | "ran_on">): ShownEnding => (ran_on === "base_branch" && ending === "closed" ? "gone" : ending);
@@ -13,12 +13,7 @@ export const failedRemoteCheckCount = (store: Store, repoId?: string): number =>
 
 const linked = ({ task }: { task: LinkedTask }): LinkedTask => ({ id: task.id, title: task.title, state: task.state });
 
-function commitUrlOf(store: Store, { id, headCommit }: FailedCheckWork["check"]): string | null {
-  const remote = store.failedChecks.remoteOf(id);
-  return remote === null ? null : `https://${remote}/commit/${headCommit}`;
-}
-
-const shownCheck = (store: Store) => ({ check, pullRequestUrl, pullRequests, ending, passedReviews, mayComeFrom, fixedBy }: FailedCheckWork): FailedRemoteCheck => ({
+const shownCheck = (remote: string | null, { check, pullRequestUrl, pullRequests, ending, passedReviews, mayComeFrom, fixedBy }: FailedCheckWorkWithoutRepeats): FailedRemoteCheck => ({
   id: check.id,
   name: check.name,
   url: check.url,
@@ -28,7 +23,7 @@ const shownCheck = (store: Store) => ({ check, pullRequestUrl, pullRequests, end
   pull_request_url: pullRequestUrl,
   pull_requests: pullRequests.map(({ id, url, headCommit }) => ({ id, url, head_commit: headCommit })),
   head_commit: check.headCommit,
-  commit_url: commitUrlOf(store, check),
+  commit_url: remote === null ? null : `https://${remote}/commit/${check.headCommit}`,
   conclusion: check.conclusion,
   ended_at: check.endedAt,
   recorded_at: check.createdAt,
@@ -39,12 +34,17 @@ const shownCheck = (store: Store) => ({ check, pullRequestUrl, pullRequests, end
   fixed_by: fixedBy.map(linked),
 });
 
+function shownChecks(store: Store, works: readonly FailedCheckWorkWithoutRepeats[]): FailedRemoteCheck[] {
+  const remotes = store.failedChecks.remotesOf(works.map(({ check }) => check.id));
+  return works.map((work) => shownCheck(remotes.get(work.check.id) ?? null, work));
+}
+
 /** The failed checks shown, the newest failure first. */
 export const failedRemoteChecks = (store: Store, { limit = Number.MAX_SAFE_INTEGER, ...shown }: Shown & { limit?: number } = {}): FailedRemoteCheck[] =>
-  pageFailedCheckWork(store, { ...shown, limit, offset: 0 }).checks.map(shownCheck(store));
+  shownChecks(store, pageFailedCheckWork(store, { ...shown, limit, offset: 0, repeats: false }).checks);
 
 /** The failed checks one task may have caused, and those it fixes, the newest failure first. */
 export function failedRemoteChecksOfTask(store: Store, taskId: string): Pick<TaskDetail, "failed_checks" | "fixes"> {
-  const { startedToFix, mayHaveCaused } = failedChecksOfTask(store, store.getTask(taskId)!);
-  return { failed_checks: mayHaveCaused.map(shownCheck(store)), fixes: startedToFix.map(shownCheck(store)) };
+  const { startedToFix, mayHaveCaused } = failedChecksOfTask(store, store.getTask(taskId)!, { repeats: false });
+  return { failed_checks: shownChecks(store, mayHaveCaused), fixes: shownChecks(store, startedToFix) };
 }

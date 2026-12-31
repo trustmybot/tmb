@@ -43,7 +43,7 @@ flowchart TD
 - **Example 1.** `1.2.1-dev.7.gh512` is the seventh merge to `dev` since the stable tag `v1.2.0`, and pull request 512 produced it.
 - **Example 2. Is a fix in my build?** `tmb-dev --version` prints the build's name. The fix shipped in `1.2.1-dev.7.gh512` and you run `1.2.1-dev.9.gh530`: 9 is at least 7 and `X.Y.Z` is the same, so you have it. A build with a higher `X.Y.Z` came after a newer stable tag, and has every fix that tag has.
 - **Example 3. After a stable tag.** `v1.2.0` is tagged. The next merge to `dev` builds `1.2.1-dev.1`, which sorts after `1.2.0`; nobody edits `package.json`.
-- **Example 4. Dev channel or rc?** The dev channel serves each merged pull request as soon as it lands. Its only checks are that pull request's own, and those of its group in the merge queue, which add the unit tests of the modules it changes; the dev run tests nothing itself. Cut an rc when you have a candidate to ship.
+- **Example 4. Dev channel or rc?** The dev channel serves each merged pull request as soon as it lands. Its only checks are that pull request's own, and those of its group in the merge queue, which add the unit tests of the modules it changes and the integration tests of the command line; the dev run tests nothing itself. Cut an rc when you have a candidate to ship.
 - **Edge case.** A commit subject names no pull request. The build omits `gh<PR>`.
 
 ## 3. A tag run tests what it publishes; a dev run only publishes

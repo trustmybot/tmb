@@ -115,6 +115,66 @@ describe("plausibility", () => {
     expect(vendorImplausible(rows, "openai", two, DAY2)).toMatch(/^2 prices change by more than 10x/);
   });
 
+  describe("a price that returns", () => {
+    const DAY3 = "2026-12-23T17:17:00.000Z";
+    const without = (n: number, gone: number) => Object.fromEntries(Object.entries(listed(n)).slice(gone));
+    /** The rows after a read of n prices at 1 and one that lacks the first of them. */
+    const ended = (n: number, gone = 1): Row[] => read(read([], listed(n), DAY1).prices, without(n, gone), DAY2).prices;
+    const asOpenrouter = (rows: Row[]) => rows.map((r) => ({ ...r, vendor: "openrouter" as const }));
+    const later = (amount: number): Step => ({ from: "2027-01-01", amount });
+
+    test("within the limits is let in, also with an announced later price, and so is a first price", () => {
+      for (const steps of [now(1), now(10), now(0.1), [...now(2), later(15)], [later(10)]]) {
+        expect(vendorImplausible(ended(10), "openai", page({ ...listed(10), m0: steps }), DAY3)).toBeNull();
+      }
+      expect(vendorImplausible(ended(10), "openai", page({ ...without(10, 1), fresh: now(500) }), DAY3)).toBeNull();
+      expect(vendorImplausible(ended(10), "openai", page({ ...without(10, 1), fresh: [later(500)] }), DAY3)).toBeNull();
+    });
+
+    test("at a jump from its last known amount is refused, now or from an announced date", () => {
+      expect(vendorImplausible(ended(10), "openai", page({ ...listed(10), m0: now(11) }), DAY3)).toMatch(/^1 prices change .* m0 input 1 -> 11$/);
+      expect(vendorImplausible(ended(10), "openai", page({ ...listed(10), m0: now(0) }), DAY3)).toMatch(/m0 input 1 -> 0$/);
+      expect(vendorImplausible(ended(10), "openai", page({ ...listed(10), m0: [later(11)] }), DAY3)).toMatch(/m0 input 1 -> 11 from 2027-01-01$/);
+    });
+
+    test("at 0 is let in when it was 0 before", () => {
+      const free = { ...listed(10), m0: now(0) };
+      const rows = read(read([], free, DAY1).prices, without(10, 1), DAY2).prices;
+      expect(vendorImplausible(rows, "openai", page(free), DAY3)).toBeNull();
+    });
+
+    test("is not compared with an announced amount that was withdrawn before its date", () => {
+      const first = read([], { ...listed(10), m0: [...now(1), later(20)] }, DAY1).prices;
+      const rows = read(first, without(10, 1), DAY2).prices;
+      const after = "2027-01-02T17:17:00.000Z";
+      expect(vendorImplausible(rows, "openai", page({ ...listed(10), m0: now(20) }), after)).toMatch(/m0 input 1 -> 20$/);
+      expect(vendorImplausible(rows, "openai", page(listed(10)), after)).toBeNull();
+    });
+
+    test("counts neither as changed nor as gone", () => {
+      // 5 of the 9 in force would be too many; with the returning one in the counts, 5 of 10 would pass
+      const five = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`m${i + 1}`, now(1.5)]));
+      expect(vendorImplausible(ended(10), "openai", page({ ...listed(10), ...five }), DAY3)).toMatch(/^5 of 9 listed prices change/);
+      const four = { ...five, m5: now(1) };
+      expect(vendorImplausible(ended(10), "openai", page({ ...listed(10), ...four, m0: now(2) }), DAY3)).toBeNull();
+    });
+
+    test("openrouter: a jump is held back and counts toward the 1% of the prices in force", () => {
+      const rows = asOpenrouter(ended(201));
+      const jump = (model: string) => expect.objectContaining({ key: expect.objectContaining({ model }), was: 1, is: 20 });
+      expect(vendorImplausible(rows, "openrouter", page({ ...listed(201), m0: now(20), m1: now(20) }), DAY3)).toEqual([jump("m0"), jump("m1")]);
+      expect(vendorImplausible(rows, "openrouter", page({ ...listed(201), m0: now(20), m1: now(20), m2: now(20) }), DAY3)).toMatch(/^3 prices change by more than 10x/);
+    });
+
+    test("with no price in force: a jump refuses the page for every vendor, a plausible return does not", () => {
+      const rows = ended(200, 200);
+      const one = page({ ...listed(200), m0: now(20) });
+      expect(vendorImplausible(rows, "openai", one, DAY3)).toMatch(/m0 input 1 -> 20$/);
+      expect(vendorImplausible(asOpenrouter(rows), "openrouter", one, DAY3)).toMatch(/m0 input 1 -> 20$/);
+      expect(vendorImplausible(asOpenrouter(rows), "openrouter", page(listed(200, 2)), DAY3)).toBeNull();
+    });
+  });
+
   test("ecb: currencies gone and a rate changing 10x are refused", () => {
     const day = { date: "2026-12-19", base: "EUR" as const, rates: { USD: 1, JPY: 100, GBP: 0.8, CHF: 0.9, CAD: 1.4 }, fetched_at: DAY1 };
     expect(ecbImplausible(undefined, { date: "2026-12-20", rates: {} })).toBeNull();

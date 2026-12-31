@@ -13,6 +13,16 @@ export function fileAmountAt(rows: readonly Row[], t: string): number | null | u
   return best?.amount;
 }
 
+/** The last amount in force at or before t, also of a price that has ended since; undefined when it never had one. */
+export function lastAmountAt(rows: readonly Row[], t: string): number | undefined {
+  const starts = rows.map((r) => r.valid_from).filter((start) => start <= t).sort().reverse();
+  for (const start of starts) {
+    const amount = fileAmountAt(rows, start); // not the row's own: a later row can have replaced it from the same start
+    if (amount !== null && amount !== undefined) return amount;
+  }
+  return undefined;
+}
+
 /** The amount a page lists at t, undefined when it lists none. */
 export function pageAmountAt(steps: readonly Step[], t: string): number | undefined {
   let amount: number | undefined;
