@@ -2,7 +2,7 @@
 // Claude Code keeps a session's transcript as <config folder>/projects/<project>/<session id>.jsonl and
 // each of its subagents' as <session id>/subagents/agent-<agent id>.jsonl beside it, with what it says of
 // the subagent in agent-<agent id>.meta.json.
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import type { ActivityTarget } from "../../engine/index.ts";
 import { entriesIn, type HostEnv, hostFolder, isFileNameId, lastWrite, oncePerRead, sessionKey } from "../common/index.ts";
@@ -34,17 +34,29 @@ const subagentFile = (hostAgentId: string, extension: ".jsonl" | ".meta.json"): 
 /** The files of one subagent: its own transcript, what Claude Code says of it, and the transcript of the main session it ran in. */
 export type SubagentFiles = { hostAgentId: string; transcript: string; meta: string; mainTranscript: string };
 
-/** The files of every subagent that ran under one of the sessions, as far as Claude Code still keeps its transcript. */
+const sizeOf = (file: string): number => statSync(file, { throwIfNoEntry: false })?.size ?? 0;
+
+/**
+ * The files of every subagent that ran under one of the sessions, given in their conversation's order, as far as Claude Code still
+ * keeps its transcript. An edited or forked chat copies its subagents' files to the new session, and a copy's meta file can say
+ * `finished` of a subagent that was killed. So each subagent is listed once, with the files whose transcript goes furthest: the
+ * largest, and of equal ones the earliest session's, which is the original.
+ */
 export function subagentFilesOf(hostSessionIds: readonly string[], env: HostEnv = process.env): SubagentFiles[] {
   const bySession = projectsBySession(projectsFolder(env));
-  return hostSessionIds.filter(isFileNameId).flatMap((id) => sessionFolders(id, bySession)).flatMap((session) => {
+  const furthest = new Map<string, { files: SubagentFiles; size: number }>();
+  for (const session of hostSessionIds.filter(isFileNameId).flatMap((id) => sessionFolders(id, bySession))) {
     const folder = subagentsFolder(session);
-    return entriesIn(folder).flatMap(({ name }) => {
+    for (const { name } of entriesIn(folder)) {
       const hostAgentId = name.replace(/^agent-/, "").replace(/\.jsonl$/, "");
-      if (name !== subagentFile(hostAgentId, ".jsonl")) return [];
-      return [{ hostAgentId, transcript: path.join(folder, name), meta: path.join(folder, subagentFile(hostAgentId, ".meta.json")), mainTranscript: transcriptBeside(session) }];
-    });
-  });
+      if (name !== subagentFile(hostAgentId, ".jsonl")) continue;
+      const transcript = path.join(folder, name);
+      const size = sizeOf(transcript);
+      if (size <= (furthest.get(hostAgentId)?.size ?? -1)) continue;
+      furthest.set(hostAgentId, { files: { hostAgentId, transcript, meta: path.join(folder, subagentFile(hostAgentId, ".meta.json")), mainTranscript: transcriptBeside(session) }, size });
+    }
+  }
+  return [...furthest.values()].map(({ files }) => files);
 }
 
 /** The transcript Claude Code goes on from when it resumes the session; undefined once it is gone, as Claude Code deletes old ones itself. */

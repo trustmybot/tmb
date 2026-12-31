@@ -221,6 +221,41 @@ describe("a session end that leaves the process running", () => {
   });
 });
 
+describe("a subagent whose files were copied to the conversation's next session", () => {
+  /** Writes the subagent's files to session a and a copy marked finished to session b, then ends the process under b and returns what the planner is told. */
+  function endAfterCopy(id: string, original: Files, copy: Partial<Files> = {}): string {
+    writeSubagent(id, original);
+    end("a", "clear");
+    start("b", "clear");
+    writeSubagent(id, { ...original, session: "b", endedByItselfAt: new Date(), ...copy });
+    end("b", "other");
+    return String(hook("user-prompt-submit", "b", { prompt: "go on" }));
+  }
+
+  test("counts as one for two runs on no work, so both are stopped and told", () => {
+    createTester();
+    const ids = [startRun("tester", NO_WORK), startRun("tester", NO_WORK)];
+    const told = endAfterCopy("t1", { role: "tester", prompt: NO_WORK, startedAt: new Date().toISOString() });
+    expect(ids.map(ending)).toEqual([canceled(null), canceled(null)]);
+    expect(told.split("- The tester, on work the record does not name.")).toHaveLength(3);
+  });
+
+  test("counts as killed on its task though the copy is marked finished, its usage on one run only", () => {
+    createTester();
+    const ids = [startRun("tester", `task_id=${task}`), startRun("tester", `task_id=${task}`)];
+    endAfterCopy("t1", { role: "tester", prompt: `task_id=${task}`, startedAt: new Date().toISOString() });
+    expect(ids.map(ending)).toEqual([canceled(null), canceled(20)]);
+  });
+
+  test("is read from the next session's files when it was resumed and went on there", () => {
+    const id = startRun("worker", `task_id=${task}`);
+    nameTask("w1");
+    const copied = new Date();
+    endAfterCopy("w1", { prompt: `task_id=${task}`, startedAt: copied.toISOString(), endedByItselfAt: copied }, { endedByItselfAt: copied, outputTokens: 50, wentOnAt: new Date(copied.getTime() + 1_001) });
+    expect(ending(id)).toEqual(canceled(50));
+  });
+});
+
 describe("a run that did not end with the process stays open:", () => {
   test("one of a later session of the conversation", () => {
     end("a", "clear");
