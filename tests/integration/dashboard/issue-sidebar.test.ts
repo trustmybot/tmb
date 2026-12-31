@@ -365,6 +365,7 @@ describe("what the user changes there", () => {
       const id = withStore((store) => store.createIssue(HUMAN, { title: `Marked ${when}`, body: "", labels: ["old one"] }));
       // The edit route refuses a list that keeps the old label, so theirs goes to the record itself.
       const other = Bun.serve({
+        hostname: "127.0.0.1",
         port: 0,
         fetch: () => {
           withStore((store) => store.updateIssue(PLANNER, id, { labels: ["old one", "decision/needs-human"] }));
