@@ -12,6 +12,12 @@ type ProviderOptions = {
   env: NodeJS.ProcessEnv;
 };
 
+type QualifiedRuntime = {
+  options: BotobServiceOptions;
+  version: string;
+  buildId: string;
+};
+
 type ProviderPorts = {
   inspect?: typeof inspectBotobRuntime;
   service?: (options: BotobServiceOptions) => BotobService;
@@ -39,7 +45,7 @@ export function managedBotobProvider(
   const botobHome = env.BTB_HOME ?? path.join(home, ".btb");
   const managedDir = path.join(stateDir, "botob-releases");
 
-  const readyOptions = (scope: string, forWrite = false): BotobServiceOptions | undefined => {
+  const qualifyRuntime = (scope: string, forWrite = false): QualifiedRuntime | undefined => {
     try {
       if (realpathSync(projectDir) !== scope) return undefined;
       const identity = botobServiceIdentity(managedDir, scope, botobHome);
@@ -50,31 +56,42 @@ export function managedBotobProvider(
           || realpathSync(services) !== services || !botobCredentialAvailable(identity.credentialFile)) return undefined;
       const runtime = inspect({ enabled: true, stateDir, home, botobHome });
       if (runtime.status !== "ready" || runtime.managedDir !== managedDir || (forWrite && !runtime.integrationNoMigrate)) return undefined;
-      return { ...identity, executable: runtime.executable, scope, home, botobHome, integrationNoMigrate: runtime.integrationNoMigrate };
+      return {
+        options: { ...identity, executable: runtime.executable, scope, home, botobHome, integrationNoMigrate: runtime.integrationNoMigrate },
+        version: runtime.version,
+        buildId: runtime.buildId,
+      };
     } catch {
       return undefined;
     }
   };
 
   const provider: BotobServiceProvider = (scope) => {
-    // Production has no atomic no-migration contract for service notifications.
-    if (service === undefined || readyOptions(scope, true) === undefined) return undefined;
-    const requalified = (forWrite: boolean) => {
-      const options = readyOptions(scope, forWrite);
-      return options === undefined ? undefined : service(options);
-    };
+    if (service === undefined) return undefined;
+    const selected = qualifyRuntime(scope, true);
+    if (selected === undefined) return undefined;
     return {
-      notify: (key, targets) => requalified(true)?.notify(key, targets)
-        ?? targets.map(({ name }) => ({ recipient: name, status: "not_sent" })),
-      receipt: (key, names) => requalified(false)?.receipt(key, names)
-        ?? names.map(recipient => ({ recipient, status: "unknown" })),
+      notify: (key, targets) => {
+        const current = qualifyRuntime(scope, true);
+        if (current === undefined || current.options.executable !== selected.options.executable
+            || current.version !== selected.version || current.buildId !== selected.buildId) {
+          return targets.map(({ name }) => ({ recipient: name, status: "not_sent" }));
+        }
+        return service(current.options).notify(key, targets);
+      },
+      receipt: (key, names) => {
+        const current = qualifyRuntime(scope);
+        return current === undefined
+          ? names.map(recipient => ({ recipient, status: "unknown" }))
+          : service(current.options).receipt(key, names);
+      },
     };
   };
   provider.receiptLookup = (scope) => {
-    if (readyOptions(scope) === undefined) return undefined;
+    if (qualifyRuntime(scope) === undefined) return undefined;
     return {
       receipt: (key, names) => {
-        const options = readyOptions(scope);
+        const options = qualifyRuntime(scope)?.options;
         return options === undefined
           ? names.map(recipient => ({ recipient, status: "unknown" }))
           : receiptLookup(options).receipt(key, names);
