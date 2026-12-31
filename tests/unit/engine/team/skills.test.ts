@@ -1,6 +1,6 @@
 // tmb's own skills: each a procedure from prompts/skills/, named for tmb, with a one-line trigger.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseSkillFolder, SKILLS, SUBAGENT_ROLES } from "../../../../src/engine/index.ts";
 import { FORMER_SKILLS } from "../../../../src/engine/team/index.ts";
@@ -45,12 +45,12 @@ describe("tmb's own skills", () => {
     const file = readFileSync(path.join(SKILLS_DIR, "tmb-software-planning", "references", "titles.md"), "utf8");
     expect(planning.references).toContainEqual({ path: "references/titles.md", text: file });
     expect(file).toContain("3 to 7 words, 10 at most");
-    const acceptance = planning.references?.find(({ path }) => path === "references/acceptance.md")!;
+    const references = new Map(planning.references?.map(({ path, text }) => [path, text]));
     const instructions = [
-      ["SKILL.md", planning.prompt, "Parameters: title (as agreed"],
-      ["SKILL.md", planning.prompt, "Parameters: issue_id, kind ("],
-      [acceptance.path, acceptance.text, "| `title` |"],
-      ["SKILL.md", planning.prompt, "One pull request per feature branch."],
+      ["references/issue-setup.md", references.get("references/issue-setup.md")!, "Parameters: title (as agreed"],
+      ["SKILL.md", planning.prompt, "Use a descriptive 3–7 word verb title"],
+      ["references/acceptance.md", references.get("references/acceptance.md")!, "| `title` |"],
+      ["references/delivery.md", references.get("references/delivery.md")!, "One pull request per feature branch."],
     ] as const;
     for (const [source, text, start] of instructions) {
       const line = text.split("\n").find((line) => line.startsWith(start));
@@ -59,6 +59,37 @@ describe("tmb's own skills", () => {
       expect(path.posix.join(path.posix.dirname(source), target!)).toBe("references/titles.md");
     }
     expect(planning.prompt).not.toMatch(/title[^\n]*\d+ characters/);
+  });
+
+  test("ordinary planning through task start fits in 40% of the original 19,020 bytes", () => {
+    const main = readFileSync(path.join(SKILLS_DIR, "tmb-software-planning", "SKILL.md"));
+    expect(main.byteLength).toBeLessThanOrEqual(7_608);
+    const planning = SKILLS.find(({ name }) => name === "tmb-software-planning")!;
+    const ordinary = planning.prompt.split("## While it runs")[0]!;
+    for (const contract of ["issue_get", "code_graph_scope", "check_dry_run", "task_start", "scope_evidence", "task_id=<id>", "Test scope:", "review_reason"]) {
+      expect(ordinary).toContain(contract);
+    }
+    const monitoring = planning.prompt.split("## While it runs")[1]!.split("## After a close")[0]!;
+    expect(monitoring).toContain("task_brief({id, status: true})");
+    expect(monitoring).toContain("full brief when launch fields or details are needed");
+    expect(ordinary).toContain("brief returned by `task_start`");
+    expect(monitoring).not.toContain("run_list");
+  });
+
+  test("every planning reference ships and is linked from the stage that needs it", () => {
+    const folder = path.join(SKILLS_DIR, "tmb-software-planning");
+    const planning = SKILLS.find(({ name }) => name === "tmb-software-planning")!;
+    const references = planning.references ?? [];
+    const files = readdirSync(path.join(folder, "references")).map((file) => `references/${file}`).sort();
+    expect(references.map(({ path }) => path).sort()).toEqual(files);
+    for (const { path: reference, text } of references) {
+      expect(text).toBe(readFileSync(path.join(folder, reference), "utf8"));
+      expect(planning.prompt).toContain(`](${reference}`);
+    }
+    const throughStart = planning.prompt.split("## While it runs")[0]!;
+    expect(throughStart).not.toContain("references/delivery.md");
+    expect(throughStart.split("## Step 3.")[1]!.split("## Step 4.")[0]).toContain("references/defects.md");
+    expect(planning.prompt.split("## After a close")[1]).toContain("references/delivery.md");
   });
 
   test("tmb-self-improving ships both its reference files, and no subagent role preloads it", () => {

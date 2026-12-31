@@ -1,6 +1,6 @@
 # The checklists, the product check and the delivery report
 
-Read from the tmb-software-planning skill, Steps 1, 5, 9, 12 and 13. You write two checklists. The issue's is yours: it says when the goal is met, and you tick it. A task's is its worker's: it breaks down part of the issue's, and the worker ticks it at the close. One issue often has several tasks, so the issue's list is the wider one, and it depends on theirs: every item of it needs a task item that serves it.
+Use the checklist guidance in Steps 1 and 5 of tmb-software-planning. For close, review and delivery, see [delivery](delivery.md). You write two checklists. The issue's is yours: it says when the goal is met, and you tick it. A task's is its worker's: it breaks down part of the issue's, and the worker ticks it at the close. One issue often has several tasks, so the issue's list is the wider one, and it depends on theirs: every item of it needs a task item that serves it.
 
 ## The issue's checklist
 Write it when you create the issue, one section per issue, in the form tmb's automatic closure reads. When the issue form has no place for it, add the section to the body right after.
@@ -65,12 +65,12 @@ Wait for: the task's brief, then start a worker again.
 What the issue's checklist still needs of a changed or removed item stays owed: another task takes it. Only the user removes it from the issue.
 
 ## The product check
-Every delivery path runs it before the planner reports a goal met: this skill's Step 12, and after a review the user waived; a waiver covers the review, never an outcome.
+Every delivery path runs the product check before the planner reports a goal met, including after a review the user waived. Review waivers apply only to the review.
 - **When.** Once at the first stable slice that shows an outcome, so a wrong assumption surfaces early, and again before reporting completion.
 - **What.** Go down the issue's checklist, its Required outcomes: each item has current evidence that it is met, or the user has removed it. Ticked tasks do not tick it: a task's checklist is a part of the issue's, and only this check sees the parts together. Reuse the evidence workers and check runs recorded while it still applies to the commit; run only the product check it lacks, such as a representative run or a benchmark.
 - **Ticking on the remote.** Read the body again right before you write it with the tick. The remote takes a body whole, so one written from an older copy undoes what the user changed since, and nobody is asked.
 - **An intermediate pull request** delivers a slice. Say which outcomes it leaves open: it claims no goal met, and open outcomes do not hold it back.
-- **On a failure.** An unmet outcome goes to the user before you report completion, as what is unmet and why; its fix is a new task, like a review fail. An outcome failing while every unit test passes calls for a deep review (`references/review-strategy.md`): explain the gap before you expand the work.
+- **On a failure.** An unmet outcome goes to the user before you report completion, as what is unmet and why; its fix is a new task, like a review fail. An outcome failing while every unit test passes calls for a deep review ([review strategy](review-strategy.md)): explain the gap before you expand the work.
 
 ## Before you open the pull request
 Tick each in your working notes; the delivery report names one you could not tick, with why.
@@ -107,7 +107,7 @@ tmb closes the issue once every outcome is ticked or struck out. One that somebo
 
 ### Look at the base branch's checks
 
-Some projects run more tests on the base branch after a merge, or on a schedule. While tmb syncs the repo's pull requests, it tells every open planner session when one fails there and when it passes again, among the changes made outside this chat; without that, look at the result once the run ends, at the latest before your next pull request. When several sessions were told, claim the failure first. It is a fix task on a new feature branch, or a revert: `references/review-strategy.md`, "Three scopes, two stages".
+Some projects run more tests on the base branch after a merge, or on a schedule. While tmb syncs the repo's pull requests, it tells every open planner session when one fails there and when it passes again, among the changes made outside this chat; without that, look at the result once the run ends, at the latest before your next pull request. When several sessions were told, claim the failure first. It is a fix task on a new feature branch, or a revert: [review strategy](review-strategy.md), "Three scopes, two stages".
 
 ### Update the code graph's areas and concepts
 

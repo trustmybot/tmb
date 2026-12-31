@@ -1,6 +1,6 @@
 # The review strategy
 
-Read from the tmb-software-planning skill, Steps 1, 4, 9 and 12. You pick how a change is reviewed while you plan it, before `task_start`, and say why. The user's explicit ask wins. Standard and deep need no permission. A panel, one reviewer on each host set up, each answering the others, and then your ruling, needs the user's yes each time.
+Use when choosing a review in Step 4 of tmb-software-planning or proceeding through [delivery](delivery.md). You pick how a change is reviewed while you plan it, before `task_start`, and say why. The user's explicit ask wins. Standard and deep need no permission. A panel, one reviewer on each host set up, each answering the others, and then your ruling, needs the user's yes each time.
 
 **A branch that changes only docs, prompts, skills or images gets the doc review alone**, whatever was picked: no code review, no system review, no tests and no doc review of your own before it. Open the review as usual ("Open the review"): the brief says `docsOnly`, and the reviewer does the doc review. One file of any other type, a data file such as `package.json` or a `.txt` file such as `requirements.txt` included, brings the picked review back at the next tip. For every other branch:
 
@@ -25,7 +25,7 @@ Each scope holds the one before it:
 | Full suite | Every test, whatever changed |
 
 1. **Before the merge, and it blocks.** The task's own tests at its close, then the scope of the review you picked.
-2. **After the merge, and it blocks nothing.** The affected tests a standard review left out, on the remote. The project's own remote checks run them: tmb starts none, and tells you when one fails (`references/acceptance.md`, "Look at the base branch's checks"). A failure is a fix task or a revert, whichever is sooner, for the merge that changed what the failed test depends on. A project with no such run learns of a break in another module only at its next full suite: weigh that in the pick.
+2. **After the merge, and it blocks nothing.** The affected tests a standard review left out, on the remote. The project's own remote checks run them: tmb starts none, and tells you when one fails ([acceptance](acceptance.md), "Look at the base branch's checks"). A failure is a fix task or a revert, whichever is sooner, for the merge that changed what the failed test depends on. A project with no such run learns of a break in another module only at its next full suite: weigh that in the pick.
 
 When a full suite runs without a panel, such as at a release, is the project's own rule. Never add one to the base branch's checks unasked.
 
@@ -62,7 +62,7 @@ Every review, standard, deep or panel, opens with your `feature_brief` call with
 
 ## Let the reviewer read first
 A fault found by reading costs minutes; found after the tests, it costs their run again. So where the host lets you resume a subagent, start the reviewer before you open the review:
-1. Read the brief with `feature_brief` and no review pick. Follow the skill's Step 7 launch instructions. Start the prompt with the brief's `feature=<name>` line, then name the work and ask for a reading report. Defer the verdict until the review opens.
+1. Read the brief with `feature_brief` and no review pick. Use the host's Reviewer launch instructions. Start the prompt with the brief's `feature=<name>` line, then name the work and ask for a reading report. Defer the verdict until the review opens.
 2. It names a fault that would block: check the finding as you do a verdict's, then fix it in a task on the branch. Open the review only then: one call runs the standard and the deep tests with no stop between.
 3. The review is open and its tests are clean: resume the same reviewer with the same first line and say so. It records the verdict.
 
@@ -91,7 +91,7 @@ For a change whose miss would cost far more than several reviews. Ask the user f
    Call MCP tool: `feature_brief`
    Parameters: feature, review `panel`, approval (the user's yes, in one line)
    Wait for: `panel`, whose `starts` holds one start per host. The review's tests run first ("Open the review"): a refusal opens no panel.
-2. Start every one at once: a start with `startOn` by running its command in the background, one with `startLine` as a reviewer subagent whose prompt starts with that line and names the work. Follow the skill's Step 7 launch instructions using the panel start's launch fields. Give none of them another's findings, or your own.
+2. Start every one at once: a start with `startOn` by running its command in the background, one with `startLine` as a reviewer subagent whose prompt starts with that line and names the work. Use the panel start's launch fields and the host's Reviewer launch instructions. Give none of them another's findings, or your own.
 3. When each has ended, call `feature_brief` again with the feature alone. `waitsFor` says what is still missing, and `missing` names each host with no report and why. Start a missing report again, or go on without it once two reported: do either before you start an answer, since no report from a later run is taken after. A run whose host died stays open and holds the panel: once you know it is dead, run its start in `replacements`, which ends it.
 4. With the reports in, `starts` holds one `answer` per host that has another's finding to answer, and a missing report's start until an answer begins. Start them as in step 2, then call `feature_brief` again when each has ended; `missingAnswers` names each host with none and why. `baseMoved` stops nothing: go on, and do what it says once you ruled, since a new tip ends the panel.
 5. Rule once the brief's `checklist` is not empty. It has one item per host that owed an answer: read one handed in; one never started, start it, or mark the item done with why the host cannot answer, since no ruling is taken without. After you start an answer, or when a ruling is refused, call `feature_brief` again and mark its list anew: a late answer adds items at the end. Each blocking finding has an item, with who found it and what the others answered; `panel.notes` holds the rest. When `answer_cut` names a `from`, call `feature_brief` with it, then with each `next`, until you read every item and note.
