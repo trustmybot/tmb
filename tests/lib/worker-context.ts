@@ -47,7 +47,7 @@ for (const [name, total] of Object.entries(totals)) {
 `,
 };
 
-type Mode = "baseline" | "scoped";
+export type WorkerContextMode = "baseline" | "scoped";
 type Processes = ReturnType<typeof tmbProcesses>;
 type Run = { id: string; project: string; worktree: string; base: string };
 type Transfer = { kind: "brief" | "lookup" | "source" | "tool" | "verify"; requestBytes: number; responseBytes: number };
@@ -77,12 +77,14 @@ export function workerContextProcesses(runFolder?: string): Processes {
   return processes;
 }
 
-export function startWorkerContext(processes: Processes, mode: Mode) {
+export function startWorkerContext(processes: Processes, mode: WorkerContextMode) {
   const project = processes.setUpProject(CHECK, FILES);
   const { id: issueId } = processes.tool<{ id: string }>(project, "issue_create", { title: "Offer free shipping from €50.00" });
   const { baseCommit: base } = processes.tool<{ baseCommit: string }>(project, "feature_start", { name: FEATURE });
-  const scope = processes.tool<Scope>(project, "code_graph_scope", { objective: INTENT, anchors: ANCHORS, feature: FEATURE });
-  const scopeEvidence = {
+  const scope = mode === "scoped"
+    ? processes.tool<Scope>(project, "code_graph_scope", { objective: INTENT, anchors: ANCHORS, feature: FEATURE })
+    : undefined;
+  const scopeEvidence = scope === undefined ? undefined : {
     base: scope.freshness.commit,
     source: "code_graph_scope",
     anchors: ANCHORS.filter((anchor) => !scope.unresolvedAnchors.includes(anchor)),
@@ -94,7 +96,7 @@ export function startWorkerContext(processes: Processes, mode: Mode) {
     intent: mode === "baseline" ? `${INTENT} Update shippingFeeCents. ${LEGACY_HINT}` : INTENT,
     files: EDIT_FILES,
     criteria: CRITERIA,
-    ...(mode === "scoped" && { scope_evidence: scopeEvidence }),
+    ...(scopeEvidence === undefined ? {} : { scope_evidence: scopeEvidence }),
   });
   const run: Run = { id, project, worktree, base };
   const manifest = path.join(processes.scratch, "run.json");
