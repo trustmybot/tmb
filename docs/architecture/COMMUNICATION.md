@@ -329,7 +329,7 @@ A2A leaves three things out, and tmb adds them: one message to every session, a 
 
 **TMB owns every message, recipient, claim, handover and authorization decision.** The model never needs to run a join command. See [project settings](CONFIG.md#botob-1) and [owner setup](../flows/1_INSTALL.md#authorize-botob-for-a-project).
 
-BoToB is a local messenger with a client named `btb`. With project integration off, hooks and messaging make no BoToB calls. The [managed update path](../flows/1_INSTALL.md#managed-botob-releases) can still run isolated verification probes on downloaded candidates.
+BoToB is a local messenger with a client named `btb`. Project integration is [on by default](CONFIG.md#botob-1), and delivery is off. With project integration off, hooks and messaging make no BoToB calls. The [managed update path](../flows/1_INSTALL.md#managed-botob-releases) can still run isolated verification probes on downloaded candidates.
 
 The [active build](../flows/1_INSTALL.md#activate-the-selected-botob-build) is shared by writers for one BoToB home. TMB verifies the executable and requires `integration_no_migrate_v1`, introduced in dev.23. Grants, enrollment and notification use a final `--no-migrate` and never retry without it. This protects downstream opens, including pending delivery startup. TMB serializes these writes with build changes. A busy writer lock or a different active server blocks the operation.
 

@@ -206,6 +206,15 @@ test("disabled directions and unbound senders do not probe", async () => {
   expect(notifications).toEqual([]);
 });
 
+test("a project that leaves the setting unset delivers nothing until delivery is set", async () => {
+  project.set("botob", {});
+  expect(await call(request())).not.toHaveProperty("botob_delivery");
+  expect(probes).toEqual([]);
+  expect(notifications).toEqual([]);
+  project.set("botob", { deliver_requests: true });
+  expect(await call(request())).toHaveProperty("botob_delivery");
+});
+
 test("preflight unavailability keeps the ordinary TMB route", async () => {
   observed = { status: "blocked", reason: "Schema differs" };
   expect(await call(request())).not.toHaveProperty("botob_delivery");

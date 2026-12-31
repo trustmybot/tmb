@@ -7,7 +7,7 @@ import path from "node:path";
 import { issueRemoteOf, settingsOf, loginsOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, registerHostModels, roleModelText, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
-import { billingOf, botobDeliversRequests, botobOn, configFilePath, configFileText, hostsWithNoBilling, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_PRESETS, syncAnswered, syncPresetOf, type SyncSettings, changedSync } from "../../../../src/engine/workspace/index.ts";
+import { billingOf, botobDeliversRequests, botobOn, botobOnIn, configFilePath, configFileText, hostsWithNoBilling, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_PRESETS, syncAnswered, syncPresetOf, type SyncSettings, changedSync } from "../../../../src/engine/workspace/index.ts";
 import type { PrTests, TestSuite } from "../../../../src/engine/workspace/setting-types.ts";
 import { copyEmptyRecord } from "../../../lib/record.ts";
 import { WRITTEN_DEFAULTS } from "../../../lib/values.ts";
@@ -379,7 +379,7 @@ describe("settingLines", () => {
       "tmb files: private (not set)",
       "dashboard: each Theme setting on its default (not set)",
       "host billing: unknown for each host (not set)",
-      "botob: off (not set)",
+      "botob: on (not set)",
     ]);
     const none = { account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, botob: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, labels: null, types: null, fields: null, required: null } as const;
     expect(settingLines({ ...none, role_models: { "host-a": { worker: { model: "m", effort: "e" }, reviewer: { model: "n" } }, "host-b": { worker: { model: "o" } }, "host-c": {} } }).at(-12)).toBe("role models: host-a: worker m:e, reviewer n; host-b: worker o");
@@ -403,7 +403,7 @@ describe("settingLines", () => {
       "tmb files: private (not set)",
       "dashboard: each Theme setting on its default (not set)",
       "host billing: unknown for each host (not set)",
-      "botob: off (not set)",
+      "botob: on (not set)",
     ]);
   });
 });
@@ -527,14 +527,26 @@ describe("dashboard", () => {
 describe("botob", () => {
   const edit = (text: string) => writeFileSync(configFilePath(dir), `${text}\n`);
 
-  test("is on only for enabled = true: absent, empty and false are off, and requests go through it only with both keys true", () => {
+  test("is off for the store while the file is missing, which reads as unset, and on again once a write recreates it", () => {
+    edit("[botob]\nenabled = false");
+    expect(botobOnIn(store)).toBe(false);
+    rmSync(configFilePath(dir));
+    expect(botobOnIn(store)).toBe(false);
+    expect(readSettings(store).botob).toBeNull();
+    writeSetting(store, HUMAN, "base_branch", "main");
+    expect(readSettings(store).botob).toBeNull();
+    expect(botobOnIn(store)).toBe(true);
+  });
+
+  test("is on unless enabled = false, and requests go through it only when it is on and deliver_requests = true", () => {
     for (const [text, value, on, delivers, line] of [
-      ['base_branch = "main"', null, false, false, "botob: off (not set)"],
-      ["[botob]", {}, false, false, "botob: off"],
+      ['base_branch = "main"', null, true, false, "botob: on (not set)"],
+      ["# [botob]\n# enabled = false # not set: true | false", null, true, false, "botob: on (not set)"],
+      ["[botob]", {}, true, false, "botob: on"],
       ["[botob]\nenabled = false", { enabled: false }, false, false, "botob: off"],
       ["[botob]\nenabled = true", { enabled: true }, true, false, "botob: on"],
       ["[botob]\nenabled = true\ndeliver_requests = false", { enabled: true, deliver_requests: false }, true, false, "botob: on"],
-      ["[botob]\ndeliver_requests = true", { deliver_requests: true }, false, false, "botob: off"],
+      ["[botob]\ndeliver_requests = true", { deliver_requests: true }, true, true, "botob: on, delivers requests"],
       ["[botob]\nenabled = false\ndeliver_requests = true", { enabled: false, deliver_requests: true }, false, false, "botob: off"],
       ["[botob]\nenabled = true\ndeliver_requests = true", { enabled: true, deliver_requests: true }, true, true, "botob: on, delivers requests"],
     ] as const) {
