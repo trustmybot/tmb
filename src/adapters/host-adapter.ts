@@ -61,7 +61,7 @@ export type HostRunReader = {
   apiKeySource?(): string | null | undefined;
   /** The host's own id for the run's session, null until its output names it. Absent for a host whose spending tmb does not watch. */
   hostSessionId?(): string | null;
-  /** The run's reading, with the `requests` its `usage` is the sum of where the output gives each: agy's does, while Claude Code's and Codex's final counts are totals. */
+  /** The run's reading, with the `requests` its `usage` is the sum of where the output gives each and not totals alone. */
   end(): HostRunReading & Pick<RequestReading, "requests">;
 };
 
