@@ -6,6 +6,10 @@ The rules are grouped by prompt file type, and inside a group by evidence tier, 
 
 ---
 
+## Format and authoring guidance
+
+The [Agent Skills specification](https://agentskills.io/specification) defines the portable skill format. The [Claude skill authoring guide](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices) suggests practical techniques, including concise instructions, progressive disclosure and evaluation. The [OpenAI skill-evaluation walkthrough](https://developers.openai.com/blog/eval-skills) and [OpenAI evaluation guide](https://developers.openai.com/api/docs/guides/evaluation-best-practices) illustrate observable criteria, realistic near misses and comparisons. Those vendor techniques are heuristics to test on the project. Their examples do not establish performance for TMB workflows.
+
 ## Evidence tiers
 
 | Tier | Meaning |

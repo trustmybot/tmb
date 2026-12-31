@@ -85,9 +85,10 @@ export abstract class MarkedFiles<Item extends { readonly name: string }> {
     }
     // A file of tmb's for an item this version no longer has goes, as tmb remove would take it, unless it was edited.
     const wanted = this.wanted(projectDir, items);
+    for (const file of this.keptRetiredFiles(projectDir, items)) wanted.add(file);
     result.editedGone = this.ownedFiles(projectDir, (file) => !wanted.has(file) && this.isEdited(file));
     const kept = new Set(result.editedGone);
-    result.removed = this.remove(projectDir, (file) => !wanted.has(file) && !kept.has(file));
+    result.removed = this.removeRetired(projectDir, (file) => !wanted.has(file) && !kept.has(file));
     return result;
   }
 
@@ -104,6 +105,14 @@ export abstract class MarkedFiles<Item extends { readonly name: string }> {
     const inDir = path.relative(dir, path.join(projectDir, file));
     const name = inDir.slice(0, -afterName.length);
     return inDir.endsWith(afterName) && name !== "" && !name.includes(path.sep);
+  }
+
+  protected keptRetiredFiles(_projectDir: string, _items: readonly Item[]): readonly string[] {
+    return [];
+  }
+
+  protected removeRetired(projectDir: string, only: (file: string) => boolean): string[] {
+    return this.remove(projectDir, only);
   }
 
   /** Deletes every file tmb marked as its own, or those of them `only` keeps; returns their paths. */
@@ -127,6 +136,7 @@ export abstract class MarkedFiles<Item extends { readonly name: string }> {
       else if (readFileSync(file, "utf8") !== textOf(item)) gaps.push(`${relative} is not this version's ${item.name} ${this.kind}`);
     }
     const wanted = this.wanted(projectDir, items);
+    for (const file of this.keptRetiredFiles(projectDir, items)) wanted.add(file);
     for (const file of this.ownedFiles(projectDir, (owned) => !wanted.has(owned))) {
       const relative = path.relative(projectDir, file);
       if (this.isEdited(file)) gaps.push(`${relative} differs from what tmb wrote and is kept as yours, for a ${this.kind} this version no longer has${KEPT_GAP_END}`);

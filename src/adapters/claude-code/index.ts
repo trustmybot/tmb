@@ -1,7 +1,7 @@
 // The Claude Code adapter: one class over small collaborators, each owning one of the host's files
 // or formats. Its names, paths and caps are in host.ts.
 import path from "node:path";
-import { type ActivityTarget, type HostCommand, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, releaseFromGit, type RoleRun, type SkillEvaluator, SKILLS, type SubagentRole, type TeamFilesHost, TMB_EVENT_TYPES, type EndedUsage } from "../../engine/index.ts";
+import { type ActivityTarget, type HostCommand, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, registerSkillFile, releaseFromGit, type RoleRun, type SkillEvaluator, SKILLS, type SubagentRole, type TeamFilesHost, TMB_EVENT_TYPES, type EndedUsage } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, releaseHostFromGit, setUpRecord, shown, LISTENER_LEASE_MS } from "../common/index.ts";
 import type { AskHuman, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
 import { lastActivityOf, transcriptOf } from "./activity.ts";
@@ -290,3 +290,5 @@ export const adapter = new ClaudeCodeAdapter();
 /** The shipped adapter's own parts, for code that works on one of Claude Code's files alone. */
 export const { toolServer, settings: settingsFile, roleFiles, skillFiles } = adapter.parts;
 
+
+registerSkillFile(HOST_ID, undefined, (projectDir) => adapter.parts.skillFiles.formerCreatorFile(projectDir));

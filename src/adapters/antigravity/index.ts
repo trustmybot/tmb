@@ -3,7 +3,7 @@
 // and its hooks in .agents/hooks.json, and writes tmb's subagent roles to .agents/agents and its skills to .agents/skills.
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { type EndedUsage, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostConversations, registerHostModels, type SessionReading, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
+import { type EndedUsage, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostConversations, registerHostModels, registerSkillFile, type SessionReading, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, modelAdviceOf, ONE_SESSION_CONVERSATIONS, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
 import type { AskHuman, HookRun, HostAdapter, HostGitTargets, HostDetection, HostFileConflict, HostLimits, Leftover, SessionListenerHooks } from "../host-adapter.ts";
 import { AntigravityAgentRoles } from "./agent-roles.ts";
@@ -238,3 +238,5 @@ export class AntigravityAdapter implements HostAdapter {
 }
 
 export const adapter = new AntigravityAdapter();
+
+registerSkillFile(HOST_ID, undefined, (projectDir) => adapter.parts.skillFiles.formerCreatorFile(projectDir));

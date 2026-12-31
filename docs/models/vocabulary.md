@@ -309,7 +309,7 @@ The Human on three pages ([docs/README.md](../README.md), [the architecture's RE
 | skill:tmb-programming | tmb-programming |  |
 | skill:tmb-recovery | tmb-recovery |  |
 | skill:tmb-self-improving | tmb-self-improving |  |
-| skill:tmb-skill-creator | tmb-skill-creator |  |
+| skill:tmb-prompt-engineering | tmb-prompt-engineering | tmb-skill-creator |
 | term:feature-branch | feature branch, feature branches | branching_strategy, github-flow, trunk-based, agile, truest |
 | term:worktree | worktree, worktrees |  |
 | term:record | the record |  |

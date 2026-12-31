@@ -79,6 +79,8 @@ describe("role size", () => {
       "Only the user waives review",
       "Never bypass pre-push",
       "Only the user replaces their requirements",
+      "Assumptions never count as user decisions",
+      "When code, a spec or a request disagrees, ask the user before changing either",
       "tmb-software-planning",
       "tmb-recovery",
       "tmb-docs",

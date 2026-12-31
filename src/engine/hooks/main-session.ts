@@ -102,9 +102,9 @@ export function startsRole(session: MainSession): boolean {
 }
 
 /** The role of a claimed run, with the skills a created one starts with; undefined for a created role deleted since. */
-function roleOfRun(store: Store, run: Run): { prompt: string; skills?: readonly string[] } | undefined {
+function roleOfRun(store: Store, projectDir: string, host: string, run: Run): { prompt: string; skills?: readonly string[] } | undefined {
   const created = store.listRoles().find((each) => each.name === run.role);
-  if (created !== undefined) return { ...createdSubagentRole(created), skills: projectSkillsOf(store, created.name) };
+  if (created !== undefined) return { ...createdSubagentRole(created, { projectDir, host }), skills: projectSkillsOf(store, created.name) };
   return SUBAGENT_ROLES.find((each) => each.name === run.role);
 }
 
@@ -116,7 +116,7 @@ function startLineOfRun(store: Store, run: Run): string {
 
 /** What a session of `host` that claimed a run is told: its start line, then its role's skills and prompt. */
 function claimedText(store: Store, projectDir: string, host: string, run: Run): string {
-  const role = roleOfRun(store, run);
+  const role = roleOfRun(store, projectDir, host, run);
   const line = startLineOfRun(store, run);
   const load = role === undefined ? "" : roleSkillsText(projectDir, host, role);
   return `${line}\n\ntmb recorded this session as the ${run.role} of the line above, and not as the planner.${load}\n\n${role?.prompt ?? ""}`;

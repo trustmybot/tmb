@@ -46,7 +46,7 @@ describe("prompt files have one loader", () => {
   });
 });
 
-// Every shipped skill has its cases (docs/prompt-engineering/PROMPT_ENGINEERING.md step 8): a case file in
+// Every shipped skill has its cases (docs/prompt-engineering/SKILLS_EVAL.md): a case file in
 // tests/prompts/, or an evals/ folder in the skill's own folder. A skill a role's header preloads loads with
 // that role's agent, not from a message, so its case file says which role preloads it.
 const CASES = "tests/prompts";
@@ -82,6 +82,29 @@ const ROLES = [WORKER_FILE, REVIEWER_FILE].map((role) => ({ name: role.name, ski
 describe("every skill has its cases", () => {
   test("every skill folder in prompts/skills/ has tests/prompts/<skill>.ts or an evals/ folder", () => {
     expect(skillsWithoutCases(SKILLS, CASE_FILES, EVALS)).toEqual([]);
+  });
+
+  test("prompt engineering has authoring, read-only audit and near-miss fixtures outside the loader", () => {
+    const skill = "tmb-prompt-engineering";
+    const scenarios = [
+      "writes-a-role",
+      "writes-a-shared-rule",
+      "writes-and-evaluates-a-skill",
+      "audits-prompt-changes-read-only",
+      "routes-prompt-documentation-consistency-to-doc-review",
+      "skips-fix-a-bug",
+      "skips-skill-level-field",
+    ];
+    for (const scenario of scenarios) {
+      const folder = path.join("prompts/skills", skill, "evals", scenario);
+      const prompt = readFileSync(path.join(ROOT, folder, "prompt.md"), "utf8");
+      expect(prompt).toContain(`tags: [${skill}]`);
+      const spec = Bun.YAML.parse(readFileSync(path.join(ROOT, folder, "case.yaml"), "utf8"));
+      expect(spec).toMatchObject({ schema_version: "1.1", name: scenario, expected_outcome: expect.any(String) });
+      const graders = readdirSync(path.join(ROOT, folder, "graders"));
+      expect(graders.some((file) => file.endsWith(".md"))).toBe(true);
+      expect(LOADED_FILES.some((file) => file.startsWith(`${folder}/`))).toBe(false);
+    }
   });
 
   test("a skill with neither a case file nor an evals/ folder is named", () => {

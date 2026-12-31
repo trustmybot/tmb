@@ -15,6 +15,10 @@ export const SKILL_DESCRIPTION_MAX = 1024;
 export const SKILL_NAME_MAX = 64;
 const FENCE = "---";
 
+export function frontmatterEnd(lines: readonly string[]): number {
+  return lines.findIndex((line, index) => index > 0 && /^---[ \t]*$/u.test(line));
+}
+
 /** What one check asks beyond the SKILL.md: a test case, and a folder with no link in it, as only files are copied. */
 export type SkillCheck = { testCase: boolean; filesOnly: boolean };
 
@@ -48,7 +52,7 @@ function fieldFaults(fields: Record<string, unknown>, folder: string, where: str
  */
 function frontmatterFaults(lines: readonly string[], folder: string, where: string): string[] {
   if (lines[0]?.trim() !== FENCE) return [faultOf(where, "the frontmatter is missing", `open the file with a ${FENCE} line, the name and description, and a closing ${FENCE} line`)];
-  const end = lines.findIndex((line, index) => index > 0 && line.trim() === FENCE);
+  const end = frontmatterEnd(lines);
   if (end === -1) return [faultOf(where, "the frontmatter is not closed", `end it with a ${FENCE} line after the description`)];
   const head = lines.slice(1, end);
   const faults: string[] = [];

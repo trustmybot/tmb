@@ -97,7 +97,7 @@ test("a host outside the project can locate the Planner's skills without preload
   const host = "test-planner-worktree";
   const skillFile = (dir: string, name: string) => path.join(dir, ".agents", "skills", name, "SKILL.md");
   registerSkillFile(host, skillFile);
-  const installed = ["tmb-software-planning", "tmb-skill-creator"];
+  const installed = ["tmb-software-planning", "tmb-prompt-engineering"];
   for (const name of installed) {
     const file = skillFile(project, name);
     mkdirSync(path.dirname(file), { recursive: true });
@@ -110,6 +110,44 @@ test("a host outside the project can locate the Planner's skills without preload
 });
 
 describe("roleSkillsText with a former skill name", () => {
+  test("does not look for the retained creator for unrelated role prompts", () => {
+    const host = "test-irrelevant-collision";
+    registerSkillFile(host, undefined, () => {
+      throw new Error("the role does not use the creator");
+    });
+    expect(roleSkillsText(project, host, { prompt: "Edit code using my-tmb-skill-creator or tmb-skill-creator_extra." })).toBe("");
+  });
+
+  test("renders an ordinary stored prompt verbatim", () => {
+    const prompt = [
+      "Use tmb-prompt-engineering and keep a-tmb-skill-creator and tmb-planning_extra.",
+      "",
+      "> [notes]: <files/notes with spaces.md>",
+      "",
+      "Read [notes] with `cat -n 'files/notes with spaces.md'`.",
+    ].join("\n");
+    withStore((store) => store.createRole(PLANNER, { name: "author", purpose: "Authors prompts.", prompt }));
+    const role = withStore((store) => subagentRolesOf(store, "test-ordinary-prompt").find(({ name }) => name === "author")!);
+    expect(role.prompt.split('\n\nPass `role: "author"`')[0]).toBe(prompt);
+  });
+
+  test("keeps the host's retained creator destination and migrates adjacent instructions", () => {
+    const host = "test-creator-link-collision";
+    const directory = ".agents/skills/tmb-skill-creator";
+    const skillFile = path.join(project, directory, "SKILL.md");
+    mkdirSync(path.dirname(skillFile), { recursive: true });
+    writeFileSync(skillFile, "Custom skill.");
+    registerSkillFile(host, undefined, () => skillFile);
+
+    const link = `[Creator](${directory}/SKILL.md#custom:section)`;
+    const command = `\`cat ${directory}/SKILL.md | head -n 20\``;
+    const prompt = `Read ${link} with ${command}, then call \`team_role_change\`.`;
+    withStore((store) => store.createRole(PLANNER, { name: "author", purpose: "Authors prompts.", prompt }));
+    const role = withStore((store) => subagentRolesOf(store, host).find(({ name }) => name === "author")!);
+    expect(role.prompt).toStartWith(`Read ${link} with ${command}, then call \`team_role_permission_set\`.\n`);
+    expect(roleSkillsText(project, host, role)).toContain(`- tmb-skill-creator: ${skillFile}`);
+  });
+
   test("a created role whose stored prompt names a former skill gets the current skill's file listed, while the stored prompt stays unchanged", () => {
     const host = "test-codex-renames";
     const fileOf = (dir: string, name: string) => path.join(dir, ".agents", "skills", name, "SKILL.md");
