@@ -1,12 +1,14 @@
 // A run's usage times never precede its start, and a run never ends before the last usage it holds.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { HostRunReading, ModelUsage, Store } from "../../../../src/engine/record/index.ts";
+import { expectEveryRequestAsCost } from "../../../lib/model-requests.ts";
 import { PLANNER, openTestStore, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
 let store: Store | undefined;
 useStoreFixture(() => {
+  if (store !== undefined) expectEveryRequestAsCost(store);
   store?.close();
   store = undefined;
 });

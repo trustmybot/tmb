@@ -1,13 +1,13 @@
 // A host's main session as a task's worker or a branch's reviewer (trustmybot/tmb#802): the first prompt that
 // claims the run, what the session is told and may do, and the end of the run with the session's own usage.
-import { expectEveryRequestAsCost, workIn } from "../../../lib/model-requests.ts";
+import { expectEveryRequestAsCost, expectRequestsAsCost, workIn } from "../../../lib/model-requests.ts";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { decide, decideClaimed, handleEvent, MAIN_AGENT, OPEN_WORK_HEADING, writeSetting } from "../../../../src/engine/index.ts";
 import { OUTSIDE_CHANGES_HEADING } from "../../../../src/engine/session/index.ts";
-import type { Actor, ModelUsage, Store } from "../../../../src/engine/record/index.ts";
+import { type Actor, type ModelUsage, type Store, usageOf } from "../../../../src/engine/record/index.ts";
 import { featureStart, issueCreate, OPERATIONS, roleCreate, roleDelete, taskClose, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { git } from "../../../lib/git.ts";
@@ -700,5 +700,43 @@ describe("planner context after BoToB lifecycle enrollment", () => {
     expect(asked(worktree, { hostSessionId: "in-review" })).not.toContain("btb");
     roleCreate(store, PLANNER, { name: "tester", purpose: "Tests.", prompt: "You test.", permissions: [] });
     expect(asked(project, { hostSessionId: "tester", runner: "tester" })).not.toContain("btb");
+  });
+});
+
+describe("a session with no tmb work", () => {
+  const request = (id: string, minute: number) => ({
+    id, model: "model-x", last: `2026-12-01T10:0${minute}:30.000Z`,
+    request: { firstUsedAt: `2026-12-01T10:0${minute}:00.000Z`, tier: "standard", region: null, promptOver: null, promptUpTo: null, inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 },
+  });
+  const reading = (...requests: ReturnType<typeof request>[]) => ({ cost: usageOf(requests), requests });
+  const base = () => ({ projectDir: project, host: HOST, hostSessionId: SESSION, folder: project });
+  const turn = (...requests: ReturnType<typeof request>[]) => handleEvent({ type: "planner-turn", ...base(), prompt: "go on", ...reading(...requests) });
+  const held = () => store.modelRequests.requestsOf({ of: "session", id: session().id }).map(({ id }) => id);
+  const [first, second, third] = [request("m1", 1), request("m2", 2), request("m3", 3)];
+  /** What the record's rows and events say of its tokens. */
+  const written = () => [session().cost, session().amount, held(), store.history(session().id).filter(({ data }) => data.cost != null || "usage_delta" in data || data.amount != null)];
+
+  test("writes no token of it at a prompt, a turn's end or its end, and ends all the same", () => {
+    start(project);
+    turn(first);
+    handleEvent({ type: "session-usage", ...base(), ...reading(first, second), idle: false });
+    handleEvent({ type: "session-usage", ...base(), ...reading(first, second), idle: true });
+    handleEvent({ type: "session-end", ...base(), ...reading(first, second, third) });
+    expect(session().endedAt).not.toBeNull();
+    expect(written()).toEqual([null, null, [], []]);
+    expect(store["log"].db.query("SELECT count(*) AS n FROM model_requests").get()).toEqual({ n: 0 });
+  });
+
+  test("has every request of its transcript recorded at the first reading after it starts a task", () => {
+    start(project);
+    turn(first);
+    turn(first, second);
+    expect(written()).toEqual([null, null, [], []]);
+    const issue = issueCreate(store, HUMAN, { title: "The goal" }).id;
+    store.appendTask({ ...PLANNER, host: HOST, session: session().id }, { issueId: issue, title: "Work" });
+    turn(first, second, third);
+    expect(held()).toEqual(["m1", "m2", "m3"]);
+    expect(session().cost).toEqual(usageOf([first, second, third]));
+    expect(expectRequestsAsCost(store, { of: "session", id: session().id })).toEqual([]);
   });
 });

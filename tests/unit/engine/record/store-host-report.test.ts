@@ -3,6 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type HostProcess, type HostRunReading, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
+import { expectEveryRequestAsCost } from "../../../lib/model-requests.ts";
 import { PLANNER, dbPath, downgradeRunHostReportToV60, openTestStore, peek, snapshot, useStoreFixture } from "../../../lib/store-fixtures.ts";
 import { hostReportOf } from "../../../lib/record-rows.ts";
 
@@ -10,6 +11,7 @@ setDefaultTimeout(30_000);
 
 let store: Store | undefined;
 useStoreFixture(() => {
+  if (store !== undefined) expectEveryRequestAsCost(store);
   store?.close();
   store = undefined;
 });

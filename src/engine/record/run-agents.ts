@@ -17,9 +17,10 @@ export function agentIdsOf(log: EventLog, runId: string): Set<string> {
 /** The runs of each of these agents of `host`, oldest first; an agent with none is left out. */
 export function runsOfAgents(log: EventLog, host: string, agentIds: readonly string[]): Map<string, AgentRun[]> {
   if (agentIds.length === 0) return new Map();
+  // CROSS JOIN keeps SQLite at the runs' own events: else it reads every event of the record.
   const rows = log.db
     .query(
-      `SELECT DISTINCT json_extract(events.data, '$.${HOST_AGENT_ID}') AS agent, runs.id, runs.started_at AS startedAt FROM runs JOIN events ON events.record_id = runs.id
+      `SELECT DISTINCT json_extract(events.data, '$.${HOST_AGENT_ID}') AS agent, runs.id, runs.started_at AS startedAt FROM runs CROSS JOIN events ON events.record_id = runs.id
        WHERE runs.host = ? AND events.record_kind = 'run' AND events.type = 'updated' AND json_extract(events.data, '$.${HOST_AGENT_ID}') IN (SELECT value FROM json_each(?))
        ORDER BY runs.started_at, runs.id`,
     )

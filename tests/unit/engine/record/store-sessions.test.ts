@@ -13,6 +13,7 @@ import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { git } from "../../../lib/git.ts";
+import { expectEveryRequestAsCost } from "../../../lib/model-requests.ts";
 import { HUMAN, PLANNER, atV31, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "../../../lib/store-fixtures.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 import { gateDecisionsOf } from "../../../lib/record-rows.ts";
@@ -24,6 +25,7 @@ const HOST_ID = "host-a";
 
 let store: Store | undefined;
 useStoreFixture(() => {
+  if (store !== undefined) expectEveryRequestAsCost(store);
   store?.close();
   store = undefined;
 });

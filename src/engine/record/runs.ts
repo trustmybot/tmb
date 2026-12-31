@@ -487,7 +487,7 @@ export class RunRepository {
         ...(end.hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: end.hostAgentId }),
         ...this.usage.missingData(id, end),
       });
-      this.usage.record({ of: "run", id }, cost, end);
+      this.usage.record({ of: "run", id }, runCostOf(cost), end);
     });
   }
 
@@ -831,7 +831,7 @@ export class RunRepository {
       const run = this.getRun(id);
       const kept = costNotBefore(cost, run?.startedAt ?? null);
       this.log.update(actor, "run", id, { ...this.costData(kept, run?.provider ?? null), ...(usage === undefined ? {} : usageData(usage)), ...modelData(model), ...effortData(effort, "transcript"), ...(hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: hostAgentId }), ...this.usage.missingData(id, reading) });
-      this.usage.record({ of: "run", id }, kept, reading);
+      this.usage.record({ of: "run", id }, runCostOf(kept), reading);
       this.endAfterUsage(actor, id, kept);
     });
   }

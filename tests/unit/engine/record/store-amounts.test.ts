@@ -2,6 +2,7 @@
 // arrives, and read back with its source.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type Amount, type Billing, type HostRunReading, type ModelUsage, type PublishedPrice, type Store, type UsagePart } from "../../../../src/engine/record/index.ts";
+import { expectEveryRequestAsCost } from "../../../lib/model-requests.ts";
 import { WORKER, openTestStore, peek, raw, useStoreFixture } from "../../../lib/store-fixtures.ts";
 import { hostReportOf } from "../../../lib/record-rows.ts";
 
@@ -14,6 +15,7 @@ const TMB = { kind: "tmb", source: "lifecycle" };
 
 let store: Store | undefined;
 useStoreFixture(() => {
+  if (store !== undefined) expectEveryRequestAsCost(store);
   store?.close();
   store = undefined;
 });

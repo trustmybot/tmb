@@ -784,6 +784,8 @@ The run ends when the stop comes, as Codex writes `task_complete` just after it.
 - **Edge case 2.** A Codex thread older than `token_usage_record` lines is copied by a version that leaves the first thread out of the fork's metadata. Nothing says whose the lines are, so they get the fork's ids.
 - **Edge case 3.** An Antigravity response without a `response_id` that is copied into another conversation gets a new id, as the line does not name its first conversation.
 
+**The record holds the requests of each reading in the transaction that writes its usage.** [TRAJECTORY.md](TRAJECTORY.md#model_requests) says which run or session holds one, and what a session with no tmb work keeps.
+
 **A run's reading also gives the requests of the agents started inside it, at any depth.** Each names its agent in `agentId`, and the run's usage leaves it out, as the usage says which model the run itself ran on, and such an agent can have a run of its own. A request that a nested agent's transcript copied from its starter's stays the starter's. A main session that claimed no run gives only its own requests.
 
 | Host | What says who started an agent |
@@ -792,7 +794,7 @@ The run ends when the stop comes, as Codex writes `task_complete` just after it.
 | Codex | `session_meta.source.subagent.thread_spawn.parent_thread_id`, in the first line of the agent's rollout. The rollouts from the day the run's thread began are looked through |
 | Antigravity | The result of the `invoke_subagent` call in the starter's transcript, which names the new conversation |
 
-**Where the host does not say, the reading says that something is missing instead of guessing.** Each entry of `missingRequests` names the agent, when known, and one of two causes:
+**Where the host does not say, the reading says that something is missing instead of guessing.** Each entry of `missingRequests` names the agent, when known, and one of two causes, which the run keeps as [`missing_requests`](TRAJECTORY.md#runs):
 
 - `starter_unknown`: an agent of the same session names no starter, so it may be one of the run's. On Claude Code, its `meta.json` is missing, damaged or has neither field, or it left no files and another agent names it as its starter. On Codex, its rollout is a subagent's and names no parent, as a review's does.
 - `unreadable`: an agent was started inside the run, and its transcript is gone or cannot be read. On Antigravity, this is also a start whose result names no conversation, which may have failed.
@@ -801,7 +803,7 @@ What cannot be told:
 
 - A Codex rollout whose first line cannot be read, or that is no longer in the sessions folder, is not found, and nothing says that it is missing.
 - An agent that still works when the run stops has only the requests written so far.
-- The output of a run [tmb started](#a-worker-or-reviewer-on-another-host) gives requests on Antigravity alone, one for each step with tokens. They have no time and go by conversation and step, not by the transcript's `response_id`, so requests from the output and from the transcript are not to be put together. Claude Code's and Codex's outputs give only totals.
+- The output of a run [tmb started](#a-worker-or-reviewer-on-another-host) gives requests on Antigravity alone, one for each step with tokens. They have no time and go by conversation and step, not by the transcript's `response_id`, so requests from the output and from the transcript are not to be put together. Claude Code's and Codex's outputs give only totals. The record takes the transcript's requests, or without a readable transcript the output's [totals](TRAJECTORY.md#usage-held-as-totals), on every host.
 
 ### Who served the model
 

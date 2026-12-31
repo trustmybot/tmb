@@ -1,5 +1,5 @@
 // Claude Code's PreToolUse, PostToolUseFailure and SubagentStop hooks, translated into tmb events and answered.
-import { workIn } from "../../../lib/model-requests.ts";
+import { expectRequestsAsCost, workIn } from "../../../lib/model-requests.ts";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -13,11 +13,13 @@ import { SettingsFile } from "../../../../src/adapters/claude-code/settings.ts";
 import { routeOfTranscriptFile, sessionTranscriptFile, subagentTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
 import { ATTENDED, breakRecord, createRecord, gateDecisions, preToolUse, project, subfolder, useTempProject } from "./hook-fixture.ts";
-import { openRecord } from "../../../lib/record.ts";
+import { openRecord, withRecordAt } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
 useTempProject({ checkRequests: true });
+
+const withStore = <T>(use: (store: Store) => T): T => withRecordAt(project, use);
 
 describe("hook pre-tool-use", () => {
   test("translates each guarded tool into its tmb event and action, allowing with no output", () => {
@@ -392,6 +394,33 @@ describe("hook subagent-stop", () => {
     expect(reviewerRun().provider).toBeNull();
   });
 
+  test("a stop records the requests of the agents started inside its run, at two levels, until such an agent's own run has them", () => {
+    createRecord();
+    const folder = path.join(project, "cc-1", "subagents");
+    mkdirSync(folder, { recursive: true });
+    const agent = (id: string, meta: Record<string, unknown>, input_tokens: number) => {
+      const file = path.join(folder, `agent-${id}.jsonl`);
+      writeFileSync(file, JSON.stringify({ type: "assistant", timestamp: new Date().toISOString(), message: { id: `m-${id}`, model: "m", usage: { input_tokens, output_tokens: 1 } } }));
+      writeFileSync(file.replace(/jsonl$/, "meta.json"), JSON.stringify(meta));
+      return file;
+    };
+    preToolUse("Agent", { subagent_type: "reviewer", prompt: "review it" }, { session_id: "cc-1" });
+    const outer = agent("outer", { spawnDepth: 1 }, 1);
+    const child = agent("child", { spawnDepth: 2, parentAgentId: "outer" }, 20);
+    agent("grandchild", { spawnDepth: 3, parentAgentId: "child" }, 300);
+    agent("unknown", { spawnDepth: 2 }, 4000);
+    const stop = (agent_id: string, agent_transcript_path: string) =>
+      adapter.answerHook("subagent-stop", JSON.stringify({ cwd: project, session_id: "cc-1", agent_type: "reviewer", agent_id, agent_transcript_path }), ATTENDED);
+    const held = () => withStore((store) => store.agentRuns("reviewer", "claude-code", "outer").concat(store.agentRuns("reviewer", "claude-code", "child")).map((run) => [
+      run.cost![0]!.inputTokens, expectRequestsAsCost(store, { of: "run", id: run.id }).map(({ id }) => id), store.modelRequests.usageOf({ of: "run", id: run.id })![0]!.inputTokens, run.missingRequests,
+    ]));
+    stop("outer", outer);
+    expect(held()).toEqual([[1, ["m-child", "m-grandchild"], 321, { starter_unknown: 1 }]]);
+    preToolUse("Agent", { subagent_type: "reviewer", prompt: "review it" }, { session_id: "cc-1" });
+    stop("child", child);
+    expect(held()).toEqual([[1, [], 1, { starter_unknown: 1 }], [20, ["m-grandchild"], 320, { starter_unknown: 1 }]]);
+  });
+
   test("a stop whose transcript file is missing gives no usage and no tool calls", () => {
     createRecord();
     preToolUse("Agent", { subagent_type: "reviewer", prompt: "review it" });
@@ -447,15 +476,6 @@ describe("a subagent Claude Code resumes after its stop (trustmybot/tmb#736)", (
   const planner = { kind: "agent", role: "planner", host: "claude-code" } as const;
   const REVIEWER = { agent_id: "r-1", agent_type: "reviewer" };
   const prompt = "Review the branch.\nfeature=feat/goal";
-
-  function withStore<T>(use: (store: Store) => T): T {
-    const opened = openRecord({}, project);
-    try {
-      return use(opened.store);
-    } finally {
-      opened.store.close();
-    }
-  }
 
   const file = () => path.join(project, "agent-r-1.jsonl");
   const message = (id: string, inputTokens: number) =>
@@ -523,14 +543,7 @@ describe("the session start's attribution lines on Claude Code", () => {
 });
 
 /** Gives the session tmb work, without which none of its usage is kept. */
-function giveWork(sessionId: string): void {
-  const { store } = openRecord({}, project);
-  try {
-    workIn(store, "claude-code", sessionId);
-  } finally {
-    store.close();
-  }
-}
+const giveWork = (sessionId: string) => withStore((store) => workIn(store, "claude-code", sessionId));
 
 test.each(["user-prompt-submit", "session-end"])("a main session's totals at its %s leave out the requests copied from another session", (event) => {
   createRecord();

@@ -3,6 +3,7 @@ import { Database } from "bun:sqlite";
 import { expect, setDefaultTimeout, test } from "bun:test";
 import type { ModelUsage, NewRun, Store } from "../../../../src/engine/record/index.ts";
 import { forgetAmounts, totals } from "../../../lib/older-usage.ts";
+import { expectEveryRequestAsCost } from "../../../lib/model-requests.ts";
 import { dbPath, openTestStore, peek, useStoreFixture, WORKER } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -12,6 +13,7 @@ const END = "2026-12-10T11:00:00.000Z";
 
 let store: Store | undefined;
 useStoreFixture(() => {
+  if (store !== undefined) expectEveryRequestAsCost(store);
   store?.close();
   store = undefined;
 });

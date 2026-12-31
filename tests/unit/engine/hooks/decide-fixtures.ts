@@ -1,5 +1,6 @@
 // The setup the decide*.test.ts files share: a fresh project folder per test, a gate event in it, and its record's
 // gate decisions.
+import { expectRequestsAsCostAt } from "../../../lib/model-requests.ts";
 import { afterEach, beforeEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,6 +19,7 @@ export function useDecideProject(): void {
   });
 
   afterEach(() => {
+    expectRequestsAsCostAt(project);
     rmSync(project, { recursive: true, force: true });
   });
 }

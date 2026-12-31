@@ -2,10 +2,11 @@
 // amount of a run or a session are sums of its rows. Writing one makes no event, and a rebuild leaves the rows alone.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { type Amount, amountOf, type ModelRequest, type NewModelRequest, openStore, type PublishedPrice, type RequestConditions, type Store, type UsageOwner, usageOf } from "../../../../src/engine/record/index.ts";
+import { type Actor, type Amount, amountOf, type ModelRequest, type NewModelRequest, openStore, type PublishedPrice, type RequestConditions, type Store, type UsageOwner, usageOf } from "../../../../src/engine/record/index.ts";
 import { runStep, SCHEMA_STEPS, SCHEMA_VERSION } from "../../../../src/engine/record/schema.ts";
 import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { randomFrom } from "../../../lib/random.ts";
+import { expectEveryRequestAsCost, expectRequestsAsCost, workIn } from "../../../lib/model-requests.ts";
 import { openedStore } from "../../../lib/record.ts";
 import { besidesConversations, dbPath, EVENTS_SQL, HUMAN, openTestStore, peek, PLANNER, raw, snapshot, useStoreFixture, WORKER } from "../../../lib/store-fixtures.ts";
 
@@ -19,13 +20,15 @@ useStoreFixture(() => {
 
 const CLAUDE: RequestConditions = { host: "claude-code", provider: "anthropic", billing: "subscription" };
 const DAY = "2026-12-20";
+const CLAUDE_WORKER: Actor = { kind: "agent", role: "worker", host: "claude-code" };
 
 type Over = Partial<ModelRequest["request"]> & Partial<Omit<NewModelRequest, "request">>;
-function request(id: string, { model = "a", last = `${DAY}T10:00:05.000Z`, transcript, isTotal, ...over }: Over = {}): NewModelRequest {
+function request(id: string, { model = "a", last = `${DAY}T10:00:05.000Z`, transcript, isTotal, agentId, ...over }: Over = {}): NewModelRequest {
   return {
     id, model, last,
     ...(transcript === undefined ? {} : { transcript }),
     ...(isTotal === undefined ? {} : { isTotal }),
+    ...(agentId === undefined ? {} : { agentId }),
     request: { firstUsedAt: `${DAY}T10:00:00.000Z`, tier: "standard", region: null, promptOver: null, promptUpTo: 200_000, inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, ...over },
   };
 }
@@ -326,4 +329,167 @@ test("a version 79 record keeps every row and event, gets the empty tables, and 
   expect(peek((each) => each.query("PRAGMA user_version").get())).toEqual({ user_version: SCHEMA_VERSION });
   s.modelRequests.record({ of: "session", id }, CLAUDE, [request("m")]);
   expect(s.modelRequests.usageOf({ of: "session", id })).toEqual(usageOf([request("m")]));
+});
+
+describe("a reading's requests go to the run whose agent made them", () => {
+  const cost = (...requests: NewModelRequest[]) => usageOf(requests.filter(({ agentId }) => agentId === undefined))!;
+  const ids = (s: Store, id: string) => s.modelRequests.requestsOf({ of: "run", id }).map((held) => (held.agentId === undefined ? held.id : `${held.id} of ${held.agentId}`));
+  let minute = 0;
+  /** A run of the host's agent `agentId`, started a minute after the one before. */
+  function agentRun(s: Store, agentId: string): string {
+    const id = s.appendRun(CLAUDE_WORKER, { role: "worker", startedAt: `${DAY}T09:${String(minute++).padStart(2, "0")}:00.000Z`, billing: "subscription" });
+    s.bindRunAgent(WORKER, id, agentId);
+    return id;
+  }
+  const end = (s: Store, id: string, requests: NewModelRequest[], more: Partial<Parameters<Store["endRun"]>[2]> = {}) =>
+    s.endRun(WORKER, id, { outcome: "finished", endedAt: `${DAY}T12:00:00.000Z`, cost: cost(...requests), requests, ...more });
+  const [own, child, grandchild] = [request("own"), request("c", { agentId: "child", outputTokens: 20 }), request("g", { agentId: "grandchild", outputTokens: 300 })];
+
+  test("those of agents started inside it at two levels are the run's, beside its cost, once however often they are read", () => {
+    const s = (store = openTestStore());
+    const run = agentRun(s, "outer");
+    end(s, run, [own, child, grandchild]);
+    s.setRunCost(WORKER, run, cost(own), undefined, undefined, undefined, undefined, { requests: [own, child, grandchild] });
+    expect(ids(s, run).sort()).toEqual(["c of child", "g of grandchild", "own"]);
+    expect(expectRequestsAsCost(s, { of: "run", id: run })).toHaveLength(2);
+    expect(s.modelRequests.usageOf({ of: "run", id: run })![0]!.outputTokens).toBe(325);
+  });
+
+  test("an agent's own run takes them from the run above when it records later, and has them at once when it is there", () => {
+    const s = (store = openTestStore());
+    const outer = agentRun(s, "outer");
+    end(s, outer, [own, child, grandchild]);
+    const inner = agentRun(s, "child");
+    end(s, inner, [request("c", { outputTokens: 20 }), grandchild]);
+    expect([outer, inner].map((id) => ids(s, id).sort())).toEqual([["own"], ["c", "g of grandchild"]]);
+    // The outer run's next reading lists them all again.
+    s.runs.setRunRequests(WORKER, outer, { requests: [own, child, grandchild, request("c2", { agentId: "child" })] });
+    expect([outer, inner].map((id) => ids(s, id).sort())).toEqual([["own"], ["c", "c2", "g of grandchild"]]);
+  });
+
+  test("a resumed agent's earlier run keeps what it holds, and a copy in another agent's transcript moves nothing", () => {
+    const s = (store = openTestStore());
+    const [first, resumed, fork] = [agentRun(s, "agent"), agentRun(s, "agent"), agentRun(s, "fork")];
+    end(s, first, [own]);
+    end(s, resumed, [own, request("later", { firstUsedAt: `${DAY}T11:00:00.000Z`, last: null })]);
+    end(s, fork, [own]);
+    expect([first, resumed, fork].map((id) => ids(s, id))).toEqual([["own"], ["later"], []]);
+    expect(count("model_requests")).toBe(2);
+  });
+
+  test("a run whose total nothing proves holds those of the agents inside it beside the total", () => {
+    const s = (store = openTestStore());
+    const run = agentRun(s, "outer");
+    s.endRun(WORKER, run, { outcome: "finished", endedAt: `${DAY}T12:00:00.000Z`, cost: cost(own, request("lost")) });
+    s.runs.setRunRequests(WORKER, run, { requests: [own, child] });
+    expect(s.modelRequests.requestsOf({ of: "run", id: run }).map(({ total, agentId }) => [total, agentId])).toEqual([[null, "child"], ["split", undefined]]);
+    expect(expectRequestsAsCost(s, { of: "run", id: run })).toHaveLength(1);
+    s.runs.setRunRequests(WORKER, run, { requests: [own, request("lost"), child] });
+    expect(ids(s, run).sort()).toEqual(["c of child", "lost", "own"]);
+  });
+
+  test("a run says how many agents' requests it may miss, not one with a run of its own, until a reading finds them", () => {
+    const s = (store = openTestStore());
+    agentRun(s, "has-a-run");
+    const run = agentRun(s, "outer");
+    const missing = (...agents: (string | null)[]) => agents.map((agentId) => ({ agentId, cause: "starter_unknown" as const }));
+    end(s, run, [own], { missingRequests: [...missing("has-a-run", "x", null), { agentId: "y", cause: "unreadable" }] });
+    expect(s.getRun(run)!.missingRequests).toEqual({ starter_unknown: 2, unreadable: 1 });
+    const events = () => s.history(run).length;
+    const before = events();
+    s.runs.setRunRequests(WORKER, run, { requests: [own], missingRequests: [...missing("x", null), { agentId: "y", cause: "unreadable" }] });
+    expect(events()).toBe(before);
+    // A write that says nothing of the requests says nothing of the missing ones either.
+    s.setRunCost(WORKER, run, cost(own));
+    expect(s.getRun(run)!.missingRequests).not.toBeNull();
+    s.runs.setRunRequests(WORKER, run, { requests: [own] });
+    expect(s.getRun(run)!.missingRequests).toBeNull();
+    s.rebuildProjections();
+    expect(s.getRun(run)!.missingRequests).toBeNull();
+  });
+});
+
+describe("a usage that came with no requests is held as totals", () => {
+  const LAST = `${DAY}T10:00:05.000Z`;
+  const totalsOf = (s: Store, owner: UsageOwner) => s.modelRequests.requestsOf(owner).map(({ total }) => total);
+
+  test("on a run made with its cost, at its end and at a later reading, the newest in place of the one before", () => {
+    const s = (store = openTestStore());
+    const plain = (outputTokens: number) => [{ model: "a", inputTokens: 1, outputTokens, cacheReadTokens: 0, cacheWriteTokens: 0 }];
+    const id = s.appendRun(WORKER, { role: "worker", cost: plain(1) });
+    expectEveryRequestAsCost(s);
+    s.endRun(WORKER, id, { outcome: "finished", cost: plain(5) });
+    expectEveryRequestAsCost(s);
+    s.setRunCost(WORKER, id, plain(9));
+    expectEveryRequestAsCost(s);
+    expect(totalsOf(s, { of: "run", id })).toEqual(["unsplit"]);
+  });
+
+  test("and gives way to the requests of a session's reading that proves it", () => {
+    const s = (store = openTestStore());
+    const owner = session(s, "s");
+    const read = [request("m1"), request("m2", { model: "b" })];
+    s.sessions.recordUsage("claude-code", "s", usageOf(read));
+    expect(totalsOf(s, owner)).toEqual(["split", "split"]);
+    s.sessions.recordUsage("claude-code", "s", usageOf(read), false, { requests: read });
+    expect(totalsOf(s, owner)).toEqual([null, null]);
+    const more = [...read, request("m3", { firstUsedAt: LAST })];
+    s.sessions.endSession("claude-code", "s", usageOf(more), false, { requests: more });
+    expect(totalsOf(s, owner)).toEqual([null, null, null]);
+    expectEveryRequestAsCost(s);
+  });
+
+  test("a split found later takes the place of a total of the model", () => {
+    const s = (store = openTestStore());
+    const whole = usageOf([request("m")])!;
+    const { parts: _, ...unsplit } = whole[0]!;
+    const id = s.appendRun(WORKER, { role: "worker", startedAt: `${DAY}T09:00:00.000Z`, endedAt: LAST, cost: [unsplit] });
+    expect(totalsOf(s, { of: "run", id })).toEqual(["unsplit"]);
+    expect(s.prices.settleSplits(s.prices.unsplitUsages(), new Map([[id, whole]]))).toBe(1);
+    expect(totalsOf(s, { of: "run", id })).toEqual(["split"]);
+    expectEveryRequestAsCost(s);
+  });
+});
+
+test("a provider learnt later is set on all the owner's requests, and a billing on those that lack one", () => {
+  const s = (store = openTestStore());
+  const taskId = s.appendTask(PLANNER, { issueId: s.createIssue(HUMAN, { title: "Goal" }), title: "Work" });
+  const id = s.appendRun(CLAUDE_WORKER, { taskId, role: "worker" });
+  s.setRunProvider(WORKER, id, "first");
+  const read = [request("m1"), request("m2", { tier: "batch" })];
+  s.endRun(WORKER, id, { outcome: "finished", cost: usageOf(read), requests: read });
+  const held = () => s.modelRequests.requestsOf({ of: "run", id }).map(({ provider, billing }) => [provider, billing]);
+  expect(held()).toEqual([["first", null], ["first", null]]);
+  s.setRunBilling(WORKER, id, "api");
+  s.setRunProvider(WORKER, id, "second");
+  s.setRunBilling(WORKER, id, "subscription");
+  expect(held()).toEqual([["second", "api"], ["second", "api"]]);
+  expect(count("usage_groups")).toBe(2);
+});
+
+test("a reading the record refuses is held as totals, and neither the cost nor its caller is lost", () => {
+  const s = (store = openTestStore());
+  session(s, "s");
+  workIn(s, "claude-code", "s");
+  const read = [request("m1")];
+  s.sessions.recordUsage("claude-code", "s", usageOf(read), false, { requests: [{ ...read[0]!, last: "not a time" }] });
+  expect(s.sessionOf("claude-code", "s")!.cost).toEqual(usageOf(read));
+  expectEveryRequestAsCost(s);
+});
+
+test("a session of 20,000 held requests is recorded again with 10 new ones at little cost", () => {
+  const s = (store = openTestStore());
+  const owner = session(s, "s");
+  const start = Date.parse(`${DAY}T00:00:00.000Z`);
+  const all = Array.from({ length: 20_050 }, (_, i) => request(`msg_01${String(i).padStart(22, "A")}`, { firstUsedAt: new Date(start + i * 1000).toISOString(), last: new Date(start + i * 1000 + 500).toISOString(), cacheReadTokens: 1000 }));
+  s.modelRequests.record(owner, CLAUDE, all.slice(0, 20_000));
+  // About 60 ms on a developer's machine. The bound is only against a cost per held request, on a machine busy with other tests.
+  const took = [1, 2, 3, 4, 5].map((round) => {
+    const reading = all.slice(0, 20_000 + round * 10);
+    const began = performance.now();
+    s.modelRequests.record(owner, CLAUDE, reading);
+    return performance.now() - began;
+  });
+  expect(count("model_requests")).toBe(20_050);
+  expect(Math.min(...took)).toBeLessThan(500);
 });
