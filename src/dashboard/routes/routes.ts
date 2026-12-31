@@ -328,7 +328,7 @@ export class DashboardRoutes {
     if (botobService !== undefined) {
       const messageIds = new Set(this.store.messages.thread(id).map((message) => message.id));
       if (messageIds.size > 0 && this.store.botobDelivery.pendingReceipts().some((route) => messageIds.has(route.messageId))) {
-        reconcileBotobWakes(this.store, projectDir, signs, botobService);
+        reconcileBotobWakes(this.store, projectDir, signs, botobService, { messageIds });
       }
     }
     return this.queries.messageThread(signs, (session) => hearingOf(projectDir, session, sessionWakers), id);

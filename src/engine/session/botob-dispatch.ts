@@ -7,7 +7,9 @@ import { isOpenMainPlanner } from "./botob.ts";
 import { isUntoldOf } from "./message-news.ts";
 import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
 
-export type BotobServiceProvider = (scope: string) => BotobService | undefined;
+export type BotobServiceProvider = ((scope: string) => BotobService | undefined) & {
+  consumeEnrollment?: (store: Store, session: Session, scope: string) => void;
+};
 export type BotobDispatchContext = { projectDir: string; provider: BotobServiceProvider };
 
 export type BotobWakeEvidence = {
@@ -53,9 +55,19 @@ export function availableBotobScope(store: Store, signs: SessionSigns, context: 
   const scope = enabledScope(store, context.projectDir);
   if (scope === null) return null;
   const { open } = plannerSessionsNow(store, sender, signs);
+  const { provider } = context;
+  const sendingSession = open.find(({ id }) => id === sender);
+  if (sendingSession !== undefined && isOpenMainPlanner(store, sendingSession)) {
+    provider.consumeEnrollment?.(store, sendingSession, scope);
+  }
   if (!senderIsBound(store, sender, open, scope)) return null;
-  const eligible = open.some((session) => session.id !== sender && (recipient === undefined || session.id === recipient)
-    && eligibleBinding(store, session, scope) !== null);
+  const targets = open.filter(({ id }) => id !== sender && (recipient === undefined || id === recipient));
+  if (provider.consumeEnrollment !== undefined) {
+    for (const session of targets) {
+      if (isOpenMainPlanner(store, session)) provider.consumeEnrollment(store, session, scope);
+    }
+  }
+  const eligible = targets.some((session) => eligibleBinding(store, session, scope) !== null);
   return eligible && serviceAt(context.provider, scope) !== undefined ? scope : null;
 }
 
@@ -149,22 +161,22 @@ export function dispatchBotobWakes(store: Store, messageId: string, projectDir: 
 /** Look up receipts for already claimed routes, without a submission or legacy wake. */
 export function reconcileBotobWakes(
   store: Store, projectDir: string, signs: SessionSigns, provider: BotobServiceProvider,
-  reader?: { sessionId: string; messageIds: ReadonlySet<string> },
+  selection?: { sessionId?: string; messageIds: ReadonlySet<string> },
 ): void {
   const scope = enabledScope(store, projectDir);
   if (scope === null) return;
   const { open } = plannerSessionsNow(store, null, signs);
   const byId = new Map(open.map((session) => [session.id, session]));
-  if (reader !== undefined && !senderIsBound(store, reader.sessionId, open, scope)) return;
+  if (selection?.sessionId !== undefined && !senderIsBound(store, selection.sessionId, open, scope)) return;
   const eligible = store.botobDelivery.pendingReceipts().filter((route) =>
-    (reader === undefined || reader.messageIds.has(route.messageId)) && bindingMatches(store, route, scope, byId));
+    (selection === undefined || selection.messageIds.has(route.messageId)) && bindingMatches(store, route, scope, byId));
   if (eligible.length === 0) return;
   const service = serviceAt(provider, scope);
   if (service === undefined) return;
   for (const [eventKey, routes] of Map.groupBy(eligible, (route) => route.eventKey)) {
     if (enabledScope(store, projectDir) !== scope) return;
     const { open: currentOpen } = plannerSessionsNow(store, null, signs);
-    if (reader !== undefined && !senderIsBound(store, reader.sessionId, currentOpen, scope)) return;
+    if (selection?.sessionId !== undefined && !senderIsBound(store, selection.sessionId, currentOpen, scope)) return;
     const current = new Map(currentOpen.map((session) => [session.id, session]));
     const matching = routes.filter((route) => bindingMatches(store, route, scope, current));
     if (matching.length === 0) continue;

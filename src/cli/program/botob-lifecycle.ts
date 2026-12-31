@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { HOST_ADAPTERS, type HostAdapter } from "../../adapters/index.ts";
-import { botobOn, isOpenMainPlanner, LOCAL_SESSION_VARIABLES, openProjectStore, projectDbPath, readSettings, ROLE_START_VARIABLES, type Store, UNATTENDED_VARIABLE } from "../../engine/index.ts";
+import { botobOn, isOpenMainPlanner, LOCAL_SESSION_VARIABLES, openProjectStore, projectDbPath, readSettings, type Store, UNATTENDED_VARIABLE } from "../../engine/index.ts";
 import { botobEnrollmentHandoff, isBotobEnrollmentSession, isFreshBotobEnrollment, takeBotobEnrollmentResult } from "./botob-enrollment-helper.ts";
 import { inspectBotobRuntime } from "./botob-runtime.ts";
 import type { Runtime } from "./runtime.ts";
@@ -82,6 +82,11 @@ export function consumeBotobEnrollmentResult(store: Store, options: EnrollmentCo
   }
 }
 
+export function hasBotobRoleMarkers(env: NodeJS.ProcessEnv): boolean {
+  return Object.keys(env).some(name => name.startsWith("TMB_START_"))
+    || LOCAL_SESSION_VARIABLES.some(name => env[name] !== undefined);
+}
+
 export function prepareBotobEnrollment(
   runtime: Runtime, adapter: HostAdapter, event: string, stdinText: string, occurredMs: number,
   { trustedParent = codexParent, inspect = inspectBotobRuntime, handoff = botobEnrollmentHandoff }: LifecyclePorts = {},
@@ -90,7 +95,7 @@ export function prepareBotobEnrollment(
       !isFreshBotobEnrollment(occurredMs)) return null;
   const { env } = runtime;
   if (env[UNATTENDED_VARIABLE] === "1" ||
-      [...ROLE_START_VARIABLES, ...LOCAL_SESSION_VARIABLES].some(name => env[name] !== undefined) ||
+      hasBotobRoleMarkers(env) ||
       HOST_ADAPTERS.some(({ id, sessionIdVariable }) => id !== adapter.id && sessionIdVariable !== undefined && env[sessionIdVariable] !== undefined)) return null;
   try {
     const { program, stateDir } = runtime.updaterOptions();

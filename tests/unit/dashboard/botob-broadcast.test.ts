@@ -137,22 +137,24 @@ test("a Dashboard Broadcast submits one wake per eligible recipient after saving
 test("thread reads reconcile uncertain dispatch without re-submission or legacy fallback", async () => {
   notify = () => { throw new Error("submission outcome unknown"); };
   const table = routes(provider);
-  const unrelated = await send(routes(), "Unrelated thread");
+  const unrelated = await send(table, "Unrelated thread with pending receipts");
+  const ordinary = await send(routes(), "Ordinary TMB thread");
   legacy.length = 0;
   const sent = await send(table, "Read receipts for this Broadcast");
   expect(sent.botob_delivery?.map(({ enqueue, delivery }) => [enqueue, delivery])).toEqual([
     ["unknown", null], ["unknown", null],
   ]);
   expect((await threadResponse(table, "unrecorded")).status).toBe(404);
-  expect((await thread(table, unrelated.id)).messages[0]).not.toHaveProperty("botob_delivery");
+  expect((await thread(table, ordinary.id)).messages[0]).not.toHaveProperty("botob_delivery");
   expect(receipts).toEqual([]);
   const firstRead = (await thread(table, sent.id)).messages[0]!;
   expect(firstRead.botob_delivery).toEqual(sent.botob_delivery!.map((entry) => ({ ...entry, delivery: "host_accepted" })));
   expect(firstRead.read_by).toEqual([]);
   expect(JSON.stringify(firstRead)).not.toMatch(/alias-|binding-/);
   expect((await thread(table, sent.id)).messages[0]?.botob_delivery).toEqual(firstRead.botob_delivery);
-  expect(notifications).toHaveLength(1);
+  expect(notifications).toHaveLength(2);
   expect(receipts).toEqual([[sent.id, ["alias-first", "alias-second"]]]);
+  expect(record.store.botobDelivery.routesForMessage(unrelated.id).every(({ delivery }) => delivery === null)).toBe(true);
   expect(legacy).toEqual(["unbound"]);
 });
 
@@ -179,4 +181,22 @@ test("a binding from another project does not qualify for a BoToB wake", async (
   expect(notifications).toEqual([[sent.id, [{ name: "alias-first", bindingRef: "binding-first" }]]]);
   expect(legacy.sort()).toEqual(["second", "unbound"]);
   expect(sent.botob_delivery?.map(({ sessionId }) => sessionId)).toEqual([ids.first]);
+});
+
+test("a Dashboard Broadcast can use bindings consumed during recipient selection", async () => {
+  for (const recipient of ["first", "second"] as const) {
+    expect(record.store.botobDelivery.removeBinding(ids[recipient], "binding-" + recipient)).toBe(true);
+  }
+  const consumed: string[] = [];
+  const enrollingProvider: BotobServiceProvider = Object.assign(provider.bind(null), {
+    consumeEnrollment: (_store: typeof record.store, { hostSessionId }: { hostSessionId: string }, scope: string) => {
+      consumed.push(hostSessionId);
+      if (hostSessionId === "first" || hostSessionId === "second") bind(hostSessionId, scope);
+    },
+  });
+  const sent = await send(routes(enrollingProvider), "First Broadcast after enrollment");
+  expect(consumed).toEqual([...RECIPIENTS]);
+  expect(sent.botob_delivery?.map(({ sessionId }) => sessionId)).toEqual([ids.first, ids.second]);
+  expect(notifications).toHaveLength(1);
+  expect(legacy).toEqual(["unbound"]);
 });

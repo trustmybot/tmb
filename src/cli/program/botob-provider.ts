@@ -1,6 +1,7 @@
 import { lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { type BotobServiceProvider, LOCAL_SESSION_VARIABLES, ROLE_START_VARIABLES, UNATTENDED_VARIABLE } from "../../engine/index.ts";
+import { type BotobServiceProvider, UNATTENDED_VARIABLE } from "../../engine/index.ts";
+import { consumeBotobEnrollmentResult, hasBotobRoleMarkers } from "./botob-lifecycle.ts";
 import { botobServiceIdentity, inspectBotobRuntime } from "./botob-runtime.ts";
 import { botobCredentialAvailable, botobService, type BotobServiceOptions } from "./botob-service.ts";
 
@@ -33,7 +34,7 @@ export function managedBotobProvider(
 ): BotobServiceProvider | undefined {
   const home = env.HOME;
   if (!installedDev || !home || env[UNATTENDED_VARIABLE] === "1"
-      || [...ROLE_START_VARIABLES, ...LOCAL_SESSION_VARIABLES].some(name => Boolean(env[name]))) return undefined;
+      || hasBotobRoleMarkers(env)) return undefined;
   const botobHome = env.BTB_HOME ?? path.join(home, ".btb");
   const managedDir = path.join(stateDir, "botob-releases");
 
@@ -54,7 +55,7 @@ export function managedBotobProvider(
     }
   };
 
-  return (scope) => {
+  const provider: BotobServiceProvider = (scope) => {
     if (readyOptions(scope) === undefined) return undefined;
     const requalified = () => {
       const options = readyOptions(scope);
@@ -67,4 +68,10 @@ export function managedBotobProvider(
         ?? names.map(recipient => ({ recipient, status: "unknown" })),
     };
   };
+  provider.consumeEnrollment = (store, session, scope) => {
+    if (session.host === "codex") {
+      consumeBotobEnrollmentResult(store, { managedDir, projectDir: scope, hostSessionId: session.hostSessionId });
+    }
+  };
+  return provider;
 }

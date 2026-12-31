@@ -96,6 +96,8 @@ test("source, unattended, role and local starts cannot create a provider", () =>
   expect(provider({}, false)).toBeUndefined();
   expect(provider({ TMB_UNATTENDED: "1" })).toBeUndefined();
   expect(provider({ TMB_START_ID: "role" })).toBeUndefined();
+  expect(provider({ TMB_START_ID: "" })).toBeUndefined();
+  expect(provider({ TMB_START_FUTURE_ROLE: "" })).toBeUndefined();
   expect(provider({ TMB_LOCAL_MODEL: "local" })).toBeUndefined();
   expect(probes).toEqual([]);
 });

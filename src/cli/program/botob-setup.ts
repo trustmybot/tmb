@@ -4,9 +4,10 @@ import { lstatSync, mkdirSync, realpathSync, type Stats, writeFileSync } from "n
 import { homedir } from "node:os";
 import path from "node:path";
 import { HOST_ADAPTERS } from "../../adapters/index.ts";
-import { botobOn, LOCAL_SESSION_VARIABLES, openProjectStore, readSettings, ROLE_START_VARIABLES, takeLock, UNATTENDED_VARIABLE } from "../../engine/index.ts";
+import { botobOn, openProjectStore, readSettings, takeLock, UNATTENDED_VARIABLE } from "../../engine/index.ts";
 import type { Updater } from "../updates/index.ts";
 import { materializeBotobEnrollmentHelper } from "./botob-enrollment-helper.ts";
+import { hasBotobRoleMarkers } from "./botob-lifecycle.ts";
 import { inspectBotobRuntime, botobServiceIdentity, type BotobRuntime } from "./botob-runtime.ts";
 import { projectAt } from "./project-home.ts";
 import type { Runtime } from "./runtime.ts";
@@ -53,7 +54,7 @@ function eligibleUpdate(runtime: SetupRuntime, updater: SetupUpdater, checkOnly:
   return !checkOnly && updater.active && updater.program.channel === "dev"
     && runtime.compiled && runtime.installed !== null && runtime.attended && runtime.ports.platform === "darwin"
     && env.TMB_NO_UPDATE !== "1" && env.TMB_NO_BOTOB_INSTALL !== "1" && env[UNATTENDED_VARIABLE] !== "1"
-    && ![...ROLE_START_VARIABLES, ...LOCAL_SESSION_VARIABLES, "CI", "CODEX_CI", "CODEX_THREAD_ID"].some(name => Boolean(env[name]))
+    && !hasBotobRoleMarkers(env) && !env.CI && !env.CODEX_CI && !env.CODEX_THREAD_ID
     && !HOST_ADAPTERS.some(host => host.askHuman?.inSession(env)
       || (host.sessionIdVariable !== undefined && Boolean(env[host.sessionIdVariable])));
 }
