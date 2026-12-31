@@ -1,0 +1,3 @@
+[
+  {"model":"deepseek/deepseek-v4.1-flash-1214:batch","kind":"cache_read","cache_ttl":null,"tier":"batch","prompt_over":null,"prompt_up_to":null,"region":null,"was":0.002,"is":0,"since":"2026-12-31T22:42:53.065Z"}
+]
