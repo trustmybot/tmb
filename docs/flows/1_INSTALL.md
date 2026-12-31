@@ -210,6 +210,10 @@ With [BoToB enabled](../architecture/CONFIG.md#botob-1), run `tmb-dev update` fr
 
 **If setup stops**, keep the earlier build, backup and pending work intact. Check the reported store schema and server identity before retrying. A matching schema alone cannot identify the server. Coordinate recovery through BoToB before switching builds or restoring a backup. Never retry an uncertain notification just to check its status.
 
+**Unsafe enrollment approval record.** Setup expects an empty regular file owned by the current user with permissions `0600` and one link. If setup reports an unsafe record, it preserves the file and skips service authorization. Verify the record before retrying. Leave it intact while you investigate.
+
+**Writer lock after an interruption.** An interrupted writer can leave an empty lock directory next to the BoToB data home, with `.tmb-writer.lock` appended to the home path. TMB leaves an existing lock in place. Remove that empty directory manually only after stopping all writers for that home and verifying that none is still using the lock. Then retry setup. Keep the data home and active-build record intact.
+
 ### An open session looks for updates
 
 **While a session is open and in use, the installed program looks for a newer build by itself, and the update mode says what it does with one.** The look runs in a process of its own: no session waits for it, and it prints nothing.

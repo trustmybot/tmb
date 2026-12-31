@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setupBotobForTerminal } from "../../../src/cli/program/botob-setup.ts";
@@ -240,10 +240,40 @@ test("skips prior approvals while acknowledging that revocation can invalidate t
   f.output.length = 0;
   f.run();
   expect(f.calls.map(call => call[0])).toEqual(["probe", "helper"]);
+  const marker = lstatSync(f.identity.credentialFile + ".enrollment");
+  expect(marker.mode & 0o7777).toBe(0o600);
+  expect(marker).toMatchObject({ nlink: 1, size: 0 });
   expect(f.output.join("\n")).toContain("checks whether the authorization still applies");
   expect(f.output.join("\n")).toContain("does not establish that the service grant is still active");
   expect(readFileSync(f.identity.credentialFile, "utf8")).toBe(credentialContents);
 });
+
+test.each(["read-only", "executable", "public", "hard-linked", "symbolic link", "nonempty"] as const)(
+  "refuses the %s enrollment approval record before requesting service authorization",
+  kind => {
+    const f = fixture();
+    const marker = f.identity.credentialFile + ".enrollment";
+    const other = f.identity.credentialFile + ".fixture";
+    mkdirSync(path.dirname(marker), { mode: 0o700 });
+    if (kind === "hard-linked" || kind === "symbolic link") {
+      writeFileSync(other, "", { mode: 0o600 });
+      if (kind === "hard-linked") linkSync(other, marker);
+      else symlinkSync(other, marker);
+    } else {
+      const mode = kind === "read-only" ? 0o400 : kind === "executable" ? 0o700 : kind === "public" ? 0o644 : 0o600;
+      writeFileSync(marker, kind === "nonempty" ? "unexpected content" : "");
+      chmodSync(marker, mode);
+    }
+    const before = lstatSync(marker);
+    const contents = readFileSync(marker);
+    f.run();
+    expect(f.calls.filter(call => call[0] === "grant")).toEqual([]);
+    expect(f.errors.join("\n")).toContain("local enrollment approval record is unsafe");
+    expect(lstatSync(marker)).toMatchObject({ ino: before.ino, mode: before.mode, nlink: before.nlink });
+    expect(readFileSync(marker)).toEqual(contents);
+    expect(existsSync(f.identity.credentialFile)).toBe(false);
+  },
+);
 
 test("keeps separate owner approvals and credentials for stores A and B", () => {
   const f = fixture();

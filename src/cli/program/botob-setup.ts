@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { closeSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, type Stats, writeFileSync, writeSync } from "node:fs";
+import { closeSync, fchmodSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, type Stats, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { HOST_ADAPTERS } from "../../adapters/index.ts";
@@ -81,8 +81,9 @@ function eligibleUpdate(runtime: SetupRuntime, updater: SetupUpdater, checkOnly:
       || (host.sessionIdVariable !== undefined && Boolean(env[host.sessionIdVariable])));
 }
 
-function privateFile(info: Stats): boolean {
-  return info.isFile() && info.uid === process.geteuid?.() && (info.mode & 0o077) === 0;
+function isEnrollmentApproval(info: Stats): boolean {
+  return info.isFile() && info.uid === process.geteuid?.() && (info.mode & 0o7777) === 0o600
+    && info.nlink === 1 && info.size === 0;
 }
 
 function prepareGrantDirectory(dir: string): void {
@@ -111,7 +112,12 @@ function sayRuntime(runtime: SetupRuntime, report: Exclude<BotobRuntime, { statu
 
 function rememberEnrollment(file: string, runtime: SetupRuntime): boolean {
   try {
-    writeFileSync(file, "", { flag: "wx", mode: 0o600 });
+    const fd = openSync(file, "wx", 0o600);
+    try {
+      fchmodSync(fd, 0o600);
+    } finally {
+      closeSync(fd);
+    }
     return true;
   } catch {
     runtime.err("The owner approved Codex enrollment. TMB could not record that approval locally for future updates.");
@@ -148,7 +154,7 @@ function offerBotobGrants(
   const marker = identity.credentialFile + ".enrollment";
   const recorded = lstatSync(marker, { throwIfNoEntry: false });
   if (recorded !== undefined) {
-    if (!privateFile(recorded) || recorded.size !== 0) {
+    if (!isEnrollmentApproval(recorded)) {
       runtime.err("BoToB setup paused because the local enrollment approval record is unsafe.");
       return;
     }
