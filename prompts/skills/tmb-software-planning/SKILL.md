@@ -120,7 +120,7 @@ A run still going: wait for the worker's report; a close it is still fixing is t
 
 #### Step 9: Verify the close
 The worker closes its own task; you close docs tasks. `task_close` passes only when every item of the task's checklist is ticked and every check passes on the commit.
-Trust the completed checklist. Verify that the combined work meets the user’s outcome and fits the design without rerunning Worker checks or repeating the diff review. An item the worker could not finish keeps the task in progress, with its reason: judge that and settle the item yourself (`references/acceptance.md`).
+Trust the completed checklist. Before acceptance, resolve any new caller or gap the close revealed. Use the integrated range and existing evidence, then assign targeted follow-up for any remaining risk. Verify that the combined work meets the user’s outcome and fits the design without rerunning Worker checks or repeating the diff review. An item the worker could not finish keeps the task in progress, with its reason: judge that and settle the item yourself (`references/acceptance.md`).
 Read its answer: a file changed outside the spec → decide whether the task should have touched it. Then check the review you picked against what the close showed (`references/review-strategy.md`). The main folder changed since the start → report it to the user like a merge conflict: each file, how it changed, and the command that puts it back. Never put a file back yourself: the change may be the user's own.
 
 #### Step 10: Record what the code graph should learn
