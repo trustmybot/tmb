@@ -501,7 +501,7 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL wh
 | `host_report` | Reported by the host some other way |
 | `not_measured` | The stop carried no usage |
 
-Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL on a run that ended with no stop, or from before version 25 (trustmybot/tmb#256).
+Owned by the code (`src/engine/record/values.ts`). The engine checks it. A Codex run whose subagent was interrupted has no stop and gets `transcript` [once its rollout is read](../architecture/ADAPTERS.md#where-a-runs-model-effort-and-usage-come-from). NULL on any other run that ended with no stop, or from before version 25 (trustmybot/tmb#256).
 
 ### `runs.billing` and `sessions.billing` — how the host was billed
 

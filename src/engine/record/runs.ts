@@ -591,6 +591,19 @@ export class RunRepository {
     ).get(id)?.name ?? null;
   }
 
+  /** The ended runs that the planner of session `sessionId` started on `host`, whose start named a subagent and whose usage nothing told, each with that subagent, but those that never started; the first started first. */
+  unmeasuredAgentRuns(host: string, sessionId: string): { run: Run; hostAgentId: string }[] {
+    const rows = this.log.db.query(
+      `SELECT * FROM runs WHERE host = ? AND session_id IN (SELECT value FROM json_each(?))
+       AND ended_at IS NOT NULL AND cost IS NULL AND usage_source IS NULL AND (stop_cause IS NULL OR stop_cause <> 'not_started')
+       ORDER BY started_at, id`,
+    ).all(host, JSON.stringify(sessionsOfPlanner(this.log, sessionId))) as RunRow[];
+    return rows.flatMap((row) => {
+      const hostAgentId = this.boundAgentId(row.id);
+      return hostAgentId === null ? [] : [{ run: toRun(row), hostAgentId }];
+    });
+  }
+
   /** The runs of `role` that the planner of session `sessionId` started on `host` and that name no subagent, but those that never started; oldest first. */
   unresolvedAgentRuns(role: RoleName, host: string, sessionId: string): Run[] {
     return (this.log.db.query(
