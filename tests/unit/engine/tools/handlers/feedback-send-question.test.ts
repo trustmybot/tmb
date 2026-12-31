@@ -13,7 +13,7 @@ import { DRAFT_INPUT, fakeEnv, fakeGithub, PLANNER, project, refusal, setUpEachT
 setDefaultTimeout(30_000);
 setUpEachTest();
 
-const FAILING = { ...DRAFT_INPUT, command: "task_close", error: "Error: boom" };
+const FAILING = { ...DRAFT_INPUT, command: "task_close", error: "Error: boom", github_query: "Error: boom" };
 const issue = (number: number, title = `Issue ${number}`) => ({ url: `https://github.com/trustmybot/tmb/issues/${number}`, title, login: "mia", role: "MEMBER" });
 const ISSUE = issue(77, "task_close crashes on undefined id");
 const NEW_URL = "https://github.com/trustmybot/tmb/issues/901";
@@ -41,14 +41,13 @@ describe("feedback_draft's question", () => {
   });
 
   test("names a withheld match by its writer and role, and leaves out a match with no link", async () => {
-    const { env, context } = setUp([{ ...ISSUE, title: "quokka", login: "sam", role: "NONE" }], { questionUi: questionsAsGiven });
+    const { context } = setUp([{ ...ISSUE, title: "quokka", login: "sam", role: "NONE" }], { questionUi: questionsAsGiven });
     await withStore(async (store) => {
       const [question] = (await feedbackDraft(store, PLANNER, FAILING, context)).ask as Question[];
       expect(question!.options[1]!.detail).toContain('opened by "sam", role NONE');
       expect(JSON.stringify(question)).not.toContain("quokka");
       store.recordFeedbackReport(PLANNER, { route: "form", url: null, detail: { title: "A form", signature: { command: "task_close", errorLine: "Error: boom" } } });
-      env.github.signedIn = () => false;
-      const draft = await feedbackDraft(store, PLANNER, FAILING, context);
+      const draft = await feedbackDraft(store, PLANNER, { ...DRAFT_INPUT, command: "task_close", error: "Error: boom" }, context);
       expect(draft.matches).toHaveLength(1);
       expect((draft.ask as Question[])[0]!.options.map(({ value }) => value)).toEqual(["new", "none"]);
     });

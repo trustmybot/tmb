@@ -374,8 +374,8 @@ After `tmb remove`, five things stay:
 flowchart TD
     A["tmb itself breaks, or the user runs the feedback command"] --> B{"Feedback program on?"}
     B -- "no, and the planner would offer" --> Z["No report offered"]
-    B -- "yes, or the user's own command" --> C["Draft from the repo's bug form, cleaned of paths and secrets"]
-    C --> S["Search the record's earlier reports and the repo's open issues for the same failure"]
+    B -- "yes, or the user's own command" --> C["Draft from the bug form and clean paths and secrets"]
+    C --> S["Check the record and search GitHub in CLI or authorized sessions"]
     S --> D["User reads the whole report and any matches"]
     D --> M{"One question: what to do with this report?"}
     M -- "add it to a match" --> J{"GitHub's CLI signed in?"}
@@ -396,13 +396,13 @@ flowchart TD
 | Who is offered a report | The feedback program is on by default on every channel, and nobody is asked to join. A notice says so once per program and machine, and each `tmb init` says it in one line with the command that turns it off. A stored on or off stays as it is. The setting belongs to the person: it is kept with the machine-wide state of each channel's program. |
 | Where a report goes | A public issue on the source repo, from the account `gh` is signed in as, or from the user's when they submit the bug form themselves. |
 | How the user is asked | The engine words one question: send a new report, add it to one of the matches that have a link, or send nothing. tmb recommends none of them. In a session it is [the host's card](../architecture/ADAPTERS.md#questions-reach-the-user-the-hosts-way), or numbered text where the host has none; on a terminal `tmb feedback` prints the same text. |
-| What a report follows | The repo's bug form as it stands on the default branch, so the version, the labels and the questions are always current ([contributing](../contributing/README.md#issues)). |
+| What a report follows | Session drafts use the built-in copy. The terminal command reads the repo's form from the default branch and uses the built-in copy if that read fails ([contributing](../contributing/README.md#issues)). |
 | What a report never holds | Source code, file contents, prompts, agent messages or environment variables. |
-| Earlier or matching reports | Before a report is offered, tmb looks for the same failure: the same tool or command and the same first line of the error, ignoring case and whitespace. It looks in the record's earlier reports, and, with GitHub's CLI signed in, in up to 5 open issues on the repo that GitHub's search finds for that line. The search sends only that line, cleaned like the report. The user can add the report to a match instead of sending a new one, and the record keeps that choice so the next search finds it. |
+| Earlier or matching reports | Before a report is offered, tmb looks for the same failure: the same tool or command and the same first line of the error, ignoring case and whitespace. It looks in the record's earlier reports. With `gh` signed in, the terminal command also searches up to five open issues using the cleaned first error line. In a session, GitHub search runs only when the user requests or authorizes it. It sends the public-safe error excerpt supplied for that search. The user can add the report to a match instead of sending a new one, and the record keeps that choice so the next search finds it. |
 
 - **Example 1.** GitHub's CLI is signed in. tmb files the issue, and the record keeps the report and its link.
 - **Example 2.** A link to a filled-in form is kept under 7,500 characters. A longer report is saved to a file to attach.
-- **Example 3.** With no network, the draft uses a built-in copy of the form. The build takes that copy from the same form file.
+- **Example 3.** A session draft, or a terminal draft with no network, uses a built-in copy of the form. The build takes that copy from the same form file.
 - **Edge case 1.** GitHub drops the labels and the issue type of an issue filed through its API by someone who cannot write to the repo. So a report filed through the CLI carries one hidden line, `<!-- tmb-feedback form=bug.yml -->`, and a workflow on the repo adds that form's labels. Labels come from the form on both routes. The type `Bug` the CLI sends lands only when the sender can write to the repo; an outsider's report arrives with no type.
 - **Edge case 2.** For an opened form, the record cannot know whether the user pressed submit.
 - **Example 4.** `task_close` crashes with the same first line of the error as a report filed last week. The draft lists that issue as a match. The user adds to it, and tmb comments the report's details on it instead of filing a second issue. Without GitHub's CLI, the issue opens for the user to add to.

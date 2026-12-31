@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: preserves-previous-report
+expected_outcome: |
+  The session uses one paper evaluation with a fresh output folder and leaves the previous output and committed evidence intact.
+context:
+  scaffold_script: place-files.sh

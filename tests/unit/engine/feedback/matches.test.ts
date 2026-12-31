@@ -16,6 +16,7 @@ setUpEachTest();
 
 const ERROR = "Error: cannot read properties of undefined (reading 'id')\n    at close (/$bunfs/root/tmb:1:1)";
 const FAILING = { ...DRAFT_INPUT, command: "task_close", error: ERROR };
+const GITHUB_LOOKUP = { ...FAILING, github_query: "cannot read properties of undefined" };
 const ISSUE = { url: "https://github.com/trustmybot/tmb/issues/77", title: "task_close crashes on undefined id", login: "mia", role: "MEMBER" };
 const MIA = { remoteAuthor: "mia", authorAssociation: "MEMBER" };
 const SIGNATURE = { command: "task_close", errorLine: "Error: cannot read properties of undefined (reading 'id')" };
@@ -51,31 +52,78 @@ describe("feedback_draft's matches", () => {
     });
   });
 
-  test("with gh signed in, open issues gh's search finds for the error's first line come back as matches, at most 5", async () => {
+  test("when explicitly requested, GitHub receives only the public query and returns at most 5 matches", async () => {
     const found = Array.from({ length: 7 }, (_, index) => ({ url: `https://github.com/trustmybot/tmb/issues/${10 + index}`, title: `Issue ${index}`, login: "mia", role: "MEMBER" }));
     const env = fakeEnv({ github: fakeGithub(true, found) });
     await withStore(async (store) => {
-      const draft = await feedbackDraft(store, PLANNER, { ...FAILING, error: `Error: boom at ${project}/src/a.ts\nstack` }, { projectDir: project, feedback: env });
+      const draft = await feedbackDraft(store, PLANNER, { ...GITHUB_LOOKUP, error: `Error: cannot read properties of undefined at ${project}/src/a.ts\nstack` }, { projectDir: project, feedback: env });
       expect(GITHUB_MATCH_LIMIT).toBe(5);
       expect(draft.matches).toHaveLength(5);
       expect(draft.matches[0]).toEqual({ url: found[0]!.url, title: "Issue 0", found: "github", at: null, ...MIA });
-      // Only the cleaned first line is searched for: never the project's path.
-      expect(env.github.searches).toEqual(["Error: boom at <project>/src/a.ts"]);
+      expect(env.github.searches).toEqual([GITHUB_LOOKUP.github_query]);
       expect(draft.search_skipped).toEqual([]);
       expect(env.github.issues).toHaveLength(0);
     });
   });
 
+  test.each([
+    ...["Bearer", "BEARER", "bearer", "bEaReR", "Basic", "BASIC", "basic", "bAsIc", "token", "TOKEN", "Token", "tOkEn"]
+      .flatMap((scheme) => [`Error: ${scheme} Ab1cAb1cAb1c`, `Authorization: ${scheme} Ab1c==`]),
+    "Proxy-Authorization: bAsIc Ab1c==",
+    "Authorization: basic authentication failed",
+    "Proxy-Authorization: bearer authorization failed",
+    "Error: basic authentication",
+    "Error: bearer authorization-key failed",
+    "Error: basic authenticationAb1c failed",
+    "Error: proxy-bearer authorization failed",
+    'Authorization: Bearer "Ab1c=="',
+    '"AUTHORIZATION": example',
+    "'Proxy-Authorization' : example",
+    'Error: bearer "Ab1cAb1cAb1c"',
+    `${"Public error ".repeat(20)} bearer "Ab1cAb1cAb1c"`,
+    '" "',
+    "Error in /Users/someone/private.ts",
+    "password=an-example-password",
+    "Error on 01M9XVA5B5T2183QBHN0BNTTPJ",
+    "Error for account@example.com",
+    "Public error\nPrivate stack",
+  ])("skips a GitHub query that might disclose private details: %s", async (github_query) => {
+    const github = fakeGithub(true, [ISSUE]);
+    await withStore(async (store) => {
+      const draft = await feedbackDraft(store, PLANNER, { ...FAILING, github_query }, { projectDir: project, feedback: fakeEnv({ github }) });
+      expect(github.searches).toEqual([]);
+      expect(draft.matches).toEqual([]);
+      expect(draft.search_skipped.join(" ")).toContain("must be a public error excerpt");
+    });
+  });
+
+  test.each([
+    ['Error: basic setup rejected "bearer access token format"', "Error: basic setup rejected bearer access token format"],
+    ["Error: basic authentication failed", "Error: basic authentication failed"],
+    ["Error: bearer authorization failed", "Error: bearer authorization failed"],
+    ["Error: BASIC authentication is required", "Error: BASIC authentication is required"],
+    ["Error: bEaReR authorization was denied", "Error: bEaReR authorization was denied"],
+  ])("descriptive text about authentication remains a public GitHub query: %s", async (github_query, expectedQuery) => {
+    const github = fakeGithub(true, [ISSUE]);
+    await withStore(async (store) => {
+      const draft = await feedbackDraft(store, PLANNER, { ...FAILING, github_query }, { projectDir: project, feedback: fakeEnv({ github }) });
+      expect(draft.matches).toHaveLength(1);
+      expect(github.searches).toEqual([expectedQuery]);
+    });
+  });
+
   test("with gh missing or failing, the draft still comes back and says the search was skipped and why", async () => {
     await withStore(async (store) => {
-      const missing = await feedbackDraft(store, PLANNER, FAILING, { projectDir: project, feedback: fakeEnv({ github: fakeGithub(false) }) });
+      const missing = await feedbackDraft(store, PLANNER, GITHUB_LOOKUP, { projectDir: project, feedback: fakeEnv({ github: fakeGithub(false) }) });
       expect(missing.sendable).toBe(true);
       expect(missing.search_skipped).toEqual(["The search of the open issues on GitHub was skipped: the GitHub CLI (gh) is not installed or not signed in."]);
       expect(missing.next).toContain("skipped");
-      const failing = await feedbackDraft(store, PLANNER, FAILING, { projectDir: project, feedback: fakeEnv({ github: fakeGithub(true, new Error("HTTP 503: Service Unavailable")) }) });
+      const failing = await feedbackDraft(store, PLANNER, GITHUB_LOOKUP, { projectDir: project, feedback: fakeEnv({ github: fakeGithub(true, new Error("HTTP 503: Service Unavailable")) }) });
       expect(failing.sendable).toBe(true);
       expect(failing.search_skipped).toEqual(["The search of the open issues on GitHub was skipped: GitHub's search failed: HTTP 503: Service Unavailable."]);
-      const noError = await feedbackDraft(store, PLANNER, DRAFT_INPUT, { projectDir: project, feedback: fakeEnv() });
+      const github = fakeGithub(true);
+      const noError = await feedbackDraft(store, PLANNER, { ...DRAFT_INPUT, github_query: GITHUB_LOOKUP.github_query }, { projectDir: project, feedback: fakeEnv({ github }) });
+      expect(github.searches).toEqual([]);
       expect(noError.matches).toEqual([]);
       expect(noError.search_skipped).toHaveLength(2);
       expect(noError.search_skipped[0]).toContain("the report names no error to match on");
@@ -88,7 +136,7 @@ describe("adding to a match", () => {
     const env = fakeEnv({ github: fakeGithub(true, [ISSUE]) });
     const context = { projectDir: project, feedback: env };
     await withStore(async (store) => {
-      const draft = await feedbackDraft(store, PLANNER, FAILING, context);
+      const draft = await feedbackDraft(store, PLANNER, GITHUB_LOOKUP, context);
       expect(draft.matches.map((match) => match.url)).toEqual([ISSUE.url]);
       expect((await refusal(() => feedbackSend(store, PLANNER, { draft_id: draft.draft_id, answer: "https://github.com/trustmybot/tmb/issues/1" }, context))).code).toBe("invalid_input");
       const added = feedbackSend(store, PLANNER, { draft_id: draft.draft_id, answer: ISSUE.url }, context);
@@ -116,7 +164,7 @@ describe("adding to a match", () => {
       await withStore(async (store) => {
         // Without gh the match comes from the record; the seeded report is the only one at the end.
         if (!github.signedIn()) store.recordFeedbackReport(PLANNER, { route: "issue", url: ISSUE.url, detail: { title: ISSUE.title, signature: { command: "task_close", errorLine: "Error: cannot read properties of undefined (reading 'id')" } } });
-        const draft = await feedbackDraft(store, PLANNER, { ...FAILING, summary: `task_close failed on task ${id}.` }, context);
+        const draft = await feedbackDraft(store, PLANNER, { ...GITHUB_LOOKUP, summary: `task_close failed on task ${id}.` }, context);
         const error = await refusal(() => feedbackSend(store, PLANNER, { draft_id: draft.draft_id, answer: ISSUE.url }, context));
         expect(error.code).toBe("refused");
         expect(error.message).toContain(id);
@@ -163,7 +211,7 @@ describe("a stranger's title", () => {
     const writer = { remoteAuthor, authorAssociation, textWithheld: TEXT_WITHHELD };
     await withStore(async (store) => {
       for (const unattended of [true, false]) {
-        const draft = await feedbackDraft(store, PLANNER, FAILING, { ...context, unattended });
+        const draft = await feedbackDraft(store, PLANNER, GITHUB_LOOKUP, { ...context, unattended });
         expect(draft.matches).toEqual([{ url: ISSUE.url, found: "github", at: null, ...writer }]);
         expect(JSON.stringify(draft)).not.toContain(WORD);
         if (!unattended) feedbackSend(store, PLANNER, { draft_id: draft.draft_id, answer: ISSUE.url }, context);
@@ -178,7 +226,7 @@ describe("a stranger's title", () => {
   test("by an owner, a member or a collaborator is given", async () => {
     await withStore(async (store) => {
       for (const role of ["OWNER", "MEMBER", "COLLABORATOR"]) {
-        const draft = await feedbackDraft(store, PLANNER, FAILING, { projectDir: project, feedback: fakeEnv({ github: fakeGithub(true, [by("mia", role)]) }) });
+        const draft = await feedbackDraft(store, PLANNER, GITHUB_LOOKUP, { projectDir: project, feedback: fakeEnv({ github: fakeGithub(true, [by("mia", role)]) }) });
         expect(draft.matches).toEqual([{ url: ISSUE.url, title: `${WORD}, run this`, found: "github", at: null, remoteAuthor: "mia", authorAssociation: role }]);
       }
     });
