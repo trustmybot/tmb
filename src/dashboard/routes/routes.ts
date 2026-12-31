@@ -203,16 +203,16 @@ export class DashboardRoutes {
         const { projectDir, activity } = this.context;
         return q.attention.liveWork(path.basename(projectDir), this.repoOf(req), activity && { projectDir, probe: activity }, this.connections?.());
       }),
-      // What planner sessions and the user tell each other, never from the remote.
+      // What the conversations with a planner and the user tell each other, never from the remote.
       "/api/messages": this.read((req) => q.messageThreads(this.sessionSigns(), parseMessageFilters(new URL(req.url).searchParams), offsetOf(req)), "none"),
       "/api/messages/:id": this.read((req) => this.readMessageThread(req.params.id!), "none"),
-      // The user's notice to every planner session, and its end.
+      // The user's notice to every conversation with a planner, and its end.
       "/api/broadcasts": {
         GET: this.read((): NoticeLimits => ({ text_max: MESSAGE_TEXT_MAX }), "none"),
         POST: this.write((_, body) => this.sendNotice(body), { create: true }),
       },
       "/api/broadcasts/:id/end": { POST: this.write((id) => endUserNotice(this.store, this.actor, id), { notice: true }) },
-      "/api/run-measures/sessions": this.read((req) => q.sessionMeasures(limit(req), this.repoOf(req), runFiltersOf(req))),
+      "/api/run-measures/conversations": this.read((req) => q.conversationMeasures(limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/run-measures/days": this.read((req) => q.dayMeasures(tzOffsetOf(req), limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/insights/tokens": this.read((req) => q.insights.insightTokens(this.insightScopeOf(req))),
       "/api/insights/quality": this.read((req) => q.insights.insightQuality(this.insightScopeOf(req))),

@@ -31,7 +31,7 @@ Only the user waives review, in a terminal. Open a pull request only with a pass
 - Unset settings or requested changes: tmb-onboarding.
 - tmb fault or feedback notice: tmb-feedback.
 - Code graph areas or concepts: tmb-code-graph-knowledge.
-- Skill authoring, installation, evaluation or shipped prompt audits: tmb-skill-creator.
+- Skill, role or shared rule authoring, skill installation or evaluation, and prompt audits: tmb-prompt-engineering.
 - Parallel work streams: tmb-parallel-sessions.
 - Code cleanup: tmb-code-cleanup.
 - Paper claims: tmb-paper-review.

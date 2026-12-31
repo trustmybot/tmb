@@ -19,7 +19,7 @@ import {
   shownPending,
   ticksToConfirm,
 } from "../../engine/index.ts";
-import type { BoundPullRequest, CheckRun, EditedTitle, FailedRemoteCheck, GateDecisionPage, Intent, IssueCount, IssueDetail, IssueOfPullRequest, IssueOptions, IssuePullRequest, LinkedIssue, ListPins, MessageThreadDetail, MessageThreads, Milestone, MilestoneDetail, PendingChange, PinList, PinnedRow, PullRequestDetail, PullRequestIssue, PullRequestRow, PullRequestTask, ReviewFinding, Row, RunListPage, RunTotals, TaskAmountTotal, TaskDetail, TaskGroup, TasksUsage, TaskTokenTotal, WorkPlanner } from "../answers/index.ts";
+import type { BoundPullRequest, CheckRun, ConversationMeasures, EditedTitle, FailedRemoteCheck, GateDecisionPage, Intent, IssueCount, IssueDetail, IssueOfPullRequest, IssueOptions, IssuePullRequest, LinkedIssue, ListPins, MessageThreadDetail, MessageThreads, Milestone, MilestoneDetail, PendingChange, PinList, PinnedRow, PullRequestDetail, PullRequestIssue, PullRequestRow, PullRequestTask, ReviewFinding, Row, RunListPage, RunTotals, SummedRuns, TaskAmountTotal, TaskDetail, TaskGroup, TasksUsage, TaskTokenTotal, WorkPlanner } from "../answers/index.ts";
 import { type WorkIntents, workIntents } from "./intents.ts";
 import { failedRemoteCheckCount, failedRemoteChecks, failedRemoteChecksOfTask, shownEnding } from "./failed-checks.ts";
 import { type DimensionValues, NO_MODEL_LEVELS } from "./insights.ts";
@@ -39,6 +39,7 @@ import {
   plannerSessionOf,
   plannersOfRun,
   plannersThatMade,
+  RUN_CONVERSATION_SESSION,
   RUN_FROM,
   RUN_IN_REPO,
   RUN_SQL,
@@ -188,6 +189,9 @@ const taskRow = (names: NamedSessions) => (r: Row): Row => {
   if ("spec" in out) out.spec = specOf(out.spec);
   return out;
 };
+
+/** Whether nothing narrows the runs, so that a session's own cost, which is no run's, counts too. */
+const isEveryRun = (repo: string | undefined, filters: RunFilters): boolean => repo === undefined && !hasRunFilters(filters);
 
 const RUN_FILTER_SQL = `
 SELECT r.id, ${dimensionColumns("r")}, r.requested_model, r.runner, r.stop_cause, r.started_at, r.ended_at, r.outcome, r.cost, r.usage_source, r.amount, r.billing, t.title AS task_title, r.session_id, ${RUN_TASK_MAKER}, ${INTENT_ISSUE}${RUN_FROM}`;
@@ -610,7 +614,7 @@ export class RecordQueries {
 
   /**
    * The condition on a run `r`, and its parameters, that keeps what the filters keep; none without a
-   * filter. The Runs & Gates list, Per Session and Per Day all read through it, so they count the same runs.
+   * filter. The Runs & Gates list, Per Conversation and Per Day all read through it, so they count the same runs.
    */
   private keptRuns(filters: RunFilters): { conditions: string[]; params: string[] } {
     if (!hasRunFilters(filters)) return { conditions: [], params: [] };
@@ -621,14 +625,15 @@ export class RecordQueries {
     return { conditions: [`r.id IN ${LISTED}`], params: [JSON.stringify(kept.map((run) => run.id))] };
   }
 
-  /** How many rows each list of Runs & Gates has before its limit cuts it: the runs the filters keep, their sessions and their days at `tzOffset` minutes east of UTC, and every check, failed remote check and gate decision. */
+  /** How many rows each list of Runs & Gates has before its limit cuts it: the runs the filters keep, their conversations and their days at `tzOffset` minutes east of UTC, and every check, failed remote check and gate decision. */
   runTotals(tzOffset: number, repo?: string, filters: RunFilters = NO_RUN_FILTERS): RunTotals {
     const kept = this.keptRuns(filters);
-    const [runs] = this.reader.allIn(repo, `SELECT count(*) AS n, count(DISTINCT r.session_id) AS sessions${RUN_FROM}`, RUN_IN_REPO, kept.conditions, "", ...kept.params) as [{ n: number; sessions: number }];
-    const every = repo === undefined && !hasRunFilters(filters);
+    const runs = this.reader.allIn(repo, `SELECT (SELECT conversation_id FROM sessions WHERE id = ${RUN_CONVERSATION_SESSION}) AS conversation_id${RUN_FROM}`, RUN_IN_REPO, kept.conditions, "", ...kept.params);
+    const inOne = runs.flatMap((run) => run.conversation_id ?? []);
     return {
-      runs: runs.n,
-      sessions: every ? (this.reader.db.query("SELECT count(*) AS n FROM sessions").get() as { n: number }).n : runs.sessions,
+      runs: runs.length,
+      conversations: isEveryRun(repo, filters) ? (this.reader.db.query("SELECT count(DISTINCT conversation_id) AS n FROM sessions").get() as { n: number }).n : new Set(inOne).size,
+      runsInNoConversation: runs.length - inOne.length,
       days: this.runDays(tzOffset, repo, kept).size,
       checks: this.reader.countIn(repo, "FROM check_runs c JOIN tasks t ON t.id = c.task_id", TASK_IN_REPO, []),
       failedChecks: failedRemoteCheckCount(this.reader.store, this.reader.repoIdOf(repo)),
@@ -643,28 +648,40 @@ export class RecordQueries {
   }
 
   /**
-   * One row per session, newest first: its name, its runs, those with no cost, and its tokens per model, the
-   * session's own cost and its runs' summed. Narrowed to a repo or filtered: only the sessions with a
-   * run kept, each with only those runs and their tokens, as a session's own cost is no run's.
+   * One row per conversation, the last used first: its name, when its first session started, when any of them last wrote to the record, or started when none did, its runs, those
+   * with no cost, and its tokens per model, its sessions' own cost and its runs' summed; and the same of each of its
+   * `sessions`, newest first. A run counts for the session of the conversation it was started in. Narrowed to a repo or
+   * filtered: only the conversations with a run kept, each with only those runs and their tokens, as a session's own cost is no run's.
    */
-  sessionMeasures(limit: number, repo?: string, filters: RunFilters = NO_RUN_FILTERS): Row[] {
-    const every = repo === undefined && !hasRunFilters(filters);
+  conversationMeasures(limit: number, repo?: string, filters: RunFilters = NO_RUN_FILTERS): ConversationMeasures[] {
+    const every = isEveryRun(repo, filters);
     const kept = this.keptRuns(filters);
-    const runsOf = new Map<unknown, Row[]>();
-    for (const run of this.reader.allIn(repo, `SELECT r.session_id, r.cost${RUN_FROM}`, RUN_IN_REPO, ["r.session_id IS NOT NULL", ...kept.conditions], "", ...kept.params)) {
-      runsOf.set(run.session_id, [...(runsOf.get(run.session_id) ?? []), run]);
-    }
-    const select = "SELECT s.id, s.role, s.host, s.started_at, s.ended_at, s.cost FROM sessions s";
-    const newest = "ORDER BY s.started_at DESC, s.id DESC LIMIT ?";
-    const sessions = every ? this.reader.all(`${select} ${newest}`, limit) : this.reader.all(`${select} WHERE s.id IN ${LISTED} ${newest}`, JSON.stringify([...runsOf.keys()]), limit);
-    const names = new NamedSessions(this.reader.store);
-    return sessions.map((s) => {
-      const costs = (runsOf.get(s.id) ?? []).map((run) => runCostOf(run.cost));
+    const runsOf = Map.groupBy(this.reader.allIn(repo, `SELECT ${RUN_CONVERSATION_SESSION} AS session_id, r.cost${RUN_FROM}`, RUN_IN_REPO, kept.conditions, "", ...kept.params), (run) => run.session_id);
+    const among = every ? "conversation_id IS NOT NULL" : `conversation_id IN (SELECT conversation_id FROM sessions WHERE id IN ${LISTED})`;
+    const members = this.reader.all(
+      `SELECT id, conversation_id, host_session_id, started_at, ended_at, cost FROM sessions WHERE ${among} ORDER BY started_at DESC, id DESC`,
+      ...(every ? [] : [JSON.stringify([...runsOf.keys()])]),
+    );
+    const lastEvents = this.reader.store.sessions.lastEventsAt(members.map((session) => String(session.id)));
+    const lastUsed = [...Map.groupBy(members, (session) => String(session.conversation_id))]
+      .map(([id, sessions]) => ({ id, sessions, last_event_at: sessions.map((session) => lastEvents.get(String(session.id)) ?? String(session.started_at)).reduce((a, b) => (a > b ? a : b)) }))
+      .sort((a, b) => b.last_event_at.localeCompare(a.last_event_at) || b.id.localeCompare(a.id))
+      .slice(0, limit);
+    const measuresOf = (sessions: readonly Row[]): SummedRuns => {
+      const costs = sessions.flatMap((session) => runsOf.get(session.id) ?? []).map((run) => runCostOf(run.cost));
       const tokens = new TokensPerModel();
-      if (every) tokens.add(runCostOf(s.cost));
+      if (every) for (const session of sessions) tokens.add(runCostOf(session.cost));
       for (const cost of costs) tokens.add(cost);
-      return { ...names.now(String(s.id)), id: s.id, role: s.role, started_at: s.started_at, ended_at: s.ended_at, runs: costs.length, unmeasured: costs.filter((cost) => cost === null).length, tokens: tokens.rows() };
-    });
+      return { runs: costs.length, unmeasured: costs.filter((cost) => cost === null).length, tokens: tokens.rows() };
+    };
+    const names = new NamedSessions(this.reader.store);
+    return lastUsed.map(({ id, sessions, last_event_at }) => ({
+      ...names.ofConversation(id)!,
+      id,
+      last_event_at,
+      ...measuresOf(sessions),
+      sessions: sessions.map((session) => ({ id: String(session.id), host_session_id: String(session.host_session_id), started_at: String(session.started_at), ended_at: session.ended_at as string | null, ...measuresOf([session]) })),
+    }));
   }
 
   /**

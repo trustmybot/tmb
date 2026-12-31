@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { takeLock } from "../../engine/index.ts";
 import { stageBotobRelease, type BotobReleaseResult } from "./botob-release.ts";
-import { botobSelectionLine, botobStateRoot, readBotobSelection, writeBotobSelection } from "./botob-selection.ts";
+import { BOTOB_ACTIVATES, botobSelectionLine, botobStateRoot, readBotobSelection, writeBotobSelection } from "./botob-selection.ts";
 import { readJson, writeJson } from "./update-state.ts";
 import type { Updater } from "./updater.ts";
 
@@ -107,7 +107,7 @@ export async function updateBotob(
     }
 
     if (!quiet) {
-      if (result.status === "staged") context.out(`BoToB ${result.version} is verified and staged. Activation is separate.`);
+      if (result.status === "staged") context.out(`BoToB ${result.version} is verified and staged. ${BOTOB_ACTIVATES}`);
       if (selection && (result.status !== "staged" || selection.newestWhenChosen !== undefined)) {
         context.out(botobSelectionLine(selection));
       }

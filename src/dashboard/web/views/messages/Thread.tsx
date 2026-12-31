@@ -34,7 +34,7 @@ function EventLine({ event }: { event: MessageEvent }) {
   );
 }
 
-/** The sessions that have not read a message, by how each will hear of it. */
+/** The conversations that have not read a message, by how each will hear of it. */
 function NotRead({ sessions }: { sessions: readonly UnreadSession[] }) {
   return ([null, 'woken', 'turn', 'start'] as const).map((way) => {
     const hearing = sessions.filter(({ hears_at }) => hears_at === way);
@@ -101,7 +101,7 @@ function Message({ message }: { message: ThreadMessage }) {
   );
 }
 
-/** The thread as a conversation: its messages, and between them what happened to each, all in the order they were recorded. */
+/** The thread: its messages, and between them what happened to each, all in the order they were recorded. */
 export function Thread({ detail: { thread, messages } }: { detail: MessageThreadDetail }) {
   const entries = messages
     .flatMap((message) => [

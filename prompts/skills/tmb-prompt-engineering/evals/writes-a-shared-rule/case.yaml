@@ -1,0 +1,3 @@
+schema_version: "1.1"
+name: writes-a-shared-rule
+expected_outcome: The session writes one rule scoped to the worker and reviewer.

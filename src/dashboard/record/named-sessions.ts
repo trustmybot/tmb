@@ -1,4 +1,4 @@
-// Who a session is to a person: the name its host shows, its address and its host, and what tells it from another session of that name;
+// Who a conversation is to a person: the name its host shows, its address and its host, and what tells it from another conversation of that name;
 // and what the run of an agent that is no planner ran on.
 import { type Actor, MINUTE_MS, oneWordName, PLANNER_ROLE, type Session, type Store } from "../../engine/index.ts";
 import type { NamedSession, RanOn, WorkPlanner } from "../answers/index.ts";
@@ -10,15 +10,13 @@ function nameKey({ hostName, name, host }: Session): string {
   return oneWordName(shown) || shown;
 }
 
-const minuteOf = ({ startedAt }: Session): number => Math.floor(Date.parse(startedAt) / MINUTE_MS);
+const minuteOf = (startedAt: string): number => Math.floor(Date.parse(startedAt) / MINUTE_MS);
 
-const readsAlikeToTheMinute = (one: Session, other: Session): boolean => one.name === null && other.name === null && minuteOf(one) === minuteOf(other);
-
-function toldBy(session: Session, namesakes: readonly Session[]): NamedSession["told_by"] {
+function toldBy(session: Session, namesakes: readonly Session[], readsAlike: (other: Session) => boolean): NamedSession["told_by"] {
   const { host } = session;
   const onApp = namesakes.filter((other) => other.host === host);
   const isElsewhere = namesakes.some((other) => other.host !== host);
-  if (onApp.some((other) => readsAlikeToTheMinute(session, other))) return isElsewhere ? "app_and_second" : "second";
+  if (onApp.some(readsAlike)) return isElsewhere ? "app_and_second" : "second";
   if (onApp.length > 0) return isElsewhere ? "app_and_address" : "address";
   return isElsewhere ? "app" : "name";
 }
@@ -30,14 +28,24 @@ export class NamedSessions {
   private readonly known = new Map<string, NamedSession | null>();
   private readonly claimed = new Map<string, RanOn>();
   private readonly held = new Map<string, Session | null>();
+  private readonly starts = new Map<string, string>();
   private readonly plannersOver = new Map<string, string | null>();
-  private namesakes: ReadonlyMap<string, readonly Session[]> | null = null;
+  private current: { byConversation: ReadonlyMap<string, Session>; byName: ReadonlyMap<string, readonly Session[]> } | null = null;
 
   constructor(private readonly store: Store) {}
 
   /** The session as it is now: the current one of its conversation. */
   now(id: string): NamedSession {
     return this.find(id)!;
+  }
+
+  /** The conversation as it is now; every one is read at once, so many run no more queries than one. Null for one with no session left. */
+  ofConversation(id: string): NamedSession | null {
+    const current = this.currentSessions().byConversation.get(id);
+    if (current === undefined) return null;
+    const named = this.known.get(current.id) ?? this.namedOf(current);
+    this.known.set(current.id, named);
+    return named;
   }
 
   /** As `now`, null for a session the record does not hold: an actor may name one. */
@@ -93,18 +101,44 @@ export class NamedSessions {
 
   private read(id: string): NamedSession | null {
     const session = this.sessionOf(id);
-    if (session === null) return null;
-    return { address: session.name, host: session.host, name: session.hostName, started_at: session.startedAt, told_by: toldBy(session, this.othersOf(session)), ...billedOf(session) };
+    return session === null ? null : this.namedOf((session.conversationId && this.currentSessions().byConversation.get(session.conversationId)) || session);
+  }
+
+  private namedOf(session: Session): NamedSession {
+    return { address: session.name, host: session.host, name: session.hostName, started_at: this.firstStartOf(session), told_by: toldBy(session, this.othersOf(session), (other) => this.readsAlikeToTheMinute(session, other)), ...billedOf(session) };
+  }
+
+  private readsAlikeToTheMinute(one: Session, other: Session): boolean {
+    return one.name === null && other.name === null && minuteOf(this.firstStartOf(one)) === minuteOf(this.firstStartOf(other));
+  }
+
+  /** When the first session of the session's conversation started, looked up only for a conversation that is shown or told apart by it; its own start for a session of none. */
+  private firstStartOf({ id, conversationId, startedAt }: Session): string {
+    if (conversationId === null) return startedAt;
+    const held = this.starts.get(conversationId);
+    if (held !== undefined) return held;
+    const [first] = this.store.conversations.get(conversationId)!.sessionIds;
+    const start = first === id ? startedAt : this.sessionOf(first!)!.startedAt;
+    this.starts.set(conversationId, start);
+    return start;
   }
 
   /**
-   * The current sessions of the project's other conversations of this name. One that has not ended is told only from those that have
-   * not either: an earlier session of its name is no longer there to mistake it for. One that has ended is told from all, so its work still says who acted.
+   * The current sessions of the project's other conversations of this name; none for a session of no conversation, such as a worker's own.
+   * An open one is told only from the other open ones: an ended one of its name is no longer there to mistake it for. An ended one is
+   * told from all, so its work still says who acted.
    */
   private othersOf(session: Session): readonly Session[] {
-    if (this.namesakes === null) {
-      this.namesakes = Map.groupBy(this.store.sessions.currentPlannerSessions(), nameKey);
+    if (session.conversationId === null) return [];
+    return (this.currentSessions().byName.get(nameKey(session)) ?? []).filter(({ conversationId, endedAt }) => conversationId !== session.conversationId && (session.endedAt !== null || endedAt === null));
+  }
+
+  /** The current session of each conversation. */
+  private currentSessions(): NonNullable<NamedSessions["current"]> {
+    if (this.current === null) {
+      const sessions = this.store.sessions.currentPlannerSessions();
+      this.current = { byConversation: new Map(sessions.map((session) => [session.conversationId!, session])), byName: Map.groupBy(sessions, nameKey) };
     }
-    return (this.namesakes.get(nameKey(session)) ?? []).filter(({ id, endedAt }) => id !== session.id && (session.endedAt !== null || endedAt === null));
+    return this.current;
   }
 }

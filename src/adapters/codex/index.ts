@@ -30,7 +30,6 @@ registerHostModels(HOST_ID, { knownModels: CODEX_MODELS, takesServer: true, take
 registerCommandPair(HOST_ID, commandPair);
 registerHostConversations(HOST_ID, ONE_SESSION_CONVERSATIONS);
 // Codex looks for skills from the folder it runs in up to its git root, which for a worktree is the worktree itself.
-registerSkillFile(HOST_ID, (projectDir, name) => path.join(projectDir, FILES.skillsDir, name, FILES.skillFile));
 
 /** tmb's mark on Codex's skill files: a YAML comment right after the frontmatter's `---`, then the checksum line. */
 export const SKILL_FILE_MARK = new TmbMark({ opening: ["---"], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
@@ -435,3 +434,5 @@ export class CodexAdapter implements HostAdapter {
 }
 
 export const adapter = new CodexAdapter();
+
+registerSkillFile(HOST_ID, (projectDir, name) => adapter.parts.skillFiles.filePath(projectDir, name), (projectDir) => adapter.parts.skillFiles.formerCreatorFile(projectDir));

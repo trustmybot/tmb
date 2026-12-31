@@ -2,9 +2,11 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { parseSkillFolder, SKILLS, SUBAGENT_ROLES } from "../../../../src/engine/index.ts";
+import { LOADED_FILES, parseSkillFolder, SKILLS, SUBAGENT_ROLES, subagentRolesOf } from "../../../../src/engine/index.ts";
 import { FORMER_SKILLS } from "../../../../src/engine/team/index.ts";
+import { anchorsOf } from "../../../../scripts/markdown-links.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
+import { openRecord } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -25,6 +27,7 @@ const SHIPPED = [
   "tmb-code-review",
   "tmb-parallel-sessions",
   "tmb-skill-creator",
+  "tmb-prompt-engineering",
   "tmb-doc-review",
   "tmb-system-review",
   "tmb-paper-review",
@@ -37,7 +40,7 @@ const SHIPPED = [
 
 describe("tmb's own skills", () => {
   test("the list holds each skill once, in the order tmb writes them", () => {
-    expect(SKILLS.map((skill) => skill.name)).toEqual(["tmb-software-planning", "tmb-docs", "tmb-recovery", "tmb-code-graph-knowledge", "tmb-feedback", "tmb-onboarding", "tmb-programming", "tmb-code-review", "tmb-parallel-sessions", "tmb-skill-creator", "tmb-doc-review", "tmb-system-review", "tmb-paper-review", "tmb-code-cleanup", "tmb-self-improving"]);
+    expect(SKILLS.map((skill) => skill.name)).toEqual(["tmb-software-planning", "tmb-docs", "tmb-recovery", "tmb-code-graph-knowledge", "tmb-feedback", "tmb-onboarding", "tmb-programming", "tmb-code-review", "tmb-parallel-sessions", "tmb-prompt-engineering", "tmb-doc-review", "tmb-system-review", "tmb-paper-review", "tmb-code-cleanup", "tmb-self-improving"]);
   });
 
   test("tmb-software-planning ships its title rule as a reference and names it where an issue, a task and a pull request get their titles", () => {
@@ -177,9 +180,12 @@ describe("tmb's own skills", () => {
     expect(reading).toMatch(/after .*review opens, resume .* to record a verdict/iu);
   });
 
-  test("the Planner routes shipped prompt audits to the skill creator", () => {
+  test("the Planner routes prompt authoring, skill installation and evaluation, and prompt audits to prompt engineering", () => {
     const role = readFileSync(path.join(REPO_ROOT, "prompts/roles/planner/ROLE.md"), "utf8");
-    expect(role).toMatch(/prompt audits[^\n]*tmb-skill-creator/iu);
+    expect(role.split("\n").filter((line) => line.includes("tmb-prompt-engineering"))).toEqual([
+      "- Skill, role or shared rule authoring, skill installation or evaluation, and prompt audits: tmb-prompt-engineering.",
+    ]);
+    expect(role).not.toContain("tmb-skill-creator");
   });
 
   test("every planning reference ships and is linked from the stage that needs it", () => {
@@ -203,6 +209,193 @@ describe("tmb's own skills", () => {
     const text = (file: string) => readFileSync(path.join(SKILLS_DIR, skill.name, file), "utf8");
     expect(skill.references).toEqual(["references/code-review.md", "references/tests.md"].map((file) => ({ path: file, text: text(file) })));
     expect(SUBAGENT_ROLES.filter((role) => role.skills?.includes(skill.name))).toEqual([]);
+  });
+
+  test("prompt engineering ships the six references it links to and is available on demand", () => {
+    const skill = SKILLS.find(({ name }) => name === "tmb-prompt-engineering")!;
+    const routes = ["audit", "evaluation", "installation", "roles", "rules", "skills"].map((name) => `references/${name}.md`);
+    expect(skill.references).toEqual(routes.map((file) => ({
+      path: file,
+      text: readFileSync(path.join(SKILLS_DIR, skill.name, file), "utf8"),
+    })));
+    for (const route of routes) expect(skill.prompt).toContain(`](${route})`);
+    expect(SUBAGENT_ROLES.filter((role) => role.skills?.includes(skill.name))).toEqual([]);
+  });
+
+  test("a stored role naming the former skill loads the current name without changing the record", () => {
+    const project = openRecord();
+    try {
+      const prompt = "Read tmb-skill-creator/SKILL.md. Keep custom-tmb-skill-creator intact.";
+      project.store.createRole({ kind: "human" }, { name: "author", purpose: "Authors prompts.", prompt });
+      const role = subagentRolesOf(project.store, "test-host").find(({ name }) => name === "author")!;
+      expect(role.prompt).toContain("Read tmb-prompt-engineering/SKILL.md. Keep custom-tmb-skill-creator intact.");
+      expect(project.store.listRoles().find(({ name }) => name === "author")?.prompt).toBe(prompt);
+    } finally {
+      project.close();
+    }
+  });
+
+  test("stored role references resolve to shipped prompt engineering files", () => {
+    const project = openRecord();
+    try {
+      const skill = SKILLS.find(({ name }) => name === "tmb-prompt-engineering")!;
+      const references = [
+        ["SKILL.md", [
+          "SKILL.md", "SKILL.md#", "SKILL.md#creating-installing-and-evaluating-a-skill",
+          "SKILL.md#instructions", "SKILL.md#examples", "SKILL.md#troubleshooting", "SKILL.md#custom.section",
+          "SKILL.md#custom:section", "SKILL.md#custom/section",
+        ]],
+        ["references/skills.md", [
+          "SKILL.md#phase-1-create", "SKILL.md#step-1-decide-it-is-a-skill-at-all", "SKILL.md#step-2-write-the-use-cases",
+          "SKILL.md#step-3-write-the-skill", "SKILL.md#one-text-for-every-host",
+          "references/patterns.md", "references/patterns.md#workflow-examples",
+          "references/patterns.md#the-five-skill-patterns-over-tmbs-tools", "references/patterns.md#1-sequential-workflow-orchestration",
+          "references/patterns.md#2-multi-mcp-coordination", "references/patterns.md#3-iterative-refinement",
+          "references/patterns.md#4-context-aware-tool-selection", "references/patterns.md#5-domain-specific-intelligence",
+          "references/patterns.md#tool-first-or-problem-first",
+          "references/templates.md", "references/templates.md#a-short-skill", "references/templates.md#templates-for-a-tmb-skill",
+          "references/templates.md#contents", "references/templates.md#1-skill-folder", "references/templates.md#2-frontmatter",
+          "references/templates.md#3-description", "references/templates.md#4-body-one-phase", "references/templates.md#5-body-several-phases",
+          "references/templates.md#6-step-lines", "references/templates.md#7-troubleshooting-entry",
+        ]],
+        ["references/skills.md#authoring-checks", [
+          "SKILL.md#step-8-walk-the-checklist", "references/checklist.md#authoring-checks",
+          "references/checklist.md#a-before-you-write", "references/checklist.md#b-folder-and-file",
+          "references/checklist.md#c-frontmatter", "references/checklist.md#d-description",
+          "references/checklist.md#e-tool-steps", "references/checklist.md#f-body-and-wording",
+        ]],
+        ["references/audit.md#prompt-audit", ["references/checklist.md#prompt-audit"]],
+        ["references/installation.md#published-skills", [
+          "SKILL.md#a-published-skill-vet-it-draft-it-fit-it", "references/checklist.md#published-skills",
+        ]],
+        ["references/installation.md#install-and-verify", ["SKILL.md#step-9-hand-it-to-the-user", "references/checklist.md#after-installation"]],
+        ["references/installation.md#rollout-and-rollback", ["references/checklist.md#j-after-shipping"]],
+        ["references/installation.md", ["SKILL.md#phase-3-ship"]],
+        ["SKILL.md", [
+          "references/checklist.md", "references/checklist.md#skill-checklist", "references/checklist.md#contents", "references/checklist.md#custom-section",
+        ]],
+        ["references/evaluation.md", [
+          "SKILL.md#phase-2-evaluate", "references/checklist.md#i-evaluation", "references/evaluation.md",
+          "references/evaluation.md#contents", "references/evaluation.md#8-comparing-versions-by-what-they-produce",
+          "references/evaluation.md#before-the-first-new-version", "references/evaluation.md#a-round",
+          "references/evaluation.md#reading-the-result", "references/evaluation.md#when-to-stop",
+          "references/evaluation.md#what-it-costs-to-get-wrong", "references/evaluation.md#custom-section",
+        ]],
+        ["references/evaluation.md#evaluate-prompt-behavior", ["references/evaluation.md#evaluate-skill-behavior"]],
+        ["references/evaluation.md#skill-fixtures", [
+          "SKILL.md#step-4-write-its-cases", "references/evaluation.md#minimal-fixture", "references/evaluation.md#a-skills-cases",
+          "references/evaluation.md#1-the-folder", "references/evaluation.md#2-promptmd", "references/evaluation.md#3-caseyaml",
+          "references/evaluation.md#4-a-grader", "references/evaluation.md#5-a-load-case-and-a-near-miss", "references/evaluation.md#6-input-files",
+        ]],
+        ["references/evaluation.md#run-and-diagnose", [
+          "SKILL.md#step-5-start-a-run", "SKILL.md#step-6-read-the-result", "SKILL.md#step-7-improve-and-run-again",
+          "references/evaluation.md#7-when-it-misfires", "references/evaluation.md#run-and-interpret",
+          "references/evaluation.md#run-and-diagnose",
+        ]],
+      ] as const;
+      const paths = references.flatMap(([current, former]) => former.map((old) => ({
+        before: `[Read](prompts/skills/tmb-skill-creator/${old})`,
+        after: `[Read](prompts/skills/${skill.name}/${current})`,
+        destination: `prompts/skills/${skill.name}/${current}`,
+      })));
+      paths.push({
+        before: "See tmb-skill-creator/references/checklist.md#after-installation.",
+        after: "See tmb-prompt-engineering/references/installation.md#install-and-verify.",
+        destination: "prompts/skills/tmb-prompt-engineering/references/installation.md#install-and-verify",
+      });
+      const nameOnly = "Use the tmb-skill-creator skill.";
+      const unrelated = [
+        "Keep references/patterns.md and custom-tmb-skill-creator/references/checklist.md intact.",
+        "[My skill](tmb-prompt-engineering/SKILL.md#a-published-skill-vet-it-draft-it-fit-it)",
+        "[My evaluation](tmb-prompt-engineering/references/evaluation.md#evaluate-skill-behavior)",
+        "[My checklist](tmb-prompt-engineering/references/checklist.md#authoring-checks)",
+        "[My templates](tmb-prompt-engineering/references/templates.md#a-short-skill)",
+        "[My patterns](tmb-prompt-engineering/references/patterns.md#workflow-examples)",
+        "[My tool notes](tmb-prompt-engineering/references/team_role_change.md#tmb-skill-creator)",
+      ].join("\n");
+      const prompt = [...paths.map(({ before }) => before), nameOnly, unrelated].join("\n");
+      project.store.createRole({ kind: "human" }, { name: "author", purpose: "Authors prompts.", prompt });
+      const role = subagentRolesOf(project.store, "test-host").find(({ name }) => name === "author")!;
+
+      for (const { after, destination } of paths) {
+        expect(role.prompt).toContain(after);
+        const [file, fragment] = destination.split("#");
+        expect(LOADED_FILES).toContain(file!);
+        if (fragment) expect(anchorsOf(readFileSync(path.join(REPO_ROOT, file!), "utf8")).has(fragment)).toBe(true);
+      }
+      const expected = [...paths.map(({ after }) => after), "Use the tmb-prompt-engineering skill.", unrelated].join("\n");
+      expect(role.prompt.split("\n\n")[0]).toBe(expected);
+      expect(project.store.listRoles().find(({ name }) => name === "author")?.prompt).toBe(prompt);
+    } finally {
+      project.close();
+    }
+  });
+
+  test("stored role prompt migration treats each Markdown destination as a whole", () => {
+    const project = openRecord();
+    try {
+      const former = ".agents/skills/tmb-skill-creator";
+      const current = ".agents/skills/tmb-prompt-engineering";
+      const oldLink = `[Old](${former}/SKILL.md#custom(nested(section))).`;
+      const escapedOldLink = String.raw`[Escaped old](${former}/SKILL\.md#step\-8-walk-the-checklist)`;
+      const currentLinks = [
+        `[Balanced](${current}/references/(tmb-skill-creator).md)`,
+        String.raw`[Escaped](${current}/references/\(team_role_change\).md)`,
+        `[Angle](<${current}/references/notes team_role_change.md> "My notes")`,
+        `[Custom old](${former}/references/(tmb-skill-creator).md)`,
+        `[Similar filename](${former}/SKILL.md(backup))`,
+      ].join(" ");
+      const codePath = `\`\`${current}/references/notes team_role_change.md\`\``;
+      const oldCode = `\`${former}/SKILL.md#custom/section\``;
+      const prose = "Use tmb-planning and `team_role_change`.";
+      const keepRef = `[notes]: <${current}/references/notes team_role_change.md>`;
+      const oldRef = `[guide]: <${former}/SKILL.md#custom:section> "Guide"`;
+      const command = `\`cat -n ${former}/SKILL.md | head -n 20\``;
+      const quotedCommand = `\`cat "${current}/references/notes team_role_change.md" "${former}/references/checklist.md"\``;
+      const queriedLink = `[Source](${former}/SKILL.md?view=source#step-8-walk-the-checklist)`;
+      const customRef = "> [tool notes]: <files/notes team_role_change.md>";
+      const prompt = [
+        `\uFEFF${oldLink} ${escapedOldLink} ${currentLinks} ${queriedLink}`,
+        `Read ${codePath} and ${oldCode}. ${prose}`,
+        `Run ${command} or ${quotedCommand}.`,
+        "[notes] and [guide].",
+        "",
+        keepRef,
+        oldRef,
+        "",
+        "> [tool notes] and [quoted guide].",
+        ">",
+        customRef,
+        `> [quoted guide]: <${former}/SKILL.md?view=source> "Guide"`,
+      ].join("\n");
+      const expected = [
+        `\uFEFF[Old](${current}/SKILL.md). [Escaped old](${current}/references/skills.md#authoring-checks) ${currentLinks} [Source](${current}/references/skills.md?view=source#authoring-checks)`,
+        `Read ${codePath} and \`${current}/SKILL.md\`. Use tmb-software-planning and \`team_role_permission_set\`.`,
+        `Run \`cat -n ${current}/SKILL.md | head -n 20\` or \`cat "${current}/references/notes team_role_change.md" "${current}/SKILL.md"\`.`,
+        "[notes] and [guide].",
+        "",
+        keepRef,
+        `[guide]: <${current}/SKILL.md> "Guide"`,
+        "",
+        "> [tool notes] and [quoted guide].",
+        ">",
+        customRef,
+        `> [quoted guide]: <${current}/SKILL.md?view=source> "Guide"`,
+      ].join("\n");
+
+      project.store.createRole({ kind: "human" }, { name: "author", purpose: "Authors prompts.", prompt });
+      const written = subagentRolesOf(project.store, "test-host").find(({ name }) => name === "author")!.prompt;
+      const migrated = written.split('\n\nPass `role: "author"`')[0]!;
+      expect(migrated).toBe(expected);
+      const rendered = Bun.markdown.html(migrated);
+      expect(rendered).toContain(`href="${current}/references/(tmb-skill-creator).md"`);
+      expect(rendered).toContain(`href="${current}/references/(team_role_change).md"`);
+      expect(rendered).toContain(`href="${current}/references/notes%20team_role_change.md"`);
+      expect(rendered).toContain(`href="${current}/SKILL.md" title="Guide"`);
+      expect(project.store.listRoles().find(({ name }) => name === "author")?.prompt).toBe(prompt);
+    } finally {
+      project.close();
+    }
   });
 
   test("each skill is named tmb-…, has a one-line description and its prompt from its SKILL.md's header and body", () => {

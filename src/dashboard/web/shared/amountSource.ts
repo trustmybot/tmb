@@ -26,16 +26,16 @@ export function runSourceWords({ source, billing, vendorReported }: ShownAmount)
   return vendorReported === null ? null : `This figure is ${REPORTED_BY_VENDOR}; tmb has none of its own for this run.`;
 }
 
-type Summed = Pick<TaskAmountTotal, 'priced' | 'estimates'> & Partial<Pick<UsageAmount, 'pricedSessions' | 'estimatedSessions'>>;
+type Summed = Pick<TaskAmountTotal, 'priced' | 'estimates'> & Partial<Pick<UsageAmount, 'pricedConversations' | 'estimatedConversations'>>;
 
-/** How many of the runs and main sessions a sum adds up are estimates. */
-export const estimatesIn = ({ estimates, estimatedSessions = 0 }: Summed) => estimates + estimatedSessions;
+/** How many of the runs and conversations a sum adds up are estimates. */
+export const estimatesIn = ({ estimates, estimatedConversations = 0 }: Summed) => estimates + estimatedConversations;
 
 /** Whether a sum is an estimate, and how many of what it adds up are; null when none is. */
 export function sumSourceWords(sum: Summed): string | null {
   const count = estimatesIn(sum);
   if (count === 0) return null;
-  const { priced, estimates, pricedSessions = 0, estimatedSessions = 0 } = sum;
+  const { priced, estimates, pricedConversations = 0, estimatedConversations = 0 } = sum;
   const part = (of: number, whole: number, noun: string) => (whole === 0 ? [] : [`${of.toLocaleString('en-US')} of ${whole.toLocaleString('en-US')} priced ${whole === 1 ? noun : `${noun}s`}`]);
-  return `An estimate: ${[...part(estimates, priced, 'run'), ...part(estimatedSessions, pricedSessions, 'main session')].join(' and ')} ${count === 1 ? 'is an estimate' : 'are estimates'}`;
+  return `An estimate: ${[...part(estimates, priced, 'run'), ...part(estimatedConversations, pricedConversations, 'conversation')].join(' and ')} ${count === 1 ? 'is an estimate' : 'are estimates'}`;
 }

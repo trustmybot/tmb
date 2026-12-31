@@ -1,8 +1,7 @@
 // An agent picks a tool from its description, so each of tmb's own tools says what it does and when
 // to use it. The rule: the description holds a clause that starts "Use it" followed by when, whenever,
-// before, after, once, if or to, the form the tools whose descriptions already said so share, and the
-// same trigger form scripts/check_skill.ts asks of a skill's description. A "when" inside a refusal
-// ("Refused when ...") does not count. Descriptions stay short: tests/lint/tool-budget.test.ts caps them.
+// before, after, once, if or to. A "when" inside a refusal ("Refused when ...") does not count.
+// tests/lint/tool-budget.test.ts caps description length.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { OPERATIONS } from "../../src/engine/tools/handlers/index.ts";
 

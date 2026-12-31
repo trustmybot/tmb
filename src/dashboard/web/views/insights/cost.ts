@@ -5,7 +5,7 @@ import type { InsightCost, InsightTokens, TaskCostGroup, TaskCostGrouping, Usage
 import { modelValueName, moneyFormat } from '../../shared/index.ts';
 import type { BarListItem, BoxPlotRow, ColumnPanel } from '../../ui/index.ts';
 import { foldFew, tooFewOf } from './few.ts';
-import { sessionsLeftOutWords } from './filters.ts';
+import { conversationsLeftOutWords } from './filters.ts';
 import { bucketCell, bucketPhrase, exactCount, GRANULARITY_NAME, measuredUnitWords, measuredWords, percentWords, plural, shortCount, TOO_FEW, TASKS, NOT_PRICED, PULL_REQUESTS, typeName } from './format.ts';
 import { type BarListModel, bucketColumn, type CardModel, joined, notMeasuredUnits, perWords, pullRequestRowLink, unitsNotMeasuredNote } from './mappings.ts';
 import { AMOUNT_COLUMNS, amountCells, amountState, amountTip, coverageWords, medianTokensTip, NO_AMOUNT, restsOn, sourcedCoverage } from './measure.ts';
@@ -37,7 +37,7 @@ const allKinds = (used: { input: number; output: number; cacheRead: number; cach
 /** Tokens over time, and the amount under them on the same dates where one is priced: without a price the tokens still answer what was used. */
 export function usageOverTime(read: InsightTokens, period: InsightPeriod): UsagePanelsModel {
   const { format, empty: hasNoAmount, emptyText: amountText, coverage } = costState(read.amount, read.minSample);
-  const buckets = read.buckets.map((bucket) => ({ ...bucket, tokens: sum([...bucket.models, ...bucket.mainModels].map(allKinds)), low: lowOf(bucket.amount), units: bucket.runs + bucket.notMeasured + bucket.sessions + bucket.sessionsNotMeasured }));
+  const buckets = read.buckets.map((bucket) => ({ ...bucket, tokens: sum([...bucket.models, ...bucket.mainModels].map(allKinds)), low: lowOf(bucket.amount), units: bucket.runs + bucket.notMeasured + bucket.conversations + bucket.conversationsNotMeasured }));
   const peak = [...buckets].sort((a, b) => (b.low ?? 0) - (a.low ?? 0))[0];
   const total = sum(buckets.map(({ tokens }) => tokens));
   const every = perWords(read.granularity);
@@ -49,7 +49,7 @@ export function usageOverTime(read: InsightTokens, period: InsightPeriod): Usage
         title: `Tokens ${every}`,
         label: `${shortCount(total)} tokens ${periodPhrase(period)}.`,
         series: [{ key: 'tokens', label: 'Tokens', slot: 0 }],
-        categories: buckets.map((bucket) => ({ ...bucketColumn(bucket), values: { tokens: bucket.tokens }, notMeasured: bucket.units > 0 && bucket.runs + bucket.sessions === 0, tips: { tokens: amountTip(bucket.amount) } })),
+        categories: buckets.map((bucket) => ({ ...bucketColumn(bucket), values: { tokens: bucket.tokens }, notMeasured: bucket.units > 0 && bucket.runs + bucket.conversations === 0, tips: { tokens: amountTip(bucket.amount) } })),
         format: shortCount,
         tipFormat: (value) => `${exactCount(value)} tokens`,
       },
@@ -65,7 +65,7 @@ export function usageOverTime(read: InsightTokens, period: InsightPeriod): Usage
     ],
     label: peak === undefined || peak.low === null ? 'No amount over time' : `The amount was largest ${bucketPhrase(peak, read.granularity)}, ${format(peak.low)}.`,
     table: { columns: [GRANULARITY_NAME[read.granularity], 'Tokens', ...AMOUNT_COLUMNS], rows: buckets.map((bucket) => [bucketCell(bucket), bucket.tokens, ...amountCells(bucket.amount)]) },
-    remarks: remarksOf('The tokens are of every kind and of every run and main session, priced or not; the amount only of the priced ones. No amount is drawn where nothing has a price.', amountText !== undefined && `${amountText}.`),
+    remarks: remarksOf('The tokens are of every kind and of every run and conversation, priced or not; the amount only of the priced ones. No amount is drawn where nothing has a price.', amountText !== undefined && `${amountText}.`),
     subtitle: hasNoAmount ? `Tokens ${every}` : `Tokens above and amount below, ${every}, on the same dates`,
     format,
     empty: total === 0 && hasNoAmount,
@@ -73,7 +73,7 @@ export function usageOverTime(read: InsightTokens, period: InsightPeriod): Usage
     coverage,
     basis: measuredUnitWords(read, read.minSample),
     note: unitsNotMeasuredNote(notMeasuredUnits(read)),
-    leftOut: sessionsLeftOutWords(read.sessionsLeftOut),
+    leftOut: conversationsLeftOutWords(read.conversationsLeftOut),
   };
 }
 

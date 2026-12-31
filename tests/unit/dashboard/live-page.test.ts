@@ -1,11 +1,11 @@
-// The Live page: each session's card with its host in words and its runs, a silent run told apart in words,
+// The Live page: each conversation's card, and that of each agent in its own session, with its host in words and its runs, a silent run told apart in words,
 // the tasks in progress, the freeze, the empty state, and no control that changes anything.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { LiveRun, LiveSession, LiveTask, LiveWork } from "../../../src/dashboard/answers/index.ts";
+import type { LiveConversation, LiveRun, LiveSession, LiveTask, LiveWork } from "../../../src/dashboard/answers/index.ts";
 import { textOf } from "./html-text.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -21,7 +21,11 @@ const ago = (minutes: number) => new Date(Date.now() - minutes * MINUTE - 5_000)
 const ahead = () => new Date(Date.now() + 30 * MINUTE).toISOString();
 
 const NOT_LIVE = { live: false, live_by: null } as const;
-const session = (id: string, host: string, extra: Partial<LiveSession> = {}): LiveSession => ({ id, host, address: null, name: null, told_by: "name", billed_as: "subscription", api: null, ran_on: null, role: "planner", repos: [], launch_folder: null, started_at: ago(180), ended_at: null, last_event_at: ago(1), live: true, live_by: "connection", ...extra });
+const conversation = (id: string, host: string, extra: Partial<LiveConversation> = {}): LiveConversation => ({ id, host, session_ids: [id], address: null, name: null, told_by: "name", billed_as: "subscription", api: null, repos: [], launch_folder: null, started_at: ago(180), ended_at: null, last_event_at: ago(1), live: true, live_by: "connection", ...extra });
+const session = (id: string, host: string, extra: Partial<LiveSession> = {}): LiveSession => {
+  const { session_ids: _, ...signs } = conversation(id, host);
+  return { ...signs, role: "worker", ran_on: null, ...extra };
+};
 const run = (id: string, session_id: string | null, extra: Partial<LiveRun> = {}): LiveRun => ({
   id, session_id, role: "worker", host: "codex", model: "gpt-x", requested_model: null, effort: "high", task_id: `T${id}`, task_title: `Task ${id}`,
   issue_id: "I1", issue_title: "The issue", started_at: ago(67), stalled: false, stalled_at: ahead(), last_event_at: ago(3), author_session: null, maker: "OpenAI", billed_as: "subscription", api: null, ran_another_model: false, ...extra,
@@ -30,21 +34,22 @@ const task = (extra: Partial<LiveTask> = {}): LiveTask => ({
   id: "T1", title: "Task 1", state: "in_progress", issue_id: "I1", issue_title: "The issue", pull_request: null, repo: null,
   run_id: "1", run_role: "worker", run_host: "codex", run_ran_on: { maker: "OpenAI", billed_as: "subscription", api: null }, run_session: null, run_outcome: null, run_ended_at: null, ...extra,
 });
-const work = (extra: Partial<LiveWork> = {}): LiveWork => ({ project: "shop", frozen: null, tasks_in_no_pull_request: 1, sessions: [], runs: [], tasks: [], last_run_at: null, ...extra });
+const work = (extra: Partial<LiveWork> = {}): LiveWork => ({ project: "shop", frozen: null, tasks_in_no_pull_request: 1, conversations: [], sessions: [], runs: [], tasks: [], last_run_at: null, ...extra });
 /** The open tasks' rows, which stand last on the page. */
 const taskRows = (page: string): string[] => page.split(/(?=<li data-hover-highlight-row)/).slice(1);
 const render = (shown: LiveWork): string => renderToStaticMarkup(createElement(Live, { work: shown, inWorkspace: false }));
 
 describe("the Live page", () => {
   const html = render(work({
-    sessions: [session("A", "claude-code", { name: "Dashboard", address: "dashboard" }), session("B", "codex", { repos: ["api"] })],
+    conversations: [conversation("A", "claude-code", { name: "Dashboard", address: "dashboard" }), conversation("B", "codex", { repos: ["api"] })],
     runs: [run("1", "A", { host: "claude-code", maker: "Anthropic", billed_as: "api", api: "OpenRouter API" }), run("2", "B", { role: "reviewer", stalled: true, stalled_at: null, last_event_at: ago(42) }), run("3", null)],
     tasks: [task(), task({ id: "T2", title: "Task 2", state: "in_review", run_id: "2", run_role: "reviewer" }), task({ id: "T4", title: "Task 4", run_id: "4", run_outcome: "stopped", run_ended_at: ago(5) })],
   }));
   const text = textOf(html);
 
-  const card = (extra: Partial<LiveSession>, host = "claude-code") => /data-live-session.*?<\/p>/s.exec(render(work({ sessions: [session("A", host, extra)] })))![0];
-  const heading = (extra: Partial<LiveSession>, host?: string) => textOf(/<h3.*?<\/h3>/s.exec(card(extra, host))![0]);
+  const cardIn = (shown: Partial<LiveWork>) => /data-live-card.*?<\/p>/s.exec(render(work(shown)))![0];
+  const card = (extra: Partial<LiveConversation>, host = "claude-code") => cardIn({ conversations: [conversation("A", host, extra)] });
+  const heading = (extra: Partial<LiveConversation>, host?: string) => textOf(/<h3.*?<\/h3>/s.exec(card(extra, host))![0]);
 
   test("says where each planner's session works and never its role, as every card is a planner's", () => {
     const lines = [...html.matchAll(/<p class="text-xs text-fg-muted">(.*?)<\/p>/gs)].map(([, line]) => textOf(line!));
@@ -54,7 +59,7 @@ describe("the Live page", () => {
   });
 
   test("a session of another role has its model's maker's logo and its role in words, with its app's bare logo before its name", () => {
-    const worker = card({ role: "worker", name: "Dashboard", ran_on: { maker: "Google", billed_as: "subscription", api: null } }, "codex");
+    const worker = cardIn({ sessions: [session("A", "codex", { name: "Dashboard", ran_on: { maker: "Google", billed_as: "subscription", api: null } })] });
     expect(worker).toMatch(/<span role="img" aria-label="Google" title="Google" data-maker-logo="Google" class="[^"]*size-10[^"]*">.*<h3[^>]*><span role="img" aria-label="Codex" title="Codex"[^>]*><svg.*<\/svg><\/span>Dashboard<\/h3>/s);
     expect(textOf(worker)).toContain("Worker · No repo · started ");
   });
@@ -106,7 +111,7 @@ describe("the Live page", () => {
     const unaddressed = [180, 240].map((minutes) => heading({ name: "Planner", told_by: "address", started_at: ago(minutes) }));
     for (const words of unaddressed) expect(words).toMatch(/^Planner \(started .*\d\d?:\d\d.*\)$/);
     expect(new Set(unaddressed).size).toBe(2);
-    const inOneMinute = (told_by: LiveSession["told_by"]) => ["05", "40"].map((second) => heading({ name: "Planner", told_by, started_at: `2026-12-20T10:00:${second}.000Z` }));
+    const inOneMinute = (told_by: LiveConversation["told_by"]) => ["05", "40"].map((second) => heading({ name: "Planner", told_by, started_at: `2026-12-20T10:00:${second}.000Z` }));
     for (const told_by of ["second", "app_and_second"] as const) {
       const [first, second] = inOneMinute(told_by);
       expect(first).toMatch(/:00:05\b/);
@@ -116,8 +121,8 @@ describe("the Live page", () => {
   });
 
   test("a planner's card shows its logo, then its words, then its status at the right end, under the words on a narrow page", () => {
-    const shown = render(work({ sessions: [session("A", "codex", { name: "Dashboard", live_by: "recent_event" })] }));
-    const header = /<header.*?<\/header>/s.exec(shown.slice(shown.indexOf("data-live-session")))![0];
+    const shown = render(work({ conversations: [conversation("A", "codex", { name: "Dashboard", live_by: "recent_event" })] }));
+    const header = /<header.*?<\/header>/s.exec(shown.slice(shown.indexOf("data-live-card")))![0];
     const places = ["data-app-logo", ">Dashboard</h3>", "last event", "data-live-by"].map((part) => header.indexOf(part));
     expect(places).not.toContain(-1);
     expect(places).toEqual(places.toSorted((a, b) => a - b));
@@ -254,19 +259,19 @@ describe("the Live page", () => {
   });
 });
 
-describe("the Live page's sessions", () => {
+describe("the Live page's conversations", () => {
   const html = render(work({
-    sessions: [session("A", "claude-code"), session("B", "antigravity", { ...NOT_LIVE, last_event_at: ago(15 * 24 * 60) }), session("C", "codex", { ...NOT_LIVE, last_event_at: ago(24 * 60) })],
+    conversations: [conversation("A", "claude-code"), conversation("B", "antigravity", { ...NOT_LIVE, last_event_at: ago(15 * 24 * 60) }), conversation("C", "codex", { ...NOT_LIVE, last_event_at: ago(24 * 60) })],
     runs: [run("1", "A", { host: "claude-code" })],
   }));
   const text = textOf(html);
   const silentAt = html.indexOf("data-live-silent");
 
-  test("the tile counts only the live sessions", () => {
-    expect(text).toContain("1Live Sessions");
+  test("the tile counts only the live conversations", () => {
+    expect(text).toContain("1Live Conversations");
   });
 
-  test("a live session is listed above, and the others in a collapsed section named with their count", () => {
+  test("a live conversation is listed above, and the others in a collapsed section named with their count", () => {
     expect(html.indexOf(">Claude Code</h3>")).toBeLessThan(silentAt);
     expect(html.indexOf(">Antigravity</h3>")).toBeGreaterThan(silentAt);
     expect(html.indexOf(">Codex</h3>")).toBeGreaterThan(silentAt);
@@ -274,9 +279,9 @@ describe("the Live page's sessions", () => {
     expect(html.slice(silentAt)).toMatch(/<details(?![^>]*\bopen\b)[^>]*>/);
   });
 
-  test("each live session's card says in words which signal made it live, and one not live says neither", () => {
-    const cards = render(work({ sessions: [session("A", "claude-code"), session("B", "codex", { live_by: "recent_event" }), session("C", "antigravity", NOT_LIVE)] }));
-    const card = (name: string) => textOf(cards.slice(cards.indexOf(name)).split("data-live-session")[0]!);
+  test("each live conversation's card says in words which signal made it live, and one not live says neither", () => {
+    const cards = render(work({ conversations: [conversation("A", "claude-code"), conversation("B", "codex", { live_by: "recent_event" }), conversation("C", "antigravity", NOT_LIVE)] }));
+    const card = (name: string) => textOf(cards.slice(cards.indexOf(name)).split("data-live-card")[0]!);
     expect(card(">Claude Code</h3>")).toContain("Connected");
     expect(card(">Claude Code</h3>")).not.toContain("Recent event");
     expect(card(">Codex</h3>")).toContain("Recent event");
@@ -285,16 +290,16 @@ describe("the Live page's sessions", () => {
   });
 
   /** A session's line on the page as the browser draws it, in a project whose workspace has `workspaceRepos`, none for a project of one repo. */
-  const note = (workspaceRepos: string[], extra: Partial<LiveSession>): string => {
+  const note = (workspaceRepos: string[], extra: Partial<LiveConversation>, own?: Partial<LiveSession>): string => {
     const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, enabled: false } } });
     client.setQueryData(["graph/repos"], { repos: workspaceRepos });
-    client.setQueryData(["live"], work({ sessions: [session("A", "codex", extra)] }));
+    client.setQueryData(["live"], work(own ? { sessions: [session("A", "codex", own)] } : { conversations: [conversation("A", "codex", extra)] }));
     return textOf(renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(LiveView))));
   };
 
   test("in a workspace, shows where a session was launched before its repos", () => {
-    const line = (extra: Partial<LiveSession>) => note(["api", "shop"], extra);
-    expect(line({ role: "reviewer", launch_folder: "." })).toContain("Reviewer · Whole workspace · started");
+    const line = (extra: Partial<LiveConversation>) => note(["api", "shop"], extra);
+    expect(note(["api", "shop"], {}, { role: "reviewer", launch_folder: "." })).toContain("Reviewer · Whole workspace · started");
     expect(line({ launch_folder: "." })).toContain("Whole workspace · started");
     expect(line({ launch_folder: ".", repos: ["api", "shop"] })).toContain("Whole workspace · api, shop · started");
     expect(line({ launch_folder: "shop/web" })).toContain("Folder shop/web · started");
@@ -303,7 +308,7 @@ describe("the Live page's sessions", () => {
 
   test("in a project of one repo, names a folder below the root and says nothing for the root", () => {
     expect(note([], { launch_folder: "." })).toMatch(/Codexstarted .*Connected/);
-    expect(note([], { launch_folder: ".", role: "worker" })).toContain("Worker · started");
+    expect(note([], {}, { launch_folder: "." })).toContain("Worker · started");
     expect(note([], { launch_folder: "src/web" })).toContain("Folder src/web · started");
   });
 
@@ -316,12 +321,46 @@ describe("the Live page's sessions", () => {
     expect(textOf(html.slice(silentAt))).toContain("last event 15 days ago");
   });
 
-  test("with every session live there is no such section, and with none live the page says so", () => {
-    expect(render(work({ sessions: [session("A", "codex")] }))).not.toContain("data-live-silent");
-    const none = textOf(render(work({ sessions: [session("B", "codex", NOT_LIVE)] })));
-    expect(none).toContain("0Live Sessions");
-    expect(none).toContain("No session is live.");
+  test("with every conversation live there is no such section, and with none live the page says so", () => {
+    expect(render(work({ conversations: [conversation("A", "codex")] }))).not.toContain("data-live-silent");
+    const none = textOf(render(work({ conversations: [conversation("B", "codex", NOT_LIVE)] })));
+    expect(none).toContain("0Live Conversations");
+    expect(none).toContain("No conversation is live.");
     expect(none).toContain("Not live (1)");
+  });
+});
+
+test("a conversation a clear carried on is one card with the runs of all its sessions, and has ended only when it says so", () => {
+  const cleared = conversation("C", "codex", { name: "Dashboard", session_ids: ["new", "old"] });
+  const shown = (extra: Partial<LiveConversation>) => render(work({ conversations: [{ ...cleared, ...extra }], runs: [run("1", "old"), run("2", "new")] }));
+  const html = shown({});
+  expect(html.match(/data-live-card/g)).toHaveLength(1);
+  expect(html.match(/data-live-run="/g)).toHaveLength(2);
+  expect(textOf(html)).not.toMatch(/No session recorded|Ended/);
+  expect(textOf(shown({ ended_at: ago(1) }))).toContain("Ended");
+});
+
+describe("the agents in a session of their own", () => {
+  const HEADING = "Workers and Reviewers in Their Own Session";
+
+  test("have a group of their own under the conversations, live ones first, and neither the tile nor the conversations count them", () => {
+    const html = render(work({ conversations: [conversation("A", "claude-code")], sessions: [session("W", "codex", { ...NOT_LIVE, name: "Silent" }), session("R", "codex", { role: "reviewer", name: "Busy" })], runs: [run("1", "R")] }));
+    const group = html.slice(html.indexOf(HEADING));
+    expect(html.indexOf(">Claude Code</h3>")).toBeLessThan(html.indexOf(HEADING));
+    expect(group.indexOf("Busy</h3>")).toBeLessThan(group.indexOf("Silent</h3>"));
+    expect(group.indexOf("Busy</h3>")).toBeGreaterThan(-1);
+    expect(textOf(group)).toContain("Reviewer · No repo · started");
+    expect(group).toContain('data-live-run="1"');
+    expect(textOf(html)).toContain("1Live Conversations");
+    expect(textOf(html)).not.toMatch(/No session recorded|Not live/);
+  });
+
+  test("have no heading while there is none, and are work in progress when there is no conversation", () => {
+    expect(render(work({ conversations: [conversation("A", "codex")] }))).not.toContain(HEADING);
+    const alone = textOf(render(work({ sessions: [session("W", "codex")] })));
+    expect(alone).toContain(HEADING);
+    expect(alone).toContain("0Live Conversations");
+    expect(alone).not.toContain("Nothing is running now.");
   });
 });
 

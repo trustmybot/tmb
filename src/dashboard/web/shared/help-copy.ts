@@ -59,7 +59,7 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
     { target: 'live-activity', title: 'Who is working', text: '[Live Activity] lists the agents, those still running first. Press the name beside an agent to open the task or the issue it works on.' },
   ],
   live: [
-    { target: 'live-sessions', title: 'Work in progress now', text: '[Sessions] shows each live session with its host and the agents running under it: live means its connection to tmb is open on this machine, marked [Connected], or, for a host that cannot tell that, an event in the record lately, marked [Recent event]; a session with no end in the record that is neither is under [Not live]. An agent past its usual time that has gone quiet reads "No event for" and the minutes, not "Running".' },
+    { target: 'live-conversations', title: 'Work in progress now', text: '[Conversations] shows each live conversation with its host and the agents running under it: live means its connection to tmb is open on this machine, marked [Connected], or, for a host that cannot tell that, an event in the record lately, marked [Recent event]; an open conversation that is neither is under [Not live], and agents that work in a session of their own have a group of their own. An agent past its usual time that has gone quiet reads "No event for" and the minutes, not "Running".' },
   ],
   issues: [
     { target: 'issue-tabs', title: 'Issues in progress', text: 'The [Active] tab holds the open issues someone is working on now, in progress or in review.' },
@@ -110,12 +110,12 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
       title: 'Pin several runs',
       text: 'Press this checkbox to select runs and checks, pin or unpin them together, then save with the check mark beside it. The pinned ones stay above the list for everyone who opens this dashboard, up to three in each repo.',
     },
-    { target: 'run-lists', title: 'Totals', text: '[Sessions] and [Days] add up only the runs your filters leave. [Unmeasured] counts the runs whose tokens are not known.' },
+    { target: 'run-lists', title: 'Totals', text: '[Conversations] and [Days] add up only the runs your filters leave, and the arrow before a conversation shows each of its sessions. [Unmeasured] counts the runs whose tokens are not known.' },
     { target: 'run-lists', title: 'What tmb allowed', text: '[Gate Decisions] shows what tmb decided when an agent tried to use a tool, and the reason.' },
     trajectoryStep('runs'),
   ],
   messages: [
-    { target: 'message-all', title: 'Tell every bro', text: '[Message all bros] sends one message to every open bro, a planner session, and to each that opens while it is active. Open it to see who has read it, to [Replace] it or to [End] it.' },
+    { target: 'message-all', title: 'Tell every bro', text: '[Message all bros] sends one message to every open bro, a conversation with a planner, and to each that opens while it is active. Open it to see who has read it, to [Replace] it or to [End] it.' },
     { target: 'message-threads', title: 'What bros tell each other', text: 'Under [Between bros], each entry is a notice, or a request with its answers, with its state and the bros in it. Press one to read it from the first message on.' },
     { target: 'filter-state', title: 'Where a request stands', text: '[State] tells apart the requests that are [Not claimed], those a bro has [Claimed], and those that are [Done].' },
     { target: 'open-thread', title: 'A record to read', text: 'Under each message stands who read it, who has not and when they will, and between the messages who claimed the request or handed it on. Nothing here waits for you.' },

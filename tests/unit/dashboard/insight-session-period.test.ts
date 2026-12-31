@@ -1,4 +1,4 @@
-// Every Insights figure of main sessions counts only what they used in the period picked.
+// Every Insights figure of conversations counts only what they used in the period picked.
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { RecordQueries } from "../../../src/dashboard/record/index.ts";
@@ -38,16 +38,16 @@ afterAll(() => {
 const figures = (scope: ReturnType<typeof scopeOf>) => {
   const tokens = queries.insights.insightTokens(scope);
   return {
-    sessions: tokens.sessions + tokens.sessionsNotMeasured,
+    conversations: tokens.conversations + tokens.conversationsNotMeasured,
     output: tokens.buckets.flatMap((bucket) => bucket.mainModels).reduce((sum, model) => sum + model.output, 0),
-    offered: queries.insights.insightFilterOptions(scope).model_id.map(({ value, sessions }) => [value, sessions]),
+    offered: queries.insights.insightFilterOptions(scope).model_id.map(({ value, conversations }) => [value, conversations]),
   };
 };
 
 test("a session outside the period is in no session figure, and is in those of its own period", () => {
-  expect(figures(MARCH)).toEqual({ sessions: 1, output: 100, offered: [["opus", 1]] });
-  expect(figures(scopeOf("2026-01-01", "2026-01-31"))).toEqual({ sessions: 1, output: 7000, offered: [["opus", 1]] });
-  expect(figures(scopeOf("2026-02-01", "2026-02-28"))).toEqual({ sessions: 0, output: 0, offered: [] });
+  expect(figures(MARCH)).toEqual({ conversations: 1, output: 100, offered: [["opus", 1]] });
+  expect(figures(scopeOf("2026-01-01", "2026-01-31"))).toEqual({ conversations: 1, output: 7000, offered: [["opus", 1]] });
+  expect(figures(scopeOf("2026-02-01", "2026-02-28"))).toEqual({ conversations: 0, output: 0, offered: [] });
 });
 
 test("the read of session usage answers only the sessions of the days it is given", () => {
@@ -67,19 +67,19 @@ test("the read of session usage answers only the sessions of the days it is give
   expect(new Set(read)).toEqual(new Set([INSIDE]));
 });
 
-test("a main session's amount is an estimate until the record says it was billed by the token", () => {
+test("a conversation's amount is an estimate until the record says it was billed by the token", () => {
   const amount = { lines: [{ model: "opus", day: INSIDE.slice(0, 10), currency: "USD", low: 2, high: 2, prices: [1] }], missing: [] };
   const write = new Database(record.path);
   const bill = (stored: object | null, billing: string | null) => write.query("UPDATE sessions SET amount = ?, billing = ? WHERE host_session_id = 'inside'").run(stored && JSON.stringify(stored), billing);
   const estimated = () => {
-    const { pricedSessions, estimatedSessions } = queries.insights.insightTokens(MARCH).amount;
-    return { pricedSessions, estimatedSessions };
+    const { pricedConversations, estimatedConversations } = queries.insights.insightTokens(MARCH).amount;
+    return { pricedConversations, estimatedConversations };
   };
   try {
     bill(amount, null);
-    expect(estimated()).toEqual({ pricedSessions: 1, estimatedSessions: 1 });
+    expect(estimated()).toEqual({ pricedConversations: 1, estimatedConversations: 1 });
     bill(amount, "api");
-    expect(estimated()).toEqual({ pricedSessions: 1, estimatedSessions: 0 });
+    expect(estimated()).toEqual({ pricedConversations: 1, estimatedConversations: 0 });
   } finally {
     bill(null, null);
     write.close();

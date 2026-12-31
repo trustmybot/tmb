@@ -27,7 +27,7 @@ export const stateName = (state: MessageThread['state']): string => capitalized(
 /** Who acted, in a small line. */
 export const PartyName = ({ party }: { party: MessageParty }) => (party.is_user ? YOU : <SessionName session={party} />);
 
-/** The sessions in one line; those on one app that read alike, as they started in the same second and have no address yet, are counted. */
+/** The conversations in one line; those on one app that read alike, as they started in the same second and have no address yet, are counted. */
 export function SessionList({ sessions }: { sessions: readonly NamedSession[] }) {
   const alike = new Map<string, { session: NamedSession; count: number }>();
   for (const session of sessions) {
@@ -67,16 +67,16 @@ export function ThreadParties({ thread: { kind, sender, to, about_change } }: { 
   );
 }
 
-/** The sessions that wrote in the thread or claimed it, but for those ThreadParties names. */
+/** The conversations that wrote in the thread or claimed it, but for those ThreadParties names. */
 export const othersIn = ({ sessions, sender, to }: MessageThread): NamedSession[] => sessions.filter((session) => !isSame(session, sender) && (to === null || !isSame(session, to)));
 
-/** How one session that has not read a message will hear of it, and how each of several will. */
+/** How one conversation that has not read a message will hear of it, and how each of several will. */
 const HEARS_WORDS: Record<NonNullable<UnreadSession['hears_at']>, { one: string; each: string }> = {
   woken: { one: 'tmb wakes it if it is idle', each: 'tmb wakes each if it is idle' },
   turn: { one: 'reads it at its next turn', each: 'each reads it at its next turn' },
   start: { one: 'reads it when it starts or lists its messages', each: 'each reads it when it starts or lists its messages' },
 };
-/** What follows the words that `count` sessions have not read a message; nothing for one that no longer waits. */
+/** What follows the words that `count` conversations have not read a message; nothing for one that no longer waits. */
 export const hearsWords = (way: UnreadSession['hears_at'], count = 1): string => (way === null ? '' : `: ${HEARS_WORDS[way][count === 1 ? 'one' : 'each']}`);
 
 /** How many have read a message of the user's: "Read by 3 of 5" while it is active, and its readers alone once it has ended. */

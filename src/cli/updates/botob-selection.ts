@@ -29,9 +29,11 @@ export function writeBotobSelection(stateRoot: string, selection: BotobSelection
   writeJson(selectionFile(stateRoot), selection);
 }
 
+export const BOTOB_ACTIVATES = "TMB activates it automatically in projects with BoToB enabled.";
+
 export function botobSelectionLine(selection: BotobSelection): string {
   if (selection.newestWhenChosen === undefined) {
-    return `BoToB ${selection.version} is the selected managed build. Activation is separate.`;
+    return `BoToB ${selection.version} is the selected managed build. ${BOTOB_ACTIVATES}`;
   }
   return `BoToB ${selection.version} was chosen by name. It stays selected until a release newer than ${selection.newestWhenChosen} is available or you run \`tmb-dev botob install\`.`;
 }

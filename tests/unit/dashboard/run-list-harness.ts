@@ -70,7 +70,7 @@ export function answers({ runs = [], checks = [], remoteChecks = [] }: HarnessPr
   return read;
 }
 
-const MODEL_OPTIONS = { vendor: [], family: [], model: [], effort: [{ value: "high", runs: 1, sessions: 0 }] };
+const MODEL_OPTIONS = { vendor: [], family: [], model: [], effort: [{ value: "high", runs: 1, conversations: 0 }] };
 const useModelOptions = () => ({ data: MODEL_OPTIONS, isPlaceholderData: false });
 
 export function ServedRunList(props: HarnessProps) {

@@ -1,7 +1,7 @@
-// The Messages page: the threads between planner sessions, the user's messages to all of them, and one thread as a conversation.
+// The Messages page: the threads between conversations with a planner, the user's messages to all of them, and one thread in full. Each `NamedSession` is a conversation, named once however many sessions it had.
 import type { NamedSession } from "./work.ts";
 
-/** Who wrote a message or acted on it: a session, or the user, for whom all that names a session is null. */
+/** Who wrote a message or acted on it: a conversation, or the user, for whom all that names a conversation is null. */
 export type MessageParty = (NamedSession & { is_user?: undefined }) | ({ is_user: true } & Record<keyof NamedSession, null>);
 
 /** The issue or the pull request an outside change was made to. */
@@ -22,23 +22,23 @@ export type MessageThread = {
   kind: "notice" | "request";
   state: MessageState;
   holder: NamedSession | null;
-  /** Whether it is claimed by a session that is no longer open. */
+  /** Whether it is claimed by a conversation that is no longer open. */
   holder_gone: boolean;
   sender: MessageParty;
-  /** Null for every session. */
+  /** Null for every conversation. */
   to: NamedSession | null;
-  /** Whether it is the claim of a change on the remote, which was sent to no session. */
+  /** Whether it is the claim of a change on the remote, which was sent to no conversation. */
   about_change: boolean;
-  /** Every session that wrote in it or claimed it, the sender first; the user is none. */
+  /** Every conversation that wrote in it or claimed it, the sender first; the user is none. */
   sessions: NamedSession[];
   issue: { id: string; title: string } | null;
   changed_at: string;
 };
 
-/** A message of the user's to every session: how many of the sessions it went to have read it. Once it has ended, it is held to have gone to its readers alone. */
+/** A message of the user's to every conversation: how many of those it went to have read it. Once it has ended, it is held to have gone to its readers alone. */
 export type UserThread = MessageThread & { readers: { read: number; of: number } };
 
-/** What a session did to a message after it was sent; `taken_over` is a claim of what a session that is gone held. */
+/** What a conversation did to a message after it was sent; `taken_over` is a claim of what one that is gone held. */
 export type MessageEventKind = "claimed" | "taken_over" | "handed_over" | "withdrawn" | "declined" | "given_up" | "done" | "lifted";
 /** `place` orders the thread's messages and events together, by when each was recorded. */
 export type MessageEvent = { place: number; kind: MessageEventKind; at: string; by: MessageParty; to: NamedSession | null; why: string | null };
@@ -66,7 +66,7 @@ export type ThreadMessage = {
   text: string;
   /** What a request that claims an outside change is about; null for a message with a text of its own, and for a change the record lacks. */
   changed: ChangedItem | CheckedBranch | null;
-  /** The sessions it went to, but for its sender, who is told only of what others do with it. */
+  /** The conversations it went to, but for its sender, who is told only of what others do with it. */
   read_by: ReadSession[];
   unread_by: UnreadSession[];
   events: MessageEvent[];
@@ -81,13 +81,13 @@ export type MessageThreadDetail = {
   newer_active: { id: string; text: string } | null;
 };
 
-/** How many threads the search leaves hold these values, for the menus to count; `sessions` has the value the session filter takes for each session in them. */
+/** How many threads the search leaves hold these values, for the menus to count; `sessions` has the value the session filter takes for each conversation in them. */
 export type OfferedThreads = Pick<MessageThread, "kind" | "state"> & { sessions: string[]; count: number };
 
 /**
- * GET /api/messages: `rows` and `matching` are the threads between sessions, a page at a time, and `total` counts these and the user's
+ * GET /api/messages: `rows` and `matching` are the threads between conversations, a page at a time, and `total` counts these and the user's
  * messages before the search and the menus' filters. The first page alone has `from_user`, every message of the user's that the filters keep,
- * the active ones first, then the newest, and what the menus offer: `offered`, and in `sessions` each session it names. With an issue,
+ * the active ones first, then the newest, and what the menus offer: `offered`, and in `sessions` each conversation it names. With an issue,
  * whose page has none of these, they are empty, and only the threads about it are read and counted.
  */
 export type MessageThreads = { rows: MessageThread[]; from_user: UserThread[]; matching: number; total: number; offered: OfferedThreads[]; sessions: NamedSession[] };

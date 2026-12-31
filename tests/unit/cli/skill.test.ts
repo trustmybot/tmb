@@ -12,7 +12,7 @@ import type { SubagentRole } from "../../../src/engine/index.ts";
 import { excludeLines, git } from "../../lib/git.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { runSkill } from "../../lib/skill-command.ts";
-import { addTestCase, skillText, writeSkillFolder } from "../../lib/skill-folder.ts";
+import { addTestCase, writeSkillFolder } from "../../lib/skill-folder.ts";
 
 setDefaultTimeout(30_000);
 
@@ -462,12 +462,15 @@ describe("multi-host install, restore, remove and older rows", () => {
     expect(readFileSync(path.join(project, ".git", "info", "exclude"), "utf8")).not.toContain("/.claude/skills/old-pub/");
   });
 
-  test("a draft written in the project is installed in every host's folder, stays in git's view and is deleted", async () => {
+  test("a project draft with literal dashes in its description is installed in every host's folder and stays in git's view", async () => {
     git(project, "init", "-q");
     record.set("host_roles", { "claude-code": "planner", codex: "planner" });
-    writeSkillFolder(path.join(project, ".tmb", "skills", "tidy-css"));
+    const draft = path.join(project, ".tmb", "skills", "tidy-css");
+    addTestCase(draft);
+    const source = "---\nname: tidy-css\ndescription: |\n  ---\n  Use for tools.\n---\n\nDo it well.\n";
+    writeFileSync(path.join(draft, "SKILL.md"), source);
     expect((await skill(["install", "tidy-css", "--role", "worker"], "every host")).code).toBe(0);
-    for (const root of [".claude", ".agents"]) expect(readFileSync(path.join(project, root, "skills", "tidy-css", "SKILL.md"), "utf8")).toBe(skillText("tidy-css"));
+    for (const root of [".claude", ".agents"]) expect(readFileSync(path.join(project, root, "skills", "tidy-css", "SKILL.md"), "utf8")).toBe(source);
     expect(skillRows()).toMatchObject([{ source: "project", state: "installed" }]);
     expect(existsSync(path.join(project, ".tmb", "skills", "tidy-css"))).toBe(false);
     expect(excludeLines(project).filter((line) => line.includes("skills"))).toEqual([]);

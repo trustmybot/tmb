@@ -43,4 +43,5 @@ export const FORMER_SKILLS: Readonly<Record<string, string>> = {
   "tmb-codebase-upkeep": "tmb-code-cleanup",
   "tmb-truest": "tmb-software-planning",
   "tmb-spec": "tmb-software-planning",
+  "tmb-skill-creator": "tmb-prompt-engineering",
 };

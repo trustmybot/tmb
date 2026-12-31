@@ -25,7 +25,7 @@ function ThreadItem({ thread, isOpen, children }: { thread: MessageThread; isOpe
 
 const LIST = 'space-y-1';
 
-/** The threads between sessions, the open one marked by a bar, a bolder title and aria-current. */
+/** The threads between conversations, the open one marked by a bar, a bolder title and aria-current. */
 export const ThreadList = ({ threads, openId }: { threads: readonly MessageThread[]; openId: string | undefined }) => (
   <ul role="list" aria-label="Threads" data-hover-highlight-host="rows" className={LIST}>
     <HoverHighlight />
@@ -46,7 +46,7 @@ export const ThreadList = ({ threads, openId }: { threads: readonly MessageThrea
   </ul>
 );
 
-/** The user's messages to every session, marked as the threads are, each with how many have read it. */
+/** The user's messages to every conversation, marked as the threads are, each with how many have read it. */
 export const UserMessageList = ({ threads, openId }: { threads: readonly UserThread[]; openId: string | undefined }) => (
   <ul role="list" aria-label="Your messages" data-hover-highlight-host="rows" className={LIST}>
     <HoverHighlight />

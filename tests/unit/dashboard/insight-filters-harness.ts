@@ -17,7 +17,7 @@ function Scoped() {
   return createElement(InsightFilters, { scope });
 }
 
-const offered = (values: string[]) => values.map((value) => ({ value, runs: 1, sessions: 0 }));
+const offered = (values: string[]) => values.map((value) => ({ value, runs: 1, conversations: 0 }));
 
 /** `billings` are the values the read offers in the Billing menu, and `families` those in the Model menu by their vendor. */
 export function ServedInsightFilters({ billings = [], families = {} }: { billings?: string[]; families?: Record<string, string[]> }) {

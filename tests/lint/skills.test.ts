@@ -6,21 +6,22 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { checkSkill, loadTools, skillFolders } from "../../scripts/check_skill.ts";
+import { checkSkillFolder } from "../../src/engine/team/skill-check.ts";
 
 setDefaultTimeout(30_000);
 
 const SKILLS = path.resolve(import.meta.dir, "../../prompts/skills");
 const tools = loadTools();
 
-function skillWith(folderName: string, skillMd: string): { folder: string; cleanup: () => void } {
+function skillWith(folderName: string, skillMd: string): { root: string; folder: string; cleanup: () => void } {
   const root = mkdtempSync(path.join(tmpdir(), "check-skill-"));
-  const folder = path.join(root, folderName);
-  mkdirSync(folder);
+  const folder = path.join(root, "prompts", "skills", folderName);
+  mkdirSync(folder, { recursive: true });
   writeFileSync(path.join(folder, "SKILL.md"), skillMd);
-  return { folder, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+  return { root, folder, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 
-const VALID_HEADER = (name: string) => `---\nname: ${name}\ndescription: Does a thing. Use when asked. Do NOT use for others.\n---\n`;
+const VALID_HEADER = (name: string) => `---\nname: ${name}\ndescription: Adds catalog entries for new products.\n---\n`;
 
 describe("shipped skills pass the skill checker", () => {
   const folders = skillFolders(SKILLS);
@@ -34,6 +35,125 @@ describe("shipped skills pass the skill checker", () => {
       expect(checkSkill(folder, tools).errs).toEqual([]);
     });
   }
+});
+
+describe("built-in loader compatibility", () => {
+  test("a literal multiline description is portable and fails the built-in loader", () => {
+    const name = "catalog-entry";
+    const text = `---\nname: ${name}\ndescription: |\n  Adds catalog entries.\n  Use for new products.\n---\nAdd a product.\n`;
+    const { folder, cleanup } = skillWith(name, text);
+    try {
+      expect(checkSkill(folder, tools)).toEqual({ errs: [], warns: [] });
+      expect(checkSkill(folder, tools, { shipped: true }).errs).toEqual([
+        `TMB built-in loader: prompts/skills/${name}/SKILL.md: header line "  Adds catalog entries." is indented under no field that holds a map (metadata)`,
+      ]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("a valid YAML description and metadata retain quotes in the built-in loader", () => {
+    const name = "catalog-entry";
+    const text = `---\nname: ${name}\ndescription: "Adds catalog entries."\nmetadata:\n  mcp-server: 'tmb'\n---\nAdd a product.\n`;
+    const { folder, cleanup } = skillWith(name, text);
+    try {
+      expect(checkSkill(folder, tools, { shipped: true }).errs).toEqual([
+        "TMB built-in loader reads 'description' differently from YAML",
+        "TMB built-in loader reads 'metadata.mcp-server' differently from YAML",
+      ]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("a YAML field error is reported once", () => {
+    const name = "catalog-entry";
+    const { folder, cleanup } = skillWith(name, `---\nname: ${name}\n---\nAdd a product.\n`);
+    try {
+      expect(checkSkill(folder, tools, { shipped: true }).errs).toEqual(["description must be a non-empty string"]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("host-specific instructions are accepted in a portable project prompts folder", () => {
+    const name = "catalog-entry";
+    const { folder, cleanup } = skillWith(name, VALID_HEADER(name) + "Use the catalog schema in Codex.\n");
+    try {
+      expect(checkSkill(folder, tools)).toEqual({ errs: [], warns: [] });
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe("portable YAML frontmatter fences", () => {
+  const description = "---\r\nname: catalog-entry\r\ndescription: |\r\n  ---\r\n  Use for products.\r\n";
+  const draftOptions = { testCase: false, filesOnly: true };
+
+  test("indented dashes start a literal description and a column-one fence closes it", () => {
+    const { root, folder, cleanup } = skillWith("catalog-entry", description + "--- \t\r\nAdd a product.\r\n");
+    try {
+      expect(checkSkill(folder, tools)).toEqual({ errs: [], warns: [] });
+      expect(checkSkillFolder(root, folder, draftOptions)).toBe(folder);
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("indented dashes do not close an unclosed YAML header", () => {
+    const { root, folder, cleanup } = skillWith("catalog-entry", description);
+    try {
+      expect(checkSkill(folder, tools).errs).toEqual(["frontmatter does not close with ---"]);
+      expect(() => checkSkillFolder(root, folder, draftOptions)).toThrow("the frontmatter is not closed");
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("indented dashes do not hide malformed YAML before the closing fence", () => {
+    const { root, folder, cleanup } = skillWith("catalog-entry", description + "license: [MIT\r\n---\r\n");
+    try {
+      expect(checkSkill(folder, tools).errs[0]).toContain("frontmatter is not valid YAML");
+      expect(() => checkSkillFolder(root, folder, draftOptions)).toThrow("the frontmatter is not valid YAML");
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("indented dashes do not hide an invalid top-level field", () => {
+    const text = "---\nname: catalog-entry\ndescription: |\n  Adds catalog entries.\n  ---\n  Use for products.\nversion: forbidden\n---\nAdd a product.\n";
+    const { folder, cleanup } = skillWith("catalog-entry", text);
+    try {
+      expect(checkSkill(folder, tools).errs).toEqual([
+        "top-level field 'version' is not in the spec; put custom keys under metadata",
+      ]);
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe("the checker accepts straightforward skills", () => {
+  test("a short skill needs only portable fields and useful instructions", () => {
+    const { folder, cleanup } = skillWith("claude-catalog", VALID_HEADER("claude-catalog") + "# Add a product\nUse the catalog schema.\n");
+    try {
+      expect(checkSkill(folder, tools)).toEqual({ errs: [], warns: [] });
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("500 lines pass and a long body gets an advisory estimate", () => {
+    const { folder, cleanup } = skillWith("long-skill", VALID_HEADER("long-skill") + ("catalog entry ".repeat(4) + "\n").repeat(496));
+    try {
+      const result = checkSkill(folder, tools);
+      expect(result.errs).toEqual([]);
+      expect(result.warns.join("\n")).toContain("estimated tokens");
+    } finally {
+      cleanup();
+    }
+  });
 });
 
 describe("the checker finds a broken skill", () => {
@@ -61,6 +181,46 @@ describe("the checker finds a broken skill", () => {
     const { folder, cleanup } = skillWith("real-tool", VALID_HEADER("real-tool") + "# Body\nCall MCP tool: `task_brief`\n");
     try {
       expect(checkSkill(folder, tools).errs).toEqual([]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("501 lines fail the TMB limit", () => {
+    const { folder, cleanup } = skillWith("long-skill", VALID_HEADER("long-skill") + "An instruction.\n".repeat(497));
+    try {
+      expect(checkSkill(folder, tools).errs.join("\n")).toContain("501 lines (TMB: at most 500)");
+    } finally {
+      cleanup();
+    }
+  });
+
+  const invalidHeaders = [
+    ["malformed YAML", "description: Adds products: one at a time.", "not valid YAML"],
+    ["non-string description", "description: 123", "description must be a non-empty string"],
+    ["unknown field", "description: Adds catalog entries.\nversion: 1", "top-level field 'version'"],
+    ["non-string metadata", "description: Adds catalog entries.\nmetadata:\n  version: 1", "metadata.version must be a string"],
+    ["non-string allowed-tools", "description: Adds catalog entries.\nallowed-tools: [Read]", "allowed-tools must be"],
+    ["non-string license", "description: Adds catalog entries.\nlicense: [MIT]", "license must be a string"],
+    ["invalid compatibility", "description: Adds catalog entries.\ncompatibility: []", "compatibility must be 1-500 chars"],
+    ["TMB restricted header characters", 'description: "Adds <product>."', "angle bracket"],
+  ] as const;
+
+  for (const [condition, fields, error] of invalidHeaders) {
+    test(condition + " is an ERROR", () => {
+      const { folder, cleanup } = skillWith("catalog-entry", `---\nname: catalog-entry\n${fields}\n---\nAdd a product.\n`);
+      try {
+        expect(checkSkill(folder, tools).errs.join("\n")).toContain(error);
+      } finally {
+        cleanup();
+      }
+    });
+  }
+
+  test("a link to a missing reference is an ERROR", () => {
+    const { folder, cleanup } = skillWith("bad-link", VALID_HEADER("bad-link") + "Read the [schema](references/schema.md#product).\n");
+    try {
+      expect(checkSkill(folder, tools).errs.join("\n")).toContain("link to missing file references/schema.md");
     } finally {
       cleanup();
     }

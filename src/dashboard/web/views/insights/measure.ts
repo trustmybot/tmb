@@ -35,22 +35,22 @@ export const NO_AMOUNT = 'no amount';
 /** The table columns that say a figure's amount and what it covers. */
 export const AMOUNT_COLUMNS = ['Amount', 'Amount covers'];
 
-/** What an amount covers: "23 of 261 runs priced", or "2 of 4 runs and 1 of 3 main sessions priced". */
-export function coverageWords({ runs, priced, sessions, pricedSessions, partial }: UsageAmount): string {
-  if (runs + sessions === 0) return 'no runs';
-  const parts = [...(runs > 0 ? [`${exactCount(priced)} of ${plural(runs, 'run')}`] : []), ...(sessions > 0 ? [`${exactCount(pricedSessions)} of ${plural(sessions, 'main session')}`] : [])];
+/** What an amount covers: "23 of 261 runs priced", or "2 of 4 runs and 1 of 3 conversations priced". */
+export function coverageWords({ runs, priced, conversations, pricedConversations, partial }: UsageAmount): string {
+  if (runs + conversations === 0) return 'no runs';
+  const parts = [...(runs > 0 ? [`${exactCount(priced)} of ${plural(runs, 'run')}`] : []), ...(conversations > 0 ? [`${exactCount(pricedConversations)} of ${plural(conversations, 'conversation')}`] : [])];
   return `${parts.join(' and ')} priced${partial ? ', some of their tokens with no price' : ''}`;
 }
 
-/** What an amount covers, saying so when too few of its runs and main sessions are priced. */
+/** What an amount covers, saying so when too few of its runs and conversations are priced. */
 export function restsOn(amount: UsageAmount, minSample: number): string {
-  const priced = amount.priced + amount.pricedSessions;
+  const priced = amount.priced + amount.pricedConversations;
   return `${coverageWords(amount)}${priced > 0 && priced < minSample ? `, ${TOO_FEW}` : ''}`;
 }
 
 const hasAmount = (amount: UsageAmount) => amount.totals.length > 0;
 
-/** An amount's words, marked when any run or main session in it is an estimate. */
+/** An amount's words, marked when any run or conversation in it is an estimate. */
 export const marked = (words: string, amount: UsageAmount) => (estimatesIn(amount) > 0 ? `${words} ${ESTIMATE_MARK}` : words);
 
 /** What an amount covers and how many of what it adds up are estimates, for a table or a tile, which has no card's remark to say it. */
@@ -73,9 +73,9 @@ export const sourcedRemark = (coverage: string, amount: UsageAmount) => [coverag
 
 /** What a card drawn in amounts says of what they cover, and the words it shows instead of a chart when none has a price or they are in several currencies. */
 export function amountState(amount: UsageAmount, minSample = 0) {
-  const { totals, runs, sessions } = amount;
+  const { totals, runs, conversations } = amount;
   const coverage = sourcedRemark(restsOn(amount, minSample), amount);
-  if (runs + sessions === 0) return { basis: undefined, note: undefined, empty: true };
+  if (runs + conversations === 0) return { basis: undefined, note: undefined, empty: true };
   if (totals.length === 0) return { basis: undefined, note: undefined, coverage, empty: true, emptyText: 'No amount to show: nothing here has a price' };
   if (totals.length > 1) {
     return { basis: undefined, note: undefined, coverage: `${amountWords(amount)}; ${coverage}`, empty: true, emptyText: `Amounts in ${totals.map(({ currency }) => currency).join(' and ')} are never added together` };
@@ -169,6 +169,6 @@ function addedTotals(all: readonly UsageAmount[]): UsageAmount['totals'] {
 
 /** Several figures as one: what a run in more than one of them covers counts in each. */
 function addedUp(amounts: readonly UsageAmount[]): UsageAmount {
-  const sum = (key: 'runs' | 'priced' | 'estimates' | 'sessions' | 'pricedSessions' | 'estimatedSessions') => amounts.reduce((total, amount) => total + amount[key], 0);
-  return { totals: addedTotals(amounts), partial: amounts.some(({ partial }) => partial), runs: sum('runs'), priced: sum('priced'), estimates: sum('estimates'), sessions: sum('sessions'), pricedSessions: sum('pricedSessions'), estimatedSessions: sum('estimatedSessions') };
+  const sum = (key: 'runs' | 'priced' | 'estimates' | 'conversations' | 'pricedConversations' | 'estimatedConversations') => amounts.reduce((total, amount) => total + amount[key], 0);
+  return { totals: addedTotals(amounts), partial: amounts.some(({ partial }) => partial), runs: sum('runs'), priced: sum('priced'), estimates: sum('estimates'), conversations: sum('conversations'), pricedConversations: sum('pricedConversations'), estimatedConversations: sum('estimatedConversations') };
 }

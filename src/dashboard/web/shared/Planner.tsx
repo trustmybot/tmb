@@ -1,4 +1,4 @@
-// The planners' sessions behind a piece of work, latest first: a list's column and a fact on the work's own page.
+// The conversations with a planner behind a piece of work, latest first: a list's column and a fact on the work's own page.
 import type { Row, WorkPlanner } from '../api/index.ts';
 import { agentAuthor, AuthorCell, AuthorLine, PLANNER } from './Author.tsx';
 import { MUTED_DASH, Sha } from './columns.tsx';
@@ -39,7 +39,7 @@ function PlannerCell({ planners }: { planners: readonly WorkPlanner[] }) {
 export const PLANNER_COLUMN: Column = {
   key: 'planner',
   header: 'Planner',
-  title: "The planner's session the work belongs to, by the name it has now",
+  title: 'The conversation with the planner that the work belongs to, by the name it has now',
   sortValue: (r) => plannersOf(r).slice(0, 1).map(sessionText)[0],
   cell: (r) => <PlannerCell planners={plannersOf(r)} />,
 };
@@ -55,7 +55,7 @@ export const PlannerTile = ({ row }: { row: Row }) =>
 const NAMED_FROM = { medium: '@min-[40rem]:w-auto @min-[40rem]:overflow-x-visible', wide: '@min-[48rem]:overflow-x-visible' } as const;
 
 /**
- * The planner's session at the right of a row with figures: in a wide list its logo and name in a column of one width, whose
+ * The conversation with the planner at the right of a row with figures: in a wide list its logo and name in a column of one width, whose
  * place stays empty in a row with no planner; in a narrow one its logo alone, up to the list's width `namedFrom` says.
  */
 export const RowPlanner = ({ row, namedFrom }: { row: Row; namedFrom: keyof typeof NAMED_FROM }) => {
@@ -67,7 +67,7 @@ export const RowPlanner = ({ row, namedFrom }: { row: Row; namedFrom: keyof type
   );
 };
 
-/** Every planner behind the work, each with its app and the app's own id of each session that did it, to find that session by. */
+/** Every planner behind the work, each conversation with its app and the app's own id of each of its sessions that did it, to find that session by. */
 export function PlannerFact({ row }: { row: Row }) {
   const planners = plannersOf(row);
   if (planners.length === 0) return MUTED_DASH;

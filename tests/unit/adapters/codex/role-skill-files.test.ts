@@ -1,19 +1,21 @@
 // The Codex adapter's role and skill files: one .codex/agents/<role>.toml per subagent role and tmb's
 // skills in .agents/skills/<name>/SKILL.md, marked as tmb's, kept as the Human's once edited, named by
 // doctor when missing or stale, kept out of git, and taken out by remove.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { anchorsOf } from "../../../../scripts/markdown-links.ts";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, readdirSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { adapter } from "../../../../src/adapters/codex/index.ts";
+import { adapter, CodexAdapter } from "../../../../src/adapters/codex/index.ts";
+import { ClaudeCodeAdapter } from "../../../../src/adapters/claude-code/index.ts";
 import { excludeLines, statusLines } from "../../../lib/git.ts";
 import { CODEX_MODELS } from "../../../../src/adapters/codex/host.ts";
 import { agentFileText, CodexRoleFiles } from "../../../../src/adapters/codex/role-files.ts";
-import type { SubagentRole } from "../../../../src/engine/index.ts";
+import type { Skill, SubagentRole } from "../../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 import { isolateCodexHome } from "../../../lib/codex-home.ts";
-import { openRecord } from "../../../lib/record.ts";
+import { handleEvent, openRecord } from "../../../lib/record.ts";
 import { referenceFiles } from "../skill-reference-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -185,6 +187,214 @@ describe("skill files", () => {
     expect(adapter.teamFiles.skillFolders(dir)).toEqual(SKILL_NAMES);
     expect(adapter.projectSkills.skillFile(dir, "tmb-software-planning")).toBe(skillFile("tmb-software-planning"));
     expect(adapter.projectSkills.isTmbSkill(skillFile("tmb-software-planning"))).toBe(true);
+  });
+});
+
+describe.each([
+  [".agents", () => new CodexAdapter()],
+  [".claude", () => new ClaudeCodeAdapter()],
+] as const)("skill upgrade in %s", (hostFolder, newHost) => {
+  const releasedReference = {
+    path: "references/patterns.md",
+    text: readFileSync(new URL("../fixtures/retired-skill-creator-patterns.md", import.meta.url), "utf8"),
+  };
+  const creator: Skill = {
+    name: "tmb-skill-creator",
+    description: "Create skills.",
+    prompt: "Read [patterns](references/patterns.md) before creating a skill.\n",
+    references: [releasedReference],
+  };
+  const promptEngineering: Skill = {
+    name: "tmb-prompt-engineering",
+    description: "Write prompts and skills.",
+    prompt: "Read [skill authoring](references/skills.md) before writing a skill.\n",
+    references: [{ path: "references/skills.md", text: "# Skill authoring\n" }],
+  };
+  const skillPath = (skill: Skill, file = "SKILL.md") => path.join(dir, hostFolder, "skills", skill.name, file);
+
+  function startUpgrade(previous: Skill = creator) {
+    const host = newHost();
+    const files = host.parts.skillFiles;
+    const write = files.write.bind(files);
+    let catalog = [previous];
+    spyOn(files, "write").mockImplementation((projectDir) => write(projectDir, catalog));
+    host.setup(dir, COMMAND);
+    catalog = [promptEngineering];
+    return {
+      host,
+      refresh: () => host instanceof CodexAdapter ? host.refresh(dir, COMMAND) : host.setup(dir, COMMAND),
+    };
+  }
+
+  test("retires the unchanged creator and installs only the new skill on repeated refresh", () => {
+    const { host, refresh } = startUpgrade();
+    const retired = path.relative(dir, skillPath(creator));
+    const installed = path.relative(dir, skillPath(promptEngineering));
+    expect(readFileSync(skillPath(creator, releasedReference.path), "utf8")).toBe(releasedReference.text);
+
+    const lines = refresh();
+    expect(lines).toContain(`Removed tmb's skill file ${retired}, for a skill this version no longer has.`);
+    expect(lines).toContain(`Wrote the tmb-prompt-engineering skill to ${installed}.`);
+    expect(existsSync(path.dirname(skillPath(creator)))).toBe(false);
+    expect(host.teamFiles.skillFolders(dir)).toEqual([promptEngineering.name]);
+    expect(host.projectSkills.skillFile(dir, promptEngineering.name)).toBe(skillPath(promptEngineering));
+    const main = readFileSync(skillPath(promptEngineering), "utf8");
+    expect(main).toContain('name: "tmb-prompt-engineering"');
+    expect(main).toContain(promptEngineering.prompt);
+    expect(readFileSync(skillPath(promptEngineering, "references/skills.md"), "utf8")).toBe("# Skill authoring\n");
+
+    expect(refresh()).toContain(`${installed} already holds the tmb-prompt-engineering skill; nothing to change.`);
+    expect(readFileSync(skillPath(promptEngineering), "utf8")).toBe(main);
+    expect(host.teamFiles.skillFolders(dir)).toEqual([promptEngineering.name]);
+  });
+
+  test("keeps an edited creator main file and its reference alongside the new skill", () => {
+    const { refresh } = startUpgrade();
+    const main = skillPath(creator);
+    const edited = `${readFileSync(main, "utf8")}My own step.\n`;
+    writeFileSync(main, edited);
+
+    const lines = refresh();
+    expect(lines).toContain(`${path.relative(dir, main)} differs from what tmb wrote, so it was kept as yours; this version no longer has that skill, so delete the file once you no longer want it.`);
+    expect(readFileSync(main, "utf8")).toBe(edited);
+    expect(readFileSync(skillPath(creator, releasedReference.path), "utf8")).toBe(releasedReference.text);
+    expect(readFileSync(skillPath(promptEngineering), "utf8")).toContain(promptEngineering.prompt);
+  });
+
+  test("keeps a handwritten skill and its references at the new name on repeated refresh", () => {
+    const { host, refresh } = startUpgrade();
+    const main = skillPath(promptEngineering);
+    const reference = skillPath(promptEngineering, "references/skills.md");
+    const handwritten = "---\nname: tmb-prompt-engineering\ndescription: My own skill\n---\n\nUse my own procedure.\n";
+    mkdirSync(path.dirname(reference), { recursive: true });
+    writeFileSync(main, handwritten);
+    writeFileSync(reference, "My own reference.\n");
+
+    const kept = `${path.relative(dir, main)} is not tmb's, so it was kept as it is and the tmb-prompt-engineering skill was not written.`;
+    expect(refresh()).toContain(kept);
+    expect(refresh()).toContain(kept);
+    expect(host.projectSkills.isTmbSkill(main)).toBe(false);
+    expect(readFileSync(main, "utf8")).toBe(handwritten);
+    expect(readFileSync(reference, "utf8")).toBe("My own reference.\n");
+    expect(readFileSync(skillPath(creator, releasedReference.path), "utf8")).toBe(releasedReference.text);
+  });
+
+  test("renders working role links through a handwritten collision and migrates them after resolution", () => {
+    const host = newHost();
+    const oldEvaluation = `${hostFolder}/skills/tmb-skill-creator/references/evaluation.md`;
+    const oldMainPath = `${hostFolder}/skills/tmb-skill-creator/SKILL.md`;
+    const newEvaluation = `${hostFolder}/skills/tmb-prompt-engineering/references/evaluation.md`;
+    const newInstallation = `${hostFolder}/skills/tmb-prompt-engineering/references/installation.md`;
+    const customLink = `[My evaluation](${newEvaluation}#evaluate-skill-behavior)`;
+    const formerMainLink = `[Published skills](${oldMainPath}#a-published-skill-vet-it-draft-it-fit-it)`;
+    const formerEvaluationLink = `[Evaluation](${oldEvaluation}#minimal-fixture)`;
+    const prompt = `Read ${formerMainLink}, ${formerEvaluationLink}, and ${customLink}. Call team_role_change if needed.`;
+    const opened = openRecord({}, dir);
+    try {
+      opened.store.createRole({ kind: "human" }, { name: "skill-editor", purpose: "Edits skills.", prompt });
+      opened.store.createRole({ kind: "human" }, { name: "custom-author", purpose: "Edits custom skills.", prompt: customLink });
+    } finally {
+      opened.store.close();
+    }
+    const formerEvaluation = "# Minimal fixture\n\nFormer evaluation.\n";
+    const shippedCreator = {
+      ...creator,
+      prompt: `${creator.prompt}\n## A published skill: vet it, draft it, fit it\n`,
+      references: [releasedReference, { path: "references/evaluation.md", text: formerEvaluation }],
+    };
+    host.parts.skillFiles.write(dir, [shippedCreator]);
+    const oldMain = readFileSync(skillPath(creator), "utf8");
+    const custom = skillPath(promptEngineering);
+    const customRef = skillPath(promptEngineering, "references/custom.md");
+    const customEvaluation = "# Evaluate skill behavior\n\nMy own evaluation.\n";
+    const handwritten = "---\nname: tmb-prompt-engineering\ndescription: My own skill\n---\n";
+    mkdirSync(path.dirname(customRef), { recursive: true });
+    writeFileSync(custom, handwritten);
+    writeFileSync(customRef, "My own reference.\n");
+    writeFileSync(path.join(dir, newEvaluation), customEvaluation);
+
+    const refresh = () => host instanceof CodexAdapter ? host.refresh(dir, COMMAND) : host.setup(dir, COMMAND);
+    const roleText = (name: string) => readFileSync(host.parts.roleFiles.filePath(dir, name), "utf8");
+    const claim = (hostSessionId: string, role: string) => handleEvent({
+      type: "session-start",
+      projectDir: dir,
+      unattended: true,
+      host: host.id,
+      hostSessionId,
+      folder: dir,
+      start: { line: `agent=${role}`, id: hostSessionId },
+      prompt: "Edit a skill.",
+    }).context;
+
+    for (let pass = 0; pass < 2; pass++) {
+      const lines = refresh();
+      expect(lines.some((line) => line.includes(`${path.relative(dir, custom)} is not tmb's`))).toBe(true);
+      expect(readFileSync(custom, "utf8")).toBe(handwritten);
+      expect(readFileSync(customRef, "utf8")).toBe("My own reference.\n");
+      expect(readFileSync(path.join(dir, newEvaluation), "utf8")).toBe(customEvaluation);
+      expect(readFileSync(skillPath(creator), "utf8")).toBe(oldMain);
+      expect(readFileSync(path.join(dir, oldEvaluation), "utf8")).toBe(formerEvaluation);
+      const mixed = roleText("skill-editor");
+      expect(mixed).toContain(formerMainLink);
+      expect(mixed).toContain(formerEvaluationLink);
+      expect(mixed).toContain(customLink);
+      expect(mixed).toContain("team_role_permission_set");
+      expect(roleText("custom-author")).toContain(customLink);
+    }
+    const claimed = claim("collision", "skill-editor");
+    expect(claimed).toContain(formerMainLink);
+    expect(claimed).toContain(formerEvaluationLink);
+    expect(claimed).toContain(customLink);
+    expect(claimed).toContain(skillPath(creator));
+    expect(claim("custom-collision", "custom-author")).toContain(customLink);
+    const gaps = host.wiringGaps(dir, COMMAND);
+    expect(gaps.some((gap) => gap.includes(`${path.relative(dir, custom)} is not tmb's`))).toBe(true);
+    expect(gaps.some((gap) => gap.includes(`${path.relative(dir, skillPath(creator))} is tmb's skill file for a skill this version no longer has`))).toBe(false);
+
+    rmSync(custom);
+    rmSync(path.join(dir, newEvaluation));
+    refresh();
+    expect(existsSync(skillPath(creator))).toBe(false);
+    expect(existsSync(skillPath(creator, releasedReference.path))).toBe(false);
+    expect(readFileSync(customRef, "utf8")).toBe("My own reference.\n");
+    expect(anchorsOf(readFileSync(path.join(dir, newInstallation), "utf8")).has("published-skills")).toBe(true);
+    expect(anchorsOf(readFileSync(path.join(dir, newEvaluation), "utf8")).has("skill-fixtures")).toBe(true);
+    const resolved = claim("resolved", "skill-editor");
+    for (const text of [roleText("skill-editor"), resolved]) {
+      expect(text).toContain(`[Published skills](${newInstallation}#published-skills)`);
+      expect(text).toContain(`[Evaluation](${newEvaluation}#skill-fixtures)`);
+      expect(text).toContain(customLink);
+      expect(text).not.toContain(oldMainPath);
+      expect(text).not.toContain(oldEvaluation);
+    }
+    expect(roleText("custom-author")).toContain(customLink);
+    expect(claim("custom-resolved", "custom-author")).toContain(customLink);
+  });
+
+  test("retires the creator trigger while preserving edited, unknown and user-added references", () => {
+    const unknown = { path: "references/unknown.md", text: "An older reference.\n" };
+    const { refresh } = startUpgrade({ ...creator, references: [releasedReference, unknown] });
+    const editedPath = skillPath(creator, releasedReference.path);
+    const edited = `${releasedReference.text}My own note.\n`;
+    const addition = skillPath(creator, "references/my-notes.md");
+    writeFileSync(editedPath, edited);
+    writeFileSync(addition, "My own notes.\n");
+
+    refresh();
+    refresh();
+    expect(existsSync(skillPath(creator))).toBe(false);
+    expect(readFileSync(editedPath, "utf8")).toBe(edited);
+    expect(readFileSync(skillPath(creator, unknown.path), "utf8")).toBe(unknown.text);
+    expect(readFileSync(addition, "utf8")).toBe("My own notes.\n");
+    expect(readFileSync(skillPath(promptEngineering), "utf8")).toContain(promptEngineering.prompt);
+  });
+
+  test("an explicit uninstall still removes references recorded by the creator", () => {
+    const { host } = startUpgrade();
+    writeFileSync(skillPath(creator, releasedReference.path), "My own note.\n");
+
+    host.remove(dir);
+    expect(existsSync(path.dirname(skillPath(creator)))).toBe(false);
   });
 });
 

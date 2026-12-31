@@ -1,6 +1,6 @@
 // The filter by intent, the top-level parent issue, run as `tmb dashboard`: the four lists, Insights' reads and cards,
 // Explore's groups and the issue page, over one record with a chain of three issues, a closed intent, an issue with no
-// parent, a run with no task and a main session.
+// parent, a run with no task and a conversation.
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -165,11 +165,11 @@ describe("Insights", () => {
     expect(await runsOf("")).toBe(5);
   });
 
-  test("main sessions count under No intent alone, and a card that leaves them out says so", async () => {
+  test("conversations count under No intent alone, and a card that leaves them out says so", async () => {
     const goal = await read<InsightTokens>(`insights/tokens?intent=${issues.goal}`);
-    expect([goal.runs, goal.sessions, goal.sessionsLeftOut]).toEqual([2, 0, ["intent"]]);
+    expect([goal.runs, goal.conversations, goal.conversationsLeftOut]).toEqual([2, 0, ["intent"]]);
     const none = await read<InsightTokens>(`insights/tokens?intent=${NONE}`);
-    expect([none.runs, none.sessions, none.sessionsLeftOut]).toEqual([2, 1, []]);
+    expect([none.runs, none.conversations, none.conversationsLeftOut]).toEqual([2, 1, []]);
   });
 
   test("the cards of issues and pull requests take it too, which no other filter reaches", async () => {
@@ -202,15 +202,15 @@ describe("Insights", () => {
   test("the menu's options name every intent, with its runs, and those with none", async () => {
     const { intent, intents } = await read<InsightFilterOptions>(`insights/filters?intent=${issues.goal}`);
     expect(intent).toEqual([
-      { value: null, runs: 2, sessions: 1 },
-      { value: issues.goal, runs: 2, sessions: 0 },
-      { value: issues.past, runs: 1, sessions: 0 },
+      { value: null, runs: 2, conversations: 1 },
+      { value: issues.goal, runs: 2, conversations: 0 },
+      { value: issues.past, runs: 1, conversations: 0 },
     ]);
     expect(intents.map(({ title }) => title)).toEqual(["Goal", "Past goal"]);
   });
 
   test("the page keeps the choice in its address and hands it to the reads", () => {
-    const [shown, flow] = render([{ hash: `#/insights/cost?intent=${issues.goal}`, texts: ["Intent: Goal", "Main sessions are left out while an intent is chosen"], selectors: ["[data-filter-count]"] }, { hash: `#/insights/flow?intent=${issues.past}`, texts: ["Lead time per pull request"] }]);
+    const [shown, flow] = render([{ hash: `#/insights/cost?intent=${issues.goal}`, texts: ["Intent: Goal", "Conversations are left out while an intent is chosen"], selectors: ["[data-filter-count]"] }, { hash: `#/insights/flow?intent=${issues.past}`, texts: ["Lead time per pull request"] }]);
     expect(shown!.found["[data-filter-count]"]).toEqual(["1 filter"]);
     expect(shown!.reads.some((url) => url.includes("insights/tokens") && url.includes(`intent=${issues.goal}`))).toBe(true);
     expect(flow!.text).not.toContain("do not apply here");

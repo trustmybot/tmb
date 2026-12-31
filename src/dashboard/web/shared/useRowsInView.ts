@@ -19,22 +19,24 @@ export const nothingMeasured = (): Measured => ({ width: 0, heights: new Map(), 
 interface Tops {
   rows: readonly unknown[];
   ids: readonly string[];
+  /** The ids of the rows whose heights say nothing of the others'. */
+  unusual: ReadonlySet<string>;
   tops: Float64Array;
   /** The count of changes to the measured heights that `tops` holds. */
   changes: number;
 }
 
-const topsFor = <T,>(rows: readonly T[], idOf: (row: T) => string): Tops => ({ rows, ids: rows.map(idOf), tops: new Float64Array(rows.length + 1), changes: -1 });
+const topsFor = <T,>(rows: readonly T[], idOf: (row: T) => string, isUnusual: (row: T) => boolean): Tops => ({ rows, ids: rows.map(idOf), unusual: new Set(rows.filter(isUnusual).map(idOf)), tops: new Float64Array(rows.length + 1), changes: -1 });
 
 /** The tops as the measured heights now give them, written over the last ones: a scroll asks for them many times a second. */
 function currentTops(held: Tops, measured: Measured): Float64Array {
-  const { ids, tops } = held;
+  const { ids, unusual, tops } = held;
   if (held.changes === measured.changes) return tops;
   let known = 0;
   let sum = 0;
   for (const id of ids) {
     const height = measured.heights.get(id);
-    if (height === undefined) continue;
+    if (height === undefined || unusual.has(id)) continue;
     known++;
     sum += height;
   }
@@ -94,6 +96,8 @@ interface InView {
 interface RowsInViewOptions<T> {
   rows: readonly T[];
   idOf: (row: T) => string;
+  /** Whether a row is of another kind than most, such as the detail under one: its height then stays out of the average that rows not measured yet are given. */
+  isUnusual?: (row: T) => boolean;
   /** Draws a row, keyed by its id; `index` is its place among all, left out for a short list. The same function keeps the rows already drawn. */
   renderRow: (row: T, index?: number) => ReactNode;
   /** Draws the empty element that stands for `count` rows, `height` high, with `ROWS_NOT_DRAWN` set. */
@@ -106,14 +110,14 @@ interface RowsInViewOptions<T> {
 }
 
 /** What to draw of `rows` in the element `list`: all of a short list, and of a long one the rows near the window. */
-export function useRowsInView<T, E extends HTMLElement>({ rows, idOf, renderRow, renderGap, drawnWhole, drawnFirst, measured }: RowsInViewOptions<T>): { list: RefObject<E | null>; items: ReactNode[]; isShort: boolean } {
+export function useRowsInView<T, E extends HTMLElement>({ rows, idOf, isUnusual = () => false, renderRow, renderGap, drawnWhole, drawnFirst, measured }: RowsInViewOptions<T>): { list: RefObject<E | null>; items: ReactNode[]; isShort: boolean } {
   const count = rows.length;
   const isShort = count <= drawnWhole;
   const list = useRef<E>(null);
   const [inView, setInView] = useState<InView>({ span: [0, drawnFirst], focused: null, isWhole: false });
   const kept = useRef<{ key: unknown[]; drawn: ReadonlyMap<string, ReactNode> }>({ key: [], drawn: new Map() });
   const heldTops = useRef<Tops>(null);
-  if (heldTops.current?.rows !== rows) heldTops.current = topsFor(rows, idOf);
+  if (heldTops.current?.rows !== rows) heldTops.current = topsFor(rows, idOf, isUnusual);
   const { ids } = heldTops.current;
   const held = useRef<{ row: Element; top: number } | null>(null);
 

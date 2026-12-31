@@ -1,6 +1,6 @@
 ---
 name: tmb-self-improving
-description: Learns from what keeps going wrong in a project and changes what let it through - failed reviews, failed remote checks, slow or flaky tests, dead or endless agent runs, a slow setup. Use when the user says "why does this keep failing", "what can we learn from the failures", "we hit this again", "run a retrospective", "the tests get slower every week", "make the reviews catch this earlier" or "did that new check help", and when a problem that cost real time is worth a note for later. Covers noting a problem tmb does not record itself, reading a period's failures, grouping them by root cause, one proposed change per cause, trying it on failures it was not made from, the user's yes, and taking out a change that did not help. Do NOT use for one failure that blocks work now (use tmb-recovery instead), for reviewing a branch (use tmb-code-review instead), for a fault of tmb itself (use tmb-feedback instead) or for writing the skill a lesson asks for (use tmb-skill-creator instead).
+description: Learns from what keeps going wrong in a project and changes what let it through - failed reviews, failed remote checks, slow or flaky tests, dead or endless agent runs, a slow setup. Use when the user says "why does this keep failing", "what can we learn from the failures", "we hit this again", "run a retrospective", "the tests get slower every week", "make the reviews catch this earlier" or "did that new check help", and when a problem that cost real time is worth a note for later. Covers noting a problem tmb does not record itself, reading a period's failures, grouping them by root cause, one proposed change per cause, trying it on failures it was not made from, the user's yes, and taking out a change that did not help. Do NOT use for one failure that blocks work now (use tmb-recovery instead), for reviewing a branch (use tmb-code-review instead), for a fault of tmb itself (use tmb-feedback instead) or for writing the skill a lesson asks for (use tmb-prompt-engineering instead).
 metadata:
   mcp-server: tmb
 ---
@@ -77,7 +77,7 @@ Show a short table: the cause, how often, the change, what it caught in the seco
 Stop after the chat report when the user asked only for a retrospective. For implementation, use authorization already given and ask only about changes it does not cover.
 
 #### Step 7: Make the change
-Each accepted change is ordinary work: plan it with the tmb-software-planning skill, one issue each. A new or changed skill goes through tmb-skill-creator, a setting through `settings_set`.
+Each accepted change is ordinary work: plan it with the tmb-software-planning skill, one issue each. A new or changed skill goes through tmb-prompt-engineering, a setting through `settings_set`.
 A cause that lies in tmb itself, not in the project: the tmb-feedback skill.
 
 #### Step 8: Record it

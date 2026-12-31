@@ -331,7 +331,7 @@ A2A leaves three things out, and tmb adds them: one message to every session, a 
 
 BoToB is a local messenger with a client named `btb`. With project integration off, hooks and messaging make no BoToB calls. The [managed update path](../flows/1_INSTALL.md#managed-botob-releases) can still run isolated verification probes on downloaded candidates.
 
-The [owner-confirmed build](../flows/1_INSTALL.md#authorize-botob-for-a-project) is shared by writers for one BoToB home. TMB verifies the executable and requires `integration_no_migrate_v1`, introduced in dev.23. Grants, enrollment and notification use a final `--no-migrate` and never retry without it. This protects downstream opens, including pending delivery startup. TMB serializes these writes with build changes. A busy writer lock or a different active server blocks the operation.
+The [active build](../flows/1_INSTALL.md#activate-the-selected-botob-build) is shared by writers for one BoToB home. TMB verifies the executable and requires `integration_no_migrate_v1`, introduced in dev.23. Grants, enrollment and notification use a final `--no-migrate` and never retry without it. This protects downstream opens, including pending delivery startup. TMB serializes these writes with build changes. A busy writer lock or a different active server blocks the operation.
 
 The [Codex lifecycle path](ADAPTERS.md#an-optional-name-in-botob) checks an open, user-started main planner in its exact launch directory. Its `conversation_id` is the concrete thread UUID in the original rollout header. A fork can report its parent’s session tree ID. If that ID differs from the fork’s own rollout UUID, enrollment stops without touching the parent’s binding. The BoToB dev.23 wire field remains `session_id`.
 

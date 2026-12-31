@@ -1,4 +1,4 @@
-// The Messages page's reads: the threads between planner sessions with their filters, and one thread in order with what happened to
+// The Messages page's reads: the threads between conversations with a planner, with their filters, and one thread in order with what happened to
 // each message, read from a record the engine's own acts wrote.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { changeFacts, registerNewsAtStartOnly } from "../../lib/record.ts";
@@ -148,6 +148,19 @@ describe("a thread", () => {
     expect(thread).toMatchObject({ holder: { address: "beta" }, holder_gone: false });
     expect(names(messages[0]!.read_by)).toEqual(["beta"]);
     expect(names(messages[0]!.unread_by)).toEqual(["gamma"]);
+  });
+
+  test("names a conversation once, whichever of its sessions wrote, held or took back the request, and never as a reader of its own message", () => {
+    const { id } = record.as("alpha").request("Who can review this?");
+    record.clear("alpha", "alpha again");
+    record.as("beta").claim({ message: id });
+    record.clear("beta", "beta again");
+    record.as("beta again").answer(id, "Reviewed");
+    const { thread, messages } = record.detail(id)!;
+    expect(names(thread.sessions).sort()).toEqual(["alpha", "beta"]);
+    expect(names([...messages[0]!.read_by, ...messages[0]!.unread_by])).not.toContain("alpha");
+    expect(names([...messages[1]!.read_by, ...messages[1]!.unread_by])).toEqual(["alpha"]);
+    expect(record.list().sessions).toHaveLength(2);
   });
 
   test("shows a session with no address by its host, never by its id", () => {

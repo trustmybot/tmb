@@ -108,8 +108,8 @@ describe("the cards", () => {
 
 describe("tokens and amount over time", () => {
   const kinds = (output: number) => ({ input: 0, output, cacheRead: 90, cacheWrite: 0 });
-  const bucket = (day: string, amount: object) => ({ from: day, to: day, partial: false, runs: 1, notMeasured: 0, sessions: 0, sessionsNotMeasured: 0, amount, models: [{ model: "opus", ...kinds(10), runs: 1, amount }], mainModels: [] });
-  const read = { granularity: "day", minSample: 10, sessionsLeftOut: [], runs: 2, notMeasured: 0, sessions: 0, sessionsNotMeasured: 0, amount: pricedAt(1234, 1, 2), buckets: [bucket("2026-12-10", unpriced(1)), bucket("2026-12-11", pricedAt(1234, 1))] };
+  const bucket = (day: string, amount: object) => ({ from: day, to: day, partial: false, runs: 1, notMeasured: 0, conversations: 0, conversationsNotMeasured: 0, amount, models: [{ model: "opus", ...kinds(10), runs: 1, amount }], mainModels: [] });
+  const read = { granularity: "day", minSample: 10, conversationsLeftOut: [], runs: 2, notMeasured: 0, conversations: 0, conversationsNotMeasured: 0, amount: pricedAt(1234, 1, 2), buckets: [bucket("2026-12-10", unpriced(1)), bucket("2026-12-11", pricedAt(1234, 1))] };
   const model = cost.usageOverTime(read, { preset: "7" });
 
   test("two charts of one measure each over the same dates, no amount drawn where nothing is priced", () => {
@@ -118,9 +118,9 @@ describe("tokens and amount over time", () => {
     expect(model.panels[1].categories.map((c: { notMeasured: boolean }) => c.notMeasured)).toEqual([true, false]);
   });
 
-  test("a read that left main sessions out says why", () => {
+  test("a read that left conversations out says why", () => {
     expect(model.leftOut).toBeUndefined();
-    expect(cost.usageOverTime({ ...read, sessionsLeftOut: ["effort"] }, { preset: "7" }).leftOut).toContain("Main sessions are left out while the effort filter is set");
+    expect(cost.usageOverTime({ ...read, conversationsLeftOut: ["effort"] }, { preset: "7" }).leftOut).toContain("Conversations are left out while the effort filter is set");
   });
 
   test("with nothing priced the tokens are drawn alone and the card says why, and with neither it is empty", () => {

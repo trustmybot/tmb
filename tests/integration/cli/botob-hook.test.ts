@@ -189,8 +189,10 @@ describe("managed Codex enrollment", () => {
     expect(readdirSync(f.results)).toEqual([path.basename(f.resultFile)]);
   });
 
-  test.skipIf(process.platform !== "darwin")("default runtime and handoff require an active build and enrollment approval", () => {
+  test.skipIf(process.platform !== "darwin")("the default hook activates the selected build by itself, retries after a busy writer, and still needs enrollment approval", () => {
     const f = fixture({ event: "SessionStart" });
+    const off = fixture({ event: "SessionStart", dir: newProject("off-with-selection", false) });
+    const optedOut = fixture({ event: "SessionStart", env: { TMB_NO_BOTOB_INSTALL: "1" } });
     const botobHome = path.join(f.home, ".btb");
     const arch = process.arch === "arm64" ? "arm64" : "x64";
     const version = "0.1.0-dev.23.gh23";
@@ -229,9 +231,9 @@ describe("managed Codex enrollment", () => {
     writeFileSync(path.join(release, "release.json"), JSON.stringify({
       version, commit: buildId, arch, archiveId: 1, checksumId: 2, archiveDigest: null, checksumDigest: null, executableSha256,
     }), { mode: 0o600 });
-    writeFileSync(botobHome + ".tmb-active.json", JSON.stringify({
-      format: 1, botobHome, executable: client, version, buildId, arch, executableSha256,
-    }), { mode: 0o600 });
+    writeFileSync(path.join(f.managedDir, `selection-${arch}.json`), JSON.stringify({ version }));
+    const pinFile = botobHome + ".tmb-active.json";
+    const writerLock = botobHome + ".tmb-writer.lock";
     const marker = botobServiceIdentity(f.managedDir, project, botobHome)!.credentialFile + ".enrollment";
     mkdirSync(path.dirname(marker), { mode: 0o700 });
     const artifact = Buffer.from("#!/bin/sh\nexit 1\n");
@@ -241,7 +243,15 @@ describe("managed Codex enrollment", () => {
       sha256: sha256(artifact), data: artifact.toString("base64"),
     } });
     try {
+      expect(off.prepare()).toBeNull();
+      expect(optedOut.prepare()).toBeNull();
+      mkdirSync(writerLock, { mode: 0o700 });
       expect(f.prepare()).toBeNull();
+      expect(existsSync(pinFile)).toBe(false);
+      rmSync(writerLock, { recursive: true });
+      expect(f.prepare()).toBeNull();
+      expect(JSON.parse(readFileSync(pinFile, "utf8"))).toEqual({ format: 1, botobHome, executable: client, version, buildId, arch, executableSha256 });
+      expect(existsSync(marker)).toBe(false);
       expect(readdirSync(f.results)).toEqual([]);
       writeFileSync(marker, "", { mode: 0o600 });
       const handoff = f.prepare();

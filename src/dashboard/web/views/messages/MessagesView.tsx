@@ -9,7 +9,7 @@ import { Thread } from './Thread.tsx';
 import { ThreadList, UserMessageList } from './ThreadList.tsx';
 import { UserMessage } from './UserMessage.tsx';
 
-/** What the read's value for a session with no address starts with, before its host. */
+/** What the read's value for a conversation with no address starts with, before its host. */
 const HOST_PREFIX = 'host:';
 
 const SESSION = 'session';
@@ -21,7 +21,7 @@ export const MESSAGE_FILTERS: readonly FilterField[] = [
   { key: 'state', label: 'State', icon: VerifiedIcon, values: ({ state }) => [String(state)], name: (value) => ((STATES as readonly string[]).includes(value) ? stateName(value as MessageThread['state']) : value), order: STATES },
 ];
 
-/** The list's query with each session the threads hold under its name, for the menu and the chips; a value they do not hold keeps the filter's own words. */
+/** The list's query with each conversation the threads hold under its name, for the menu and the chips; a value they do not hold keeps the filter's own words. */
 function withSessionNames(query: ListQuery, sessions: readonly NamedSession[]): ListQuery {
   const names = new Map(sessions.flatMap((session) => (session.address === null ? [] : [[session.address, sessionText(session)] as const])));
   const nameIn = (field: ListField): ListField => (field.key === SESSION ? { ...field, name: (value: string) => names.get(value) ?? valueName(field, value) } : field);

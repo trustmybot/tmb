@@ -67,7 +67,7 @@ export type SubscriptionVendors = ReadonlyMap<string, string>;
 /** What the vendor is read from, on a run and on a session. */
 export type VendorSource = BillingSource & { host: string | null };
 
-/** The one rule of who served a run or a main session, whoever made its model: its provider, else the vendor of its host's subscription; null when the record tells neither. */
+/** The one rule of who served a run or a conversation, whoever made its model: its provider, else the vendor of its host's subscription; null when the record tells neither. */
 export function servedBy({ provider, billing, host }: VendorSource, subscriptionVendors: SubscriptionVendors): string | null {
   if (provider === LOCAL_PROVIDER) return BILLED_NAME.local;
   if (provider === CUSTOM_ENDPOINT) return CUSTOM_ENDPOINT_NAME;
