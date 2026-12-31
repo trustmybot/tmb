@@ -71,7 +71,7 @@ beforeAll(async () => {
   const store = opened.store;
   try {
     writeSetting(store, HUMAN, "repos", { shop: { base_branch: "main" }, "tools/lint": { base_branch: "main" } });
-    const sessionId = store.openSession({ host: "claude-code", hostSessionId: "s-1", role: "worker" });
+    const sessionId = store.openSession({ host: "claude-code", hostSessionId: "s-1", role: "worker", parentId: store.openSession({ host: "claude-code", hostSessionId: "s-0", role: "planner" }) });
     for (const repo of REPOS) made[repo] = seedRepo(store, repo, { ...WORKER, session: sessionId });
     unattributed.folderIssue = store.createIssue(PLANNER, { title: "Issue of the project folder", repoId: store.registerRepo(HUMAN, null) });
     unattributed.plannerRun = store.appendRun(PLANNER, { role: "planner", startedAt: "2026-01-02T09:00:00.000Z" });
@@ -125,10 +125,10 @@ describe.each(REPOS)("narrowed to %s", (repo) => {
     expect(ids(list.rows.map(({ row }) => row))).toEqual(sorted([mine().run, mine().recentRun, mine().check, mine().recentCheck]));
     expect(list).toMatchObject({ matching: 4 });
     expect(ids((await read<{ rows: Row[] }>("gate-decisions", repo)).rows)).toEqual([mine().gate]);
-    expect(await read<Row>("run-totals", repo)).toEqual({ runs: 2, sessions: 1, days: 2, checks: 2, failedChecks: 0, gateDecisions: 1 });
-    const [session, ...more] = await read<Row[]>("run-measures/sessions?limit=50", repo);
+    expect(await read<Row>("run-totals", repo)).toEqual({ runs: 2, conversations: 1, runsInNoConversation: 0, days: 2, checks: 2, failedChecks: 0, gateDecisions: 1 });
+    const [conversation, ...more] = await read<Row[]>("run-measures/conversations?limit=50", repo);
     expect(more).toEqual([]);
-    expect(session).toMatchObject({ runs: 2 });
+    expect(conversation).toMatchObject({ runs: 2 });
     expect((await read<Row[]>("run-measures/days?limit=50", repo)).map((d) => [d["day"], d["runs"]])).toEqual([
       [recently(1).slice(0, 10), 1],
       ["2026-01-01", 1],
@@ -185,7 +185,7 @@ describe("without a repo", () => {
 const INSIGHTS = ["signals", "flow", "tokens", "quality", "throughput", "outcomes", "checks", "cost", "explore"].map((read) => `insights/${read}`);
 
 test("a repo the workspace does not have is refused, with its repos named", async () => {
-  for (const route of ["issues", "tasks", "pull-requests", "runs", "run-list", "run-totals", "checks", "gate-decisions", "summary", "needs-attention", "live-activity", "run-measures/sessions", "run-measures/days", ...INSIGHTS]) {
+  for (const route of ["issues", "tasks", "pull-requests", "runs", "run-list", "run-totals", "checks", "gate-decisions", "summary", "needs-attention", "live-activity", "run-measures/conversations", "run-measures/days", ...INSIGHTS]) {
     const res = await fetch(new URL(`api/${route}?repo=nope`, dashboard.url));
     expect(res.status).toBe(404);
     expect(((await res.json()) as { message: string }).message).toContain("its repos are shop, tools/lint");

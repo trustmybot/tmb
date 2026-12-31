@@ -1,4 +1,4 @@
-// The Live page's read: open sessions of every host, runs with no end judged by the engine's stale rule from
+// The Live page's read: the conversations of every host and the agents in their own session, runs with no end judged by the engine's stale rule from
 // the record and the hosts' own activity, tasks in progress, a freeze, and one repo's share of them.
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
@@ -21,6 +21,14 @@ let db: Database;
 let clock: number;
 
 const live = (repo?: string, source?: ActivitySource, connections?: Connections | null) => new RecordQueries(db, undefined, () => clock).attention.liveWork("shop", repo, source, connections);
+const conversationOf = (session: string): string => store.getSession(session)!.conversationId!;
+/** Ends the session as a clear does and opens the one that carries its conversation on. */
+function clear(host: string, hostSessionId: string, next: string): string {
+  store.sessions.endSession(host, hostSessionId, null, true);
+  const session = store.openSession({ host, hostSessionId: next, role: "planner" });
+  continueCleared(store, session);
+  return session;
+}
 /** What the leases say when the servers of `namingHosts` name their sessions and those of `named` hosts run, each naming its host's first session. */
 const leases = (named: readonly string[], extra: Partial<Connections> = {}): Connections => ({ sessions: named.map((host) => ({ host, hostSessionId: `${host}-1` })), unnamed: false, namingHosts: ["claude-code"], ...extra });
 
@@ -51,13 +59,13 @@ afterEach(() => {
 
 describe("the Live read", () => {
   test("an empty record has nothing live and no last run", () => {
-    expect(live()).toEqual({ project: "shop", frozen: null, tasks_in_no_pull_request: 0, sessions: [], runs: [], tasks: [], last_run_at: null });
+    expect(live()).toEqual({ project: "shop", frozen: null, tasks_in_no_pull_request: 0, conversations: [], sessions: [], runs: [], tasks: [], last_run_at: null });
   });
 
   test("each session has the folder it was launched in, null when the record has none", () => {
     for (const [hostSessionId, launchFolder] of [["root", "."], ["inside", "shop"], ["none", null]] as const) store.openSession({ host: "codex", hostSessionId, role: "planner", launchFolder });
-    const byId = new Map(live().sessions.map((s) => [s.id, s.launch_folder]));
-    expect(["root", "inside", "none"].map((id) => byId.get(store.sessionOf("codex", id)!.id))).toEqual([".", "shop", null]);
+    const byId = new Map(live().conversations.map((s) => [s.id, s.launch_folder]));
+    expect(["root", "inside", "none"].map((id) => byId.get(conversationOf(store.sessionOf("codex", id)!.id)))).toEqual([".", "shop", null]);
   });
 
   test("sessions of two hosts come together, each with its host, its name and its running run on a task", () => {
@@ -70,7 +78,7 @@ describe("the Live read", () => {
     store.appendRun(second.worker, { taskId: tasks[1]!, role: "worker" });
 
     const read = live();
-    expect(new Map(read.sessions.map((s) => [s.host, [s.name, s.address, s.told_by]]))).toEqual(new Map([["claude-code", ["Planner", null, "name"]], ["codex", [null, "codex-3", "name"]]]));
+    expect(new Map(read.conversations.map((s) => [s.host, [s.name, s.address, s.told_by]]))).toEqual(new Map([["claude-code", ["Planner", null, "name"]], ["codex", [null, "codex-3", "name"]]]));
     expect(read.runs.map((r) => [r.host, r.session_id, r.task_title, r.issue_title, r.stalled]).sort()).toEqual([
       ["claude-code", first.session, "one", "Issue of one", false],
       ["codex", second.session, "two", "Issue of two", false],
@@ -85,9 +93,9 @@ describe("the Live read", () => {
       const { session, planner } = openSession(host);
       store.sessions.setHostName(planner, session, "Planner");
     }
-    expect(live().sessions.map((s) => [s.host, s.told_by]).sort()).toEqual([["claude-code", "app"], ["codex", "app"]]);
+    expect(live().conversations.map((s) => [s.host, s.told_by]).sort()).toEqual([["claude-code", "app"], ["codex", "app"]]);
     store.endSession("codex", "codex-1");
-    expect(live().sessions).toMatchObject([{ host: "claude-code", name: "Planner", told_by: "name" }]);
+    expect(live().conversations).toMatchObject([{ host: "claude-code", name: "Planner", told_by: "name" }]);
   });
 
   describe("of sessions of one name on one app, some of them ended", () => {
@@ -98,7 +106,7 @@ describe("the Live read", () => {
       store.sessions.setName(HUMAN, session, address, "tmb");
       store.appendRun({ kind: "agent", role: "worker", host: "codex", session }, { role: "worker" });
     };
-    const toldBy = () => Object.fromEntries(live().sessions.map((s) => [s.address, s.told_by]));
+    const toldBy = () => Object.fromEntries(live().conversations.map((s) => [s.address, s.told_by]));
 
     test("the one open is told by its name alone beside two ended ones, which are told by their addresses", () => {
       for (const address of ["dashboard", "dashboard-2"]) {
@@ -124,7 +132,7 @@ describe("the Live read", () => {
       const id = store.openSession({ host: "codex", hostSessionId: `twin-${index}`, role: "planner" });
       store.sessions.setHostName(HUMAN, id, "Fix login");
     });
-    expect(live().sessions.map((s) => [s.address, s.told_by, s.started_at]).sort()).toEqual(starts.map((at) => [null, "address", at]));
+    expect(live().conversations.map((s) => [s.address, s.told_by, s.started_at]).sort()).toEqual(starts.map((at) => [null, "address", at]));
   });
 
   test("two sessions of one name on one app with no address are told by the second only when they started in one minute", () => {
@@ -136,30 +144,68 @@ describe("the Live read", () => {
     open("b", "2026-12-20T10:00:40.000Z", "Fix login");
     open("c", "2026-12-20T10:01:10.000Z", "Fix login");
     open("d", "2026-12-20T10:00:06.000Z", "Other");
-    expect(live().sessions.map((s) => [s.started_at.slice(11, 19), s.told_by]).sort()).toEqual([["10:00:05", "second"], ["10:00:06", "name"], ["10:00:40", "second"], ["10:01:10", "address"]]);
+    expect(live().conversations.map((s) => [s.started_at.slice(11, 19), s.told_by]).sort()).toEqual([["10:00:05", "second"], ["10:00:06", "name"], ["10:00:40", "second"], ["10:01:10", "address"]]);
   });
 
-  test("a session a clear ended, which a run still names, has the name of the one that carries it on", () => {
+  test("a conversation a clear carried on is one, with the runs of both its sessions, its first start and its newest name", () => {
+    setSystemTime(new Date(clock - 2 * LATER));
     const { session, worker, planner } = openSession("claude-code");
+    const startedAt = store.getSession(session)!.startedAt;
     store.sessions.setHostName(planner, session, "Planner");
     store.appendRun(worker, { role: "worker" });
-    store.sessions.endSession("claude-code", "claude-code-1", null, true);
-    const next = store.openSession({ host: "claude-code", hostSessionId: "claude-code-2", role: "planner" });
-    continueCleared(store, next);
+    setSystemTime(new Date(clock));
+    const next = clear("claude-code", "claude-code-1", "claude-code-2");
     store.sessions.setHostName(planner, next, "Release Notes");
-    expect(new Map(live().sessions.map((s) => [s.id, [s.name, s.told_by]]))).toEqual(new Map([[session, ["Release Notes", "name"]], [next, ["Release Notes", "name"]]]));
+    store.appendRun({ ...worker, session: next }, { role: "worker" });
+    const read = live();
+    expect(read.conversations).toEqual([expect.objectContaining({ id: conversationOf(session), name: "Release Notes", told_by: "name", started_at: startedAt, ended_at: null, live: true })]);
+    expect(read.conversations[0]!.session_ids.toSorted()).toEqual([session, next].toSorted());
+    expect(read.sessions).toEqual([]);
+    expect(read.runs.map((r) => r.session_id).sort()).toEqual([session, next].toSorted());
+  });
+
+  test("a conversation is live by any of its sessions, and has ended once none is open", () => {
+    const { session, worker } = openSession("claude-code");
+    store.appendRun(worker, { role: "worker" });
+    clear("claude-code", "claude-code-1", "claude-code-2");
+    const connected = (hostSessionId: string) => live(undefined, undefined, { ...leases([]), sessions: [{ host: "claude-code", hostSessionId }] }).conversations.map((s) => [s.id, s.live_by]);
+    expect(connected("claude-code-2")).toEqual([[conversationOf(session), "connection"]]);
+    expect(connected("claude-code-1")).toEqual([[conversationOf(session), "connection"]]);
+    expect(connected("another")).toEqual([[conversationOf(session), null]]);
+    store.endSession("claude-code", "claude-code-2");
+    expect(live().conversations.map((s) => s.ended_at !== null)).toEqual([true]);
+  });
+
+  test("two sessions of one conversation are no namesakes, and another open conversation of the name is one", () => {
+    const { session, worker, planner } = openSession("claude-code");
+    store.sessions.setHostName(planner, session, "Dashboard");
+    store.appendRun(worker, { role: "worker" });
+    const next = clear("claude-code", "claude-code-1", "claude-code-2");
+    store.sessions.setHostName(planner, next, "Dashboard");
+    expect(live().conversations.map((s) => [s.name, s.told_by])).toEqual([["Dashboard", "name"]]);
+    store.sessions.setHostName(HUMAN, store.openSession({ host: "claude-code", hostSessionId: "other", role: "planner" }), "Dashboard");
+    expect(live().conversations.map((s) => s.told_by)).toEqual(["second", "second"]);
+  });
+
+  test("a worker's own session is no conversation and no namesake of one, whether a conversation started it or not", () => {
+    const { session, planner } = openSession("claude-code");
+    store.sessions.setHostName(planner, session, "claude-code");
+    const own = ["w1", "w2"].map((hostSessionId, at) => store.openSession({ host: "claude-code", hostSessionId, role: "worker", parentId: at === 0 ? session : null }));
+    const read = live();
+    expect(read.conversations.map((s) => [s.id, s.told_by])).toEqual([[conversationOf(session), "name"]]);
+    expect(read.sessions.map((s) => [s.id, s.role, s.told_by]).sort()).toEqual(own.map((id) => [id, "worker", "name"]).sort());
   });
 
   test("an ended session is left out, unless a run without an end still names it, which the rule holds quiet", () => {
     openSession("codex");
     store.endSession("codex", "codex-1");
-    expect(live().sessions).toEqual([]);
+    expect(live().conversations).toEqual([]);
     const held = openSession("antigravity");
     store.appendRun(held.worker, { role: "worker" });
     store.endSession("antigravity", "antigravity-1");
     clock += LATER;
     const read = live();
-    expect(read.sessions.map((s) => [s.id, s.ended_at !== null])).toEqual([[held.session, true]]);
+    expect(read.conversations.map((s) => [s.id, s.ended_at !== null])).toEqual([[conversationOf(held.session), true]]);
     expect(read.runs.map((r) => r.stalled)).toEqual([true]);
   });
 
@@ -180,12 +226,12 @@ describe("the Live read", () => {
 
   test("a session with no end and no event in the window is not live, and one with an event in it is", () => {
     const { session } = openSession("antigravity");
-    expect(live().sessions.map((s) => [s.id, s.live])).toEqual([[session, true]]);
+    expect(live().conversations.map((s) => [s.id, s.live])).toEqual([[conversationOf(session), true]]);
     clock += 30 * MINUTE - 1_000;
-    expect(live().sessions[0]!.live).toBe(true);
+    expect(live().conversations[0]!.live).toBe(true);
     clock += LATER;
-    const silent = live().sessions;
-    expect(silent.map((s) => [s.id, s.live, s.ended_at])).toEqual([[session, false, null]]);
+    const silent = live().conversations;
+    expect(silent.map((s) => [s.id, s.live, s.ended_at])).toEqual([[conversationOf(session), false, null]]);
     expect(Date.parse(silent[0]!.last_event_at)).toBeLessThan(clock - 30 * MINUTE);
   });
 
@@ -193,30 +239,30 @@ describe("the Live read", () => {
     openSession("claude-code");
     clock += LATER;
     const seen = (minutesAgo: number): ActivitySource => ({ projectDir: "/shop", probe: () => new Date(clock - minutesAgo * MINUTE) });
-    expect(live(undefined, seen(2)).sessions[0]!.live).toBe(true);
-    expect(live(undefined, seen(35)).sessions[0]!.live).toBe(false);
-    expect(live(undefined, { projectDir: "/shop", probe: () => { throw new Error("no host"); } }).sessions[0]!.live).toBe(false);
+    expect(live(undefined, seen(2)).conversations[0]!.live).toBe(true);
+    expect(live(undefined, seen(35)).conversations[0]!.live).toBe(false);
+    expect(live(undefined, { projectDir: "/shop", probe: () => { throw new Error("no host"); } }).conversations[0]!.live).toBe(false);
   });
 
   test("a session a running tool server's lease names is live by its connection, whatever its last event's age", () => {
     const { session } = openSession("claude-code");
     clock += 30 * LATER;
-    expect(live(undefined, undefined, leases(["claude-code"])).sessions.map((s) => [s.id, s.live, s.live_by])).toEqual([[session, true, "connection"]]);
+    expect(live(undefined, undefined, leases(["claude-code"])).conversations.map((s) => [s.id, s.live, s.live_by])).toEqual([[conversationOf(session), true, "connection"]]);
   });
 
   test("a session whose host's servers name their sessions is not live once no running lease names it, recent event or not", () => {
     const { session } = openSession("claude-code");
-    expect(live(undefined, undefined, leases([])).sessions.map((s) => [s.id, s.live, s.live_by])).toEqual([[session, false, null]]);
+    expect(live(undefined, undefined, leases([])).conversations.map((s) => [s.id, s.live, s.live_by])).toEqual([[conversationOf(session), false, null]]);
     const seen: ActivitySource = { projectDir: "/shop", probe: () => new Date(clock) };
-    expect(live(undefined, seen, leases([])).sessions[0]!.live_by).toBeNull();
-    expect(live(undefined, undefined, { ...leases([]), sessions: [{ host: "claude-code", hostSessionId: "another" }] }).sessions[0]!.live_by).toBeNull();
+    expect(live(undefined, seen, leases([])).conversations[0]!.live_by).toBeNull();
+    expect(live(undefined, undefined, { ...leases([]), sessions: [{ host: "claude-code", hostSessionId: "another" }] }).conversations[0]!.live_by).toBeNull();
   });
 
   test("a session of a host whose servers name none is live by a recent event, and not live with neither a lease nor one", () => {
     const { session } = openSession("antigravity");
-    expect(live(undefined, undefined, leases([])).sessions.map((s) => [s.id, s.live_by])).toEqual([[session, "recent_event"]]);
+    expect(live(undefined, undefined, leases([])).conversations.map((s) => [s.id, s.live_by])).toEqual([[conversationOf(session), "recent_event"]]);
     clock += LATER;
-    expect(live(undefined, undefined, leases([])).sessions.map((s) => [s.id, s.live, s.live_by])).toEqual([[session, false, null]]);
+    expect(live(undefined, undefined, leases([])).conversations.map((s) => [s.id, s.live, s.live_by])).toEqual([[conversationOf(session), false, null]]);
   });
 
   test("named Codex and Antigravity sessions with an old last event read live by connection, and unnamed ones read not live when every lease names a session", () => {
@@ -224,28 +270,28 @@ describe("the Live read", () => {
     const codex = openSession("codex");
     const agy = openSession("antigravity");
     // Recent events, but no lease names either session and every lease is named: not live.
-    expect(live(undefined, undefined, leases([], { namingHosts })).sessions.map((s) => [s.host, s.live, s.live_by]).sort()).toEqual([
+    expect(live(undefined, undefined, leases([], { namingHosts })).conversations.map((s) => [s.host, s.live, s.live_by]).sort()).toEqual([
       ["antigravity", false, null],
       ["codex", false, null],
     ]);
     // Old last events, but running leases name both sessions: live by connection.
     clock += 30 * LATER;
-    expect(live(undefined, undefined, leases(["codex", "antigravity"], { namingHosts })).sessions.map((s) => [s.id, s.host, s.live, s.live_by]).sort()).toEqual(
+    expect(live(undefined, undefined, leases(["codex", "antigravity"], { namingHosts })).conversations.map((s) => [s.id, s.host, s.live, s.live_by]).sort()).toEqual(
       [
-        [agy.session, "antigravity", true, "connection"],
-        [codex.session, "codex", true, "connection"],
+        [conversationOf(agy.session), "antigravity", true, "connection"],
+        [conversationOf(codex.session), "codex", true, "connection"],
       ].sort(),
     );
   });
 
   test("with a running lease that names no session, as an older build's, or with no lease kept at all, the record's rule judges every host", () => {
     openSession("claude-code");
-    expect(live(undefined, undefined, leases([], { unnamed: true })).sessions[0]!.live_by).toBe("recent_event");
-    expect(live(undefined, undefined, null).sessions[0]!.live_by).toBe("recent_event");
-    expect(live().sessions[0]!.live_by).toBe("recent_event");
+    expect(live(undefined, undefined, leases([], { unnamed: true })).conversations[0]!.live_by).toBe("recent_event");
+    expect(live(undefined, undefined, null).conversations[0]!.live_by).toBe("recent_event");
+    expect(live().conversations[0]!.live_by).toBe("recent_event");
     clock += LATER;
-    expect(live(undefined, undefined, leases([], { unnamed: true })).sessions[0]!.live_by).toBeNull();
-    expect(live(undefined, undefined, leases(["claude-code"], { unnamed: true })).sessions[0]!.live_by).toBe("connection");
+    expect(live(undefined, undefined, leases([], { unnamed: true })).conversations[0]!.live_by).toBeNull();
+    expect(live(undefined, undefined, leases(["claude-code"], { unnamed: true })).conversations[0]!.live_by).toBe("connection");
   });
 
   test("a session with a run still running is live whatever its last event, and not once the rule holds its run stalled", () => {
@@ -257,11 +303,11 @@ describe("the Live read", () => {
     const seen: ActivitySource = { projectDir: "/shop", probe: (_host, target) => (target.hostAgentId === undefined || target.hostAgentId === null ? null : new Date(clock - MINUTE)) };
     const running = live(undefined, seen);
     expect(running.runs[0]!.stalled).toBe(false);
-    expect(running.sessions[0]!.live).toBe(true);
+    expect(running.conversations[0]!.live).toBe(true);
     clock += usual + LATER;
     const stalled = live();
     expect(stalled.runs[0]!.stalled).toBe(true);
-    expect(stalled.sessions[0]!.live).toBe(false);
+    expect(stalled.conversations[0]!.live).toBe(false);
   });
 
   test("the open tasks are those in progress and in review", () => {
@@ -298,9 +344,9 @@ describe("the Live read", () => {
     const second = openSession("codex");
     store.appendRun(first.worker, { taskId: taskOf(first.planner, "one", "shop"), role: "worker" });
     taskOf(second.planner, "two", "api");
-    expect(live().sessions).toHaveLength(2);
+    expect(live().conversations).toHaveLength(2);
     const read = live("api");
-    expect(read.sessions.map((s) => [s.host, s.repos])).toEqual([["codex", ["api"]]]);
+    expect(read.conversations.map((s) => [s.host, s.repos])).toEqual([["codex", ["api"]]]);
     expect(read.runs).toEqual([]);
     expect(read.tasks.map((t) => [t.title, t.repo])).toEqual([["two", "api"]]);
     expect(read).toMatchObject({ tasks_in_no_pull_request: 1, last_run_at: null });

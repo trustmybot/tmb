@@ -13,7 +13,7 @@ import {
   IN_PROGRESS,
   IN_REVIEW,
 } from "../../engine/index.ts";
-import type { ActivityRun, AttentionEntry, AttentionWork, AttentionWorkKind, LiveRun, LiveSession, LiveTask, LiveWork, Summary } from "../answers/index.ts";
+import type { ActivityRun, AttentionEntry, AttentionWork, AttentionWorkKind, LiveConversation, LiveRun, LiveSession, LiveTask, LiveWork, Row, Summary } from "../answers/index.ts";
 import { NamedSessions } from "./named-sessions.ts";
 import { ranOn, type RanOnRow, runRanOn } from "./ran-on.ts";
 import { deliveryOf } from "./deliveries.ts";
@@ -35,6 +35,12 @@ SELECT t.id, t.title, t.state, t.issue_id, i.title AS issue_title, t.feature_id,
   r.id AS run_id, r.role AS run_role, ${RUN_HOST} AS run_host, r.session_id AS run_session_id, r.model, r.requested_model, r.billing, r.provider, r.outcome AS run_outcome, r.ended_at AS run_ended_at
 FROM tasks t JOIN issues i ON i.id = t.issue_id LEFT JOIN repos p ON p.id = t.repo_id
 LEFT JOIN runs r ON r.id = (SELECT id FROM runs WHERE task_id = t.id ORDER BY started_at DESC, id DESC LIMIT 1)`;
+/** Every session of a conversation that has one open or in ?1, the current one of each first, and the sessions of no conversation that are open or in ?1. */
+const LIVE_SESSION_SQL = `
+WITH shown AS (SELECT id, conversation_id FROM sessions WHERE ended_at IS NULL OR id IN (SELECT value FROM json_each(?1)))
+SELECT id, conversation_id, host, role, launch_folder, started_at, ended_at FROM sessions
+WHERE id IN (SELECT id FROM shown) OR conversation_id IN (SELECT conversation_id FROM shown)
+ORDER BY ended_at IS NULL DESC, started_at DESC, id DESC`;
 /** Each repo a session worked in, by the tasks it made and the work of the runs it started. */
 const SESSION_REPOS_SQL = `
 SELECT w.session_id, p.path FROM (
@@ -147,8 +153,9 @@ export class AttentionQueries {
   }
 
   /**
-   * The Live page: every open session, each judged live or without a recent event, every run with no end judged by the engine's
-   * stale rule, and the tasks in progress or in review. Narrowed to a repo, a session is kept for the work it did there.
+   * The Live page: every conversation with an open session, and every open session of no conversation, each judged live or without
+   * a recent event, every run with no end judged by the engine's stale rule, and the tasks in progress or in review. Narrowed to a
+   * repo, a conversation or a session is kept for the work it did there.
    */
   liveWork(project: string, repo?: string, source?: ActivitySource, connections?: Connections | null): LiveWork {
     const now = new Date(this.reader.now());
@@ -162,7 +169,7 @@ export class AttentionQueries {
       project,
       frozen: freeze && { reason: freeze.reason, at: freeze.createdAt },
       tasks_in_no_pull_request: this.tasksInNoPullRequest(repo),
-      sessions: this.liveSessions(new Set(runs.flatMap((run) => run.session_id ?? [])), sessionLiveness(this.reader.store, runs, now, source, connections), names, repo),
+      ...this.liveSessions(new Set(runs.flatMap((run) => run.session_id ?? [])), sessionLiveness(this.reader.store, runs, now, source, connections), names, repo),
       runs,
       tasks: this.liveTasks(names, repo),
       last_run_at: (this.reader.allIn(repo, `SELECT max(COALESCE(r.ended_at, r.started_at)) AS at${RUN_FROM}`, RUN_IN_REPO, [], "")[0]?.at ?? null) as string | null,
@@ -175,21 +182,47 @@ export class AttentionQueries {
     return withPullRequests(open, this.work.bindings(open, [])).map(({ feature_id, commit_sha, run_session_id, model, requested_model, billing, provider, ...task }) => ({ ...task, run_session: plannerSessionOfRun(names, task.run_role, run_session_id), run_ran_on: task.run_id === null ? null : ranOn({ model, requested_model, billing, provider } as RanOnRow) }) as LiveTask);
   }
 
-  /** The open sessions and those `named` by a run without an end, newest activity first. */
-  private liveSessions(named: ReadonlySet<string>, liveBy: ReturnType<typeof sessionLiveness>, names: NamedSessions, repo?: string): LiveSession[] {
-    const rows = this.reader.all("SELECT id, host, role, launch_folder, started_at, ended_at FROM sessions WHERE ended_at IS NULL OR id IN (SELECT value FROM json_each(?))", JSON.stringify([...named]));
-    const ids = JSON.stringify(rows.map((s) => s.id));
-    const lastEvents = this.reader.store.sessions.lastEventsAt(rows.map((s) => String(s.id)));
-    const repos = Map.groupBy(this.reader.all(SESSION_REPOS_SQL, ids), (r) => r.session_id);
-    return rows
-      .map((s) => {
-        const worked = (repos.get(s.id) ?? []).map((r) => String(r.path)).filter((path) => path !== PROJECT_FOLDER);
-        const last_event_at = lastEvents.get(String(s.id)) ?? String(s.started_at);
-        const live_by = liveBy({ id: String(s.id), host: String(s.host), last_event_at });
-        return { ...names.now(String(s.id)), ...s, ran_on: s.role === PLANNER_ROLE ? null : names.ranOnOfClaimed(String(s.id)), repos: worked, last_event_at, live: live_by !== null, live_by } as LiveSession;
-      })
-      .filter((s) => repo === undefined || named.has(s.id) || s.repos.includes(repo))
-      .sort((a, b) => b.last_event_at.localeCompare(a.last_event_at));
+  /**
+   * The conversations with an open session or one `named` by a run without an end, each once with what all its sessions did, and the
+   * sessions of no conversation that are open or named, both newest activity first.
+   */
+  private liveSessions(named: ReadonlySet<string>, liveBy: ReturnType<typeof sessionLiveness>, names: NamedSessions, repo?: string): Pick<LiveWork, "conversations" | "sessions"> {
+    const rows = this.reader.all(LIVE_SESSION_SQL, JSON.stringify([...named]));
+    const ids = rows.map((s) => String(s.id));
+    const lastEvents = this.reader.store.sessions.lastEventsAt(ids);
+    const repos = Map.groupBy(this.reader.all(SESSION_REPOS_SQL, JSON.stringify(ids)), (r) => r.session_id);
+    const lastEventOf = (s: Row) => lastEvents.get(String(s.id)) ?? String(s.started_at);
+    /** What the sessions of one card say together, the current one first: the first of them with a sign of life gives the card's. */
+    const signsOf = (sessions: readonly Row[]) => {
+      let live_by: LiveSession["live_by"] = null;
+      for (const s of sessions) live_by ??= liveBy({ id: String(s.id), host: String(s.host), last_event_at: lastEventOf(s) });
+      return {
+        repos: [...new Set(sessions.flatMap((s) => (repos.get(s.id) ?? []).map((r) => String(r.path))))].filter((path) => path !== PROJECT_FOLDER).sort(),
+        launch_folder: sessions[0]!.launch_folder as string | null,
+        ended_at: sessions[0]!.ended_at as string | null,
+        last_event_at: sessions.map(lastEventOf).reduce((a, b) => (a > b ? a : b)),
+        live: live_by !== null,
+        live_by,
+      };
+    };
+    const isKept = (sessions: readonly Row[], worked: readonly string[]) => repo === undefined || worked.includes(repo) || sessions.some((s) => named.has(String(s.id)));
+    const cardsOf = <T extends LiveConversation | LiveSession>(groups: Iterable<Row[]>, cardOf: (sessions: Row[]) => T): T[] =>
+      [...groups]
+        .map((sessions) => ({ sessions, card: cardOf(sessions) }))
+        .filter(({ sessions, card }) => isKept(sessions, card.repos))
+        .map(({ card }) => card)
+        .sort((a, b) => b.last_event_at.localeCompare(a.last_event_at));
+    const { conversation = [], own = [] } = Object.groupBy(rows, (s) => (s.conversation_id === null ? "own" : "conversation"));
+    return {
+      conversations: cardsOf(Map.groupBy(conversation, (s) => s.conversation_id).values(), (sessions) => {
+        const id = String(sessions[0]!.conversation_id);
+        return { ...names.ofConversation(id)!, ...signsOf(sessions), id, session_ids: sessions.map((s) => String(s.id)) };
+      }),
+      sessions: cardsOf(own.map((s) => [s]), ([s]): LiveSession => {
+        const [id, role] = [String(s!.id), String(s!.role)];
+        return { ...names.now(id), ...signsOf([s!]), id, role, ran_on: role === PLANNER_ROLE ? null : names.ranOnOfClaimed(id) };
+      }),
+    };
   }
 
   summary(repo?: string): Summary {

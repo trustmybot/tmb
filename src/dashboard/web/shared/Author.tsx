@@ -1,4 +1,4 @@
-// Who wrote or did something, as every page says it: a planner by its app's logo and its session's name, a subagent by the logo of its model's maker and its role, and anyone else by a mark of their own and a name.
+// Who wrote or did something, as every page says it: a planner by its app's logo and its conversation's name, a subagent by the logo of its model's maker and its role, and anyone else by a mark of their own and a name.
 import type { Actor, NamedSession, RanOn, Row } from '../api/index.ts';
 import { AppLogo, hasAppLogo } from './AppLogo.tsx';
 import { Avatar, AvatarTile, type AvatarSize, chipName, isMarked, RoleMark } from './Avatar.tsx';
@@ -20,7 +20,7 @@ export type Author = { name: string; words: string; agent: { host: string | null
 
 export const namedAuthor = (name: string): Author => ({ name, words: authorName(name), agent: null });
 
-/** An agent of `role`; `session` is a planner's own and `ranOn` what its run ran on, each null when the record names none. */
+/** An agent of `role`; `session` is a planner's conversation and `ranOn` what its run ran on, each null when the record names none. */
 export function agentAuthor({ role, host, session, ranOn, words = role }: { role: string; host: string | null; session: NamedSession | null; ranOn: RanOn | null; words?: string }): Author {
   return { name: role, words: role === PLANNER ? PLANNER_WORDS : words, agent: { host: session?.host ?? host, session: role === PLANNER ? session : null, ranOn } };
 }

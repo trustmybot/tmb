@@ -55,7 +55,7 @@ describe("the Overview's stat labels", () => {
   });
 
   test("Agents Running counts the runs the Live page counts as running, not every run with no end", () => {
-    const work: LiveWork = { project: "shop", frozen: null, tasks_in_no_pull_request: 0, sessions: [], runs: RUNS, tasks: [], last_run_at: null };
+    const work: LiveWork = { project: "shop", frozen: null, tasks_in_no_pull_request: 0, conversations: [], sessions: [], runs: RUNS, tasks: [], last_run_at: null };
     const live = tile(renderToStaticMarkup(createElement(Live, { work })), "Runs Running");
     expect(live).toBe("2");
     expect(tile(renderToStaticMarkup(createElement(StatRow, { summary: { ...SUMMARY, open_runs: RUNS.length }, runs: RUNS })), "Agents Running")).toBe(live);

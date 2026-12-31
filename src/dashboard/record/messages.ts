@@ -1,4 +1,4 @@
-// The reads behind the Messages page: the threads of the messages between planner sessions, the user's own to all of them, and one thread as a conversation. Who read a
+// The reads behind the Messages page: the threads of the messages between conversations with a planner, the user's own to all of them, and one thread in full. Who read a
 // message, what was done to it and whether its holder is gone are the engine's own reads; a change is told as a sentence, never by its id.
 import type { Database } from "bun:sqlite";
 import { botobWakeEvidence, type ChangeFacts, changeFacts, type FailedCheck, type Hearing, hearsAtTurns, isHolderGone, loginsByRepo, type Message, type MessageState, type MessageStep, messageSteps, plannerSessionsNow, postRow, readersOf, type Session, type SessionSigns, type Store, wokenBy } from "../../engine/index.ts";
@@ -25,7 +25,7 @@ function changedWords(changed: ChangedItem | CheckedBranch): string {
   return inOneLine([...changed.pull_requests.map(({ title }) => title), ...(changed.more > 0 ? [`${changed.more} more`] : [])]);
 }
 
-/** The value the session filter holds for a session: an address has no colon, so none is read as a host. */
+/** The value the session filter holds for a conversation: an address has no colon, so none is read as a host. */
 const filterValue = ({ address, host }: NamedSession): string => address ?? `${HOST_PREFIX}${host}`;
 
 export function parseMessageFilters(params: URLSearchParams): MessageFilters {
@@ -35,14 +35,14 @@ export function parseMessageFilters(params: URLSearchParams): MessageFilters {
 
 const ENDINGS: Partial<Record<MessageState, MessageEventKind>> = { working: "claimed", completed: "done", canceled: "withdrawn", rejected: "declined", failed: "given_up", lifted: "lifted" };
 
-function eventKind({ state, heldBy, by }: MessageStep): MessageEventKind {
+function eventKind({ state, heldBy, by, heldByConversationId, byConversationId }: MessageStep): MessageEventKind {
   if (state !== undefined && ENDINGS[state] !== undefined) return ENDINGS[state];
-  return heldBy === by ? "taken_over" : "handed_over";
+  return heldBy === by || (byConversationId !== null && heldByConversationId === byConversationId) ? "taken_over" : "handed_over";
 }
 
 const firstLineOf = (text: string): string => text.split("\n").map((line) => line.trim()).find((line) => line !== "") ?? "";
 
-/** One read of the threads: each session and each change is looked up once. */
+/** One read of the threads: each conversation and each change is looked up once. */
 class ThreadReader {
   private readonly sessions: NamedSessions;
   private readonly changes: ReadonlyMap<string, ChangeFacts>;
@@ -65,8 +65,14 @@ class ThreadReader {
     return this.openNow;
   }
 
+  /** The conversation of the session: the same object for each session of one. */
   private session(id: string): NamedSession {
     return this.sessions.now(id);
+  }
+
+  /** Whether the conversation of the session is open, whichever of its sessions is in use now. */
+  private isOpen(id: string): boolean {
+    return this.open().has(this.store.sessions.newestOf(id));
   }
 
   /** The user where the record names no session. */
@@ -158,7 +164,7 @@ class ThreadReader {
     const first = messages[0]!;
     const change = first.aboutEvent === null ? null : this.change(first.aboutEvent);
     const title = change === null ? firstLineOf(first.body!) : change.changed === null ? change.text : `${change.text} ${changedWords(change.changed)}`.trimEnd();
-    const holders = this.steps(first).flatMap(({ heldBy }) => (heldBy === undefined ? [] : [this.store.sessions.newestOf(heldBy)]));
+    const holders = this.steps(first).flatMap(({ heldBy }) => heldBy ?? []);
     const members = new Set([...messages.flatMap(({ fromSession }) => fromSession ?? []), ...holders]);
     const issue = first.issueId === null ? (change?.changed?.kind === "issue" ? change.changed : null) : this.issue(first.issueId);
     const thread: MessageThread = {
@@ -167,11 +173,11 @@ class ThreadReader {
       kind: first.kind as MessageThread["kind"],
       state: first.state!,
       holder: first.heldBy === null ? null : this.session(first.heldBy),
-      holder_gone: isHolderGone(first, (id) => this.open().has(id)),
+      holder_gone: isHolderGone(first, (id) => this.isOpen(id)),
       sender: this.party(first.fromSession),
       to: first.toSession === null ? null : this.session(first.toSession),
       about_change: change !== null,
-      sessions: [...members].map((id) => this.session(id)),
+      sessions: [...new Set([...members].map((id) => this.session(id)))],
       issue: issue && { id: issue.id, title: issue.title },
       changed_at: messages.map(({ updatedAt }) => updatedAt).reduce((a, b) => (a > b ? a : b)),
     };
@@ -199,7 +205,7 @@ class ThreadReader {
       messages: acts.map(({ message, sent, steps }) => {
         const evidence = botobWakeEvidence(this.store, message.id);
         const readers = readersOf(this.store, message.id);
-        const [read, unread] = [readers.read, readers.unread].map((ids) => ids.filter((id) => id !== message.fromSession));
+        const [read, unread] = [readers.read, readers.unread].map((ids) => ids.filter((id) => !this.store.conversations.isSamePlanner(id, message.fromSession)));
         return {
           id: message.id,
           place: recorded.indexOf(sent),
@@ -260,7 +266,7 @@ function offeredOf(threads: readonly MessageThread[]): Pick<MessageThreads, "off
   return { offered: [...groups.values()], sessions: [...named.values()] };
 }
 
-/** The page of threads from row `offset` on, the one with the newest message or change first. A session finds the threads it wrote in, claimed or was sent. */
+/** The page of threads from row `offset` on, the one with the newest message or change first. A conversation finds the threads it wrote in, claimed or was sent. */
 export function messageThreads(db: Database, store: Store, signs: SessionSigns, filters: MessageFilters, offset: number): MessageThreads {
   const threads = threadIds(db, filters.issue).map((id) => store.messages.thread(id));
   const reader = new ThreadReader(db, store, signs, threads);

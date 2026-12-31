@@ -205,15 +205,9 @@ describe("the API reads the run measures (trustmybot/tmb#256)", () => {
     expect(by("planner")).toMatchObject({ cost: null, tokens: null, model: null, runner: null, tool_calls: null, stop_cause: null });
   });
 
-  test("per session: its runs, the unmeasured ones, and the session's own tokens with its runs' per model", async () => {
-    const sessions = await api<Row[]>("run-measures/sessions");
-    expect(sessions).toHaveLength(1);
-    const session = sessions[0]!;
-    expect(session).toMatchObject({ id: ids.sessionId, address: null, name: null, told_by: "name", role: "worker", host: "claude-code", runs: 2, unmeasured: 0 });
-    expect(typeof session.started_at).toBe("string");
-    expect(typeof session.ended_at).toBe("string");
-    expect(session.tokens).toEqual([haiku, { model: "opus", input: 1010, output: 201, cacheRead: 5100, cacheWrite: 305 }, sonnet]);
-    expect(await api<Row[]>("run-measures/sessions?limit=1")).toHaveLength(1);
+  test("a worker's own session that no conversation started has no row, and its runs count as in no conversation", async () => {
+    expect(await api<Row[]>("run-measures/conversations")).toEqual([]);
+    expect(await api<Row>("run-totals")).toMatchObject({ runs: 3, conversations: 0, runsInNoConversation: 3 });
   });
 
   test("per day in UTC: every run, the unmeasured one, tokens per model and the ended runs' duration", async () => {

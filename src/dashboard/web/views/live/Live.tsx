@@ -1,52 +1,68 @@
 import { DeviceDesktopIcon, GitPullRequestIcon, PlayIcon, PulseIcon, TasklistIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
-import type { LiveSession, LiveWork } from '../../api/index.ts';
+import type { LiveConversation, LiveSession, LiveWork } from '../../api/index.ts';
 import { Badge, inRepo, pageHref, type Stat, StatTiles, useChosenRepo } from '../../shared/index.ts';
 import { Blankslate, Box, Disclosure, RelativeTime, useMinute } from '../../ui/index.ts';
 import { LiveTasks } from './LiveTasks.tsx';
 import { runningCount } from './runState.ts';
-import { NoSessionCard, SessionCard } from './SessionCard.tsx';
+import { ConversationCard, NoSessionCard, SessionCard } from './SessionCard.tsx';
 
 const OPEN_TASKS_LABEL = 'Open Tasks';
 const NOT_LIVE_LABEL = 'Not live';
 
 const liveStats = (work: LiveWork, now: number): Stat[] => [
-  { label: 'Live Sessions', value: work.sessions.filter((session) => session.live).length, href: pageHref('runs'), icon: DeviceDesktopIcon, iconClass: 'text-fg-muted' },
+  { label: 'Live Conversations', value: work.conversations.filter((conversation) => conversation.live).length, href: pageHref('runs'), icon: DeviceDesktopIcon, iconClass: 'text-fg-muted' },
   { label: 'Runs Running', value: runningCount(work.runs, now), href: pageHref('runs'), icon: PlayIcon, iconClass: 'text-(--fgColor-attention)' },
   { label: OPEN_TASKS_LABEL, value: work.tasks.length, href: pageHref('tasks'), icon: TasklistIcon, iconClass: 'text-fg-muted' },
   { label: 'Tasks Not in a Pull Request Yet', value: work.tasks_in_no_pull_request, href: pageHref('tasks', { delivery: 'none' }), icon: GitPullRequestIcon, iconClass: 'text-fg-muted' },
 ];
 
-function SessionCards({ work, sessions, now, inWorkspace, children }: { work: LiveWork; sessions: readonly LiveSession[]; now: number; inWorkspace: boolean; children?: ReactNode }) {
-  return (
-    <div className="grid min-w-0 items-start gap-6 min-[861px]:grid-cols-2">
-      {sessions.map((session) => (
-        <SessionCard key={session.id} session={session} runs={work.runs.filter((run) => run.session_id === session.id)} now={now} inWorkspace={inWorkspace} />
-      ))}
-      {children}
-    </div>
-  );
+interface GroupProps {
+  work: LiveWork;
+  now: number;
+  inWorkspace: boolean;
 }
 
-function Sessions({ work, now, inWorkspace }: { work: LiveWork; now: number; inWorkspace: boolean }) {
-  const known = new Set(work.sessions.map((session) => session.id));
+const CardGrid = ({ children }: { children: ReactNode }) => <div className="grid min-w-0 items-start gap-6 min-[861px]:grid-cols-2">{children}</div>;
+
+const byLife = <T extends { live: boolean }>(cards: readonly T[]): { live: T[]; silent: T[] } => ({ live: cards.filter((card) => card.live), silent: cards.filter((card) => !card.live) });
+
+function Conversations({ work, now, inWorkspace }: GroupProps) {
+  const known = new Set([...work.conversations.flatMap((conversation) => conversation.session_ids), ...work.sessions.map((session) => session.id)]);
   const unnamed = work.runs.filter((run) => run.session_id === null || !known.has(run.session_id));
-  const live = work.sessions.filter((session) => session.live);
-  const silent = work.sessions.filter((session) => !session.live);
+  const { live, silent } = byLife(work.conversations);
+  const cardOf = (conversation: LiveConversation) => {
+    const own = new Set(conversation.session_ids);
+    return <ConversationCard key={conversation.id} conversation={conversation} runs={work.runs.filter((run) => run.session_id !== null && own.has(run.session_id))} now={now} inWorkspace={inWorkspace} />;
+  };
   return (
-    <section className="min-w-0 space-y-3" data-tour="live-sessions">
-      <h2 className="text-xl font-normal text-fg">Sessions</h2>
-      {live.length === 0 && unnamed.length === 0 && <p className="text-sm text-fg-muted">No session is live.</p>}
-      <SessionCards work={work} sessions={live} now={now} inWorkspace={inWorkspace}>
+    <section className="min-w-0 space-y-3" data-tour="live-conversations">
+      <h2 className="text-xl font-normal text-fg">Conversations</h2>
+      {live.length === 0 && unnamed.length === 0 && <p className="text-sm text-fg-muted">No conversation is live.</p>}
+      <CardGrid>
+        {live.map(cardOf)}
         {unnamed.length > 0 && <NoSessionCard runs={unnamed} now={now} />}
-      </SessionCards>
+      </CardGrid>
       {silent.length > 0 && (
         <div data-live-silent="">
           <Disclosure summary={<h3 className="text-sm font-semibold text-fg">{`${NOT_LIVE_LABEL} (${silent.length})`}</h3>}>
-            <SessionCards work={work} sessions={silent} now={now} inWorkspace={inWorkspace} />
+            <CardGrid>{silent.map(cardOf)}</CardGrid>
           </Disclosure>
         </div>
       )}
+    </section>
+  );
+}
+
+/** The agents that work in a session of their own, which is no conversation; nothing without any. */
+function OwnSessions({ work, now, inWorkspace }: GroupProps) {
+  if (work.sessions.length === 0) return null;
+  const { live, silent } = byLife(work.sessions);
+  const cardOf = (session: LiveSession) => <SessionCard key={session.id} session={session} runs={work.runs.filter((run) => run.session_id === session.id)} now={now} inWorkspace={inWorkspace} />;
+  return (
+    <section className="min-w-0 space-y-3" data-live-own-sessions="">
+      <h2 className="text-xl font-normal text-fg">Workers and Reviewers in Their Own Session</h2>
+      <CardGrid>{[...live, ...silent].map(cardOf)}</CardGrid>
     </section>
   );
 }
@@ -55,7 +71,7 @@ function Sessions({ work, now, inWorkspace }: { work: LiveWork; now: number; inW
 export function Live({ work, inWorkspace }: { work: LiveWork; inWorkspace: boolean }) {
   const now = useMinute();
   const repo = useChosenRepo();
-  const isIdle = work.sessions.length === 0 && work.runs.length === 0 && work.tasks.length === 0;
+  const isIdle = work.conversations.length === 0 && work.sessions.length === 0 && work.runs.length === 0 && work.tasks.length === 0;
   return (
     <div className="min-w-0 space-y-6">
       {work.frozen !== null && (
@@ -84,7 +100,8 @@ export function Live({ work, inWorkspace }: { work: LiveWork; inWorkspace: boole
         </Box>
       ) : (
         <>
-          <Sessions work={work} now={now} inWorkspace={inWorkspace} />
+          <Conversations work={work} now={now} inWorkspace={inWorkspace} />
+          <OwnSessions work={work} now={now} inWorkspace={inWorkspace} />
           <section className="min-w-0 space-y-3">
             <h2 className="text-xl font-normal text-fg">{OPEN_TASKS_LABEL}</h2>
             {work.tasks.length === 0 ? <p className="text-sm text-fg-muted">No task is in progress or in review.</p> : <LiveTasks tasks={work.tasks} runs={work.runs} now={now} />}

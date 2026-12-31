@@ -1,10 +1,20 @@
 // The Runs & Gates page: its list, its totals and the gate's decisions.
 import type { FailedRemoteCheck } from "./checks.ts";
+import type { ModelTokens } from "./figures.ts";
 import type { Row } from "./rows.ts";
-import type { Intent } from "./work.ts";
+import type { Intent, NamedSession } from "./work.ts";
 
-/** GET /api/run-totals: how many rows each list of Runs & Gates has before its limit cuts it. */
-export type RunTotals = { runs: number; sessions: number; days: number; checks: number; failedChecks: number; gateDecisions: number };
+/** GET /api/run-totals: how many rows each list of Runs & Gates has before its limit cuts it, and how many of `runs` were started in no conversation, which no row of Conversations counts. */
+export type RunTotals = { runs: number; conversations: number; runsInNoConversation: number; days: number; checks: number; failedChecks: number; gateDecisions: number };
+
+/** How many runs, those of them with no cost, and the tokens per model. */
+export type SummedRuns = { runs: number; unmeasured: number; tokens: ModelTokens[] };
+
+/** One session of a conversation; `host_session_id` is its host's own id for it. */
+export type SessionMeasures = SummedRuns & { id: string; host_session_id: string; started_at: string; ended_at: string | null };
+
+/** GET /api/run-measures/conversations: a conversation, by its own `id` and as it is named now, and its sessions, newest first. */
+export type ConversationMeasures = NamedSession & SummedRuns & { id: string; sessions: SessionMeasures[] };
 
 export type RunKind = "run" | "check" | "remote_check";
 

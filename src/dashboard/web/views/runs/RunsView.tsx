@@ -1,6 +1,6 @@
-import { CalendarIcon, IterationsIcon, PeopleIcon, PersonIcon, PlayIcon, SearchIcon, ServerIcon, ShieldCheckIcon, StackIcon, StopIcon, VerifiedIcon, XIcon } from '@primer/octicons-react';
+import { CalendarIcon, CommentDiscussionIcon, IterationsIcon, PersonIcon, PlayIcon, SearchIcon, ServerIcon, ShieldCheckIcon, StackIcon, StopIcon, VerifiedIcon, XIcon } from '@primer/octicons-react';
 import { type ReactNode, useMemo, useState } from 'react';
-import { type GateDecisionPage, type InsightFilterOptions, type Intent, type NamedSession, type PinChange, type Row, type RunKind, type RunListPage, type RunTotals, useApiPages } from '../../api/index.ts';
+import { type ConversationMeasures, type GateDecisionPage, type InsightFilterOptions, type Intent, type PinChange, type Row, type RunKind, type RunListPage, type RunTotals, type SessionMeasures, useApiPages } from '../../api/index.ts';
 import {
   authorCell,
   authorName,
@@ -9,6 +9,7 @@ import {
   capitalized,
   type Changing,
   type Column,
+  CopyLine,
   DataTable,
   durationText,
   endingWord,
@@ -34,6 +35,7 @@ import {
   repoRead,
   SessionName,
   sessionText,
+  Sha,
   LoadMoreOnScroll,
   type SortChoice,
   type TabField,
@@ -83,22 +85,52 @@ export const GATE_DECISION_COLUMNS: Column[] = [
 
 const count = (key: string) => (r: Row) => (typeof r[key] === 'number' ? r[key].toLocaleString() : '—');
 
-const sessionIn = (r: Row) => r as unknown as NamedSession;
-
-export const SESSION_MEASURE_COLUMNS: Column[] = [
-  { key: 'session', header: 'Session', sortValue: (r) => sessionText(sessionIn(r)), cell: (r) => <SessionName session={sessionIn(r)} /> },
-  { key: 'role', header: 'Role' },
-  { key: 'started_at', header: 'Started', cell: time('started_at') },
+const FIGURE_COLUMNS: readonly Column[] = [
   { key: 'runs', header: 'Runs', align: 'end', cell: count('runs') },
   { key: 'unmeasured', header: 'Unmeasured', align: 'end', cell: count('unmeasured'), hideBelow: 'sm' },
   { key: 'tokens', header: 'Tokens', align: 'end', cell: modelTokensCell('tokens') },
 ];
 
+const conversationIn = (r: Row) => r as unknown as ConversationMeasures;
+
+export const CONVERSATION_MEASURE_COLUMNS: Column[] = [
+  { key: 'conversation', header: 'Conversation', sortValue: (r) => sessionText(conversationIn(r)), cell: (r) => <SessionName session={conversationIn(r)} /> },
+  { key: 'started_at', header: 'Started', title: 'When its first session started', cell: time('started_at') },
+  { key: 'sessions', header: 'Sessions', align: 'end', title: 'How many sessions its app kept of it', sortValue: (r) => conversationIn(r).sessions.length, cell: (r) => conversationIn(r).sessions.length.toLocaleString() },
+  ...FIGURE_COLUMNS,
+];
+
+const SESSION_MEASURE_COLUMNS: Column[] = [
+  {
+    key: 'host_session_id',
+    header: 'Session',
+    title: "The app's own id of the session",
+    cell: (r) => {
+      const id = String(r['host_session_id']);
+      return (
+        <CopyLine value={id} label={`Copy session id ${id}`}>
+          <Sha sha={id} />
+        </CopyLine>
+      );
+    },
+  },
+  { key: 'started_at', header: 'Started', cell: time('started_at') },
+  { key: 'ended_at', header: 'Ended', cell: (r) => (r['ended_at'] === null ? 'open' : time('ended_at')(r)) },
+  ...FIGURE_COLUMNS,
+];
+
+const sessionRows = (sessions: readonly SessionMeasures[]) => sessions as unknown as Row[];
+
+/** The sessions of a conversation, under its row. */
+const CONVERSATION_SESSIONS = {
+  idOf: (r: Row) => conversationIn(r).id,
+  label: (r: Row) => `Sessions of ${sessionText(conversationIn(r))}`,
+  render: (r: Row) => <DataTable filter={false} compact rows={sessionRows(conversationIn(r).sessions)} columns={SESSION_MEASURE_COLUMNS} />,
+};
+
 export const DAY_MEASURE_COLUMNS: Column[] = [
   { key: 'day', header: 'Day' },
-  { key: 'runs', header: 'Runs', align: 'end', cell: count('runs') },
-  { key: 'unmeasured', header: 'Unmeasured', align: 'end', cell: count('unmeasured'), hideBelow: 'sm' },
-  { key: 'tokens', header: 'Tokens', align: 'end', cell: modelTokensCell('tokens') },
+  ...FIGURE_COLUMNS,
   { key: 'duration_ms', header: 'Duration', align: 'end', cell: (r) => durationText(Number(r['duration_ms'] ?? 0)), hideBelow: 'sm' },
 ];
 
@@ -211,7 +243,7 @@ export const RUN_PINS: PinnedShape = {
   rowOf: (pin) => listedRow({ kind: pin.kind === 'check' ? 'check' : 'run', row: pin.row }),
 };
 
-/** The most rows Sessions and Days answer, the server's own cap. */
+/** The most rows Conversations and Days answer, the server's own cap. */
 const MEASURE_LIMIT = 1000;
 
 /** Says that a list is cut at its limit, how many rows it has in all and that the filters reach the rest; nothing for a whole list. */
@@ -310,7 +342,7 @@ export function RunsView() {
 /** The page's lists, one shown at a time under its tab. */
 const LISTS = [
   { value: 'runs', label: 'Runs', icon: PlayIcon },
-  { value: 'sessions', label: 'Sessions', icon: PeopleIcon },
+  { value: 'conversations', label: 'Conversations', icon: CommentDiscussionIcon },
   { value: 'days', label: 'Days', icon: CalendarIcon },
   { value: 'gates', label: 'Gate Decisions', icon: ShieldCheckIcon },
 ] as const;
@@ -319,10 +351,16 @@ type RunsPageList = (typeof LISTS)[number]['value'];
 
 const LIST_PARAM = 'list';
 
-/** The list an address opens, Runs when it names none. */
-const listOf = (params: URLSearchParams): RunsPageList => LISTS.find(({ value }) => value === params.get(LIST_PARAM))?.value ?? 'runs';
+/** The lists an address may still open by an earlier name. */
+const EARLIER_NAMES: Readonly<Record<string, RunsPageList>> = { sessions: 'conversations' };
 
-const LIST_VIEW: Record<RunsPageList, () => ReactNode> = { runs: RunsTab, sessions: SessionsTab, days: DaysTab, gates: GateDecisionsTab };
+/** The list an address opens, Runs when it names none. */
+function listOf(params: URLSearchParams): RunsPageList {
+  const asked = params.get(LIST_PARAM) ?? '';
+  return LISTS.find(({ value }) => value === asked)?.value ?? (Object.hasOwn(EARLIER_NAMES, asked) ? EARLIER_NAMES[asked]! : 'runs');
+}
+
+const LIST_VIEW: Record<RunsPageList, () => ReactNode> = { runs: RunsTab, conversations: ConversationsTab, days: DaysTab, gates: GateDecisionsTab };
 
 function RunsPage() {
   const list = listOf(useListParams());
@@ -335,7 +373,7 @@ function RunsPage() {
   );
 }
 
-/** What the address asks of the runs: its filters, kind and search, which Runs, Sessions and Days all answer. */
+/** What the address asks of the runs: its filters, kind and search, which Runs, Conversations and Days all answer. */
 function useAskedRuns() {
   const params = useListParams();
   const filters = useMemo(() => readChoice(params, RUN_FILTERS), [params]);
@@ -349,7 +387,7 @@ function useAskedRuns() {
   const ofKind: Array<[string, string]> = tab === ALL_KINDS ? [] : [[RUN_TABS.key, tab]];
   const search: Array<[string, string]> = query.needle ? [['q', query.needle]] : [];
   const asked: Array<[string, string]> = [...ofKind, ...fieldParams(RUN_FILTERS, filters), ...search, ['tz_offset', String(tzOffset)]];
-  // Sessions and Days have no kind tabs, so there the kind is one more filter to name and clear.
+  // Conversations and Days have no kind tabs, so there the kind is one more filter to name and clear.
   const narrowed: ListQuery = tab === ALL_KINDS ? query : { ...query, fields: query.narrowing, clearChanges: { ...query.clearChanges, [RUN_TABS.key]: null }, active: true };
   return { query, tab, asked, narrowed };
 }
@@ -387,15 +425,26 @@ const useRunTotals = (asked: Array<[string, string]>) => useRepoRead<RunTotals>(
 
 const noneMatch = (list: ListQuery, rows: Row[], noun: string) => (rows.length === 0 && list.active ? <FilteredEmpty list={list} noun={noun} /> : undefined);
 
-function SessionsTab() {
+/** Says how many of the runs no row of Conversations counts, so that the rows and this line add up to every run; nothing without any. */
+function InNoConversation({ runs }: { runs: number }) {
+  if (runs === 0) return null;
+  return (
+    <p data-runs-in-no-conversation="" className="text-sm text-fg-muted">
+      {runs.toLocaleString()} {runs === 1 ? 'run is' : 'runs are'} in no recorded conversation; the Runs tab lists {runs === 1 ? 'it' : 'them'}.
+    </p>
+  );
+}
+
+function ConversationsTab() {
   const { asked, narrowed } = useAskedRuns();
-  const sessions = useRepoRead<Row[]>(withParams(`run-measures/sessions?limit=${MEASURE_LIMIT}`, asked), { keepPrevious: true });
+  const conversations = useRepoRead<Row[]>(withParams(`run-measures/conversations?limit=${MEASURE_LIMIT}`, asked), { keepPrevious: true });
   const totals = useRunTotals(asked);
   return (
     <>
       <FiltersInForce list={narrowed} />
-      {totals && <CutNote total={totals.sessions} limit={MEASURE_LIMIT} noun="sessions" />}
-      <Loading q={sessions}>{(rows) => <DataTable stickyHead rows={rows} columns={SESSION_MEASURE_COLUMNS} empty={noneMatch(narrowed, rows, 'sessions')} />}</Loading>
+      {totals && <CutNote total={totals.conversations} limit={MEASURE_LIMIT} noun="conversations" />}
+      {totals && <InNoConversation runs={totals.runsInNoConversation} />}
+      <Loading q={conversations}>{(rows) => <DataTable stickyHead rows={rows} columns={CONVERSATION_MEASURE_COLUMNS} detail={CONVERSATION_SESSIONS} empty={noneMatch(narrowed, rows, 'conversations')} />}</Loading>
     </>
   );
 }

@@ -258,26 +258,26 @@ describe("Runs & Gates under the same filters", () => {
     expect([(await list("runs?repo=shop&model_id=opus")).length, (await list("runs?repo=lint&model_id=opus")).length]).toEqual([3, 0]);
   });
 
-  test("the sessions read keeps a session by its runs alone, with only the runs kept and their tokens", async () => {
-    expect(await list("run-measures/sessions")).toHaveLength(6);
-    expect(await list("run-measures/sessions?model_id=haiku")).toEqual([]);
-    expect(shown(await list("run-measures/sessions?effort=high"))).toEqual([{ runs: 3, unmeasured: 1, tokens: [["opus", 50], ["sonnet", 4]] }]);
-    expect(await list("run-measures/sessions?model_id=~none")).toEqual([]);
-    expect(shown(await list("run-measures/sessions?model_id=opus&repo=shop"))).toEqual([{ runs: 3, unmeasured: 1, tokens: [["opus", 50], ["sonnet", 4]] }]);
-    expect(await list("run-measures/sessions?vendor=OpenAI")).toEqual([]);
+  test("the conversations read keeps a conversation by its runs alone, with only the runs kept and their tokens", async () => {
+    expect(await list("run-measures/conversations")).toHaveLength(5);
+    expect(await list("run-measures/conversations?model_id=haiku")).toEqual([]);
+    expect(shown(await list("run-measures/conversations?effort=high"))).toEqual([{ runs: 3, unmeasured: 1, tokens: [["opus", 50], ["sonnet", 4]] }]);
+    expect(await list("run-measures/conversations?model_id=~none")).toEqual([]);
+    expect(shown(await list("run-measures/conversations?model_id=opus&repo=shop"))).toEqual([{ runs: 3, unmeasured: 1, tokens: [["opus", 50], ["sonnet", 4]] }]);
+    expect(await list("run-measures/conversations?vendor=OpenAI")).toEqual([]);
   });
 
   test("the page offers the values Insights' read answers, filters both tables from the address, and drops a value a higher choice excludes", () => {
     const [opened, old, sessions, excluded] = render([
-      { hash: "#/runs", texts: ["Sessions"], press: ['[data-filter-menu="model"] button', '[data-setting="model_id"] .tmb-settings-menu-sub-trigger'], selectors: ['[data-setting="model_id"] .tmb-settings-menu-item'] },
+      { hash: "#/runs", texts: ["Conversations"], press: ['[data-filter-menu="model"] button', '[data-setting="model_id"] .tmb-settings-menu-sub-trigger'], selectors: ['[data-setting="model_id"] .tmb-settings-menu-item'] },
       { hash: "#/runs?model_id=haiku", texts: ["No runs match these filters", "Model ID: haiku"], selectors: ['[data-filter-menu="model"] button'] },
-      { hash: "#/runs?list=sessions&model_id=haiku", texts: ["No sessions match these filters", "Model ID: haiku"] },
-      { hash: "#/runs?list=sessions&family=GPT&model_id=haiku", texts: ["No sessions match these filters"] },
+      { hash: "#/runs?list=sessions&model_id=haiku", texts: ["No conversations match these filters", "Model ID: haiku"] },
+      { hash: "#/runs?list=sessions&family=GPT&model_id=haiku", texts: ["No conversations match these filters"] },
     ]);
     expect(opened!.found['[data-setting="model_id"] .tmb-settings-menu-item']).toEqual(["All model IDs", "haiku 1", "opus 6"]);
     expect(old!.found['[data-filter-menu="model"] button']).toEqual(["haiku"]);
     expect(old!.reads.some((read) => read.includes("run-list?sort=started_at&order=desc&model_id=haiku"))).toBe(true);
-    expect(sessions!.reads.some((read) => read.includes("run-measures/sessions?limit=1000&model_id=haiku"))).toBe(true);
+    expect(sessions!.reads.some((read) => read.includes("run-measures/conversations?limit=1000&model_id=haiku"))).toBe(true);
     expect(excluded!.hash).toBe("#/runs?list=sessions&family=GPT");
   });
 });

@@ -1,5 +1,5 @@
 // The Runs page's four lists, one shown at a time: the tab in the address, the reads each one makes, the runs'
-// filters carried over to Sessions and Days, and the gate decisions with their events in words, page by page.
+// filters carried over to Conversations and Days, and the gate decisions with their events in words, page by page.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { closePageWindow, openPageWindow } from "../../lib/page-window.ts";
@@ -25,6 +25,13 @@ const GATE_PAGE = 100;
 const GATES: Row[] = Array.from({ length: GATE_PAGE + 1 }, (_, at) => ({ id: `g${at}`, created_at: "2026-01-01T10:00:00Z", author: "worker", event: at === 0 ? STOPPED : "PreToolUse", decision: "allow", reason: `reason ${at}` }));
 const RUN_LIST = { rows: [], matching: 0, offered: [], intents: [] };
 
+const sessionRow = (id: string, started_at: string, ended_at: string | null, runs: number) => ({ id, host_session_id: `host-${id}`, started_at, ended_at, runs, unmeasured: 0, tokens: [] });
+const CONVERSATIONS: Row[] = [
+  { id: "c1", host: "codex", name: "Release Notes", told_by: "name", started_at: "2026-01-01T10:00:00Z", runs: 3, unmeasured: 0, tokens: [], sessions: [sessionRow("s2", "2026-01-02T10:00:00Z", null, 2), sessionRow("s1", "2026-01-01T10:00:00Z", "2026-01-02T09:00:00Z", 1)] },
+  { id: "c2", host: "codex", name: "Dashboard", told_by: "name", started_at: "2026-01-03T10:00:00Z", runs: 5, unmeasured: 0, tokens: [], sessions: [sessionRow("s3", "2026-01-03T10:00:00Z", null, 5)] },
+];
+let inNoConversation = 0;
+
 let react: typeof import("react");
 let createRoot: (box: El) => { render(node: unknown): void; unmount(): void };
 let view: { RunsView: never; gateEventWords: (event: string) => string };
@@ -41,9 +48,9 @@ function answer({ pathname, searchParams }: URL): unknown {
   if (route === "pins/runs") return { cap: 3, pins: [] };
   if (route === "run-list") return RUN_LIST;
   if (route === "insights/filters") return { vendor: [], family: [], model: [], model_id: [], effort: [], intents: [] };
-  if (route === "run-totals") return { runs: 1, sessions: 1, days: 1, checks: 0, failedChecks: 0, gateDecisions: GATES.length };
+  if (route === "run-totals") return { runs: 1, conversations: 1, runsInNoConversation: inNoConversation, days: 1, checks: 0, failedChecks: 0, gateDecisions: GATES.length };
   if (route === "run-measures/days") return [{ day: "2026-01-01", runs: 1, unmeasured: 0, tokens: [], duration_ms: 1000 }];
-  if (route === "run-measures/sessions") return [{ host: "codex", name: "Release Notes", told_by: "name", role: "planner", started_at: "2026-01-01T10:00:00Z", runs: 1, unmeasured: 0, tokens: [] }];
+  if (route === "run-measures/conversations") return CONVERSATIONS;
   if (route === "gate-decisions") {
     const offset = Number(searchParams.get("offset"));
     return { rows: GATES.slice(offset, offset + GATE_PAGE), matching: GATES.length };
@@ -71,6 +78,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   reads = [];
+  inNoConversation = 0;
   globalThis.fetch = (async (input: string | URL | Request) => {
     const url = new URL(String(input), "http://127.0.0.1/");
     reads.push(url);
@@ -110,7 +118,7 @@ const press = async (el: El) => {
   await settle();
 };
 const pressTab = (name: string) => press(Array.from(page.box.querySelectorAll(TABS)).find((tab) => tab.textContent === name)!);
-const LIST_READS = ["run-list", "run-measures/sessions", "run-measures/days", "gate-decisions"];
+const LIST_READS = ["run-list", "run-measures/conversations", "run-measures/days", "gate-decisions"];
 const listsRead = () => [...new Set(reads.map(({ pathname }) => pathname.replace("/api/", "")))].filter((route) => LIST_READS.includes(route));
 const lastRead = (route: string) => reads.findLast(({ pathname }) => pathname === `/api/${route}`)!.searchParams;
 
@@ -119,12 +127,13 @@ describe("the tabs", () => {
     ["#/runs", "Runs", "[data-list-header]", "run-list"],
     ["#/runs?role=worker", "Runs", "[data-list-header]", "run-list"],
     ["#/runs?list=no-such-list", "Runs", "[data-list-header]", "run-list"],
-    ["#/runs?list=sessions", "Sessions", "tbody td", "run-measures/sessions"],
+    ["#/runs?list=conversations", "Conversations", "tbody td", "run-measures/conversations"],
+    ["#/runs?list=sessions", "Conversations", "tbody td", "run-measures/conversations"],
     ["#/runs?list=days", "Days", "tbody td", "run-measures/days"],
     ["#/runs?list=gates", "Gate Decisions", "tbody td", "gate-decisions"],
   ])("%s opens %s, and only its list is read and shown", async (hash, name, shown, route) => {
     await open(hash, shown);
-    expect(texts(TABS)).toEqual(["Runs", "Sessions", "Days", "Gate Decisions"]);
+    expect(texts(TABS)).toEqual(["Runs", "Conversations", "Days", "Gate Decisions"]);
     expect(page.box.querySelectorAll(`${TABS} > svg:first-child`)).toHaveLength(4);
     expect(openTab()).toEqual([name]);
     expect(listsRead()).toEqual([route]);
@@ -145,14 +154,14 @@ describe("the tabs", () => {
 describe("the runs' filters", () => {
   const LINE = "[data-filters-in-force]";
 
-  test.each(["sessions", "days"])("are named over %s, whose Clear filters clears them and stays on the tab", async (list) => {
+  test.each(["conversations", "days"])("are named over %s, whose Clear filters clears them and stays on the tab", async (list) => {
     await open(`#/runs?list=${list}&role=worker&kind=run&q=shop`, LINE);
     expect(texts(`${LINE} p`)).toEqual(["Filters in force: Kind: Agent runs, Role: worker, search “shop”"]);
     const clear = page.box.querySelector(`${LINE} a`)!;
     expect([clear.textContent, clear.getAttribute("href")]).toEqual(["Clear filters", `#/runs?list=${list}`]);
   });
 
-  test.each(["sessions", "days"])("have no line over %s when none is in force", async (list) => {
+  test.each(["conversations", "days"])("have no line over %s when none is in force", async (list) => {
     await open(`#/runs?list=${list}`, "tbody td");
     expect(texts(LINE)).toEqual([]);
   });
@@ -164,9 +173,50 @@ describe("the runs' filters", () => {
   });
 });
 
-test.each(["sessions", "days", "gates"])("the heading row of %s stays at the top while the page scrolls", async (list) => {
+test.each(["conversations", "days", "gates"])("the heading row of %s stays at the top while the page scrolls", async (list) => {
   await open(`#/runs?list=${list}`, "tbody td");
   for (const head of Array.from(page.box.querySelectorAll("thead th"))) expect(head.getAttribute("class")).toContain("sticky top-0");
+});
+
+describe("the conversations", () => {
+  const OPENER = "tbody button[aria-expanded]";
+  const openers = () => Array.from(page.box.querySelectorAll(OPENER));
+  const shownRows = () => Array.from(page.box.querySelectorAll("tr[data-row-detail]"), (row) => row.textContent);
+
+  test("each opens by a labelled button to its sessions, with their start, end or open, runs and the host's own id to copy, and closes again", async () => {
+    await open("#/runs?list=conversations", "tbody td");
+    expect(openers().map((el) => [el.getAttribute("aria-label"), el.getAttribute("aria-expanded")])).toEqual([["Sessions of Release Notes", "false"], ["Sessions of Dashboard", "false"]]);
+    await press(openers()[0]!);
+    expect(openers()[0]!.getAttribute("aria-expanded")).toBe("true");
+    const detail = page.box.querySelector("tr[data-row-detail]")!;
+    expect(detail.getAttribute("id")).toBe(openers()[0]!.getAttribute("aria-controls"));
+    expect(Array.from(detail.querySelectorAll("thead th"), (head) => head.textContent)).toEqual(["Session", "Started", "Ended", "Runs", "Unmeasured", "Tokens"]);
+    expect(Array.from(detail.querySelectorAll("button[aria-label^='Copy session id']"), (el) => el.getAttribute("aria-label"))).toEqual(["Copy session id host-s2", "Copy session id host-s1"]);
+    expect(Array.from(detail.querySelectorAll("tbody td:nth-child(3)"), (cell) => cell.textContent === "open")).toEqual([true, false]);
+    expect(Array.from(detail.querySelectorAll("tbody td:nth-child(4)"), (cell) => cell.textContent)).toEqual(["2", "1"]);
+    await press(openers()[0]!);
+    expect(shownRows()).toEqual([]);
+  });
+
+  test("the opened one stays open under its own row when the table is sorted", async () => {
+    await open("#/runs?list=conversations", "tbody td");
+    await press(openers()[1]!);
+    await press(Array.from(page.box.querySelectorAll("[data-sort-target]")).find((head) => head.textContent === "Conversation")!);
+    expect(openers().map((el) => [el.getAttribute("aria-label"), el.getAttribute("aria-expanded")])).toEqual([["Sessions of Dashboard", "true"], ["Sessions of Release Notes", "false"]]);
+    expect(page.box.querySelectorAll("tr[data-row-detail] button[aria-label='Copy session id host-s3']")).toHaveLength(1);
+  });
+
+  test.each([
+    [3078, ["3,078 runs are in no recorded conversation; the Runs tab lists them."]],
+    [1, ["1 run is in no recorded conversation; the Runs tab lists it."]],
+    [0, []],
+  ])("with %p runs in no conversation the line above the table says %p", async (runs, lines) => {
+    inNoConversation = runs;
+    await open("#/runs?list=conversations", "tbody td");
+    await until("the totals", () => reads.some(({ pathname }) => pathname === "/api/run-totals"));
+    await settle();
+    expect(texts("[data-runs-in-no-conversation]")).toEqual(lines);
+  });
 });
 
 describe("the gate decisions", () => {

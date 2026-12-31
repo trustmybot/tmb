@@ -1,4 +1,4 @@
-// Runs & Gates' lists of runs, sessions and days under every filter of the page and its search, run as
+// Runs & Gates' lists of runs, conversations and days under every filter of the page and its search, run as
 // `tmb dashboard`: the three count the same agent runs, in their reads and on the page.
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -9,7 +9,7 @@ import { type Actor, openProjectStore } from "../../../src/engine/index.ts";
 import { parseRunFilters, parseRunSort, RecordQueries } from "../../../src/dashboard/record/index.ts";
 import type { Row } from "../../../src/dashboard/web/api/index.ts";
 import { gitRepo } from "../../lib/project.ts";
-import { openRecord } from "../../lib/record.ts";
+import { continueCleared, openRecord } from "../../lib/record.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
 import { renderSteps } from "./api-fixtures.ts";
@@ -119,65 +119,65 @@ const ZONED_CASES: typeof CASES = [
 
 describe("the three reads", () => {
   test.each([...CASES, ...ZONED_CASES])("under %p keep the same runs", async (query, kept) => {
-    const [list, sessions, days] = await Promise.all([read("runs", query), read("run-measures/sessions", query), read("run-measures/days", query)]);
+    const [list, conversations, days] = await Promise.all([read("runs", query), read("run-measures/conversations", query), read("run-measures/days", query)]);
     expect(list.map((run) => nameOf.get(String(run["id"]))).sort().join("")).toBe(kept);
-    expect(runsIn(sessions)).toBe(kept.length);
+    expect(runsIn(conversations)).toBe(kept.length);
     expect(runsIn(days)).toBe(kept.length);
   });
 
-  test.each(CASES)("under %p the totals count the runs, the sessions and the days the lists hold, whatever their limit", async (query) => {
-    const [totals, list, sessions, days] = await Promise.all([read("run-totals", `${query}&limit=1`), read("runs", query), read("run-measures/sessions", query), read("run-measures/days", query)]);
-    expect(totals).toMatchObject({ runs: list.length, sessions: sessions.length, days: days.length });
+  test.each(CASES)("under %p the totals count the runs, the conversations and the days the lists hold, whatever their limit", async (query) => {
+    const [totals, list, conversations, days] = await Promise.all([read("run-totals", `${query}&limit=1`), read("runs", query), read("run-measures/conversations", query), read("run-measures/days", query)]);
+    expect(totals).toMatchObject({ runs: list.length, conversations: conversations.length, runsInNoConversation: 0, days: days.length });
   });
 
   test.each(["2026-1-2", "2026-02-30", "2026-01-03..2026-01-01", "2026-01-01..2026-01-02..2026-01-03", "2026-01-01T09..2026-01-01T11", "2026-01-01T24", "yesterday"])("a start of %p is refused, never read as every run", async (started) => {
-    for (const route of ["runs", "run-list", "run-totals", "run-measures/sessions", "run-measures/days"]) {
+    for (const route of ["runs", "run-list", "run-totals", "run-measures/conversations", "run-measures/days"]) {
       const res = await fetch(new URL(`api/${route}?started=${encodeURIComponent(started)}`, dashboard.url));
       expect([res.status, await res.text()]).toEqual([400, expect.stringContaining("started must be a day")]);
     }
   });
 
   test("a run is found by its own id, as the list names it", async () => {
-    for (const route of ["runs", "run-measures/sessions", "run-measures/days"]) expect(await read(route, `q=run:${idOf("c")}`)).toHaveLength(1);
+    for (const route of ["runs", "run-measures/conversations", "run-measures/days"]) expect(await read(route, `q=run:${idOf("c")}`)).toHaveLength(1);
   });
 
-  test("a filtered session counts only its matching runs and their tokens, and one with none is left out", async () => {
+  test("a filtered conversation counts only its matching runs and their tokens, and one with none is left out", async () => {
     const tokens = (rows: Row[]) => rows.map((s) => [s["runs"], (s["tokens"] as Row[]).map((t) => [t["model"], t["output"]])]);
-    expect(tokens(await read("run-measures/sessions", "role=reviewer&outcome=finished"))).toEqual([[1, [["sonnet", 10]]]]);
-    expect(await read("run-measures/sessions", "role=planner")).toEqual([]);
-    const all = await read("run-measures/sessions", "");
+    expect(tokens(await read("run-measures/conversations", "role=reviewer&outcome=finished"))).toEqual([[1, [["sonnet", 10]]]]);
+    expect(await read("run-measures/conversations", "role=planner")).toEqual([]);
+    const all = await read("run-measures/conversations", "");
     expect(all.map((s) => s["runs"]).sort()).toEqual([0, 0, 0, 2, 3]);
     expect(tokens(all.filter((s) => s["runs"] === 3))).toEqual([[3, [["opus", 1020], ["sonnet", 10]]]]);
   });
 
-  test("the limit takes the newest of the sessions the filters keep", async () => {
-    expect(await read("run-measures/sessions", "model_id=opus&limit=1")).toHaveLength(1);
+  test("the limit takes the newest of the conversations the filters keep", async () => {
+    expect(await read("run-measures/conversations", "model_id=opus&limit=1")).toHaveLength(1);
   });
 });
 
 describe("the page", () => {
   const LIST = "main li[data-hover-highlight-row]";
   const ROWS = "tbody tr[data-hover-highlight-row]";
-  const [SESSION_RUNS, DAY_RUNS] = [`${ROWS} td:nth-child(4)`, `${ROWS} td:nth-child(2)`];
+  const [CONVERSATION_RUNS, DAY_RUNS] = [`${ROWS} td:nth-child(4)`, `${ROWS} td:nth-child(2)`];
   /** The page under one query on each tab whose list answers it. */
   const tabs = (query: string): RenderStep[] => [
     { hash: `#/runs?${query}`, texts: ["Remote checks"], selectors: [LIST] },
-    { hash: `#/runs?list=sessions&${query}`, texts: ["Unmeasured"], selectors: [SESSION_RUNS] },
+    { hash: `#/runs?list=conversations&${query}`, texts: ["Unmeasured"], selectors: [CONVERSATION_RUNS] },
     { hash: `#/runs?list=days&${query}`, texts: ["Duration"], selectors: [DAY_RUNS] },
   ];
   const summed = (step: RenderedStep, column: string) => step.found[column]!.reduce((sum, text) => sum + Number(text), 0);
-  const counts = ([runs, sessions, days]: RenderedStep[]) => [runs!.found[LIST]!.length, summed(sessions!, SESSION_RUNS), summed(days!, DAY_RUNS)];
+  const counts = ([runs, sessions, days]: RenderedStep[]) => [runs!.found[LIST]!.length, summed(sessions!, CONVERSATION_RUNS), summed(days!, DAY_RUNS)];
 
-  test("lists as many agent runs as Sessions and Days count, whatever the filters", () => {
+  test("lists as many agent runs as Conversations and Days count, whatever the filters", () => {
     const steps = render(CASES.flatMap(([query]) => tabs(query)));
     expect(CASES.map((_, at) => counts(steps.slice(3 * at, 3 * at + 3)))).toEqual(CASES.map(([, kept]) => [kept.length, kept.length, kept.length]));
   });
 
-  test("Sessions names each session first, by its app's logo and its name, tells those of one name on one app apart, and has no Host column", () => {
+  test("Conversations names each conversation first, by its app's logo and its name, tells those of one name on one app apart, and has no Host column", () => {
     const [HEADER, HEADERS, NAMES] = ["thead th:first-child", "thead th", `${ROWS} td:first-child`];
     const logoOf = (app: string) => `${NAMES} [role=img][aria-label="${app}"][title="${app}"]`;
-    const [shown] = render([{ hash: "#/runs?list=sessions", texts: ["Unmeasured"], selectors: [HEADER, HEADERS, NAMES, ...["Claude Code", "Codex"].map(logoOf)] }]);
-    expect(shown!.found[HEADER]).toEqual(["Session"]);
+    const [shown] = render([{ hash: "#/runs?list=conversations", texts: ["Unmeasured"], selectors: [HEADER, HEADERS, NAMES, ...["Claude Code", "Codex"].map(logoOf)] }]);
+    expect(shown!.found[HEADER]).toEqual(["Conversation"]);
     expect(shown!.found[NAMES]!.toSorted()).toEqual(["Claude Code", "Claude Code 2", "Release Notes", "Release Notes", "Release Notes (release-notes-1)"]);
     expect(shown!.found[HEADERS]).not.toContain("Host");
     expect(["Claude Code", "Codex"].map((app) => shown!.found[logoOf(app)]!.length)).toEqual([2, 1]);
@@ -189,8 +189,8 @@ describe("the page", () => {
     const TAB = (nth: number) => `[data-tour="run-lists"] button:nth-of-type(${nth})`;
     const [typed, sessions, days, chosen] = render([
       { hash: "#/runs", texts: ["Remote checks"], press: ['button[aria-label="Search runs"]'], fill: [{ selector: '[data-list-header] [role=search] input', value: "Checkout" }], selectors: [LIST] },
-      { hash: "#/runs?q=Checkout", press: [TAB(2)], texts: ["search “Checkout”", "Unmeasured"], selectors: [SESSION_RUNS] },
-      { hash: "#/runs?list=sessions&q=Checkout", press: [TAB(3)], texts: ["search “Checkout”", "Duration"], selectors: [DAY_RUNS] },
+      { hash: "#/runs?q=Checkout", press: [TAB(2)], texts: ["search “Checkout”", "Unmeasured"], selectors: [CONVERSATION_RUNS] },
+      { hash: "#/runs?list=conversations&q=Checkout", press: [TAB(3)], texts: ["search “Checkout”", "Duration"], selectors: [DAY_RUNS] },
       { hash: "#/runs?role=worker&outcome=finished", texts: ["Remote checks"], press: [`${ROLE_AND_HOST} > button`], selectors: [LIST, ROLES] },
     ]);
     expect(typed!.hash).toBe("#/runs?q=Checkout");
@@ -213,11 +213,62 @@ describe("the page", () => {
   test("where the filters leave nothing, both tables say so and name every filter and the search", () => {
     const query = "role=reviewer&outcome=stopped&q=checkout";
     const steps = render([
-      { hash: `#/runs?list=sessions&${query}`, texts: ["No sessions match these filters"] },
+      { hash: `#/runs?list=conversations&${query}`, texts: ["No conversations match these filters"] },
       { hash: `#/runs?list=days&${query}`, texts: ["No agent runs match these filters"] },
     ]);
     for (const step of steps) expect(step.text).toContain("Filters in force: Role: reviewer, Status: Stopped, search “checkout”.");
   });
+});
+
+test("a run counts for the conversation its session is of or was started by, and with those in none the rows add up to the runs the filters keep", () => {
+  const record = openRecord();
+  const db = new Database(record.path);
+  try {
+    const { store } = record;
+    const spent = (outputTokens: number) => [{ model: "opus", inputTokens: 0, outputTokens, cacheReadTokens: 0, cacheWriteTokens: 0 }];
+    const open = (hostSessionId: string, role: string, parentId: string | null = null) => store.openSession({ host: "codex", hostSessionId, role, parentId });
+    const before = open("before", "planner");
+    store.sessions.endSession("codex", "before", spent(1000), true);
+    const after = open("after", "planner");
+    continueCleared(store, after);
+    const idle = open("idle", "planner");
+    const child = open("child", "worker", before);
+    const ran = (session: string | null, role: string, output: number | null) => {
+      const actor: Actor = { kind: "agent", role, host: "codex", ...(session === null ? {} : { session }) };
+      const id = store.appendRun(actor, { role, startedAt: "2026-01-01T12:00:00.000Z" });
+      store.endRun(actor, id, { endedAt: "2026-01-01T12:01:00.000Z", outcome: "finished", cost: output === null ? null : spent(output) });
+    };
+    ran(before, "worker", 1);
+    ran(child, "worker", 2);
+    ran(after, "worker", null);
+    ran(after, "reviewer", 4);
+    ran(open("alone", "worker"), "worker", 8);
+    ran(null, "worker", 16);
+
+    const queries = new RecordQueries(db);
+    const conversation = store.getSession(before)!.conversationId!;
+    const read = (query: string) => {
+      const filters = parseRunFilters(new URLSearchParams(query));
+      const rows = queries.conversationMeasures(10, undefined, filters);
+      const figures = ({ runs, unmeasured, tokens }: Pick<(typeof rows)[number], "runs" | "unmeasured" | "tokens">) => [runs, unmeasured, tokens.reduce((sum, { output }) => sum + output, 0)];
+      const totals = queries.runTotals(0, undefined, filters);
+      expect(rows.reduce((sum, { runs }) => sum + runs, totals.runsInNoConversation)).toBe(totals.runs);
+      expect(totals.conversations).toBe(rows.length);
+      return { none: totals.runsInNoConversation, rows: Object.fromEntries(rows.map((row) => [row.id, [figures(row), Object.fromEntries(row.sessions.map((session) => [session.host_session_id, figures(session)]))]])) };
+    };
+    expect(read("")).toEqual({
+      none: 2,
+      rows: { [conversation]: [[4, 1, 1007], { after: [2, 1, 4], before: [2, 0, 1003] }], [store.getSession(idle)!.conversationId!]: [[0, 0, 0], { idle: [0, 0, 0] }] },
+    });
+    expect(read("role=worker")).toEqual({ none: 2, rows: { [conversation]: [[3, 1, 3], { after: [1, 1, 0], before: [2, 0, 3] }] } });
+    expect(read("role=reviewer")).toEqual({ none: 0, rows: { [conversation]: [[1, 0, 4], { after: [1, 0, 4], before: [0, 0, 0] }] } });
+    const row = queries.conversationMeasures(10).find(({ id }) => id === conversation)!;
+    expect(row.started_at).toBe(store.getSession(before)!.startedAt);
+    expect(row.sessions.map(({ id, ended_at }) => [id, ended_at === null])).toEqual([[after, true], [before, false]]);
+  } finally {
+    db.close();
+    record.close();
+  }
 });
 
 test("a billing keeps the agent runs billed so, every API under API, a custom endpoint and a local model never under Subscription, and no check or remote check", () => {
@@ -300,7 +351,7 @@ test("a family and a model keep the agent runs whose ID the models table lists s
   }
 });
 
-test("a vendor keeps the agent runs it served, whoever made the model, in the list, Per Session and Per Day", () => {
+test("a vendor keeps the agent runs it served, whoever made the model, in the list, Per Conversation and Per Day", () => {
   const SERVED: ReadonlyArray<[name: string, host: string, billing: string | null, provider: string | null, vendor: string]> = [
     ["openrouter", "claude-code", "api", "openrouter", "OpenRouter"],
     ["local", "claude-code", "subscription", "local", "Local"],

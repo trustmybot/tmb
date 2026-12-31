@@ -47,7 +47,7 @@ interface MessageDialogProps {
 }
 
 /**
- * Writes one message to every session. One that is to replace another takes its place; should that one end elsewhere meanwhile, it takes the place of the
+ * Writes one message to every conversation. One that is to replace another takes its place; should that one end elsewhere meanwhile, it takes the place of the
  * newest active one the user sent after it, and goes out as a new message when there is none.
  */
 export function MessageDialog({ from, onClose, onSent, returnFocus }: MessageDialogProps) {

@@ -13,7 +13,7 @@ import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { featureStart, issueCreate, taskDrop, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
 import { git } from "../../../lib/git.ts";
 import { BACKFILLED_EFFORT, HUMAN, PLANNER, WORKER, dbPath, expectOnlyRepoRequiredEvents, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "../../../lib/store-fixtures.ts";
-import { usingStore } from "../../../lib/record.ts";
+import { continueCleared, usingStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -271,4 +271,17 @@ test("run and session reads preserve arbitrary models and optional usage times, 
     expect(s.sessions.recordUsage(HOST_ID, "times", [timed, old], true)).toBe(false);
     expect(s.sessionOf(HOST_ID, "times")?.cost).toEqual([old, timed]);
   }, true);
+});
+
+test("a run is of the conversation its session is in, else of the one that started its session, and of none without either", () => {
+  const s = (store = openTestStore());
+  const before = s.openSession({ host: HOST_ID, hostSessionId: "before", role: "planner" });
+  s.sessions.endSession(HOST_ID, "before", null, true);
+  const after = s.openSession({ host: HOST_ID, hostSessionId: "after", role: "planner" });
+  continueCleared(s, after);
+  const child = s.openSession({ host: HOST_ID, hostSessionId: "child", role: "worker", parentId: before });
+  const alone = s.openSession({ host: HOST_ID, hostSessionId: "alone", role: "worker" });
+  const conversation = s.getSession(before)!.conversationId!;
+  const ofRunIn = (session?: string) => s.conversations.ofRun(s.appendRun({ kind: "agent", role: "worker", host: HOST_ID, ...(session === undefined ? {} : { session }) }, { role: "worker" }))?.id ?? null;
+  expect([before, after, child, alone, undefined].map(ofRunIn)).toEqual([conversation, conversation, conversation, null, null]);
 });
