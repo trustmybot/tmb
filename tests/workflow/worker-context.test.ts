@@ -1,12 +1,22 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import type { ImpactAnswer } from "@trustmybot/code-graph";
+import type { SymbolCard } from "../../src/engine/index.ts";
+import type { GraphAnswer } from "../../src/engine/tools/handlers/graph-view.ts";
 import type { ToolAnswer } from "../lib/tmb-processes.ts";
 import { startWorkerContext, workerContext, workerContextProcesses, type WorkerContextMode } from "../lib/worker-context.ts";
 
 setDefaultTimeout(30_000);
 
 type CloseReceipt = Extract<ToolAnswer<"task_close">, { checks: unknown }>;
+type ShippingSymbol = Pick<SymbolCard["symbol"], "qualifiedName" | "kind" | "path" | "signature">;
+type GraphDiff = {
+  base: { commit: string };
+  candidate: { commit: string };
+  added: { items: ShippingSymbol[] };
+  removed: { items: { symbol: ShippingSymbol }[] };
+};
 
 function runHandoff(mode: WorkerContextMode) {
   const processes = workerContextProcesses();
@@ -46,6 +56,60 @@ function runHandoff(mode: WorkerContextMode) {
     }
     expect(worker.verify()).toContain("3 pass");
     const commit = worker.commit("🐛 fix(shipping): waive fee on qualifying orders");
+    const diffText = worker.graph("code_graph_diff", {});
+    const symbolText = worker.graph("code_graph_symbol", { name: "shippingFeeCents" });
+    // The legacy route reaches the policy indirectly through quoteTotal.
+    const impactText = worker.graph("code_graph_impact", { name: "shippingFeeCents" });
+    const diff = JSON.parse(diffText) as GraphAnswer<GraphDiff>;
+    const symbol = JSON.parse(symbolText) as GraphAnswer<{ cards: SymbolCard[] }>;
+    const impact = JSON.parse(impactText) as GraphAnswer<ImpactAnswer>;
+    const freshness = [diff.freshness, symbol.freshness, impact.freshness];
+    for (const reading of freshness) {
+      expect(reading).toMatchObject({ task: { id: run.id, commit } });
+    }
+    expect(diff).toMatchObject({ base: { commit: run.base }, candidate: { commit } });
+    expect(diff.added.items).toBeArray();
+    expect(diff.removed.items).toBeArray();
+    expect(symbol.cards).toBeArray();
+    const incomplete = freshness.some(({ warning, resolution, statementsNotRead, newerReader }) =>
+      Boolean(warning || resolution.note || statementsNotRead || newerReader),
+    );
+    const fallbackSources = [worker.read("legacy-quote.json"), worker.read("shipping.test.ts")];
+    expect(fallbackSources[0]).toBe(legacyRoute);
+    expect(fallbackSources[1]).toBe(testSource);
+    expect(fallbackSources[1]).toContain('quotes[route.exportName as keyof typeof quotes]');
+    expect(fallbackSources[1]).toContain('[route.prefix + route.suffix]: configuredQuote');
+    if (incomplete) {
+      const policy = worker.read("shipping.ts");
+      const callers = sources.map(({ file }) => worker.read(file));
+      expect(policy).toContain("export function shippingFeeCents(subtotal: number)");
+      for (const caller of callers) {
+        expect(caller).toContain("subtotal + shippingFeeCents(subtotal)");
+      }
+      fallbackSources.push(policy, ...callers);
+    } else {
+      const definition = { qualifiedName: "shippingFeeCents", path: "shipping.ts" };
+      expect(diff.added.items).toContainEqual(expect.objectContaining({
+        ...definition, kind: "function", signature: "function shippingFeeCents(subtotal: number)",
+      }));
+      expect(diff.removed.items).toContainEqual(expect.objectContaining({
+        symbol: expect.objectContaining({ ...definition, kind: "global_variable" }),
+      }));
+      const callers = sources.map(({ file: caller }) => expect.objectContaining({ path: caller }));
+      expect(symbol.cards).toContainEqual(expect.objectContaining({
+        symbol: expect.objectContaining({ ...definition, kind: "function" }),
+        callers: expect.arrayContaining(callers),
+        importers: expect.arrayContaining(callers),
+        tests: expect.arrayContaining(["shipping.test.ts"]),
+        unresolved: expect.objectContaining({ count: 0 }),
+      }));
+      expect(impact).toMatchObject({
+        symbol: expect.objectContaining(definition),
+        callers: expect.arrayContaining(callers),
+        tests: expect.arrayContaining([expect.objectContaining({ test: "shipping.test.ts" })]),
+      });
+    }
+    const graphBytes = Buffer.byteLength(diffText + symbolText + impactText);
     const checklist = [
       { item: 1, done: true, note: "The boundary tests pass for checkout, quote and the configured legacy route." },
       { item: 2, done: true, note: "Both callers use shippingFeeCents and shipping.test.ts passed." },
@@ -63,11 +127,17 @@ function runHandoff(mode: WorkerContextMode) {
     expect(processes.git(run.project, "rev-parse", "main")).toBe(run.base);
     const report = worker.report();
     expect(report).toMatchObject({
-      total: { calls: 10, responseBytes: report.source.responseBytes + report.tools.responseBytes },
+      total: { calls: 13 + fallbackSources.length, responseBytes: report.source.responseBytes + report.tools.responseBytes },
       handoff: { calls: 1, responseBytes: Buffer.byteLength(handoff) },
-      followupLookups: { calls: 0, requestBytes: 0, responseBytes: 0 },
-      source: { calls: 5, responseBytes: Buffer.byteLength(legacyRoute + sources.map(({ source }) => source).join("") + testSource + shippingSource) },
-      tools: { calls: 5 },
+      followupLookups: { calls: 3, responseBytes: graphBytes },
+      graphLookups: { calls: 3, responseBytes: graphBytes },
+      source: {
+        calls: 5 + fallbackSources.length,
+        responseBytes: Buffer.byteLength(
+          legacyRoute + sources.map(({ source }) => source).join("") + testSource + shippingSource + fallbackSources.join(""),
+        ),
+      },
+      tools: { calls: 8 },
       otherTools: { calls: 4 },
       checkInvocations: { worker: 2, close: 1 },
       status: "done",
@@ -76,9 +146,15 @@ function runHandoff(mode: WorkerContextMode) {
       checklist,
       acceptancePassed: true,
     });
+    expect(report.graphLookups.requestBytes).toBe(
+      Buffer.byteLength(JSON.stringify({ name: "code_graph_diff", arguments: { task_id: run.id, role: "worker" } })) +
+      Buffer.byteLength(JSON.stringify({ name: "code_graph_symbol", arguments: { name: "shippingFeeCents", task_id: run.id, role: "worker" } })) +
+      Buffer.byteLength(JSON.stringify({ name: "code_graph_impact", arguments: { name: "shippingFeeCents", task_id: run.id, role: "worker" } })),
+    );
+    expect(report.total.requestBytes).toBe(report.source.requestBytes + report.tools.requestBytes);
     const landedTree = processes.git(run.project, "rev-parse", `${commit}^{tree}`);
     const { criteria, files } = brief.spec;
-    return { baseTree, landedTree, acceptance: { criteria, files, checks: brief.checks, checklist }, report };
+    return { baseTree, landedTree, acceptance: { criteria, files, checks: brief.checks, checklist }, report, incomplete };
   } finally {
     processes.cleanup();
   }
@@ -93,6 +169,7 @@ test("matched Worker handoffs cover the graph gap and compact replies reduce rec
     expect(comparison.baseTree).toBe(baseline.baseTree);
     expect(comparison.landedTree).toBe(baseline.landedTree);
     expect(comparison.acceptance).toEqual(baseline.acceptance);
+    expect(comparison.incomplete).toBe(baseline.incomplete);
     expect(comparison.report.source).toEqual(baseline.report.source);
     expect(comparison.report.checkInvocations).toEqual(baseline.report.checkInvocations);
   }
@@ -103,7 +180,13 @@ test("matched Worker handoffs cover the graph gap and compact replies reduce rec
   const baselineTotal = baseline.report.total.responseBytes;
   const scopedTotal = scoped.report.total.responseBytes;
   const compactTotal = compact.report.total.responseBytes;
-  console.info(`Received UTF-8 payload bytes (brief / total): baseline ${baselineInitial} / ${baselineTotal}, scoped ${scopedInitial} / ${scopedTotal}, compact ${compactInitial} / ${compactTotal}.`);
+  for (const [mode, comparison] of Object.entries({ baseline, scoped, compact })) {
+    const { handoff, graphLookups, total } = comparison.report;
+    console.info(`${mode} UTF-8 bytes (request / response): brief ${handoff.requestBytes} / ${handoff.responseBytes}, Step 7 graph ${graphLookups.requestBytes} / ${graphLookups.responseBytes}, total ${total.requestBytes} / ${total.responseBytes}.`);
+  }
+  console.info(baseline.incomplete
+    ? "Graph reported incomplete coverage. Source verified the policy, callers and configured legacy route."
+    : "Graph covered the policy and direct callers. Source verified the configured legacy route.");
   console.info(`Compact deltas (brief / total): from baseline ${compactInitial - baselineInitial} / ${compactTotal - baselineTotal}, from scoped ${compactInitial - scopedInitial} / ${compactTotal - scopedTotal}.`);
   expect(compactInitial).toBeLessThan(baselineInitial);
   expect(compactTotal).toBeLessThan(baselineTotal);

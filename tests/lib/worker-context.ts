@@ -51,7 +51,7 @@ const MODES = ["baseline", "scoped", "compact"] as const;
 export type WorkerContextMode = typeof MODES[number];
 type Processes = ReturnType<typeof tmbProcesses>;
 type Run = { mode: WorkerContextMode; id: string; project: string; worktree: string; base: string };
-type Transfer = { kind: "brief" | "lookup" | "source" | "tool" | "verify"; requestBytes: number; responseBytes: number };
+type Transfer = { kind: "brief" | "lookup" | "graph" | "source" | "tool" | "verify"; requestBytes: number; responseBytes: number };
 type Scope = ScopeResult & { freshness: { commit: string } };
 
 const bytes = (value: string) => Buffer.byteLength(value, "utf8");
@@ -121,7 +121,7 @@ export function workerContext(processes: Processes, run: Run) {
     const args = { ...input, role: "worker" };
     const result = processes.call(run.project, name, args);
     measure(kind, { name, arguments: args }, result.text);
-    if (result.isError) throw new Error(result.text);
+    if (result.isError) throw new Error(`${name} failed: ${result.text}`);
     return result.text;
   }
 
@@ -137,7 +137,14 @@ export function workerContext(processes: Processes, run: Run) {
       if (!["code_graph_find", "code_graph_symbol", "code_graph_impact", "code_graph_scope", "code_graph_diff"].includes(name)) {
         throw new Error(`Unknown graph lookup: ${name}`);
       }
-      return tool("lookup", name, { ...input, task_id: run.id });
+      const response = tool("graph", name, { ...input, task_id: run.id });
+      try {
+        const answer = JSON.parse(response) as { freshness?: unknown; text?: string } | null;
+        if (!answer?.freshness || answer.text !== undefined) throw new Error(answer?.text ?? "Missing graph freshness.");
+      } catch (error) {
+        throw new Error(`${name} returned an invalid graph response: ${String(error)}`);
+      }
+      return response;
     },
     verify() {
       const result = spawnSync(CHECK, { shell: true, cwd: run.worktree, env: processes.env, encoding: "utf8", timeout: 30_000 });
@@ -165,11 +172,12 @@ export function workerContext(processes: Processes, run: Run) {
       const changedFiles = processes.git(run.project, "diff", "--name-only", run.base, FEATURE).split("\n").filter(Boolean);
       const landed = brief.commitSha !== null && brief.commitSha === processes.git(run.project, "rev-parse", FEATURE);
       return {
-        total: volume(["brief", "lookup", "source", "tool", "verify"]),
+        total: volume(["brief", "lookup", "graph", "source", "tool", "verify"]),
         handoff: volume(["brief"]),
-        followupLookups: volume(["lookup"]),
+        followupLookups: volume(["lookup", "graph"]),
+        graphLookups: volume(["graph"]),
         source: volume(["source"]),
-        tools: volume(["brief", "lookup", "tool", "verify"]),
+        tools: volume(["brief", "lookup", "graph", "tool", "verify"]),
         otherTools: volume(["tool", "verify"]),
         checkInvocations: {
           worker: volume(["verify"]).calls,
