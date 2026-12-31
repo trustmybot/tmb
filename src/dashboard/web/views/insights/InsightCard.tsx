@@ -1,7 +1,7 @@
 // One chart card over one read: the skin's loading state while the read loads, its error with a
 // Retry button when it fails, the no-data text naming the period and the filters when they leave
 // no rows, and otherwise the chart in a ChartCard with its table, legend and notes: how many rows it rests on, not measured,
-// whether conversations are left out, and which filters in force it cannot apply.
+// whether conversations are left out, sessions whose days are not recorded, and which filters in force it cannot apply.
 import { GraphIcon, SyncIcon, XIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
 import type { Intent } from '../../api/index.ts';
@@ -25,13 +25,14 @@ function NamedFilters({ scope, applied }: { scope: InsightScope; applied: Filter
   return <>{filtersInForce(applied, useFilterOptions(scope).data?.intents)}</>;
 }
 
-const Note = ({ basis, coverage, note, leftOut, ignored, action }: { basis?: string; coverage?: string; note?: string; leftOut?: string; ignored?: string; action?: ReactNode }) =>
-  basis || coverage || note || leftOut || ignored || action ? (
+const Note = ({ basis, coverage, note, leftOut, undated, ignored, action }: { basis?: string; coverage?: string; note?: string; leftOut?: string; undated?: string; ignored?: string; action?: ReactNode }) =>
+  basis || coverage || note || leftOut || undated || ignored || action ? (
     <span className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
       {basis && <span data-basis="">On {basis}</span>}
       {coverage && <span data-amount-coverage="">{coverage}</span>}
       {note && <span data-not-measured="">{note}</span>}
       {leftOut && <span data-conversations-left-out="">{leftOut}</span>}
+      {undated && <span data-undated-sessions="">{undated}</span>}
       {ignored && <span data-filters-ignored="">{ignored}</span>}
       {action}
     </span>
@@ -133,7 +134,7 @@ export function InsightCard<T, M extends CardModel>({
       legend={m.legend}
       controls={controls}
       footer={footer?.(m)}
-      note={m.basis || m.coverage || m.note || m.leftOut || ignored || action ? <Note basis={m.basis} coverage={m.coverage} note={m.note} leftOut={m.leftOut} ignored={ignored} action={action} /> : undefined}
+      note={m.basis || m.coverage || m.note || m.leftOut || m.undated || ignored || action ? <Note basis={m.basis} coverage={m.coverage} note={m.note} leftOut={m.leftOut} undated={m.undated} ignored={ignored} action={action} /> : undefined}
     >
       {children(m)}
       {m.tooFew && <TooFewLine {...m.tooFew} />}

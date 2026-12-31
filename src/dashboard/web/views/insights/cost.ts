@@ -1,7 +1,7 @@
 // The cost read, and the tokens read for its chart over time, as the props the Cost section's cards draw:
 // money whichever measure the page draws its usage in, each saying which runs it covers. A run with
 // no price is counted there and never estimated.
-import type { InsightCost, InsightTokens, TaskCostGroup, TaskCostGrouping, UsageAmount } from '../../api/index.ts';
+import type { Granularity, InsightCost, InsightTokens, TaskCostGroup, TaskCostGrouping, UsageAmount } from '../../api/index.ts';
 import { modelValueName, moneyFormat } from '../../shared/index.ts';
 import type { BarListItem, BoxPlotRow, ColumnPanel } from '../../ui/index.ts';
 import { foldFew, tooFewOf } from './few.ts';
@@ -33,6 +33,12 @@ export interface UsagePanelsModel extends CostCard {
 }
 
 const allKinds = (used: { input: number; output: number; cacheRead: number; cacheWrite: number }) => used.input + used.output + used.cacheRead + used.cacheWrite;
+
+const FIRST_COLUMN: Record<Granularity, string> = { week: 'in %s first week', day: 'on %s first day', hour: 'in %s first hour' };
+
+/** What the chart says of the sessions whose one total stands on one column; undefined when there are none. */
+const undatedWords = (sessions: number, granularity: Granularity) =>
+  sessions > 0 ? `${plural(sessions, 'older session')} recorded one total for several ${granularity}s; it stands ${FIRST_COLUMN[granularity].replace('%s', sessions === 1 ? 'its' : 'their')}.` : undefined;
 
 /** Tokens over time, and the amount under them on the same dates where one is priced: without a price the tokens still answer what was used. */
 export function usageOverTime(read: InsightTokens, period: InsightPeriod): UsagePanelsModel {
@@ -74,6 +80,7 @@ export function usageOverTime(read: InsightTokens, period: InsightPeriod): Usage
     basis: measuredUnitWords(read, read.minSample),
     note: unitsNotMeasuredNote(notMeasuredUnits(read)),
     leftOut: conversationsLeftOutWords(read.conversationsLeftOut),
+    undated: undatedWords(read.undatedSessions, read.granularity),
   };
 }
 

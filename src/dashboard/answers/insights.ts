@@ -28,8 +28,8 @@ export type InsightFilterOptions = {
 /** One bucket's tokens per model, over the runs that used it, and per role and model, over the conversations that did, each with its amount; and how many of its runs and conversations were measured and not. */
 export type TokenBucket = TimeBucket & TokenCounts & { amount: UsageAmount; models: Array<ModelTokens & { runs: number; amount: UsageAmount }>; mainModels: Array<ModelTokens & { role: string; conversations: number; amount: UsageAmount }> };
 
-/** GET /api/insights/tokens: each day or week of the period, oldest first, with its tokens per model over the measured runs, each in the bucket it started in, and per role and model over the measured conversations, in the buckets their usage was observed in, or first used in where no reading observed it. */
-export type InsightTokens = TimedRead & WithConversations & TokenCounts & { amount: UsageAmount; buckets: TokenBucket[] };
+/** GET /api/insights/tokens: each day or week of the period, oldest first, with its tokens per model over the measured runs, each in the bucket it started in, and per role and model over the measured conversations, in the buckets their usage was observed in, or first used in where no reading observed it. `undatedSessions` have a total on one bucket though they went on past it: the record does not say when in between it was used. */
+export type InsightTokens = TimedRead & WithConversations & TokenCounts & { amount: UsageAmount; undatedSessions: number; buckets: TokenBucket[] };
 
 /** The period's tasks by how their first check run ended: passed, failed on the work, or failed on the worktree's setup. */
 export type FirstChecks = { tasks: number; passed: number; failedWork: number; failedSetup: number; notMeasured: number; interval: Interval | null };

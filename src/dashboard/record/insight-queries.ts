@@ -68,6 +68,7 @@ import {
   type IssueValue,
   meanValue,
   medianValue,
+  mondayOf,
   rateValue,
   totalValue,
   usageAmountOf,
@@ -179,7 +180,7 @@ const STOP_CAUSE_SLOTS = slotsOf(STOP_CAUSES);
 
 /** The sessions that started, were read or used a model between two times, each with all its usage readings, a row per reading, or one with none. */
 const SESSION_USAGE_SQL = `
-SELECT s.id, s.conversation_id, s.host, s.role, s.started_at, s.cost, s.amount, s.billing, s.provider, e.at, json_extract(e.data, '$.usage_delta') AS delta
+SELECT s.id, s.conversation_id, s.host, s.role, s.started_at, s.ended_at, s.cost, s.amount, s.billing, s.provider, e.at, json_extract(e.data, '$.usage_delta') AS delta
 FROM sessions s LEFT JOIN events e ON e.record_kind = 'session' AND e.record_id = s.id
   AND json_type(e.data, '$.usage_delta') = 'array'
 WHERE (s.started_at >= ?1 AND s.started_at < ?2)
@@ -187,13 +188,16 @@ WHERE (s.started_at >= ?1 AND s.started_at < ?2)
   OR EXISTS (SELECT 1 FROM json_tree(s.cost) WHERE key = 'firstUsedAt' AND atom >= ?1 AND atom < ?2)
 ORDER BY s.id, e.id`;
 
-/** A session as the token figures read it: the unit it counts under, what it used on each of a period's days, nothing when it was not measured, and its amount on those days. */
-type SessionUsage = SessionValues & { id: string; unit: UsageUnit; host: string; startDay: string | null; used: Array<{ day: string; cost: ModelUsage[] }>; amount: BilledAmount };
+/** A session as the token figures read it: the unit it counts under, what it used on each of a period's days, nothing when it was not measured, its amount on those days, and whether a total stands on one of them though the session went on past it. */
+type SessionUsage = SessionValues & { id: string; unit: UsageUnit; host: string; startDay: string | null; used: Array<{ day: string; cost: ModelUsage[] }>; amount: BilledAmount; isUndated: boolean };
 
 const totalOf = (usage: ModelUsage) => usage.inputTokens + usage.outputTokens + usage.cacheReadTokens + usage.cacheWriteTokens;
 
 const USAGE_KINDS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
-type TimedUsage = { at: string; usage: ModelUsage };
+/** `lastAt` is the last use of a total the cost does not split into parts, null when the cost does not say it. */
+type TimedUsage = { at: string; usage: ModelUsage; lastAt?: string | null };
+
+const isInstant = (text: string | undefined): text is string => text !== undefined && Number.isFinite(Date.parse(text));
 
 /** What a session's cost holds beyond its readings, usage recorded before sessions kept them: from its oldest parts, each at its own time, else at the model's first use, else at the session's start. */
 function unaccountedUsage(cost: readonly ModelUsage[], readings: readonly ModelUsage[], startedAt: string): TimedUsage[] {
@@ -201,7 +205,7 @@ function unaccountedUsage(cost: readonly ModelUsage[], readings: readonly ModelU
   read.add([...readings]);
   const byModel = new Map(read.rows().map((row) => [row.model, row]));
   return cost.flatMap((total) => {
-    const { model, firstUsedAt, parts = [] } = total;
+    const { model, firstUsedAt, lastUsedAt, parts = [] } = total;
     const { input, output, cacheRead, cacheWrite } = byModel.get(model) ?? noTokens();
     const left = {
       inputTokens: Math.max(0, total.inputTokens - input),
@@ -218,7 +222,7 @@ function unaccountedUsage(cost: readonly ModelUsage[], readings: readonly ModelU
       return { at, usage };
     };
     const oldestFirst = [...parts].sort((a, b) => Date.parse(a.firstUsedAt) - Date.parse(b.firstUsedAt));
-    return [...oldestFirst.map((part) => take(part.firstUsedAt, part)), take(firstUsedAt !== undefined && Number.isFinite(Date.parse(firstUsedAt)) ? firstUsedAt : startedAt, left)];
+    return [...oldestFirst.map((part) => take(part.firstUsedAt, part)), { ...take(isInstant(firstUsedAt) ? firstUsedAt : startedAt, left), lastAt: isInstant(lastUsedAt) ? lastUsedAt : null }];
   });
 }
 
@@ -289,6 +293,9 @@ function placeIn(window: InsightWindow, instant: string): string | null {
   const place = placeAt(instant, window.tzOffset, window.granularity);
   return place !== null && window.bucketOf.has(place) ? place : null;
 }
+
+/** The whole column a place is in, though the period may cut it short: its week's Monday by the week, else the place itself. */
+const columnOf = (place: string, granularity: Granularity): string => (granularity === "week" ? mondayOf(place) : place);
 
 const isInWindow = (window: InsightWindow, instant: string): boolean => placeIn(window, instant) !== null;
 
@@ -448,27 +455,32 @@ export class InsightQueries {
     const { filters } = window;
     if (repo !== undefined || filters.effort.length > 0) return [];
     const rows = this.reader.all(SESSION_USAGE_SQL, window.since, window.until);
-    const recorded = new Map<string, { id: string; conversation: string | null; host: string; role: string; vendor: string | null; billing: string; startedAt: string; cost: ModelUsage[] | null; amount: BilledAmount | null; readings: Array<{ at: string; cost: ModelUsage[] }> }>();
+    const recorded = new Map<string, { id: string; conversation: string | null; host: string; role: string; vendor: string | null; billing: string; startedAt: string; endedAt: string | null; cost: ModelUsage[] | null; amount: BilledAmount | null; readings: Array<{ at: string; cost: ModelUsage[] }> }>();
     for (const row of rows) {
       const id = String(row.id);
       let session = recorded.get(id);
-      if (session === undefined) recorded.set(id, (session = { id, conversation: row.conversation_id === null ? null : String(row.conversation_id), host: String(row.host), role: String(row.role), vendor: servedBy(row as VendorSource, this.reader.subscriptionVendors), billing: billedName(billedOf(row as BillingSource)), startedAt: String(row.started_at), cost: measuredCost(row), amount: storedAmount(row), readings: [] }));
+      if (session === undefined) recorded.set(id, (session = { id, conversation: row.conversation_id === null ? null : String(row.conversation_id), host: String(row.host), role: String(row.role), vendor: servedBy(row as VendorSource, this.reader.subscriptionVendors), billing: billedName(billedOf(row as BillingSource)), startedAt: String(row.started_at), endedAt: row.ended_at === null ? null : String(row.ended_at), cost: measuredCost(row), amount: storedAmount(row), readings: [] }));
       const added = measuredCost({ cost: row.delta });
       if (added !== null && typeof row.at === "string") session.readings.push({ at: row.at, cost: added });
     }
-    return [...recorded.values()].flatMap(({ id, conversation, host, role, vendor, billing, startedAt, cost, amount, readings }): SessionUsage[] => {
+    return [...recorded.values()].flatMap(({ id, conversation, host, role, vendor, billing, startedAt, endedAt, cost, amount, readings }): SessionUsage[] => {
       const keeps = (...models: string[]) => sessionPassesFilters({ role, vendor, billing, models: models.map((id) => window.models.levelsOf(id)) }, filters);
       const placeOf = (at: string) => placeAt(at, window.tzOffset, window.granularity)!;
       const startPlace = placeOf(startedAt);
       const startDay = window.bucketOf.has(startPlace) ? startPlace : null;
-      const timed = [...readings.flatMap(({ at, cost: added }) => added.map((usage) => ({ at, usage }))), ...unaccountedUsage(cost ?? [], readings.flatMap((reading) => reading.cost), startedAt)];
-      const placed = placedUsage(timed, (at) => {
+      const timed: TimedUsage[] = [...readings.flatMap(({ at, cost: added }) => added.map((usage) => ({ at, usage }))), ...unaccountedUsage(cost ?? [], readings.flatMap((reading) => reading.cost), startedAt)];
+      const usePlaceOf = (at: string) => {
         const place = placeOf(at);
         return dayOfPlace(place) < window.recordStart ? startPlace : place;
-      });
+      };
+      const placed = placedUsage(timed, usePlaceOf);
       const isShown = ({ model, day }: { model: string; day?: string }) => day !== undefined && window.bucketOf.has(day) && keeps(model);
       const whole = placedAmount(amount ?? { lines: [], missing: [], billing: null }, placed, startPlace);
       const shown: BilledAmount = { lines: whole.lines.filter(isShown), missing: whole.missing.filter(isShown), billing: amount?.billing ?? null };
+      const isUndated = timed.some(({ at, usage, lastAt }) => {
+        const last = lastAt === undefined ? null : (lastAt ?? endedAt);
+        return last !== null && totalOf(usage) > 0 && isShown({ model: usage.model, day: usePlaceOf(at) }) && columnOf(placeOf(last), window.granularity) > columnOf(usePlaceOf(at), window.granularity);
+      });
       const usedOn = new Map<string, ModelUsage[]>();
       for (const { place, usage } of placed) if (isShown({ model: usage.model, day: place })) usedOn.set(place, [...(usedOn.get(place) ?? []), usage]);
       for (const { day } of shown.lines) if (!usedOn.has(day)) usedOn.set(day, []);
@@ -476,7 +488,7 @@ export class InsightQueries {
       if (unused && cost !== null && !usedOn.has(startDay)) usedOn.set(startDay, []);
       if (usedOn.size === 0 && !unused) return [];
       const used = [...usedOn].map(([day, cost]) => ({ day, cost }));
-      return [{ id, unit: conversation === null ? { conversation, session: id } : { conversation }, host, role, vendor, billing, startDay, models: [...new Set(used.flatMap((entry) => entry.cost.map((usage) => usage.model)))].map((id) => window.models.levelsOf(id)), used, amount: shown }];
+      return [{ id, unit: conversation === null ? { conversation, session: id } : { conversation }, host, role, vendor, billing, startDay, models: [...new Set(used.flatMap((entry) => entry.cost.map((usage) => usage.model)))].map((id) => window.models.levelsOf(id)), used, amount: shown, isUndated }];
     });
   }
 
@@ -552,6 +564,7 @@ export class InsightQueries {
   insightTokens(scope: InsightScope, window = this.insightWindow(scope)): InsightTokens {
     const held = window.buckets.map((bucket) => ({ bucket, units: new CountedUnits(), ofRuns: new CountedTokens(), ofSessions: new Map<string, CountedTokens>(), amounts: [] as AmountUse[] }));
     const all = new CountedUnits();
+    let undatedSessions = 0;
     const heldOn = (day: string) => held[window.bucketOf.get(day)!]!;
     for (const run of this.runsInWindow(window, scope.repo, "r.cost, r.usage_source, r.amount, r.billing")) {
       const into = heldOn(run.day);
@@ -565,6 +578,7 @@ export class InsightQueries {
     for (const session of this.sessionsInWindow(window, scope.repo)) {
       const { unit } = session;
       all.addSession(unit, session.used.length > 0);
+      if (session.isUndated) undatedSessions += 1;
       if (session.used.length === 0) {
         heldOn(session.startDay!).units.addSession(unit, false);
         heldOn(session.startDay!).amounts.push({ ...unit, amount: null, isEmpty: true });
@@ -592,6 +606,7 @@ export class InsightQueries {
         mainModels: [...ofSessions].flatMap(([role, ofRole]) => ofRole.rows().map((row) => ({ role, ...row, conversations: row.amount.conversations }))),
       })),
       ...all.counts(),
+      undatedSessions,
       conversationsLeftOut: conversationsLeftOut(scope),
     };
   }

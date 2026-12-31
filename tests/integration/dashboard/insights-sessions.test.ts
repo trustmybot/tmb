@@ -235,6 +235,11 @@ describe("the page", () => {
     expect(page!.found[LEFT_OUT]).toEqual([expect.stringMatching(/^Conversations are not counted for one repo/)]);
   });
 
+  test("the tokens card says nothing of sessions with one total for several days when there are none", () => {
+    const [page] = render([{ hash: "#/insights/cost?days=7", texts: ["Tokens per day"], selectors: ["[data-undated-sessions]"] }]);
+    expect(page!.found["[data-undated-sessions]"] ?? []).toEqual([]);
+  });
+
   test("with an effort chosen, the tokens card says conversations are left out", () => {
     const [page] = render([{ hash: "#/insights/cost?days=7&effort=high", texts: ["a conversation records no effort"], selectors: [LEFT_OUT] }]);
     expect(page!.found[LEFT_OUT]).toHaveLength(1);
@@ -487,5 +492,55 @@ describe("the days a session's tokens and amount stand on", () => {
   test("use from before the record began is on the session's start, so all time holds every token", () => {
     session("2026-03-02T02:00:00.000Z", costOf([["2026-01-05T03:00:00.000Z", 1, 100], ["2026-03-03T03:00:00.000Z", 1, 50]]), { "2026-01-05": 1, "2026-03-03": 2 });
     expect(shown(null, "2026-03-10", 0, "day")).toEqual({ "2026-03-02": [100, 1], "2026-03-03": [50, 2] });
+  });
+
+  describe("a session with a total alone that went on past the place it stands on", () => {
+    const TOTAL = usage("opus", 1, 100, 0, 0);
+    const endAt = (startedAt: string, endedAt: string) => db.query("UPDATE sessions SET ended_at = ? WHERE started_at = ?").run(endedAt, startedAt);
+    const undated = (from: string | null, to: string, options: { granularity?: "hour" | "day" | "week"; tzOffset?: number; filters?: string } = {}) => {
+      const params = new URLSearchParams(options.filters);
+      return queries.insights.insightTokens({ period: { from, to }, filters: parseFilters((name) => params.getAll(name)), tzOffset: options.tzOffset ?? 0, granularity: options.granularity ?? "day" }).undatedSessions;
+    };
+    const TUESDAY = "2026-03-03T10:00:00.000Z";
+
+    test("is counted, not one that ended on its day, one with parts or one its readings account for", () => {
+      session("2026-03-02T02:00:00.000Z", costOf(LONG), LONG_PRICES);
+      endAt("2026-03-02T02:00:00.000Z", "2026-03-06T13:00:00.000Z");
+      session("2026-03-04T10:00:00.000Z", TOTAL, {});
+      endAt("2026-03-04T10:00:00.000Z", "2026-03-04T10:30:00.000Z");
+      session("2026-03-05T10:00:00.000Z", TOTAL, {}, [["2026-03-07T10:00:00.000Z", 1, 100]]);
+      endAt("2026-03-05T10:00:00.000Z", "2026-03-08T10:00:00.000Z");
+      expect(undated("2026-03-01", "2026-03-10")).toBe(0);
+      session(TUESDAY, TOTAL, {});
+      expect(undated("2026-03-01", "2026-03-10")).toBe(0);
+      endAt(TUESDAY, "2026-03-05T10:00:00.000Z");
+      expect(undated("2026-03-01", "2026-03-10")).toBe(1);
+    });
+
+    test("goes by its last use where the cost says it, not by its end", () => {
+      session(TUESDAY, { ...TOTAL, firstUsedAt: TUESDAY, lastUsedAt: "2026-03-03T11:00:00.000Z" }, {});
+      endAt(TUESDAY, "2026-03-05T10:00:00.000Z");
+      expect(undated("2026-03-01", "2026-03-10")).toBe(0);
+      expect(undated("2026-03-01", "2026-03-10", { granularity: "hour" })).toBe(1);
+    });
+
+    test("is counted by the hour, the day or the week it went past, on the reader's clock", () => {
+      session(TUESDAY, TOTAL, {});
+      endAt(TUESDAY, "2026-03-03T20:00:00.000Z");
+      expect((["hour", "day", "week"] as const).map((granularity) => undated("2026-03-01", "2026-03-10", { granularity }))).toEqual([1, 0, 0]);
+      expect(undated("2026-03-01", "2026-03-10", { tzOffset: 480 })).toBe(1);
+      endAt(TUESDAY, "2026-03-08T20:00:00.000Z");
+      expect(undated("2026-03-01", "2026-03-10", { granularity: "week" })).toBe(0);
+      expect(undated("2026-03-02", "2026-03-04", { granularity: "week" })).toBe(0);
+      endAt(TUESDAY, "2026-03-09T00:00:00.000Z");
+      expect(undated("2026-03-01", "2026-03-10", { granularity: "week" })).toBe(1);
+    });
+
+    test("is counted only in a period that holds its total, and under filters that keep it", () => {
+      session(TUESDAY, TOTAL, {});
+      endAt(TUESDAY, "2026-03-05T10:00:00.000Z");
+      expect([undated("2026-03-03", "2026-03-03"), undated("2026-03-04", "2026-03-10"), undated(null, "2026-03-10")]).toEqual([1, 0, 1]);
+      expect(["model_id=opus", "model_id=haiku", "role=planner", "role=worker", "effort=high"].map((filters) => undated("2026-03-01", "2026-03-10", { filters }))).toEqual([1, 0, 1, 0, 0]);
+    });
   });
 });
