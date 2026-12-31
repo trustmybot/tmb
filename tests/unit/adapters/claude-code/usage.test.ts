@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { effortOfTranscript, firstPromptOfTranscript, routeOfTranscript, routeOfTranscriptFile, sessionTranscriptFile, subagentTranscriptFile, toolsOfTranscript, usageOfTranscript, usageOfTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
+import { effortOfTranscript, firstPromptOfTranscript, requestsOfTranscriptFile, routeOfTranscript, routeOfTranscriptFile, sessionTranscriptFile, subagentTranscriptFile, toolsOfTranscript, usageOfTranscript, usageOfTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
 
 setDefaultTimeout(30_000);
 
@@ -338,5 +338,53 @@ describe("the transcript's tool calls (trustmybot/tmb#256)", () => {
     expect(subagentTranscriptFile(undefined).tools).toBeNull();
     expect(subagentTranscriptFile("/no/such/transcript.jsonl").tools).toBeNull();
     expect(toolsOfTranscript(JSON.stringify({ type: "user", message: { content: "hi" } }))).toEqual({ toolCalls: 0, tools: {} });
+  });
+});
+
+describe("the lines another session's transcript was copied from", () => {
+  const OWN = "own-session";
+  const OTHER = "earlier-session";
+  const request = (id: string, inputTokens: number, names: { sessionId?: string; requestSessionId?: string } = {}) =>
+    JSON.stringify({ type: "assistant", ...names, message: { id, model: "m", usage: { input_tokens: inputTokens, output_tokens: 1 } } });
+  const totals = (inputTokens: number, outputTokens: number) => [{ model: "m", inputTokens, outputTokens, cacheReadTokens: 0, cacheWriteTokens: 0 }];
+  const copiedBySession = request("a", 1, { sessionId: OTHER });
+  const copiedByRequest = request("b", 10, { sessionId: OWN, requestSessionId: OTHER });
+  const own = request("c", 100, { sessionId: OWN });
+  const ownByRequest = request("d", 1_000, { sessionId: OTHER, requestSessionId: OWN });
+  const unnamed = request("e", 10_000);
+
+  function withTranscript(lines: string[], use: (file: string) => void): void {
+    const dir = mkdtempSync(path.join(tmpdir(), "tmb-copied-"));
+    try {
+      const file = path.join(dir, `${OWN}.jsonl`);
+      writeFileSync(file, lines.join("\n"));
+      use(file);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  test.each([
+    ["one whose sessionId names another session is left out", copiedBySession, totals(100, 1)],
+    ["one whose requestSessionId names another session is left out, whatever its sessionId", copiedByRequest, totals(100, 1)],
+    ["one whose requestSessionId names this session counts, whatever its sessionId", ownByRequest, totals(1_100, 2)],
+    ["one that names no session counts", unnamed, totals(10_100, 2)],
+  ])("%s", (_, line, expected) => {
+    withTranscript([line, own], (file) => {
+      expect(sessionTranscriptFile(file, OWN).usage).toEqual(expected);
+      expect(usageOfTranscriptFile(file, OWN)).toEqual(expected);
+      expect(subagentTranscriptFile(file, undefined, OWN).usage).toEqual(expected);
+    });
+  });
+
+  test("give no usage when the transcript holds nothing else", () => {
+    withTranscript([copiedBySession, copiedByRequest], (file) => expect(sessionTranscriptFile(file, OWN).usage).toBeNull());
+  });
+
+  test("all count in a subagent's transcript, which names its parent's session, and in the search for older splits", () => {
+    withTranscript([copiedBySession, copiedByRequest, own], (file) => {
+      expect(subagentTranscriptFile(file).usage).toEqual(totals(111, 3));
+      expect(requestsOfTranscriptFile(file).map(({ id }) => id)).toEqual(["a", "b", "c"]);
+    });
   });
 });

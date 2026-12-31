@@ -17,9 +17,12 @@ function count(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
 }
 
-type TranscriptEntry = { message: Record<string, unknown>; timestamp: unknown; type: unknown; effort: unknown };
+type TranscriptEntry = { message: Record<string, unknown>; timestamp: unknown; type: unknown; effort: unknown; session: string | null };
 
-/** Each message a transcript's text holds, one per readable line; a line that is no JSON message is skipped. */
+/**
+ * Each message a transcript's text holds, one per readable line; a line that is no JSON message is skipped.
+ * `session` is the one its request was made in: a line copied from another session may name its new one in `sessionId`, so `requestSessionId` goes first.
+ */
 function entriesOf(text: string): TranscriptEntry[] {
   const messages: TranscriptEntry[] = [];
   for (const line of text.split("\n")) {
@@ -30,7 +33,7 @@ function entriesOf(text: string): TranscriptEntry[] {
     } catch {
       continue;
     }
-    if (isObject(entry) && isObject(entry.message)) messages.push({ message: entry.message, timestamp: entry.timestamp, type: entry.type, effort: entry.effort });
+    if (isObject(entry) && isObject(entry.message)) messages.push({ message: entry.message, timestamp: entry.timestamp, type: entry.type, effort: entry.effort, session: named(entry.requestSessionId) ?? named(entry.sessionId) });
   }
   return messages;
 }
@@ -73,12 +76,17 @@ function requestOf(usage: Record<string, unknown>): Omit<RequestUsage, "firstUse
   };
 }
 
-/** The requests a transcript's text holds, each once; none when it holds no usage tmb can read. */
-function requestsOf(text: string): ModelRequest[] {
+/**
+ * The requests a transcript's text holds, each once; none when it holds no usage tmb can read. With `mainSessionId`, the
+ * text is that main session's, and a line that names another session is left out: an edited or forked chat's
+ * transcript opens with a copy of the earlier session's lines (trustmybot/tmb#1435).
+ */
+function requestsOf(text: string, mainSessionId?: string): ModelRequest[] {
   // The last line of a message carries its final usage, so a later line replaces an earlier one.
   const messages = new Map<string, ModelRequest>();
   for (const entry of entriesOf(text)) {
     const { message } = entry;
+    if (mainSessionId !== undefined && entry.session !== null && entry.session !== mainSessionId) continue;
     if (entry.type !== undefined && entry.type !== "assistant") continue;
     const { id, model, usage } = message;
     if (typeof id !== "string" || typeof model !== "string" || model.trim() === "" || model === SYNTHETIC_MODEL || !isObject(usage)) continue;
@@ -96,9 +104,9 @@ function requestsOf(text: string): ModelRequest[] {
   return [...messages.values()];
 }
 
-/** The tokens per model in a transcript's text, or null when it holds no usage tmb can read. */
-export function usageOfTranscript(text: string): ModelUsage[] | null {
-  return usageOf(requestsOf(text));
+/** The tokens per model in a transcript's text, or null when it holds no usage tmb can read; with `mainSessionId`, only of the requests that main session made. */
+export function usageOfTranscript(text: string, mainSessionId?: string): ModelUsage[] | null {
+  return usageOf(requestsOf(text, mainSessionId));
 }
 
 /** The requests in the transcript at `file`; none when it cannot be read. */
@@ -177,11 +185,11 @@ export function toolsOfTranscript(text: string): ToolCounts | null {
   return toolCountsOf([...nameOfCall].map(([call, name]) => ({ name, result: resultOfCall.get(call) })));
 }
 
-/** The tokens per model in the transcript at `file`, or null when it cannot be read. */
-export function usageOfTranscriptFile(file: string | undefined): ModelUsage[] | null {
+/** The tokens per model in the transcript at `file`, or null when it cannot be read; with `mainSessionId`, only of the requests that main session made. */
+export function usageOfTranscriptFile(file: string | undefined, mainSessionId?: string): ModelUsage[] | null {
   if (file === undefined) return null;
   try {
-    return usageOfTranscript(readFileSync(file, "utf8"));
+    return usageOfTranscript(readFileSync(file, "utf8"), mainSessionId);
   } catch {
     return null;
   }
@@ -190,12 +198,12 @@ export function usageOfTranscriptFile(file: string | undefined): ModelUsage[] | 
 /** What a main session's transcript says before its next prompt: its tokens per model, the provider of its model and how it is billed, each null when it does not. */
 export type SessionTranscript = { usage: ModelUsage[] | null } & SessionRoute;
 
-/** The tokens, the provider and the billing in the main session's transcript at `file`, from one read of it. */
-export function sessionTranscriptFile(file: string | undefined): SessionTranscript {
+/** The tokens of the requests the main session `mainSessionId` made, the provider and the billing in its transcript at `file`, from one read of it. */
+export function sessionTranscriptFile(file: string | undefined, mainSessionId?: string): SessionTranscript {
   if (file === undefined) return { usage: null, ...NO_ROUTE };
   try {
     const text = readFileSync(file, "utf8");
-    return { usage: usageOfTranscript(text), ...routeOfTranscript(text) };
+    return { usage: usageOfTranscript(text, mainSessionId), ...routeOfTranscript(text) };
   } catch {
     return { usage: null, ...NO_ROUTE };
   }
@@ -300,9 +308,10 @@ function textSince(text: string, since: string): string {
 /**
  * The tokens, effort, provider, billing, tool calls and first prompt of the transcript at `file`, from one read of the file:
  * a long worker's transcript is megabytes, and the stop hook runs on the host's critical path. With `since`, only of what
- * was written then or later. Each is null when the file cannot be read.
+ * was written then or later. Each is null when the file cannot be read. A subagent's lines name its parent's session, so
+ * all its requests count; `mainSessionId` is given only for that main session's own transcript, whose tokens are then of the requests it made.
  */
-export function subagentTranscriptFile(file: string | undefined, since?: string): SubagentTranscript {
+export function subagentTranscriptFile(file: string | undefined, since?: string, mainSessionId?: string): SubagentTranscript {
   const unread = { usage: null, effort: null, ...NO_ROUTE, tools: null, prompt: null };
   if (file === undefined) return unread;
   let text: string;
@@ -312,5 +321,5 @@ export function subagentTranscriptFile(file: string | undefined, since?: string)
     return unread;
   }
   if (since !== undefined) text = textSince(text, since);
-  return { usage: usageOfTranscript(text), effort: effortOfTranscript(text), ...routeOfTranscript(text), tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) };
+  return { usage: usageOfTranscript(text, mainSessionId), effort: effortOfTranscript(text), ...routeOfTranscript(text), tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) };
 }
