@@ -5,7 +5,7 @@ import { botobPrompt, type HookReply, type HookRun, type Leftover } from "../hos
 import { calledTool, isObject, type JsonObject, leftoversTexts, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
 import type { HookName } from "./hooks-json.ts";
 import { projectHooksAct } from "./project-hooks.ts";
-import { isUserChat, openCardsOf, readRollout, sessionReadingOf, spawnOfRollout } from "./rollout.ts";
+import { isUserChat, openCardsOf, readRollout, sessionReadingOf, spawnOfRollout, turnTimesOf } from "./rollout.ts";
 import { ASK_USER_NOTE, ASK_WAIT_MS, DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOLD_LIMIT, holdReason, HOST_ID, LOCAL_RUN, MODEL_FAMILY, SESSION_TEXT_BUDGET_BYTES, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, spawnNameOf, START_SUBAGENT_NOTE, legacySpawnTarget, toolName } from "./host.ts";
 
 const TASK_CLOSE_TOOL = toolName(TASK_CLOSE_TOOL_NAME);
@@ -14,9 +14,13 @@ const RUN_TOOLS: readonly string[] = RUN_TOOL_NAMES.map(toolName);
 
 /**
  * The tmb events Codex's hooks raise: the session start, a subagent's start and stop, and the calls of
- * tmb's tools a worker names its task with and those that need a run open. Codex gives no failed-spawn event. Its next attempt uses a fresh name from the brief. The main agent's prompt, which may claim a run for its session, comes with its turn.
+ * tmb's tools a worker names its task with and those that need a run open. Codex gives no failed-spawn event. Its next attempt uses a fresh name from the brief.
+ * A follow-up turn of a subagent that stopped raises its stop but no start, and its call raises nothing: the stop's turn times tell the engine. The main agent's prompt, which may claim a run for its session, comes with its turn.
  */
 export const CODEX_EVENTS: readonly TmbEventType[] = ["session-start", "before-agent-start", "after-agent-stop", "worker-in-folder", "agent-tool-call", "main-agent-prompt"];
+
+/** What the engine takes of a stop from the subagent's rollout. */
+type StopReading = ReturnType<NonNullable<TmbEvent["readSince"]>>;
 
 function stringField(object: JsonObject, key: string): string | undefined {
   const value = object[key];
@@ -282,19 +286,28 @@ export class CodexHookTranslator {
   /**
    * A subagent's turn ended: the engine ends its run and records the subagent on it, so a later resume
    * reopens it. The subagent's rollout, named by agent_transcript_path, gives its resolved model, effort, provider, billing,
-   * token use and tool calls; with none readable the run has no cost and guesses no model. Codex takes no answer.
+   * token use and tool calls; with none readable the run has no cost and guesses no model. It holds the whole thread, so the engine
+   * can read it from a later run's start on, and it says when the turn began and ended, which tells a follow-up turn. Codex takes no answer.
    */
   private subagentStop(input: JsonObject, run: HookRun): string {
     const role = stringField(input, "agent_type");
     // A stop that names no agent cannot be matched to a run; read as the main agent's, it would end the host's own.
     if (role === undefined) return "";
     const transcript = stringField(input, "agent_transcript_path");
-    const { usage, effort: readEffort, provider: readProvider, billing: readBilling, tools } = readRollout(transcript);
     const local = run.localSession;
-    const cost = usage !== null && local !== undefined ? costUnderModel(usage, local.model) : usage;
-    const effort = local?.effort ?? readEffort;
-    const provider = local !== undefined ? LOCAL_PROVIDER : readProvider;
-    const billing = local !== undefined ? null : readBilling;
+    const reading = (since?: string): StopReading => {
+      const { usage, effort, provider, billing, tools } = readRollout(transcript, since);
+      return {
+        cost: usage !== null && local !== undefined ? costUnderModel(usage, local.model) : usage,
+        usageSource: usage === null ? undefined : "transcript",
+        effort: local?.effort ?? effort ?? undefined,
+        provider: (local !== undefined ? LOCAL_PROVIDER : provider) ?? undefined,
+        detectedBilling: (local !== undefined ? null : billing) ?? undefined,
+        toolCalls: tools?.toolCalls,
+        tools: tools?.tools,
+      };
+    };
+    const turn = turnTimesOf(transcript, stringField(input, "turn_id"));
     const kind = spawnKind(role);
     const { conflicts, name, parentHostSessionId } = rolloutSpawn(transcript, hostAgentIdOf(input));
     const spawn = kind === null ? undefined : rolloutSpawnTarget(projectDirOf(input), kind, name);
@@ -303,12 +316,9 @@ export class CodexHookTranslator {
       ...eventOf(input, "after-agent-stop", role),
       parentHostSessionId,
       ...(spawn === undefined ? {} : { spawn, spawnLabel: name }),
-      cost,
-      ...(cost === null ? {} : { usageSource: "transcript" as const }),
-      ...(effort === null ? {} : { effort }),
-      ...(provider === null ? {} : { provider }),
-      ...(billing === null ? {} : { detectedBilling: billing }),
-      ...(tools ?? {}),
+      ...reading(),
+      readSince: reading,
+      ...(turn === null ? {} : { turn }),
     });
     return "";
   }

@@ -2,7 +2,7 @@
 // the session's token total from the last token_count with a total, the model's tool calls and its open question cards. A rollout
 // is JSON lines; its shapes may change, so anything unreadable gives null for what is missing and never an error.
 import { closeSync, fstatSync, openSync, readFileSync } from "node:fs";
-import type { Billing, ModelUsage, SessionReading } from "../../engine/index.ts";
+import type { Billing, ModelUsage, SessionReading, TmbEvent } from "../../engine/index.ts";
 import { calledTool, isObject, type JsonObject, promptRange, type RequestUsage, type ToolCall, type ToolCounts, toolCountsOf, usageParts } from "../common/index.ts";
 import type { SessionLook } from "../host-adapter.ts";
 import { rolloutOf } from "./activity.ts";
@@ -345,9 +345,30 @@ function writtenByCodex(payload: JsonObject): boolean {
   return Array.isArray(kinds) && kinds.length > 0 && kinds.every((kind) => text(kind) !== null && kind !== "unknown" && !String(kind).startsWith("user."));
 }
 
+const isTurnMark = (type: "task_started" | "task_complete", turnId?: unknown) => (line: RolloutLine): boolean =>
+  line.type === "event_msg" && line.payload.type === type && (turnId === undefined || line.payload.turn_id === turnId);
+
+/**
+ * When the turn `turnId` of the rollout at `file`, or its last turn when no id is given, began, and when it ended once the rollout
+ * says so: Codex raises a turn's stop before it writes the turn's end. Null when the rollout does not say when that turn began.
+ */
+export function turnTimesOf(file: string | undefined, turnId: string | undefined): NonNullable<TmbEvent["turn"]> | null {
+  if (file === undefined) return null;
+  try {
+    const lines = linesOf(readFileSync(file, "utf8"));
+    const start = lines.findLastIndex(isTurnMark("task_started", turnId));
+    const startedAt = timestamp(lines[start]?.timestamp);
+    if (startedAt === null) return null;
+    const endedAt = timestamp(lines.slice(start).find(isTurnMark("task_complete", lines[start]!.payload.turn_id))?.timestamp);
+    return { startedAt, ...(endedAt === null ? {} : { endedAt }) };
+  } catch {
+    return null;
+  }
+}
+
 /** The lines of the turn `turnId` from its start on; none when the rollout names no such turn. */
 function linesOfTurn(lines: readonly RolloutLine[], turnId: string): readonly RolloutLine[] {
-  const start = lines.findLastIndex(({ type, payload }) => type === "event_msg" && payload.type === "task_started" && payload.turn_id === turnId);
+  const start = lines.findLastIndex(isTurnMark("task_started", turnId));
   return start === -1 ? [] : lines.slice(start);
 }
 

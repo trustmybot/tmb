@@ -1,7 +1,7 @@
 // Codex's hooks through the adapter: the session start's plain text and the session it opens, the
 // gate on tmb's tool calls answered as Codex reads a deny, the turn's and the end's hooks, and the
 // session a tool call's _meta names. The inputs are Codex's own, as codex-cli 0.179.0 sends them.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -1191,6 +1191,89 @@ describe("a subagent's start", () => {
     expect(adapter.answerHook("subagent-stop", bare, RUN)).toBe("");
     expect(adapter.answerHook("subagent-start", bare, RUN)).toBe("");
     expect(withStore((store) => gateDecisionsOf(store))).toEqual([]);
+  });
+});
+
+describe("a reviewer given follow-up turns after a second start Codex refused", () => {
+  const at = (time: string) => `2026-12-01T${time}.000Z`;
+  const clock = (time: string) => setSystemTime(new Date(at(time)));
+  let lines: string[];
+  let feature: string;
+
+  beforeEach(() => {
+    clock("10:00:00");
+    feature = withStore((store) => store.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: "0".repeat(40) }));
+    lines = [JSON.stringify({ timestamp: at("10:00:01"), type: "session_meta", payload: { id: AGENT_ID, source: { subagent: { thread_spawn: { agent_path: "/root/feat_x", parent_thread_id: SESSION } } } } })];
+  });
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  const wrote = (time: string, type: string, payload: Record<string, unknown>) => void lines.push(JSON.stringify({ timestamp: at(time), type, payload }));
+  /** A turn's lines up to its last token count, whose total is the thread's so far. */
+  function turnBegins(turnId: string, began: string, counted: string, outputTotal: number): void {
+    wrote(began, "event_msg", { type: "task_started", turn_id: turnId });
+    wrote(began, "turn_context", { turn_id: turnId, model: "gpt-6-luna", effort: "high" });
+    wrote(counted, "event_msg", { type: "token_count", info: { total_token_usage: { input_tokens: 0, cached_input_tokens: 0, output_tokens: outputTotal } } });
+  }
+  const turnCompletes = (turnId: string, time: string) => wrote(time, "event_msg", { type: "task_complete", turn_id: turnId });
+
+  function hookAt(time: string, hook: "SubagentStart" | "SubagentStop", turnId: string): void {
+    clock(time);
+    const file = path.join(project, `agent-${AGENT_ID}.jsonl`);
+    writeFileSync(file, `${lines.join("\n")}\n`);
+    const [name, key] = hook === "SubagentStart" ? ["subagent-start", "transcript_path"] : ["subagent-stop", "agent_transcript_path"];
+    expect(adapter.answerHook(name!, JSON.stringify({ ...JSON.parse(subagentHook(hook, "reviewer")), turn_id: turnId, [key!]: file }), RUN)).toBe("");
+  }
+  function spawnAt(time: string, name: string): string {
+    clock(time);
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "reviewer", task_name: name, message: "gAAAAA" }), RUN)).toBe("");
+    return withStore((store) => store.openRuns("reviewer")[0]!.id);
+  }
+  const runOf = (id: string) => withStore((store) => store.getRun(id)!);
+  const outputOf = (id: string) => runOf(id).cost?.map((each) => each.outputTokens);
+  const openCount = () => withStore((store) => store.openRuns("reviewer").length);
+
+  /** The first turn as Codex raises it, then the second start, which opens a run and is refused. */
+  function refusedSecondStart(): [first: string, second: string] {
+    const first = spawnAt("10:00:00", "feat_x");
+    hookAt("10:00:01", "SubagentStart", "t1");
+    turnBegins("t1", "10:00:02", "10:04:00", 100);
+    hookAt("10:05:00", "SubagentStop", "t1");
+    turnCompletes("t1", "10:05:01");
+    expect(runOf(first)).toMatchObject({ featureId: feature, endedAt: at("10:05:00") });
+    return [first, spawnAt("10:10:00", "feat_x__attempt_2")];
+  }
+
+  test("each stop ends the second run, and each run holds its own turns' tokens", () => {
+    const [first, second] = refusedSecondStart();
+    expect(runOf(second)).toMatchObject({ endedAt: null, model: null });
+    expect(typeof runOf(second).requestedModel).toBe("string");
+    turnBegins("t2", "10:10:04", "10:14:00", 130);
+    hookAt("10:15:00", "SubagentStop", "t2");
+    turnCompletes("t2", "10:15:01");
+    expect(openCount()).toBe(0);
+    expect(runOf(second)).toMatchObject({ endedAt: at("10:15:00"), model: "gpt-6-luna", effort: "high" });
+    expect(outputOf(second)).toEqual([30]);
+
+    turnBegins("t3", "10:20:00", "10:24:00", 135);
+    hookAt("10:25:00", "SubagentStop", "t3");
+    expect(openCount()).toBe(0);
+    expect(runOf(second).endedAt).toBe(at("10:25:00"));
+    expect(outputOf(second)).toEqual([35]);
+    expect(runOf(first).endedAt).toBe(at("10:05:00"));
+    expect(outputOf(first)).toEqual([100]);
+  });
+
+  test("the same stop given again later ends a run left open, when the rollout says its turn ended", () => {
+    const [first, second] = refusedSecondStart();
+    turnBegins("t2", "10:10:04", "10:14:00", 130);
+    turnCompletes("t2", "10:15:01");
+    hookAt("20:00:00", "SubagentStop", "t2");
+    expect(openCount()).toBe(0);
+    expect(runOf(second).endedAt).toBe(at("10:15:01"));
+    expect(outputOf(second)).toEqual([30]);
+    expect(outputOf(first)).toEqual([100]);
   });
 });
 

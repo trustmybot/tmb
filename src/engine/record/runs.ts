@@ -499,11 +499,20 @@ export class RunRepository {
    * was bound to (bindRunAgent) or its stop ended. Null when no run names it.
    */
   agentRun(role: RoleName, host: string, hostAgentId: string): Run | null {
+    return this.runNaming(role, host, hostAgentId, "DESC");
+  }
+
+  /** The oldest run agentRun may give: a subagent has a later one when a follow-up turn of it ended a run no start of it was bound to. */
+  firstAgentRun(role: RoleName, host: string, hostAgentId: string): Run | null {
+    return this.runNaming(role, host, hostAgentId, "ASC");
+  }
+
+  private runNaming(role: RoleName, host: string, hostAgentId: string, order: "ASC" | "DESC"): Run | null {
     const row = this.log.db
       .query(
         `SELECT runs.* FROM runs WHERE role = ? AND id IN (
            SELECT record_id FROM events WHERE record_kind = 'run' AND type = 'updated' AND actor_host = ? AND json_extract(data, '$.${HOST_AGENT_ID}') = ?
-         ) ORDER BY id DESC LIMIT 1`,
+         ) ORDER BY id ${order} LIMIT 1`,
       )
       .get(role, host, hostAgentId) as RunRow | null;
     return row === null ? null : toRun(row);
@@ -691,7 +700,7 @@ export class RunRepository {
   /**
    * Opens again a run a subagent's stop ended, when the host resumes that subagent (trustmybot/tmb#736):
    * it is running again, with no end, outcome or stop cause.
-   * Its cost and usage so far stay until the next stop, whose whole-transcript reading replaces them. The reopen is an event of the run
+   * Its cost and usage so far stay until the next stop, whose reading of all the run's turns replaces them. The reopen is an event of the run
    * that names the subagent.
    */
   reopenRun(actor: Actor, id: string, hostAgentId: string): void {
