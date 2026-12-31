@@ -144,7 +144,7 @@ identity = "shown" # shown | hidden
 
 # BoToB: a local messenger planner sessions may join
 # [botob] # not set
-# enabled = false # not set: true | false
+# enabled = true # not set: true | false
 # deliver_requests = false # not set: true | false
 
 # Repo defaults: what a repo follows when it sets none
@@ -546,11 +546,13 @@ worker = { model = "gpt-6.2-sol", effort = "medium", billing = "api", max_usd = 
 ### `botob`
 
 - **Type:** object: `{"enabled"?: boolean, "deliver_requests"?: boolean}`, in the file one `[botob]` table
-- **Default:** unset, read as off, as an empty table is. Each key left out reads as `false`
-- **Set by:** the user alone, by hand in `config.toml`. `settings_set` refuses it, so text an agent read cannot turn it on through a tool; `settings_get` shows it. No onboarding card asks for it. No guard watches the file ([Example 6](#project-settings-live-in-a-config-file))
-- **Effect** — `enabled` lets tmb [activate the selected build](../flows/1_INSTALL.md#activate-the-selected-botob-build) by itself, and opts the workspace in to [trusted planner enrollment](COMMUNICATION.md#an-optional-name-in-botob) after [owner setup](../flows/1_INSTALL.md#authorize-botob-for-a-project). With it off, project hooks and messaging never invoke BoToB. [Independent managed updates](../flows/1_INSTALL.md#managed-botob-releases) can still verify a downloaded candidate in an isolated temporary home. `TMB_NO_BOTOB_INSTALL=1` disables those checks, downloads and probes, and activation. The `deliver_requests` switch also opts in to [service wake routing](COMMUNICATION.md#a-requests-wake-may-go-through-botob), which requires separate authorization. One value applies to the whole workspace. `tmb config` reports `botob: on`, `botob: on, delivers requests` or `botob: off`.
-- **Example** — Set `enabled = true` under `[botob]` for enrollment only. Add `deliver_requests = true` for service wakes.
-- **Edge case.** `deliver_requests = true` without `enabled = true` does nothing.
+- **Default:** unset, read as on without delivery, as an empty table is. `enabled` left out reads as `true`, and `deliver_requests` left out reads as `false`
+- **Set by:** the user alone, by hand in `config.toml`. `settings_set` refuses it, so text an agent read cannot change it through a tool; `settings_get` shows it. No onboarding card asks for it. No guard watches the file ([Example 6](#project-settings-live-in-a-config-file))
+- **Effect** — `enabled` lets tmb [activate the selected build](../flows/1_INSTALL.md#activate-the-selected-botob-build) by itself, and allows [trusted planner enrollment](COMMUNICATION.md#an-optional-name-in-botob) after [owner setup](../flows/1_INSTALL.md#authorize-botob-for-a-project). With `enabled = false`, project hooks and messaging never invoke BoToB. [Independent managed updates](../flows/1_INSTALL.md#managed-botob-releases) can still verify a downloaded candidate in an isolated temporary home. `TMB_NO_BOTOB_INSTALL=1` disables those checks, downloads and probes, and activation. The `deliver_requests` switch turns on [service wake routing](COMMUNICATION.md#a-requests-wake-may-go-through-botob), which requires separate authorization. One value applies to the whole workspace. `tmb config` reports `botob: on`, `botob: on, delivers requests` or `botob: off`.
+- **Example** — Leave the table commented out for enrollment only. Set `deliver_requests = true` under `[botob]` for service wakes. Set `enabled = false` to turn BoToB off; every later write and update of tmb keeps it.
+- **Edge case.** `deliver_requests = true` with `enabled = false` does nothing. With `enabled` left out, it delivers once the owner has authorized it.
+- **Edge case.** A file from an earlier tmb shows `# enabled = false # not set`. A commented-out line sets nothing, so BoToB is on. The next `tmb init` or write corrects the line.
+- **Edge case.** `config.toml` is missing. tmb then activates, authorizes and enrolls nothing, as the file cannot show whether the user had turned BoToB off.
 - **Edge case.** `enabled = "yes"`, or another key in the table, is refused at every read of the file, naming the key and its line, until the user fixes it.
 - **Older builds:** a tmb from before `botob`, or from before one of its keys, refuses a config file that sets it, as an unknown setting, so update every tmb on the project first.
 

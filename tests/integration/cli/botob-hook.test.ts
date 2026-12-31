@@ -83,9 +83,9 @@ const filesOf = (folder = project) => (existsSync(path.join(folder, ".tmb", "bot
 const list = async (folder = project) => JSON.parse(await tmb(["session", "list", "--json"], folder)) as { address: string; botob?: { state: string; verified_at?: string } }[];
 const standings = async (folder = project) => (await list(folder)).map(({ botob }) => botob?.state).sort();
 
-describe("with the setting off", () => {
+describe("a source run with the setting unset or off", () => {
   test.each([["absent", undefined], ["false", false]])("%s: no client call, no file, no text, and the list is as it was", async (name, enabled) => {
-    const off = newProject(`off-${name}`, enabled);
+    const off = newProject(`setting-${name}`, enabled);
     expect(await claudePrompt("chat", { folder: off })).toBe("");
     expect(btb.calls()).toEqual([]);
     expect(filesOf(off)).toEqual([]);
@@ -579,6 +579,14 @@ describe("managed Codex enrollment", () => {
     f.writeResult();
     expect(f.outcome()).not.toBeNull();
     expect(f.binding()).toMatchObject({ hostSessionId: sessionId, scope: project });
+  });
+
+  test("a project that leaves the setting unset enrolls its eligible session", () => {
+    const f = fixture({ dir: newProject("unset") });
+    f.writeResult();
+    expect(f.outcome()).not.toBeNull();
+    expect(f.calls).toMatchObject({ probes: 1, completions: 1 });
+    expect(f.binding()).toMatchObject({ hostSessionId: sessionId });
   });
 
   test("disabled, blocked and stale evidence cannot establish a binding", () => {

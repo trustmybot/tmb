@@ -31,6 +31,14 @@ test("exposes only snapshot state and timestamp for the current planner", () => 
   expect(withStanding()).toEqual([{ ...listed()[0]!, botob: { state: "verified", verified_at: VERIFIED_AT } }]);
 });
 
+test("shows the snapshot when enabled is left out, and hides it once disabled", () => {
+  expect(save()).toBe(true);
+  record.set("botob", {});
+  expect(withStanding()[0]).toHaveProperty("botob");
+  record.set("botob", { enabled: false });
+  expect(withStanding()).toEqual(listed());
+});
+
 test("does not show a binding when the canonical project differs", () => {
   expect(save()).toBe(true);
   const differentProject = path.join(record.dir, "other");

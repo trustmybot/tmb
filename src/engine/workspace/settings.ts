@@ -8,7 +8,7 @@ import type { Actor, Billing, Store } from "../record/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS, type ThemeValues } from "../../theme-settings.ts";
 import { configFileLacksLines, configFilePath, configFileText, normalisedSettings, readConfigFile, restoreConfigFile, writeConfigFile } from "./config-file.ts";
 import { ISSUE_SYNC_BEFORE_TABLE, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
-import { type Account, DEFAULT_ATTRIBUTION, DEFAULT_HOST_ROLE, type PrTests, type HostRole, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingName, SYNC_DEFAULTS, SYNC_KINDS, type SyncInForce } from "./setting-types.ts";
+import { type Account, DEFAULT_ATTRIBUTION, DEFAULT_BOTOB, DEFAULT_HOST_ROLE, type PrTests, type HostRole, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingName, SYNC_DEFAULTS, SYNC_KINDS, type SyncInForce } from "./setting-types.ts";
 import { presetValues, settledSync, syncOverridden } from "./sync-preset.ts";
 import { isBranchName } from "./base-branch.ts";
 import { hostBillingsRefusal, keyShapeRefusal, NOT_REPEATED, roleHostsRefusal, roleModelsRefusal, SettingError, validateRepoPolicies, validateRepoSyncs, validateSetting, validateSyncAccount, withoutStaleHosts, withoutStalePairs } from "./setting-validation.ts";
@@ -290,14 +290,14 @@ export function attributionOn(settings: Settings): boolean {
   return settings.attribution ?? DEFAULT_ATTRIBUTION;
 }
 
-/** Whether trusted planner enrollment is enabled. Requires `enabled = true`. */
+/** Whether BoToB is enabled for the project: the setting, else true. */
 export function botobOn(settings: Settings): boolean {
-  return settings.botob?.enabled === true;
+  return settings.botob?.enabled ?? DEFAULT_BOTOB.enabled;
 }
 
-/** Whether directed requests and human Broadcasts may wake planners through BoToB. Both keys must be true. */
+/** Whether directed requests and human Broadcasts may wake planners through BoToB. Off unless `deliver_requests = true`, and always off with BoToB disabled. */
 export function botobDeliversRequests(settings: Settings): boolean {
-  return botobOn(settings) && settings.botob?.deliver_requests === true;
+  return botobOn(settings) && (settings.botob?.deliver_requests ?? DEFAULT_BOTOB.deliver_requests);
 }
 
 /** The dashboard's Theme settings in force: each the project's value, else its default. */
