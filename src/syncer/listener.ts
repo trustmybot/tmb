@@ -11,6 +11,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import {
   type ActivityProbe,
+  type BotobServiceProvider,
   emptySyncRow,
   githubRepoOf,
   isCompiledEntry,
@@ -113,6 +114,8 @@ export type RunListenerOptions = {
   signs?: { activity?: ActivityProbe; connections?: ProjectConnections };
   /** The commands that wake a host's idle session; without them only a session whose host watches a wake file is woken. */
   wakers?: SessionWakers;
+  /** Delivers the wakes of the sessions bound in BoToB, while the project has that on; without it each is woken by its host's own way. */
+  botob?: BotobServiceProvider;
   /** Ends the listener when it aborts, as a termination signal does. */
   signal?: AbortSignal;
   /** Where the listener says what it did, one line at a time. */
@@ -503,7 +506,7 @@ export async function runListener(projectDir: string, options: RunListenerOption
   const wakeSessions = (): void => {
     if (ended) return;
     try {
-      withProjectStore(projectDir, (store) => wakeForComments(store, projectDir, woken, clock(), signsOf(projectDir, options.signs ?? {}), options.wakers));
+      withProjectStore(projectDir, (store) => wakeForComments(store, projectDir, woken, clock(), signsOf(projectDir, options.signs ?? {}), options.wakers, options.botob));
     } catch (error) {
       log(`sessions not woken: ${error instanceof Error ? error.name : "unknown error"}`);
     }
