@@ -45,6 +45,8 @@ Wait for: the intent, the files, the kind (`code` or `docs`) and the task's chec
 ### Phase 2: Find what the change reaches
 
 #### Step 4: Find the callers and tests
+Use task evidence to locate risky changes and gaps. Judge the Git diff independently against the affected contracts. Read the relevant source when a graph result is stale or incomplete. Trust passing checks for the same inputs and investigate risks they leave open.
+
 Run the first two lookups on every review but a `docsOnly` one, even when the diff looks small: they are how the reviewer finds what a change reaches, and their answers are checked in Step 6.
 
 Call MCP tool: `code_graph_diff`

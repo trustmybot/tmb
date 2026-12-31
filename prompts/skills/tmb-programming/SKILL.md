@@ -18,7 +18,7 @@ Beside the task's own checklist, copy this list into your working notes and tick
 - [ ] Reuse looked for before new code (Step 2)
 - [ ] A defect: a test that failed first for the brief's reason (Step 3)
 - [ ] The change checked against each rule (Step 4)
-- [ ] The tests the brief names are written (Step 5); they and the checks pass (Step 6)
+- [ ] The tests the brief names are written (Step 5); the criteria have proof (Step 6) and the close checks pass (Step 8)
 - [ ] Committed, and each caller of a changed symbol checked (Step 7)
 - [ ] Code within the task's scope, tests within the test scope, or raised to the planner (Step 8)
 ```
@@ -31,11 +31,12 @@ Parameters: id (the `task_id=` line at the head of your prompt)
 Wait for: the intent, the files in scope, the success criteria, the checks and the worktree. The criteria are your checklist, numbered from 1 in the brief's order: the code items first, then the tests to write, each part ending with its scope. Each gets a mark in Step 8. The planner set both scopes with the full context: keep to them, and never widen one yourself. Verify first that each is actionable: one that is unclear, or that nothing could show is done, you mark not done with why at Step 8 before you write any code, then report it.
 
 #### Step 2: Find what already does part of the work
+Start at the entry points in the brief and read the affected implementation. Reuse scope evidence that still fits this revision. For a missing dependency or an open question:
 Call MCP tool: `code_graph_find`
 Parameters: query (what the change needs, in plain words), task_id (from Step 1)
 Wait for: the symbols and files that already do it, and the tests that cover them
-Read the code around the change and follow its naming, layout, error handling, test runner and libraries. Reuse what exists before you write a helper; stop looking once one search finds nothing.
-Before you write a helper:
+Read the code around the change and follow its naming, layout, error handling, test runner and libraries. For incomplete or stale results, inspect the relevant source and references. Report a wrong or missing relationship with `code_graph_feedback` (lookup, query and detail). Empty results are recorded automatically.
+Before you write a helper whose equivalent you have yet to rule out:
 Call MCP tool: `code_graph_duplicates`
 Parameters: by `name` or `signature`, area (the part of the project you work in), task_id (from Step 1)
 Wait for: the groups of symbols that share a name or a signature. One that already does the helper's work: call it, do not add a copy.
@@ -63,8 +64,8 @@ Before each commit, check the change against each row; a row it breaks is a chan
 Write and change the tests the checklist names, and no others; a case it does not list may join a test file it does name; where it says "Tests: none", none. Only a checklist with no tests part at all, as an older brief's, leaves them to you: one unit test or more for each success criterion, in the module it changes. Keep what a test needs beside it: a shared test helper changes only when the test scope names it, as a change to it reaches the tests of all its users. When a criterion's test passes, tick the criterion and keep the test's name as its proof. Assert what a caller sees, never private details. Cover the edge cases the change creates: the empty input, the boundary value, the error path. Where a rule takes many inputs or orders, write a property-based test with the project's own library for it.
 When an existing test fails, decide which side is wrong before you touch either: a test asserting behaviour the spec changed is stale, so update it in this task when it is in the test scope, else raise it at Step 8; a test asserting behaviour the spec kept means your code is wrong.
 
-#### Step 6: Run the checks
-Run `<each check command from the brief>` in the brief's project folder, one by one, then Run `<the project's test command> <each test file the checklist names>`. The brief's checks always run, whatever tests they hold, and never count against the test scope; beyond them, run no test outside it.
+#### Step 6: Prove the criteria
+Run `<the project's test command> <the named test files>` in the brief's project folder for proof still needed. Reuse passing results for unchanged inputs. Stay within the test scope. Leave the full set of required checks to `task_close`, which runs them on the commit regardless of test scope. Never claim a pending check passed.
 A pass exits 0. Fix every failure before you close; one whose fix lies outside your scopes you raise at Step 8. A failure from the environment, not the code (a dependency that does not resolve, a sandbox refusal), is not yours to work around: call `task_close` with `failed` `environment_broken` and a `detail` naming what failed, then report. Never weaken a test to get past it.
 
 #### Step 7: Commit and check the callers
@@ -78,7 +79,7 @@ Call MCP tool: `code_graph_symbol`
 Parameters: name (the symbol or file), task_id (from Step 1)
 Wait for: its callers, importers and tests, and the count of its unresolved references
 The graph links a reference only on proof, and the diff can leave out one it could not resolve without saying so: search the code for those.
-When you changed a signature, or a behaviour callers rely on, read every caller, not only the nearest:
+When a changed contract can affect indirect callers, trace its impact. Read the callers that depend on the change. Stop along a path when the contract exposed to the next caller stays the same.
 Call MCP tool: `code_graph_impact`
 Parameters: name (the symbol or file), task_id (from Step 1)
 Wait for: its callers at every depth, nearest first, and the tests that cover the symbol or any caller
@@ -97,7 +98,7 @@ Actions:
 1. `task_brief`, then `code_graph_find` "shipping cost" finds the shipping rule and its test file; `code_graph_duplicates` shows no second threshold helper.
 2. Change the threshold logic.
 3. The unit tests the checklist names, beside the existing ones: $50.01 ships free, $50.00 and $49.99 do not.
-4. Run the checks, commit, `code_graph_diff` shows the invoice calls the changed rule, whose behaviour changed, so `code_graph_symbol` on it; the invoice's test, which the test scope names for that reason, still passes, `task_close`.
+4. Run the boundary tests, commit, `code_graph_diff` shows the invoice calls the changed rule, whose behaviour changed, so `code_graph_symbol` on it; the invoice's test, which the test scope names for that reason, still passes, `task_close`.
 Result: a comparison against the configured threshold, three tests that pin the boundary, and a close whose checklist names them as the criterion's proof.
 
 Example 2: a bug fix
