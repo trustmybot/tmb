@@ -328,7 +328,7 @@ describe("who acted on an issue", () => {
 
 test("an issue's sidebar names each planner behind its tasks, with its app and no session id, shows a dash for none, and explains the word", () => {
   const id = mirrored({});
-  const HELP = `|Planner|Planner|${PLANNER_MEANING}|`;
+  const HELP = `|Planner|${PLANNER_MEANING}|`;
   expect(shown(sidebarOf(page(id), "Planner"))).toBe(`${HELP}—|`);
   for (const [host, hostSessionId, name] of [["codex", "codex-own-id", "Checkout"], ["claude-code", "claude-own-id", "Dashboard"]] as const) {
     const session = record.store.openSession({ host, hostSessionId, role: "planner" });
@@ -337,7 +337,8 @@ test("an issue's sidebar names each planner behind its tasks, with its app and n
   }
   const section = sidebarOf(page(id), "Planner");
   expect(shown(section)).toBe(`${HELP}Dashboard|Claude Code|Checkout|Codex|`);
-  expect(section).toMatch(/<button type="button"[^>]*aria-label="About Planner"/);
+  expect(section).toMatch(/<button type="button"[^>]*aria-describedby="([^"]+)"[^>]*>Planner<\/button><div id="\1"[^>]*role="tooltip"/);
+  expect(section).not.toContain("About Planner");
   expect(section).not.toMatch(/own-id|session id/);
   const { planners: _none, ...unread } = queries.issueDetail(id)!.issue as Record<string, unknown>;
   expect(shown(sidebarOf(page(id, { issue: unread }), "Planner"))).toBe(`${HELP}—|`);

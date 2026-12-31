@@ -41,7 +41,7 @@ export { ACCOUNT_PARAM, freshHref, hashParams, hashPath, hrefWith, pageHref, REP
 export { loginAsSpelled, useAccountRead, useAccountReads, useSelectedAccount } from './account.ts';
 export { isUserLogin, personOf, setUserName, USER, useUserNameRead } from './userName.ts';
 export { PageHelp } from './PageHelp.tsx';
-export { PLANNER_COLUMN, PlannerFact, PlannerHelp, plannersOf, PlannerTerm, PlannerTile, RowPlanner } from './Planner.tsx';
+export { PLANNER_COLUMN, PlannerFact, plannersOf, PlannerTerm, PlannerTile, RowPlanner } from './Planner.tsx';
 export { ProjectIdentity } from './ProjectIdentity.tsx';
 export { type Stat, StatTiles } from './StatTiles.tsx';
 export { DeliveryLink, NamedLink, NOT_IN_PULL_REQUEST, ReviewedDelivery, TaskPullRequest } from './taskPullRequest.tsx';

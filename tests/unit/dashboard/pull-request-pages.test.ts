@@ -307,7 +307,7 @@ describe("a pull request's page", () => {
   test("names the planner behind it at the right of its row and with its app, no session id and the word explained on its page, as its task's page does in place of who recorded it", () => {
     const rowOf = (id: string) => queries.pullRequests().find((row) => row.id === id)!;
     expect(pullRequestRow(rowOf(ids.branch)).side).toBeNull();
-    const HELP = `|Planner|Planner|${PLANNER_MEANING}|`;
+    const HELP = `|Planner|${PLANNER_MEANING}|`;
     expect(textOf(page(ids.branch), "|").replaceAll(/\|+/g, "|")).toContain(`${HELP}—|`);
     const sidebar = (id: string) => renderToStaticMarkup(createElement(TaskSidebar, { task: queries.taskDetail(id)!.task }));
     expect(textOf(sidebar(ids.branchTask))).toContain("Recorded By");
@@ -323,7 +323,8 @@ describe("a pull request's page", () => {
     expect(textOf(cell)).toBe("Dashboard+1");
     expect(cell).toContain('role="img" aria-label="Planner: Dashboard, Codex; Checkout, Codex" title="Planner: Dashboard, Codex; Checkout, Codex"');
     for (const markup of [page(ids.branch), sidebar(newest)]) {
-      expect(markup).toContain('aria-label="About Planner"');
+      expect(markup).toMatch(/<button type="button"[^>]*aria-describedby="([^"]+)"[^>]*>Planner<\/button><div id="\1"[^>]*role="tooltip"/);
+      expect(markup).not.toContain("About Planner");
       expect(markup).not.toMatch(/first-id|second-id|Copy session id/);
     }
     expect(textOf(sidebar(newest), "|").replaceAll(/\|+/g, "|")).toContain(`${HELP}Dashboard|Codex|`);

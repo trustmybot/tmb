@@ -36,11 +36,12 @@ describe("a run in a task's timeline", () => {
     ]);
   });
 
-  test("names its planner with its app, the word explained by its help button, and a dash for none", async () => {
+  test("names its planner with its app, the word which explains itself, and a dash for none", async () => {
     const { RUN_COLUMNS } = (await import(COLUMNS)) as { RUN_COLUMNS: RunFact[] };
     const { header, cell } = RUN_COLUMNS.find(({ key }) => key === "planner")!;
-    expect(markup(header)).toContain('aria-label="About Planner"');
-    expect(textOf(markup(header), "|").replaceAll(/\|+/g, "|")).toBe(`|Planner|Planner|${PLANNER_MEANING}|`);
+    expect(markup(header)).toMatch(/<button type="button"[^>]*aria-describedby="([^"]+)"[^>]*>Planner<\/button><div id="\1"[^>]*role="tooltip"/);
+    expect(markup(header)).not.toContain("About Planner");
+    expect(textOf(markup(header), "|").replaceAll(/\|+/g, "|")).toBe(`|Planner|${PLANNER_MEANING}|`);
     expect(textOf(markup(cell({ planners: [DASHBOARD] })), "|").replaceAll(/\|+/g, "|")).toBe("|Dashboard|Claude Code|");
     for (const run of [{}, { planners: [] }]) expect(textOf(markup(cell(run)))).toBe("—");
   });

@@ -67,22 +67,11 @@ export const RowPlanner = ({ row, namedFrom }: { row: Row; namedFrom: keyof type
   );
 };
 
-/** `isAtRightEdge` is false for a field that is not in a sidebar at the page's right. */
-type PlannerHelpProps = { isAtRightEdge?: boolean };
-
-/** Explains the planner, right after the word; it takes no height of its own from the line. */
-export const PlannerHelp = ({ isAtRightEdge = true }: PlannerHelpProps) => (
-  <span className="-my-1 ml-1 inline-flex">
-    <HelpToggletip term="Planner" text={PLANNER_MEANING} isAtRightEdge={isAtRightEdge} />
-  </span>
-);
-
-/** The field's name in a list of facts, with its help. */
-export const PlannerTerm = (props: PlannerHelpProps) => (
-  <span className="flex items-center">
+/** The field's name, which explains itself when it is pointed at, focused or tapped. `isAtRightEdge` is false for a field that is not in a sidebar at the page's right. */
+export const PlannerTerm = ({ isAtRightEdge = true }: { isAtRightEdge?: boolean }) => (
+  <HelpToggletip term="Planner" text={PLANNER_MEANING} isAtRightEdge={isAtRightEdge}>
     Planner
-    <PlannerHelp {...props} />
-  </span>
+  </HelpToggletip>
 );
 
 /** Every planner behind the work, each conversation with its app. */

@@ -122,7 +122,7 @@ const hostCell = (r: Row) => {
   return host ? <AppName host={host} /> : MUTED_DASH;
 };
 
-/** A fact's name, which may have its help beside it, and its value. */
+/** A fact's name, which may explain itself, and its value. */
 type RunFact = Pick<Column, 'key' | 'cell'> & { header: ReactNode };
 
 /** An agent run's facts, as a task's timeline lists them. */
