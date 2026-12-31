@@ -9,7 +9,7 @@ import { startLookWhenDue, unusedBuildsLine, updateNotice, type Updater } from "
 import { connectionsOf } from "./connections.ts";
 import { skillFolderAdvice } from "./skill-advice.ts";
 import { skillReaders } from "./skill-hosts.ts";
-import { HIDDEN, ParsedCommand, prepareBotobEnrollment, type Runtime } from "../program/index.ts";
+import { HIDDEN, ParsedCommand, prepareBotobEnrollment, type Runtime, startBotobCompletion } from "../program/index.ts";
 import { sessionStartLine, startAfterStart } from "./doctor/index.ts";
 
 /** The one event that may tell the Human about the feedback program, or bring the project's host files to this tmb. */
@@ -71,7 +71,9 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     const opensPlanner = event === SESSION_START_EVENT && !this.startedForRole(adapter, stdinText);
     const exitCode = this.answer(event, adapter, stdinText, opensPlanner);
     if (exitCode === 0 && (opensPlanner || event === PROMPT_EVENT) && typeof process.execve === "function") {
-      const enrollment = prepareBotobEnrollment(this.runtime, adapter, event, stdinText, occurredMs);
+      const enrollment = prepareBotobEnrollment(this.runtime, adapter, event, stdinText, occurredMs, {
+        onPrepared: completion => startBotobCompletion(this.runtime.installed, completion),
+      });
       if (enrollment !== null) {
         await Promise.all([this.runtime.ports.stdout, this.runtime.ports.stderr].map(stream =>
           new Promise<void>(resolve => stream.write("", () => resolve()))));

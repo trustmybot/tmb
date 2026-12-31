@@ -102,19 +102,32 @@ export function botobEnrollmentHandoff(input: EnrollmentHandoff): { helper: stri
   }
 }
 
+function enrollmentResultFile({ managedDir, sessionId, scope }: EnrollmentAddress): string {
+  privateDirectory(managedDir);
+  const home = path.join(managedDir, "enrollment");
+  privateDirectory(home);
+  const dir = path.join(home, "results");
+  privateDirectory(dir);
+  if (!samePath(scope)) throw new Error("The enrollment directory does not match its scope.");
+  return path.join(dir, `${sessionId}-${sha256(scope)}.json`);
+}
+
+export function hasBotobEnrollmentResult(address: EnrollmentAddress): boolean {
+  if (!isBotobEnrollmentSession(address.sessionId)) return false;
+  try {
+    return lstatSync(enrollmentResultFile(address), { throwIfNoEntry: false })?.isFile() === true;
+  } catch {
+    return false;
+  }
+}
+
 /** Atomically consumes one verified helper result for the requested session and canonical launch directory. */
 export function takeBotobEnrollmentResult({ managedDir, sessionId, scope }: EnrollmentAddress): EnrollmentResult | null {
   if (!isBotobEnrollmentSession(sessionId)) return null;
   let taken: string | undefined;
   try {
-    privateDirectory(managedDir);
-    const home = path.join(managedDir, "enrollment");
-    privateDirectory(home);
-    const dir = path.join(home, "results");
-    privateDirectory(dir);
-    if (!samePath(scope)) return null;
-    const file = path.join(dir, `${sessionId}-${sha256(scope)}.json`);
-    const temporary = path.join(dir, `.taken-${randomUUID()}`);
+    const file = enrollmentResultFile({ managedDir, sessionId, scope });
+    const temporary = path.join(path.dirname(file), `.taken-${randomUUID()}`);
     renameSync(file, temporary);
     taken = temporary;
     const fd = openSync(taken, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);

@@ -12,6 +12,7 @@ type LifecyclePorts = {
   trustedParent?: typeof codexParent;
   inspect?: typeof inspectBotobRuntime;
   handoff?: typeof botobEnrollmentHandoff;
+  onPrepared?: (completion: EnrollmentContext & { stateDir: string; home: string; occurredMs: number }) => void;
 };
 
 const CODEX_PROGRAMS = ["codex", "codex-aarch64-apple-darwin", "codex-x86_64-apple-darwin"];
@@ -89,7 +90,7 @@ export function hasBotobRoleMarkers(env: NodeJS.ProcessEnv): boolean {
 
 export function prepareBotobEnrollment(
   runtime: Runtime, adapter: HostAdapter, event: string, stdinText: string, occurredMs: number,
-  { trustedParent = codexParent, inspect = inspectBotobRuntime, handoff = botobEnrollmentHandoff }: LifecyclePorts = {},
+  { trustedParent = codexParent, inspect = inspectBotobRuntime, handoff = botobEnrollmentHandoff, onPrepared }: LifecyclePorts = {},
 ): { helper: string; args: string[]; env: Record<string, string> } | null {
   if (adapter.id !== "codex" || !runtime.compiled || runtime.ports.platform !== "darwin" ||
       !isFreshBotobEnrollment(occurredMs)) return null;
@@ -126,6 +127,7 @@ export function prepareBotobEnrollment(
         sessionId: hook.hostSessionId, event: hook.event, occurredMs,
       });
       if (!next) return null;
+      onPrepared?.({ ...context, stateDir, home, occurredMs });
       return { ...next, env: {
         HOME: home, CODEX_HOME: codexHome, BTB_HOME: botobHome,
         ...(env.CODEX_THREAD_ID === undefined ? {} : { CODEX_THREAD_ID: hook.hostSessionId }),

@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { completeBotobEnrollment } from "../../../src/cli/program/botob-completion.ts";
 import { prepareBotobEnrollment } from "../../../src/cli/program/botob-lifecycle.ts";
 import { setupBotobForTerminal } from "../../../src/cli/program/botob-setup.ts";
 import type { Runtime } from "../../../src/cli/program/runtime.ts";
@@ -101,6 +102,22 @@ test("the first human Broadcast selects every newly enrolled open recipient", ()
   expect(project.store.botobDelivery.routesForMessage(notice.id).map(({ name }) => name).sort())
     .toEqual(HOST_SESSIONS.map(id => `codex-${id}`));
   expect(files.some(existsSync)).toBe(false);
+});
+
+test("a single enrollment remains routable after six idle minutes", async () => {
+  const occurredMs = Date.now();
+  for (const hostSessionId of HOST_SESSIONS) {
+    writeResult(hostSessionId, { occurredMs });
+    expect(await completeBotobEnrollment({ stateDir: scratch, projectDir: project.dir, hostSessionId, occurredMs })).toBe(true);
+  }
+  const clock = spyOn(Date, "now").mockReturnValue(occurredMs + 6 * 60_000);
+  try {
+    expect(await request(FIRST)).toMatchObject({ botob_delivery: [{ sessionId: ids.get(FIRST) }] });
+    const notice = broadcast();
+    expect(project.store.botobDelivery.routesForMessage(notice.id)).toHaveLength(3);
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 test("expired and mismatched results cannot route, but a fresh result can after a six-minute gap", async () => {
