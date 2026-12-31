@@ -272,6 +272,7 @@ function impactOfCallers(from: string, to: string, report: CallersReport): Impac
   if (report.callers === null) return { from, to, status: "unavailable", gaps: [report.why ?? "the caller graph could not be read"] };
   const callers = report.callers.slice(0, CALLER_SYMBOLS_SHOWN);
   const gaps = [
+    ...(report.gaps ?? []),
     ...(report.unread.length > 0 ? [`The graph does not read ${report.unread.length} changed files`] : []),
     ...(report.callers.length > callers.length ? [`The report omits ${report.callers.length - callers.length} changed or removed symbols with callers`] : []),
     ...(callers.some(({ moreCallers }) => moreCallers > 0) ? ["The report omits additional callers for some symbols"] : []),

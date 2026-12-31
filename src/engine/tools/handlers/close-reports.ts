@@ -143,7 +143,7 @@ export type SymbolCallers = {
  * outside caller, or null when the graph could not tell, with why. `unread` names the changed files
  * in a language the graph does not read.
  */
-export type CallersReport = { callers: SymbolCallers[] | null; why: string | null; unread: string[] };
+export type CallersReport = { callers: SymbolCallers[] | null; why: string | null; unread: string[]; gaps?: string[] };
 
 /** A run of lines a change touched at the head; a pure deletion is the half line between the two lines it sat between. */
 type Touch = { from: number; to: number };
@@ -229,6 +229,7 @@ export type CallersReadOptions = {
   boundMs?: number;
   open?: typeof openView;
   now?: () => number;
+  /** Require the graph's base layer to answer from the exact integration base. */
   requireBaseCommit?: boolean;
 };
 
@@ -337,7 +338,11 @@ async function readCallers(store: Store, task: Task, base: string, head: string,
         if (stopped || tooLate()) return abandoned;
         if (mismatch !== null) return { callers: null, why: mismatch, unread: [] };
         if (found.length === 0 && unread.length > 0) return { callers: null, why: `the code graph does not read the language of ${unread.join(", ")}`, unread };
-        return { callers: found, why: null, unread };
+        const gaps = requireBaseCommit ? [...new Set([atHead.freshness, atBase?.freshness].flatMap((freshness) => [
+          ...(freshness?.warning ? [freshness.warning] : []),
+          ...(freshness?.statementsNotRead ? [`The graph left ${freshness.statementsNotRead} statements unread`] : []),
+        ]))] : [];
+        return { callers: found, why: null, unread, ...(gaps.length === 0 ? {} : { gaps }) };
       } finally {
         atBase?.db.close();
       }
@@ -368,6 +373,7 @@ export function callersNotes(report: CallersReport): string[] {
       `Files the commit did not change call symbols it changed or removed. The code graph cannot prove that a caller breaks, so the reviewer judges each: ${shown.join("; ")}${more}.`,
     );
   }
+  notes.push(...(report.gaps ?? []));
   if (report.unread.length > 0) notes.push(`The code graph does not read the language of ${report.unread.join(", ")}, so their callers are not listed.`);
   return notes;
 }
