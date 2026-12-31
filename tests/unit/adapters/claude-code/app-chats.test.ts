@@ -6,7 +6,7 @@ import path from "node:path";
 import { appChatsFolder, chatOfSession, chatsHolding, HOST_CONVERSATION_VARIABLE, registerAppChats } from "../../../../src/adapters/claude-code/app-chats.ts";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import { openRecord } from "../../../lib/record.ts";
-import { ATTENDED, createRecord, project, useTempProject } from "./hook-fixture.ts";
+import { ATTENDED, createRecord, preToolUse, project, useTempProject } from "./hook-fixture.ts";
 
 setDefaultTimeout(30_000);
 useTempProject();
@@ -106,4 +106,59 @@ test("an edited chat goes on in its conversation, and a session started from ins
     store.close();
     registerAppChats();
   }
+});
+
+describe("a worker's hooks after an edit, before the new session's next prompt", () => {
+  const AGENT = { agent_id: "agent-1", agent_type: "worker" };
+  const hook = (name: "session-start" | "subagent-stop", input: Record<string, unknown>) => adapter.answerHook(name, JSON.stringify({ cwd: project, ...input }), ATTENDED);
+
+  /** A worker's run started under session "a". */
+  function startWorker(): void {
+    const { store } = openRecord({}, project);
+    try {
+      const planner = { kind: "agent", role: "planner", host: "claude-code" } as const;
+      const issueId = store.createIssue(planner, { title: "goal" });
+      const taskId = store.appendTask(planner, { issueId, title: "task", spec: "{}", state: "in_progress", worktree: mkdtempSync(path.join(project, "wt-")) });
+      hook("session-start", { session_id: "a", source: "startup" });
+      preToolUse("Agent", { subagent_type: "worker", prompt: `task_id=${taskId}` }, { session_id: "a" });
+    } finally {
+      store.close();
+    }
+  }
+  const run = () => {
+    const { store } = openRecord({}, project);
+    try {
+      const { runs } = store.pageRuns({ role: "worker", limit: 10, offset: 0 });
+      expect(runs).toHaveLength(1);
+      return store.getRun(runs[0]!.id)!;
+    } finally {
+      store.close();
+    }
+  };
+
+  afterEach(() => registerAppChats());
+
+  test("the stop ends its run once the chat's file lists the session, and a later call of the joined session does not look for the app's folder", () => {
+    createRecord();
+    let looks = 0;
+    registerAppChats(inChat(), () => (looks++, folder));
+    startWorker();
+    write({ sessionId: CHAT, cliSessionId: "b", priorCliSessionIds: ["a"] });
+    looks = 0;
+    hook("subagent-stop", { session_id: "b", ...AGENT });
+    expect(looks).toBe(1);
+    expect(run().endedAt).not.toBeNull();
+    preToolUse("mcp__tmb__task_brief", {}, { session_id: "b", ...AGENT });
+    expect(run().endedAt).toBeNull();
+    expect(looks).toBe(1);
+  });
+
+  test("the stop changes no run with no chat named, as in a terminal", () => {
+    createRecord();
+    registerAppChats({}, () => folder);
+    startWorker();
+    write({ sessionId: CHAT, cliSessionId: "b", priorCliSessionIds: ["a"] });
+    hook("subagent-stop", { session_id: "b", ...AGENT });
+    expect(run().endedAt).toBeNull();
+  });
 });

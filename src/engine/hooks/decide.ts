@@ -7,6 +7,7 @@
 // A record tmb cannot read denies, so nothing runs unguarded in a project whose record is broken.
 import { adoptWorktree, agentNameInPrompt, agentStartLine, currentSpawn, featureNameInPrompt, reviewLine, type SpawnCandidate, type SpawnNameKind, type SpawnNamer, takesReview, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
 import { frozenRefusal } from "../gates/index.ts";
+import { joinSubagentConversation, unjoinedHostConversation } from "../session/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { billingOf, hostRole } from "../workspace/index.ts";
 import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun, subagentRolesOf } from "../team/index.ts";
@@ -164,9 +165,12 @@ export function eventSession(store: Store, host: string, hostSessionId: string |
   }
 }
 
+/** The host's id of the planner's session the event came from; undefined when the host gave none. */
+const sessionIdOf = (event: TmbEvent): string | undefined => event.parentHostSessionId ?? event.hostSessionId;
+
 /** The `sessions` row of the session the event came from, read only: null when the host gave no id or no row is open for it. */
 function existingSession(store: Store, event: TmbEvent): string | null {
-  const hostSessionId = event.parentHostSessionId ?? event.hostSessionId;
+  const hostSessionId = sessionIdOf(event);
   if (hostSessionId === undefined || hostSessionId.trim() === "") return null;
   return store.sessionOf(event.host, hostSessionId)?.id ?? null;
 }
@@ -273,13 +277,19 @@ function isCreatedRole(store: Store, role: string): boolean {
 }
 
 function reopenableRun(store: Store, event: TmbEvent): Run | null {
+  const run = resumableRun(store, event);
+  if (run === null) return null;
+  const isFromSession = event.spawn !== undefined || sessionIdOf(event) !== undefined;
+  return isFromSession && !store.conversations.isSamePlanner(run.sessionId, existingSession(store, event)) ? null : run;
+}
+
+/** The run `reopenableRun` gives, whichever planner's session the event is of. */
+function resumableRun(store: Store, event: TmbEvent): Run | null {
   if (event.hostAgentId === undefined) return null;
   const role = event.role;
   if (!keepsRuns(store, role)) return null;
   const run = store.agentStoppedRun(role, event.host, event.hostAgentId);
   if (run === null || run.stopCause === "not_started" || store.hasLaterRun(run)) return null;
-  const isFromSession = event.spawn !== undefined || (event.parentHostSessionId ?? event.hostSessionId) !== undefined;
-  if (isFromSession && !store.conversations.isSamePlanner(run.sessionId, existingSession(store, event))) return null;
   if (!agentMatchesSpawn(store, event, run)) return null;
   // A prompt goes on with an answer in a run of its own; a tool's call comes from the process that asked, whose work goes on.
   if (run.stopCause === INPUT_REQUIRED && event.action === PROMPT) return null;
@@ -330,6 +340,16 @@ function bindableRun(store: Store, event: TmbEvent, session: string | null): Run
   if (event.spawn === undefined) return store.unboundOpenRun(event.role, event.host, session);
   const run = unresolvedSpawnRun(store, event, session);
   return run?.endedAt === null && !spawnParentEnded(store, session) ? run : null;
+}
+
+/** Whether a subagent's tool call reopens or binds a run, as the record groups the sessions now. */
+function changesRun(store: Store, event: TmbEvent): boolean {
+  return reopenableRun(store, event) !== null || bindableRun(store, event, existingSession(store, event)) !== null;
+}
+
+/** Whether a subagent's event may be about a run of a conversation its session is not joined to yet: any but a tool call that neither starts the subagent nor finds a run of it to resume. */
+function mayMatchRun(store: Store, event: TmbEvent): boolean {
+  return event.type !== "agent-tool-call" || (keepsRuns(store, event.role) && (event.started === true || resumableRun(store, event) !== null));
 }
 
 /**
@@ -1015,16 +1035,22 @@ export function decideOn(store: Store, event: TmbEvent): Decision {
     if (event.startId !== undefined) startedAs = start?.role;
   }
   // A subagent's tool call is recorded only when it reopens or binds a run: every other such call is no decision.
-  if (event.type === "agent-tool-call" && reopenableRun(store, event) === null && bindableRun(store, event, existingSession(store, event)) === null) return { decision: "allow" };
+  const isDecision = event.type !== "agent-tool-call" || changesRun(store, event);
+  const unjoined = main || !mayMatchRun(store, event) ? null : unjoinedHostConversation(store, event.host, sessionIdOf(event));
+  if (!isDecision && unjoined === null) return { decision: "allow" };
   let asked: string;
   let session: string | null = null;
   try {
     asked = store.transaction(() => {
       if (event.role === MAIN_AGENT) event = { ...event, role: mainAgentRole(store, event) };
-      session = eventSession(store, event.host, event.parentHostSessionId ?? event.hostSessionId, { role: startedAs, billing: event.billing, parentId: event.startedFrom });
+      session = eventSession(store, event.host, sessionIdOf(event), { role: startedAs, billing: event.billing, parentId: event.startedFrom });
+      if (unjoined !== null && session !== null) joinSubagentConversation(store, session, unjoined);
+      if (!isDecision && !changesRun(store, event)) throw new Error("the call is about no run");
       return store.askGateDecision(actorOf(event, session, main), recordedEvent(event));
     });
   } catch (error) {
+    // Rolled back with the session it opened and the join, so a call that is no decision leaves nothing.
+    if (!isDecision) return { decision: "allow" };
     return { decision: "deny", reason: `tmb could not record its decision in the project's record, so it allows nothing: ${message(error)}.` };
   }
   const actor = actorOf(event, session, main);

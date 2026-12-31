@@ -34,6 +34,33 @@ export function joinHostConversation(store: Store, id: string): void {
   }
 }
 
+/** What the host says of the conversation a subagent's event comes from: null when it does not say, or when the session is no planner's or its conversation has its host's id already, which asks nothing. Never throws. */
+export function unjoinedHostConversation(store: Store, host: string, hostSessionId: string | undefined): HostConversation | null {
+  if (hostSessionId === undefined) return null;
+  try {
+    const session = store.sessionOf(host, hostSessionId);
+    if (session !== null && store.conversations.ofSession(session.id)?.hostConversationId !== null) return null;
+    return saidOf(host, hostSessionId);
+  } catch {
+    return null;
+  }
+}
+
+/** Joins the planner's session `id` with the others of the conversation its host `said`; the host's current session is opened when it is not on record, as else `id` would pass for it. Never throws: a failure changes nothing. */
+export function joinSubagentConversation(store: Store, id: string, said: HostConversation): void {
+  try {
+    store.transaction(() => {
+      const session = store.getSession(id);
+      if (session === null || session.conversationId === null) return;
+      const { host, role, billing } = session;
+      if (store.sessionOf(host, said.currentHostSessionId) === null) store.openSession({ host, hostSessionId: said.currentHostSessionId, role, billing });
+      store.conversations.joinListed(TMB, host, said);
+    });
+  } catch {
+    // The event is judged as one of a session in no shared conversation.
+  }
+}
+
 /** Joins as `joinHostConversation` does for a session that is in use now: one an older answer of its host's had ended is open again once the host names it as current. Never throws. */
 export function goOnInHostConversation(store: Store, id: string): void {
   joinHostConversation(store, id);
