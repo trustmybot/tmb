@@ -2,10 +2,10 @@
 // write it; the regressions from the base to the tip; the base's outcomes kept per base commit and
 // command; and a suite run whose report is missing or unreadable.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { CHECK_TIMEOUT_MS, comparePrTests, JunitParseError, keptCleanResult, keptOutcomesAt, missingTests, outcomesOfNames, parseJunit, PR_TESTS_TIMEOUT_MS, prTestProjectScope, prTestRunContext, regressionsText, runChecks, runTestSuite, type SuiteRun, type TestOutcome, type TestOutcomes, type TestReport, testRegressions } from "../../../../src/engine/gates/index.ts";
+import { CHECK_TIMEOUT_MS, comparePrTests, JunitParseError, keptCleanResult, keptOutcomesAt, missingTests, outcomesOfNames, parseJunit, PR_TESTS_TIMEOUT_MS, prTestRunContext, regressionsText, runChecks, runTestSuite, type SuiteRun, type TestOutcome, type TestOutcomes, type TestReport, testRegressions } from "../../../../src/engine/gates/index.ts";
 import { keepOutcomes, keptOutcomes } from "../../../../src/engine/gates/pr-tests.ts";
 import type { TestSuite } from "../../../../src/engine/workspace/index.ts";
 
@@ -265,7 +265,6 @@ describe("comparePrTests", () => {
       expect(await compare("tip", PR_TESTS, folder, [environmentKey])).toEqual([]);
       const otherRepo = path.join(folder, "other-repo");
       mkdirSync(path.join(otherRepo, "deps"), { recursive: true });
-      expect(keptCleanResult(PR_TESTS, "tip", "base", folder, undefined, undefined, prTestProjectScope(otherRepo))).toBeNull();
       expect(await compare("tip", PR_TESTS, otherRepo)).toEqual(["tip"]);
       const evidence = path.join(folder, "pr-tests");
       for (const name of readdirSync(evidence)) {
@@ -278,6 +277,56 @@ describe("comparePrTests", () => {
     }
   });
 
+  test.skipIf(process.platform === "win32")("tracks the PATH runner, retry runner, and a dangling dependency target", async () => {
+    const bin = path.join(folder, "bin");
+    const deps = path.join(folder, "deps");
+    mkdirSync(bin);
+    mkdirSync(deps);
+    const runnerPath = path.join(bin, "suite-runner");
+    const retryPath = path.join(bin, "retry-runner");
+    const executable = (exit: number) => `#!/bin/sh\nprintf '<testsuite name="s"><testcase name="t"/></testsuite>' > out.xml\nexit ${exit}\n`;
+    writeFileSync(runnerPath, executable(0), { mode: 0o755 });
+    writeFileSync(retryPath, executable(0), { mode: 0o755 });
+    const missing = path.join(folder, "missing");
+    const link = path.join(deps, "link");
+    symlinkSync(missing, link);
+    const originalPath = process.env.PATH;
+    process.env.PATH = [bin, originalPath].join(path.delimiter);
+    try {
+      const suite = { command: "suite-runner", report: "out.xml", retry: "retry-runner {files}" };
+      const snapshot = () => prTestRunContext(folder, folder, ["deps"], 30_000, [], suite);
+      const initial = snapshot();
+      expect(initial.reuse).toBe(true);
+      expect(snapshot()).toEqual(initial);
+      const ran: string[] = [];
+      const compare = () => comparePrTests(suite, "tip", "base", folder, async (commit, named) => {
+        ran.push(commit);
+        return runTestSuite(named, folder);
+      }, undefined, undefined, undefined, undefined, snapshot());
+      expect(await compare()).toMatchObject({ regressions: [] });
+      await compare();
+      expect(ran).toEqual(["tip"]);
+      writeFileSync(runnerPath, executable(1));
+      const changed = snapshot();
+      expect(changed.scope).not.toBe(initial.scope);
+      await compare();
+      expect(ran).toEqual(["tip", "tip", "base"]);
+      writeFileSync(retryPath, executable(1));
+      const retried = snapshot();
+      expect(retried.scope).not.toBe(changed.scope);
+      writeFileSync(missing, "now present");
+      const present = snapshot();
+      expect(present.scope).not.toBe(retried.scope);
+      rmSync(link);
+      symlinkSync(path.join(folder, "another-missing"), link);
+      expect(snapshot().scope).not.toBe(present.scope);
+      expect(snapshot().reuse).toBe(true);
+    } finally {
+      if (originalPath === undefined) delete process.env.PATH;
+      else process.env.PATH = originalPath;
+    }
+  });
+
   test("missing run identity never reuses a tip or a base", async () => {
     const outcomes = { tip: { outcomes: { a: "failed" } }, base: { outcomes: { a: "failed" } } } satisfies Record<string, SuiteRun>;
     const context = prTestRunContext(folder, folder, ["missing"], 30_000, []);
@@ -287,7 +336,7 @@ describe("comparePrTests", () => {
       expect(await comparePrTests(PR_TESTS, "tip", "base", folder, runAt, undefined, 30_000, undefined, undefined, context)).toEqual({ regressions: [], missing: [] });
       expect(ran).toEqual(["tip", "base"]);
     }
-    expect(keptCleanResult(PR_TESTS, "tip", "base", folder, undefined, undefined, prTestProjectScope(folder))).toMatchObject({ failingOnBoth: ["a"] });
+    expect(keptCleanResult(PR_TESTS, "tip", "base", folder, undefined, context.scope)).toMatchObject({ failingOnBoth: ["a"] });
   });
 
   test("a valid JUnit report from a timed-out command cannot be reused", async () => {

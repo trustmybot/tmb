@@ -79,6 +79,14 @@ async function hand(host = A) {
   return result;
 }
 
+async function freshBranchForRunnerEvidence(): Promise<void> {
+  commitFile(project, "results.xml", report({ greets: "passed" }));
+  featureStart(store, HUMAN, { name: FEATURE }, context());
+  const task = startTask(["results.xml"], { feature: FEATURE });
+  commitFile(task.worktree, "results.xml", report({ greets: "passed", waves: "passed" }));
+  await taskClose(store, WORKER, allDone(store, task.id), context());
+}
+
 describe("opening a review", () => {
   test("runs the tests once, at the tip and its base, every brief carries the result, and a raise to deep and to a panel, its reports and its ruling run nothing more", async () => {
     await clean();
@@ -127,6 +135,60 @@ describe("opening a review", () => {
     }
     await open("panel");
     expect(runs()).toBe(1);
+  });
+
+  test("the opening and later briefs show the exact report accepted for each runner context", async () => {
+    await freshBranchForRunnerEvidence();
+    const originalPath = process.env.PATH;
+    const key = "TMB_REVIEW_CONTEXT_REPORT";
+    const originalReport = process.env[key];
+    writeSetting(store, HUMAN, "pr_tests", { command: `cp "$${key}" out.xml; echo run >> "$${LOG}"`, report: "out.xml" });
+    const openWith = async (count: number) => {
+      const file = path.join(scratch, `report-${count}.xml`);
+      writeFileSync(file, report(Object.fromEntries(Array.from({ length: count }, (_, index) => [`case-${index}`, "passed"]))));
+      process.env[key] = file;
+      const opened = await open("standard");
+      expect(opened.reviewLine).toBeDefined();
+      expect(opened.tests!.results).toMatchObject([{ passed: count, baseNotRun: true }]);
+      expect((await brief(reviewer())).tests!.results).toEqual(opened.tests!.results);
+    };
+    try {
+      for (const count of [1, 2, 3, 4, 5, 1]) await openWith(count);
+      expect(runs()).toBe(5);
+      process.env.PATH = ["relative-bin", originalPath].join(path.delimiter);
+      await openWith(6);
+      await openWith(7);
+      expect(runs()).toBe(7);
+      await openWith(7);
+      expect(runs()).toBe(8);
+    } finally {
+      if (originalPath === undefined) delete process.env.PATH;
+      else process.env.PATH = originalPath;
+      if (originalReport === undefined) delete process.env[key];
+      else process.env[key] = originalReport;
+    }
+  });
+
+  test("opening refuses a PATH runner that stopped writing its report after a successful opening", async () => {
+    await freshBranchForRunnerEvidence();
+    const executable = path.join(scratch, "suite-runner");
+    writeFileSync(executable, '#!/bin/sh\ncp results.xml out.xml\n', { mode: 0o755 });
+    const original = process.env.PATH;
+    process.env.PATH = [scratch, original].join(path.delimiter);
+    writeSetting(store, HUMAN, "pr_tests", { command: "suite-runner", report: "out.xml" });
+    try {
+      expect((await open("standard")).reviewLine).toBeDefined();
+      writeFileSync(executable, "#!/bin/sh\nexit 1\n");
+      for (const strategy of ["standard", "panel"]) {
+        const { message } = await asyncRefusal(() => open(strategy));
+        expect(message).toStartWith("the review was not opened:");
+        expect(message).toContain("wrote no report at out.xml");
+      }
+      expect(feature().panel).toBeNull();
+    } finally {
+      if (original === undefined) delete process.env.PATH;
+      else process.env.PATH = original;
+    }
   });
 
   test("a later tip runs from the last clean one, a test it breaks refuses, and the pass, the waiver and every brief find the result", async () => {
