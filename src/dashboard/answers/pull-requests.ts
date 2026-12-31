@@ -61,8 +61,11 @@ export type BoundPullRequest = { id: string; number: number | null; title: strin
 /** What the work on a feature branch delivers or decides: the pull request its tasks are in, null while one is in none, then the issues of those, and how many tasks it is. */
 export type WorkDelivery = { pull_request: BoundPullRequest | null; issues: Array<{ id: string; title: string }>; tasks: number };
 
+/** An issue a pull request's own page lists, with what its status circle draws. */
+export type PullRequestIssue = TitledState & { status: string | null; status_category: string | null; priority: string | null };
+
 /** How an issue's tasks, the abandoned left out, are shared out: `here` in this pull request, the rest in `elsewhere`, oldest pull request first, or in none yet. */
-export type IssueTaskShare = { issue: TitledState; here: number; total: number; elsewhere: Array<BoundPullRequest & { tasks: number }>; in_no_pull_request: number };
+export type IssueTaskShare = { issue: PullRequestIssue; here: number; total: number; elsewhere: Array<BoundPullRequest & { tasks: number }>; in_no_pull_request: number };
 
 /** An issue's tasks bound to one pull request that cites it, oldest first, none when it only closes the issue; `pull_request` is null for those bound to none, and `closes_issue` says that it closes the issue. */
 export type TaskGroup = { pull_request: BoundPullRequest | null; closes_issue: boolean; tasks: PullRequestTask[] };
@@ -72,7 +75,7 @@ export type PullRequestDetail = {
   pull_request: PullRequestRow & DescriptionAndSize & { planners: WorkPlanner[] };
   failed_checks: FailedRemoteCheck[];
   /** The issues it closes, each by its number, with the record's own issue when it holds one. */
-  issues: Array<{ number: number; url: string; issue: TitledState | null }>;
+  issues: Array<{ number: number; url: string; issue: PullRequestIssue | null }>;
   /** The tasks bound to it, of its feature branch or its own: each task is bound to at most one pull request. */
   tasks: PullRequestTask[];
   tasks_usage: TasksUsage;

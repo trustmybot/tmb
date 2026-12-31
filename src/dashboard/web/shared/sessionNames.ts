@@ -30,10 +30,7 @@ function saysApp(name: string, app: string): boolean {
   return wordsIn(app.toLowerCase()).every((word, at) => word === words[at]);
 }
 
-const named = (name: string, beside: readonly string[]): string => {
-  const told = beside.filter((word) => word !== name);
-  return told.length === 0 ? name : `${name} (${told.join(', ')})`;
-};
+const named = (name: string, beside: readonly string[]): string => (beside.length === 0 ? name : `${name} (${beside.join(', ')})`);
 
 /** Whether the session's own words say its app: its name starts with the app's, or it has no name but the app's. */
 export function isAppInWords(session: NamedSession): boolean {

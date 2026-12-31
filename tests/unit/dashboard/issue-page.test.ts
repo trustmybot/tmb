@@ -455,6 +455,21 @@ describe("an issue's development in the sidebar", () => {
   });
 });
 
+test("a linked issue has the status, status category and priority the issues list gives it, from either end of the link", () => {
+  const { store } = record;
+  const issue = (title: string) => store.createIssue(HUMAN, { title, body: "" });
+  const [id, parent, child] = [issue("Centre"), issue("Parent"), issue("Child")];
+  store.updateIssue(HUMAN, parent, { status: "in_progress", priority: "high" });
+  store.updateIssue(HUMAN, child, { status: "not_planned" });
+  store.linkIssues(id, "parent", parent, PLANNER);
+  store.linkIssues(child, "parent", id, PLANNER);
+  const { links, linked } = queries.issueDetail(id)!.relationships;
+  expect(links).toMatchObject([{ id: parent, status: "in_progress", status_category: "started", priority: "high" }]);
+  expect(linked).toMatchObject([{ id: child, status: "not_planned", status_category: "not_planned", priority: null }]);
+  const listed = new Map(queries.issues().map((row) => [row.id, row]));
+  for (const { id: other, status, status_category, priority } of [...links, ...linked]) expect(listed.get(other)).toMatchObject({ status, status_category, priority });
+});
+
 describe("an issue's linked branches", () => {
   test("are listed by name under Branches", () => {
     const markup = page(mirrored({ linked_branches: JSON.stringify(["feat/one", "fix/two"]) }));

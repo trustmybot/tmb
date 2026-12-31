@@ -97,13 +97,16 @@ export class NamedSessions {
     return { address: session.name, host: session.host, name: session.hostName, started_at: session.startedAt, told_by: toldBy(session, this.othersOf(session)), ...billedOf(session) };
   }
 
-  /** The project's other sessions of this name, each clear's chain as its newest one. */
+  /**
+   * The project's other sessions of this name, each clear's chain as its newest one. One that has not ended is told only from those that have
+   * not either: an earlier session of its name is no longer there to mistake it for. One that has ended is told from all, so its work still says who acted.
+   */
   private othersOf(session: Session): readonly Session[] {
     if (this.namesakes === null) {
       const all = this.store.sessions.plannerSessions();
       const carriedOn = new Set(all.map(({ continuesId }) => continuesId));
       this.namesakes = Map.groupBy(all.filter(({ id }) => !carriedOn.has(id)), nameKey);
     }
-    return (this.namesakes.get(nameKey(session)) ?? []).filter(({ id }) => id !== session.id);
+    return (this.namesakes.get(nameKey(session)) ?? []).filter(({ id, endedAt }) => id !== session.id && (session.endedAt !== null || endedAt === null));
   }
 }
