@@ -2,12 +2,13 @@
 // gate on tmb's tool calls answered as Codex reads a deny, the turn's and the end's hooks, and the
 // session a tool call's _meta names. The inputs are Codex's own, as codex-cli 0.179.0 sends them.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
 import { ASK_USER_NOTE, ASK_WAIT_MS, HOLD_LIMIT, holdReason, HOOK_TEXT_CAP_BYTES, HOST_NOTE_MAX_BYTES, LOCAL_RUN, SESSION_TEXT_BUDGET_BYTES, START_SUBAGENT_NOTE } from "../../../../src/adapters/codex/host.ts";
 import type { Store } from "../../../../src/engine/index.ts";
+import { isolateCodexHome } from "../../../lib/codex-home.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
 import { messageActs, openRecord, sendUserNotice, withRecordAt } from "../../../lib/record.ts";
@@ -799,6 +800,50 @@ function targetedHook(event: string, role: string, name: string, agentId = AGENT
 }
 
 const lastEvent = () => JSON.parse(withStore((store) => gateDecisionsOf(store)).at(-1)!.event) as Record<string, unknown>;
+
+describe("the title Codex shows for a chat", () => {
+  isolateCodexHome();
+
+  const titleIs = (title: string) => appendFileSync(path.join(process.env.CODEX_HOME!, "session_index.jsonl"), `${JSON.stringify({ id: SESSION, thread_name: title, updated_at: "2026-12-26T10:00:00Z" })}\n`);
+  const storedTitle = () => withStore((store) => store.sessionOf("codex", SESSION)?.hostName);
+  const inWorker = (hook: string) => JSON.stringify({ ...JSON.parse(hook), ...inSubagent("worker") });
+
+  test("is stored at the session start", () => {
+    titleIs("Billing");
+    adapter.answerHook("session-start", sessionStart(), RUN);
+    expect(storedTitle()).toBe("Billing");
+  });
+
+  test("is stored at the first prompt after Codex made it, and a rename at the next one", () => {
+    adapter.answerHook("session-start", sessionStart(), RUN);
+    expect(storedTitle()).toBeNull();
+    for (const title of ["Billing", "Invoices"]) {
+      titleIs(title);
+      adapter.answerHook("user-prompt-submit", userPrompt(), RUN);
+      expect(storedTitle()).toBe(title);
+    }
+  });
+
+  test("is not stored by a subagent's hooks", () => {
+    adapter.answerHook("session-start", sessionStart(), RUN);
+    titleIs("Billing");
+    adapter.answerHook("session-start", inWorker(sessionStart()), RUN);
+    adapter.answerHook("user-prompt-submit", inWorker(userPrompt()), RUN);
+    expect(storedTitle()).toBeNull();
+  });
+
+  test("stays as stored when the file is gone or holds something else", () => {
+    titleIs("Billing");
+    adapter.answerHook("session-start", sessionStart(), RUN);
+    const index = path.join(process.env.CODEX_HOME!, "session_index.jsonl");
+    for (const change of [() => rmSync(index), () => writeFileSync(index, "not json\n{}")]) {
+      change();
+      expect(adapter.answerHook("session-start", sessionStart(), RUN)).toContain(OPEN_WORK_HEADING);
+      expect(adapter.answerHook("user-prompt-submit", userPrompt(), RUN)).toBe("");
+      expect(storedTitle()).toBe("Billing");
+    }
+  });
+});
 
 describe("a session Codex keeps no transcript of, as the app starts for itself", () => {
   const bare = (hook: string) => JSON.stringify({ ...JSON.parse(hook), transcript_path: null });

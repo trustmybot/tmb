@@ -7,6 +7,7 @@ import type { HookName } from "./hooks-json.ts";
 import { projectHooksAct } from "./project-hooks.ts";
 import { isUserChat, openCardsOf, readRollout, sessionReadingOf, spawnOfRollout } from "./rollout.ts";
 import { ASK_USER_NOTE, ASK_WAIT_MS, DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOLD_LIMIT, holdReason, HOST_ID, LOCAL_RUN, MODEL_FAMILY, SESSION_TEXT_BUDGET_BYTES, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, spawnNameOf, START_SUBAGENT_NOTE, legacySpawnTarget, toolName } from "./host.ts";
+import { sessionNames } from "./session-names.ts";
 
 const TASK_CLOSE_TOOL = toolName(TASK_CLOSE_TOOL_NAME);
 const TASK_NAMING_TOOLS: readonly string[] = TASK_NAMING_TOOL_NAMES.map(toolName);
@@ -75,6 +76,14 @@ function hostAgentIdOf(input: JsonObject): string | undefined {
   return stringField(input, "agent_id");
 }
 
+const isMainAgents = (input: JsonObject): boolean => hostAgentIdOf(input) === undefined && roleOf(input) === MAIN_AGENT;
+
+/** The title Codex shows now for the main agent's session; none for a subagent's hook, which names its parent's session. */
+function sessionTitleOf(input: JsonObject): string | undefined {
+  const session = hostSessionIdOf(input);
+  return session !== undefined && isMainAgents(input) ? sessionNames().get(session) : undefined;
+}
+
 /**
  * Whether the hook is of a session the Codex app started for itself: a main session of which Codex says
  * it keeps no transcript (`transcript_path` null; codex-rs/core/src/session/mod.rs, `hook_transcript_path`,
@@ -82,8 +91,7 @@ function hostAgentIdOf(input: JsonObject): string | undefined {
  * and an older Codex sends no such field.
  */
 function isAppsOwnSession(input: JsonObject, run: HookRun): boolean {
-  const main = hostAgentIdOf(input) === undefined && roleOf(input) === MAIN_AGENT;
-  return main && input.transcript_path === null && run.start === undefined && run.localSession === undefined && !run.unattended;
+  return isMainAgents(input) && input.transcript_path === null && run.start === undefined && run.localSession === undefined && !run.unattended;
 }
 
 /** An event of the agent the hook came from, or of `role` for a start; a subagent's own hook names it, so its stop and resumed calls find the same run. */
@@ -181,6 +189,7 @@ export class CodexHookTranslator {
         leftovers: () => leftoversTexts(projectDir, run.unattended, local ? undefined : this.leftovers),
       },
       hostSessionId: hostSessionIdOf(input),
+      sessionTitle: sessionTitleOf(input),
       folder: folderOf(input),
       folderIsFallback: stringField(input, "cwd") === undefined,
       start: run.start,
@@ -315,7 +324,7 @@ export class CodexHookTranslator {
 
   /** Before the main agent's turn: what changed outside its chat since it was last told, as plain text fitted to Codex's byte budget; nothing when nothing is new. A session's first prompt that opens with a start line answers with the role it claimed. */
   private userPromptSubmit(input: JsonObject, run: HookRun): string {
-    const main = hostAgentIdOf(input) === undefined && roleOf(input) === MAIN_AGENT;
+    const main = isMainAgents(input);
     const session = hostSessionIdOf(input);
     const { usage: cost, provider, billing } = readRollout(main && session !== undefined ? stringField(input, "transcript_path") : null);
     return handleEvent({
@@ -324,7 +333,7 @@ export class CodexHookTranslator {
       host: HOST_ID,
       budget: SESSION_TEXT_BUDGET_BYTES,
       budgetUnit: "bytes",
-      ...(main ? { hostSessionId: session, cost, provider, billing, folder: folderOf(input), prompt: stringField(input, "prompt"), requestedModel: stringField(input, "model"), start: run.start, localSession: run.localSession, activity: run.activity, connections: run.connections, updateNotice: run.updateNotice, ...botobPrompt(run, () => isUserChat(stringField(input, "transcript_path"))) } : {}),
+      ...(main ? { hostSessionId: session, cost, provider, billing, folder: folderOf(input), prompt: stringField(input, "prompt"), requestedModel: stringField(input, "model"), start: run.start, localSession: run.localSession, activity: run.activity, connections: run.connections, sessionTitle: sessionTitleOf(input), updateNotice: run.updateNotice, ...botobPrompt(run, () => isUserChat(stringField(input, "transcript_path"))) } : {}),
     }).context;
   }
 
