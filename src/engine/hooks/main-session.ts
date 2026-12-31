@@ -8,7 +8,7 @@ import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, 
 import { type ActivityProbe, endWakeFile, goOnInHostConversation, joinHostConversation, keepHostName, mayStartBesideAnother, openWakeFile, plannerTurnOn, type ProjectConnections, signsOf, textSize, type TextUnit, wokenTurnOn } from "../session/index.ts";
 import { type API_BILLING, billingOf, hostRole, openProjectStore } from "../workspace/index.ts";
 import { type Billing, costUnderModel, LOCAL_PROVIDER, MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type StartOptions, type Store, type ToolUse, WORKER } from "../record/index.ts";
-import { answeredRunOf, decideClaimed, decideOn, startLineInRecord, startLineRole, takesDetectedBilling, type TmbEvent } from "./decide.ts";
+import { answeredRunOf, decideClaimed, decideOn, endRunsOfEndedProcess, type HostSubagent, startLineInRecord, startLineRole, takesDetectedBilling, type TmbEvent } from "./decide.ts";
 import { openTaskHolding, reviewHolding } from "./task-folder.ts";
 
 /** The start of a role by tmb: the line that names its work, an id of this one start (which one session may claim), the model and effort asked for this start alone, `local` when a local server serves its model, `billing` when the user's own API key pays for it, `options` how its host's command was built, `resumes` the question whose answer it goes on with, in the conversation that asked it, and `parent` the record's id of the session it was started from. */
@@ -386,9 +386,10 @@ export function mainAgentStop(session: MainSession, read: SessionReader): void {
  * with them. The end is recorded before `read` reads them, as a host may stop its hook during a long
  * read. A reviewer host's session that ends before its verdict ends its run with none, under that
  * session; one that claimed a run has no such run, and one that started in a task's or a review's worktree only the
- * one its own feature_brief opened. `cleared` says that a clear ended it. Never throws, unless `read` does.
+ * one its own feature_brief opened. `cleared` says that a clear ended it. `subagents` is given when the session's process
+ * ended with it, and the open runs of that process's subagents then end too, before `read`. Never throws, unless `read` does.
  */
-export function mainSessionEnd(session: MainSession & { host: string }, read: SessionReader, cleared = false): void {
+export function mainSessionEnd(session: MainSession & { host: string }, read: SessionReader, cleared = false, subagents?: (hostSessionIds: readonly string[]) => HostSubagent[]): void {
   const { projectDir, host, hostSessionId } = session;
   onRecord(projectDir, undefined, (store) => {
     // The session stays without an end when this fails, which a later start or resume of it clears.
@@ -407,6 +408,7 @@ export function mainSessionEnd(session: MainSession & { host: string }, read: Se
     // When this fails, the run stays open, and an open run is a finding.
     if (own !== null) endHostReviewerRun(store, host, NO_VERDICT, own?.id, held?.id);
   });
+  if (subagents !== undefined && hostSessionId !== undefined) onRecord(projectDir, undefined, (store) => endRunsOfEndedProcess(store, { projectDir, host, hostSessionId }, subagents));
   const reading = read(claimedPart(session)?.since);
   mainAgentStop(session, () => reading);
   onRecord(projectDir, undefined, (store) => {

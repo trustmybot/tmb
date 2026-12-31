@@ -27,7 +27,8 @@ import type { ActivityProbe, ProjectConnections, TextUnit } from "./session/inde
  * line wins over the prompt's. `main-agent-stop` is the end of the main agent's
  * turn, which ends that run; `read` is called only when there is one. A session end's `read` is
  * called once that end is recorded, in place of the tokens given with the event. `cleared` says that the user cleared the conversation,
- * which ended the one session and started the other in its place.
+ * which ended the one session and started the other in its place. `subagents` is given only when the end took the session's
+ * process down, and lists the subagents that ran in the sessions it is asked for: their open runs end with it.
  */
 export type EngineEvent =
   | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string, startingSession: string | null) => string | null; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; texts?: SessionStartTexts; hostSessionId?: string; folder?: string; folderIsFallback?: boolean; prompt?: string; requestedModel?: string; start?: RoleStart; localSession?: LocalSession; cleared?: boolean }
@@ -37,7 +38,12 @@ export type EngineEvent =
   | { type: "main-agent-stop"; projectDir: string; host: string; hostSessionId?: string; read: SessionReader }
   | { type: "session-usage"; projectDir: string; host: string; hostSessionId?: string; cost: ModelUsage[] | null; idle?: boolean; localSession?: LocalSession }
   | { type: "session-in-use"; projectDir: string; host: string; hostSessionId?: string }
-  | ({ type: "session-end"; projectDir: string; host: string; hostSessionId?: string; start?: RoleStart; localSession?: LocalSession; cleared?: boolean; read?: SessionReader } & Partial<SessionReading>);
+  | ({ type: "session-end"; projectDir: string; host: string; hostSessionId?: string; start?: RoleStart; localSession?: LocalSession; cleared?: boolean; read?: SessionReader; subagents?: SubagentsReader } & Partial<SessionReading>);
+
+/** Lists the subagents a host's ended process ran in the sessions with these ids of the host's. */
+type SubagentsReader = NonNullable<Parameters<typeof mainSessionEnd>[3]>;
+/** A subagent of a host's ended process, as its host's files tell of it. */
+export type HostSubagent = ReturnType<SubagentsReader>[number];
 
 export type EngineAnswer = { context: string };
 
@@ -61,7 +67,7 @@ export function handleEvent(event: EngineEvent): EngineAnswer {
       sessionInUse(event);
       return { context: "" };
     case "session-end":
-      mainSessionEnd(event, event.read ?? (() => ({ ...event, cost: event.cost ?? null })), event.cleared);
+      mainSessionEnd(event, event.read ?? (() => ({ ...event, cost: event.cost ?? null })), event.cleared, event.subagents);
       return { context: "" };
   }
 }
