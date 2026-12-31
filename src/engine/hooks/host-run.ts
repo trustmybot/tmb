@@ -1,10 +1,11 @@
 // A role tmb started on another host itself (trustmybot/tmb#802): how the host's session learns of it from its
 // environment, and what the host reported of the run, stored once its process ended.
 import { isProcessGone, type ProcessMark } from "../platform/index.ts";
-import { claimedRunOf, resumeOf, STOPPED } from "../team/index.ts";
+import { claimedRunOf, resumeOf, STOPPED, withoutLocalSessionVariables } from "../team/index.ts";
 import { API_BILLING, openProjectStore } from "../workspace/index.ts";
 import { costUnderModel, type HostProcess, type HostRunReading, LOCAL_PROVIDER, REVIEWER, type Run, type StartOptions, type Store, WORKER } from "../record/index.ts";
 import { mainSessionEnd, type RoleStart, type SessionReading } from "./main-session.ts";
+import { UNATTENDED_VARIABLE } from "./session-start.ts";
 
 const LINE_VARIABLE = "TMB_START_LINE";
 const ID_VARIABLE = "TMB_START_ID";
@@ -73,6 +74,14 @@ export function inLocalRoleStart(env: NodeJS.ProcessEnv): boolean {
 /** The environment without the start it names, so a start made inside a started role's session passes none of that one's on. */
 export function withoutRoleStartVariables(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(env).filter(([key]) => !ROLE_START_VARIABLES.includes(key)));
+}
+
+/**
+ * The environment without what marks one session: its role start, its local planner session and that no one can answer
+ * in it. For a process that serves the whole project. Goes by the prefix, as another build's start may name more variables.
+ */
+export function withoutSessionMarkers(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(withoutLocalSessionVariables(env)).filter(([key]) => !key.startsWith("TMB_START_") && key !== UNATTENDED_VARIABLE));
 }
 
 /** The project folder tmb resolved for the start a process's environment names; undefined when it names no start, or a start with no folder. */

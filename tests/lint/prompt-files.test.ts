@@ -126,3 +126,8 @@ describe("every skill has its cases", () => {
     ]);
   });
 });
+
+test("worker skill does not prescribe blanket Git staging", () => {
+  const skill = readFileSync(path.join(ROOT, "prompts/skills/tmb-programming/SKILL.md"), "utf8");
+  expect(skill.match(/\bgit(?: -C \S+)? (?:add (?:-A|--all|\.(?=\s|`))|commit -a\b)/g)).toBeNull();
+});

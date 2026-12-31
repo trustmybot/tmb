@@ -13,8 +13,6 @@ export type UnrunHooks = {
   readonly remedy: string;
   /** The text the session start hook would have given the session of the call with this `_meta`, its record's session opened. Throws when there is none. */
   readonly startText: (meta: unknown) => Promise<string>;
-  /** Whether a subagent made the call with this `_meta`. */
-  readonly isSubagentCall: (meta: unknown) => boolean;
 };
 
 const INPUT_SCHEMA: InputSchema = { type: "object", properties: {}, required: [], additionalProperties: false };

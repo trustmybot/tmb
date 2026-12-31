@@ -2,12 +2,12 @@
 // is open"): its controls start, renew and stop one detached `tmb sync listen`, and its body follows
 // the open pull requests of tmb's own work through `gh event listen`. Every process is a stand-in:
 // no real gh, no detached process and no network.
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Actor, type Store, type SyncRow } from "../../../src/engine/index.ts";
+import { type Actor, type BotobServiceProvider, type Store, type SyncRow } from "../../../src/engine/index.ts";
 import type { SyncSettings } from "../../../src/engine/workspace/index.ts";
 import {
   type Answer,
@@ -55,11 +55,11 @@ const putListenerRow = (fields: Partial<SyncRow>): void => withStore((store) => 
 
 /** A spawn stand-in: records each command and answers the next pid. */
 function fakeSpawn(firstPid = 4242) {
-  const spawned: { command: readonly string[]; cwd: string; logFile: string }[] = [];
+  const spawned: { command: readonly string[]; cwd: string; logFile: string; env?: NodeJS.ProcessEnv }[] = [];
   let pid = firstPid;
   return {
     spawned,
-    spawn: (command: readonly string[], options: { cwd: string; logFile: string }) => {
+    spawn: (command: readonly string[], options: { cwd: string; logFile: string; env?: NodeJS.ProcessEnv }) => {
       spawned.push({ command, ...options });
       return pid++;
     },
@@ -160,8 +160,36 @@ describe("startListener and renewListener", () => {
     const fake = fakeSpawn();
     const started = startListener(dir, { leaseMs: LEASE_MS, now: () => T0, spawn: fake.spawn, command: ["/bin/tmb"], alive: () => true });
     expect(started).toEqual({ started: true, pid: 4242 });
-    expect(fake.spawned).toEqual([{ command: ["/bin/tmb", "sync", "listen"], cwd: dir, logFile: join(dir, ".tmb", "listener.log") }]);
+    expect(fake.spawned).toMatchObject([{ command: ["/bin/tmb", "sync", "listen"], cwd: dir, logFile: join(dir, ".tmb", "listener.log") }]);
     expect(listenerRow()).toMatchObject({ claimedBy: listenerId(4242), claimUntil: new Date(T0.getTime() + LEASE_MS).toISOString(), syncedAt: T0.toISOString(), lastError: null });
+  });
+
+  describe("from the hook of a session with markers", () => {
+    const markers = { TMB_START_ID: "s1", TMB_START_OF_A_LATER_BUILD: "1", TMB_LOCAL_SERVER: "http://127.0.0.1:1234", TMB_LOCAL_MODEL: "m", TMB_LOCAL_EFFORT: "high", TMB_UNATTENDED: "1" };
+    const kept = { HOME: "/home/ann", BTB_HOME: "/home/ann/btb", TMB_STATE_DIR: "/home/ann/state" };
+    const saved = { ...process.env };
+
+    beforeEach(() => void Object.assign(process.env, markers, kept));
+    afterEach(() => {
+      for (const name of Object.keys({ ...markers, ...kept })) {
+        if (saved[name] === undefined) delete process.env[name];
+        else process.env[name] = saved[name];
+      }
+    });
+
+    for (const [action, control] of [["start", startListener], ["renew", renewListener]] as const) {
+      test(`a ${action} passes the listener every variable but the markers, and keeps the hook's own environment`, () => {
+        const hookEnv = { ...process.env };
+        const fake = fakeSpawn();
+        expect(control(dir, { leaseMs: LEASE_MS, now: () => T0, spawn: fake.spawn, command: ["/bin/tmb"], alive: () => false })).toMatchObject({ started: true });
+        const passed = fake.spawned[0]!.env ?? {};
+        // Names alone, as a failure prints what it compares and the environment may hold secrets.
+        const changedFromHook = (env: NodeJS.ProcessEnv) => [...new Set([...Object.keys(hookEnv), ...Object.keys(env)])].filter((name) => env[name] !== hookEnv[name]).sort();
+        expect(changedFromHook(passed)).toEqual(Object.keys(markers).sort());
+        expect({ HOME: passed.HOME, BTB_HOME: passed.BTB_HOME, TMB_STATE_DIR: passed.TMB_STATE_DIR }).toEqual(kept);
+        expect(changedFromHook(process.env)).toEqual([]);
+      });
+    }
   });
 
   test("called again while that listener is alive, start only moves the lease", () => {
@@ -1021,7 +1049,7 @@ describe("runListener wakes the sessions a listed login's comment is for (trustm
   }
 
   /** Three idle sessions, the last one active last, in a record whose news was routed at their starts; and a listener that a hook gave a lease. */
-  function start(wakeFrom: string[] = ["Octo"]) {
+  function start(wakeFrom: string[] = ["Octo"], botob?: BotobServiceProvider) {
     set("account", ["zax", "zax-bot"]);
     set("wake_from", wakeFrom);
     [hostOf, connected, looks, woken, onWake] = [{}, ["a", "b", "c"], 0, [], () => undefined];
@@ -1045,6 +1073,7 @@ describe("runListener wakes the sessions a listed login's comment is for (trustm
     const listener = listen({
       readComments: async () => (reads++, coming.splice(0).forEach(write), []),
       signs: { connections },
+      botob,
       wakers: (host) => (host === HOST ? (id) => (woken.push(id), onWake(id)) : undefined),
     });
     let minutes = 0;
@@ -1530,6 +1559,58 @@ describe("runListener wakes the sessions a listed login's comment is for (trustm
     expect(await read({ body: "bro:name-a and bro:name-b" })).toEqual(["a", "b"]);
     expect(await read()).toEqual([]);
     await end();
+  });
+
+  describe("through BoToB", () => {
+    /** Turns BoToB on and binds the session active last, "c"; the stand-in provider keeps each send. */
+    function bound() {
+      const scope = realpathSync(dir);
+      const sends: unknown[] = [];
+      set("botob", { enabled: true, deliver_requests: true });
+      withStore((store) => store.botobDelivery.saveBinding({ sessionId: ids.c!, hostSessionId: "c", name: "bound-c", bindingRef: "reference-c", scope, verifiedAt: "2026-12-06T09:00:00.000Z" }));
+      const botob: BotobServiceProvider = () => ({
+        notify: (key, targets) => (sends.push(targets), targets.map(({ name }) => ({ recipient: name, status: "queued", delivery: "queued" }))),
+        receipt: (_key, names) => names.map((recipient) => ({ recipient, status: "unknown" })),
+      });
+      return { botob, sends };
+    }
+
+    test("the provider delivers a bound session's wake, and a listener that starts again within 10 minutes wakes no further session", async () => {
+      const first = start();
+      const { botob, sends } = bound();
+      first.stop.abort();
+      await first.run;
+      const claim = () => putListenerRow({ claimedBy: OWN_ID, claimUntil: "2999-01-01T00:00:00.000Z" });
+      const signs = { connections };
+      const wakers = () => (id: string) => void woken.push(id);
+      const coming: Written[] = [{ body: "@zax the secret word" }];
+      const logs: string[] = [];
+      for (const minutes of [2, 4]) {
+        claim();
+        let reads = 0;
+        const { run, clock, timer, stop } = listen({ botob, signs, wakers, log: (line) => logs.push(line), readComments: async () => (reads++, coming.splice(0).forEach(write), []) });
+        clock.set(new Date(T0.getTime() + minutes * MINUTE));
+        timer.tick();
+        await until(() => reads === 1, "the comment read");
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        stop.abort();
+        await run;
+        expect(sends).toEqual([[{ name: "bound-c", bindingRef: "reference-c" }]]);
+      }
+      expect(woken).toEqual([]);
+      expect(logs.join("\n")).not.toContain("secret");
+    });
+
+    test("a provider that throws does not end the listener, and the session is woken its host's own way", async () => {
+      const throwing: BotobServiceProvider = Object.assign(() => { throw new Error("the secret word"); }, { consumeEnrollment: () => { throw new Error("the secret word"); } });
+      const { read, end, logs } = start(["Octo"], throwing);
+      bound();
+      expect(await read({})).toEqual(["c"]);
+      expect(await read()).toEqual([]);
+      expect(logs.join("\n")).not.toContain("secret");
+      expect(logs.join("\n")).not.toContain("listener ended");
+      await end();
+    });
   });
 
   test("with nothing to route or wake for, nobody asks which sessions are open", async () => {

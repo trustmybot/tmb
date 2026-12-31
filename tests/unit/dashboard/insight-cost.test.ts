@@ -14,6 +14,8 @@ setDefaultTimeout(30_000);
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 // The web's .tsx is imported at run time, as the other dashboard tests do: the root typecheck has no JSX or DOM.
 const cost = await import(path.join(WEB, "views", "insights", "cost.ts"));
+const { InsightCard } = await import(path.join(WEB, "views", "insights", "InsightCard.tsx"));
+const { NO_FILTERS } = await import(path.join(WEB, "views", "insights", "filters.ts"));
 const { ColumnPanels } = await import(path.join(WEB, "ui", "index.ts"));
 
 const NONE: HeldAmount = { totals: [], partial: false, source: null };
@@ -109,7 +111,7 @@ describe("the cards", () => {
 describe("tokens and amount over time", () => {
   const kinds = (output: number) => ({ input: 0, output, cacheRead: 90, cacheWrite: 0 });
   const bucket = (day: string, amount: object) => ({ from: day, to: day, partial: false, runs: 1, notMeasured: 0, conversations: 0, conversationsNotMeasured: 0, amount, models: [{ model: "opus", ...kinds(10), runs: 1, amount }], mainModels: [] });
-  const read = { granularity: "day", minSample: 10, conversationsLeftOut: [], runs: 2, notMeasured: 0, conversations: 0, conversationsNotMeasured: 0, amount: pricedAt(1234, 1, 2), buckets: [bucket("2026-12-10", unpriced(1)), bucket("2026-12-11", pricedAt(1234, 1))] };
+  const read = { granularity: "day", minSample: 10, undatedSessions: 0, conversationsLeftOut: [], runs: 2, notMeasured: 0, conversations: 0, conversationsNotMeasured: 0, amount: pricedAt(1234, 1, 2), buckets: [bucket("2026-12-10", unpriced(1)), bucket("2026-12-11", pricedAt(1234, 1))] };
   const model = cost.usageOverTime(read, { preset: "7" });
 
   test("two charts of one measure each over the same dates, no amount drawn where nothing is priced", () => {
@@ -121,6 +123,23 @@ describe("tokens and amount over time", () => {
   test("a read that left conversations out says why", () => {
     expect(model.leftOut).toBeUndefined();
     expect(cost.usageOverTime({ ...read, conversationsLeftOut: ["effort"] }, { preset: "7" }).leftOut).toContain("Conversations are left out while the effort filter is set");
+  });
+
+  test("sessions with one total for several columns are named with the column it stands on, and not when there are none", () => {
+    const undated = (undatedSessions: number, granularity: string) => cost.usageOverTime({ ...read, undatedSessions, granularity }, { preset: "7" }).undated;
+    expect(undated(3, "day")).toBe("3 older sessions recorded one total for several days; it stands on their first day.");
+    expect(undated(1, "day")).toBe("1 older session recorded one total for several days; it stands on its first day.");
+    expect(undated(2, "week")).toBe("2 older sessions recorded one total for several weeks; it stands in their first week.");
+    expect(undated(1, "hour")).toBe("1 older session recorded one total for several hours; it stands in its first hour.");
+    expect(model.undated).toBeUndefined();
+  });
+
+  test("the card shows those sessions among its notes, and no such note when there are none", () => {
+    const noteOf = (undatedSessions: number) => {
+      const card = createElement(InsightCard, { title: "", subtitle: "", q: { data: { ...read, undatedSessions }, error: null, refetch: () => {} }, scope: { period: { preset: "7" }, filters: NO_FILTERS, today: "2026-12-21" }, model: (data: unknown) => cost.usageOverTime(data, { preset: "7" }), children: () => null });
+      return /<span data-undated-sessions="">([^<]*)</.exec(renderToStaticMarkup(card))?.[1];
+    };
+    expect([noteOf(3), noteOf(0)]).toEqual(["3 older sessions recorded one total for several days; it stands on their first day.", undefined]);
   });
 
   test("with nothing priced the tokens are drawn alone and the card says why, and with neither it is empty", () => {

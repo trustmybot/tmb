@@ -17,13 +17,18 @@ export type AvatarSize = keyof typeof AVATAR_SIZE;
 /** The billings a chip marks, in words; it leaves any other unsaid. */
 const BILLING_WORDS: Readonly<Partial<Record<BilledAs, string>>> = { api: 'billed by the API', local: 'local model' };
 
-/** Whether a chip marks the billing, which it then always says. */
+/** Whether a chip marks the billing, which its words, or those that stand in for them, then always say. */
 export const isMarked = (billedAs: BilledAs | undefined): boolean => billedAs !== undefined && billedAs in BILLING_WORDS;
+
+/** A name, then the billing where a chip marks it. */
+export function withBilling(name: string, billedAs?: BilledAs): string {
+  const billing = billedAs && BILLING_WORDS[billedAs];
+  return billing ? `${name}, ${billing}` : name;
+}
 
 /** What a chip that stands for something in words says, to a screen reader and on hover. */
 export function chipName(name: string, billedAs?: BilledAs) {
-  const billing = billedAs && BILLING_WORDS[billedAs];
-  const words = billing ? `${name}, ${billing}` : name;
+  const words = withBilling(name, billedAs);
   return { role: 'img', 'aria-label': words, title: words } as const;
 }
 

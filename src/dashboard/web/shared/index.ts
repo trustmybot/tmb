@@ -1,6 +1,6 @@
 // The entry point to what the pages share: tables, columns, labels, help, routes and the list. Other web folders import this folder only through this file.
 export { ESTIMATE_MARK, estimatesIn, sumSourceWords } from './amountSource.ts';
-export { amountColumn, AmountBreakdown, amountOf, amountWords, exactAmountWords, hasFigure, isExplained, moneyFormat, RunAmount, runAmountCell, TaskAmount, TaskAmountOrNone } from './amounts.tsx';
+export { amountColumn, AmountBreakdown, amountOf, amountWords, exactAmountWords, hasFigure, isExplained, moneyFormat, RunAmount, runAmountCell, TaskAmount, TaskAmountNote, TaskAmountOrNone } from './amounts.tsx';
 export { AppLogo, AppName } from './AppLogo.tsx';
 export { agentAuthor, type Author, AuthorCell, AuthorChip, AuthorLine, AuthorName, authorName, authorOf, authorText, isPlanner, namedAuthor, PLANNER, recorderOf, runAuthor } from './Author.tsx';
 export { Avatar } from './Avatar.tsx';
@@ -22,11 +22,12 @@ export { Badge } from './Badge.tsx';
 export { FIELD } from './classes.ts';
 export { billedWords } from './billing.ts';
 export { CopyLine } from './CopyLine.tsx';
-export { authorCell, badge, durationText, ENTITY_LINK, hrefFor, modelTokensCell, MUTED_DASH, RUN_COLUMNS, runModelText, RunTokens, Sha, shaCell, time } from './columns.tsx';
+export { authorCell, badge, durationText, ENTITY_LINK, hrefFor, modelTokensCell, modelTokenTotal, RUN_COLUMNS, runModelText, RunTokens, Sha, shaCell, time } from './columns.tsx';
+export { MUTED_DASH } from './mutedDash.tsx';
 export { exactCount, shortCount } from './counts.ts';
-export { type Column, DataTable, type TableSort, useOrderedRows } from './DataTable.tsx';
+export { type Column, type ColumnOf, DataTable, type TableSort, useOrderedRows } from './DataTable.tsx';
 export { ANY_VALUE, applyFilters, AUTHOR_FIELD, BAR_BUTTON, BILLING_FIELD, type ChangeChoice, type ChangeHeld, ChangeMenu, CHIP, CHIP_CLEAR, CLEAR_ALL, facetOptions, fieldParams, type FilterChoice, type FilterField, type FilterWheels, FilterBar, FilteredEmpty, FilterMenu, goChoices, goQuery, intentField, intentName, intentsIn, type ListField, type HeaderButton, ListHeader, listValues, type ListQuery, matchesSearch, MODEL_FIELDS, ModelMenu, type ModelOptionsRead, modelValueName, NO_INTENT, NO_VALUE, optionsOf, paramValues, queryHref, readChoice, removeChosen, type SortChoice, type TabField, tabCounts, textValues, timeRangeField, useDropExcluded, useListQuery, valueName } from './filters/index.ts';
-export { AREA_MEANING, CONCEPT_MEANING, HELP, helpKey, PAGE_NAME, tourAt, TRAJECTORY_PAGE_NAME } from './help-copy.ts';
+export { AREA_MEANING, CONCEPT_MEANING, CONVERSATION_MEANING, HELP, helpKey, PAGE_NAME, tourAt, TRAJECTORY_PAGE_NAME } from './help-copy.ts';
 export { HelpToggletip } from './HelpToggletip.tsx';
 export { useListParams } from './list/index.ts';
 export { NAMED_ROWS_PARAM, namedRowsValue, useNamedRows } from './namedRows.tsx';
@@ -40,7 +41,7 @@ export { ACCOUNT_PARAM, freshHref, hashParams, hashPath, hrefWith, pageHref, REP
 export { loginAsSpelled, useAccountRead, useAccountReads, useSelectedAccount } from './account.ts';
 export { isUserLogin, personOf, setUserName, USER, useUserNameRead } from './userName.ts';
 export { PageHelp } from './PageHelp.tsx';
-export { PLANNER_COLUMN, PlannerFact, plannersOf, PlannerTile, RowPlanner } from './Planner.tsx';
+export { PLANNER_COLUMN, PlannerFact, plannersOf, PlannerTerm, PlannerTile, RowPlanner } from './Planner.tsx';
 export { ProjectIdentity } from './ProjectIdentity.tsx';
 export { type Stat, StatTiles } from './StatTiles.tsx';
 export { DeliveryLink, NamedLink, NOT_IN_PULL_REQUEST, ReviewedDelivery, TaskPullRequest } from './taskPullRequest.tsx';

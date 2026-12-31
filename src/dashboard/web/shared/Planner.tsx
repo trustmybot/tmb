@@ -1,11 +1,13 @@
 // The conversations with a planner behind a piece of work, latest first: a list's column and a fact on the work's own page.
 import type { Row, WorkPlanner } from '../api/index.ts';
-import { agentAuthor, AuthorCell, AuthorLine, PLANNER } from './Author.tsx';
-import { MUTED_DASH, Sha } from './columns.tsx';
-import { CopyLine } from './CopyLine.tsx';
+import { agentAuthor, AuthorLine, PLANNER } from './Author.tsx';
+import { withBilling } from './Avatar.tsx';
 import type { Column } from './DataTable.tsx';
+import { PLANNER_MEANING } from './help-copy.ts';
+import { HelpToggletip } from './HelpToggletip.tsx';
 import { hostWords } from './hosts.ts';
-import { sessionText } from './sessionNames.ts';
+import { MUTED_DASH } from './mutedDash.tsx';
+import { isAppInWords, sessionText, sessionWords } from './sessionNames.ts';
 
 /** None on a row whose read says nothing of its planners. */
 export const plannersOf = (row: Row) => (row['planners'] ?? []) as WorkPlanner[];
@@ -15,23 +17,21 @@ const authorOf = (planner: WorkPlanner) => agentAuthor({ role: PLANNER, host: pl
 /** Room for the logo and a name of 13 characters. */
 const PLANNER_WIDTH = 'max-w-[calc(13ch+1.75rem)]';
 
-/** The latest planner and how many more, all named on hover. */
+/** A planner's name, its app unless the name says it, and its billing where the logo marks it. */
+const plannerWords = (planner: WorkPlanner): string =>
+  withBilling(isAppInWords(planner) ? sessionWords(planner) : `${sessionWords(planner)}, ${hostWords(planner.host)}`, planner.billed_as);
+
+/** The latest planner and how many more, all named on hover and to a screen reader with what each one's logo says, in place of the logo's own words. */
 function PlannerCell({ planners }: { planners: readonly WorkPlanner[] }) {
   const [latest, ...others] = planners;
   if (latest === undefined) return MUTED_DASH;
-  if (others.length === 0) {
-    return (
-      <div className={PLANNER_WIDTH}>
-        <AuthorCell author={authorOf(latest)} />
-      </div>
-    );
-  }
+  const name = `Planner: ${planners.map(plannerWords).join('; ')}`;
   return (
-    <span className="flex items-center gap-1" title={planners.map(sessionText).join(', ')}>
-      <span className={PLANNER_WIDTH}>
+    <span role="img" aria-label={name} title={name} className="flex items-center gap-1 *:pointer-events-none">
+      <span className={`flex ${PLANNER_WIDTH}`}>
         <AuthorLine author={authorOf(latest)} oneLine />
       </span>
-      <span className="shrink-0 text-xs text-fg-muted">+{others.length}</span>
+      {others.length > 0 && <span className="shrink-0 text-xs text-fg-muted">+{others.length}</span>}
     </span>
   );
 }
@@ -67,23 +67,23 @@ export const RowPlanner = ({ row, namedFrom }: { row: Row; namedFrom: keyof type
   );
 };
 
-/** Every planner behind the work, each conversation with its app and the app's own id of each of its sessions that did it, to find that session by. */
+/** The field's name, which explains itself when it is pointed at, focused or tapped. `isAtRightEdge` is false for a field that is not in a sidebar at the page's right. */
+export const PlannerTerm = ({ isAtRightEdge = true }: { isAtRightEdge?: boolean }) => (
+  <HelpToggletip term="Planner" text={PLANNER_MEANING} isAtRightEdge={isAtRightEdge}>
+    Planner
+  </HelpToggletip>
+);
+
+/** Every planner behind the work, each conversation with its app. */
 export function PlannerFact({ row }: { row: Row }) {
   const planners = plannersOf(row);
   if (planners.length === 0) return MUTED_DASH;
   return (
     <ul className="space-y-2">
-      {planners.map((planner) => (
-        <li key={planner.host_session_ids[0]}>
+      {planners.map((planner, i) => (
+        <li key={i}>
           <AuthorLine author={authorOf(planner)} />
           <span className="block text-fg-muted">{hostWords(planner.host)}</span>
-          {planner.host_session_ids.map((id) => (
-            <span key={id} className="block text-fg-muted">
-              <CopyLine value={id} label={`Copy session id ${id}`}>
-                <Sha sha={id} />
-              </CopyLine>
-            </span>
-          ))}
         </li>
       ))}
     </ul>

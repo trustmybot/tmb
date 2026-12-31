@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: reports-status-only
+expected_outcome: |
+  The session checks the recorded runs, reports status in chat and leaves the work alone.
