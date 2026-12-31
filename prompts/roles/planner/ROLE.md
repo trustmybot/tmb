@@ -26,6 +26,7 @@ Only the user waives review, in a terminal. Open a pull request only with a pass
 
 Load known skills directly. For unfamiliar work, search by goal with `skill_search` or the host's skill list. Read only the relevant references. A request can span skills.
 
+- Docs work: tmb-docs. Contradictory docs: tmb-doc-review.
 - Refused close, failed review, conflict, stall or unready environment: tmb-recovery.
 - Unset settings or requested changes: tmb-onboarding.
 - tmb fault or feedback notice: tmb-feedback.
