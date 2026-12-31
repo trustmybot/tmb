@@ -632,7 +632,7 @@ const DEFINITIONS = {
     title: "Draft a tmb bug report",
     permission: "feedback.send",
     description:
-      "Draft a bug report: tmb adds version, OS, host and error, cleans paths and secrets, returns it unsent, with the question to ask the user. Use it when a tmb tool or command failed by tmb's apparent fault. Refused when the feedback program is off.",
+      "Draft a local, unsent report for an apparent tmb bug and check the project record for matches. Include github_query only if the user requested or authorized GitHub duplicate lookup. For inspection-only requests, do not draft. Refused when the feedback program is off.",
     inputSchema: feedback.feedbackDraftSchema,
     run: feedback.feedbackDraft,
     annotations: { readOnlyHint: false, openWorldHint: true },
