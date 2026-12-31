@@ -7,7 +7,6 @@ import type { Session, Store, StoredEvent } from "../record/index.ts";
 import { hearsAtTurns, readSettings } from "../workspace/index.ts";
 import { type CommentWake, commentWaker, countsAsWake, reconcileCommentWakes } from "./botob-comment-wakes.ts";
 import { type BotobServiceProvider, withBotobDispatch } from "./botob-dispatch.ts";
-import { isUntoldOf, wokenBy } from "./message-news.ts";
 import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
 import { wakeRule } from "./outside-changes.ts";
 import { offerTo, routeUnasked } from "./routing.ts";
@@ -47,56 +46,6 @@ export function endWakeFile(projectDir: string, hostSessionId: string): void {
 export type SessionWaker = (hostSessionId: string) => void;
 /** A host's way to wake its sessions by a command; undefined for a host with none. */
 export type SessionWakers = (host: string) => SessionWaker | undefined;
-
-/**
- * Wakes the open session that message `id` is for now, by its host's way: its wake file, or the host's own command. That is the
- * session a request is with, or a request's sender once it is completed, declined or given up. A request to all wakes
- * one, at work or idle: of the open sessions other than the caller that can be woken, the one active last. Call it once the
- * act is committed. Never throws: a message that wakes nobody waits for the next turn.
- */
-export function wakeFor(store: Store, projectDir: string, id: string, caller: string | null, signs: SessionSigns, wakers?: SessionWakers): void {
-  try {
-    const target = wokenBy(store, store.messages.get(id)!);
-    if (target === null || target === "every") return;
-    const { open, lastEventAt } = plannerSessionsNow(store, caller, signs);
-    const routes = store.botobDelivery.routesForMessage(id);
-    // A handover is a new action even when it returns a request to its original recipient.
-    const originalWake = routes.length !== 0 && store.history(id).at(-1)?.type === "created";
-    const selected = new Set(originalWake ? routes.map(({ sessionId }) => sessionId) : []);
-    const [picked] = open
-      .filter((session) => session.id !== caller && !selected.has(session.id) && (target === "one" || session.id === target))
-      .sort((a, b) => lastEventAt(b).localeCompare(lastEventAt(a)))
-      .flatMap((session) => {
-        const wake = wayToWake(projectDir, session, wakers);
-        return wake === null ? [] : [{ session, wake }];
-      });
-    if (picked !== undefined && isUntoldOf(store, picked.session.id, id)) picked.wake();
-  } catch {
-    // The message is in the record, and is told at the session's next turn.
-  }
-}
-
-/**
- * Wakes every open planner session that was not told of message `id` and can be woken, at work or idle. Only the user's own
- * message does that: for a session's it wakes nobody, whoever calls. Call it once the message is committed.
- * Never waits and never throws: one session that cannot be woken leaves the others to be, and hears at its next turn.
- */
-export function wakeAllFor(store: Store, projectDir: string, id: string, signs: SessionSigns, wakers?: SessionWakers): void {
-  try {
-    const message = store.messages.get(id);
-    if (message === null || wokenBy(store, message) !== "every") return;
-    const selected = new Set(store.botobDelivery.routesForMessage(id).map(({ sessionId }) => sessionId));
-    for (const session of plannerSessionsNow(store, null, signs).open) {
-      try {
-        if (!selected.has(session.id) && isUntoldOf(store, session.id, id)) wayToWake(projectDir, session, wakers)?.();
-      } catch {
-        // The others are still to be woken.
-      }
-    }
-  } catch {
-    // The message is in the record, and is told at each session's next turn.
-  }
-}
 
 /**
  * By the id of each session a comment woke: the comments it was woken for, by their events, the last one last; when that was; and the newest
@@ -223,10 +172,10 @@ function recallRoutes(store: Store, woken: WokenFor, open: readonly Session[], c
   }
 }
 
-/** How a session hears of a message: tmb can wake it, it is told at its next turn, or only at its start or when it lists its messages. */
+/** How a session hears of a comment: tmb can wake it, it is told at its next turn, or only at its start or when it lists the changes. */
 export type Hearing = "woken" | "next_turn" | "start_or_list";
 
-/** How the open session hears of a message that wakes it where its host has a way. */
+/** How the open session hears of a comment that wakes it where its host has a way. */
 export function hearingOf(projectDir: string, session: Session, wakers?: SessionWakers): Hearing {
   if (wayToWake(projectDir, session, wakers) !== null) return "woken";
   return hearsAtTurns(session.host) ? "next_turn" : "start_or_list";

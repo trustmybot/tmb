@@ -165,7 +165,7 @@ export class Store {
   readonly conversations: ConversationRepository;
   /** Which sessions work on an issue or a pull request, or did before (trustmybot/tmb#1146). */
   readonly sessionWork: SessionWorkRepository;
-  /** The messages between planner sessions (trustmybot/tmb#1146). */
+  /** The claims of outside changes, and the messages an older tmb sent between planner sessions (trustmybot/tmb#1146). */
   readonly messages: MessageRepository;
   /** What each planner session is to be told of, and whether it was. */
   readonly deliveries: DeliveryRepository;

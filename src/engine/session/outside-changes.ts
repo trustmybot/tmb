@@ -11,7 +11,7 @@ import { accountTeams, DEFAULT_PR_MERGER, type PrMerger, type LoginsByRepo, logi
 import { addressOf, oneWordName } from "./addresses.ts";
 import { DAY_MS } from "../platform/index.ts";
 import { sliceToSize, textSize, type TextUnit } from "./fit.ts";
-import { sessionsNow } from "./message-reads.ts";
+import { sessionsNow } from "./open-sessions.ts";
 import { LINK_MAX, linkTo, person, quoted, reviewWriterOf, strangerOf, type Writer, writerOf } from "./post-author.ts";
 import { eventsCovered, isGone, isPass, WorkflowGroups } from "./workflow-groups.ts";
 
@@ -1030,15 +1030,14 @@ export function outsideNews(store: Store, afterId: string): { events: Change[]; 
   return { ...newsAmong(store, store.outsideEvents(afterId, TOLD_KINDS), context), settings: context.settings, logins: context.logins };
 }
 
-/** The line of the change each of these messages is about, by the message's id, as a session is told of all the message covers, so it is shown by the same rules on who wrote it; a message about no change, or one the record lacks, has none. */
-export function changeLines(store: Store, messages: readonly Message[]): Map<string, string> {
-  const about = messages.filter(({ aboutEvent }) => aboutEvent !== null);
-  if (about.length === 0) return new Map();
+/** The line of the change each of these claims is about, by the claim's id, as a session is told of all the claim covers, so it is shown by the same rules on who wrote it; one of a change the record lacks has none. */
+export function changeLines(store: Store, claims: readonly Message[]): Map<string, string> {
+  if (claims.length === 0) return new Map();
   const { logins, teamsOf } = newsContext(store);
   return new Map(
-    about.flatMap((message) => {
-      const [first, ...others] = store.eventsById(eventsCovered(store, message)).map((event) => changeOf(store, event, new Map(), logins, teamsOf));
-      return first === undefined ? [] : [[message.id, noticeText(lineOf(store, [first, ...others], logins)).replace(/^- /, "")] as const];
+    claims.flatMap((claim) => {
+      const [first, ...others] = store.eventsById(eventsCovered(store, claim)).map((event) => changeOf(store, event, new Map(), logins, teamsOf));
+      return first === undefined ? [] : [[claim.id, noticeText(lineOf(store, [first, ...others], logins)).replace(/^- /, "")] as const];
     }),
   );
 }
@@ -1075,12 +1074,12 @@ export function changeFacts(store: Store, eventIds: readonly string[]): Map<stri
 /** The deliveries of the changes that one line stands for: the session's `own`, one for each, and `all`, every session's. */
 type LineDeliveries = { own: readonly [Delivery, ...Delivery[]]; all: readonly Delivery[] };
 
-/** What the line of a change says of its claim: who has it by `request`, or, when it is not this session's alone, how to claim it. */
+/** What the line of a change says of its claim: who has it by `request`, or, when it is not this session's alone or an older tmb handed it over and nobody took it up, how to claim it. */
 function claimOf(store: Store, own: Delivery, request: Message | null, isShared: boolean): string {
-  if (request === null) return isShared ? `; claim it before you act on it: session_message claim with change ${own.eventId}` : "";
-  const holder = request.heldBy ?? request.toSession!;
+  if (request === null || request.state === "submitted") return isShared || request !== null ? `; claim it before you act on it: change_claim claim with change ${own.eventId}` : "";
+  const holder = request.heldBy!;
   const name = holder === own.sessionId ? "you" : `session ${addressOf(store, holder) ?? holder}`;
-  return request.state === "submitted" ? `; handed to ${name}` : `; ${name} claimed it${request.state === "completed" ? " and finished" : ""}`;
+  return `; ${name} claimed it${request.state === "completed" ? " and finished" : ""}`;
 }
 
 /** The sessions the rules picked for these changes, not those they were offered on to, and those of them that were told. */

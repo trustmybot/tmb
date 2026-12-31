@@ -1,12 +1,12 @@
 // Claude Code's hooks in, the engine's events out; the engine's answers back as Claude Code's hook output.
-import { costUnderModel, type Decision, decide, decideClaimed, handleEvent, LOCAL_PROVIDER, MAIN_AGENT, projectRootOf, type SessionReading, sessionWakeFile, subagentMessageRefusal, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
+import { costUnderModel, type Decision, decide, decideClaimed, handleEvent, LOCAL_PROVIDER, MAIN_AGENT, projectRootOf, type SessionReading, sessionWakeFile, subagentClaimRefusal, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
 import type { HookReply, HookRun } from "../host-adapter.ts";
 import { calledTool, isObject, type JsonObject, leftoversTexts } from "../common/index.ts";
 import { DEFAULT_SUBAGENT, HOOK_TEXT_CAP, HOST_ID, MODEL_FAMILY, MODELS, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
 import { START_ON_ANOTHER_MODEL } from "./models.ts";
 import { type SubagentReading, subagentsOf } from "./subagents.ts";
 import type { SessionRoute, SessionTranscript, SubagentTranscript } from "./usage.ts";
-import { type HookName, RUN_TOOLS, SESSION_MESSAGE_TOOL, type SettingsFile, TASK_CLOSE_TOOL, TASK_NAMING_TOOLS } from "./settings.ts";
+import { type HookName, RUN_TOOLS, CHANGE_CLAIM_TOOL, type SettingsFile, TASK_CLOSE_TOOL, TASK_NAMING_TOOLS } from "./settings.ts";
 
 /**
  * Each guarded tool: the tmb event its call raises, the tool input field that names the
@@ -183,9 +183,9 @@ export class HookTranslator {
     return "";
   }
 
-  /** A session_message call, whose role the engine judges with whether a subagent made it: a refusal becomes Claude Code's deny, with nothing recorded. */
-  private sessionMessageCall(input: JsonObject, role: unknown): string {
-    const refusal = subagentMessageRefusal({ isFromSubagent: hostAgentIdOf(input) !== undefined, role });
+  /** A change_claim call, whose role the engine judges with whether a subagent made it: a refusal becomes Claude Code's deny, with nothing recorded. */
+  private changeClaimCall(input: JsonObject, role: unknown): string {
+    const refusal = subagentClaimRefusal({ isFromSubagent: hostAgentIdOf(input) !== undefined, role });
     return refusal === null ? "" : denial(refusal);
   }
 
@@ -198,7 +198,7 @@ export class HookTranslator {
     }
     if (RUN_TOOLS.includes(toolName)) return this.runToolCall(input, toolName);
     // Through tool_call, the role may stand beside the tool's own input instead of in it.
-    if (toolName === SESSION_MESSAGE_TOOL) return this.sessionMessageCall(input, toolInput.role ?? given.role);
+    if (toolName === CHANGE_CLAIM_TOOL) return this.changeClaimCall(input, toolInput.role ?? given.role);
     const tool = TOOL_EVENTS[toolName];
     if (!tool) return "";
     const role = tool.roleField === undefined ? roleOf(input) : (stringField(toolInput, tool.roleField) ?? DEFAULT_SUBAGENT);
@@ -320,7 +320,7 @@ export class HookTranslator {
   }
 
   /**
-   * The session's wake file changed: the messages and the waking comments it was not told of, on stderr with exit code 2, which
+   * The session's wake file changed: the waking comments it was not told of, on stderr with exit code 2, which
    * starts a turn in an idle session. Nothing with none untold, so no turn starts, nor when the file was
    * deleted, as a session's end does.
    */

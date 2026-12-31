@@ -1,4 +1,4 @@
-// The project's conversations as they are now, open and closed, each by its current session: what the routing of news and the messages between sessions both read.
+// The project's conversations as they are now, open and closed, each by its current session: what the routing of news and the claims of changes both read.
 import type { Session, Store } from "../record/index.ts";
 import { type ConnectionReader, openRuns, type ProjectConnections, sessionLiveness } from "./liveness.ts";
 import type { ActivityProbe, ActivitySource } from "./stalled-runs.ts";
@@ -21,6 +21,11 @@ export type PlannerSessions = {
   /** Whether an open session did something of late, as `sessionLiveness` counts it with no connection to read; one only connected is idle. */
   isAtWork(session: Session): boolean;
 };
+
+/** The current session of each conversation that the sessions these name are in, once. */
+export const sessionsNow = (store: Store, named: readonly { sessionId: string | null }[]): string[] => [
+  ...new Set(named.flatMap(({ sessionId }) => (sessionId === null ? [] : [store.sessions.newestOf(sessionId)]))),
+];
 
 /** The current session of each conversation, open while any session of the conversation is; the one `asking` is in, when there is one, is open. */
 export function plannerSessionsNow(store: Store, asking: string | null, signs: SessionSigns): PlannerSessions {

@@ -12,7 +12,7 @@ import type { ActivityProbe, ProjectConnections, TextUnit } from "./session/inde
  * answered as the planner's. A session start answers with the project's state, and the role too
  * unless `texts` says the host takes it apart, from `session-role`, which only reads. Before the
  * main agent's turn, `planner-turn` answers with what changed outside its chat, or nothing. `session-wake`
- * answers with the untold messages, and with what changed outside its chat only when a comment that may wake it is among that, once a write to the session's wake file asks for them.
+ * answers with what changed outside its chat, only when a comment that may wake it is among that, once a write to the session's wake file asks for them.
  * `hostSessionId` is the host's own id for the session, when it gives one: a session start opens
  * its `sessions` row, or makes an ended one active again, and a session end ends it (trustmybot/tmb#63),
  * writing the main agent's own tokens, per model, when the host read them (trustmybot/tmb#254).
@@ -88,7 +88,7 @@ export { parseRuleFile, parseRuleFolder, parseSkillFolder } from "./team/index.t
 export { type ReferenceFile, type RoleFile, type RoleHeader, type RuleFile } from "./team/index.ts";
 export { createMilestone, editMilestone, type MilestoneChange, setMilestoneState } from "./tools/handlers/index.ts";
 export { type PinChange, type PinnedRowRepo, pinListRow, unpinListRow } from "./tools/handlers/index.ts";
-export { OPERATIONS, runTool, servedCodeGraphToolNames, subagentMessageRefusal, toolsOutOfReach, nameSpawn, type NamedSpawn, type SpawnCandidate, type SpawnNameKind, type SpawnNamer, type SkillEvalCase, type SkillEvalScores, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./tools/handlers/index.ts";
+export { OPERATIONS, runTool, servedCodeGraphToolNames, subagentClaimRefusal, toolsOutOfReach, nameSpawn, type NamedSpawn, type SpawnCandidate, type SpawnNameKind, type SpawnNamer, type SkillEvalCase, type SkillEvalScores, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./tools/handlers/index.ts";
 export { judgePush, parsePushRefs, type PushRef, startableSpawns } from "./hooks/index.ts";
 export { hasProject, installPushGate, installPushGates, PUSH_GATE_NOT_WRITTEN, pushGateGaps, pushGateNothingWritten, removePushGate, removePushGates, projectElsewhereInWorktree, projectElsewhereLine } from "./gates/index.ts";
 export {
@@ -121,13 +121,12 @@ export { sessionWakeFile } from "./hooks/index.ts";
 export { botobWakeEvidence, dispatchBotobWakes, reconcileBotobWakes, withBotobDispatch, type BotobDispatchContext, type BotobServiceProvider, type BotobWakeEvidence } from "./session/index.ts";
 export { type BotobEnqueueResult, type BotobReceiptResult, type BotobService, type BotobServiceDelivery, type BotobServiceTarget, type BotobServiceUnavailable } from "./session/index.ts";
 export { isOpenMainPlanner, type BotobStanding, withBotob } from "./session/index.ts";
-export { type Hearing, hearingOf, WAKE_FILE, wakeAllFor, wakeForComments, type WokenFor, wokenBy } from "./session/index.ts";
+export { type Hearing, hearingOf, WAKE_FILE, wakeForComments, type WokenFor } from "./session/index.ts";
 export type { HostConversation } from "./record/index.ts";
 export { type HostConversations, registerHostConversations } from "./session/index.ts";
 export { commentMayWake, type ListedSession, listSessions, oneWordName, ownLogins, plannerSessionsNow, readHostNames, renameSession, type SessionNames, type SessionSigns, type SessionWakers, signsOf } from "./session/index.ts";
-export { type ChangeFacts, changeFacts, isHolderGone, type MessageStep, messageSteps, readersOf } from "./session/index.ts";
+export { type ChangeFacts, changeFacts } from "./session/index.ts";
 export { BOTOB_DELIVERY_STATES, BOTOB_EVENT_KEY, type Message, type MessageState, type Session } from "./record/index.ts";
-export { endUserNotice, MESSAGE_TEXT_MAX, sendUserNotice } from "./session/index.ts";
 export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, routeOutsideChanges, takeOutsideChanges } from "./session/index.ts";
 export { type ConnectionReader, type Connections, type LiveSignal, type ProjectConnections, type RunSigns, runSigns, sessionLiveness } from "./session/index.ts";
 export { PENDING_NEWS_HEADING, PENDING_NEWS_MAX, takePendingNews } from "./session/index.ts";

@@ -4,7 +4,6 @@ import { type BotobBinding, type BotobDeliveryState, type BotobEnqueueState, typ
 import { botobDeliversRequests, projectDbPath, readSettings } from "../workspace/index.ts";
 import type { BotobEnqueueResult, BotobReceiptResult, BotobService } from "./botob-service.ts";
 import { isOpenMainPlanner } from "./botob.ts";
-import { isUntoldOf } from "./message-news.ts";
 import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
 
 type ReservedWriter = { service: BotobService; release: () => void };
@@ -148,7 +147,7 @@ function wakeStillApplies(store: Store, message: Message, route: BotobWakeRoute)
   const pending = message.kind === "notice" ? isFromUser(message) && message.state === "active"
     : message.kind === "request" && message.state === "submitted" && message.heldBy === null && message.toSession === route.sessionId
       && store.history(message.id).at(-1)?.type === "created";
-  return pending && isUntoldOf(store, route.sessionId, message.id);
+  return pending && store.deliveries.untold(route.sessionId).some(({ messageId }) => messageId === message.id);
 }
 
 function dispatchableRoutes(store: Store, messageId: string, scope: string, signs: SessionSigns): BotobWakeRoute[] {

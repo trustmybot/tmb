@@ -10,7 +10,7 @@ import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownS
 import { DOCTOR_NOT_RUN_LINE, DOCTOR_SHORT_LINE, graphShortLine, notComparedShortLine, onboardingShortLine, type OpenPoints } from "./short-lines.ts";
 import { briefToReview } from "./spawn-candidates.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { type ActivityProbe, askedReads, backfillsSection, continueCleared, cutNote, fitted, frozenLine, goOnInHostConversation, groupPastSessions, hasWithheldTitle, joined, keepHostName, type ListSizes, listSizes, listsReads, markMessagesTold, markOutsideChangesTold, mayStartBesideAnother, memoisedTipOf, type MessagesPlan, missingRequiredSection, oneLineText, OPEN_WORK_MAX, openWorkAt, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapAt, readMessages, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, syncUnset, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
+import { type ActivityProbe, askedReads, backfillsSection, continueCleared, cutNote, fitted, frozenLine, goOnInHostConversation, groupPastSessions, hasWithheldTitle, joined, keepHostName, type ListSizes, listSizes, listsReads, markClaimNewsTold, markOutsideChangesTold, mayStartBesideAnother, memoisedTipOf, type ClaimNewsPlan, missingRequiredSection, oneLineText, OPEN_WORK_MAX, openWorkAt, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapAt, readClaimNews, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, syncUnset, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
 import { attributionOn, billingOf, DEFAULT_SYNC_PRESET, hostNameOf, hostRole, loginsByRepo, NAMED_PRESETS, readSettings, reposByValue, type Settings } from "../workspace/index.ts";
@@ -425,8 +425,8 @@ const NONE_WHOLE: WholeSections = { gaps: false, settings: false, map: false };
 type RecordStates = {
   states: string[];
   news?: {
-    messages: MessagesPlan;
-    messagesFull: { text: string; told: readonly string[] };
+    claims: ClaimNewsPlan;
+    claimsFull: { text: string; told: readonly string[] };
     pending: PendingNewsPlan;
     outside: OutsideChangesPlan;
     pendingFull: { text: string; told: readonly string[] };
@@ -454,7 +454,7 @@ type RecordStates = {
 };
 
 /** The state's text by priority, and the one-time news it holds whole. */
-type FallbackText = { text: string; messagesTold: readonly string[]; pendingTold: readonly string[]; outsideTold: readonly string[] };
+type FallbackText = { text: string; claimsTold: readonly string[]; pendingTold: readonly string[]; outsideTold: readonly string[] };
 
 /** Extra room for open work, directory and missing-field entries beyond their zero-entry summaries. */
 const OPTIONAL_STARTUP_LIST_BUDGET = 1_200;
@@ -491,7 +491,7 @@ class SessionStart {
    * The planner's state, fitted to the budget: when a version of the lists fits whole, the text is
    * the normal order; when not even the shortest fits, what is left from the setup comes before what can wait: the
    * host's note, what init and the host left, the freeze line, the attribution lines, the refreshed files, doctor, the
-   * unset settings on the remote, the attention notices and stalled runs that fit whole, then the messages, pending news and outside changes that fit
+   * unset settings on the remote, the attention notices and stalled runs that fit whole, then the claims, pending news and outside changes that fit
    * whole, and the shortest version's other lists take what is left (without repeating those lines in the settings
    * section). Doctor's findings, the settings not set, the incomplete code graph and the base commits
    * not compared each keep a short line where their full text does not fit. Of what init and the host left, it names as much as leaves the freeze line, the
@@ -516,7 +516,7 @@ class SessionStart {
     const candidates = record.states.map((state) => joined([state === "" ? "" : hostNoteSection(hostNote), state, state === "" ? "" : explanation, leftovers[0] ?? "", ...findings, told]));
 
     let pendingTold: readonly string[] = [];
-    let messagesTold: readonly string[] = [];
+    let claimsTold: readonly string[] = [];
     let outsideTold: readonly string[] = [];
     let sent: string;
 
@@ -526,7 +526,7 @@ class SessionStart {
       if (record.news !== undefined) {
         pendingTold = record.news.pendingFull.told;
         outsideTold = record.news.outsideFull.told;
-        messagesTold = record.news.messagesFull.told;
+        claimsTold = record.news.claimsFull.told;
       }
     } else {
       const note = cutNote(budget, unit);
@@ -537,13 +537,13 @@ class SessionStart {
         sent = fitState(candidates, budget, texts.budget, unit);
       } else {
         const fallback = this.prioritized(record.news, { limit: budget - noteSize, unit, hostNote: hostNoteSection(hostNote), leftovers, doctor, ending: [explanation, told] });
-        ({ messagesTold, pendingTold, outsideTold } = fallback);
+        ({ claimsTold, pendingTold, outsideTold } = fallback);
         sent = `${fallback.text}${note}`;
       }
     }
 
     this.markToldNotice(told, sent);
-    this.markRecordTold(sent, [...pendingTold, ...outsideTold], messagesTold);
+    this.markRecordTold(sent, [...pendingTold, ...outsideTold], claimsTold);
     return sent;
   }
 
@@ -603,7 +603,7 @@ class SessionStart {
     const attention = fittingList(news.attention, OPEN_WORK_MAX);
     add(attention);
     add(fittingList(news.stalled, STALLED_RUNS_MAX));
-    const told = [news.messages, news.pending, news.outside].map((plan) => {
+    const told = [news.claims, news.pending, news.outside].map((plan) => {
       if (room() <= 0) return [];
       const fittedNews = plan.fit(room(), unit, false);
       add(fittedNews.text);
@@ -618,7 +618,7 @@ class SessionStart {
       return { text, isWhole };
     });
     const { text } = texts.find(({ isWhole }) => isWhole)!;
-    return { text, messagesTold: told[0]!, pendingTold: told[1]!, outsideTold: told[2]! };
+    return { text, claimsTold: told[0]!, pendingTold: told[1]!, outsideTold: told[2]! };
   }
 
   /** What doctor finds, whole and by its short line; while its checks have not run, both say so. Empty when there is nothing to say. */
@@ -630,16 +630,16 @@ class SessionStart {
     return { full: text, short: text };
   }
 
-  /** Marks what is said of the remote, messages, pending news and outside changes as told where the text sent holds them whole. Never throws. */
-  private markRecordTold(sent: string, newsTold: readonly string[], messagesTold: readonly string[]): void {
-    if (this.markRemoteNotes === null && newsTold.length === 0 && messagesTold.length === 0) return;
+  /** Marks what is said of the remote, claims, pending news and outside changes as told where the text sent holds them whole. Never throws. */
+  private markRecordTold(sent: string, newsTold: readonly string[], claimsTold: readonly string[]): void {
+    if (this.markRemoteNotes === null && newsTold.length === 0 && claimsTold.length === 0) return;
     const opened = openProjectStore(this.options.projectDir, { create: false });
     if (!opened.ok) return;
     try {
       opened.store.transaction(() => {
         this.markRemoteNotes?.(opened.store, sent);
         markOutsideChangesTold(opened.store, this.openedSession, newsTold);
-        markMessagesTold(opened.store, this.openedSession, messagesTold);
+        markClaimNewsTold(opened.store, this.openedSession, claimsTold);
       });
     } catch {
       // A session start must not fail; the lines are then told again next time.
@@ -701,11 +701,11 @@ class SessionStart {
       const backfills = missingData === "" ? "" : `\n\n${namingProgram(missingData)}`;
       // Read without marking told yet: only what fits whole in the sent text is marked told.
       this.route(opened.store, signsOf(projectDir, { activity, connections }));
-      const messages = readMessages(opened.store, session);
-      const messagesFull = messages.fit();
+      const claims = readClaimNews(opened.store, session);
+      const claimsFull = claims.fit();
       const outside = readOutsideChanges(opened.store, session);
       const outsideFull = outside.fit();
-      const told = [messagesFull.text, outsideFull.text].map((text) => (text === "" ? "" : `\n\n${text}`)).join("");
+      const told = [claimsFull.text, outsideFull.text].map((text) => (text === "" ? "" : `\n\n${text}`)).join("");
       // First, as it refuses the work the rest of the state lists (trustmybot/tmb#64).
       const frozen = frozenLine(opened.store);
       // Near the top too: the planner is to tell the Human before it works from the graph.
@@ -761,7 +761,7 @@ class SessionStart {
       };
       return {
         states,
-        news: { messages, messagesFull, pending, outside, pendingFull, outsideFull, frozen, attribution, unsetRemote, open, gaps, unsetSettings, map: { section: shortest.map, short: notComparedShortLine(map.notCompared) }, doctorHasRun, attention: attentionWithTitleNote, stalled, shortestRest },
+        news: { claims, claimsFull, pending, outside, pendingFull, outsideFull, frozen, attribution, unsetRemote, open, gaps, unsetSettings, map: { section: shortest.map, short: notComparedShortLine(map.notCompared) }, doctorHasRun, attention: attentionWithTitleNote, stalled, shortestRest },
       };
     } catch (error) {
       return { states: [`tmb could not read the record: ${oneLine(error)}`] };

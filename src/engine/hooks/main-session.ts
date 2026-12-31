@@ -236,7 +236,7 @@ export function sessionWakeFile(session: MainSession): string | null {
   });
 }
 
-/** What a woken planner's session was not told of, marked told with the read: its messages, and what changed outside its chat only when a comment that may wake it is among that, as no other news wakes a session. Empty with none, and for an ended session, whose resume tells them. Never throws. */
+/** What a woken planner's session was not told of, marked told with the read: what changed outside its chat, only when a comment that may wake it is among that, as no other news wakes a session. Empty with none, and for an ended session, whose resume tells them. Never throws. */
 export function sessionWake({ projectDir, host, hostSessionId }: MainSession, budget?: number, unit?: TextUnit): string {
   return onRecord(projectDir, "", (store) => {
     const held = host === undefined || hostSessionId === undefined ? null : store.sessionOf(host, hostSessionId);
