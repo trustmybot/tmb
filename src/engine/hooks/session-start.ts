@@ -10,7 +10,7 @@ import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownS
 import { DOCTOR_NOT_RUN_LINE, DOCTOR_SHORT_LINE, graphShortLine, notComparedShortLine, onboardingShortLine, type OpenPoints } from "./short-lines.ts";
 import { briefToReview } from "./spawn-candidates.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { type ActivityProbe, askedReads, backfillsSection, continueCleared, cutNote, fitted, frozenLine, hasWithheldTitle, joined, keepHostName, type ListSizes, listSizes, listsReads, markMessagesTold, markOutsideChangesTold, memoisedTipOf, type MessagesPlan, missingRequiredSection, oneLineText, openWorkAt, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapAt, readMessages, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, syncUnset, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
+import { type ActivityProbe, askedReads, backfillsSection, continueCleared, cutNote, fitted, frozenLine, hasWithheldTitle, joined, keepHostName, type ListSizes, listSizes, listsReads, markMessagesTold, markOutsideChangesTold, memoisedTipOf, type MessagesPlan, missingRequiredSection, oneLineText, OPEN_WORK_MAX, openWorkAt, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapAt, readMessages, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, syncUnset, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
 import { attributionOn, billingOf, DEFAULT_SYNC_PRESET, hostNameOf, hostRole, loginsByRepo, NAMED_PRESETS, readSettings, reposByValue, type Settings } from "../workspace/index.ts";
@@ -443,10 +443,12 @@ type RecordStates = {
     map: { section: string; short: string };
     /** Whether doctor's quick checks have run in the project yet. */
     doctorHasRun: boolean;
+    /** The attention section sized independently of the ordinary lists. */
+    attention: (max: number) => string;
     /** The part on the runs that may have stalled, with at most `max` listed. */
     stalled: (max: number) => string;
     /** The shortest version's lists, without the stalled runs, and without a section a short line stands for. */
-    shortestRest: (whole: WholeSections) => string;
+    shortestRest: (whole: WholeSections, withTitleNote: boolean) => string;
   };
 };
 
@@ -488,7 +490,7 @@ class SessionStart {
    * The planner's state, fitted to the budget: when a version of the lists fits whole, the text is
    * the normal order; when not even the shortest fits, what is left from the setup comes before what can wait: the
    * host's note, what init and the host left, the freeze line, the attribution lines, the refreshed files, doctor, the
-   * unset settings on the remote, as many stalled runs as fit whole, then the messages, pending news and outside changes that fit
+   * unset settings on the remote, the attention notices and stalled runs that fit whole, then the messages, pending news and outside changes that fit
    * whole, and the shortest version's other lists take what is left (without repeating those lines in the settings
    * section). Doctor's findings, the settings not set, the incomplete code graph and the base commits
    * not compared each keep a short line where their full text does not fit. Of what init and the host left, it names as much as leaves the freeze line, the
@@ -566,27 +568,39 @@ class SessionStart {
     };
     const room = () => limit - used;
 
-    let reserved = cost(doctor.short) + cost(shortLines({ ...NONE_WHOLE, remote: false }));
+    const firstAttention = cost(news.attention(1));
+    const reservedShort = cost(shortLines({ ...NONE_WHOLE, remote: false }));
     const openings = (leftovers.length === 0 ? [""] : leftovers).map((left) => joined([hostNote, left, frozen, attribution]).trimEnd());
     const shortest = openings.at(-1)!;
     // The first item left from the setup stays whole, and so do the freeze line and the attribution lines where they fit: they
     // come before the short lines. Attribution lines that cannot be whole give way to them.
     const first = [hostNote, leftovers.at(-1) ?? ""];
     const kept = [first, [...first, frozen], [...first, frozen, attribution]].map((texts) => size(joined(texts).trimEnd())).filter((most, at) => at === 0 || most <= limit).at(-1)!;
+    const openingCost = kept === 0 ? 0 : kept + 2;
+    const reservedAttention = firstAttention + openingCost + cost(doctor.short) + reservedShort <= limit ? firstAttention : 0;
+    let reserved = cost(doctor.short) + reservedShort + reservedAttention;
     add(openings.find((text) => size(text) + 2 <= limit - reserved) ?? sliceToSize(shortest, Math.max(limit - reserved - 2, kept), unit).trimEnd());
 
     add(sliceToSize(this.hostFilesSection(), room() - reserved - 2, unit).trimEnd());
     reserved -= cost(doctor.short);
     add(cost(doctor.full) <= room() - reserved ? doctor.full : doctor.short);
-    const remoteWhole = cost(unsetRemote) <= room() - cost(shortLines({ ...NONE_WHOLE, remote: true }));
+    const remoteWhole = cost(unsetRemote) <= room() - reservedAttention - cost(shortLines({ ...NONE_WHOLE, remote: true }));
     if (remoteWhole) add(unsetRemote);
     // The short lines keep their room while the lists below are fitted, and give it back where the full text came after all.
     const before = parts.length;
     used += cost(shortLines({ ...NONE_WHOLE, remote: remoteWhole }));
 
-    // Before the news and the other lists: a stalled run holds work back until the planner acts.
-    const stalled = Array.from({ length: STALLED_RUNS_MAX + 1 }, (_, left) => news.stalled(STALLED_RUNS_MAX - left).trim()).find((text) => size(text) <= room());
-    add(stalled ?? "");
+    // Keep action lines whole before adding news and ordinary lists.
+    const fittingList = (render: (max: number) => string, max: number): string => {
+      for (let count = max; count >= 0; count--) {
+        const text = render(count).trim();
+        if (cost(text) <= room()) return text;
+      }
+      return "";
+    };
+    const attention = fittingList(news.attention, OPEN_WORK_MAX);
+    add(attention);
+    add(fittingList(news.stalled, STALLED_RUNS_MAX));
     const told = [news.messages, news.pending, news.outside].map((plan) => {
       if (room() <= 0) return [];
       const fittedNews = plan.fit(room(), unit, false);
@@ -596,7 +610,7 @@ class SessionStart {
 
     const texts = WHOLE_SECTIONS.map((whole) => {
       const short = shortLines({ ...whole, remote: remoteWhole });
-      const rest = joined([news.shortestRest(whole), ...ending]).trimEnd();
+      const rest = joined([news.shortestRest(whole, !hasWithheldTitle(attention)), ...ending]).trimEnd();
       const text = sliceToSize([...parts.slice(0, before), short, ...parts.slice(before), rest].filter((part) => part !== "").join("\n\n"), limit, unit).trimEnd();
       const isWhole = (!whole.gaps || text.includes(gaps.trim())) && (!whole.settings || text.includes(unsetSettings.trim())) && (!whole.map || map.short === "" || text.includes(map.section.trim()));
       return { text, isWhole };
@@ -702,7 +716,10 @@ class SessionStart {
       // By the host's session id, so a compaction, a resume and a restart keep the session's areas.
       const areas = session === null ? [] : (opened.store.getSession(session)?.areas ?? []);
       const missingAt = missingRequiredSection(opened.store, areas);
-      const workAt = openWorkAt(opened.store, tipOf, areas);
+      const { lists: workAt, attention: attentionAt } = openWorkAt(opened.store, tipOf, areas);
+      const attention = attentionAt(OPEN_WORK_MAX).trim();
+      const attentionSection = attention === "" ? "" : `${attention}\n\n`;
+      const attentionWithholdsTitle = hasWithheldTitle(attention);
       const map = projectMapAt(projectDir, opened.store);
       const unit = texts.budgetUnit ?? "characters";
       const listSize = (issues: string, missing: string, directories: string) =>
@@ -720,16 +737,25 @@ class SessionStart {
         const afterStalled = `${missing === "" ? "" : `\n\n${missing}`}${changed}${ended}${behind}`;
         const work = `${issues}${stalled(size.stalled)}${afterStalled}`;
         // Before the titles it speaks of, where a cut at the budget never reaches it.
-        const withheld = hasWithheldTitle(work) ? `${TITLES_WITHHELD_LINE}\n\n` : "";
+        const withheld = hasWithheldTitle(work);
         rendered.push({ work, workWithoutStalled: `${issues}${afterStalled}`, withheld, map: directories });
       }
-      const states = rendered.map(({ work, withheld, map }) => `${head}${withheld}${work}${settings}${fromRemote}${backfills}${map}${told}`);
+      const states = rendered.map(({ work, withheld, map }) => {
+        const titleNote = attentionWithholdsTitle || withheld ? `${TITLES_WITHHELD_LINE}\n\n` : "";
+        return `${head}${titleNote}${attentionSection}${work}${settings}${fromRemote}${backfills}${map}${told}`;
+      });
       const shortest = rendered.at(-1)!;
-      const shortestRest = (whole: WholeSections) =>
-        `${whole.gaps && gaps !== "" ? `${gaps}\n\n` : ""}${shortest.withheld}${shortest.workWithoutStalled}${whole.settings ? unsetSettings : ""}${fromRemote}${backfills}${shortest.map}`;
+      const shortestRest = (whole: WholeSections, withTitleNote: boolean) => {
+        const titleNote = withTitleNote && shortest.withheld ? `${TITLES_WITHHELD_LINE}\n\n` : "";
+        return `${whole.gaps && gaps !== "" ? `${gaps}\n\n` : ""}${titleNote}${shortest.workWithoutStalled}${whole.settings ? unsetSettings : ""}${fromRemote}${backfills}${shortest.map}`;
+      };
+      const attentionWithTitleNote = (max: number) => {
+        const text = attentionAt(max).trim();
+        return hasWithheldTitle(text) ? `${TITLES_WITHHELD_LINE}\n\n${text}` : text;
+      };
       return {
         states,
-        news: { messages, messagesFull, pending, outside, pendingFull, outsideFull, frozen, attribution, unsetRemote, open, gaps, unsetSettings, map: { section: shortest.map, short: notComparedShortLine(map.notCompared) }, doctorHasRun, stalled, shortestRest },
+        news: { messages, messagesFull, pending, outside, pendingFull, outsideFull, frozen, attribution, unsetRemote, open, gaps, unsetSettings, map: { section: shortest.map, short: notComparedShortLine(map.notCompared) }, doctorHasRun, attention: attentionWithTitleNote, stalled, shortestRest },
       };
     } catch (error) {
       return { states: [`tmb could not read the record: ${oneLine(error)}`] };

@@ -127,6 +127,50 @@ describe("session start", () => {
     expect(budgetUnit === "bytes" ? Buffer.byteLength(text, "utf8") : text.length).toBeLessThanOrEqual(budget);
   });
 
+  test.each([
+    { budget: 8_000, budgetUnit: "characters", detail: "詳細 🚀 ", depth: 90 },
+    { budget: 9_500, budgetUnit: "bytes", detail: "details ", depth: 87 },
+  ] as const)("preserves failed-task recovery ahead of lean open work under a $budget-$budgetUnit host budget", ({ budget, budgetUnit, detail, depth }) => {
+    const worktree = "/tmp/" + "directory/".repeat(depth) + "work";
+    let issueId = "";
+    withStore((store) => {
+      onboarded(store);
+      issueId = store.createIssue(HUMAN, { title: "Goal" });
+      store.appendTask(HUMAN, { issueId, title: "In progress", state: "in_progress", worktree });
+      store.createIssue(HUMAN, { title: "Another open issue " + detail.repeat(30) });
+    });
+    const start = (limit: number = budget) => handleEvent({
+      type: "session-start",
+      projectDir: project,
+      unattended: false,
+      texts: { withRole: false, budget: limit, budgetUnit },
+    }).context;
+    const ordinary = start();
+    expect(ordinary).toContain("Another open issue");
+    expect(ordinary).not.toContain("Needs attention");
+
+    let failed = "";
+    withStore((store) => {
+      failed = store.appendTask(HUMAN, { issueId, title: "Actionable failure", state: "in_progress" });
+      store.updateTask(HUMAN, failed, { state: "failed", move: { cause: "environment_broken", causeRef: null, note: "the worktree broke" } });
+    });
+    const warned = start();
+    const action = `- ${failed} Actionable failure: task_failed`;
+    expect(warned.split("\n").find((line) => line.startsWith(action)) ?? "").toContain("task_start with reopen, or task_abandon");
+    expect(warned.indexOf(action)).toBeLessThan(warned.indexOf("Newest first:"));
+    const lists = (text: string) => text.split(OPEN_WORK_HEADING)[1]!.split("\n\n## ")[0];
+    expect(lists(warned)).toBe(lists(ordinary));
+    for (const text of [ordinary, warned]) {
+      expect(budgetUnit === "bytes" ? Buffer.byteLength(text, "utf8") : text.length).toBeLessThanOrEqual(budget);
+      expect(Buffer.byteLength(text, "utf8")).toBeLessThan(4_000);
+    }
+
+    const constrained = start(500);
+    expect(constrained.split("\n").find((line) => line.startsWith(action)) ?? "").toContain("task_start with reopen, or task_abandon");
+    expect(constrained).toContain("cut to fit");
+    expect(budgetUnit === "bytes" ? Buffer.byteLength(constrained, "utf8") : constrained.length).toBeLessThanOrEqual(500);
+  });
+
   test("places texts.opening before unattended, role and state, counts it against budget, and leaves output unchanged when omitted or blank", () => {
     withStore((store) => store.createIssue({ kind: "human" }, { title: "Resume me" }));
     const plain = handleEvent({ type: "session-start", projectDir: project, unattended: true, texts: { withRole: true, hostNote: "Host line." } }).context;
