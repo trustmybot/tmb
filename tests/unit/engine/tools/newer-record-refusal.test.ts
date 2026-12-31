@@ -6,7 +6,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { RERUN_KEY, OPERATIONS, projectDbPath, SCHEMA_VERSION } from "../../../../src/engine/index.ts";
 import { repeatsOutsideOf } from "../../../../src/engine/tools/handlers/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
-import { DRAFT_INPUT, fakeEnv, project, setUpEachTest, withStore } from "../feedback/feedback-fixtures.ts";
+import { DRAFT_INPUT, fakeEnv, fakeGithub, project, setUpEachTest, withStore } from "../feedback/feedback-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -31,8 +31,8 @@ async function withSession(feedback: ReturnType<typeof fakeEnv>, use: (session: 
 }
 
 /** Drafts a report and gives the input that sends it. */
-async function drafted(session: ToolSession): Promise<{ draft_id: string; human_answer: "yes" }> {
-  const draft = JSON.parse(textOf(await session.call("feedback_draft", { ...DRAFT_INPUT, command: "task_close", error: "Error: boom" }))) as { draft_id: string };
+async function drafted(session: ToolSession, lookup: { github_query?: string } = {}): Promise<{ draft_id: string; human_answer: "yes" }> {
+  const draft = JSON.parse(textOf(await session.call("feedback_draft", { ...DRAFT_INPUT, command: "task_close", error: "Error: boom", ...lookup }))) as { draft_id: string };
   return { draft_id: draft.draft_id, human_answer: "yes" };
 }
 
@@ -85,9 +85,9 @@ describe("a call a newer record refuses", () => {
   });
 
   test("after feedback_send added to a match is not marked either", async () => {
-    const env = fakeEnv();
     const match = "https://github.com/trustmybot/tmb/issues/12";
-    env.github.searchIssues = () => [{ url: match, title: "the same failure" }];
+    const githubQuery = "boom";
+    const env = fakeEnv({ github: fakeGithub(true, [{ url: match, title: "the same failure" }]) });
     const comment = env.github.commentIssue;
     env.github.commentIssue = (...args) => {
       const url = comment(...args);
@@ -95,8 +95,10 @@ describe("a call a newer record refuses", () => {
       return url;
     };
     await withSession(env, async (session) => {
-      const refused = await session.call("feedback_send", { ...(await drafted(session)), add_to: match });
+      const refused = await session.call("feedback_send", { ...(await drafted(session, { github_query: githubQuery })), add_to: match });
+      expect(env.github.searches).toEqual([githubQuery]);
       expect(env.github.comments).toHaveLength(1);
+      expect(refused.isError).toBe(true);
       expect(refused._meta).toBeUndefined();
       expect(textOf(refused)).toContain("may already have sent the report");
       expect(textOf(refused)).not.toContain("GitHub did not take");
