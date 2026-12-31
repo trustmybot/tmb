@@ -57,6 +57,7 @@ describe("scoped review evaluation fixtures", () => {
   const cases = [
     "tmb-code-review/evals/uses-current-evidence-for-advice",
     "tmb-doc-review/evals/keeps-scoped-decisions-in-force",
+    "tmb-doc-review/evals/reports-a-contradiction",
     "tmb-system-review/evals/reports-without-issue-note",
   ];
 

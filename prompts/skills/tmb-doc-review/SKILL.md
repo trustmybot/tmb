@@ -1,6 +1,6 @@
 ---
 name: tmb-doc-review
-description: Reviews the project's docs, prompts and skills for retired names, dead paths, wrong counts, contradictions, gaps and drift from the code and the user's decisions, at the smallest size that fits - the lines one task changed, one rule with model checkers (Quint, TLA+, Alloy 6), or every page when the user asks for an audit. Use when task_close is refused with "the doc review finds defects", or when the user says "check the docs for contradictions", "audit the docs", "are the docs consistent", "the docs have drifted", "model the lifecycle" or "verify the design". Covers fixing a refused close, the key vocabulary, the rules_scan and rules_merge tools, model checking, a report-only run and asking the user. Do NOT use for whether a design meets the goal, its feasibility, alternatives or cost (use tmb-system-review instead), for writing or fixing a doc (use tmb-docs instead) or for a close refused on a check, a conflict or a review of code (use tmb-recovery instead).
+description: Reviews the project's docs, prompts and skills for retired names, dead paths, wrong counts, contradictions, gaps and drift from the code and the user's decisions, at the smallest size that fits - the lines one task changed, one rule with model checkers (Quint, TLA+, Alloy 6), or every page when the user asks for an audit. Use when task_close is refused with "the doc review finds defects", or when the user says "check the docs for contradictions", "audit the docs", "are the docs consistent", "the docs have drifted", "model the lifecycle" or "verify the design". Covers fixing a refused close, the key vocabulary, the rules_scan and rules_merge tools, model checking, reporting by default and recording when authorized. Do NOT use for whether a design meets the goal, its feasibility, alternatives or cost (use tmb-system-review instead), for writing or fixing a doc (use tmb-docs instead) or for a close refused on a check, a conflict or a review of code (use tmb-recovery instead).
 metadata:
   mcp-server: tmb
 ---
@@ -43,10 +43,9 @@ Take the first row that fits:
 | A deep review of any other branch, before its reviewer starts | The rules the branch changed, by the planner: Step 3 on every page that states one, changed or not; no model checker | None |
 | The user asks for the docs as a whole ("audit the docs", "are the docs consistent") | Audit: Phases 4 and 6 | Up to 4 |
 
-Run a full audit only when asked.
-When the user requests a read-only text review, use the supplied evidence and targeted reads, then report what they establish and any gaps.
+Run a full audit only when asked. A focused consistency check or audit returns findings in the response by default (Step 14). Use the supplied evidence and targeted reads, including `doc`, `issue_search`, `issue_get` and the code graph when available. A plain focused check uses text evidence. Run a formal checker when authorized, such as when the user asks to model a rule.
 
-A focused check or an audit is **report-only** when the user asks for a report, or tmb's tools are not loaded: every finding goes in the response or the requested report file (Step 14) and nothing is recorded or asked. Read-only tool calls (`doc`, `issue_search`, `issue_get`, the code graph) still run.
+Stay within the user's authorization for each action. Requests to write a report file, record findings, resolve a choice or fix docs authorize that work within the requested scope. Tool availability and a finding's severity do not grant authorization.
 
 ### Phase 2: A refused close
 
@@ -138,7 +137,7 @@ Stop after three rounds of model fixes on one rule: quote the rule and report it
 
 ### Phase 6: A full audit
 
-Only on the user's ask. An audit that will record findings, or one the user did not clearly ask for: before you start, tell the user how many agents it will start (Step 11) and wait for their go. A report-only audit, or one whose request already asks for the audit and its report, does not stop to ask: it states the agent count in its report.
+For an audit with authorization to record findings, confirm the agent count before starting unless the user already approved it. For a report-only audit, give the count before starting agents and include it in the report.
 You are the orchestrator. `rules_scan` reads every line and `rules_merge` joins the findings; at most 4 judgment agents compare claims, each claim held by exactly one of them. You alone write the vocabulary, the batches and the report.
 
 #### Step 10: Write the key vocabulary and scan
@@ -162,28 +161,33 @@ Re-read each item's lines at the checked commit, drop one that does not hold wit
 
 ### Phase 7: With the user
 
-#### Step 14: Sort and record the findings
+#### Step 14: Sort and report the findings
 Sort each finding: a **fix** has one reading the code or a decision already proves (a Planned mark on built code, a retired name, a broken count); a **question** has two defensible readings.
-Report-only (defined at the top of this skill): report each fix, each question with its options, and the coverage counts. Use the template in `references/audit.md`, section 7, when a report file was requested and writing is authorized. Stop there.
-When not report-only, record before you ask:
+Report each fix and question with its evidence, options where relevant and the coverage. Put the report in the response unless the user authorized writing it to a file. Use the audit report template in [Audit](references/audit.md#7-the-report).
+
+Record findings only when authorized. Use these rules for recording:
 - An audit records each question as its own issue.
-- A focused check records each contradiction or dead end it proved, with a checker's trace or the quoted lines; a gap or undecided point found in the same run goes in that issue. When every rule it modelled holds, it records nothing: it names what the page leaves undecided as questions in its answer, and records them only on the user's yes.
+- A focused check records each contradiction or dead end it proved, with a checker's trace or the quoted lines; a gap or undecided point found in the same run goes in that issue. When every rule it checked holds, report any undecided points in the response. Record them only with the user's authorization.
 Call MCP tool: `issue_create`
 Parameters: title (what the docs disagree on, in the user's terms), type `bug`, body (the story, the quoted lines with their pages, the model and its command if any)
 Wait for: the issue's id.
 The fixes go in one issue, as a list.
 Write each story as Given / When / Then in the docs' own words, never the checker's syntax: "Given a task in review. When the user abandons it. Then it is abandoned; but the permissions page gives abandon to the planner alone."
 
-#### Step 15: Ask the user
-Ask with options only about an issue Step 14 recorded; open points a focused check named without recording stay named in its answer, not asked. Give the context, then 2-4 options per question, each naming the page it changes. Batch the questions on one subject; ask once and wait; never repeat an unanswered question.
+#### Step 15: Resolve a choice when requested
+If the user wants to settle a finding, reuse their explicit choice. For an unresolved choice, give the context and 2-4 options, each naming the page it changes. Batch questions on one subject and ask once.
+
+For an authorized decision on an existing issue, record the user's choice.
 Call MCP tool: `issue_note`
 Parameters: issue_id, kind `decision`, body (the user's answer in clean prose, and the date)
-Wait for: the decision recorded. The fix is then a docs task: tmb-software-planning, then tmb-docs.
+Wait for: the decision recorded.
+
+For an authorized fix, use tmb-software-planning and tmb-docs. When a choice is needed to carry out that fix, settle it with the user first.
 
 ### Phase 8: Keep them checked
 
 #### Step 16: Commit the models as checks
-A model the user has settled goes under `docs/models/` with the doc fix it proves, in a `code` task (tmb-software-planning), its command among the task's checks. To run them at every close, ask the user; on their yes:
+When authorized to keep a settled model as a project check, add it under `docs/models/` with the doc fix it proves, in a `code` task (tmb-software-planning), its command among the task's checks. To run them at every close, ask the user; on their yes:
 Call MCP tool: `settings_get`
 Wait for: the current checks.
 Call MCP tool: `settings_set`
@@ -196,14 +200,14 @@ Each model's citing lines name its pages. When a docs task changes one, run Phas
 ## Examples
 
 Example 1: a focused contradiction
-User says: "Check the task lifecycle docs for contradictions."
-Actions: Step 5 finds the tasks and permissions pages; a Quint model with `onlyPlannerAbandons`; `quint run` finds a task in review abandoned by the user; `issue_create` with the story and one question.
-Result: one issue, one decision, then a docs task for the page that loses.
+The user asks to check the task lifecycle docs for contradictions. The task page lets the user abandon a task before it is done. The permissions page reserves abandonment to the planner. Cite both lines in the response and explain which rule needs a decision.
+
+If the user also asks to file the contradiction, create an issue with both lines. If they authorize a fix and confirm which rule holds, use the docs task workflow.
 
 Example 2: a full audit, report-only
 User says: "Audit all the docs and give me a report; don't file anything."
 Actions: the request already asks for the report, so the audit starts without asking; the committed vocabulary holds 300 keys; `rules_scan` reads 40 pages and 6,000 lines and reports 20 automated check findings; four agents judge four batches; `rules_merge` joins 70 findings into 50 items with every id once; Step 13 drops two items that did not hold.
-Result: a report file stating the four agents it started, with 34 fixes, 14 questions with options, and coverage counts showing every line scanned and every claim judged once.
+Result: a response stating the four agents it started, with 34 fixes, 14 questions with options, and coverage counts showing every line scanned and every claim judged once.
 
 Example 3: a refused close
 User says: "The close says the doc review finds defects."
