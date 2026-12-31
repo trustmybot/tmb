@@ -229,7 +229,7 @@ export type RequiredMetadata = Partial<RequiredInForce>;
 /** The dashboard's Theme settings the project sets; one left out reads as its default (src/theme-settings.ts). */
 export type DashboardSettings = Partial<ThemeValues>;
 
-/** Whether planner sessions may join BoToB, a separate local messenger, and whether a request's wake may go through it; a key left out reads as false. */
+/** Whether to allow trusted BoToB enrollment and use its service for eligible wakes. Omitted keys default to false. */
 export type BotobSettings = { enabled?: boolean; deliver_requests?: boolean };
 
 export type SettingValues = {

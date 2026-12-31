@@ -124,17 +124,18 @@ describe("the switch", () => {
   const TASKS = card("expensive-tasks");
   const COMPARISON = card("compare-periods");
 
-  test("it stands on Summary while periods are compared, opens on Tokens, offers each measure as an icon and a word, and the choice is kept in the address and across sections", () => {
+  test("it stands on Summary while periods are compared, opens straight on its choices with no tile, offers each measure as an icon and a word, and the choice is kept in the address and across sections", () => {
     const COMPARED = `compare=1&from=${dayAgo(6)}&to=${dayAgo(0)}&p1_from=${dayAgo(13)}&p1_to=${dayAgo(7)}&model_id=opus`;
     const [tokens, chosen, moved] = render([
       { hash: `#/insights/summary?${COMPARED}`, texts: ["Output tokens, "], selectors: [BUTTON] },
-      { hash: `#/insights/summary?${COMPARED}`, texts: ["Amount, "], press: [BUTTON, TILE, `${CHOICES}:nth-of-type(2)`], selectors: [BUTTON, CHOICES, ICONS, COMPARISON] },
+      { hash: `#/insights/summary?${COMPARED}`, texts: ["Amount, "], press: [BUTTON, `${CHOICES}:nth-of-type(2)`], selectors: [BUTTON, CHOICES, ICONS, COMPARISON, TILE] },
       { hash: `#/insights/summary?${COMPARED}&measure=amount`, texts: ["How work held up"], press: [LINK], selectors: [BUTTON] },
     ]);
     expect(tokens!.found[BUTTON]).toEqual(["Measure: Tokens"]);
     expect(chosen!.hash).toContain("measure=amount");
     expect(chosen!.found[BUTTON]).toEqual(["Measure: Amount"]);
     expect(chosen!.found[CHOICES]).toEqual(["Tokens", "Amount"]);
+    expect(chosen!.found[TILE]).toEqual([]);
     // One of each choice, and the mark of the chosen one.
     expect(chosen!.found[ICONS]).toHaveLength(3);
     expect(chosen!.found[COMPARISON]![0]).toContain("USD 2.50 est.2 of 3 runs priced");

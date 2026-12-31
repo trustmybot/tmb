@@ -10,11 +10,10 @@ export { TRIAGE_LABEL } from "./insight-queries.ts";
 export { TIP_CACHE_MS, TZ_OFFSET_MAX } from "./record-reader.ts";
 export {
   ALL_TIME,
-  DEFAULT_INSIGHT_RANGE,
   type ComparedWith,
   namesComparedWith,
   parseComparedWith,
-  checkGranularity,
+  comparedGranularity,
   FILTER_NONE,
   INSIGHT_DIMENSIONS,
   INSIGHT_RANGES,
@@ -24,7 +23,6 @@ export {
   type InsightRange,
   type InsightScope,
   parseFilters,
-  parseGranularity,
   parsePeriod,
   type Period,
   PeriodError,

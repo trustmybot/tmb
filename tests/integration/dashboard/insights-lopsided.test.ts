@@ -66,7 +66,8 @@ async function read<T>(route: string): Promise<T> {
   return readApi<T>(new URL(`api/insights/${route}`, dashboard.url));
 }
 
-const PERIOD_2 = `from=${dayBack(10)}&to=${dayBack(9)}`;
+/** Four days, so that it is drawn by the day. */
+const PERIOD_2 = `from=${dayBack(12)}&to=${dayBack(9)}`;
 const PERIOD_1 = `p1_from=${dayBack(30)}&p1_to=${dayBack(30)}`;
 
 describe("a small, lopsided record", () => {
@@ -74,6 +75,8 @@ describe("a small, lopsided record", () => {
     const tokens = await read<InsightTokens>(`tokens?${PERIOD_2}`);
     expect(tokens).toMatchObject({ runs: RUNS_PER_PERIOD, notMeasured: 2 });
     expect(tokens.buckets).toMatchObject([
+      { from: dayBack(12), runs: 0 },
+      { from: dayBack(11), runs: 0 },
       { from: dayBack(10), runs: RUNS_PER_PERIOD, notMeasured: 0, models: [{ model: "opus", output: 500, input: 100, cacheRead: 85_000, cacheWrite: 50, runs: RUNS_PER_PERIOD }] },
       { from: dayBack(9), runs: 0, notMeasured: 2, models: [] },
     ]);
@@ -88,6 +91,6 @@ describe("a small, lopsided record", () => {
     expect(byKey.tokensPerRun!.periods[1]!.change).toMatchObject({ amount: expect.closeTo(-49.96, 1) });
     expect(byKey.medianRunDurationMs).toMatchObject({ periods: [{ value: 5 * MINUTE_MS, p90: null }, { value: 5 * MINUTE_MS, p90: null, change: { kind: "no_clear_difference" } }] });
     expect(byKey.closedTasks!.periods[1]!.change).toEqual({ kind: "too_few", before: 0, after: 0 });
-    expect(compared.periods[1]!.buckets.map((b) => b.outputTokens)).toEqual([500, null]);
+    expect(compared.periods[1]!.buckets.map((b) => b.outputTokens)).toEqual([0, 0, 500, null]);
   });
 });

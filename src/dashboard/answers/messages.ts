@@ -48,6 +48,14 @@ export type UnreadSession = NamedSession & { hears_at: "woken" | "turn" | "start
 
 export type ReadSession = NamedSession & { read_at: string };
 
+type BotobWakeEvidence = {
+  sessionId: string;
+  transport: "botob";
+  dispatchClaimed: boolean;
+  enqueue: string | null;
+  delivery: string | null;
+};
+
 export type ThreadMessage = {
   id: string;
   place: number;
@@ -62,6 +70,7 @@ export type ThreadMessage = {
   read_by: ReadSession[];
   unread_by: UnreadSession[];
   events: MessageEvent[];
+  botob_delivery?: BotobWakeEvidence[];
 };
 
 /** GET /api/messages/:id. */

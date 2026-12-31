@@ -518,3 +518,96 @@ describe("the session start's attribution lines on Claude Code", () => {
     expect(context).not.toContain("\nPosted by Claude via [Trust My Bot](https://trustmy.bot)\n");
   });
 });
+
+test.each(["user-prompt-submit", "session-end"])("a main session's totals at its %s leave out the requests copied from another session", (event) => {
+  createRecord();
+  const session_id = "edited-chat";
+  const transcript_path = path.join(project, `${session_id}.jsonl`);
+  const request = (id: string, sessionId: string, inputTokens: number) => JSON.stringify({ type: "assistant", sessionId, message: { id, model: "m", usage: { input_tokens: inputTokens, output_tokens: 1 } } });
+  writeFileSync(transcript_path, [request("copied", "first-chat", 100), request("own", session_id, 7)].join("\n"));
+  const input = JSON.stringify({ cwd: project, session_id, transcript_path });
+  adapter.answerHook("session-start", input, ATTENDED);
+  adapter.answerHook(event, input, ATTENDED);
+  const { store } = openRecord({}, project);
+  try {
+    expect(store.sessionOf("claude-code", session_id)!.cost).toEqual([{ model: "m", inputTokens: 7, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 }]);
+  } finally {
+    store.close();
+  }
+});
+
+test.each(["user-prompt-submit", "session-end"])("a session recorded with copied requests keeps its amount at its %s while its own count passes only some counters", (event) => {
+  createRecord();
+  const session_id = "edited-chat";
+  const model = "claude-opus-5-6";
+  const timestamp = "2026-12-21T10:00:00.000Z";
+  const transcript_path = path.join(project, `${session_id}.jsonl`);
+  const usage = { input_tokens: 137, output_tokens: 0, cache_read_input_tokens: 30, service_tier: "standard" };
+  writeFileSync(transcript_path, JSON.stringify({ type: "assistant", sessionId: session_id, timestamp, message: { id: "own", model, usage } }));
+  const input = JSON.stringify({ cwd: project, session_id, transcript_path });
+  adapter.answerHook("session-start", input, ATTENDED);
+
+  const sessionAfter = (write: (store: Store) => void = () => {}) => {
+    const { store } = openRecord({}, project);
+    try {
+      write(store);
+      return store.sessionOf("claude-code", session_id)!;
+    } finally {
+      store.close();
+    }
+  };
+  const tokens = { inputTokens: 107, outputTokens: 0, cacheReadTokens: 100_010, cacheWriteTokens: 0 };
+  const price = { vendor: "anthropic", model, cacheTtl: null, tier: "standard", promptOver: null, promptUpTo: null, region: null, currency: "USD", validFrom: "2026-12-01T00:00:00Z", validFromBasis: "published" as const, fetchedAt: timestamp, source: "https://example.test/prices" };
+  const before = sessionAfter((store) => {
+    store.sessions.recordUsage("claude-code", session_id, [{ model, ...tokens, parts: [{ firstUsedAt: timestamp, tier: "standard", region: null, promptOver: null, promptUpTo: null, ...tokens }] }]);
+    store.prices.addPrices({ prices: [{ ...price, kind: "input", amount: 4 }, { ...price, kind: "cache_read", amount: 0.2 }], days: [] });
+  });
+  expect(before.amount!.lines).toHaveLength(1);
+  expect(before.amount!.missing).toEqual([]);
+
+  adapter.answerHook(event, input, ATTENDED);
+  const after = sessionAfter();
+  expect(after.endedAt !== null).toBe(event === "session-end");
+  expect(after.cost).toEqual(before.cost);
+  expect(after.amount).toEqual(before.amount);
+});
+
+describe.each(["user-prompt-submit", "session-end"])("a local planner session's %s", (event) => {
+  const session_id = "local-chat";
+  const model = "local-m";
+  const localRun = { ...ATTENDED, localSession: { server: "http://127.0.0.1:11434", model } };
+  const request = (id: string, named: string, timestamp: string, input_tokens: number, output_tokens: number, cache_read_input_tokens = 0) =>
+    JSON.stringify({ type: "assistant", sessionId: session_id, timestamp, message: { id, model: named, usage: { input_tokens, output_tokens, cache_read_input_tokens, service_tier: "standard" } } });
+
+  function costAfter(...readings: string[][]) {
+    createRecord();
+    const transcript_path = path.join(project, `${session_id}.jsonl`);
+    const input = JSON.stringify({ cwd: project, session_id, transcript_path });
+    adapter.answerHook("session-start", input, localRun);
+    readings.forEach((requests, i) => {
+      writeFileSync(transcript_path, requests.join("\n"));
+      adapter.answerHook(i === readings.length - 1 ? event : "user-prompt-submit", input, localRun);
+    });
+    const { store } = openRecord({}, project);
+    try {
+      return store.sessionOf("claude-code", session_id)!.cost!;
+    } finally {
+      store.close();
+    }
+  }
+
+  test("adds the local requests to those of the hosted chat it resumed", () => {
+    const hosted = request("hosted", "claude-opus-5-6", "2026-12-21T10:00:00.000Z", 100, 5000, 900_000);
+    const local = [request("local-1", model, "2026-12-21T11:00:00.000Z", 200_000, 5000), request("local-2", model, "2026-12-21T12:00:00.000Z", 250_000, 7000)];
+    const cost = costAfter([hosted], [hosted, ...local]);
+    expect(cost).toHaveLength(1);
+    expect(cost[0]).toMatchObject({ model, inputTokens: 450_100, outputTokens: 17_000, cacheReadTokens: 900_000, cacheWriteTokens: 0, firstUsedAt: "2026-12-21T10:00:00.000Z", lastUsedAt: "2026-12-21T12:00:00.000Z" });
+    expect(cost[0]!.parts!.reduce((sum, { inputTokens }) => sum + inputTokens, 0)).toBe(450_100);
+  });
+
+  test("adds up the two models its transcript names", () => {
+    const cost = costAfter([request("one", "a-model", "2026-12-21T10:00:00.000Z", 1000, 50), request("two", "b-model", "2026-12-21T11:00:00.000Z", 100, 800)]);
+    expect(cost).toHaveLength(1);
+    expect(cost[0]).toMatchObject({ model, inputTokens: 1100, outputTokens: 850, cacheReadTokens: 0, cacheWriteTokens: 0 });
+  });
+});

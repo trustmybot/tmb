@@ -134,8 +134,15 @@ export function downgradeRemoteEditsToV73(db: Database): void {
   rewritingEvents(db, () => db.run("DELETE FROM events WHERE record_kind = 'remote_edit'"));
 }
 
+/** Turns a current database back into what version 77 stored. The caller sets the user_version. */
+export function downgradeBotobDeliveryToV77(db: Database): void {
+  db.run("DROP TABLE botob_wake_routes");
+  db.run("DROP TABLE botob_bindings");
+}
+
 /** Turns a current database, whose requests all took tmb's own wake, back into what version 76 stored. The caller sets the user_version. */
 export function downgradeMessageRoutesToV76(db: Database): void {
+  downgradeBotobDeliveryToV77(db);
   db.run("DROP TABLE message_routes");
 }
 

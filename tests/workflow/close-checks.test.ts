@@ -6,7 +6,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { TaskCloseResult } from "../../src/engine/index.ts";
+import type { TaskBrief, TaskCloseResult } from "../../src/engine/index.ts";
 import { CLI, callAnswer, callJson, tmbProcesses } from "../lib/tmb-processes.ts";
 import { closing } from "../lib/checklist.ts";
 
@@ -43,7 +43,7 @@ describe("a close's checks beyond the checks", () => {
       expect(closed.outsideSpec).toEqual(["docs/extra.md"]);
       expect(closed.notes.join("\n")).toContain("outside the task's declared files, for the planner or the reviewer to check: docs/extra.md");
       expect(closed.brief.spec.files).toEqual(["src/a.txt"]);
-      expect((await callAnswer(client, "task_brief", worker)).spec.files).toEqual(["src/a.txt"]);
+      expect((await callJson<TaskBrief>(client, "task_brief", worker)).spec.files).toEqual(["src/a.txt"]);
     } finally {
       await client.close();
     }
@@ -120,7 +120,7 @@ describe("a worker in a worktree its host made", () => {
       const hooked = spawnSync(process.execPath, [CLI, "hook", "pre-tool-use"], { cwd: hostWorktree, env: { ...env, CLAUDE_PROJECT_DIR: project }, input, encoding: "utf8" });
       expect({ status: hooked.status, stdout: hooked.stdout, stderr: hooked.stderr }).toEqual({ status: 0, stdout: "", stderr: "" });
 
-      const brief = await callAnswer(client, "task_brief", worker);
+      const brief = await callJson<TaskBrief>(client, "task_brief", worker);
       expect(realpathSync(brief.worktree!)).toBe(realpathSync(hostWorktree));
       expect(git(hostWorktree, "branch", "--show-current")).toBe(started.branch);
       expect(existsSync(started.worktree)).toBe(false);
@@ -128,7 +128,7 @@ describe("a worker in a worktree its host made", () => {
 
       // A second call from the same folder changes nothing.
       spawnSync(process.execPath, [CLI, "hook", "pre-tool-use"], { cwd: hostWorktree, env: { ...env, CLAUDE_PROJECT_DIR: project }, input, encoding: "utf8" });
-      expect(realpathSync((await callAnswer(client, "task_brief", worker)).worktree!)).toBe(realpathSync(hostWorktree));
+      expect(realpathSync((await callJson<TaskBrief>(client, "task_brief", worker)).worktree!)).toBe(realpathSync(hostWorktree));
 
       commitFile(hostWorktree, "src/a.txt", "a\n", "a");
       const closed = await callJson<TaskCloseResult>(client, "task_close", close);
@@ -158,13 +158,13 @@ describe("a worker in a worktree its host made", () => {
       });
       spawnSync(process.execPath, [CLI, "hook", "pre-tool-use"], { cwd: hostWorktree, env: { ...env, CLAUDE_PROJECT_DIR: project }, input, encoding: "utf8" });
       // The host's folder holds a commit of its own, so it is not adopted, and the task's worktree holds none of the work.
-      expect((await callAnswer(client, "task_brief", worker)).worktree).toBe(started.worktree);
+      expect((await callJson<TaskBrief>(client, "task_brief", worker)).worktree).toBe(started.worktree);
       const refused = await client.callTool({ name: "task_close", arguments: close });
       expect(refused.isError).toBe(true);
       const text = JSON.stringify(refused.content);
       expect(text).toContain("no commit past the base commit");
       expect(text).toContain(realpathSync(hostWorktree));
-      expect((await callAnswer(client, "task_brief", worker)).state).toBe("in_progress");
+      expect((await callJson<TaskBrief>(client, "task_brief", worker)).state).toBe("in_progress");
     } finally {
       await client.close();
     }
@@ -186,7 +186,7 @@ describe("a worker in a worktree its host made", () => {
         });
         const hooked = spawnSync(process.execPath, [CLI, "hook", "pre-tool-use"], { cwd: folder, env: { ...env, CLAUDE_PROJECT_DIR: project }, input, encoding: "utf8" });
         expect({ status: hooked.status, stdout: hooked.stdout }).toEqual({ status: 0, stdout: "" });
-        expect((await callAnswer(client, "task_brief", worker)).worktree).toBe(started.worktree);
+        expect((await callJson<TaskBrief>(client, "task_brief", worker)).worktree).toBe(started.worktree);
         expect(existsSync(started.worktree)).toBe(true);
       }
     } finally {

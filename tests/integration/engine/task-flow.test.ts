@@ -7,16 +7,16 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { openProjectStore } from "../../../src/engine/index.ts";
 import type { Run, Store } from "../../../src/engine/record/index.ts";
-import { callJson, type ToolResult, tmbProcesses } from "../../lib/tmb-processes.ts";
+import { callJson, callRefused, type ToolResult, tmbProcesses } from "../../lib/tmb-processes.ts";
 import { usingStore } from "../../lib/record.ts";
-import { closing } from "../../lib/checklist.ts";
+import { briefTicks, closing } from "../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
 const WORK_FILE = "src/a/work.ts";
 const FEATURE = "feat/thing";
 
-const { env, git, run, tmb, tmbJson, setUpProject, connect, cleanup, call, tool } = tmbProcesses("tmb-task-flow-");
+const { env, git, run, tmb, tmbJson, setUpProject, connect, cleanup, call, tool, startSubagent, stopSubagent, commitFile } = tmbProcesses("tmb-task-flow-");
 afterAll(cleanup);
 
 function commitWork(worktree: string): string {
@@ -175,6 +175,122 @@ describe("task commands", () => {
 });
 
 describe("task tools", () => {
+  test("one compact Planner read follows real work through retries, close and review", async () => {
+    const check = `test -f ${WORK_FILE}`;
+    const exportCheck = `grep -Fx 'export const work = 1;' ${WORK_FILE}`;
+    const project = setUpProject(check, undefined, { origin: true });
+    const client = await connect(project, "claude-code");
+    try {
+      const issue = await callJson(client, "issue_create", {
+        title: "Build the thing", body: "## Required outcomes\n\n- [ ] The user can use the work file",
+      });
+      const feature = await callJson(client, "feature_start", { name: FEATURE });
+      const started = await callJson(client, "task_start", {
+        issue_id: issue.id, kind: "code", title: "Add the work file",
+        intent: "Provide the new work file so the user can integrate the result. Keep the changed paths and checks in the worker brief.",
+        files: ["src/a"], criteria: ["The work file is available", "The new file exports the work value"], checks: [exportCheck],
+        scope_evidence: { base: feature.baseCommit, source: "git", anchors: ["src/a/work.ts"], gaps: ["Find the external consumer manually"] },
+      });
+      const { id } = started;
+      const status = async () => callJson(client, "task_brief", { id, status: true });
+      expect(await status()).toMatchObject({
+        id, title: started.brief.title, feature: FEATURE, state: "in_progress", commitSha: null,
+        runs: { active: [], activeCount: 0, total: 0 },
+        outstandingCriteria: [{ item: 1 }, { item: 2 }],
+        scope: { status: "current", gaps: ["Find the external consumer manually"] },
+        checks: { result: "not_recorded" },
+      });
+      expect(startSubagent(project, "worker", "No task is named here")).toContain("task_id=<id>");
+      expect((await status()).runs.total).toBe(0);
+
+      expect(startSubagent(project, "worker", started.brief.startLine)).toBeNull();
+      const worker = { id, role: "worker" };
+      const full = await callJson(client, "task_brief", worker);
+      const compact = await callJson(client, "task_brief", { ...worker, compact: true });
+      expect(full).toMatchObject({ startLine: started.brief.startLine, worktree: started.worktree, spec: { criteria: started.brief.spec.criteria } });
+      expect(compact).toMatchObject({ checks: [check, exportCheck], spec: { criteria: started.brief.spec.criteria } });
+      expect(compact).not.toHaveProperty("startLine");
+      expect(compact.spec).not.toHaveProperty("checks");
+
+      const measured = async () => {
+        const old = await callJson(client, "task_brief", { id });
+        const runs = await callJson(client, "run_list", { task_id: id });
+        const current = await status();
+        const before = Buffer.byteLength(JSON.stringify(old)) + Buffer.byteLength(JSON.stringify(runs));
+        const after = Buffer.byteLength(JSON.stringify(current));
+        expect(after).toBeLessThan(before);
+        expect(current).not.toHaveProperty("spec");
+        expect(current).not.toHaveProperty("startLine");
+        return { current, before, after };
+      };
+      const running = await measured();
+      expect(running.current.runs).toMatchObject({ activeCount: 1, total: 1, active: [{ role: "worker" }] });
+      expect(running.current.runs.active[0].id).toBe(withStore(project, (store) => store.openRuns("worker", id)[0]!.id));
+
+      const marks = [
+        { item: 1, done: true, note: "test -f src/a/work.ts verifies the file" },
+        { item: 2, done: false, note: "Still need to verify the export" },
+      ];
+      expect(await callRefused(client, "task_close", { ...worker, checklist: marks })).toContain("has criteria that are not finished");
+      expect(await status()).toMatchObject({
+        outstandingCriteria: [{ item: 2, note: marks[1]!.note }],
+        checks: { result: "not_recorded" },
+        next: expect.stringContaining("unfinished criteria"),
+      });
+      stopSubagent(project, "worker");
+      await callJson(client, "task_start", { reopen: id, note: "Retry with an explicit export check" });
+      expect(startSubagent(project, "worker", started.brief.startLine)).toBeNull();
+      expect((await status()).runs).toMatchObject({ activeCount: 1, total: 2, latestEnded: { id: running.current.runs.active[0].id } });
+
+      const incomplete = commitFile(started.worktree, "extra.txt", "direct observation\n", "record one extra file");
+      expect(await callRefused(client, "task_close", { ...closing(started), role: "worker" })).toContain(`\`${check}\` exited 1`);
+      expect(await status()).toMatchObject({
+        state: "in_progress", commitSha: null,
+        checks: { result: "failed", commitSha: incomplete, failure: { command: check, exitCode: 1 } },
+      });
+      expect(await callRefused(client, "feature_review", { feature: FEATURE, commit: feature.baseCommit, verdict: "pass", role: "reviewer" })).toContain("no reviewer run is open");
+
+      const head = commitWork(started.worktree);
+      const checklist = [...marks.slice(0, 1), { item: 2, done: true, note: exportCheck }];
+      const closed = await callJson(client, "task_close", { ...worker, checklist, compact: true });
+      expect(closed.checks).toMatchObject([{ command: check, status: "passed" }, { command: exportCheck, status: "passed" }]);
+      const done = await measured();
+      expect(done.current).toMatchObject({
+        state: "done", commitSha: head, checks: { result: "passed", id: closed.checkRunId, commitSha: head },
+        runs: { activeCount: 0, total: 2, latestEnded: { outcome: "finished" } },
+        outstandingCriteria: [],
+        closeWarnings: expect.arrayContaining([expect.stringContaining("extra.txt")]),
+        impact: { status: expect.stringMatching(/^(available|incomplete|unavailable)$/) },
+        next: expect.stringContaining("feature_brief"),
+      });
+      const proof = await callJson(client, "task_brief", { ...worker, compact: true });
+      expect(proof.spec.checklist).toEqual(checklist);
+      const history = await callJson(client, "task_history", { id });
+      expect(history.trail.filter((entry: { what: string }) => entry.what === "check_run")).toMatchObject([
+        { result: "failed", commit: incomplete }, { result: "passed", id: closed.checkRunId, commit: head },
+      ]);
+
+      const pending = await callJson(client, "feature_brief", { feature: FEATURE });
+      expect(pending).toMatchObject({ tip: head, covered: false, groups: [{ task: id, to: head, impactEvidence: { status: done.current.impact.status } }] });
+      expect(startSubagent(project, "reviewer", `feature=${FEATURE}`)).toBeNull();
+      const review = await callJson(client, "feature_review", {
+        feature: FEATURE, commit: head, verdict: "pass", checklist: await briefTicks(client, FEATURE), role: "reviewer",
+      });
+      expect(review.review).toMatchObject({ verdict: "pass", commit: head });
+      expect(await callJson(client, "feature_brief", { feature: FEATURE })).toMatchObject({ tip: head, covered: true, coveredBy: "review" });
+      expect(await status()).toEqual(done.current);
+      const delivered = await callJson(client, "issue_get", { id: issue.id });
+      expect(delivered.progress).toMatchObject({
+        delivery: { tasks: { done: 1 }, merged: false },
+        outcomes: [{ status: "unmet", evidence: "The user can use the work file" }],
+        acceptance: expect.stringContaining("is unmet"),
+      });
+      console.log(`Planner status bytes, previous to current (active: ${running.before} to ${running.after}, closed: ${done.before} to ${done.after})`);
+    } finally {
+      await client.close();
+    }
+  });
+
   test("the planner starts a task and the worker reads its brief and closes it, through the tool server", async () => {
     const project = setUpProject(`test -f ${WORK_FILE}`);
     const issue = tool(project, "issue_create", { title: "Build the thing" });

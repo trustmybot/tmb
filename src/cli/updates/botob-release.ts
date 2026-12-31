@@ -1,10 +1,10 @@
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { gunzipSync } from "node:zlib";
+import { BOTOB_MAX_EXPANDED_BYTES, BOTOB_MAX_JSON_BYTES, type BotobMacArchitecture, botobSha256, hasBotobArchitecture, hasBotobReleaseMetadata, isBotobBuildId, isBotobSha256, isBotobVersion } from "./botob-validation.ts";
 import { type Channel, checksumOf, compareVersions } from "./release-channel.ts";
 
 const REPO = "repos/trustmybot/botob-core";
@@ -12,17 +12,10 @@ const CHECKSUM_FILE = "SHA256SUMS";
 const TAR_BLOCK = 512;
 const MAX_RELEASE_LIST = 8 * 1024 * 1024;
 const MAX_ARCHIVE = 16 * 1024 * 1024;
-const MAX_EXPANDED_ARCHIVE = 32 * 1024 * 1024;
-const MAX_JSON = 64 * 1024;
 const GITHUB_TIMEOUT_MS = 30_000;
 const PROBE_TIMEOUT_MS = 5_000;
-const OBJECT_ID = /^[0-9a-f]{40}$/;
-const SHA256 = /^[0-9a-f]{64}$/;
-const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
-const MACH_CPU_TYPE = { arm64: 0x0100000c, x64: 0x01000007 };
 const ARCHIVE_MEMBERS = new Set(["btb", "LICENSE.md", "NOTICE"]);
 
-type MacArchitecture = keyof typeof MACH_CPU_TYPE;
 type JsonObject = Record<string, unknown>;
 type Asset = { id: number; size: number; digest: string | null };
 type Release = { version: string; commit: string; archive: Asset; checksums: Asset };
@@ -72,11 +65,7 @@ function taggedVersion(tag: unknown): string | null {
 export function botobVersionOf(text: string): string | null {
   if (text.length > 120) return null;
   const version = text.startsWith("v") ? text.slice(1) : text;
-  const parsed = SEMVER.exec(version);
-  if (!parsed || parsed[0] !== version) return null;
-  const prerelease = parsed[4]?.split(".") ?? [];
-  if (prerelease.some(part => /^0\d+$/.test(part))) return null;
-  return version;
+  return isBotobVersion(version) ? version : null;
 }
 
 function compareReleaseVersions(left: string, right: string): number {
@@ -120,17 +109,13 @@ function platformReleases(list: Buffer, archiveName: string) {
 
 function releaseMetadata(match: ReturnType<typeof platformReleases>[number], archiveName: string): Release {
   const commit = match.release.target_commitish;
-  if (typeof commit !== "string" || !OBJECT_ID.test(commit)) throw new Error("Release commit is not pinned");
+  if (!isBotobBuildId(commit)) throw new Error("Release commit is not pinned");
   return {
     version: match.version,
     commit,
     archive: matchingAsset(match.assets, archiveName, MAX_ARCHIVE),
-    checksums: matchingAsset(match.assets, CHECKSUM_FILE, MAX_JSON),
+    checksums: matchingAsset(match.assets, CHECKSUM_FILE, BOTOB_MAX_JSON_BYTES),
   };
-}
-
-function hash(bytes: Buffer): string {
-  return createHash("sha256").update(bytes).digest("hex");
 }
 
 function tarString(header: Buffer, start: number, end: number): string {
@@ -138,7 +123,7 @@ function tarString(header: Buffer, start: number, end: number): string {
 }
 
 function unpackExecutable(compressed: Buffer): Buffer {
-  const archive = gunzipSync(compressed, { maxOutputLength: MAX_EXPANDED_ARCHIVE });
+  const archive = gunzipSync(compressed, { maxOutputLength: BOTOB_MAX_EXPANDED_BYTES });
   const seen = new Set<string>();
   let executable: Buffer | undefined;
   for (let offset = 0; offset + TAR_BLOCK <= archive.length;) {
@@ -169,11 +154,6 @@ function unpackExecutable(compressed: Buffer): Buffer {
   throw new Error("Missing or incomplete btb archive entry");
 }
 
-function hasArchitecture(bytes: Buffer, arch: MacArchitecture): boolean {
-  return bytes.length >= 32 && bytes.readUInt32LE(0) === 0xfeedfacf
-    && bytes.readUInt32LE(4) === MACH_CPU_TYPE[arch] && bytes.readUInt32LE(12) === 2;
-}
-
 async function probeCandidate(probeRoot: string, bytes: Buffer, release: Release, run: RunCommand): Promise<void> {
   const executable = path.join(probeRoot, "btb");
   const probeHome = path.join(probeRoot, "home");
@@ -184,7 +164,7 @@ async function probeCandidate(probeRoot: string, bytes: Buffer, release: Release
   const original = await Promise.all(paths.map(file => lstat(file)));
   const query = async (operation: string): Promise<JsonObject> => {
     const output = await run(executable, [operation, "--json"], {
-      cwd: probeHome, env, timeout: PROBE_TIMEOUT_MS, maxBuffer: MAX_JSON,
+      cwd: probeHome, env, timeout: PROBE_TIMEOUT_MS, maxBuffer: BOTOB_MAX_JSON_BYTES,
     });
     const result = jsonObject(JSON.parse(output.toString("utf8")));
     if (result.version !== 1 || result.result !== operation) throw new Error("Invalid isolated probe response");
@@ -226,11 +206,11 @@ function fileErrorIs(error: unknown, ...codes: string[]): boolean {
   return error instanceof Error && "code" in error && typeof error.code === "string" && codes.includes(error.code);
 }
 
-function stagedDirectory(stateRoot: string, version: string, arch: MacArchitecture): string {
+function stagedDirectory(stateRoot: string, version: string, arch: BotobMacArchitecture): string {
   return path.resolve(stateRoot, version + "-" + arch);
 }
 
-function readStagedExecutable(dir: string, version: string, arch: MacArchitecture, release?: Release): string | null {
+function readStagedExecutable(dir: string, version: string, arch: BotobMacArchitecture, release?: Release): string | null {
   try {
     if (!lstatSync(dir).isDirectory()) throw new Error("Invalid stage directory");
   } catch (error) {
@@ -243,31 +223,21 @@ function readStagedExecutable(dir: string, version: string, arch: MacArchitectur
   try {
     const metadataStat = lstatSync(metadata);
     const executableStat = lstatSync(executable);
-    if (!metadataStat.isFile() || metadataStat.size > MAX_JSON || !executableStat.isFile()
-      || executableStat.size > MAX_EXPANDED_ARCHIVE || (executableStat.mode & 0o100) === 0) throw new Error("Invalid staged files");
+    if (!metadataStat.isFile() || metadataStat.size > BOTOB_MAX_JSON_BYTES || !executableStat.isFile()
+      || executableStat.size > BOTOB_MAX_EXPANDED_BYTES || (executableStat.mode & 0o100) === 0) throw new Error("Invalid staged files");
     const saved = jsonObject(JSON.parse(readFileSync(metadata, "utf8")));
-    if (saved.version !== version || saved.arch !== arch || !isStoredReleaseMetadata(saved)) {
+    if (saved.version !== version || saved.arch !== arch || !hasBotobReleaseMetadata(saved)) {
       throw new Error("Invalid staged release metadata");
     }
     if (release && (saved.commit !== release.commit || saved.archiveId !== release.archive.id
       || saved.checksumId !== release.checksums.id || saved.archiveDigest !== release.archive.digest
       || saved.checksumDigest !== release.checksums.digest)) throw new Error("Staged release metadata changed");
     const file = readFileSync(executable);
-    if (!hasArchitecture(file, arch) || hash(file) !== saved.executableSha256) throw new Error("Staged executable changed");
+    if (!hasBotobArchitecture(file, arch) || botobSha256(file) !== saved.executableSha256) throw new Error("Staged executable changed");
     return executable;
   } catch {
     throw new ReleaseProblem("The staged BoToB copy failed verification. " + restoreBotobSelection);
   }
-}
-
-function isStoredReleaseMetadata(saved: JsonObject): boolean {
-  const isAssetId = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
-  const isSha256 = (value: unknown) => typeof value === "string" && SHA256.test(value);
-  const isAssetDigest = (value: unknown) => value === null || isSha256(value);
-  return typeof saved.commit === "string" && OBJECT_ID.test(saved.commit)
-    && isAssetId(saved.archiveId) && isAssetId(saved.checksumId)
-    && isAssetDigest(saved.archiveDigest) && isAssetDigest(saved.checksumDigest)
-    && isSha256(saved.executableSha256);
 }
 
 export const restoreBotobSelection = "Restore the verified files or move only the affected version-and-architecture directory outside managed BoToB state. Then run `tmb-dev botob install <version>` to verify and stage that release. Omit the version to select the latest. Either command refuses to overwrite a damaged copy.";
@@ -288,7 +258,7 @@ async function fetchAsset(gh: string, asset: Asset, env: NodeJS.ProcessEnv, name
       "--hostname", "github.com", "-H", "Accept: application/octet-stream"], {
       env, timeout: GITHUB_TIMEOUT_MS, maxBuffer: asset.size,
     });
-    if (bytes.length !== asset.size || (asset.digest !== null && hash(bytes) !== asset.digest)) {
+    if (bytes.length !== asset.size || (asset.digest !== null && botobSha256(bytes) !== asset.digest)) {
       throw new Error("Unexpected release asset");
     }
     return bytes;
@@ -299,7 +269,7 @@ async function fetchAsset(gh: string, asset: Asset, env: NodeJS.ProcessEnv, name
 
 async function stageRelease(gh: string, release: Release, options: {
   stateRoot: string;
-  arch: MacArchitecture;
+  arch: BotobMacArchitecture;
   archiveName: string;
   env: NodeJS.ProcessEnv;
 }, run: RunCommand): Promise<string> {
@@ -311,9 +281,9 @@ async function stageRelease(gh: string, release: Release, options: {
 
   const sums = await fetchAsset(gh, release.checksums, env, CHECKSUM_FILE, run);
   const expected = checksumOf(sums.toString("utf8"), archiveName);
-  if (!expected || !SHA256.test(expected)) throw new ReleaseProblem("BoToB SHA256SUMS is missing the platform checksum.");
+  if (!expected || !isBotobSha256(expected)) throw new ReleaseProblem("BoToB SHA256SUMS is missing the platform checksum.");
   const archive = await fetchAsset(gh, release.archive, env, archiveName, run);
-  if (hash(archive) !== expected) throw new ReleaseProblem("BoToB archive checksum does not match SHA256SUMS.");
+  if (botobSha256(archive) !== expected) throw new ReleaseProblem("BoToB archive checksum does not match SHA256SUMS.");
 
   let bytes: Buffer;
   try {
@@ -321,7 +291,7 @@ async function stageRelease(gh: string, release: Release, options: {
   } catch {
     throw new ReleaseProblem("BoToB archive has an invalid layout or no regular root btb executable.");
   }
-  if (!hasArchitecture(bytes, arch)) throw new ReleaseProblem("BoToB archive contains an executable for a different platform.");
+  if (!hasBotobArchitecture(bytes, arch)) throw new ReleaseProblem("BoToB archive contains an executable for a different platform.");
 
   await mkdir(staging, { recursive: true, mode: 0o700 });
   const probeRoot = await mkdtemp(path.join(staging, ".probe-"));
@@ -343,7 +313,7 @@ async function stageRelease(gh: string, release: Release, options: {
       archiveDigest: release.archive.digest,
       checksumDigest: release.checksums.digest,
       arch,
-      executableSha256: hash(bytes),
+      executableSha256: botobSha256(bytes),
     }) + "\n", { mode: 0o600, flag: "wx" });
 
     try {

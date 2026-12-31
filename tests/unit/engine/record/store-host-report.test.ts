@@ -84,6 +84,18 @@ describe("what a host reported of a run", () => {
     expect(s.getRun(unknown)).toMatchObject({ model: null, cost: null });
   });
 
+  test("a run on a local model holds one entry, whichever models its host's report or transcript named", () => {
+    const s = (store = openTestStore());
+    const named = [{ model: "model-a", ...TOKENS }, { model: "model-b", ...TOKENS }];
+    const summed = [{ model: "local-m", inputTokens: 20, outputTokens: 10, cacheReadTokens: 6, cacheWriteTokens: 4 }];
+    const reported = endedRun(s);
+    s.runs.setHostReport(TMB, reported, reading({ usage: named }), ENDED, false, "local-m");
+    expect(s.getRun(reported)!.cost).toEqual(summed);
+    const transcribed = endedRun(s, { cost: named });
+    s.runs.setHostReport(TMB, transcribed, reading(), ENDED, false, "local-m");
+    expect(s.getRun(transcribed)!.cost).toEqual(summed);
+  });
+
   test("a stopped run whose host failed says so; a finished one is left as it ended", () => {
     const s = (store = openTestStore());
     const stopped = endedRun(s);

@@ -397,6 +397,7 @@ describe("a body edited in a form that stays open while the issue changes", () =
   /** A step at which the test does `work` while the page waits. */
   const meanwhile = (work: () => unknown): { asksTest: string } => {
     const server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch: async (request) => {
         // The page's browser first asks by OPTIONS whether it may ask.

@@ -1316,7 +1316,7 @@ stateDiagram-v2
 - **A tool call names its session too.** tmb's tool server reads the host's session id from the server's environment or from each tool call's metadata ([ADAPTERS.md](ADAPTERS.md#the-tool-server-learns-its-session-the-hosts-way)). A call that comes before any session start was seen opens the row with the host's role. A host that gives no id has nothing stamped.
 - **Edge case.** After a Claude Code `/clear`, the tool server started before it keeps the id it was started with. That id stands for the newest session that carries the first one on, so its calls and the hooks name one row. When two sessions are cleared in the same minute, no new row continues an old one, and each server's calls name the earlier row.
 - **A session with a start and no end is a finding,** like a run, unless its host shows it active ([what is listed](#10-stuck-work-is-listed-never-ended)): `tmb doctor` names it by its host session id, role, host and start (trustmybot/tmb#63).
-- **A session's own tokens** are read from the main agent's transcript at prompt submission and reconciled at session end; on Antigravity, which has neither hook, at each end of the main agent's turn. Claude Code keeps its runs' tokens in separate transcripts. Each session updated event with new usage contains `usage_delta`, an array of positive per-model increments with available host time evidence, and `cost`, the cumulative replacement projected onto the session row, with its [`amount`](#an-amount-is-at-list-prices-not-the-bill). The session's cost leaves out its runs, so the two amounts never count a token twice. Sum deltas for reporting; replay uses the replacement cost. The dashboard charts main session tokens separately from run tokens by role and model. It buckets deltas by observation day and places any legacy balance on the session start day. Repo and effort filters exclude sessions, which name neither. Run statistics count runs only. Existing cost is the baseline, and stale or repeated readings add nothing. For Codex, an untimed single model legacy balance with no recorded deltas can be redistributed when a multi model reading includes that model and covers every legacy counter in aggregate. Only usage above that balance becomes a delta; the redistributed balance remains on the session start day. Attribution is inferred from cumulative counts and cannot recover historical usage times. Readings that do not cover the balance retain the prior coverage. Usage can lag by a turn; a host without a readable transcript or end hook retains the last measured cost, if any. Events contain no transcript paths, prompts or message content.
+- **A session's own tokens** are read from the main agent's transcript at prompt submission and reconciled at session end; on Antigravity, which has neither hook, at each end of the main agent's turn. Claude Code keeps its runs' tokens in separate transcripts, and only the requests the session itself made count, not those [copied from another session](ADAPTERS.md#where-a-runs-model-effort-and-usage-come-from). Each session updated event with new usage contains `usage_delta`, an array of positive per-model increments with available host time evidence, and `cost`, the cumulative replacement projected onto the session row, with its [`amount`](#an-amount-is-at-list-prices-not-the-bill). The session's cost leaves out its runs, so the two amounts never count a token twice. Sum deltas for reporting; replay uses the replacement cost. The dashboard charts main session tokens separately from run tokens by role and model. It buckets deltas by observation day and places any legacy balance on the session start day. Repo and effort filters exclude sessions, which name neither. Run statistics count runs only. Existing cost is the baseline, and stale or repeated readings add nothing. When a model's recorded usage has parts and a reading is higher in some counters and lower in others, the recorded usage and its amount stay as they are, with no delta, until a reading is at least as high in every counter. For Codex, an untimed single model legacy balance with no recorded deltas can be redistributed when a multi model reading includes that model and covers every legacy counter in aggregate. Only usage above that balance becomes a delta; the redistributed balance remains on the session start day. Attribution is inferred from cumulative counts and cannot recover historical usage times. Readings that do not cover the balance retain the prior coverage. Usage can lag by a turn; a host without a readable transcript or end hook retains the last measured cost, if any. Events contain no transcript paths, prompts or message content.
 - **tmb starts no session and assigns no work between sessions.** [ROLES.md](ROLES.md#parallel-sessions) covers parallel sessions.
 
 ## 9. Nothing is skipped silently
@@ -1406,7 +1406,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 77` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 78` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -1415,7 +1415,7 @@ The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of t
 - **Events** — `events`, append-only. Every write to the record is one event; nothing else is the source of truth.
 - **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `failed_check_pull_requests`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `messages`, `questions`, `pending_posts`, `remote_edits`, `local_runs`.
 - **Search** — `search`, one full-text index.
-- **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, `message_routes`, the requests whose wake goes through BoToB, `prices` and `exchange_rates`, copied from the public price file and append-only, and `models` and `model_builds`, the models that ran and the exact builds of the local ones. A rebuild leaves them alone.
+- **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, `message_routes`, the first directed BoToB routes, `botob_bindings` and `botob_wake_routes`, verified enrollment and per-recipient BoToB service wakes, `prices` and `exchange_rates`, copied from the public price file and append-only, and `models` and `model_builds`, the models that ran and the exact builds of the local ones. A rebuild leaves them alone.
 
 ```mermaid
 flowchart LR
@@ -1441,7 +1441,7 @@ Every table, and every change to one, meets these requirements.
 
 ### Diagram
 
-A solid line is a required link and a dashed line an optional one, as mermaid draws them. Every foreign key refuses the delete of a row that another row points at (`ON DELETE NO ACTION`), and the record opens with `foreign_keys = ON`. The links to `remotes` are checked when their transaction ends rather than at each statement: a rebuild replays an event from before version 20 that named the remote by its text, then the upgrade's event that points it at its row. The links to `sessions` are checked the same way: a rebuild replays a freeze from before version 23 that named a session by a text no row matches, then the upgrade's event that clears it. So are a review's link to its task and a gate decision's links to its session and its run. So is every link of `messages`, `deliveries` and `message_routes`: a rebuild empties `sessions` and `messages` while the other two keep their rows.
+A solid line is a required link and a dashed line an optional one, as mermaid draws them. Every foreign key refuses the delete of a row that another row points at (`ON DELETE NO ACTION`), and the record opens with `foreign_keys = ON`. The links to `remotes` are checked when their transaction ends rather than at each statement: a rebuild replays an event from before version 20 that named the remote by its text, then the upgrade's event that points it at its row. The links to `sessions` are checked the same way: a rebuild replays a freeze from before version 23 that named a session by a text no row matches, then the upgrade's event that clears it. So are a review's link to its task and a gate decision's links to its session and its run. So is every link of `messages`, `deliveries`, `message_routes`, `botob_bindings` and `botob_wake_routes`. A rebuild replays `sessions` and `messages` while retaining the delivery and binding records.
 
 ```mermaid
 erDiagram
@@ -1514,6 +1514,9 @@ erDiagram
     messages |o--o{ deliveries : "delivered as"
     messages ||--o| message_routes : "woken for by"
     sessions ||--o{ message_routes : "woken by"
+    sessions ||--o| botob_bindings : "enrolled as"
+    messages ||--o{ botob_wake_routes : "woken for by"
+    sessions ||--o{ botob_wake_routes : "woken by"
     sessions |o--o{ runs : "started"
     sessions |o--o{ tasks : "started"
     sessions |o--o{ gate_decisions : "asked in"
@@ -2446,9 +2449,15 @@ One row per design document, so the planner finds the design whether it lives in
 - **Edge case.** A delivery the session was not told of yet can be taken back, and its row goes. One it was told of stays.
 - **Edge case.** Every session with a row of a change leaves it untold. Each open session with no row of it gets one, [until a session is told](COMMUNICATION.md#4-every-open-session-a-change-concerns-hears-of-it).
 
+#### `botob_bindings` and `botob_wake_routes`
+
+Schema 78 adds two tables in TMB's own record. A rebuild preserves both. Each binding ties a TMB session to its host session, name, binding reference, canonical directory and verification time. Each [wake route](COMMUNICATION.md#a-requests-wake-may-go-through-botob) snapshots that target for a message and recipient. A Broadcast can have several rows. Each event key, scope and target name is unique.
+
+The claim time precedes any enqueue or delivery outcome. For example, a crash after claiming can leave both outcomes empty. Reading the route cannot authorize a second submission.
+
 #### `message_routes`
 
-**One row per request whose wake goes through BoToB instead of tmb's own way** ([COMMUNICATION.md](COMMUNICATION.md#a-requests-wake-may-go-through-botob)). A request with no row takes tmb's own wake. The row is written in the transaction that creates the request, before anything is sent. Like `deliveries` it is not folded from events, and a rebuild leaves it alone. The upgrade to version 77 made the table empty.
+Schema 77 recorded one legacy route per directed request. These rows preserve earlier outcomes across rebuilds. They cannot establish a current binding.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -2460,6 +2469,39 @@ One row per design document, so the planner finds the design whether it lives in
 
 - **Example.** The client takes the message, and the row goes from `sending` to `accepted`.
 - **Edge case.** tmb stops during the send. The row stays at `sending`, which every reader takes as `unknown`, and nothing sends it again.
+
+#### `botob_bindings`
+
+The latest verified BoToB enrollment each TMB session has recorded. Version 78 adds this table empty. Its rows survive a projection rebuild.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `session_id` | TEXT | PK | FK → `sessions.id`. The main planner |
+| `host_session_id` | TEXT | NOT NULL | The host session ID confirmed at enrollment |
+| `name` | TEXT | NOT NULL | The BoToB name from enrollment |
+| `binding_ref` | TEXT | NOT NULL | The opaque BoToB binding reference |
+| `scope` | TEXT | NOT NULL | The canonical directory of enrollment |
+| `verified_at` | TEXT | NOT NULL | When enrollment was verified |
+
+#### `botob_wake_routes`
+
+One service wake route per message and recipient. The caller saves the snapshot and the message in the same transaction before attempting dispatch. Version 78 adds this table empty. Existing `message_routes` rows and their behavior are preserved.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `message_id` | TEXT | NOT NULL | FK → `messages.id`. PK with `session_id` |
+| `session_id` | TEXT | NOT NULL | FK → `sessions.id`. The selected recipient |
+| `name` | TEXT | NOT NULL | The BoToB name pinned at route selection |
+| `binding_ref` | TEXT | NOT NULL | The binding reference pinned at route selection |
+| `scope` | TEXT | NOT NULL | The canonical directory of the pinned enrollment |
+| `event_key` | TEXT | NOT NULL | Stable correlation key for a wake. Unique with `scope` and `name` |
+| `claimed_at` | TEXT | nullable | When a process claimed the only submission attempt |
+| `enqueue` | TEXT | nullable | The submission result. See [ENUMS.md](../contributing/ENUMS.md#botob_wake_routesenqueue--submission-evidence) |
+| `delivery` | TEXT | nullable | The latest confirmed delivery state. See [ENUMS.md](../contributing/ENUMS.md#botob_wake_routesdelivery--delivery-evidence) |
+| `created_at`, `updated_at` | TEXT | NOT NULL | When the route was created and last updated |
+
+- **Example.** For a Broadcast, each recipient has a separate row, with the same event key for all recipients of that event. Binding changes leave those rows as recorded.
+- **Edge case.** If the process stops after claiming a route, the claim remains. Receipt lookup can advance the recorded delivery state. The route cannot be claimed again, and final delivery evidence stays as recorded.
 
 #### `sync_state`
 
@@ -2673,6 +2715,8 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 | `idx_deliveries_untold` | `deliveries` | `session_id` | no |
 | `idx_deliveries_event` | `deliveries` | `event_id, told_at` | no |
 | `idx_deliveries_message` | `deliveries` | `message_id` | no |
+| `idx_botob_wake_routes_session` | `botob_wake_routes` | `session_id, message_id` | no |
+| `idx_botob_wake_routes_claimed` | `botob_wake_routes` | `claimed_at` | no |
 | `idx_pending_posts_issue` | `pending_posts` | `issue_id` | yes |
 | `idx_pending_posts_comment` | `pending_posts` | `comment_id` | yes |
 | `idx_remote_edits_issue` | `remote_edits` | `issue_id, field` | yes |

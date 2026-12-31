@@ -80,7 +80,8 @@ afterAll(() => {
 });
 
 const urlOf = (route: string) => new URL(`api/insights/${route}`, dashboard.url);
-const pivot = (query: string) => readApi<InsightExplore>(urlOf(`explore?${query}`));
+/** Reads 30 days unless the query names its own dates: the seeded runs are older than the default period. */
+const pivot = (query: string) => readApi<InsightExplore>(urlOf(`explore?${query.includes("from=") ? "" : "days=30&"}${query}`));
 const outputs = (keeps: (run: Seeded) => boolean) => runs.filter(keeps).flatMap(({ output }) => output ?? []).sort((a, b) => a - b);
 const nearestRank = (values: number[], percent: number) => values[Math.max(1, Math.ceil((percent / 100) * values.length)) - 1]!;
 
@@ -131,11 +132,10 @@ describe("the pivot read", () => {
     expect(severalAreas).toBe(4);
   });
 
-  test("a pivot by week counts whole days, whatever column the charts over time draw", async () => {
-    const byWeek = (by: string) => pivot(`pivot_measure=runs&pivot_aggregate=count&pivot_group=week&from=${dayBack(2)}&to=${dayBack(0)}&by=${by}`);
-    const byHour = await byWeek("hour");
-    expect(byHour.cells).not.toHaveLength(0);
-    expect(byHour).toEqual(await byWeek("day"));
+  test("a pivot by week counts whole days, though the charts over time draw a period that short by the hour", async () => {
+    const { cells } = await pivot(`pivot_measure=runs&pivot_aggregate=count&pivot_group=week&from=${dayBack(2)}&to=${dayBack(0)}`);
+    expect(cells).not.toHaveLength(0);
+    for (const { group } of cells) expect(group).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
   test("the filters narrow it, and each period is counted apart, Period 1 first", async () => {
@@ -248,7 +248,7 @@ describe("who served a run and what its model is", () => {
     const issues = (db.query("SELECT DISTINCT i.id FROM issues i JOIN tasks t ON t.issue_id = i.id JOIN runs r ON r.task_id = t.id LIMIT 3").all() as { id: string }[]).map(({ id }) => id);
     const setTypes = (...types: Array<string | null>) => types.forEach((type, i) => db.run("UPDATE issues SET type = ? WHERE id = ?", [type, issues[i]!]));
     const typesRead = async () => {
-      const cost = await readApi<InsightCost>(urlOf("cost"));
+      const cost = await readApi<InsightCost>(urlOf("cost?days=30"));
       return [(await pivot("pivot_measure=runs&pivot_group=type")).groups, cost.tasks.groups.type.map(({ name }) => name)].map((names) => names.filter((name) => name !== null));
     };
     try {
@@ -269,7 +269,7 @@ describe("the page", () => {
   const render = (steps: RenderStep[]) => renderSteps(dashboard.url, steps, [], { TZ: "UTC" });
 
   test("an address restores its pivot, and a choice in the menu changes the address", () => {
-    const hash = "#/insights/explore?pivot_measure=outputTokens&pivot_aggregate=median&pivot_group=model_id&pivot_split=role";
+    const hash = "#/insights/explore?days=30&pivot_measure=outputTokens&pivot_aggregate=median&pivot_group=model_id&pivot_split=role";
     const [open, table, picked] = render([
       { hash, texts: ["Median output tokens by model ID and role"], selectors: [`${PIVOT} h3`, `${PIVOT} table`, `${PIVOT} [aria-label="Legend"] li`, '[data-tour="menu-Pivot"]', '[data-tour="menu-Measure"]'] },
       { hash, texts: ["Runs with a value"], press: [`${PIVOT} [data-action="toggle-view"]`], selectors: [`${PIVOT} tbody tr`, `${PIVOT} [data-bar]`] },

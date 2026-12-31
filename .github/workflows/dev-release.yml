@@ -36,10 +36,23 @@ jobs:
           version=$(bun scripts/dev-version.ts)
           echo "tmb_version=$version" >> "$GITHUB_OUTPUT"
 
+  enrollment-helper:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4"
+      - run: bun scripts/botob-enrollment-helper.ts native-dist/tmb-codex-enrollment
+      - uses: actions/upload-artifact@v4
+        with:
+          name: botob-enrollment-helper
+          path: native-dist/tmb-codex-enrollment
+          if-no-files-found: error
+
   build:
-    needs: version
-    # Linux builds every target, the macOS ones included: scripts/darwin-signature.ts settles their
-    # signatures. So a build never waits for one of GitHub's Macs, which are scarce.
+    needs: [version, enrollment-helper]
+    # Linux compiles TMB for all release targets and bundles the signed helper in macOS dev builds.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -52,8 +65,13 @@ jobs:
       # Checks code-graph's release tarballs against the release's SHA256SUMS and bun.lock, and fails
       # when the code-graph pin is not a release URL.
       - run: bun scripts/code-graph-release.ts verify
+      - uses: actions/download-artifact@v4
+        with:
+          name: botob-enrollment-helper
+          path: native-dist
       - run: bun scripts/build.ts
         env:
+          TMB_BOTOB_ENROLLMENT_HELPER_FILE: native-dist/tmb-codex-enrollment
           TMB_VERSION: ${{ needs.version.outputs.tmb_version }}
       - uses: actions/upload-artifact@v4
         with:

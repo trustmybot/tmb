@@ -34,14 +34,23 @@ describe("a close with every criterion done", () => {
   test("folds the task, and the brief gives each criterion's mark and note in the criteria's order", async () => {
     const scope = { base: featureTip(), source: "code_graph_scope", anchors: ["src/a"] };
     const task = committedTask({ review: "deep", review_reason: "a new format", scope_evidence: scope });
+    const head = commitWork(task.worktree, "extra.ts");
     const closed = await taskClose(store, WORKER, { id: task.id, checklist: [{ ...SECOND, note: " csv.test.ts\n  passes " }, FIRST] }, context());
 
-    expect(featureTip()).toBe(task.head);
+    expect(featureTip()).toBe(head);
     expect(closed.brief.spec.checklist).toEqual([FIRST, SECOND]);
     const kept = briefSpec(task.id);
     expect(kept).toEqual({ ...task.brief.spec, checklist: [FIRST, SECOND], scopeEvidence: scope });
     expect(JSON.parse(store.getTask(task.id)!.spec)).toMatchObject({
-      impactEvidence: { from: scope.base, to: task.head },
+      impactEvidence: { from: scope.base, to: head },
+    });
+    const status = await OPERATIONS.task_brief.run(store, PLANNER, { id: task.id, status: true }, context());
+    expect(status).toMatchObject({
+      state: "done",
+      checks: { result: "passed", id: closed.checkRunId, commitSha: head },
+      outstandingCriteria: [],
+      impact: { status: expect.stringMatching(/^(available|incomplete|unavailable)$/) },
+      closeWarnings: expect.arrayContaining([expect.stringContaining("extra.ts")]),
     });
   });
 
@@ -164,7 +173,13 @@ describe("who needs a checklist", () => {
     store.updateTask(PLANNER, task.id, { spec: legacySpec });
     const error = await asyncRefusal(() => taskClose(store, WORKER, { id: task.id, checklist: [FIRST] }, context()));
     expect(error.message).toContain("Leave checklist out");
-    await taskClose(store, WORKER, { id: task.id }, context());
+    const closed = await OPERATIONS.task_close.run(store, WORKER, { id: task.id, compact: true }, context());
     expect(store.getTask(task.id)).toMatchObject({ state: "done", spec: legacySpec });
+    expect(closed).toMatchObject({
+      brief: { state: "done", commitSha: task.head },
+      notes: expect.arrayContaining([expect.stringContaining("changed files outside the task's declared files")]),
+    });
+    const brief = await OPERATIONS.task_brief.run(store, PLANNER, { id: task.id, compact: true }, context());
+    expect(brief).toMatchObject({ spec: { intent: legacySpec, criteria: [] } });
   });
 });

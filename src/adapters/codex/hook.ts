@@ -1,18 +1,19 @@
 // Codex's hooks in, the engine's events out; the engine's answers back as Codex reads a hook: plain
 // text on stdout for the model, and for a deny or a held turn exit code 2 with the reason on stderr.
 import { costUnderModel, type Decision, decide, handleEvent, LOCAL_PROVIDER, localRoleInstruction, MAIN_AGENT, openProjectStore, PLANNER_ROLE, projectRootOf, projectSubagentRoles, type SpawnNameKind, startableSpawns, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
-import { botobPrompt, type HookReply, type HookRun, type Leftover } from "../host-adapter.ts";
-import { calledTool, isObject, type JsonObject, leftoversTexts, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
+import type { BotobHookEvidence, HookReply, HookRun, Leftover } from "../host-adapter.ts";
+import { calledTool, isObject, type JsonObject, leftoversTexts, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES, TOOL_CALL_TOOL } from "../common/index.ts";
 import type { HookName } from "./hooks-json.ts";
 import { projectHooksAct } from "./project-hooks.ts";
 import { agentModel } from "./role-files.ts";
-import { isUserChat, openCardsOf, readRollout, sessionReadingOf, spawnOfRollout, turnTimesOf } from "./rollout.ts";
+import { openCardsOf, readRollout, sessionReadingOf, spawnOfRollout, turnTimesOf } from "./rollout.ts";
 import { ASK_USER_NOTE, ASK_WAIT_MS, DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOLD_LIMIT, holdReason, HOST_ID, LOCAL_RUN, MODEL_FAMILY, SESSION_TEXT_BUDGET_BYTES, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, spawnNameOf, START_SUBAGENT_NOTE, legacySpawnTarget, toolName } from "./host.ts";
 import { sessionNames } from "./session-names.ts";
 
 const TASK_CLOSE_TOOL = toolName(TASK_CLOSE_TOOL_NAME);
 const TASK_NAMING_TOOLS: readonly string[] = TASK_NAMING_TOOL_NAMES.map(toolName);
 const RUN_TOOLS: readonly string[] = RUN_TOOL_NAMES.map(toolName);
+const TRACKED_TOOLS = new Set([EDIT_TOOL, TOOL_CALL_TOOL, ...SPAWN_AGENT_TOOLS, ...TASK_NAMING_TOOLS, ...RUN_TOOLS]);
 
 /**
  * The tmb events Codex's hooks raise: the session start, a subagent's start and stop, and the calls of
@@ -151,13 +152,18 @@ function cardWaitLeft(input: JsonObject): number | null {
   return left.length === 0 ? null : Math.max(...left);
 }
 
-function parsed(stdinText: string): JsonObject {
-  const input: unknown = stdinText.trim() === "" ? {} : JSON.parse(stdinText);
-  return isObject(input) ? input : {};
-}
-
 /** Translates each Codex hook tmb wires; one instance per adapter. */
 export class CodexHookTranslator {
+  private lastInput?: { text: string; input: JsonObject };
+
+  private parsed(stdinText: string): JsonObject {
+    if (this.lastInput?.text === stdinText) return this.lastInput.input;
+    const value: unknown = stdinText.trim() === "" ? {} : JSON.parse(stdinText);
+    const input = isObject(value) ? value : {};
+    this.lastInput = { text: stdinText, input };
+    return input;
+  }
+
   /** `leftovers` finds what Codex still needs from the user in a project, for the planner's session start. */
   constructor(private readonly leftovers: (projectDir: string) => readonly Leftover[]) {}
 
@@ -221,7 +227,7 @@ export class CodexHookTranslator {
    */
   private preToolUse(input: JsonObject, run: HookRun): string | HookReply {
     const named = stringField(input, "tool_name");
-    if (named === undefined) return "";
+    if (named === undefined || !TRACKED_TOOLS.has(named) || isAppsOwnSession(input, run)) return "";
     const { tool, input: toolInput } = calledTool(named, isObject(input.tool_input) ? input.tool_input : {});
     if (SPAWN_AGENT_TOOLS.includes(tool)) return this.spawn(input, toolInput, run);
     if (tool === EDIT_TOOL) return this.edit(input);
@@ -354,7 +360,7 @@ export class CodexHookTranslator {
       host: HOST_ID,
       budget: SESSION_TEXT_BUDGET_BYTES,
       budgetUnit: "bytes",
-      ...(main ? { hostSessionId: session, cost, provider, billing, folder: folderOf(input), prompt: stringField(input, "prompt"), requestedModel: stringField(input, "model"), start: run.start, localSession: run.localSession, activity: run.activity, connections: run.connections, sessionTitle: sessionTitleOf(input), updateNotice: run.updateNotice, ...botobPrompt(run, () => isUserChat(stringField(input, "transcript_path"))) } : {}),
+      ...(main ? { hostSessionId: session, cost, provider, billing, folder: folderOf(input), prompt: stringField(input, "prompt"), requestedModel: stringField(input, "model"), start: run.start, localSession: run.localSession, activity: run.activity, connections: run.connections, sessionTitle: sessionTitleOf(input), updateNotice: run.updateNotice } : {}),
     }).context;
   }
 
@@ -381,7 +387,7 @@ export class CodexHookTranslator {
   /** The project a hook's input names; null when the input is no JSON. */
   projectOf(stdinText: string): string | null {
     try {
-      return projectDirOf(parsed(stdinText));
+      return projectDirOf(this.parsed(stdinText));
     } catch {
       return null;
     }
@@ -390,17 +396,32 @@ export class CodexHookTranslator {
   /** Whether the hooks in the project's own Codex files act for this input in this process's session, so the shared ones must not; false when the input is no JSON. */
   projectHooksAct(stdinText: string): boolean {
     try {
-      const input = parsed(stdinText);
+      const input = this.parsed(stdinText);
       return projectHooksAct(folderOf(input), process.env, hostSessionIdOf(input));
     } catch {
       return false;
     }
   }
 
+  botobHookEvidence(event: string, stdinText: string): BotobHookEvidence | null {
+    const name = event === "session-start" ? "SessionStart" : event === "user-prompt-submit" ? "UserPromptSubmit" : null;
+    if (name === null) return null;
+    try {
+      const input = this.parsed(stdinText);
+      if (input.hook_event_name !== name || input.agent_id != null || input.agent_type != null && input.agent_type !== MAIN_AGENT) return null;
+      const hostSessionId = hostSessionIdOf(input);
+      const cwd = stringField(input, "cwd");
+      const rollout = stringField(input, "transcript_path");
+      return hostSessionId && cwd && rollout ? { event: name, hostSessionId, cwd, rollout } : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** Codex's own id for the session a hook's input comes from; null when it names none or is no JSON. */
   sessionIdOf(stdinText: string): string | null {
     try {
-      return hostSessionIdOf(parsed(stdinText)) ?? null;
+      return hostSessionIdOf(this.parsed(stdinText)) ?? null;
     } catch {
       return null;
     }
@@ -414,8 +435,8 @@ export class CodexHookTranslator {
   answer(event: string, stdinText: string, run: HookRun): string | HookReply {
     const answer = Object.hasOwn(this.answers, event) ? this.answers[event as HookName] : undefined;
     if (!answer) throw new Error(`unknown hook event '${event}'`);
-    const input = parsed(stdinText);
-    return isAppsOwnSession(input, run) ? "" : answer(input, run);
+    const input = this.parsed(stdinText);
+    return event !== "pre-tool-use" && isAppsOwnSession(input, run) ? "" : answer(input, run);
   }
 }
 

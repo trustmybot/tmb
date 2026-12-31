@@ -1,4 +1,4 @@
-// The dashboard's range calendar: two clicks make a range, its ends cancel it, a day inside shortens it and a day outside starts the next period, four buttons open wheel pickers of ranges, each period keeps its number and
+// The dashboard's range calendar: one click makes a period of one day and a second makes it a range, its ends cancel it, a day inside shortens it and a day outside starts the next period, four buttons open wheel pickers of ranges, each period keeps its number and
 // its colour, pointing at one fades the others, the month and year wheel pickers turn the calendar, Save alone hands the
 // periods over, and all of it by keyboard; with the days' arithmetic, and the period colours in the skin.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -34,9 +34,8 @@ describe("picking a range", () => {
     expect(step("opens")).toMatchObject({ open: true, months: ["November 2026", "December 2026"], numbers: ["2026-12-16: 1"], rows: ["1 | Period 1 | 16 Dec to 22 Dec 2026 | 7 days"], groups: ["Days: Last 7 days", "Week", "Month", "Quarter"], pressed: ["Days: Last 7 days"], saveDisabled: false });
   });
 
-  test("the calendar has no heading and no line naming the current selection, unlike the menu's other setting", () => {
-    expect(step("opens").heading).toEqual([]);
-    expect(step("point at Group by's tile").heading).toEqual(["Group byDay"]);
+  test("the calendar has no heading and no line naming the current selection, and its menu of one setting no tile", () => {
+    expect(step("opens")).toMatchObject({ heading: [], tiles: 0 });
   });
 
   test("two clicks make a range that starts on the earlier day, whichever came first", () => {
@@ -45,7 +44,7 @@ describe("picking a range", () => {
     expect(step("pick 7 Dec second").days).toEqual(RANGE);
   });
 
-  test("a click on either end cancels the range, and so does the same day while half picked", () => {
+  test("a click on either end cancels the range, and so does the same day after one click", () => {
     for (const name of ["click the last day of the range in force", "click the start again", "click the end again", "click 10 Dec again"]) expect(step(name)).toMatchObject(NONE);
   });
 
@@ -56,7 +55,7 @@ describe("picking a range", () => {
     const click = (day: string) => picking.pickDay(picking.startPicking([week]), day, [], 6);
     expect(click("2026-12-05")).toEqual({ slots: [{ from: "2026-12-01", to: "2026-12-05" }], active: 0, pivot: null });
     for (const end of ["2026-12-01", "2026-12-07"]) expect(click(end)).toEqual({ slots: [null], active: 0, pivot: null });
-    for (const outside of ["2026-11-30", "2026-12-08"]) expect(click(outside)).toEqual({ slots: [week, null], active: 1, pivot: outside });
+    for (const outside of ["2026-11-30", "2026-12-08"]) expect(click(outside)).toEqual({ slots: [week, { from: outside, to: outside }], active: 1, pivot: outside });
   });
 
   test("with several periods a click inside shortens the one being edited alone, even on another's end", () => {
@@ -64,40 +63,84 @@ describe("picking a range", () => {
     const edited = { from: "2026-12-05", to: "2026-12-20" };
     const click = (day: string) => picking.pickDay(picking.startPicking([first, edited]), day, [], 6).slots;
     expect(click("2026-12-10")).toEqual([first, { from: "2026-12-05", to: "2026-12-10" }]);
-    expect(click("2026-12-03")).toEqual([first, edited, null]);
+    expect(click("2026-12-03")).toEqual([first, edited, { from: "2026-12-03", to: "2026-12-03" }]);
   });
 
   test("a click inside a preset range shortens it to dates; All time with no known first day cannot be shortened, so it is kept", () => {
     const presets = (from: string | null) => [{ group: null, key: "all", label: "All time", span: { from, to: "2026-12-22" } }];
     const click = (from: string | null) => picking.pickDay(picking.startPicking([{ preset: "all" }]), "2026-12-10", presets(from), 6);
     expect(click("2026-11-02").slots).toEqual([{ from: "2026-11-02", to: "2026-12-10" }]);
-    expect(click(null)).toEqual({ slots: [{ preset: "all" }, null], active: 1, pivot: "2026-12-10" });
+    expect(click(null)).toEqual({ slots: [{ preset: "all" }, { from: "2026-12-10", to: "2026-12-10" }], active: 1, pivot: "2026-12-10" });
   });
 
   test("a click outside a whole range keeps it and starts the next period, which a second click completes", () => {
-    expect(step("click elsewhere")).toMatchObject({ days: [...RANGE, "2026-12-14: single 2"], rows: ["1 | Period 1 | 7 Dec to 10 Dec 2026 | 4 days", "2 | Period 2 | 14 Dec 2026 to …"], saveDisabled: true });
+    expect(step("click elsewhere")).toMatchObject({ days: [...RANGE, "2026-12-14: single 2"], rows: ["1 | Period 1 | 7 Dec to 10 Dec 2026 | 4 days", "2 | Period 2 | 14 Dec 2026 | 1 day"], saveDisabled: false });
     expect(step("complete elsewhere")).toMatchObject({ days: [...RANGE, "2026-12-14: start 2", "2026-12-15: end 2"], rows: ["1 | Period 1 | 7 Dec to 10 Dec 2026 | 4 days", "2 | Period 2 | 14 Dec to 15 Dec 2026 | 2 days"], saveDisabled: false });
     const click = (state: unknown, day: string) => picking.pickDay(state, day, [], 6);
     const week = { from: "2026-12-01", to: "2026-12-07" };
     const started = click(picking.startPicking([week]), "2026-12-08");
-    expect(started).toEqual({ slots: [week, null], active: 1, pivot: "2026-12-08" });
+    expect(started).toEqual({ slots: [week, { from: "2026-12-08", to: "2026-12-08" }], active: 1, pivot: "2026-12-08" });
     expect(click(started, "2026-12-12").slots).toEqual([week, { from: "2026-12-08", to: "2026-12-12" }]);
+    expect(click(started, "2026-12-07").slots).toEqual([week, { from: "2026-12-07", to: "2026-12-08" }]);
     expect(click(started, "2026-12-08")).toEqual(picking.startPicking([week]));
   });
 
   test("a preset range is kept by a click outside it, as any other", () => {
     const presets = [{ group: "Week", key: "last-week", label: "Last week", span: { from: "2026-12-14", to: "2026-12-20" } }];
-    expect(picking.pickDay(picking.startPicking([{ preset: "last-week" }]), "2026-12-10", presets, 6)).toEqual({ slots: [{ preset: "last-week" }, null], active: 1, pivot: "2026-12-10" });
+    expect(picking.pickDay(picking.startPicking([{ preset: "last-week" }]), "2026-12-10", presets, 6)).toEqual({ slots: [{ preset: "last-week" }, { from: "2026-12-10", to: "2026-12-10" }], active: 1, pivot: "2026-12-10" });
   });
 
-  test("while half picked, the pointed day previews the range either way, on the same day elements, and Save waits with no hint", () => {
+  test("after one click, the pointed day previews the range either way, on the same day elements, and Save is on with no hint", () => {
     expect(step("point at 7 Dec")).toMatchObject({ sameDays: true, days: ["2026-12-07: preview start", "2026-12-08: preview between", "2026-12-09: preview between", "2026-12-10: single 1, preview end"] });
     expect(step("point at 12 Dec")).toMatchObject({ sameDays: true, days: ["2026-12-10: single 1, preview start", "2026-12-11: preview between", "2026-12-12: preview end"] });
-    expect(step("click 10 Dec")).toMatchObject({ saveDisabled: true, note: "" });
-    expect(step("save half picked")).toMatchObject({ open: true, saved: [] });
+    expect(step("click 10 Dec")).toMatchObject({ saveDisabled: false, note: "", rows: ["1 | Period 1 | 10 Dec 2026 | 1 day"] });
   });
 
-  test("Save hands the periods over and closes; Escape closes with nothing saved", () => {
+  test("one click and Save hand over that one day, alone or after a whole period", () => {
+    const day = { from: "2026-12-14", to: "2026-12-14" };
+    expect(step("opens on no period")).toMatchObject(NONE);
+    expect(step("pick 14 Dec alone")).toMatchObject({ days: ["2026-12-14: single 1"], rows: ["1 | Period 1 | 14 Dec 2026 | 1 day"], saveDisabled: false });
+    expect(step("save 14 Dec alone")).toMatchObject({ open: false });
+    expect(step("save 14 Dec alone").saved.at(-1)).toEqual([day]);
+    expect(step("focus 14 Dec").focus).toBe("14 Dec 2026, the one day of Period 2");
+    expect(step("save 14 Dec beside the week").saved.at(-1)).toEqual([{ from: "2026-12-01", to: "2026-12-07" }, day]);
+  });
+
+  test("the first click on the default, inside it, at an end of it or outside it, leaves that one day alone with Save on, and a second makes a range", () => {
+    for (const [at, date, words, range] of [["inside", "2026-12-18", "18 Dec", "18 Dec to 20 Dec 2026 | 3 days"], ["at an end of", "2026-12-16", "16 Dec", "16 Dec to 20 Dec 2026 | 5 days"], ["outside", "2026-12-10", "10 Dec", "10 Dec to 20 Dec 2026 | 11 days"]] as const) {
+      expect(step(`opens on the default for ${at} it`)).toMatchObject({ rows: step("opens").rows, saveDisabled: false });
+      expect(step(`click ${at} the default`)).toMatchObject({ days: [`${date}: single 1`], rows: [`1 | Period 1 | ${words} 2026 | 1 day`], saveDisabled: false, note: "" });
+      expect(step(`click 20 Dec after ${at} the default`).rows).toEqual([`1 | Period 1 | ${range}`]);
+    }
+    const presets = [{ group: "Days", key: "7", label: "Last 7 days", span: { from: "2026-12-16", to: "2026-12-22" } }];
+    const opened = picking.startPicking([{ preset: "7" }], true);
+    for (const day of ["2026-12-16", "2026-12-18", "2026-12-22", "2026-12-10"]) {
+      const clicked = picking.pickDay(opened, day, presets, 1);
+      expect(clicked).toEqual({ slots: [{ from: day, to: day }], active: 0, pivot: day });
+      expect(picking.pickDay(clicked, day, presets, 1)).toEqual(picking.startPicking([]));
+    }
+    expect(picking.wholePeriods(opened)).toEqual([{ preset: "7" }]);
+    expect(picking.removePeriod(opened, 0)).toEqual(picking.startPicking([]));
+  });
+
+  test("a preset chosen over the default is a pick: a click inside it shortens it, one on an end clears it and one outside starts the next", () => {
+    expect(step("click inside Last week").rows).toEqual(["1 | Period 1 | 14 Dec to 16 Dec 2026 | 3 days"]);
+    const presets = [{ group: "Week", key: "last-week", label: "Last week", span: { from: "2026-12-14", to: "2026-12-20" } }];
+    const chosen = picking.pickPreset(picking.startPicking([{ preset: "7" }], true), { preset: "last-week" });
+    expect(picking.pickDay(chosen, "2026-12-20", presets, 6)).toEqual(picking.startPicking([]));
+    expect(picking.pickDay(chosen, "2026-12-10", presets, 6).slots).toEqual([{ preset: "last-week" }, { from: "2026-12-10", to: "2026-12-10" }]);
+  });
+
+  test("a saved single day opened again is a whole period: a click on it clears it, one on another day starts the next", () => {
+    const day = { from: "2026-12-14", to: "2026-12-14" };
+    const click = (on: string) => picking.pickDay(picking.startPicking([day]), on, [], 6);
+    expect(click("2026-12-14")).toEqual(picking.startPicking([]));
+    expect(click("2026-12-16")).toEqual({ slots: [day, { from: "2026-12-16", to: "2026-12-16" }], active: 1, pivot: "2026-12-16" });
+  });
+
+  test("Save hands the periods over and closes; Escape and a press outside close with nothing saved", () => {
+    expect(step("opens to press outside").open).toBe(true);
+    expect(step("press outside").open).toBe(false);
     expect(step("Escape closes unsaved")).toMatchObject({ open: false, saved: [], focus: "Period: Last 7 days" });
     expect(step("opens again").rows).toEqual(step("opens").rows);
     expect(step("save")).toMatchObject({ open: false, saved: [[{ preset: "7" }, { from: "2026-02-05", to: "2026-03-30" }]], focus: "Period: Last 7 days" });
@@ -106,7 +149,7 @@ describe("picking a range", () => {
 
 describe("several periods", () => {
   test("a preset range can fill a period once its first day is clicked", () => {
-    expect(step("start the next period").rows).toEqual(["1 | Period 1 | 14 Dec to 15 Dec 2026 | 2 days", "2 | Period 2 | 17 Dec 2026 to …"]);
+    expect(step("start the next period").rows).toEqual(["1 | Period 1 | 14 Dec to 15 Dec 2026 | 2 days", "2 | Period 2 | 17 Dec 2026 | 1 day"]);
     const both = step("fill it with last month");
     expect(both).toMatchObject({ numbers: ["2026-11-01: 2", "2026-12-14: 1"], pressed: ["Month: Last month"], wheelPicker: null, focus: "Month: Last month", rows: ["1 | Period 1 | 14 Dec to 15 Dec 2026 | 2 days", "2 | Period 2 | 1 Nov to 30 Nov 2026 | 30 days"] });
     expect(both.days).toHaveLength(32);
@@ -127,12 +170,12 @@ describe("several periods", () => {
     expect(step("save the presets").saved.at(-1)).toEqual([{ preset: "last-week" }, { from: "2026-10-01", to: "2026-12-22", quarter: true }]);
   });
 
-  test("a preset replaces the period being edited, whether empty, half picked or whole, and leaves the others", () => {
+  test("a preset replaces the period being edited, whether empty, begun by one click or whole, and leaves the others", () => {
     const week = { from: "2026-12-01", to: "2026-12-07" };
     const preset = { preset: "7" };
     expect(picking.pickPreset(picking.startPicking([]), preset)).toEqual({ slots: [preset], active: 0, pivot: null });
-    expect(picking.pickPreset({ slots: [null], active: 0, pivot: "2026-12-03" }, preset)).toEqual({ slots: [preset], active: 0, pivot: null });
-    expect(picking.pickPreset({ slots: [week, null], active: 1, pivot: "2026-12-10" }, preset)).toEqual({ slots: [week, preset], active: 1, pivot: null });
+    expect(picking.pickPreset(picking.pickDay(picking.startPicking([]), "2026-12-03", [], 6), preset)).toEqual({ slots: [preset], active: 0, pivot: null });
+    expect(picking.pickPreset(picking.pickDay(picking.startPicking([week]), "2026-12-10", [], 6), preset)).toEqual({ slots: [week, preset], active: 1, pivot: null });
     expect(picking.pickPreset(picking.startPicking([{ preset: "30" }]), preset)).toEqual({ slots: [preset], active: 0, pivot: null });
     expect(picking.pickPreset(picking.startPicking([week, { preset: "30" }]), preset)).toEqual({ slots: [week, preset], active: 1, pivot: null });
   });
@@ -146,6 +189,26 @@ describe("several periods", () => {
     const both = picking.startPicking([first, second]);
     expect(picking.pickDay(both, "2026-12-05", [], 6)).toEqual(picking.startPicking([first]));
     expect(picking.pickDay(both, "2026-11-05", [], 6)).toEqual(picking.startPicking([second]));
+  });
+
+  test("removing another period leaves a day begun by one click open to its second click, at its new number", () => {
+    const [first, second] = [{ from: "2026-11-01", to: "2026-11-05" }, { from: "2026-12-01", to: "2026-12-05" }];
+    const click = (on: string, from: unknown) => picking.pickDay(from, on, [], 6);
+    const begun = click("2026-12-10", picking.startPicking([first]));
+    const alone = picking.removePeriod(begun, 0);
+    expect(alone).toEqual({ slots: [{ from: "2026-12-10", to: "2026-12-10" }], active: 0, pivot: "2026-12-10" });
+    expect(click("2026-12-14", alone)).toEqual(picking.startPicking([{ from: "2026-12-10", to: "2026-12-14" }]));
+    expect(click("2026-12-10", alone)).toEqual(picking.startPicking([]));
+    const third = picking.removePeriod(click("2026-12-10", picking.startPicking([first, second])), 0);
+    expect(click("2026-12-08", third)).toEqual(picking.startPicking([second, { from: "2026-12-08", to: "2026-12-10" }]));
+    expect(click("2026-12-10", third)).toEqual(picking.startPicking([second]));
+  });
+
+  test("removing the period begun by one click clears it, and the next click starts another", () => {
+    const week = { from: "2026-12-01", to: "2026-12-07" };
+    const removed = picking.removePeriod(picking.pickDay(picking.startPicking([week]), "2026-12-10", [], 6), 1);
+    expect(removed).toEqual(picking.startPicking([week]));
+    for (const day of ["2026-12-14", "2026-12-10"]) expect(picking.pickDay(removed, day, [], 6)).toEqual({ slots: [week, { from: day, to: day }], active: 1, pivot: day });
   });
 
   test("six periods can be picked and saved, each with a number on the calendar and in the list", () => {
@@ -175,10 +238,6 @@ describe("several periods", () => {
     for (const name of ["point at Period 1 on the calendar", "point at Period 2's row"]) expect(step(name)).toMatchObject({ numbers, rows });
   });
 
-  test("the pointer passing over the menu's other setting keeps the calendar and its unsaved periods", () => {
-    expect(step("pass over Group by").rows).toHaveLength(2);
-  });
-
   test("removing a period closes the gap in the numbers", () => {
     expect(step("remove Period 1")).toMatchObject({ numbers: ["2026-11-01: 1"], rows: ["1 | Period 1 | 1 Nov to 30 Nov 2026 | 30 days"] });
   });
@@ -206,6 +265,13 @@ describe("the wheel pickers of ranges", () => {
     expect(step("opens").foot).toEqual(["All time", "Save"]);
     expect(step("All time")).toMatchObject({ pressed: ["All time"], groups: ["Days", "Week", "Month", "Quarter"], focus: "All time", rows: ["1 | Period 1 | 1 Jul to 20 Aug 2026 | 51 days", "2 | Period 2 | Through 22 Dec 2026"] });
     expect(picking.presetGroupPick({ preset: "all" }, [{ group: null, key: "all", label: "All time", span: { from: null, to: "2026-12-22" } }], "2026-12-22")).toBeNull();
+  });
+
+  test("an action stands in the bottom row between All time and Save, all of one size, and a press runs it alone", () => {
+    const opened = step("opens with an action");
+    expect(opened).toMatchObject({ foot: ["All time", "Back to default", "Save"], otherSizes: [], acted: 0 });
+    expect(step("press the action")).toMatchObject({ open: false, acted: 1, saved: opened.saved });
+    expect(/\.tmb-calendar-foot \{[^}]*flex-wrap: wrap;/.test(SKIN)).toBe(true);
   });
 
   test("Quarter opens on the current quarter, quarters on the left and years on the right", () => {
@@ -271,7 +337,7 @@ describe("the calendar by keyboard", () => {
   });
 
   test("Enter picks both ends, and Escape closes", () => {
-    expect(step("Enter picks").focus).toBe("14 Dec 2026, one end of Period 2");
+    expect(step("Enter picks").focus).toBe("14 Dec 2026, the one day of Period 2");
     expect(step("Enter completes").rows).toEqual(["1 | Period 1 | 16 Dec to 22 Dec 2026 | 7 days", "2 | Period 2 | 14 Oct to 14 Dec 2026 | 62 days"]);
     expect(step("Escape").open).toBe(false);
   });

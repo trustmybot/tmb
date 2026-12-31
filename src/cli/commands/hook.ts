@@ -9,7 +9,7 @@ import { startLookWhenDue, unusedBuildsLine, updateNotice, type Updater } from "
 import { connectionsOf } from "./connections.ts";
 import { skillFolderAdvice } from "./skill-advice.ts";
 import { skillReaders } from "./skill-hosts.ts";
-import { botobRunOf, HIDDEN, ParsedCommand, type Runtime } from "../program/index.ts";
+import { HIDDEN, ParsedCommand, prepareBotobEnrollment, type Runtime, startBotobCompletion } from "../program/index.ts";
 import { sessionStartLine, startAfterStart } from "./doctor/index.ts";
 
 /** The one event that may tell the Human about the feedback program, or bring the project's host files to this tmb. */
@@ -60,6 +60,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
   }
 
   protected async execute({ event, host, shared }: HookOptions): Promise<number> {
+    const occurredMs = Date.now();
     const adapter = adapterById(host ?? DEFAULT_HOST_ID);
     const stdinText = await this.runtime.ports.readStdin();
     if (shared && adapter.sharedHookStaysSilent?.(stdinText) === true) return 0;
@@ -67,7 +68,23 @@ export class HookCommand extends ParsedCommand<HookOptions> {
       if (adapter.nothingToSay !== undefined) this.runtime.out(adapter.nothingToSay);
       return 0;
     }
-    return this.answer(event, adapter, stdinText, event === SESSION_START_EVENT && !this.startedForRole(adapter, stdinText));
+    const opensPlanner = event === SESSION_START_EVENT && !this.startedForRole(adapter, stdinText);
+    const exitCode = this.answer(event, adapter, stdinText, opensPlanner);
+    if (exitCode === 0 && (opensPlanner || event === PROMPT_EVENT) && typeof process.execve === "function") {
+      const enrollment = prepareBotobEnrollment(this.runtime, adapter, event, stdinText, occurredMs, {
+        onPrepared: completion => startBotobCompletion(this.runtime.installed, completion),
+      });
+      if (enrollment !== null) {
+        await Promise.all([this.runtime.ports.stdout, this.runtime.ports.stderr].map(stream =>
+          new Promise<void>(resolve => stream.write("", () => resolve()))));
+        try {
+          process.execve(enrollment.helper, enrollment.args, enrollment.env);
+        } catch {
+          // The host already has the hook's ordinary answer.
+        }
+      }
+    }
+    return exitCode;
   }
 
   /** Whether tmb itself started the session's host for a role, whose start brings in, refreshes and starts nothing. Never throws. */
@@ -98,7 +115,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
               return this.doctorLine(projectDir, adapter);
             },
           }
-        : { ...this.runtime.hookRun(), ...signs, updateNotice: () => this.updateNotice(), ...botobRunOf(adapter, this.runtime.env) };
+        : { ...this.runtime.hookRun(), ...signs, updateNotice: () => this.updateNotice() };
     const reply = adapter.answerHook(event, stdinText, run);
     const { stdout, stderr, exitCode } = typeof reply === "string" ? { stdout: reply, stderr: "", exitCode: 0 } : reply;
     // An empty answer means nothing to say, such as an allow: the host goes on as it would without tmb.

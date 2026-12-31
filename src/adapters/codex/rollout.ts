@@ -277,22 +277,6 @@ export function sessionReadingOf(file: string | undefined | null, since?: string
   return { cost, effort, provider, billing, ...(tools ?? {}) };
 }
 
-/** The sources Codex names for a chat the user opened, by the program that opened it: its command line, or its desktop app. */
-const USER_CHAT_SOURCES: Readonly<Record<string, readonly unknown[]>> = { "codex-tui": ["vscode", "cli"], "Codex Desktop": ["vscode"] };
-
-/** Whether the rollout at `file` is of a chat the user opened in Codex's command line or desktop app; false for any other thread, such as an exec, a review or a subagent, and when it does not say. */
-export function isUserChat(file: string | undefined): boolean {
-  if (file === undefined) return false;
-  try {
-    const meta = metaOf(linesOf(readFileSync(file, "utf8")));
-    const originator = text(meta?.originator);
-    if (meta === undefined || originator === null || !Object.hasOwn(USER_CHAT_SOURCES, originator)) return false;
-    return USER_CHAT_SOURCES[originator]!.includes(meta.source) && meta.thread_source === "user" && meta.parent_thread_id == null;
-  } catch {
-    return false;
-  }
-}
-
 /** The spawn name and parent thread recorded in a subagent's session metadata. */
 export function spawnOfRollout(file: string | undefined): { agentPath: string | null; parentThreadId: string | null; threadId: string | null } {
   const missing = { agentPath: null, parentThreadId: null, threadId: null };
