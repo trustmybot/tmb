@@ -503,7 +503,9 @@ class SessionStart {
     const { hostNote } = texts;
     const { unattended, feedback } = this.options;
     const record = this.recordStates(budget === undefined ? [listSizes()[0]!] : listSizes(), texts);
-    const findings = [this.hostFilesSection(), this.doctorSection()];
+    const doctorPending = budget !== undefined && record.news?.doctorHasRun === false;
+    const doctor = this.doctorTexts(doctorPending);
+    const findings = [this.hostFilesSection(), doctor.full];
     // A folder with no record has nothing set up, so nothing is left from it.
     const leftovers = record.states.some((state) => state !== "") ? leftoversSections(texts.leftovers) : [];
     // Only the planner's attended session tells the Human about the feedback program, once per program on this machine.
@@ -533,7 +535,7 @@ class SessionStart {
       } else if (record.news === undefined) {
         sent = fitState(candidates, budget, texts.budget, unit);
       } else {
-        const fallback = this.prioritized(record.news, { limit: budget - noteSize, unit, hostNote: hostNoteSection(hostNote), leftovers, ending: [explanation, told] });
+        const fallback = this.prioritized(record.news, { limit: budget - noteSize, unit, hostNote: hostNoteSection(hostNote), leftovers, doctor, ending: [explanation, told] });
         ({ messagesTold, pendingTold, outsideTold } = fallback);
         sent = `${fallback.text}${note}`;
       }
@@ -550,14 +552,13 @@ class SessionStart {
    * given whole in place of its line. Only the host's note, the first item left from the setup, the freeze line and the
    * attribution lines come before them.
    */
-  private prioritized(news: NonNullable<RecordStates["news"]>, { limit, unit, hostNote, leftovers, ending }: { limit: number; unit: TextUnit; hostNote: string; leftovers: readonly string[]; ending: readonly string[] }): FallbackText {
+  private prioritized(news: NonNullable<RecordStates["news"]>, { limit, unit, hostNote, leftovers, doctor, ending }: { limit: number; unit: TextUnit; hostNote: string; leftovers: readonly string[]; doctor: { full: string; short: string }; ending: readonly string[] }): FallbackText {
     const size = (text: string) => textSize(text, unit);
     /** What a text takes with the blank line that parts it from the next; nothing when empty. */
     const cost = (text: string) => (text === "" ? 0 : size(text) + 2);
     const { frozen, attribution, unsetRemote, open, gaps, unsetSettings, map } = news;
     const shortLines = ({ remote: whole, ...rest }: WholeSections & { remote: boolean }) =>
       [onboardingShortLine({ unset: rest.settings ? [] : open.unset, remote: whole ? [] : open.remote }), rest.gaps || gaps === "" ? "" : graphShortLine(), rest.map ? "" : map.short].filter((line) => line !== "").join("\n");
-    const doctor = this.doctorTexts(news.doctorHasRun);
 
     const parts: string[] = [];
     let used = 0;
@@ -620,11 +621,11 @@ class SessionStart {
   }
 
   /** What doctor finds, whole and by its short line; while its checks have not run, both say so. Empty when there is nothing to say. */
-  private doctorTexts(hasRun: boolean): { full: string; short: string } {
+  private doctorTexts(pending: boolean): { full: string; short: string } {
     const under = (line: string) => `${namingProgram(DOCTOR_HEADING)}\n\n${line}`;
     const full = this.doctorSection();
     if (full !== "") return { full, short: under(DOCTOR_SHORT_LINE) };
-    const text = hasRun || this.options.doctor === undefined ? "" : under(DOCTOR_NOT_RUN_LINE);
+    const text = pending && this.options.doctor !== undefined ? under(DOCTOR_NOT_RUN_LINE) : "";
     return { full: text, short: text };
   }
 
