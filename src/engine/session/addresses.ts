@@ -1,5 +1,5 @@
-// The one word each planner session is written by (docs/architecture/COMMUNICATION.md, section 3): made once, when it is first needed,
-// from the name its host shows, and changed by the user alone. A worker's or a reviewer's session has none.
+// The one word each conversation with a planner, and so its current session, is written by (docs/architecture/COMMUNICATION.md, section 3): made once, when it is first needed,
+// from the name its host shows, and changed by the user alone. A worker's or a reviewer's session has no conversation, and so none.
 import { HandlerError, MINUTE_MS, runningName } from "../platform/index.ts";
 import { type Actor, HUMAN, type Session, type Store } from "../record/index.ts";
 import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
@@ -24,21 +24,19 @@ export const oneWordName = (name: string): string =>
 /** `word` cut to `max` characters, with no hyphen left at its end. */
 const cutTo = (word: string, max: number): string => Array.from(word).slice(0, max).join("").replace(/-$/, "");
 
-/** The address of the session, or of the one that carries it on after a clear, made now when it has none; null for a session that is no planner's. */
+/** The address of the session's conversation, made now when it has none; null for a session that is no planner's. */
 export function addressOf(store: Store, id: string): string | null {
-  const sessionId = store.sessions.newestOf(id);
-  const held = store.getSession(sessionId);
+  const held = store.conversations.ofSession(id);
   if (held === null || held.name !== null) return held?.name ?? null;
   return store.transaction(() => {
-    const session = store.getSession(sessionId)!;
-    if (session.name !== null) return session.name;
-    if (!store.sessions.isPlannerSession(sessionId)) return null;
-    const fromHost = cutTo(oneWordName(session.hostName ?? ""), ADDRESS_MAX);
-    const word = fromHost === "" ? cutTo(oneWordName(session.host), ADDRESS_MAX) || "session" : fromHost;
+    const conversation = store.conversations.get(held.id)!;
+    if (conversation.name !== null) return conversation.name;
+    const fromHost = cutTo(oneWordName(conversation.hostName ?? ""), ADDRESS_MAX);
+    const word = fromHost === "" ? cutTo(oneWordName(conversation.host), ADDRESS_MAX) || "session" : fromHost;
     const used = store.sessions.namesEverUsed();
     let address = word;
     for (let n = 2; used.has(address); n += 1) address = `${cutTo(word, ADDRESS_MAX - `-${n}`.length)}-${n}`;
-    store.sessions.setName(TMB, sessionId, address, fromHost === "" ? "tmb" : "host");
+    store.sessions.setName(TMB, id, address, fromHost === "" ? "tmb" : "host");
     return address;
   });
 }
@@ -47,30 +45,25 @@ export function addressOf(store: Store, id: string): string | null {
 export const CLEAR_WITHIN_MS = MINUTE_MS;
 
 /**
- * Has the planner session `id`, which a clear started, carry on the one of its host in this project that a clear just ended: it takes over the address, the shown
- * name, the labels and what is still to be told, and the claims and the work follow the link. Several such sessions could each be the one, so it carries on none.
+ * Joins the planner session `id`, which a clear started, to the conversation of its host in this project that a clear just ended.
+ * Several could each be the one, so it then joins none; nor does a session that shares its conversation already.
  */
 export function continueCleared(store: Store, id: string): void {
   store.transaction(() => {
-    const session = store.getSession(id);
-    if (session === null || session.continuesId !== null || !store.sessions.isPlannerSession(id)) return;
+    const own = store.conversations.ofSession(id);
+    if (own === null || own.sessionIds.length > 1) return;
     const since = new Date(Date.now() - CLEAR_WITHIN_MS).toISOString();
-    const cleared = store.sessions.endedByClear().filter((ended) => ended.host === session.host && ended.endedAt! >= since && store.sessions.newestOf(ended.id) === ended.id && store.sessions.isPlannerSession(ended.id));
+    const cleared = store.sessions.clearedLast().filter(({ host, endedAt, conversationId }) => host === own.host && endedAt! >= since && conversationId !== null && conversationId !== own.id);
     const [from] = cleared;
     if (from === undefined || cleared.length > 1) return;
-    if (from.name !== null) store.sessions.moveName(TMB, from.id, id);
-    if (from.hostName !== null) store.sessions.setHostName(TMB, id, from.hostName);
-    store.setSessionAreas(TMB, id, from.areas);
-    store.setSessionAreas(TMB, from.id, []);
-    store.deliveries.moveUntold(from.id, id);
-    store.sessions.setContinues(TMB, id, from.id);
+    store.conversations.join(TMB, id, from.conversationId!);
   });
 }
 
 /** Keeps the name the host shows for a planner's session now; nothing for any other session or a blank name. */
 export function keepHostName(store: Store, session: Session | null, shown: string): void {
   const name = shown.trim();
-  if (session === null || name === "" || session.hostName === name || !store.sessions.isPlannerSession(session.id)) return;
+  if (session === null || name === "" || session.hostName === name || session.conversationId === null) return;
   store.sessions.setHostName(TMB, session.id, name);
 }
 
@@ -84,27 +77,27 @@ export function readHostNames(store: Store, names: SessionNames | undefined, hos
 
 export type ListedSession = { address: string; shown_name: string | null; host: string; state: "at_work" | "idle"; you?: true };
 
-/** The open planner sessions, each with its address, made now for one that has none. */
+/** The current session of each open conversation, with its address, made now for one that has none. */
 export function listSessions(store: Store, asking: string | null, signs: SessionSigns): ListedSession[] {
   const { open, isAtWork } = plannerSessionsNow(store, asking, signs);
+  const own = asking === null ? null : store.sessions.newestOf(asking);
   return open.map((session) => ({
     address: addressOf(store, session.id)!,
     shown_name: session.hostName,
     host: session.host,
     state: isAtWork(session) ? "at_work" : "idle",
-    ...(session.id === asking ? { you: true as const } : {}),
+    ...(session.id === own ? { you: true as const } : {}),
   }));
 }
 
-/** Gives the planner session at `address` a new one, which the user chose; returns it in its one-word form. Refused when another session, open or closed, has it. */
+/** Gives the conversation at `address` a new one, which the user chose; returns it in its one-word form. Refused when another conversation, open or closed, has it. */
 export function renameSession(store: Store, address: string, wanted: string): string {
   const next = oneWordName(wanted);
   if (next === "" || Array.from(next).length > ADDRESS_MAX) throw new HandlerError("invalid_input", `an address is one word of letters and digits, at most ${ADDRESS_MAX} characters, got ${JSON.stringify(wanted)}`);
   return store.transaction(() => {
-    const sessions = store.sessions.plannerSessions();
-    const session = sessions.find(({ name }) => name !== null && oneWordName(name) === oneWordName(address));
+    const session = store.sessions.currentPlannerSessions().find(({ name }) => name !== null && oneWordName(name) === oneWordName(address));
     if (session === undefined) throw new HandlerError("not_found", `no session has the address ${JSON.stringify(address)}; \`${runningName()} session list\` lists the open ones`);
-    const other = store.sessions.namedSessions().find(({ id, name }) => id !== session.id && name !== null && oneWordName(name) === next);
+    const other = store.conversations.addresses().find(({ conversationId, name }) => conversationId !== session.conversationId && oneWordName(name) === next);
     if (other !== undefined) throw new HandlerError("refused", `${next} is the address of another session${other.hostName === null ? "" : `, shown as ${JSON.stringify(other.hostName)}`} on ${other.host}, started ${other.startedAt}; pick another address, or rename that one first`);
     store.sessions.setName(HUMAN, session.id, next, "user");
     return next;

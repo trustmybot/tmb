@@ -266,7 +266,8 @@ test("a clear, as Claude Code's session end and start name it, carries the plann
   const { store } = openRecord({}, project);
   try {
     const [one, two, three] = ["one", "two", "three"].map((id) => store.sessionOf("claude-code", id)!);
-    expect([one!.continuesId, two!.continuesId, three!.continuesId]).toEqual([null, one!.id, null]);
+    expect(two!.conversationId).toBe(one!.conversationId);
+    expect(three!.conversationId).not.toBe(one!.conversationId);
   } finally {
     store.close();
   }

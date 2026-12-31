@@ -84,8 +84,10 @@ const NOT_EFFORT_UPGRADE = "NOT (record_kind = 'run' AND type = 'updated' AND ac
 const NOT_LINK_SOURCE_UPGRADE = "NOT (record_kind = 'pull_request' AND type = 'updated' AND actor_source = 'upgrade' AND json_type(data, '$.link_source') IS NOT NULL)";
 /** A WHERE condition that leaves out the events the upgrade to version 58 writes to make a row of each login the record's rows name. */
 const NOT_ACCOUNT_UPGRADE = "NOT (record_kind = 'account' AND actor_source = 'upgrade')";
-/** Every event but those the four conditions above leave out. */
-export const EVENTS_SQL = `SELECT * FROM events WHERE ${NOT_STATUS_UPGRADE} AND ${NOT_EFFORT_UPGRADE} AND ${NOT_LINK_SOURCE_UPGRADE} AND ${NOT_ACCOUNT_UPGRADE} ORDER BY id`;
+/** A WHERE condition that leaves out the events the upgrade to version 78 writes to make the conversations and to link the sessions to them. */
+const NOT_CONVERSATION_UPGRADE = "NOT (actor_source IS 'upgrade' AND (record_kind = 'conversation' OR (record_kind = 'session' AND json_type(data, '$.conversation_id') IS NOT NULL)))";
+/** Every event but those the five conditions above leave out. */
+export const EVENTS_SQL = `SELECT * FROM events WHERE ${NOT_STATUS_UPGRADE} AND ${NOT_EFFORT_UPGRADE} AND ${NOT_LINK_SOURCE_UPGRADE} AND ${NOT_ACCOUNT_UPGRADE} AND ${NOT_CONVERSATION_UPGRADE} ORDER BY id`;
 /** The columns version 51 adds to issues, comments and pull requests, as it leaves a row it did not read. */
 export const UNREAD_ATTRIBUTION = { decided_by: null, agent_family: null };
 /** What the upgrade to version 46 gives an ended run that had no effort, in a record that never set a role's. */
@@ -105,6 +107,17 @@ export function snapshot(db: Database): Record<string, unknown[]> {
   }
   tables.search = db.query("SELECT * FROM search ORDER BY record_id").all();
   return tables;
+}
+
+/** A session's row without what the upgrade to version 78 changes: the columns that moved to its conversation, its link and when it last changed. */
+export function besidesConversation(row: unknown): Record<string, unknown> {
+  const { conversation_id: _, areas: __, name: ___, name_source: ____, host_name: _____, continues_id: ______, updated_at: _______, ...rest } = row as Record<string, unknown>;
+  return rest;
+}
+
+/** A snapshot without the conversations and what the upgrade to version 78 changes of a session, which an upgraded record and an older or a fresh one do not share; store-conversations-upgrade.test.ts compares them. */
+export function besidesConversations({ conversations: _, ...tables }: Record<string, unknown[]>): Record<string, unknown[]> {
+  return { ...tables, sessions: tables.sessions!.map(besidesConversation) };
 }
 
 const V31_TASK_STATES: Record<string, string> = { open: "in_progress", closed: "done", ready: "approved", dropped: "abandoned" };
@@ -134,8 +147,30 @@ export function downgradeRemoteEditsToV73(db: Database): void {
   rewritingEvents(db, () => db.run("DELETE FROM events WHERE record_kind = 'remote_edit'"));
 }
 
+/** Turns a current database, whose sessions have no address, no shown name and no areas, back into what version 77 stored: no conversation, in rows or in events, and the columns that moved there on `sessions`. The caller sets the user_version. */
+export function downgradeConversationsToV77(db: Database): void {
+  db.run(`
+    DROP INDEX idx_sessions_conversation;
+    ALTER TABLE sessions DROP COLUMN conversation_id;
+    DROP TABLE conversations;
+    ALTER TABLE sessions ADD COLUMN areas TEXT CHECK (areas IS NULL OR json_valid(areas));
+    ALTER TABLE sessions ADD COLUMN name TEXT;
+    ALTER TABLE sessions ADD COLUMN name_source TEXT;
+    ALTER TABLE sessions ADD COLUMN host_name TEXT;
+    ALTER TABLE sessions ADD COLUMN continues_id TEXT REFERENCES sessions(id) DEFERRABLE INITIALLY DEFERRED;
+    CREATE UNIQUE INDEX idx_sessions_name ON sessions(name COLLATE NOCASE) WHERE name IS NOT NULL;
+    CREATE UNIQUE INDEX idx_sessions_continues ON sessions(continues_id) WHERE continues_id IS NOT NULL;
+  `);
+  rewritingEvents(db, () => {
+    db.run("DELETE FROM events WHERE record_kind = 'conversation'");
+    db.run("UPDATE events SET data = json_remove(data, '$.conversation_id') WHERE record_kind = 'session'");
+    db.run("DELETE FROM events WHERE record_kind = 'session' AND type = 'updated' AND data = '{}'");
+  });
+}
+
 /** Turns a current database, whose requests all took tmb's own wake, back into what version 76 stored. The caller sets the user_version. */
 export function downgradeMessageRoutesToV76(db: Database): void {
+  downgradeConversationsToV77(db);
   db.run("DROP TABLE message_routes");
 }
 
@@ -182,11 +217,8 @@ export function downgradeMessagesToV68(db: Database): void {
   downgradeQuestionsToV70(db);
   for (const table of ["deliveries", "messages"]) db.run(`DROP TABLE ${table}`);
   for (const index of ["idx_sessions_name", "idx_sessions_continues", "idx_events_actor_session"]) db.run(`DROP INDEX ${index}`);
-  for (const column of Object.keys(UNNAMED_SESSION)) db.run(`ALTER TABLE sessions DROP COLUMN ${column}`);
+  for (const column of ["name", "name_source", "host_name", "continues_id"]) db.run(`ALTER TABLE sessions DROP COLUMN ${column}`);
 }
-
-/** The columns version 69 adds to a session, as it leaves an older row. */
-export const UNNAMED_SESSION = { name: null, name_source: null, host_name: null, continues_id: null };
 
 /** Turns a current database, on whose feature branches no review was opened, back into what version 67 stored: none has the column. The caller sets the user_version. */
 export function downgradeOpenedReviewToV67(db: Database): void {
@@ -247,8 +279,8 @@ const V52_COLUMNS = {
 };
 const V52_FROM_EVENTS = ["title", "base_branch", "head_branch"];
 
-/** What the upgrades to versions 54, 56, 57, 58, 67, 69, 71, 73, 74 and 75 add to a record of a version before that names no login: no commit of a pull request read, none linked to a task, no release, no passed check, no account, no change that waits, no message, no question, no post, no edit on the remote and no pull request tied to a failed check. */
-export const NO_COMMITS = { pull_request_commits: [], pull_request_tasks: [], releases: [], passed_checks: [], accounts: [], pending_changes: [], messages: [], questions: [], pending_posts: [], remote_edits: [], failed_check_pull_requests: [], local_runs: [] };
+/** What the upgrades to versions 54, 56, 57, 58, 67, 69, 71, 73, 74, 75 and 78 add to a record of a version before that names no login and holds no session: no commit of a pull request read, none linked to a task, no release, no passed check, no account, no change that waits, no message, no question, no post, no edit on the remote, no pull request tied to a failed check and no conversation. */
+export const NO_COMMITS = { pull_request_commits: [], pull_request_tasks: [], releases: [], passed_checks: [], accounts: [], pending_changes: [], messages: [], questions: [], pending_posts: [], remote_edits: [], failed_check_pull_requests: [], local_runs: [], conversations: [] };
 
 /** What the upgrade to version 55 adds to a record of the version before: no label read. */
 export const NO_LABELS = { labels: [] };

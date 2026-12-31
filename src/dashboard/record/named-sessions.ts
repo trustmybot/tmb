@@ -35,7 +35,7 @@ export class NamedSessions {
 
   constructor(private readonly store: Store) {}
 
-  /** The session as it is now: the one that carries it on, once a clear ended it. */
+  /** The session as it is now: the current one of its conversation. */
   now(id: string): NamedSession {
     return this.find(id)!;
   }
@@ -50,7 +50,7 @@ export class NamedSessions {
     return named;
   }
 
-  /** The planners' sessions these ids name, in their order, each clear's chain once; a null and one the record does not hold are left out. */
+  /** The planners' sessions these ids name, in their order, each conversation once; a null and one the record does not hold are left out. */
   behind(ids: ReadonlyArray<string | null>): WorkPlanner[] {
     const idsOf = new Map<NamedSession, Set<string>>();
     for (const id of ids) {
@@ -97,12 +97,10 @@ export class NamedSessions {
     return { address: session.name, host: session.host, name: session.hostName, started_at: session.startedAt, told_by: toldBy(session, this.othersOf(session)), ...billedOf(session) };
   }
 
-  /** The project's other sessions of this name, each clear's chain as its newest one. */
+  /** The current sessions of the project's other conversations of this name. */
   private othersOf(session: Session): readonly Session[] {
     if (this.namesakes === null) {
-      const all = this.store.sessions.plannerSessions();
-      const carriedOn = new Set(all.map(({ continuesId }) => continuesId));
-      this.namesakes = Map.groupBy(all.filter(({ id }) => !carriedOn.has(id)), nameKey);
+      this.namesakes = Map.groupBy(this.store.sessions.currentPlannerSessions(), nameKey);
     }
     return (this.namesakes.get(nameKey(session)) ?? []).filter(({ id }) => id !== session.id);
   }

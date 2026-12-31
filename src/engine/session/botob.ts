@@ -156,7 +156,7 @@ export function withBotob(store: Store, listed: readonly ListedSession[]): (List
   } catch {
     return [...listed];
   }
-  const ids = new Map(store.sessions.plannerSessions().map(({ id, name }) => [name, id]));
+  const ids = new Map(store.sessions.currentPlannerSessions().map(({ id, name }) => [name, id]));
   return listed.map((session) => {
     const id = ids.get(session.address);
     return id === undefined ? session : { ...session, botob: standingOf(store, id) };

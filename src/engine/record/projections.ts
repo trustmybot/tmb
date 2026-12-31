@@ -27,6 +27,7 @@ export const RECORD_KINDS = [
   "milestone",
   "pull_request",
   "session",
+  "conversation",
   "issue_link",
   "doc",
   "extension",
@@ -121,6 +122,9 @@ const PENDING_POST_FIELDS = ["state", "why", "sending_until", "sent"] as const;
 
 /** What an event may set of an edit on the remote; `editors` is JSON text. */
 const REMOTE_EDIT_FIELDS = ["theirs", ...ATTRIBUTION_COLUMNS, "editors", "sure", "token", "state", "why", "refused", "sending_until", "remote_updated_at"] as const;
+
+/** What an event may set of a conversation; its host never changes. */
+const CONVERSATION_COLUMNS = ["host", "host_conversation_id", "name", "name_source", "host_name", "areas"] as const;
 
 /** The columns of `local_runs` beside its run, as the keys of a run event's `local_run` name them. */
 const LOCAL_RUN_COLUMNS = ["build_id", "server", "server_version", "server_engine", "server_address", "context_window", "sampling", "gpu_share", "chip", "memory_bytes", "os", "read_tokens_per_second", "write_tokens_per_second", "load_ms", "server_answer"] as const;
@@ -357,16 +361,27 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     searchable: false,
     lists: { state: REMOTE_EDIT_STATES },
   },
-  // One host session (trustmybot/tmb#63): it ends when the host says so, and a resume clears its end; its role changes once, when it claims a run,
-  // and so does the session it took over from (trustmybot/tmb#1146).
+  // One host session (trustmybot/tmb#63): it ends when the host says so, and a resume clears its end; its role changes once, when it claims a
+  // run, and it leaves its conversation then.
   session: {
     table: "sessions",
-    columns: ["host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "cost", "amount", "tmb_version", "launch_folder", "billing"],
-    updatable: ["ended_at", "cost", "amount", "areas", "role", "provider", "billing", "name", "name_source", "host_name", "continues_id"],
+    columns: ["host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "cost", "amount", "tmb_version", "launch_folder", "billing", "conversation_id"],
+    updatable: ["ended_at", "cost", "amount", "role", "provider", "billing", "conversation_id"],
+    // Before version 78 a session held them itself; the upgrade's events make its conversation.
+    retired: ["areas", "name", "name_source", "host_name", "continues_id"],
     hasUpdatedAt: true,
     searchable: false,
-    lists: { billing: BILLINGS, name_source: SESSION_NAME_SOURCES },
-    // A name that moves to another session leaves this one with none.
+    lists: { billing: BILLINGS },
+  },
+  // One conversation with a planner, above the sessions its host keeps of it.
+  conversation: {
+    table: "conversations",
+    columns: CONVERSATION_COLUMNS,
+    updatable: CONVERSATION_COLUMNS.filter((column) => column !== "host"),
+    hasUpdatedAt: true,
+    searchable: false,
+    lists: { name_source: SESSION_NAME_SOURCES },
+    // An address that moves to another conversation leaves this one with none.
     clearable: ["name_source"],
   },
   // One message between planner sessions (trustmybot/tmb#1146): what it says and who wrote it never change.

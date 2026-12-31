@@ -696,7 +696,7 @@ class SessionStart {
       // They answer as the git readers of feature_list's order do, so the start and `tmb feature order` agree on each tip.
       const { tipOf: readTip, baseHeldBy } = openFeatureReaders(opened.store, projectDir, refs);
       const tipOf = memoisedTipOf(opened.store, readTip, baseHeldBy);
-      // By the host's session id, so a compaction, a resume and a restart keep the session's areas.
+      // Its conversation's, so a compaction, a resume, a restart and a clear keep them.
       const areas = session === null ? [] : (opened.store.getSession(session)?.areas ?? []);
       const missingAt = missingRequiredSection(opened.store, areas);
       const workAt = openWorkAt(opened.store, tipOf, areas);

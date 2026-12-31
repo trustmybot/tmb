@@ -262,7 +262,7 @@ export class ToolSession {
       id = store.sessionOf(this.host, hostSessionId)?.id ?? store.openSession({ host: this.host, hostSessionId, role: hostRole(store, this.host), billing: billingOf(store, this.host) });
       this.sessionIds.set(hostSessionId, id);
     }
-    // The server keeps the id it was started with, while a clear carries the session on under another.
+    // The server keeps the id it was started with, while its conversation may go on in another session.
     return store.sessions.newestOf(id);
   }
 

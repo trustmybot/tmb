@@ -74,7 +74,7 @@ describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
       expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(columnsOf(db, "sessions").map((column) => column.name)).toEqual([
         "id", "host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "cost", "tmb_version", "created_by", "created_at", "updated_at",
-        "amount", "areas", "launch_folder", "billing", "provider", "name", "name_source", "host_name", "continues_id",
+        "amount", "launch_folder", "billing", "provider", "conversation_id",
       ]);
       expect(sessionRows(db)).toEqual([]);
       for (const [table, column] of [["events", "actor_session"], ["tasks", "session_id"], ["runs", "session_id"], ["freezes", "session_id"]] as const) {
@@ -135,7 +135,7 @@ describe("openSession, endSession and sessionOf (trustmybot/tmb#63)", () => {
       expect(sessionRows(db)).toHaveLength(1);
       const events = db.query("SELECT type, data, actor_session FROM events WHERE record_id = ? ORDER BY id").all(id) as { type: string; data: string; actor_session: string }[];
       expect(events.map((row) => [row.type, Object.keys(JSON.parse(row.data)), row.actor_session])).toEqual([
-        ["created", ["host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "cost", "tmb_version"], id],
+        ["created", ["host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "cost", "tmb_version", "conversation_id"], id],
         ["updated", ["ended_at"], id],
         ["updated", ["ended_at"], id],
       ]);
