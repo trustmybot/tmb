@@ -87,7 +87,7 @@ export abstract class MarkedFiles<Item extends { readonly name: string }> {
     const wanted = this.wanted(projectDir, items);
     result.editedGone = this.ownedFiles(projectDir, (file) => !wanted.has(file) && this.isEdited(file));
     const kept = new Set(result.editedGone);
-    result.removed = this.remove(projectDir, (file) => !wanted.has(file) && !kept.has(file));
+    result.removed = this.removeRetired(projectDir, (file) => !wanted.has(file) && !kept.has(file));
     return result;
   }
 
@@ -104,6 +104,10 @@ export abstract class MarkedFiles<Item extends { readonly name: string }> {
     const inDir = path.relative(dir, path.join(projectDir, file));
     const name = inDir.slice(0, -afterName.length);
     return inDir.endsWith(afterName) && name !== "" && !name.includes(path.sep);
+  }
+
+  protected removeRetired(projectDir: string, only: (file: string) => boolean): string[] {
+    return this.remove(projectDir, only);
   }
 
   /** Deletes every file tmb marked as its own, or those of them `only` keeps; returns their paths. */
