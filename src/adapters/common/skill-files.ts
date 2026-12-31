@@ -4,6 +4,7 @@
 // the reference files tmb wrote beside it: those, and no other file in the folder, are tmb's. tmb never
 // touches a file it did not write, and leaves the folder while any other file or folder is in it. A SKILL.md
 // the Human edited since tmb wrote it is kept, and so are its reference files, until they delete it.
+import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Skill } from "../../engine/index.ts";
@@ -15,6 +16,17 @@ export type SkillFilesSpec = { readonly skillsDir: string; readonly skillFile: s
 
 /** Opens the frontmatter line that names the reference files tmb wrote beside the SKILL.md, as a JSON list of their paths. */
 const REFERENCES_LINE = "# tmb wrote these files beside this one: ";
+
+const RETIRED_CREATOR = "tmb-skill-creator";
+const CREATOR_REPLACEMENT = "tmb-prompt-engineering";
+
+// Bytes installed by tmb-dev 0.1.0-dev.757.gh1450 (c51c4ed6), including its program name in commands.
+const RELEASED_CREATOR_REFERENCE_HASHES = new Map([
+  ["references/checklist.md", "d69b133841f579c6e14d0968f6ff50022cc1a52c46b882160d596e163c584652"],
+  ["references/evaluation.md", "7dfb8b23eeff5202c79ec18baa332dfcc959dea2d37d10012e2646502e0a339b"],
+  ["references/patterns.md", "52704b4ce05131f47e12197c85e32ff1bd1aafb455056bd43da52e467a871a51"],
+  ["references/templates.md", "f5546abe739309329ca04f9dbcb162f3109236bf2b18332b22fde75fd74f1d15"],
+]);
 
 /**
  * The skill's frontmatter fields in the Agent Skills spec's order (https://agentskills.io/specification):
@@ -99,9 +111,13 @@ function recordedReferences(main: string, mark: TmbMark): string[] {
 }
 
 /** Deletes `ref` in the skill's `folder` when it is a plain file reached through no symlink, and each folder above it that it leaves empty, up to `folder`, which stays; whether it deleted it. */
-function deleteReference(folder: string, ref: string, skillFile: string): boolean {
+function deleteReference(folder: string, ref: string, skillFile: string, knownHashes?: ReadonlyMap<string, string>): boolean {
   if (referenceState(folder, ref, skillFile) !== "file") return false;
   const file = path.join(folder, ref);
+  if (knownHashes !== undefined) {
+    const hash = knownHashes.get(ref);
+    if (hash === undefined || createHash("sha256").update(readFileSync(file)).digest("hex") !== hash) return false;
+  }
   rmSync(file);
   for (let dir = path.dirname(file); dir !== folder && dir.startsWith(folder + path.sep); dir = path.dirname(dir)) {
     if (readdirSync(dir).length > 0) break;
@@ -173,11 +189,35 @@ export class SkillFiles extends MarkedFiles<Skill> {
 
   /** Deletes each SKILL.md tmb marked, or those `only` keeps, with the reference files it names; a folder goes once it is empty, and the skills folder too. */
   override remove(projectDir: string, only: (file: string) => boolean = () => true): string[] {
+    return this.removeSkills(projectDir, only, false);
+  }
+
+  formerCreatorFile(projectDir: string): string | undefined {
+    const former = this.filePath(projectDir, RETIRED_CREATOR);
+    if (!lstatSync(path.dirname(former), { throwIfNoEntry: false })?.isDirectory()) return undefined;
+    if (!lstatSync(former, { throwIfNoEntry: false })?.isFile()) return undefined;
+    const replacement = this.filePath(projectDir, CREATOR_REPLACEMENT);
+    if (existsSync(replacement) && !this.isOurs(replacement) && this.isOurs(former)) return former;
+    return undefined;
+  }
+
+  protected override keptRetiredFiles(projectDir: string, skills: readonly Skill[]): readonly string[] {
+    if (!skills.some(({ name }) => name === CREATOR_REPLACEMENT)) return [];
+    const former = this.formerCreatorFile(projectDir);
+    return former === undefined ? [] : [former];
+  }
+
+  protected override removeRetired(projectDir: string, only: (file: string) => boolean): string[] {
+    return this.removeSkills(projectDir, only, true);
+  }
+
+  private removeSkills(projectDir: string, only: (file: string) => boolean, retiring: boolean): string[] {
     const references = new Map(this.ownedFiles(projectDir, only).map((main) => [main, this.recorded(main)]));
     const removed = super.remove(projectDir, only);
     for (const main of removed) {
       const folder = path.dirname(main);
-      for (const ref of references.get(main) ?? []) deleteReference(folder, ref, this.spec.skillFile);
+      const knownHashes = retiring && path.basename(folder) === RETIRED_CREATOR ? RELEASED_CREATOR_REFERENCE_HASHES : undefined;
+      for (const ref of references.get(main) ?? []) deleteReference(folder, ref, this.spec.skillFile, knownHashes);
       if (existsSync(folder) && readdirSync(folder).length === 0) rmdirSync(folder);
     }
     const dir = this.dir(projectDir);

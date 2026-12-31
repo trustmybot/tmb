@@ -38,11 +38,13 @@ import selfImprovingCodeReview from "../../../prompts/skills/tmb-self-improving/
 import selfImprovingTests from "../../../prompts/skills/tmb-self-improving/references/tests.md" with { type: "text" };
 import selfImproving from "../../../prompts/skills/tmb-self-improving/SKILL.md" with { type: "text" };
 import recoveryFailedCheckLesson from "../../../prompts/skills/tmb-recovery/references/failed-check-lesson.md" with { type: "text" };
-import skillCreatorChecklist from "../../../prompts/skills/tmb-skill-creator/references/checklist.md" with { type: "text" };
-import skillCreatorEvaluation from "../../../prompts/skills/tmb-skill-creator/references/evaluation.md" with { type: "text" };
-import skillCreatorPatterns from "../../../prompts/skills/tmb-skill-creator/references/patterns.md" with { type: "text" };
-import skillCreatorTemplates from "../../../prompts/skills/tmb-skill-creator/references/templates.md" with { type: "text" };
-import skillCreator from "../../../prompts/skills/tmb-skill-creator/SKILL.md" with { type: "text" };
+import promptEngineeringRoles from "../../../prompts/skills/tmb-prompt-engineering/references/roles.md" with { type: "text" };
+import promptEngineeringRules from "../../../prompts/skills/tmb-prompt-engineering/references/rules.md" with { type: "text" };
+import promptEngineeringSkills from "../../../prompts/skills/tmb-prompt-engineering/references/skills.md" with { type: "text" };
+import promptEngineeringInstallation from "../../../prompts/skills/tmb-prompt-engineering/references/installation.md" with { type: "text" };
+import promptEngineeringEvaluation from "../../../prompts/skills/tmb-prompt-engineering/references/evaluation.md" with { type: "text" };
+import promptEngineeringAudit from "../../../prompts/skills/tmb-prompt-engineering/references/audit.md" with { type: "text" };
+import promptEngineering from "../../../prompts/skills/tmb-prompt-engineering/SKILL.md" with { type: "text" };
 import systemReview from "../../../prompts/skills/tmb-system-review/SKILL.md" with { type: "text" };
 import type { RoleFile, RuleFile, SkillFile } from "./prompt-types.ts";
 import { folderOf, mainFileOf, NAMING_FIELDS, namingOf, parseRuleFolder, parseSkillFolder, type PromptFolder, readHeader, referencesOf, roleHeaderOf, ROLE_HEADER_FIELDS } from "./prompt-headers.ts";
@@ -118,13 +120,15 @@ const SKILL_SOURCES: readonly FolderSource[] = [
   { name: "tmb-code-review", main: codeReview, references: {} },
   { name: "tmb-parallel-sessions", main: parallelSessions, references: {} },
   {
-    name: "tmb-skill-creator",
-    main: skillCreator,
+    name: "tmb-prompt-engineering",
+    main: promptEngineering,
     references: {
-      "references/templates.md": skillCreatorTemplates,
-      "references/patterns.md": skillCreatorPatterns,
-      "references/checklist.md": skillCreatorChecklist,
-      "references/evaluation.md": skillCreatorEvaluation,
+      "references/roles.md": promptEngineeringRoles,
+      "references/rules.md": promptEngineeringRules,
+      "references/skills.md": promptEngineeringSkills,
+      "references/installation.md": promptEngineeringInstallation,
+      "references/evaluation.md": promptEngineeringEvaluation,
+      "references/audit.md": promptEngineeringAudit,
     },
   },
   {

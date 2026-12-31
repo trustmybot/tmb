@@ -52,6 +52,9 @@ describe.skipIf(process.platform === "win32")("the first session on Codex after 
     expect(section).not.toContain(" more");
     // What can wait comes after it, as far as it fits.
     expect(stdout.indexOf("Left from setting tmb up")).toBeLessThan(stdout.indexOf("## What `tmb doctor` finds"));
+    expect(stdout).toMatch(/^- Unset settings or requested changes: tmb-onboarding\.$/m);
+    expect(stdout).toMatch(/^- Refused close, failed review, conflict, stall or unready environment: tmb-recovery\.$/m);
+    expect(stdout).toMatch(/^- Skill, role or shared rule authoring, .*: tmb-prompt-engineering\.$/m);
   });
 
   for (const failed of [false, true]) {
@@ -73,7 +76,7 @@ describe.skipIf(process.platform === "win32")("the first session on Codex after 
       const full = /^Not set yet: ([^.]*)\./m.exec(text)?.[1]?.split(", ") ?? [];
       const syncLines = text.split("Issue sync is not set yet").slice(1).map(() => "issue sync");
       expect([...short, ...full, ...syncLines].sort()).toEqual(["base branch", "checks", "issue sync"]);
-      expect(text).toContain("Code graph incomplete (`tmb doctor`): tell the user.");
+      expect(text).toMatch(/^(?:## The code graph is incomplete\n\nTell the user this in your first answer\.|Code graph incomplete \(`tmb doctor`\): tell the user\.)$/m);
       expect(text).toContain("Posted by Codex via");
     });
   }

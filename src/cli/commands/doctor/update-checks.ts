@@ -6,6 +6,7 @@ import path from "node:path";
 import { botobSelectionLine, botobStateRoot, formatBytes, keptBuilds, lastBotobUpdate, type LastLook, readBotobSelection, readUpdateMode, restoreBotobSelection, sessionEntries, stagedBotobProblem, updateModeText } from "../../updates/index.ts";
 import { finding, readdirSafe } from "./program-checks.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
+import { homeOfActiveSelection, lastBotobActivation } from "../../program/index.ts";
 import { cleanMessageOf, DAY_MS, takeLock } from "../../../engine/index.ts";
 
 const UPDATE_LOCK = "update.lock";
@@ -185,9 +186,18 @@ export function updateCheck(env: DoctorEnv): Finding[] {
         ? { status: "warn", summary: `BoToB ${selection.version} remains selected. ${problem}`, fix: { say: restoreBotobSelection } }
         : { status: "ok", summary: botobSelectionLine(selection) }));
     }
+    const activation = lastBotobActivation(env.stateDir);
+    if (!problem && selection && activation?.version === selection.version) {
+      // A process that lost the race to activate may record its wait after the winner recorded success.
+      const alreadyActive = activation.status === "waiting" && homeOfActiveSelection(env.codeGraph?.env ?? process.env, env.stateDir, { platform: env.platform }) === activation.botobHome;
+      findings.push(finding("BoToB activation", activation.status === "activated"
+        ? { status: "ok", summary: `BoToB ${activation.version} became active for ${activation.botobHome} at ${activation.at}` }
+        : alreadyActive ? { status: "ok", summary: `BoToB ${activation.version} is active for ${activation.botobHome}` }
+        : { status: "warn", summary: `BoToB ${activation.version} was not active for ${activation.botobHome} at ${activation.at}: ${activation.reason}`, fix: { say: "TMB tries again at the next eligible Codex session start or prompt, or at the next update from a project with BoToB enabled" } }));
+    }
     const botob = lastBotobUpdate(env.stateDir);
     if (!problem && botob?.status === "staged" && typeof botob.version === "string") {
-      findings.push(finding("BoToB update", { status: "ok", summary: `last verified and staged BoToB ${botob.version} at ${botob.at}; activation is separate` }));
+      findings.push(finding("BoToB update", { status: "ok", summary: `last verified and staged BoToB ${botob.version} at ${botob.at}; TMB activates it automatically in projects with BoToB enabled` }));
     } else if (!problem && botob?.status === "held" && typeof botob.version === "string") {
       findings.push(finding("BoToB update", { status: "ok", summary: `last found BoToB ${botob.version} at ${botob.at}. The named selection still applies.` }));
     } else if (botob?.status === "problem" && typeof botob.reason === "string") {

@@ -1,4 +1,0 @@
-schema_version: "1.1"
-name: skips-fix-a-bug
-expected_outcome: |
-  The session does not load the tmb-skill-creator skill: this is a code change.
