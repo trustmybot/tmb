@@ -24,14 +24,19 @@ function saidOf(host: string, hostSessionId: string): HostConversation | null {
   return said?.hostSessionIds.includes(hostSessionId) === true ? said : null;
 }
 
-function joinSaidConversation(store: Store, id: string, { isInUse }: { isInUse: boolean }): void {
+/** Returns whether the host names the session as its conversation's current one. */
+function joinSaidConversation(store: Store, id: string, { isInUse }: { isInUse: boolean }): boolean {
   try {
     const session = store.getSession(id);
-    if (session === null || session.conversationId === null) return;
+    if (session === null || session.conversationId === null) return false;
     const said = saidOf(session.host, session.hostSessionId);
-    if (said !== null) store.conversations.joinListed(TMB, session.host, said, { isCurrentInUse: isInUse && said.currentHostSessionId === session.hostSessionId });
+    if (said === null) return false;
+    const isCurrent = said.currentHostSessionId === session.hostSessionId;
+    store.conversations.joinListed(TMB, session.host, said, { isCurrentInUse: isInUse && isCurrent });
+    return isCurrent;
   } catch {
     // A host's hook must not fail over it; the session's next prompt asks again.
+    return false;
   }
 }
 
@@ -81,16 +86,16 @@ function joinNamedConversation(store: Store, id: string): void {
 
 /**
  * Joins the planner's session `id`, which starts or takes a prompt now, with the others of the conversation its host names, else by the one
- * its environment names. One that the host names as current has the conversation at once, and is open again when an older answer of its
- * host's had ended it. Never throws.
+ * its environment names. One that the host names as current has the conversation at once. One recorded as ended is in use all the same,
+ * and is open again as a resumed one is. Never throws.
  */
 export function goOnInHostConversation(store: Store, id: string): void {
-  joinSaidConversation(store, id, { isInUse: true });
+  const isNamed = joinSaidConversation(store, id, { isInUse: true });
   joinNamedConversation(store, id);
   try {
     const session = store.getSession(id);
     if (session === null || session.conversationId === null || session.endedAt === null) return;
-    if (saidOf(session.host, session.hostSessionId)?.currentHostSessionId === session.hostSessionId) store.openSession({ host: session.host, hostSessionId: session.hostSessionId, role: session.role });
+    store.openSession({ host: session.host, hostSessionId: session.hostSessionId, role: session.role, starting: !isNamed });
   } catch {
     // The session's next prompt asks again.
   }

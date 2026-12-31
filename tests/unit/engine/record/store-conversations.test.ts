@@ -283,15 +283,20 @@ describe("a conversation as its host lists it", () => {
     expect(inUse(s, current, ...hostSessionIds)).toBe(false);
   });
 
-  test("ends an open session it does not list that started before the last listed one before the current", () => {
-    const { s, open, join } = setUp();
+  test("splits off an open session it does not list also when that one started before the listed ones, and a rebuild gives the same rows", () => {
+    const { s, open, end, conversation, join } = setUp();
     const [t, a] = [open("t", 0, true), open("a", 5, true)];
     listed(s, "a", "a");
-    s.endSession(HOST, "a");
+    end("a", 6);
     join(t, a);
-    open("b", 10, true);
+    const b = open("b", 10, true);
+    const newest = s.newestEventId();
+    expect(listed(s, "b", "a", "b")).toBe(false);
+    expect(s.newestEventId()).toBe(newest);
     expect(inUse(s, "b", "a", "b")).toBe(true);
-    expect(s.getSession(t)!.endedAt).not.toBeNull();
+    expect(s.getSession(t)!.endedAt).toBeNull();
+    expect(s.conversations.get(conversation(b))!.sessionIds).toEqual([a, b]);
+    expectRebuildEqual(s);
   });
 
   test("ends a session at the start of the one after it, but not before it was last resumed", () => {

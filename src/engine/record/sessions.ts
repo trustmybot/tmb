@@ -15,7 +15,8 @@ import type { Billing, SessionNameSource } from "./values.ts";
  * A session to open: the host, the host's own id for it, the role its main agent takes, the session that
  * started it, the task or the feature branch in whose task or review worktree it started, if any, the
  * folder it was launched in, relative to the project root, and how its host is billed, each when that is known.
- * `starting` is true only when the host says that the session starts or is resumed now, not for a later event or tool call of it.
+ * `starting` is true only when the session starts or is resumed now, as the host says or a prompt of one recorded as ended shows, not for
+ * another event or a tool call of it.
  */
 export type NewSession = { host: string; hostSessionId: string; role: string; parentId?: string | null; startedInTask?: string; startedInReview?: string; launchFolder?: string | null; billing?: Billing | null; starting?: boolean };
 
@@ -196,8 +197,8 @@ export class SessionRepository {
    * The session's id: its row is made on first sight, started now by this tmb, and an ended one is
    * made active again by clearing its end, its launch folder kept. Opening an active session writes nothing.
    * A planner's session starts in a conversation of its own. One resumed while another session of its conversation
-   * is open goes on in a conversation of its own, and only by its own start, as its host may still send events and
-   * tool calls under its id for the other; with none open it goes on in the conversation, until its host's list splits it off.
+   * is open goes on in a conversation of its own, and only by its own start or prompt, as its host may still send events
+   * and tool calls under its id for the other; with none open it goes on in the conversation, until its host's list splits it off.
    */
   openSession(session: NewSession): string {
     const host = nonBlank("host", session.host);

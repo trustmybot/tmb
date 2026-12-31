@@ -1307,12 +1307,12 @@ stateDiagram-v2
     [*] --> active: session starts
     active --> active: compacted or resumed
     active --> ended: the host reports the session ended
-    ended --> active: the user resumes it
+    ended --> active: the user resumes it or it takes a prompt
     ended --> [*]
 ```
 
 - **One row per host session id.** A compaction and a resume keep the host's id, so they keep the row. A Claude Code `/clear` starts a new session with a new id: a new row in the same [conversation](#conversations).
-- **A session ends** when the host reports it ended, once. The user's resume makes it active again: its end is cleared.
+- **A session ends** when the host reports it ended, once. The user's resume, or [a prompt of it](COMMUNICATION.md#3-every-session-has-a-name), makes it active again: its end is cleared.
 - **A tool call names its session too.** tmb's tool server reads the host's session id from the server's environment or from each tool call's metadata ([ADAPTERS.md](ADAPTERS.md#the-tool-server-learns-its-session-the-hosts-way)). A call that comes before any session start was seen opens the row with the host's role. A host that gives no id has nothing stamped.
 - **Edge case.** After a Claude Code `/clear`, the tool server started before it keeps the id it was started with. That id stands for the current session of its conversation, so its calls and the hooks name one row. When two sessions are cleared in the same minute, neither new row joins an old one's conversation, and each server's calls name the earlier row.
 - **A session with a start and no end is a finding,** like a run, unless its host shows it active ([what is listed](#10-stuck-work-is-listed-never-ended)): `tmb doctor` names it by its host session id, role, host and start (trustmybot/tmb#63).
@@ -2132,7 +2132,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `role` | TEXT | NOT NULL | The role the host's main agent took: the one `tmb role start` started the host for, else the host's role in the settings when the row was made. A session that [claims a worker's or reviewer's run](ADAPTERS.md#a-worker-or-reviewer-on-another-host) takes that run's role, once |
 | `parent_id` | TEXT | nullable | FK → `sessions.id`. The session that started this one: for a role [`tmb role start`](ADAPTERS.md#a-worker-or-reviewer-on-another-host) started, the session that ran the command. Written with the row and never changed after. NULL for a session a person started, for a start typed on a terminal or from a host that does not name its session to the commands it runs, and on a row from before tmb recorded it |
 | `started_at` | TEXT | NOT NULL |  |
-| `ended_at` | TEXT | nullable | NULL while active. A resume clears it. On a host with no session end event it is the end of the session's last turn ([ADAPTERS.md](ADAPTERS.md#where-a-runs-model-effort-and-usage-come-from)) |
+| `ended_at` | TEXT | nullable | NULL while active. A resume or a prompt clears it. On a host with no session end event it is the end of the session's last turn ([ADAPTERS.md](ADAPTERS.md#where-a-runs-model-effort-and-usage-come-from)) |
 | `cost` | TEXT | nullable | Tokens per model, the session's own, without its runs', updated on prompt submission and at end, or at each turn's end on Antigravity. NULL until usage is read |
 | `amount` | TEXT | nullable | As [`runs.amount`](#runs), for the session's own `cost`. CHECK `amount IS NULL OR json_valid(amount)` |
 | `tmb_version` | TEXT | NOT NULL | The tmb program that served it |
