@@ -5,7 +5,6 @@ import type { InsightSignals } from '../../api/index.ts';
 import { pageHref } from '../../shared/index.ts';
 import { Box } from '../../ui/index.ts';
 import { type InsightQuery, ReadError } from './InsightCard.tsx';
-import { DAYS_PARAM, DEFAULT_PRESET } from './period.ts';
 import { defaultScope, SECTION_PARAM, useInsight } from './reads.ts';
 import { sectionOfCard, sectionPath } from './sections.ts';
 import { HeadlineMark, SIGNAL_TONE } from './SignalsCard.tsx';
@@ -57,7 +56,7 @@ export const ClosedTasks = () => (
   <ThroughputCard
     scope={defaultScope()}
     action={
-      <a href={pageHref(sectionPath(sectionOfCard('closed-tasks').key), { [DAYS_PARAM]: DEFAULT_PRESET, [SECTION_PARAM]: 'closed-tasks' })} className="tmb-link" data-insights-link="closed-tasks">
+      <a href={pageHref(sectionPath(sectionOfCard('closed-tasks').key), { [SECTION_PARAM]: 'closed-tasks' })} className="tmb-link" data-insights-link="closed-tasks">
         Open Closed Tasks in Insights
       </a>
     }

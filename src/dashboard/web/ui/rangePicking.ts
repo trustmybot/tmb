@@ -36,8 +36,11 @@ export const wholePeriods = (picking: Picking): PickedPeriod[] => picking.slots.
 
 const setSlot = (slots: Picking['slots'], at: number, period: PickedPeriod | null) => slots.map((slot, i) => (i === at ? period : slot));
 
-/** Drops one period and closes the gap in the numbers; with none left, Period 1 stands empty. */
-export const removePeriod = ({ slots }: Picking, at: number): Picking => startPicking(slots.filter((slot, i): slot is PickedPeriod => i !== at && slot !== null));
+/** Drops one period and closes the gap in the numbers; with none left, Period 1 stands empty. Another period begun by a single click stays the active one, open to its second click. */
+export function removePeriod({ slots, active, pivot }: Picking, at: number): Picking {
+  const left = startPicking(slots.filter((slot, i): slot is PickedPeriod => i !== at && slot !== null));
+  return pivot === null || at === active ? left : { ...left, active: at < active ? active - 1 : active, pivot };
+}
 
 const beginPeriod = (slots: Picking['slots'], at: number, day: string): Picking => ({ slots: setSlot(slots, at, { from: day, to: day }), active: at, pivot: day });
 

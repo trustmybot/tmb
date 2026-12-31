@@ -472,7 +472,7 @@ describe("the Insights page", () => {
 });
 
 describe("the Overview", () => {
-  const CLOSED_LINK = 'a[href="#/insights/flow?days=7&section=closed-tasks"]';
+  const CLOSED_LINK = 'a[href="#/insights/flow?section=closed-tasks"]';
   const LINE = "[data-signals-line]";
   const HEADLINE = "[data-signals-headline]";
 

@@ -6,7 +6,6 @@ import { addDays, dayWords, daysIn, type DaySpan, firstOfMonth, type PresetRange
 
 export { addDays, dayWords, localToday, MAX_PERIODS, spanWords };
 
-export const DAYS_PARAM = 'days';
 export const FROM_PARAM = 'from';
 export const TO_PARAM = 'to';
 
@@ -24,7 +23,7 @@ export const PRESETS = ['7', '30', '90', 'all'] as const;
 export type PresetKey = (typeof PRESETS)[number];
 const isPreset = (value: string | null): value is PresetKey => PRESETS.some((preset) => preset === value);
 
-export const DEFAULT_PRESET: PresetKey = `${DEFAULT_PERIOD_DAYS}`;
+const DEFAULT_PRESET: PresetKey = `${DEFAULT_PERIOD_DAYS}`;
 
 /** `savedAs` is the key of the preset the dates come from, such as `last-week` or `2026-q4`: the address keeps it, so the dates follow today, and the reads take the dates. */
 export type InsightPeriod = { preset: PresetKey } | { preset: 'custom'; from: string; to: string; savedAs?: string };

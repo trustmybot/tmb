@@ -191,6 +191,26 @@ describe("several periods", () => {
     expect(picking.pickDay(both, "2026-11-05", [], 6)).toEqual(picking.startPicking([second]));
   });
 
+  test("removing another period leaves a day begun by one click open to its second click, at its new number", () => {
+    const [first, second] = [{ from: "2026-11-01", to: "2026-11-05" }, { from: "2026-12-01", to: "2026-12-05" }];
+    const click = (on: string, from: unknown) => picking.pickDay(from, on, [], 6);
+    const begun = click("2026-12-10", picking.startPicking([first]));
+    const alone = picking.removePeriod(begun, 0);
+    expect(alone).toEqual({ slots: [{ from: "2026-12-10", to: "2026-12-10" }], active: 0, pivot: "2026-12-10" });
+    expect(click("2026-12-14", alone)).toEqual(picking.startPicking([{ from: "2026-12-10", to: "2026-12-14" }]));
+    expect(click("2026-12-10", alone)).toEqual(picking.startPicking([]));
+    const third = picking.removePeriod(click("2026-12-10", picking.startPicking([first, second])), 0);
+    expect(click("2026-12-08", third)).toEqual(picking.startPicking([second, { from: "2026-12-08", to: "2026-12-10" }]));
+    expect(click("2026-12-10", third)).toEqual(picking.startPicking([second]));
+  });
+
+  test("removing the period begun by one click clears it, and the next click starts another", () => {
+    const week = { from: "2026-12-01", to: "2026-12-07" };
+    const removed = picking.removePeriod(picking.pickDay(picking.startPicking([week]), "2026-12-10", [], 6), 1);
+    expect(removed).toEqual(picking.startPicking([week]));
+    for (const day of ["2026-12-14", "2026-12-10"]) expect(picking.pickDay(removed, day, [], 6)).toEqual({ slots: [week, { from: day, to: day }], active: 1, pivot: day });
+  });
+
   test("six periods can be picked and saved, each with a number on the calendar and in the list", () => {
     const six = step("pick its last day");
     expect(step("click for a seventh")).toMatchObject({ days: six.days, rows: six.rows, note: `${MAX_PERIODS} periods at most.` });
