@@ -151,7 +151,7 @@ The job keeps the known held prices in `held.json`, beside `prices.json` on the 
 |---|---|
 | Prices gone | More than 20% |
 | Prices changed at once | More than 50% |
-| One price's change | More than 10 times, or to or from zero; a price announced for a later date counts, against the one in force just before it. On OpenRouter, up to 1% of its prices may jump with only their models held back |
+| One price's change | More than 10 times, or to or from zero; a price announced for a later date counts, against the one in force just before it. A price that returns after it ended is compared with its last known amount; a price the file never had is not compared. On OpenRouter, jumps hold back only their models while they number at most 1% of its prices in force; with none in force, any jump refuses the page |
 | A price of a model still on Google's page that the job can no longer read | Any |
 
 - **Example 1.** A page renames a column. The run is red and names the source: fix its reader in `scripts/price-list/`.
@@ -160,9 +160,10 @@ The job keeps the known held prices in `held.json`, beside `prices.json` on the 
 - **Example 4.** Another provider becomes the cheapest for one OpenRouter model, and its input price goes from $0.10 to $2. The model gets no row, and all its prices stay as the file has them, because they come from one provider. The run is red and names the jump. The next runs name it too but are not red, until the price moves back or you start the workflow with `openrouter` as `accept`.
 - **Edge case 1.** More than 1% of OpenRouter's prices jump at once. The whole page is refused, as for any other vendor.
 - **Edge case 2.** A held price moves back and later jumps again. It is new, so that run is red.
-- **Edge case 3.** OpenRouter cannot be read, or its whole page is refused. The run is red, names the known held prices as the last good read showed them, and keeps their entries.
-- **Edge case 4.** `held.json` is missing: no held price is known. When it cannot be read or has another form, the run is red and names it, counts no held price as known and writes the file anew.
-- **Edge case 5.** `accept` skips the limits above, never a page that cannot be read.
+- **Edge case 3.** A held price's model is missing from OpenRouter's list for a day, so its prices end, and it returns at the jumped amount. The price is compared with its last known amount and held back again. It is new, so that run is red. Had it returned within the limits, it would get its row without you.
+- **Edge case 4.** OpenRouter cannot be read, or its whole page is refused. The run is red, names the known held prices as the last good read showed them, and keeps their entries.
+- **Edge case 5.** `held.json` is missing: no held price is known. When it cannot be read or has another form, the run is red and names it, counts no held price as known and writes the file anew.
+- **Edge case 6.** `accept` skips the limits above, never a page that cannot be read.
 - **Known limit.** A Mistral model page cut off before its `## Pricing` heading is skipped as one without a price, so its model gets no row, or its prices end. The run is red only when that makes more than 20% of Mistral's prices go. The only whole model page saved to build the reader has a price, so no mark is proven to tell a whole page without one from a cut-off page.
 
 ## 8. What has no row
