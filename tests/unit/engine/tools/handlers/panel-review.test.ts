@@ -171,6 +171,21 @@ describe("the starts of a panel", () => {
       unsetSetting(store, HUMAN, "role_models");
       registerHostModels(A, {});
     }
+    const choice = { model: "m", effort: "medium" };
+    writeSetting(store, HUMAN, "role_models", { [B]: { reviewer: { ...choice, choices: [choice] } } });
+    expect(status().starts).toEqual([
+      { part: "report", ...own },
+      {
+        part: "report",
+        startOn: {
+          ...on("report", B).startOn,
+          modelChoices: { preferred: choice, minimum: choice, maximum: choice, eligible: [choice] },
+          instructions: expect.stringContaining("--model <model> and --effort <effort>"),
+        },
+      },
+      on("report", C),
+    ]);
+    unsetSetting(store, HUMAN, "role_models");
     const running = start(C);
     await report(A, { blocking: ["one"] });
     expect(status().starts.map((each) => ("startOn" in each ? each.startOn.host : each.host))).toEqual([B]);

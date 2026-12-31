@@ -18,8 +18,11 @@ const startedAt = new Date(Date.now() - 200 * MINUTE);
 /** When each host last saw its subagent write. */
 const lastActive = { "claude-code": new Date(Date.now() - 95 * MINUTE), codex: new Date(Date.now() - 80 * MINUTE) };
 
+const titles = { "claude-code": "Review imported records", codex: "Update search filters" };
+type Host = keyof typeof titles;
+
 let project: string;
-let runs: Record<keyof typeof lastActive, string>;
+let runs: Record<Host, { id: string; taskId: string }>;
 
 /** A host's file under the scratch folder, last written at `at`. */
 function written(at: Date, ...parts: string[]): void {
@@ -50,12 +53,14 @@ beforeAll(() => {
   if (!opened.ok) throw opened.error;
   const { store } = opened;
   try {
-    const openRun = (host: string, agent: string): string => {
+    const openRun = (host: Host, agent: string) => {
       const session = store.openSession({ host, hostSessionId: `s-${host}`, role: "planner" });
       const actor = { kind: "agent", role: "planner", host, session } as const;
-      const id = store.appendRun(actor, { role: "worker", startedAt: startedAt.toISOString() });
+      const issueId = store.createIssue(actor, { title: "Project activity" });
+      const taskId = store.appendTask(actor, { issueId, title: titles[host], state: "in_progress" });
+      const id = store.appendRun(actor, { role: "worker", taskId, startedAt: startedAt.toISOString() });
       store.bindRunAgent(actor, id, agent);
-      return id;
+      return { id, taskId };
     };
     runs = { "claude-code": openRun("claude-code", "a1"), codex: openRun("codex", THREAD) };
   } finally {
@@ -69,8 +74,11 @@ function expectBothJudged(text: string): void {
   expect(quietWorkers).toHaveLength(2);
   for (const host of ["claude-code", "codex"] as const) {
     const timestamp = lastActive[host].toISOString();
-    expect(quietWorkers.filter(line => line.includes(`quiet, last active ${timestamp}`))).toHaveLength(1);
-    expect(text).not.toContain(runs[host]);
+    const lines = quietWorkers.filter(line => line.includes(`quiet, last active ${timestamp}`));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(titles[host]);
+    expect(lines[0]).not.toContain(runs[host].taskId);
+    expect(text).not.toContain(runs[host].id);
   }
 }
 
@@ -80,7 +88,7 @@ describe("the hosts' last activity reaches", () => {
     try {
       const listed = await callAnswer(client, "run_list", { state: "stale" });
       for (const host of ["claude-code", "codex"] as const) {
-        expect(listed.runs.find((view) => view.id === runs[host])?.stall).toMatchObject({ judgment: "quiet", lastActiveAt: lastActive[host].toISOString() });
+        expect(listed.runs.find((view) => view.id === runs[host].id)?.stall).toMatchObject({ judgment: "quiet", lastActiveAt: lastActive[host].toISOString() });
       }
     } finally {
       await client.close();

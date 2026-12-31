@@ -1,7 +1,47 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { isSessionModel, mergedRoleModels, parseRoleModel, roleModelText, SESSION_MODEL } from "../../../../src/engine/index.ts";
+import { configuredRoleModel, isSessionModel, mergedRoleModels, parseRoleModel, roleModelBounds, roleModelText, sameRoleModelPair, selectRoleModel, SESSION_MODEL } from "../../../../src/engine/index.ts";
 
 setDefaultTimeout(30_000);
+
+describe("role model preferences", () => {
+  const minimum = { model: "haiku", effort: "high" };
+  const preferred = { model: "opus", effort: "medium" };
+  const maximum = { model: "fable" };
+  const choices = [minimum, preferred, maximum];
+  const preference = { ...preferred, choices, billing: "api" as const, max_usd: 2.5 };
+
+  test("uses the configured endpoints and selects exact in-range pairs", () => {
+    expect(roleModelBounds(preference)).toEqual({ minimum, maximum });
+    expect(selectRoleModel(preference)).toEqual(preference);
+    expect(selectRoleModel(preference, minimum)).toEqual({ ...preference, ...minimum });
+    expect(selectRoleModel(preference, maximum)).toEqual({ ...maximum, choices, billing: "api", max_usd: 2.5 });
+    expect(selectRoleModel(preference, { model: "sonnet", effort: "medium" })).toBeUndefined();
+    expect(selectRoleModel(preference, { model: preferred.model })).toBeUndefined();
+    expect(selectRoleModel(preference, { ...minimum, effort: "low" })).toBeUndefined();
+    expect(sameRoleModelPair(preference, preferred)).toBe(true);
+  });
+
+  test("exposes a fixed bound for single choices and preserves legacy single-pair selection", () => {
+    const fixed = { ...preferred, choices: [preferred] };
+    expect(roleModelBounds(fixed)).toEqual({ minimum: preferred, maximum: preferred });
+    expect(selectRoleModel(fixed, minimum)).toBeUndefined();
+    const legacy = { model: "qwen3:8b", effort: "low", server: "http://127.0.0.1:11434" };
+    expect(roleModelBounds(legacy)).toEqual({ minimum: { model: "qwen3:8b", effort: "low" }, maximum: { model: "qwen3:8b", effort: "low" } });
+    expect(selectRoleModel(legacy, { model: "llama3" })).toEqual({ model: "llama3", server: legacy.server });
+  });
+});
+
+describe("a preference read from the user's host settings", () => {
+  test("keeps an ID of no known family as it stands, with its effort", () => {
+    const model = "us.anthropic.claude-opus-4-1-20250805-v1:0";
+    expect(configuredRoleModel(` ${model} `, "high")).toEqual({ model, effort: "high" });
+    expect(configuredRoleModel(model, undefined)).toEqual({ model });
+  });
+
+  test("is none for a blank or missing model, or one shaped as a key", () => {
+    for (const model of ["", "  ", undefined, 7, `sk-ant-${"a1".repeat(24)}`]) expect(configuredRoleModel(model, "high")).toBeUndefined();
+  });
+});
 
 describe("a role's model as typed", () => {
   test("the session word is a pair of its own, kept apart from no pair at all", () => {

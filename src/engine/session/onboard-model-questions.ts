@@ -4,7 +4,7 @@ import type { Question, QuestionOption } from "./questionnaire.ts";
 import { onboardQuestionId } from "./onboard-question-ids.ts";
 import { inOrder, MAX_OPTIONS } from "./onboard-options.ts";
 import { type FoundLocalServer, isSessionModel, type ModelAdvice, SESSION_MODEL, sameLocalServer, sameRoleModel, SUBAGENT_ROLES, withoutBilling } from "../team/index.ts";
-import { hostNameOf, hostTakesServer, LOCAL_MODEL_FORM, type RoleModel, roleModelText, type RoleModels } from "../workspace/index.ts";
+import { hostNameOf, hostTakesServer, LOCAL_MODEL_FORM, type RoleModel, roleModelText, type RoleModels, sameRoleModelPair } from "../workspace/index.ts";
 
 /** The card's topic for each subagent role tmb ships; a role not here is named alone. */
 const ROLE_TOPIC: Readonly<Record<string, string>> = { worker: "Worker model", reviewer: "Review model" };
@@ -15,7 +15,7 @@ export const HOST_DEFAULT_MODEL = "host-default";
 /** The answer that the role is to run on a local model: it stores nothing, and the role's local_model question asks which. */
 export const LOCAL_MODEL_CHOICE = "local-model";
 
-/** Maximum number of overflow local models listed by name in `found` before summarizing the rest. */
+/** Maximum number of overflow options listed by name in `found` before summarizing the rest. */
 const MAX_OVERFLOW_NAMED = 5;
 
 /** Maximum number of local models left out that `found` lists by name with the reason, before counting the rest. */
@@ -54,12 +54,12 @@ function prepareLocalModels(servers: readonly FoundLocalServer[]): PreparedLocal
   return { usable, leftOut };
 }
 
-/** The line that names the local models its question has no option for, as text to type. */
-function overflowLines(overflow: readonly QuestionOption[]): string[] {
+/** The line that names extra choices as text to type. */
+function overflowLines(overflow: readonly QuestionOption[], description = "local models"): string[] {
   if (overflow.length === 0) return [];
   const named = overflow.slice(0, MAX_OVERFLOW_NAMED).map(({ value }) => value).join(", ");
   const rest = overflow.length > MAX_OVERFLOW_NAMED ? ` and ${overflow.length - MAX_OVERFLOW_NAMED} more` : "";
-  return [`more local models available as typed answers: ${named}${rest}`];
+  return [`more ${description} available as typed answers: ${named}${rest}`];
 }
 
 /** Whether an offered local model is the stored pair, whichever loopback name each gives their server. */
@@ -85,14 +85,31 @@ type RoleInputs = { advice: ModelAdvice | undefined; host: string | undefined; t
  */
 function roleModelQuestion(role: string, stored: RoleModel | undefined, { advice, host, takesServer, local, answering }: RoleInputs): Question | null {
   const choices = advice?.choices(role) ?? [];
-  const offersLocal = local.usable.length > 0 || answering;
-  if (choices.length === 0 && !offersLocal) return null;
+  const allowed = stored?.choices;
+  const offersLocal = allowed === undefined && (local.usable.length > 0 || answering);
+  if (choices.length === 0 && !offersLocal && allowed === undefined) return null;
 
   const plain = (pair: RoleModel) => advice?.plainPair?.(pair) ?? pair;
   const runsAsStored = (choice: RoleModel) => stored !== undefined && sameRoleModel(plain(choice), plain(stored));
 
   const options: QuestionOption[] = [];
-  if (choices.length > 0) {
+  if (stored !== undefined && allowed !== undefined) {
+    for (const pair of allowed) {
+      const current = sameRoleModelPair(pair, stored);
+      const detail = current ? STORED_DETAIL : "A pair allowed by the role's settings";
+      if (stored.server !== undefined) {
+        options.push(localOption({ ...pair, server: stored.server }, detail, current));
+        continue;
+      }
+      const offer = choices.find((choice) => sameRoleModel(pair, choice));
+      options.push({
+        value: roleModelText(pair),
+        label: offer?.label ?? (pair.effort === undefined ? pair.model : `${pair.model}, ${pair.effort} effort`),
+        detail: offer?.detail ?? detail,
+        ...(current ? { stored: true as const } : {}),
+      });
+    }
+  } else if (choices.length > 0) {
     for (const [at, choice] of choices.entries()) {
       const isStored = runsAsStored(choice);
       options.push({
@@ -117,7 +134,7 @@ function roleModelQuestion(role: string, stored: RoleModel | undefined, { advice
 
   const onSession = choices.length > 0 && stored !== undefined && isSessionModel(stored);
   // A stored pair the host does not offer is offered too, so the Human can keep it.
-  if (stored !== undefined && !onSession && !choices.some(runsAsStored)) {
+  if (allowed === undefined && stored !== undefined && !onSession && !choices.some(runsAsStored)) {
     options.push(
       stored.server === undefined
         ? { value: roleModelText(stored), label: stored.effort === undefined ? stored.model : `${stored.model}, ${stored.effort} effort`, detail: STORED_DETAIL, stored: true }
@@ -125,7 +142,7 @@ function roleModelQuestion(role: string, stored: RoleModel | undefined, { advice
     );
   }
 
-  if (choices.length > 0) {
+  if (allowed === undefined && choices.length > 0) {
     options.push({
       value: SESSION_MODEL,
       label: "Same as this session",
@@ -135,15 +152,16 @@ function roleModelQuestion(role: string, stored: RoleModel | undefined, { advice
   }
   if (offersLocal) options.push({ value: LOCAL_MODEL_CHOICE, label: "A local model", detail: "On this machine, free, you pick which one next" });
 
+  const ordered = inOrder(options);
   return {
     id: onboardQuestionId("role_model", role),
     topic: roleTopic(role),
     leadIn: "",
     question: `Model and effort for the ${role}?`,
     kind: "pick_one",
-    options: inOrder(options),
-    found: offersLocal ? [] : [...local.leftOut],
-    other: takesServer ? TYPED_MODEL_OR_LOCAL : TYPED_MODEL,
+    options: allowed === undefined ? ordered : ordered.slice(0, MAX_OPTIONS),
+    found: allowed === undefined ? (offersLocal ? [] : [...local.leftOut]) : overflowLines(ordered.slice(MAX_OPTIONS), "allowed pairs"),
+    other: allowed === undefined ? (takesServer ? TYPED_MODEL_OR_LOCAL : TYPED_MODEL) : "a model and effort from the role's allowed choices",
     humanOnly: true,
     asked: "everywhere",
   };
@@ -151,7 +169,7 @@ function roleModelQuestion(role: string, stored: RoleModel | undefined, { advice
 
 /** Which local model a role runs on, asked once the user picked LOCAL_MODEL_CHOICE for it: the stored one, then those found, as many as one question holds. */
 function localModelQuestion(role: string, stored: RoleModel | undefined, { local, answering }: RoleInputs): Question | null {
-  if (local.usable.length === 0 && !answering) return null;
+  if (stored?.choices !== undefined || (local.usable.length === 0 && !answering)) return null;
   const isStored = ({ pair }: UsableLocal) => stored !== undefined && isStoredLocal(pair, stored);
   const options = local.usable.map((entry) => (isStored(entry) ? localOption(stored!, entry.detail, true) : localOption(entry.pair, entry.detail, false)));
   if (stored?.server !== undefined && !local.usable.some(isStored)) options.push(localOption(stored, STORED_DETAIL, true));

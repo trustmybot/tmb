@@ -7,7 +7,8 @@ import { type Question, REVIEWER, type Run, type StartOptions, type Store, WORKE
 import { HandlerError } from "../errors.ts";
 import { askedQuestion, type Conversation, conversationOf, overText } from "./questions.ts";
 import { reviewLine } from "./review-brief.ts";
-import type { HostStart } from "./role-start.ts";
+import { DEFAULT_MAX_USD, type HostStart } from "./role-start.ts";
+import { readSettings } from "../../workspace/index.ts";
 import { agentStartLine, roleHostOf, startOnOf } from "./start-on.ts";
 import { taskStartLine } from "./task-brief.ts";
 
@@ -92,11 +93,15 @@ export function continueStartPlan(store: Store, projectDir: string, { role, resu
   if (!existsSync(folder)) throw refused(`the folder the ${role} asked in, ${folder}, is gone, so its conversation does not go on; ${run.taskId === null ? "open its review again with feature_brief" : "reopen its task with task_start"}, which makes the folder again, then start the ${role} again`);
   const resume = resumeOf(host)!;
   if (!resume.holds(hostSessionId)) throw refused(`the host no longer has the conversation of run ${run.id}, so it does not go on. ${startAgain(store, run, conversation)}`);
-  const options: StartOptions = maxUsd === undefined ? kept : { ...kept, maxUsd };
+  const preference = readSettings(store).role_models?.[host]?.[role];
+  const cap = preference?.choices === undefined ? Infinity : preference.max_usd ?? DEFAULT_MAX_USD;
+  if (maxUsd !== undefined && !(Number.isFinite(maxUsd) && maxUsd > 0)) throw refused("--max-usd must be a positive number of US dollars");
+  if (maxUsd !== undefined && maxUsd > cap) throw refused("a model choice cannot raise the role's spending limit");
+  const options: StartOptions = kept.billing === undefined ? kept : { ...kept, maxUsd: Math.min(maxUsd ?? kept.maxUsd ?? DEFAULT_MAX_USD, cap) };
   const { model, effort, server, billing } = options;
   const { model: _model, effort: _effort, ...withoutPair } = own;
   const { review: _review, ...pair } = options;
-  const target: RoleRun = { ...withoutPair, ...pair };
+  const target: RoleRun = { ...withoutPair, ...pair, ...(model === undefined ? {} : { resolvedModel: true }) };
   return {
     host,
     ...resume.command(target, hostSessionId, answerPrompt(question), folder, projectDir),

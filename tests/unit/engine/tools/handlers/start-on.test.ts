@@ -308,13 +308,30 @@ describe("a role on the user's own API key", () => {
     expect(plan()).toMatchObject({ argv: ["m1", "-", "-", "-", "undefined"], api: undefined, asked: undefined });
   });
 
-  test("a local planner's session refuses it, and its roles run on the session's server whatever the pair's billing", () => {
+  test("refuses an explicit API start when the settings cannot be read", () => {
+    const { id } = taskStart(store, ON_PAID, spec(), hostContext());
+    writeFileSync(configFilePath(store.folder), "not = [toml");
+    expect(() => hostStartPlan(store, project, { role: "worker", prompt: `task_id=${id}`, host: PAID, billing: "api" }))
+      .toThrow(/does not parse as TOML/);
+    expect(store.listTaskRuns(id)).toEqual([]);
+  });
+
+  test("a local planner can start an API role through the brief or directly", () => {
     const { id } = taskStart(store, ON_PAID, spec(), hostContext());
     const session: LocalSession = { server: "http://127.0.0.1:11434", model: "q" };
     const request = { role: "worker", prompt: `task_id=${id}`, host: PAID };
-    expect(refusal(() => hostStartPlan(store, project, { ...request, billing: "api" }, session)).message).toContain("runs on that session's server");
-    pairOf({ model: "m1", billing: "api" });
-    expect(hostStartPlan(store, project, request, session)).toMatchObject({ local: session, argv: ["q", "-", session.server, "-", "undefined"] });
+    const pair = { model: "m1", effort: "low" };
+    pairOf({ ...pair, choices: [pair], billing: "api", max_usd: 2.5 });
+    const { id: fromBrief, brief } = taskStart(store, ON_PAID, spec(), { ...hostContext(), localSession: session });
+    expect(brief.startOn).toMatchObject({ host: PAID, argv: [...TMB, "role", "start", "worker", `task_id=${fromBrief}`, "--host", PAID] });
+    expect(hostStartPlan(store, project, request, session)).toMatchObject({ api: { maxUsd: 2.5 }, argv: ["m1", "low", "-", "api", "2.5"] });
+    expect(refusal(() => hostStartPlan(store, project, { ...request, maxUsd: 10 }, session)).message).toContain("cannot raise the role's spending limit");
+
+    writeSetting(store, HUMAN, "role_hosts", { worker: PAID });
+    const { id: acrossHosts, brief: crossHostBrief } = taskStart(store, PLANNER, spec(), { ...hostContext(), localSession: session });
+    expect(crossHostBrief.startOn).toMatchObject({ host: PAID, argv: [...TMB, "role", "start", "worker", `task_id=${acrossHosts}`, "--host", PAID] });
+    expect(hostStartPlan(store, project, { role: "worker", prompt: `task_id=${acrossHosts}` }, session))
+      .toMatchObject({ host: PAID, api: { maxUsd: 2.5 }, argv: ["m1", "low", "-", "api", "2.5"] });
   });
 });
 

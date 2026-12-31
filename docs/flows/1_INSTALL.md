@@ -142,7 +142,7 @@ At a first contact the planner sets the base branch, the checks, the shared fold
 | The record and one code graph per repo | `.tmb/` |
 | Its log, and the problems it leaves to the planner | `.tmb/init.log` and `.tmb/init-problems.json` ([2_ONBOARD.md](2_ONBOARD.md#init-shows-little-and-leaves-the-rest-to-the-planner)) |
 | Each host's project files | The project |
-| A default model for the worker and the reviewer on each host, where none is stored | `role_models` in `.tmb/config.toml` ([CONFIG.md](../architecture/CONFIG.md#the-default-models)) |
+| The user’s default model family and effort for the worker and reviewer, or the adapter’s recommendation when unavailable | `role_models` in `.tmb/config.toml` ([CONFIG.md](../architecture/CONFIG.md#the-default-models)) |
 | The tool server for Claude Code, and the tool server and hooks for Codex | The user's own files of that host ([ADAPTERS.md](../architecture/ADAPTERS.md#where-codex-finds-the-tool-server-and-the-hooks)) |
 | git's pre-push hook | Each repo tmb works in |
 | Lines that keep tmb's files out of git | the repo's `.git/info/exclude`, never `.gitignore`, in a section between two comment lines that name tmb; tmb adds and removes lines only there, so a line of yours that reads the same stays; with `tmb_files = "shared"` in `.tmb/config.toml`, none for the agent and skill files, which git then shows ([CONFIG.md](../architecture/CONFIG.md#tmb_files)) |

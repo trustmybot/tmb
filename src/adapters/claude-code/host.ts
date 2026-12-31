@@ -1,7 +1,7 @@
 // Everything Claude Code-specific that tmb names: the host, its files, tmb's marker, its caps.
 // One place, so no other file spells a Claude Code path or number of its own.
 import path from "node:path";
-import { PROJECT_DIR_NAME } from "../../engine/index.ts";
+import { PROJECT_DIR_NAME, registerRoleModelFamily } from "../../engine/index.ts";
 import { MARKERS as SHARED_MARKERS, SERVER_KEY } from "../common/index.ts";
 import type { StartWay } from "../host-adapter.ts";
 
@@ -9,6 +9,15 @@ export { SERVER_KEY };
 export { CHECKSUM_LINE_PREFIX } from "../common/index.ts";
 
 export const HOST_ID = "claude-code";
+export function claudeModelFamily(model: string): string | undefined {
+  const context = /\[\d+[km]\]$/.exec(model);
+  const name = context === null ? model : model.slice(0, context.index);
+  return /^claude-([a-z]+)-\d+(?:[.-]\d+)*(?:@\d{8})?$/.exec(name)?.[1]
+    ?? /^claude-\d+(?:\.\d+)?-([a-z]+)(?:-\d+)*$/.exec(name)?.[1]
+    ?? (context === null ? undefined : /^[a-z]+$/.exec(name)?.[0]);
+}
+
+registerRoleModelFamily(claudeModelFamily);
 /** The model family the planner's attribution line names when the session start names no model. */
 export const MODEL_FAMILY = "Claude";
 export const HOST_NAME = "Claude Code";
@@ -233,6 +242,9 @@ export const API_KEY = {
 
 const PROVIDER_MANAGED_VAR = "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST";
 
+/** Where Anthropic's own API answers. */
+export const ANTHROPIC_API_ORIGIN = "https://api.anthropic.com";
+
 /**
  * Claude Code's environment for a role the user's own API key pays for. Every other sign-in and provider is cleared as a
  * local run clears it (LOCAL_RUN); the key itself goes into the process's environment alone, never into the inline
@@ -266,7 +278,7 @@ export const CACHE_TTLS: readonly string[] = ["5m", "1h"];
 export type ModelOffer = { model: string; effort: string; label: string; detail: string; reason?: string };
 
 /**
- * The pairs onboarding offers for the worker and the reviewer, the recommended one first, which init writes. Each
+ * The pairs onboarding offers for the worker and reviewer, the fallback recommendation first. Each
  * card question holds at most four options (ASK_TOOL), and the engine adds "same as the session".
  */
 export const MODEL_OFFERS: readonly ModelOffer[] = [

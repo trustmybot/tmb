@@ -89,7 +89,7 @@ Log: .tmb/init.log
 
 | Command | Does | Asks questions |
 |---|---|---|
-| `tmb init` | Prepares the project: creates its record, wires the host, adds git's push hook and indexes the code graph. It waits for no graph: a current one it leaves alone, and those missing or behind one background process builds, which can take minutes for a first graph ([When init builds the code graph](../flows/2_ONBOARD.md#when-init-builds-the-code-graph)). It stores each host's [default models](../architecture/CONFIG.md#the-default-models) and leaves tmb's other settings empty. | None |
+| `tmb init` | Prepares the project: creates its record, wires the host, adds git's push hook and indexes the code graph. It waits for no graph: a current one it leaves alone, and those missing or behind one background process builds, which can take minutes for a first graph ([When init builds the code graph](../flows/2_ONBOARD.md#when-init-builds-the-code-graph)). It fills unset role preferences from [the user’s host settings or the adapter’s recommendation](../architecture/CONFIG.md#the-default-models). | None |
 | `tmb remove <project-name>` | Undoes what `tmb init` added ([Remove](#remove)). | Yes, a typed yes |
 | `tmb purge <project-name>` | Does what remove does, then deletes the record for good ([Remove](#remove)). | Yes, a typed yes |
 | `tmb uninstall` | Removes this program from the machine, with its state folder, its kept builds, the `code-graph` command it installed and, when it runs this program, the Codex entry all projects share; projects keep tmb's files in them and their record ([Remove tmb from the machine](#remove-tmb-from-the-machine)). | Yes, a typed yes |
@@ -109,6 +109,8 @@ Log: .tmb/init.log
 | `tmb skill remove <name>` | Deletes each copy tmb holds and marks the skill removed; for a project skill you commit the deletion, and a published skill's lines leave `.git/info/exclude`. A copy edited since you approved it, and a folder tmb does not hold, are kept and named with the command that deletes them. Before the yes, it names each folder it deletes and each it keeps, with the hosts that read it; when one changed before you typed yes, it removes nothing. A skill an older tmb installed with no hash of its files is deleted as it is, which those lines say; when the hosts' folders hold different files, none is deleted. A skill that is not installed is refused with no question. A failed delete marks the skill broken and says so. | Yes, a typed yes |
 
 At the first session the planner fills the settings init left empty ([Onboarding by itself](#onboarding-by-itself)). To set a value yourself, ask the planner, or edit `.tmb/config.toml` ([CONFIG.md](../architecture/CONFIG.md)).
+
+Each role's model preference can name a family such as `opus` and an optional effort. Use `choices` to list the permitted family and effort pairs in order. See [role model configuration](../architecture/CONFIG.md#role_models).
 
 ### init
 

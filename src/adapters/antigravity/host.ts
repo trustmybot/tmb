@@ -2,7 +2,7 @@
 // One place, so no other file spells an Antigravity path or key of its own. The formats are agy 1.6.1's,
 // as real runs showed them (trustmybot/tmb#785).
 import path from "node:path";
-import { type Capability, type ModelChoice, PROJECT_DIR_NAME, runningName } from "../../engine/index.ts";
+import { type Capability, type ModelChoice, PROJECT_DIR_NAME, registerRoleModelFamily, runningName } from "../../engine/index.ts";
 import { SERVER_KEY } from "../common/index.ts";
 import type { StartWay } from "../host-adapter.ts";
 
@@ -127,6 +127,14 @@ export const MODEL_OFFERS: readonly ModelChoice[] = [
 
 /** The levels a model's name in an agy transcript ends in, after a `-`: the effort the model ran at, as in `gemini-4-neon-medium`; those `agy models` of 1.6.1 lists. */
 export const EFFORT_LEVELS: readonly string[] = ["low", "medium", "high", "xhigh"];
+
+export function geminiModelFamily(model: string): string | undefined {
+  const matched = /^gemini-(?:[0-9]+(?:\.[0-9]+)*-)?([a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)*)$/.exec(model)?.[1];
+  const effort = matched?.split("-").at(-1);
+  return effort !== undefined && EFFORT_LEVELS.includes(effort) ? matched!.slice(0, -effort.length - 1) : matched;
+}
+
+registerRoleModelFamily(geminiModelFamily);
 
 /**
  * What a role runs on when its header names a model agy does not know, by the name in tmb's shipped role headers:

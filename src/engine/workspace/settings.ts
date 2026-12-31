@@ -5,9 +5,9 @@
 import { DEFAULT_RESOLUTION_STRATEGY, type ResolutionStrategy } from "../graph/index.ts";
 import type { Actor, Billing, Store } from "../record/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS, type ThemeValues } from "../../theme-settings.ts";
-import { configFileLacksLines, configFileText, defaultSettings, normalisedSettings, restoreConfigFile, settingsOfConfigText, writeConfigFile } from "./config-file.ts";
+import { configFileLacksLines, configFileText, defaultSettings, normalisedSettings, restoreConfigFile, settingsOfConfigText, writeConfigFile, readConfigRoleModels } from "./config-file.ts";
 import { ISSUE_SYNC_BEFORE_TABLE, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
-import { type Account, DEFAULT_ATTRIBUTION, DEFAULT_BOTOB, DEFAULT_HOST_ROLE, type PrTests, type HostRole, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingName, SYNC_DEFAULTS, SYNC_KINDS, type SyncInForce } from "./setting-types.ts";
+import { type Account, DEFAULT_ATTRIBUTION, DEFAULT_BOTOB, DEFAULT_HOST_ROLE, type PrTests, type HostRole, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingName, SYNC_DEFAULTS, SYNC_KINDS, type SyncInForce, type HostRoleModels } from "./setting-types.ts";
 import { presetValues, settledSync, syncOverridden } from "./sync-preset.ts";
 import { isBranchName } from "./base-branch.ts";
 import { hostBillingsRefusal, keyShapeRefusal, NOT_REPEATED, roleHostsRefusal, roleModelsRefusal, SettingError, validateRepoPolicies, validateRepoSyncs, validateSetting, validateSyncAccount, withoutStaleHosts, withoutStalePairs } from "./setting-validation.ts";
@@ -41,6 +41,18 @@ export function readSettingsWithSource(store: Store): { settings: Settings; conf
   if (text === null) return { settings: written ? defaultSettings() : settingsFromRows(store), configFileFound: false };
   if (!written) markConfigFileWrittenIfAble(store);
   return { settings: settingsOfConfigText(store.folder, text), configFileFound: true };
+}
+
+/** The role models for an ordinary native start, even when other settings cannot be read. */
+export function readNativeRoleModels(store: Store): HostRoleModels | null {
+  const fileExists = configFileText(store.folder) !== null;
+  const written = store.configFileWritten();
+  if (fileExists && !written) markConfigFileWrittenIfAble(store);
+  if (fileExists || written) return readConfigRoleModels(store.folder);
+  const models = store.newestSettingChange("role_models", null, true);
+  if (models === null) return null;
+  const { role_models } = normalisedSettings({ role_models: JSON.parse(models.newValue!) });
+  return role_models === null ? null : validateSetting("role_models", role_models);
 }
 
 /**

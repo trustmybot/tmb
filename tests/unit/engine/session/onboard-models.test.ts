@@ -104,6 +104,23 @@ describe("the questions on each role's model", () => {
     }
   });
 
+  test("onboarding changes the preferred pair within ordered choices and keeps billing and its cap", () => {
+    registerHostModels("host-a", { takesApiKey: true });
+    try {
+      const choices = [{ model: "astra" }, { model: "opus", effort: "high" }];
+      const preference = { model: "astra", choices, billing: "api" as const, max_usd: 3 };
+      writeSetting(store, HUMAN, "role_models", { "host-a": { worker: preference } });
+      expect(modelQuestion("worker").options.map(({ value }) => value)).toEqual(["astra", "opus:high"]);
+      const answer = (value: string) => onboardAnswer(store, PLANNER, { answers: { "role_model:worker": value } }, { ...context({ ui: false }), modelAdvice: ADVICE });
+      expect(answer("astra").unchanged).toEqual(["Worker model"]);
+      expect(answer("opus:high").stored).toEqual(["Worker model"]);
+      expect(() => answer("model-b")).toThrow();
+      expect(readSettings(store).role_models).toEqual({ "host-a": { worker: { ...preference, model: "opus", effort: "high" } } });
+    } finally {
+      registerHostModels("host-a", {});
+    }
+  });
+
   test("settings_answer stores the pairs when the setting holds a pair of a role deleted since", () => {
     store.createRole(HUMAN, { name: "docs-writer", purpose: "Writes docs.", prompt: "You write docs." });
     writeSetting(store, HUMAN, "role_models", { "host-a": { "docs-writer": { model: "m1" } } });

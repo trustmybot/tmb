@@ -4,10 +4,11 @@ import { RESOLUTION_STRATEGIES, type ResolutionStrategy } from "../graph/index.t
 import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/index.ts";
 import { hasKeyShape, withoutKeys } from "../platform/index.ts";
 import { renamedHint } from "./setting-renames.ts";
-import { hostTakesApiKey, hostTakesServer, isNamedHost, knownModelsOf } from "./host-models.ts";
+import { hostTakesApiKey, hostTakesServer, isNamedHost } from "./host-models.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
-import { type Account, ACCOUNT_PATTERN, API_BILLING, type BotobSettings, type DashboardSettings, HOST_BILLINGS, type HostBilling, type HostBillings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, PR_TESTS_PARTS, FILES_IN_RETRY, type TestSuite, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type Settings, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
+import { type Account, ACCOUNT_PATTERN, API_BILLING, type BotobSettings, type DashboardSettings, HOST_BILLINGS, type HostBilling, type HostBillings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, PR_TESTS_PARTS, FILES_IN_RETRY, type TestSuite, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModelPair, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type Settings, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
 import { settledSync, syncOverridden } from "./sync-preset.ts";
+import { isRoleModelFamily, sameRoleModelPair } from "./role-model-preferences.ts";
 import { tomlComments } from "./toml.ts";
 
 /** A host's id as role_models names it: the adapter's, in lowercase letters, digits and -. */
@@ -38,13 +39,13 @@ export class SettingError extends Error {
 }
 
 /** The fields a role's pair takes in role_models. */
-const ROLE_MODEL_FIELDS = ["model", "effort", "server", "billing", "max_usd"] as const satisfies readonly (keyof RoleModel)[];
+const ROLE_MODEL_FIELDS = ["model", "effort", "server", "billing", "max_usd", "choices"] as const satisfies readonly (keyof RoleModel)[];
 
 /** What sits at `keyPath`, in a refusal's words. A host's name under host_billing may be a key of no known shape, so it is left out. */
 function placeOf(keyPath: readonly string[]): string {
   const field = keyPath.at(-1);
   // role_models.<host>.<role>.model, or role_models.<role>.model in an old file.
-  if (keyPath[0] === "role_models" && keyPath.length > 2 && ROLE_MODEL_FIELDS.some((each) => each === field)) return `the role ${keyPath.at(-2)}'s ${field}`;
+  if (keyPath[0] === "role_models" && (keyPath.length === 3 || keyPath.length === 4) && ROLE_MODEL_FIELDS.some((each) => each === field)) return `the role ${keyPath.at(-2)}'s ${field}`;
   return keyPath[0] === "host_billing" ? "host_billing" : keyPath.join(".");
 }
 
@@ -309,11 +310,40 @@ function roleBilling(host: string, role: string, { billing, max_usd }: Record<st
   return { billing, max_usd };
 }
 
-/** Checks one host's role models: each role a role's name, each pair a non-empty model and, when given, effort and server; the session word is stored in lowercase and takes no server, a server needs a host that takes one, billing a host that takes a key, and any other model with no server must be one the host knows, when it lists them. Throws SettingError. */
+function roleModelChoices(value: unknown, preferred: RoleModelPair, role: string, at: readonly string[]): readonly RoleModelPair[] {
+  const what = `the role ${role}'s choices`;
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new SettingError(`${what} must be a non-empty ordered array of model and effort pairs`, at);
+  }
+  const choices: RoleModelPair[] = [];
+  for (const [index, item] of value.entries()) {
+    const entry = `${what} entry ${index + 1}`;
+    const entryAt = [...at, String(index)];
+    if (typeof item !== "object" || item === null || Array.isArray(item) || Object.keys(item).some((key) => key !== "model" && key !== "effort")) {
+      throw new SettingError(`${entry} must be an object with a model and optional effort`, entryAt);
+    }
+    const { model: rawModel, effort: rawEffort } = item as Record<string, unknown>;
+    const model = atKey([...entryAt, "model"], () => nonEmptyText(`${entry}'s model`, rawModel));
+    if (!isRoleModelFamily(model)) {
+      throw new SettingError(`${entry}'s model must be an unversioned family keyword, such as opus`, [...entryAt, "model"]);
+    }
+    const effort = rawEffort === undefined ? undefined : atKey([...entryAt, "effort"], () => nonEmptyText(`${entry}'s effort`, rawEffort));
+    const pair = effort === undefined ? { model } : { model, effort };
+    if (choices.some((choice) => sameRoleModelPair(choice, pair))) {
+      throw new SettingError(`${entry} repeats an earlier model and effort pair`, entryAt);
+    }
+    choices.push(pair);
+  }
+  if (!choices.some((choice) => sameRoleModelPair(choice, preferred))) {
+    throw new SettingError(`the role ${role}'s preferred model and effort must match an entry in choices`, at);
+  }
+  return choices;
+}
+
+/** Checks a host's role preferences, including its existing session, server and billing rules. */
 function hostRoleModels(host: string, value: unknown): RoleModels {
   const base = ["role_models", host];
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`the models of ${host} must map each role to its model and effort, got ${JSON.stringify(value)}`, base);
-  const known = knownModelsOf(host);
   const models: RoleModels = {};
   for (const role of Object.keys(value).sort()) {
     const at = [...base, role];
@@ -334,14 +364,12 @@ function hostRoleModels(host: string, value: unknown): RoleModels {
     if (server !== undefined && !hostTakesServer(host)) {
       throw new SettingError(`${host} takes no local server for the role ${role}`, [...at, "server"]);
     }
-    if (!onSession && server === undefined && known !== null && !known.includes(model)) {
-      throw new SettingError(`${host} does not know the model ${JSON.stringify(model)} for the role ${role}; it knows ${known.join(", ")}, or ${SESSION_MODEL} for the session's own`, [...at, "model"]);
-    }
     const billing = roleBilling(host, role, fields, { onSession, server }, at);
     const pair: RoleModel = { model: onSession ? SESSION_MODEL : model };
     if (effort !== undefined) pair.effort = effort;
     if (server !== undefined) pair.server = server;
     Object.assign(pair, billing);
+    if (fields.choices !== undefined) pair.choices = roleModelChoices(fields.choices, pair, role, [...at, "choices"]);
     models[role] = pair;
   }
   return models;
@@ -376,7 +404,7 @@ export function withoutStalePairs(store: Store, before: HostRoleModels | null, m
     kept[host] = {};
     for (const [role, pair] of Object.entries(pairs)) {
       const was = before[host]?.[role];
-      const stale = !takesRoleModel(role, created) && was !== undefined && ROLE_MODEL_FIELDS.every((field) => was[field] === pair[field]);
+      const stale = !takesRoleModel(role, created) && was !== undefined && Bun.deepEquals(was, pair, true);
       if (!stale) kept[host]![role] = pair;
     }
   }

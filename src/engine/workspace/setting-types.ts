@@ -163,15 +163,20 @@ export const REPO_POLICY_FIELDS = ["base_branch", "checks", "shared_folders", "g
 const REPO_POLICY_FIELDS_COMPLETE: Exclude<keyof RepoPolicy, (typeof REPO_POLICY_FIELDS)[number]> extends never ? true : false = true;
 void REPO_POLICY_FIELDS_COMPLETE;
 
+/** A model name and optional effort, independent of the run's server and billing. */
+export type RoleModelPair = { model: string; effort?: string };
+
 /**
- * The model, the effort when one is named, and the local server's base address when a local server
- * serves it, that a role runs on. A model is a full model ID, such as `claude-sonnet-5-5`; the
- * host's adapter offers them, and a host that lists the models it knows has a pair with no server
- * checked against that list (host-models.ts). A name the Human types for a host that lists none,
- * or beside a server, is kept as typed. `billing` says that the user's own API key pays for the role's
- * runs, each up to `max_usd` US dollars; left out, a run is paid as its host is.
+ * The preferred model family and effort, optionally within an ordered list of allowed pairs.
+ * A single preference can also hold an existing model ID, the session model, or a local model.
+ * `billing` says that the user's own API key pays for the role's runs, each up to `max_usd` US dollars.
  */
-export type RoleModel = { model: string; effort?: string; server?: string; billing?: typeof API_BILLING; max_usd?: number };
+export type RoleModel = RoleModelPair & {
+  choices?: readonly RoleModelPair[];
+  server?: string;
+  billing?: typeof API_BILLING;
+  max_usd?: number;
+};
 /** The one billing a role takes of its own: the user's API key. */
 export const API_BILLING = "api";
 /**

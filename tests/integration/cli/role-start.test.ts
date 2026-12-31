@@ -55,11 +55,24 @@ function roleStart(args: string[], env: Record<string, string | undefined>, inpu
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
+function installedAgyModels(): void {
+  const file = path.join(project, "replaying-host", "agy");
+  const script = readFileSync(file, "utf8");
+  writeFileSync(file, script.replace("#!/bin/sh\n", `#!/bin/sh
+if [ "$1" = models ]; then
+  printf '%s\\n' gemini-4-hydrogen-low gemini-4-neon-low gemini-4-neon-medium gemini-helium-medium gemini-helium-xhigh
+  exit 0
+fi
+`));
+}
+
 /** Runs the role on the stand-in of `host`; returns the command's end and what the stand-in saw. */
 function onHost({ id, program, start, stop }: Host, args: string[], over: Partial<Replay> = {}, input = PIPED) {
   const told = path.join(project, "told.json");
-  const env = withReplayingHost(project, program, { host: id, output: readFileSync(hostRunFile(id), "utf8"), hooks: [start, stop], exitCode: 0, told, ...over }, { ...process.env, HOME: project });
+  const env = withReplayingHost(project, program, { host: id, output: readFileSync(hostRunFile(id), "utf8"), hooks: [start, stop], exitCode: 0, told, ...over }, { ...process.env, HOME: project, CODEX_HOME: path.join(project, ".codex") });
+  if (id === "antigravity") installedAgyModels();
   const ended = roleStart(args, env, input);
+  if (!existsSync(told)) throw new Error(ended.stderr);
   return { ...ended, seen: JSON.parse(readFileSync(told, "utf8")) as ReplayedStart };
 }
 
@@ -362,7 +375,8 @@ describe.skipIf(!POSIX)("a host named with --host for one start", () => {
     });
   });
 
-  test("with role_hosts unset, runs a reviewer in its review worktree, leaving settings unchanged", async () => {
+  for (const reviewerHost of [host, HOSTS[1]!]) test(`with role_hosts unset, runs a reviewer in its review worktree on ${reviewerHost.id}, leaving settings unchanged`, async () => {
+    const host = reviewerHost;
     gitRepo(project, { ".gitignore": ".tmb/\n" }, "main", OWN_IDENTITY);
     const baseCommit = git(project, "rev-parse", "main");
     git(project, "checkout", "-b", "feat/x");
@@ -375,18 +389,37 @@ describe.skipIf(!POSIX)("a host named with --host for one start", () => {
       const issue = store.createIssue(PLANNER, { title: "goal" });
       store.appendTask(PLANNER, { issueId: issue, featureId, title: "done", spec: "{}", state: "done", commitSha: tip, baseCommit });
     });
+    if (host.id === "codex") {
+      writeSettings(project, { host_roles: { codex: "planner" }, role_models: { codex: { reviewer: { model: "astra", effort: "medium", choices: [{ model: "astra", effort: "medium" }] } } } });
+      mkdirSync(path.join(project, ".codex"), { recursive: true });
+      writeFileSync(path.join(project, ".codex", "models_cache.json"), JSON.stringify({ models: [{ slug: "gpt-6.3-astra", supported_reasoning_levels: [{ effort: "medium" }] }] }));
+    }
     const briefOut: string[] = [];
     expect(await new FeatureCommand({ output: { out: (text) => briefOut.push(text), err: () => {} }, cwd: () => project }).run(["brief", "feat/x", "--json"])).toBe(0);
     const reviewWorktree = (JSON.parse(briefOut.join("\n")) as { worktree: string }).worktree;
 
+    if (host.id === "codex") {
+      const session = new ToolSession(project, host.id);
+      try {
+        const brief = await session.call("feature_brief", { feature: "feat/x", review: "standard" });
+        expect(brief.isError).toBeFalsy();
+        const shown = JSON.parse((brief.content[0] as { text: string }).text);
+        const pair = { model: "astra", effort: "medium" };
+        expect(shown.startOn).toMatchObject({ host: "codex", modelChoices: { preferred: pair, minimum: pair, maximum: pair, eligible: [pair] } });
+      } finally {
+        session.close();
+      }
+    }
     const reviewed = onHost(host, ["reviewer", "feature=feat/x", "--review", "standard", "--host", host.id]);
     expect({ status: reviewed.status, stdout: reviewed.stdout, stderr: reviewed.stderr }).toEqual({ status: 0, stdout: ANSWER, stderr: "" });
+    if (host.id === "codex") expect(reviewed.seen.args.join(" ")).toContain("-m gpt-6.3-astra -c model_reasoning_effort=medium");
     expect(reviewed.seen.cwd).toBe(reviewWorktree);
     expect(reviewed.seen.answers[0]).toContain("You are the reviewer");
     withStore((store) => {
       expect(readSettings(store).role_hosts).toEqual({});
       const [run] = store.pageRuns({ role: "reviewer", limit: 10, offset: 0 }).runs;
       expect(run).toMatchObject({ role: "reviewer", host: host.id, model: host.model, endedAt: expect.any(String) });
+      if (host.id === "codex") expect(run).toMatchObject({ requestedModel: "gpt-6.3-astra", effort: "medium" });
       expect(hostReportOf(store, run!.id)).toMatchObject({ hostSessionId: hostRunSession(host.id), exitCode: 0, isError: false });
     });
   });
@@ -466,6 +499,68 @@ describe.skipIf(!POSIX)("a hosted model named for one start", () => {
     });
   }
 
+  test("starts on a discovered Codex model outside the recommendations and records the selected pair", () => {
+    const task = setUp();
+    mkdirSync(path.join(project, ".codex"), { recursive: true });
+    writeFileSync(path.join(project, ".codex", "models_cache.json"), JSON.stringify({
+      models: [{ slug: "gpt-6.3-astra", supported_reasoning_levels: [{ effort: "medium" }] }],
+    }));
+    const { status, seen } = workerOn(codex, task, ["--model", "gpt-6.3-astra", "--effort", "medium"]);
+    expect(status).toBe(0);
+    expect(seen.args.join(" ")).toContain("-m gpt-6.3-astra -c model_reasoning_effort=medium");
+    expect(withStore((store) => store.listTaskRuns(task))[0]).toMatchObject({ requestedModel: "gpt-6.3-astra", effort: "medium" });
+  });
+
+  test("the planner's task brief carries ordered choices and the command on its own host", async () => {
+    const task = setUp();
+    const choices = [{ model: "astra", effort: "medium" }, { model: "sol", effort: "high" }];
+    writeSettings(project, { host_roles: { codex: "planner" }, role_models: { codex: { worker: { ...choices[0]!, choices } } } });
+    const session = new ToolSession(project, "codex");
+    try {
+      const brief = await session.call("task_brief", { id: task });
+      expect(brief.isError).toBeFalsy();
+      const shown = JSON.parse((brief.content[0] as { text: string }).text);
+      expect(shown.title).toBe("task");
+      expect(shown.startOn).toMatchObject({
+        host: "codex",
+        modelChoices: { preferred: choices[0], minimum: choices[0], maximum: choices[1], eligible: choices },
+      });
+      expect(shown.startOn.argv.slice(-3)).toEqual([`task_id=${task}`, "--host", "codex"]);
+    } finally {
+      session.close();
+    }
+  });
+
+  test("resolves the newest available Opus on a configured OpenRouter catalog and refuses an out-of-range effort-only override", () => {
+    const task = setUp();
+    const choices = [{ model: "sonnet", effort: "medium" }, { model: "opus", effort: "medium" }];
+    const role_models = { codex: { worker: { ...choices[0]!, choices } } };
+    writeSettings(project, { host_roles: { codex: "planner" }, role_models });
+    const home = path.join(project, ".codex");
+    mkdirSync(home, { recursive: true });
+    writeFileSync(path.join(home, "config.toml"), 'model_provider = "openrouter"\nmodel_catalog_json = "catalog.json"\n');
+    writeFileSync(path.join(home, "catalog.json"), JSON.stringify({ data: [
+      { id: "opus", created: 10 },
+      { id: "anthropic/claude-opus-4.6", created: 10 },
+      { id: "anthropic/claude-sonnet-4.6", created: 15 },
+      { id: "anthropic/claude-opus-4.7", created: 20 },
+      { id: "anthropic/claude-opus-4.8", created: 30, supported_reasoning_levels: [{ effort: "low" }] },
+    ] }));
+    const { status, seen } = workerOn(codex, task, ["--model", "opus", "--effort", "medium"]);
+    expect(status).toBe(0);
+    expect(seen.args.join(" ")).toContain("-m anthropic/claude-opus-4.7 -c model_reasoning_effort=medium");
+    expect(withStore((store) => store.listTaskRuns(task))[0]).toMatchObject({ requestedModel: "anthropic/claude-opus-4.7", effort: "medium" });
+    expect(withStore((store) => readSettings(store).role_models)).toEqual(role_models);
+
+    const env = { ...process.env, CODEX_HOME: home };
+    const refused = (flags: string[]) => roleStart(["worker", `task_id=${task}`, "--host", "codex", ...flags], env);
+    expect(refused(["--effort", "high"])).toMatchObject({ status: 1, stderr: expect.stringContaining("outside its allowed choices") });
+    expect(refused(["--model", "anthropic/claude-opus-4.5", "--effort", "medium"])).toMatchObject({
+      status: 1,
+      stderr: expect.stringContaining('openrouter does not list the model "anthropic/claude-opus-4.5"'),
+    });
+  });
+
   test("--model alone runs at the role's stored effort", () => {
     const task = setUp();
     expect(workerOn(claude, task, ["--model", "claude-haiku-5-5"]).seen.args.join(" ")).toContain("--model claude-haiku-5-5 --effort high");
@@ -491,12 +586,13 @@ describe.skipIf(!POSIX)("a hosted model named for one start", () => {
     const task = setUp();
     const told = path.join(project, "told.json");
     const refused = (host: Host, ...flags: string[]) => {
-      const env = withReplayingHost(project, host.program, { host: host.id, output: "", hooks: [], exitCode: 0, told }, process.env);
+      const env = withReplayingHost(project, host.program, { host: host.id, output: "", hooks: [], exitCode: 0, told }, { ...process.env, CODEX_HOME: path.join(project, ".codex") });
+      if (host.id === "antigravity") installedAgyModels();
       const { status, stdout, stderr } = roleStart(["worker", `task_id=${task}`, "--host", host.id, ...flags], env);
       expect({ status, stdout }).toEqual({ status: 1, stdout: "" });
       return stderr;
     };
-    expect(refused(codex, "--model", "gpt-none")).toContain('Codex (codex) does not know the model "gpt-none"; it knows gpt-6.2-sol, gpt-6-luna');
+    expect(refused(codex, "--model", "gpt-none")).toContain('model discovery is unavailable for codex');
     expect(refused(antigravity, "--model", "gemini-4-neon-low", "--effort", "high")).toContain('does not run "gemini-4-neon-low" at the effort "high"; it would run at "low"');
     expect(refused(claude, "--effort", "turbo")).toContain('does not take the effort "turbo"; it takes low, medium, high, xhigh, max');
     expect(existsSync(told)).toBe(false);
@@ -522,8 +618,7 @@ describe.skipIf(!POSIX)("a hosted model named for one start", () => {
   });
 
   test("on Codex, whose output names no model, the model its session's rollout names is compared", () => {
-    const home = path.join(project, "codex-home");
-    const day = path.join(home, "sessions", "2026", "12", "24");
+    const day = path.join(project, ".codex", "sessions", "2026", "12", "24");
     mkdirSync(day, { recursive: true });
     const at = "2026-12-24T02:34:10.000Z";
     const usage = { input_tokens: 10, cached_input_tokens: 0, output_tokens: 5, reasoning_output_tokens: 0, total_tokens: 15 };
@@ -533,15 +628,8 @@ describe.skipIf(!POSIX)("a hosted model named for one start", () => {
       { timestamp: at, type: "event_msg", payload: { type: "token_count", info: { total_token_usage: usage, last_token_usage: usage } } },
     ];
     writeFileSync(path.join(day, `rollout-2026-12-24T02-34-10-${hostRunSession("codex")}.jsonl`), rollout.map((line) => JSON.stringify(line)).join("\n"));
-    const saved = process.env.CODEX_HOME;
-    process.env.CODEX_HOME = home;
-    try {
-      expect(workerOn(codex, setUp(), ["--model", "gpt-6.2-sol"]).stderr).toContain("this start named the model gpt-6.2-sol, and Codex reports that it ran on gpt-6-luna");
-      expect(workerOn(codex, setUp(), ["--model", "gpt-6-luna"]).stderr).toBe("");
-    } finally {
-      if (saved === undefined) delete process.env.CODEX_HOME;
-      else process.env.CODEX_HOME = saved;
-    }
+    expect(workerOn(codex, setUp(), ["--model", "gpt-6.2-sol"]).stderr).toContain("this start named the model gpt-6.2-sol, and Codex reports that it ran on gpt-6-luna");
+    expect(workerOn(codex, setUp(), ["--model", "gpt-6-luna"]).stderr).toBe("");
   });
 });
 
@@ -1576,7 +1664,7 @@ process.exit(37);
     expect(helpOut).toContain("Codex");
     expect(helpOut).toContain('approval_policy="on-request"');
     expect(helpOut.replace(/\s+/g, " ")).toContain("it leaves out only the definitions: the planner reaches each one its role may use by name with tool_call");
-    expect(helpOut).toContain("unless\n                            its own role_models pair names another local server");
+    expect(helpOut).toContain("local server, bounded hosted preference or API billing takes priority");
     expect(helpOut).not.toMatch(/not built/i);
 
     const serverDown = await runPlanner(["--host", "claude-code", "--server", "http://127.0.0.1:1", "--model", "qwen3:8b"]);
@@ -1751,6 +1839,7 @@ if (process.argv.includes("-p")) process.stdout.write(readFileSync(${JSON.string
         stderr: "pipe",
       });
       const status = await child.exited;
+      if (!existsSync(captureFile)) throw new Error(await new Response(child.stderr).text());
       return { status, captured: JSON.parse(readFileSync(captureFile, "utf8")) as { args: string[]; env: Record<string, string> } };
     };
 
@@ -1790,6 +1879,22 @@ if (process.argv.includes("-p")) process.stdout.write(readFileSync(${JSON.string
     expect(hosted.captured.env.ANTHROPIC_API_KEY).toBe("sk-ant-user-secret");
     for (const name of LISTED_SCRUBBED) {
       expect(hosted.captured.env[name]).toBe(`leaked-${name}`);
+    }
+
+    const bounded = { model: "opus", effort: "medium" };
+    withStore((store) => writeSetting(store, HUMAN, "role_models", { "claude-code": { worker: { ...bounded, choices: [bounded] } } }));
+    const hostedFromLocal = await runWithCapture(["worker", `task_id=${task}`], {
+      ...Object.fromEntries(LISTED_SCRUBBED.map((name) => [name, ""])),
+      ...localSessionEnvironment({ server: serverUrl(), model: "qwen3:8b" }),
+      ANTHROPIC_BASE_URL: serverUrl(),
+      ANTHROPIC_AUTH_TOKEN: "tmb-local",
+      ANTHROPIC_API_KEY: "",
+      CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT: "1",
+    });
+    expect(hostedFromLocal.status).toBe(0);
+    expect(hostedFromLocal.captured.args.join(" ")).toContain("--model opus --effort medium");
+    for (const name of ["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT"]) {
+      expect(Object.hasOwn(hostedFromLocal.captured.env, name)).toBe(false);
     }
 
     // Nested local planner started without --effort keeps no TMB_LOCAL_* of the outer local session.

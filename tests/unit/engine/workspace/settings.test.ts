@@ -4,11 +4,12 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { issueRemoteOf, settingsOf, loginsOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, registerHostModels, roleModelText, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
+import { issueRemoteOf, settingsOf, loginsOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, roleModelText, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { billingOf, botobDeliversRequests, botobOn, botobOnIn, configFilePath, configFileText, hostsWithNoBilling, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_PRESETS, syncAnswered, syncPresetOf, type SyncSettings, changedSync } from "../../../../src/engine/workspace/index.ts";
 import type { PrTests, TestSuite } from "../../../../src/engine/workspace/setting-types.ts";
+import { setHostModelRulesForTest } from "../../../lib/host-model-rules.ts";
 import { copyEmptyRecord } from "../../../lib/record.ts";
 import { WRITTEN_DEFAULTS } from "../../../lib/values.ts";
 
@@ -237,93 +238,86 @@ describe("validation", () => {
     expect(() => validateSetting("role_models", { "host-a": "m" })).toThrow(/models of host-a must map each role/);
     expect(() => validateSetting("role_models", { "host-a": { Worker: { model: "m" } } })).toThrow(/a role is named in lowercase/);
     expect(() => validateSetting("role_models", { "host-a": { worker: "m" } })).toThrow(/must be an object with model and effort/);
-    expect(() => validateSetting("role_models", { "host-a": { worker: { model: "m", speed: "fast" } } })).toThrow(/takes model, effort, server, billing and max_usd, not speed/);
+    expect(() => validateSetting("role_models", { "host-a": { worker: { model: "m", speed: "fast" } } })).toThrow(/takes model, effort, server, billing, max_usd and choices, not speed/);
     expect(() => validateSetting("role_models", { "host-a": { worker: { model: " " } } })).toThrow(SettingError);
     expect(() => validateSetting("role_models", { "host-a": { worker: { effort: "mid" } } })).toThrow(SettingError);
     expect(() => validateSetting("role_models", { "host-a": { worker: { model: "m", effort: "" } } })).toThrow(SettingError);
     expect(store.listSettingChanges()).toHaveLength(0);
   });
 
-  test("refuses a model a host that lists its models does not know, naming the key, and keeps the session word and an unlisted host's names", () => {
-    registerHostModels("host-listed", { knownModels: ["full-model-1"] });
-    try {
-      expect(validateSetting("role_models", { "host-listed": { worker: { model: "full-model-1", effort: "low" }, reviewer: { model: "Session" } }, "host-other": { worker: { model: "anything" } } })).toEqual({
-        "host-listed": { reviewer: { model: "session" }, worker: { model: "full-model-1", effort: "low" } },
-        "host-other": { worker: { model: "anything" } },
-      });
-      let refused: SettingError | null = null;
-      try {
-        validateSetting("role_models", { "host-listed": { worker: { model: "alias" } } });
-      } catch (error) {
-        refused = error as SettingError;
-      }
-      expect(refused?.message).toMatch(/host-listed does not know the model "alias" for the role worker; it knows full-model-1/);
-      expect(refused?.keyPath).toEqual(["role_models", "host-listed", "worker", "model"]);
-      expect(() => writeSetting(store, HUMAN, "role_models", { "host-listed": { worker: { model: "alias" } } })).toThrow(/does not know the model/);
-      expect(store.listSettingChanges()).toHaveLength(0);
-    } finally {
-      registerHostModels("host-listed", {});
+  test("stores existing IDs and family preferences independently of the host's recommendations", () => {
+    setHostModelRulesForTest("host-listed", { knownModels: ["gpt-6.2-sol"] });
+    const models = { "host-listed": { worker: { model: "gpt-6.3-astra", effort: "low" }, reviewer: { model: "session" } }, "host-other": { worker: { model: "opus" } } };
+    expect(writeSetting(store, HUMAN, "role_models", models)).toBe(true);
+    expect(readSettings(store).role_models).toEqual(models);
+  });
+
+  test("validates each configured family and effort and requires the preferred pair", () => {
+    const preferred = { model: "opus", effort: "high" };
+    const worker = (settings: object) => ({ "host-a": { worker: { ...preferred, ...settings } } });
+    expect(validateSetting("role_models", worker({ choices: [preferred] }))).toEqual(worker({ choices: [preferred] }));
+    expect(() => validateSetting("role_models", worker({ choices: [] }))).toThrow(/non-empty ordered array/);
+    expect(() => validateSetting("role_models", worker({ choices: [preferred, "fable"] }))).toThrow(/entry 2 must be an object/);
+    expect(() => validateSetting("role_models", worker({ choices: [preferred, { model: "fable", billing: "api" }] }))).toThrow(/entry 2 must be an object/);
+    expect(() => validateSetting("role_models", worker({ choices: [preferred, { model: "fable", effort: "" }] }))).toThrow(/entry 2's effort/);
+    expect(() => validateSetting("role_models", worker({ choices: [preferred, { model: " opus ", effort: "high" }] }))).toThrow(/entry 2 repeats/);
+    for (const model of ["opus-5.5", "opus-5-5", "opus-v5", "provider/opus", "provider:opus", "session"]) {
+      expect(() => validateSetting("role_models", worker({ choices: [preferred, { model }] }))).toThrow(/entry 2's model must be an unversioned family/);
     }
+    expect(() => validateSetting("role_models", worker({ choices: [{ model: "opus" }] }))).toThrow(/preferred model and effort must match an entry/);
+    expect(() => validateSetting("role_models", worker({ model: "session", choices: [preferred] }))).toThrow(/preferred model and effort must match an entry/);
+    expect(store.listSettingChanges()).toHaveLength(0);
   });
 
   test("takes the API's billing and a limit on a host that takes a key, writes both to the file, and refuses them elsewhere with the reason", () => {
-    registerHostModels("host-paid", { takesApiKey: true, takesServer: true });
-    try {
-      const models = { "host-paid": { worker: { model: "m", effort: "low", billing: "api" as const, max_usd: 2.5 }, reviewer: { model: "m", billing: "api" as const } } };
-      expect(writeSetting(store, HUMAN, "role_models", models)).toBe(true);
-      expect(readFileSync(configFilePath(store.folder), "utf8")).toContain('worker = { model = "m", effort = "low", billing = "api", max_usd = 2.5 }');
-      expect(readSettings(store).role_models).toEqual(models);
-      const refusalOf = (pair: Record<string, unknown>, host = "host-paid"): SettingError => {
-        try {
-          validateSetting("role_models", { [host]: { worker: { model: "m", ...pair } } });
-        } catch (error) {
-          return error as SettingError;
-        }
-        throw new Error(`${JSON.stringify(pair)} was taken`);
-      };
-      expect(refusalOf({ billing: "api", server: "http://127.0.0.1:11434" }).message).toContain("a local server takes no key");
-      expect(refusalOf({ billing: "api", model: "session" }).message).toContain("a session keeps its own billing");
-      expect(refusalOf({ billing: "api" }, "host-a").message).toContain("cannot be set on host-a: tmb starts no role there on an API key yet");
-      expect(refusalOf({ billing: "subscription" }).message).toContain('must be "api", or left out');
-      expect(refusalOf({ max_usd: 2 }).message).toContain('needs billing = "api" beside it');
-      for (const max_usd of [0, -1, "5", Number.NaN]) expect(refusalOf({ billing: "api", max_usd })).toMatchObject({ message: expect.stringContaining("must be a positive number"), keyPath: ["role_models", "host-paid", "worker", "max_usd"] });
-    } finally {
-      registerHostModels("host-paid", {});
-    }
+    setHostModelRulesForTest("host-paid", { takesApiKey: true, takesServer: true });
+    const models = { "host-paid": { worker: { model: "m", effort: "low", billing: "api" as const, max_usd: 2.5 }, reviewer: { model: "m", billing: "api" as const } } };
+    expect(writeSetting(store, HUMAN, "role_models", models)).toBe(true);
+    expect(readFileSync(configFilePath(store.folder), "utf8")).toContain('worker = { model = "m", effort = "low", billing = "api", max_usd = 2.5 }');
+    expect(readSettings(store).role_models).toEqual(models);
+    const refusalOf = (pair: Record<string, unknown>, host = "host-paid"): SettingError => {
+      try {
+        validateSetting("role_models", { [host]: { worker: { model: "m", ...pair } } });
+      } catch (error) {
+        return error as SettingError;
+      }
+      throw new Error(`${JSON.stringify(pair)} was taken`);
+    };
+    expect(refusalOf({ billing: "api", server: "http://127.0.0.1:11434" }).message).toContain("a local server takes no key");
+    expect(refusalOf({ billing: "api", model: "session" }).message).toContain("a session keeps its own billing");
+    expect(refusalOf({ billing: "api" }, "host-a").message).toContain("cannot be set on host-a: tmb starts no role there on an API key yet");
+    expect(refusalOf({ billing: "subscription" }).message).toContain('must be "api", or left out');
+    expect(refusalOf({ max_usd: 2 }).message).toContain('needs billing = "api" beside it');
+    for (const max_usd of [0, -1, "5", Number.NaN]) expect(refusalOf({ billing: "api", max_usd })).toMatchObject({ message: expect.stringContaining("must be a positive number"), keyPath: ["role_models", "host-paid", "worker", "max_usd"] });
   });
 
   test("accepts a local server on a host that takes one, strips trailing slash, skips knownModels, and refuses bad URLs, session or hosts without takesServer", () => {
-    registerHostModels("host-local", { knownModels: ["known-1"], takesServer: true });
-    registerHostModels("host-no-local", { knownModels: ["known-1"] });
-    try {
-      expect(
-        validateSetting("role_models", {
-          "host-local": {
-            worker: { model: "qwen3:8b", effort: "low", server: "http://127.0.0.1:11434/" },
-            reviewer: { model: "llama3", server: "https://localhost:8443/v0///" },
-          },
-        }),
-      ).toEqual({
+    setHostModelRulesForTest("host-local", { knownModels: ["known-1"], takesServer: true });
+    setHostModelRulesForTest("host-no-local", { knownModels: ["known-1"] });
+    expect(
+      validateSetting("role_models", {
         "host-local": {
-          reviewer: { model: "llama3", server: "https://localhost:8443/v0" },
-          worker: { model: "qwen3:8b", effort: "low", server: "http://127.0.0.1:11434" },
+          worker: { model: "qwen3:8b", effort: "low", server: "http://127.0.0.1:11434/" },
+          reviewer: { model: "llama3", server: "https://localhost:8443/v0///" },
         },
-      });
-      expect(roleModelText({ model: "qwen3:8b", effort: "low", server: "http://127.0.0.1:11434" })).toBe("qwen3:8b, low effort at http://127.0.0.1:11434");
-      expect(roleModelText({ model: "qwen3:8b", server: "http://127.0.0.1:11434" })).toBe("qwen3:8b at http://127.0.0.1:11434");
+      }),
+    ).toEqual({
+      "host-local": {
+        reviewer: { model: "llama3", server: "https://localhost:8443/v0" },
+        worker: { model: "qwen3:8b", effort: "low", server: "http://127.0.0.1:11434" },
+      },
+    });
+    expect(roleModelText({ model: "qwen3:8b", effort: "low", server: "http://127.0.0.1:11434" })).toBe("qwen3:8b, low effort at http://127.0.0.1:11434");
+    expect(roleModelText({ model: "qwen3:8b", server: "http://127.0.0.1:11434" })).toBe("qwen3:8b at http://127.0.0.1:11434");
 
-      expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "ftp://127.0.0.1:11434" } } })).toThrow(/must be an http or https address/);
-      expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "not-a-url" } } })).toThrow(/must be an http or https address/);
-      expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "http://user:pass@127.0.0.1:11434" } } })).toThrow(/must not hold a user or password/);
-      expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "http://127.0.0.1:11434?a=1" } } })).toThrow(/no query or hash/);
-      expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "http://127.0.0.1:11434?" } } })).toThrow(/no query or hash/);
-      expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "http://127.0.0.1:11434#frag" } } })).toThrow(/no query or hash/);
-      expect(() => validateSetting("role_models", { "host-local": { worker: { model: "Session", server: "http://127.0.0.1:11434" } } })).toThrow(/cannot be set beside the session model/);
-      expect(() => validateSetting("role_models", { "host-no-local": { worker: { model: "qwen3:8b", server: "http://127.0.0.1:11434" } } })).toThrow(/host-no-local takes no local server/);
-    } finally {
-      registerHostModels("host-local", {});
-      registerHostModels("host-no-local", {});
-    }
+    expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "ftp://127.0.0.1:11434" } } })).toThrow(/must be an http or https address/);
+    expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "not-a-url" } } })).toThrow(/must be an http or https address/);
+    expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "http://user:pass@127.0.0.1:11434" } } })).toThrow(/must not hold a user or password/);
+    expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "http://127.0.0.1:11434?a=1" } } })).toThrow(/no query or hash/);
+    expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "http://127.0.0.1:11434?" } } })).toThrow(/no query or hash/);
+    expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "http://127.0.0.1:11434#frag" } } })).toThrow(/no query or hash/);
+    expect(() => validateSetting("role_models", { "host-local": { worker: { model: "Session", server: "http://127.0.0.1:11434" } } })).toThrow(/cannot be set beside the session model/);
+    expect(() => validateSetting("role_models", { "host-no-local": { worker: { model: "qwen3:8b", server: "http://127.0.0.1:11434" } } })).toThrow(/host-no-local takes no local server/);
   });
 
   test("takes a model for the worker, the reviewer and a role the project created, not the planner, the Human or an unknown role", () => {

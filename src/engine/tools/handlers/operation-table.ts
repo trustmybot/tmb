@@ -366,7 +366,7 @@ const DEFINITIONS = {
     title: "Read the settings",
     permission: "record.read",
     description:
-      "Read the project's settings and what tmb detects, to base a recommendation on. Use it before settings_set.",
+      "Read the project's settings and what tmb detects, to base a recommendation on. Role models include preferred pairs and any ordered choices. Use it before settings_set.",
     inputSchema: settings.settingsGetSchema,
     run: settings.settingsGet,
     annotations: { readOnlyHint: true, openWorldHint: false },

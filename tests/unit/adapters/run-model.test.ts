@@ -1,13 +1,14 @@
 // A run's model from its host's own hooks, start to stop: empty while only a model was asked for, then the
 // transcript's id exactly as written, whatever it is. A message Claude Code marks <synthetic> names no model.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
 import { adapter as codex } from "../../../src/adapters/codex/index.ts";
 import type { Run, Session, Store } from "../../../src/engine/record/index.ts";
 import { ATTENDED, project, useTempProject } from "./claude-code/hook-fixture.ts";
 import { openRecord } from "../../lib/record.ts";
+import { writeSettings } from "../../lib/config.ts";
 import { appendOpenTask, codexWorkerName, codexWorkerRollout } from "../../lib/task-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -162,4 +163,114 @@ describe("a run's effort on Claude Code", () => {
     CLAUDE_CODE.stop(CLAUDE_CODE.transcriptOf("claude-opus-5-5"));
     expect(runOf(task)).toMatchObject({ endedAt: expect.any(String), effort: "medium", effortSource: "asked" });
   });
+});
+
+describe("native starts with a model preference", () => {
+  const choices = [{ model: "astra", effort: "medium" }, { model: "sol", effort: "high" }] as const;
+
+  for (const role of ["worker", "reviewer"] as const) {
+    test(`routes a titled native Codex ${role} start, records its Astra pair and denies an out-of-range full ID`, () => {
+      const target = role === "worker" ? { taskId: openTask() } : {
+        featureId: withStore((store) => store.createFeature(PLANNER, { name: "feat/model-choices", baseBranch: "main", baseCommit: "0".repeat(40) })),
+      };
+      const { taskId } = target;
+      const taskName = taskId === undefined ? "feat_model_choices" : withStore((store) => codexWorkerName(store, taskId));
+      const home = process.env.CODEX_HOME;
+      const codexDir = path.join(project, ".codex");
+      mkdirSync(codexDir, { recursive: true });
+      process.env.CODEX_HOME = codexDir;
+      try {
+        writeFileSync(path.join(codexDir, "models_cache.json"), JSON.stringify({ models: [
+          { slug: "gpt-6.2-astra", supported_reasoning_levels: [{ effort: "medium" }] },
+          { slug: "gpt-6.3-astra", supported_reasoning_levels: [{ effort: "medium" }] },
+          { slug: "gpt-6.2-sol", supported_reasoning_levels: [{ effort: "medium" }, { effort: "high" }] },
+        ] }));
+        writeSettings(project, { role_models: { codex: { [role]: { ...choices[0], choices } } } });
+        codex.setup(project, ["tmb"]);
+        const file = readFileSync(path.join(codexDir, "agents", `${role}.toml`), "utf8");
+        expect(Bun.TOML.parse(file)).toMatchObject({ model: "gpt-6.3-astra", model_reasoning_effort: "medium" });
+        const spawn = (model?: string) => codex.answerHook("pre-tool-use", hook("PreToolUse", {
+          tool_name: "collaborationspawn_agent",
+          tool_input: { agent_type: role, task_name: taskName, ...(model === undefined ? {} : { model }), message: "" },
+        }), ATTENDED);
+        expect(JSON.stringify(spawn("gpt-6.2-sol"))).toContain("outside its allowed choices");
+        expect(spawn()).toBe("");
+        withStore((store) => {
+          const { runs } = store.pageRuns({ role, limit: 5, offset: 0 });
+          expect(runs).toEqual([expect.objectContaining({ ...target, requestedModel: "gpt-6.3-astra", effort: "medium" })]);
+          expect(store.runs.spawnName(runs[0]!.id)).toBe(taskName);
+        });
+      } finally {
+        if (home === undefined) delete process.env.CODEX_HOME;
+        else process.env.CODEX_HOME = home;
+      }
+    });
+  }
+
+  test("denies a native Codex start whose agent file names another model than the setting", () => {
+    const task = openTask();
+    const home = process.env.CODEX_HOME;
+    const codexDir = path.join(project, ".codex");
+    mkdirSync(codexDir, { recursive: true });
+    process.env.CODEX_HOME = codexDir;
+    try {
+      writeSettings(project, { role_models: { codex: { worker: { model: "gpt-6.2-sol", effort: "medium" } } } });
+      codex.setup(project, ["tmb"]);
+      const file = path.join(codexDir, "agents", "worker.toml");
+      const current = readFileSync(file, "utf8");
+      const spawn = () => codex.answerHook("pre-tool-use", hook("PreToolUse", {
+        tool_name: "collaborationspawn_agent",
+        tool_input: { agent_type: "worker", task_name: withStore((store) => codexWorkerName(store, task)), message: "" },
+      }), ATTENDED);
+      writeFileSync(file, current.replace("gpt-6.2-sol", "gpt-6-luna"));
+      expect(JSON.stringify(spawn())).toContain("does not supply its current preferred pair");
+      expect(withStore((store) => store.listTaskRuns(task))).toEqual([]);
+      writeFileSync(file, current);
+      expect(spawn()).toBe("");
+      expect(runOf(task)).toMatchObject({ requestedModel: "gpt-6.2-sol", effort: "medium" });
+    } finally {
+      if (home === undefined) delete process.env.CODEX_HOME;
+      else process.env.CODEX_HOME = home;
+    }
+  });
+
+  test("refuses a Claude Code effort-only override outside the configured pair", () => {
+    const task = openTask();
+    const choice = { model: "opus", effort: "medium" };
+    writeSettings(project, { role_models: { "claude-code": { worker: { ...choice, choices: [choice] } } } });
+    claudeCode.setup(project, ["tmb"]);
+    const spawn = (effort: string) => claudeCode.answerHook("pre-tool-use", hook("PreToolUse", {
+      tool_name: "Agent",
+      tool_input: { subagent_type: "worker", effort, prompt: `task_id=${task}` },
+    }), ATTENDED);
+    expect(JSON.stringify(spawn("high"))).toContain("outside its allowed choices");
+    expect(spawn("medium")).toBe("");
+    expect(runOf(task)).toMatchObject({ requestedModel: "opus", effort: "medium" });
+  });
+});
+
+test("refuses a legacy Codex pin missing from the selected provider on both launch paths", () => {
+  const task = openTask();
+  const home = path.join(project, ".codex");
+  mkdirSync(home, { recursive: true });
+  writeFileSync(path.join(home, "models_cache.json"), JSON.stringify({ models: [{ slug: "gpt-6.3-astra" }] }));
+  const previous = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = home;
+  try {
+    writeSettings(project, { host_roles: { codex: "planner" }, role_models: { codex: { worker: { model: "gpt-6.2-sol", effort: "medium" } } } });
+    codex.setup(project, ["tmb"]);
+    const file = readFileSync(path.join(home, "agents", "worker.toml"), "utf8");
+    expect(Bun.TOML.parse(file)).toMatchObject({ model: "gpt-6.2-sol", model_reasoning_effort: "medium" });
+    const answer = codex.answerHook("pre-tool-use", hook("PreToolUse", {
+      tool_name: "collaborationspawn_agent",
+      tool_input: { agent_type: "worker", task_name: withStore((store) => codexWorkerName(store, task)), message: "" },
+    }), ATTENDED);
+    expect(JSON.stringify(answer)).toContain("openai does not list");
+    expect(withStore((store) => store.listTaskRuns(task))).toEqual([]);
+    expect(() => codex.roleCommand({ name: "worker", configuredModel: true, model: "gpt-6.2-sol", effort: "medium" }, `task_id=${task}`, project, project))
+      .toThrow("openai does not list");
+  } finally {
+    if (previous === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = previous;
+  }
 });

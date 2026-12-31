@@ -17,8 +17,8 @@ export const SYNC_OFF = {
 /** The `role_models` setting `tmb init` writes on Claude Code: a default for the worker and the reviewer. */
 export const CLAUDE_CODE_DEFAULT_MODELS = {
   "claude-code": {
-    worker: { model: "claude-opus-5-6", effort: "medium" },
-    reviewer: { model: "claude-opus-5-6", effort: "medium" },
+    worker: { model: "opus", effort: "medium" },
+    reviewer: { model: "opus", effort: "medium" },
   },
 } satisfies HostRoleModels;
 

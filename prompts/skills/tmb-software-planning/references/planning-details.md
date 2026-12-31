@@ -10,7 +10,7 @@ Use the relevant revision (`feature` or `task_id`) for graph lookups. Use `code_
 
 ## Launch on a host or model
 
-For an opened review or task, read its full brief before retrying a launch. Run `startOn` in its folder in the background if supplied. For a one-off change use `tmb role start` with the requested host and full model ID, or follow native subagent instructions. Report any model substitution. For a dependency problem, follow the [task-start notices](../SKILL.md#step-7-start-and-dispatch-the-task) or use tmb-recovery. Process exit alone does not close a task.
+For an opened review or task, read its full brief before retrying a launch. Run `startOn` in its folder in the background if supplied. When `startOn.modelChoices` is present, use its preferred pair or append `--model` and `--effort` for an eligible pair. For a one-off change use `tmb role start` with the requested host and full model ID, whose family and effort must be eligible, or follow native subagent instructions. Leave the stored preference alone and report any model substitution. For a dependency problem, follow the [task-start notices](../SKILL.md#step-7-start-and-dispatch-the-task) or use tmb-recovery. Process exit alone does not close a task.
 
 ## Docs tasks
 

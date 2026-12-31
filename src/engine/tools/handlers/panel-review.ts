@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import type { Actor, Feature, Panel, Review, Run, Store } from "../../record/index.ts";
 import { PANEL_REPORT, panelAt, PLANNER_ROLE, REVIEWER, rulingOf } from "../../record/index.ts";
 import { openRunsOf, roleCommandOf, STOPPED } from "../../team/index.ts";
-import { hostsSetUp, readSettings } from "../../workspace/index.ts";
+import { hostsSetUp, modelRulesOf, readSettings } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type AskedReview, type OperationContext, PANEL_REVIEW } from "./common.ts";
 import { type BranchReading, featureDir, featureTip } from "./feature-branches.ts";
@@ -389,12 +389,17 @@ export function panelStartsOf(store: Store, actor: Actor & { kind: "agent" }, co
     return existsSync(folder) ? folder : folderOf(host);
   };
   const spawnName = context.spawnName === undefined ? undefined : nameSpawn(store, context.spawnName, { kind: "feature", id: feature.id, title: feature.name });
-  // A subagent has its session's sign-in, so a reviewer the user's own API key pays for starts by command here too.
-  const paidByKey = readSettings(store).role_models?.[actor.host]?.[REVIEWER]?.billing !== undefined;
-  const on = (part: PanelPart, host: string, folder: (host: string) => string): PanelStart =>
-    host === actor.host && !paidByKey
+  const models = readSettings(store).role_models;
+  const on = (part: PanelPart, host: string, folder: (host: string) => string): PanelStart => {
+    const preference = models?.[host]?.[REVIEWER];
+    const needsCommand = preference !== undefined && (
+      preference.billing !== undefined || preference.server !== undefined || preference.choices !== undefined ||
+      modelRulesOf(host).needsCommandForModel?.(preference) === true
+    );
+    return host === actor.host && !needsCommand
       ? { part, host, startLine: line, ...(spawnName === undefined ? {} : { spawnName }) }
-      : { part, startOn: startOnOf(host, REVIEWER, line, folder(host), ["--review", PANEL_REVIEW, "--host", host], context.tmbCommand) };
+      : { part, startOn: startOnOf(host, REVIEWER, line, folder(host), ["--review", PANEL_REVIEW, "--host", host], context.tmbCommand, preference) };
+  };
   // A host taken out of the project since the panel opened starts nothing.
   const startable = panelHosts(store);
   const starts = panel.hosts.flatMap((host): PanelStart[] => {

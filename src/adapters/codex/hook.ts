@@ -266,15 +266,19 @@ export class CodexHookTranslator {
     const role = stringField(toolInput, SPAWN_FIELDS.role) ?? DEFAULT_SUBAGENT;
     const local = run.localSession;
     const projectDir = projectDirOf(input);
-    const requestedModel = local !== undefined ? local.model : (stringField(toolInput, SPAWN_FIELDS.model) ?? agentFileModel(projectDir, role));
+    const requestedModel = local !== undefined ? local.model : stringField(toolInput, SPAWN_FIELDS.model);
+    const configuredModel = requestedModel === undefined ? agentFileModel(projectDir, role) : undefined;
     const effort = local?.effort;
     const kind = spawnKind(role);
     const action = kind === null ? stringField(toolInput, SPAWN_FIELDS.prompt) ?? "" : "";
     const answer = decide({
       ...eventOf(input, "before-agent-start", action, role),
+      folder: folderOf(input),
+      ...(local === undefined ? {} : { fromLocalSession: true as const }),
       runner: role,
       ...(kind === null ? {} : { spawnRequest: { kind, name: stringField(toolInput, SPAWN_FIELDS.name) ?? null, namer: spawnNameOf } }),
       ...(requestedModel === undefined ? {} : { requestedModel }),
+      ...(configuredModel === undefined ? {} : { agentFileModel: configuredModel }),
       ...(effort === undefined ? {} : { effort }),
     });
     return denyReply(answer.decision === "deny" ? { ...answer, reason: `${answer.reason} ${SPAWN_DENY_NOTE} ${validSpawnNames(projectDir, hostSessionIdOf(input))}` } : answer);

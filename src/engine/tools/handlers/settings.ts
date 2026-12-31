@@ -32,6 +32,7 @@ import {
   keyShapeRefusal,
   NOT_REPEATED,
   REPOS_SHAPE,
+  ROLE_MODEL_FAMILY_PATTERN,
   SettingError,
   type SettingName,
   validateSetting,
@@ -135,7 +136,7 @@ export const settingsSetSchema: InputSchema = {
     },
     role_models: {
       type: "object",
-      description: "Only the user's answer: per host id, the full model ID, optional effort and optional local server base address per subagent role; billing api, with max_usd per run, pays from the user's own API key. A host named here has its roles replaced; the other hosts keep theirs.",
+      description: "Only the user's answer: per host id and subagent role, the preferred model family (such as opus) and optional effort. Ordered choices set the allowed pairs, from the first through the last entry, and must include the preferred pair. A single preference can also hold a model ID, session or a local model with its server address. Billing api, with max_usd per run, pays from the user's own API key. A host named here has its roles replaced; the other hosts keep theirs.",
       additionalProperties: {
         type: "object",
         additionalProperties: {
@@ -146,6 +147,20 @@ export const settingsSetSchema: InputSchema = {
             server: { type: "string", pattern: NOT_BLANK },
             billing: { type: "string", enum: [API_BILLING] },
             max_usd: { type: "number", exclusiveMinimum: 0 },
+            choices: {
+              type: "array",
+              minItems: 1,
+              uniqueItems: true,
+              items: {
+                type: "object",
+                properties: {
+                  model: { type: "string", pattern: ROLE_MODEL_FAMILY_PATTERN },
+                  effort: { type: "string", pattern: NOT_BLANK },
+                },
+                required: ["model"],
+                additionalProperties: false,
+              },
+            },
           },
           required: ["model"],
           additionalProperties: false,

@@ -3,7 +3,7 @@
 // and its hooks in .agents/hooks.json, and writes tmb's subagent roles to .agents/agents and its skills to .agents/skills.
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { type EndedUsage, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostConversations, registerHostModels, registerSkillFile, type SessionReading, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
+import { type EndedUsage, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostConversations, registerHostModels, registerSkillFile, type SessionReading, SKILLS, type SubagentRole, type TeamFilesHost, type RoleModel, SESSION_MODEL } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, modelAdviceOf, ONE_SESSION_CONVERSATIONS, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
 import type { AskHuman, HookRun, HostAdapter, HostGitTargets, HostDetection, HostFileConflict, HostLimits, Leftover, SessionListenerHooks } from "../host-adapter.ts";
 import { AntigravityAgentRoles } from "./agent-roles.ts";
@@ -16,11 +16,13 @@ import {
   ANTIGRAVITY_MODELS,
   CHECKSUM_LINE_PREFIX,
   FILES,
+  geminiModelFamily,
   posixPath,
   HOST_COMMAND,
   HOST_ID,
   HOST_NAME,
   MODEL_ALIASES,
+  INHERIT_MODEL,
   MODEL_FAMILY,
   MODEL_OFFERS,
   LISTENER_LEASE_MS,
@@ -31,15 +33,22 @@ import {
 } from "./host.ts";
 import { agyLeftovers } from "./leftovers.ts";
 import { AntigravityMcpConfig } from "./mcp-config.ts";
-import { AntigravityRoleFiles, commandPair, roleCommand } from "./role-files.ts";
+import { AntigravityRoleFiles, commandPair, modelAlias, modelCatalog, nativeModelPair, roleCommand, agentModel } from "./role-files.ts";
 import { AntigravityRunReader } from "./run-stream.ts";
-import { plainPair, sessionReadingOf } from "./transcript.ts";
+import { effortOfModel, plainPair, sessionReadingOf } from "./transcript.ts";
 
 // A role's model on this host is one agy knows: a pair naming another is refused where it is read or written.
 // An agent file has no key for an effort, so a start never asks agy for one.
-registerHostModels(HOST_ID, { knownModels: ANTIGRAVITY_MODELS, takesNoEffort: true, isFullModelId: (model) => !MODEL_ALIASES.has(model) });
+registerHostModels(HOST_ID, { knownModels: ANTIGRAVITY_MODELS, modelAlias, modelCatalog, nativeModelPair, needsCommandForModel: (pair) => pair.model !== SESSION_MODEL && agentModel({ ...pair, name: "", configuredModel: true }) === INHERIT_MODEL, modelVariantEffort: (model) => effortOfModel(model) ?? undefined, takesNoEffort: true, isFullModelId: (model) => !MODEL_ALIASES.has(model) });
 registerCommandPair(HOST_ID, commandPair);
 registerHostConversations(HOST_ID, ONE_SESSION_CONVERSATIONS);
+
+function onboardPair(pair: RoleModel): RoleModel {
+  if (pair.server !== undefined || !ANTIGRAVITY_MODELS.includes(pair.model)) return pair;
+  const model = geminiModelFamily(pair.model);
+  const effort = effortOfModel(pair.model);
+  return model === undefined || effort === null ? plainPair(pair) : { ...pair, model, effort };
+}
 
 /** tmb's mark on agy's skill files: a YAML comment right after the frontmatter's `---`, then the checksum line. */
 export const SKILL_FILE_MARK = new TmbMark({ opening: ["---"], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
@@ -100,7 +109,11 @@ export class AntigravityAdapter implements HostAdapter {
   }
 
   readonly askHuman: AskHuman = { ...askQuestion, inSession };
-  readonly recommendModels: ModelAdvice = modelAdviceOf(MODEL_OFFERS, undefined, plainPair);
+  readonly recommendModels: ModelAdvice = modelAdviceOf(
+    MODEL_OFFERS.map((offer) => ({ ...offer, ...onboardPair(offer) })),
+    undefined,
+    onboardPair,
+  );
   readonly roleCommand = roleCommand;
   readonly runReader = () => new AntigravityRunReader();
   readonly readSession = (hostSessionId: string): SessionReading => sessionReadingOf(transcriptOf(hostSessionId));
