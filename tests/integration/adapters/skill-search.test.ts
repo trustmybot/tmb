@@ -107,6 +107,25 @@ test("a connected session sees install, edits, attachment changes and removal", 
   expect(await search(client, name, { role: "reviewer" })).toEqual({ matches: [] });
 });
 
+test("finds an installed skill with a large YAML header", async () => {
+  const name = "check-bathymetry";
+  const file = codex.projectSkills.skillFile(project.dir, name);
+  const description = "Inspect bathymetric charts.";
+  const header = ["---", "name: " + name, "metadata:", "  notes: |", "    " + "é".repeat(5000), "description: " + description, "---   "].join("\r\n");
+  expect(Buffer.byteLength(header)).toBeGreaterThan(9 * 1024);
+  put(file, [header, SKILL_BODY].join("\r\n"));
+  put(path.join(path.dirname(file), "evals", "check", "prompt.md"), "Inspect a bathymetric chart.");
+  put(path.join(path.dirname(file), "evals", "check", "case.yaml"), "name: check");
+  const hosts = [codex.projectSkills];
+  const roles = ["planner"];
+  const shown = readSkillInstall(project.store, hosts, project.dir, name, roles);
+  installSkill(project.store, hosts, project.dir, name, roles, shown, HUMAN);
+
+  const client = await connect(codex.id);
+  expect(await search(client, "bathymetric charts")).toEqual({ matches: [{ name, description, path: file }] });
+  expect(await search(client, SKILL_BODY)).toEqual({ matches: [] });
+});
+
 test("skips unrelated collisions, missing and broken copies, and symlink targets", async () => {
   const name = "tmb-paper-review";
   const file = codex.projectSkills.skillFile(project.dir, name);

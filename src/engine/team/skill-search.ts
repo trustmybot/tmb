@@ -1,17 +1,39 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import type { Store } from "../record/index.ts";
 import { copiesOf, rolesOf } from "./project-skills.ts";
 import { SKILL_NAME } from "./prompt-headers.ts";
 import { projectSkillFilesOf } from "./role-skills.ts";
 import { isThere } from "./skill-copies.ts";
-import { frontmatterEnd, SKILL_DESCRIPTION_MAX, SKILL_NAME_MAX } from "./skill-check.ts";
+import { isFrontmatterEnd, SKILL_DESCRIPTION_MAX, SKILL_MAX_LINES, SKILL_NAME_MAX } from "./skill-check.ts";
 import { SKILLS } from "./skills.ts";
 
-const MAX_HEADER_BYTES = 8192;
+const HEADER_READ_BYTES = 8192;
 const MAX_DESCRIPTION_LENGTH = 240;
 
 type SkillMatch = { name: string; description: string; path: string };
+
+function readFrontmatter(fd: number): string[] | undefined {
+  const buffer = Buffer.alloc(HEADER_READ_BYTES);
+  const decoder = new StringDecoder("utf8");
+  const header: string[] = [];
+  let pending = "";
+  while (true) {
+    const bytes = readSync(fd, buffer);
+    const lines = bytes === 0 ? [decoder.end(), ""] : decoder.write(buffer.subarray(0, bytes)).split("\n");
+    lines[0] = pending + lines[0];
+    pending = lines.pop()!;
+    for (const raw of lines) {
+      const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+      if (header.length === 0 && line.trim() !== "---") return undefined;
+      header.push(line);
+      if (header.length > 1 && isFrontmatterEnd(line)) return header;
+      if (header.length === SKILL_MAX_LINES) return undefined;
+    }
+    if (bytes === 0) return undefined;
+  }
+}
 
 function skillHeader(root: string, file: string, name: string): { description: string; text: string } | undefined {
   const relative = path.relative(root, file);
@@ -21,19 +43,15 @@ function skillHeader(root: string, file: string, name: string): { description: s
     if (realpathSync(file) !== file || !lstatSync(file).isFile()) return undefined;
     fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     if (!fstatSync(fd).isFile() || realpathSync(file) !== file) return undefined;
-    const buffer = Buffer.alloc(MAX_HEADER_BYTES);
-    const bytes = readSync(fd, buffer);
-    const lines = buffer.toString("utf8", 0, bytes).split(/\r?\n/u);
-    if (bytes === buffer.length) lines.pop();
-    const end = frontmatterEnd(lines);
-    if (lines[0]?.trim() !== "---" || end < 0) return undefined;
-    const parsed: unknown = Bun.YAML.parse(lines.slice(1, end).join("\n"));
+    const header = readFrontmatter(fd);
+    if (header === undefined) return undefined;
+    const parsed: unknown = Bun.YAML.parse(header.slice(1, -1).join("\n"));
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
     const fields = parsed as Record<string, unknown>;
     if (typeof fields.name !== "string" || fields.name.trim() !== name || typeof fields.description !== "string") return undefined;
     const description = fields.description.trim();
     if (description === "" || description.length > SKILL_DESCRIPTION_MAX) return undefined;
-    return { description, text: lines.slice(0, end + 1).join("\n") };
+    return { description, text: header.join("\n") };
   } catch {
     return undefined;
   } finally {
