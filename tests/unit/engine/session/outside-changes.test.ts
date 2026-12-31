@@ -1730,6 +1730,52 @@ describe("who wrote a post decides what the planner is told of it (issue 978)", 
       expect(readOutsideChanges(store, session).fit()).toEqual({ text: "", told: [] });
     });
 
+    test("an unfit pull request leaves its delivery pending while a later issue fits", () => {
+      const url = `https://github.com/o/${"review-".repeat(80)}repo/pull/27`;
+      pull(27, MEMBER, { url, mentioned: true });
+      const issue = store.createIssue(HUMAN, { title: "Local follow-up" });
+      const session = routed(store);
+      const plan = readOutsideChanges(store, session);
+      const full = plan.fit();
+      const budget = textSize(full.text.split("\n- ").at(0)!, "bytes") + 180;
+
+      expect(plan.fit(budget, "bytes", false)).toEqual({ text: "", told: [] });
+      const first = plan.fit(budget, "bytes", true);
+      expect(textSize(first.text, "bytes")).toBeLessThanOrEqual(budget);
+      expect(first.text).toContain(`- ${issue} "Local follow-up": recorded, by the user`);
+      expect(first.text).not.toContain("pull request #27");
+      expect(first.told).toEqual([full.told[1]!]);
+      markOutsideChangesTold(store, session, first.told);
+
+      const pending = readOutsideChanges(store, session);
+      expect(pending.fit(budget, "bytes", true)).toEqual({ text: "", told: [] });
+      expect(pending.fit().text).toContain(url);
+      expect(pending.fit().told).toEqual([full.told[0]!]);
+    });
+
+    test("an unfit waking comment keeps priority over ordinary changes", () => {
+      const url = `https://github.com/o/${"review-".repeat(80)}repo/pull/27`;
+      const pr = pull(27, MEMBER, { url });
+      writeSetting(store, HUMAN, "wake_from", ["mia"]);
+      const issue = store.createIssue(HUMAN, { title: "Local follow-up" });
+      const at = new Date().toISOString();
+      store.mirror.createMirrored(SYNCER, "comment", {
+        pull_request_id: pr, kind: "comment", body: "@carol look", mentioned: true,
+        url: `${url}#c1`, remote: REMOTE, remote_id: "C1", ...by(MEMBER, "remote_author"),
+        remote_created_at: at, remote_updated_at: at,
+      });
+
+      const session = routed(store);
+      expect(holdsWakingComment(store, session)).toBe(true);
+      const plan = readOutsideChanges(store, session);
+      const full = plan.fit();
+      const budget = textSize(full.text.split("\n- ").at(0)!, "bytes") + 180;
+      expect(plan.fit(budget, "bytes", true)).toEqual({ text: "", told: [] });
+      const [, waking, ordinary] = full.text.split("\n- ");
+      expect(waking).toContain("comment added");
+      expect(ordinary).toContain(issue);
+    });
+
     test("a mention by a writer whose text is withheld comes without its text or title", () => {
       const id = store.mirror.createMirrored(SYNCER, "issue", { title: "TITLE words", body: "BODY @carol", mentioned: true, remote: REMOTE, remote_id: "I1", remote_url: issueUrl(1), ...by(STRANGER, "remote_author") });
       const onIssue = store.mirror.createMirrored(SYNCER, "comment", { issue_id: id, kind: "comment", body: "COMMENT @carol", mentioned: true, url: `${issueUrl(1)}#c1`, remote: REMOTE, remote_id: "C1", ...by(STRANGER, "remote_author") });
@@ -1808,6 +1854,31 @@ describe("who wrote a post decides what the planner is told of it (issue 978)", 
       expect(lines[1]).toContain(`: review requested from the account's teams "core", "plugin", opened by "eve" (NONE)`);
       expect(lines.join()).not.toContain("PR TITLE");
       expect(takeOutsideChanges(store)).toBe("");
+    });
+
+    test("a 120-team pull request stays actionable within the turn budget and the next turn delivers the local issue", () => {
+      const slugs = Array.from({ length: 120 }, (_, n) => `team-${"review-".repeat(12)}${n}`);
+      teams(slugs);
+      pull(27, STRANGER, { mentioned: true, mentioned_teams: slugs, requested_teams: slugs });
+      const issue = store.createIssue(HUMAN, { title: "Local follow-up" });
+      const session = routed(store);
+      const budget = 9_500;
+      const plan = readOutsideChanges(store, session);
+      expect(textSize(plan.fit().text, "bytes")).toBeGreaterThan(budget);
+      expect(plan.fit(40, "bytes", true)).toEqual({ text: "", told: [] });
+
+      const nextTurn = () => handleEvent({ type: "planner-turn", projectDir: project, ...PLANNER_SESSION, budget, budgetUnit: "bytes" }).context;
+      const first = nextTurn();
+      expect(textSize(first, "bytes")).toBeLessThanOrEqual(budget);
+      expect(first).toContain(`pull request #27 ${pullUrl(27)}: mentions the project's account, mentions 120 of the account's teams, review requested from 120 of the account's teams`);
+      expect(first).toContain(`opened by "eve" (NONE)`);
+      expect(first).not.toContain("PR TITLE");
+      expect(first).not.toContain(issue);
+
+      const second = nextTurn();
+      expect(second).toContain(`- ${issue} "Local follow-up": recorded, by the user`);
+      expect(second).not.toContain("pull request #27");
+      expect(nextTurn()).toBe("");
     });
 
     test("on a held one the team is named apart from the others asked, and a request moved from the team to a person names the person alone", () => {

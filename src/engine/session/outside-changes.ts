@@ -93,15 +93,29 @@ const PULL_REQUESTS_MAX = 5;
 /** What a line says of a post whose text mentions the project's account; the mark is set once, so it is told once. */
 const MENTIONS = "mentions the project's account";
 const names = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
-/** Teams the project's account is in, as a line names them. */
+const NOTICE_NAMES_MAX = 3;
+type NoticeWord = string | { full: string; short: string };
+const wordText = (word: NoticeWord, short: boolean = false): string => typeof word === "string" ? word : short ? word.short : word.full;
+const wordList = (words: readonly NoticeWord[], short: boolean, withheld: boolean): string[] =>
+  words.map((word) => {
+    const text = wordText(word, short);
+    return withheld ? withoutText(text) : text;
+  });
+
 const accountsTeams = (slugs: readonly unknown[]): string => `the account's ${slugs.length === 1 ? "team" : "teams"} ${slugs.map((slug) => quoted(slug)).join(", ")}`;
+const shortAccountsTeams = (slugs: readonly unknown[]): string =>
+  slugs.length <= NOTICE_NAMES_MAX ? accountsTeams(slugs) : `${slugs.length} of the account's teams`;
+
 /** What a line says of the mentions a post's event sets: of the account, and of the teams it is in that no event `before` it set. */
-function mentions(data: Record<string, unknown>, before: Record<string, unknown> = {}): string[] {
+function mentions(data: Record<string, unknown>, before: Record<string, unknown> = {}): NoticeWord[] {
   const teams = names(data.mentioned_teams).filter((slug) => !names(before.mentioned_teams).includes(slug));
-  return [...(data.mentioned === true ? [MENTIONS] : []), ...(teams.length > 0 ? [`mentions ${accountsTeams(teams)}`] : [])];
+  return [
+    ...(data.mentioned === true ? [MENTIONS] : []),
+    ...(teams.length > 0 ? [{ full: `mentions ${accountsTeams(teams)}`, short: `mentions ${shortAccountsTeams(teams)}` }] : []),
+  ];
 }
 /** The mention phrases as the end of what a new post's line tells; nothing when the post mentions no one of the project's. */
-const mentioning = (data: Record<string, unknown>): string => mentions(data).map((phrase) => `, ${phrase}`).join("");
+const mentioning = (data: Record<string, unknown>, short: boolean = false): string => mentions(data).map((word) => `, ${wordText(word, short)}`).join("");
 /** Below every event id, so a record that had none when its position was first kept misses nothing written later. */
 export const BEFORE_ANY_EVENT = "0";
 
@@ -202,7 +216,7 @@ function namesSession(store: Store, { id, data }: StoredEvent): boolean {
 }
 
 /** An event with what it tells: the columns an updated one changed, but for the quiet ones and those it only filled, and the words for them. */
-export type Change = { event: StoredEvent; data: Record<string, unknown>; words: string[] };
+export type Change = { event: StoredEvent; data: Record<string, unknown>; words: NoticeWord[] };
 
 /** The columns the events of an event's record set before it, each as last set. */
 function columnsBefore(store: Store, event: StoredEvent): Record<string, unknown> {
@@ -281,10 +295,10 @@ function reviewLine(store: Store, { event, data, words }: Change, logins: Logins
   const pullRequestId = String(data.pull_request_id);
   const text = writer.row === 4 || typeof data.body !== "string" || data.body.trim() === "" ? "" : `: ${quoted(data.body)}`;
   const submitted = typeof data.submitted_at === "string" ? data.submitted_at : null;
-  const isLaterVerdict = words.some((word) => word.startsWith("review now "));
+  const isLaterVerdict = words.some((word) => wordText(word).startsWith("review now "));
   const when = submitted === null ? event.at : isLaterVerdict ? `${event.at}, submitted at ${submitted}` : submitted;
   const { named, reference } = pullRequestNames(store, pullRequestId);
-  const verdict = words.join(", ");
+  const verdict = words.map((word) => wordText(word)).join(", ");
   return {
     body: `- ${named}: ${verdict}${text}`,
     shortBody: `- ${reference}: ${verdict}… (cut to fit)`,
@@ -305,12 +319,15 @@ const because = (reason: unknown): string => (typeof reason === "string" && reas
  * What a pull request new to the record tells: a mention of the account and, while it is open, one of a team the account
  * is in and a review asked of such a team. One that ended waits for no one, and a whole read brings many of those in.
  */
-function newPullRequest(event: StoredEvent, teamsOf: TeamsOf): string[] {
+function newPullRequest(event: StoredEvent, teamsOf: TeamsOf): NoticeWord[] {
   const { mentioned_teams: _, ...ended } = event.data;
   if (event.data.state !== "open") return mentions(ended);
   const teams = teamsOf(event.recordId);
   const asked = names(event.data.requested_teams).filter((slug) => teams.has(String(slug).toLowerCase()));
-  return [...mentions(event.data), ...(asked.length > 0 ? [`review requested from ${accountsTeams(asked)}`] : [])];
+  return [
+    ...mentions(event.data),
+    ...(asked.length > 0 ? [{ full: `review requested from ${accountsTeams(asked)}`, short: `review requested from ${shortAccountsTeams(asked)}` }] : []),
+  ];
 }
 
 /** Whether an event takes a pull request tmb linked to its work out of the merge queue while it stays open: GitHub dropped it, or someone took it out. */
@@ -321,8 +338,8 @@ function leftMergeQueue(store: Store, event: StoredEvent): boolean {
 }
 
 /** What a pull request's updated event changed, but for its checks. */
-function pullRequestChange(event: StoredEvent, data: Record<string, unknown>, before: Record<string, unknown>, teamsOf: TeamsOf): string[] {
-  const parts: string[] = [];
+function pullRequestChange(event: StoredEvent, data: Record<string, unknown>, before: Record<string, unknown>, teamsOf: TeamsOf): NoticeWord[] {
+  const parts: NoticeWord[] = [];
   if ("title" in data) parts.push(`retitled ${quoted(data.title)}`);
   if ("base_branch" in data) parts.push(`retargeted to ${quoted(data.base_branch)}`);
   parts.push(...mentions(data, before), ...lockChange(event, data));
@@ -332,8 +349,18 @@ function pullRequestChange(event: StoredEvent, data: Record<string, unknown>, be
   const teams = asked("requested_teams");
   const own = teams.length === 0 ? new Set<string>() : teamsOf(event.recordId);
   const ofAccount = teams.filter((slug) => own.has(String(slug).toLowerCase()));
-  const named = [...[...asked("requested_reviewers"), ...teams.filter((slug) => !ofAccount.includes(slug))].map((name) => quoted(name)), ...(ofAccount.length > 0 ? [accountsTeams(ofAccount)] : [])];
-  if (named.length > 0) parts.push(`review requested from ${named.join(", ")}`);
+  const otherTeams = teams.filter((slug) => !ofAccount.includes(slug));
+  const reviewers = asked("requested_reviewers");
+  const named = [...reviewers, ...otherTeams].map((name) => quoted(name));
+  if (named.length > 0 || ofAccount.length > 0) {
+    const full = [...named, ...(ofAccount.length > 0 ? [accountsTeams(ofAccount)] : [])];
+    const short = [
+      ...(reviewers.length <= NOTICE_NAMES_MAX ? reviewers.map((name) => quoted(name)) : [`${reviewers.length} reviewers`]),
+      ...(otherTeams.length <= NOTICE_NAMES_MAX ? otherTeams.map((name) => quoted(name)) : [`${otherTeams.length} teams`]),
+      ...(ofAccount.length > 0 ? [shortAccountsTeams(ofAccount)] : []),
+    ];
+    parts.push({ full: `review requested from ${full.join(", ")}`, short: `review requested from ${short.join(", ")}` });
+  }
   return parts;
 }
 
@@ -367,9 +394,9 @@ function threadResolvedBefore(store: Store, commentId: string, thread: string, e
 }
 
 /** What a comment's updated event changed; a thread's mark is told on the first of its comments. */
-function commentChange(store: Store, event: StoredEvent, data: Record<string, unknown>, before: Record<string, unknown>, threads: Map<string, boolean>): string[] {
+function commentChange(store: Store, event: StoredEvent, data: Record<string, unknown>, before: Record<string, unknown>, threads: Map<string, boolean>): NoticeWord[] {
   if (store.mirror.rowOf("comment", event.recordId)?.kind !== "comment") return ["a note or decision changed"];
-  const parts: string[] = [];
+  const parts: NoticeWord[] = [];
   if ("body" in data) parts.push(`comment edited: ${quoted(data.body)}`);
   parts.push(...mentions(data, before));
   if ("pinned" in data) parts.push(data.pinned ? "comment pinned" : "comment unpinned");
@@ -388,8 +415,8 @@ function commentChange(store: Store, event: StoredEvent, data: Record<string, un
 const isOnlyMarked = (data: Record<string, unknown>): boolean => Object.keys(data).every((column) => COMMENT_MARKS.includes(column));
 
 /** What an issue's updated event changed, in a few words. A mirrored milestone is named by its title. */
-function issueChange(store: Store, event: StoredEvent, data: Record<string, unknown>, before: Record<string, unknown>): string[] {
-  const parts: string[] = [];
+function issueChange(store: Store, event: StoredEvent, data: Record<string, unknown>, before: Record<string, unknown>): NoticeWord[] {
+  const parts: NoticeWord[] = [];
   if (data.state === "closed") parts.push("closed");
   if (data.state === "open") parts.push("reopened");
   if ("title" in data) parts.push(`retitled ${quoted(data.title)}`);
@@ -448,11 +475,13 @@ function commentBy(store: Store, { event, data }: Change, writer: Writer | null)
 function pullRequestCommentLine(store: Store, change: Change, pullRequestId: string, writer: Writer | null): NoticeLine {
   const { event, data, words } = change;
   const withheld = writer?.row === 4;
-  const what = event.type === "created" ? `comment added${withheld ? "" : `: ${quoted(data.body)}`}${mentioning(data)}` : (withheld ? words.map(withoutText) : words).join(", ");
+  const what = (short: boolean): string => event.type === "created"
+    ? `comment added${withheld ? "" : `: ${quoted(data.body)}`}${mentioning(data, short)}`
+    : wordList(words, short, withheld).join(", ");
   const { named, reference } = pullRequestNames(store, pullRequestId);
   return {
-    body: `- ${named}: ${what}`,
-    shortBody: `- ${reference}: ${what}… (cut to fit)`,
+    body: `- ${named}: ${what(false)}`,
+    shortBody: `- ${reference}: ${what(true)}… (cut to fit)`,
     suffix: `, ${commentBy(store, change, writer)} at ${event.at} (comment ${event.recordId}; pull request ${pullRequestId})`,
   };
 }
@@ -810,28 +839,27 @@ function failedChecksNamed(store: Store, event: StoredEvent, countOnly: boolean 
 function pullRequestLine(store: Store, { event, words }: Change, logins: LoginsByRepo, countChecks: boolean = false): NoticeLine {
   const found = eventWriter(store, event, logins);
   // What happens to the planner's own pull request may be someone else's doing; a review request and checks still name its author.
-  const asReview = words.some((word) => word.startsWith("review requested from "));
+  const asReview = words.some((word) => wordText(word).startsWith("review requested from "));
   const unnamed = found?.row === 1 && !finishedChecks(store, event) && !asReview;
   const writer = unnamed ? null : found;
-  const told = writer?.row === 4 ? words.map(withoutText) : words;
+  const withheld = writer?.row === 4;
   const opened = writer === null ? [] : [`opened by ${person(writer, asReview)}`];
   const { named, reference, url, number } = pullRequestNames(store, event.recordId);
   if (!finishedChecks(store, event)) {
     const by = writer === null ? `by ${who(event.actor)}` : `${opened[0]} via tmb's syncer`;
-    const what = told.join(", ");
     return {
-      body: `- ${named}: ${what}`,
-      shortBody: `- ${reference}: ${what}… (cut to fit)`,
+      body: `- ${named}: ${wordList(words, false, withheld).join(", ")}`,
+      shortBody: `- ${reference}: ${wordList(words, true, withheld).join(", ")}… (cut to fit)`,
       suffix: `, ${by} at ${event.at}`,
     };
   }
   const passed = event.data.checks === CHECKS_PASSED;
   const result = passed ? "checks passed" : `checks failed: ${quoted(event.data.checks)}`;
-  const what = [...told, result].join(", ");
+  const what = (short: boolean): string => [...wordList(words, short, withheld), result].join(", ");
   const howToList = passed ? "" : `; failed_check_list with pull_request ${quoted(number ?? url, LINK_MAX)} lists every failure read so far, with the tasks and runs each may come from`;
   return {
-    body: `- ${named}: ${what}${passed ? "" : failedChecksNamed(store, event, countChecks)}`,
-    shortBody: `- ${reference}: ${what}… (cut to fit)`,
+    body: `- ${named}: ${what(false)}${passed ? "" : failedChecksNamed(store, event, countChecks)}`,
+    shortBody: `- ${reference}: ${what(true)}… (cut to fit)`,
     suffix: `, ${[...opened, `read by tmb's syncer at ${event.at}`].join(", ")}${howToList}`,
   };
 }
@@ -865,7 +893,9 @@ function changeLine(store: Store, change: Change, logins: LoginsByRepo): NoticeL
   const withheld = writer?.row === 4;
   const body = withheld ? "" : `: ${quoted(data.body)}`;
   const added = `${String(data.kind ?? "note")} added`;
-  const what = event.type !== "created" ? (withheld ? words.map(withoutText) : words).join(", ") : event.recordKind === "issue" ? `recorded${mentioning(data)}` : `${added}${body}${mentioning(data)}`;
+  const what = (short: boolean): string => event.type !== "created"
+    ? wordList(words, short, withheld).join(", ")
+    : `${event.recordKind === "issue" ? "recorded" : `${added}${body}`}${mentioning(data, short)}`;
   const title = hidden ? undefined : store.getIssue(issueId)?.title;
   let by: string;
   if (event.recordKind === "comment") by = commentBy(store, change, writer);
@@ -879,10 +909,10 @@ function changeLine(store: Store, change: Change, logins: LoginsByRepo): NoticeL
     by = changedBy ? `by ${who(event.actor)}, on an issue ${opened}${link}` : `${opened} via tmb's syncer${link}`;
   }
   const short = event.recordKind === "comment" && event.type === "created" && !withheld && data.kind !== "decision"
-    ? `${added}${mentioning(data)}… (cut to fit; issue_history with id ${event.recordId} shows the text)`
-    : `${what}… (cut to fit)`;
+    ? `${added}${mentioning(data, true)}… (cut to fit; issue_history with id ${event.recordId} shows the text)`
+    : `${what(true)}… (cut to fit)`;
   return {
-    body: `- ${issueId}${title === undefined ? "" : ` ${quoted(title)}`}: ${what}`,
+    body: `- ${issueId}${title === undefined ? "" : ` ${quoted(title)}`}: ${what(false)}`,
     shortBody: `- ${issueId}: ${short}`,
     suffix: `, ${by} at ${event.at}`,
   };
@@ -1119,7 +1149,8 @@ export type OutsideChangesPlan = {
   /**
    * The section whose items fit in `budget` (unlimited when omitted), and the events whose deliveries to mark told,
    * none when nothing should be marked. With `shorten` true (an empty turn's whole
-   * budget), an abbreviated first item is told if its actionable form fits. Otherwise it waits.
+   * budget), an abbreviated first item is told if its actionable form fits. An unfit ordinary
+   * item waits while a later ordinary item may be told.
    */
   fit(budget?: number, unit?: TextUnit, shorten?: boolean): { text: string; told: readonly string[] };
 };
@@ -1268,6 +1299,16 @@ export function readOutsideChanges(store: Store, session: string | null, max: nu
         const text = `${header}${prefix}${short}`;
         if (textSize(text, unit) <= budget) return { text, told: toldBy(through, [first], short === noticeText(baseLine) ? [first] : [], future, unit) };
       }
+
+      // Without a contiguous prefix, only acknowledge the events that the notice represents.
+      const futureAfterGap = futureFailedChecks(BEFORE_ANY_EVENT);
+      for (const item of items) {
+        const line = cutItemLine(item, futureAfterGap, unit);
+        const later = shortenNotice(line, budget - textSize(header, unit), unit);
+        if (later === null) continue;
+        const whole = later === noticeText(line) ? [item] : [];
+        return { text: `${header}${later}`, told: toldBy(BEFORE_ANY_EVENT, [item], whole, futureAfterGap, unit) };
+      }
     }
     return { text: "", told: [] };
   };
@@ -1300,7 +1341,7 @@ export function readOutsideChanges(store: Store, session: string | null, max: nu
  * those changes told; empty when nothing is new. The read and the mark are one transaction, so two turns at
  * once tell each change once. With `budget`, whole items that fit are returned
  * and marked told; with `shorten` true (an empty turn's whole budget), a first item longer than the
- * budget is told only when its abbreviated form fits.
+ * budget is told only when its abbreviated form fits. A later ordinary item may fit while it waits.
  */
 export function takeOutsideChanges(store: Store, session: string | null, max: number = OUTSIDE_CHANGES_MAX, budget?: number, unit: TextUnit = "characters", shorten: boolean = true): string {
   // Most turns have nothing new, and take no write lock to find that out.
