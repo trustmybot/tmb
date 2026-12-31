@@ -2639,6 +2639,7 @@ One row per day of the published file's exchange rates, copied with the prices. 
 - **Example.** A run's total is 900 tokens up to 10:00. Its transcript holds requests of 600 and 300 tokens up to 10:00 and one of 50 after it. The three requests take the total's place.
 - **Edge case.** The host dropped the first request from its transcript. The other two do not add up, so the run has its total and the request after 10:00.
 - **Edge case.** A request began before the total's last time and ended after it, and the reading does not prove the total. The total may count a part of it, so it is not added.
+- **Edge case.** The output of a run tmb started on the command line gave 900 tokens, and its transcript, read later, adds up to 850. The run keeps the output's total here, while its `cost` takes the transcript's 850, so the two differ for this run.
 
 #### `usage_groups`
 

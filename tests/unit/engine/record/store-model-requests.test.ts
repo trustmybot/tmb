@@ -439,6 +439,23 @@ describe("a usage that came with no requests is held as totals", () => {
     expectEveryRequestAsCost(s);
   });
 
+  test.each([
+    ["stay when its transcript does not add up to them", [request("m1")], ["unsplit"], 10],
+    ["give way to its transcript's requests when they add up", [request("m1"), request("m2")], [null, null], 10],
+  ] as const)("a command-line run's output totals %s", (_, transcript, held, outputTokens) => {
+    const s = (store = openTestStore());
+    const id = s.appendRun(WORKER, { role: "worker", startedAt: `${DAY}T09:00:00.000Z` });
+    s.endRun(WORKER, id, { outcome: "stopped", endedAt: `${DAY}T12:00:00.000Z` });
+    const report = { hostSessionId: null, models: [], tokens: [], vendorReportedCost: null, turns: null, durationMs: null, timeToFirstTokenMs: null, stopReason: null, status: null, isError: null, error: null, serviceTier: null, events: {} };
+    const usage = [{ model: "a", inputTokens: 20, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0 }];
+    s.setHostReport(WORKER, id, { report, answer: null, model: "a", provider: null, usage, tools: null, nestedTools: null }, { exitCode: 0, signal: null, wallMs: 1 });
+    s.setRunCost(WORKER, id, usageOf(transcript)!, undefined, undefined, undefined, undefined, { requests: [...transcript] });
+    const owner = { of: "run", id } as const;
+    expect(totalsOf(s, owner)).toEqual([...held]);
+    expect(s.modelRequests.usageOf(owner)![0]!.outputTokens).toBe(outputTokens);
+    expect(s.getRun(id)!.cost).toEqual(usageOf(transcript));
+  });
+
   test("a split found later takes the place of a total of the model", () => {
     const s = (store = openTestStore());
     const whole = usageOf([request("m")])!;

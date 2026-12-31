@@ -16,6 +16,7 @@ import { hostRunFile, hostRunSession } from "../../lib/host-runs/index.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { CLI_ENTRY } from "../../lib/paths.ts";
 import { gitRepo, OWN_IDENTITY } from "../../lib/project.ts";
+import { workIn } from "../../lib/model-requests.ts";
 import { withRecordAt } from "../../lib/record.ts";
 import { type Replay, type ReplayedStart, withReplayingHost } from "./replaying-host.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
@@ -626,6 +627,22 @@ describe("a role on a local model server through RoleStarter", () => {
   });
 
   const serverUrl = () => `http://127.0.0.1:${server!.port}`;
+
+  /** Expects a local planner's session to hold no usage while it did no tmb work, then gives it work and raises its end again, as the host does after a resume. */
+  function endWithWork(host: string, session: string, transcriptFile: string): void {
+    withStore((store) => {
+      const { id, cost, amount } = store.sessionOf(host, session)!;
+      expect([cost, amount, store.modelRequests.requestsOf({ of: "session", id })]).toEqual([null, null, []]);
+      workIn(store, host, session);
+    });
+    const ended = spawnSync(process.execPath, [CLI_ENTRY, "hook", "session-end", "--host", host], {
+      cwd: project,
+      env: withParentClimb({ ...process.env, ...localSessionEnvironment({ server: serverUrl(), model: "qwen3:8b", effort: "medium" }) }),
+      input: JSON.stringify({ session_id: session, cwd: project, hook_event_name: "SessionEnd", transcript_path: transcriptFile }),
+      encoding: "utf8",
+    });
+    expect(ended.status).toBe(0);
+  }
 
   function standInAdapter(id: string, buildCommand: (role: RoleRun, prompt: string, folder: string) => HostCommand, reading: HostRunReading): HostAdapter {
     registerRoleCommand(id, (role, prompt, folder) => buildCommand(role, prompt, folder));
@@ -1319,6 +1336,7 @@ process.exit(42);
     expect(args[args.indexOf("--tools") + 1]).toBe("Read,Edit,Write,Bash,Skill");
     expect(args[args.indexOf("--append-system-prompt") + 1]).toContain('pass role "planner"');
 
+    endWithWork("claude-code", session, transcriptFile);
     // Record holds the planner's session with the server's model, provider local and no price, and no claimed run.
     withStore((store) => {
       const row = store.sessionOf("claude-code", session);
@@ -1504,6 +1522,7 @@ process.exit(37);
       "medium",
     ]);
 
+    endWithWork("codex", session, rolloutFile);
     // Record holds the Codex planner's session with the server's model, provider local and no price, and no claimed run.
     withStore((store) => {
       const row = store.sessionOf("codex", session);
