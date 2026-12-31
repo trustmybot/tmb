@@ -95,7 +95,7 @@ describe("the Live read", () => {
     }
     expect(live().conversations.map((s) => [s.host, s.told_by]).sort()).toEqual([["claude-code", "app"], ["codex", "app"]]);
     store.endSession("codex", "codex-1");
-    expect(live(undefined, undefined, leases(["claude-code"], { namingHosts: ["claude-code", "codex"] })).conversations).toMatchObject([{ host: "claude-code", name: "Planner", told_by: "name" }]);
+    expect(live().conversations).toMatchObject([{ host: "claude-code", name: "Planner", told_by: "name" }]);
   });
 
   describe("of sessions of one name on one app, some of them ended", () => {
@@ -106,7 +106,7 @@ describe("the Live read", () => {
       store.sessions.setName(HUMAN, session, address, "tmb");
       store.appendRun({ kind: "agent", role: "worker", host: "codex", session }, { role: "worker" });
     };
-    const toldBy = (...connected: string[]) => Object.fromEntries(live(undefined, undefined, { sessions: connected.map((hostSessionId) => ({ host: "codex", hostSessionId })), unnamed: false, namingHosts: ["codex"] }).conversations.map((s) => [s.address, s.told_by]));
+    const toldBy = () => Object.fromEntries(live().conversations.map((s) => [s.address, s.told_by]));
 
     test("the one open is told by its name alone beside two ended ones, which are told by their addresses", () => {
       for (const address of ["dashboard", "dashboard-2"]) {
@@ -114,14 +114,14 @@ describe("the Live read", () => {
         store.endSession("codex", address);
       }
       dashboard("dashboard-3");
-      expect(toldBy("dashboard-3")).toEqual({ dashboard: "address", "dashboard-2": "address", "dashboard-3": "name" });
+      expect(toldBy()).toEqual({ dashboard: "address", "dashboard-2": "address", "dashboard-3": "name" });
     });
 
     test("two open ones are told by their addresses, and once one ends only that one still is", () => {
       for (const address of ["dashboard", "dashboard-2"]) dashboard(address);
-      expect(toldBy("dashboard", "dashboard-2")).toEqual({ dashboard: "address", "dashboard-2": "address" });
+      expect(toldBy()).toEqual({ dashboard: "address", "dashboard-2": "address" });
       store.endSession("codex", "dashboard");
-      expect(toldBy("dashboard-2")).toEqual({ dashboard: "address", "dashboard-2": "name" });
+      expect(toldBy()).toEqual({ dashboard: "address", "dashboard-2": "name" });
     });
   });
 

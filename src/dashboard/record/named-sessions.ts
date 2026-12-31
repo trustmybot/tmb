@@ -136,8 +136,13 @@ export class NamedSessions {
   private othersOf(session: Session): readonly Session[] {
     if (session.conversationId === null) return [];
     const namesakes = (this.currentSessions().byName.get(nameKey(session)) ?? []).filter(({ conversationId }) => conversationId !== session.conversationId);
-    if (namesakes.length === 0 || !this.open().has(session.id)) return namesakes;
-    return namesakes.filter(({ id }) => this.open().has(id));
+    if (namesakes.length === 0 || !this.isOpenForName(session)) return namesakes;
+    return namesakes.filter((other) => this.isOpenForName(other));
+  }
+
+  /** Whether a conversation, by its current session, is open for its name: the engine counts one as open for a while after its end, a name does not. */
+  private isOpenForName({ id, endedAt }: Session): boolean {
+    return endedAt === null && this.open().has(id);
   }
 
   /** The current session of each conversation. */
