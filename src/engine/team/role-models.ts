@@ -1,7 +1,7 @@
 // Role model preferences and the host commands that run them.
 import type { Permission } from "../gates/index.ts";
 import { hasKeyShape } from "../platform/index.ts";
-import { type API_BILLING, type HostRoleModels, isRoleModelFamily, type RoleModel, type RoleModelPair, sameRoleModelPair, SESSION_MODEL, type CatalogModel, modelRulesOf, type ModelSource, RELEASE_DATE } from "../workspace/index.ts";
+import { type API_BILLING, type HostRoleModels, isRoleModelFamily, type RoleModel, type RoleModelPair, sameRoleModelPair, SESSION_MODEL, type CatalogModel, effortsOf, hostNameOf, modelRulesOf, type ModelSource, RELEASE_DATE } from "../workspace/index.ts";
 import type { Capability } from "./prompt-types.ts";
 
 /**
@@ -227,14 +227,29 @@ function byVersion(a: CatalogModel, b: CatalogModel): number {
     const difference = (left[at] ?? -1) - (right[at] ?? -1);
     if (difference !== 0) return difference;
   }
-  return a.id.localeCompare(b.id, "en", { numeric: true });
+  return 0;
 }
 
-/** The offered models of a family, the latest first. Release dates order them only when each has one, as a mix of dates and versions gives no one order. */
+/** The order of `models` of one family, the oldest first. Release dates order them only when each has one, as a mix of dates and versions gives no one order. */
+function byAge(models: readonly CatalogModel[]): (a: CatalogModel, b: CatalogModel) => number {
+  const dated = models.every(({ releasedAt }) => releasedAt !== undefined);
+  return (a, b) => (dated ? a.releasedAt! - b.releasedAt! : 0) || byVersion(a, b);
+}
+
+/** The offered models of a family, the latest first. */
 function latestModels(models: readonly CatalogModel[], family: string): CatalogModel[] {
   const own = models.filter((entry) => entry.notOffered !== true && roleModelFamilyOf(entry.id) === family);
-  const dated = own.every(({ releasedAt }) => releasedAt !== undefined);
-  return own.sort((a, b) => (dated ? b.releasedAt! - a.releasedAt! : 0) || byVersion(b, a));
+  const age = byAge(own);
+  return own.sort((a, b) => age(b, a) || b.id.localeCompare(a.id, "en", { numeric: true }));
+}
+
+/** Whether `family` resolved to a model older than `own`, an ID of that family. False when the host resolves the family itself, or to a name whose version tmb cannot read. */
+function resolvesToOlder(host: string, family: string, resolved: string, own: string, source: ModelSource): boolean {
+  if (resolved === family || knownFamilyOf(resolved) !== family) return false;
+  const models = modelRulesOf(host).modelCatalog?.(source)?.models ?? [];
+  const entry = (id: string): CatalogModel => models.find((model) => model.id === id) ?? { id };
+  const [found, wanted] = [entry(resolved), entry(own)];
+  return byAge([...latestModels(models, family), found, wanted])(found, wanted) < 0;
 }
 
 /**
@@ -322,27 +337,35 @@ export function startPair(host: string, role: string, preference: RoleModel | un
 export type SetupRoleModel = { pair?: RoleModelPair; why?: string };
 
 /**
- * What setup stores for a role: a pair that starts now. The user's default comes first, as its family when that loses only a
- * version or a date and resolves to one of its models, else as written; then the first recommendation that starts, by its family when that is known to resolve.
+ * What setup stores for a role: a pair that starts now. The user's default comes first, without an effort the host is not known
+ * to take: as its family when that loses only a version or a date and resolves to one of its models that is no older, else as
+ * written, else as its family on an older model; then the first recommendation that starts, by its family when that is known to resolve.
  */
 export function setupRoleModel(host: string, role: string, configured: RoleModelPair | undefined, recommended: readonly ModelChoice[], source: ModelSource): SetupRoleModel {
   const withModel = (model: string, { effort }: RoleModelPair): RoleModelPair => ({ model, ...(effort === undefined ? {} : { effort }) });
-  const byFamily = (pair: RoleModelPair): { pair: RoleModelPair; unverified?: true } | undefined => {
+  const byFamily = (pair: RoleModelPair): { pair: RoleModelPair; resolved: string; unverified?: true } | undefined => {
     const family = knownFamilyOf(pair.model);
     if (family === undefined) return undefined;
     const wanted = withModel(family, pair);
     const resolved = startPair(host, role, { ...wanted, choices: [wanted] }, wanted, source);
-    return "error" in resolved ? undefined : { ...resolved, pair: wanted };
+    return "error" in resolved ? undefined : { ...resolved, pair: wanted, resolved: resolved.pair.model };
   };
   let why = "its settings name no default model tmb can read";
   if (configured !== undefined) {
     if (modelRulesOf(host).isSettingWord?.(configured.model) === true) why = `"${configured.model}" is a choice for a session and names no model a role can run on`;
     else {
-      const family = readFamily(configured.model)?.qualified === true ? undefined : byFamily(configured);
-      if (family !== undefined && !family.unverified) return { pair: family.pair };
-      const exact = resolveRoleModel(host, configured, source);
-      if (!("error" in exact)) return { pair: configured };
+      const efforts = effortsOf(host);
+      const effortLeftOut = configured.effort !== undefined && efforts?.includes(configured.effort) === false;
+      const own = effortLeftOut ? { model: configured.model } : configured;
+      const said = effortLeftOut ? { why: `${hostNameOf(host)} does not take the effort "${configured.effort}"; it takes ${efforts!.join(", ")}` } : {};
+      const family = readFamily(own.model)?.qualified === true ? undefined : byFamily(own);
+      const resolves = family !== undefined && !family.unverified;
+      const older = resolves && resolvesToOlder(host, family.pair.model, family.resolved, own.model, source);
+      if (resolves && !older) return { pair: family.pair, ...said };
+      const exact = resolveRoleModel(host, own, source);
+      if (!("error" in exact)) return { pair: own, ...said };
       why = exact.error;
+      if (older) return { pair: family!.pair, why };
     }
   }
   for (const choice of recommended) {

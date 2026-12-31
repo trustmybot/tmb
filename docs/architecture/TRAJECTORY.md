@@ -1113,7 +1113,7 @@ Agents, the command line and the dashboard change the record only through the en
 
 ## 5. A run is one start of a worker, the reviewer or a created agent
 
-A run opens when the gate allows a worker's or the reviewer's start. A created agent's start, and a reviewer host's session, open one with no gate. A run ends as finished or stopped.
+A run opens when the gate allows a worker's or the reviewer's start. A created agent's start opens one unless a freeze or its role's `choices` refuse it. A reviewer host's session opens one with no gate. A run ends as finished or stopped.
 
 ```mermaid
 stateDiagram-v2

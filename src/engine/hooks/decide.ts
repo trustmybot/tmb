@@ -557,8 +557,8 @@ class EventRules {
   }
 
   /**
-   * A created role's agent may start on anything: no role rule gates it (trustmybot/tmb#437), but a freeze
-   * denies it like any agent start. Its start is recorded as a run of that role, naming the task of its
+   * A created role's agent may start on any work (trustmybot/tmb#437): only a freeze denies it here, like any
+   * agent start, and the role's `choices`, when it has them, before this. Its start is recorded as a run of that role, naming the task of its
    * prompt's task_id= line when that task is open.
    */
   private createdStart(role: RoleName, event = this.event): Decision {
