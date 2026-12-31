@@ -9,6 +9,7 @@ import { startWorkerContext, workerContext, workerContextProcesses, type WorkerC
 
 setDefaultTimeout(30_000);
 
+type WorkerBrief = Extract<ToolAnswer<"task_brief">, { spec: unknown }>;
 type CloseReceipt = Extract<ToolAnswer<"task_close">, { checks: unknown }>;
 type ShippingSymbol = Pick<SymbolCard["symbol"], "qualifiedName" | "kind" | "path" | "signature">;
 type GraphDiff = {
@@ -26,7 +27,7 @@ function runHandoff(mode: WorkerContextMode) {
 
     const worker = workerContext(processes, run);
     const handoff = worker.brief();
-    const brief = JSON.parse(handoff) as ToolAnswer<"task_brief">;
+    const brief = JSON.parse(handoff) as WorkerBrief;
     expect(brief).toMatchObject({ id: run.id, projectFolder: run.worktree, state: "in_progress", checks: ["bun test ./shipping.test.ts"] });
     const legacyHint = "The legacyQuote route is assembled from legacy-quote.json.";
     expect(scope.freshness.commit).toBe(run.base);

@@ -90,6 +90,21 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 
 After [owner setup](../flows/1_INSTALL.md#authorize-botob-for-a-project), an eligible Codex main planner on macOS can enroll at `SessionStart` or `UserPromptSubmit`. TMB checks the original event, parent process, rollout and canonical project directory before handing a fresh, single-use request to its native helper. The helper checks the host evidence, project approval and active build again before enrollment. A simulated session start from a tool call lacks this evidence. A session title or an existing alias cannot prove eligibility.
 
+**The rollout must be the one Codex writes now.** Codex can split a conversation with `history_mode` `paginated` into pages. A rewind starts a new page, `rollout-<time>-<conversation id>_<page id>.jsonl`, and leaves the old file with the same conversation ID in its header. TMB and the helper therefore each check, on their own:
+
+| Evidence | Accepted when |
+|---|---|
+| The event's `transcript_path` | It is a canonical path under the Codex folder's `sessions`, and its name holds the conversation ID. The page ID never selects a conversation, and tmb never looks for another file in its place |
+| The first header | Its `id` is the event's conversation, it is a user's main session in this project, and no other session or thread ID in it disagrees. A `history_base`, when present, must hold the ID of another rollout. Which one is no evidence of identity |
+| `threads` in `state_5.sqlite` in the Codex folder | Exactly one row has the conversation's ID. Its `rollout_path` is exactly the event's path and its `archived` is the integer 0. Only a conversation without pages is also accepted when the file does not exist |
+
+- **When it is checked.** Before the runtime check, again before the handoff, when the helper takes the handoff, and before each of the helper's later steps up to enrollment.
+- **Reading Codex's state.** The connection is read-only and waits at most 250 ms for a lock. It reads what Codex has committed to the live write-ahead log. tmb opens no state file that is a link, belongs to another user or can be written by others. SQLite would create a missing `-wal` or `-shm` file, so a database in WAL mode without both is not opened.
+- **Refusals.** When the state file exists, no conversation enrolls while the file is unreadable, unsafe or busy, or while its row is missing, ambiguous, archived or without a valid `archived` value. The next prompt tries again. A paginated conversation does not enroll without the file either, which includes a Codex set to keep its SQLite files outside its own folder.
+- **Conversations without pages** can enroll without `state_5.sqlite`, but only when nothing has that name: a link to a missing file counts as an existing state and refuses. Once the file exists, they need the same live row as a paginated conversation. A row that names a later page, another file of the same conversation or an archived copy refuses the event's file.
+- **`history_base` is not identity.** Its `thread_id` names the rollout a page builds on. After a second rewind that is the second page, not the conversation, so a different ID there is no conflict. tmb never opens the rollout it names or requires it to exist. A `history_base` that is malformed or names its own page is refused.
+- **Edge case.** A paginated fork may build on its parent's rollout. It can enroll only as its own conversation, with its own live row, and never as the parent.
+
 A subagent can share its main session's identifier. The conditional service path also checks the individual tool call's thread identity and origin. Claude and other hosts lack an equivalent verified path here.
 
 ## Where Claude Code finds the tool server

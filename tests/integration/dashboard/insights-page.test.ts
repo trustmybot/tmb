@@ -111,7 +111,7 @@ beforeAll(async () => {
     review({ taskId: passedTask }, "pass");
     review({ taskId: failedTask }, "fail");
 
-    // The only check run is 40 days old: in the 90-day range, and no data in the 30-day one.
+    // The only check run is 40 days old: in the 90-day range, and no data in the default one.
     const check = store.appendCheckRun(WORKER, { taskId: failedTask, commitSha: COMMIT, startedAt: at(40, "10:00") });
     const command = (name: string, startedAt: string, endedAt: string) => ({ command: name, status: "passed", exitCode: 0, startedAt, endedAt, outputTail: "" });
     store.endCheckRun(WORKER, check, { result: "passed", commands: [command("bun test", at(40, "10:00"), `${dayBack(40)}T10:00:20.000Z`), command("bun run lint", `${dayBack(40)}T10:00:20.000Z`, `${dayBack(40)}T10:00:30.000Z`)] });
@@ -160,8 +160,8 @@ describe("the Insights page", () => {
       ...render([
         { hash: "#/insights", texts: ["Summary shows up to 6 periods side by side", "on you, as of now"], selectors: [HEADING, CURRENT_SECTION, SECTION_LINKS, CARDS, PERIOD_BUTTON] },
         { hash: "#/insights/quality", texts: ["max turns", "Check commands that fail most"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
-        { hash: "#/insights/flow", texts: ["Slowest check commands", "No data in the last 30 days", "Issues closed against all issues of the milestone"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
-        { hash: "#/insights/cost", texts: ["Tokens per week", "On 2 measured runs"], selectors: [HEADING, CURRENT_SECTION, CARDS, PERIOD_BUTTON, CHOICES] },
+        { hash: "#/insights/flow", texts: ["Slowest check commands", "No data in the last 7 days", "Issues closed against all issues of the milestone"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
+        { hash: "#/insights/cost", texts: ["Tokens per day", "On 2 measured runs"], selectors: [HEADING, CURRENT_SECTION, CARDS, PERIOD_BUTTON, CHOICES] },
         { hash: "#/insights/explore", texts: ["Median output tokens by model ID"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
       ]),
     );
@@ -180,9 +180,9 @@ describe("the Insights page", () => {
   });
 
   test("the period is one collapsed button that says the choice in words and shows no option until it opens", () => {
-    expect(cost.found[PERIOD_BUTTON]).toEqual(["Period: Last 30 days"]);
+    expect(cost.found[PERIOD_BUTTON]).toEqual(["Period: Last 7 days"]);
     expect(cost.found[CHOICES]).toEqual([]);
-    expect(steps[0]!.found[PERIOD_BUTTON]).toEqual(["Period: Last 30 days"]);
+    expect(steps[0]!.found[PERIOD_BUTTON]).toEqual(["Period: Last 7 days"]);
     expect(cost.labels.some((label) => /^(Mode|Range|Before and after a date|Group by):/.test(label))).toBe(false);
   });
 
@@ -190,15 +190,15 @@ describe("the Insights page", () => {
     const at = "#/insights/cost?role=worker";
     const [opened, unsaved, saved] = render([
       { hash: at, texts: ["Most expensive tasks"], press: [PERIOD_BUTTON], selectors: ["[data-calendar]", "[data-preset-group]", PRESSED_RANGE, 'input[type="date"]', tile("range"), BACK_TO_DEFAULT] },
-      { hash: at, texts: ["Most expensive tasks"], press: [...daysRange("Last 7 days"), PERIOD_BUTTON], selectors: ["[data-calendar]"] },
-      { hash: at, texts: ["Most expensive tasks"], press: [PERIOD_BUTTON, ...daysRange("Last 7 days"), SAVE], selectors: ["[data-calendar]", PERIOD_BUTTON] },
+      { hash: at, texts: ["Most expensive tasks"], press: [...daysRange("Last 90 days"), PERIOD_BUTTON], selectors: ["[data-calendar]"] },
+      { hash: at, texts: ["Most expensive tasks"], press: [PERIOD_BUTTON, ...daysRange("Last 90 days"), SAVE], selectors: ["[data-calendar]", PERIOD_BUTTON] },
     ]);
-    expect(opened!.found).toMatchObject({ "[data-preset-group]": ["Days: Last 30 days", "Week", "Month", "Quarter"], [PRESSED_RANGE]: ["Days: Last 30 days"], 'input[type="date"]': [], [tile("range")]: [], [BACK_TO_DEFAULT]: [] });
+    expect(opened!.found).toMatchObject({ "[data-preset-group]": ["Days: Last 7 days", "Week", "Month", "Quarter"], [PRESSED_RANGE]: ["Days: Last 7 days"], 'input[type="date"]': [], [tile("range")]: [], [BACK_TO_DEFAULT]: [] });
     expect(opened!.found["[data-calendar]"]).toHaveLength(1);
     expect(unsaved!.hash).toBe(at);
     expect(unsaved!.found["[data-calendar]"]).toEqual([]);
-    expect(chosen(saved!)).toEqual({ role: "worker", days: "7" });
-    expect(saved!.found).toMatchObject({ "[data-calendar]": [], [PERIOD_BUTTON]: ["Period: Last 7 days"] });
+    expect(chosen(saved!)).toEqual({ role: "worker", days: "90" });
+    expect(saved!.found).toMatchObject({ "[data-calendar]": [], [PERIOD_BUTTON]: ["Period: Last 90 days"] });
   });
 
   test("a second period saved is Compare Periods with Period 1 as the baseline, and removing back to one clears it", () => {
@@ -242,14 +242,14 @@ describe("the Insights page", () => {
     expect(reopened!.found["[data-chart-card] [data-series]"]![5]).toContain("from Period 1: ");
   });
 
-  test("only the open section's reads are fetched, each with the default 30 days and the browser's time zone offset", () => {
+  test("only the open section's reads are fetched, each with the default 7 days and the browser's time zone offset", () => {
     const names = (step: RenderedStep) => new Set(step.reads.flatMap((url) => /\/api\/insights\/([\w-]+)\?/.exec(url)?.[1] ?? []));
     const added = steps.map((step, i) => [...names(step)].filter((name) => i === 0 || !names(steps[i - 1]!).has(name)).sort());
     expect(added).toEqual([["filters", "signals"], ["outcomes", "quality"], ["checks", "flow", "throughput"], ["cost", "tokens"], ["explore"]]);
     for (const name of READS) {
       const urls = insightReads(cost, name);
       expect(urls.length).toBeGreaterThan(0);
-      for (const url of urls) expect(url).toContain(`days=30&tz_offset=${PAGE_TZ_OFFSET}`);
+      for (const url of urls) expect(url).toContain(`days=7&tz_offset=${PAGE_TZ_OFFSET}`);
     }
   });
 
@@ -313,7 +313,7 @@ describe("the Insights page", () => {
   });
 
   test("a range with no rows says so instead of drawing an empty chart", () => {
-    expect(flow.text).toContain("No data in the last 30 days");
+    expect(flow.text).toContain("No data in the last 7 days");
     expect(flow.labels.filter((label) => label.startsWith("Check command times."))).toEqual([]);
   });
 
@@ -354,14 +354,26 @@ describe("the Insights page", () => {
 
   test("an address typed with a From after its To reads the default period", () => {
     const [step] = render([{ hash: `#/insights/cost?from=${dayBack(3)}&to=${dayBack(5)}`, texts: ["Most expensive tasks"], selectors: [PERIOD_BUTTON] }]);
-    expect(step!.found[PERIOD_BUTTON]![0]).toStartWith("Period: Last 30 days");
-    expect(insightReads(step!, "tokens").every((url) => url.includes("days=30&"))).toBe(true);
+    expect(step!.found[PERIOD_BUTTON]![0]).toStartWith("Period: Last 7 days");
+    expect(insightReads(step!, "tokens").every((url) => url.includes("days=7&"))).toBe(true);
   });
 
   test("two days clicked, the later one first, land in the address as From and To on Save", () => {
     const [from, to] = [dayBack(6), dayBack(2)];
     const [saved] = render([{ hash: "#/insights/cost", texts: ["Most expensive tasks"], press: [PERIOD_BUTTON, '[aria-label="Remove Period 1"]', day(to), day(from), SAVE] }]);
     expect(chosen(saved!)).toEqual({ from, to });
+  });
+
+  test("one day clicked on the default lands in the address on Save, and Summary sets it against the day before", () => {
+    const [picked, before] = [dayBack(2), dayBack(3)];
+    const [saved, summary] = render([
+      { hash: "#/insights/cost", texts: ["Most expensive tasks"], press: [PERIOD_BUTTON, day(picked), SAVE] },
+      { hash: `#/insights/summary?from=${picked}&to=${picked}`, texts: ["on you, as of now", "Picked day"], selectors: ["[data-period-line]"] },
+    ]);
+    expect(chosen(saved!)).toEqual({ from: picked, to: picked });
+    expect(summary!.found["[data-period-line]"]).toEqual([`Summary compares ${dayWords(picked)} with ${dayWords(before)}, days in your time zone.`]);
+    expect(summary!.text).toContain("Day before");
+    expect(summary!.text).not.toMatch(/Picked days|Days before|in the days before/);
   });
 
   test("role, model and effort in the address filter the reads, show as named chips with a count, and the cards that cannot apply them say so", () => {
@@ -375,7 +387,7 @@ describe("the Insights page", () => {
     for (const name of [...READS, "filters"]) {
       const urls = insightReads(moved!, name);
       expect(urls.length).toBeGreaterThan(0);
-      expect(urls.every((url) => url.includes(`days=30&tz_offset=${PAGE_TZ_OFFSET}&role=worker&model_id=opus&effort=high`))).toBe(true);
+      expect(urls.every((url) => url.includes(`days=7&tz_offset=${PAGE_TZ_OFFSET}&role=worker&model_id=opus&effort=high`))).toBe(true);
     }
     for (const step of [filtered!, moved!]) expect(step.found["[data-filter-chip]"]).toEqual(["Role: worker", "Model ID: opus", "Effort: high"]);
     expect(filtered!.labels).toContain("Remove filter Model ID: opus");
@@ -391,7 +403,7 @@ describe("the Insights page", () => {
     const hash = "#/insights/cost";
     const picked = `${hash}?vendor=Anthropic`;
     const [opened, chosen, reloaded] = render([
-      { hash, texts: ["Tokens per week", "All models"], press: [MODEL_BUTTON], selectors: [MODEL_BUTTON, "[data-filter-menu]", "[data-filter-count]"] },
+      { hash, texts: ["Tokens per day", "All models"], press: [MODEL_BUTTON], selectors: [MODEL_BUTTON, "[data-filter-menu]", "[data-filter-count]"] },
       { hash: `${hash}?days=30`, texts: ["Vendor: Anthropic", "1 filter"], press: [tile("vendor"), choice("vendor", 2), MODEL_BUTTON, MODEL_BUTTON, tile("vendor")], selectors: [MODEL_BUTTON, MARKED, `${MARKED} [data-menu-mark=checkbox][data-held=all]`, "[data-filter-chip]"] },
       { hash: picked, texts: ["Vendor: Anthropic"], press: [tile("family")], selectors: [MODEL_BUTTON, CHOICES] },
     ]);
@@ -418,7 +430,7 @@ describe("the Insights page", () => {
   test("filters that leave a card no rows name the period and the filters, and offer Clear filters", () => {
     const [empty] = render([{ hash: "#/insights/cost?model_id=gpt", texts: ["Filters in force: Model ID: gpt."], selectors: ['[data-card-state="empty"]'] }]);
     const card = empty!.found['[data-card-state="empty"]']!.find((t) => t.startsWith("Tokens"));
-    expect(card).toContain("No data in the last 30 days");
+    expect(card).toContain("No data in the last 7 days");
     expect(card).toContain("Filters in force: Model ID: gpt.");
     expect(card).toContain("Clear filters");
   });
@@ -432,13 +444,13 @@ describe("the Insights page", () => {
 
   test("the period's length alone chooses weeks, days or hours, for compared periods too, and an old link's by and split change nothing", () => {
     const [weeks, days, hours, compared] = render([
-      { hash: "#/insights/cost?by=day&split=2026-01-05", texts: ["Tokens per week"], selectors: [PERIOD_BUTTON] },
+      { hash: "#/insights/cost?days=30&by=day&split=2026-01-05", texts: ["Tokens per week"], selectors: [PERIOD_BUTTON] },
       { hash: "#/insights/flow?days=7", texts: ["Tasks that reached done, per day"] },
       { hash: `#/insights/cost?from=${dayBack(1)}&to=${dayBack(0)}`, texts: ["Tokens per hour"] },
       { hash: "#/insights?compare=1", texts: ["Output tokens, both periods"], selectors: [COMPARED, PERIOD_BUTTON] },
     ]);
     expect(weeks!.found[PERIOD_BUTTON]).toEqual(["Period: Last 30 days"]);
-    expect(compared!.found[PERIOD_BUTTON]).toEqual(["Period: Compare: last 30 days with the 30 before"]);
+    expect(compared!.found[PERIOD_BUTTON]).toEqual(["Period: Compare: last 7 days with the 7 before"]);
     for (const [step, name] of [[weeks!, "tokens"], [days!, "throughput"], [hours!, "tokens"], [compared!, "compare"], [compared!, "signals"]] as const) {
       expect(insightReads(step, name)).not.toHaveLength(0);
       expect(insightReads(step, name).some((url) => /[?&](by|split)=/.test(url))).toBe(false);
@@ -450,21 +462,21 @@ describe("the Insights page", () => {
   test("Back to default drops the period or the comparison from the address, keeps the filters and closes the calendar", () => {
     const at = "#/insights/cost?role=worker";
     const [single, compared] = render(
-      [`${at}&days=7`, `${at}&compare=1&p1_days=90&days=7&p3_days=30`].map((hash) => ({ hash, texts: ["Most expensive tasks"], press: [PERIOD_BUTTON, BACK_TO_DEFAULT], selectors: ["[data-calendar]", PERIOD_BUTTON] })),
+      [`${at}&days=90`, `${at}&compare=1&p1_days=90&days=7&p3_days=30`].map((hash) => ({ hash, texts: ["Most expensive tasks"], press: [PERIOD_BUTTON, BACK_TO_DEFAULT], selectors: ["[data-calendar]", PERIOD_BUTTON] })),
     );
     for (const step of [single!, compared!]) {
       expect(chosen(step)).toEqual({ role: "worker" });
-      expect(step.found).toMatchObject({ "[data-calendar]": [], [PERIOD_BUTTON]: ["Period: Last 30 days"] });
+      expect(step.found).toMatchObject({ "[data-calendar]": [], [PERIOD_BUTTON]: ["Period: Last 7 days"] });
     }
   });
 });
 
 describe("the Overview", () => {
-  const CLOSED_LINK = 'a[href="#/insights/flow?days=30&section=closed-tasks"]';
+  const CLOSED_LINK = 'a[href="#/insights/flow?section=closed-tasks"]';
   const LINE = "[data-signals-line]";
   const HEADLINE = "[data-signals-headline]";
 
-  test("says Summary's sentence as one link to Summary and draws closed tasks by the week, linked to their card, with no chart of tokens", () => {
+  test("says Summary's sentence as one link to Summary and draws closed tasks by the day, linked to their card, with no chart of tokens", () => {
     const [overview, summary] = render([
       { hash: "#/overview", texts: ["Needs Attention", "Live Activity", "Closed tasks", "Too little data to say yet."], selectors: [HEADLINE, `${LINE} a[href="#/insights/summary"]`, `${LINE} a`, "[data-insights-link]", CLOSED_LINK] },
       { hash: "#/insights/summary", texts: ["on you, as of now"], selectors: [HEADLINE] },
@@ -476,10 +488,10 @@ describe("the Overview", () => {
     expect(overview!.found["[data-insights-link]"]).toEqual(["Open Closed Tasks in Insights"]);
     expect(overview!.found[CLOSED_LINK]).toHaveLength(1);
     const shown = words(overview!);
-    expect(shown).toContain("1 task closed in the last 30 days");
-    expect(shown).not.toContain("output tokens in the last 30 days");
+    expect(shown).toContain("1 task closed in the last 7 days");
+    expect(shown).not.toContain("output tokens in the last 7 days");
     expect(insightReads(overview!, "tokens")).toEqual([]);
-    for (const name of ["signals", "throughput"]) expect(insightReads(overview!, name).every((url) => url.endsWith(`?days=30&tz_offset=${PAGE_TZ_OFFSET}`))).toBe(true);
+    for (const name of ["signals", "throughput"]) expect(insightReads(overview!, name).every((url) => url.endsWith(`?days=7&tz_offset=${PAGE_TZ_OFFSET}`))).toBe(true);
   });
 
   test("a failed read of the signals or of the closed tasks leaves the rest of the page", () => {

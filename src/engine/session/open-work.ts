@@ -17,14 +17,18 @@ export const OPEN_WORK_MAX = 20;
 
 /** `tips` reads each feature branch's tip once; with none, the newest done task's commit stands for each, as historical evidence only. A session that owns `areas` is given their open issues first. */
 export function openWork(store: Store, max: number, tipOf?: FeatureTips, areas?: readonly string[]): string {
-  return openWorkAt(store, tipOf, areas)(max);
+  const { attention, lists } = openWorkAt(store, tipOf, areas);
+  return [attention(max).trim(), lists(max)].filter(Boolean).join("\n\n");
 }
 
 /** openWork at any list size, with the record read once for all of them. */
-export function openWorkAt(store: Store, tipOf: FeatureTips = memoisedTipOf(store), areas: readonly string[] = []): (max: number) => string {
-  const parts = [openIssues(store, areas), openTasks(store), openFeatures(store, tipOf), needsAttentionAt(store, tipOf)];
+export function openWorkAt(store: Store, tipOf: FeatureTips = memoisedTipOf(store), areas: readonly string[] = []) {
+  const parts = [openIssues(store, areas), openTasks(store), openFeatures(store, tipOf)];
   const broken = brokenExtensions(store);
-  return (max) => `${OPEN_WORK_HEADING}\n\n${parts.map((part) => part(max)).join("")}${broken}`;
+  return {
+    attention: needsAttentionAt(store, tipOf),
+    lists: (max: number) => `${OPEN_WORK_HEADING}\n\n${parts.map((part) => part(max)).join("")}${broken}`,
+  };
 }
 
 function openIssues(store: Store, areas: readonly string[]): (max: number) => string {

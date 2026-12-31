@@ -108,14 +108,27 @@ describe("hook session-start", () => {
     mkdirSync(path.dirname(settingsFile.path(project)), { recursive: true });
     writeFileSync(settingsFile.path(project), JSON.stringify({ hooks: old, enabledMcpjsonServers: ["tmb"] }));
     const opened = openRecord({}, project);
-    for (let i = 1; i <= 60; i++) opened.store.createIssue({ kind: "human" }, { title: `Issue ${i} ${"long words ".repeat(50)}` });
+    for (let service = 1; service <= 100; service++) {
+      const name = `service-${service}-release-audit`;
+      opened.store.recordExtensionInstall({
+        kind: "tool_server",
+        name,
+        source: `npm:@workspace/${name}@2.4.0`,
+        broken: true,
+      }, { kind: "human" });
+    }
     opened.store.close();
 
     for (const run of [ATTENDED, { unattended: true }]) {
       const text = textOf("session-start", run);
-      // The role is whole and the cut line still goes out, held by the room between the budget and the cap.
       expect(text).toContain(plannerRole);
-      expect(text).toContain(`…cut to fit tmb's budget of ${SESSION_TEXT_BUDGET} characters for this text; issue_list, feature_list, task_list, settings_get and code_graph_map show the rest.`);
+      expect(text).toContain("Broken extensions");
+      const cutNotice = text.split("\n").find((line) => line.includes("cut to fit"));
+      expect(cutNotice).toBeDefined();
+      for (const tool of ["issue_list", "feature_list", "task_list", "settings_get", "code_graph_map"]) {
+        expect(cutNotice).toContain(tool);
+      }
+      expect(text.length).toBeLessThanOrEqual(SESSION_TEXT_BUDGET);
       expect(text.length).toBeLessThanOrEqual(HOOK_TEXT_CAP);
     }
   });

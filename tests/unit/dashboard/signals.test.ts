@@ -162,6 +162,19 @@ describe("the sentence", () => {
     expect(words.signalsModel(read({}, split)).rows[0]).toMatchObject({ latest: { label: "Picked days" }, usual: { label: "Days before" } });
     expect(words.signalsModel(read({}, split)).subtitle).toBe("1 Dec to 30 Dec 2026 against 1 Nov to 30 Nov 2026");
   });
+
+  test("compares one day picked with the day before it", () => {
+    const split = parseSplit("2026-12-29", "2026-12-30");
+    const forms: [Parameters<typeof read>[0], string][] = [
+      [{}, "Steady. Nothing is worse than on the day before."],
+      [{ tasksReopened: "worse" }, "Something is wrong. Tasks are reopened more often than on the day before."],
+      [{ timeToMerge: "better" }, "Better than on the day before: pull requests take less time to merge."],
+    ];
+    for (const [states, sentence] of forms) expect(said(states, split).words).toBe(sentence);
+    const model = words.signalsModel(read({}, split));
+    expect(model.rows[0]).toMatchObject({ latest: { label: "Picked day" }, usual: { label: "Day before" } });
+    expect(model.subtitle).toBe("29 Dec 2026 against 28 Dec 2026");
+  });
 });
 
 test("a row says both values with their counts, since when, what is missing, and links to the work by its ids", () => {

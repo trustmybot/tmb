@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { projectDbPath, readSettings, writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
-import { closeFeatureProject, commitFile, FEATURE, featureWithWork, HUMAN, openFeatureProject, preparedProject, project, scratch, startTask, store, tip, useFeatureProject } from "./feature-branch-fixtures.ts";
+import { closeFeatureProject, commitFile, FEATURE, featureWithWork, HUMAN, issueId, openFeatureProject, preparedProject, project, scratch, startTask, store, tip, useFeatureProject } from "./feature-branch-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -106,6 +106,24 @@ test("a copy names its own folder where the record holds a path, and its events 
     expect(events).toContain(path.join(project, ".tmb", "worktrees"));
     expect(events).not.toContain(madeIn);
     expect(() => db.run("UPDATE events SET data = '{}'")).toThrow("append-only");
+  } finally {
+    db.close();
+  }
+});
+
+test("search indexes the copy's scratch path and no longer matches the original", async () => {
+  const prepare = () => preparedProject("an indexed scratch path", [], async () => {
+    return store.appendComment(HUMAN, { issueId, kind: "note", body: scratch });
+  });
+  const madeIn = scratch;
+  const id = await prepare();
+  nextProject();
+  expect(await prepare()).toBe(id);
+  const db = new Database(projectDbPath(project), { readonly: true });
+  try {
+    const search = db.query<{ body: string }, [string, string]>("SELECT body FROM search WHERE record_id = ? AND search MATCH ?");
+    expect(search.all(id, `"${path.basename(scratch)}"`)).toEqual([{ body: scratch }]);
+    expect(search.all(id, `"${path.basename(madeIn)}"`)).toEqual([]);
   } finally {
     db.close();
   }

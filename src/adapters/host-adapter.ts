@@ -390,6 +390,8 @@ export interface HostAdapter {
   /** The host's own id for the session a hook's input comes from; null when the input names none or cannot be read. Never throws. */
   sessionId?(stdinText: string): string | null;
   botobHookEvidence?(event: string, stdinText: string): BotobHookEvidence | null;
+  /** Whether the hook's own transcript is the one the host writes now for a main conversation the user started in `projectDir`. `userFolder` is canonical. Never throws. */
+  provesBotobSession?(evidence: BotobHookEvidence, userFolder: string, projectDir: string): boolean;
   /** The user's own folder of this host, from the environment given or else under `home`; null when that is no absolute path. */
   userFolder?(env: Readonly<Record<string, string | undefined>>, home: string): string | null;
   /** How the session listener follows this host's sessions; absent when the host runs no listener, and the syncer then polls only. */

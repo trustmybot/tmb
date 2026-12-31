@@ -40,28 +40,42 @@ describe("unattended mode", () => {
   test("the section is at the head of a long answer, inside the first 2KB a host shows", () => {
     withStore((store) => {
       onboarded(store);
-      for (let i = 0; i < 40; i++) store.createIssue({ kind: "human" }, { title: `Open issue ${i} ${"x".repeat(160)}` });
+      for (let service = 1; service <= 30; service++) {
+        const issueId = store.createIssue(HUMAN, {
+          title: `Service ${service}: retain rollback metadata when the release controller moves a canary between regions during a partial deployment`,
+        });
+        store.appendComment(HUMAN, {
+          issueId,
+          kind: "decision",
+          body: "Persist the previous release and its configuration until the new release passes health checks in both regions. Keep automatic rollback enabled and alert the on-call engineer if rollback fails.",
+        });
+      }
     });
     const text = contextWith(true);
+    expect(text).toContain("Service 30: retain rollback metadata");
     expect(text.length).toBeGreaterThan(10_000);
-    expect(text.indexOf(UNATTENDED_SECTION)).toBe(0);
-    expect(UNATTENDED_SECTION.length).toBeLessThan(1_000);
+    expect(text.slice(0, 2_000)).toStartWith(UNATTENDED_SECTION);
   });
 
-  // trustmybot/tmb#281: the role's "ask the open questions" rule won over the unattended line, so an
-  // unattended run stopped on a question it had already answered with a recommendation. The rule
-  // for such a run is now stated once, in the role, beside the stated goal it qualifies.
+  // trustmybot/tmb#281: the rule for asking on open choices used to stop unattended work even
+  // when the planner already had a recommendation it could safely apply.
   test("the planner role holds what to do in an unattended run, stated once", () => {
-    const lines = plannerRole.split("\n");
-    const statedGoal = lines.find((line) => line.startsWith("- **A stated goal.**"))!;
-    expect(statedGoal).toContain("then ask them");
-    expect(statedGoal).not.toContain("unattended");
-    const unattended = lines.find((line) => line.startsWith("- **An unattended run.**"))!;
-    expect(unattended).toContain("When the session start says no one can answer, apply your defaults and name each in your answer.");
-    expect(unattended).toContain("A question you have a recommended answer for counts as answered: record it on its issue as a note marked as your assumption, with its origin, scope and reason, name it, and go on with the work. It never counts as the user's decision.");
-    expect(unattended).toContain("A choice left to the user alone is never a default.");
-    expect(unattended).toContain("Stop only when no default is safe, and say why.");
-    expect(plannerRole.split("recommended answer").length).toBe(2);
+    expect(plannerRole).toContain("ask only when a material choice remains open or a gate requires the user");
+    expect(plannerRole).toContain("When someone can answer, agree an unrecorded goal before posting it");
+    const unattended = plannerRole.split("\n\n").find((paragraph) => paragraph.startsWith("When startup says no one can answer"));
+    expect(unattended).toBeDefined();
+    for (const instruction of [
+      "Use safe, authorized defaults, including recommended answers",
+      "Post an unrecorded goal as your reading",
+      "Note each default on its issue as your assumption, with origin, scope and reason",
+      "Name each in your answer",
+      "Assumptions never count as user decisions",
+      "Choices reserved to the user cannot be defaults",
+      "Stop only the work without a safe default and say why",
+    ]) {
+      expect(unattended).toContain(instruction);
+      expect(plannerRole.split(instruction)).toHaveLength(2);
+    }
   });
 
   test("when on and there is no record, the section is followed by the role", () => {

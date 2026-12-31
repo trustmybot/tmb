@@ -22,7 +22,7 @@ import { type InsightScope, pickedDays, SECTION_PARAM, useInsight, useInsightSco
 import { CARD_SIDES, CardAnchor, scrollToCard, Section } from './Section.tsx';
 import { type InsightCardKey, type InsightSection, type InsightSectionKey, linkedCard, openSection, sectionOfCard } from './sections.ts';
 import { SignalsCard } from './SignalsCard.tsx';
-import { splitSpanWords } from './signals.ts';
+import { isOneDay, splitSpanWords } from './signals.ts';
 import { ThroughputCard } from './ThroughputCard.tsx';
 
 type ScopedCard = ComponentType<{ scope: InsightScope }>;
@@ -127,7 +127,7 @@ function PeriodLine({ section, scope, period }: { section: InsightSectionKey; sc
 /** The two spans as the signals' read answers them, which the card under the line reads too. */
 function PickedDaysLine({ scope, picked }: { scope: InsightScope; picked: TimeRange }) {
   const spans = useInsight<InsightSignals>('signals', scope).data?.split;
-  return `Summary compares ${spans ? splitSpanWords(spans, 'with') : `${spanWords(picked.from, picked.to)} with as many days right before`}, days in your time zone.`;
+  return `Summary compares ${spans ? splitSpanWords(spans, 'with') : `${spanWords(picked.from, picked.to)} with ${isOneDay(picked) ? 'the day' : 'as many days'} right before`}, days in your time zone.`;
 }
 
 /** Which cards compare the periods, and which show Period 2 alone. */

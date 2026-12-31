@@ -439,7 +439,7 @@ describe("the session start", () => {
           conclusion: "failure",
           endedAt: null,
           url: `https://ci.example/runs/${n}`,
-          failures: Array.from({ length: 3 }, (_, k) => `测试失败详情_${n}_${k}_${"测".repeat(70)}`),
+          failures: Array.from({ length: 3 }, (_, k) => `测试失败详情_${n}_${k}_${"𠮷".repeat(70)}`),
         })),
       );
       store.appendComment(human, { issueId, kind: "note", body: noteBody });
@@ -726,6 +726,22 @@ describe("a tool call", () => {
     expect(adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__feature_brief", { name: "x" }), RUN)).toBe("");
     breakRecord();
     expect(adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__feature_brief", { name: "x" }), RUN)).toMatchObject({ exitCode: 2 });
+  });
+
+  test("the ordinary shared-hook path is silent and parses the same payload once across lease lookups", () => {
+    const input = toolCall("exec_command", { cmd: "git status" }, { transcript_path: null });
+    const parse = spyOn(JSON, "parse");
+    try {
+      expect(adapter.sharedHookStaysSilent(input)).toBe(false);
+      expect(adapter.sessionProject(input)).toBe(project);
+      expect(adapter.answerHook("pre-tool-use", input, RUN)).toBe("");
+      expect(adapter.sessionProject(input)).toBe(project);
+      expect(adapter.sessionId(input)).toBe(SESSION);
+      expect(parse.mock.calls.filter(([text]) => text === input)).toHaveLength(1);
+    } finally {
+      parse.mockRestore();
+    }
+    expect(withStore((store) => gateDecisionsOf(store))).toEqual([]);
   });
 
   test("of any other tool, or a naming call with no task id, raises nothing", () => {

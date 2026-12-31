@@ -25,6 +25,10 @@ import paperReview from "../../../prompts/skills/tmb-paper-review/SKILL.md" with
 import parallelSessions from "../../../prompts/skills/tmb-parallel-sessions/SKILL.md" with { type: "text" };
 import planning from "../../../prompts/skills/tmb-software-planning/SKILL.md" with { type: "text" };
 import planningAcceptance from "../../../prompts/skills/tmb-software-planning/references/acceptance.md" with { type: "text" };
+import planningDefects from "../../../prompts/skills/tmb-software-planning/references/defects.md" with { type: "text" };
+import planningDelivery from "../../../prompts/skills/tmb-software-planning/references/delivery.md" with { type: "text" };
+import planningDetails from "../../../prompts/skills/tmb-software-planning/references/planning-details.md" with { type: "text" };
+import planningIssueSetup from "../../../prompts/skills/tmb-software-planning/references/issue-setup.md" with { type: "text" };
 import planningReworkCause from "../../../prompts/skills/tmb-software-planning/references/rework-cause.md" with { type: "text" };
 import planningReviewStrategy from "../../../prompts/skills/tmb-software-planning/references/review-strategy.md" with { type: "text" };
 import planningTitles from "../../../prompts/skills/tmb-software-planning/references/titles.md" with { type: "text" };
@@ -91,7 +95,20 @@ const RULE_SOURCES: readonly FolderSource[] = [
 
 /** Each skill's folder. A skill's evals/ holds its test cases, which are never loaded or shipped. */
 const SKILL_SOURCES: readonly FolderSource[] = [
-  { name: "tmb-software-planning", main: planning, references: { "references/acceptance.md": planningAcceptance, "references/review-strategy.md": planningReviewStrategy, "references/rework-cause.md": planningReworkCause, "references/titles.md": planningTitles } },
+  {
+    name: "tmb-software-planning",
+    main: planning,
+    references: {
+      "references/acceptance.md": planningAcceptance,
+      "references/defects.md": planningDefects,
+      "references/delivery.md": planningDelivery,
+      "references/issue-setup.md": planningIssueSetup,
+      "references/planning-details.md": planningDetails,
+      "references/review-strategy.md": planningReviewStrategy,
+      "references/rework-cause.md": planningReworkCause,
+      "references/titles.md": planningTitles,
+    },
+  },
   { name: "tmb-docs", main: docs, references: {} },
   { name: "tmb-recovery", main: recovery, references: { "references/failed-check-lesson.md": recoveryFailedCheckLesson } },
   { name: "tmb-code-graph-knowledge", main: codeGraphKnowledge, references: { "references/tests-and-databases.md": codeGraphTestsAndDatabases } },

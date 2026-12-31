@@ -159,10 +159,10 @@ describe("tokens over time, by model", () => {
     expect(tokens.buckets.at(-1)).toMatchObject({ runs: 0, notMeasured: 2, models: [] });
   });
 
-  test("no period named is the last 30 days", async () => {
+  test("no period named is the last 7 days", async () => {
     const tokens = await read<InsightTokens>("tokens");
-    expect(tokens).toEqual(await read<InsightTokens>("tokens?days=30&tz_offset=0"));
-    expect([tokens.buckets[0]!.from, tokens.buckets.at(-1)!.to]).toEqual([dayBack(29), dayBack(0)]);
+    expect(tokens).toEqual(await read<InsightTokens>("tokens?days=7&tz_offset=0"));
+    expect([tokens.buckets[0]!.from, tokens.buckets.at(-1)!.to]).toEqual([dayBack(6), dayBack(0)]);
   });
 
   test("90 days reach the run of 40 days ago; an hour east, the 23:30 run moves to its next day", async () => {
@@ -531,10 +531,10 @@ describe("compare periods", () => {
     expect((await fetch(new URL(`api/insights/compare?days=7&${PERIOD_1}&repo=nope`, dashboard.url))).status).toBe(404);
   });
 
-  test("Period 1 with no parameters is the 30 days before the last 30; periods that share days name them", async () => {
+  test("Period 1 with no parameters is the 7 days before the last 7; periods that share days name them", async () => {
     const compared = await read<InsightCompare>("compare");
-    expect(compared.periods[0]!).toMatchObject({ from: dayBack(59), to: dayBack(30) });
-    expect(compared.periods[1]!).toMatchObject({ from: dayBack(29), to: dayBack(0) });
+    expect(compared.periods[0]!).toMatchObject({ from: dayBack(13), to: dayBack(7) });
+    expect(compared.periods[1]!).toMatchObject({ from: dayBack(6), to: dayBack(0) });
     expect(compared.overlaps).toEqual([]);
     expect((await read<InsightCompare>("compare?days=7&p1_days=30")).overlaps).toEqual([{ periods: [1, 2], from: dayBack(6), to: dayBack(0) }]);
   });

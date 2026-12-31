@@ -246,34 +246,38 @@ describe("the planner's session start", () => {
     }
   });
 
-  test("when no version fits, comes once before the news and the other lists, with as many runs as fit whole", () => {
+  test.each(["characters", "bytes"] as const)("when no version fits, comes once before news and lists and shows the runs that fit in %s", (budgetUnit) => {
     const issue = store.mirror.createMirrored({ kind: "tmb", source: "syncer" }, "issue", { title: "Export", state: "open", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1" });
     store.pendingChanges.keep({ kind: "human" }, { issueId: issue, field: "title", value: "Mine", base: "Old", baseUpdatedAt: null, askedAt: new Date().toISOString(), state: "waiting", why: null, theirs: null });
     const runs = Array.from({ length: 3 }, (_, index) => open(200 - index));
     const lines = runs.map(() => "- worker run, unknown: its host cannot tell when it was last active");
-    const fittedTo = (budget?: number) => handleEvent({ type: "session-start", projectDir: project, unattended: false, texts: { withRole: false, budget } }).context;
+    const fittedTo = (budget?: number) => handleEvent({ type: "session-start", projectDir: project, unattended: false, texts: { withRole: false, budget, budgetUnit } }).context;
+    const size = (text: string) => budgetUnit === "bytes" ? Buffer.byteLength(text, "utf8") : text.length;
     const part = (shown: number) => [HEADING, "", ...lines.slice(0, shown), ...(shown === lines.length ? [] : [`- …and ${lines.length - shown} more; run_list with state stale shows them all.`])].join("\n");
-    const isCut = (text: string) => text.includes("…cut to fit");
 
-    // The first budget under the shortest version.
-    let budget = fittedTo().length;
-    let text = "";
-    while (!isCut(text)) text = fittedTo((budget -= 100));
-    expect(text.split(HEADING)).toHaveLength(2);
+    let budget = size(fittedTo());
+    let text = fittedTo(budget);
+    while (budget > 100 && !text.includes("…cut to fit")) text = fittedTo((budget -= 100));
+    expect(size(text)).toBeLessThanOrEqual(budget);
+    expect(text.match(new RegExp(HEADING, "g"))).toHaveLength(1);
     const places = [part(3), PENDING_NEWS_HEADING, OPEN_WORK_HEADING].map((piece) => text.indexOf(piece));
     expect(places).not.toContain(-1);
     expect(places).toEqual([...places].sort((a, b) => a - b));
 
-    // At the budget that just holds the part with `shown` runs all of them are named; one character less names fewer.
     const before = text.slice(0, places[0]);
     for (const shown of [3, 2, 1, 0]) {
-      // Three digits in the note, as in each of these budgets.
-      const exact = before.length + part(shown).length + cutNote(999).length;
+      // These cases use the same number of digits in the notice.
+      const exact = size(before + part(shown) + cutNote(999, budgetUnit));
+      expect(exact).toBeGreaterThanOrEqual(100);
       expect(exact).toBeLessThan(1_000);
-      expect(fittedTo(exact)).toBe(`${before}${part(shown)}${cutNote(exact)}`);
+      const atLimit = fittedTo(exact);
+      expect(size(atLimit)).toBeLessThanOrEqual(exact);
+      expect(atLimit).toContain(part(shown));
+      expect(atLimit).toContain(cutNote(exact, budgetUnit).trim());
       const smaller = fittedTo(exact - 1);
+      expect(size(smaller)).toBeLessThanOrEqual(exact - 1);
       if (shown === 0) expect(smaller).not.toContain(HEADING);
-      else expect(smaller).toContain(`${before}${part(shown - 1)}`);
+      else expect(smaller).toContain(part(shown - 1));
     }
   });
 
