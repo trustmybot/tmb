@@ -291,6 +291,8 @@ A2A leaves three things out, and tmb adds them: one message to every session, a 
 
 **TMB owns every message, recipient, claim, handover and authorization decision. BoToB can wake an eligible planner.** The model never needs to run a join command. See [project settings](CONFIG.md#botob-1) and [owner setup](../flows/1_INSTALL.md#authorize-botob-for-a-project).
 
+BoToB is a local messenger with a client named `btb`. With project integration off, hooks and messaging make no BoToB calls. The [managed update path](../flows/1_INSTALL.md#managed-botob-releases) can still run isolated verification probes on downloaded candidates.
+
 After setup, a trusted [Codex lifecycle event](ADAPTERS.md#an-optional-name-in-botob) can enroll an open, user-started main planner in its exact launch directory. The native helper returns the host session, name, directory and binding reference through a private, single-use result. A later eligible hook consumes a fresh matching result. A saved binding describes the last verification. BoToB still checks the actual recipient at submission.
 
 A worker, reviewer, subagent, automated launch or unknown role cannot enroll. Missing host evidence, a blocked process check or an incompatible runtime leaves the planner on ordinary TMB communication. Claude Code has no verified automatic route in this integration. An existing alias does not qualify a session.

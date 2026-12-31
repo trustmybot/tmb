@@ -92,6 +92,17 @@ At a first contact the planner sets the base branch, the checks, the shared fold
 - **Edge case 5.** `tmb-local` brings a copy of its own and leaves the link to the installed programs. A tmb run from source uses the package of its checkout, and a build kept for running sessions brings none.
 - **Edge case 6.** A host gives up on a session's start while the first download runs, and ends the server with every process of its group. The download has a group of its own, so it ends all the same, and the next start finds the copy.
 
+## Managed BoToB releases
+
+**On macOS arm64 and x64, an installed `tmb-dev` uses the signed-in GitHub CLI (`gh`) to check for the newest published BoToB build for its architecture, including prereleases.** It checks at installation and during manual or `auto` updates, even when tmb itself has no newer build or its channel is unreachable. A failed check leaves tmb and its code-graph update independent. The installer and `tmb-dev update` report staging or failure, and `tmb-dev doctor` shows the last recorded staging result after a background check.
+
+- **Verification.** tmb checks the published archive checksum, platform, version and build commit. Only the downloaded candidate runs, by absolute path, with `capabilities --json` and `runtime --json` in a fresh temporary working directory and home, including a temporary BoToB data folder. The probes must leave no state and show no store or server.
+- **Staging.** Verified builds go in `botob-releases` under the program's state folder. Staging leaves standalone BoToB and its running server and store alone. The selected build can serve enabled projects once [owner setup](#authorize-botob-for-a-project) and runtime checks succeed.
+- **Example.** `tmb-dev update --check` reports which BoToB build is available without downloading or running it. Set `TMB_NO_BOTOB_INSTALL=1` in the install and update environment to skip managed BoToB checks, downloads and probes. `TMB_NO_UPDATE=1` also skips them.
+- **Choose an older build.** Run `tmb-dev botob install 0.1.0-dev.21.gh21` to verify, stage and select that release for managed updates. The choice survives restarts and ordinary checks until a release newer than the latest platform version at the time of selection appears. Naming the same build again records a new threshold. Run `tmb-dev botob install` to return to the latest. Both commands respect the managed update opt-out. Project use still requires owner setup and runtime compatibility. A missing release or a verification failure preserves the previous selection.
+- **Recover a damaged copy.** When a named copy is missing or damaged, update checks and doctor report the problem and keep the choice. If the directory for the release you want is damaged, restore its verified files or move only that `<version>-<architecture>` directory out of `botob-releases` and outside the program's state folder. Then run `tmb-dev botob install <version>` to verify and stage that release. Omit the version to select the latest. Either command refuses to overwrite a damaged copy, including a damaged copy of the latest release.
+- **Edge case.** Without network access or a `gh` sign-in with release access, the current tmb remains usable. Previously staged copies stay in place. Stable, RC, pinned and source builds do not manage BoToB releases.
+
 ## Operating systems
 
 **tmb runs on macOS, Linux and Windows.** After each rc or stable release, CI runs the published installer on all three.

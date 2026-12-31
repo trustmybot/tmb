@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 import { checkCodeGraph } from "../../engine/index.ts";
 import { CHECK_FLAG, type CodeGraphPorts, codeGraphStanding, isMachineError, NOT_CHECKED_EXIT, placeCodeGraph, standingLines } from "../code-graph-command/index.ts";
 import { HIDDEN, ParsedCommand, type Runtime } from "../program/index.ts";
-import { PLACE_CODE_GRAPH } from "../updates/index.ts";
+import { PLACE_BOTOB_VARIABLE, PLACE_CODE_GRAPH, stageBotobRelease, updateBotob } from "../updates/index.ts";
 
 /** Whether to look for a newer code-graph too, or the hidden check of the one in `copy` on the sample repo. */
 type PlaceOptions = { readonly newest: boolean } | { readonly copy: string; readonly sample: string };
@@ -19,6 +19,7 @@ export class PlaceCodeGraphCommand extends ParsedCommand<PlaceOptions> {
     private readonly runtime: Runtime,
     /** What differs in a test. */
     private readonly ports: CodeGraphPorts = {},
+    private readonly stageBotob: typeof stageBotobRelease = stageBotobRelease,
   ) {
     super();
   }
@@ -57,6 +58,10 @@ export class PlaceCodeGraphCommand extends ParsedCommand<PlaceOptions> {
     } catch (error) {
       runtime.err(error instanceof Error ? error.message : String(error));
       return "copy" in options && isMachineError(error) ? NOT_CHECKED_EXIT : 1;
+    } finally {
+      if (!("copy" in options) && runtime.env[PLACE_BOTOB_VARIABLE] === "1") {
+        await updateBotob(runtime.updater(), runtime, {}, this.stageBotob);
+      }
     }
   }
 }

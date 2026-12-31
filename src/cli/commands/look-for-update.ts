@@ -3,7 +3,7 @@
 import { parseArgs } from "node:util";
 import { type CodeGraphPorts, placeCodeGraph } from "../code-graph-command/index.ts";
 import { cleanMessageOf } from "../../engine/index.ts";
-import { applyUpdate, codeGraphError, installOutcome, LOOK_FOR_UPDATE, type LookOutcome, readUpdateMode, type Updater } from "../updates/index.ts";
+import { applyUpdate, codeGraphError, installOutcome, LOOK_FOR_UPDATE, type LookOutcome, readUpdateMode, stageBotobRelease, updateBotob, type Updater } from "../updates/index.ts";
 import { HIDDEN, ParsedCommand, type Runtime } from "../program/index.ts";
 
 export class LookForUpdateCommand extends ParsedCommand<void> {
@@ -15,6 +15,7 @@ export class LookForUpdateCommand extends ParsedCommand<void> {
     private readonly runtime: Runtime,
     /** What differs in a test of the code-graph command. */
     private readonly codeGraph: CodeGraphPorts = {},
+    private readonly stageBotob: typeof stageBotobRelease = stageBotobRelease,
   ) {
     super();
   }
@@ -51,9 +52,14 @@ export class LookForUpdateCommand extends ParsedCommand<void> {
     // Read once the download is over: the Human may have changed it meanwhile.
     if (readUpdateMode(updater.options.stateDir).mode !== "auto") return checked;
     if (checked.outcome === "staged") {
-      // The program just installed brings its own code-graph.
-      return installOutcome(applyUpdate(updater, { trustVerified: true }, this.runtime.env));
+      // The program just installed brings its own components.
+      const applied = applyUpdate(updater, { trustVerified: true }, this.runtime.env);
+      if (applied.outcome !== "applied" && !applied.byAnother) {
+        await updateBotob(updater, this.runtime, { quiet: true }, this.stageBotob);
+      }
+      return installOutcome(applied);
     }
+    await updateBotob(updater, this.runtime, { quiet: true }, this.stageBotob);
     try {
       const { problem } = await placeCodeGraph(updater.options, { ...this.runtime.codeGraphPorts(), ...this.codeGraph }, { newest: true });
       return { ...checked, ...codeGraphError(problem) };

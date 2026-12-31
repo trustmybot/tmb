@@ -3,6 +3,7 @@
 // TMB_STATE_DIR points at by mistake, such as a project, is never deleted. A writer that adds an
 // entry adds it here too: tests/unit/cli/uninstall.test.ts reads the writers and fails otherwise.
 import { readdirSync } from "node:fs";
+import { BOTOB_RELEASES_DIR } from "./botob-update.ts";
 import { BUILDS_DIR, SESSIONS_DIR } from "./builds.ts";
 
 /** The names a tmb program writes at the top of its state folder, each with its writer. */
@@ -24,6 +25,7 @@ export const STATE_FOLDER_ENTRIES: readonly string[] = [
   "tools", // code-graph's tools folder (@trustmybot/code-graph, TOOLS_FOLDER)
   "tools.json", // code-graph's tool path and install settings (@trustmybot/code-graph)
   "scratch", // where code-graph's type tools work (@trustmybot/code-graph, SCRATCH_FOLDER)
+  BOTOB_RELEASES_DIR,
   "code-graph", // the downloaded code-graph, one folder per version, and which is in use (cli/code-graph-command, engine/graph/copy.ts)
   "typescript-process", // the runtime tmb gives code-graph's TypeScript process, one folder per version (engine/graph/typescript-runtime.ts)
 ];

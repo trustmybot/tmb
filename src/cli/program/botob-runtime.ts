@@ -1,16 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { BOTOB_MAX_EXPANDED_BYTES, BOTOB_MAX_JSON_BYTES, type BotobMacArchitecture, botobSha256, botobStateRoot, hasBotobArchitecture, hasBotobReleaseMetadata, isBotobVersion } from "../updates/index.ts";
 
-const MAX_JSON = 64 * 1024;
-const MAX_EXECUTABLE = 32 * 1024 * 1024;
 const RUNTIME_PROBE_TIMEOUT_MS = 5_000;
 const BINDING_SCHEMA = 14;
-const MACH_CPU_TYPE = { arm64: 0x0100000c, x64: 0x01000007 };
-const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
-const COMMIT = /^[0-9a-f]{40}$/;
-const SHA256 = /^[0-9a-f]{64}$/;
 const CAPABILITIES = [
   "enrollment",
   "integration_enrollment",
@@ -22,7 +16,6 @@ const CAPABILITIES = [
 
 type JsonObject = Record<string, unknown>;
 type Operation = "capabilities" | "runtime";
-type MacArchitecture = keyof typeof MACH_CPU_TYPE;
 type RuntimeInputs = { enabled: boolean; stateDir: string; home: string; botobHome: string };
 type ProbeOptions = { cwd: string; env: NodeJS.ProcessEnv; timeout: number; maxBuffer: number };
 type Probe = (executable: string, args: readonly [Operation, "--json"], options: ProbeOptions) => Buffer;
@@ -43,12 +36,6 @@ export type BotobRuntime =
 function jsonObject(value: unknown): JsonObject {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected a JSON object");
   return value as JsonObject;
-}
-
-function versionString(value: unknown): value is string {
-  if (typeof value !== "string" || value.length > 120) return false;
-  const parsed = SEMVER.exec(value);
-  return parsed?.[0] === value && !(parsed[4]?.split(".").some(part => /^0\d+$/.test(part)) ?? false);
 }
 
 function matches(value: unknown, pattern: RegExp): value is string {
@@ -97,34 +84,25 @@ function readOwnedFile(file: string, limit: number, requiredMode: number, forbid
 }
 
 function readOwnedJson(file: string, forbiddenMode: number): JsonObject {
-  return jsonObject(JSON.parse(readOwnedFile(file, MAX_JSON, 0o400, forbiddenMode).toString("utf8")));
+  return jsonObject(JSON.parse(readOwnedFile(file, BOTOB_MAX_JSON_BYTES, 0o400, forbiddenMode).toString("utf8")));
 }
 
-function isDigest(value: unknown): boolean {
-  return value === null || matches(value, SHA256);
-}
-
-function verifyRelease(managedDir: string, arch: MacArchitecture): Release {
+function verifyRelease(managedDir: string, arch: BotobMacArchitecture): Release {
   assertPrivateDirectory(managedDir);
   const selection = readOwnedJson(path.join(managedDir, "selection-" + arch + ".json"), 0o7022);
   const { version, newestWhenChosen } = selection;
-  if (!versionString(version) || (newestWhenChosen !== undefined && !versionString(newestWhenChosen))) {
+  if (!isBotobVersion(version) || (newestWhenChosen !== undefined && !isBotobVersion(newestWhenChosen))) {
     throw new Error("Invalid selection");
   }
   const folder = path.join(managedDir, version + "-" + arch);
   assertPrivateDirectory(folder);
   const metadata = readOwnedJson(path.join(folder, "release.json"), 0o7077);
-  if (metadata.version !== version || metadata.arch !== arch || !matches(metadata.commit, COMMIT)
-      || !positiveInt(metadata.archiveId) || !positiveInt(metadata.checksumId)
-      || !isDigest(metadata.archiveDigest) || !isDigest(metadata.checksumDigest)
-      || !matches(metadata.executableSha256, SHA256)) {
+  if (metadata.version !== version || metadata.arch !== arch || !hasBotobReleaseMetadata(metadata)) {
     throw new Error("Invalid release metadata");
   }
   const executable = path.join(folder, "btb");
-  const bytes = readOwnedFile(executable, MAX_EXECUTABLE, 0o500, 0o7077);
-  if (bytes.length < 32 || bytes.readUInt32LE(0) !== 0xfeedfacf
-      || bytes.readUInt32LE(4) !== MACH_CPU_TYPE[arch] || bytes.readUInt32LE(12) !== 2
-      || createHash("sha256").update(bytes).digest("hex") !== metadata.executableSha256) {
+  const bytes = readOwnedFile(executable, BOTOB_MAX_EXPANDED_BYTES, 0o500, 0o7077);
+  if (!hasBotobArchitecture(bytes, arch) || botobSha256(bytes) !== metadata.executableSha256) {
     throw new Error("Invalid staged executable");
   }
   return { managedDir, executable, version, buildId: metadata.commit };
@@ -147,7 +125,7 @@ function observedServer(value: unknown): ObservedServer {
   if (state === "legacy" && positiveInt(pid) && (schema === null || positiveInt(schema))) {
     return { state, pid, schema };
   }
-  if (state === "active" && positiveInt(pid) && positiveInt(schema) && versionString(version)
+  if (state === "active" && positiveInt(pid) && positiveInt(schema) && isBotobVersion(version)
       && (buildId === null || matches(buildId, /^[0-9A-Za-z.+_-]{1,128}$/))) {
     return { state, pid, schema, version, buildId };
   }
@@ -192,7 +170,7 @@ export function inspectBotobRuntime(input: RuntimeInputs, ports: RuntimePorts = 
   if (![stateDir, home, botobHome].every(normalizedAbsolutePath)) {
     return { status: "blocked", reason: "BoToB requires absolute managed state and home paths." };
   }
-  const managedDir = path.join(stateDir, "botob-releases");
+  const managedDir = botobStateRoot(stateDir);
   let release: Release;
   try {
     release = verifyRelease(managedDir, arch);
@@ -204,9 +182,9 @@ export function inspectBotobRuntime(input: RuntimeInputs, ports: RuntimePorts = 
       cwd: home,
       env: { HOME: home, BTB_HOME: botobHome, PATH: "/usr/bin:/bin" },
       timeout: RUNTIME_PROBE_TIMEOUT_MS,
-      maxBuffer: MAX_JSON,
+      maxBuffer: BOTOB_MAX_JSON_BYTES,
     });
-    if (stdout.length > MAX_JSON) throw new Error("Unbounded probe reply");
+    if (stdout.length > BOTOB_MAX_JSON_BYTES) throw new Error("Unbounded probe reply");
     const response = jsonObject(JSON.parse(stdout.toString("utf8")));
     if (response.version !== 1 || response.result !== operation) throw new Error("Invalid runtime reply");
     return response;
@@ -227,7 +205,7 @@ export function botobServiceIdentity(managedDir: string, scope: string): { servi
   try {
     assertPrivateDirectory(managedDir);
     if (!canonicalPath(scope) || !lstatSync(scope).isDirectory()) return null;
-    const digest = createHash("sha256").update(scope).digest("hex");
+    const digest = botobSha256(scope);
     const service = "tmb-" + digest.slice(0, 60);
     return { service, credentialFile: path.join(managedDir, "services", digest + ".key") };
   } catch {
