@@ -11,10 +11,10 @@ import { ClaudeCodeAdapter } from "../../../../src/adapters/claude-code/index.ts
 import { excludeLines, statusLines } from "../../../lib/git.ts";
 import { CODEX_MODELS } from "../../../../src/adapters/codex/host.ts";
 import { agentFileText, CodexRoleFiles } from "../../../../src/adapters/codex/role-files.ts";
-import { handleEvent, type Skill, type SubagentRole } from "../../../../src/engine/index.ts";
+import type { Skill, SubagentRole } from "../../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 import { isolateCodexHome } from "../../../lib/codex-home.ts";
-import { openRecord } from "../../../lib/record.ts";
+import { handleEvent, openRecord } from "../../../lib/record.ts";
 import { referenceFiles } from "../skill-reference-fixtures.ts";
 
 setDefaultTimeout(30_000);
