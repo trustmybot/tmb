@@ -34,8 +34,8 @@ type StopReading = { [Field in "cost" | "usageSource" | "effort" | "provider" | 
 
 /**
  * A subagent that ran in a host's process, as the host's files tell of it, each part null when they do not say: its role, the
- * prompt it started with and when, when it last ended by itself, and what it used, which a stop would have given. Its start and
- * its usage are read only when asked for.
+ * prompt it started with and when, when it last ended by itself, null when it went on after that, and what it used, which a stop
+ * would have given. Its start, its end and its usage are read only when asked for.
  */
 export type HostSubagent = { hostAgentId: string; role: string | null; endedAt: string | null; start: () => { prompt: string | null; at: string | null }; read: () => Partial<StopReading> };
 
@@ -1143,7 +1143,7 @@ type SettledRun = { run: Run; hostAgentId?: string; read?: HostSubagent["read"];
  * Tells each open run of an ended process its subagent, and whether that was killed, before the first of them is ended; the newest run
  * first. A run's subagent is the one it names, whose files may be gone, else one that can only be its. On a task or a feature branch that is the
  * newest, once the newer runs have theirs. The runs of one role that name no work get theirs in the order they started when there is one
- * for each, else none.
+ * for each, else none; a run that can be left without one, as too few subagents started, counts as killed.
  */
 function settleRuns(store: Store, ended: EndedSession, runs: readonly Run[], subagents: readonly HostSubagent[]): SettledRun[] {
   const named = new Map(runs.flatMap((run) => {
@@ -1157,7 +1157,9 @@ function settleRuns(store: Store, ended: EndedSession, runs: readonly Run[], sub
     const peers = runs.filter((peer) => peer.role === run.role && namesNoWork(peer) && !named.has(peer.id));
     const shared = candidatesFor(store, ended, peers[0]!, subagents);
     const isPaired = shared.length === peers.length && peers.every((peer, index) => shared[index]!.startedAt >= Date.parse(peer.startedAt));
-    return isPaired ? settleWith(store, run, shared[peers.indexOf(run)]) : { run, agentEndedAt: endedByThemselvesAt(store, run, candidates) };
+    if (isPaired) return settleWith(store, run, shared[peers.indexOf(run)]);
+    const canLackSubagent = peers.slice(0, peers.indexOf(run) + 1).some((peer, index) => shared.filter(({ startedAt }) => startedAt >= Date.parse(peer.startedAt)).length < peers.length - index);
+    return { run, agentEndedAt: canLackSubagent ? null : endedByThemselvesAt(store, run, candidates) };
   };
   return runs.toReversed().map((run) => {
     const settled = named.get(run.id) ?? settle(run);

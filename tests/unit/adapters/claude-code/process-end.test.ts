@@ -61,7 +61,7 @@ const nameTask = (agent_id: string, session = "a", taskId = task) => preToolUse(
 const run = (id: string): Run => withStore((store) => store.getRun(id)!);
 const agentOf = (role: string, agent: string) => withStore((store) => store.agentRun(role, "claude-code", agent)?.id ?? null);
 
-type Files = { role?: string | null; prompt: string; outputTokens?: number; session?: string; startedAt?: string; meta?: string; endedByItselfAt?: Date };
+type Files = { role?: string | null; prompt: string; outputTokens?: number; session?: string; startedAt?: string; meta?: string; endedByItselfAt?: Date; wentOnAt?: Date };
 const subagentsFolder = (session: string) => path.join(configFolder, "projects", "-work", session, "subagents");
 
 const metaFile = (id: string) => path.join(subagentsFolder("a"), `agent-${id}.meta.json`);
@@ -69,9 +69,9 @@ const markedAt = (id: string) => statSync(metaFile(id)).mtime.toISOString();
 
 /**
  * Claude Code's files of a subagent: a line shared with others and older than it, its start prompt, and one answer with a tool call. With
- * `endedByItselfAt`, the role file carries the mark of a subagent that ended by itself, written then.
+ * `endedByItselfAt`, the role file carries the mark of a subagent that ended by itself, written then; with `wentOnAt`, one more line has that time.
  */
-function writeSubagent(id: string, { role = "worker", prompt, outputTokens = 20, session = "a", startedAt = new Date().toISOString(), endedByItselfAt, meta = JSON.stringify({ agentType: role, ...(endedByItselfAt === undefined ? {} : { finished: true }) }) }: Files): void {
+function writeSubagent(id: string, { role = "worker", prompt, outputTokens = 20, session = "a", startedAt = new Date().toISOString(), endedByItselfAt, wentOnAt, meta = JSON.stringify({ agentType: role, ...(endedByItselfAt === undefined ? {} : { finished: true }) }) }: Files): void {
   const folder = subagentsFolder(session);
   mkdirSync(folder, { recursive: true });
   const usage = { input_tokens: 100, output_tokens: outputTokens, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
@@ -79,6 +79,7 @@ function writeSubagent(id: string, { role = "worker", prompt, outputTokens = 20,
     { type: "attachment", timestamp: OLDER_THAN_ANY_RUN, attachment: {} },
     { type: "user", timestamp: startedAt, message: { role: "user", content: prompt } },
     { type: "assistant", timestamp: startedAt, effort: "high", message: { id: `m-${id}`, model: "claude-opus-5-5", usage, content: [{ type: "tool_use", id: `t-${id}`, name: "Bash", input: {} }] } },
+    ...(wentOnAt === undefined ? [] : [{ type: "user", timestamp: wentOnAt.toISOString(), message: { role: "user", content: "go on" } }]),
   ];
   writeFileSync(path.join(folder, `agent-${id}.jsonl`), `${lines.map((line) => JSON.stringify(line)).join("\n")}\n{"type":"assis`);
   if (role === null) return;
@@ -366,6 +367,8 @@ describe("the next prompt after an edit that took the process down", () => {
     expect(ending(id)).toEqual(endedByItself("finished", 20));
   });
 
+  const namedTesters = (told: ReturnType<typeof prompt>) => String(told).split("- The tester, on work the record does not name.").length - 1;
+
   describe("of agents of a created role on no task whose runs are both open", () => {
     let ids: string[];
     beforeEach(() => {
@@ -392,19 +395,54 @@ describe("the next prompt after an edit that took the process down", () => {
     test.each([[0], [1]])("names only the killed one, number %d", (killed) => {
       write("t1", 5, killed === 0);
       write("t2", 9, killed === 1);
-      expect(String(toldAfterKill()).split("- The tester, on work the record does not name.")).toHaveLength(2);
+      expect(namedTesters(toldAfterKill())).toBe(1);
       expect(ids.map(ending)).toEqual([5, 9].map((tokens, index) => (index === killed ? canceled(tokens) : endedByItself("finished", tokens))));
     });
 
-    test.each([["fewer", ["t1"]], ["more", ["t1", "t2", "t3"]]])("says nothing, and measures none, when %s subagents than runs all ended by themselves", (_, agents) => {
-      for (const agent of agents) write(agent, 5);
+    test("names both, and measures none, when fewer subagents than runs all ended by themselves", () => {
+      write("t1", 5);
+      expect(namedTesters(toldAfterKill())).toBe(2);
+      expect(ids.map(ending)).toEqual([canceled(null), canceled(null)]);
+    });
+
+    test("takes the runs that fewer subagents started after as killed, and an earlier one as finished", () => {
+      for (const agent of ["t1", "t2", "t3"]) write(agent, 5);
+      Bun.sleepSync(5);
+      const later = [startRun("tester", NO_WORK), startRun("tester", NO_WORK)];
+      write("t4", 5);
+      write("t5", 5);
+      const last = startRun("tester", NO_WORK);
+      end("a", "other");
+      expect([...ids, ...later, last].map(ending)).toEqual([endedByItself("finished", null), endedByItself("finished", null), canceled(null), canceled(null), canceled(null)]);
+    });
+
+    test("names only the one that went on after its mark and was killed, though its run never ended in between", () => {
+      write("t1", 5);
+      const resumed = new Date();
+      writeSubagent("t2", { role: "tester", prompt: NO_WORK, outputTokens: 9, endedByItselfAt: resumed, wentOnAt: new Date(resumed.getTime() + 1_001) });
+      expect(namedTesters(toldAfterKill())).toBe(1);
+      expect(ids.map(ending)).toEqual([endedByItself("finished", 5), canceled(9)]);
+    });
+
+    test("names both when both went on after their marks and were killed", () => {
+      for (const [index, agent] of ["t1", "t2"].entries()) {
+        Bun.sleepSync(5);
+        const marked = new Date();
+        writeSubagent(agent, { role: "tester", prompt: NO_WORK, outputTokens: 5 + index, endedByItselfAt: marked, wentOnAt: new Date(marked.getTime() + 60_000) });
+      }
+      expect(namedTesters(toldAfterKill())).toBe(2);
+      expect(ids.map(ending)).toEqual([canceled(5), canceled(6)]);
+    });
+
+    test("says nothing, and measures none, when more subagents than runs all ended by themselves", () => {
+      for (const agent of ["t1", "t2", "t3"]) write(agent, 5);
       expect(toldAfterKill()).not.toContain(TOLD);
       expect(ids.map(ending)).toEqual([endedByItself("finished", null), endedByItself("finished", null)]);
     });
 
     test("names both, and measures none, when one of more subagents than runs was killed", () => {
       for (const agent of ["t1", "t2", "t3"]) write(agent, 5, agent === "t2");
-      expect(String(toldAfterKill()).split("- The tester, on work the record does not name.")).toHaveLength(3);
+      expect(namedTesters(toldAfterKill())).toBe(2);
       expect(ids.map(ending)).toEqual([canceled(null), canceled(null)]);
     });
 
@@ -429,6 +467,42 @@ describe("the next prompt after an edit that took the process down", () => {
     expect(toldAfterKill()).not.toContain(TOLD);
     expect(ending(id)).toEqual(endedByItself("stopped", 20));
     expect(withStore((store) => store.getTask(task)!.state)).toBe("in_progress");
+  });
+
+  test.each([
+    ["before its mark", -1],
+    ["at the end of the second after it", 1_000],
+  ])("says nothing of a worker whose last line was written %s", (_, afterMark) => {
+    const id = startRun("worker", `task_id=${task}`);
+    nameTask("w1");
+    const marked = new Date();
+    writeSubagent("w1", { prompt: `task_id=${task}`, endedByItselfAt: marked, wentOnAt: new Date(marked.getTime() + afterMark) });
+    expect(toldAfterKill()).not.toContain(TOLD);
+    expect(ending(id)).toEqual(endedByItself("stopped", 20));
+  });
+
+  test("names a worker that went on after its mark and was killed, though its run never ended in between", () => {
+    const id = startRun("worker", `task_id=${task}`);
+    nameTask("w1");
+    const marked = new Date();
+    writeSubagent("w1", { prompt: `task_id=${task}`, endedByItselfAt: marked, wentOnAt: new Date(marked.getTime() + 1_001) });
+    expect(toldAfterKill()).toContain(TOLD);
+    expect(ending(id)).toEqual(canceled(20));
+  });
+
+  test("says nothing of a created role's agent that had ended by itself, whose task is still in progress", () => {
+    createTester();
+    const id = startRun("tester", `task_id=${task}`);
+    writeSubagent("t1", { role: "tester", prompt: `task_id=${task}`, endedByItselfAt: new Date() });
+    expect(toldAfterKill()).not.toContain(TOLD);
+    expect(ending(id)).toEqual(endedByItself("stopped", 20));
+  });
+
+  test("says nothing of a reviewer that names no work and had ended by itself", () => {
+    const id = startRun("reviewer", "review it");
+    writeSubagent("r1", { role: "reviewer", prompt: "review it", endedByItselfAt: new Date() });
+    expect(toldAfterKill()).not.toContain(TOLD);
+    expect(ending(id)).toEqual(endedByItself("stopped", 20));
   });
 
   test("says nothing of a worker that had ended by itself after a question, whose run waits for the answer", () => {

@@ -9,17 +9,37 @@ import { firstPromptOfTranscript } from "./usage.ts";
 /** What a subagent used, as its stop gives it to the engine. */
 export type SubagentReading = ReturnType<HostSubagent["read"]>;
 
-/**
- * The role a subagent was started as, and when it last ended by itself: Claude Code then writes `finished` into the file, so the file's
- * time is the mark's, and tells one from before the subagent was resumed.
- */
-function metaIn(metaFile: string): Pick<HostSubagent, "role" | "endedAt"> {
+/** How much later than the mark of a subagent that ended by itself its transcript's last line can be: Claude Code writes both at its end, in no fixed order. */
+const MARK_ALLOWANCE_MS = 1_000;
+
+/** The role a subagent was started as, and when Claude Code marked it as ended by itself: it writes `finished` into the file then, so the file's time is the mark's. */
+function metaIn(metaFile: string): { role: string | null; markedAt: Date | null } {
   try {
     const meta: unknown = JSON.parse(readFileSync(metaFile, "utf8"));
-    if (!isObject(meta)) return { role: null, endedAt: null };
-    return { role: typeof meta.agentType === "string" ? meta.agentType : null, endedAt: meta.finished === true ? statSync(metaFile).mtime.toISOString() : null };
+    if (!isObject(meta)) return { role: null, markedAt: null };
+    return { role: typeof meta.agentType === "string" ? meta.agentType : null, markedAt: meta.finished === true ? statSync(metaFile).mtime : null };
   } catch {
-    return { role: null, endedAt: null };
+    return { role: null, markedAt: null };
+  }
+}
+
+/** The time a transcript line names; null for a line that names none or is no JSON, as the last one of a killed subagent can be. */
+function timeOf(line: string): string | null {
+  try {
+    const entry: unknown = JSON.parse(line);
+    return isObject(entry) && typeof entry.timestamp === "string" && Number.isFinite(Date.parse(entry.timestamp)) ? entry.timestamp : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a subagent was resumed after its mark: its transcript then has a later line, while the mark stays until it ends by itself again. */
+function wentOnAfter(markedAt: Date, transcript: string): boolean {
+  const latest = markedAt.getTime() + MARK_ALLOWANCE_MS;
+  try {
+    return readFileSync(transcript, "utf8").split("\n").findLast((line) => Date.parse(timeOf(line) ?? "") > latest) !== undefined;
+  } catch {
+    return false;
   }
 }
 
@@ -29,8 +49,7 @@ function startIn(transcript: string): ReturnType<HostSubagent["start"]> {
     for (const line of readFileSync(transcript, "utf8").split("\n")) {
       const prompt = firstPromptOfTranscript(line);
       if (prompt === null) continue;
-      const { timestamp } = JSON.parse(line) as { timestamp?: unknown };
-      return { prompt, at: typeof timestamp === "string" && Number.isFinite(Date.parse(timestamp)) ? timestamp : null };
+      return { prompt, at: timeOf(line) };
     }
   } catch {
     // Read as a transcript that holds no start prompt.
@@ -38,12 +57,20 @@ function startIn(transcript: string): ReturnType<HostSubagent["start"]> {
   return { prompt: null, at: null };
 }
 
-/** Every subagent that ran under one of the sessions; `read` gives what its files say of its usage. */
+/** Every subagent that ran under one of the sessions; `read` gives what its files say of its usage. Its transcript is read only when the engine asks for what it tells. */
 export function subagentsOf(hostSessionIds: readonly string[], read: (files: SubagentFiles) => SubagentReading, env?: HostEnv): HostSubagent[] {
-  return subagentFilesOf(hostSessionIds, env).map((files) => ({
-    hostAgentId: files.hostAgentId,
-    ...metaIn(files.meta),
-    start: () => startIn(files.transcript),
-    read: () => read(files),
-  }));
+  return subagentFilesOf(hostSessionIds, env).map((files) => {
+    const { role, markedAt } = metaIn(files.meta);
+    let endedAt: string | null | undefined;
+    return {
+      hostAgentId: files.hostAgentId,
+      role,
+      get endedAt() {
+        if (endedAt === undefined) endedAt = markedAt === null || wentOnAfter(markedAt, files.transcript) ? null : markedAt.toISOString();
+        return endedAt;
+      },
+      start: () => startIn(files.transcript),
+      read: () => read(files),
+    };
+  });
 }
