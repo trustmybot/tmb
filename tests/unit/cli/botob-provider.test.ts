@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { acceptsCodexBotobCall, managedBotobProvider } from "../../../src/cli/program/botob-provider.ts";
 import { botobServiceIdentity, type BotobRuntime } from "../../../src/cli/program/botob-runtime.ts";
-import { type BotobService, dispatchBotobWakes, type OperationContext, wakeAllFor } from "../../../src/engine/index.ts";
+import type { BotobService, OperationContext } from "../../../src/engine/index.ts";
 import type { BotobServiceOptions } from "../../../src/cli/program/botob-service.ts";
 import { openRecord, runTool, sendUserNotice, type TestRecord } from "../../lib/record.ts";
 
@@ -393,13 +393,14 @@ test.each<[string, () => void]>([
     expect(project.store.messages.get(answer.id)).toMatchObject({ body: "private work", state: "submitted" });
     expect(woken).toEqual(["first"]);
 
-    woken.length = 0;
     const dispatch = { projectDir: project.dir, provider: provider()! };
     const { id } = sendUserNotice(project.store, { kind: "human" }, { connections }, "private notice", undefined, dispatch);
     expect(project.store.messages.get(id)).toMatchObject({ body: "private notice", state: "active" });
-    expect(dispatchBotobWakes(project.store, id, project.dir, { connections }, dispatch.provider)).toEqual([]);
-    wakeAllFor(project.store, project.dir, id, { connections }, () => (session: string) => void woken.push(session));
-    expect(woken.sort()).toEqual([...sessions].sort());
+    // The ordinary wake goes to each session that has no BoToB route and an untold delivery of the message.
+    expect(project.store.botobDelivery.routesForMessage(id)).toEqual([]);
+    for (const session of Object.values(ids)) {
+      expect(project.store.deliveries.untold(session).filter(({ messageId }) => messageId === id)).toHaveLength(1);
+    }
     expect({ probes, launches, notifications }).toEqual({ probes: [], launches: [], notifications: [] });
   } finally {
     if (existsSync(managedDir)) chmodSync(managedDir, 0o700);
