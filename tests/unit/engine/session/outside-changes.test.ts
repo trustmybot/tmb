@@ -7,7 +7,7 @@ import path from "node:path";
 import { handleEvent, OUTSIDE_ANY_TEST, OUTSIDE_CHANGES_HEADING, plannerRole, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, emptySyncRow, type Store } from "../../../../src/engine/record/index.ts";
 import { textSize, type TextUnit } from "../../../../src/engine/session/fit.ts";
-import { markOutsideChangesTold, readOutsideChanges } from "../../../../src/engine/session/outside-changes.ts";
+import { holdsWakingComment, markOutsideChangesTold, readOutsideChanges } from "../../../../src/engine/session/outside-changes.ts";
 import { PLANNER_SESSION, plannerSession, routed, takeOutsideChanges } from "../../../lib/outside-changes.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
@@ -52,6 +52,44 @@ describe("what the planner is told", () => {
     store.createIssue(HUMAN, { title: "Old issue" });
     expect(takeOutsideChanges(store)).toBe("");
     expect(takeOutsideChanges(store)).toBe("");
+  });
+
+  test("a budget that cannot tell the Human's decision with its issue ID leaves it pending", () => {
+    const issue = store.createIssue(HUMAN, { title: "Deployment" });
+    takeOutsideChanges(store);
+    store.appendComment(HUMAN, { issueId: issue, kind: "decision", body: "Keep the deployment paused." });
+
+    const session = routed(store);
+    const plan = readOutsideChanges(store, session);
+    const tight = plan.fit(1_020, "bytes", true);
+    expect(tight).toEqual({ text: "", told: [] });
+    markOutsideChangesTold(store, session, tight.told);
+
+    const next = readOutsideChanges(store, session).fit();
+    expect(next.text).toContain(`- ${issue} "Deployment": decision added: "Keep the deployment paused.", by the user`);
+    expect(next.told).toHaveLength(1);
+    markOutsideChangesTold(store, session, next.told);
+    expect(readOutsideChanges(store, session).fit()).toEqual({ text: "", told: [] });
+  });
+
+  test("shortening a Unicode title keeps the complete issue ID and decision", () => {
+    const title = "🛰️".repeat(22);
+    const decision = "配備を停止したままにする。";
+    const issue = store.createIssue(HUMAN, { title });
+    takeOutsideChanges(store);
+    store.appendComment(HUMAN, { issueId: issue, kind: "decision", body: decision });
+
+    const session = routed(store);
+    const plan = readOutsideChanges(store, session);
+    const full = plan.fit();
+    const budget = textSize(full.text.replace(` "${title}"`, "").replace(`"${decision}"`, `"${decision}"… (cut to fit)`), "bytes");
+    expect(plan.fit(budget - 1, "bytes", true)).toEqual({ text: "", told: [] });
+    const shortened = plan.fit(budget, "bytes", true);
+    expect(textSize(shortened.text, "bytes")).toBe(budget);
+    expect(shortened.text).toContain(`- ${issue}: decision added: "${decision}"… (cut to fit), by the user`);
+    expect(shortened.told).toEqual(full.told);
+    markOutsideChangesTold(store, session, shortened.told);
+    expect(readOutsideChanges(store, session).fit()).toEqual({ text: "", told: [] });
   });
 
   test("lists the Human's note, decision, edit, close and reopen once, with the issue, the change and when", () => {
@@ -1247,20 +1285,25 @@ describe("remote text is untrusted (the Human: \"Be aware of prompt injection\")
     expect(told).toContain("For others, report the author, role and link");
   });
 
-  test("shortening a remote comment retains its author, role and source link", () => {
+  test.each([false, true])("shortening a remote comment retains its author, role and source link (waking: %s)", (waking) => {
+    if (waking) writeSetting(store, HUMAN, "wake_from", ["sam"]);
     const issue = store.createIssue(PLANNER, { title: "Synced" });
     takeOutsideChanges(store);
     const url = `https://${REMOTE}/issues/1#issuecomment-2`;
-    store.mirror.createMirrored(SYNCER, "comment", {
+    const at = new Date().toISOString();
+    const comment = store.mirror.createMirrored(SYNCER, "comment", {
       issue_id: issue, kind: "comment", body: "詳細".repeat(40), remote_author: "sam", author_association: "MEMBER",
-      remote: REMOTE, remote_id: "C2", url,
+      remote: REMOTE, remote_id: "C2", url, mentioned: waking, remote_created_at: at, remote_updated_at: at,
     });
-    const plan = readOutsideChanges(store, routed(store));
+    const session = routed(store);
+    expect(holdsWakingComment(store, session)).toBe(waking);
+    const plan = readOutsideChanges(store, session);
     const { text: full } = plan.fit();
     const budget = textSize(full, "bytes") - 30;
     const { text, told } = plan.fit(budget, "bytes", true);
     expect(textSize(text, "bytes")).toBeLessThanOrEqual(budget);
-    expect(text).toContain("cut to fit");
+    expect(text).toContain(`cut to fit; issue_history with id ${comment} shows the text`);
+    expect(text).toContain(`- ${issue}: comment added`);
     expect(text).toContain(`by "sam" (MEMBER) via tmb's syncer, "${url}"`);
     expect(told).toHaveLength(1);
     expect(plan.fit(textSize(full.slice(0, full.indexOf("\n- ") + 1), "bytes") + 50, "bytes", true)).toEqual({ text: "", told: [] });
@@ -1662,6 +1705,29 @@ describe("who wrote a post decides what the planner is told of it (issue 978)", 
       expect(lines[1]).toContain(`- ${id} "Fine": comment added: "@carol look", ${MENTIONS}, by "mia" (MEMBER) via tmb's syncer, "${issueUrl(1)}#c1" at`);
       expect(lines[2]).toContain(`- pull request #2 ${pullUrl(2)} (no feature branch is open for it): ${MENTIONS}, opened by "mia" (MEMBER) via tmb's syncer at`);
       expect(takeOutsideChanges(store)).toBe("");
+    });
+
+    test("an unlinked pull request stays pending when the budget cuts into its URL", () => {
+      const url = `https://github.com/o/${"review-".repeat(12)}repo/pull/27`;
+      pull(27, MEMBER, { url, mentioned: true });
+      const session = routed(store);
+      const plan = readOutsideChanges(store, session);
+      const full = plan.fit();
+      const budget = textSize(full.text, "bytes") - textSize(url, "bytes") + 30;
+      const tight = plan.fit(budget, "bytes", true);
+      expect(tight).toEqual({ text: "", told: [] });
+      markOutsideChangesTold(store, session, tight.told);
+
+      const shortened = plan.fit(textSize(full.text, "bytes") - 10, "bytes", true);
+      expect(shortened.text).toContain(`pull request #27 ${url}: ${MENTIONS}… (cut to fit), opened by "mia" (MEMBER)`);
+      expect(shortened.told).toEqual(full.told);
+
+      const next = readOutsideChanges(store, session).fit();
+      expect(next).toEqual(full);
+      expect(next.text).toContain(`pull request #27 ${url} (no feature branch is open for it): ${MENTIONS}, opened by "mia" (MEMBER)`);
+      expect(next.told).toHaveLength(1);
+      markOutsideChangesTold(store, session, next.told);
+      expect(readOutsideChanges(store, session).fit()).toEqual({ text: "", told: [] });
     });
 
     test("a mention by a writer whose text is withheld comes without its text or title", () => {

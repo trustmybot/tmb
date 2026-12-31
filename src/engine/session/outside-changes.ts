@@ -271,7 +271,7 @@ function reviewChange(store: Store, event: StoredEvent, logins: LoginsByRepo): C
   return { event, data, words: [`review ${replaces ? "now " : ""}${state}`] };
 }
 
-type NoticeLine = { body: string; suffix: string };
+type NoticeLine = { body: string; suffix: string; shortBody?: string };
 
 const noticeText = ({ body, suffix }: NoticeLine): string => body + suffix;
 
@@ -283,8 +283,11 @@ function reviewLine(store: Store, { event, data, words }: Change, logins: Logins
   const submitted = typeof data.submitted_at === "string" ? data.submitted_at : null;
   const isLaterVerdict = words.some((word) => word.startsWith("review now "));
   const when = submitted === null ? event.at : isLaterVerdict ? `${event.at}, submitted at ${submitted}` : submitted;
+  const { named, reference } = pullRequestNames(store, pullRequestId);
+  const verdict = words.join(", ");
   return {
-    body: `- ${pullRequestNamed(store, pullRequestId)}: ${words.join(", ")}${text}`,
+    body: `- ${named}: ${verdict}${text}`,
+    shortBody: `- ${reference}: ${verdict}… (cut to fit)`,
     suffix: `, written by ${person(writer)} via tmb's syncer${linkTo(data.url)} at ${when} (review ${event.recordId}; pull request ${pullRequestId})`,
   };
 }
@@ -423,13 +426,14 @@ function featureBranchOf(store: Store, pullRequest: Record<string, unknown>): st
 }
 
 /** A pull request named as a line starts: its number and address, and its feature branch. */
-function pullRequestNamed(store: Store, pullRequestId: string): string {
+function pullRequestNames(store: Store, pullRequestId: string): { named: string; reference: string; url: string; number: number | null } {
   const pullRequest = store.mirror.rowOf("pull_request", pullRequestId);
   const url = String(pullRequest?.url ?? "");
   const number = pullRequestNumber(url);
-  const named = pullRequest === null ? `pull request ${pullRequestId}` : number === null ? `pull request ${url}` : `pull request #${number} ${url}`;
+  const reference = url === "" ? `pull request ${pullRequestId}` : number === null ? `pull request ${url}` : `pull request #${number} ${url}`;
   const feature = pullRequest === null ? null : featureBranchOf(store, pullRequest);
-  return `${named} (${feature === null ? "no feature branch is open for it" : `feature branch ${feature}`})`;
+  const named = `${reference} (${feature === null ? "no feature branch is open for it" : `feature branch ${feature}`})`;
+  return { named, reference, url, number };
 }
 
 /** Who did what a comment's line tells, and, for a comment not by the project's account, its link: a mark names who put it, not who wrote the comment. */
@@ -445,8 +449,10 @@ function pullRequestCommentLine(store: Store, change: Change, pullRequestId: str
   const { event, data, words } = change;
   const withheld = writer?.row === 4;
   const what = event.type === "created" ? `comment added${withheld ? "" : `: ${quoted(data.body)}`}${mentioning(data)}` : (withheld ? words.map(withoutText) : words).join(", ");
+  const { named, reference } = pullRequestNames(store, pullRequestId);
   return {
-    body: `- ${pullRequestNamed(store, pullRequestId)}: ${what}`,
+    body: `- ${named}: ${what}`,
+    shortBody: `- ${reference}: ${what}… (cut to fit)`,
     suffix: `, ${commentBy(store, change, writer)} at ${event.at} (comment ${event.recordId}; pull request ${pullRequestId})`,
   };
 }
@@ -676,10 +682,10 @@ const attemptsByName = (checks: readonly FailedCheck[]): FailedCheck[][] =>
 function placeOf(store: Store, checks: readonly [FailedCheck, ...FailedCheck[]], logins: LoginsByRepo): { on: string; withheld: string } {
   const [check] = checks;
   if (check.ranOn === "base_branch") return { on: baseBranchNamed(store, check), withheld: "" };
-  if (check.ranOn === "pull_request") return { on: pullRequestNamed(store, check.pullRequestId!), withheld: "" };
+  if (check.ranOn === "pull_request") return { on: pullRequestNames(store, check.pullRequestId!).named, withheld: "" };
   const all = [...new Set([...checks.flatMap((each) => pullRequestsConcerned(store, each)), ...checks.flatMap(({ id }) => store.failedChecks.pullRequestsTiedTo(id))])];
   const more = all.length - PULL_REQUESTS_MAX;
-  const on = `${all.slice(0, PULL_REQUESTS_MAX).map((id) => pullRequestNamed(store, id)).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+  const on = `${all.slice(0, PULL_REQUESTS_MAX).map((id) => pullRequestNames(store, id).named).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
   const stranger = all.filter((id) => store.mirror.rowOf("pull_request", id)?.link_source !== "tmb").map((id) => strangerOf(store, "pull_request", id, logins)).find((writer) => writer !== null);
   return { on, withheld: stranger === undefined ? "" : ` (names withheld: one of these pull requests is by ${person(stranger)}${linkTo(stranger.url)})` };
 }
@@ -691,7 +697,7 @@ function sharedLink(store: Store, checks: readonly FailedCheck[]): string {
 }
 
 /** The new failures of one check, or of several of one workflow on one commit at one place, as a line, `late` those that still fail and were given to the reader after others: where, each check or the first of them and how many, however many attempts of one failed, the commit and link, on a base branch for how many no failed test could be read and what they may come from, and when the last was read. */
-function failuresLine(store: Store, events: readonly StoredEvent[], logins: LoginsByRepo, late: ReadonlySet<string>): string {
+function failuresLine(store: Store, events: readonly StoredEvent[], logins: LoginsByRepo, late: ReadonlySet<string>): NoticeLine {
   const byName = attemptsByName(events.map(({ recordId }) => store.getFailedCheck(recordId)!));
   const checks = byName.map((attempts) => attempts.at(-1)!) as [FailedCheck, ...FailedCheck[]];
   const lateChecks = new Set(events.filter(({ id }) => late.has(id)).map(({ recordId }) => recordId));
@@ -700,11 +706,25 @@ function failuresLine(store: Store, events: readonly StoredEvent[], logins: Logi
   const commit = `on ${first.ranOn === "merge_queue" ? "the merge queue's " : ""}commit ${quoted(first.headCommit)}`;
   const end = `${withoutNames(byName)}${first.ranOn === "base_branch" ? `; ${causesOf(store, checks)};` : ","} read by tmb's syncer at ${events.at(-1)!.at}`;
   const words = byName.slice(0, GROUP_CHECKS_MAX).map((attempts) => checkWords(store, attempts, withheld !== "", attempts.some(({ id }) => lateChecks.has(id))));
-  if (checks.length === 1) return `- ${on}: ${words[0]!.what}${withheld} ${commit}, ${checkLink(first)}${words[0]!.since}${end}`;
+  const suffix = `… (cut to fit; failed_check_list shows the rest)`;
+  const read = `read by tmb's syncer at ${events.at(-1)!.at}`;
+  if (checks.length === 1) {
+    const what = withheld === "" ? failedCheckNamed({ ...first, failures: null }) : words[0]!.what;
+    return {
+      body: `- ${on}: ${words[0]!.what}${withheld} ${commit}, ${checkLink(first)}${words[0]!.since}${end}`,
+      shortBody: `- ${on}: ${what}${withheld} ${commit}, ${checkLink(first)}${words[0]!.since}, ${read}${suffix}`,
+      suffix: "",
+    };
+  }
   const more = checks.length - words.length;
   const named = [...words.map(({ what, since }) => `${what}${since}`), ...(more > 0 ? [`and ${more} more`] : [])].join("; ");
   const workflow = withheld === "" ? `the workflow ${quoted(first.workflow)}` : "one workflow";
-  return `- ${on}: ${checks.length} failed checks of ${workflow}${withheld} ${commit}, ${sharedLink(store, checks)}: ${named}${end}`;
+  const place = `- ${on}: ${checks.length} failed checks of ${workflow}${withheld} ${commit}, ${sharedLink(store, checks)}`;
+  return {
+    body: `${place}: ${named}${end}`,
+    shortBody: `${place}; failed check ${first.id}, ${read}${suffix}`,
+    suffix: "",
+  };
 }
 
 /** The base branch a failure ran on, as its line starts. */
@@ -795,15 +815,23 @@ function pullRequestLine(store: Store, { event, words }: Change, logins: LoginsB
   const writer = unnamed ? null : found;
   const told = writer?.row === 4 ? words.map(withoutText) : words;
   const opened = writer === null ? [] : [`opened by ${person(writer, asReview)}`];
+  const { named, reference, url, number } = pullRequestNames(store, event.recordId);
   if (!finishedChecks(store, event)) {
     const by = writer === null ? `by ${who(event.actor)}` : `${opened[0]} via tmb's syncer`;
-    return { body: `- ${pullRequestNamed(store, event.recordId)}: ${told.join(", ")}`, suffix: `, ${by} at ${event.at}` };
+    const what = told.join(", ");
+    return {
+      body: `- ${named}: ${what}`,
+      shortBody: `- ${reference}: ${what}… (cut to fit)`,
+      suffix: `, ${by} at ${event.at}`,
+    };
   }
-  const result = event.data.checks === CHECKS_PASSED ? "checks passed" : `checks failed: ${quoted(event.data.checks)}${failedChecksNamed(store, event, countChecks)}`;
-  const url = String(store.mirror.rowOf("pull_request", event.recordId)?.url ?? "");
-  const howToList = event.data.checks === CHECKS_PASSED ? "" : `; failed_check_list with pull_request ${quoted(pullRequestNumber(url) ?? url, LINK_MAX)} lists every failure read so far, with the tasks and runs each may come from`;
+  const passed = event.data.checks === CHECKS_PASSED;
+  const result = passed ? "checks passed" : `checks failed: ${quoted(event.data.checks)}`;
+  const what = [...told, result].join(", ");
+  const howToList = passed ? "" : `; failed_check_list with pull_request ${quoted(number ?? url, LINK_MAX)} lists every failure read so far, with the tasks and runs each may come from`;
   return {
-    body: `- ${pullRequestNamed(store, event.recordId)}: ${[...told, result].join(", ")}`,
+    body: `- ${named}: ${what}${passed ? "" : failedChecksNamed(store, event, countChecks)}`,
+    shortBody: `- ${reference}: ${what}… (cut to fit)`,
     suffix: `, ${[...opened, `read by tmb's syncer at ${event.at}`].join(", ")}${howToList}`,
   };
 }
@@ -815,7 +843,7 @@ type Told = readonly [Change, ...Change[]];
 function lineOf(store: Store, changes: Told, logins: LoginsByRepo, late: ReadonlySet<string> = new Set()): NoticeLine {
   const events = changes.map(({ event }) => event);
   if (events[0]!.recordKind !== "failed_check") return changeLine(store, changes[0], logins);
-  return { body: isEnd(events[0]!) ? endsLine(store, events) : failuresLine(store, events, logins, late), suffix: "" };
+  return isEnd(events[0]!) ? { body: endsLine(store, events), suffix: "" } : failuresLine(store, events, logins, late);
 }
 
 /**
@@ -836,7 +864,8 @@ function changeLine(store: Store, change: Change, logins: LoginsByRepo): NoticeL
   const hidden = strangerOf(store, "issue", issueId, logins) !== null;
   const withheld = writer?.row === 4;
   const body = withheld ? "" : `: ${quoted(data.body)}`;
-  const what = event.type !== "created" ? (withheld ? words.map(withoutText) : words).join(", ") : event.recordKind === "issue" ? `recorded${mentioning(data)}` : `${String(data.kind ?? "note")} added${body}${mentioning(data)}`;
+  const added = `${String(data.kind ?? "note")} added`;
+  const what = event.type !== "created" ? (withheld ? words.map(withoutText) : words).join(", ") : event.recordKind === "issue" ? `recorded${mentioning(data)}` : `${added}${body}${mentioning(data)}`;
   const title = hidden ? undefined : store.getIssue(issueId)?.title;
   let by: string;
   if (event.recordKind === "comment") by = commentBy(store, change, writer);
@@ -849,7 +878,14 @@ function changeLine(store: Store, change: Change, logins: LoginsByRepo): NoticeL
     const changedBy = event.type !== "created" && event.actor.kind === "tmb" && (event.actor.remote ?? null) !== null;
     by = changedBy ? `by ${who(event.actor)}, on an issue ${opened}${link}` : `${opened} via tmb's syncer${link}`;
   }
-  return { body: `- ${issueId}${title === undefined ? "" : ` ${quoted(title)}`}: ${what}`, suffix: `, ${by} at ${event.at}` };
+  const short = event.recordKind === "comment" && event.type === "created" && !withheld && data.kind !== "decision"
+    ? `${added}${mentioning(data)}… (cut to fit; issue_history with id ${event.recordId} shows the text)`
+    : `${what}… (cut to fit)`;
+  return {
+    body: `- ${issueId}${title === undefined ? "" : ` ${quoted(title)}`}: ${what}`,
+    shortBody: `- ${issueId}: ${short}`,
+    suffix: `, ${by} at ${event.at}`,
+  };
 }
 
 /**
@@ -884,15 +920,12 @@ function whoMerges(settings: Settings): string {
   return [...(human.length === 0 ? [] : [`the user in ${human.join(", ")}`]), ...(planner.length === 0 ? [] : [`you in ${planner.join(", ")}`])].join("; ");
 }
 
-/** Which tool shows the rest of a shortened outside-change line. */
-function toolForShortened(store: Store, event: StoredEvent): string {
-  if (event.recordKind === "failed_check" || (event.recordKind === "pull_request" && finishedChecks(store, event))) return "failed_check_list";
-  if (event.recordKind === "pull_request" || event.recordKind === "pull_request_review") return "feature_brief";
-  if (event.recordKind === "comment") {
-    const pullRequestId = event.data.pull_request_id ?? store.mirror.rowOf("comment", event.recordId)?.pull_request_id ?? null;
-    if (typeof pullRequestId === "string") return "feature_brief";
-  }
-  return "issue_get";
+/** Whether the notice concerns an issue rather than a pull request or failed check. */
+function isIssueNotice(store: Store, event: StoredEvent): boolean {
+  if (event.recordKind === "issue") return true;
+  if (event.recordKind !== "comment") return false;
+  const pullRequestId = event.data.pull_request_id ?? store.mirror.rowOf("comment", event.recordId)?.pull_request_id;
+  return typeof pullRequestId !== "string";
 }
 
 /** Shortens one line to fit within `limit` in `unit`, keeping its start (reference, link and what changed) and naming `tool`, which shows the rest, only when something was cut; null when there is no room. */
@@ -906,10 +939,13 @@ export function shortenItemLine(line: string, tool: string, limit: number, unit:
   return `${prefix}${suffix}`;
 }
 
-/** Fits an item without cutting its attribution, links or claim instructions. */
-function shortenNotice({ body, suffix }: NoticeLine, tool: string, limit: number, unit: TextUnit): string | null {
-  const short = shortenItemLine(body, tool, limit - textSize(suffix, unit), unit);
-  return short === null ? null : short + suffix;
+/** Fits a whole notice or its abbreviated form, preserving the reference, action, attribution and claim. */
+function shortenNotice(line: NoticeLine, limit: number, unit: TextUnit): string | null {
+  const full = noticeText(line);
+  if (textSize(full, unit) <= limit) return full;
+  if (line.shortBody === undefined) return null;
+  const short = line.shortBody + line.suffix;
+  return textSize(short, unit) <= limit ? short : null;
 }
 
 /** A checks-failed line that counts its head commit's failed checks, and the ids of those the full line names. */
@@ -1072,7 +1108,7 @@ const tellsOfFailures = (store: Store, { event }: Change): boolean =>
 /** The line that counts the changes left out, and names the tools that show those of them it can. */
 function leftOutLine(store: Store, left: readonly Unit[]): string {
   const shows = [
-    ...(left.some(({ changes: [first] }) => !tellsOfFailures(store, first) && toolForShortened(store, first.event) === "issue_get") ? ["; issue_get shows the issues"] : []),
+    ...(left.some(({ changes: [first] }) => isIssueNotice(store, first.event)) ? ["; issue_get shows the issues"] : []),
     ...(left.some(({ changes: [first] }) => tellsOfFailures(store, first)) ? ["; failed_check_list shows the failed checks, which are told next time"] : []),
   ];
   return `- …and ${left.length} more changes${shows.join("")}.`;
@@ -1083,8 +1119,7 @@ export type OutsideChangesPlan = {
   /**
    * The section whose items fit in `budget` (unlimited when omitted), and the events whose deliveries to mark told,
    * none when nothing should be marked. With `shorten` true (an empty turn's whole
-   * budget), a first item longer than the remaining room is told shortened with the tool that shows
-   * the rest so news always moves on.
+   * budget), an abbreviated first item is told if its actionable form fits. Otherwise it waits.
    */
   fit(budget?: number, unit?: TextUnit, shorten?: boolean): { text: string; told: readonly string[] };
 };
@@ -1144,13 +1179,12 @@ export function readOutsideChanges(store: Store, session: string | null, max: nu
   const allItems = shown.map(({ changes, shared }) => {
     const [first] = changes;
     const counted = countedLine(store, first, logins);
-    const route = (line: NoticeLine): NoticeLine => ({ body: line.body, suffix: line.suffix + shared });
+    const route = (line: NoticeLine): NoticeLine => ({ ...line, suffix: line.suffix + shared });
     return {
       id: first.event.id,
       ids: changes.map(({ event }) => event.id),
       line: route(lineOf(store, changes, logins, late)),
       counted: counted === null ? null : { ...counted, line: route(counted.line) },
-      tool: toolForShortened(store, first.event),
     };
   });
   // Failures that the line of what was left out only counts wait for the next telling, with those the line of their pull request would name.
@@ -1229,7 +1263,7 @@ export function readOutsideChanges(store: Store, session: string | null, max: nu
       const remaining = budget - textSize(`${header}${prefix}`, unit);
       const future = futureFailedChecks(through);
       const baseLine = cutItemLine(first, future, unit);
-      const short = shortenNotice(baseLine, first.tool, remaining, unit);
+      const short = shortenNotice(baseLine, remaining, unit);
       if (short !== null) {
         const text = `${header}${prefix}${short}`;
         if (textSize(text, unit) <= budget) return { text, told: toldBy(through, [first], short === noticeText(baseLine) ? [first] : [], future, unit) };
@@ -1255,7 +1289,7 @@ export function readOutsideChanges(store: Store, session: string | null, max: nu
       }
       if (count > 0) return { text: textOf(kept), told };
       const first = wakingItems[0]!;
-      const short = shorten ? shortenNotice(first.line, first.tool, budget - textSize(header, unit), unit) : null;
+      const short = shorten ? shortenNotice(first.line, budget - textSize(header, unit), unit) : null;
       return short === null ? { text: "", told: [] } : { text: `${header}${short}`, told: [first.id] };
     },
   };
@@ -1266,7 +1300,7 @@ export function readOutsideChanges(store: Store, session: string | null, max: nu
  * those changes told; empty when nothing is new. The read and the mark are one transaction, so two turns at
  * once tell each change once. With `budget`, whole items that fit are returned
  * and marked told; with `shorten` true (an empty turn's whole budget), a first item longer than the
- * budget is told shortened with the tool that shows the rest.
+ * budget is told only when its abbreviated form fits.
  */
 export function takeOutsideChanges(store: Store, session: string | null, max: number = OUTSIDE_CHANGES_MAX, budget?: number, unit: TextUnit = "characters", shorten: boolean = true): string {
   // Most turns have nothing new, and take no write lock to find that out.

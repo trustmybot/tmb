@@ -328,13 +328,22 @@ describe("a line told to several sessions", () => {
   test("a shortened shared notice keeps the claim instruction and its event ID", () => {
     failOnDev(JOBS, 3, { failures: ["x".repeat(79), "y".repeat(79), "z".repeat(79)] });
     routeOutsideChanges(store, a, signs);
-    const full = readOutsideChanges(store, a).fit().text;
-    const budget = textSize(full.slice(0, full.indexOf("\n- ") + 1), "bytes") + 400;
+    const plan = readOutsideChanges(store, a);
+    const { text: full, told } = plan.fit();
+    const header = textSize(full.slice(0, full.indexOf("\n- ") + 1), "bytes");
+    const tooTight = plan.fit(header + 200, "bytes", true);
+    expect(tooTight).toEqual({ text: "", told: [] });
+    markOutsideChangesTold(store, a, tooTight.told);
+    expect(readOutsideChanges(store, a).fit().told).toEqual(told);
+
+    const budget = header + 400;
     const shortened = takeFor(store, a, undefined, budget, "bytes");
     expect(textSize(shortened, "bytes")).toBeLessThanOrEqual(budget);
     expect(shortened).toContain("cut to fit");
     expect(changeIn(shortened)).toBe(changeIn(full));
     expect(shortened).toContain("also told to 2 other sessions");
+    expect(acts(a).claim({ change: changeIn(shortened) }).change!.line).toContain(`failed check ${idOf("unit", 3)} "unit"`);
+    expect(readOutsideChanges(store, a).fit()).toEqual({ text: "", told: [] });
   });
 
   test("a claim holds the whole group for the others, whichever event their line named, and what is read later is claimed by itself", () => {
