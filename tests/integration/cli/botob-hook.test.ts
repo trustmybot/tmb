@@ -428,7 +428,9 @@ describe("managed Codex enrollment", () => {
   describe("paginated history", () => {
     const page = "bbc26009-2d7d-45f6-b08b-6130dbec0311";
     const paginated = { history_mode: "paginated" };
-    const laterPage = { ...paginated, history_base: { thread_id: sessionId, end_ordinal_exclusive: 4, end_byte_offset: 900 } };
+    const nextPage = "ccc26009-2d7d-45f6-b08b-6130dbec0311";
+    const basedOn = (thread_id: string) => ({ ...paginated, history_base: { thread_id, end_ordinal_exclusive: 4, end_byte_offset: 900 } });
+    const laterPage = basedOn(sessionId);
     let state: Database | undefined;
 
     function mapTo(f: { codexHome: string }, rollout: string, archived = 0) {
@@ -465,6 +467,14 @@ describe("managed Codex enrollment", () => {
       expect(first.calls.handoffs).toHaveLength(1);
     });
 
+    test("after a second rewind only the third page is handed over, under the conversation's ID", () => {
+      const pages = [handoffFixture({ meta: paginated }), handoffFixture({ page, meta: laterPage }), handoffFixture({ page: nextPage, meta: basedOn(page) })] as const;
+      const third = pages[2];
+      writeFileSync(third.marker, "", { mode: 0o600 });
+      mapTo(third, third.rollout);
+      expect(pages.map((f) => f.prepare()?.args[2])).toEqual([undefined, undefined, sessionId]);
+    });
+
     test.each<[string, object]>([["paginated", paginated], ["plain", {}]])("a %s conversation whose exact path is archived is refused", (_name, meta) => {
       const f = fixture({ meta });
       mapTo(f, f.rollout, 1);
@@ -499,10 +509,10 @@ describe("managed Codex enrollment", () => {
       expect(handoffs).toBe(0);
     });
 
-    test("a same-directory fork that reports the shared root ID is refused without CODEX_THREAD_ID", () => {
+    test.each([["no base", paginated], ["a base in the root", laterPage], ["a base in a later page", basedOn(page)]])("a same-directory fork that reports the shared root ID is refused without CODEX_THREAD_ID, with %s", (_name, history) => {
       const root = fixture({ page, meta: laterPage });
       mapTo(root, root.rollout);
-      const fork = fixture({ rolloutId: "aac26009-2d7d-45f6-b08b-6130dbec0311", meta: { ...paginated, forked_from_id: sessionId, session_id: sessionId }, env: { CODEX_THREAD_ID: undefined } });
+      const fork = fixture({ rolloutId: "aac26009-2d7d-45f6-b08b-6130dbec0311", meta: { ...history, forked_from_id: sessionId, session_id: sessionId }, env: { CODEX_THREAD_ID: undefined } });
       expect(fork.outcome()).toBeNull();
       expect(fork.calls).toEqual({ probes: 0, handoffs: [], completions: 0 });
     });

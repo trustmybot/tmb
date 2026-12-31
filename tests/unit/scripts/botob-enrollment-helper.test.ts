@@ -414,9 +414,12 @@ test.skipIf(process.platform !== "darwin")("native rollout proof accepts only th
   const forkId = sessionId.replace(/^5/, "a");
   const first = path.join(sessions, `rollout-first-${sessionId}.jsonl`);
   const later = path.join(sessions, `rollout-later-${sessionId}_${pageId}.jsonl`);
+  const thirdId = sessionId.replace(/^5/, "c");
+  const third = path.join(sessions, `rollout-third-${sessionId}_${thirdId}.jsonl`);
   const fork = path.join(sessions, `rollout-fork-${forkId}.jsonl`);
   const base = { id: sessionId, session_id: sessionId, cwd: scratch, thread_source: "user", originator: "Codex Desktop", source: "vscode", history_mode: "paginated" };
-  const laterBase = { ...base, history_base: { thread_id: sessionId, end_ordinal_exclusive: 4, end_byte_offset: 900 } };
+  const basedOn = (thread_id: unknown) => ({ ...base, history_base: { thread_id, end_ordinal_exclusive: 4, end_byte_offset: 900 } });
+  const laterBase = basedOn(sessionId);
   const write = (file: string, payload: Record<string, unknown>) =>
     writeFileSync(file, JSON.stringify({ type: "session_meta", payload }) + "\n", { mode: 0o600 });
   const accepts = (file: string) => run("rollout", root, file) === 0;
@@ -440,6 +443,23 @@ test.skipIf(process.platform !== "darwin")("native rollout proof accepts only th
     expect([first, later, fork].map(accepts)).toEqual([false, true, false]);
     expect(snapshot()).toEqual(before);
 
+    // A history base names the rollout page before, so another page there is no other conversation.
+    write(third, basedOn(pageId));
+    expect(accepts(third)).toBe(false);
+    state.query("UPDATE threads SET rollout_path = ?").run(third);
+    expect([first, later, third].map(accepts)).toEqual([false, false, true]);
+    unlinkSync(later);
+    expect(accepts(third)).toBe(true);
+    write(third, { ...basedOn(pageId), id: forkId });
+    expect(accepts(third)).toBe(false);
+    for (const history of [base, laterBase, basedOn(pageId)]) {
+      write(fork, { ...history, id: forkId, forked_from_id: sessionId });
+      state.query("UPDATE threads SET rollout_path = ?").run(fork);
+      expect(accepts(fork)).toBe(false);
+    }
+    write(later, laterBase);
+    state.query("UPDATE threads SET rollout_path = ?").run(later);
+
     write(first, { ...base, history_mode: undefined });
     expect(accepts(first)).toBe(false);
     write(later, base);
@@ -447,7 +467,7 @@ test.skipIf(process.platform !== "darwin")("native rollout proof accepts only th
     for (const changed of [
       { id: pageId }, { session_id: forkId }, { thread_id: pageId }, { agent_role: "worker" }, { thread_source: "subagent" }, { cwd: root },
       { history_mode: undefined }, { history_mode: "legacy" }, { history_mode: "future" },
-      { history_base: { thread_id: forkId } }, { history_base: {} }, { history_base: "other" },
+      { history_base: { thread_id: pageId } }, { history_base: { thread_id: "first" } }, { history_base: { thread_id: [sessionId] } }, { history_base: {} }, { history_base: "other" },
     ]) {
       write(later, { ...laterBase, ...changed });
       expect([changed, accepts(later)]).toEqual([changed, false]);

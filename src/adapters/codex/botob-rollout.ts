@@ -14,6 +14,7 @@ const STATE_BUSY_MS = 250;
 const READ_VERSION_OFFSET = 19;
 const WAL_VERSION = 2;
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const ROLLOUT_ID = new RegExp(`^${UUID}$`);
 const PAGE_NAME = new RegExp(`^(.*)_(${UUID})\\.jsonl$`);
 
 /** The conversation's own rollout ID or a later page's; null when the name is not of this conversation. */
@@ -89,10 +90,13 @@ function isUserMain(header: JsonObject, conversation: string, projectDir: string
       (header.originator === "Codex Desktop" && header.source === "vscode"));
 }
 
-/** Whether the page continues the conversation's own first page, or starts its history with no base. */
-function hasOwnHistory(header: JsonObject, conversation: string, rolloutId: string): boolean {
-  if (header.history_base == null) return true;
-  return rolloutId !== conversation && isObject(header.history_base) && header.history_base.thread_id === conversation;
+/**
+ * Whether `history_base` is absent or well formed. Its `thread_id` is the ID of the rollout the page builds on, which after
+ * a second rewind is another page's, so it says nothing about whose conversation this is.
+ */
+function hasValidBase({ history_base: base }: JsonObject, rolloutId: string): boolean {
+  if (base == null) return true;
+  return isObject(base) && typeof base.thread_id === "string" && ROLLOUT_ID.test(base.thread_id) && base.thread_id !== rolloutId;
 }
 
 /** Whether the hook's own rollout proves a user's main conversation in `projectDir`; `codexHome` is a canonical path. */
@@ -103,7 +107,7 @@ export function isCurrentUserRollout({ rollout, hostSessionId }: BotobHookEviden
     const header = headerOf(rollout);
     if (header === null || !isUserMain(header, hostSessionId, projectDir)) return false;
     const isLive = () => liveRollout(codexHome, hostSessionId) === rollout;
-    if (header.history_mode === "paginated") return hasOwnHistory(header, hostSessionId, rolloutId) && isLive();
+    if (header.history_mode === "paginated") return hasValidBase(header, rolloutId) && isLive();
     return (header.history_mode == null || header.history_mode === "legacy") && header.history_base == null &&
       rolloutId === hostSessionId && (hasNoState(codexHome) || isLive());
   } catch {

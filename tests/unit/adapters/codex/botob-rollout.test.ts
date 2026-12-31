@@ -10,6 +10,7 @@ setDefaultTimeout(30_000);
 
 const conversation = "5dc26009-2d7d-45f6-b08b-6130dbec0311";
 const page = "bbc26009-2d7d-45f6-b08b-6130dbec0311";
+const nextPage = "ccc26009-2d7d-45f6-b08b-6130dbec0311";
 const other = "aac26009-2d7d-45f6-b08b-6130dbec0311";
 const paginated = { history_mode: "paginated" };
 const basedOn = (thread_id: unknown) => ({ ...paginated, history_base: { thread_id, end_ordinal_exclusive: 4, end_byte_offset: 900 } });
@@ -104,6 +105,25 @@ describe("a paginated conversation", () => {
     expect(accepts(later)).toBe(true);
   });
 
+  test("accepts only the third page after a second rewind, though its history builds on the second", () => {
+    const third = path.join(home, "sessions", `rollout-2026-12-31T03-00-00-${conversation}_${nextPage}.jsonl`);
+    writeRollout(third, basedOn(page));
+    expect(accepts(third)).toBe(false);
+    mapTo(third);
+    expect([first, later, third].map((file) => accepts(file))).toEqual([false, false, true]);
+    expect([page, nextPage].map((id) => accepts(third, id))).toEqual([false, false]);
+    rmSync(later);
+    expect(accepts(third)).toBe(true);
+  });
+
+  test("a fork that builds on its parent's page is only its own conversation", () => {
+    const fork = path.join(home, "sessions", `rollout-2026-12-31T03-00-00-${other}.jsonl`);
+    writeRollout(fork, { ...basedOn(page), id: other, forked_from_id: conversation });
+    mapTo(later);
+    addRow(fork, 0, other);
+    expect([other, conversation].map((id) => accepts(fork, id))).toEqual([true, false]);
+  });
+
   test("the page ID never selects the conversation", () => {
     mapTo(later);
     addRow(later, 0, page);
@@ -119,8 +139,11 @@ describe("a paginated conversation", () => {
     ["a parent", { ...basedOn(conversation), parent_thread_id: other }],
     ["a subagent", { ...basedOn(conversation), thread_source: "subagent" }],
     ["an agent role", { ...basedOn(conversation), agent_role: "worker" }],
-    ["a base in another thread", basedOn(other)],
-    ["a base with no thread", { ...paginated, history_base: {} }],
+    ["another conversation, with a base in this one", { ...basedOn(conversation), id: other }],
+    ["itself as its base", basedOn(page)],
+    ["a base that is no rollout ID", basedOn("first")],
+    ["a base with a list for its rollout ID", basedOn([conversation])],
+    ["a base with no rollout ID", { ...paginated, history_base: {} }],
     ["a base that is no object", { ...paginated, history_base: "first" }],
     ["no history mode", { history_mode: undefined }],
     ["an unknown history mode", { ...basedOn(conversation), history_mode: "future" }],
@@ -132,9 +155,9 @@ describe("a paginated conversation", () => {
     expect(accepts(later)).toBe(false);
   });
 
-  test("refuses a same-directory fork that reports the shared root ID", () => {
+  test.each([["no base", paginated], ["a base in the root", basedOn(conversation)], ["a base in a later page", basedOn(page)]])("refuses a same-directory fork that reports the shared root ID, with %s", (_name, history) => {
     const fork = path.join(home, "sessions", `rollout-2026-12-31T03-00-00-${other}.jsonl`);
-    writeRollout(fork, { ...paginated, id: other, session_id: conversation, forked_from_id: conversation });
+    writeRollout(fork, { ...history, id: other, session_id: conversation, forked_from_id: conversation });
     mapTo(later);
     expect(accepts(fork)).toBe(false);
     mapTo(fork);

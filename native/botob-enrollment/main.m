@@ -188,13 +188,20 @@ static NSString *liveRollout(NSString *home, NSString *session) {
     return mapped;
 }
 
+// Whether history_base is absent or well formed. Its thread_id is the ID of the rollout the page builds on, which after a
+// second rewind is another page's, so it says nothing about whose conversation this is.
+static BOOL validBase(id base, NSString *rolloutId) {
+    if (!base) return YES;
+    if (![base isKindOfClass:NSDictionary.class]) return NO;
+    id baseId = base[@"thread_id"];
+    return matches(baseId, @"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}") && ![baseId isEqual:rolloutId];
+}
+
 static BOOL currentHistory(NSDictionary *header, NSString *home, NSString *session, NSString *file, NSString *rolloutId) {
     id mode = header[@"history_mode"], base = header[@"history_base"];
     if (base == NSNull.null) base = nil;
     if ([mode isEqual:@"paginated"]) {
-        if (base && ([rolloutId isEqual:session] || ![base isKindOfClass:NSDictionary.class] ||
-            ![base[@"thread_id"] isEqual:session])) return NO;
-        return [liveRollout(home, session) isEqual:file];
+        return validBase(base, rolloutId) && [liveRollout(home, session) isEqual:file];
     }
     return (!mode || mode == NSNull.null || [mode isEqual:@"legacy"]) && !base &&
         [rolloutId isEqual:session] && (hasNoState(home) || [liveRollout(home, session) isEqual:file]);
