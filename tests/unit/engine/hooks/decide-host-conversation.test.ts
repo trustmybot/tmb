@@ -116,11 +116,14 @@ describe.each(KINDS)("a subagent's %s under the conversation's new session", (ki
   });
 });
 
-test("a run the conversation holds under a session the host no longer lists is resumed", () => {
+test("a run the conversation holds under a session the host no longer lists is resumed once that session ended", () => {
   say(chat(CHAT, EARLIER));
   start(EARLIER);
   stop(EARLIER);
   say(chat(CHAT, LATER));
+  call(LATER);
+  expect(onlyRun().endedAt).not.toBeNull();
+  withStore((store) => store.endSession(HOST, EARLIER));
   call(LATER);
   expect(onlyRun().endedAt).toBeNull();
 });

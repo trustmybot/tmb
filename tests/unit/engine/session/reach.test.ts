@@ -174,10 +174,9 @@ describe("a clear", () => {
     expect(ask(b3)).toEqual([expect.stringContaining("for the newest")]);
   });
 
-  test("keeps its conversation when an event or a tool call still comes under the old id", () => {
+  test("keeps its conversation when an event other than a prompt, or a tool call, still comes under the old id", () => {
     const b2 = clear("b", "b2");
     handleEvent({ type: "session-in-use", projectDir: project, host: "host-a", hostSessionId: "b" });
-    handleEvent({ type: "planner-turn", projectDir: project, host: "host-a", hostSessionId: "b", prompt: "late" });
     expect(open("b")).toBe(b);
     expect(conversationOf(b2)).toBe(conversationOf(b));
     expect(store.sessions.newestOf(b)).toBe(b2);
