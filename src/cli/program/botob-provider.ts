@@ -39,7 +39,7 @@ export function managedBotobProvider(
   const botobHome = env.BTB_HOME ?? path.join(home, ".btb");
   const managedDir = path.join(stateDir, "botob-releases");
 
-  const readyOptions = (scope: string): BotobServiceOptions | undefined => {
+  const readyOptions = (scope: string, forWrite = false): BotobServiceOptions | undefined => {
     try {
       if (realpathSync(projectDir) !== scope) return undefined;
       const identity = botobServiceIdentity(managedDir, scope, botobHome);
@@ -49,8 +49,8 @@ export function managedBotobProvider(
       if (!info.isDirectory() || info.uid !== process.geteuid?.() || (info.mode & 0o077) !== 0
           || realpathSync(services) !== services || !botobCredentialAvailable(identity.credentialFile)) return undefined;
       const runtime = inspect({ enabled: true, stateDir, home, botobHome });
-      if (runtime.status !== "ready" || runtime.managedDir !== managedDir) return undefined;
-      return { ...identity, executable: runtime.executable, scope, home, botobHome };
+      if (runtime.status !== "ready" || runtime.managedDir !== managedDir || (forWrite && !runtime.integrationNoMigrate)) return undefined;
+      return { ...identity, executable: runtime.executable, scope, home, botobHome, integrationNoMigrate: runtime.integrationNoMigrate };
     } catch {
       return undefined;
     }
@@ -58,15 +58,15 @@ export function managedBotobProvider(
 
   const provider: BotobServiceProvider = (scope) => {
     // Production has no atomic no-migration contract for service notifications.
-    if (service === undefined || readyOptions(scope) === undefined) return undefined;
-    const requalified = () => {
-      const options = readyOptions(scope);
+    if (service === undefined || readyOptions(scope, true) === undefined) return undefined;
+    const requalified = (forWrite: boolean) => {
+      const options = readyOptions(scope, forWrite);
       return options === undefined ? undefined : service(options);
     };
     return {
-      notify: (key, targets) => requalified()?.notify(key, targets)
+      notify: (key, targets) => requalified(true)?.notify(key, targets)
         ?? targets.map(({ name }) => ({ recipient: name, status: "not_sent" })),
-      receipt: (key, names) => requalified()?.receipt(key, names)
+      receipt: (key, names) => requalified(false)?.receipt(key, names)
         ?? names.map(recipient => ({ recipient, status: "unknown" })),
     };
   };

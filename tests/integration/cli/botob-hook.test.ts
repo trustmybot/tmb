@@ -111,9 +111,9 @@ describe("managed Codex enrollment", () => {
   const adapter = adapterById("codex");
 
   function fixture({ dir = project, event = "UserPromptSubmit", meta = {}, hook = {}, env = {}, role = "planner",
-      trusted = true, ready = true, supported = true, channel = "dev", compiled = true, age = 0, launchFolder = "." }: {
+      trusted = true, ready = true, integrationNoMigrate = true, supported = true, channel = "dev", compiled = true, age = 0, launchFolder = "." }: {
     dir?: string; event?: string; meta?: object; hook?: object; env?: Env; role?: string;
-    trusted?: boolean; ready?: boolean; supported?: boolean; channel?: "dev" | "stable"; compiled?: boolean; age?: number; launchFolder?: string | null;
+    trusted?: boolean; ready?: boolean; integrationNoMigrate?: boolean; supported?: boolean; channel?: "dev" | "stable"; compiled?: boolean; age?: number; launchFolder?: string | null;
   } = {}) {
     const home = path.join(scratch, "home");
     const stateDir = path.join(home, "state");
@@ -146,7 +146,7 @@ describe("managed Codex enrollment", () => {
         calls.probes++;
         afterRuntimeSnapshot?.();
         return ready
-          ? { status: "ready", managedDir, executable, version: "0.1.0-dev.22.gh22", buildId: "fixture", supportedSchema: 14, storeSchema: 14, server: { state: "absent" } }
+          ? { status: "ready", integrationNoMigrate, managedDir, executable, version: "0.1.0-dev.22.gh22", buildId: "fixture", supportedSchema: 14, storeSchema: 14, server: { state: "absent" } }
           : { status: "blocked", reason: "Store schema differs." };
       },
       ...(fixtureHandoff ? { handoff: input => { calls.handoffs.push(input); return { helper, args: [helper] }; } } : {}),
@@ -172,6 +172,15 @@ describe("managed Codex enrollment", () => {
     expect(f.calls).toEqual({ probes: 0, handoffs: [], completions: 0 });
     expect(f.binding()).toBeNull();
     expect(existsSync(f.resultFile)).toBe(suppliesFreshResult);
+  });
+
+  test("fixture enrollment requires the advertised no-migration capability before preparing the helper", () => {
+    const f = fixture({ integrationNoMigrate: false });
+    f.writeResult();
+    expect(f.outcome()).toBeNull();
+    expect(f.calls).toEqual({ probes: 1, handoffs: [], completions: 0 });
+    expect(f.binding()).toBeNull();
+    expect(existsSync(f.resultFile)).toBe(true);
   });
 
   test.each(["SessionStart", "UserPromptSubmit"])("the normal %s selects the explicit client and records a prior fresh result once", event => {

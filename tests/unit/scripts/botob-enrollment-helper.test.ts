@@ -120,3 +120,76 @@ test.skipIf(process.platform !== "darwin")("signed native helper bundles in dev 
   expect(call.stderr.byteLength).toBe(0);
   expect(takeBotobEnrollmentResult({ managedDir, sessionId, scope: scratch })).toBeNull();
 });
+
+test.skipIf(process.platform !== "darwin")("native fixture requires the exact capability and never retries enrollment after a restored store is refused", () => {
+  const scratch = temporaryDir();
+  const fixture = path.join(scratch, "contract.m");
+  const runner = path.join(scratch, "contract");
+  const source = path.resolve(import.meta.dir, "../../../native/botob-enrollment/main.m");
+  writeFileSync(fixture, `
+    #define main shippedMain
+    #include ${JSON.stringify(source)}
+    #undef main
+
+    static NSString *advertised;
+    static NSMutableArray *calls;
+    static BOOL grantAccepted;
+    static BOOL restored;
+    static NSInteger schema;
+    static BOOL wokePending;
+
+    static NSDictionary *client(__unused NSString *executable, __unused NSString *scope, __unused NSDictionary *environment,
+                                NSArray<NSString *> *arguments, __unused NSData *input) {
+        [calls addObject:arguments];
+        if ([arguments.firstObject isEqual:@"capabilities"]) {
+            return @{@"version": @1, @"result": @"capabilities", @"capabilities": advertised ? @[advertised] : @[]};
+        }
+        if (restored) schema = 9;
+        if (![arguments.lastObject isEqual:@"--no-migrate"]) schema = 14;
+        wokePending = schema == 14 && grantAccepted;
+        return schema != 14 || !grantAccepted ? nil : @{@"bound": @YES};
+    }
+
+    int main(int argc, const char *argv[]) {
+        @autoreleasepool {
+            if (argc != 4) return 1;
+            advertised = [NSString stringWithUTF8String:argv[1]];
+            grantAccepted = strcmp(argv[2], "accepted") == 0;
+            restored = strcmp(argv[3], "restored") == 0;
+            calls = [NSMutableArray new];
+            schema = 14;
+            NSDictionary *reply = enrollWithoutMigration(@"/fake/btb", @"/fixture", @{}, NSData.data, client, ^BOOL{ return YES; });
+            NSData *result = [NSJSONSerialization dataWithJSONObject:@{
+                @"calls": calls, @"bound": @((BOOL)(reply != nil)), @"schema": @(schema), @"wokePending": @(wokePending),
+            } options:0 error:NULL];
+            puts([[NSString alloc] initWithData:result encoding:NSUTF8StringEncoding].UTF8String);
+            return 0;
+        }
+    }
+  `);
+  const built = Bun.spawnSync(["/usr/bin/xcrun", "clang", "-fobjc-arc", "-framework", "Foundation", fixture, "-o", runner]);
+  expect(built.stderr.toString("utf8")).toBe("");
+  expect(built.exitCode).toBe(0);
+  const run = (advertised: string, grant: string, store: string) => {
+    const call = Bun.spawnSync([runner, advertised, grant, store]);
+    expect(call.exitCode).toBe(0);
+    return JSON.parse(call.stdout.toString("utf8"));
+  };
+
+  const readCapability = ["capabilities", "--json"];
+  const strictEnroll = ["enroll", "--json", "--host", "codex", "--binding-ref", "--no-migrate"];
+  expect(run("integration_no_migrate_v2", "accepted", "restored")).toEqual({
+    calls: [readCapability], bound: false, schema: 14, wokePending: false,
+  });
+  for (const grant of ["accepted", "denied"]) {
+    expect(run("integration_no_migrate_v1", grant, "restored")).toEqual({
+      calls: [readCapability, strictEnroll], bound: false, schema: 9, wokePending: false,
+    });
+  }
+  expect(run("integration_no_migrate_v1", "denied", "current")).toEqual({
+    calls: [readCapability, strictEnroll], bound: false, schema: 14, wokePending: false,
+  });
+  expect(run("integration_no_migrate_v1", "accepted", "current")).toEqual({
+    calls: [readCapability, strictEnroll], bound: true, schema: 14, wokePending: true,
+  });
+});

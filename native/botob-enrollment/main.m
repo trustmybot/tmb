@@ -220,6 +220,16 @@ static NSDictionary *invoke(NSString *executable, NSString *scope, NSDictionary 
     return jsonObject(output);
 }
 
+static NSDictionary *enrollWithoutMigration(NSString *executable, NSString *scope, NSDictionary *environment,
+                                              NSData *input, __typeof__(&invoke) invokeClient, BOOL (^stillTrusted)(void)) {
+    NSDictionary *reply = invokeClient(executable, scope, environment, @[@"capabilities", @"--json"], nil);
+    NSArray *capabilities = reply[@"capabilities"];
+    if (![reply[@"version"] isEqual:@1] || ![reply[@"result"] isEqual:@"capabilities"] ||
+        ![capabilities isKindOfClass:NSArray.class] || ![capabilities containsObject:@"integration_no_migrate_v1"] ||
+        !stillTrusted()) return nil;
+    return invokeClient(executable, scope, environment, @[@"enroll", @"--json", @"--host", @"codex", @"--binding-ref", @"--no-migrate"], input);
+}
+
 static BOOL runtimeReady(NSDictionary *runtime, NSDictionary *metadata) {
     if (![runtime[@"version"] isEqual:@1] || ![runtime[@"result"] isEqual:@"runtime"]) return NO;
     NSDictionary *client = runtime[@"client"], *store = runtime[@"store"], *server = runtime[@"server"];
@@ -272,7 +282,9 @@ static void run(NSArray<NSString *> *args) {
     if (!input.length || input.length > 4096) return;
     if (!runtimeReady(invoke(candidate, scope, childEnv, @[@"runtime", @"--json"], nil), metadata) ||
         ![metadata isEqual:managedExecutable(root, candidate)] || !isFresh(occurred) || !trustedParent(occurred)) return;
-    NSDictionary *reply = invoke(candidate, scope, childEnv, @[@"enroll", @"--json", @"--host", @"codex", @"--binding-ref"], input);
+    NSDictionary *reply = enrollWithoutMigration(candidate, scope, childEnv, input, invoke, ^BOOL{
+        return isFresh(occurred) && trustedParent(occurred) && [metadata isEqual:managedExecutable(root, candidate)];
+    });
     NSString *name = [@"codex-" stringByAppendingString:session];
     if (![reply[@"version"] isEqual:@2] || ![reply[@"result"] isEqual:@"enrollment"] || ![reply[@"host_app"] isEqual:@"codex"] ||
         ![reply[@"session_id"] isEqual:session] || ![reply[@"name"] isEqual:name] || reply[@"bound"] != (__bridge id)kCFBooleanTrue ||

@@ -28,6 +28,7 @@ beforeEach(() => {
     scope,
     home: root,
     botobHome: path.join(root, "data"),
+    integrationNoMigrate: true,
   };
   writeFileSync(options.credentialFile, credential + "\n", { mode: 0o600 });
 });
@@ -43,7 +44,7 @@ function installFixture(body: string): void {
     const command = process.argv[2];
     const names = request.recipients.map(target => typeof target === "string" ? target : target.name);
     appendFileSync("calls.jsonl", JSON.stringify({
-      command, argc: process.argv.length, cwd: process.cwd(), bytes: Buffer.byteLength(raw), request,
+      command, args: process.argv.slice(3), cwd: process.cwd(), bytes: Buffer.byteLength(raw), request,
       home: process.env.HOME, botobHome: process.env.BTB_HOME, path: process.env.PATH,
       parentValue: process.env.TMB_TEST_SERVICE_PARENT_VALUE ?? null,
       credentialInEnv: Object.values(process.env).includes(request.credential),
@@ -88,7 +89,7 @@ test("runs the absolute client in the exact scope and confines authentication to
   }
   expect(existsSync(staleLog)).toBe(false);
   expect(calls()).toEqual([expect.objectContaining({
-    command: "service-notify", argc: 3, cwd: scope, home: root, botobHome: options.botobHome,
+    command: "service-notify", args: ["--no-migrate"], cwd: scope, home: root, botobHome: options.botobHome,
     path: "/usr/bin:/bin", parentValue: null, credentialInEnv: false,
     request: {
       version: 2, service: options.service, credential, event_key: eventKey,
@@ -196,13 +197,18 @@ test("recognizes revoked credentials even with exit zero and returns no secret",
     console.error(request.credential);
     console.log(JSON.stringify({ version: request.version, error: "unauthorized", detail: request.credential }));
   `);
+  const unprotected = botobService({ ...options, integrationNoMigrate: false });
+  expect(unprotected.notify(eventKey, [alice])).toEqual([{ recipient: "alice", status: "not_sent" }]);
+  expect(calls()).toEqual([]);
   const client = botobService(options);
   expect(client.notify(eventKey, [alice, bob])).toEqual([
     { recipient: "alice", status: "unauthorized" },
     { recipient: "bob", status: "unauthorized" },
   ]);
   expect(client.receipt(eventKey, ["bob"])).toEqual([{ recipient: "bob", status: "unauthorized" }]);
-  expect(calls().map(call => call.command)).toEqual(["service-notify", "service-receipt"]);
+  expect(calls().map(call => [call.command, call.args])).toEqual([
+    ["service-notify", ["--no-migrate"]], ["service-receipt", []],
+  ]);
 });
 
 test.each([

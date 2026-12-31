@@ -50,7 +50,7 @@ function fixture(botob: { enabled: boolean; deliver_requests: boolean } = { enab
     options: { stateDir: root },
   };
   const ready = {
-    status: "ready", managedDir, executable, version: "0.1.0-dev.22.gh22", buildId: "a".repeat(40),
+    status: "ready", integrationNoMigrate: true, managedDir, executable, version: "0.1.0-dev.22.gh22", buildId: "a".repeat(40),
     supportedSchema: 14, storeSchema: 14, server: { state: "absent" },
   } as const satisfies BotobRuntime;
   const empty = { ...ready, status: "empty", storeSchema: null } as const satisfies BotobRuntime;
@@ -90,6 +90,40 @@ test("a diagnostic for either an empty or current store cannot permit a migratio
   expect(f.errors.every(line => line.includes("without automatic store migration"))).toBe(true);
 });
 
+test("withholds fixture grants when the runtime does not advertise the strict contract", () => {
+  const f = fixture();
+  f.reports.push({ ...f.empty, integrationNoMigrate: false });
+  f.run();
+  expect(f.calls.map(call => call[0])).toEqual(["probe"]);
+  expect(f.errors.join("\n")).toContain("without automatic store migration");
+});
+
+test("does not retry without protection when a legacy store appears during an owner prompt", () => {
+  const f = fixture();
+  const storeFile = path.join(f.root, "simulated-store-schema");
+  f.reports.push(f.empty);
+  f.ports.grant = (_, args) => {
+    f.calls.push(["grant", args]);
+    writeFileSync(storeFile, "9");
+    if (args.at(-1) === "--no-migrate") return false;
+    writeFileSync(storeFile, "14");
+    return true;
+  };
+  f.run();
+  expect(readFileSync(storeFile, "utf8")).toBe("9");
+  expect(f.calls.map(call => call[0])).toEqual(["probe", "helper", "grant"]);
+  expect(f.calls.at(-1)).toEqual(["grant", ["enrollment-authorize", f.scope, f.helper, "--no-migrate"]]);
+  expect(f.errors.join("\n")).toContain("did not confirm owner authorization");
+});
+
+test("does not offer service approval when the strict capability disappears after enrollment", () => {
+  const f = fixture();
+  f.reports.push(f.ready, { ...f.ready, integrationNoMigrate: false });
+  f.run();
+  expect(f.calls.map(call => call[0])).toEqual(["probe", "helper", "grant", "probe"]);
+  expect(f.errors.join("\n")).toContain("selected runtime is no longer verified");
+});
+
 test("requests the two owner approvals separately through the verified build and canonical project", () => {
   const f = fixture();
   f.reports.push(f.empty, f.ready);
@@ -99,9 +133,9 @@ test("requests the two owner approvals separately through the verified build and
   expect(f.calls).toEqual([
     probe,
     ["helper", f.managedDir],
-    ["grant", f.executable, ["enrollment-authorize", f.scope, f.helper], { cwd: f.scope, env }],
+    ["grant", f.executable, ["enrollment-authorize", f.scope, f.helper, "--no-migrate"], { cwd: f.scope, env }],
     probe,
-    ["grant", f.executable, ["service-enroll", f.identity.service, f.identity.credentialFile, "--directory", f.scope], { cwd: f.scope, env }],
+    ["grant", f.executable, ["service-enroll", f.identity.service, f.identity.credentialFile, "--directory", f.scope, "--no-migrate"], { cwd: f.scope, env }],
   ]);
   expect(f.output.join("\n")).toContain(f.ready.buildId);
   expect(f.output.join("\n")).toContain("no store, server absent");
@@ -138,16 +172,16 @@ test("keeps separate owner approvals and credentials for stores A and B", () => 
   const grants = () => f.calls.filter(call => call[0] === "grant").map(call => call[2]);
   f.run();
   expect(grants()).toEqual([
-    ["enrollment-authorize", f.scope, f.helper],
-    ["service-enroll", f.identity.service, f.identity.credentialFile, "--directory", f.scope],
+    ["enrollment-authorize", f.scope, f.helper, "--no-migrate"],
+    ["service-enroll", f.identity.service, f.identity.credentialFile, "--directory", f.scope, "--no-migrate"],
   ]);
 
   f.calls.length = 0;
   f.runtime.env.BTB_HOME = secondHome;
   f.run();
   expect(grants()).toEqual([
-    ["enrollment-authorize", f.scope, f.helper],
-    ["service-enroll", secondIdentity.service, secondIdentity.credentialFile, "--directory", f.scope],
+    ["enrollment-authorize", f.scope, f.helper, "--no-migrate"],
+    ["service-enroll", secondIdentity.service, secondIdentity.credentialFile, "--directory", f.scope, "--no-migrate"],
   ]);
   expect(secondIdentity.credentialFile).not.toBe(f.identity.credentialFile);
 

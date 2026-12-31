@@ -42,7 +42,7 @@ beforeEach(() => {
   credentialFile = botobServiceIdentity(managedDir, project.dir, path.join(scratch, ".btb"))!.credentialFile;
   writeFileSync(credentialFile, credential, { mode: 0o600 });
   executable = path.join(managedDir, "published", "btb");
-  observed = { status: "ready", managedDir, executable, version: "0.1.0-dev.22.gh22", buildId, supportedSchema: 14, storeSchema: 14, server: { state: "absent" } };
+  observed = { status: "ready", integrationNoMigrate: true, managedDir, executable, version: "0.1.0-dev.22.gh22", buildId, supportedSchema: 14, storeSchema: 14, server: { state: "absent" } };
   [probes, launches, notifications, receipts, woken] = [[], [], [], [], []];
   ids = Object.fromEntries(sessions.map(hostSessionId => {
     const sessionId = project.store.openSession({ host: "codex", hostSessionId, role: "planner" });
@@ -168,6 +168,26 @@ test("preflight unavailability keeps the ordinary TMB route", async () => {
   expect(await call(request())).not.toHaveProperty("botob_delivery");
   expect(notifications).toEqual([]);
   expect(woken).toEqual(["first"]);
+});
+
+test("a fixture without migration protection cannot plan a wake but can read receipts", async () => {
+  if (observed.status !== "ready") throw new Error("Expected fixture runtime");
+  observed = { ...observed, integrationNoMigrate: false };
+  const gated = provider()!;
+  expect(await call(request(), gated)).not.toHaveProperty("botob_delivery");
+  expect(woken).toEqual(["first"]);
+  expect(notifications).toEqual([]);
+  expect(gated.receiptLookup!(project.dir)!.receipt("event", ["first"])).toEqual([
+    { recipient: "first", status: "recorded", delivery: "host_accepted" },
+  ]);
+});
+
+test("a fixture rechecks the capability before submitting a planned wake", () => {
+  const managed = provider()!(project.dir)!;
+  if (observed.status !== "ready") throw new Error("Expected fixture runtime");
+  observed = { ...observed, integrationNoMigrate: false };
+  expect(managed.notify("event", [{ name: "first", bindingRef }])).toEqual([{ recipient: "first", status: "not_sent" }]);
+  expect(notifications).toEqual([]);
 });
 
 test("production declines directed and Broadcast routes even with a verified runtime and credential", async () => {

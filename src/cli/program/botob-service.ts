@@ -22,6 +22,7 @@ export type BotobServiceOptions = {
   readonly scope: string;
   readonly home: string;
   readonly botobHome: string;
+  readonly integrationNoMigrate?: boolean;
 };
 
 function privateCredential(file: string): string | null {
@@ -91,7 +92,8 @@ function serviceBatch<Result>(
   parse: (recipient: string, value: JsonObject, envelope: JsonObject) => Result | null,
 ): (Result | BotobServiceUnavailable)[] {
   try {
-    const ended = spawnSync(executable, [operation], {
+    const args = operation === "service-notify" ? [operation, "--no-migrate"] : [operation];
+    const ended = spawnSync(executable, args, {
       cwd: scope, env, input, encoding: "utf8", stdio: ["pipe", "pipe", "ignore"],
       maxBuffer: OUTPUT_BYTES, timeout, killSignal: "SIGKILL",
     });
@@ -180,8 +182,9 @@ export function botobReceiptLookup(options: BotobServiceOptions, timeout = TIMEO
 export function botobService(options: BotobServiceOptions, timeout = TIMEOUT_MS): BotobService {
   const run = botobServiceRunner(options, timeout);
   return {
-    notify: (eventKey, targets) => run("service-notify", 2, eventKey,
-      targets.map(({ name, bindingRef }) => ({ name, expected_binding_ref: bindingRef })), enqueueResult),
+    notify: (eventKey, targets) => options.integrationNoMigrate === true
+      ? run("service-notify", 2, eventKey, targets.map(({ name, bindingRef }) => ({ name, expected_binding_ref: bindingRef })), enqueueResult)
+      : unavailable(targets.map(({ name }) => name), "not_sent"),
     ...botobReceiptLookup(options, timeout),
   };
 }

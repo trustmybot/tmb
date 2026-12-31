@@ -100,7 +100,7 @@ function offerBotobGrants(runtime: SetupRuntime, stateDir: string, scope: string
 
   // A runtime snapshot cannot protect the store while an owner prompt is open.
   const { grant } = ports;
-  if (grant === undefined) {
+  if (grant === undefined || !report.integrationNoMigrate) {
     runtime.err("BoToB setup paused until grants, enrollment and notifications can run without automatic store migration.");
     return;
   }
@@ -136,7 +136,7 @@ function offerBotobGrants(runtime: SetupRuntime, stateDir: string, scope: string
       const settings = readProjectSettings(scope);
       if (!stillForeground() || !botobOn(settings)) return;
       runtime.out(`BoToB will request owner approval to enroll eligible Codex main sessions in ${JSON.stringify(scope)}.`);
-      if (!grant(report.executable, ["enrollment-authorize", scope, helper], grantOptions)) {
+      if (!grant(report.executable, ["enrollment-authorize", scope, helper, "--no-migrate"], grantOptions)) {
         runtime.err("BoToB did not confirm owner authorization for Codex enrollment. Service approval was skipped.");
         return;
       }
@@ -155,14 +155,14 @@ function offerBotobGrants(runtime: SetupRuntime, stateDir: string, scope: string
 
     if (!stillForeground() || botobServiceIdentity(report.managedDir, scope, botobHome)?.credentialFile !== identity.credentialFile) return;
     const current = inspect();
-    if (current.status !== "ready" || current.executable !== report.executable || current.buildId !== report.buildId) {
+    if (current.status !== "ready" || !current.integrationNoMigrate || current.executable !== report.executable || current.buildId !== report.buildId) {
       if (current.status !== "disabled") sayRuntime(runtime, current);
       runtime.err("BoToB service approval was skipped because the selected runtime is no longer verified for this store.");
       return;
     }
     if (!stillForeground()) return;
     runtime.out(`BoToB will separately request owner approval for TMB wake delivery in ${JSON.stringify(scope)}.`);
-    const args = ["service-enroll", identity.service, identity.credentialFile, "--directory", scope];
+    const args = ["service-enroll", identity.service, identity.credentialFile, "--directory", scope, "--no-migrate"];
     if (!grant(current.executable, args, grantOptions)) {
       runtime.err("BoToB did not confirm authorization for TMB wake delivery.");
       return;

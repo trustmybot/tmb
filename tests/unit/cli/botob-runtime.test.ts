@@ -91,6 +91,7 @@ test("uses the verified absolute executable for bounded, credential-free probes 
   const result = f.inspect();
   expect(result).toEqual({
     status: "ready",
+    integrationNoMigrate: false,
     executable: f.executable,
     managedDir: f.managedDir,
     buildId: BUILD,
@@ -109,6 +110,17 @@ test("uses the verified absolute executable for bounded, credential-free probes 
       maxBuffer: 64 * 1024,
     });
   }
+});
+
+test("records only the exact advertised no-migration capability without changing read readiness", () => {
+  const f = fixture();
+  expect(f.inspect()).toMatchObject({ status: "ready", integrationNoMigrate: false });
+  expect(f.inspect({ capabilities: [...CAPABILITIES, "integration_no_migrate_v2"] })).toMatchObject({
+    status: "ready", integrationNoMigrate: false,
+  });
+  expect(f.inspect({ capabilities: [...CAPABILITIES, "integration_no_migrate_v1"] })).toMatchObject({
+    status: "ready", integrationNoMigrate: true,
+  });
 });
 
 test("does not probe when disabled or when the platform is unsupported", () => {

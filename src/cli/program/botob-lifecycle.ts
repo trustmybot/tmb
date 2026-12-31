@@ -121,7 +121,7 @@ export function prepareBotobEnrollment(
       if (env.BTB_HOME !== undefined && !path.isAbsolute(env.BTB_HOME)) return null;
       const botobHome = env.BTB_HOME === undefined ? path.join(home, ".btb") : realpathSync(env.BTB_HOME);
       const selected = inspect({ enabled: true, stateDir, home, botobHome });
-      if (selected.status !== "ready" || !eligibleSession(store, context) || !isFreshBotobEnrollment(occurredMs)) return null;
+      if (selected.status !== "ready" || !selected.integrationNoMigrate || !eligibleSession(store, context) || !isFreshBotobEnrollment(occurredMs)) return null;
 
       consumeBotobEnrollmentResult(store, { ...context, managedDir: selected.managedDir });
       const next = handoff({

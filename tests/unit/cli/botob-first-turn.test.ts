@@ -63,7 +63,7 @@ function provider() {
     projectDir: project.dir, stateDir: scratch, installedDev: true, env: { HOME: scratch },
   }, {
     inspect: () => ({
-      status: "ready", managedDir, executable: path.join(managedDir, "published", "btb"),
+      status: "ready", integrationNoMigrate: true, managedDir, executable: path.join(managedDir, "published", "btb"),
       version: "0.1.0-dev.22.gh22", buildId: "3".repeat(40), supportedSchema: 14, storeSchema: 14, server: { state: "absent" },
     }),
     service: () => ({
