@@ -184,24 +184,43 @@ describe("doctor's fixes", () => {
 describe("the question on a drafted report", () => {
   feedback.setUpEachTest();
 
-  const issues = [1, 2, 3, 4].map((at) => ({ url: `https://github.com/trustmybot/tmb/issues/${at}`, title: "The same title", login: "mia", role: "MEMBER" }));
-  const FAILING = { ...feedback.DRAFT_INPUT, command: "task_close", error: "Error: boom" };
+  const issues = [1, 2, 3, 4].map((number) => ({ url: `https://github.com/trustmybot/tmb/issues/${number}`, title: "The same title", login: "mia", role: "MEMBER" }));
+  const githubQuery = "Error: boom";
+  const choices = [
+    { label: "Send a new report", route: "issue", issueCount: 1, comments: [] },
+    ...issues.map(({ url }, index) => ({ label: `Add to trustmybot/tmb#${index + 1}`, route: "comment", issueCount: 0, comments: [url] })),
+    { label: "Send nothing", route: "none", issueCount: 0, comments: [] },
+  ];
 
   test("holds every option in one question, and each picked text does what it says", async () => {
-    for (const [at, outcome] of [[0, [1, []]], [3, [0, [issues[2]!.url]]], [5, [0, []]]] as const) {
+    for (const [index, choice] of choices.entries()) {
       const env = feedback.fakeEnv({ github: feedback.fakeGithub(true, issues) });
       const context = { projectDir: feedback.project, feedback: env, questionUi: adapter.askHuman, shownQuestions: new Map() };
       await feedback.withStore(async (store) => {
-        const { draft_id, ask } = await feedbackDraft(store, feedback.PLANNER, { ...FAILING, error: `Error: ${at}` }, context);
-        const [send, ...rest] = (ask as AskQuestionLayout).questions;
-        expect(rest).toEqual([]);
-        expect(send!.options).toHaveLength(6);
-        for (const answer of [{}, "quokka", "1", { [send!.question]: [send!.options[0], send!.options[5]] }]) {
+        const { draft_id, ask, matches } = await feedbackDraft(store, feedback.PLANNER, {
+          ...feedback.DRAFT_INPUT, command: "task_close", error: `Error: ${index}`, github_query: githubQuery,
+        }, context);
+        expect(env.github.searches).toEqual([githubQuery]);
+        expect(matches.map(({ url }) => url)).toEqual(issues.map(({ url }) => url));
+
+        const layout = ask as AskQuestionLayout;
+        expect(layout.tool).toBe("ask_question");
+        expect(layout.in_a_message).toEqual([]);
+        expect(layout.questions).toHaveLength(1);
+        const { question, options, is_multi_select } = layout.questions[0]!;
+        expect(question).toContain("What should tmb do with this report?");
+        expect(is_multi_select).toBe(false);
+        expect(layout.ids).toEqual({ [question]: "send" });
+        expect(options).toEqual(choices.map(({ label }) => expect.stringContaining(label)));
+
+        for (const answer of [{}, "quokka", "1", { [question]: [options[0], options.at(-1)] }]) {
           expect((await feedback.refusal(() => feedbackSend(store, feedback.PLANNER, { draft_id, answer }, context))).code).toBe("invalid_input");
         }
-        expect([env.github.issues.length, env.github.comments.length]).toEqual([0, 0]);
-        feedbackSend(store, feedback.PLANNER, { draft_id, answer: { [send!.question]: send!.options[at]! } }, context);
-        expect([env.github.issues.length, env.github.comments.map(({ url }) => url)]).toEqual(outcome as unknown as [number, string[]]);
+        expect(env.github.issues).toEqual([]);
+        expect(env.github.comments).toEqual([]);
+        expect(feedbackSend(store, feedback.PLANNER, { draft_id, answer: { [question]: options[index]! } }, context)).toMatchObject({ route: choice.route });
+        expect(env.github.issues).toHaveLength(choice.issueCount);
+        expect(env.github.comments.map(({ url }) => url)).toEqual(choice.comments);
       });
     }
   });
