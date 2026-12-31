@@ -2454,7 +2454,7 @@ One row per design document, so the planner finds the design whether it lives in
 
 #### `deliveries`
 
-**One row per planner session and event it is to be told of.** It is not folded from events, since being told changes nothing of the work, and a rebuild leaves it alone. UNIQUE on `session_id` with `event_id`, so one event reaches a session at most once. When a planner's session asks for its news, the changes made outside every chat since the last routing, and [those of the user's that GitHub did not take](#a-change-the-remote-did-not-take-yet-is-kept), are routed: one write adds a row for each session a change concerns and moves the position in `meta` past them ([ENGINE.md](ENGINE.md#tmbs-own-events)). A message's rows are written with the event they tell of, in one write. A session that opened since gets a row for each active notice and each unclaimed request to every session when it asks.
+**One row per planner session and event it is to be told of.** It is not folded from events, since being told changes nothing of the work, and a rebuild leaves it alone. UNIQUE on `session_id` with `event_id`, so one event reaches a session at most once. When a planner's session asks for its news, the changes made outside every chat since the last routing, and [those of the user's that GitHub did not take](#a-change-the-remote-did-not-take-yet-is-kept), are routed: one write adds a row for each session a change concerns and moves the position in `meta` past them ([ENGINE.md](ENGINE.md#tmbs-own-events)). A message's rows are written with the event they tell of, in one write. The end of a run that [stopped with its host's process](COMMUNICATION.md#a-planner-hears-of-its-work-that-stopped) gets one row, for the planner session that started the run or goes on in its conversation. A session that opened since gets a row for each active notice and each unclaimed request to every session when it asks.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -2467,7 +2467,7 @@ One row per design document, so the planner finds the design whether it lives in
 
 - **Example.** A notice goes to three sessions, and later its sender lifts it. Each session has two rows, one for the event that made the notice and one for the event that lifted it.
 - **Edge case.** A delivery the session was not told of yet can be taken back, and its row goes. One it was told of stays.
-- **Edge case.** Every session with a row of a change leaves it untold. Each open session with no row of it gets one, [until a session is told](COMMUNICATION.md#4-every-open-session-a-change-concerns-hears-of-it).
+- **Edge case.** Every session with a row of a change leaves it untold. Each open session with no row of it gets one, [until a session is told](COMMUNICATION.md#4-every-open-session-a-change-concerns-hears-of-it). The end of a run is never offered this way.
 
 #### `botob_bindings` and `botob_wake_routes`
 
