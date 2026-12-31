@@ -10,7 +10,7 @@ import { createMilestone, editMilestone, setMilestoneState } from "../../engine/
 import type { AnsweredRemoteEdits, AnsweredTicks, IssueDetail, NoticeLimits, PinList, RecordVersion, RepoList, WriteToken } from "../answers/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { comparedGranularity, type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, namesComparedWith, parseComparedWith, parseDeliveries, parseFilters, parseMessageFilters, parsePeriod, parsePivot, parseRunFilters, parseRunSort, parseSplit, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
+import { type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, namesComparedWith, parseComparedWith, parseDeliveries, parseFilters, parseMessageFilters, parsePeriod, parsePivot, parseRunFilters, parseRunSort, parseSplit, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
 import { gitUserName, machineName, projectIdentity } from "./identity.ts";
 import { issueOptions } from "./issue-options.ts";
 import { madeOrKept } from "./kept-edit.ts";
@@ -234,7 +234,7 @@ export class DashboardRoutes {
       "/api/insights/compare": this.read((req) => {
         const scope = this.insightScopeOf(req);
         const compared = this.comparedWith(req, scope.tzOffset);
-        return q.insights.insightCompare({ ...scope, granularity: comparedGranularity(scope.period, compared) }, compared);
+        return q.insights.insightCompare(scope, compared);
       }),
       "/api/checks": this.read((req) => q.checkRuns(limit(req), this.repoOf(req))),
       "/api/failed-checks": this.read((req) => q.failedChecks(limit(req), this.repoOf(req))),

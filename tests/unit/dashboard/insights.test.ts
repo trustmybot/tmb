@@ -58,9 +58,9 @@ describe("Week, Day or Hour", () => {
   test("compared periods are drawn as Period 2 is, but by the day when it is short enough for hours and another is not", () => {
     const threeDays = { from: "2026-12-19", to: "2026-12-21" };
     const fourDays = { from: "2026-12-18", to: "2026-12-21" };
-    expect(comparedGranularity(threeDays, { baseline: threeDays, later: [threeDays] })).toBe("hour");
-    expect(comparedGranularity(fourDays, { baseline: threeDays, later: [] })).toBe("day");
-    expect(comparedGranularity(threeDays, { baseline: fourDays, later: [] })).toBe("day");
+    expect(comparedGranularity(threeDays, { baseline: threeDays, later: [threeDays] }, null)).toBe("hour");
+    expect(comparedGranularity(fourDays, { baseline: threeDays, later: [] }, null)).toBe("day");
+    expect(comparedGranularity(threeDays, { baseline: fourDays, later: [] }, null)).toBe("day");
   });
 
   test("All time is compared at the length it has in the record", () => {
