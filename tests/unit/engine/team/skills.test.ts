@@ -125,6 +125,17 @@ describe("tmb's own skills", () => {
     expect(monitoring).toMatch(/you handle docs tasks/iu);
   });
 
+  test("issue filing resolves required repo metadata before a create that can auto-post", () => {
+    const planning = SKILLS.find(({ name }) => name === "tmb-software-planning")!;
+    const filing = planning.references?.find(({ path }) => path === "references/issue-setup.md")?.text;
+    expect(filing).toBeDefined();
+    const [preflight, creation] = filing!.split("`issue_create`", 2);
+    expect(preflight).toMatch(/effective `required`.*`settings_get`/iu);
+    expect(preflight).toMatch(/available labels, types, fields and milestones/iu);
+    expect(preflight).toMatch(/pass.*required metadata to\s*$/iu);
+    expect(creation).toContain("`posting`");
+  });
+
   test("delivery resumed at the PR step checks repo metadata before opening", () => {
     const planning = SKILLS.find(({ name }) => name === "tmb-software-planning")!;
     const delivery = planning.references?.find(({ path }) => path === "references/delivery.md")?.text;
@@ -135,12 +146,25 @@ describe("tmb's own skills", () => {
     expect(open).toContain("`lacks`");
   });
 
+  test("opening or merging a PR requires the product check even when resumed at delivery", () => {
+    const planning = SKILLS.find(({ name }) => name === "tmb-software-planning")!;
+    const delivery = planning.references?.find(({ path }) => path === "references/delivery.md")?.text;
+    const open = delivery?.split("## Open and merge")[1];
+    expect(open).toBeDefined();
+    expect(open).toMatch(/before opening or merging, including on resume, .*refresh issue intent.*\]\(acceptance\.md#the-product-check\)/iu);
+    expect(open).toMatch(/missing or stale .*evidence.*without rerunning successful Worker checks/iu);
+    expect(open).toMatch(/merge only .*Planner's merge permission/iu);
+  });
+
   test("product acceptance refreshes issue intent, including parent decisions, before ticking outcomes", () => {
     const planning = SKILLS.find(({ name }) => name === "tmb-software-planning")!;
     const acceptance = (planning.references ?? []).find(({ path }) => path === "references/acceptance.md")!.text;
     const productCheck = acceptance.split("## The product check")[1]!.split("## The delivery report")[0]!;
     expect(productCheck).toMatch(/before ticking.*`issue_get`.*`intent`/iu);
     expect(productCheck).toMatch(/parent decisions.*even if the child issue.*unchanged/iu);
+    expect(productCheck).toMatch(/reuse evidence.*current revision, inputs and environment/iu);
+    expect(productCheck).toMatch(/run only the missing representative checks/iu);
+    expect(productCheck).toMatch(/intermediate PR.*open outcomes.*state which are open/iu);
   });
 
   test("an unopened review can only launch a local reading pass and defers the verdict", () => {
