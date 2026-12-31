@@ -62,7 +62,7 @@ const KINDS = Object.keys(EVENTS) as (keyof typeof EVENTS)[];
 beforeEach(() => {
   asked = [];
   say(null);
-  registerHostConversations(HOST, { ofSession: (id) => (asked.push(id), answer(id)), holding: () => [] });
+  registerHostConversations(HOST, { ofSession: (id) => (asked.push(id), answer(id)), holding: () => [], named: () => null });
   createRecord();
   withStore((store) => {
     const issueId = store.createIssue(PLANNER, { title: "goal" });

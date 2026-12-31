@@ -20,6 +20,8 @@ let project: string;
 let store: Store;
 /** What the host says now, unless it fails with `failure`. */
 let chats: HostConversation[];
+/** The conversation the environment of the asking process names now. */
+let named: string | null;
 let failure: Error | null;
 
 /** A chat with these sessions, the last its current one. */
@@ -59,16 +61,18 @@ beforeEach(() => {
   if (!opened.ok) throw opened.error;
   store = opened.store;
   chats = [];
+  named = null;
   failure = null;
   registerHostConversations(HOST, {
     ofSession: (id) => answer(chats.find(({ hostSessionIds }) => hostSessionIds.includes(id)) ?? null),
     holding: (ids) => answer(chats.filter(({ hostSessionIds }) => hostSessionIds.some((id) => ids.includes(id)))),
+    named: () => answer(named),
   });
 });
 
 afterEach(() => {
   setSystemTime();
-  registerHostConversations(HOST, { ofSession: () => null, holding: () => [] });
+  registerHostConversations(HOST, { ofSession: () => null, holding: () => [], named: () => null });
   store.close();
   rmSync(project, { recursive: true, force: true });
 });
@@ -272,6 +276,148 @@ describe("an earlier session that the user resumes on its own in a terminal, whe
     start("c", 15);
     expect(conversationOf("a")).toMatchObject({ name: "terminal", sessionIds: [idOf("a")], isOpen: true });
     expect(conversationOf("c").sessionIds).toEqual([idOf("b"), idOf("c")]);
+  });
+});
+
+describe("a session whose environment names a conversation that does not list it yet", () => {
+  /** A chat on record with an address, a label, a claim and an untold request, whose session ended with no word of a clear. */
+  function closedChat(): { request: string; held: string } {
+    say(chat("chat-1", "a"));
+    start("a", 0);
+    store.sessions.setName(HUMAN, idOf("a"), "billing", "user");
+    store.setSessionAreas(HUMAN, idOf("a"), ["area/billing"]);
+    start("other", 1);
+    const { id: held } = acts(idOf("other")).request("Fix the check", "billing");
+    acts(idOf("a")).claim({ message: held });
+    const { id: request } = acts(idOf("other")).request("Run the tests", "billing");
+    end("a", 4);
+    return { request, held };
+  }
+
+  function expectGoesOn(current: string, sessions: string[], held: string): void {
+    expect(conversationOf(current)).toMatchObject({ hostConversationId: "chat-1", name: "billing", areas: ["area/billing"], sessionId: idOf(current), sessionIds: sessions.map(idOf), isOpen: true });
+    expect(sessionOf(current).endedAt).toBeNull();
+    expect(store.messages.get(held)!.heldBy).toBe(idOf(current));
+  }
+
+  function expectAlone(hostSessionId: string): void {
+    expect(conversationOf(hostSessionId)).toMatchObject({ hostConversationId: null, name: null, areas: [], sessionIds: [idOf(hostSessionId)] });
+  }
+
+  test("goes on in it from its start, and its host's list changes nothing before and after it lists the session", () => {
+    const { request, held } = closedChat();
+    named = "chat-1";
+    expect(start("b", 5)).toContain(request);
+    expectGoesOn("b", ["a", "b"], held);
+    expect(turn("b", 5.1)).not.toContain(request);
+    expectGoesOn("b", ["a", "b"], held);
+    say(chat("chat-1", "a", "b"));
+    turn("b", 6);
+    turn("b", 7);
+    expectGoesOn("b", ["a", "b"], held);
+    expect(sessionOf("a").endedAt).toBe(at(4));
+  });
+
+  test("is neither ended nor moved by an event of the session the host still names as current", () => {
+    const { held } = closedChat();
+    named = "chat-1";
+    start("b", 5);
+    end("a", 6);
+    turn("a", 7);
+    expectGoesOn("b", ["a", "b"], held);
+    start("a", 8);
+    turn("a", 9);
+    expectGoesOn("b", ["b"], held);
+    expect(conversationOf("a").id).not.toBe(conversationOf("b").id);
+    say(chat("chat-1", "a", "b"));
+    turn("b", 10);
+    expectGoesOn("b", ["b"], held);
+  });
+
+  test("goes on through two clears in a row, whether the host lists the first new session by then or not", () => {
+    const { held } = closedChat();
+    named = "chat-1";
+    start("b", 5);
+    end("b", 6);
+    start("c", 7);
+    expectGoesOn("c", ["a", "b", "c"], held);
+    say(chat("chat-1", "a", "b"));
+    end("b", 7.5);
+    turn("c", 8);
+    expectGoesOn("c", ["a", "b", "c"], held);
+    end("c", 9);
+    start("d", 10);
+    say(chat("chat-1", "a", "b", "c", "d"));
+    turn("d", 11);
+    expectGoesOn("d", ["a", "b", "c", "d"], held);
+  });
+
+  test("is asked again at its prompts when the start could not say", () => {
+    const { request, held } = closedChat();
+    named = "chat-1";
+    failure = new Error("the host's folder cannot be read");
+    start("b", 5);
+    expectAlone("b");
+    failure = null;
+    expect(turn("b", 6)).toContain(request);
+    expectGoesOn("b", ["a", "b"], held);
+  });
+
+  test("that started while a session of it was open never joins, also not once that one ended", () => {
+    say(chat("chat-1", "a"));
+    start("a", 0);
+    store.sessions.setName(HUMAN, idOf("a"), "billing", "user");
+    named = "chat-1";
+    start("inside", 1);
+    turn("inside", 2);
+    expectAlone("inside");
+    end("a", 3);
+    turn("inside", 4);
+    end("inside", 5);
+    expectAlone("inside");
+    start("b", 6);
+    expect(conversationOf("b")).toMatchObject({ name: "billing", sessionIds: [idOf("a"), idOf("b")] });
+  });
+
+  test.each([
+    ["with none named", null],
+    ["a fork, whose own is not on record", "chat-2"],
+  ])("%s, stays in a conversation of its own", (_, id) => {
+    closedChat();
+    named = id;
+    start("b", 5);
+    turn("b", 6);
+    expectAlone("b");
+    expect(conversationOf("a")).toMatchObject({ name: "billing", sessionIds: [idOf("a")], isOpen: false });
+  });
+
+  test("on its own since its user resumed it, stays apart", () => {
+    closedChat();
+    say(chat("chat-1", "a", "b"));
+    start("b", 5);
+    say();
+    start("a", 6);
+    end("a", 7);
+    end("b", 8);
+    named = "chat-1";
+    start("a", 9);
+    turn("a", 10);
+    expectAlone("a");
+    expect(conversationOf("b")).toMatchObject({ name: "billing", sessionIds: [idOf("b")], isOpen: false });
+  });
+
+  test("that shares a conversation already, or has one with its host's id, stays there", () => {
+    closedChat();
+    say(chat("chat-1", "a"), chat("chat-2", "fork"));
+    start("fork", 5);
+    start("x", 6);
+    end("x", 7, true);
+    start("y", 7, true);
+    named = "chat-1";
+    turn("fork", 8);
+    turn("y", 8);
+    expect(conversationOf("fork")).toMatchObject({ hostConversationId: "chat-2", sessionIds: [idOf("fork")] });
+    expect(conversationOf("y").sessionIds).toEqual([idOf("x"), idOf("y")]);
   });
 });
 

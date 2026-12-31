@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { appChatsFolder, chatOfSession, chatsHolding, HOST_CONVERSATION_VARIABLE, registerAppChats } from "../../../../src/adapters/claude-code/app-chats.ts";
+import { appChatsFolder, chatNamed, chatOfSession, chatsHolding, HOST_CONVERSATION_VARIABLE, registerAppChats } from "../../../../src/adapters/claude-code/app-chats.ts";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import { openRecord } from "../../../lib/record.ts";
 import { ATTENDED, createRecord, preToolUse, project, useTempProject } from "./hook-fixture.ts";
@@ -77,6 +77,16 @@ describe("the chat of a session", () => {
   });
 });
 
+test("the chat the variable names is given though its file lists no such session, and none for no variable, one that names no file, or no app folder", () => {
+  expect(chatNamed(inChat(), folder)).toBe(CHAT);
+  expect(chatNamed(inChat(` ${CHAT} `), folder)).toBe(CHAT);
+  expect(chatNamed({}, folder)).toBeNull();
+  expect(chatNamed(inChat("../workspace/local_1"), folder)).toBeNull();
+  expect(chatNamed(inChat(), path.join(folder, "none"))).toBeNull();
+  expect(chatNamed(inChat(), null)).toBeNull();
+  expect(chatNamed({ ...inChat(), TMB_TEST: "1" })).toBeNull();
+});
+
 test("the chats that hold a recorded session are found with no variable, without the broken ones, and none in a folder that is not there", () => {
   write({ sessionId: CHAT, cliSessionId: "b", priorCliSessionIds: ["a"] });
   write({ sessionId: "local_2", cliSessionId: "x" }, { chat: "local_2" });
@@ -114,6 +124,88 @@ test("an edited chat goes on in its conversation, and a session started from ins
     store.close();
     registerAppChats();
   }
+});
+
+describe("a chat cleared in the app, whose file lists the new session only after its first prompt", () => {
+  const hook = (name: "session-start" | "session-end" | "user-prompt-submit", session: string, input: Record<string, unknown> = {}) => adapter.answerHook(name, JSON.stringify({ cwd: project, session_id: session, ...input }), ATTENDED);
+  const start = (session: string) => hook("session-start", session, { source: "startup" });
+  const prompt = (session: string) => hook("user-prompt-submit", session, { prompt: "go on" });
+  const conversation = (session: string) => {
+    const { store } = openRecord({}, project);
+    try {
+      const { name, sessionIds, hostConversationId } = store.conversations.ofSession(store.sessionOf("claude-code", session)!.id)!;
+      return { name, hostConversationId, sessions: sessionIds.map((id) => store.getSession(id)!).map(({ hostSessionId, endedAt }) => [hostSessionId, endedAt === null]) };
+    } finally {
+      store.close();
+    }
+  };
+
+  /** A chat of session "a" whose address is "billing". */
+  function openChat(): void {
+    createRecord();
+    registerAppChats(inChat(), () => folder);
+    start("a");
+    write({ sessionId: CHAT, cliSessionId: "a" });
+    prompt("a");
+    const { store } = openRecord({}, project);
+    try {
+      store.sessions.setName({ kind: "human" }, store.sessionOf("claude-code", "a")!.id, "billing", "user");
+    } finally {
+      store.close();
+    }
+  }
+  const billing = (...sessions: [string, boolean][]) => ({ name: "billing", hostConversationId: CHAT, sessions });
+
+  afterEach(() => registerAppChats());
+
+  test("goes on under its address from the new session's start on", () => {
+    openChat();
+    hook("session-end", "a", { reason: "other" });
+    start("b");
+    expect(conversation("b")).toEqual(billing(["a", false], ["b", true]));
+    prompt("b");
+    expect(conversation("b")).toEqual(billing(["a", false], ["b", true]));
+    write({ sessionId: CHAT, cliSessionId: "b", priorCliSessionIds: ["a"] });
+    prompt("b");
+    expect(conversation("b")).toEqual(billing(["a", false], ["b", true]));
+  });
+
+  test("does not go on in a session started from inside it, nor in a fork or one with no variable", () => {
+    openChat();
+    start("inside");
+    hook("session-end", "a", { reason: "other" });
+    prompt("inside");
+    registerAppChats(inChat("local_2"), () => folder);
+    start("fork");
+    registerAppChats({}, () => folder);
+    start("terminal");
+    for (const session of ["inside", "fork", "terminal"]) expect(conversation(session)).toEqual({ name: null, hostConversationId: null, sessions: [[session, true]] });
+    expect(conversation("a")).toEqual(billing(["a", false]));
+  });
+
+  test("cleared before its second prompt goes on from the new session's start when its file listed the old one by its end", () => {
+    createRecord();
+    registerAppChats(inChat(), () => folder);
+    start("a");
+    prompt("a");
+    write({ sessionId: CHAT, cliSessionId: "a" });
+    hook("session-end", "a", { reason: "other" });
+    start("b");
+    expect(conversation("b")).toEqual({ name: null, hostConversationId: CHAT, sessions: [["a", false], ["b", true]] });
+  });
+
+  test("joins a chat not on record yet only when its file lists the new session", () => {
+    createRecord();
+    registerAppChats(inChat(), () => folder);
+    start("a");
+    hook("session-end", "a", { reason: "other" });
+    start("b");
+    prompt("b");
+    expect(conversation("b")).toEqual({ name: null, hostConversationId: null, sessions: [["b", true]] });
+    write({ sessionId: CHAT, cliSessionId: "b", priorCliSessionIds: ["a"] });
+    prompt("b");
+    expect(conversation("b")).toMatchObject({ hostConversationId: CHAT, sessions: [["a", false], ["b", true]] });
+  });
 });
 
 describe("a worker's hooks after an edit, before the new session's next prompt", () => {

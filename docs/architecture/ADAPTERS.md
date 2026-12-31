@@ -163,16 +163,17 @@ The tool server's front also writes the session into its own lease: at its start
 
 ## The conversation a session belongs to
 
-**An adapter says, for a main session's own id, the host's permanent id of its conversation, the ids of all its sessions and the current one, or nothing.** It registers this with the engine, which [joins the sessions](COMMUNICATION.md#3-every-session-has-a-name). It also gives all the conversations the host still knows of that hold a recorded session, for grouping the past ones once.
+**An adapter says, for a main session's own id, the host's permanent id of its conversation, the ids of all its sessions and the current one, or nothing.** It registers this with the engine, which [joins the sessions](COMMUNICATION.md#3-every-session-has-a-name). It also gives all the conversations the host still knows of that hold a recorded session, for grouping the past ones once. As a separate answer, it gives the id of the conversation that the environment of the asking process names, or none.
 
 | Host | The conversation's id | Its sessions |
 |---|---|---|
-| Claude Code, desktop app | `sessionId` in the app's own file for the chat, `claude-code-sessions/<folder>/<folder>/<chat>.json` in its data folder: `~/Library/Application Support/Claude` on macOS, `%APPDATA%\Claude` on Windows. `CLAUDE_CODE_HOST_SESSION_ID` names the chat | `priorCliSessionIds`, then `cliSessionId`, the current one |
+| Claude Code, desktop app | `sessionId` in the app's own file for the chat, `claude-code-sessions/<folder>/<folder>/<chat>.json` in its data folder: `~/Library/Application Support/Claude` on macOS, `%APPDATA%\Claude` on Windows. `CLAUDE_CODE_HOST_SESSION_ID` names the chat, also before the file lists the session | `priorCliSessionIds`, then `cliSessionId`, the current one |
 | Claude Code in a terminal | None | None |
 | Codex | The thread's id, which is a chat's session id | That one |
 | Antigravity | The main conversation's id, which is its session id | That one |
 
-- **The variable alone proves nothing.** A `claude` started from inside a chat inherits it, so the adapter answers only when the chat's file lists the asking session. A role tmb starts is not given it.
+- **The variable alone proves nothing.** A `claude` started from inside a chat inherits it, so the adapter gives a session's conversation only when the chat's file lists that session. A role tmb starts is not given it.
+- **The id the variable names is a separate answer.** After a clear the app lists the new session only after its first prompt. So the adapter also says which chat the variable names, and [the engine joins the session by it](COMMUNICATION.md#3-every-session-has-a-name) only when no session of that chat was open since this one started. It gives an id only where it would look one up: one that can name a file, with the app's folder there. Codex and Antigravity give none, as their session id is the conversation's.
 - **Several copies.** A chat can have a copy of its file in several folders, and they can differ. The sessions of all copies count. A copy whose current session another copy lists as an earlier one is behind. The current session is that of the copy written last that is not behind, or of the copy written last when each is behind another.
 - **The format is the app's own and may change.** Every field is checked. No file, no variable, a file tmb cannot read or a field of another shape means no answer, never an error.
 - **In a test run** (`TMB_TEST=1`) the app's folder is not read, so no test reaches the developer's own chats.

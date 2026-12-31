@@ -6,7 +6,7 @@ import { type HostConversation, isTestRun, registerHostConversations } from "../
 import { entriesIn, homeFolder, type HostEnv, isFileNameId, isObject } from "../common/index.ts";
 import { HOST_ID } from "./host.ts";
 
-/** The variable the app names its chat in. Every command started from inside the chat inherits it, another `claude` too, so it alone proves nothing. */
+/** The variable the app names its chat in. Every command started from inside the chat inherits it, another `claude` too, so it alone does not prove whose session asks. */
 export const HOST_CONVERSATION_VARIABLE = "CLAUDE_CODE_HOST_SESSION_ID";
 
 const CHAT_FILE_END = ".json";
@@ -48,10 +48,16 @@ function chatOf(chat: string, files: readonly string[]): HostConversation | null
 const copyFolders = (folder: string, list: typeof entriesIn): string[] =>
   [1, 2].reduce((folders) => folders.flatMap((each) => list(each).filter((entry) => entry.isDirectory()).map(({ name }) => path.join(each, name))), [folder]);
 
+/** The id of the chat `env` names, whichever sessions its file lists; null with no app folder to look it up in, or for one that names no file. */
+export function chatNamed(env: HostEnv, folder: string | null = appChatsFolder(env)): string | null {
+  const chat = env[HOST_CONVERSATION_VARIABLE]?.trim();
+  return chat && isFileNameId(chat) && folder !== null && existsSync(folder) ? chat : null;
+}
+
 /** The chat `env` names, when its file in `folder` lists the session `hostSessionId`; null otherwise. Reads that chat's file alone. Never throws. */
 export function chatOfSession(hostSessionId: string, env: HostEnv, folder: string | null = appChatsFolder(env)): HostConversation | null {
-  const chat = env[HOST_CONVERSATION_VARIABLE]?.trim();
-  if (folder === null || !chat || !isFileNameId(chat)) return null;
+  const chat = chatNamed(env, folder);
+  if (folder === null || chat === null) return null;
   const files = copyFolders(folder, entriesIn).map((each) => path.join(each, `${chat}${CHAT_FILE_END}`));
   const found = chatOf(chat, files.filter((file) => existsSync(file)));
   return found?.hostSessionIds.includes(hostSessionId) === true ? found : null;
@@ -77,5 +83,6 @@ export function registerAppChats(env: HostEnv = process.env, folder: () => strin
   registerHostConversations(HOST_ID, {
     ofSession: (hostSessionId) => chatOfSession(hostSessionId, env, folder()),
     holding: (hostSessionIds) => chatsHolding(hostSessionIds, folder()),
+    named: () => chatNamed(env, folder()),
   });
 }

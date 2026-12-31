@@ -8,6 +8,8 @@ export type HostConversations = {
   ofSession(hostSessionId: string): HostConversation | null;
   /** The conversations the host still knows of that hold one of these sessions. Throws when it could not look, so it is asked again later. */
   holding(hostSessionIds: readonly string[]): readonly HostConversation[];
+  /** The host's id of the conversation this process's environment names, which a process started from inside that conversation inherits; null when it names none. */
+  named(): string | null;
 };
 
 const hosts = new Map<string, HostConversations>();
@@ -61,9 +63,25 @@ export function joinSubagentConversation(store: Store, id: string, said: HostCon
   }
 }
 
-/** Joins as `joinHostConversation` does for a session that is in use now: one an older answer of its host's had ended is open again once the host names it as current. Never throws. */
+/** Joins the planner's session `id` to the conversation its environment names, when the host does not list it in one yet (`joinNamed`). Never throws. */
+function joinNamedConversation(store: Store, id: string): void {
+  try {
+    const own = store.conversations.ofSession(id);
+    if (own === null || own.hostConversationId !== null) return;
+    const named = hosts.get(own.host)?.named() ?? null;
+    if (named !== null) store.conversations.joinNamed(TMB, id, named);
+  } catch {
+    // The session's next prompt asks again.
+  }
+}
+
+/**
+ * Joins as `joinHostConversation` does for a session that is in use now, else by the conversation its environment names. One an older answer
+ * of its host's had ended is open again once the host names it as current. Never throws.
+ */
 export function goOnInHostConversation(store: Store, id: string): void {
   joinHostConversation(store, id);
+  joinNamedConversation(store, id);
   try {
     const session = store.getSession(id);
     if (session === null || session.conversationId === null || session.endedAt === null) return;

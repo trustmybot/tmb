@@ -131,7 +131,7 @@ function lastStartOf(log: EventLog, { id, started_at }: Pick<Member, "id" | "sta
  * Whether a session that its host lists in a conversation is in use on its own, which the list alone never joins, ends or tells for: it was
  * split off before, or started or resumed after the current one first started. One that its host names as current, or did since then, is not.
  */
-const isOnItsOwn = (log: EventLog, session: Listed, current: Listed | undefined): boolean =>
+const isOnItsOwn = (log: EventLog, session: Pick<Listed, "id" | "started_at" | "apart">, current: Listed | undefined): boolean =>
   session.id !== current?.id && (session.apart === 1 || (session.apart === null && current !== undefined && lastStartOf(log, session) > current.started_at));
 
 export class ConversationRepository {
@@ -224,12 +224,33 @@ export class ConversationRepository {
   }
 
   /**
+   * Joins a planner's session, which its environment alone ties to the host's conversation `hostConversationId`, to that one, as `join` does,
+   * and returns whether it did. A process started from inside a conversation is tied to it in the same way, so the session joins only when
+   * each session of the conversation had ended before this one was last started or resumed. One that shares its conversation, has one with
+   * its host's id or is in use on its own (`isOnItsOwn`) joins none, and neither does any when the record has no such conversation.
+   */
+  joinNamed(actor: Actor, sessionId: string, hostConversationId: string): boolean {
+    return this.log.transaction(() => {
+      const own = this.ofSession(sessionId);
+      if (own === null || own.hostConversationId !== null || own.sessionIds.length > 1) return false;
+      const target = this.idAtHost(own.host, hostConversationId);
+      if (target === null) return false;
+      const session = this.log.db.query("SELECT id, started_at, apart FROM sessions WHERE id = ?").get(sessionId) as Pick<Listed, "id" | "started_at" | "apart">;
+      const startedAt = lastStartOf(this.log, session);
+      const members = membersOf(this.log, target);
+      if (isOnItsOwn(this.log, session, undefined) || members.length === 0 || members.some(({ ended_at }) => ended_at === null || ended_at > startedAt)) return false;
+      this.join(actor, sessionId, target);
+      return true;
+    });
+  }
+
+  /**
    * Brings every planner's session on record that its host lists in one conversation into one here, under the host's id for it, and returns
    * whether it changed anything. One in use on its own (`isOnItsOwn`) stays out, and is split off when it is in that conversation. That is
    * the conversation with the host's id; else that of the newest other session listed with an address, else of the newest one, but never one
    * with another id of the host's, which leaves a new one. Only the session the host names as current stays open, or, when the record has
    * none of that name, the newest: each other ends when the one after it started, or now when none did, but never before its own last start
-   * or resume.
+   * or resume. A list that lacks an open session of the conversation which started after the listed current one is behind, and changes nothing.
    */
   joinListed(actor: Actor, host: string, { id: hostConversationId, hostSessionIds, currentHostSessionId }: HostConversation): boolean {
     if (hostConversationId.trim() === "") throw new Error(`${host} gave a conversation with no id`);
@@ -244,9 +265,11 @@ export class ConversationRepository {
       const { own = [], shared = [] } = Object.groupBy(listed, (session) => (isOnItsOwn(this.log, session, current) ? "own" : "shared"));
       const [newest] = shared;
       if (newest === undefined) return false;
-      const held = this.log.db.query("SELECT id FROM conversations WHERE host = ? AND host_conversation_id = ?").get(host, hostConversationId) as { id: string } | null;
+      const held = this.idAtHost(host, hostConversationId);
+      const { started_at: listedUntil } = current ?? newest;
+      if (held !== null && membersOf(this.log, held).some((member) => member.ended_at === null && member.started_at > listedUntil && !hostSessionIds.includes(member.host_session_id))) return false;
       const free = shared.filter((session) => session.host_conversation_id === null);
-      const target = held?.id ?? (free.find(({ name }) => name !== null) ?? free[0])?.conversation_id ?? createConversation(this.log, host, newest.host_name);
+      const target = held ?? (free.find(({ name }) => name !== null) ?? free[0])?.conversation_id ?? createConversation(this.log, host, newest.host_name);
       if (held === null) this.log.update(actor, "conversation", target, { host_conversation_id: hostConversationId });
 
       const isNewlyNamed = current !== undefined && current.apart !== 0;
@@ -267,6 +290,10 @@ export class ConversationRepository {
       if (joining.length > 0 || ending.length > 0) takeUntold(this.log, newestInChain(this.log, inUse.id));
       return held === null || isNewlyNamed || joining.length > 0 || parting.length > 0 || ending.length > 0;
     });
+  }
+
+  private idAtHost(host: string, hostConversationId: string): string | null {
+    return (this.log.db.query("SELECT id FROM conversations WHERE host = ? AND host_conversation_id = ?").get(host, hostConversationId) as { id: string } | null)?.id ?? null;
   }
 
   /** Whether the sessions recorded before tmb asked the hosts are grouped into their conversations. */
