@@ -23,7 +23,7 @@ export function staleWords(stale: Stale): string | null {
 const onOneLine = (name: string) => name.replace(/\s+/g, ' ').trim();
 const named = (heading: string, names: readonly string[]) => (names.length === 0 ? [] : [[`${heading}:`, ...names.map((name) => `- ${onOneLine(name)}`)].join('\n')]);
 
-/** The request for a planner session; `repo` is null in a project of one repo, which has no name of its own. */
+/** The request for a conversation with a planner; `repo` is null in a project of one repo, which has no name of its own. */
 export function updateRequest(stale: Stale, repo: string | null): string {
   const where = repo === null ? "this project's repo" : `the repo ${repo}`;
   const intro = `@bro In the code graph of ${where}, ${staleCount(stale)} no longer ${byNumber(stale, 'matches', 'match')} the code. Use the tmb-code-graph-knowledge skill to bring each one below up to date, or to remove it. This request approves nothing else.`;

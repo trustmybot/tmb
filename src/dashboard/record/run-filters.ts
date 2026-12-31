@@ -1,5 +1,5 @@
 // The filters and the sort of the Runs & Gates page: which of the record's agent runs, check runs and
-// failed remote checks its address keeps, as its list, Per Session and Per Day reads take them, and
+// failed remote checks its address keeps, as its list, Per Conversation and Per Day reads take them, and
 // the page of them the list shows. The page's own menus (web/views/runs) name the same fields.
 import { isInTimeRange, parseTimeRange, type TimeRange } from "../../local-times.ts";
 import type { AmountTotal, Intent, OfferedRuns, RunKind } from "../answers/index.ts";

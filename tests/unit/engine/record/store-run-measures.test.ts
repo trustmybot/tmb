@@ -1,7 +1,7 @@
 // Schema version 25 (trustmybot/tmb#256, trustmybot/tmb#254): a run names its host, the stopped run it
 // resumes, why it stopped and where its usage came from, with its tool calls; a session's end writes its
 // own tokens.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,7 +13,7 @@ import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { featureStart, issueCreate, taskDrop, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
 import { git } from "../../../lib/git.ts";
 import { BACKFILLED_EFFORT, HUMAN, PLANNER, WORKER, dbPath, expectOnlyRepoRequiredEvents, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "../../../lib/store-fixtures.ts";
-import { usingStore } from "../../../lib/record.ts";
+import { continueCleared, usingStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -271,4 +271,39 @@ test("run and session reads preserve arbitrary models and optional usage times, 
     expect(s.sessions.recordUsage(HOST_ID, "times", [timed, old], true)).toBe(false);
     expect(s.sessionOf(HOST_ID, "times")?.cost).toEqual([old, timed]);
   }, true);
+});
+
+test("a run is of the conversation its session is in, else of the one that started its session, and of none without either", () => {
+  const s = (store = openTestStore());
+  const before = s.openSession({ host: HOST_ID, hostSessionId: "before", role: "planner" });
+  s.sessions.endSession(HOST_ID, "before", null, true);
+  const after = s.openSession({ host: HOST_ID, hostSessionId: "after", role: "planner" });
+  continueCleared(s, after);
+  const child = s.openSession({ host: HOST_ID, hostSessionId: "child", role: "worker", parentId: before });
+  const alone = s.openSession({ host: HOST_ID, hostSessionId: "alone", role: "worker" });
+  const conversation = s.getSession(before)!.conversationId!;
+  const ofRunIn = (session?: string) => s.conversations.ofRun(s.appendRun({ kind: "agent", role: "worker", host: HOST_ID, ...(session === undefined ? {} : { session }) }, { role: "worker" }))?.id ?? null;
+  expect([before, after, child, alone, undefined].map(ofRunIn)).toEqual([conversation, conversation, conversation, null, null]);
+});
+
+test("the last event of each of a conversation's two sessions is its own, the earlier one's too when it wrote last, and none for a session that wrote nothing", () => {
+  const s = (store = openTestStore());
+  const writes = (second: number, session: string) => {
+    setSystemTime(new Date(at(second)));
+    s.createIssue({ kind: "agent", role: "planner", host: HOST_ID, session }, { title: `At ${second}` });
+  };
+  try {
+    setSystemTime(new Date(at(1)));
+    const before = s.openSession({ host: HOST_ID, hostSessionId: "before", role: "planner" });
+    s.sessions.endSession(HOST_ID, "before", null, true);
+    setSystemTime(new Date(at(2)));
+    const after = s.openSession({ host: HOST_ID, hostSessionId: "after", role: "planner" });
+    continueCleared(s, after);
+    writes(5, after);
+    writes(6, before);
+    expect(s.getSession(before)!.conversationId).toBe(s.getSession(after)!.conversationId);
+    expect(s.sessions.lastEventsAt([before, after, newId()])).toEqual(new Map([[before, at(6)], [after, at(5)]]));
+  } finally {
+    setSystemTime();
+  }
 });

@@ -1,8 +1,8 @@
-// The Live page: the sessions, the runs with no end and the tasks under way.
+// The Live page: the conversations, the agents in a session of their own, the runs with no end and the tasks under way.
 import type { BoundPullRequest, WorkDelivery } from "./pull-requests.ts";
 import type { NamedSession, RanOn, RunRanOn } from "./work.ts";
 
-/** A run with no end in the record; `stalled_at` is when the engine's stale rule would hold it if the record gains nothing more on it, and `session_id` is null when the record names no session for it. */
+/** A run with no end in the record; `stalled_at` is when the engine's stale rule would hold it if the record gains nothing more on it, `session_id` is null when the record names no session for it. */
 export type LiveRun = RunRanOn & {
   id: string;
   session_id: string | null;
@@ -26,12 +26,21 @@ export type LiveRun = RunRanOn & {
 };
 
 /**
- * An open host session, or an ended one that a run without an end still names; `repos` are those of its tasks and runs, none in a
- * project of one repo. `launch_folder` is the folder it was launched in, relative to the project root, `.` for the root,
- * null when the record has none. `live_by` is the signal that made it live, null for one that is not; `live` says the same as a flag.
- * `ran_on` is what the run claimed by a session of another role than the planner ran on; null for a planner's.
+ * What a card says of a conversation or of an agent's own session. `repos` are those of its tasks and runs, none in a project of one
+ * repo. `launch_folder` is the folder it was launched in, relative to the project root, `.` for the root, null when the record
+ * has none. `live_by` is the signal that made it live, null for one that is not; `live` says the same as a flag.
  */
-export type LiveSession = NamedSession & { ran_on: RanOn | null; id: string; role: string; repos: string[]; launch_folder: string | null; started_at: string; ended_at: string | null; last_event_at: string; live: boolean; live_by: "connection" | "recent_event" | null };
+type LiveSigns = { repos: string[]; launch_folder: string | null; ended_at: string | null; last_event_at: string; live: boolean; live_by: "connection" | "recent_event" | null };
+
+/**
+ * A conversation with an open session, or with a run without an end in any of its sessions, by its own `id`. `session_ids` are
+ * those of all its sessions, whose runs its card holds, `launch_folder` is its current session's, and
+ * `ended_at` is null while one of its sessions is open.
+ */
+export type LiveConversation = NamedSession & LiveSigns & { id: string; session_ids: string[] };
+
+/** An agent's own session, of no conversation: an open one, or an ended one that a run without an end still names. `ran_on` is what the run it claimed ran on; null for one with the planner's role. */
+export type LiveSession = NamedSession & LiveSigns & { id: string; role: string; ran_on: RanOn | null };
 
 /** A task in progress or in review with its latest run. */
 export type LiveTask = {
@@ -59,6 +68,8 @@ export type LiveWork = {
   frozen: { reason: string; at: string } | null;
   /** The tasks bound to no pull request, the abandoned left out. */
   tasks_in_no_pull_request: number;
+  conversations: LiveConversation[];
+  /** The sessions of no conversation: a worker's or a reviewer's own. */
   sessions: LiveSession[];
   runs: LiveRun[];
   tasks: LiveTask[];

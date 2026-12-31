@@ -27,7 +27,7 @@ import {
 import { durationWords, percentileBasis, TOO_FEW } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
 import { byMeasure, markedFigure } from './measure.ts';
-import { filtersBeyondIntent, IGNORED_FILTERS, sessionsLeftOutWords } from './filters.ts';
+import { filtersBeyondIntent, IGNORED_FILTERS, conversationsLeftOutWords } from './filters.ts';
 import type { InsightScope } from './reads.ts';
 
 const ARROWS = { up: ArrowUpIcon, down: ArrowDownIcon, flat: DashIcon } as const;
@@ -130,7 +130,7 @@ export function CompareResults({ scope }: { scope: InsightScope }) {
   const thresholds = `A change is called better or worse only past ${read.thresholds.percent}% of Period 1, or ${read.thresholds.points} percentage point for a rate; within that it is about the same. ${byMeasure(scope.measure, { tokens: 'More or fewer tokens', amount: 'A larger or smaller amount' })} is neither better nor worse. Only a clear change is called at all: with fewer than ${read.minSample} rows behind either value there are ${TOO_FEW}, and where the two values' 95% intervals overlap there is ${NO_CLEAR_DIFFERENCE}.`;
   const notMeasured = notMeasuredWords(read);
   const unboundReviews = unboundReviewWords(read);
-  const leftOut = sessionsLeftOutWords(read.sessionsLeftOut);
+  const leftOut = conversationsLeftOutWords(read.conversationsLeftOut);
   return (
     <div className="min-w-0 space-y-6" data-compare="">
       <Box hoverHighlight={false} className="min-w-0">
@@ -164,7 +164,7 @@ export function CompareResults({ scope }: { scope: InsightScope }) {
             </p>
           )}
           {leftOut && (
-            <p className="text-xs text-fg-muted" data-sessions-left-out="">
+            <p className="text-xs text-fg-muted" data-conversations-left-out="">
               {leftOut}
             </p>
           )}

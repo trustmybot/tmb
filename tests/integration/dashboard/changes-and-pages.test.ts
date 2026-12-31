@@ -258,7 +258,7 @@ describe("every page shows its data", () => {
   });
 
   test("runs, checks and gate decisions", async () => {
-    await show("#/runs", "Runs", "Sessions", "Days", "Gate Decisions", "Agent run", "Check", SEED.taskTitle, SEED.workerModel, "max turns");
+    await show("#/runs", "Runs", "Conversations", "Days", "Gate Decisions", "Agent run", "Check", SEED.taskTitle, SEED.workerModel, "max turns");
     await show("#/runs?list=gates", SEED.guardReason);
   });
 

@@ -94,6 +94,9 @@ LEFT JOIN features f ON f.id = COALESCE(r.feature_id, t.feature_id, v.feature_id
 export const RUN_ISSUE = "COALESCE(t.issue_id, vt.issue_id)";
 export const INTENT_ISSUE = `${RUN_ISSUE} AS intent_issue_id`;
 export const RUN_ISSUE_COLUMNS = `${RUN_ISSUE} AS issue_id, (SELECT title FROM issues WHERE id = ${RUN_ISSUE}) AS issue_title`;
+/** The session of a conversation that a run was started in, by the rule of the engine's `ConversationRepository.ofRun`: its own, else the one that started its own; null for neither. */
+export const RUN_CONVERSATION_SESSION = `(SELECT CASE WHEN own.conversation_id IS NOT NULL THEN own.id WHEN parent.conversation_id IS NOT NULL THEN parent.id END
+  FROM sessions own LEFT JOIN sessions parent ON parent.id = own.parent_id WHERE own.id = r.session_id)`;
 /** Who made a run's task, or the task its review judged. */
 export const RUN_TASK_MAKER = "COALESCE(t.created_by, vt.created_by) AS task_created_by";
 export const RUN_SQL = `

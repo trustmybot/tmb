@@ -1,6 +1,7 @@
-// The Insights reads and page count the main sessions, the planner's and a worker host's, beside the worker and reviewer runs,
-// run as `tmb dashboard` over a workspace of two repos: each session's own cost is a unit of its own,
-// one with no cost is not measured, and a repo or an effort filter leaves sessions out in words.
+// The Insights reads and page count the conversations beside the worker and reviewer runs, run as `tmb dashboard`
+// over a workspace of two repos: a conversation counts once however many sessions it has, one with no cost is not
+// measured, a worker host's session with a cost of its own counts as a run, and a repo or an effort filter leaves
+// conversations out in words.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { Database } from "bun:sqlite";
@@ -8,7 +9,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Actor, openProjectStore, projectDbPath, writeSetting } from "../../../src/engine/index.ts";
 import type { ComparedMeasure, InsightCompare, InsightFilterOptions, InsightTokens, Row } from "../../../src/dashboard/web/api/index.ts";
+import { parseFilters, RecordQueries } from "../../../src/dashboard/record/index.ts";
 import { gitRepo } from "../../lib/project.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
 import { readApi, renderSteps } from "./api-fixtures.ts";
@@ -58,7 +61,7 @@ beforeAll(async () => {
     session("open", 1, null);
     session("no-cost", 3, null, { endedDaysAgo: 3 });
     session("synthetic", 3, [SYNTHETIC], { endedDaysAgo: 3 });
-    // A host whose main agent is a worker: its session counts under its own role.
+    // A host whose main agent is a worker: its session is no conversation, and counts as a run under its own role.
     session("worker-host", 1, [usage("opus", 9000, 9000, 9000, 9000)], { role: "worker", endedDaysAgo: 1 });
 
     const run = (actor: Actor, role: string, cost: ReturnType<typeof usage>[] | null) => {
@@ -108,29 +111,29 @@ const WORKER_HOST_TOTALS = { input: 9000, output: 9000, cacheRead: 9000, cacheWr
 const ALL_TOTALS = { input: 9136, output: 10361, cacheRead: 14430, cacheWrite: 9033 };
 
 describe("with no repo filter", () => {
-  test("each token total is the measured runs' tokens plus the measured main sessions' own; the ones with no cost are counted apart and add nothing", async () => {
+  test("each token total is the measured runs' tokens plus the measured conversations' own; the ones with no cost are counted apart and add nothing", async () => {
     const tokens = await read<InsightTokens>("tokens?days=7");
     expect(totals(tokens)).toEqual(ALL_TOTALS);
-    expect(tokens).toMatchObject({ runs: 2, notMeasured: 1, sessions: 3, sessionsNotMeasured: 3, sessionsLeftOut: [] });
+    expect(tokens).toMatchObject({ runs: 3, notMeasured: 1, conversations: 2, conversationsNotMeasured: 3, conversationsLeftOut: [] });
   });
 
   test("a session's usage is in the bucket it was observed in, not the one it started in, and the synthetic entry is no model", async () => {
     const { buckets } = await read<InsightTokens>("tokens?days=7");
     const on = (daysAgo: number) => buckets.find((b) => b.from === dayBack(daysAgo))!;
-    expect(on(2)).toMatchObject({ runs: 0, sessions: 1, models: [], mainModels: [{ role: "planner", model: "haiku", output: 7, sessions: 1 }, { role: "planner", model: "opus", output: 1000, sessions: 1 }] });
-    expect(on(5)).toMatchObject({ sessions: 0, sessionsNotMeasured: 0, mainModels: [] });
-    expect(on(3)).toMatchObject({ sessions: 0, sessionsNotMeasured: 2, mainModels: [] });
+    expect(on(2)).toMatchObject({ runs: 0, conversations: 1, models: [], mainModels: [{ role: "planner", model: "haiku", output: 7, conversations: 1 }, { role: "planner", model: "opus", output: 1000, conversations: 1 }] });
+    expect(on(5)).toMatchObject({ conversations: 0, conversationsNotMeasured: 0, mainModels: [] });
+    expect(on(3)).toMatchObject({ conversations: 0, conversationsNotMeasured: 2, mainModels: [] });
     expect(on(1).models.find((m) => m.model === "opus")).toMatchObject({ output: 50, runs: 1 });
-    expect(on(1).mainModels.find((m) => m.role === "planner")).toMatchObject({ model: "opus", output: 300, sessions: 1 });
-    expect(on(1).mainModels.find((m) => m.role === "worker")).toMatchObject({ model: "opus", output: 9000, sessions: 1 });
+    expect(on(1).mainModels.find((m) => m.role === "planner")).toMatchObject({ model: "opus", output: 300, conversations: 1 });
+    expect(on(1).mainModels.find((m) => m.role === "worker")).toMatchObject({ model: "opus", output: 9000, conversations: 0 });
     expect(buckets.flatMap((b) => [...b.models, ...b.mainModels].map((m) => m.model))).not.toContain("<synthetic>");
   });
 
-  test("Compare Periods' token totals count sessions; its measures per run and its cache hit share do not", async () => {
+  test("Compare Periods' token totals count conversations; its measures per run and its cache hit share do not", async () => {
     const compared = await read<InsightCompare>(`compare?days=7&p1_from=${dayBack(41)}&p1_to=${dayBack(39)}`);
     const m = byKey(compared);
-    expect(compared.periods[1]!).toMatchObject({ runs: 2, notMeasured: 1, sessions: 3, sessionsNotMeasured: 3 });
-    expect(m.outputTokens!.periods[1]!).toMatchObject({ value: ALL_TOTALS.output, basis: 5, sessions: 3 });
+    expect(compared.periods[1]!).toMatchObject({ runs: 3, notMeasured: 1, conversations: 2, conversationsNotMeasured: 3 });
+    expect(m.outputTokens!.periods[1]!).toMatchObject({ value: ALL_TOTALS.output, basis: 5, conversations: 2 });
     const all = ALL_TOTALS.input + ALL_TOTALS.output + ALL_TOTALS.cacheRead + ALL_TOTALS.cacheWrite;
     expect(m.totalTokens!.periods[1]!.value).toBe(all);
     expect(m.tokensPerRun!).toMatchObject({ name: "Total tokens per run", periods: [{}, { value: (RUN_TOTALS.input + RUN_TOTALS.output + RUN_TOTALS.cacheRead + RUN_TOTALS.cacheWrite) / 2, basis: 2 }] });
@@ -138,102 +141,102 @@ describe("with no repo filter", () => {
     expect(m.agentRuns!.periods[1]!).toMatchObject({ value: 3, basis: 3 });
     expect(m.toolCallsPerRun!.periods[1]!).toMatchObject({ value: 2, basis: 3 });
     expect(m.medianRunDurationMs!.periods[1]!).toMatchObject({ value: 60_000, basis: 3 });
-    // A day with only sessions not measured has no value, never 0.
+    // A day with only conversations not measured has no value, never 0.
     expect(compared.periods[1]!.buckets.find((b) => b.from === dayBack(3))!.outputTokens).toBeNull();
   });
 
-  test("a period with only sessions in it has data", async () => {
+  test("a period with only conversations in it has data", async () => {
     const compared = await read<InsightCompare>(`compare?from=${dayBack(2)}&to=${dayBack(2)}&p1_from=${dayBack(41)}&p1_to=${dayBack(39)}`);
     expect([compared.periods[0]!.hasData, compared.periods[1]!.hasData]).toEqual([false, true]);
   });
 });
 
 describe("the filters", () => {
-  test("Role offers planner with its count of sessions, and Model ID counts a session under each model of its cost", async () => {
+  test("Role offers planner with its count of conversations, and Model ID counts a conversation under each model of its cost", async () => {
     const options = await read<InsightFilterOptions>("filters?days=7");
     expect(options.role).toEqual([
-      { value: "planner", runs: 0, sessions: 5 },
-      { value: "worker", runs: 2, sessions: 1 },
-      { value: "reviewer", runs: 1, sessions: 0 },
+      { value: "planner", runs: 0, conversations: 5 },
+      { value: "worker", runs: 3, conversations: 0 },
+      { value: "reviewer", runs: 1, conversations: 0 },
     ]);
     expect(options.model_id).toEqual([
-      { value: "opus", runs: 3, sessions: 3 },
-      { value: "haiku", runs: 0, sessions: 1 },
+      { value: "opus", runs: 4, conversations: 2 },
+      { value: "haiku", runs: 0, conversations: 1 },
     ]);
-    expect(options.effort).toEqual([{ value: "high", runs: 3, sessions: 0 }]);
+    expect(options.effort).toEqual([{ value: "high", runs: 3, conversations: 0 }]);
   });
 
-  test("only planner leaves only its sessions' tokens; only worker and reviewer leave the runs' and the worker host's session", async () => {
+  test("only planner leaves only its conversations' tokens; only worker and reviewer leave the runs' and the worker host's session", async () => {
     const planner = await read<InsightTokens>("tokens?days=7&role=planner");
     expect(totals(planner)).toEqual(SESSION_TOTALS);
-    expect(planner).toMatchObject({ runs: 0, notMeasured: 0, sessions: 2, sessionsNotMeasured: 3 });
+    expect(planner).toMatchObject({ runs: 0, notMeasured: 0, conversations: 2, conversationsNotMeasured: 3 });
     const others = await read<InsightTokens>("tokens?days=7&role=worker&role=reviewer");
     expect(totals(others)).toEqual({ input: RUN_TOTALS.input + WORKER_HOST_TOTALS.input, output: RUN_TOTALS.output + WORKER_HOST_TOTALS.output, cacheRead: RUN_TOTALS.cacheRead + WORKER_HOST_TOTALS.cacheRead, cacheWrite: RUN_TOTALS.cacheWrite + WORKER_HOST_TOTALS.cacheWrite });
-    expect(others).toMatchObject({ runs: 2, sessions: 1, sessionsNotMeasured: 0 });
+    expect(others).toMatchObject({ runs: 3, conversations: 0, conversationsNotMeasured: 0 });
   });
 
-  test("a model keeps the sessions that used it, with that model's tokens alone", async () => {
+  test("a model keeps the conversations that used it, with that model's tokens alone", async () => {
     expect(totals(await read<InsightTokens>("tokens?days=7&model_id=haiku"))).toEqual({ input: 1, output: 7, cacheRead: 0, cacheWrite: 0 });
-    expect(await read<InsightTokens>("tokens?days=7&model_id=haiku")).toMatchObject({ runs: 0, sessions: 1, sessionsNotMeasured: 0 });
+    expect(await read<InsightTokens>("tokens?days=7&model_id=haiku")).toMatchObject({ runs: 0, conversations: 1, conversationsNotMeasured: 0 });
   });
 
-  test("a vendor keeps every session it served, one that used no tokens included, until a family is chosen too", async () => {
+  test("a vendor keeps every conversation it served, one that used no tokens included, until a family is chosen too", async () => {
     const all = await read<InsightTokens>("tokens?days=7");
-    expect(all).toMatchObject({ sessions: 3, sessionsNotMeasured: 3 });
+    expect(all).toMatchObject({ conversations: 2, conversationsNotMeasured: 3 });
     expect(await read<InsightTokens>("tokens?days=7&vendor=Anthropic")).toEqual(all);
-    expect(await read<InsightTokens>("tokens?days=7&vendor=OpenAI")).toMatchObject({ runs: 0, sessions: 0, sessionsNotMeasured: 0 });
-    expect(await read<InsightTokens>("tokens?days=7&vendor=Anthropic&family=Claude&model=Opus")).toMatchObject({ sessions: 3, sessionsNotMeasured: 0 });
-    expect((await read<InsightFilterOptions>("filters?days=7")).vendor).toEqual([{ value: "Anthropic", runs: 3, sessions: 6 }]);
+    expect(await read<InsightTokens>("tokens?days=7&vendor=OpenAI")).toMatchObject({ runs: 0, conversations: 0, conversationsNotMeasured: 0 });
+    expect(await read<InsightTokens>("tokens?days=7&vendor=Anthropic&family=Claude&model=Opus")).toMatchObject({ conversations: 2, conversationsNotMeasured: 0 });
+    expect((await read<InsightFilterOptions>("filters?days=7")).vendor).toEqual([{ value: "Anthropic", runs: 4, conversations: 5 }]);
   });
 
-  test("no model recorded counts no session that used no tokens, though with no filter they are not measured", async () => {
-    expect(await read<InsightTokens>("tokens?days=7")).toMatchObject({ sessionsNotMeasured: 3 });
-    expect(await read<InsightTokens>("tokens?days=7&model_id=~none")).toMatchObject({ runs: 0, notMeasured: 0, sessions: 0, sessionsNotMeasured: 0 });
-    expect((await read<InsightFilterOptions>("filters?days=7&model_id=~none")).model_id.find((o) => o.value === null)).toEqual({ value: null, runs: 0, sessions: 0 });
+  test("no model recorded counts no conversation that used no tokens, though with no filter they are not measured", async () => {
+    expect(await read<InsightTokens>("tokens?days=7")).toMatchObject({ conversationsNotMeasured: 3 });
+    expect(await read<InsightTokens>("tokens?days=7&model_id=~none")).toMatchObject({ runs: 0, notMeasured: 0, conversations: 0, conversationsNotMeasured: 0 });
+    expect((await read<InsightFilterOptions>("filters?days=7&model_id=~none")).model_id.find((o) => o.value === null)).toEqual({ value: null, runs: 0, conversations: 0 });
   });
 
-  test("an effort leaves sessions out and says so, none recorded included", async () => {
+  test("an effort leaves conversations out and says so, none recorded included", async () => {
     const high = await read<InsightTokens>("tokens?days=7&effort=high");
     expect(totals(high)).toEqual(RUN_TOTALS);
-    expect(high).toMatchObject({ sessions: 0, sessionsNotMeasured: 0, sessionsLeftOut: ["effort"] });
-    expect(await read<InsightTokens>("tokens?days=7&effort=~none")).toMatchObject({ sessions: 0, sessionsLeftOut: ["effort"] });
-    expect((await read<InsightFilterOptions>("filters?days=7&effort=high")).role.find((o) => o.value === "planner")).toEqual({ value: "planner", runs: 0, sessions: 0 });
+    expect(high).toMatchObject({ conversations: 0, conversationsNotMeasured: 0, conversationsLeftOut: ["effort"] });
+    expect(await read<InsightTokens>("tokens?days=7&effort=~none")).toMatchObject({ conversations: 0, conversationsLeftOut: ["effort"] });
+    expect((await read<InsightFilterOptions>("filters?days=7&effort=high")).role.find((o) => o.value === "planner")).toEqual({ value: "planner", runs: 0, conversations: 0 });
   });
 });
 
 describe("with a repo filter", () => {
-  test("every token read leaves main sessions out and names the repo as why", async () => {
+  test("every token read leaves conversations out and names the repo as why", async () => {
     const tokens = await read<InsightTokens>("tokens?days=7&repo=shop");
     expect(totals(tokens)).toEqual(RUN_TOTALS);
-    expect(tokens).toMatchObject({ runs: 2, sessions: 0, sessionsNotMeasured: 0, sessionsLeftOut: ["repo"] });
+    expect(tokens).toMatchObject({ runs: 2, conversations: 0, conversationsNotMeasured: 0, conversationsLeftOut: ["repo"] });
     const compared = await read<InsightCompare>("compare?days=7&repo=shop");
-    expect(compared.sessionsLeftOut).toEqual(["repo"]);
-    expect(byKey(compared).outputTokens!.periods[1]!).toMatchObject({ value: RUN_TOTALS.output, sessions: 0 });
+    expect(compared.conversationsLeftOut).toEqual(["repo"]);
+    expect(byKey(compared).outputTokens!.periods[1]!).toMatchObject({ value: RUN_TOTALS.output, conversations: 0 });
     expect((await read<InsightFilterOptions>("filters?days=7&repo=shop")).role.map((o) => o.value)).toEqual(["worker", "reviewer"]);
   });
 });
 
 describe("the page", () => {
-  const LEFT_OUT = "[data-sessions-left-out]";
+  const LEFT_OUT = "[data-conversations-left-out]";
 
-  test("names runs and main sessions apart on the tokens card", () => {
+  test("names runs and conversations apart on the tokens card", () => {
     const [page, compared] = render([
       { hash: "#/insights/cost?days=7", texts: ["Tokens per day"], selectors: ["[data-basis]", "[data-not-measured]", LEFT_OUT] },
-      { hash: "#/insights?days=7&compare=1", texts: ["Output tokens, both periods", "Main sessions not measured"], selectors: [LEFT_OUT] },
+      { hash: "#/insights?days=7&compare=1", texts: ["Output tokens, both periods", "Conversations not measured"], selectors: [LEFT_OUT] },
     ]);
-    expect(page!.found["[data-basis]"]!.filter((t) => t === "On 2 measured runs and 3 measured main sessions, too few to compare")).toHaveLength(1);
-    expect(page!.found["[data-not-measured]"]!.filter((t) => t === "1 run and 3 main sessions not measured")).toHaveLength(1);
+    expect(page!.found["[data-basis]"]!.filter((t) => t === "On 3 measured runs and 2 measured conversations, too few to compare")).toHaveLength(1);
+    expect(page!.found["[data-not-measured]"]!.filter((t) => t === "1 run and 3 conversations not measured")).toHaveLength(1);
     expect(page!.found[LEFT_OUT] ?? []).toEqual([]);
-    expect(compared!.text).toContain("Main sessions not measured, left out of every token figure: 0 in Period 1, 3 in Period 2.");
+    expect(compared!.text).toContain("Conversations not measured, left out of every token figure: 0 in Period 1, 3 in Period 2.");
   });
 
-  test("with a repo chosen, the tokens card says main sessions are not counted for one repo", () => {
+  test("with a repo chosen, the tokens card says conversations are not counted for one repo", () => {
     const [page] = render([{ hash: "#/insights/cost?days=7&repo=shop", texts: ["not counted for one repo"], selectors: [LEFT_OUT] }]);
-    expect(page!.found[LEFT_OUT]).toEqual([expect.stringMatching(/^Main sessions are not counted for one repo/)]);
+    expect(page!.found[LEFT_OUT]).toEqual([expect.stringMatching(/^Conversations are not counted for one repo/)]);
   });
 
-  test("with an effort chosen, the tokens card says main sessions are left out", () => {
-    const [page] = render([{ hash: "#/insights/cost?days=7&effort=high", texts: ["a session records no effort"], selectors: [LEFT_OUT] }]);
+  test("with an effort chosen, the tokens card says conversations are left out", () => {
+    const [page] = render([{ hash: "#/insights/cost?days=7&effort=high", texts: ["a conversation records no effort"], selectors: [LEFT_OUT] }]);
     expect(page!.found[LEFT_OUT]).toHaveLength(1);
   });
 });
@@ -255,26 +258,140 @@ describe("Runs & Gates under the same filters", () => {
     expect([(await list("runs?repo=shop&model_id=opus")).length, (await list("runs?repo=lint&model_id=opus")).length]).toEqual([3, 0]);
   });
 
-  test("the sessions read keeps a session by its runs alone, with only the runs kept and their tokens", async () => {
-    expect(await list("run-measures/sessions")).toHaveLength(6);
-    expect(await list("run-measures/sessions?model_id=haiku")).toEqual([]);
-    expect(shown(await list("run-measures/sessions?effort=high"))).toEqual([{ runs: 3, unmeasured: 1, tokens: [["opus", 50], ["sonnet", 4]] }]);
-    expect(await list("run-measures/sessions?model_id=~none")).toEqual([]);
-    expect(shown(await list("run-measures/sessions?model_id=opus&repo=shop"))).toEqual([{ runs: 3, unmeasured: 1, tokens: [["opus", 50], ["sonnet", 4]] }]);
-    expect(await list("run-measures/sessions?vendor=OpenAI")).toEqual([]);
+  test("the conversations read keeps a conversation by its runs alone, with only the runs kept and their tokens", async () => {
+    expect(await list("run-measures/conversations")).toHaveLength(5);
+    expect(await list("run-measures/conversations?model_id=haiku")).toEqual([]);
+    expect(shown(await list("run-measures/conversations?effort=high"))).toEqual([{ runs: 3, unmeasured: 1, tokens: [["opus", 50], ["sonnet", 4]] }]);
+    expect(await list("run-measures/conversations?model_id=~none")).toEqual([]);
+    expect(shown(await list("run-measures/conversations?model_id=opus&repo=shop"))).toEqual([{ runs: 3, unmeasured: 1, tokens: [["opus", 50], ["sonnet", 4]] }]);
+    expect(await list("run-measures/conversations?vendor=OpenAI")).toEqual([]);
   });
 
   test("the page offers the values Insights' read answers, filters both tables from the address, and drops a value a higher choice excludes", () => {
     const [opened, old, sessions, excluded] = render([
-      { hash: "#/runs", texts: ["Sessions"], press: ['[data-filter-menu="model"] button', '[data-setting="model_id"] .tmb-settings-menu-sub-trigger'], selectors: ['[data-setting="model_id"] .tmb-settings-menu-item'] },
+      { hash: "#/runs", texts: ["Conversations"], press: ['[data-filter-menu="model"] button', '[data-setting="model_id"] .tmb-settings-menu-sub-trigger'], selectors: ['[data-setting="model_id"] .tmb-settings-menu-item'] },
       { hash: "#/runs?model_id=haiku", texts: ["No runs match these filters", "Model ID: haiku"], selectors: ['[data-filter-menu="model"] button'] },
-      { hash: "#/runs?list=sessions&model_id=haiku", texts: ["No sessions match these filters", "Model ID: haiku"] },
-      { hash: "#/runs?list=sessions&family=GPT&model_id=haiku", texts: ["No sessions match these filters"] },
+      { hash: "#/runs?list=conversations&model_id=haiku", texts: ["No conversations match these filters", "Model ID: haiku"] },
+      { hash: "#/runs?list=conversations&family=GPT&model_id=haiku", texts: ["No conversations match these filters"] },
     ]);
     expect(opened!.found['[data-setting="model_id"] .tmb-settings-menu-item']).toEqual(["All model IDs", "haiku 1", "opus 6"]);
     expect(old!.found['[data-filter-menu="model"] button']).toEqual(["haiku"]);
     expect(old!.reads.some((read) => read.includes("run-list?sort=started_at&order=desc&model_id=haiku"))).toBe(true);
-    expect(sessions!.reads.some((read) => read.includes("run-measures/sessions?limit=1000&model_id=haiku"))).toBe(true);
-    expect(excluded!.hash).toBe("#/runs?list=sessions&family=GPT");
+    expect(sessions!.reads.some((read) => read.includes("run-measures/conversations?limit=1000&model_id=haiku"))).toBe(true);
+    expect(excluded!.hash).toBe("#/runs?list=conversations&family=GPT");
+  });
+});
+
+describe("a conversation of several sessions", () => {
+  const MODELS = { opus: "opus", haiku: "haiku" } as const;
+  type Used = { day: string; model?: keyof typeof MODELS; output?: number; price?: number; role?: string };
+  /** The sessions of each conversation, and those of a worker, in none. */
+  const CONVERSATIONS: Record<string, Used[]> = {
+    oneDay: [{ day: "2026-03-01", output: 100, price: 1 }, { day: "2026-03-01", output: 200, price: 2 }],
+    twoDays: [{ day: "2026-03-02", output: 10, price: 3 }, { day: "2026-03-03", output: 20, price: 4 }],
+    oneMeasured: [{ day: "2026-03-04", output: 40, price: 5 }, { day: "2026-03-04" }],
+    measuredLater: [{ day: "2026-03-05" }, { day: "2026-03-06", output: 80, price: 6 }],
+    onePriced: [{ day: "2026-03-07", output: 5, price: 7 }, { day: "2026-03-07", output: 7 }],
+    twoModels: [{ day: "2026-03-08", output: 1, price: 8 }, { day: "2026-03-08", model: "haiku", output: 2, price: 9 }],
+    noneMeasured: [{ day: "2026-03-09" }, { day: "2026-03-09" }],
+  };
+  const WORKER_SESSIONS: Used[] = [{ day: "2026-03-10", output: 50, price: 10, role: "worker" }, { day: "2026-03-10", role: "worker" }];
+  const EVERY = [...Object.values(CONVERSATIONS).flat(), ...WORKER_SESSIONS];
+  const added = (of: (used: Used) => number | undefined) => EVERY.reduce((sum, used) => sum + (of(used) ?? 0), 0);
+
+  let record: TestRecord;
+  let db: Database;
+  let queries: RecordQueries;
+  /** What the reads answer while each session is a conversation of its own, before they are joined. */
+  let apart: ReturnType<typeof figures>;
+
+  const scopeOf = (query = "", from = "2026-03-01", to = "2026-03-10") => {
+    const params = new URLSearchParams(query);
+    return { period: { from, to }, filters: parseFilters((name) => params.getAll(name)), tzOffset: 0 };
+  };
+  const tokensOf = (query?: string) => queries.insights.insightTokens(scopeOf(query));
+  const on = (day: string) => tokensOf().buckets.find((bucket) => bucket.from === day)!;
+  const compared = () => queries.insights.insightCompare(scopeOf(), { baseline: { from: "2026-02-01", to: "2026-02-10" }, later: [] });
+
+  /** Every token and amount of the reads, without what they count. */
+  function figures() {
+    const { amount, buckets } = tokensOf();
+    return {
+      totals: amount.totals,
+      buckets: buckets.map((bucket) => ({ totals: bucket.amount.totals, models: bucket.mainModels.map(({ role, model, input, output, cacheRead, cacheWrite, amount: { totals } }) => ({ role, model, input, output, cacheRead, cacheWrite, totals })) })),
+      measures: compared().measures.map(({ key, periods }) => ({ key, periods: periods.map(({ value, interval }) => ({ value, interval })) })),
+    };
+  }
+
+  beforeAll(() => {
+    record = openRecord();
+    db = new Database(record.path);
+    queries = new RecordQueries(db);
+    let made = 0;
+    const session = ({ day, model = "opus", output, price, role = "planner" }: Used): string => {
+      const at = `${day}T12:00:00.000Z`;
+      const hostSessionId = `session-${(made += 1)}`;
+      const id = record.store.backdated(at, () => record.store.openSession({ host: "claude-code", hostSessionId, role }));
+      record.store.backdated(at, () => record.store.endSession("claude-code", hostSessionId, output === undefined ? null : [usage(MODELS[model], 0, output, 0, 0)]));
+      const amount = price === undefined ? null : JSON.stringify({ lines: [{ model: MODELS[model], day, currency: "USD", low: price, high: price, prices: [1] }], missing: [] });
+      db.query("UPDATE sessions SET started_at = ?, ended_at = ?, amount = ?, billing = 'api' WHERE id = ?").run(at, at, amount, id);
+      return id;
+    };
+    const joined = Object.values(CONVERSATIONS).map((sessions) => sessions.map(session));
+    WORKER_SESSIONS.forEach(session);
+    apart = figures();
+    for (const [first, ...others] of joined) for (const other of others) db.query("UPDATE sessions SET conversation_id = (SELECT conversation_id FROM sessions WHERE id = ?) WHERE id = ?").run(first!, other);
+  });
+  afterAll(() => {
+    db.close();
+    record.close();
+  });
+
+  test("changes no token, amount, value or interval: each is still the sum over the sessions", () => {
+    expect(figures()).toEqual(apart);
+    expect(totals(tokensOf()).output).toBe(added(({ output }) => output));
+    expect(tokensOf().amount.totals).toEqual([{ currency: "USD", low: added(({ price }) => price), high: added(({ price }) => price) }]);
+    const measures = Object.fromEntries(compared().measures.map((m) => [m.key, m.periods[1]!]));
+    expect(measures["outputTokens"]!.value).toBe(added(({ output }) => output));
+    expect(measures["totalAmount"]!.value).toBe(added(({ price }) => price));
+  });
+
+  test("counts once on one day, and once on each of two days and in the total", () => {
+    expect(on("2026-03-01")).toMatchObject({ conversations: 1, conversationsNotMeasured: 0, mainModels: [{ model: "opus", output: 300, conversations: 1 }], amount: { conversations: 1, pricedConversations: 1 } });
+    for (const day of ["2026-03-02", "2026-03-03"]) expect(on(day)).toMatchObject({ conversations: 1, conversationsNotMeasured: 0 });
+    expect(tokensOf()).toMatchObject({ conversations: 6, conversationsNotMeasured: 1, amount: { conversations: 7, pricedConversations: 6 } });
+  });
+
+  test("is measured in a day or a period when any of its sessions there is, and never counted as both", () => {
+    expect(on("2026-03-04")).toMatchObject({ conversations: 1, conversationsNotMeasured: 0 });
+    expect(on("2026-03-05")).toMatchObject({ conversations: 0, conversationsNotMeasured: 1 });
+    expect(on("2026-03-06")).toMatchObject({ conversations: 1, conversationsNotMeasured: 0 });
+    expect(queries.insights.insightTokens(scopeOf("", "2026-03-05", "2026-03-06"))).toMatchObject({ conversations: 1, conversationsNotMeasured: 0 });
+    expect(on("2026-03-09")).toMatchObject({ conversations: 0, conversationsNotMeasured: 1 });
+  });
+
+  test("is priced in part when a session's tokens have no price, not when a session used none", () => {
+    expect(on("2026-03-07").amount).toMatchObject({ partial: true, conversations: 1, pricedConversations: 1 });
+    expect(on("2026-03-04").amount).toMatchObject({ partial: false, conversations: 1, pricedConversations: 1 });
+    expect(queries.insights.insightTokens(scopeOf("", "2026-03-05", "2026-03-06")).amount).toMatchObject({ partial: false, conversations: 1, pricedConversations: 1 });
+  });
+
+  test("counts once under each of its models, and once under what they share", () => {
+    expect(on("2026-03-08")).toMatchObject({ conversations: 1, mainModels: [{ model: "haiku", conversations: 1 }, { model: "opus", conversations: 1 }] });
+    const options = queries.insights.insightFilterOptions(scopeOf());
+    expect(options.model_id).toEqual([{ value: "opus", runs: 1, conversations: 6 }, { value: "haiku", runs: 0, conversations: 1 }]);
+    expect(options.role).toEqual([{ value: "planner", runs: 0, conversations: 7 }, { value: "worker", runs: 1, conversations: 0 }]);
+    expect(options.intent).toEqual([{ value: null, runs: 1, conversations: 7 }]);
+    expect(tokensOf("model_id=haiku")).toMatchObject({ runs: 0, conversations: 1, conversationsNotMeasured: 0 });
+  });
+
+  test("a worker's session is none: with a cost of its own it counts as a run, with none it is left to its run", () => {
+    expect(on("2026-03-10")).toMatchObject({ runs: 1, notMeasured: 0, conversations: 0, conversationsNotMeasured: 0, amount: { runs: 1, priced: 1, conversations: 0 } });
+  });
+
+  test("Compare Periods rests on the conversations and the runs", () => {
+    const measures = Object.fromEntries(compared().measures.map((m) => [m.key, m.periods[1]!]));
+    expect(measures["outputTokens"]).toMatchObject({ basis: 7, conversations: 6 });
+    expect(measures["totalAmount"]).toMatchObject({ basis: 7, conversations: 6 });
   });
 });

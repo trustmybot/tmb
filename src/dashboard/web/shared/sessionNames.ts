@@ -1,4 +1,4 @@
-// The words for a session, beside its app's logo or alone where only plain text fits.
+// The words for a conversation, beside its app's logo or alone where only plain text fits.
 import type { NamedSession } from '../api/index.ts';
 import { clockTime, clockTimeWithSeconds, dayAndClock } from './dayAndClock.ts';
 import { hostWords } from './hosts.ts';
@@ -21,7 +21,7 @@ export const addressName = (address: string): string => broName(addressWords(add
 
 const wordsIn = (name: string): string[] => name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
-/** The name a session's host shows, else its address in words; null when it has neither. */
+/** The name a conversation's host shows, else its address in words; null when it has neither. */
 const ownName = ({ name, address }: NamedSession): string | null => name ?? (address === null ? null : addressWords(address));
 
 /** Whether the name starts with the app's own words, as "Codex 3" does. */
@@ -32,13 +32,13 @@ function saysApp(name: string, app: string): boolean {
 
 const named = (name: string, beside: readonly string[]): string => (beside.length === 0 ? name : `${name} (${beside.join(', ')})`);
 
-/** Whether the session's own words say its app: its name starts with the app's, or it has no name but the app's. */
+/** Whether the conversation's own words say its app: its name starts with the app's, or it has no name but the app's. */
 export function isAppInWords(session: NamedSession): boolean {
   const name = ownName(session);
   return name === null || saysApp(name, hostWords(session.host));
 }
 
-/** What tells it from another session of its name on its app: its address, else when it started, to the second where the minute is not enough. */
+/** What tells it from another conversation of its name on its app: its address, else when it started, to the second where the minute is not enough. */
 function besideWords({ told_by, address, started_at }: NamedSession): string[] {
   if (told_by === 'name' || told_by === 'app') return [];
   const clock = told_by === 'second' || told_by === 'app_and_second' ? clockTimeWithSeconds : clockTime;
@@ -50,10 +50,10 @@ const nameOrApp = (session: NamedSession): string => {
   return name === null ? hostWords(session.host) : broName(name);
 };
 
-/** A session in the words that follow its app's logo: its name, else its app, and in parentheses what tells it from another of that name on that app. */
+/** A conversation in the words that follow its app's logo: its name, else its app, and in parentheses what tells it from another of that name on that app. */
 export const sessionWords = (session: NamedSession): string => named(nameOrApp(session), besideWords(session));
 
-/** A session where only plain text fits: its words, with its app in parentheses when another app has a session of that name. */
+/** A conversation where only plain text fits: its words, with its app in parentheses when another app has a conversation of that name. */
 export function sessionText(session: NamedSession): string {
   const isAppTold = (session.told_by === 'app' || session.told_by.startsWith('app_and_')) && !isAppInWords(session);
   return named(nameOrApp(session), [...(isAppTold ? [hostWords(session.host)] : []), ...besideWords(session)]);

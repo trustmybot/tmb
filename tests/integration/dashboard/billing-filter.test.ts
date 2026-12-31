@@ -51,23 +51,23 @@ test.each(Object.entries(LISTS))("%s gives each row the billings of its work, it
   expect(read().map((row) => (row as { billings: string[] }).billings)).toEqual([["API", "Subscription"], ["Local"], []]);
 });
 
-test("Insights counts the runs and the main sessions billed so, every API under one, and its menu offers each billing with how many hold it", () => {
+test("Insights counts the runs and the conversations billed so, every API under one, and its menu offers each billing with how many hold it", () => {
   const scope = (query: string) => {
     const params = new URLSearchParams(query);
     return { period: { from: null, to: queries.insights.today(0) }, filters: parseFilters((name) => params.getAll(name)), tzOffset: 0 };
   };
   const counted = (query: string) => {
-    const { runs, sessions } = queries.insights.insightTokens(scope(query));
-    return [runs, sessions];
+    const { runs, conversations } = queries.insights.insightTokens(scope(query));
+    return [runs, conversations];
   };
   expect(["", "billing=Subscription", "billing=API", "billing=Local", "billing=Local&billing=Subscription"].map(counted)).toEqual([[5, 2], [1, 1], [3, 1], [1, 0], [2, 1]]);
   const { billing, model_id } = queries.insights.insightFilterOptions(scope("billing=Local"));
   expect(billing.toSorted((a, b) => a.value!.localeCompare(b.value!))).toEqual([
-    { value: "API", runs: 3, sessions: 1 },
-    { value: "Local", runs: 1, sessions: 0 },
-    { value: "Subscription", runs: 1, sessions: 1 },
+    { value: "API", runs: 3, conversations: 1 },
+    { value: "Local", runs: 1, conversations: 0 },
+    { value: "Subscription", runs: 1, conversations: 1 },
   ]);
-  expect(model_id).toEqual([{ value: "opus", runs: 1, sessions: 0 }]);
+  expect(model_id).toEqual([{ value: "opus", runs: 1, conversations: 0 }]);
 });
 
 test("each list reads the billings in one query, however many rows it has", () => {

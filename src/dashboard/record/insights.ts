@@ -4,7 +4,7 @@
 import { dayOfPlace, placeAt } from "../../local-times.ts";
 import { DEFAULT_PERIOD_DAYS, MAX_PERIODS, periodParamNames } from "../../compare-periods.ts";
 import { isDay, UNKNOWN_GROUP } from "../../engine/index.ts";
-import type { AmountSum, AmountValue, BacklogBucket, BasisWords, BurnUpBucket, ChangeWord, CompareMeasure, Granularity, Interval, IntervalValue, Listed, MeasureChange, MeasureSummary, SessionsLeftOut, TimeBucket, UsageAmount, WithTally } from "../answers/index.ts";
+import type { AmountSum, AmountValue, BacklogBucket, BasisWords, BurnUpBucket, ChangeWord, CompareMeasure, Granularity, Interval, IntervalValue, Listed, MeasureChange, MeasureSummary, ConversationsLeftOut, TimeBucket, UsageAmount, WithTally } from "../answers/index.ts";
 import { type HeldAmount, isEstimate, taskAmountOf } from "./amounts.ts";
 import { DAY_MS } from "../../engine/index.ts";
 
@@ -390,22 +390,32 @@ export function clearChange(measure: Pick<CompareMeasure, "unit" | "better">, be
   return measureChange(measure, before.value, after.value);
 }
 
-/** One run, or one main session, `session` naming which, that a usage figure counts, and its amount. */
-export type AmountUse = { session: number | null; amount: HeldAmount | null };
+/** Who used what a usage figure counts: a conversation, by its id, or else a run. `session` names a session outside any conversation, a worker's with a cost of its own, which counts once as a run. */
+export type UsageUnit = { conversation: string | null; session?: string };
+
+/** One use of a unit that a usage figure counts, and its amount; `isEmpty` when it used no tokens, so its missing price leaves none out. */
+export type AmountUse = UsageUnit & { amount: HeldAmount | null; isEmpty?: boolean };
 
 export const isPriced = <A extends AmountSum>(amount: A | null): amount is A => amount !== null && amount.totals.length > 0;
-export const useOfRun = (amount: HeldAmount | null): AmountUse => ({ session: null, amount });
+export const useOfRun = (amount: HeldAmount | null): AmountUse => ({ conversation: null, amount });
 
-/** The amount of a figure over `uses`: the one rule for what an amount covers. A main session with several uses counts once, and is priced in part when only some of them are. */
+/** The amount of a figure over `uses`: the one rule for what an amount covers. A conversation with several uses counts once, and is priced in part when only some of those with tokens are. */
 export function usageAmountOf(uses: readonly AmountUse[]): UsageAmount {
   const { totals, partial } = taskAmountOf(uses.map((use) => use.amount));
   const priced = uses.filter((use) => isPriced(use.amount));
-  const runsIn = (held: readonly AmountUse[]) => held.filter((use) => use.session === null).length;
-  const sessionsIn = (held: readonly AmountUse[]) => new Set(held.flatMap((use) => use.session ?? []));
-  const pricedSessions = sessionsIn(priced);
+  const conversationsIn = (held: readonly AmountUse[]) => new Set(held.flatMap((use) => use.conversation ?? [])).size;
+  const runsIn = (held: readonly AmountUse[]) => {
+    const ofRuns = held.filter((use) => use.conversation === null);
+    return ofRuns.filter((use) => use.session === undefined).length + new Set(ofRuns.flatMap((use) => use.session ?? [])).size;
+  };
+  const keyOf = ({ conversation, session }: UsageUnit) => conversation ?? session;
+  const pricedKeys = new Set(priced.flatMap((use) => keyOf(use) ?? []));
   const estimates = priced.filter((use) => isEstimate(use.amount!));
-  const partlyPriced = uses.some((use) => use.session !== null && !isPriced(use.amount) && pricedSessions.has(use.session));
-  return { totals, partial: partial || partlyPriced, runs: runsIn(uses), priced: runsIn(priced), estimates: runsIn(estimates), sessions: sessionsIn(uses).size, pricedSessions: pricedSessions.size, estimatedSessions: sessionsIn(estimates).size };
+  const partlyPriced = uses.some((use) => {
+    const key = keyOf(use);
+    return key !== undefined && use.isEmpty !== true && !isPriced(use.amount) && pricedKeys.has(key);
+  });
+  return { totals, partial: partial || partlyPriced, runs: runsIn(uses), priced: runsIn(priced), estimates: runsIn(estimates), conversations: conversationsIn(uses), pricedConversations: conversationsIn(priced), estimatedConversations: conversationsIn(estimates) };
 }
 
 export const inOneCurrency = (amount: Pick<UsageAmount, "totals">) => amount.totals.length === 1;
@@ -432,7 +442,7 @@ export type RunDimension = (typeof RUN_DIMENSIONS)[number];
 /** What a model ID is at each level, widest first: its family and its model, such as Claude and Opus, then the ID itself. */
 export const MODEL_LEVELS = ["family", "model", "model_id"] as const;
 export type ModelLevel = (typeof MODEL_LEVELS)[number];
-/** The dimensions a run has by its model, so a main session that used none has no value in them. */
+/** The dimensions a run has by its model, so a conversation that used none has no value in them. */
 const OF_MODEL = [...MODEL_LEVELS, "effort"] as const;
 /** The Model menu's dimensions, who served the run and then its model's, highest first: a choice in one narrows the values each later one offers. */
 export const MODEL_DIMENSIONS = ["vendor", ...OF_MODEL] as const;
@@ -498,12 +508,12 @@ export function passesFilters(values: DimensionValues, filters: InsightFilters, 
   return INSIGHT_DIMENSIONS.every((d) => d === except || filters[d].length === 0 || filters[d].includes(values[d]));
 }
 
-/** Whether the intents chosen keep main sessions, which work on no one issue: only "No intent" does. */
-const intentKeepsSessions = ({ intent }: InsightFilters) => intent.length === 0 || intent.includes(null);
+/** Whether the intents chosen keep conversations, which work on no one issue: only "No intent" does. */
+const intentKeepsConversations = ({ intent }: InsightFilters) => intent.length === 0 || intent.includes(null);
 
-/** What in the scope leaves main sessions out of its token figures; empty when they are counted. */
-export function sessionsLeftOut(scope: Pick<InsightScope, "repo" | "filters">): SessionsLeftOut[] {
-  return [...(scope.repo === undefined ? [] : ["repo" as const]), ...(scope.filters.effort.length === 0 ? [] : ["effort" as const]), ...(intentKeepsSessions(scope.filters) ? [] : ["intent" as const])];
+/** What in the scope leaves conversations out of its token figures; empty when they are counted. */
+export function conversationsLeftOut(scope: Pick<InsightScope, "repo" | "filters">): ConversationsLeftOut[] {
+  return [...(scope.repo === undefined ? [] : ["repo" as const]), ...(scope.filters.effort.length === 0 ? [] : ["effort" as const]), ...(intentKeepsConversations(scope.filters) ? [] : ["intent" as const])];
 }
 
 /** A session's values in the filters' dimensions: its role, who served it, how it was billed, and every model its cost names. */
@@ -514,7 +524,7 @@ export const sessionDimensionValues = ({ role, vendor, billing, models }: Sessio
 
 /** Whether the filters, but `except`'s, keep a session: by its role, its vendor, its billing and any one of its models; an effort filter, or an intent, keeps no session, and a choice of family, model or model ID, or of none recorded, keeps none that used no tokens. */
 export function sessionPassesFilters(session: SessionValues, filters: InsightFilters, except?: FilterName): boolean {
-  if (except !== "intent" && !intentKeepsSessions(filters)) return false;
+  if (except !== "intent" && !intentKeepsConversations(filters)) return false;
   if (except !== "effort" && filters.effort.length > 0) return false;
   if (session.models.length === 0 && OF_MODEL.some((d) => d !== except && filters[d].length > 0)) return false;
   return sessionDimensionValues(session).some((values) => passesFilters(values, { ...filters, effort: [] }, except));
@@ -599,7 +609,7 @@ const summaryOfHeld = (held: ReadonlyArray<number | null>): MeasureSummary => {
   return summaryOf(values, held.length - values.length);
 };
 
-/** The spread of the rows' amounts, over `uses`, the runs or main sessions they are made of. */
+/** The spread of the rows' amounts, over `uses`, the runs or conversations they are made of. */
 export const amountSummary = (amounts: ReadonlyArray<AmountSum | null>, uses: readonly AmountUse[]): WithTally<MeasureSummary> => ({ ...summaryOfHeld(amountValues(amounts)), tally: usageAmountOf(uses) });
 
 /** How many days run from `from` through `to`. */

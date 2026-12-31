@@ -1,7 +1,7 @@
 // The Insights page's numbers (dashboard-charts-design, "Server"): nearest-rank percentiles, the
 // period's days and its parser, and the filters, computed in one place on the server.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { canStandUnder, placeAt, type DimensionValues, type InsightDimension, type InsightFilters, ModelList, NO_MODEL_LEVELS, NO_FILTERS, bootstrapInterval, clearChange, wilsonInterval, backlogOf, issuesChangedIn, CHANGE_THRESHOLDS, labelGroupOf, COMPARE_MEASURES, burnUpOf, meanValue, totalValue, daysBetween, comparedGranularity, defaultGranularity, FILTER_NONE, measureChange, highPercentile, MIN_SAMPLE, PERCENTILE_FLOOR, slotsOf, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, isSetupFailure, listed, parseFilters, parsePeriod, type Period, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, summaryOf, timeBuckets, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
+import { canStandUnder, placeAt, type DimensionValues, type InsightDimension, type InsightFilters, ModelList, NO_MODEL_LEVELS, NO_FILTERS, bootstrapInterval, clearChange, wilsonInterval, backlogOf, issuesChangedIn, CHANGE_THRESHOLDS, labelGroupOf, COMPARE_MEASURES, burnUpOf, meanValue, totalValue, daysBetween, comparedGranularity, defaultGranularity, FILTER_NONE, measureChange, highPercentile, MIN_SAMPLE, PERCENTILE_FLOOR, slotsOf, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, isSetupFailure, listed, parseFilters, parsePeriod, type Period, passesFilters, PeriodError, percentile, sessionPassesFilters, conversationsLeftOut, summaryOf, timeBuckets, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
 
 setDefaultTimeout(30_000);
 
@@ -258,11 +258,11 @@ describe("the filters", () => {
     expect([stands(null, "model", { family: [null] }), stands(null, "model", { family: ["GPT"] })]).toEqual([true, false]);
   });
 
-  test("a read leaves main sessions out for a repo, for an effort filter, and for no other filter", () => {
+  test("a read leaves conversations out for a repo, for an effort filter, and for no other filter", () => {
     const filters = chosen({ role: ["worker"], model_id: ["a"] });
-    expect(sessionsLeftOut({ filters })).toEqual([]);
-    expect(sessionsLeftOut({ repo: "shop", filters })).toEqual(["repo"]);
-    expect(sessionsLeftOut({ repo: "shop", filters: { ...filters, effort: [null] } })).toEqual(["repo", "effort"]);
+    expect(conversationsLeftOut({ filters })).toEqual([]);
+    expect(conversationsLeftOut({ repo: "shop", filters })).toEqual(["repo"]);
+    expect(conversationsLeftOut({ repo: "shop", filters: { ...filters, effort: [null] } })).toEqual(["repo", "effort"]);
   });
 });
 

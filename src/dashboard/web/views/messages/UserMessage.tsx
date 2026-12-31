@@ -42,7 +42,7 @@ function WhoHasRead({ message: { read_by, unread_by }, isActive }: { message: Th
   );
 }
 
-/** The user's own message to every session, with what they can do with it; no session answers one. */
+/** The user's own message to every conversation, with what they can do with it; no conversation answers one. */
 export function UserMessage({ thread, message, onCompose }: { thread: MessageThread; message: ThreadMessage; onCompose: (from: Source) => void }) {
   const end = useNoticeEnd();
   const actions = useRef<HTMLDivElement>(null);

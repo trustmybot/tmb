@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { LiveRun, LiveSession } from '../../api/index.ts';
+import type { LiveConversation, LiveRun, LiveSession, RanOn } from '../../api/index.ts';
 import { agentAuthor, AuthorChip, AuthorName, Badge, billedWords, capitalized, effortWords, ENTITY_LINK, hrefFor, joinedFacts, PLANNER, ReviewedDelivery, RUN_STATUS, runModelText, SessionName, sessionWords } from '../../shared/index.ts';
 import { Box, BoxHeader, BoxRow, Elapsed, RelativeTime } from '../../ui/index.ts';
 import { runState } from './runState.ts';
@@ -15,8 +15,8 @@ const LIVE_SIGNALS = {
   recent_event: { label: RECENT_EVENT_LABEL, title: 'No connection can be told for it; the record has a recent event of it' },
 } as const;
 
-/** Where the session works: its launch folder, then its repos. A project of one repo is no workspace and its root is the usual place, so the root goes unsaid there. */
-function placeWords({ launch_folder: folder, repos }: LiveSession, inWorkspace: boolean): string[] {
+/** Where the conversation or the session works: its launch folder, then its repos. A project of one repo is no workspace and its root is the usual place, so the root goes unsaid there. */
+function placeWords({ launch_folder: folder, repos }: LiveConversation | LiveSession, inWorkspace: boolean): string[] {
   const worked = repos.length > 0 ? [repos.join(', ')] : [];
   if (folder === null) return worked.length > 0 ? worked : [NO_REPO_LABEL];
   if (folder === PROJECT_ROOT) return inWorkspace ? [ROOT_FOLDER_LABEL, ...worked] : worked;
@@ -75,7 +75,7 @@ function RunRow({ run, now }: { run: LiveRun; now: number }) {
 /** `logo` stands beside both rows of the card's heading, `heading`, then `note`; `status` at the heading's right end, or under it on a narrow page. */
 function RunCard({ logo, heading, note, status, runs, now }: { logo?: ReactNode; heading: ReactNode; note: ReactNode; status?: ReactNode; runs: readonly LiveRun[]; now: number }) {
   return (
-    <Box className="min-w-0" data-live-session="">
+    <Box className="min-w-0" data-live-card="">
       <BoxHeader className="flex items-center gap-2.5">
         {logo}
         <div className="flex min-w-0 flex-1 flex-col gap-x-3 gap-y-1 sm:flex-row sm:items-center">
@@ -91,29 +91,32 @@ function RunCard({ logo, heading, note, status, runs, now }: { logo?: ReactNode;
   );
 }
 
-export function SessionCard({ session, runs, now, inWorkspace }: { session: LiveSession; runs: readonly LiveRun[]; now: number; inWorkspace: boolean }) {
+type CardProps = { runs: readonly LiveRun[]; now: number; inWorkspace: boolean };
+
+/** `role` is the agent's, the planner's for a conversation, whose card never says it; `ranOn` is what the run of an agent in its own session ran on. */
+function LiveCard({ card, role, ranOn, runs, now, inWorkspace }: CardProps & { card: LiveConversation | LiveSession; role: string; ranOn: RanOn | null }) {
   const at = new Date(now);
-  const isPlanner = session.role === PLANNER;
-  const place = [...(isPlanner ? [] : [capitalized(session.role)]), ...placeWords(session, inWorkspace)];
-  const facts = joinedFacts([...place, billedWords(session.ran_on ?? session)]);
-  const signal = session.live_by === null ? null : LIVE_SIGNALS[session.live_by];
+  const isPlanner = role === PLANNER;
+  const place = [...(isPlanner ? [] : [capitalized(role)]), ...placeWords(card, inWorkspace)];
+  const facts = joinedFacts([...place, billedWords(ranOn ?? card)]);
+  const signal = card.live_by === null ? null : LIVE_SIGNALS[card.live_by];
   return (
     <RunCard
-      logo={<AuthorChip author={agentAuthor({ role: session.role, host: session.host, session, ranOn: session.ran_on })} size="medium" />}
-      heading={<h3 className="break-words text-sm font-semibold text-fg">{isPlanner ? sessionWords(session) : <SessionName session={session} />}</h3>}
+      logo={<AuthorChip author={agentAuthor({ role, host: card.host, session: card, ranOn })} size="medium" />}
+      heading={<h3 className="break-words text-sm font-semibold text-fg">{isPlanner ? sessionWords(card) : <SessionName session={card} />}</h3>}
       status={
         <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
           {signal !== null && (
-            <span title={signal.title} data-live-by={session.live_by}>
-              <Badge value={session.live_by}>{signal.label}</Badge>
+            <span title={signal.title} data-live-by={card.live_by}>
+              <Badge value={card.live_by}>{signal.label}</Badge>
             </span>
           )}
-          {session.ended_at !== null && <Badge value="ended">Session ended</Badge>}
+          {card.ended_at !== null && <Badge value="ended">Ended</Badge>}
         </div>
       }
       note={
         <>
-          {facts && `${facts} · `}started <RelativeTime value={session.started_at} now={at} /> · last event <RelativeTime value={session.last_event_at} now={at} />
+          {facts && `${facts} · `}started <RelativeTime value={card.started_at} now={at} /> · last event <RelativeTime value={card.last_event_at} now={at} />
         </>
       }
       runs={runs}
@@ -121,6 +124,12 @@ export function SessionCard({ session, runs, now, inWorkspace }: { session: Live
     />
   );
 }
+
+/** A conversation, with the runs of all its sessions. */
+export const ConversationCard = ({ conversation, ...rest }: CardProps & { conversation: LiveConversation }) => <LiveCard card={conversation} role={PLANNER} ranOn={null} {...rest} />;
+
+/** An agent in a session of its own, with the runs of that session. */
+export const SessionCard = ({ session, ...rest }: CardProps & { session: LiveSession }) => <LiveCard card={session} role={session.role} ranOn={session.ran_on} {...rest} />;
 
 export function NoSessionCard({ runs, now }: { runs: readonly LiveRun[]; now: number }) {
   return <RunCard heading={<h3 className="text-sm font-semibold text-fg">No session recorded</h3>} note="The record names no session for these runs." runs={runs} now={now} />;

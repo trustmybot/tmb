@@ -76,7 +76,7 @@ export function PivotCard({ scope }: { scope: InsightScope }) {
   const pivot = pivotOfAddress(useListParams());
   const q = useExploreRead<InsightExplore>('explore', scope, pivotParams(pivot));
   return (
-    <InsightCard title={pivotTitle(pivot)} subtitle="Over the agent runs; main sessions are not counted" q={q} scope={scope} model={pivotModel} footer={(m) => <Remarks remarks={m.remarks} />}>
+    <InsightCard title={pivotTitle(pivot)} subtitle="Over the agent runs; conversations are not counted" q={q} scope={scope} model={pivotModel} footer={(m) => <Remarks remarks={m.remarks} />}>
       {(m) =>
         m.items === null ? (
           <ColumnChart label={m.label} series={m.series} categories={m.categories} format={m.format} tipFormat={m.exact} grouped fitLabels fractionalTicks={m.pivot.measure === 'amount' && m.pivot.aggregate !== 'count'} />

@@ -1,7 +1,7 @@
 // The Insights page's filters: role, the shared Model menu's vendor, family, model, model ID and effort, billing, and intent, each kept
 // in the address, the reads taking the same parameters, and which cards cannot apply them.
 import { PersonIcon } from '@primer/octicons-react';
-import type { Intent, SessionsLeftOut } from '../../api/index.ts';
+import type { Intent, ConversationsLeftOut } from '../../api/index.ts';
 import { BILLING_FIELD, fieldParams, type FilterChoice, type FilterField, intentField, MODEL_FIELDS, readChoice, valueName } from '../../shared/index.ts';
 
 export const ROLE_FIELD: FilterField = { key: 'role', label: 'Role', icon: PersonIcon, values: () => [], multi: true, noneLabel: 'No role' };
@@ -56,11 +56,11 @@ export const IGNORED_FILTERS = {
   compare: { note: 'Closed tasks and the check pass rate ignore the role, vendor, family, model, model ID, effort and billing filters: a closed task or a check run has no one role, model, effort or billing.', all: false },
 } as const;
 
-const SESSIONS_LEFT_OUT: Record<SessionsLeftOut, string> = {
-  repo: "Main sessions are not counted for one repo: a session's own tokens belong to no repo.",
-  effort: 'Main sessions are left out while the effort filter is set: a session records no effort.',
-  intent: 'Main sessions are left out while an intent is chosen: a session records no issue.',
+const CONVERSATIONS_LEFT_OUT: Record<ConversationsLeftOut, string> = {
+  repo: "Conversations are not counted for one repo: a conversation's own tokens belong to no repo.",
+  effort: 'Conversations are left out while the effort filter is set: a conversation records no effort.',
+  intent: 'Conversations are left out while an intent is chosen: a conversation records no issue.',
 };
 
-/** What a token card says when its read left main sessions out; undefined when they are counted. */
-export const sessionsLeftOutWords = (reasons: readonly SessionsLeftOut[]): string | undefined => (reasons.length === 0 ? undefined : reasons.map((reason) => SESSIONS_LEFT_OUT[reason]).join(' '));
+/** What a token card says when its read left conversations out; undefined when they are counted. */
+export const conversationsLeftOutWords = (reasons: readonly ConversationsLeftOut[]): string | undefined => (reasons.length === 0 ? undefined : reasons.map((reason) => CONVERSATIONS_LEFT_OUT[reason]).join(' '));

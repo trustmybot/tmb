@@ -54,7 +54,7 @@ function StartButton({ words, repo }: { words: string; repo: string | null }) {
   );
 }
 
-/** Copies the request that a person gives their planner session, which updates the entries the update leaves outdated. */
+/** Copies the request that a person gives a planner in their conversation with it, which updates the entries the update leaves outdated. */
 function CopyRequest({ stale, repo }: { stale: Stale; repo: string | null }) {
   const [copied, setCopied] = useState<string | null>(null);
   const [isShown, setIsShown] = useState(false);
@@ -68,7 +68,7 @@ function CopyRequest({ stale, repo }: { stale: Stale; repo: string | null }) {
   };
   return (
     <div data-copy-request>
-      <Button className="h-(--tmb-ctl-h)" leadingVisual={isCopied ? CheckIcon : CopyIcon} title="Copy a request for your planner session to update these areas and concepts" onClick={() => void copy()}>
+      <Button className="h-(--tmb-ctl-h)" leadingVisual={isCopied ? CheckIcon : CopyIcon} title="Copy a request for your conversation with the planner to update these areas and concepts" onClick={() => void copy()}>
         <span aria-live="polite">{isCopied ? 'Copied' : 'Copy request'}</span>
       </Button>
       {isShown && <RequestDialog request={request} onClose={() => setIsShown(false)} />}
@@ -81,7 +81,7 @@ function RequestDialog({ request, onClose }: { request: string; onClose: () => v
   const field = useRef<HTMLTextAreaElement>(null);
   return (
     <Dialog label="Copy the request" onClose={onClose} firstFocus={() => field.current}>
-      <p className="mb-2 text-sm text-fg-muted">This browser does not let the page copy. The request is selected: copy it and give it to your planner session.</p>
+      <p className="mb-2 text-sm text-fg-muted">This browser does not let the page copy. The request is selected: copy it and paste it into your conversation with the planner.</p>
       <textarea ref={field} readOnly aria-label="The request" rows={14} className={`${FIELD} resize-y py-2`} value={request} onFocus={(e) => e.currentTarget.select()} />
     </Dialog>
   );

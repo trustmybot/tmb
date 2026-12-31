@@ -1,13 +1,13 @@
 // What each Insights read answers.
 import type { UsageAmount, WithTally } from "./amounts.ts";
-import type { BasisWords, BetterDirection, DayRange, Granularity, Interval, IntervalValue, Listed, MeasureChange, MeasureSummary, MeasureUnit, ModelTokens, Sampled, TimeBucket, TimedRead, TokenCounts, WithSessions } from "./figures.ts";
+import type { BasisWords, BetterDirection, DayRange, Granularity, Interval, IntervalValue, Listed, MeasureChange, MeasureSummary, MeasureUnit, ModelTokens, Sampled, TimeBucket, TimedRead, TokenCounts, WithConversations } from "./figures.ts";
 import type { Intent, ShownEnding, StopCause } from "./work.ts";
 
-/** One value a filter offers, null for "names none", and how many of the period's runs and main sessions hold it under the other filters. */
-export type InsightFilterOption = { value: string | null; runs: number; sessions: number };
+/** One value a filter offers, null for "names none", and how many of the period's runs and conversations hold it under the other filters. */
+export type InsightFilterOption = { value: string | null; runs: number; conversations: number };
 
 /**
- * GET /api/insights/filters: per filter, the values the period's runs and main sessions hold, most held first.
+ * GET /api/insights/filters: per filter, the values the period's runs and conversations hold, most held first.
  * Family, model, model ID and effort hold only what the choices before them leave, so a chosen value missing from its own list is one they exclude.
  */
 export type InsightFilterOptions = {
@@ -25,11 +25,11 @@ export type InsightFilterOptions = {
   intents: Intent[];
 };
 
-/** One bucket's tokens per model, over the runs that used it, and per role and model, over the main sessions that did, each with its amount; and how many of its runs and sessions were measured and not. */
-export type TokenBucket = TimeBucket & TokenCounts & { amount: UsageAmount; models: Array<ModelTokens & { runs: number; amount: UsageAmount }>; mainModels: Array<ModelTokens & { role: string; sessions: number; amount: UsageAmount }> };
+/** One bucket's tokens per model, over the runs that used it, and per role and model, over the conversations that did, each with its amount; and how many of its runs and conversations were measured and not. */
+export type TokenBucket = TimeBucket & TokenCounts & { amount: UsageAmount; models: Array<ModelTokens & { runs: number; amount: UsageAmount }>; mainModels: Array<ModelTokens & { role: string; conversations: number; amount: UsageAmount }> };
 
-/** GET /api/insights/tokens: each day or week of the period, oldest first, with its tokens per model over the measured runs, each in the bucket it started in, and per role and model over the measured main sessions, in the buckets their usage was observed in. */
-export type InsightTokens = TimedRead & WithSessions & TokenCounts & { amount: UsageAmount; buckets: TokenBucket[] };
+/** GET /api/insights/tokens: each day or week of the period, oldest first, with its tokens per model over the measured runs, each in the bucket it started in, and per role and model over the measured conversations, in the buckets their usage was observed in. */
+export type InsightTokens = TimedRead & WithConversations & TokenCounts & { amount: UsageAmount; buckets: TokenBucket[] };
 
 /** The period's tasks by how their first check run ended: passed, failed on the work, or failed on the worktree's setup. */
 export type FirstChecks = { tasks: number; passed: number; failedWork: number; failedSetup: number; notMeasured: number; interval: Interval | null };
@@ -170,25 +170,25 @@ export type InsightOutcomes = Sampled & { causes: Array<{ cause: StopCause; slot
 /** GET /api/insights/cost: what the period's work cost over its priced runs. `rework` counts the period's runs; `tasks` every kept own run, whenever it ran, of the tasks with one in the period, drawn only when each has a price for all its tokens; and so are `pullRequests`, by the tasks each carried. */
 export type InsightCost = Sampled & { tasks: TaskCosts; pullRequests: PullRequestCosts; rework: ReworkCosts };
 
-/** GET /api/insights/explore: the pivot over the agent runs of each period, main sessions left out, and each period's days. */
+/** GET /api/insights/explore: the pivot over the agent runs of each period, conversations left out, and each period's days. */
 export type InsightExplore = PivotResult & { periods: Array<{ from: string; to: string }> };
 
 /** GET /api/insights/checks: per check command, slowest median first, over its runs with both times; its p90 is null on too few runs for one. */
 export type InsightChecks = Sampled & { commands: Array<{ command: string; runs: number; p50Ms: number; p90Ms: number | null }>; notMeasured: number };
 
-/** One hour's, day's or week's output tokens in a compared period, null when none of its runs and main sessions was measured, and the runs and sessions behind them. */
+/** One hour's, day's or week's output tokens in a compared period, null when none of its runs and conversations was measured, and the runs and conversations behind them. */
 export type HeldComparedBucket = TimeBucket & TokenCounts & { outputTokens: number | null; amount: UsageAmount };
 /** The same, or all null for one that ended before the record's first day, which was never measured. */
 export type ComparedBucket = HeldComparedBucket | (TimeBucket & { [Key in Exclude<keyof HeldComparedBucket, keyof TimeBucket>]: null });
 
-/** One period of a comparison: its days, whether any run, main session, review, check run or closed task fell on them, its output tokens over time, oldest first, its runs and sessions measured and not, its reviews of work in no pull request yet, which the first-pass rate leaves out, and whether it starts so long before the record that it is drawn from the record's first day only. */
+/** One period of a comparison: its days, whether any run, conversation, review, check run or closed task fell on them, its output tokens over time, oldest first, its runs and conversations measured and not, its reviews of work in no pull request yet, which the first-pass rate leaves out, and whether it starts so long before the record that it is drawn from the record's first day only. */
 export type ComparedPeriod = TokenCounts & { notInPullRequest: number; amount: UsageAmount; from: string; to: string; hasData: boolean; isCut: boolean; buckets: ComparedBucket[] };
 
 /** One row of GET /api/insights/compare: the measure, its value in each period, in order, and its change from Period 1, null for Period 1 itself. */
 export type ComparedMeasure = CompareMeasure & { periods: Array<IntervalValue & { change: MeasureChange | null }> };
 
 /** GET /api/insights/compare: two periods or more under one repo and one set of filters, measure by measure, the days each two of them share, by their numbers, and the record's first day, null for an empty record. */
-export type InsightCompare = TimedRead & WithSessions & {
+export type InsightCompare = TimedRead & WithConversations & {
   periods: ComparedPeriod[];
   heldFrom: string | null;
   overlaps: Array<DayRange & { periods: [number, number] }>;

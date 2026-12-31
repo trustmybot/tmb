@@ -1,6 +1,6 @@
 // Forked from Primer React DataTable (github.com/primer/react, MIT), rebuilt on TanStack Table and Primer tokens without @primer/react.
-import { type CSSProperties, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { TableIcon } from '@primer/octicons-react';
+import { type CSSProperties, type ReactNode, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ChevronRightIcon, TableIcon } from '@primer/octicons-react';
 import {
   columnFilteringFeature,
   columnVisibilityFeature,
@@ -18,7 +18,7 @@ import {
   type SortingState,
 } from '@tanstack/react-table';
 import type { Row } from '../api/index.ts';
-import { ARIA_SORT, Blankslate, Box, ColourMark, ExpandingSearch, MoreCues, SortIcon, useOverflow } from '../ui/index.ts';
+import { ARIA_SORT, Blankslate, Box, Button, ColourMark, ExpandingSearch, MoreCues, SortIcon, useOverflow } from '../ui/index.ts';
 import { useListParams } from './list/index.ts';
 import { inRepo, useChosenRepo } from './repo.ts';
 import { HOLDS_STILL, nothingMeasured, ROWS_NOT_DRAWN, useRowsInView } from './useRowsInView.ts';
@@ -118,8 +118,19 @@ const hideClass = (col?: Column) => col?.hideBelow && HIDE_BELOW[col.hideBelow];
 /** A table of at most this many rows is drawn whole; a longer one draws as many first, to measure its columns, then those near the window. */
 const DRAWN_WHOLE = 50;
 
-type TableRow = { id: string; original: Row };
+/** What a table shows under a row once its button, before the row's first cell, opens it. */
+export interface RowDetail {
+  /** Names the row whatever its place, so that it stays open when the table is sorted or read again. */
+  idOf: (row: Row) => string;
+  /** The button's name for a screen reader. */
+  label: (row: Row) => string;
+  render: (row: Row) => ReactNode;
+}
+
+/** A row of the table, or the detail under one. */
+type TableRow = { id: string; original: Row; isDetail?: true };
 const tableRowId = (row: TableRow) => row.id;
+const isRowDetail = (row: TableRow) => row.isDetail === true;
 
 const tableGap = (key: string, count: number, height: number) => (
   <tr key={key} aria-hidden="true" {...{ [ROWS_NOT_DRAWN]: count }} style={{ height }}>
@@ -130,7 +141,7 @@ const tableGap = (key: string, count: number, height: number) => (
 /** The body of a long table, of which only the rows near the window are drawn. */
 function RowsNearWindow({ rows, renderRow }: { rows: readonly TableRow[]; renderRow: (row: TableRow, index?: number) => ReactNode }) {
   const [measured] = useState(nothingMeasured);
-  const { list, items } = useRowsInView<TableRow, HTMLTableSectionElement>({ rows, idOf: tableRowId, renderRow, renderGap: tableGap, drawnWhole: DRAWN_WHOLE, drawnFirst: DRAWN_WHOLE, measured });
+  const { list, items } = useRowsInView<TableRow, HTMLTableSectionElement>({ rows, idOf: tableRowId, isUnusual: isRowDetail, renderRow, renderGap: tableGap, drawnWhole: DRAWN_WHOLE, drawnFirst: DRAWN_WHOLE, measured });
   return (
     <tbody ref={list} style={HOLDS_STILL}>
       {items}
@@ -152,7 +163,7 @@ function useHeldWidths(table: RefObject<HTMLTableElement | null>, card: RefObjec
   useLayoutEffect(() => {
     if (!isLong) return;
     measuredAt.current = card.current!.clientWidth;
-    const widths = Array.from(table.current!.querySelectorAll('thead th'), (th) => th.getBoundingClientRect().width);
+    const widths = Array.from(table.current!.tHead!.querySelectorAll('th'), (th) => th.getBoundingClientRect().width);
     if (widths.some((width) => width > 0)) setHeld({ key, widths });
   }, [table, card, key, isLong]);
   useEffect(() => {
@@ -177,6 +188,7 @@ export function DataTable({
   empty,
   compact = false,
   stickyHead = false,
+  detail,
 }: {
   rows: Row[];
   columns: Column[];
@@ -190,6 +202,8 @@ export function DataTable({
   compact?: boolean;
   /** Keeps the heading row at the top of the window while the page scrolls, as long as the table fits its card's width. */
   stickyHead?: boolean;
+  /** Gives each row a button that shows more under it. */
+  detail?: RowDetail;
 }) {
   const density = DENSITY[compact ? 'compact' : 'regular'];
   const [ownSorting, setOwnSorting] = useState<SortingState>([]);
@@ -215,6 +229,15 @@ export function DataTable({
     onGlobalFilterChange: setGlobalFilter,
   });
   const matching = table.getRowModel().rows;
+  const detailId = useId();
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (id: string) => setOpened((now) => (now.has(id) ? new Set([...now].filter((held) => held !== id)) : new Set([...now, id])));
+  const isOpen = (row: Row) => detail !== undefined && opened.has(detail.idOf(row));
+  const shown = useMemo(
+    () => (detail === undefined || opened.size === 0 ? matching : matching.flatMap((row): TableRow[] => (opened.has(detail.idOf(row.original)) ? [row, { id: `${row.id}-detail`, original: row.original, isDetail: true }] : [row]))),
+    [matching, opened, detail],
+  );
+  // By its rows alone, as a detail opened under the last row drawn whole would draw a new body, and drop the focus from its button.
   const isLong = matching.length > DRAWN_WHOLE;
   const grid = useRef<HTMLTableElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -225,9 +248,29 @@ export function DataTable({
   // A box that scrolls sideways holds its sticky children, so a heading follows the page only where the box need not scroll.
   const isHeadStuck = stickyHead && !overflow.before && !overflow.after;
 
-  const renderRow = ({ id, original: row }: TableRow, index?: number) => (
+  const cellOf = (col: Column, row: Row) => (col.cell ? col.cell(row) : formatCell(row[col.key]));
+
+  /** The row's first cell after the button that opens what stands under the row. */
+  const withOpener = (row: Row, { idOf, label }: RowDetail, cell: ReactNode) => (
+    <span className="flex items-start gap-1">
+      <Button variant="invisible" size="small" className="-my-1 shrink-0" aria-label={label(row)} title={label(row)} aria-expanded={isOpen(row)} aria-controls={isOpen(row) ? `${detailId}-${idOf(row)}` : undefined} onClick={() => toggle(idOf(row))}>
+        <ChevronRightIcon size={16} aria-hidden="true" className={cx('transition-transform motion-reduce:transition-none', isOpen(row) && 'rotate-90')} />
+      </Button>
+      <span className="min-w-0">{cell}</span>
+    </span>
+  );
+
+  const renderDetail = ({ id, original: row }: TableRow, { idOf, render }: RowDetail, index?: number) => (
+    <tr key={id} id={`${detailId}-${idOf(row)}`} aria-rowindex={index === undefined ? undefined : index + 2} data-row-detail="">
+      <td colSpan={columns.length} className={cx('pb-3 max-sm:px-2', density.padding)}>
+        {render(row)}
+      </td>
+    </tr>
+  );
+
+  const renderRow = ({ id, original: row, isDetail }: TableRow, index?: number) => isDetail && detail ? renderDetail({ id, original: row }, detail, index) : (
     <tr key={id} aria-rowindex={index === undefined ? undefined : index + 2} data-hover-highlight-row="" className="group/row">
-      {columns.map((col) => {
+      {columns.map((col, at) => {
         const value = row[col.key];
         return (
           <td
@@ -242,7 +285,7 @@ export function DataTable({
             )}
             title={col.truncate && value !== '' && value !== null && value !== undefined ? String(value) : undefined}
           >
-            {col.cell ? col.cell(row) : formatCell(value)}
+            {at === 0 && detail ? withOpener(row, detail, cellOf(col, row)) : cellOf(col, row)}
           </td>
         );
       })}
@@ -258,7 +301,7 @@ export function DataTable({
       <Box ref={scroller} className={cx('@container', isHeadStuck ? 'overflow-x-clip' : 'overflow-x-auto')}>
         <table
           ref={grid}
-          aria-rowcount={isLong ? matching.length + 1 : undefined}
+          aria-rowcount={isLong ? shown.length + 1 : undefined}
           style={heldTable}
           className={cx('w-full border-separate border-spacing-0 text-left text-sm', widths !== null && 'print:w-full! print:table-auto!')}
         >
@@ -308,10 +351,10 @@ export function DataTable({
             ))}
           </thead>
           {isLong ? (
-            <RowsNearWindow key={drawing} rows={matching} renderRow={renderRow} />
+            <RowsNearWindow key={drawing} rows={shown} renderRow={renderRow} />
           ) : (
             <tbody>
-              {matching.map((row) => renderRow(row))}
+              {shown.map((row) => renderRow(row))}
               {matching.length === 0 && (
                 <tr>
                   <td colSpan={columns.length}>
