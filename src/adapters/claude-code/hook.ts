@@ -1,10 +1,10 @@
 // Claude Code's hooks in, the engine's events out; the engine's answers back as Claude Code's hook output.
-import { costUnderModel, type Decision, decide, decideClaimed, handleEvent, LOCAL_PROVIDER, MAIN_AGENT, projectRootOf, type SessionReading, sessionWakeFile, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
+import { costUnderModel, type Decision, decide, decideClaimed, handleEvent, LOCAL_PROVIDER, MAIN_AGENT, projectRootOf, requestsUnderModel, type SessionReading, sessionWakeFile, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
 import type { HookReply, HookRun } from "../host-adapter.ts";
-import { calledTool, isObject, type JsonObject, leftoversTexts } from "../common/index.ts";
+import { calledTool, isObject, type JsonObject, leftoversTexts, withStartedAgents } from "../common/index.ts";
 import { DEFAULT_SUBAGENT, HOOK_TEXT_CAP, HOST_ID, MODEL_FAMILY, MODELS, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
 import { START_ON_ANOTHER_MODEL } from "./models.ts";
-import { type SubagentReading, subagentsOf } from "./subagents.ts";
+import { startedAgentsOf, type SubagentReading, subagentsOf } from "./subagents.ts";
 import type { SessionRoute, SessionTranscript, SubagentTranscript } from "./usage.ts";
 import { type HookName, RUN_TOOLS, type SettingsFile, TASK_CLOSE_TOOL, TASK_NAMING_TOOLS } from "./settings.ts";
 
@@ -230,7 +230,7 @@ export class HookTranslator {
 
   /** What a subagent that ended used, and its start prompt, from its own transcript and that of the main session it ran in. */
   private stopReadingOf(transcript: string | undefined, mainTranscript: string | undefined, run: HookRun): { reading: SubagentReading; prompt: string | null } {
-    const { usage, effort: readEffort, provider: ownProvider, billing: ownBilling, tools, prompt } = this.readStopTranscript(transcript);
+    const { usage, requests: own, effort: readEffort, provider: ownProvider, billing: ownBilling, tools, prompt } = this.readStopTranscript(transcript);
     const local = run.localSession;
     const cost = usage !== null && local !== undefined ? costUnderModel(usage, local.model) : usage;
     const effort = local?.effort ?? readEffort;
@@ -238,8 +238,11 @@ export class HookTranslator {
     const main = local === undefined ? this.readRoute(mainTranscript) : null;
     const provider = main === null ? LOCAL_PROVIDER : (ownProvider ?? main.provider);
     const billing = main === null ? null : (ownBilling ?? main.billing);
+    const { requests = [], missingRequests } = withStartedAgents(own, startedAgentsOf(transcript));
     const reading: SubagentReading = {
       cost,
+      requests: local === undefined ? requests : requestsUnderModel(requests, local.model),
+      ...(missingRequests === undefined ? {} : { missingRequests }),
       ...(cost === null ? {} : { usageSource: "transcript" as const }),
       ...(effort === null ? {} : { effort }),
       ...(provider === null ? {} : { provider }),
@@ -273,21 +276,21 @@ export class HookTranslator {
   private userPromptSubmit(input: JsonObject, run: HookRun): string {
     if (hostAgentIdOf(input) !== undefined) return "";
     const session = hostSessionIdOf(input);
-    const { usage: cost, provider, billing } = this.readSession(session === undefined ? undefined : stringField(input, "transcript_path"), session);
-    const turn = { projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: session, cost, provider, billing, folder: stringField(input, "cwd"), prompt: stringField(input, "prompt"), runner: stringField(input, "agent_type"), start: run.start, localSession: run.localSession };
+    const { usage: cost, requests, provider, billing } = this.readSession(session === undefined ? undefined : stringField(input, "transcript_path"), session);
+    const turn = { projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: session, cost, requests, provider, billing, folder: stringField(input, "cwd"), prompt: stringField(input, "prompt"), runner: stringField(input, "agent_type"), start: run.start, localSession: run.localSession };
     return addedText(handleEvent({ type: "planner-turn", ...turn, activity: run.activity, connections: run.connections, sessionTitle: stringField(input, "session_title"), updateNotice: run.updateNotice, budget: HOOK_TEXT_CAP, budgetUnit: "characters" }).context, "UserPromptSubmit");
   }
 
-  /** A main session's own transcript, from `since` on when it is given: its tokens, effort, provider, billing and tool calls. With `mainSessionId`, the tokens are only those of the requests that session made. */
-  readingOf(transcript: string | undefined, since?: string, mainSessionId?: string): SessionReading {
-    const { usage: cost, effort, provider, billing, tools } = this.readStopTranscript(transcript, since, mainSessionId);
-    return { cost, effort, provider, billing, ...(tools ?? {}) };
+  /** A main session's own transcript, from `since` on when it is given: its tokens, effort, provider, billing and tool calls. With `mainSessionId`, the tokens are only those of the requests that session made. With `ofRun`, the requests of the agents started inside the session are added, as its run's. */
+  readingOf(transcript: string | undefined, since?: string, mainSessionId?: string, ofRun = false): SessionReading {
+    const { usage: cost, requests, effort, provider, billing, tools } = this.readStopTranscript(transcript, since, mainSessionId);
+    return { cost, ...(ofRun ? withStartedAgents(requests, startedAgentsOf(transcript, since)) : { requests }), effort, provider, billing, ...(tools ?? {}) };
   }
 
   /** The end of the main agent's turn, which ends the run its session claimed. Claude Code takes no answer. */
   private stop(input: JsonObject): string {
     if (hostAgentIdOf(input) !== undefined) return "";
-    handleEvent({ type: "main-agent-stop", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), read: (since) => this.readingOf(stringField(input, "transcript_path"), since) });
+    handleEvent({ type: "main-agent-stop", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), read: (since, ofRun) => this.readingOf(stringField(input, "transcript_path"), since, undefined, ofRun) });
     return "";
   }
 
@@ -303,7 +306,7 @@ export class HookTranslator {
     if (hostAgentIdOf(input) !== undefined) return "";
     const session = hostSessionIdOf(input);
     const subagents = (hostSessionIds: readonly string[]) => subagentsOf(hostSessionIds, ({ transcript, mainTranscript }) => this.stopReadingOf(transcript, mainTranscript, run).reading);
-    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: session, start: run.start, localSession: run.localSession, cleared: input.reason === "clear", ...(REASONS_PROCESS_GOES_ON.includes(input.reason) ? {} : { subagents }), read: (since) => this.readingOf(stringField(input, "transcript_path"), since, since === undefined ? session : undefined) });
+    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: session, start: run.start, localSession: run.localSession, cleared: input.reason === "clear", ...(REASONS_PROCESS_GOES_ON.includes(input.reason) ? {} : { subagents }), read: (since, ofRun) => this.readingOf(stringField(input, "transcript_path"), since, since === undefined ? session : undefined, ofRun) });
     return "";
   }
 

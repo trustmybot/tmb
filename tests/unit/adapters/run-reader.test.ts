@@ -3,7 +3,8 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { adapterById, HOST_ADAPTERS } from "../../../src/adapters/index.ts";
+import { usageOf } from "../../../src/adapters/common/index.ts";
+import { adapterById, HOST_ADAPTERS, type HostRunReader } from "../../../src/adapters/index.ts";
 import type { HostRunReading } from "../../../src/engine/index.ts";
 import { isolateCodexHome } from "../../lib/codex-home.ts";
 import { hostRunLines, hostRunSession } from "../../lib/host-runs/index.ts";
@@ -60,10 +61,13 @@ describe("a recorded run", () => {
   });
 
   test("of Antigravity names its model, tokens by class, calls, turns and duration, and no cost, and its totals are not split", () => {
-    const { report, usage, ...rest } = readingOf("antigravity", hostRunLines("antigravity"));
+    const reading: ReturnType<HostRunReader["end"]> = readingOf("antigravity", hostRunLines("antigravity"));
+    const { report, usage, requests, ...rest } = reading;
     expect(rest).toEqual({ answer: `${ANSWER}\n`, model: "gemini-4-hydrogen-low", provider: null, tools: { toolCalls: 1, tools: { run_command: { calls: 1, resultChars: 8 } } }, nestedTools: null });
     expect(usage).toMatchObject([{ model: "gemini-4-hydrogen-low", inputTokens: 4180, outputTokens: 116, cacheReadTokens: 21835, cacheWriteTokens: 0 }]);
     expect(usage![0]).not.toHaveProperty("parts");
+    expect(requests!.map(({ id }) => id)).toEqual([1, 3].map((step) => `${hostRunSession("antigravity")}/step ${step}`));
+    expect(usageOf(requests!)).toMatchObject([{ model: "gemini-4-hydrogen-low", inputTokens: 4180, outputTokens: 116, cacheReadTokens: 21835 }]);
     expect(report).toMatchObject({
       hostSessionId: hostRunSession("antigravity"),
       models: ["gemini-4-hydrogen-low"],

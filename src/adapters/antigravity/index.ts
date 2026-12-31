@@ -8,7 +8,7 @@ import { detectProgram, keepHostOutOfGit, keptRecordLine, modelAdviceOf, ONE_SES
 import type { AskHuman, HookRun, HostAdapter, HostGitTargets, HostDetection, HostFileConflict, HostLimits, Leftover, SessionListenerHooks } from "../host-adapter.ts";
 import { AntigravityAgentRoles } from "./agent-roles.ts";
 import { askQuestion, inSession } from "./ask-question.ts";
-import { splitsOf, transcriptOf } from "./conversations.ts";
+import { runReadingOf, splitsOf } from "./conversations.ts";
 import { readCreated, recordCreated } from "./created-marker.ts";
 import { ANTIGRAVITY_EVENTS, AntigravityHookTranslator, NOTHING, sessionIdOfMeta } from "./hook.ts";
 import { AntigravityHooksFile, type HookName } from "./hooks-json.ts";
@@ -33,7 +33,7 @@ import { agyLeftovers } from "./leftovers.ts";
 import { AntigravityMcpConfig } from "./mcp-config.ts";
 import { AntigravityRoleFiles, commandPair, roleCommand } from "./role-files.ts";
 import { AntigravityRunReader } from "./run-stream.ts";
-import { plainPair, sessionReadingOf } from "./transcript.ts";
+import { plainPair } from "./transcript.ts";
 
 // A role's model on this host is one agy knows: a pair naming another is refused where it is read or written.
 // An agent file has no key for an effort, so a start never asks agy for one.
@@ -103,7 +103,7 @@ export class AntigravityAdapter implements HostAdapter {
   readonly recommendModels: ModelAdvice = modelAdviceOf(MODEL_OFFERS, undefined, plainPair);
   readonly roleCommand = roleCommand;
   readonly runReader = () => new AntigravityRunReader();
-  readonly readSession = (hostSessionId: string): SessionReading => sessionReadingOf(transcriptOf(hostSessionId));
+  readonly readSession = (hostSessionId: string): SessionReading => runReadingOf(hostSessionId);
 
   /** Runs `agy --version`, with no shell, from PATH or from `searchPath` when given. */
   detect(searchPath?: string): HostDetection {

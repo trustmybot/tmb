@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTi
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { startedConversationId } from "../../../../src/adapters/antigravity/hook.ts";
+import { startedConversationId } from "../../../../src/adapters/antigravity/transcript.ts";
 import { adapter } from "../../../../src/adapters/antigravity/index.ts";
 import { adapterById } from "../../../../src/adapters/index.ts";
 import type { HookRun } from "../../../../src/adapters/host-adapter.ts";

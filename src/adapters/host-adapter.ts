@@ -1,6 +1,6 @@
 // What the command line asks of a host, whichever it is. An adapter implements this and keeps its
 // host's files, formats and numbers to itself: nothing outside src/adapters names them.
-import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, HostCommand, HostResume, HostRunReading, LocalSession, ModelAdvice, ModelUsage, ProjectConnections, ProjectSkillHost, QuestionUi, RoleRun, RoleStart, SessionReading, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TextUnit, TmbEventType } from "../engine/index.ts";
+import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, HostCommand, HostResume, HostRunReading, LocalSession, ModelAdvice, ModelUsage, ProjectConnections, ProjectSkillHost, QuestionUi, RequestReading, RoleRun, RoleStart, SessionReading, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TextUnit, TmbEventType } from "../engine/index.ts";
 
 /** Whether the host is installed on this machine, and its version when it says. */
 export type HostDetection = { readonly installed: boolean; readonly version?: string };
@@ -61,7 +61,8 @@ export type HostRunReader = {
   apiKeySource?(): string | null | undefined;
   /** The host's own id for the run's session, null until its output names it. Absent for a host whose spending tmb does not watch. */
   hostSessionId?(): string | null;
-  end(): HostRunReading;
+  /** The run's reading, with the `requests` its `usage` is the sum of where the output gives each: agy's does, while Claude Code's and Codex's final counts are totals. */
+  end(): HostRunReading & Pick<RequestReading, "requests">;
 };
 
 /** What a paid run's own session shows so far: the host's id of the provider that serves it, null when it names none, and the run's use. */

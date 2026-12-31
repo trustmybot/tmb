@@ -7,6 +7,7 @@ import path from "node:path";
 import { adapter as antigravity } from "../../../src/adapters/antigravity/index.ts";
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
 import { adapter as codex } from "../../../src/adapters/codex/index.ts";
+import { usageOf } from "../../../src/adapters/common/index.ts";
 import type { HookRun, HostAdapter } from "../../../src/adapters/index.ts";
 import type { HostRunReading } from "../../../src/engine/index.ts";
 import type { PublishedPrice, Store } from "../../../src/engine/record/index.ts";
@@ -362,6 +363,63 @@ function skillInMainFolder(name: string): string {
   writeFileSync(file, "# A skill\n");
   return file;
 }
+
+describe("the reading of a session's run", () => {
+  const lines = (...entries: object[]) => entries.map((entry) => JSON.stringify(entry)).join("\n");
+  const write = (file: string, text: string) => {
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, text);
+  };
+  /** Runs `use` with the environment's `name` set to a folder of the project's. */
+  function withFolder<T>(name: string, use: (folder: string) => T): T {
+    const saved = process.env[name];
+    const folder = path.join(project, "host-home");
+    process.env[name] = folder;
+    try {
+      return use(folder);
+    } finally {
+      if (saved === undefined) delete process.env[name];
+      else process.env[name] = saved;
+    }
+  }
+
+  const claudeRequest = (id: string, input: number) => ({ type: "assistant", timestamp: AT, message: { id, model: "m", usage: { ...usage, input_tokens: input } } });
+  const codexThread = (id: string, input: number, source: unknown) => {
+    const tokens = { input_tokens: input, cached_input_tokens: 0, output_tokens: 1 };
+    return lines(
+      { timestamp: AT, type: "session_meta", payload: { id, session_id: SESSION, source } },
+      { timestamp: AT, type: "turn_context", payload: { model: "m" } },
+      { timestamp: AT, type: "event_msg", payload: { type: "token_count", info: { total_token_usage: tokens, last_token_usage: tokens } } },
+    );
+  };
+  const agyRequest = (id: string, input: number, tool_calls: object[] = []) => ({ step_index: 1, type: "PLANNER_RESPONSE", created_at: AT, model: "m", input_tokens: input, output_tokens: 1, response_id: id, tool_calls });
+
+  test.each([
+    ["Claude Code", () => withFolder("CLAUDE_CONFIG_DIR", (home) => {
+      const session = path.join(home, "projects", "p", SESSION);
+      write(`${session}.jsonl`, lines(claudeRequest("own", 1)));
+      write(path.join(session, "subagents", `agent-${SUBAGENT}.jsonl`), lines(claudeRequest("nested", 20)));
+      write(path.join(session, "subagents", `agent-${SUBAGENT}.meta.json`), JSON.stringify({ agentType: "Explore", spawnDepth: 1 }));
+      return claudeCode.resume!.readSession(SESSION);
+    })],
+    ["Codex", () => withFolder("CODEX_HOME", (home) => {
+      const file = (id: string) => path.join(home, "sessions", "2026", "12", "21", `rollout-2026-12-21T10-00-00-${id}.jsonl`);
+      write(file(SESSION), codexThread(SESSION, 1, "cli"));
+      write(file(SUBAGENT), codexThread(SUBAGENT, 20, { subagent: { thread_spawn: { parent_thread_id: SESSION, depth: 1 } } }));
+      return codex.readSession(SESSION);
+    })],
+    ["Antigravity", () => withFolder("HOME", (home) => {
+      const result = { step_index: 2, type: "GENERIC", content: `Created the following subagent:\n${JSON.stringify({ conversationId: SUBAGENT })}` };
+      writeConversation(home, SESSION, lines(agyRequest("own", 1, [{ name: "invoke_subagent", args: {} }]), result));
+      writeConversation(home, SUBAGENT, lines(agyRequest("nested", 20)));
+      return antigravity.readSession(SESSION);
+    })],
+  ])("on %s gives its requests, which add up to its usage, and those of an agent started inside it apart", (_, read) => {
+    const { cost, requests } = read();
+    expect(requests!.map(({ agentId, request }) => [agentId, request.inputTokens])).toEqual([[undefined, 1], [SUBAGENT, 20]]);
+    expect(usageOf(requests!.filter(({ agentId }) => agentId === undefined))).toEqual(cost);
+  });
+});
 
 describe("the skills of a role in a worktree", () => {
   test("come with their files' paths on Codex, which finds none there: the role's own, and those its prompt names", () => {

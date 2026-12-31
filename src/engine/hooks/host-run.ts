@@ -4,6 +4,7 @@ import { isProcessGone, type ProcessMark } from "../platform/index.ts";
 import { claimedRunOf, resumeOf, STOPPED } from "../team/index.ts";
 import { API_BILLING, openProjectStore } from "../workspace/index.ts";
 import { costUnderModel, type HostProcess, type HostRunReading, LOCAL_PROVIDER, REVIEWER, type Run, type StartOptions, type Store, WORKER } from "../record/index.ts";
+import { requestsUnderModel } from "./model-request.ts";
 import { mainSessionEnd, type RoleStart, type SessionReading } from "./main-session.ts";
 
 const LINE_VARIABLE = "TMB_START_LINE";
@@ -128,7 +129,7 @@ export function endLostStart(projectDir: string, questionId: string, readerOf: (
     const { server, model } = store.runs.startOptions(run!.id) ?? {};
     mainSessionEnd({ projectDir, host: session.host, hostSessionId: session.hostSessionId }, (since) => {
       const reading = readerOf(session.host)?.(session.hostSessionId, since) ?? { cost: null };
-      return server === undefined ? reading : { ...reading, cost: reading.cost === null ? null : costUnderModel(reading.cost, model!), provider: LOCAL_PROVIDER };
+      return server === undefined ? reading : { ...reading, cost: reading.cost === null ? null : costUnderModel(reading.cost, model!), ...(reading.requests === undefined ? {} : { requests: requestsUnderModel(reading.requests, model!) }), provider: LOCAL_PROVIDER };
     });
   } finally {
     store.close();

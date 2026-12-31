@@ -12,6 +12,7 @@ import { openProjectStore } from "../workspace/index.ts";
 import { billingOf, hostRole } from "../workspace/index.ts";
 import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun, subagentRolesOf } from "../team/index.ts";
 import { type Actor, type Billing, IN_PROGRESS, LOCAL_PROVIDER, MAIN_AGENT, mainModelOf, OPEN, OPEN_FEATURE_STATES, type ModelUsage, PLANNER_ROLE, ROLES, UNNAMED_AGENT, type RoleName, type OpenResult, type Question, type Run, type RunUsage, type StartOptions, type StopCause, stopDetailOf, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
+import type { MissingRequests, RequestReading, RunRequest } from "./model-request.ts";
 import { spawnParentEnded, spawnWaitsForReply, waitsForReview } from "./spawn-candidates.ts";
 import { openTaskHolding } from "./task-folder.ts";
 
@@ -30,7 +31,7 @@ export type TmbEventType = (typeof TMB_EVENT_TYPES)[number];
 
 
 /** What a stop says of its subagent's usage, model and billing, each undefined when its host's file does not say. */
-type StopReading = { [Field in "cost" | "usageSource" | "effort" | "provider" | "detectedBilling" | "toolCalls" | "tools"]-?: TmbEvent[Field] | undefined };
+type StopReading = { [Field in "cost" | "usageSource" | "effort" | "provider" | "detectedBilling" | "toolCalls" | "tools"]-?: TmbEvent[Field] | undefined } & RequestReading;
 
 /**
  * A subagent that ran in a host's process, as the host's files tell of it, each part null when they do not say: its role, the
@@ -57,6 +58,10 @@ export type TmbEvent = {
   task?: string;
   /** For an agent stopping: the tokens it used, per model, when its host gives them (trustmybot/tmb#133). For a prompt of the main agent: those its session used before it. */
   cost?: ModelUsage[] | null;
+  /** The model requests `cost` is the sum of, and those of the agents started inside the run, each naming its agent. */
+  requests?: RunRequest[];
+  /** The requests that may be the run's and that its host's files do not give. */
+  missingRequests?: MissingRequests[];
   /** For an agent stopping: where its cost came from; a cost with none named is the host's own report (trustmybot/tmb#256). */
   usageSource?: UsageSource;
   /** For an agent stopping: its tool calls in all, and per tool with the characters of their results, when its host's transcript gave them. */

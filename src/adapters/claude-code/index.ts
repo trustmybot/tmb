@@ -114,7 +114,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
   readonly resume: NonNullable<HostAdapter["resume"]> = {
     command: (role, hostSessionId, prompt, folder, projectDir) => roleCommand(role, prompt, folder, projectDir, { ...this.parts, resumes: hostSessionId }),
     holds: (hostSessionId) => transcriptOf(hostSessionId) !== undefined,
-    readSession: (hostSessionId, since) => this.parts.hooks.readingOf(transcriptOf(hostSessionId), since),
+    readSession: (hostSessionId, since) => this.parts.hooks.readingOf(transcriptOf(hostSessionId), since, undefined, true),
   };
   readonly runReader = (continues?: boolean) => new ClaudeRunReader(continues);
 

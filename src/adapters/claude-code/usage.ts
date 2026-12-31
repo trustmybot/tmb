@@ -109,14 +109,18 @@ export function usageOfTranscript(text: string, mainSessionId?: string): ModelUs
   return usageOf(requestsOf(text, mainSessionId));
 }
 
-/** The requests in the transcript at `file`; none when it cannot be read. */
-export function requestsOfTranscriptFile(file: string): ModelRequest[] {
+/** The requests in the transcript at `file`, only those of what was written at `since` or later when it is given; null when it cannot be read. */
+export function requestsSince(file: string, since?: string): ModelRequest[] | null {
   try {
-    return requestsOf(readFileSync(file, "utf8"));
+    const text = readFileSync(file, "utf8");
+    return requestsOf(since === undefined ? text : textSince(text, since));
   } catch {
-    return [];
+    return null;
   }
 }
+
+/** The requests in the transcript at `file`; none when it cannot be read. */
+export const requestsOfTranscriptFile = (file: string): ModelRequest[] => requestsSince(file) ?? [];
 
 /** The effort a transcript's text says its agent ran at: that of the last assistant line that names one; null when none does. */
 export function effortOfTranscript(text: string): string | null {
@@ -195,17 +199,18 @@ export function usageOfTranscriptFile(file: string | undefined, mainSessionId?: 
   }
 }
 
-/** What a main session's transcript says before its next prompt: its tokens per model, the provider of its model and how it is billed, each null when it does not. */
-export type SessionTranscript = { usage: ModelUsage[] | null } & SessionRoute;
+/** What a main session's transcript says before its next prompt: its tokens per model and the requests they are the sum of, the provider of its model and how it is billed, each null when it does not. */
+export type SessionTranscript = { usage: ModelUsage[] | null; requests: ModelRequest[] } & SessionRoute;
 
 /** The tokens of the requests the main session `mainSessionId` made, the provider and the billing in its transcript at `file`, from one read of it. */
 export function sessionTranscriptFile(file: string | undefined, mainSessionId?: string): SessionTranscript {
-  if (file === undefined) return { usage: null, ...NO_ROUTE };
+  if (file === undefined) return { usage: null, requests: [], ...NO_ROUTE };
   try {
     const text = readFileSync(file, "utf8");
-    return { usage: usageOfTranscript(text, mainSessionId), ...routeOfTranscript(text) };
+    const requests = requestsOf(text, mainSessionId);
+    return { usage: usageOf(requests), requests, ...routeOfTranscript(text) };
   } catch {
-    return { usage: null, ...NO_ROUTE };
+    return { usage: null, requests: [], ...NO_ROUTE };
   }
 }
 
@@ -279,8 +284,8 @@ export function firstPromptOfTranscript(text: string): string | null {
   return null;
 }
 
-/** What a subagent's stop reads from its transcript: its tokens per model, its effort, the provider of its model, its billing, its tool calls and the prompt it started with. */
-export type SubagentTranscript = { usage: ModelUsage[] | null; effort: string | null; tools: ToolCounts | null; prompt: string | null } & SessionRoute;
+/** What a subagent's stop reads from its transcript: its tokens per model and its own requests, which they are the sum of, its effort, the provider of its model, its billing, its tool calls and the prompt it started with. */
+export type SubagentTranscript = { usage: ModelUsage[] | null; requests: ModelRequest[]; effort: string | null; tools: ToolCounts | null; prompt: string | null } & SessionRoute;
 
 /** The time a transcript line was written; null for a line that names none or is no JSON. */
 function writtenAt(line: string): string | null {
@@ -312,7 +317,7 @@ function textSince(text: string, since: string): string {
  * all its requests count; `mainSessionId` is given only for that main session's own transcript, whose tokens are then of the requests it made.
  */
 export function subagentTranscriptFile(file: string | undefined, since?: string, mainSessionId?: string): SubagentTranscript {
-  const unread = { usage: null, effort: null, ...NO_ROUTE, tools: null, prompt: null };
+  const unread = { usage: null, requests: [], effort: null, ...NO_ROUTE, tools: null, prompt: null };
   if (file === undefined) return unread;
   let text: string;
   try {
@@ -321,5 +326,6 @@ export function subagentTranscriptFile(file: string | undefined, since?: string,
     return unread;
   }
   if (since !== undefined) text = textSince(text, since);
-  return { usage: usageOfTranscript(text, mainSessionId), effort: effortOfTranscript(text), ...routeOfTranscript(text), tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) };
+  const requests = requestsOf(text, mainSessionId);
+  return { usage: usageOf(requests), requests, effort: effortOfTranscript(text), ...routeOfTranscript(text), tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) };
 }

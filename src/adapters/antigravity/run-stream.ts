@@ -2,12 +2,16 @@
 // per line, an `init`, the steps of the conversation and a `result`. Its input leaves out the cached tokens, its
 // output holds the thinking, and it names no cost. It gives the tokens as totals, with the size of no one prompt, so
 // their split comes from the run's transcript alone.
-import type { HostRunReading } from "../../engine/index.ts";
+import type { HostRunReading, ModelRequest, ModelUsage, RequestReading } from "../../engine/index.ts";
 import { isObject, type JsonObject, type KnownFields, StreamCalls, streamCount, StreamEvents, streamEventOf, streamNumber, streamText, toolCountsOf } from "../common/index.ts";
 import { toolNameOf } from "./transcript.ts";
 
 const SUCCEEDED = "SUCCESS";
 const COUNTERS = ["input_tokens", "output_tokens", "thinking_tokens", "cache_read_tokens", "total_tokens"] as const;
+
+/** The record's classes of the tokens agy reports. */
+const tokensOf = (tokens: JsonObject) => ({ inputTokens: streamCount(tokens.input_tokens), outputTokens: streamCount(tokens.output_tokens), cacheReadTokens: streamCount(tokens.cache_read_tokens), cacheWriteTokens: 0 });
+const TOKENS = ["inputTokens", "outputTokens", "cacheReadTokens"] as const;
 
 /** The fields left out of the report for each event this reader knows; any other event is kept as read. */
 const KNOWN: Readonly<Record<string, KnownFields>> = {
@@ -81,13 +85,31 @@ export class AntigravityRunReader {
     return Object.fromEntries(COUNTERS.map((key) => [key, [...this.stepUsage.values()].reduce((sum, usage) => sum + streamCount(usage[key]), 0)]));
   }
 
-  end(): HostRunReading {
+  /**
+   * The steps' requests, as each step that reports tokens is one, when they add up to `usage`; null when they do not or the run named no model.
+   * The output names no response, so a request goes by its conversation and step here, and by its response in the conversation's transcript.
+   */
+  private requests(usage: ModelUsage): ModelRequest[] | null {
+    const { conversationId, model } = this;
+    if (conversationId === null || model === null) return null;
+    const requests = [...this.stepUsage].map(([step, tokens]): ModelRequest => ({
+      id: `${conversationId}/step ${step}`,
+      model,
+      last: null,
+      request: { firstUsedAt: null, tier: null, region: null, promptOver: null, promptUpTo: null, ...tokensOf(tokens) },
+    }));
+    return TOKENS.every((key) => requests.reduce((sum, { request }) => sum + request[key], 0) === usage[key]) ? requests : null;
+  }
+
+  end(): HostRunReading & Pick<RequestReading, "requests"> {
     const { model } = this;
     const result = this.result ?? {};
     const tokens = this.tokens();
     const status = streamText(result.status);
     const seconds = streamNumber(result.duration_seconds);
     const denied = deniedWithNoAnswer(result);
+    const usage = tokens === null ? null : { model, ...tokensOf(tokens), firstUsedAt: this.first!, lastUsedAt: this.last! };
+    const requests = usage === null || model === null ? null : this.requests({ ...usage, model });
     const isError = denied !== null ? true : status === null ? null : status !== SUCCEEDED;
     return {
       report: {
@@ -108,7 +130,8 @@ export class AntigravityRunReader {
       answer: streamText(result.response) ?? streamText(this.answer),
       model,
       provider: null,
-      usage: tokens === null ? null : [{ model, inputTokens: streamCount(tokens.input_tokens), outputTokens: streamCount(tokens.output_tokens), cacheReadTokens: streamCount(tokens.cache_read_tokens), cacheWriteTokens: 0, firstUsedAt: this.first!, lastUsedAt: this.last! }],
+      usage: usage === null ? null : [usage],
+      ...(requests === null ? {} : { requests }),
       tools: this.first === null ? null : toolCountsOf(this.calls.all()),
       nestedTools: null,
     };
