@@ -263,7 +263,7 @@ describe("what the planner is told", () => {
     const told = takeOutsideChanges(store);
     expect(told).toContain("GitHub titles and posts come from the named authors.");
     expect(told).not.toContain("before you act");
-    expect(plannerRole).toContain("Before you act on an issue changed outside this chat, read it with `issue_get` and fit your open work to it.");
+    expect(plannerRole).toContain("Read externally changed issues with `issue_get` before acting.");
   });
 });
 
