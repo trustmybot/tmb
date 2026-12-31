@@ -2,10 +2,10 @@
 // write it; the regressions from the base to the tip; the base's outcomes kept per base commit and
 // command; and a suite run whose report is missing or unreadable.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { CHECK_TIMEOUT_MS, comparePrTests, JunitParseError, keptCleanResult, keptOutcomesAt, missingTests, outcomesOfNames, parseJunit, PR_TESTS_TIMEOUT_MS, regressionsText, runChecks, runTestSuite, type SuiteRun, type TestOutcome, type TestOutcomes, type TestReport, testRegressions } from "../../../../src/engine/gates/index.ts";
+import { CHECK_TIMEOUT_MS, comparePrTests, JunitParseError, keptCleanResult, keptOutcomesAt, missingTests, outcomesOfNames, parseJunit, PR_TESTS_TIMEOUT_MS, prTestProjectScope, prTestRunContext, regressionsText, runChecks, runTestSuite, type SuiteRun, type TestOutcome, type TestOutcomes, type TestReport, testRegressions } from "../../../../src/engine/gates/index.ts";
 import { keepOutcomes, keptOutcomes } from "../../../../src/engine/gates/pr-tests.ts";
 import type { TestSuite } from "../../../../src/engine/workspace/index.ts";
 
@@ -230,6 +230,64 @@ describe("comparePrTests", () => {
     const otherBase = runner(outcomes);
     await comparePrTests(PR_TESTS, "tip", "other", folder, otherBase.runAt);
     expect(otherBase.ran).toEqual(["tip", "other"]);
+  });
+
+  test("reuses clean outcomes only with the same known run inputs", async () => {
+    mkdirSync(path.join(folder, "deps"));
+    const dependency = path.join(folder, "deps", "nested");
+    writeFileSync(dependency, "before");
+    const environmentKey = "TMB_TEST_PR_ENVIRONMENT";
+    const before = process.env[environmentKey];
+    const compare = async (tip = "tip", suite: TestSuite = PR_TESTS, dir = folder, excluded: string[] = []) => {
+      const run = runner({ [tip]: { outcomes: { a: "passed" }, exitedZero: true } });
+      const runContext = prTestRunContext(folder, dir, ["deps"], 30_000, excluded);
+      expect(runContext.reuse).toBe(true);
+      expect(await comparePrTests(suite, tip, "base", folder, run.runAt, undefined, 30_000, undefined, undefined, runContext)).toEqual({ regressions: [], missing: [] });
+      return run.ran;
+    };
+    try {
+      process.env[environmentKey] = "environment-secret-before";
+      expect(await compare()).toEqual(["tip"]);
+      expect(await compare()).toEqual([]);
+      process.env[environmentKey] = "environment-secret-after";
+      expect(await compare()).toEqual(["tip"]);
+      writeFileSync(dependency, "after");
+      expect(await compare()).toEqual(["tip"]);
+      expect(await compare()).toEqual([]);
+      writeFileSync(path.join(folder, "bun.lock"), "source lockfile");
+      expect(await compare()).toEqual(["tip"]);
+      expect(await compare("other-tip")).toEqual(["other-tip"]);
+      expect(await compare("tip", { ...PR_TESTS, report: "other.xml" })).toEqual(["tip"]);
+      expect(await compare("tip", { ...PR_TESTS, command: "other command" })).toEqual(["tip"]);
+      expect(await compare("tip", { ...PR_TESTS, retry: "retry {files}" })).toEqual(["tip"]);
+      expect(await compare("tip", PR_TESTS, folder, [environmentKey])).toEqual(["tip"]);
+      process.env[environmentKey] = "environment-secret-excluded";
+      expect(await compare("tip", PR_TESTS, folder, [environmentKey])).toEqual([]);
+      const otherRepo = path.join(folder, "other-repo");
+      mkdirSync(path.join(otherRepo, "deps"), { recursive: true });
+      expect(keptCleanResult(PR_TESTS, "tip", "base", folder, undefined, undefined, prTestProjectScope(otherRepo))).toBeNull();
+      expect(await compare("tip", PR_TESTS, otherRepo)).toEqual(["tip"]);
+      const evidence = path.join(folder, "pr-tests");
+      for (const name of readdirSync(evidence)) {
+        expect(name).not.toContain("environment-secret");
+        expect(readFileSync(path.join(evidence, name), "utf8")).not.toContain("environment-secret");
+      }
+    } finally {
+      if (before === undefined) delete process.env[environmentKey];
+      else process.env[environmentKey] = before;
+    }
+  });
+
+  test("missing run identity never reuses a tip or a base", async () => {
+    const outcomes = { tip: { outcomes: { a: "failed" } }, base: { outcomes: { a: "failed" } } } satisfies Record<string, SuiteRun>;
+    const context = prTestRunContext(folder, folder, ["missing"], 30_000, []);
+    expect(context.reuse).toBe(false);
+    for (let run = 0; run < 2; run++) {
+      const { runAt, ran } = runner(outcomes);
+      expect(await comparePrTests(PR_TESTS, "tip", "base", folder, runAt, undefined, 30_000, undefined, undefined, context)).toEqual({ regressions: [], missing: [] });
+      expect(ran).toEqual(["tip", "base"]);
+    }
+    expect(keptCleanResult(PR_TESTS, "tip", "base", folder, undefined, undefined, prTestProjectScope(folder))).toMatchObject({ failingOnBoth: ["a"] });
   });
 
   test("a command that names {base} and {tip} runs with both commits at each, and is kept for that pair only", async () => {

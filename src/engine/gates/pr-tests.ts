@@ -8,13 +8,13 @@
 // reaches; such a run that is not clean on its own can only refuse, and the tip then runs from the base. A suite with a `retry`
 // runs the failed tests' files again first: when every failed test passes then, the tip is clean, and whatever that cannot settle
 // takes the base's whole run. Calls that overlap share a run (suite-runs.ts).
-import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { createHash, createHmac, randomBytes } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, opendirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { FAILURE_NAME_CHARS_MAX } from "../record/index.ts";
-import { FILES_IN_RETRY, type TestSuite } from "../workspace/index.ts";
-import { runCheck } from "./checks.ts";
+import { FILES_IN_RETRY, LOCKFILES, type TestSuite } from "../workspace/index.ts";
+import { checkEnvironment, runCheck } from "./checks.ts";
 import { markCompared, runOnce, uncomparedRun, writeWhole } from "./suite-runs.ts";
 
 /** One test's outcome in a report: an error counts as failed. */
@@ -219,9 +219,82 @@ export async function runTestSuite(prTests: TestSuite, folder: string, timeoutMs
 /** Where the outcomes are kept, under `folder`, tmb's own folder. */
 const outcomesFolder = (folder: string): string => path.join(folder, "pr-tests");
 
-/** The file that keeps the outcomes for one commit and suite. One command may write several reports. */
-function outcomesFile(folder: string, base: string, { command, report }: TestSuite): string {
-  const suiteHash = createHash("sha256").update(JSON.stringify([command, report])).digest("hex").slice(0, 16);
+// The size of the dependency tree we can verify without reading package contents.
+const DEPENDENCY_ENTRIES_MAX = 32_768;
+const DEPENDENCY_DEPTH_MAX = 64;
+
+function runContextKey(folder: string): Buffer {
+  const file = path.join(outcomesFolder(folder), "context-key");
+  mkdirSync(path.dirname(file), { recursive: true });
+  try {
+    writeFileSync(file, randomBytes(32), { flag: "wx", mode: 0o600 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  }
+  const stat = lstatSync(file);
+  if (!stat.isFile() || stat.size !== 32 || (process.platform !== "win32" && (stat.mode & 0o077) !== 0)) throw new Error("unusable context key");
+  const key = readFileSync(file);
+  if (key.length !== 32) throw new Error("incomplete context key");
+  return key;
+}
+
+export type PrTestRunContext = { scope: string; reuse: boolean };
+
+export const prTestProjectScope = (projectDir: string): string => createHash("sha256").update(path.resolve(projectDir)).digest("hex");
+
+/** A private identity for the runner's known local inputs. Unverified runs can be displayed after a fresh run. */
+export function prTestRunContext(folder: string, projectDir: string, shared: readonly string[], limitMs: number, hostVariables: readonly string[]): PrTestRunContext {
+  const project = prTestProjectScope(projectDir);
+  try {
+    const hash = createHmac("sha256", runContextKey(folder));
+    const add = (value: unknown) => hash.update(JSON.stringify(value)).update("\0");
+    const env = checkEnvironment(hostVariables);
+    add(["v1", realpathSync(projectDir), process.platform, process.arch, process.versions, limitMs, Object.keys(env).sort().map((name) => [name, env[name]])]);
+    const seen = new Set<string>();
+    let entries = 0;
+    const snapshot = (file: string, depth: number): void => {
+      if (++entries > DEPENDENCY_ENTRIES_MAX || depth > DEPENDENCY_DEPTH_MAX) throw new Error("dependency snapshot limit");
+      const stat = statSync(file, { bigint: true });
+      const inode = `${stat.dev}:${stat.ino}`;
+      add([file, inode, String(stat.mode), String(stat.size), String(stat.mtimeNs), String(stat.ctimeNs)]);
+      if (stat.isFile()) return;
+      if (!stat.isDirectory()) throw new Error("unsupported dependency entry");
+      if (seen.has(inode)) return;
+      seen.add(inode);
+      const directory = opendirSync(file);
+      const names: string[] = [];
+      try {
+        for (let entry = directory.readSync(); entry !== null; entry = directory.readSync()) {
+          if (entries + names.length >= DEPENDENCY_ENTRIES_MAX) throw new Error("dependency snapshot limit");
+          names.push(entry.name);
+        }
+      } finally {
+        directory.closeSync();
+      }
+      for (const name of names.sort()) snapshot(path.join(file, name), depth + 1);
+    };
+    snapshot(process.execPath, 0);
+    for (const name of [...new Set(shared)].sort()) snapshot(path.join(projectDir, name), 0);
+    if (shared.length > 0) {
+      for (const name of LOCKFILES) {
+        const file = path.join(projectDir, name);
+        const stat = lstatSync(file, { throwIfNoEntry: false });
+        if (stat === undefined) add([name, null]);
+        else snapshot(file, 0);
+      }
+    }
+    return { scope: `${project}:${hash.digest("hex")}`, reuse: true };
+  } catch {
+    return { scope: `${project}:unverified`, reuse: false };
+  }
+}
+
+const retryKey = (suite: TestSuite): string | null => suite.retry === undefined ? null : createHash("sha256").update(suite.retry).digest("hex");
+
+/** The file that keeps the outcomes for a commit, suite and, when supplied, known run inputs. */
+function outcomesFile(folder: string, base: string, suite: TestSuite, runContext?: string): string {
+  const { command, report } = suite;
+  const suiteHash = createHash("sha256").update(JSON.stringify(runContext === undefined ? [command, report] : [command, report, retryKey(suite), runContext])).digest("hex").slice(0, 16);
   return path.join(outcomesFolder(folder), `${base}-${suiteHash}.json`);
 }
 
@@ -230,12 +303,12 @@ type PassedAt = { commit: string; passed: number };
 /** The earlier run, clean on its own, that a run started from; `start` is the one the chain of such runs began with, which started from the base, when that is another. */
 export type BuildsOn = PassedAt & { start?: PassedAt };
 /** What kept outcomes say when they are a tip's clean result: the suite's command before its commits were filled in, what the run built on, and the tests that passed only in a retry, when one ran. */
-type CleanMark = { setting: string; buildsOn: BuildsOn | null; flaky?: string[] };
-type KeptFile = Required<Omit<TestReport, "finished">> & { commit: string; suite: TestSuite; clean: CleanMark | null };
+type CleanMark = { setting: string; buildsOn: BuildsOn | null; base?: string; flaky?: string[] };
+type KeptFile = Required<Omit<TestReport, "finished">> & { commit: string; suite: TestSuite; clean: CleanMark | null; runContext?: string; retry?: string | null };
 
 function readKept(file: string): KeptFile | null {
   try {
-    const kept = JSON.parse(readFileSync(file, "utf8")) as { base?: unknown; command?: unknown; report?: unknown; outcomes?: unknown; origins?: unknown; exitedZero?: unknown; clean?: CleanMark };
+    const kept = JSON.parse(readFileSync(file, "utf8")) as { base?: unknown; command?: unknown; report?: unknown; outcomes?: unknown; origins?: unknown; exitedZero?: unknown; clean?: CleanMark; runContext?: string; retry?: string | null };
     if (typeof kept.base !== "string" || typeof kept.command !== "string" || typeof kept.report !== "string" || typeof kept.outcomes !== "object" || kept.outcomes === null) return null;
     // A file kept before origins were recorded has none; the base then runs again.
     if (typeof kept.origins !== "object" || kept.origins === null) return null;
@@ -246,6 +319,8 @@ function readKept(file: string): KeptFile | null {
       origins: kept.origins as Record<string, TestOrigin>,
       exitedZero: kept.exitedZero === true,
       clean: kept.clean ?? null,
+      runContext: typeof kept.runContext === "string" ? kept.runContext : undefined,
+      retry: typeof kept.retry === "string" ? kept.retry : null,
     };
   } catch {
     return null;
@@ -253,20 +328,21 @@ function readKept(file: string): KeptFile | null {
 }
 
 /** The file kept for the commit `base` and `suite`, its command as it ran, or null when none is kept or it is unreadable. */
-function keptFor(folder: string, base: string, suite: TestSuite): KeptFile | null {
-  const kept = readKept(outcomesFile(folder, base, suite));
-  return kept === null || kept.commit !== base || kept.suite.command !== suite.command || kept.suite.report !== suite.report ? null : kept;
+function keptFor(folder: string, base: string, suite: TestSuite, runContext?: string): KeptFile | null {
+  const kept = readKept(outcomesFile(folder, base, suite, runContext));
+  if (kept === null || kept.commit !== base || kept.suite.command !== suite.command || kept.suite.report !== suite.report || kept.runContext !== runContext) return null;
+  return runContext !== undefined && kept.retry !== retryKey(suite) ? null : kept;
 }
 
 /** The outcomes kept for the commit `base` and `suite`, its command as it ran, or null when none are kept or the file is unreadable. */
-export function keptOutcomes(folder: string, base: string, suite: TestSuite): TestReport | null {
-  const kept = keptFor(folder, base, suite);
+export function keptOutcomes(folder: string, base: string, suite: TestSuite, runContext?: string): TestReport | null {
+  const kept = keptFor(folder, base, suite, runContext);
   return kept === null ? null : { outcomes: kept.outcomes, origins: kept.origins, exitedZero: kept.exitedZero };
 }
 
 /** Keeps the outcomes for the commit `base` and `suite`, its command as it ran; `clean` marks a tip's clean result. Written whole, through a temp file. */
-export function keepOutcomes(folder: string, base: string, suite: TestSuite, { outcomes, origins, exitedZero }: TestReport, clean?: CleanMark): void {
-  writeWhole(outcomesFile(folder, base, suite), { base, command: suite.command, report: suite.report, outcomes, origins: origins ?? {}, exitedZero: exitedZero === true, clean });
+export function keepOutcomes(folder: string, base: string, suite: TestSuite, { outcomes, origins, exitedZero }: TestReport, clean?: CleanMark, runContext?: string): void {
+  writeWhole(outcomesFile(folder, base, suite, runContext), { base, command: suite.command, report: suite.report, outcomes, origins: origins ?? {}, exitedZero: exitedZero === true, clean, runContext, retry: retryKey(suite) });
 }
 
 /** The names of the files that keep outcomes, whatever their commit and suite. */
@@ -276,16 +352,16 @@ function keptFiles(folder: string): string[] {
 }
 
 /** The results marked clean at `commit` for the setting `suite`, whichever commits their commands named; `files` are those of keptFiles. */
-function markedCleanAt(folder: string, files: readonly string[], commit: string, suite: TestSuite): (KeptFile & { clean: CleanMark })[] {
+function markedCleanAt(folder: string, files: readonly string[], commit: string, suite: TestSuite, matchesContext: (recorded?: string) => boolean, expectedRetry = retryKey(suite)): (KeptFile & { clean: CleanMark })[] {
   return files
     .filter((file) => file.startsWith(`${commit}-`))
     .map((file) => readKept(path.join(outcomesFolder(folder), file)))
-    .filter((kept): kept is KeptFile & { clean: CleanMark } => kept?.clean?.setting === suite.command && kept.suite.report === suite.report);
+    .filter((kept): kept is KeptFile & { clean: CleanMark } => kept?.commit === commit && kept.clean?.setting === suite.command && kept.suite.report === suite.report && matchesContext(kept.runContext) && (kept.runContext === undefined || kept.retry === expectedRetry));
 }
 
 /** The result at `commit` a run can build on: one marked clean whose run was clean on its own, so no failure its base shared is lost from sight. */
-function buildableAt(folder: string, files: readonly string[], commit: string, suite: TestSuite): (KeptFile & { clean: CleanMark }) | undefined {
-  return markedCleanAt(folder, files, commit, suite).find((kept) => isCleanAlone(kept, kept.clean.buildsOn));
+function buildableAt(folder: string, files: readonly string[], commit: string, suite: TestSuite, runContext?: string, base?: string, expectedRetry = retryKey(suite)): (KeptFile & { clean: CleanMark }) | undefined {
+  return markedCleanAt(folder, files, commit, suite, (recorded) => recorded === runContext, expectedRetry).find((kept) => (base === undefined || kept.clean.base === base) && isCleanAlone(kept, kept.clean.buildsOn));
 }
 
 /**
@@ -299,18 +375,18 @@ export function keptOutcomesAt(folder: string, commit: string): TestOutcomes[] {
     .filter((file) => file.startsWith(`${commit}-`))
     .flatMap((file) => {
       try {
-        const { outcomes, report, clean } = JSON.parse(readFileSync(path.join(outcomesFolder(folder), file), "utf8")) as { outcomes?: unknown; report: string; clean?: CleanMark };
-        return typeof outcomes === "object" && outcomes !== null ? [{ outcomes: outcomes as TestOutcomes, report, clean }] : [];
+        const { outcomes, report, clean, runContext, retry } = JSON.parse(readFileSync(path.join(outcomesFolder(folder), file), "utf8")) as { outcomes?: unknown; report: string; clean?: CleanMark; runContext?: string; retry?: string | null };
+        return typeof outcomes === "object" && outcomes !== null ? [{ outcomes: outcomes as TestOutcomes, report, clean, runContext, retry }] : [];
       } catch {
         return [];
       }
     });
   const ranHere = new Set(results.flatMap(({ outcomes }) => Object.keys(outcomes)));
-  const before = results.map(({ report, clean }) => {
+  const before = results.map(({ report, clean, runContext, retry }) => {
     const older: TestOutcomes = {};
     let next = clean?.buildsOn;
     while (clean && next) {
-      const built = buildableAt(folder, files, next.commit, { command: clean.setting, report });
+      const built = buildableAt(folder, files, next.commit, { command: clean.setting, report }, runContext, runContext === undefined ? undefined : clean.base, retry);
       for (const [key, outcome] of Object.entries(built?.outcomes ?? {})) if (!ranHere.has(key)) older[key] ??= outcome;
       next = built?.clean.buildsOn;
     }
@@ -374,12 +450,12 @@ const namesBoth = ({ command }: TestSuite): boolean => new Set(command.match(NAM
 const suiteFor = (suite: TestSuite, tip: string, from: string): TestSuite => ({ ...suite, command: suite.command.replace(NAMED_COMMIT, (_, named) => (named === "tip" ? tip : from)) });
 
 /** The newest result of `suite` a run can build on: that of the first of `earlier`, the branch's commits newest first, that has one. */
-function newestClean(suite: TestSuite, folder: string, earlier: () => readonly string[]): BuildsOn | null {
+function newestClean(suite: TestSuite, folder: string, earlier: () => readonly string[], runContext?: string, base?: string): BuildsOn | null {
   if (!namesBoth(suite)) return null;
   const files = keptFiles(folder);
   if (files.length === 0) return null;
   for (const commit of earlier()) {
-    const built = buildableAt(folder, files, commit, suite);
+    const built = buildableAt(folder, files, commit, suite, runContext, runContext === undefined ? undefined : base);
     if (built === undefined) continue;
     const { buildsOn } = built.clean;
     const start = buildsOn === null ? undefined : (buildsOn.start ?? { commit: buildsOn.commit, passed: buildsOn.passed });
@@ -392,22 +468,26 @@ function newestClean(suite: TestSuite, folder: string, earlier: () => readonly s
 export type CleanResult = { command: string; buildsOn: BuildsOn | null; passed: number; noTest: boolean; baseNotRun: boolean; failingOnBoth: string[]; skippedOnBase: string[]; flaky?: string[] };
 
 /** The clean result kept in `folder` for `tip` compared with `base`, whichever commit its run started from, or null when the tip was not run or, unless its run is clean on its own, the base was not, the two were not compared yet or something regressed. Runs nothing. */
-export function keptCleanResult(suite: TestSuite, tip: string, base: string, folder: string, fileExistsAtTip?: (file: string) => boolean): CleanResult | null {
+export function keptCleanResult(suite: TestSuite, tip: string, base: string, folder: string, fileExistsAtTip?: (file: string) => boolean, runContext?: string, historicalProject?: string): CleanResult | null {
   const named = suiteFor(suite, tip, base);
-  const atTip = keptFor(folder, tip, named);
-  const fromBase = atTip === null ? null : cleanResultOf(named, atTip, null, atTip.clean?.flaky, base, folder, fileExistsAtTip);
-  if (fromBase !== null || !namesBoth(suite)) return fromBase;
-  for (const { suite: ran, clean, ...report } of markedCleanAt(folder, keptFiles(folder), tip, suite)) {
-    // One that started from another base commit is kept for that pair only, and one that builds on another counts only when clean on its own.
-    if (clean.buildsOn !== null && isCleanAlone(report, clean.buildsOn)) return cleanResultOf(ran, report, clean.buildsOn, clean.flaky, base, folder, fileExistsAtTip);
+  const atTip = historicalProject !== undefined && runContext === undefined ? null : keptFor(folder, tip, named, runContext);
+  const fromBase = atTip === null ? null : cleanResultOf(named, atTip, null, atTip.clean?.flaky, base, folder, fileExistsAtTip, runContext);
+  if (fromBase !== null) return fromBase;
+  const matchesContext = (recorded?: string) =>
+    historicalProject === undefined ? recorded === runContext : recorded?.startsWith(`${historicalProject}:`) === true;
+  for (const { suite: ran, clean, runContext: recordedContext, ...report } of markedCleanAt(folder, keptFiles(folder), tip, suite, matchesContext)) {
+    if (clean.buildsOn === null && ran.command !== named.command) continue;
+    if (clean.buildsOn !== null && (!namesBoth(suite) || (recordedContext !== undefined && clean.base !== base) || !isCleanAlone(report, clean.buildsOn))) continue;
+    const result = cleanResultOf({ ...ran, retry: suite.retry }, report, clean.buildsOn, clean.flaky, base, folder, fileExistsAtTip, recordedContext);
+    if (result !== null) return result;
   }
   return null;
 }
 
 /** The clean result that the outcomes `atTip` of `named`, a command as it ran, give beside those kept for `base`, or null when they give none. */
-function cleanResultOf(named: TestSuite, atTip: TestReport, buildsOn: BuildsOn | null, flaky: string[] | undefined, base: string, folder: string, fileExistsAtTip?: (file: string) => boolean): CleanResult | null {
+function cleanResultOf(named: TestSuite, atTip: TestReport, buildsOn: BuildsOn | null, flaky: string[] | undefined, base: string, folder: string, fileExistsAtTip?: (file: string) => boolean, runContext?: string): CleanResult | null {
   const baseNotRun = isCleanAlone(atTip, buildsOn);
-  const atBase = baseNotRun ? null : keptOutcomes(folder, base, named);
+  const atBase = baseNotRun ? null : keptOutcomes(folder, base, named, runContext);
   if (!baseNotRun && (atBase === null || !isClean(comparedReports(atTip, atBase, fileExistsAtTip)))) return null;
   const outcomes = Object.entries(atTip.outcomes);
   const failingAnd = (onBase: TestOutcome) => outcomes.filter(([key, outcome]) => outcome === "failed" && atBase?.outcomes[key] === onBase).map(([key]) => key);
@@ -506,15 +586,20 @@ export async function comparePrTests(
   limitMs: number = PR_TESTS_TIMEOUT_MS,
   earlier: () => readonly string[] = () => [],
   fileExistsAtBase?: (file: string) => boolean,
+  context?: PrTestRunContext,
 ): Promise<PrTestsComparison> {
-  const isKeptClean = () => keptCleanResult(suite, tip, base, folder, fileExistsAtTip) !== null;
+  const runContext = context?.scope;
+  const reuse = context?.reuse ?? true;
+  const runScoped = (file: string, keepUncompared: boolean, kept: () => TestReport | null, run: () => Promise<SuiteRun>) =>
+    reuse ? runOnce<TestReport>(file, limitMs, keepUncompared, kept, run) : run();
+  const isKeptClean = () => reuse && keptCleanResult(suite, tip, base, folder, fileExistsAtTip, runContext) !== null;
   if (isKeptClean()) return { regressions: [], missing: [] };
   const compareFrom = async (buildsOn: BuildsOn | null): Promise<PrTestsComparison> => {
     const prTests = suiteFor(suite, tip, buildsOn?.commit ?? base);
-    const keepClean = (atTip: TestReport, flaky?: string[]) => keepOutcomes(folder, tip, prTests, atTip, { setting: suite.command, buildsOn, flaky });
-    const tipFile = outcomesFile(folder, tip, prTests);
-    const keptAtTip = () => uncomparedRun<TestReport>(tipFile) ?? (isKeptClean() ? keptOutcomes(folder, tip, prTests) : null);
-    const first = await runOnce<TestReport>(tipFile, limitMs, true, keptAtTip, () => runAt(tip, prTests));
+    const keepClean = (atTip: TestReport, flaky?: string[]) => keepOutcomes(folder, tip, prTests, atTip, { setting: suite.command, buildsOn, base, flaky }, runContext);
+    const tipFile = outcomesFile(folder, tip, prTests, runContext);
+    const keptAtTip = () => uncomparedRun<TestReport>(tipFile) ?? (isKeptClean() ? keptOutcomes(folder, tip, prTests, runContext) : null);
+    const first = await runScoped(tipFile, true, keptAtTip, () => runAt(tip, prTests));
     if ("problem" in first) return { problem: first.problem, commit: tip };
     const { retry } = suite;
     // Another call kept it clean while this one waited: what its retry found stays as it is.
@@ -523,7 +608,7 @@ export async function comparePrTests(
       const again: TestSuite = { command: retryOf(suiteFor({ ...suite, command: retry! }, tip, buildsOn?.commit ?? base).command, files), report: suite.report };
       if (Buffer.byteLength(again.command) > RETRY_COMMAND_BYTES_MAX) return null;
       const commit = at === "tip" ? tip : base;
-      return settledBy(await runOnce<TestReport>(outcomesFile(folder, commit, again), limitMs, false, () => null, () => runAt(commit, again)));
+      return settledBy(await runScoped(outcomesFile(folder, commit, again, runContext), false, () => null, () => runAt(commit, again)));
     };
     // cmd.exe does not read the quotes around the file names.
     const canRetry = retry !== undefined && process.platform !== "win32" && fileExistsAtTip !== undefined && fileExistsAtBase !== undefined;
@@ -531,39 +616,39 @@ export async function comparePrTests(
     const atTip = retried?.atTip ?? first;
     if (isCleanAlone(atTip, buildsOn)) {
       keepClean(atTip, retried?.flaky);
-      markCompared(tipFile);
+      if (reuse) markCompared(tipFile);
       return { regressions: [], missing: [] };
     }
-    const keptAtBase = () => keptOutcomes(folder, base, prTests);
+    const keptAtBase = () => !reuse ? null : keptOutcomes(folder, base, prTests, runContext);
     if (canRetry && retried !== null && keptAtBase() === null) {
       const regressions = await regressedAlone(atTip, { tip: fileExistsAtTip, base: fileExistsAtBase }, runFiles);
       if (regressions.length > 0) {
-        markCompared(tipFile);
+        if (reuse) markCompared(tipFile);
         return { regressions, missing: [], retried: true };
       }
     }
-    const atBase = await runOnce<TestReport>(outcomesFile(folder, base, prTests), limitMs, false, keptAtBase, async () => {
+    const atBase = await runScoped(outcomesFile(folder, base, prTests, runContext), false, keptAtBase, async () => {
       const ran = await runAt(base, prTests);
-      if (!("problem" in ran)) keepOutcomes(folder, base, prTests, ran);
+      if (!("problem" in ran)) keepOutcomes(folder, base, prTests, ran, undefined, runContext);
       return ran;
     });
     if ("problem" in atBase) {
       // The shorter run's files may not all be at the base, so the run from there decides.
       const decided = retry !== undefined && buildsOn !== null ? await compareFrom(null) : { problem: atBase.problem, commit: base };
-      markCompared(tipFile);
+      if (reuse) markCompared(tipFile);
       return decided;
     }
     // Another call may have run this commit as its own tip, which keeps nothing before it compared.
-    if (keptAtBase() === null) keepOutcomes(folder, base, prTests, atBase);
+    if (reuse && keptAtBase() === null) keepOutcomes(folder, base, prTests, atBase, undefined, runContext);
     const compared = comparedReports(atTip, atBase, fileExistsAtTip);
     // The base cannot show every test the shorter run lost, such as one a file absent there picks. The tip's outcomes wait
     // until the run from the base ends, for a later call should this one die.
     const decided = isClean(compared) && buildsOn !== null ? await compareFrom(null) : retried !== null && compared.regressions.length > 0 ? { ...compared, retried: true as const } : compared;
     if (isClean(compared) && buildsOn === null) keepClean(atTip, retried?.flaky);
-    markCompared(tipFile);
+    if (reuse) markCompared(tipFile);
     return decided;
   };
-  return compareFrom(newestClean(suite, folder, earlier));
+  return compareFrom(reuse ? newestClean(suite, folder, earlier, runContext, base) : null);
 }
 
 /** The regressed tests as a refusal names them: up to REGRESSIONS_NAMED, then how many more. */

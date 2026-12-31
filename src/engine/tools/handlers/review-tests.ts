@@ -1,7 +1,7 @@
 // The tests of a feature branch's review: which ones each review strategy runs, and the result the brief shows. tmb
 // runs them once, when the planner opens the review; everything here reads the outcomes kept then and runs nothing.
 import { runGit } from "../../platform/index.ts";
-import { keptCleanResult, REGRESSIONS_NAMED } from "../../gates/index.ts";
+import { keptCleanResult, prTestProjectScope, type PrTestRunContext, REGRESSIONS_NAMED } from "../../gates/index.ts";
 import type { Feature, Store } from "../../record/index.ts";
 import { prTestsOf, readSettings, type TestSuite } from "../../workspace/index.ts";
 import { ASKED_REVIEWS, type AskedReview, REVIEW_STRATEGIES } from "./common.ts";
@@ -69,15 +69,17 @@ function capped(names: readonly string[], most: number = FAILING_NAMED): { named
  * The review's tests as the brief shows them at `tip`, against `base`, the commit of the base branch the tip holds: every
  * suite clean there. `open` is whether a `strategy` review can be judged: each suite of that review is clean.
  */
-export function reviewTestsAt(store: Store, dir: string, feature: Feature, strategy: AskedReview, tip: string, base: string, reading: BranchReading = new BranchReading(store, dir, feature, tip)): { open: boolean; tests: ReviewTests } {
+export function reviewTestsAt(store: Store, dir: string, feature: Feature, strategy: AskedReview, tip: string, base: string, reading: BranchReading = new BranchReading(store, dir, feature, tip), runContext?: () => PrTestRunContext): { open: boolean; tests: ReviewTests } {
   if (docsOnlyAt(store, dir, feature, tip, reading)) return { open: true, tests: { results: [], noCleanResult: [], noTestsSet: [], means: DOCS_ONLY } };
   const suites = suitesOfReview(store, dir, feature, ASKED_REVIEWS.at(-1)!, tip, reading);
   const noTestsSet = ASKED_REVIEWS.filter((each) => stricterReview(each, strategy) === strategy && !suites.some((suite) => suite.strategy === each));
   if (suites.length === 0) return { open: true, tests: { results: [], noCleanResult: [], noTestsSet, means: NO_SUITE } };
   const results: SuiteResult[] = [];
   const noCleanResult: AskedReview[] = [];
+  const context = runContext?.();
+  const historicalProject = context === undefined ? prTestProjectScope(dir) : undefined;
   for (const suite of suites) {
-    const clean = keptCleanResult(suite, tip, base, store.folder, reading.isInTip);
+    const clean = context?.reuse === false ? null : keptCleanResult(suite, tip, base, store.folder, reading.isInTip, context?.scope, historicalProject);
     if (clean === null) {
       noCleanResult.push(suite.strategy);
       continue;

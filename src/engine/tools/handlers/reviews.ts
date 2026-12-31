@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { newId, PROJECT_DIR_NAME, runningName } from "../../platform/index.ts";
 import { runGit } from "../../platform/index.ts";
-import { comparePrTests, PR_TESTS_TIMEOUT_MS, regressionsText, runTestSuite, type SuiteRun } from "../../gates/index.ts";
+import { comparePrTests, PR_TESTS_TIMEOUT_MS, prTestRunContext, regressionsText, runTestSuite, type SuiteRun } from "../../gates/index.ts";
 import { endHostReviewerRun, ensureHostReviewerRun, FINISHED, isReviewerHost, openRunsOf, verdictRunOf } from "../../team/index.ts";
 import type { Actor, Feature, Panel, Store } from "../../record/index.ts";
 import { ABANDONED, APPROVED, DONE, endReadyLine, FEATURE_OPEN, localMergeCommand, type OperationContext, PR_OPEN, type LocalMerge, PANEL_REVIEW, type AskedReview } from "./common.ts";
@@ -126,7 +126,7 @@ export class FeatureReviewService {
     const reading = given ?? this.readingOf(named);
     const now = read(reading);
     const strategy = stricterReview(review, reviewPicksOf(store, now.feature).value);
-    if (reviewTestsAt(store, now.dir, now.feature, strategy, now.tip, mergeBaseOf(store, now.dir, now.feature, now.tip, reading), reading).open) return false;
+    if (reviewTestsAt(store, now.dir, now.feature, strategy, now.tip, mergeBaseOf(store, now.dir, now.feature, now.tip, reading), reading, () => this.prTestContext(now.feature, now.dir)).open) return false;
     const before = checked(reading);
     await this.runPrTests(suitesOfReview(store, before.dir, before.feature, strategy, before.tip, reading), before.feature, before.dir, before.tip, before.base, REVIEW_NOT_OPENED);
     // Read again on purpose: the tip or the base can have moved while the tests ran.
@@ -444,6 +444,10 @@ export class FeatureReviewService {
     return suites.length > 0;
   }
 
+  private prTestContext(feature: Feature, dir: string, shared: readonly string[] = sharedFoldersOf(readSettings(this.store), feature.repo)) {
+    return prTestRunContext(this.store.folder, dir, shared, this.context.prTestsTimeoutMs ?? PR_TESTS_TIMEOUT_MS, this.context.hostCheckVariables ?? []);
+  }
+
   /** Runs one suite at the tip, compares it with the base where that run is not clean on its own, and refuses the call when a test regressed. */
   private async runSuite(suite: ReviewSuite, feature: Feature, dir: string, tip: string, base: string, refusal: TipRefusal): Promise<void> {
     const setting = suite.strategy === LOWEST_REVIEW ? "pr_tests" : `pr_tests.${suite.strategy}`;
@@ -451,6 +455,9 @@ export class FeatureReviewService {
     const which = suite.strategy === LOWEST_REVIEW ? "" : ` (${setting}, which a ${suite.strategy} review adds)`;
     const shared = sharedFoldersOf(readSettings(this.store), feature.repo);
     const limitMs = this.context.prTestsTimeoutMs ?? PR_TESTS_TIMEOUT_MS;
+    const context = this.prTestContext(feature, dir, shared);
+    const inputsChanged = () => context.reuse && this.prTestContext(feature, dir).scope !== context.scope;
+    const changed = "the test environment or shared dependencies changed during the run";
     const runAt = async (commit: string, named: TestSuite): Promise<SuiteRun> => {
       const worktree = path.join(this.context.projectDir, PROJECT_DIR_NAME, WORKTREES_DIR, `pr-tests-${shortTaskId(newId())}`);
       const added = addDetachedWorktree(dir, worktree, commit, shared);
@@ -466,14 +473,19 @@ export class FeatureReviewService {
           throw error;
         });
         const missing = stillMissing(added, setting);
-        const result = missing === null ? ran : { problem: "problem" in ran ? `${missing}. Also, ${ran.problem}` : missing };
+        const result = missing !== null
+          ? { problem: "problem" in ran ? `${missing}. Also, ${ran.problem}` : missing }
+          : inputsChanged() ? { problem: changed } : ran;
         ended("problem" in result ? result.problem : null);
         return result;
       } finally {
         removeDetachedWorktree(dir, worktree, shared);
       }
     };
-    const compared = await comparePrTests(suite, tip, base, this.store.folder, runAt, pathsAt(dir, tip), limitMs, () => commitsBefore(dir, tip, base), pathsAt(dir, base));
+    const compared = await comparePrTests(suite, tip, base, this.store.folder, runAt, pathsAt(dir, tip), limitMs, () => commitsBefore(dir, tip, base), pathsAt(dir, base), context);
+    if (!("problem" in compared) && inputsChanged()) {
+      throw new HandlerError("refused", `${refusal.notDone}: ${changed}. Run the review tests again.`);
+    }
     if ("problem" in compared) {
       throw new HandlerError(
         "refused",
