@@ -317,7 +317,13 @@ export class Store {
   createdRecordIds(kind: RecordKind): string[] { return this.log.createdRecordIds(kind); }
   eventsById(ids: readonly string[]): StoredEvent[] { return this.log.eventsById(ids); }
   newestEventId(): string | null { return this.log.newestEventId(); }
-  rebuildProjections(): void { this.log.rebuildProjections(); }
+  /** Folds every event again, and adds the models that the requests, which no event holds, name. */
+  rebuildProjections(): void {
+    this.log.transaction(() => {
+      this.log.rebuildProjections();
+      this.models.addModelsOfRequests();
+    });
+  }
   /**
    * Runs `work` in one transaction. When it throws, the undos registered with onRollback inside it
    * run, newest first, so a file written beside the record stands or falls with the rows.

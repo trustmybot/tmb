@@ -21,11 +21,10 @@ const CLAUDE: RequestConditions = { host: "claude-code", provider: "anthropic", 
 const DAY = "2026-12-20";
 
 type Over = Partial<ModelRequest["request"]> & Partial<Omit<NewModelRequest, "request">>;
-function request(id: string, { model = "a", last = `${DAY}T10:00:05.000Z`, transcript, isTotal, ...over }: Over = {}): NewModelRequest {
+function request(id: string, { model = "a", last = `${DAY}T10:00:05.000Z`, transcript, ...over }: Over = {}): NewModelRequest {
   return {
     id, model, last,
     ...(transcript === undefined ? {} : { transcript }),
-    ...(isTotal === undefined ? {} : { isTotal }),
     request: { firstUsedAt: `${DAY}T10:00:00.000Z`, tier: "standard", region: null, promptOver: null, promptUpTo: 200_000, inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, ...over },
   };
 }
@@ -53,7 +52,7 @@ describe("a request is held once", () => {
     const early = request("m", { outputTokens: 1, last: `${DAY}T10:00:01.000Z` });
     const final = request("m", { outputTokens: 90, inputTokens: 250_000, promptOver: 200_000, promptUpTo: null });
     for (const reading of [early, final, early, final]) s.modelRequests.record(owner, CLAUDE, [reading]);
-    expect(s.modelRequests.requestsOf(owner)).toEqual([{ ...final, ...CLAUDE, transcript: null, isTotal: false }]);
+    expect(s.modelRequests.requestsOf(owner)).toEqual([{ ...final, ...CLAUDE, transcript: null, total: null }]);
     expect(s.modelRequests.usageOf(owner)).toEqual(usageOf([final]));
     // The group of the smaller prompt holds nothing more, so it is gone.
     expect([count("model_requests"), count("usage_groups")]).toEqual([1, 1]);
@@ -245,12 +244,12 @@ describe("the usage and the amount of an owner", () => {
   });
 });
 
-test("an owner's requests come in time order, a carried total marked", () => {
+test("an owner's requests come in time order", () => {
   const s = (store = openTestStore());
   const owner = session(s, "s");
   const at = (hour: string) => ({ firstUsedAt: `${DAY}T${hour}:00:00.000Z`, last: `${DAY}T${hour}:30:00.000Z` });
-  s.modelRequests.record(owner, CLAUDE, [request("x", at("12")), request("z", at("09")), request("y", { ...at("11"), isTotal: true })]);
-  expect(s.modelRequests.requestsOf(owner).map(({ id, isTotal }) => [id, isTotal])).toEqual([["z", false], ["y", true], ["x", false]]);
+  s.modelRequests.record(owner, CLAUDE, [request("x", at("12")), request("z", at("09")), request("y", at("11"))]);
+  expect(s.modelRequests.requestsOf(owner).map(({ id }) => id)).toEqual(["z", "y", "x"]);
 });
 
 test("the owners between two times are those with a request under way from the first up to, not at, the second", () => {
@@ -284,6 +283,17 @@ test("recording requests writes no event, and a rebuild from the events leaves t
   s.rebuildProjections();
   expect(rowsOf()).toEqual(held);
   expect(peek((db) => db.query("PRAGMA foreign_key_check").all())).toEqual([]);
+});
+
+test("a recorded request adds a row for the model it names, and a rebuild finds the model again", () => {
+  const s = (store = openTestStore());
+  const owner = session(s, "s");
+  s.modelRequests.record(owner, CLAUDE, [request("m1", { model: "claude-opus-5-6" }), request("m2", { model: "<synthetic>" }), request("m3", { model: "unknown" })]);
+  const models = [{ id: "claude-opus-5-6", family: "Claude", model: "Opus", version: "5.6" }];
+  expect(s.models.list()).toEqual(models);
+  raw("DELETE FROM models");
+  s.rebuildProjections();
+  expect(s.models.list()).toEqual(models);
 });
 
 test("a request takes about 100 bytes with its indexes", () => {

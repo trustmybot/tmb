@@ -8,9 +8,14 @@
 //   and `sessions`.
 // - `request_sources`: where an id is unique, a host or one transcript of it, so that a request names both in one small number.
 // None is folded from events, as `prices` is not: a request never changes once it is answered, and an event for each would take about ten
-// times its row. So a rebuild leaves them alone, and their links to `runs` and `sessions` are checked when their transaction ends. All
-// three start empty. Nothing here reads today's projection code, so a later change to a table never changes this step.
+// times its row. So a rebuild leaves them alone, and their links to `runs` and `sessions` are checked when their transaction ends.
+// The usage held so far, the `cost` of the runs and of the sessions with tmb work, is carried over as rows that say they are totals: one
+// for each part a model's usage was split in, else one for the model. A cost stays where it is, so no event is written. How much the
+// sessions with no tmb work used is noted in `meta`; their costs stay in the events.
+// Nothing here reads today's projection or usage code, so a later change to either never changes this step. The one rule it shares is
+// which sessions have tmb work (tmb-work.ts).
 import type { Database } from "bun:sqlite";
+import { HAS_TMB_WORK } from "./tmb-work.ts";
 
 const SHARED = "host, model, coalesce(provider, ''), coalesce(billing, ''), coalesce(tier, ''), coalesce(region, ''), coalesce(prompt_over, -1), coalesce(prompt_up_to, -1)";
 
@@ -51,13 +56,136 @@ CREATE TABLE model_requests (
   cache_write_tokens    INTEGER NOT NULL,
   cache_write_5m_tokens INTEGER,
   cache_write_1h_tokens INTEGER,
-  is_total              INTEGER NOT NULL DEFAULT 0 CHECK (is_total IN (0, 1)),
+  total                 TEXT CHECK (total IN ('split', 'unsplit')),
   PRIMARY KEY (source_id, request_id)
 ) WITHOUT ROWID;
 CREATE INDEX idx_model_requests_group ON model_requests(group_id);
 `;
 
-/** Adds the empty `request_sources`, `usage_groups` and `model_requests`. */
+/** The `meta` key of how many sessions with no tmb work had a cost, and its tokens, as `{sessions, tokens}`; no row when none had. */
+export const USAGE_LEFT_OUT_KEY = "usage_left_out";
+
+/** A session's cost that its claimed run holds too: the run's is the one carried. */
+const ON_ITS_RUN = `EXISTS (
+  SELECT 1 FROM runs JOIN events ON events.record_id = runs.id
+  WHERE runs.session_id = sessions.id AND runs.role = sessions.role AND sessions.role <> 'planner' AND runs.cost IS NOT NULL AND events.type = 'updated'
+    AND json_extract(events.data, '$.bound_at_start') = 1 AND json_extract(events.data, '$.host_agent_id') = sessions.host_session_id
+)`;
+
+const RUNS_SQL = `SELECT id, coalesce(host, CASE WHEN json_valid(created_by) THEN json_extract(created_by, '$.host') END, 'unknown') AS host,
+  provider, billing, cost, ended_at, started_at, 1 AS has_work FROM runs WHERE cost IS NOT NULL ORDER BY id`;
+const SESSIONS_SQL = `SELECT id, host, provider, billing, cost, ended_at, started_at, ${HAS_TMB_WORK} AS has_work FROM sessions WHERE cost IS NOT NULL AND NOT ${ON_ITS_RUN} ORDER BY id`;
+/** What tmb writes itself, such as an amount priced again, is no activity of the run or the session. */
+const LAST_ACTIVITY_SQL = `SELECT max(at) AS at FROM (
+  SELECT at FROM events WHERE record_id = ?1 AND actor_kind <> 'tmb' UNION ALL SELECT at FROM events WHERE actor_session = ?1)`;
+
+const ADD_GROUP_SQL = "INSERT INTO usage_groups (run_id, session_id, host, model, provider, billing, tier, region, prompt_over, prompt_up_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+const ADD_TOTAL_SQL = `INSERT INTO model_requests (source_id, request_id, group_id, first_at, last_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
+  cache_write_5m_tokens, cache_write_1h_tokens, total) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+
+type Owner = { id: string; host: string; provider: string | null; billing: string | null; cost: string; ended_at: string | null; started_at: string | null; has_work: number };
+type Fields = Record<string, unknown>;
+/** The input, output, cache read and cache write tokens. */
+type Counts = [number, number, number, number];
+type Part = { first: number | null; tier: string | null; region: string | null; promptOver: number | null; promptUpTo: number | null; counts: Counts; writes5m: number | null; writes1h: number | null };
+/** One model's stored usage: its parts, or the usage whole when it is not split. */
+type Usage = { model: string; counts: Counts; last: number | null; parts: Part[]; isSplit: boolean };
+
+const COUNT_KEYS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
+/** The same counts in the flat cost the plugin migration wrote. */
+const FLAT_KEYS = ["tokens_in", "tokens_out", "cache_read_tokens", "cache_creation_tokens"] as const;
+
+const isCount = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const isTokens = (value: unknown): value is number => isCount(value) && value >= 0;
+const isTextOrNull = (value: unknown): value is string | null => value === null || typeof value === "string";
+const isLimit = (value: unknown): value is number | null => value === null || isTokens(value);
+const isFields = (value: unknown): value is Fields => typeof value === "object" && value !== null && !Array.isArray(value);
+const sumOf = (counts: readonly number[]): number => counts.reduce((sum, count) => sum + count, 0);
+
+function msOf(time: unknown): number | null {
+  const ms = typeof time === "string" ? Date.parse(time) : Number.NaN;
+  return Number.isNaN(ms) ? null : ms;
+}
+
+/** A stored part; null when it is malformed. */
+function partOf(value: unknown): Part | null {
+  if (!isFields(value)) return null;
+  const { tier, region, promptOver, promptUpTo, cacheWrites = {} } = value;
+  const first = msOf(value.firstUsedAt);
+  const counts = COUNT_KEYS.map((key) => value[key]);
+  if (first === null || !isTextOrNull(tier) || !isTextOrNull(region) || !isLimit(promptOver) || !isLimit(promptUpTo) || !counts.every(isTokens)) return null;
+  if (!isFields(cacheWrites)) return null;
+  const lifetimes = Object.values(cacheWrites);
+  if (!lifetimes.every(isTokens) || sumOf(lifetimes) > counts[3]!) return null;
+  return { first, tier, region, promptOver, promptUpTo, counts: counts as Counts, writes5m: (cacheWrites["5m"] as number | undefined) ?? null, writes1h: (cacheWrites["1h"] as number | undefined) ?? null };
+}
+
+function usageOf(model: string, counts: Counts, entry: Fields): Usage {
+  const last = msOf(entry.lastUsedAt);
+  const parts = Array.isArray(entry.parts) ? entry.parts.map(partOf) : [];
+  const isSplit = parts.length > 0 && parts.every((part) => part !== null) && counts.every((count, i) => sumOf(parts.map((part) => part!.counts[i]!)) === count);
+  if (isSplit) return { model, counts, last, parts: parts as Part[], isSplit };
+  const whole: Part = { first: msOf(entry.firstUsedAt), tier: null, region: null, promptOver: null, promptUpTo: null, counts, writes5m: null, writes1h: null };
+  return { model, counts, last, parts: [whole], isSplit };
+}
+
+/** A stored cost: a list of one entry per model, or the plugin migration's one flat object; none for any other text. */
+function usagesOf(text: string): Usage[] {
+  let cost: unknown;
+  try {
+    cost = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  if (Array.isArray(cost)) {
+    const isValid = cost.every((entry) => isFields(entry) && typeof entry.model === "string" && COUNT_KEYS.every((key) => isCount(entry[key])));
+    return isValid ? (cost as Fields[]).map((entry) => usageOf(entry.model as string, COUNT_KEYS.map((key) => entry[key]) as Counts, entry)) : [];
+  }
+  if (!isFields(cost) || !FLAT_KEYS.some((key) => isCount(cost[key]))) return [];
+  const { model, parts } = cost;
+  const counts = FLAT_KEYS.map((key) => (isCount(cost[key]) ? cost[key] : 0)) as Counts;
+  return [usageOf(typeof model === "string" && model.trim() !== "" ? model : "unknown", counts, { parts })];
+}
+
+/** Writes each cost as totals. A total's id is its owner's, its place in the cost and its model, so it is the same whenever it is made. */
+function carryTotals(db: Database): void {
+  const sources = new Map<string, number>();
+  const groups = new Map<string, number>();
+  const idIn = (held: Map<string, number>, key: string, sql: string, values: (string | number | null)[]): number => {
+    const id = held.get(key) ?? Number(db.query(sql).run(...values).lastInsertRowid);
+    held.set(key, id);
+    return id;
+  };
+  const addTotal = db.query(ADD_TOTAL_SQL);
+  const lastActivity = db.query(LAST_ACTIVITY_SQL);
+  const leftOut = { sessions: 0, tokens: 0 };
+  const carry = (owner: Owner, [run, session]: [string | null, string | null]): void => {
+    const usages = usagesOf(owner.cost);
+    if (owner.has_work === 0) {
+      leftOut.sessions += 1;
+      leftOut.tokens += sumOf(usages.flatMap(({ counts }) => counts));
+      return;
+    }
+    const isTimed = usages.every(({ last }) => last !== null);
+    const lastKnown = isTimed ? null : (msOf(owner.ended_at) ?? msOf((lastActivity.get(owner.id) as { at: string | null }).at) ?? msOf(owner.started_at));
+    let place = 0;
+    for (const { model, last, parts, isSplit } of usages) {
+      for (const { first, tier, region, promptOver, promptUpTo, counts, writes5m, writes1h } of parts) {
+        const shared = [run, session, owner.host, model, owner.provider, owner.billing, tier, region, promptOver, promptUpTo];
+        const group = idIn(groups, JSON.stringify(shared), ADD_GROUP_SQL, shared);
+        const source = idIn(sources, owner.host, "INSERT INTO request_sources (host) VALUES (?)", [owner.host]);
+        addTotal.run(source, `total:${owner.id}:${place}:${model}`, group, first, last ?? (lastKnown === null ? null : Math.max(lastKnown, first ?? lastKnown)), ...counts, writes5m, writes1h, isSplit ? "split" : "unsplit");
+        place += 1;
+      }
+    }
+  };
+  for (const run of db.query(RUNS_SQL).all() as Owner[]) carry(run, [run.id, null]);
+  for (const session of db.query(SESSIONS_SQL).all() as Owner[]) carry(session, [null, session.id]);
+  if (leftOut.sessions > 0) db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(USAGE_LEFT_OUT_KEY, JSON.stringify(leftOut));
+}
+
+/** Adds `request_sources`, `usage_groups` and `model_requests`, with the usage held so far as totals. */
 export function upgradeModelRequests(db: Database): void {
   db.run(MODEL_REQUESTS_SQL);
+  carryTotals(db);
 }

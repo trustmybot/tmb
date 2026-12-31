@@ -139,7 +139,7 @@ export { isConsultant } from "./extensions.ts";
 export { DURATION_WINDOW_DAYS, type UsualDuration, windowStart } from "./run-durations.ts";
 export { hasTokens, mainModelOf, runCostOf, type UsagePart } from "./usage.ts";
 export { type ModelRequest, type RequestUsage, usageOf, usageParts } from "./usage-parts.ts";
-export type { HeldRequest, NewModelRequest, RequestConditions, UsageOwner } from "./model-requests.ts";
+export type { HeldRequest, NewModelRequest, RequestConditions, RequestTotal, UsageOwner } from "./model-requests.ts";
 export { pricesModel, type Spent, spentOf } from "./spending.ts";
 export type { ComparedRange, RepoCompared } from "./compared-commits.ts";
 export type { StartChecksState } from "./start-checks.ts";

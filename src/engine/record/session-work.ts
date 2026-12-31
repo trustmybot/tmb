@@ -2,6 +2,7 @@
 // of a label or a field is no work. Which of these sessions hears of a change is decided elsewhere; this file only finds them.
 import type { EventLog } from "./event-log.ts";
 import { newestInChain } from "./conversations.ts";
+import { HAS_TMB_WORK } from "./tmb-work.ts";
 import { ABANDONED, DONE, OPEN_FEATURE_STATES } from "./values.ts";
 
 /** What a change is about: an issue, or a pull request with the issues it belongs to. */
@@ -54,6 +55,11 @@ export class SessionWorkRepository {
        UNION SELECT id FROM comments WHERE kind IN ('note', 'decision') AND issue_id IN (SELECT value FROM family)`,
       JSON.stringify(issueIds),
     );
+  }
+
+  /** Whether the session, or another one of its conversation, has tmb work: the usage of one with none is not kept. */
+  hasTmbWork(sessionId: string): boolean {
+    return this.log.db.query(`SELECT 1 FROM sessions WHERE id = ? AND ${HAS_TMB_WORK}`).get(sessionId) !== null;
   }
 
   /** The sessions that made the records `ids` selects, each with its newest. */

@@ -38,6 +38,9 @@ export function mainModelOf(cost: readonly ModelUsage[]): string | null {
   return main?.model ?? null;
 }
 
+/** The model of a cost that names none. */
+export const UNKNOWN_MODEL = "unknown";
+
 const USAGE_COUNTS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
 /** The flat cost the plugin migration wrote, by the ModelUsage count each key holds. */
 const FLAT_COUNTS = { tokens_in: "inputTokens", tokens_out: "outputTokens", cache_read_tokens: "cacheReadTokens", cache_creation_tokens: "cacheWriteTokens" } as const;
@@ -153,7 +156,7 @@ export function runCostOf(value: unknown): ModelUsage[] | null {
   if (typeof cost !== "object" || cost === null) return null;
   const flat = cost as Record<string, unknown>;
   if (!Object.keys(FLAT_COUNTS).some((key) => isCount(flat[key]))) return null;
-  const usage: ModelUsage = { model: typeof flat.model === "string" && flat.model.trim() !== "" ? flat.model : "unknown", inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+  const usage: ModelUsage = { model: typeof flat.model === "string" && flat.model.trim() !== "" ? flat.model : UNKNOWN_MODEL, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
   for (const [key, count] of Object.entries(FLAT_COUNTS)) {
     const held = flat[key];
     if (isCount(held)) usage[count] = held;

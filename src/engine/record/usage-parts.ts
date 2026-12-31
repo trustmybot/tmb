@@ -38,12 +38,14 @@ export function usageParts(requests: readonly RequestUsage[]): UsagePart[] | und
   return [...parts.values()].sort((a, b) => (orderOf(a) < orderOf(b) ? -1 : 1));
 }
 
-/** The tokens per model of these requests; null when there are none. */
-export function usageOf(answered: readonly Omit<ModelRequest, "id">[]): ModelUsage[] | null {
+/** The tokens per model of these requests; null when there are none. One that is `isUnsplit` is a total nobody could split, so its model's usage has no parts. */
+export function usageOf(answered: readonly (Omit<ModelRequest, "id"> & { isUnsplit?: boolean })[]): ModelUsage[] | null {
   if (answered.length === 0) return null;
   const perModel = new Map<string, ModelUsage>();
   const requests = new Map<string, RequestUsage[]>();
-  for (const { model, request, last } of answered) {
+  const unsplit = new Set<string>();
+  for (const { model, request, last, isUnsplit } of answered) {
+    if (isUnsplit === true && request.inputTokens + request.outputTokens + request.cacheReadTokens + request.cacheWriteTokens > 0) unsplit.add(model);
     const first = request.firstUsedAt;
     const sum = perModel.get(model) ?? { model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
     sum.inputTokens += request.inputTokens;
@@ -58,7 +60,7 @@ export function usageOf(answered: readonly Omit<ModelRequest, "id">[]): ModelUsa
     else held.push(request);
   }
   for (const [model, sum] of perModel) {
-    const parts = usageParts(requests.get(model) ?? []);
+    const parts = unsplit.has(model) ? undefined : usageParts(requests.get(model) ?? []);
     if (parts !== undefined) sum.parts = parts;
   }
   return [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model));

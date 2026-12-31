@@ -2561,7 +2561,7 @@ One row per remote repository and list. It is not folded from events: a poll tha
 | `key` | TEXT | PK |  |
 | `value` | TEXT | NOT NULL | CHECK `json_valid(value)` |
 
-- **Example.** The record's facts apart from its history: which tmb wrote its shape, the newest event up to which the changes made outside the planners' chats and the user's changes that GitHub did not take were routed to their sessions (`routed_through`, [ENGINE.md](ENGINE.md#tmbs-own-events)), how the last [price copy](#prices-are-copied-once-a-day) went, when the [checks after a session start](COMMUNICATION.md#when-the-syncer-runs) were last started and how many things they last found (`start_checks`), which base commits of each repo [count as compared for which areas](../reference/README.md#updating-areas-and-concepts) (`compared_commits`), and the number of its last [search for splits](#an-amount-is-at-list-prices-not-the-bill). Writing one is not an event.
+- **Example.** The record's facts apart from its history: which tmb wrote its shape, the newest event up to which the changes made outside the planners' chats and the user's changes that GitHub did not take were routed to their sessions (`routed_through`, [ENGINE.md](ENGINE.md#tmbs-own-events)), how the last [price copy](#prices-are-copied-once-a-day) went, when the [checks after a session start](COMMUNICATION.md#when-the-syncer-runs) were last started and how many things they last found (`start_checks`), which base commits of each repo [count as compared for which areas](../reference/README.md#updating-areas-and-concepts) (`compared_commits`), the number of its last [search for splits](#an-amount-is-at-list-prices-not-the-bill), and how much usage of sessions with no tmb work [was not carried over](#totals-carried-over) (`usage_left_out`). Writing one is not an event.
 - **Edge case.** A record from an older tmb has no `routed_through` and up to two positions of its own: `planner_told_through`, the newest outside change it told any planner of, and `pending_told_through`, the same for the user's changes that GitHub did not take. The first routing starts each kind where its own position stopped. In the write that keeps the deliveries it sets `routed_through` and removes both old keys, so nothing is told twice and nothing untold is lost. Where the older tmb never told any of the user's changes that GitHub did not take, all of them are routed.
 
 #### `prices`
@@ -2594,7 +2594,7 @@ One row per day of the published file's exchange rates, copied with the prices. 
 
 #### `model_requests`
 
-**One row per request a model answered, held once whoever reads it.** What a run or a session used is the sum of its rows, one part per UTC day, service tier, region and prompt range, and what that comes to is worked out when it is read, each day's tokens at the [price](#prices) in force then. So a price that comes late needs no write. Nothing in tmb writes or reads these rows yet ([trustmybot/tmb#1436](https://github.com/trustmybot/tmb/issues/1436)): `cost` and `amount` of `runs` and `sessions` still hold the usage.
+**One row per request a model answered, held once whoever reads it.** What a run or a session used is the sum of its rows, one part per UTC day, service tier, region and prompt range, and what that comes to is worked out when it is read, each day's tokens at the [price](#prices) in force then. So a price that comes late needs no write. The usage from before these rows is there as [totals](#totals-carried-over). Nothing in tmb records a request or reads these rows yet ([trustmybot/tmb#1436](https://github.com/trustmybot/tmb/issues/1436)): `cost` and `amount` of `runs` and `sessions` still hold the usage.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -2604,7 +2604,7 @@ One row per day of the published file's exchange rates, copied with the prices. 
 | `first_at`, `last_at` | INTEGER | nullable | The time of its first and its last line, in milliseconds since 1970. NULL when the host's log gives none |
 | `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens` | INTEGER | NOT NULL | Its tokens; the input leaves out what was read from or written to the cache |
 | `cache_write_5m_tokens`, `cache_write_1h_tokens` | INTEGER | nullable | The part of `cache_write_tokens` written for five minutes and for an hour, NULL when the host does not say |
-| `is_total` | INTEGER | NOT NULL | 1 on a carried total, which is the sum of requests that are not known one by one. CHECK `is_total IN (0, 1)` |
+| `total` | TEXT | nullable | NULL on a request. On a [total](#totals-carried-over), `split` for one part of a model's usage and `unsplit` for all of it. CHECK: one of the two |
 
 **It is not in the change log.** No write to it makes an event, and a rebuild leaves it alone, as it does `prices`. A request does not change once it is answered, so its row needs no history, and an event for each would take over ten times the row.
 
@@ -2614,7 +2614,23 @@ One row per day of the published file's exchange rates, copied with the prices. 
 - **Who made it.** A request keeps the run it is held under, also when another run's or a session's transcript holds a copy. One held under a session moves to the run that is then found to have made it.
 - **Example.** A run's transcript and a copy of it in the session's both hold `msg_01A`. It is one row, the run's, whichever was read first.
 - **Edge case.** A request with tokens has no time. Its model's usage then has totals and no parts, so its amount says `not_split`.
-- **The upgrade to version 80** made the three tables empty.
+- **Its model.** Recording a request adds the [`models`](#models) row of the model it names, and a rebuild adds those of all rows here.
+
+##### Totals carried over
+
+**The upgrade to version 80 wrote the usage held until then as rows that say they are totals.** It read the `cost` of each run and of each session with tmb work: a model's usage that was split gave one `split` row per part, and any other gave one `unsplit` row. The rows of an owner add up to its cost, and `cost` itself did not change.
+
+- **An unsplit total stays unsplit.** Its days are not known, so its model's usage has no parts and its amount says `not_split`, whatever time the row holds.
+- **Its times.** `first_at` is the part's or the model's first use, NULL when the cost names none. `last_at` is the cost's last use, else the owner's end, else the last event of the owner's that tmb did not write itself.
+- **Its id** is `total:`, the owner, its place in the cost and the model, so the same record always gives the same ids.
+- **A session has tmb work** when it, or another session of its [conversation](#conversations), started a task or a run, made or changed an issue, a note, a review or a feature branch, or sent, received or claimed a message. A notice to every session is no work of those it reaches. The totals of other sessions stay in the events only, and [`meta`](#meta) keeps under `usage_left_out` how many sessions and tokens those are.
+- **A session that claimed a run** has its usage on that run, so a cost it holds too is not carried over a second time.
+
+**A later reading takes a total's place only when it proves it.** The reading's requests up to the total's last time must add up, per model and in all four counts, to exactly the owner's total. Then the total goes and the requests come, in one transaction. Else the total stays and only the requests that began after its last time are added.
+
+- **Example.** A run's total is 900 tokens up to 10:00. Its transcript holds requests of 600 and 300 tokens up to 10:00 and one of 50 after it. The three requests take the total's place.
+- **Edge case.** The host dropped the first request from its transcript. The other two do not add up, so the run has its total and the request after 10:00.
+- **Edge case.** A request began before the total's last time and ended after it, and the reading does not prove the total. The total may count a part of it, so it is not added.
 
 #### `usage_groups`
 
@@ -2641,7 +2657,7 @@ Where a request's id is unique: at its host, or in one transcript of a host whos
 
 #### `models`
 
-**One row per model ID a run or a session names**, in a run's `model` or in an entry of either's `cost`, spelled exactly as they hold it, so a join needs no rewriting. The row is added in the transaction of the event that first names the ID. `<synthetic>`, which Claude Code writes for a message no model made, gets none. The vendor is no column: who served a run is that run's [`provider`](#how-a-run-was-billed-and-by-whom-its-model-was-served).
+**One row per model ID a run, a session or a [request](#model_requests) names**, in a run's `model`, in an entry of a run's or a session's `cost` or in a request's group, spelled exactly as they hold it, so a join needs no rewriting. The row is added in the transaction of the event or the request that first names the ID. `<synthetic>`, which Claude Code writes for a message no model made, gets none, nor does `unknown`, which stands for a model a cost does not name. The vendor is no column: who served a run is that run's [`provider`](#how-a-run-was-billed-and-by-whom-its-model-was-served).
 
 It is not folded from events, since its names come from the running tmb's own table of names, and a rebuild leaves it alone.
 
