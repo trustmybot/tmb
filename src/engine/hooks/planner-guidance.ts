@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { namingProgram } from "../platform/index.ts";
-import type { SessionRepository, Store } from "../record/index.ts";
+import type { Store } from "../record/index.ts";
 import { joined, textSize, type TextUnit } from "../session/index.ts";
 import { isReviewerHost, PLANNER_FILE, withRules } from "../team/index.ts";
 
@@ -22,7 +22,7 @@ function digestOf(guidance: string): string {
   return createHash("sha256").update(guidance).digest("hex");
 }
 
-export function recordStartupGuidance(sessions: SessionRepository, id: string, options: PlannerGuidanceOptions, split: boolean): void {
+export function recordStartupGuidance(sessions: Store["sessions"], id: string, options: PlannerGuidanceOptions, split: boolean): void {
   sessions.markPlannerGuidance(id, digestOf(guidanceOf(options)), split ? "split-start-scheduled" : "session-start");
 }
 
