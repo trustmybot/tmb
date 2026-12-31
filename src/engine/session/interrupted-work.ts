@@ -31,7 +31,7 @@ function lineOf(store: Store, run: Run): string | null {
     // Each host has its own part in a panel review.
     const runs = store.runs.listFeatureRuns(feature.id).filter(({ host }) => feature.panel === null || host === run.host);
     const isOpen = OPEN_FEATURE_STATES.some((state) => state === feature.state);
-    if (!isOpen || isReviewedSince(store, feature.id, run.startedAt) || isStartedAgain(run, runs)) return null;
+    if (!isOpen || isReviewedSince(store, feature.id, store.runOpenSince(run)) || isStartedAgain(run, runs)) return null;
     return `${the} on feature branch ${quoted(feature.name)}.`;
   }
   return `${the}, on work the record does not name.`;

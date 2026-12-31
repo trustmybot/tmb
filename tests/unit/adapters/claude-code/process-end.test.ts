@@ -45,12 +45,18 @@ function newBranch(name: string): string {
   return withStore((store) => store.createFeature(PLANNER, { name, baseBranch: "main", baseCommit: "a".repeat(40) }));
 }
 
+const createTester = () => withStore((store) => store.createRole({ kind: "human" }, { name: "tester", purpose: "Tests.", prompt: "Test." }));
+const NO_WORK = "agent=tester\nlook around";
+
 /** Starts a subagent as the planner's Agent call does, and returns its run. */
 function startRun(role: string, prompt: string, session = "a"): string {
   expect(preToolUse("Agent", { subagent_type: role, prompt }, { session_id: session })).toBe("");
   return withStore((store) => store.openRuns(role).at(-1)!.id);
 }
 
+/** The subagent's own stop, as Claude Code raises it for one that ends by itself. */
+const stopSubagent = (agent_id: string, agent_type: string) =>
+  hook("subagent-stop", "a", { agent_id, agent_type, agent_transcript_path: path.join(subagentsFolder("a"), `agent-${agent_id}.jsonl`) });
 const nameTask = (agent_id: string, session = "a", taskId = task) => preToolUse("mcp__tmb__task_brief", { id: taskId }, { session_id: session, agent_id, agent_type: "worker" });
 const run = (id: string): Run => withStore((store) => store.getRun(id)!);
 const agentOf = (role: string, agent: string) => withStore((store) => store.agentRun(role, "claude-code", agent)?.id ?? null);
@@ -121,7 +127,7 @@ describe("a session end that takes the process down", () => {
   });
 
   test("gives each of two open runs of a created role on one task its own subagent", () => {
-    withStore((store) => store.createRole({ kind: "human" }, { name: "tester", purpose: "Tests.", prompt: "Test." }));
+    createTester();
     const ids = [5, 9].map((outputTokens) => {
       const id = startRun("tester", `task_id=${task}`);
       writeSubagent(`t${outputTokens}`, { role: "tester", prompt: `task_id=${task}`, outputTokens });
@@ -150,8 +156,38 @@ describe("a session end that takes the process down", () => {
     nameTask("w1");
     expect(ending(id)).toMatchObject({ ended: false, outcome: null, stopCause: null });
     writeSubagent("w1", { prompt: `task_id=${task}`, outputTokens: 50 });
-    hook("subagent-stop", "a", { agent_id: "w1", agent_type: "worker", agent_transcript_path: path.join(subagentsFolder("a"), "agent-w1.jsonl") });
+    stopSubagent("w1", "worker");
     expect(ending(id)).toEqual({ ended: true, outcome: "stopped", stopCause: null, stopDetail: null, usageSource: "transcript", outputTokens: 50 });
+  });
+});
+
+describe("a run that names no work", () => {
+  beforeEach(createTester);
+
+  test("ends with the usage of the only subagent of its role that names none either", () => {
+    const id = startRun("tester", NO_WORK);
+    writeSubagent("t0", { role: "tester", prompt: NO_WORK, outputTokens: 5, startedAt: OLDER_THAN_ANY_RUN });
+    writeSubagent("t1", { role: "tester", prompt: NO_WORK });
+    writeSubagent("t2", { role: "tester", prompt: `task_id=${task}`, outputTokens: 7 });
+    writeSubagent("x1", { role: "Explore", prompt: NO_WORK, outputTokens: 8 });
+    end("a", "other");
+    expect(ending(id)).toEqual(canceled(20));
+    expect(agentOf("tester", "t1")).toBe(id);
+  });
+
+  test("ends not measured when two subagents can be its", () => {
+    const id = startRun("tester", NO_WORK);
+    for (const agent of ["t1", "t2"]) writeSubagent(agent, { role: "tester", prompt: NO_WORK });
+    end("a", "other");
+    expect(ending(id)).toEqual(canceled(null));
+  });
+
+  test("ends not measured, as does the other such run, when the only subagent can be either's", () => {
+    const ids = [startRun("tester", NO_WORK), startRun("tester", NO_WORK)];
+    writeSubagent("t1", { role: "tester", prompt: NO_WORK });
+    end("a", "other");
+    expect(ids.map(ending)).toEqual([canceled(null), canceled(null)]);
+    expect(agentOf("tester", "t1")).toBeNull();
   });
 });
 
@@ -293,5 +329,58 @@ describe("the next prompt after an edit that took the process down", () => {
     expect(told).toContain(`The worker on task ${task} \\"task\\". The task's worktree keeps what was not committed.`);
     expect(told).toContain('The reviewer on feature branch \\"fix/one\\".');
     expect(prompt("b")).not.toContain(TOLD);
+  });
+
+  /** Ends the process, starts the next session of the chat, and returns what its first prompt is told. */
+  function toldAfterKill(): ReturnType<typeof prompt> {
+    listAsOneChat("a", "b");
+    end("a", "other");
+    start("b");
+    return prompt("b");
+  }
+
+  test("names a created role's agent on no task that was killed", () => {
+    createTester();
+    const id = startRun("tester", NO_WORK);
+    writeSubagent("t1", { role: "tester", prompt: NO_WORK });
+    expect(toldAfterKill()).toContain("- The tester, on work the record does not name.");
+    expect(ending(id)).toEqual(canceled(20));
+  });
+
+  test("says nothing of one that ended by its own stop before", () => {
+    createTester();
+    const id = startRun("tester", NO_WORK);
+    writeSubagent("t1", { role: "tester", prompt: NO_WORK });
+    stopSubagent("t1", "tester");
+    expect(toldAfterKill()).not.toContain(TOLD);
+    expect(ending(id)).toEqual({ ...canceled(20), outcome: "finished", stopCause: null, stopDetail: null });
+  });
+
+  describe("after a reviewer gave a verdict and was resumed for a later round,", () => {
+    let id: string;
+    let branch: string;
+    const giveVerdict = () => withStore((store) => store.appendReview({ kind: "agent", role: "reviewer", host: "claude-code" }, { featureId: branch, commitSha: "a".repeat(40), verdict: "fail", findings: [], runId: id }));
+    beforeEach(() => {
+      branch = newBranch("fix/one");
+      id = startRun("reviewer", "feature=fix/one");
+      writeSubagent("r1", { role: "reviewer", prompt: "feature=fix/one" });
+      giveVerdict();
+      stopSubagent("r1", "reviewer");
+      expect(run(id).outcome).toBe("finished");
+      Bun.sleepSync(5);
+      preToolUse("mcp__tmb__feature_brief", { feature: "fix/one" }, { session_id: "a", agent_id: "r1", agent_type: "reviewer" });
+      expect(run(id).endedAt).toBeNull();
+    });
+
+    test("names the review when it was killed in that round", () => {
+      expect(toldAfterKill()).toContain('- The reviewer on feature branch \\"fix/one\\".');
+      expect(ending(id)).toEqual(canceled(20));
+    });
+
+    test("says nothing when it was killed after that round's verdict", () => {
+      giveVerdict();
+      expect(toldAfterKill()).not.toContain(TOLD);
+      expect(ending(id)).toEqual({ ...canceled(20), outcome: "finished", stopCause: null, stopDetail: null });
+    });
   });
 });

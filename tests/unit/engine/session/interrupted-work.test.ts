@@ -48,6 +48,8 @@ const newTask = (title: string, worktree: string | null = "/work/tree"): string 
 const newBranch = (name: string): string => store.createFeature(planner(), { name, baseBranch: "main", baseCommit: COMMIT });
 const startWorker = (taskId: string, session = "a"): string => store.appendRun(planner(session), { role: "worker", taskId });
 const startReviewer = (featureId: string, session = "a"): string => store.appendRun(planner(session), { role: "reviewer", featureId });
+const recordVerdict = (featureId: string, runId: string | null = null): string =>
+  store.appendReview({ kind: "agent", role: "reviewer", host: HOST }, { featureId, commitSha: COMMIT, verdict: "pass", findings: [], runId });
 const section = (...lines: string[]): string => `${INTERRUPTED_WORK_HEADING}\n\n${LEAD}\n\n${lines.join("\n")}`;
 const taskLine = (id: string, title: string): string => `- The worker on task ${id} "${title}". ${KEPT}`;
 const untold = (id = "a") => store.deliveries.untold(idOf(id));
@@ -117,6 +119,23 @@ describe("the chat's next prompt", () => {
   });
 });
 
+/** A reviewer's run that gave a verdict, ended, and was opened again for a later round. */
+function startLaterRound(branch: string): string {
+  const run = startReviewer(branch);
+  recordVerdict(branch, run);
+  store.endRun(planner(), run, { outcome: "finished" });
+  Bun.sleepSync(5);
+  store.reopenRun(planner(), run, "r1");
+  return run;
+}
+
+test("names a review killed in a later round, whatever verdict an earlier round gave", () => {
+  startLaterRound(newBranch("fix/login"));
+  kill("a");
+  start("a");
+  expect(turn("a")).toBe(section('- The reviewer on feature branch "fix/login".'));
+});
+
 /** Ends the process, lets `then` happen, and expects the next prompt to say nothing and to leave nothing for later. */
 function expectNothingSaid(then: () => void): void {
   kill("a");
@@ -159,10 +178,17 @@ describe("nothing is said of", () => {
   test("a review that is recorded, or that the user waived", () => {
     const reviewed = newBranch("fix/one");
     startReviewer(reviewed);
-    expectNothingSaid(() => store.appendReview({ kind: "agent", role: "reviewer", host: HOST }, { featureId: reviewed, commitSha: COMMIT, verdict: "pass", findings: [] }));
+    expectNothingSaid(() => recordVerdict(reviewed));
     const waived = newBranch("fix/two");
     startReviewer(waived);
     expectNothingSaid(() => store.recordWaiver({ kind: "human" }, { featureId: waived, commitSha: COMMIT, reason: "small" }));
+  });
+
+  test("a review killed in a later round in which another reviewer gave the verdict", () => {
+    const branch = newBranch("fix/login");
+    startLaterRound(branch);
+    recordVerdict(branch);
+    expectNothingSaid(() => {});
   });
 
   test("a run that ended by its own stop before the process did", () => {
