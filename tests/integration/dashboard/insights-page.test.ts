@@ -305,7 +305,7 @@ describe("the Insights page", () => {
     ]);
     const shown = words(costByDay!);
     // Tokens: every kind on the run day; the running worker and the reviewer have no cost.
-    for (const value of [`${dayLabelOf(RUN_START)}: `, "On 2 measured runs and 1 measured main session, too few to compare", "2 runs not measured"]) expect(shown).toContain(value);
+    for (const value of [`${dayLabelOf(RUN_START)}: `, "On 2 measured runs and 1 measured conversation, too few to compare", "2 runs not measured"]) expect(shown).toContain(value);
     // Outcomes: one run stopped by max turns, of three that ended.
     for (const value of ["max turns", "On 1 stopped run of 3 ended runs", "of 3 pull request reviews"]) expect(words(quality)).toContain(value);
     // Throughput: the task closed today.
@@ -392,7 +392,7 @@ describe("the Insights page", () => {
     for (const step of [filtered!, moved!]) expect(step.found["[data-filter-chip]"]).toEqual(["Role: worker", "Model ID: opus", "Effort: high"]);
     expect(filtered!.labels).toContain("Remove filter Model ID: opus");
     expect(moved!.found["[data-filters-ignored]"]!.join("\n")).toContain("a closed task has no one role, model, effort or billing");
-    expect(filtered!.text).toContain("Main sessions are left out while the effort filter is set: a session records no effort.");
+    expect(filtered!.text).toContain("Conversations are left out while the effort filter is set: a conversation records no effort.");
     expect(checked!.text).toContain("a check run names no agent run");
     const shown = words(filtered!);
     expect(shown).toContain("On 1 measured run, too few to compare");

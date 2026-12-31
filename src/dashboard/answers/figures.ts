@@ -44,8 +44,8 @@ export type MeasureChange =
   | { kind: "currencies_differ" }
   | { kind: "change"; amount: number; scale: "percent" | "points"; direction: "up" | "down" | "flat"; word: ChangeWord };
 
-/** A measure's value in one period, null when nothing was there to measure, the rows it rests on, for a token measure how many of those are main sessions, for a duration, its p90, null on too few rows for one, and, for an amount, what it covers. */
-export type ComparedValue = { value: number | null; basis: number; sessions?: number; p90?: number | null; tally?: UsageAmount };
+/** A measure's value in one period, null when nothing was there to measure, the rows it rests on, for a token measure how many of those are conversations, for a duration, its p90, null on too few rows for one, and, for an amount, what it covers. */
+export type ComparedValue = { value: number | null; basis: number; conversations?: number; p90?: number | null; tally?: UsageAmount };
 
 /** A value with the interval around it, null where too little tells one. */
 export type IntervalValue = ComparedValue & { interval: Interval | null };
@@ -53,7 +53,7 @@ export type IntervalValue = ComparedValue & { interval: Interval | null };
 /** An amount with the interval around it, and what it covers. */
 export type AmountValue = WithTally<IntervalValue>;
 
-/** Why a read leaves main sessions out: a session's own cost is in no repo, and a session has no effort and no intent. */
+/** Why a read leaves conversations out: a conversation's own cost is in no repo, and a conversation has no effort and no intent. */
 export type SessionsLeftOut = "repo" | "effort" | "intent";
 
 /** What every read of counted rows says of its figures: below this many rows, a figure is one of few. */
@@ -68,11 +68,11 @@ export type Tokens = { input: number; output: number; cacheRead: number; cacheWr
 /** One model's tokens in a session or a day. */
 export type ModelTokens = Tokens & { model: string };
 
-/** What token figures rest on: the runs measured and not, and the main sessions measured and not, never summed together. */
-export type TokenCounts = { runs: number; notMeasured: number; sessions: number; sessionsNotMeasured: number };
+/** What token figures rest on: the runs measured and not, and the conversations measured and not, never summed together. */
+export type TokenCounts = { runs: number; notMeasured: number; conversations: number; conversationsNotMeasured: number };
 
-/** What a read with token figures says of main sessions: why they are left out, empty when they are counted. */
-export type WithSessions = { sessionsLeftOut: SessionsLeftOut[] };
+/** What a read with token figures says of conversations: why they are left out, empty when they are counted. */
+export type WithConversations = { conversationsLeftOut: SessionsLeftOut[] };
 
 /** The first `rows` of a ranked list, and how many are past it. */
 export type Listed<T> = { rows: T[]; more: number };

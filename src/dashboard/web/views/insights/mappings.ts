@@ -23,7 +23,7 @@ export interface CardModel {
   coverage?: string;
   /** "<n> runs not measured", when the read counted rows it could not measure. */
   note?: string;
-  /** Why the card's token figures leave main sessions out, when they do. */
+  /** Why the card's token figures leave conversations out, when they do. */
   leftOut?: string;
   /** The subtitle once the read says what it answered, such as by week or by day. */
   subtitle?: string;
@@ -60,10 +60,10 @@ export const unboundReviewsNote = (count: number) => (count > 0 ? `${plural(coun
 
 export const notMeasuredNote = (count: number, noun = 'run', many = `${noun}s`) => (count > 0 ? `${plural(count, noun, many)} not measured` : undefined);
 
-/** "<n> runs and <m> main sessions not measured"; undefined when every one was measured. */
-export const unitsNotMeasuredNote = (counts: UnitCounts) => (counts.runs + counts.sessions > 0 ? `${unitWords(counts)} not measured` : undefined);
+/** "<n> runs and <m> conversations not measured"; undefined when every one was measured. */
+export const unitsNotMeasuredNote = (counts: UnitCounts) => (counts.runs + counts.conversations > 0 ? `${unitWords(counts)} not measured` : undefined);
 
-export const notMeasuredUnits = (counts: Pick<TokenCounts, 'notMeasured' | 'sessionsNotMeasured'>): UnitCounts => ({ runs: counts.notMeasured, sessions: counts.sessionsNotMeasured });
+export const notMeasuredUnits = (counts: Pick<TokenCounts, 'notMeasured' | 'conversationsNotMeasured'>): UnitCounts => ({ runs: counts.notMeasured, conversations: counts.conversationsNotMeasured });
 
 const ENDED_RUNS: BasisWords = { one: 'ended run', many: 'ended runs', few: TOO_FEW };
 const STOPPED_RUNS: BasisWords = { one: 'stopped run with a cause', many: 'stopped runs with a cause', few: TOO_FEW };
@@ -85,11 +85,11 @@ export const bucketColumn = (bucket: TimeBucket) => ({ key: bucket.from, label: 
 /**
  * The finding over several groups, each on its own count: the first of `ranked` leads those with
  * enough rows, and a group with fewer is named as too few to compare, never ranked. A group counts
- * runs unless it names main sessions among them.
+ * runs unless it names conversations among them.
  */
-function leadWords(ranked: readonly { name: string; count: number; sessions?: number }[], minSample: number, lead: (name: string) => string): string {
+function leadWords(ranked: readonly { name: string; count: number; conversations?: number }[], minSample: number, lead: (name: string) => string): string {
   const enough = ranked.filter((g) => g.count >= minSample);
-  const unitsOf = ({ count, sessions = 0 }: { count: number; sessions?: number }): UnitCounts => ({ runs: count - sessions, sessions });
+  const unitsOf = ({ count, conversations = 0 }: { count: number; conversations?: number }): UnitCounts => ({ runs: count - conversations, conversations });
   const few = ranked.filter((g) => g.count < minSample).map((g) => `${g.name} ${unitWords(unitsOf(g))}`);
   const parts = enough.length > 0 ? [lead(enough[0]!.name)] : [];
   if (few.length > 0) parts.push(ranked.length === 1 ? `${few[0]!}, ${TOO_FEW}.` : `Too few to compare: ${few.join(', ')}.`);

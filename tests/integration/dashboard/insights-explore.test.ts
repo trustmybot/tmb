@@ -192,7 +192,7 @@ describe("who served a run and what its model is", () => {
         expect(groupsOf(queries, "vendor")).toEqual([["Anthropic", 2], ["Local", 3], [null, 1], ["OpenRouter", 4]]);
         expect(groupsOf(queries, "vendor", { vendor: ["Anthropic"] })).toEqual([["Anthropic", 2]]);
         expect(groupsOf(queries, "vendor", { vendor: [null] })).toEqual([[null, 1]]);
-        expect(queries.insights.insightFilterOptions(scopeOf({ vendor: ["OpenRouter"] })).model_id).toEqual([{ value: MODEL, runs: 4, sessions: 0 }]);
+        expect(queries.insights.insightFilterOptions(scopeOf({ vendor: ["OpenRouter"] })).model_id).toEqual([{ value: MODEL, runs: 4, conversations: 0 }]);
       },
     );
   });
@@ -215,7 +215,7 @@ describe("who served a run and what its model is", () => {
         expect(groupsOf(queries, "model")).toEqual([[null, 1], ["Pro", 4], ["unknown", 5]]);
         const offered = queries.insights.insightFilterOptions(scopeOf({ family: ["Gemini"], model_id: ["claude-opus-5-6", "gpt-6.2-sol"] }));
         expect(offered.model.map(({ value }) => value)).toEqual(["Pro"]);
-        expect(offered.model_id).toEqual([{ value: "claude-opus-5-6", runs: 4, sessions: 0 }]);
+        expect(offered.model_id).toEqual([{ value: "claude-opus-5-6", runs: 4, conversations: 0 }]);
         expect(groupsOf(queries, "model_id", { family: ["Claude"] })).toEqual([]);
         expect(groupsOf(queries, "model_id", { model: ["unknown"] })).toEqual([["claude-sonnet-5", 2], ["gpt-6.2-sol", 3]]);
       },

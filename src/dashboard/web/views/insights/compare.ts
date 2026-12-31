@@ -4,7 +4,7 @@
 import type { ComparedBucket, ComparedMeasure, ComparedPeriod, ComparedValue, InsightCompare, MeasureChange, MeasureUnit, UsageAmount } from '../../api/index.ts';
 import { type FilterChoice, repoRead } from '../../shared/index.ts';
 import { type ChartTable, type ColumnCategory, daysIn, type LegendEntry, type OrdinarySeries, periodColour, type Series } from '../../ui/index.ts';
-import { filterParams, sessionsLeftOutWords } from './filters.ts';
+import { filterParams, conversationsLeftOutWords } from './filters.ts';
 import { bucketCell, durationWords, exactCount, GRANULARITY_NAME, measuredUnitWords, measuredWords, plural, sampleWords, shortCount, TOO_FEW } from './format.ts';
 import { AMOUNT_COLUMNS, amountCells, amountFigure, coverageWords, DEFAULT_MEASURE, markedAmountTip, markedFigure, periodsState, sourcedCoverage, type UsageMeasure, usageView, type Viewed } from './measure.ts';
 import type { CardModel } from './mappings.ts';
@@ -79,11 +79,11 @@ function signedAmount(amount: number, scale: 'percent' | 'points'): string {
 
 export const NO_CLEAR_DIFFERENCE = 'no clear difference';
 
-/** What a value rests on, in words, a token measure's runs and main sessions told apart, and an amount's by how many are priced. */
+/** What a value rests on, in words, a token measure's runs and conversations told apart, and an amount's by how many are priced. */
 export function valueBasis(value: ComparedValue, basis: ComparedMeasure['basis'], minSample: number): string {
-  const { sessions = 0, tally } = value;
+  const { conversations = 0, tally } = value;
   if (tally !== undefined) return `${sourcedCoverage(tally)}${value.basis > 0 && value.basis < minSample ? `, ${basis.few}` : ''}`;
-  if (sessions > 0) return measuredUnitWords({ runs: value.basis - sessions, sessions }, minSample);
+  if (conversations > 0) return measuredUnitWords({ runs: value.basis - conversations, conversations }, minSample);
   return (value.value === null ? measuredWords : sampleWords)(value.basis, basis, minSample);
 }
 
@@ -155,8 +155,8 @@ export const seriesOfPeriod = ({ from, to }: { from: string; to: string }, place
 
 export const periodSeries = ({ periods }: Pick<Periods, 'periods'>): OrdinarySeries[] => periods.map(seriesOfPeriod);
 
-/** Whether any run or main session of the period was measured. */
-const anyMeasured = (period: ComparedPeriod) => period.runs + period.sessions > 0;
+/** Whether any run or conversation of the period was measured. */
+const anyMeasured = (period: ComparedPeriod) => period.runs + period.conversations > 0;
 
 const outputTotal = (period: ComparedPeriod) => period.buckets.reduce((sum, b) => sum + (b.outputTokens ?? 0), 0);
 
@@ -166,7 +166,7 @@ function wholeChange({ measures }: Pick<Periods, 'measures'>, measure: UsageMeas
   return change ? changeText(change, place) : null;
 }
 
-/** Each period's output tokens, or its amount, with the runs and main sessions they rest on and its change from Period 1, beside its name in the legend. */
+/** Each period's output tokens, or its amount, with the runs and conversations they rest on and its change from Period 1, beside its name in the legend. */
 export function periodLegend(read: Periods, measure: UsageMeasure = DEFAULT_MEASURE): LegendEntry[] {
   const valueOf = (period: ComparedPeriod) => measure === 'amount' ? markedAmountTip(period.amount).replace(/^amount /, '') : `${anyMeasured(period) ? shortCount(outputTotal(period)) : 'No data'} on ${measuredUnitWords(period, read.minSample)}`;
   return periodSeries(read).map((series, place) => {
@@ -175,11 +175,11 @@ export function periodLegend(read: Periods, measure: UsageMeasure = DEFAULT_MEAS
   });
 }
 
-/** How many runs, and how many main sessions, of each period had no usage measured, in words; null when every one was measured. */
+/** How many runs, and how many conversations, of each period had no usage measured, in words; null when every one was measured. */
 export function notMeasuredWords({ periods }: Pick<Periods, 'periods'>): string | null {
-  const line = (units: string, key: 'notMeasured' | 'sessionsNotMeasured') =>
+  const line = (units: string, key: 'notMeasured' | 'conversationsNotMeasured') =>
     periods.every((period) => period[key] === 0) ? [] : [`${units} not measured, left out of every token figure: ${periods.map((period, place) => `${exactCount(period[key])} in ${periodLabel(place)}`).join(', ')}.`];
-  const lines = [...line('Runs', 'notMeasured'), ...line('Main sessions', 'sessionsNotMeasured')];
+  const lines = [...line('Runs', 'notMeasured'), ...line('Conversations', 'conversationsNotMeasured')];
   return lines.length === 0 ? null : lines.join(' ');
 }
 
@@ -215,7 +215,7 @@ export const periodsView = ({ periods }: Pick<Periods, 'periods'>, measure: Usag
 
 /**
  * Output tokens, or the amount, of every period aligned by day or week number, 1 being each period's first; one past
- * a period's end, before the record's first day, or with no run or main session measured, has no value. A number is partial when any period's week is.
+ * a period's end, before the record's first day, or with no run or conversation measured, has no value. A number is partial when any period's week is.
  */
 export function alignedBuckets(read: Periods, measure: UsageMeasure = DEFAULT_MEASURE): ColumnCategory[] {
   const view = periodsView(read, measure);
@@ -234,16 +234,16 @@ export function alignedBuckets(read: Periods, measure: UsageMeasure = DEFAULT_ME
   });
 }
 
-/** The chart's rows for its table and CSV: each day or week number with each period's days, output tokens, measured runs, measured main sessions, and amount with what it covers; and last each whole period, with its changes from Period 1. */
+/** The chart's rows for its table and CSV: each day or week number with each period's days, output tokens, measured runs, measured conversations, and amount with what it covers; and last each whole period, with its changes from Period 1. */
 export function alignedTable(read: Periods): ChartTable {
   const name = GRANULARITY_NAME[read.granularity];
-  const headers = (place: number) => [name.toLowerCase(), 'output tokens', 'measured runs', 'measured main sessions', ...AMOUNT_COLUMNS.map((column) => column.toLowerCase()), ...(place === 0 ? [] : ['change in output tokens', 'change in amount'])].map((column) => `${periodLabel(place)} ${column}`);
+  const headers = (place: number) => [name.toLowerCase(), 'output tokens', 'measured runs', 'measured conversations', ...AMOUNT_COLUMNS.map((column) => column.toLowerCase()), ...(place === 0 ? [] : ['change in output tokens', 'change in amount'])].map((column) => `${periodLabel(place)} ${column}`);
   const cells = (b: ComparedBucket | undefined, place: number) => {
     if (b === undefined) return headers(place).map(() => '');
-    const figures = b.runs === null ? Array<string>(3 + AMOUNT_COLUMNS.length).fill('not measured') : [b.outputTokens ?? 'not measured', b.runs, b.sessions, ...amountCells(b.amount)];
+    const figures = b.runs === null ? Array<string>(3 + AMOUNT_COLUMNS.length).fill('not measured') : [b.outputTokens ?? 'not measured', b.runs, b.conversations, ...amountCells(b.amount)];
     return [bucketCell(b), ...figures, ...(place === 0 ? [] : ['', ''])];
   };
-  const whole = (period: ComparedPeriod, place: number) => [spanWords(period.from, period.to), anyMeasured(period) ? outputTotal(period) : 'not measured', period.runs, period.sessions, ...amountCells(period.amount), ...(place === 0 ? [] : [wholeChange(read, 'tokens', place) ?? '', wholeChange(read, 'amount', place) ?? ''])];
+  const whole = (period: ComparedPeriod, place: number) => [spanWords(period.from, period.to), anyMeasured(period) ? outputTotal(period) : 'not measured', period.runs, period.conversations, ...amountCells(period.amount), ...(place === 0 ? [] : [wholeChange(read, 'tokens', place) ?? '', wholeChange(read, 'amount', place) ?? ''])];
   return withPeriodColours({
     columns: [name, ...read.periods.flatMap((_, place) => headers(place))],
     rows: [...alignedRows(read).map((buckets, i) => [i + 1, ...buckets.flatMap(cells)]), ['Whole period', ...read.periods.flatMap(whole)]],
@@ -280,7 +280,7 @@ export function periodsChart(read: InsightCompare, measure: UsageMeasure): Perio
     table: alignedTable(read),
     subtitle: `${view.title} in each ${read.granularity} of each period, ${read.granularity} 1 being its first${cut === null ? '' : `. ${cut}`}`,
     empty: false,
-    leftOut: sessionsLeftOutWords(read.sessionsLeftOut),
+    leftOut: conversationsLeftOutWords(read.conversationsLeftOut),
     ...(measure === 'amount' ? { ...state, coverage: state.empty ? state.coverage : undefined } : {}),
     note: notes.length === 0 ? undefined : notes.join(' '),
   };

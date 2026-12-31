@@ -61,19 +61,19 @@ export const measuredWords = (count: number, basis: BasisWords, minSample: numbe
 export const percentileBasis = (words: string, few: string, percentile: { name: string; value: number | null; count: number; minSample: number }) =>
   percentile.value === null && percentile.count >= percentile.minSample ? `${words}, ${few} at the ${percentile.name} percentile` : words;
 
-/** The runs and main sessions a token figure counts, kept apart. */
-export type UnitCounts = { runs: number; sessions: number };
+/** The runs and conversations a token figure counts, kept apart. */
+export type UnitCounts = { runs: number; conversations: number };
 
-/** Runs and main sessions, each named: "158 runs and 16 main sessions"; a kind with none is left out, runs last. */
-export function unitWords({ runs, sessions }: UnitCounts, adjective = ''): string {
-  const parts = sessions === 0 || runs > 0 ? [plural(runs, `${adjective}run`)] : [];
-  if (sessions > 0) parts.push(plural(sessions, `${adjective}main session`));
+/** Runs and conversations, each named: "158 runs and 16 conversations"; a kind with none is left out, runs last. */
+export function unitWords({ runs, conversations }: UnitCounts, adjective = ''): string {
+  const parts = conversations === 0 || runs > 0 ? [plural(runs, `${adjective}run`)] : [];
+  if (conversations > 0) parts.push(plural(conversations, `${adjective}conversation`));
   return parts.join(' and ');
 }
 
-/** What a token figure rests on: "158 measured runs and 16 measured main sessions", with TOO_FEW when both together are under the sample size. */
+/** What a token figure rests on: "158 measured runs and 16 measured conversations", with TOO_FEW when both together are under the sample size. */
 export const measuredUnitWords = (counts: UnitCounts, minSample: number) => {
-  const total = counts.runs + counts.sessions;
+  const total = counts.runs + counts.conversations;
   return `${unitWords(counts, 'measured ')}${total > 0 && total < minSample ? `, ${TOO_FEW}` : ''}`;
 };
 

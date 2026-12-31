@@ -388,26 +388,26 @@ describe("the filters", () => {
     expect(filters.clearFilterChanges()).toEqual({ role: null, vendor: null, family: null, model: null, model_id: null, effort: null, billing: null, intent: null });
   });
 
-  test("a menu's options are the read's values with their runs and main sessions counted, null as the no-value option, whose tooltip says sessions with no token use are counted", () => {
+  test("a menu's options are the read's values with their runs and conversations counted, null as the no-value option, whose tooltip says conversations with no token use are counted", () => {
     const field = filters.FILTER_FIELDS.find((f: { key: string }) => f.key === "model");
-    const options = filters.optionsOf(field, { role: [], model: [{ value: "opus", runs: 3, sessions: 2 }, { value: null, runs: 1, sessions: 0 }], effort: [] });
+    const options = filters.optionsOf(field, { role: [], model: [{ value: "opus", runs: 3, conversations: 2 }, { value: null, runs: 1, conversations: 0 }], effort: [] });
     expect(options).toEqual([
       { value: "opus", name: "opus", count: 5 },
-      { value: "~none", name: "No model recorded", count: 1, title: "1 run whose record names no model. Sessions with no token use are counted here." },
+      { value: "~none", name: "No model recorded", count: 1, title: "1 run whose record names no model. Conversations with no token use are counted here." },
     ]);
-    const title = (runs: number, sessions: number) => filters.optionsOf(field, { model: [{ value: null, runs, sessions }] })[0].title;
-    expect(title(2, 30)).toBe("2 runs and 30 main sessions whose record names no model. Sessions with no token use are counted here.");
-    expect(title(0, 1)).toBe("1 main session whose record names no model. Sessions with no token use are counted here.");
+    const title = (runs: number, conversations: number) => filters.optionsOf(field, { model: [{ value: null, runs, conversations }] })[0].title;
+    expect(title(2, 30)).toBe("2 runs and 30 conversations whose record names no model. Conversations with no token use are counted here.");
+    expect(title(0, 1)).toBe("1 conversation whose record names no model. Conversations with no token use are counted here.");
   });
 
-  test("every Model setting's value reads its plain name, and only a role that no run has says it is a main session's", () => {
-    const held = [{ value: "Anthropic", runs: 0, sessions: 208 }];
+  test("every Model setting's value reads its plain name, and only a role that no run has says it is a conversation's", () => {
+    const held = [{ value: "Anthropic", runs: 0, conversations: 208 }];
     const names = filters.FILTER_FIELDS.map((field: { key: string }) => [field.key, filters.optionsOf(field, { role: held, vendor: held, family: held, model: held, model_id: held, effort: held })[0]]);
     const plain = { value: "Anthropic", name: "Anthropic", count: 208 };
-    expect(Object.fromEntries(names)).toEqual({ role: { ...plain, name: "Anthropic (main session)" }, vendor: plain, family: plain, model: plain, model_id: plain, effort: plain });
+    expect(Object.fromEntries(names)).toEqual({ role: { ...plain, name: "Anthropic (conversation)" }, vendor: plain, family: plain, model: plain, model_id: plain, effort: plain });
     const role = filters.FILTER_FIELDS.find((field: { key: string }) => field.key === "role");
-    const nameOf = (runs: number, sessions: number) => filters.optionsOf(role, { role: [{ value: "planner", runs, sessions }] })[0].name;
-    expect([nameOf(200, 1), nameOf(1, 8), nameOf(3, 0), nameOf(0, 1)]).toEqual(["planner", "planner", "planner", "planner (main session)"]);
+    const nameOf = (runs: number, conversations: number) => filters.optionsOf(role, { role: [{ value: "planner", runs, conversations }] })[0].name;
+    expect([nameOf(200, 1), nameOf(1, 8), nameOf(3, 0), nameOf(0, 1)]).toEqual(["planner", "planner", "planner", "planner (conversation)"]);
   });
 
   test("each menu lists its options A to Z, case ignored and numbers in natural order, with the missing value last", () => {
@@ -421,7 +421,7 @@ describe("the filters", () => {
       billing: ["Subscription", "Local", "OpenRouter API"],
       intent: [null],
     };
-    const read = Object.fromEntries(Object.entries(given).map(([key, values]) => [key, values.map((value, i) => ({ value, runs: 9 - i, sessions: 0 }))]));
+    const read = Object.fromEntries(Object.entries(given).map(([key, values]) => [key, values.map((value, i) => ({ value, runs: 9 - i, conversations: 0 }))]));
     const names = filters.FILTER_FIELDS.map((field: { key: string }) => filters.optionsOf(field, read).map((o: { name: string }) => o.name));
     expect(names).toEqual([
       ["planner", "Reviewer", "worker", "No role"],
@@ -444,7 +444,7 @@ describe("the filters", () => {
   });
 
   test("a chosen value the read no longer offers is dropped, the others kept, and nothing changes when all are offered", () => {
-    const options = { role: [], vendor: [{ value: "OpenAI", runs: 1, sessions: 0 }], family: [{ value: "GPT", runs: 1, sessions: 0 }], model: [{ value: "Sol", runs: 1, sessions: 0 }], model_id: [], effort: [{ value: null, runs: 1, sessions: 0 }] };
+    const options = { role: [], vendor: [{ value: "OpenAI", runs: 1, conversations: 0 }], family: [{ value: "GPT", runs: 1, conversations: 0 }], model: [{ value: "Sol", runs: 1, conversations: 0 }], model_id: [], effort: [{ value: null, runs: 1, conversations: 0 }] };
     const chosen = { role: ["worker"], vendor: ["OpenAI"], family: ["Claude", "GPT"], model: ["Opus", "Sol"], model_id: ["claude-opus-5-5"], effort: ["~none"] };
     expect(filters.excludedChanges(chosen, options)).toEqual({ family: ["GPT"], model: ["Sol"], model_id: [] });
     expect(filters.excludedChanges({ ...chosen, family: ["GPT"], model: ["Sol"], model_id: [] }, options)).toBeNull();
@@ -1237,11 +1237,11 @@ describe("compare periods", () => {
     expect(compare.betterWords({ better: "none" })).toBe("Neither way is better");
   });
 
-  const output = (date: string, outputTokens: number | null, runs: number, notMeasured = 0) => ({ ...day(date), outputTokens, runs, notMeasured, sessions: 0, sessionsNotMeasured: 0, amount: unpriced(runs + notMeasured) });
-  const period1 = { amount: unpriced(13), from: "2026-11-01", to: "2026-11-03", hasData: true, isCut: false, runs: 12, notMeasured: 1, notInPullRequest: 0, sessions: 0, sessionsNotMeasured: 0, buckets: [output("2026-11-01", 10, 6), output("2026-11-02", 20, 6), output("2026-11-03", null, 0, 1)] };
-  const period2 = { amount: unpriced(), from: "2026-12-01", to: "2026-12-02", hasData: false, isCut: false, runs: 0, notMeasured: 0, notInPullRequest: 0, sessions: 0, sessionsNotMeasured: 0, buckets: [output("2026-12-01", 0, 0), output("2026-12-02", 0, 0)] };
+  const output = (date: string, outputTokens: number | null, runs: number, notMeasured = 0) => ({ ...day(date), outputTokens, runs, notMeasured, conversations: 0, conversationsNotMeasured: 0, amount: unpriced(runs + notMeasured) });
+  const period1 = { amount: unpriced(13), from: "2026-11-01", to: "2026-11-03", hasData: true, isCut: false, runs: 12, notMeasured: 1, notInPullRequest: 0, conversations: 0, conversationsNotMeasured: 0, buckets: [output("2026-11-01", 10, 6), output("2026-11-02", 20, 6), output("2026-11-03", null, 0, 1)] };
+  const period2 = { amount: unpriced(), from: "2026-12-01", to: "2026-12-02", hasData: false, isCut: false, runs: 0, notMeasured: 0, notInPullRequest: 0, conversations: 0, conversationsNotMeasured: 0, buckets: [output("2026-12-01", 0, 0), output("2026-12-02", 0, 0)] };
   const outputs = { ...measure({ kind: "too_few", before: 12, after: 0 }), key: "outputTokens" };
-  const both = { ...byDay, sessionsLeftOut: [], heldFrom: "2026-10-01", periods: [period1, period2], measures: [outputs] };
+  const both = { ...byDay, conversationsLeftOut: [], heldFrom: "2026-10-01", periods: [period1, period2], measures: [outputs] };
   const period3 = { ...period1, from: "2026-11-02", to: "2026-11-02", runs: 14, notMeasured: 0, buckets: [output("2026-11-02", 36, 14)] };
   const three = { ...both, periods: [period1, period2, period3], measures: [{ ...outputs, periods: [...outputs.periods, { value: 36, basis: 14, change: { kind: "change", amount: 20, scale: "percent", direction: "up", word: "more" } }] }] };
 
@@ -1274,7 +1274,7 @@ describe("compare periods", () => {
   });
 
   test("a column before the record's first day keeps its number and says not measured, never zero", () => {
-    const unheld = (date: string) => ({ ...day(date), outputTokens: null, runs: null, notMeasured: null, sessions: null, sessionsNotMeasured: null, amount: null });
+    const unheld = (date: string) => ({ ...day(date), outputTokens: null, runs: null, notMeasured: null, conversations: null, conversationsNotMeasured: null, amount: null });
     const read = { ...both, heldFrom: "2026-11-02", periods: [{ ...period1, buckets: [unheld("2026-11-01"), ...period1.buckets.slice(1)] }, period2] };
     expect(compare.alignedBuckets(read).map(({ values }: { values: object }) => values)).toEqual([{ period2: 0 }, { period1: 20, period2: 0 }, { period1: undefined }]);
     const { columns, rows } = compare.alignedTable(read);
@@ -1300,7 +1300,7 @@ describe("compare periods", () => {
     for (const [place, colour] of picking.PERIOD_COLOURS.entries()) expect(chart).toMatch(new RegExp(`aria-label="Day 1, Period ${place + 1}\\b[^>]*--series:${RegExp.escape(colour)}`));
     expect(compare.alignedBuckets(three)[0].values).toEqual({ period1: 10, period2: 0, period3: 36 });
     const { columns, rows } = compare.alignedTable(three);
-    expect(columns.slice(-8)).toEqual(["Period 3 day", "Period 3 output tokens", "Period 3 measured runs", "Period 3 measured main sessions", "Period 3 amount", "Period 3 amount covers", "Period 3 change in output tokens", "Period 3 change in amount"]);
+    expect(columns.slice(-8)).toEqual(["Period 3 day", "Period 3 output tokens", "Period 3 measured runs", "Period 3 measured conversations", "Period 3 amount", "Period 3 amount covers", "Period 3 change in output tokens", "Period 3 change in amount"]);
     expect(new Set(columns).size).toBe(columns.length);
     for (const row of rows) expect(row).toHaveLength(columns.length);
     expect(rows.at(-1).slice(-2)).toEqual(["+20% more", ""]);
@@ -1343,14 +1343,14 @@ describe("compare periods", () => {
     expect(seriesLook({ key: "a", label: "a", slot: 0 }).colour).toBe("var(--tmb-chart-series-0)");
   });
 
-  test("a compared value and the not-measured line name main sessions apart from runs", () => {
-    const m = { ...measure({ kind: "too_few", before: 4, after: 3 }), periods: [{ value: 1000, basis: 4, sessions: 0, change: null }, { value: 800, basis: 3, sessions: 2, change: { kind: "too_few", before: 4, after: 3 } }] } as const;
+  test("a compared value and the not-measured line name conversations apart from runs", () => {
+    const m = { ...measure({ kind: "too_few", before: 4, after: 3 }), periods: [{ value: 1000, basis: 4, conversations: 0, change: null }, { value: 800, basis: 3, conversations: 2, change: { kind: "too_few", before: 4, after: 3 } }] } as const;
     expect(compare.valueBasis(m.periods[0], m.basis, 10)).toBe("4 measured runs, too few to compare");
     expect(compare.unboundReviewWords({ periods: [period1, period2] })).toBeNull();
     expect(compare.unboundReviewWords({ periods: [period1, { ...period2, notInPullRequest: 3 }] })).toBe("Reviews of work not in a pull request yet, left out of the first-pass review rate: 0 in Period 1, 3 in Period 2.");
-    expect(compare.valueBasis(m.periods[1], m.basis, 10)).toBe("1 measured run and 2 measured main sessions, too few to compare");
-    expect(compare.notMeasuredWords({ periods: [period1, { ...period2, sessionsNotMeasured: 2 }] })).toBe(
-      "Runs not measured, left out of every token figure: 1 in Period 1, 0 in Period 2. Main sessions not measured, left out of every token figure: 0 in Period 1, 2 in Period 2.",
+    expect(compare.valueBasis(m.periods[1], m.basis, 10)).toBe("1 measured run and 2 measured conversations, too few to compare");
+    expect(compare.notMeasuredWords({ periods: [period1, { ...period2, conversationsNotMeasured: 2 }] })).toBe(
+      "Runs not measured, left out of every token figure: 1 in Period 1, 0 in Period 2. Conversations not measured, left out of every token figure: 0 in Period 1, 2 in Period 2.",
     );
   });
 
@@ -1362,7 +1362,7 @@ describe("compare periods", () => {
   });
 
   test("the rows sort by each column's value", () => {
-    const read: InsightCompare = { ...byDay, sessionsLeftOut: [], heldFrom: "2026-10-01", periods: [period1, period2], overlaps: [], thresholds: { percent: 5, points: 1 }, measures: [measure({ kind: "no_baseline" }), { ...measure({ kind: "change", amount: -20, scale: "percent", direction: "down", word: "fewer" }), key: "x" as string as ComparedMeasure["key"] }] };
+    const read: InsightCompare = { ...byDay, conversationsLeftOut: [], heldFrom: "2026-10-01", periods: [period1, period2], overlaps: [], thresholds: { percent: 5, points: 1 }, measures: [measure({ kind: "no_baseline" }), { ...measure({ kind: "change", amount: -20, scale: "percent", direction: "down", word: "fewer" }), key: "x" as string as ComparedMeasure["key"] }] };
     expect(compare.compareRows(read).map((r: Record<string, unknown>) => [r.key, r.period1, r.period2, r.change])).toEqual([
       ["tokensPerRun", 1000, 800, null],
       ["x", 1000, 800, -20],
