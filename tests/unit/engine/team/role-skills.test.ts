@@ -97,7 +97,7 @@ test("a host outside the project can locate the Planner's skills without preload
   const host = "test-planner-worktree";
   const skillFile = (dir: string, name: string) => path.join(dir, ".agents", "skills", name, "SKILL.md");
   registerSkillFile(host, skillFile);
-  const installed = ["tmb-software-planning", "tmb-skill-creator"];
+  const installed = ["tmb-software-planning", "tmb-prompt-engineering"];
   for (const name of installed) {
     const file = skillFile(project, name);
     mkdirSync(path.dirname(file), { recursive: true });
@@ -110,6 +110,14 @@ test("a host outside the project can locate the Planner's skills without preload
 });
 
 describe("roleSkillsText with a former skill name", () => {
+  test("does not look for the retained creator for unrelated role prompts", () => {
+    const host = "test-irrelevant-collision";
+    registerSkillFile(host, undefined, () => {
+      throw new Error("the role does not use the creator");
+    });
+    expect(roleSkillsText(project, host, { prompt: "Edit code using my-tmb-skill-creator or tmb-skill-creator_extra." })).toBe("");
+  });
+
   test("a created role whose stored prompt names a former skill gets the current skill's file listed, while the stored prompt stays unchanged", () => {
     const host = "test-codex-renames";
     const fileOf = (dir: string, name: string) => path.join(dir, ".agents", "skills", name, "SKILL.md");

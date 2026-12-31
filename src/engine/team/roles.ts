@@ -1,5 +1,6 @@
 // The subagent roles, written once in host-neutral form; each host adapter writes them in
 // its host's own format.
+import path from "node:path";
 import { type Permission, effectivePermissions } from "../gates/index.ts";
 import { namingProgram } from "../platform/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
@@ -9,6 +10,7 @@ import { projectSkillsOf } from "./project-skills.ts";
 import { REVIEWER_FILE, WORKER_FILE, withRules } from "./prompt-files.ts";
 import { CAPABILITIES, type Capability, type RoleFile } from "./prompt-types.ts";
 import { isSessionModel, SESSION_MODEL, startsByCommand } from "./role-models.ts";
+import { FORMER_CREATOR, keptFormerCreatorFile } from "./role-skills.ts";
 import { FORMER_SKILLS } from "./skills.ts";
 
 export { CAPABILITIES, type Capability };
@@ -113,14 +115,15 @@ const FORMER_NAME_PATTERN = Object.keys(FORMER_NAMES).length === 0
       "gu",
     );
 
-function currentNamesIn(text: string): string {
+function currentNamesIn(text: string, keepFormerCreator: boolean): string {
   const withCurrentReferences = text.replace(FORMER_SKILL_REFERENCE_PATTERN, (match, reference: string, fragment?: string) => {
+    if (keepFormerCreator && match.startsWith(FORMER_CREATOR + "/")) return match;
     const destination = FORMER_SKILL_FRAGMENTS[`${reference}#${fragment?.toLowerCase()}`] ?? FORMER_SKILL_REFERENCES[reference];
     return destination === undefined ? match : `tmb-prompt-engineering/${destination}`;
   });
   return FORMER_NAME_PATTERN === null
     ? withCurrentReferences
-    : withCurrentReferences.replace(FORMER_NAME_PATTERN, (name) => FORMER_NAMES[name]!);
+    : withCurrentReferences.replace(FORMER_NAME_PATTERN, (name) => keepFormerCreator && name === FORMER_CREATOR ? name : FORMER_NAMES[name]!);
 }
 
 /**
@@ -129,11 +132,12 @@ function currentNamesIn(text: string): string {
  * its tool calls name it, then the rules that apply to every role. It keeps every host tool: a role
  * file takes away only what the role must never use.
  */
-export function createdSubagentRole(role: ProjectRole): SubagentRole {
+export function createdSubagentRole(role: ProjectRole, target?: { projectDir: string; host: string }): SubagentRole {
+  const keepFormerCreator = target !== undefined && keptFormerCreatorFile(target.projectDir, target.host, role.prompt) !== undefined;
   return {
     name: role.name,
     description: role.purpose,
-    prompt: withRules(`${currentNamesIn(role.prompt.trimEnd())}\n\nPass \`role: "${role.name}"\` on every call to tmb's tools.\n\nMidway, ask with \`question_ask\` only what your instructions, the record and the code do not settle, and only when a wrong guess would waste the work.\n`, role.name),
+    prompt: withRules(`${currentNamesIn(role.prompt.trimEnd(), keepFormerCreator)}\n\nPass \`role: "${role.name}"\` on every call to tmb's tools.\n\nMidway, ask with \`question_ask\` only what your instructions, the record and the code do not settle, and only when a wrong guess would waste the work.\n`, role.name),
     capabilities: CAPABILITIES,
   };
 }
@@ -168,8 +172,8 @@ function skillsOf(store: Store, role: SubagentRole): { skills?: readonly string[
 }
 
 /** The roles tmb ships, then the ones the project created, as they are before the project's settings. */
-function rolesOf(store: Store): SubagentRole[] {
-  return [...SUBAGENT_ROLES, ...store.listRoles().map(createdSubagentRole)];
+function rolesOf(store: Store, target?: { projectDir: string; host: string }): SubagentRole[] {
+  return [...SUBAGENT_ROLES, ...store.listRoles().map((role) => createdSubagentRole(role, target))];
 }
 
 /** The effort a role runs at on `host`: the project's pair for it, else its header's; undefined when it runs on the session's, its pair names none, or the host takes none. */
@@ -192,7 +196,7 @@ export function roleChangesInForce(store: Store): RoleChange[] {
 export function subagentRolesOf(store: Store, host: string): SubagentRole[] {
   const changes = roleChangesInForce(store);
   // Spread reads the prompt getter, so the prompt names the program running now.
-  const withPermissions = rolesOf(store).map((role) => ({ ...role, prompt: role.prompt, permissions: [...effectivePermissions(role.name, changes)], ...skillsOf(store, role) }));
+  const withPermissions = rolesOf(store, { projectDir: path.dirname(store.folder), host }).map((role) => ({ ...role, prompt: role.prompt, permissions: [...effectivePermissions(role.name, changes)], ...skillsOf(store, role) }));
   return withRoleModels(withPermissions, readSettings(store).role_models, host);
 }
 

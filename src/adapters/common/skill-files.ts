@@ -18,6 +18,7 @@ export type SkillFilesSpec = { readonly skillsDir: string; readonly skillFile: s
 const REFERENCES_LINE = "# tmb wrote these files beside this one: ";
 
 const RETIRED_CREATOR = "tmb-skill-creator";
+const CREATOR_REPLACEMENT = "tmb-prompt-engineering";
 
 // Bytes installed by tmb-dev 0.1.0-dev.757.gh1450 (c51c4ed6), including its program name in commands.
 const RELEASED_CREATOR_REFERENCE_HASHES = new Map([
@@ -189,6 +190,21 @@ export class SkillFiles extends MarkedFiles<Skill> {
   /** Deletes each SKILL.md tmb marked, or those `only` keeps, with the reference files it names; a folder goes once it is empty, and the skills folder too. */
   override remove(projectDir: string, only: (file: string) => boolean = () => true): string[] {
     return this.removeSkills(projectDir, only, false);
+  }
+
+  formerCreatorFile(projectDir: string): string | undefined {
+    const former = this.filePath(projectDir, RETIRED_CREATOR);
+    if (!lstatSync(path.dirname(former), { throwIfNoEntry: false })?.isDirectory()) return undefined;
+    if (!lstatSync(former, { throwIfNoEntry: false })?.isFile()) return undefined;
+    const replacement = this.filePath(projectDir, CREATOR_REPLACEMENT);
+    if (existsSync(replacement) && !this.isOurs(replacement) && this.isOurs(former)) return former;
+    return undefined;
+  }
+
+  protected override keptRetiredFiles(projectDir: string, skills: readonly Skill[]): readonly string[] {
+    if (!skills.some(({ name }) => name === CREATOR_REPLACEMENT)) return [];
+    const former = this.formerCreatorFile(projectDir);
+    return former === undefined ? [] : [former];
   }
 
   protected override removeRetired(projectDir: string, only: (file: string) => boolean): string[] {

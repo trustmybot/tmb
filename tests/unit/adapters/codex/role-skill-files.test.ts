@@ -11,7 +11,7 @@ import { ClaudeCodeAdapter } from "../../../../src/adapters/claude-code/index.ts
 import { excludeLines, statusLines } from "../../../lib/git.ts";
 import { CODEX_MODELS } from "../../../../src/adapters/codex/host.ts";
 import { agentFileText, CodexRoleFiles } from "../../../../src/adapters/codex/role-files.ts";
-import type { Skill, SubagentRole } from "../../../../src/engine/index.ts";
+import { handleEvent, type Skill, type SubagentRole } from "../../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 import { isolateCodexHome } from "../../../lib/codex-home.ts";
 import { openRecord } from "../../../lib/record.ts";
@@ -275,7 +275,72 @@ describe.each([
     expect(host.projectSkills.isTmbSkill(main)).toBe(false);
     expect(readFileSync(main, "utf8")).toBe(handwritten);
     expect(readFileSync(reference, "utf8")).toBe("My own reference.\n");
-    expect(existsSync(path.dirname(skillPath(creator)))).toBe(false);
+    expect(readFileSync(skillPath(creator, releasedReference.path), "utf8")).toBe(releasedReference.text);
+  });
+
+  test("renders working role links through a handwritten collision and migrates them after resolution", () => {
+    const host = newHost();
+    const oldLink = `${hostFolder}/skills/tmb-skill-creator/references/evaluation.md`;
+    const newLink = `${hostFolder}/skills/tmb-prompt-engineering/references/evaluation.md`;
+    const prompt = `Read [evaluation](${oldLink}#minimal-fixture) before editing. Call team_role_change if needed.`;
+    const opened = openRecord({}, dir);
+    try {
+      opened.store.createRole({ kind: "human" }, { name: "skill-editor", purpose: "Edits skills.", prompt });
+    } finally {
+      opened.store.close();
+    }
+    const shippedCreator = { ...creator, references: [releasedReference, { path: "references/evaluation.md", text: "# Minimal fixture\n\nFormer evaluation.\n" }] };
+    host.parts.skillFiles.write(dir, [shippedCreator]);
+    const oldMain = readFileSync(skillPath(creator), "utf8");
+    const custom = skillPath(promptEngineering);
+    const customRef = skillPath(promptEngineering, "references/custom.md");
+    const handwritten = "---\nname: tmb-prompt-engineering\ndescription: My own skill\n---\n";
+    mkdirSync(path.dirname(customRef), { recursive: true });
+    writeFileSync(custom, handwritten);
+    writeFileSync(customRef, "My own reference.\n");
+
+    const refresh = () => host instanceof CodexAdapter ? host.refresh(dir, COMMAND) : host.setup(dir, COMMAND);
+    const roleText = () => readFileSync(host.parts.roleFiles.filePath(dir, "skill-editor"), "utf8");
+    const claim = (hostSessionId: string) => handleEvent({
+      type: "session-start",
+      projectDir: dir,
+      unattended: true,
+      host: host.id,
+      hostSessionId,
+      folder: dir,
+      start: { line: "agent=skill-editor", id: hostSessionId },
+      prompt: "Edit a skill.",
+    }).context;
+
+    for (let pass = 0; pass < 2; pass++) {
+      const lines = refresh();
+      expect(lines.some((line) => line.includes(`${path.relative(dir, custom)} is not tmb's`))).toBe(true);
+      expect(readFileSync(custom, "utf8")).toBe(handwritten);
+      expect(readFileSync(customRef, "utf8")).toBe("My own reference.\n");
+      expect(readFileSync(skillPath(creator), "utf8")).toBe(oldMain);
+      expect(readFileSync(path.join(dir, oldLink), "utf8")).toBe("# Minimal fixture\n\nFormer evaluation.\n");
+      expect(roleText()).toContain(`${oldLink}#minimal-fixture`);
+      expect(roleText()).toContain("team_role_permission_set");
+      expect(roleText()).not.toContain(newLink);
+    }
+    const claimed = claim("collision");
+    expect(claimed).toContain(`${oldLink}#minimal-fixture`);
+    expect(claimed).toContain(skillPath(creator));
+    expect(claimed).not.toContain(newLink);
+    expect(host.wiringGaps(dir).some((gap) => gap.includes(`${path.relative(dir, custom)} is not tmb's`))).toBe(true);
+    expect(host.wiringGaps(dir).some((gap) => gap.includes(`${path.relative(dir, skillPath(creator))} is tmb's skill file for a skill this version no longer has`))).toBe(false);
+
+    rmSync(custom);
+    refresh();
+    expect(existsSync(skillPath(creator))).toBe(false);
+    expect(existsSync(skillPath(creator, releasedReference.path))).toBe(false);
+    expect(readFileSync(customRef, "utf8")).toBe("My own reference.\n");
+    expect(readFileSync(path.join(dir, newLink), "utf8")).toContain("## Skill fixtures");
+    expect(roleText()).toContain(`${newLink}#skill-fixtures`);
+    expect(roleText()).not.toContain(oldLink);
+    const resolved = claim("resolved");
+    expect(resolved).toContain(`${newLink}#skill-fixtures`);
+    expect(resolved).not.toContain(oldLink);
   });
 
   test("retires the creator trigger while preserving edited, unknown and user-added references", () => {
