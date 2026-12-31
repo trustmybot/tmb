@@ -8,7 +8,7 @@ import type { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { runStep, SCHEMA_STEPS } from "../../../../src/engine/record/schema.ts";
 import { SessionRepository } from "../../../../src/engine/record/sessions.ts";
 import { upgradeUserNotices } from "../../../../src/engine/record/upgrade-user-notices.ts";
-import { dbPath, downgradeMessagesToV68, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, UNNAMED_SESSION, useStoreFixture } from "../../../lib/store-fixtures.ts";
+import { besidesConversation, dbPath, downgradeConversationsToV78, downgradeMessagesToV68, EVENTS_SQL, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -38,8 +38,9 @@ test("a v68 record upgraded keeps every row and both told-through keys, and has 
   const schema = (db: Database) => db.query("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name").all();
   // The upgrade signs the record's shape again; every other row is compared.
   const rows = (db: Database) => ({
-    ...Object.fromEntries(["issues", "events", "search"].map((table) => [table, db.query(`SELECT * FROM ${table} ORDER BY 1, 2`).all()])),
-    sessions: db.query("SELECT * FROM sessions ORDER BY id").all() as object[],
+    ...Object.fromEntries(["issues", "search"].map((table) => [table, db.query(`SELECT * FROM ${table} ORDER BY 1, 2`).all()])),
+    events: db.query(EVENTS_SQL).all(),
+    sessions: db.query("SELECT * FROM sessions ORDER BY id").all().map(besidesConversation),
     meta: db.query("SELECT * FROM meta WHERE key != ? ORDER BY key").all(SHAPE_WRITER_KEY),
   });
   const fresh = peek(schema);
@@ -58,7 +59,7 @@ test("a v68 record upgraded keeps every row and both told-through keys, and has 
   store = result.store;
   expect(peek(schema)).toEqual(fresh);
   expect(peek((now) => now.query("PRAGMA user_version").get())).toEqual({ user_version: SCHEMA_VERSION });
-  expect(peek(rows)).toEqual({ ...old, sessions: old.sessions.map((row) => ({ ...row, ...UNNAMED_SESSION })) });
+  expect(peek(rows)).toEqual(old);
   expect([store.plannerToldThrough(), store.pendingToldThrough()]).toEqual([told, told]);
   expect(deliveries()).toEqual([]);
   expectRebuildEqual(store);
@@ -78,8 +79,18 @@ test("a record from before the user's notices opens with every message, thread a
   s.messages.update(PLANNER, request.id, { state: "completed" });
   s.messages.create(PLANNER, { kind: "request", fromSession: a, toSession: c, issueId: s.createIssue(HUMAN, { title: "Mine", body: "" }), body: "Review it" });
   s.close();
+  const old = new Database(dbPath);
+  try {
+    downgradeConversationsToV78(old);
+  } finally {
+    old.close();
+  }
   const TABLES = ["issues", "sessions", "events", "messages", "deliveries"];
-  const rows = (db: Database) => Object.fromEntries(TABLES.map((table) => [table, db.query(`SELECT * FROM ${table} ORDER BY 1, 2`).all()]));
+  const rows = (db: Database) => ({
+    ...Object.fromEntries(TABLES.map((table) => [table, db.query(`SELECT * FROM ${table} ORDER BY 1, 2`).all()])),
+    events: db.query(EVENTS_SQL).all(),
+    sessions: db.query("SELECT * FROM sessions ORDER BY id").all().map(besidesConversation),
+  }) as Record<string, unknown[]>;
   const messagesSchema = (db: Database) => db.query("SELECT type, name, sql FROM sqlite_master WHERE tbl_name IN ('messages', 'deliveries') ORDER BY type, name").all();
   const held = peek(rows);
   const fresh = peek(messagesSchema);
@@ -133,13 +144,13 @@ test("a rebuild gives the same sessions and messages, and leaves every delivery 
   const { s, a, b, c, change } = setUp();
   s.sessions.setName(PLANNER, a, "billing", "user");
   s.sessions.setHostName(PLANNER, a, "Session 1");
-  s.sessions.setContinues(PLANNER, b, a);
+  s.conversations.join(PLANNER, b, s.conversations.ofSession(a)!.id);
   const notice = s.messages.create(PLANNER, { kind: "notice", fromSession: a, body: "Hold merges" });
   const noticeEvent = s.newestEventId()!;
   const { request } = s.messages.claimChange(PLANNER, { aboutEvent: change }, b);
   s.messages.create(PLANNER, { kind: "answer", threadId: request.id, fromSession: b, toSession: a, body: "Done" });
   s.messages.update(PLANNER, request.id, { state: "completed" });
-  s.deliveries.add(change, [{ sessionId: a, rule: "all" }, { sessionId: b, rule: "worked" }]);
+  s.deliveries.add(change, [{ sessionId: c, rule: "all" }, { sessionId: b, rule: "worked" }]);
   s.deliveries.add(noticeEvent, [{ sessionId: b, messageId: notice.id }, { sessionId: c, messageId: notice.id }]);
   s.deliveries.markTold(b, [change]);
   const before = deliveries();
@@ -149,63 +160,52 @@ test("a rebuild gives the same sessions and messages, and leaves every delivery 
   expect(s.messages.thread(request.id).map(({ kind, state, heldBy }) => [kind, state, heldBy])).toEqual([["request", "completed", b], ["answer", null, null]]);
 });
 
-describe("a session's name", () => {
+describe("a conversation's name", () => {
   const read = (s: Store, id: string) => {
     const { name, nameSource, hostName } = s.getSession(id)!;
     return [name, nameSource, hostName];
   };
 
-  test("stays when its host calls the session something else, which another session may be called too", () => {
+  test("stays when its host calls the session something else, which another conversation may be called too", () => {
     const { s, a, b } = setUp();
     expect(read(s, a)).toEqual([null, null, null]);
     s.sessions.setName(PLANNER, a, "billing", "host");
     for (const id of [a, b]) for (const hostName of ["Billing", "Session 4"]) s.sessions.setHostName(PLANNER, id, hostName);
     expect([read(s, a), read(s, b)]).toEqual([["billing", "host", "Session 4"], [null, null, "Session 4"]]);
-    const events = s.history(a).length;
+    const conversation = s.conversations.ofSession(a)!.id;
+    const events = s.history(conversation).length;
     s.sessions.setName(PLANNER, a, "billing", "host");
     s.sessions.setHostName(PLANNER, a, "Session 4");
-    expect(s.history(a)).toHaveLength(events);
+    expect(s.history(conversation)).toHaveLength(events);
     expect(() => s.sessions.setName(PLANNER, a, " ", "tmb")).toThrow("non-blank");
     expect(() => s.sessions.setName(PLANNER, a, "x", "agent" as SessionNameSource)).toThrow(ValueError);
   });
 
-  test("is refused when another session has it in another case, a closed one too, and the refusal names that session", () => {
+  test("is refused when another conversation has it in another case, a closed one too, and the refusal names that one", () => {
     const { s, a, b } = setUp();
     s.sessions.setName(PLANNER, a, "billing", "tmb");
     s.endSession("host-a", "a");
-    expect(() => s.sessions.setName(HUMAN, b, "Billing", "user")).toThrow(`session ${a} has the name "billing" already`);
+    expect(() => s.sessions.setName(HUMAN, b, "Billing", "user")).toThrow(`conversation ${s.conversations.ofSession(a)!.id} has the name "billing" already`);
     expect(read(s, b)).toEqual([null, null, null]);
     s.sessions.setName(HUMAN, a, "Billing", "user");
     expect(read(s, a)).toEqual(["Billing", "user", null]);
     const db = new Database(dbPath);
     try {
-      expect(() => db.query("UPDATE sessions SET name = 'BILLING' WHERE id = ?").run(b)).toThrow("UNIQUE");
+      expect(() => db.query("UPDATE conversations SET name = 'BILLING' WHERE id = ?").run(s.conversations.ofSession(b)!.id)).toThrow("UNIQUE");
     } finally {
       db.close();
     }
   });
 
-  test("moves to another session with where it came from, and a rebuild gives the same", () => {
-    const { s, a, b, c } = setUp();
+  test("moves with the session that joins an unnamed conversation, with where it came from, and a rebuild gives the same", () => {
+    const { s, a, b } = setUp();
     s.sessions.setName(HUMAN, a, "billing", "user");
     s.sessions.setHostName(PLANNER, a, "Session 1");
-    s.sessions.setName(PLANNER, b, "bro-2", "tmb");
-    s.sessions.moveName(PLANNER, a, b);
-    expect([read(s, a), read(s, b)]).toEqual([[null, null, "Session 1"], ["billing", "user", null]]);
+    s.sessions.setHostName(PLANNER, b, "Session 2");
+    s.conversations.join(PLANNER, a, s.conversations.ofSession(b)!.id);
+    expect(read(s, b)).toEqual(["billing", "user", "Session 2"]);
     expectRebuildEqual(s);
-    expect(() => s.sessions.moveName(PLANNER, a, c)).toThrow(`session ${a} has no name to move`);
-    expect(() => s.sessions.moveName(PLANNER, b, "none")).toThrow("no session none");
-    expect(read(s, b)).toEqual(["billing", "user", null]);
-  });
-
-  test("a session continues one other, set once, and no two continue the same one", () => {
-    const { s, a, b, c } = setUp();
-    s.sessions.setContinues(PLANNER, b, a);
-    s.sessions.setContinues(PLANNER, b, a);
-    expect(s.history(b)).toHaveLength(2);
-    expect(() => s.sessions.setContinues(PLANNER, b, c)).toThrow(`continues session ${a} already`);
-    expect(() => s.sessions.setContinues(PLANNER, c, a)).toThrow("UNIQUE");
-    expect([s.getSession(b)!.continuesId, s.getSession(c)!.continuesId]).toEqual([a, null]);
+    expect(read(s, a)).toEqual(["billing", "user", "Session 2"]);
   });
 });
 

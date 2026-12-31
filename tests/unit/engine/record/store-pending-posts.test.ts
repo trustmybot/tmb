@@ -2,7 +2,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { openStore, SCHEMA_VERSION, type Store, ValueError } from "../../../../src/engine/record/index.ts";
-import { dbPath, downgradeMessagesToV68, downgradePendingPostsToV72, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, snapshot, useStoreFixture, WORKER } from "../../../lib/store-fixtures.ts";
+import { dbPath, downgradeMessagesToV68, downgradePendingPostsToV72, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, snapshot, useStoreFixture, WORKER, EVENTS_SQL, besidesConversations } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -27,7 +27,10 @@ test.each([[72, downgradePendingPostsToV72], [68, downgradeMessagesToV68]] as co
   }
   current.close();
   const schema = (db: Database) => db.query("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE tbl_name IN ('pending_posts', 'questions', 'messages', 'deliveries') ORDER BY name").all();
-  const read = (db: Database) => ({ rows: snapshot(db), events: db.query("SELECT * FROM events ORDER BY id").all(), schema: schema(db) });
+  // A fresh record's session names its conversation in its created event, an upgraded one's in an event of its own.
+  const eventsOf = (db: Database) =>
+    (db.query(EVENTS_SQL).all() as { record_kind: string; data: string }[]).flatMap((event) => (event.record_kind === "conversation" ? [] : [{ ...event, data: { ...(JSON.parse(event.data) as object), conversation_id: undefined } }]));
+  const read = (db: Database) => ({ rows: besidesConversations(snapshot(db)), events: eventsOf(db), schema: schema(db) });
   const fresh = peek(read);
   const db = new Database(dbPath);
   try {

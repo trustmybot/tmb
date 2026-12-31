@@ -30,21 +30,30 @@ const toDelivery = (row: DeliveryRow): Delivery => ({
   toldAt: row.told_at,
 });
 
+/** Whether another session of the conversation of the session ?1 has a delivery of the event `event`, as `such` says. */
+const givenInConversation = (event: string, such = "1"): string =>
+  `EXISTS (SELECT 1 FROM deliveries given JOIN sessions other ON other.id = given.session_id WHERE given.event_id = ${event} AND ${such} AND other.id <> ?1 AND other.conversation_id = (SELECT conversation_id FROM sessions WHERE id = ?1))`;
+
+/** Gives what some sessions were not told of yet to another, but for what that one has already. */
+export function moveUntold(log: EventLog, fromIds: readonly string[], toId: string): void {
+  log.write(() => log.db.query("UPDATE OR IGNORE deliveries SET session_id = ? WHERE session_id IN (SELECT value FROM json_each(?)) AND told_at IS NULL").run(toId, JSON.stringify(fromIds)));
+}
+
 export class DeliveryRepository {
   constructor(private readonly log: EventLog) {}
 
-  /** Adds the event's deliveries, all or none; a session that has one of the event keeps it as it is. */
+  /** Adds the event's deliveries, all or none; a session that has one of the event keeps it as it is, and news that its conversation has is not given to it again. */
   add(eventId: string, deliveries: readonly NewDelivery[]): void {
     for (const { rule } of deliveries) if (rule !== undefined) assertOneOf("a delivery's rule", DELIVERY_RULES, rule);
     this.log.write(() => {
-      const insert = this.log.db.query("INSERT INTO deliveries (session_id, event_id, message_id, rule, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (session_id, event_id) DO NOTHING");
+      const insert = this.log.db.query(`INSERT INTO deliveries (session_id, event_id, message_id, rule, created_at) SELECT ?1, ?2, ?3, ?4, ?5 WHERE ?4 IS NULL OR NOT ${givenInConversation("?2")} ON CONFLICT (session_id, event_id) DO NOTHING`);
       for (const { sessionId, messageId, rule } of deliveries) insert.run(sessionId, eventId, messageId ?? null, rule ?? null, this.log.now());
     });
   }
 
-  /** What the session was not told of yet, in the order of the events. */
+  /** What the session was not told of yet, in the order of the events; news that another session of its conversation was told of is left out. */
   untold(sessionId: string): Delivery[] {
-    return (this.log.db.query("SELECT * FROM deliveries WHERE session_id = ? AND told_at IS NULL ORDER BY event_id").all(sessionId) as DeliveryRow[]).map(toDelivery);
+    return (this.log.db.query(`SELECT * FROM deliveries WHERE session_id = ?1 AND told_at IS NULL AND (rule IS NULL OR NOT ${givenInConversation("deliveries.event_id", "given.told_at IS NOT NULL")}) ORDER BY event_id`).all(sessionId) as DeliveryRow[]).map(toDelivery);
   }
 
   /**
@@ -57,11 +66,6 @@ export class DeliveryRepository {
     // The "+" keeps SQLite from reading every delivery through the index on events to save the sort.
     const rows = this.log.db.query(`SELECT * FROM deliveries picked WHERE told_at IS NULL AND rule IS NOT NULL AND NOT EXISTS (${told}) AND NOT EXISTS (${claimed}) ORDER BY +event_id, session_id`).all();
     return (rows as DeliveryRow[]).map(toDelivery);
-  }
-
-  /** Gives what one session was not told of yet to another, but for what that one has already. */
-  moveUntold(fromId: string, toId: string): void {
-    this.log.write(() => this.log.db.query("UPDATE OR IGNORE deliveries SET session_id = ? WHERE session_id = ? AND told_at IS NULL").run(toId, fromId));
   }
 
   /** Marks the session as told of these events now; one it was told of before keeps its time. */

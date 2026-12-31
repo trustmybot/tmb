@@ -10,7 +10,7 @@ export const STALLED_RUNS_MAX = 5;
 
 /**
  * What a run past its threshold looks like. `slow`: its subagent was active lately, so it is alive and
- * past its usual time. `quiet`: nothing for QUIET_AFTER_MS, or its host session ended. `unknown`: its
+ * past its usual time. `quiet`: nothing for QUIET_AFTER_MS, or its host session ended and no other of its conversation is open. `unknown`: its
  * host cannot tell. A judgment, never a fact: a long build is quiet too.
  */
 export const STALL_JUDGMENTS = ["slow", "quiet", "unknown"] as const;
@@ -31,7 +31,7 @@ export type StalledRun = {
   usual: UsualDuration;
   /** When its subagent last did something, an ISO time; null when its host cannot tell. */
   lastActiveAt: string | null;
-  /** Its host session ended in the record, so its subagent is gone with it. */
+  /** Its host session ended in the record and no other of its conversation is open, so its subagent is gone with it. */
   sessionEnded: boolean;
 };
 
@@ -45,6 +45,13 @@ export function lastActive(source: ActivitySource | undefined, session: Session 
     // A probe that fails cannot tell: a judgment never stops the read it is part of.
     return null;
   }
+}
+
+/** When the subagent last did something under any session of the conversation, as its host may go on writing its transcript under a later one. */
+function lastActiveInConversation(store: Store, source: ActivitySource | undefined, session: Session, hostAgentId: string): Date | null {
+  const sessions = store.conversations.ofSession(session.id)?.sessionIds.map((id) => store.getSession(id)) ?? [session];
+  const times = sessions.flatMap((each) => lastActive(source, each, hostAgentId)?.getTime() ?? []);
+  return times.length === 0 ? null : new Date(Math.max(...times));
 }
 
 const isRecent = (at: Date, now: Date): boolean => now.getTime() - at.getTime() < QUIET_AFTER_MS;
@@ -68,8 +75,8 @@ export function stalledAmong(store: Store, runs: readonly Run[], now: Date, sour
     const session = run.sessionId === null ? null : store.getSession(run.sessionId);
     const agent = store.runningAgentId(run);
     // A run its session claimed names the session itself, so the whole session's activity is its agent's.
-    const at = agent === null ? null : lastActive(source, session, agent === session?.hostSessionId ? null : agent);
-    const sessionEnded = session !== null && session.endedAt !== null;
+    const at = agent === null || session === null ? null : agent === session.hostSessionId ? lastActive(source, session, null) : lastActiveInConversation(store, source, session, agent);
+    const sessionEnded = session !== null && store.conversations.hasEnded(session.id);
     const judgment = sessionEnded ? "quiet" : at === null ? "unknown" : isRecent(at, now) ? "slow" : "quiet";
     stalled.push({ run, judgment, ranMs, usual, lastActiveAt: at?.toISOString() ?? null, sessionEnded });
   }

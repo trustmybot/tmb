@@ -68,6 +68,8 @@ export type Actor = { kind: "human" } | { kind: "agent"; role: string; host: str
 
 /** The Human as the caller of a tool or a write. */
 export const HUMAN: Actor = { kind: "human" };
+/** tmb itself, for what it writes on its own after somebody else's act. */
+export const TMB: Actor = { kind: "tmb", source: "lifecycle" };
 /** The syncer, as the one who writes an event: a poll, a `remotes` row a sync_state write needs, or what became of a waiting change. */
 export const SYNCER = { kind: "tmb", source: "syncer" } as const satisfies Actor;
 
@@ -131,6 +133,11 @@ export function actorFromColumns(columns: ActorColumns): Actor {
   const session = columns.actor_session ?? null;
   const agent = { kind: "agent" as const, role: columns.actor_role ?? "", host: columns.actor_host ?? "" };
   return session === null ? agent : { ...agent, session };
+}
+
+/** The session's main agent, acting in it. */
+export function sessionActor(session: { id: string; host: string; role: string }): Actor {
+  return { kind: "agent", role: session.role, host: session.host, session: session.id };
 }
 
 /** The `sessions` row an actor acted in; null for the Human, tmb, and an agent whose host gave none. */

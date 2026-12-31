@@ -65,7 +65,7 @@ export function messageActs(store: Store, actor: Actor, signs: SessionSigns, nam
   if (actor.kind !== "agent" || actor.role !== PLANNER_ROLE) throw refused("only a planner's session has an address: a worker or a reviewer puts what it has to say in its report to the planner that started it");
   if (session === null) throw refused("this host gave tmb no id for the session, so no message could say who sent it; tell the user what you wanted to send");
   if (!store.sessions.isPlannerSession(session)) throw refused("this session is a worker's or a reviewer's, or was opened in a task's or a review's worktree, so it has no address; put what you have to say in your report, or tell the user");
-  return new MessageActs(store, actor, session, signs, names);
+  return new MessageActs(store, actor, store.sessions.newestOf(session), signs, names);
 }
 
 export class MessageActs {
@@ -335,7 +335,8 @@ export class MessageActs {
     const { open, closed } = plannerSessionsNow(this.store, this.me, this.signs);
     const word = oneWordName(to);
     const hasAddress = ({ name }: Session): boolean => name !== null && oneWordName(name) === word;
-    const byId = [...open, ...closed].find(({ id }) => id === to.toUpperCase());
+    const idNow = this.store.sessions.newestOf(to.toUpperCase());
+    const byId = [...open, ...closed].find(({ id }) => id === idNow);
     const matching = byId !== undefined ? [byId] : open.filter((session) => hasAddress(session) || (session.hostName !== null && oneWordName(session.hostName) === word));
     if (matching.length > 1) throw refused(`${JSON.stringify(to)} could be ${matching.map(({ id }) => `${this.name(id)} (session ${id})`).join(" or ")}; give the one you mean by an address no other shows, or by its session id`);
     const found = matching[0] ?? closed.find(hasAddress);

@@ -43,6 +43,7 @@ A vocabulary is owned in one of three places:
 | `milestone` | `milestones` |
 | `pull_request` | `pull_requests` |
 | `session` | `sessions` |
+| `conversation` | `conversations` |
 | `issue_link` | `issue_links` |
 | `doc` | `docs` |
 | `extension` | `extensions` |
@@ -65,7 +66,7 @@ The engine checks it. Before schema version 32 a comment was a `discussion`, in 
 | Value | Meaning |
 |---|---|
 | `created` | The record's first event; it makes the projection row |
-| `updated` | A change to the columns the record kind allows to change. A `gate_decision` changes once, from `pending` to its answer. A `session` changes its end, its cost, its name and, once, the session it continues. A `message` changes its state, who holds it and whom it is for. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `failed_check` changes its pull request, when another one that holds its commit is tied closer to local work, the passes that say how it ended, and once the names of what failed inside it; a `pull_request_review` follows the remote's review, a `release` the remote's release or tag, and an `account` what the remote last said of the login and the `account` setting; a `pending_change` changes until it is settled; a `comment` changes only when it is mirrored, or once when a note or a decision is posted ([TRAJECTORY.md](../architecture/TRAJECTORY.md#comments)) |
+| `updated` | A change to the columns the record kind allows to change. A `gate_decision` changes once, from `pending` to its answer. A `session` changes its end, its cost and the conversation it belongs to. A `conversation` changes its address, its shown name and its areas. A `message` changes its state, who holds it and whom it is for. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `failed_check` changes its pull request, when another one that holds its commit is tied closer to local work, the passes that say how it ended, and once the names of what failed inside it; a `pull_request_review` follows the remote's review, a `release` the remote's release or tag, and an `account` what the remote last said of the login and the `account` setting; a `pending_change` changes until it is settled; a `comment` changes only when it is mirrored, or once when a note or a decision is posted ([TRAJECTORY.md](../architecture/TRAJECTORY.md#comments)) |
 | `accounts_named` | The remote accounts that made earlier events of the record, by event id, learned later by a backfill. It changes no row ([TRAJECTORY.md](../architecture/TRAJECTORY.md#events)) |
 
 Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
@@ -511,15 +512,15 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL on
 
 Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL is unknown: [the host's own session file did not say](../architecture/ADAPTERS.md#how-a-run-was-billed), and the user gave no answer, or answered `unknown`, in the setting [`host_billing`](../architecture/CONFIG.md#host_billing). So is a row from before version 65 whose host said nothing since (trustmybot/tmb#838).
 
-### `sessions.name_source` — where a session's name came from
+### `conversations.name_source` — where a conversation's name came from
 
 | Value | Meaning |
 |---|---|
-| `host` | The name the host showed for the session; a later rename there leaves it |
+| `host` | The name the host showed for the conversation; a later rename there leaves it |
 | `tmb` | A name tmb gave, as the host gave none |
 | `user` | The user gave it |
 
-Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL on a session with no name.
+Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL on a conversation with no name. Until version 79 it was a column of `sessions`.
 
 ### `messages.kind` — what a message between sessions is
 

@@ -21,6 +21,7 @@ const rows = (db: Database) => ({
   issues: db.query("SELECT * FROM issues ORDER BY id").all(),
   pullRequests: db.query("SELECT * FROM pull_requests ORDER BY id").all(),
   sessions: db.query("SELECT * FROM sessions ORDER BY id").all(),
+  conversations: db.query("SELECT * FROM conversations ORDER BY id").all(),
 });
 
 describe("an upgrade to what an item carries", () => {
@@ -53,7 +54,7 @@ describe("an upgrade to what an item carries", () => {
       expect(upgraded.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(upgraded.query("SELECT fields FROM issues").all()).toEqual([{ fields: null }]);
       expect(upgraded.query("SELECT labels, assignees, milestone_id, closes_read, remote_created_at FROM pull_requests").all()).toEqual([{ labels: null, assignees: null, milestone_id: null, closes_read: null, remote_created_at: null }]);
-      expect(upgraded.query("SELECT areas FROM sessions").all()).toEqual([{ areas: null }]);
+      expect(upgraded.query("SELECT areas FROM conversations").all()).toEqual([{ areas: null }]);
       expect(upgraded.query("SELECT amount FROM sessions").all()).toEqual([{ amount: null }]);
       expect(upgraded.query(EVENTS_SQL).all()).toEqual(events);
       expect(upgraded.query("SELECT list, full_pass_at FROM sync_state ORDER BY list").all()).toEqual([
