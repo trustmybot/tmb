@@ -453,6 +453,7 @@ describe("the next prompt after an edit that took the process down", () => {
 
     test("names only the one that went on after its mark and was killed, though its run never ended in between", () => {
       write("t1", 5);
+      Bun.sleepSync(5);
       const resumed = new Date();
       writeSubagent("t2", { role: "tester", prompt: NO_WORK, outputTokens: 9, endedByItselfAt: resumed, wentOnAt: new Date(resumed.getTime() + 1_001) });
       expect(namedTesters(toldAfterKill())).toBe(1);
