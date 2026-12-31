@@ -147,8 +147,14 @@ export function downgradeRemoteEditsToV73(db: Database): void {
   rewritingEvents(db, () => db.run("DELETE FROM events WHERE record_kind = 'remote_edit'"));
 }
 
+/** Turns a current database back into what version 79 stored: no request a model answered. The caller sets the user_version. */
+export function downgradeModelRequestsToV79(db: Database): void {
+  for (const table of ["model_requests", "usage_groups", "request_sources"]) db.run(`DROP TABLE ${table}`);
+}
+
 /** Turns a current database, whose sessions have no address, no shown name and no areas, back into what version 78 stored: no conversation, in rows or in events, and the columns that moved there on `sessions`. The caller sets the user_version. */
 export function downgradeConversationsToV78(db: Database): void {
+  downgradeModelRequestsToV79(db);
   db.run(`
     DROP INDEX idx_sessions_conversation;
     ALTER TABLE sessions DROP COLUMN conversation_id;
