@@ -3,7 +3,8 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
 import { constants } from "node:os";
-import { createInterface, type Interface } from "node:readline";
+import { createInterface } from "node:readline";
+import { Readable } from "node:stream";
 import { randomUUID } from "node:crypto";
 import { type ApiKeyRule, type ApiKeys, type HostAdapter, withoutApiKey } from "../../adapters/index.ts";
 import { API_BILLING, beginHostStart, checkLocalModel, continueStartPlan, endLostStart, HandlerError, type HostProcess, type HostRunReading, type HostStart, type HostStartPlan, hostStartToRun, inLocalRoleStart, isAnotherModel, keepStartProcesses, LocalServerDetails, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, mainModelOf, messageOf, openProjectStore, type ProcessMark, processMarkOf, projectRootOf, recordHostRun, requireStartsRoles, reserveContinuation, REVIEWER, type RoleContinueRequest, type RoleStart, type RoleStartRequest, roleStartEnvironment, roleStartOf, runningName, type Store, withoutHandOverVariables, withoutLocalSessionVariables, withoutRoleStartVariables, waitingQuestionText } from "../../engine/index.ts";
@@ -60,10 +61,26 @@ function onceEnded(child: ChildProcess, ended: (code: number | null, signal: Nod
   if (child.pid !== undefined && (child.exitCode !== null || child.signalCode !== null)) tell(child.exitCode, child.signalCode);
 }
 
-/** Resolves once `lines` has read the last of `input`; at once for an input that was over before `lines` was made, which never closes it. */
-const readToEnd = async (lines: Interface, input: { readonly destroyed: boolean }): Promise<void> => {
-  if (!input.destroyed) await once(lines, "close");
-};
+/** What a start tells the user of `error`, which kept `program` from starting. */
+const startProblem = (program: string, error: unknown): string =>
+  error instanceof Error && "code" in error && error.code === "ENOENT" ? `${program} is not installed, or not on PATH` : messageOf(error);
+
+/** The exit code of a process that ended with `code`, or on `signal`: its name, or its number when it has none. */
+const exitCodeOf = (code: number | null, signal: NodeJS.Signals | number | null): number => code ?? 128 + (typeof signal === "string" ? constants.signals[signal] : (signal ?? 0));
+
+/** Tells `told` each line of `output` as it comes: `ended` resolves after the last one, and `letGo` stops reading before it. */
+function followLines(output: ReadableStream<Uint8Array>, told: (line: string) => void): { readonly ended: Promise<unknown>; readonly letGo: () => void } {
+  const input = Readable.fromWeb(output);
+  const lines = createInterface({ input, crlfDelay: Infinity });
+  lines.on("line", told);
+  return {
+    ended: once(lines, "close"),
+    letGo: () => {
+      lines.close();
+      input.destroy();
+    },
+  };
+}
 
 /** How a start ended: the host's exit code and its answer, or the question the role asked. */
 type RoleStartEnd = { readonly exitCode: number; readonly answer: string | null };
@@ -359,11 +376,11 @@ export class RoleStarter {
     return new Promise((resolve) => {
       child.on("error", (error) => {
         off("SIGINT", ignoreSigint);
-        if (child.pid === undefined) resolve({ problem: "code" in error && error.code === "ENOENT" ? `${program} is not installed, or not on PATH` : messageOf(error) });
+        if (child.pid === undefined) resolve({ problem: startProblem(program!, error) });
       });
       onceEnded(child, (code, signal) => {
         off("SIGINT", ignoreSigint);
-        resolve({ exitCode: code ?? 128 + (signal === null ? 0 : constants.signals[signal]) });
+        resolve({ exitCode: exitCodeOf(code, signal) });
       });
     });
   }
@@ -374,47 +391,37 @@ export class RoleStarter {
    */
   private async run({ argv, stdin, folder, env: commandEnv, unsetEnvPrefixes }: HostStartPlan, variables: Record<string, string>, began: (pid: number) => void, follow: RunFollower, paid?: PaidStart): Promise<HostProcess | { problem: string }> {
     const startedAt = Date.now();
-    const [program, ...args] = argv;
     // A started role gets its own TMB_START_* alone and never the local planner's TMB_LOCAL_* variables.
     const env = this.childEnv(withoutRoleStartVariables(withoutLocalSessionVariables(withoutHandOverVariables(this.ports.env))), variables, commandEnv, unsetEnvPrefixes);
     if (paid !== undefined) env[paid.rule.hostVariable] = paid.key;
     const shown = (line: string) => (paid === undefined ? line : withoutApiKey(line, paid.key));
-    const child = spawn(program!, args, { cwd: folder, env, stdio: ["pipe", "pipe", paid === undefined ? "inherit" : "pipe"] });
-    if (child.pid !== undefined) began(child.pid);
-    // A host that ends before it read its prompt closes the pipe; its exit says why.
-    child.stdin!.on("error", () => {});
-    child.stdin!.end(stdin);
+    const startHost = () =>
+      Bun.spawn([...argv], { cwd: folder, env, stdin: new TextEncoder().encode(stdin), stdout: "pipe", stderr: paid === undefined ? "inherit" : "pipe" });
+    let child: ReturnType<typeof startHost>;
+    try {
+      // `spawn` of node:child_process loses the output of a host that ended before it returned (#1221).
+      child = startHost();
+    } catch (error) {
+      return { problem: startProblem(argv[0]!, error) };
+    }
+    began(child.pid);
     for (const signal of STOP_SIGNALS) this.ports.once(signal, () => child.kill(signal));
     let killing: Timer | undefined;
     const endHost = () => {
       child.kill("SIGTERM");
       killing = setTimeout(() => child.kill("SIGKILL"), END_GRACE_MS);
     };
-    const lines = createInterface({ input: child.stdout!, crlfDelay: Infinity });
-    lines.on("line", (line) => follow.line(shown(line), endHost));
+    const outputs = [followLines(child.stdout, (line) => follow.line(shown(line), endHost))];
+    if (child.stderr !== undefined) outputs.push(followLines(child.stderr, (line) => this.output.err(shown(line))));
     const watch = follow.tick === undefined ? undefined : setInterval(() => follow.tick!(endHost), WATCH_EVERY_MS);
-    const errors = child.stderr === null ? null : createInterface({ input: child.stderr, crlfDelay: Infinity });
-    errors?.on("line", (line) => this.output.err(shown(line)));
-    const drained = Promise.all([readToEnd(lines, child.stdout!), errors === null ? null : readToEnd(errors, child.stderr!)]);
-    return new Promise((resolve) => {
-      child.on("error", (error) => {
-        if (child.pid !== undefined) return;
-        clearInterval(watch);
-        resolve({ problem: "code" in error && error.code === "ENOENT" ? `${program} is not installed, or not on PATH` : messageOf(error) });
-      });
-      onceEnded(child, async (code, signal) => {
-        clearInterval(watch);
-        const wallMs = Date.now() - startedAt;
-        clearTimeout(killing);
-        let late: Timer | undefined;
-        await Promise.race([drained, new Promise<void>((over) => (late = setTimeout(over, DRAIN_MS)))]);
-        clearTimeout(late);
-        lines.close();
-        errors?.close();
-        child.stdout!.destroy();
-        child.stderr?.destroy();
-        resolve({ exitCode: code ?? 128 + (signal === null ? 0 : constants.signals[signal]), signal, wallMs });
-      });
-    });
+    await child.exited;
+    clearInterval(watch);
+    const wallMs = Date.now() - startedAt;
+    let late: Timer | undefined;
+    await Promise.race([Promise.all(outputs.map(({ ended }) => ended)), new Promise<void>((over) => (late = setTimeout(over, DRAIN_MS)))]);
+    clearTimeout(late);
+    clearTimeout(killing);
+    for (const { letGo } of outputs) letGo();
+    return { exitCode: exitCodeOf(child.exitCode, child.signalCode), signal: child.signalCode === null ? null : String(child.signalCode), wallMs };
   }
 }
