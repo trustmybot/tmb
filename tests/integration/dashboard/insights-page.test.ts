@@ -39,7 +39,7 @@ const daysRange = (label: string) => [presetGroup("Days"), wheelPickerItem(DAYS_
 const ALL_TIME = ['[data-preset-range="all"]'];
 const LAST_MONTH = [presetGroup("Month"), wheelPickerItem(2)];
 const SAVE = "[data-calendar-save]";
-const BACK_TO_DEFAULT = "[data-period-default]";
+const BACK_TO_DEFAULT = ".tmb-calendar-foot [data-calendar-action]";
 /** Turns the calendar to months before every range in use and presses their first day, which starts the next period. */
 const START_NEXT = [...Array(4).fill('[aria-label="Previous month"]'), "[data-day]:not(:disabled)"];
 const PERIOD_ROWS = "[data-period-row]";

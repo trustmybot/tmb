@@ -6,7 +6,7 @@ import { Fragment } from 'react';
 import { dayOfPlace } from '../../../../local-times.ts';
 import type { InsightThroughput } from '../../api/index.ts';
 import { goQuery } from '../../shared/index.ts';
-import { Button, ColourMark, periodColour, RangeCalendar, SettingsMenu } from '../../ui/index.ts';
+import { ColourMark, periodColour, RangeCalendar, SettingsMenu } from '../../ui/index.ts';
 import { periodSummaryParts, type SummaryPart } from './compare.ts';
 import { NO_FILTERS } from './filters.ts';
 import { defaultChanges, MAX_PERIODS, periodOfPick, pickedOf, presetRanges, savedChanges } from './period.ts';
@@ -42,21 +42,15 @@ function PeriodCalendar({ scope, onDone }: { scope: InsightScope; onDone: () => 
     onDone();
   };
   return (
-    <>
-      <RangeCalendar
-        today={today}
-        firstDay={firstDay}
-        presets={presetRanges(today, firstDay)}
-        periods={(compared.length > 0 ? compared : [period]).map(pickedOf)}
-        max={MAX_PERIODS}
-        fullReason={`Insights compares ${MAX_PERIODS} periods at most. Remove one to add another.`}
-        onSave={(picked) => leaveWith(savedChanges(picked.map((pick) => periodOfPick(pick, today))))}
-      />
-      {isPicked && (
-        <Button size="small" onClick={() => leaveWith(defaultChanges())} data-period-default="">
-          Back to default
-        </Button>
-      )}
-    </>
+    <RangeCalendar
+      today={today}
+      firstDay={firstDay}
+      presets={presetRanges(today, firstDay)}
+      periods={(compared.length > 0 ? compared : [period]).map(pickedOf)}
+      max={MAX_PERIODS}
+      fullReason={`Insights compares ${MAX_PERIODS} periods at most. Remove one to add another.`}
+      onSave={(picked) => leaveWith(savedChanges(picked.map((pick) => periodOfPick(pick, today))))}
+      action={isPicked ? { label: 'Back to default', onPress: () => leaveWith(defaultChanges()) } : undefined}
+    />
   );
 }

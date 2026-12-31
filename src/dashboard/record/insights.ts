@@ -141,6 +141,9 @@ export const MAX_HOURLY_DAYS = 3;
 /** A period longer than this many days is drawn by the week. */
 export const WEEK_DEFAULT_OVER_DAYS = 14;
 
+/** The most days before the record's first one, ten years of them, that a compared period draws so that its columns line up with the others'; with more, it is drawn from the record's first day. */
+export const MAX_COMPARED_DAYS_BEFORE_RECORD = 3660;
+
 /** What a chart over time draws one column for, by the length of its period. */
 export function defaultGranularity(days: number): Granularity {
   if (days <= MAX_HOURLY_DAYS) return "hour";

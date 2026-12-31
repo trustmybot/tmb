@@ -205,6 +205,13 @@ describe("the wheel pickers of ranges", () => {
     expect(picking.presetGroupPick({ preset: "all" }, [{ group: null, key: "all", label: "All time", span: { from: null, to: "2026-12-22" } }], "2026-12-22")).toBeNull();
   });
 
+  test("an action stands in the bottom row between All time and Save, all of one size, and a press runs it alone", () => {
+    const opened = step("opens with an action");
+    expect(opened).toMatchObject({ foot: ["All time", "Back to default", "Save"], otherSizes: [], acted: 0 });
+    expect(step("press the action")).toMatchObject({ open: false, acted: 1, saved: opened.saved });
+    expect(/\.tmb-calendar-foot \{[^}]*flex-wrap: wrap;/.test(SKIN)).toBe(true);
+  });
+
   test("Quarter opens on the current quarter, quarters on the left and years on the right", () => {
     expect(step("open Quarter")).toMatchObject({ wheelPickerItems: [["Q1", "Q2", "Q3", "Q4"], ["2025", "2026"]], wheelPicker: ["Q3", "2026"], afterToday: ["Q4"], focus: "Quarter" });
   });

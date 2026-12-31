@@ -140,10 +140,25 @@ describe("the sentence", () => {
     expect(rows.at(-1)).toMatchObject({ tone: "trade_off", state: "Trade-off" });
   });
 
-  test("names the days before in place of usual when days are picked", () => {
+  test("compares with what was in the days before when days are picked, in every form", () => {
     const split = { before: { from: "2026-11-01", to: "2026-11-30" }, after: { from: "2026-12-01", to: "2026-12-30" } };
-    expect(said({}, split).words).toBe("Steady. Nothing is worse than the days before.");
-    expect(said({ firstCheckPassed: "worse" }, split).words).toBe("Something is wrong. Tasks pass their first check less often than the days before.");
+    const forms: [Parameters<typeof read>[0], string][] = [
+      [{}, "Steady. Nothing is worse than in the days before."],
+      [{ timeToMerge: "too_little" }, "Steady. Nothing in the 5 of 6 key figures with enough data is worse than in the days before."],
+      [{ firstCheckPassed: "worse" }, "Something is wrong. Tasks pass their first check less often than in the days before."],
+      [{ firstReviewPassed: "worse" }, "Something is wrong. Pull requests pass their first review less often than in the days before."],
+      [{ remoteFailedAfterReview: "worse" }, "Something is wrong. Remote checks fail more often after a passed review than in the days before."],
+      [{ tasksReopened: "worse" }, "Something is wrong. Tasks are reopened more often than in the days before."],
+      [{ timeToMerge: "worse" }, "Something is wrong. Pull requests take longer to merge than in the days before."],
+      [{ amountPerPullRequest: "worse" }, "Something is wrong. A merged pull request costs more than in the days before."],
+      [{ firstCheckPassed: "worse", firstReviewPassed: "worse", tasksReopened: "worse" }, "Something is wrong. Tasks pass their first check less often and pull requests pass their first review less often than in the days before, and 1 more key figure is worse."],
+      [{ amountPerPullRequest: "worse", tasksReopened: "worse" }, "Something is wrong. Costs more and works worse: tasks are reopened more often than in the days before."],
+      [{ amountPerPullRequest: "worse", tasksReopened: "better" }, "Costs more and works better: tasks are reopened less often than in the days before."],
+      [{ tasksReopened: "may_be_worse" }, "Worth a look. Tasks may be reopened more often than in the days before."],
+      [{ timeToMerge: "better" }, "Better than in the days before: pull requests take less time to merge."],
+      [{ amountPerPullRequest: "may_be_better" }, "May be better than in the days before: a merged pull request costs less."],
+    ];
+    for (const [states, sentence] of forms) expect(said(states, split).words).toBe(sentence);
     expect(words.signalsModel(read({}, split)).rows[0]).toMatchObject({ latest: { label: "Picked days" }, usual: { label: "Days before" } });
     expect(words.signalsModel(read({}, split)).subtitle).toBe("1 Dec to 30 Dec 2026 against 1 Nov to 30 Nov 2026");
   });

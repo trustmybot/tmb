@@ -193,7 +193,7 @@ describe("the page", () => {
   test("the line above the card says what Summary compares: both spans for a period picked, else its usual comparison", () => {
     const LINE = "[data-period-line]";
     const SUBTITLE = '[data-insights-card="signals"]';
-    const summary = (query: string) => ({ hash: `#/insights/summary${query}`, texts: ["First check passed"], selectors: [LINE, SUBTITLE, "[data-period-default]"] });
+    const summary = (query: string) => ({ hash: `#/insights/summary${query}`, texts: ["First check passed"], selectors: [LINE, SUBTITLE, "[data-calendar-action]"] });
     const [unpicked, allTime, oldLink, preset, days, compared, flow] = renderSteps(
       dashboards.long.url,
       [summary(""), summary("?days=all"), summary(`?split=${dayOf(CHANGE, LONG)}`), summary("?days=30"), summary("?from=2026-01-10&to=2026-01-12"), summary("?compare=1&days=7&p1_days=30"), { hash: "#/insights/flow?days=30", texts: ["The last 30 days"], selectors: [LINE] }],

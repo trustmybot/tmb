@@ -22,6 +22,8 @@ export interface RangeCalendarProps {
   /** Said once a click is refused because `max` periods are picked: why no other can be added. */
   fullReason: string;
   onSave: (periods: PickedPeriod[]) => void;
+  /** A button beside the ranges in the last row, for what the calendar's user does without picking. */
+  action?: { label: string; onPress: () => void };
 }
 
 type Pointed = { day: string } | { slot: number } | null;
@@ -53,7 +55,7 @@ const dayUnder = (target: EventTarget) => (target as Element).closest<HTMLButton
 /** The skin's band colours of a day or a row: its period's, and below it that of a second period on the same day. */
 const bandColours = (slot: number, below = slot) => ({ '--period': periodColour(slot), '--period-below': periodColour(below) }) as CSSProperties;
 
-export function RangeCalendar({ today, firstDay, presets, periods, max, fullReason, onSave }: RangeCalendarProps) {
+export function RangeCalendar({ today, firstDay, presets, periods, max, fullReason, onSave, action }: RangeCalendarProps) {
   const periodName = (slot: number) => `Period ${slot + 1}`;
   const [picking, setPicking] = useState<Picking>(() => startPicking(periods));
   const [refused, setRefused] = useState(false);
@@ -274,6 +276,11 @@ export function RangeCalendar({ today, firstDay, presets, periods, max, fullReas
               {label}
             </Button>
           ))}
+        {action && (
+          <Button size="small" data-calendar-action="" onClick={action.onPress}>
+            {action.label}
+          </Button>
+        )}
         <p role="status" className="tmb-calendar-note" data-calendar-note="">
           {refused && fullReason}
         </p>

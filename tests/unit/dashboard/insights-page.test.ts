@@ -1238,10 +1238,10 @@ describe("compare periods", () => {
   });
 
   const output = (date: string, outputTokens: number | null, runs: number, notMeasured = 0) => ({ ...day(date), outputTokens, runs, notMeasured, sessions: 0, sessionsNotMeasured: 0, amount: unpriced(runs + notMeasured) });
-  const period1 = { amount: unpriced(13), from: "2026-11-01", to: "2026-11-03", hasData: true, runs: 12, notMeasured: 1, notInPullRequest: 0, sessions: 0, sessionsNotMeasured: 0, buckets: [output("2026-11-01", 10, 6), output("2026-11-02", 20, 6), output("2026-11-03", null, 0, 1)] };
-  const period2 = { amount: unpriced(), from: "2026-12-01", to: "2026-12-02", hasData: false, runs: 0, notMeasured: 0, notInPullRequest: 0, sessions: 0, sessionsNotMeasured: 0, buckets: [output("2026-12-01", 0, 0), output("2026-12-02", 0, 0)] };
+  const period1 = { amount: unpriced(13), from: "2026-11-01", to: "2026-11-03", hasData: true, isCut: false, runs: 12, notMeasured: 1, notInPullRequest: 0, sessions: 0, sessionsNotMeasured: 0, buckets: [output("2026-11-01", 10, 6), output("2026-11-02", 20, 6), output("2026-11-03", null, 0, 1)] };
+  const period2 = { amount: unpriced(), from: "2026-12-01", to: "2026-12-02", hasData: false, isCut: false, runs: 0, notMeasured: 0, notInPullRequest: 0, sessions: 0, sessionsNotMeasured: 0, buckets: [output("2026-12-01", 0, 0), output("2026-12-02", 0, 0)] };
   const outputs = { ...measure({ kind: "too_few", before: 12, after: 0 }), key: "outputTokens" };
-  const both = { ...byDay, sessionsLeftOut: [], periods: [period1, period2], measures: [outputs] };
+  const both = { ...byDay, sessionsLeftOut: [], heldFrom: "2026-10-01", periods: [period1, period2], measures: [outputs] };
   const period3 = { ...period1, from: "2026-11-02", to: "2026-11-02", runs: 14, notMeasured: 0, buckets: [output("2026-11-02", 36, 14)] };
   const three = { ...both, periods: [period1, period2, period3], measures: [{ ...outputs, periods: [...outputs.periods, { value: 36, basis: 14, change: { kind: "change", amount: 20, scale: "percent", direction: "up", word: "more" } }] }] };
 
@@ -1271,6 +1271,25 @@ describe("compare periods", () => {
     expect(compare.notMeasuredWords({ periods: [{ ...period1, notMeasured: 0 }, period2] })).toBeNull();
     const legend = renderToStaticMarkup(createElement(ui.Legend, { entries: compare.periodLegend(both) }));
     expect([...legend.matchAll(/data-swatch="([^"]+)"/g)].map((m) => m[1])).toEqual(["solid", "solid"]);
+  });
+
+  test("a column before the record's first day keeps its number and says not measured, never zero", () => {
+    const unheld = (date: string) => ({ ...day(date), outputTokens: null, runs: null, notMeasured: null, sessions: null, sessionsNotMeasured: null, amount: null });
+    const read = { ...both, heldFrom: "2026-11-02", periods: [{ ...period1, buckets: [unheld("2026-11-01"), ...period1.buckets.slice(1)] }, period2] };
+    expect(compare.alignedBuckets(read).map(({ values }: { values: object }) => values)).toEqual([{ period2: 0 }, { period1: 20, period2: 0 }, { period1: undefined }]);
+    const { columns, rows } = compare.alignedTable(read);
+    expect(rows[0].slice(0, 9)).toEqual([1, "2026-11-01", ...Array(5).fill("not measured"), "2026-12-01", 0]);
+    for (const row of rows) expect(row).toHaveLength(columns.length);
+    for (const measure of ["tokens", "amount"]) expect(compare.periodsChart(read, measure)).toMatchObject({ subtitle: expect.stringMatching(/, day 1 being its first$/), note: expect.stringContaining("Not measured in Period 1 before the record's first day, 2 Nov 2026.") });
+    expect(compare.beforeRecordWords(both)).toBeNull();
+  });
+
+  test("the card says which period is shown from the record's first day only, and which ends before it", () => {
+    const cut = { ...period1, isCut: true };
+    const subtitle = (...periods: object[]) => compare.periodsChart({ ...both, heldFrom: "2026-11-02", periods }, "tokens").subtitle.split("being its first")[1];
+    expect(subtitle(cut, period2)).toBe(". Period 1 is shown from the record's first day, 2 Nov 2026");
+    expect(subtitle(cut, { ...cut, to: "2026-11-01", buckets: [] }, cut)).toBe(". Period 1 and Period 3 are shown from the record's first day, 2 Nov 2026. Period 2 ends before the record's first day, 2 Nov 2026");
+    expect(subtitle(period1, period2)).toBe("");
   });
 
   test("a third period has its series and colour, its columns and its change from Period 1 in the legend, the chart, the table and the words", () => {
@@ -1343,7 +1362,7 @@ describe("compare periods", () => {
   });
 
   test("the rows sort by each column's value", () => {
-    const read: InsightCompare = { ...byDay, sessionsLeftOut: [], periods: [period1, period2], overlaps: [], thresholds: { percent: 5, points: 1 }, measures: [measure({ kind: "no_baseline" }), { ...measure({ kind: "change", amount: -20, scale: "percent", direction: "down", word: "fewer" }), key: "x" as string as ComparedMeasure["key"] }] };
+    const read: InsightCompare = { ...byDay, sessionsLeftOut: [], heldFrom: "2026-10-01", periods: [period1, period2], overlaps: [], thresholds: { percent: 5, points: 1 }, measures: [measure({ kind: "no_baseline" }), { ...measure({ kind: "change", amount: -20, scale: "percent", direction: "down", word: "fewer" }), key: "x" as string as ComparedMeasure["key"] }] };
     expect(compare.compareRows(read).map((r: Record<string, unknown>) => [r.key, r.period1, r.period2, r.change])).toEqual([
       ["tokensPerRun", 1000, 800, null],
       ["x", 1000, 800, -20],

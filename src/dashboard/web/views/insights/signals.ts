@@ -61,7 +61,7 @@ export type Headline = { tone: SignalTone; words: string };
  * results, and with better results it is a trade-off and no alert. Only clear changes are read together so.
  */
 export function headlineOf({ signals, split }: Pick<InsightSignals, 'signals' | 'split'>): Headline {
-  const than = split === null ? 'than usual' : 'than the days before';
+  const than = split === null ? 'than usual' : 'than in the days before';
   const keysIn = (state: SignalState) => signals.filter((signal) => signal.state === state).map(({ key }) => key);
   const [worse, mayBeWorse, better, mayBeBetter] = [keysIn('worse'), keysIn('may_be_worse'), keysIn('better'), keysIn('may_be_better')];
   const told = signals.length - keysIn('too_little').length;
@@ -77,7 +77,10 @@ export function headlineOf({ signals, split }: Pick<InsightSignals, 'signals' | 
   if (better.length > 0 && !isTradeOff) parts.push({ tone: 'better', words: `Better ${than}: ${changeWords(better, 'better')}.` });
   if (mayBeBetter.length > 0) parts.push({ tone: 'may_be_better', words: `May be better ${than}: ${changeWords(mayBeBetter, 'may_be_better')}.` });
   const [first] = parts;
-  if (first === undefined) return { tone: 'steady', words: `Steady. Nothing is worse ${than}${told === signals.length ? '' : ` in the ${told} of ${signals.length} key figures with enough data`}.` };
+  if (first === undefined) {
+    const among = told === signals.length ? '' : ` in the ${told} of ${signals.length} key figures with enough data`;
+    return { tone: 'steady', words: split === null ? `Steady. Nothing is worse ${than}${among}.` : `Steady. Nothing${among} is worse ${than}.` };
+  }
   return { tone: first.tone, words: parts.map(({ words }) => words).join(' ') };
 }
 

@@ -37,6 +37,10 @@ export type CalendarStep = {
   focus: string;
   sameDays: boolean;
   saved: unknown[];
+  /** How often the action beside the ranges was pressed. */
+  acted: number;
+  /** The foot's buttons that are not of the first one's size. */
+  otherSizes: string[];
 };
 
 type El = {
@@ -86,7 +90,8 @@ async function main(): Promise<void> {
   };
 
   const saved: unknown[] = [];
-  const Page = ({ max, today = TODAY, periods = [{ preset: "7" }] }: { max: number; today?: string; periods?: object[] }) =>
+  let acted = 0;
+  const Page = ({ max, today = TODAY, periods = [{ preset: "7" }], action }: { max: number; today?: string; periods?: object[]; action?: string }) =>
     createElement(SettingsMenu, {
       name: "Period",
       icon: CalendarIcon,
@@ -110,6 +115,13 @@ async function main(): Promise<void> {
                 saved.push(periods);
                 close();
               },
+              action: action && {
+                label: action,
+                onPress: () => {
+                  acted += 1;
+                  close();
+                },
+              },
             }),
         },
       ],
@@ -125,6 +137,7 @@ async function main(): Promise<void> {
     if (!found) throw new Error(`no ${selector}`);
     return found;
   };
+  const sizeOf = (e: El) => /min-h-\S+/.exec(e.getAttribute("class") ?? "")?.[0];
   const steps: CalendarStep[] = [];
   let before: El[] = [];
   const run = async (step: string, action: () => void, wait = 20) => {
@@ -161,6 +174,8 @@ async function main(): Promise<void> {
       focus: active?.getAttribute("aria-label") ?? active?.textContent ?? "",
       sameDays: days.length === before.length && days.every((e, i) => e === before[i]),
       saved: structuredClone(saved),
+      acted,
+      otherSizes: all(".tmb-calendar-foot button").filter((e, _, [first]) => sizeOf(e) !== sizeOf(first!)).map((e) => e.textContent ?? ""),
     });
     before = days;
   };
@@ -315,6 +330,9 @@ async function main(): Promise<void> {
   await run("open Quarter for the second", click(group("Quarter")));
   await run("choose this quarter", press("Enter"));
   await run("save the presets", click("[data-calendar-save]"), 60);
+  await act(async () => root.render(createElement(Page, { key: "action", max: 2, action: "Back to default" })));
+  await run("opens with an action", click(menu));
+  await run("press the action", click("[data-calendar-action]"), 60);
   await printReport(steps);
 }
 

@@ -136,6 +136,7 @@ async function read<T>(route: string): Promise<T> {
 const NO_SESSIONS = { sessions: 0, sessionsNotMeasured: 0 };
 const opusTokens = (input: number, output: number, cacheRead: number, cacheWrite: number, runs = 1) => ({ model: "opus", input, output, cacheRead, cacheWrite, runs, amount: unpriced(runs) });
 const HAIKU = { model: "haiku", input: 10, output: 1, cacheRead: 0, cacheWrite: 0, runs: 1, amount: unpriced(1) };
+const BEFORE_RECORD = { outputTokens: null, runs: null, notMeasured: null, sessions: null, sessionsNotMeasured: null, amount: null };
 const oneDay = (daysAgo: number) => ({ from: dayBack(daysAgo), to: dayBack(daysAgo), partial: false });
 
 /** The longest period drawn by the day. */
@@ -262,7 +263,8 @@ describe("a period from the year 1", () => {
     const allTime = await daysDrawn("days=all");
     expect(allTime.map((columns) => columns[0]![0])).toEqual([dayBack(40), dayBack(40), dayBack(40)]);
     expect(await daysDrawn(CENTURIES)).toEqual(allTime);
-    const { periods } = await read<InsightCompare>(`compare?${COMPARED}`);
+    const { periods, heldFrom } = await read<InsightCompare>(`compare?${COMPARED}`);
+    expect([heldFrom, ...periods.map(({ isCut }) => isCut)]).toEqual([dayBack(40), true, true]);
     expect(periods.map(({ from, to, buckets }) => [from, to, buckets[0]!.from])).toEqual([["0001-01-01", dayBack(1), dayBack(40)], ["0001-01-01", dayBack(0), dayBack(40)]]);
   });
 
@@ -477,7 +479,9 @@ describe("compare periods", () => {
     expect(compared.overlaps).toEqual([]);
     expect(compared.thresholds).toEqual({ percent: 5, points: 1 });
     expect(compared).toMatchObject({ granularity: "day", minSample: 10 });
+    expect(compared.heldFrom).toBe(dayBack(40));
     expect(compared.periods[0]!.buckets).toEqual([
+      { ...oneDay(41), ...BEFORE_RECORD },
       { ...oneDay(40), outputTokens: 10, runs: 1, notMeasured: 0, ...NO_SESSIONS, amount: unpriced(1) },
       { ...oneDay(39), outputTokens: 0, runs: 0, notMeasured: 0, ...NO_SESSIONS, amount: unpriced() },
     ]);
@@ -546,12 +550,24 @@ describe("compare periods", () => {
     const one = (place: number, daysAgo: number) => `p${place}_from=${dayBack(daysAgo)}&p${place}_to=${dayBack(daysAgo)}`;
     const compared = await read<InsightCompare>(`compare?days=7&${PERIOD_1}&${one(3, 40)}&${one(4, 1)}&${one(5, 100)}&p6_days=90`);
     expect(compared.periods.map(({ from, to }) => [from, to])).toEqual([[dayBack(41), dayBack(39)], [dayBack(6), dayBack(0)], [dayBack(40), dayBack(40)], [dayBack(1), dayBack(1)], [dayBack(100), dayBack(100)], [dayBack(89), dayBack(0)]]);
-    expect(compared.periods.at(-1)!.buckets).toHaveLength(41);
+    expect(compared.periods.at(-1)!.buckets).toHaveLength(90);
+    expect(compared.periods[4]!.buckets).toEqual([{ ...oneDay(100), ...BEFORE_RECORD }]);
     const { outputTokens } = byKey(compared);
     expect(outputTokens!.periods.map(({ value }) => value)).toEqual([10, 151, 10, 151, null, expect.any(Number)]);
     expect(outputTokens!.periods.map(({ change }) => change)).toMatchObject([null, { kind: "too_few", before: 1, after: 3 }, { kind: "too_few", before: 1, after: 1 }, { kind: "too_few", before: 1, after: 2 }, { kind: "too_few", before: 1, after: 0 }, { kind: "too_few", before: 1 }]);
     expect(compared.overlaps.map(({ periods }) => periods)).toEqual([[1, 3], [1, 6], [2, 4], [2, 6], [3, 6], [4, 6]]);
     expect(compared.overlaps[0]).toEqual({ periods: [1, 3], from: dayBack(40), to: dayBack(40) });
+  });
+
+  test("each column of a period that starts before the record is its hour, day or week as picked, not measured before the record's first day", async () => {
+    const first = async (query: string) => (await read<InsightCompare>(`compare?${query}`)).periods[0]!;
+    const unheld = ({ buckets }: InsightCompare["periods"][number]) => buckets.filter(({ runs }) => runs === null);
+    const hours = await first(`p1_from=${dayBack(41)}&p1_to=${dayBack(40)}&from=${dayBack(1)}&to=${dayBack(0)}`);
+    expect([hours.buckets.length, unheld(hours).length, hours.buckets[0]!.from, unheld(hours).at(-1)!.to]).toEqual([48, 24, `${dayBack(41)}T00`, `${dayBack(41)}T23`]);
+    const weeks = await first(`p1_from=${dayBack(80)}&p1_to=${dayBack(30)}&days=30`);
+    expect([weeks.isCut, weeks.buckets[0]!.from]).toEqual([false, dayBack(80)]);
+    expect(unheld(weeks).length).toBeGreaterThan(0);
+    for (const { from, to, outputTokens } of weeks.buckets) expect([from, outputTokens === null]).toEqual([from, to < dayBack(40)]);
   });
 
   test("a seventh period, one that leaves a number out, and one it cannot name are refused by their numbers", async () => {

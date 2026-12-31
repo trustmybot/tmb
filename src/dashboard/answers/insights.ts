@@ -176,18 +176,21 @@ export type InsightExplore = PivotResult & { periods: Array<{ from: string; to: 
 /** GET /api/insights/checks: per check command, slowest median first, over its runs with both times; its p90 is null on too few runs for one. */
 export type InsightChecks = Sampled & { commands: Array<{ command: string; runs: number; p50Ms: number; p90Ms: number | null }>; notMeasured: number };
 
-/** One day's or week's output tokens in a compared period, null when none of its runs and main sessions was measured, and the runs and sessions behind them. */
-export type ComparedBucket = TimeBucket & TokenCounts & { outputTokens: number | null; amount: UsageAmount };
+/** One hour's, day's or week's output tokens in a compared period, null when none of its runs and main sessions was measured, and the runs and sessions behind them. */
+export type HeldComparedBucket = TimeBucket & TokenCounts & { outputTokens: number | null; amount: UsageAmount };
+/** The same, or all null for one that ended before the record's first day, which was never measured. */
+export type ComparedBucket = HeldComparedBucket | (TimeBucket & { [Key in Exclude<keyof HeldComparedBucket, keyof TimeBucket>]: null });
 
-/** One period of a comparison: its days, whether any run, main session, review, check run or closed task fell on them, its output tokens over time, oldest first, its runs and sessions measured and not, and its reviews of work in no pull request yet, which the first-pass rate leaves out. */
-export type ComparedPeriod = TokenCounts & { notInPullRequest: number; amount: UsageAmount; from: string; to: string; hasData: boolean; buckets: ComparedBucket[] };
+/** One period of a comparison: its days, whether any run, main session, review, check run or closed task fell on them, its output tokens over time, oldest first, its runs and sessions measured and not, its reviews of work in no pull request yet, which the first-pass rate leaves out, and whether it starts so long before the record that it is drawn from the record's first day only. */
+export type ComparedPeriod = TokenCounts & { notInPullRequest: number; amount: UsageAmount; from: string; to: string; hasData: boolean; isCut: boolean; buckets: ComparedBucket[] };
 
 /** One row of GET /api/insights/compare: the measure, its value in each period, in order, and its change from Period 1, null for Period 1 itself. */
 export type ComparedMeasure = CompareMeasure & { periods: Array<IntervalValue & { change: MeasureChange | null }> };
 
-/** GET /api/insights/compare: two periods or more under one repo and one set of filters, measure by measure, and the days each two of them share, by their numbers. */
+/** GET /api/insights/compare: two periods or more under one repo and one set of filters, measure by measure, the days each two of them share, by their numbers, and the record's first day, null for an empty record. */
 export type InsightCompare = TimedRead & WithSessions & {
   periods: ComparedPeriod[];
+  heldFrom: string | null;
   overlaps: Array<DayRange & { periods: [number, number] }>;
   thresholds: { percent: number; points: number };
   measures: ComparedMeasure[];
