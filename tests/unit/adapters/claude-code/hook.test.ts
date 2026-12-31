@@ -77,6 +77,51 @@ describe("hook pre-tool-use", () => {
     expect(gateDecisions()).toHaveLength(0);
   });
 
+  describe("session_message", () => {
+    const LIST = { action: "list" };
+    const SUBAGENT = { session_id: "s-1", agent_id: "a1", agent_type: "worker" };
+    const throughToolCall = (input: Record<string, unknown>, extra: Record<string, unknown>, role?: string) =>
+      preToolUse("mcp__tmb__tool_call", { name: "session_message", input, ...(role === undefined ? {} : { role }) }, extra);
+
+    test.each(["worker", "reviewer", "Explore", undefined])("is denied to a %s subagent, directly and through tool_call, and nothing is recorded", (agent_type) => {
+      createRecord();
+      const extra = { ...SUBAGENT, agent_type };
+      const answers = [LIST, { action: "notice", text: "Hold merges" }, { ...LIST, role: "planner" }].flatMap((input) => [preToolUse("mcp__tmb__session_message", input, extra), throughToolCall(input, extra)]);
+      for (const answer of [...answers, throughToolCall(LIST, extra, "planner")]) {
+        expect(JSON.parse(answer)).toEqual({
+          hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: expect.stringMatching(/planner's own session.*reports to the agent that started it/) },
+        });
+      }
+      expect(gateDecisions()).toEqual([]);
+    });
+
+    test("passes for the main agent, also one started with --agent or under a new session id", () => {
+      createRecord();
+      for (const extra of [{}, { session_id: "s-1" }, { session_id: "s-2" }, { session_id: "s-1", agent_type: "planner" }]) {
+        expect(preToolUse("mcp__tmb__session_message", LIST, extra)).toBe("");
+        expect(throughToolCall(LIST, extra)).toBe("");
+      }
+    });
+
+    test("of a subagent that names another role goes on to the tool server's permission check, and a read of its definition passes", () => {
+      createRecord();
+      for (const role of ["worker", "reviewer"]) {
+        expect(preToolUse("mcp__tmb__session_message", { ...LIST, role }, SUBAGENT)).toBe("");
+        expect(throughToolCall({ ...LIST, role }, SUBAGENT)).toBe("");
+        expect(throughToolCall(LIST, SUBAGENT, role)).toBe("");
+      }
+      expect(preToolUse("mcp__tmb__tool_call", { name: "session_message" }, SUBAGENT)).toBe("");
+    });
+
+    test("alone is denied: a subagent's other tools pass", () => {
+      createRecord();
+      for (const tool of ["issue_get", "run_list", "task_brief", "task_close"]) {
+        expect(preToolUse(`mcp__tmb__${tool}`, { id: "t-1" }, SUBAGENT)).toBe("");
+        expect(preToolUse("mcp__tmb__tool_call", { name: tool, input: { id: "t-1" } }, SUBAGENT)).toBe("");
+      }
+    });
+  });
+
   test("reads no shell command: a push that skips git's hook is not refused by tmb, whatever the role", () => {
     createRecord();
     for (const agent_type of [undefined, "worker", "reviewer"]) {

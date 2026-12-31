@@ -7,7 +7,7 @@ import type { ActivityProbe, BotobServiceProvider, CommandPlans, ProjectConnecti
 import { type LocalModelsFinder, type LocalSession, localRoleTools, type ModelAdvice, resumeOf, SUBAGENT_ROLES, TOOL_CALL } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
-import { type CodeGraphListing, codeGraphListingOf, codeGraphTools, HandlerError, inputFieldsOf, isToolName, type LocalRoleStart, NO_GRAPH_LISTING, OPERATIONS, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type ShownQuestions, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
+import { type CodeGraphListing, codeGraphListingOf, codeGraphTools, HandlerError, inputFieldsOf, isToolName, type LocalRoleStart, NO_GRAPH_LISTING, NOT_A_SUBAGENTS_MESSAGE, OPERATIONS, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, SESSION_MESSAGE_TOOL, type ShownQuestions, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
 import { currentInput, currentToolName } from "./former-names.ts";
 import { namesByToolCall, readToolCall, toolCallDefinition, type ToolCallRequest } from "./tool-call.ts";
 import { checkSessionStartInput, NOT_THE_MAIN_SESSION, SESSION_START_TOOL, sessionStartAnswer, sessionStartDefinition, type UnrunHooks, unrunHooksInstructions } from "./session-start.ts";
@@ -228,6 +228,8 @@ export class ToolSession {
     /** What a request's wake goes through BoToB with: the command line hands it the installed client. */
     private readonly botobService?: BotobServiceProvider,
     private readonly botobServiceCaller?: (meta: unknown, hostSessionId: string) => boolean,
+    /** Whether the host shows, in one tools/call's `params._meta`, that a subagent made it: the command line hands it the adapter's. Absent when the host's calls never tell. */
+    private readonly isSubagentCall?: (meta: unknown) => boolean,
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -300,6 +302,9 @@ export class ToolSession {
     if (role !== undefined && (typeof role !== "string" || !isRoleName(role) || role === HUMAN_ROLE)) {
       return textResult(`role must be ${ROLES.join(", ")} or a role the project created, got ${JSON.stringify(role)}`, true);
     }
+    // Another role gets the permission check's answer below.
+    const asPlanner = role === undefined || role === PLANNER_ROLE;
+    if (name === SESSION_MESSAGE_TOOL && asPlanner && this.isSubagentCall?.(meta) === true) return textResult(NOT_A_SUBAGENTS_MESSAGE, true);
     const settled = RECORD_READ_TOOLS.includes(name) ? await this.recordRead() : true;
     let ran = false;
     try {
@@ -312,7 +317,7 @@ export class ToolSession {
       const modelsBefore = storesSettings ? roleSettings(store) : null;
       const foldersBefore = storesSettings ? sharedFolders(store) : null;
       ran = true;
-      const canUseBotob = name === "session_message" && this.botobService !== undefined && agent.role === PLANNER_ROLE
+      const canUseBotob = name === SESSION_MESSAGE_TOOL && this.botobService !== undefined && agent.role === PLANNER_ROLE
         && !this.unattended && this.localSession === undefined && this.localRoleStart === undefined;
       const botobSession = canUseBotob && session !== null ? store.getSession(session) : null;
       const botobService = botobSession && this.botobServiceCaller?.(meta, botobSession.hostSessionId)
@@ -394,7 +399,7 @@ export class ToolSession {
   }
 
   /** Answers session_start: the session start hook's text, for the main session alone. It opens no session itself, as the hook's event does. */
-  private async startSession({ remedy, startText, isSubagentCall }: UnrunHooks, args: Record<string, unknown> | undefined, meta: unknown): Promise<CallToolResult> {
+  private async startSession({ remedy, startText }: UnrunHooks, args: Record<string, unknown> | undefined, meta: unknown): Promise<CallToolResult> {
     const { role, ...given } = args ?? {};
     try {
       checkSessionStartInput(given);
@@ -403,7 +408,7 @@ export class ToolSession {
       const held = hostSessionId === null ? null : store.sessionOf(this.host, hostSessionId);
       // The caller calls to learn its role, so a word that names no subagent's role says nothing of who it is.
       const isAnotherRole = role !== hostRole(store, this.host) && [...SUBAGENT_ROLES, ...store.listRoles()].some(({ name }) => name === role);
-      if (isAnotherRole || isSubagentCall(meta) || (held !== null && store.claimedRun(store.sessions.newestOf(held.id)) !== null)) return textResult(NOT_THE_MAIN_SESSION, true);
+      if (isAnotherRole || this.isSubagentCall?.(meta) === true || (held !== null && store.claimedRun(store.sessions.newestOf(held.id)) !== null)) return textResult(NOT_THE_MAIN_SESSION, true);
       return textResult(sessionStartAnswer(hostNameOf(this.host), remedy, await startText(meta)));
     } catch (error) {
       return error instanceof NewerRecordError ? newerRecordRefusal(SESSION_START_TOOL, error, false) : textResult(describe(error), true);
@@ -595,6 +600,8 @@ export async function serveTools(options: {
   botobService?: BotobServiceProvider;
   /** Confirms that a message tool call came from the bound main thread. */
   botobServiceCaller?: (meta: unknown, hostSessionId: string) => boolean;
+  /** Whether a tool call's `_meta` shows that a subagent made it, which its adapter tells; no call shows it when not given. */
+  isSubagentCall?: (meta: unknown) => boolean;
 }): Promise<void> {
   const session = new ToolSession(
     options.projectDir,
@@ -631,6 +638,7 @@ export async function serveTools(options: {
     options.wiredProgram,
     options.botobService,
     options.botobServiceCaller,
+    options.isSubagentCall,
   );
   // Every server built for the connection answers from the one session.
   const closed = serveUntilClosed(() => toolServer(session, options.version, options.codeGraph));

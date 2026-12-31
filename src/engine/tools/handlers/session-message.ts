@@ -7,6 +7,8 @@ import { HandlerError } from "../errors.ts";
 import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
 import { resolveIssueRef } from "./operations.ts";
 
+export const SESSION_MESSAGE_TOOL = "session_message";
+
 const SESSION_MESSAGE_ACTIONS = ["list", "notice", "request", "claim", "answer", "hand_over", "end"] as const;
 type SessionMessageAction = (typeof SESSION_MESSAGE_ACTIONS)[number];
 
@@ -42,8 +44,11 @@ const FIELDS: Readonly<Record<SessionMessageAction, { needs: readonly Field[]; t
 /** What the tool answers: the message an act leaves, or what a list finds. */
 export type SessionMessageResult = ActAnswer | ListAnswer | ThreadAnswer;
 
+/** The refusal of a subagent's call: it shares the main session's id, so the call would act as that session. */
+export const NOT_A_SUBAGENTS_MESSAGE = `only a planner's own session uses ${SESSION_MESSAGE_TOOL}, and a subagent made this call: a subagent reports to the agent that started it`;
+
 export function sessionMessage(store: Store, actor: Actor, input: unknown, context: OperationContext): SessionMessageResult {
-  const request = validateInput<SessionMessageInput>("session_message", sessionMessageSchema, input);
+  const request = validateInput<SessionMessageInput>(SESSION_MESSAGE_TOOL, sessionMessageSchema, input);
   requireFields(request);
   const signs = signsOf(context.projectDir, context);
   const acts = messageActs(store, actor, signs, context.sessionNames);

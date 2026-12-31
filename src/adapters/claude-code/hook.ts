@@ -1,12 +1,12 @@
 // Claude Code's hooks in, the engine's events out; the engine's answers back as Claude Code's hook output.
-import { costUnderModel, type Decision, decide, decideClaimed, handleEvent, LOCAL_PROVIDER, MAIN_AGENT, projectRootOf, type SessionReading, sessionWakeFile, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
+import { costUnderModel, type Decision, decide, decideClaimed, handleEvent, LOCAL_PROVIDER, MAIN_AGENT, PLANNER_ROLE, projectRootOf, type SessionReading, sessionWakeFile, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
 import type { HookReply, HookRun } from "../host-adapter.ts";
 import { calledTool, isObject, type JsonObject, leftoversTexts } from "../common/index.ts";
 import { DEFAULT_SUBAGENT, HOOK_TEXT_CAP, HOST_ID, MODEL_FAMILY, MODELS, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
 import { START_ON_ANOTHER_MODEL } from "./models.ts";
 import { type SubagentReading, subagentsOf } from "./subagents.ts";
 import type { SessionRoute, SessionTranscript, SubagentTranscript } from "./usage.ts";
-import { type HookName, RUN_TOOLS, type SettingsFile, TASK_CLOSE_TOOL, TASK_NAMING_TOOLS } from "./settings.ts";
+import { type HookName, RUN_TOOLS, SESSION_MESSAGE_TOOL, type SettingsFile, TASK_CLOSE_TOOL, TASK_NAMING_TOOLS } from "./settings.ts";
 
 /**
  * Each guarded tool: the tmb event its call raises, the tool input field that names the
@@ -16,6 +16,9 @@ const TOOL_EVENTS: Readonly<Record<string, { readonly type: TmbEventType; readon
   Agent: { type: "before-agent-start", actionField: "prompt", roleField: "subagent_type" },
   Task: { type: "before-agent-start", actionField: "prompt", roleField: "subagent_type" },
 };
+
+/** Why a subagent's session_message is denied, as the tool server refuses one on a host whose calls name the subagent. */
+const NOT_A_SUBAGENTS_MESSAGE = "only a planner's own session uses session_message, and a subagent made this call: a subagent reports to the agent that started it";
 
 /** The reasons of a session's end after which the same process goes on, and its subagents with it: a typed `/clear`, and a switch to another session. */
 const REASONS_PROCESS_GOES_ON: readonly unknown[] = ["clear", "resume"];
@@ -87,10 +90,14 @@ function addedText(context: string, hookEventName = "SessionStart", watched: str
   return JSON.stringify({ hookSpecificOutput: { hookEventName, ...(context === "" ? {} : { additionalContext: withinHookCap(context) }), ...(watched === null ? {} : { watchPaths: [watched] }) } });
 }
 
-/** The engine's deny as Claude Code's PreToolUse deny; an allow says nothing. */
+/** Claude Code's PreToolUse deny, with its reason. */
+function denial(reason: string | undefined): string {
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } });
+}
+
+/** The engine's deny as Claude Code's; an allow says nothing. */
 function denyOutput(answer: Decision): string {
-  if (answer.decision === "allow") return "";
-  return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: answer.reason } });
+  return answer.decision === "allow" ? "" : denial(answer.reason);
 }
 
 /** Reads a main session's transcript once for its prompt: the tokens of the requests the session made, the provider of its model and its billing, each null when it cannot. */
@@ -179,6 +186,12 @@ export class HookTranslator {
     return "";
   }
 
+  /** A subagent's session_message, which would act as the main session, is denied with nothing recorded. The main agent's goes on, and so does one that names another role, which the tool's own permission check answers. */
+  private sessionMessageCall(input: JsonObject, role: unknown): string {
+    const asPlanner = role === undefined || role === PLANNER_ROLE;
+    return hostAgentIdOf(input) !== undefined && asPlanner ? denial(NOT_A_SUBAGENTS_MESSAGE) : "";
+  }
+
   /** A deny becomes Claude Code's deny; an allow says nothing, so Claude Code's own permission prompts still apply. */
   private preToolUse(input: JsonObject, run: HookRun): string {
     const given = isObject(input.tool_input) ? input.tool_input : {};
@@ -187,6 +200,8 @@ export class HookTranslator {
       return this.workerInFolder(input, toolName, toolInput);
     }
     if (RUN_TOOLS.includes(toolName)) return this.runToolCall(input, toolName);
+    // Through tool_call, the role may stand beside the tool's own input instead of in it.
+    if (toolName === SESSION_MESSAGE_TOOL) return this.sessionMessageCall(input, toolInput.role ?? given.role);
     const tool = TOOL_EVENTS[toolName];
     if (!tool) return "";
     const role = tool.roleField === undefined ? roleOf(input) : (stringField(toolInput, tool.roleField) ?? DEFAULT_SUBAGENT);
