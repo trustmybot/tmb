@@ -3,11 +3,10 @@
 // percents, and what a figure rests on.
 import type { BasisWords, Granularity, Interval, TimeBucket } from '../../api/index.ts';
 import { exactCount, shortCount } from '../../shared/index.ts';
-import { clockHour, HOUR_MS, MINUTE_MS, SECOND_MS } from '../../ui/index.ts';
+import { clockHour, DAY_MS, HOUR_MS, MINUTE_MS, SECOND_MS } from '../../ui/index.ts';
 
 export { exactCount, shortCount };
 
-const DAY_MS = 24 * HOUR_MS;
 /** From here on a duration reads in days. */
 const LEAST_IN_DAYS_MS = 2 * DAY_MS;
 /** Under this many days a tenth of one still tells two durations apart. */
