@@ -518,3 +518,20 @@ describe("the session start's attribution lines on Claude Code", () => {
     expect(context).not.toContain("\nPosted by Claude via [Trust My Bot](https://trustmy.bot)\n");
   });
 });
+
+test.each(["user-prompt-submit", "session-end"])("a main session's totals at its %s leave out the requests copied from another session", (event) => {
+  createRecord();
+  const session_id = "edited-chat";
+  const transcript_path = path.join(project, `${session_id}.jsonl`);
+  const request = (id: string, sessionId: string, inputTokens: number) => JSON.stringify({ type: "assistant", sessionId, message: { id, model: "m", usage: { input_tokens: inputTokens, output_tokens: 1 } } });
+  writeFileSync(transcript_path, [request("copied", "first-chat", 100), request("own", session_id, 7)].join("\n"));
+  const input = JSON.stringify({ cwd: project, session_id, transcript_path });
+  adapter.answerHook("session-start", input, ATTENDED);
+  adapter.answerHook(event, input, ATTENDED);
+  const { store } = openRecord({}, project);
+  try {
+    expect(store.sessionOf("claude-code", session_id)!.cost).toEqual([{ model: "m", inputTokens: 7, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 }]);
+  } finally {
+    store.close();
+  }
+});
