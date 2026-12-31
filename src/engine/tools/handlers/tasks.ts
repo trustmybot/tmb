@@ -37,6 +37,8 @@ export { type OperationContext, TASK_BRANCH_PREFIX } from "./common.ts";
 /** The feature branch states in which task_start's areaWarnings counts a branch as holding its area. */
 const HOLDS_AREA: ReadonlySet<string> = new Set([FEATURE_OPEN, PR_OPEN, APPROVED]);
 /** The role whose close of a task needs a reason. */
+import { parseScopeEvidence } from "./graph-evidence.ts";
+
 const PLANNER = "planner";
 
 /** The repo a call names, or the only one; null when resolveRepo would refuse, which the start then does in its own words. */
@@ -92,6 +94,7 @@ type TaskStartRequest = {
   cause_ref?: string;
   review?: ReviewStrategy;
   review_reason?: string;
+  scope_evidence?: unknown;
 };
 type NewTaskRequest = TaskStartRequest & { issue_id: string; kind: TaskKind; intent: string; files: string[]; criteria: string[] };
 
@@ -115,6 +118,7 @@ export function startedIssueOf(store: Store, input: unknown): string | null {
   const request = validateInput<TaskStartRequest>("task_start", taskStartSchema, input);
   requireNotFrozen(store, "task_start");
   reviewPickOf(request);
+  parseScopeEvidence(request.scope_evidence);
   return request.reopen === undefined && request.note === undefined && isNewTaskRequest(request) ? request.issue_id : null;
 }
 
@@ -142,9 +146,10 @@ export class TaskService {
     // Before the reopen branch, so a reopen is refused while frozen too (trustmybot/tmb#64).
     requireNotFrozen(store, "task_start");
     const review = reviewPickOf(request);
+    const scopeEvidence = parseScopeEvidence(request.scope_evidence);
     // Read before anything is written, so a worker's host that cannot be started refuses the start.
     const hostStart = hostStartOf(store, actor, "worker", this.context?.tmbCommand, this.context?.localSession);
-    if (request.reopen !== undefined) return this.reopen(request, request.reopen, hostStart);
+    if (request.reopen !== undefined) return this.reopen(request, request.reopen, hostStart, scopeEvidence);
     if (request.note !== undefined) throw new HandlerError("invalid_input", "note says why a task is reopened: pass it with reopen, or leave it out to start a new task");
     if (!isNewTaskRequest(request)) {
       const missing = NEW_TASK_FIELDS.filter((field) => request[field] === undefined);
@@ -156,6 +161,7 @@ export class TaskService {
       checks: (request.checks ?? []).map((check) => check.trim()),
       criteria: request.criteria,
       ...(review === undefined ? {} : { review }),
+      ...(scopeEvidence === undefined ? {} : { scopeEvidence }),
     };
     this.requireOpenIssue(request.issue_id);
     if (request.replaces !== undefined) this.requireDropped(request.replaces);
@@ -228,7 +234,7 @@ export class TaskService {
    * open with the cause given, or reopened with none, and the note, or stays open with the reopen still recorded. Spec fields given
    * replace the old ones, which stay in the task's events, and the checklist's marks are dropped; a title given replaces the task's. A missing worktree is added again from the task's branch.
    */
-  private reopen(request: TaskStartRequest, id: string, hostStart: HostStart | null): TaskStartResult {
+  private reopen(request: TaskStartRequest, id: string, hostStart: HostStart | null, givenEvidence: TaskSpec["scopeEvidence"]): TaskStartResult {
     const { store, actor } = this;
     const projectDir = this.projectDir();
     const notTaken = NOT_ON_REOPEN.filter((field) => request[field] !== undefined);
@@ -241,6 +247,7 @@ export class TaskService {
     const move = reworkMove(store, request, { taskId: id, featureId: task.featureId, issueId: task.issueId }) ?? { cause: "reopened" as const, causeRef: id };
     const branch = task.branch;
     const old = specOf(task);
+    const scopeEvidence = givenEvidence ?? (request.files === undefined ? old.scopeEvidence : undefined);
     const review = reviewPickOf(request);
     const spec: TaskSpec = {
       intent: request.intent ?? old.intent,
@@ -248,9 +255,10 @@ export class TaskService {
       checks: request.checks === undefined ? old.checks : request.checks.map((check) => check.trim()),
       criteria: request.criteria ?? old.criteria,
       ...(review === undefined ? (old.review === undefined ? {} : { review: old.review }) : { review }),
+      ...(scopeEvidence === undefined ? {} : { scopeEvidence }),
     };
     // The marks of an earlier close go: with new criteria they no longer fit, and without them the work changes again.
-    const amended = old.checklist !== undefined || request.intent !== undefined || request.files !== undefined || request.checks !== undefined || request.criteria !== undefined || review !== undefined;
+    const amended = old.checklist !== undefined || request.intent !== undefined || request.files !== undefined || request.checks !== undefined || request.criteria !== undefined || review !== undefined || givenEvidence !== undefined;
     // A title the planner gave outlives a new intent; one taken from the old intent follows the new one.
     const derived = task.title === titleOf(old.intent);
     const titleSource = request.title ?? (derived ? request.intent : undefined);

@@ -11,6 +11,7 @@ import {
   normalizeSpecPath,
   pathsOverlap,
   shortTaskId,
+  taskBrief,
   taskIdInPrompt,
   taskList,
   taskStart,
@@ -64,6 +65,39 @@ describe("task_start: the title", () => {
 
   test("a blank title is refused, and nothing is written", () => {
     expect(refusal(() => taskStart(store, PLANNER, spec({ title: "  " }), context())).code).toBe("invalid_input");
+    expectNothingWritten();
+  });
+});
+
+describe("task_start: scope evidence", () => {
+  test("round trips bounded scope evidence in the worker brief and preserves it on a reopen", () => {
+    const base = git(project, "rev-parse", FEATURE).trim();
+    const evidence = { base, source: "code_graph_scope", anchors: ["src/a#run"], gaps: ["Runtime registrations are unresolved."] };
+    const started = taskStart(store, PLANNER, spec({ scope_evidence: evidence }), context());
+
+    expect(started.brief.spec.scopeEvidence).toEqual(evidence);
+    expect(taskBrief(store, WORKER, { id: started.id }, context()).scopeEvidenceStatus).toBe("current");
+    const reopened = taskStart(store, PLANNER, { reopen: started.id, note: "Update the checks", checks: ["true"] }, context());
+    expect(reopened.brief.spec.scopeEvidence).toEqual(evidence);
+
+    const rescoped = taskStart(store, PLANNER, { reopen: started.id, note: "Expand the scope", files: ["src/b"] }, context());
+    expect(rescoped.brief.spec.scopeEvidence).toBeUndefined();
+  });
+
+  test("labels mismatched provenance stale and omits evidence for legacy specs", () => {
+    const evidence = { base: "0".repeat(40), source: "code_graph_scope", anchors: ["src/a#run"] };
+    const started = taskStart(store, PLANNER, spec({ scope_evidence: evidence }), context());
+    expect(taskBrief(store, WORKER, { id: started.id }, context()).scopeEvidenceStatus).toBe("stale");
+
+    const legacy = taskStart(store, PLANNER, spec({ files: ["src/b"] }), context());
+    expect(taskBrief(store, WORKER, { id: legacy.id }, context()).scopeEvidenceStatus).toBeUndefined();
+  });
+
+  test("refuses bulk scope evidence and unknown fields", () => {
+    const evidence = { base: "a".repeat(40), source: "code_graph_scope", anchors: ["src/a#run"] };
+    for (const extra of [{ anchors: Array(9).fill("src/a") }, { gaps: ["x".repeat(161)] }, { dump: {} }]) {
+      expect(refusal(() => taskStart(store, PLANNER, spec({ scope_evidence: { ...evidence, ...extra } }), context())).message).toContain("scope_evidence");
+    }
     expectNothingWritten();
   });
 });

@@ -10,6 +10,7 @@ import { isProseOrImage, issueRemoteOf, readSettings, sharedFoldersOf } from "..
 import { ABANDONED, APPROVED, docOf, DONE, FEATURE_OPEN, type OperationContext, PR_OPEN, REVIEW_STRATEGIES } from "./common.ts";
 import { SharedFolders } from "../../workspace/index.ts";
 import { addDetachedWorktree, cleanDetachedWorktreeAt, type DetachedWorktree, removeDetachedWorktree } from "./detached-worktree.ts";
+import { impactForRange } from "./graph-evidence.ts";
 import { shortTaskId, specOf, WORKTREES_DIR } from "./task-brief.ts";
 import type { CheckCommandResult } from "../../gates/index.ts";
 import { HandlerError } from "../errors.ts";
@@ -42,7 +43,7 @@ export function featureNameInPrompt(prompt: string): string | null {
  * of commits from where it leaves the base branch. A merge of the base branch starts the next
  * group after it, so no group shows the base's changes as the task's.
  */
-function groupsOf(store: Store, projectDir: string, feature: Feature, mergeBase: string, tip: string): ReviewGroup[] {
+function groupsOf(store: Store, projectDir: string, feature: Feature, mergeBase: string, tip: string, includeImpact: boolean): ReviewGroup[] {
   const listed = runGit(projectDir, ["rev-list", "--reverse", "--first-parent", "--parents", `${mergeBase}..${tip}`]);
   const lines = listed.ok ? listed.stdout.split("\n").filter((line) => line !== "").map((line) => line.split(" ")) : [];
   const tasks = new Map(
@@ -58,7 +59,11 @@ function groupsOf(store: Store, projectDir: string, feature: Feature, mergeBase:
   for (const [sha, ...parents] of lines) {
     const task = tasks.get(sha!);
     if (task !== undefined) {
-      groups.push({ task: task.id, title: task.title, kind: task.kind, from, to: sha!, ...docOf(store, task), ...answers.get(task.id) });
+      groups.push({
+        task: task.id, title: task.title, kind: task.kind, from, to: sha!,
+        ...docOf(store, task), ...answers.get(task.id),
+        ...(includeImpact ? { impactEvidence: impactForRange(task, from, sha!) } : {}),
+      });
       from = sha!;
     } else if (parents.length > 1) {
       // A merge of the base branch: what came in with it is the base's, not the next task's.
@@ -272,7 +277,7 @@ export function docReviewOf(store: Store, dir: string, range: FeatureReviewRange
  * The brief of a feature branch less its review range and check results, which only feature_brief
  * reads, so a session start never pays for their git and record lookups; `projectDir` is the project's folder, and git runs in the feature's repo.
  */
-export function featureBriefOf(store: Store, projectDir: string, feature: Feature, reading = new BranchReading(store, featureDir(store, projectDir, feature), feature)): Omit<FeatureBrief, "reviewRange" | "checks" | "checksLeftOut" | "uncheckedTip" | "tests" | "reviewLine"> & { reviewLine: string } {
+export function featureBriefOf(store: Store, projectDir: string, feature: Feature, reading = new BranchReading(store, featureDir(store, projectDir, feature), feature), includeImpact = false): Omit<FeatureBrief, "reviewRange" | "checks" | "checksLeftOut" | "uncheckedTip" | "tests" | "reviewLine"> & { reviewLine: string } {
   const dir = featureDir(store, projectDir, feature);
   const tip = reading.tip();
   const reviews = store.listFeatureReviews(feature.id);
@@ -296,7 +301,7 @@ export function featureBriefOf(store: Store, projectDir: string, feature: Featur
     base,
     holdsBase: base !== null && reading.tipHolds(base),
     review: reviewPicksOf(store, feature),
-    groups: groupsOf(store, dir, feature, mergeBase, tip),
+    groups: groupsOf(store, dir, feature, mergeBase, tip, includeImpact),
     reviews: reviews.map(summaryOf),
     waivers: waivers.map(({ featureId: _, ...waiver }) => waiver),
     covered: coveredBy !== null,

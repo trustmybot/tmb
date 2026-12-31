@@ -153,7 +153,7 @@ export class FeatureReviewService {
     const named = change === undefined ? recorded : { ...recorded, panel: change };
     // The hosts of a panel review do not see each other's work, so a reviewer sees its own host's question alone.
     const asker = actor.kind === "agent" && actor.role === "reviewer" ? actor.host : undefined;
-    const facts = featureBriefOf(store, this.context.projectDir, named, reading);
+    const facts = featureBriefOf(store, this.context.projectDir, named, reading, true);
     const docsOnly = docsOnlyAt(store, featureRepo, named, facts.tip, reading) ? { docsOnly: true as const, docsOnlyMeans: DOCS_ONLY_MEANS } : {};
     const issueIds = store.listFeatureTasks(named.id).filter(({ state }) => state !== ABANDONED).map(({ issueId }) => issueId);
     const lacksBase = facts.base !== null && !facts.holdsBase && takesReview(named) ? this.lacksBaseOf(featureRepo, named, facts.tip, reading) : {};

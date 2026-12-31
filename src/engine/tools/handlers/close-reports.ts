@@ -11,6 +11,8 @@ import { CLOSED, MERGED, type Store, type Task } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 import { changesAtClose, CLOSE_READ_MAX_OUTPUT_BYTES } from "./changed-files.ts";
 import { projectPrefix } from "./task-brief.ts";
+import type { SymbolCallers } from "./graph-evidence.ts";
+export type { SymbolCallers } from "./graph-evidence.ts";
 
 /** The changelog a repo keeps, at its root; another name or place is not looked for. */
 const CHANGELOG = "CHANGELOG.md";
@@ -124,19 +126,6 @@ export function closeReportNotes(changelog: boolean, stale: readonly StaleDoc[])
 export const CALLER_SYMBOLS_SHOWN = 20;
 /** How many caller files each listed symbol shows; `moreCallers` counts the rest. */
 export const CALLER_FILES_SHOWN = 5;
-
-/** A symbol the commit changed or removed, and the files the commit did not change that call or import it. */
-export type SymbolCallers = {
-  /** Its qualified name, and its file relative to the repo's top. */
-  symbol: string;
-  kind: string;
-  path: string;
-  /** True when the commit removed it: its file at the base had it and at the commit does not. */
-  removed: boolean;
-  /** The first few caller files, by path, each with the tests that cover it. */
-  callers: CallerFile[];
-  moreCallers: number;
-};
 
 /**
  * What the code graph says about the callers of the commit's changed symbols: each symbol with an
