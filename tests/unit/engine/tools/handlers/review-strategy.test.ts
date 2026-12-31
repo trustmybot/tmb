@@ -150,30 +150,37 @@ function landedTask(index: number, last: boolean): string {
 }
 
 describe("feature_brief's cut answer", () => {
-  for (const count of [31, 60]) {
-    test(`is valid JSON with every check row at the tip, on a branch of ${count} closed tasks`, async () => {
+  for (const count of [31, 60, 101]) {
+    test(`preserves review state, task coverage and all checks on a branch of ${count} closed tasks`, async () => {
       const commits = Array.from({ length: count }, (_, index) => landedTask(index, index === count - 1));
       for (const commit of commits.slice(0, 2)) failedReview(commit);
       const brief = await featureBrief();
       expect(brief.groups).toHaveLength(count);
+      expect(brief.review.tasks).toHaveLength(count);
+      expect(brief.reviews).toHaveLength(2);
+      const impacts = brief.groups.filter(({ impactEvidence }) => impactEvidence !== undefined);
+      expect(impacts.length).toBeGreaterThan(0);
+
       const text = capAnswer(JSON.stringify(brief), Object.keys(featureBriefSchema.properties ?? {}), TOOL_ANSWER_CAP, { feature: FEATURE });
       expect(text.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
       const cut = JSON.parse(text) as FeatureBrief & { [ANSWER_CUT_FIELD]: string };
-      expect(cut.tip).toBe(brief.tip);
-      expect(cut.checks).toEqual(brief.checks);
+      for (const field of ["tip", "state", "reviews", "covered", "coveredBy", "reviewLine", "reviewRange", "checks", "checksLeftOut"] as const) {
+        expect(cut[field]).toEqual(brief[field]);
+      }
+      expect(cut.review.value).toBe(brief.review.value);
       expect(cut.checks.filter((row) => row.atTip)).toHaveLength(3);
-      expect(cut[ANSWER_CUT_FIELD]).toContain(`of ${count} items of "review.tasks", and the last `);
+      expect(cut.groups.length).toBeGreaterThan(0);
+      expect(cut.groups).toEqual(brief.groups.slice(0, cut.groups.length).map(({ impactEvidence: _, ...group }) => group));
+      expect(cut.review.tasks).toEqual(brief.review.tasks.slice(0, cut.review.tasks.length));
+      const notice = cut[ANSWER_CUT_FIELD];
+      expect(notice).toContain(`Left out optional impact evidence for ${impacts.length} tasks.`);
+      for (const [field, kept] of [["groups", cut.groups.length], ["review.tasks", cut.review.tasks.length]] as const) {
+        if (kept < count) {
+          expect(notice).toContain(`the last ${count - kept} of ${count} items of "${field}"`);
+        } else {
+          expect(notice).not.toContain(`items of "${field}"`);
+        }
+      }
     });
   }
-
-  test("keeps the review state, the checks and the review line on a branch of 101 closed tasks", async () => {
-    const commits = Array.from({ length: 101 }, (_, index) => landedTask(index, index === 100));
-    for (const commit of commits.slice(0, 2)) failedReview(commit);
-    const brief = await featureBrief();
-    const text = capAnswer(JSON.stringify(brief), ["feature"]);
-    expect(text.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
-    const cut = JSON.parse(text) as FeatureBrief;
-    expect(cut.reviews).toHaveLength(2);
-    for (const field of ["reviews", "covered", "coveredBy", "reviewLine", "reviewRange", "checks"] as const) expect(cut[field]).toEqual(brief[field]);
-  });
 });

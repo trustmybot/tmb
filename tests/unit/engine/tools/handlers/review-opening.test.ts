@@ -1,7 +1,7 @@
 // Opening a review: the planner's feature_brief with a review runs the review's tests once, before any reviewer
 // starts, and every brief shows the result. The suite is a stand-in that copies a committed JUnit report and logs each run.
 import { afterAll, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { registerRoleCommand, writeSetting } from "../../../../../src/engine/index.ts";
 import type { GhResult, GithubGuardReader } from "../../../../../src/engine/platform/index.ts";
@@ -79,12 +79,24 @@ async function hand(host = A) {
   return result;
 }
 
+async function freshBranchForRunnerEvidence(): Promise<void> {
+  commitFile(project, "results.xml", report({ greets: "passed" }));
+  featureStart(store, HUMAN, { name: FEATURE }, context());
+  const task = startTask(["results.xml"], { feature: FEATURE });
+  commitFile(task.worktree, "results.xml", report({ greets: "passed", waves: "passed" }));
+  await taskClose(store, WORKER, allDone(store, task.id), context());
+}
+
 describe("opening a review", () => {
   test("runs the tests once, at the tip and its base, every brief carries the result, and a raise to deep and to a panel, its reports and its ruling run nothing more", async () => {
     await clean();
     let shown: FeatureBrief["tests"];
     for (const review of REVIEWS) {
       const opened = await open(review);
+      expect(opened.groups[0]?.impactEvidence).toMatchObject({
+        status: "unavailable",
+        gaps: ["The base code graph is missing. Read the affected files directly until the graph is built."],
+      });
       expect(runs()).toBe(2);
       expect(startsOf(opened).length).toBeGreaterThan(0);
       expect(opened.tests).toEqual({
@@ -123,6 +135,63 @@ describe("opening a review", () => {
     }
     await open("panel");
     expect(runs()).toBe(1);
+  });
+
+  test("the opening and later briefs show the exact report accepted for each runner context", async () => {
+    await freshBranchForRunnerEvidence();
+    const originalPath = process.env.PATH;
+    const key = "TMB_REVIEW_CONTEXT_REPORT";
+    const originalReport = process.env[key];
+    writeSetting(store, HUMAN, "pr_tests", { command: `cp "$${key}" out.xml; echo run >> "$${LOG}"`, report: "out.xml" });
+    const openWith = async (count: number) => {
+      const file = path.join(scratch, `report-${count}.xml`);
+      writeFileSync(file, report(Object.fromEntries(Array.from({ length: count }, (_, index) => [`case-${index}`, "passed"]))));
+      process.env[key] = file;
+      const opened = await open("standard");
+      expect(opened.reviewLine).toBeDefined();
+      expect(opened.tests!.results).toMatchObject([{ passed: count, baseNotRun: true }]);
+      expect((await brief(reviewer())).tests!.results).toEqual(opened.tests!.results);
+    };
+    try {
+      for (const count of [1, 2, 3, 4, 5, 1]) await openWith(count);
+      expect(runs()).toBe(5);
+      process.env.PATH = ["relative-bin", originalPath].join(path.delimiter);
+      await openWith(6);
+      await openWith(7);
+      expect(runs()).toBe(7);
+      await openWith(7);
+      expect(runs()).toBe(8);
+    } finally {
+      if (originalPath === undefined) delete process.env.PATH;
+      else process.env.PATH = originalPath;
+      if (originalReport === undefined) delete process.env[key];
+      else process.env[key] = originalReport;
+    }
+  });
+
+  test("opening refuses a PATH runner that stopped writing its report after a successful opening", async () => {
+    await freshBranchForRunnerEvidence();
+    const executable = path.join(scratch, "suite-runner");
+    symlinkSync(Bun.which("cp")!, executable);
+    const original = process.env.PATH;
+    process.env.PATH = [scratch, original].join(path.delimiter);
+    writeSetting(store, HUMAN, "pr_tests", { command: `suite-runner results.xml out.xml && echo run >> "$${LOG}"`, report: "out.xml" });
+    try {
+      expect((await open("standard")).reviewLine).toBeDefined();
+      expect((await open("standard")).reviewLine).toBeDefined();
+      expect(runs()).toBe(1);
+      rmSync(executable);
+      symlinkSync(Bun.which("false")!, executable);
+      for (const strategy of ["standard", "panel"]) {
+        const { message } = await asyncRefusal(() => open(strategy));
+        expect(message).toStartWith("the review was not opened:");
+        expect(message).toContain("wrote no report at out.xml");
+      }
+      expect(feature().panel).toBeNull();
+    } finally {
+      if (original === undefined) delete process.env.PATH;
+      else process.env.PATH = original;
+    }
   });
 
   test("a later tip runs from the last clean one, a test it breaks refuses, and the pass, the waiver and every brief find the result", async () => {
@@ -703,8 +772,9 @@ describe("tests of each strategy's own", () => {
    */
   function holdDeepUntilWaitedFor(count: number) {
     const go = path.join(scratch, "go");
-    const held = `n=0; while [ ! -e '${go}' ] && [ $n -lt 200 ]; do sleep 0.1; n=$((n+1)); done`;
-    writeSetting(store, HUMAN, "pr_tests", { ...suite("standard"), deep: { ...suite("deep"), command: `${suite("deep").command}; ${held}` } });
+    const deadline = Math.floor(Date.now() / 1000) + 20;
+    const wait = `while [ ! -e '${go}' ] && [ "$(date +%s)" -lt ${deadline} ]; do /bin/sleep 0.1; done`;
+    writeSetting(store, HUMAN, "pr_tests", { ...suite("standard"), deep: { ...suite("deep"), command: `${suite("deep").command}; ${wait}` } });
     const sleep = Bun.sleep;
     let waiting = 0;
     // A waiting call sleeps between its looks, and nothing else in these calls does.
@@ -735,7 +805,7 @@ describe("tests of each strategy's own", () => {
     expect(tests).toMatchObject({ results: [{ strategy: "standard", passed: 0, noTest: true }], noCleanResult: ["panel"], noTestsSet: ["deep"] });
     expect(tests!.means).toContain("The report of the standard tests held no test");
     expect(tests!.means).toContain("The setting pr_tests sets no tests of its own for deep");
-    expect(tests!.means).toContain("Those in noCleanResult have none at this tip: they did not run, or failed");
+    expect(tests!.means).toContain("Those in noCleanResult have no accepted test result at this tip.");
   });
 
   test("a waiver runs the standard part alone, whatever the pick", async () => {

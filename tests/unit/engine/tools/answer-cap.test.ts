@@ -365,6 +365,26 @@ describe("capAnswer", () => {
     expect(answer[ANSWER_CUT_FIELD]).not.toContain("reviews");
   });
 
+  test("a capped brief sheds optional impact before any task groups or review picks", () => {
+    const brief = {
+      checklist: ["Review the changed files"],
+      reviewRange: "a..b",
+      reviewLine: "feature=fix/x",
+      groups: [{ task: "one", impactEvidence: { gaps: ["x".repeat(650)] } }, { task: "two" }],
+      review: { tasks: [{ task: "one", value: "deep" }] },
+      checks: [{ command: "bun test", atTip: true }],
+    };
+    const full = JSON.stringify(brief);
+    expect(capAnswer(full, ["feature"], full.length)).toBe(full);
+
+    const cap = 500;
+    const capped = capAnswer(full, ["feature"], cap);
+    expect(capped.length).toBeLessThanOrEqual(cap);
+    const { [ANSWER_CUT_FIELD]: notice, ...answer } = JSON.parse(capped);
+    expect(answer).toEqual({ ...brief, groups: [{ task: "one" }, { task: "two" }] });
+    expect(notice).toContain("Left out optional impact evidence for 1 task.");
+  });
+
   test("a brief whose tasks are left out says how to read one, with tools that take a task's id", () => {
     const brief = { checklist: ["a", "b"], reviewRange: "a..b", groups: Array.from({ length: 900 }, (_, index) => item(index)), review: { tasks: [] } };
     const capped = capAnswer(JSON.stringify(brief), ["feature", "from"]);

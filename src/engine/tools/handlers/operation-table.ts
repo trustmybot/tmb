@@ -269,7 +269,7 @@ const DEFINITIONS = {
     description:
       "A task's spec, worktree, branch, project folder and close checks. Use it when you start a task: a worker reads it before anything else, verifies each criterion is actionable before it starts, and works only in that folder. With spawn_alias the planner names a local launch when the brief has no readable name.",
     inputSchema: taskInputs.taskBriefSchema,
-    run: task.taskBrief,
+    run: task.taskBriefForTool,
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
   task_close: {

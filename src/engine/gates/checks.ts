@@ -1,6 +1,5 @@
 // Runs a task's checks: each command in the platform shell, in the task's worktree, with a
-// time limit. Every command gets a result, including the ones that never ran, so nothing
-// is skipped silently.
+// time limit. Each distinct command gets a result, including the ones that never ran.
 import { spawn } from "node:child_process";
 import { withoutHandOverVariables } from "../platform/index.ts";
 
@@ -99,12 +98,12 @@ export function runCheck(command: string, cwd: string, timeoutMs: number = CHECK
 }
 
 /**
- * Runs the commands in order and stops at the first that does not pass; each command after
+ * Runs each distinct command in first-occurrence order and stops at the first that does not pass; each command after
  * it is recorded as not run, with the reason. `hostVariables` are kept from each command, as in runCheck.
  */
 export async function runChecks(commands: readonly string[], cwd: string, timeoutMs: number = CHECK_TIMEOUT_MS, hostVariables: readonly string[] = []): Promise<CheckCommandResult[]> {
   const results: CheckCommandResult[] = [];
-  for (const command of commands) {
+  for (const command of new Set(commands)) {
     const blocker = results.find((result) => result.status !== "passed");
     if (blocker) {
       results.push({

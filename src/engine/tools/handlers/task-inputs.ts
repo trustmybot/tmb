@@ -3,6 +3,7 @@
 import { DONE, ABANDONED, FAILED, FAILURE_CAUSES, IN_REVIEW, IN_PROGRESS, APPROVED, REVIEW_STRATEGIES } from "./common.ts";
 import { REWORK_CAUSES } from "../../record/index.ts";
 import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID } from "../input.ts";
+import { scopeEvidenceSchema } from "./graph-evidence.ts";
 import type { SharedFile, TaskBrief } from "./task-brief.ts";
 import { SPAWN_ALIAS_FIELD } from "./spawn-name.ts";
 import type { CriterionMark } from "./task-checklist.ts";
@@ -89,6 +90,7 @@ export const taskStartSchema: InputSchema = {
     cause: { type: "string", description: "Only for rework: what asked for it.", enum: REWORK_CAUSES },
     cause_ref: { type: "string", description: "With cause: the id of the failed check, the pull request comment, or, for human_feedback, the pull request or issue comment.", pattern: RECORD_ID },
     doc: { type: "string", description: "The current design doc it implements.", pattern: RECORD_ID },
+    scope_evidence: { ...scopeEvidenceSchema, description: "Optional revision-linked scope observations. Keep anchors and gaps to one line each (160 characters).", additionalProperties: {} },
   },
   // issue_id, kind, intent, files and criteria are required unless the start reopens a task: TaskService checks them.
   required: [],
@@ -123,7 +125,11 @@ export type AreaWarning = { area: string; feature: string; message: string };
 
 export const taskBriefSchema: InputSchema = {
   type: "object",
-  properties: { id: { type: "string", description: "The task's id.", pattern: RECORD_ID }, spawn_alias: SPAWN_ALIAS_FIELD },
+  properties: {
+    id: { type: "string", description: "The task's id.", pattern: RECORD_ID },
+    spawn_alias: SPAWN_ALIAS_FIELD,
+    compact: { type: "boolean", description: "Return the Worker brief without launch instructions or duplicate checks. Defaults to false." },
+  },
   required: ["id"],
   additionalProperties: false,
 };
@@ -150,6 +156,7 @@ export const taskCloseSchema: InputSchema = {
   properties: {
     id: { type: "string", description: "The task's id.", pattern: RECORD_ID },
     reason: { type: "string", description: "The planner's, for a worker's task." },
+    compact: { type: "boolean", description: "Return a smaller successful close receipt with checks, proofs and findings. Defaults to false." },
     checklist: {
       type: "array",
       description: "One entry per criterion: item, its number in the brief from 1; done, true only when the criterion is met; note, one line: the proof, or why it could not be finished. Not with failed.",

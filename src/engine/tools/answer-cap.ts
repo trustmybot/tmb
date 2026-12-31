@@ -36,7 +36,8 @@ function tasksAdvice(hasTool: HasTool): string {
 /** The room kept for that sentence and the one that names the `from` to call. */
 const BRIEF_ADVICE_ROOM = 200 + tasksAdvice(HAS_EVERY_TOOL).length;
 
-type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+type Json = null | boolean | number | string | Json[] | JsonObject;
+type JsonObject = { [key: string]: Json };
 type Step = string | number;
 
 /** The answer fields a paged handler writes for the next page: its offset, and its hint that more are left. */
@@ -69,28 +70,48 @@ export function capAnswer(
   return isBrief(root) ? cutBrief(root, text, inputFields, cap, input, hasTool) : cutAnswer(root, text, inputFields, cap, input);
 }
 
-function isBrief(root: Json): boolean {
+function isBrief(root: Json): root is JsonObject {
   return root !== null && typeof root === "object" && !Array.isArray(root) && BRIEF_MARKS.every((field) => field in root);
 }
 
-/** An answer cut by cutAnswer whose note says how to read a task that was left out, and names the `from` to call for an entry of BRIEF_ENTRY_LISTS that was left out or cut. */
-function cutBrief(root: Json, text: string, inputFields: readonly string[], cap: number, input: Readonly<Record<string, unknown>>, hasTool: HasTool): string {
+/** Drop optional impact before trimming task lists. Tell the reader which data was left out and how to continue. */
+function cutBrief(root: JsonObject, text: string, inputFields: readonly string[], cap: number, input: Readonly<Record<string, unknown>>, hasTool: HasTool): string {
+  let impactOmitted = 0;
+  if (Array.isArray(root.groups)) {
+    const groups = root.groups.map((group) => {
+      if (group === null || typeof group !== "object" || Array.isArray(group) || !("impactEvidence" in group)) return group;
+      const { impactEvidence: _, ...rest } = group;
+      impactOmitted++;
+      return rest;
+    });
+    if (impactOmitted > 0) {
+      root = { ...root, groups };
+      text = JSON.stringify(root);
+    }
+  }
+  const impactNotice = impactOmitted === 0 ? "" : ` Left out optional impact evidence for ${impactOmitted} ${impactOmitted === 1 ? "task" : "tasks"}.`;
+  if (impactNotice !== "") {
+    const withoutImpact = JSON.stringify({ ...root, [ANSWER_CUT_FIELD]: impactNotice.trimStart() });
+    if (withoutImpact.length <= cap) return withoutImpact;
+  }
+
   const entriesOf = (answer: Json): string[][] => BRIEF_ENTRY_LISTS.map((path) => valueAt(answer, path)).map((list) => (Array.isArray(list) ? list.map((entry) => JSON.stringify(entry)) : []));
-  const cut = cutAnswer(root, text, inputFields, cap - BRIEF_ADVICE_ROOM, input);
-  let answer: { [key: string]: Json };
+  const cut = cutAnswer(root, text, inputFields, cap - BRIEF_ADVICE_ROOM - impactNotice.length, input);
+  let answer: JsonObject;
   try {
-    answer = JSON.parse(cut) as { [key: string]: Json };
+    answer = JSON.parse(cut) as JsonObject;
   } catch {
-    return cut;
+    return cut + impactNotice;
   }
   const kept = entriesOf(answer);
   const whole = entriesOf(root).flatMap((list, index) => list.map((entry, at) => kept[index]![at] === entry));
   const first = whole.indexOf(false);
   const tasksCut = BRIEF_TASK_LISTS.some((path) => JSON.stringify(valueAt(answer, path)) !== JSON.stringify(valueAt(root, path)));
-  if (first < 0 && !tasksCut) return cut;
-  const note = String(answer[ANSWER_CUT_FIELD]).replace(/ Narrow the query.*$/su, "");
+  if (first < 0 && !tasksCut && impactNotice === "") return cut;
+  const note = String(answer[ANSWER_CUT_FIELD]);
+  const cutNotice = first < 0 && !tasksCut ? note : note.replace(/ Narrow the query.*$/su, "");
   const readOn = first < 0 ? "" : ` Call feature_brief with feature and ${BRIEF_FROM_FIELD} ${first + 1} to read on in the checklist and then panel.notes.`;
-  return JSON.stringify({ ...answer, [ANSWER_CUT_FIELD]: `${note}${readOn}${tasksCut ? tasksAdvice(hasTool) : ""}` });
+  return JSON.stringify({ ...answer, [ANSWER_CUT_FIELD]: `${cutNotice}${impactNotice}${readOn}${tasksCut ? tasksAdvice(hasTool) : ""}` });
 }
 
 /** The answer over the cap, cut to fit it with a note. */

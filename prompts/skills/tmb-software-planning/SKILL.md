@@ -77,7 +77,7 @@ Then settle the task's reach, which sets its test scope and review (`references/
 
 Something you learned here that no concept says: record it now (tmb-code-graph-knowledge).
 
-Read a file only to settle what the graph cannot answer. For each miss or wrong answer:
+Check the proposed scope against the user’s outcome, design and decisions. Resolve architecture changes before assigning work. Keep the intended change and affected contracts in the intent. Put the relevant observed entry points and gaps in `scope_evidence` at task start. Read the source needed to settle what the graph cannot answer. For each miss or wrong answer:
 Call MCP tool: `code_graph_feedback`
 Parameters: lookup, query, detail (what was wrong)
 Wait for: the miss recorded
@@ -96,8 +96,10 @@ The project's checks pass on the tip, and each new test check runs and fails onl
 
 #### Step 7: Start the task
 Call MCP tool: `task_start`
-Parameters: issue_id, kind (`code` or `docs`), feature, title (by the [title guide](references/titles.md)), intent, files, criteria, checks, doc, review, review_reason (from Step 5), replaces (an abandoned task this one takes over), and for rework cause and cause_ref (`references/rework-cause.md`)
+Parameters: issue_id, kind (`code` or `docs`), feature, title (by the [title guide](references/titles.md)), intent, files, criteria, checks, doc, review, review_reason (from Step 5), scope_evidence (when Step 4 produced grounded observations), replaces (an abandoned task this one takes over), and for rework cause and cause_ref (`references/rework-cause.md`)
 Wait for: the task id, its worktree, and the open tasks that share a file with this one: git settles overlaps at the merge.
+
+For `scope_evidence`, use the full commit read as `base` (`freshness.feature.commit` for a feature graph or `freshness.commit` for the base graph) and name the lookup in `source`. Include up to eight short file or symbol pointers in `anchors` and up to eight known `gaps`, such as relevant `unresolvedAnchors` or limits named in `freshness`. Leave the field out when the observations have no known commit.
 Leave `repo` out, and always name `feature`: without it a task may land on another. An open pull request on the branch grows with the reviewed tip: say so; never ask whether to stack.
 A code task's worktree links the main folder's dependencies. Keep them installed and current. Start the worker's prompt with the brief's `task_id=<id>` line, then give the task title and work. Use work titles in progress and completion reports. Write docs tasks yourself (tmb-docs).
 
@@ -118,7 +120,7 @@ A run still going: wait for the worker's report; a close it is still fixing is t
 
 #### Step 9: Verify the close
 The worker closes its own task; you close docs tasks. `task_close` passes only when every item of the task's checklist is ticked and every check passes on the commit.
-Every item ticked: take the task as done, and check none again. An item the worker could not finish keeps the task in progress, with its reason: judge that and settle the item yourself (`references/acceptance.md`).
+Trust the completed checklist. Before acceptance, resolve any new caller or gap the close revealed. Use the integrated range and existing evidence, then assign targeted follow-up for any remaining risk. Verify that the combined work meets the user’s outcome and fits the design without rerunning Worker checks or repeating the diff review. An item the worker could not finish keeps the task in progress, with its reason: judge that and settle the item yourself (`references/acceptance.md`).
 Read its answer: a file changed outside the spec → decide whether the task should have touched it. Then check the review you picked against what the close showed (`references/review-strategy.md`). The main folder changed since the start → report it to the user like a merge conflict: each file, how it changed, and the command that puts it back. Never put a file back yourself: the change may be the user's own.
 
 #### Step 10: Record what the code graph should learn
