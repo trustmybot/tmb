@@ -11,7 +11,6 @@ export const CARD_SIDES: Readonly<Partial<Record<InsightCardKey, CardSide>>> = {
   'model-averages': 'both',
   'host-share': 'both',
   pivot: 'both',
-  'change-impact': 'both',
 };
 
 const HEADING_ID = 'insights-section-heading';

@@ -32,7 +32,7 @@ describe("a card's side", () => {
   test("puts Quality, Flow and Cost in two columns in turn, and Explore over both", () => {
     const sidesOf = (key: string): Side[] => cardSides(INSIGHT_SECTIONS.find((s: { key: string }) => s.key === key).cards.map((c: string) => CARD_SIDES[c]));
     for (const key of ["quality", "flow", "cost"]) expect(sidesOf(key)).toEqual(sidesOf(key).map((_, i) => (i % 2 === 0 ? "left" : "right")));
-    expect(sidesOf("explore")).toEqual(["both", "both"]);
+    expect(sidesOf("explore")).toEqual(["both"]);
   });
 });
 
