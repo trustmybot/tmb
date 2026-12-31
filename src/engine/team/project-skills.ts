@@ -60,7 +60,7 @@ function attachmentOf(extension: Extension): Record<string, unknown> {
 }
 
 /** The roles an attachment list names; none for a row written some other way. */
-function rolesOf(extension: Extension): string[] {
+export function rolesOf(extension: Extension): string[] {
   const roles = attachmentOf(extension).roles;
   if (!Array.isArray(roles)) return [];
   return roles.filter((role): role is string => typeof role === "string");
@@ -73,7 +73,7 @@ export function sha256Of(extension: Extension): string | null {
 }
 
 /** The folders tmb holds copies in, from the project, or null for an older build's row, which names none. */
-function copiesOf(extension: Extension): string[] | null {
+export function copiesOf(extension: Extension): string[] | null {
   const value = attachmentOf(extension).copies;
   return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : null;
 }
