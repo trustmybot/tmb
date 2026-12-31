@@ -54,13 +54,20 @@ describe("tmb help", () => {
     expect(run(["help", "help"]).stdout.replace(/\s+/g, " ")).toContain("the commands only a host, git or tmb itself calls");
   });
 
-  test("every command answers --help with its own detail", () => {
-    for (const command of ["init", "config", "remove", "purge", "role", "issue", "feature", "task", "search", "history", "index", "tools", "dashboard", "update", "code-graph", "help", "mcp", "hook", "pre-push", "place-code-graph", "look-for-update", "after-session-start"]) {
-      const result = run([command, "--help"]);
-      expect(result.status).toBe(0);
-      expect(result.stdout).toStartWith(`Usage:\n  tmb ${command}`);
-      expect(run(["help", command]).stdout).toBe(result.stdout);
-    }
+  test.each([
+    "init", "config", "remove", "purge", "role", "issue", "feature", "task",
+    "search", "history", "index", "tools", "dashboard", "update", "code-graph",
+    "botob", "help", "mcp", "hook", "pre-push", "place-code-graph",
+    "look-for-update", "after-session-start",
+  ])("%s answers --help with its own detail", (command) => {
+    const direct = run([command, "--help"]);
+    const viaHelp = run(["help", command]);
+    const program = command === "botob" ? "tmb-dev" : "tmb";
+
+    expect(direct.status).toBe(0);
+    expect(direct.stdout).toStartWith(`Usage:\n  ${program} ${command}`);
+    expect(viaHelp.status).toBe(0);
+    expect(viaHelp.stdout).toBe(direct.stdout);
   });
 
   test("a sub-command answers --help with its own lines only", () => {

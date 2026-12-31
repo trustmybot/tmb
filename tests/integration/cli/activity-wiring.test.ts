@@ -64,11 +64,13 @@ beforeAll(() => {
 });
 afterAll(removeScratch);
 
-/** Both runs are told as quiet, each with the time its own host's files give. */
 function expectBothJudged(text: string): void {
+  const quietWorkers = text.split("\n").filter(line => line.includes("worker run") && line.includes("quiet, last active "));
+  expect(quietWorkers).toHaveLength(2);
   for (const host of ["claude-code", "codex"] as const) {
-    const line = text.split("\n").find((candidate) => candidate.includes(`run ${runs[host]} (worker)`));
-    expect(line).toContain(`quiet, last active ${lastActive[host].toISOString()}`);
+    const timestamp = lastActive[host].toISOString();
+    expect(quietWorkers.filter(line => line.includes(`quiet, last active ${timestamp}`))).toHaveLength(1);
+    expect(text).not.toContain(runs[host]);
   }
 }
 
