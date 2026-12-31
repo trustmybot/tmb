@@ -130,6 +130,7 @@ export interface RowDetail {
 /** A row of the table, or the detail under one. */
 type TableRow = { id: string; original: Row; isDetail?: true };
 const tableRowId = (row: TableRow) => row.id;
+const isRowDetail = (row: TableRow) => row.isDetail === true;
 
 const tableGap = (key: string, count: number, height: number) => (
   <tr key={key} aria-hidden="true" {...{ [ROWS_NOT_DRAWN]: count }} style={{ height }}>
@@ -140,7 +141,7 @@ const tableGap = (key: string, count: number, height: number) => (
 /** The body of a long table, of which only the rows near the window are drawn. */
 function RowsNearWindow({ rows, renderRow }: { rows: readonly TableRow[]; renderRow: (row: TableRow, index?: number) => ReactNode }) {
   const [measured] = useState(nothingMeasured);
-  const { list, items } = useRowsInView<TableRow, HTMLTableSectionElement>({ rows, idOf: tableRowId, renderRow, renderGap: tableGap, drawnWhole: DRAWN_WHOLE, drawnFirst: DRAWN_WHOLE, measured });
+  const { list, items } = useRowsInView<TableRow, HTMLTableSectionElement>({ rows, idOf: tableRowId, isUnusual: isRowDetail, renderRow, renderGap: tableGap, drawnWhole: DRAWN_WHOLE, drawnFirst: DRAWN_WHOLE, measured });
   return (
     <tbody ref={list} style={HOLDS_STILL}>
       {items}

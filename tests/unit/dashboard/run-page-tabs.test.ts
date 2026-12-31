@@ -227,6 +227,8 @@ describe("the conversations", () => {
     await open("#/runs?list=conversations", "tbody td");
     expect(texts("thead th").slice(0, 3)).toEqual(["Conversation", "Started", "Last event"]);
     expect(Array.from(page.box.querySelectorAll("thead th"), (head) => head.getAttribute("aria-sort")).slice(0, 3)).toEqual(["none", "none", "descending"]);
+    const leftOut = (selector: string) => Array.from(page.box.querySelectorAll(selector), (el) => el.getAttribute("class")!.includes("@max-[85rem]:hidden"));
+    expect([leftOut("thead th").slice(0, 3), leftOut("tbody tr:first-child td").slice(0, 3)]).toEqual([[false, true, false], [false, true, false]]);
     expect(openers().map((el) => el.getAttribute("aria-label"))).toEqual(["Sessions of Release Notes", "Sessions of Dashboard"]);
     expect(Array.from(page.box.querySelectorAll("tbody td:nth-child(3) time"), (el) => el.getAttribute("datetime"))).toEqual(CONVERSATIONS.map((row) => row["last_event_at"] as string));
   });
@@ -279,7 +281,9 @@ describe("the conversations", () => {
     test("an opened row stays open and every row keeps its place after a scroll away and back", async () => {
       conversations = manyOf(300);
       await open("#/runs?list=conversations", "tbody td");
+      const before = bodyHeight();
       await pressWithFocus(5);
+      expect(bodyHeight() - before).toBeCloseTo(DETAIL_PX, 3);
       await react.act(async () => openerOf(0)!.focus());
       const whole = 300 * ROW_PX + DETAIL_PX;
       for (let y = 0; y < whole; y += WINDOW_PX) await scrollTo(y);
