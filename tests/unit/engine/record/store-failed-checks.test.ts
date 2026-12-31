@@ -2,9 +2,9 @@
 // remote id, read by id and by pull request. A version-46 record upgrades unchanged, with an empty table, and a version-74 one with its failures' rows.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { type CheckPass, type NewBranchFailure, type NewFailedCheck, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
+import { type CheckPass, type NewBranchFailure, type NewFailedCheck, pageFailedCheckWork, SCHEMA_VERSION, Store, openStore } from "../../../../src/engine/record/index.ts";
 import { endingOf, OUTSIDE_ANY_TEST } from "../../../../src/engine/record/failed-checks.ts";
-import { atV52, NO_COMMITS, NO_LABELS, EVENTS_SQL, HUMAN, dbPath, downgradeFailedCheckPlacesToV74, downgradeFailedChecksToV46, expectRebuildEqual, openTestStore, peek, snapshot, useStoreFixture, UNREAD_ATTRIBUTION } from "../../../lib/store-fixtures.ts";
+import { atV52, NO_COMMITS, NO_LABELS, EVENTS_SQL, HUMAN, PLANNER, dbPath, downgradeFailedCheckPlacesToV74, downgradeFailedChecksToV46, expectRebuildEqual, openTestStore, peek, snapshot, useStoreFixture, UNREAD_ATTRIBUTION } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -543,4 +543,93 @@ test("a v46 record opens at the current version with every row and event unchang
     events: before.events,
   });
   expect(s.recordFailedChecks(SYNCER, id, [check("CR1")])).toBe(1);
+});
+
+describe("the work behind many failed checks", () => {
+  const ALL = { limit: 300, offset: 0 };
+  /** A feature branch with an open pull request whose head is `commit`, a task merged there and a review that passed it. */
+  const workedOn = (s: Store, number: number, commit: string): string => {
+    const url = `https://github.com/o/r/pull/${number}`;
+    const feature = s.createFeature(PLANNER, { name: `feat/${number}`, baseBranch: "dev", baseCommit: "base", repo: "." });
+    s.updateFeature(PLANNER, feature, { prUrl: url, state: "pr_open" });
+    const task = s.appendTask(PLANNER, { issueId: s.createIssue(PLANNER, { title: "Goal", repoId: s.mirror.repoId(SYNCER, ".") }), title: "Task", featureId: feature, state: "in_progress", repo: "." });
+    s.updateTask(PLANNER, task, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: commit });
+    s.backdated(hour(0), () => s.appendReview(PLANNER, { featureId: feature, commitSha: commit, verdict: "pass" }));
+    const { id } = s.mirror.pullRequestAt(url)!;
+    s.mirror.updateMirrored(SYNCER, "pull_request", id, { remote: DEV.remote, remote_id: `P${number}`, head_commit: commit });
+    return id;
+  };
+  /** How many statements a read runs over the record. */
+  const statements = (read: (counted: Store) => unknown): number => {
+    const db = new Database(dbPath, { readonly: true });
+    let count = 0;
+    const query = db.query.bind(db);
+    db.query = ((sql: string) => ((count += 1), query(sql))) as typeof db.query;
+    const counted = new Store(db);
+    try {
+      read(counted);
+    } finally {
+      counted.close();
+    }
+    return count;
+  };
+
+  test("a read runs as many statements for thirty failures of one name and commit as for two, wherever they ran", () => {
+    const s = (store = openTestStore());
+    const id = workedOn(s, 1, "aaa1111");
+    s.mirror.remoteOf(SYNCER, DEV.remote);
+    const add = (from: number, to: number) => {
+      for (let n = from; n <= to; n += 1) {
+        const at = { endedAt: `2026-12-21T10:${n}:00Z`, workflow: "CI", failures: ["a"] };
+        s.recordFailedChecks(SYNCER, id, [check(`CR1${n}`, at)]);
+        s.failedChecks.recordBaseFailures(SYNCER, DEV, [of(`CR2${n}`, [id], { ...at, headCommit: "bbb2222" })]);
+        s.failedChecks.recordQueueFailures(SYNCER, DEV, [of(`CR3${n}`, [id], { ...at, headCommit: "ccc3333" })]);
+      }
+    };
+    const reads = [ALL, { ...ALL, escapedReview: true }, { ...ALL, repeats: false as const }].map((filter) => (counted: Store) => pageFailedCheckWork(counted, filter as typeof ALL));
+    add(10, 11);
+    const few = reads.map(statements);
+    add(12, 39);
+    const { checks } = pageFailedCheckWork(s, ALL);
+    expect(checks).toHaveLength(90);
+    expect(checks.filter(({ passedReviews, mayComeFrom }) => passedReviews.length === 1 && mayComeFrom.length === 1)).toHaveLength(90);
+    expect(few.every((count) => count > 0)).toBe(true);
+    expect(reads.map(statements)).toEqual(few);
+  });
+
+  test("the repeats of a page are those a read of each check alone gives, for a pull request, a merge queue and a base branch stretch", () => {
+    const s = (store = openTestStore());
+    const [one, two, three] = [workedOn(s, 1, "c1"), workedOn(s, 2, "c2"), workedOn(s, 3, "c3")];
+    s.mirror.remoteOf(SYNCER, DEV.remote);
+    const fields = (n: number, failures: string[]) => ({ endedAt: hour(n), headCommit: `c${n}`, workflow: "CI", failures });
+    s.recordFailedChecks(SYNCER, one, [check("CR1", fields(1, ["a"])), check("CR2", fields(2, ["a", "b"]))]);
+    s.failedChecks.recordQueueFailures(SYNCER, DEV, [of("CR3", [two, three], fields(3, ["b"]))]);
+    s.failedChecks.recordBaseFailures(SYNCER, DEV, [of("CR4", [one], fields(4, ["a"])), of("CR5", [one], fields(5, ["b"]))]);
+    s.failedChecks.recordBaseFailures(SYNCER, DEV, [of("CR7", [], fields(7, ["a"]))]);
+    for (const id of ["CR4", "CR5"]) passes(s, id, { nextPass: pass("c6", 6) });
+    s.recordFailedChecks(SYNCER, two, [check("CR8", { ...fields(8, ["a"]), name: "lint" })]);
+
+    const { checks } = pageFailedCheckWork(s, ALL);
+    for (const { check: each, repeats } of checks) expect(repeats).toEqual(s.failedChecks.repeatsOf(each));
+    const remoteIds = new Map(checks.map(({ check: each }) => [each.id, each.remoteId]));
+    const found = Object.fromEntries(checks.map(({ check: each, repeats }) => [each.remoteId, repeats.map(({ id, pullRequestUrl, branch, sharedFailures }) => [remoteIds.get(id), pullRequestUrl?.split("/").at(-1) ?? branch, sharedFailures.join()])]));
+    const queued = [["CR3", "3", "b"], ["CR3", "2", "b"]];
+    expect(found).toEqual({
+      CR1: [["CR7", "dev", "a"], ["CR4", "dev", "a"]],
+      CR2: [["CR7", "dev", "a"], ["CR5", "dev", "b"], ...queued],
+      CR3: [["CR5", "dev", "b"], ["CR2", "1", "b"]],
+      CR4: [["CR7", "dev", "a"], ["CR2", "1", "a"]],
+      CR5: [...queued, ["CR2", "1", "b"]],
+      CR7: [["CR4", "dev", "a"], ["CR2", "1", "a"]],
+      CR8: [],
+    });
+  });
+
+  test("a caller that leaves the repeats out gets no `repeats`, and the rest as with them", () => {
+    const s = (store = openTestStore());
+    for (const n of [1, 2]) s.recordFailedChecks(SYNCER, workedOn(s, n, `c${n}`), [check(`CR${n}`, { headCommit: `c${n}`, failures: ["a"] })]);
+    const { checks } = pageFailedCheckWork(s, ALL);
+    expect(checks.map(({ repeats }) => repeats.length)).toEqual([1, 1]);
+    expect(pageFailedCheckWork(s, { ...ALL, repeats: false }).checks).toStrictEqual(checks.map(({ repeats: _, ...work }) => work));
+  });
 });

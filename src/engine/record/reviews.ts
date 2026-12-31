@@ -215,6 +215,12 @@ export class ReviewRepository {
     return rows.map(toReview);
   }
 
+  /** Every pass and fail as listCommitReviews gives them, by one read of the table, for a caller that asks about many commits. */
+  verdictsByCommit(): (commitSha: string) => Review[] {
+    const rows = Map.groupBy(this.log.db.query(`SELECT * FROM reviews WHERE ${IS_VERDICT} ORDER BY id`).all() as ReviewRow[], (row) => row.commit_sha);
+    return (commitSha) => (rows.get(commitSha) ?? []).map(toReview);
+  }
+
   getReview(id: string): Review | null {
     const row = this.log.db.query("SELECT * FROM reviews WHERE id = ?").get(id) as ReviewRow | null;
     return row === null ? null : toReview(row);

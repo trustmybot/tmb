@@ -2,7 +2,7 @@
 // the review that had passed its commit. Worked out from the record on each read and never stored. The
 // tasks are candidates, not blame: the remote does not say which task of a branch broke a check. The tasks
 // a branch review covers are worked out here too, by the same order of the branch's commits.
-import { endOf, fixTasks, passesBefore, pullRequestsOf } from "./ci-rework.ts";
+import { endOf, fixTasks, passesBefore, pullRequestsOf, SharedReads } from "./ci-rework.ts";
 import { endingOf, type FailedCheck, type FailedCheckFilter, type RepeatedFailure } from "./failed-checks.ts";
 import type { MirroredRow } from "./mirror.ts";
 import type { Review } from "./reviews.ts";
@@ -46,7 +46,10 @@ export type FailedCheckWork = {
   fixedBy: CandidateTask[];
 };
 
-export type FailedCheckPage = { checks: FailedCheckWork[]; total: number };
+/** What a caller that leaves the repeats out gets: no `repeats` at all, as an empty list would say that there are none. */
+export type FailedCheckWorkWithoutRepeats = Omit<FailedCheckWork, "repeats">;
+
+export type FailedCheckPage<Work = FailedCheckWork> = { checks: Work[]; total: number };
 
 /** One tip a feature branch had: a task's fold, a move feature_start or the former feature_update made, or a commit a fold was put on that tmb did not make. */
 type TipMove = { commit: string; at: string; eventId: string; task: Task | null; newRound: boolean };
@@ -108,10 +111,10 @@ function readBranch(store: Store, featureId: string): Branch {
  * so the tip a merged branch was reopened at is still the merged round's. Any other commit is a later one than the
  * moves recorded by the time the record first shows it: on any of the branch's pull requests, or reviewed.
  */
-function placeOf(store: Store, { moves, shown }: Branch, commit: string): { place: number; known: boolean } {
+function placeOf(verdictsOf: SharedReads["verdictsOf"], { moves, shown }: Branch, commit: string): { place: number; known: boolean } {
   const tip = moves.findIndex((move) => move.commit === commit);
   if (tip !== -1) return { place: tip, known: true };
-  const seen = Math.min(shown.get(commit) ?? Infinity, ...store.listCommitReviews(commit).map((review) => Date.parse(review.createdAt)));
+  const seen = Math.min(shown.get(commit) ?? Infinity, ...verdictsOf(commit).map((review) => Date.parse(review.createdAt)));
   return { place: moves.findLastIndex((move) => Date.parse(move.at) <= seen), known: false };
 }
 
@@ -134,44 +137,48 @@ export type BranchReviewTasks = { review: Review; tasks: Task[] };
  */
 export function tasksOfBranchReviews(store: Store): BranchReviewTasks[] {
   const branches = new Map<string, Branch>();
+  const verdictsOf = store.reviews.verdictsByCommit();
   return store.listReviews().flatMap((review) => {
     if (review.featureId === null) return [];
     let branch = branches.get(review.featureId);
     if (branch === undefined) branches.set(review.featureId, (branch = readBranch(store, review.featureId)));
-    const { place } = placeOf(store, branch, review.commitSha);
+    const { place } = placeOf(verdictsOf, branch, review.commitSha);
     return [{ review, tasks: tasksFolded(branch.moves, roundStart(branch.moves, place), place) }];
   });
 }
 
-function passedReviewsOf(store: Store, check: FailedCheck): PassedReview[] {
-  return passesBefore(store, check).map(({ pullRequestId, review }) => {
+function passedReviewsOf(reads: SharedReads, check: FailedCheck): PassedReview[] {
+  return passesBefore(reads, check).map(({ pullRequestId, review }) => {
     let judged = review;
     while (judged.runId === null && judged.carriedFrom !== null) {
-      const from = store.getReview(judged.carriedFrom);
+      const from = reads.review(judged.carriedFrom);
       if (from === null) break;
       judged = from;
     }
-    return { id: review.id, at: review.createdAt, pullRequestId, commit: review.commitSha, run: judged.runId === null ? null : store.getRun(judged.runId) };
+    return { id: review.id, at: review.createdAt, pullRequestId, commit: review.commitSha, run: judged.runId === null ? null : reads.run(judged.runId) };
   });
 }
 
-/** Reads the work behind failed checks; a branch's tips and passes are read once for all of its checks. */
+/** Reads the work behind the failed checks of one read; what several share is read once for all of them. */
 class WorkReader {
   private readonly branches = new Map<string, Branch>();
 
-  private readonly fixes: Map<string, Task[]>;
+  private fixes: Map<string, Task[]> | undefined;
 
-  constructor(private readonly store: Store) {
-    this.fixes = fixTasks(store);
+  readonly repeatsOf: (check: FailedCheck) => RepeatedFailure[];
+
+  constructor(private readonly store: Store, private readonly reads: SharedReads) {
+    this.repeatsOf = store.failedChecks.repeatsReader();
   }
 
   private withRuns(task: Task): CandidateTask {
-    return { task, workerRuns: this.store.listTaskRuns(task.id).filter((run) => run.role === WORKER) };
+    return { task, workerRuns: this.reads.taskRuns(task.id).filter((run) => run.role === WORKER) };
   }
 
-  workOf(check: FailedCheck): FailedCheckWork {
-    const { store } = this;
-    const held = pullRequestsOf(store, check).map(({ id, commit }) => ({ commit, row: store.mirror.rowOf("pull_request", id)! }));
+  workOf(check: FailedCheck): FailedCheckWorkWithoutRepeats {
+    const { reads } = this;
+    this.fixes ??= fixTasks(this.store);
+    const held = pullRequestsOf(reads, check).map(({ id, commit }) => ({ commit, row: reads.pullRequest(id) }));
     const own = check.pullRequestId === null ? undefined : held[0]?.row;
     const { tasks, passedAt } =
       typeof own?.feature_id === "string" && typeof own.task_id !== "string"
@@ -183,11 +190,10 @@ class WorkReader {
       pullRequestUrl: own === undefined ? null : String(own.url),
       pullRequests: held.map(({ row, commit }) => ({ id: row.id, url: String(row.url), author: typeof row.author === "string" ? row.author : null, headCommit: commit })),
       ending: endingOf(check, held.map(({ row }) => row.state)),
-      repeats: store.failedChecks.repeatsOf(check),
       linked,
       mayComeFrom: tasks.map((task) => this.withRuns(task)),
       passedAt,
-      passedReviews: linked ? passedReviewsOf(store, check) : [],
+      passedReviews: linked ? passedReviewsOf(reads, check) : [],
       fixedBy: (this.fixes.get(check.id) ?? []).map((task) => this.withRuns(task)),
     };
   }
@@ -200,11 +206,11 @@ class WorkReader {
 
   /** The tasks of a pull request at its commit `head`: its own task, or those folded up to there in that round of its feature branch, or those it holds commits of. */
   private tasksOf({ id, task_id: taskId, feature_id: featureId }: MirroredRow, head: string | null): Task[] {
-    const { store } = this;
-    if (typeof taskId === "string") return [store.getTask(taskId)!];
-    if (typeof featureId !== "string") return store.pullRequestTasks.list(id).map((link) => store.getTask(link.task)!);
+    const { reads } = this;
+    if (typeof taskId === "string") return [reads.task(taskId)];
+    if (typeof featureId !== "string") return reads.tasksHeldBy(id).map((link) => reads.task(link.task));
     const branch = this.branchOf(featureId);
-    const place = head === null ? branch.moves.length - 1 : placeOf(store, branch, head).place;
+    const place = head === null ? branch.moves.length - 1 : placeOf(reads.verdictsOf, branch, head).place;
     return tasksFolded(branch.moves, roundStart(branch.moves, place), place);
   }
 
@@ -218,7 +224,7 @@ class WorkReader {
   private candidates(featureId: string, check: FailedCheck): { tasks: Task[]; passedAt: string | null } {
     const branch = this.branchOf(featureId);
     const { moves, passed } = branch;
-    const { place: failing, known } = placeOf(this.store, branch, check.headCommit);
+    const { place: failing, known } = placeOf(this.reads.verdictsOf, branch, check.headCommit);
     const ownPass = moves.findLastIndex((move, index) => index <= failing && move.commit === check.lastPass?.commit);
     const passing = ownPass !== -1 ? ownPass : moves.findLastIndex((move, index) => index < (known ? failing : failing + 1) && passed.has(move.commit));
     const round = roundStart(moves, failing);
@@ -226,29 +232,44 @@ class WorkReader {
   }
 }
 
+/** With `repeats` false the works have no `repeats`, for a caller that does not use them. */
+type RepeatsOption = { repeats?: boolean };
+export type FailedChecksOfTask<Work = FailedCheckWork> = { startedToFix: Work[]; mayHaveCaused: Work[] };
+
 /** The failed checks of one task, newest first: those it was started or reopened to fix, and those it may have caused, as one of their `mayComeFrom`. */
-export function failedChecksOfTask(store: Store, task: Task): { startedToFix: FailedCheckWork[]; mayHaveCaused: FailedCheckWork[] } {
+export function failedChecksOfTask(store: Store, task: Task, options: { repeats: false }): FailedChecksOfTask<FailedCheckWorkWithoutRepeats>;
+export function failedChecksOfTask(store: Store, task: Task, options?: { repeats?: true }): FailedChecksOfTask;
+export function failedChecksOfTask(store: Store, task: Task, { repeats = true }: RepeatsOption = {}): FailedChecksOfTask<FailedCheckWorkWithoutRepeats> {
   const all = { limit: Number.MAX_SAFE_INTEGER, offset: 0 };
   const ids = [...fixTasks(store)].filter(([, tasks]) => tasks.some((each) => each.id === task.id)).map(([id]) => id);
   const pullRequestIds = store.failedChecks.pullRequestsOfTask(task.id, task.featureId);
   return {
-    startedToFix: pageFailedCheckWork(store, { ids, ...all }).checks,
-    mayHaveCaused: pageFailedCheckWork(store, { pullRequestIds, ...all }).checks.filter((work) => work.mayComeFrom.some((each) => each.task.id === task.id)),
+    startedToFix: pageOf(store, { ids, ...all }, repeats).checks,
+    mayHaveCaused: pageOf(store, { pullRequestIds, ...all }, repeats).checks.filter((work) => work.mayComeFrom.some((each) => each.task.id === task.id)),
   };
 }
+
+type WorkFilter = FailedCheckFilter & { escapedReview?: boolean };
 
 /**
  * One page of failed checks with the work each belongs to, the newest failure first, and how many the filter
  * matches in all; with `escapedReview`, only those whose commit the review had passed (passesBefore), whether or not a
  * task names them. That rule reads each failure, so the page is cut after it.
  */
-export function pageFailedCheckWork(store: Store, { escapedReview = false, ...filter }: FailedCheckFilter & { escapedReview?: boolean }): FailedCheckPage {
+export function pageFailedCheckWork(store: Store, filter: WorkFilter & { repeats: false }): FailedCheckPage<FailedCheckWorkWithoutRepeats>;
+export function pageFailedCheckWork(store: Store, filter: WorkFilter & { repeats?: true }): FailedCheckPage;
+export function pageFailedCheckWork(store: Store, { repeats = true, ...filter }: WorkFilter & RepeatsOption): FailedCheckPage<FailedCheckWorkWithoutRepeats> {
+  return pageOf(store, filter, repeats);
+}
+
+function pageOf(store: Store, { escapedReview = false, ...filter }: WorkFilter, repeats: boolean): FailedCheckPage<FailedCheckWorkWithoutRepeats> {
   let { checks, total } = store.failedChecks.pageFailedChecks(escapedReview ? { ...filter, limit: Number.MAX_SAFE_INTEGER, offset: 0 } : filter);
+  const reads = new SharedReads(store, checks);
   if (escapedReview) {
-    const escaped = checks.filter((check) => passesBefore(store, check).length > 0);
+    const escaped = checks.filter((check) => passesBefore(reads, check).length > 0);
     checks = escaped.slice(filter.offset, filter.offset + filter.limit);
     total = escaped.length;
   }
-  const reader = new WorkReader(store);
-  return { checks: checks.map((check) => reader.workOf(check)), total };
+  const reader = new WorkReader(store, reads);
+  return { checks: checks.map((check) => (repeats ? { ...reader.workOf(check), repeats: reader.repeatsOf(check) } : reader.workOf(check))), total };
 }

@@ -358,6 +358,7 @@ The cheapest answer comes first, as most failures have no kept result:
 - **Linked to no single work.** A pull request with no feature branch or task of its own that holds commits of tasks gives each of [those tasks](#a-pull-request-is-linked-to-its-work-by-evidence), with `passedAt` null.
 - **Not tied to local work.** A pull request with no feature branch or task, and no task's commit, gives `linked: false`, no task and no review. The syncer records its failures all the same.
 - **Whose it is.** `ours` is a fact apart from `linked`: true when the pull request is linked to a feature branch or a task, by [evidence](#a-pull-request-is-linked-to-its-work-by-evidence) too and whoever opened it, or its author is a login of the [`account`](CONFIG.md#account) in force for the pull request's repo, in any case of letters. With no link, it is false when the author is another account, and null when no account is set or the record names no author.
+- **Read once for a page.** What several failures of one read share, such as the failures of one check name, the reviews by commit and a task's runs, is read once for that read and dropped with it. A longer list then adds few statements, and a later read sees every change. No index serves this read.
 
 - **Example.** Tasks A and B are merged into the branch and the checks pass. Task C is merged and `test` fails. The failure may come from C, not from A or B.
 - **Example 2.** You open a pull request by hand, from a branch and at a commit the record does not know, and `test` fails. It is `ours`, and it is not `linked`.
