@@ -23,14 +23,14 @@ export const SIGNAL_CARD: Record<SignalKey, InsightCardKey> = {
 
 const LIST_PAGE = { tasks: { path: 'tasks', name: 'Tasks', one: 'task' }, pull_requests: { path: 'pulls', name: 'Pull requests', one: 'pull request' } } as const;
 
-/** What each change says of the project; "than usual" follows the first form, and "Better than usual:" comes before it. */
-const CHANGE_WORDS: Record<SignalKey, { better: string; worse: string }> = {
-  firstCheckPassed: { better: 'tasks pass their first check more often', worse: 'tasks pass their first check less often' },
-  firstReviewPassed: { better: 'pull requests pass their first review more often', worse: 'pull requests pass their first review less often' },
-  remoteFailedAfterReview: { better: 'remote checks fail less often after a passed review', worse: 'remote checks fail more often after a passed review' },
-  tasksReopened: { better: 'tasks are reopened less often', worse: 'tasks are reopened more often' },
-  timeToMerge: { better: 'pull requests take less time to merge', worse: 'pull requests take longer to merge' },
-  amountPerPullRequest: { better: 'a merged pull request costs less', worse: 'a merged pull request costs more' },
+/** What each change says of the project; "than usual" follows it, or "Better than usual:" or "May be better than usual:" comes before it. */
+const CHANGE_WORDS: Record<SignalKey, { better: string; worse: string; may_be_worse: string }> = {
+  firstCheckPassed: { better: 'tasks pass their first check more often', worse: 'tasks pass their first check less often', may_be_worse: 'tasks may pass their first check less often' },
+  firstReviewPassed: { better: 'pull requests pass their first review more often', worse: 'pull requests pass their first review less often', may_be_worse: 'pull requests may pass their first review less often' },
+  remoteFailedAfterReview: { better: 'remote checks fail less often after a passed review', worse: 'remote checks fail more often after a passed review', may_be_worse: 'remote checks may fail more often after a passed review' },
+  tasksReopened: { better: 'tasks are reopened less often', worse: 'tasks are reopened more often', may_be_worse: 'tasks may be reopened more often' },
+  timeToMerge: { better: 'pull requests take less time to merge', worse: 'pull requests take longer to merge', may_be_worse: 'pull requests may take longer to merge' },
+  amountPerPullRequest: { better: 'a merged pull request costs less', worse: 'a merged pull request costs more', may_be_worse: 'a merged pull request may cost more' },
 };
 
 const AMOUNT: SignalKey = 'amountPerPullRequest';
@@ -39,33 +39,49 @@ const NAMED_CHANGES = 2;
 
 const capital = (words: string) => words.replace(/^\w/, (c) => c.toUpperCase());
 
-function changeWords(keys: readonly SignalKey[], state: 'better' | 'worse', suffix = ''): string {
-  const named = keys.slice(0, NAMED_CHANGES).map((key) => CHANGE_WORDS[key][state]);
+type Change = 'better' | 'may_be_better' | 'worse' | 'may_be_worse';
+const MORE_WORDS: Record<Change, { one: string; many: string }> = {
+  better: { one: 'is better', many: 'are better' },
+  may_be_better: { one: 'may be better', many: 'may be better' },
+  worse: { one: 'is worse', many: 'are worse' },
+  may_be_worse: { one: 'may be worse', many: 'may be worse' },
+};
+
+function changeWords(keys: readonly SignalKey[], state: Change, suffix = ''): string {
+  const named = keys.slice(0, NAMED_CHANGES).map((key) => CHANGE_WORDS[key][state === 'may_be_better' ? 'better' : state]);
   const more = keys.length - named.length;
-  return `${named.join(' and ')}${suffix}${more === 0 ? '' : `, and ${plural(more, 'more key figure')} ${more === 1 ? 'is' : 'are'} ${state}`}`;
+  return `${named.join(' and ')}${suffix}${more === 0 ? '' : `, and ${plural(more, 'more key figure')} ${MORE_WORDS[state][more === 1 ? 'one' : 'many']}`}`;
 }
 
-export type SignalTone = 'better' | 'steady' | 'worse' | 'trade_off' | 'too_little';
+export type SignalTone = SignalState | 'trade_off';
 export type Headline = { tone: SignalTone; words: string };
 
-/** What the signals say together, worst first: an amount that is up counts against the results, and with better results it is a trade-off and no alert. */
+/**
+ * What the signals say together, worst first and a clear change before a likely one: an amount that is up counts against the
+ * results, and with better results it is a trade-off and no alert. Only clear changes are read together so.
+ */
 export function headlineOf({ signals, split }: Pick<InsightSignals, 'signals' | 'split'>): Headline {
   const than = split === null ? 'than usual' : `than before ${dayWords(split.after.from)}`;
   const keysIn = (state: SignalState) => signals.filter((signal) => signal.state === state).map(({ key }) => key);
-  const [worse, better] = [keysIn('worse'), keysIn('better')];
+  const [worse, mayBeWorse, better, mayBeBetter] = [keysIn('worse'), keysIn('may_be_worse'), keysIn('better'), keysIn('may_be_better')];
   const told = signals.length - keysIn('too_little').length;
   if (told === 0) return { tone: 'too_little', words: 'Too little data to say yet.' };
-  const [worseResults, betterResults] = [worse, better].map((keys) => keys.filter((key) => key !== AMOUNT));
+  const worseResults = worse.filter((key) => key !== AMOUNT);
   const isCostlier = worse.includes(AMOUNT);
-  const alsoBetter = better.length === 0 ? '' : ` Better ${than}: ${changeWords(better, 'better')}.`;
-  if (isCostlier && worseResults!.length > 0) return { tone: 'worse', words: `Something is wrong. Costs more and works worse: ${changeWords(worseResults!, 'worse', ` ${than}`)}.${alsoBetter}` };
-  if (isCostlier && betterResults!.length > 0) return { tone: 'trade_off', words: `Costs more and works better: ${changeWords(betterResults!, 'better', ` ${than}`)}.` };
-  if (worse.length > 0) return { tone: 'worse', words: `Something is wrong. ${capital(changeWords(worse, 'worse', ` ${than}`))}.${alsoBetter}` };
-  if (better.length > 0) return { tone: 'better', words: alsoBetter.trim() };
-  return { tone: 'steady', words: `Steady. Nothing is worse ${than}${told === signals.length ? '' : ` in the ${told} of ${signals.length} key figures with enough data`}.` };
+  const isTradeOff = isCostlier && worseResults.length === 0 && better.length > 0;
+  const parts: Headline[] = [];
+  if (isTradeOff) parts.push({ tone: 'trade_off', words: `Costs more and works better: ${changeWords(better, 'better', ` ${than}`)}.` });
+  else if (isCostlier && worseResults.length > 0) parts.push({ tone: 'worse', words: `Something is wrong. Costs more and works worse: ${changeWords(worseResults, 'worse', ` ${than}`)}.` });
+  else if (worse.length > 0) parts.push({ tone: 'worse', words: `Something is wrong. ${capital(changeWords(worse, 'worse', ` ${than}`))}.` });
+  if (mayBeWorse.length > 0) parts.push({ tone: 'may_be_worse', words: `Worth a look. ${capital(changeWords(mayBeWorse, 'may_be_worse', ` ${than}`))}.` });
+  if (better.length > 0 && !isTradeOff) parts.push({ tone: 'better', words: `Better ${than}: ${changeWords(better, 'better')}.` });
+  if (mayBeBetter.length > 0) parts.push({ tone: 'may_be_better', words: `May be better ${than}: ${changeWords(mayBeBetter, 'may_be_better')}.` });
+  const [first] = parts;
+  if (first === undefined) return { tone: 'steady', words: `Steady. Nothing is worse ${than}${told === signals.length ? '' : ` in the ${told} of ${signals.length} key figures with enough data`}.` };
+  return { tone: first.tone, words: parts.map(({ words }) => words).join(' ') };
 }
 
-const STATE_NAME: Record<SignalTone, string> = { better: 'Better', steady: 'Steady', worse: 'Worse', trade_off: 'Trade-off', too_little: 'Too little data' };
+const STATE_NAME: Record<SignalTone, string> = { better: 'Better', may_be_better: 'May be better', steady: 'Steady', may_be_worse: 'May be worse', worse: 'Worse', trade_off: 'Trade-off', too_little: 'Too little data' };
 
 export type SignalFigure = { label: string; value: string; basis: string };
 export type SignalRow = {
@@ -147,6 +163,7 @@ export function signalsModel(read: InsightSignals): SignalsModel {
 /** What the help beside the sentence says of the states. */
 export const SIGNALS_HELP: readonly string[] = [
   'Each key figure takes your latest tasks or pull requests and the ones right before them, which are the usual value. It is better or worse only when the 95% intervals of the two do not overlap, and did not at the last steps either, so one bad hour raises nothing.',
+  "May be worse and may be better mean a likely change that is not proven: the two intervals overlap, but each value lies outside the other's interval.",
   'Steady means unchanged, not good: a figure that was always poor is steady. Too little data means there are not yet enough items to tell.',
   'With a date picked under Period, the days after it stand against as many right before it. Every item of both counts, and nothing has to last.',
   'It says what changed and where to look, never why.',

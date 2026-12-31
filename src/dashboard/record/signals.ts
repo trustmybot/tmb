@@ -16,7 +16,7 @@ export const SIGNAL_WINDOWS = {
 
 /** A step is this part of the latest window. */
 const STEPS_PER_WINDOW = 5;
-/** At how many steps in a row, the newest being now, the intervals must stand apart before a state is told. */
+/** At how many steps in a row, the newest being now, a change must show before it is told. */
 export const LASTING_STEPS = 3;
 
 const few = "too few to compare";
@@ -54,11 +54,26 @@ const valueOfMeasure = ({ unit }: SignalMeasure, recorded: boolean): ValueOf => 
   return unit === "amount" ? { ...median, tally: usageAmountOf(items.flatMap(({ uses }) => uses ?? [])) } : median;
 };
 
-/** What two values say: steady unless their intervals stand apart. */
+type Interval = NonNullable<IntervalValue["interval"]>;
+const isOutside = (value: number, { low, high }: Interval) => value < low || value > high;
+
+/** What two values say: a clear change when their intervals stand apart, a likely one when these overlap and yet hold neither the other's value, and else steady. */
 function compared({ better }: SignalMeasure, latest: IntervalValue, usual: IntervalValue): SignalState {
-  if (latest.interval === null || usual.interval === null || overlap(latest.interval, usual.interval)) return "steady";
-  return latest.interval.low > usual.interval.high === (better === "higher") ? "better" : "worse";
+  if (latest.value === null || usual.value === null || latest.interval === null || usual.interval === null) return "steady";
+  if (!overlap(latest.interval, usual.interval)) return latest.interval.low > usual.interval.high === (better === "higher") ? "better" : "worse";
+  if (!isOutside(latest.value, usual.interval) || !isOutside(usual.value, latest.interval)) return "steady";
+  return latest.value > usual.value === (better === "higher") ? "may_be_better" : "may_be_worse";
 }
+
+/** The likely change a state is at least, null for one that tells no change. */
+const LIKELY: Record<SignalState, "may_be_better" | "may_be_worse" | null> = {
+  better: "may_be_better",
+  may_be_better: "may_be_better",
+  steady: null,
+  may_be_worse: "may_be_worse",
+  worse: "may_be_worse",
+  too_little: null,
+};
 
 function pointOf(valueOf: ValueOf, items: readonly SignalItem[], days: DayRange): SignalPoint {
   const { value, basis, tally } = valueOf(items);
@@ -84,9 +99,22 @@ export function signalOf(measure: SignalMeasure, { items, recorded = true }: Sig
   };
   const count = items.length;
   const now = stateAt(count);
-  let held = 1;
-  if (now === "better" || now === "worse") while (stateAt(count - held * step) === now) held += 1;
-  const lasts = held >= LASTING_STEPS;
+  const likely = LIKELY[now];
+  /** At how many steps in a row, back from now, the state was one that `holds`. */
+  const stepsHeld = (holds: (state: SignalState) => boolean) => {
+    let held = 1;
+    while (holds(stateAt(count - held * step))) held += 1;
+    return held;
+  };
+  /** The change that lasted: a clear one that did not is still a likely one when that lasted. */
+  const lasting = (): { state: SignalState; held: number } | null => {
+    if (likely === null) return null;
+    const held = stepsHeld((state) => state === now);
+    if (held >= LASTING_STEPS && now !== likely) return { state: now, held };
+    const heldLikely = stepsHeld((state) => LIKELY[state] === likely);
+    return heldLikely >= LASTING_STEPS ? { state: likely, held: heldLikely } : null;
+  };
+  const change = lasting();
   const { latest, usual } = windowsAt(count);
   const course: SignalPoint[] = [];
   for (let end = count; end >= windows.latest && count - end < windows.latest + windows.usual; end -= step) {
@@ -97,8 +125,8 @@ export function signalOf(measure: SignalMeasure, { items, recorded = true }: Sig
     ...measure,
     latest: valueOf(latest),
     usual: valueOf(usual),
-    state: now === "too_little" || lasts ? now : "steady",
-    since: lasts ? items[count - (held - 1) * step - 1]!.day : null,
+    state: now === "too_little" ? now : (change?.state ?? "steady"),
+    since: change === null ? null : items[count - (change.held - 1) * step - 1]!.day,
     ids: idsOf(latest),
     needed: windows.latest,
     course,

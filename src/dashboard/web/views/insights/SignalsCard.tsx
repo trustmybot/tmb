@@ -1,5 +1,5 @@
 // Summary's first card: one sentence on whether delivery is better, steady or worse than usual, and a row per key figure.
-import { AlertIcon, ArrowSwitchIcon, CheckCircleIcon, DashIcon, type Icon, PersonIcon, QuestionIcon } from '@primer/octicons-react';
+import { AlertIcon, ArrowSwitchIcon, CheckCircleIcon, CheckIcon, DashIcon, EyeIcon, type Icon, PersonIcon, QuestionIcon } from '@primer/octicons-react';
 import type { InsightSignals } from '../../api/index.ts';
 import { HelpToggletip } from '../../shared/index.ts';
 import { Sparkline } from '../../ui/index.ts';
@@ -10,7 +10,9 @@ import { type SignalFigure, type SignalRow, SIGNALS_HELP, signalsModel, type Sig
 
 const TONE: Record<SignalTone, { icon: Icon; tone: string }> = {
   better: { icon: CheckCircleIcon, tone: 'tmb-tone-ok' },
+  may_be_better: { icon: CheckIcon, tone: 'tmb-tone-ok' },
   steady: { icon: DashIcon, tone: 'tmb-tone-neutral' },
+  may_be_worse: { icon: EyeIcon, tone: 'tmb-tone-warn' },
   worse: { icon: AlertIcon, tone: 'tmb-tone-bad' },
   trade_off: { icon: ArrowSwitchIcon, tone: 'tmb-tone-warn' },
   too_little: { icon: QuestionIcon, tone: 'tmb-tone-neutral' },

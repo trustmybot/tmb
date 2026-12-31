@@ -4,8 +4,8 @@ import type { BasisWords, BetterDirection, DayRange, IntervalValue, MeasureUnit 
 
 export type SignalKey = "firstCheckPassed" | "firstReviewPassed" | "remoteFailedAfterReview" | "tasksReopened" | "timeToMerge" | "amountPerPullRequest";
 
-/** `better` and `worse` only for a clear change; `too_little` when either value rests on too few items to tell. */
-export type SignalState = "better" | "steady" | "worse" | "too_little";
+/** `better` and `worse` only for a clear change; `may_be_better` and `may_be_worse` for a likely one that is not proven; `too_little` when either value rests on too few items to tell. */
+export type SignalState = "better" | "may_be_better" | "steady" | "may_be_worse" | "worse" | "too_little";
 
 /** Which list the items of a signal are on. */
 export type SignalList = "tasks" | "pull_requests";
@@ -18,7 +18,7 @@ export type SignalPoint = DayRange & { value: number | null; basis: number; tall
 
 /**
  * One key figure: `latest` against `usual`, the items right before it, or, with a date picked, after it against before it.
- * `since` is the day the state was first true, null for one that is not better or worse and with a date picked; `ids` are the tasks or
+ * `since` is the day the state was first true, null for a steady one or too little data and with a date picked; `ids` are the tasks or
  * pull requests behind `latest`; `needed` is how many items each value takes to be told apart; `course` is the value over time, oldest first.
  */
 export type Signal = SignalMeasure & { latest: IntervalValue; usual: IntervalValue; state: SignalState; since: string | null; ids: string[]; needed: number; course: SignalPoint[] };

@@ -31,7 +31,26 @@ describe("a state", () => {
     while (stateAfter(first).latest.interval!.high >= stateAfter(first).usual.interval!.low) first += 1;
     expect(stateAfter(first).state).toBe("steady");
     expect(stateAfter(first + (LASTING_STEPS - 1) * step)).toMatchObject({ state: "worse", since: expect.any(String) });
-    expect(stateAfter(first + (LASTING_STEPS - 1) * step - 1).state).toBe("steady");
+    expect(stateAfter(first + (LASTING_STEPS - 1) * step - 1)).toMatchObject({ state: "may_be_worse", since: expect.any(String) });
+  });
+
+  test("may be a change when the intervals overlap and hold neither the other's value, once that lasted", () => {
+    const usualReopened = (place: number) => place % 17 === 0 && place < 9 * 17;
+    /** 9 of the 150 usual tasks, and 8 of the latest 50, the newest `calm` of which hold none. */
+    const reopened = (calm: number) => signalOf(measureOf("tasksReopened"), { items: items(200, (i) => (i < 150 ? usualReopened(i) : i < 200 - calm && i >= 192 - calm)) });
+    const lasted = reopened(2 * step);
+    expect(lasted).toMatchObject({ latest: { value: 8 / 50, basis: 50 }, usual: { value: 9 / 150, basis: 150 }, state: "may_be_worse", since: expect.any(String) });
+    expect(lasted.latest.interval!.low).toBeLessThan(lasted.usual.interval!.high);
+    expect(reopened(0)).toMatchObject({ latest: { value: 8 / 50 }, usual: { value: 9 / 150 }, state: "steady", since: null });
+  });
+
+  test("of a median may be a change by the same rule, after a date without lasting", () => {
+    const merge = measureOf("timeToMerge");
+    const split = parseSplit(dayAt(40), dayAt(79))!;
+    const after = (add: number) => splitSignalOf(merge, { items: Array.from({ length: 80 }, (_, i) => ({ id: `p${i}`, day: dayAt(i), value: ((i * 7) % 40) + (i < 40 ? 0 : add) })) }, split);
+    expect([0, 10, -10, 60, -60].map((add) => after(add).state)).toEqual(["steady", "may_be_worse", "may_be_better", "worse", "better"]);
+    expect(after(10).latest.interval!.low).toBeLessThan(after(10).usual.interval!.high);
+    expect(after(10).since).toBeNull();
   });
 
   test("follows which way is good", () => {
@@ -58,6 +77,7 @@ describe("a state", () => {
     expect(split).toEqual({ before: { from: dayAt(0), to: dayAt(39) }, after: { from: dayAt(40), to: dayAt(79) } });
     expect(read((i) => i < 40)).toMatchObject({ state: "worse", latest: { value: 0, basis: 40 }, usual: { value: 1, basis: 40 }, since: null });
     expect(read(() => true).state).toBe("steady");
+    expect(read((i) => (i < 40 ? i % 10 !== 0 : i % 4 !== 0)).state).toBe("may_be_worse");
     expect(read(() => true, 49).state).toBe("too_little");
   });
 });
@@ -90,6 +110,28 @@ describe("the sentence", () => {
     expect(said({ firstCheckPassed: "worse", firstReviewPassed: "worse", tasksReopened: "worse" }).words).toBe("Something is wrong. Tasks pass their first check less often and pull requests pass their first review less often than usual, and 1 more key figure is worse.");
   });
 
+  test("says a likely change as one, after a clear one of its kind, and then never that nothing is worse", () => {
+    expect(said({ tasksReopened: "may_be_worse" })).toEqual({ tone: "may_be_worse", words: "Worth a look. Tasks may be reopened more often than usual." });
+    expect(said({ timeToMerge: "may_be_better" })).toEqual({ tone: "may_be_better", words: "May be better than usual: pull requests take less time to merge." });
+    expect(said({ firstCheckPassed: "may_be_better", firstReviewPassed: "better", tasksReopened: "may_be_worse", timeToMerge: "worse" })).toEqual({
+      tone: "worse",
+      words: "Something is wrong. Pull requests take longer to merge than usual. Worth a look. Tasks may be reopened more often than usual. Better than usual: pull requests pass their first review more often. May be better than usual: tasks pass their first check more often.",
+    });
+    expect(said({ firstReviewPassed: "better", tasksReopened: "may_be_worse" }).tone).toBe("may_be_worse");
+    expect(said({ firstCheckPassed: "may_be_worse", firstReviewPassed: "may_be_worse", tasksReopened: "may_be_worse" }).words).toBe("Worth a look. Tasks may pass their first check less often and pull requests may pass their first review less often than usual, and 1 more key figure may be worse.");
+  });
+
+  test("pairs the amount with the results only when both changed clearly", () => {
+    expect(said({ amountPerPullRequest: "worse", firstCheckPassed: "may_be_worse" }).words).toBe("Something is wrong. A merged pull request costs more than usual. Worth a look. Tasks may pass their first check less often than usual.");
+    expect(said({ amountPerPullRequest: "may_be_worse", firstCheckPassed: "worse" }).words).toBe("Something is wrong. Tasks pass their first check less often than usual. Worth a look. A merged pull request may cost more than usual.");
+    expect(said({ amountPerPullRequest: "worse", firstCheckPassed: "may_be_better" }).tone).toBe("worse");
+    expect(said({ amountPerPullRequest: "may_be_worse", firstCheckPassed: "better" }).tone).toBe("may_be_worse");
+    expect(said({ amountPerPullRequest: "worse", firstCheckPassed: "better", tasksReopened: "may_be_worse" })).toEqual({
+      tone: "trade_off",
+      words: "Costs more and works better: tasks pass their first check more often than usual. Worth a look. Tasks may be reopened more often than usual.",
+    });
+  });
+
   test("reads the amount with the results: worse with any worse one, a trade-off with better ones, and by itself an alert", () => {
     expect(said({ amountPerPullRequest: "worse", firstCheckPassed: "worse", timeToMerge: "better" })).toMatchObject({ tone: "worse", words: expect.stringMatching(/^Something is wrong\. Costs more and works worse: tasks pass/) });
     expect(said({ amountPerPullRequest: "worse", firstCheckPassed: "better" })).toEqual({ tone: "trade_off", words: "Costs more and works better: tasks pass their first check more often than usual." });
@@ -111,6 +153,7 @@ test("a row says both values with their counts, since when, what is missing, and
   expect(rows[0]).toMatchObject({ latest: { value: "50%", basis: "50 checked tasks" }, usual: { value: "90%", basis: "150 checked tasks" }, state: "Worse", detail: "Since 12 Dec 2026", work: { href: "#/tasks?ids=a.b", words: "2 tasks" } });
   expect(rows[1]).toMatchObject({ usual: { value: "No data" }, state: "Too little data", detail: "Needs 20 reviewed pull requests in each value" });
   expect(new URLSearchParams(rows[1].work.href.split("?")[1]).get("author")).toBe("~any");
+  expect(words.signalsModel(read({ tasksReopened: "may_be_worse", timeToMerge: "may_be_better" })).rows.map(({ state }: { state: string }) => state)).toEqual(["Steady", "Steady", "Steady", "May be worse", "May be better", "Steady"]);
   expect(waiting.words).toBe("1 item waits on you, as of now");
 });
 

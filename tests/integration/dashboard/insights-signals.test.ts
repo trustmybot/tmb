@@ -181,6 +181,23 @@ describe("the page", () => {
     expect(summary!.found["[data-signals-waiting]"]).toEqual(["Nothing waits on you, as of now"]);
   });
 
+  test("the line above the card says what Summary compares, and on another section the period", () => {
+    const LINE = "[data-period-line]";
+    const [usual, split, flow] = renderSteps(
+      dashboards.long.url,
+      [
+        { hash: "#/insights/summary?days=30", texts: ["First check passed"], selectors: [LINE] },
+        { hash: `#/insights/summary?days=30&split=${dayOf(CHANGE, LONG)}`, texts: ["First check passed"], selectors: [LINE] },
+        { hash: "#/insights/flow?days=30", texts: ["The last 30 days"], selectors: [LINE] },
+      ],
+      [],
+      { TZ: "UTC" },
+    );
+    expect(usual!.found[LINE]![0]).toMatch(/^Summary compares your latest work with the work before it, whatever the period; every other chart shows the last 30 days, /);
+    expect(split!.found[LINE]![0]).toMatch(/^Summary reads before and after .+; every other chart shows the last 30 days, /);
+    expect(flow!.found[LINE]![0]).toMatch(/^The last 30 days, /);
+  });
+
   test("the link opens the list on that work alone, with a way back to all of it", async () => {
     const { firstCheckPassed, firstReviewPassed } = (await signals("long")).by;
     const [tasks, pulls] = renderSteps(dashboards.long.url, [

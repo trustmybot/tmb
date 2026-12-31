@@ -140,7 +140,7 @@ export function InsightsView({ section }: { section?: string }) {
           <InsightFilters scope={scope} />
         </div>
         <p className="text-sm text-fg-muted" data-tour="period-line" data-period-line="">
-          {scope.compared.length > 0 ? comparedLine(open.key, scope, period) : scope.split !== null ? `Summary reads ${splitWords(scope.split)}; every other chart shows ${period.replace(/^\w/, (c) => c.toLowerCase())}` : period}, days in your time zone and weeks from Monday.
+          {periodLine(open.key, scope, period)}, days in your time zone and weeks from Monday.
         </p>
       </div>
       <InsightSectionNav current={open.key} />
@@ -152,10 +152,19 @@ export function InsightsView({ section }: { section?: string }) {
   );
 }
 
+const lowerFirst = (words: string) => words.replace(/^\w/, (c) => c.toLowerCase());
+
+/** What the page's charts cover. Summary's signals take no period, so it says there what they compare. */
+function periodLine(section: InsightSection['key'], scope: InsightScope, period: string): string {
+  if (scope.compared.length > 0) return comparedLine(section, scope, period);
+  if (scope.split !== null) return `Summary reads ${splitWords(scope.split)}; every other chart shows ${lowerFirst(period)}`;
+  return section === 'summary' ? `Summary compares your latest work with the work before it, whatever the period; every other chart shows ${lowerFirst(period)}` : period;
+}
+
 /** Which cards compare the periods, and which show Period 2 alone. */
 function comparedLine(section: InsightSection['key'], { compared, measure }: InsightScope, period: string): string {
   const periods = `the ${compared.length === 2 ? 'two' : compared.length} periods`;
-  const second = `Period 2: ${period.replace(/^\w/, (c) => c.toLowerCase())}`;
+  const second = `Period 2: ${lowerFirst(period)}`;
   if (section === 'explore') return `The pivot compares ${periods}`;
   return `Summary compares ${periods}, and Models each model's ${byMeasure(measure, { tokens: "tokens per run and each task's tokens", amount: 'amount per run' })} in them; every other chart shows ${second}`;
 }
