@@ -67,6 +67,15 @@ function pagesOfRollout(file: string): RolloutLine[][] {
 /** The rollout's own metadata: its first session_meta, as a fork's own comes before the copy of its parent's. */
 const metaOf = (lines: readonly RolloutLine[]): JsonObject | undefined => lines.find(({ type }) => type === "session_meta")?.payload;
 
+/** Whether the page builds on an earlier one, as each page an edit starts does. */
+const buildsOnHistory = (page: readonly RolloutLine[]): boolean => isObject(metaOf(page)?.history_base);
+
+/** Whether the thread's first page is not among `pages`, those found in order: the earliest of them still builds on another. */
+const lacksFirstPage = ([earliest]: readonly RolloutLine[][]): boolean => earliest !== undefined && buildsOnHistory(earliest);
+
+/** Whether the first page of the thread whose rollout is at `file` cannot be found or read, so that its use is not known. */
+export const firstPageMissing = (file: string): boolean => lacksFirstPage(pagesOfRollout(file));
+
 /**
  * The lines the rollout's own thread wrote; null when a fork's cannot be told from its parent's. A forked thread's
  * rollout opens with a copy of its parent's history, which names no thread; its own part starts at the first line that names it.
@@ -173,7 +182,7 @@ function readingOfPages(pages: readonly RolloutLine[][], since?: string, until?:
   const previous = new Map<string, number>();
   const perModel = new Map<string, ModelUsage>();
   const requests = new Map<string, RequestUsage[]>();
-  const pagesOnHistory = new Set(pages.map(metaOf).filter((meta) => isObject(meta?.history_base)));
+  const pagesOnHistory = new Set(pages.filter(buildsOnHistory).map(metaOf));
   const totalsSeen = new Set<string>();
   let awaitsNewTotal = false;
   const everyLine = pages.flat();
@@ -247,7 +256,7 @@ function readingOfPages(pages: readonly RolloutLine[][], since?: string, until?:
 }
 
 /** Reads the text of one rollout file alone, without the other pages of its thread. */
-export const readingOfRollout = (rollout: string, since?: string): RolloutReading => readingOfPages([linesOf(rollout)], since);
+const readingOfRollout = (rollout: string, since?: string): RolloutReading => readingOfPages([linesOf(rollout)], since);
 
 /** Reads the thread whose rollout is at `file`, that page and those before it, from `since` on and up to `until` when they are given; nothing when the path is missing, null or unreadable. */
 export function readRollout(file: string | undefined | null, since?: string, until?: string): RolloutReading {
@@ -300,14 +309,15 @@ export function watchThread(threadId: string, since?: string): () => SessionLook
   };
 }
 
-/** The last token total the rollout at `file` and the pages before it held before `since`, by Codex's own names; empty when they held none, null when none can be read. */
+/** The last token total the rollout at `file` and the pages before it held before `since`, by Codex's own names; empty when they held none, null when none can be read or when the thread's first page, which may have held one, is missing. */
 export function totalBefore(file: string | null, since: string): JsonObject | null {
   if (file === null) return null;
   const pages = pagesOfRollout(file);
   if (pages.length === 0) return null;
   const lines = pages.flat();
   const last = lines.slice(0, firstLineSince(lines, since)).findLast((line) => totalOf(line) !== null);
-  return last === undefined ? {} : totalOf(last)!.total;
+  if (last === undefined) return lacksFirstPage(pages) ? null : {};
+  return totalOf(last)!.total;
 }
 
 /** What a main session's own rollout at `file` says of it, from `since` on when it is given: its tokens, effort, provider, billing and tool calls. */

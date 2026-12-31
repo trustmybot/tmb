@@ -279,6 +279,12 @@ describe("the pages of a thread with edited messages", () => {
     expect(totalBefore(second, "2026-12-01T11:00:03.000Z")).toEqual(counts(300, 15));
   });
 
+  test("give no total before a time when the first page is gone and no later page holds one", () => {
+    const second = writeSecond();
+    expect(totalBefore(second, "2026-12-01T11:00:00.000Z")).toBeNull();
+    expect(totalBefore(second, "2026-12-01T11:00:03.000Z")).toEqual(counts(300, 15));
+  });
+
   test("add nothing for a total of an earlier page said again at a page's start", () => {
     writeFirst();
     const second = write(0, opening("11:00:00", THREAD), model("11:00:00"), totals("11:00:01", [250, 12], [150, 7]), totals("11:00:02", [300, 15], [50, 3]));
