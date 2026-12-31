@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { appendFileSync, chmodSync, copyFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { rolloutOf } from "../../../../src/adapters/codex/activity.ts";
 import { openCardsOf, readRollout, totalBefore, turnTimesOf, watchThread } from "../../../../src/adapters/codex/rollout.ts";
 import { ASK_WAIT_MS, holdReason } from "../../../../src/adapters/codex/host.ts";
 import type { UsagePart } from "../../../../src/engine/index.ts";
@@ -218,6 +219,124 @@ describe("the part of a resumed thread's rollout from a time on", () => {
     expect(readRollout(file, undefined, UNTIL)).toMatchObject({ model: "m", effort: "high", usage: [{ model: "m", inputTokens: 130, outputTokens: 7 }], tools: { toolCalls: 2 } });
     expect(readRollout(file, undefined, "2026-12-01T11:00:04.000Z").usage).toMatchObject([{ inputTokens: 130, outputTokens: 7 }]);
     expect(readRollout(file, "2026-12-01T12:00:00.000Z", UNTIL)).toMatchObject({ usage: null, tools: { toolCalls: 0 } });
+  });
+});
+
+describe("the pages of a thread with edited messages", () => {
+  isolateCodexHome();
+  const THREAD = "0198c0de-0000-7000-8000-000000000001";
+  const PAGES = ["0198c0df-0000-7000-8000-000000000001", "0198c0e0-0000-7000-8000-000000000001"] as const;
+  type Page = "first" | 0 | 1;
+  const at = (time: string, type: string, payload: Record<string, unknown>) => JSON.stringify({ timestamp: `2026-12-01T${time}Z`, type, payload });
+  const counts = (input: number, output: number) => ({ input_tokens: input, cached_input_tokens: 0, output_tokens: output });
+  const totals = (time: string, total: [number, number], last?: [number, number]) =>
+    at(time, "event_msg", { type: "token_count", info: { total_token_usage: counts(...total), ...(last === undefined ? {} : { last_token_usage: counts(...last) }) } });
+  const call = (time: string, call_id: string) => at(time, "response_item", { type: "function_call", call_id, name: "exec" });
+  const model = (time: string, name = "m") => at(time, "turn_context", { model: name, effort: "low" });
+  const opening = (time: string, base?: string) => at(time, "session_meta", { id: THREAD, model_provider: "openai", ...(base === undefined ? {} : { history_base: { thread_id: base, end_ordinal_exclusive: 3, end_byte_offset: 90 } }) });
+
+  function write(page: Page, ...lines: string[]): string {
+    const day = page === "first" ? "01" : "02";
+    const file = path.join(process.env.CODEX_HOME!, "sessions", "2026", "12", day, `rollout-2026-12-${day}T10-00-00-${THREAD}${page === "first" ? "" : `_${PAGES[page]}`}.jsonl`);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, `${lines.join("\n")}\n`);
+    return file;
+  }
+  const writeFirst = () => write("first", opening("10:00:00"), model("10:00:00"), call("10:00:01", "c1"), totals("10:00:02", [100, 5], [100, 5]), call("10:00:03", "c2"), totals("10:00:04", [250, 12], [150, 7]));
+  const writeSecond = () => write(0, opening("11:00:00", THREAD), model("11:00:00"), call("11:00:01", "c3"), totals("11:00:02", [300, 15], [50, 3]), totals("11:00:03", [300, 15], [50, 3]), totals("11:00:04", [360, 19], [60, 4]));
+  const writeThird = () => write(1, opening("12:00:00", PAGES[0]), model("12:00:00", "n"), call("12:00:01", "c4"), totals("12:00:02", [400, 21], [40, 2]));
+  const usageOf = (file: string, since?: string) => readRollout(file, since).usage?.map((usage) => [usage.model, usage.inputTokens, usage.outputTokens]);
+
+  test("are read up to the one given, the dropped turn included, each request and call once", () => {
+    const first = writeFirst();
+    const second = writeSecond();
+    expect(usageOf(second)).toEqual([["m", 360, 19]]);
+    expect(readRollout(second)).toMatchObject({ model: "m", effort: "low", provider: "openai", tools: { toolCalls: 3 } });
+    const third = writeThird();
+    expect(usageOf(third)).toEqual([["m", 360, 19], ["n", 40, 2]]);
+    expect(readRollout(third).tools?.toolCalls).toBe(4);
+    expect(usageOf(second)).toEqual([["m", 360, 19]]);
+    expect(usageOf(first)).toEqual([["m", 250, 12]]);
+    expect(readRollout(first).tools?.toolCalls).toBe(2);
+  });
+
+  test("count only what was written since a time inside a page, before it or in an earlier one", () => {
+    writeFirst();
+    writeSecond();
+    const third = writeThird();
+    const partSince = (time: string) => [usageOf(third, `2026-12-01T${time}.000Z`), readRollout(third, `2026-12-01T${time}.000Z`).tools?.toolCalls];
+    expect(partSince("12:00:03")).toEqual([undefined, 0]);
+    expect(partSince("12:00:00")).toEqual([[["n", 40, 2]], 1]);
+    expect(partSince("11:00:03")).toEqual([[["m", 60, 4], ["n", 40, 2]], 1]);
+    expect(partSince("10:30:00")).toEqual([[["m", 110, 7], ["n", 40, 2]], 2]);
+    expect(partSince("10:00:03")).toEqual([[["m", 260, 14], ["n", 40, 2]], 3]);
+  });
+
+  test("give the last total before a time from the page that holds it", () => {
+    writeFirst();
+    const second = writeSecond();
+    expect(totalBefore(second, "2026-12-01T11:00:00.000Z")).toEqual(counts(250, 12));
+    expect(totalBefore(second, "2026-12-01T11:00:03.000Z")).toEqual(counts(300, 15));
+  });
+
+  test("give no total before a time when the first page is gone and no later page holds one", () => {
+    const second = writeSecond();
+    expect(totalBefore(second, "2026-12-01T11:00:00.000Z")).toBeNull();
+    expect(totalBefore(second, "2026-12-01T11:00:03.000Z")).toEqual(counts(300, 15));
+  });
+
+  test("add nothing for a total of an earlier page said again at a page's start", () => {
+    writeFirst();
+    const second = write(0, opening("11:00:00", THREAD), model("11:00:00"), totals("11:00:01", [250, 12], [150, 7]), totals("11:00:02", [300, 15], [50, 3]));
+    expect(usageOf(second)).toEqual([["m", 300, 15]]);
+    expect(usageOf(second, "2026-12-01T11:00:00.000Z")).toEqual([["m", 50, 3]]);
+  });
+
+  test("count each request once when the total went back to the edited turn, said again there or not", () => {
+    writeFirst();
+    const next = [totals("11:00:02", [130, 7], [30, 2]), totals("11:00:03", [170, 10], [40, 3])];
+    for (const again of [[], [totals("11:00:01", [100, 5], [100, 5])]]) {
+      expect(usageOf(write(0, opening("11:00:00", THREAD), model("11:00:00"), ...again, ...next))).toEqual([["m", 320, 17]]);
+    }
+  });
+
+  test("keep the last known total as the base when the first new total names no last request", () => {
+    writeFirst();
+    expect(usageOf(write(0, opening("11:00:00", THREAD), model("11:00:00"), totals("11:00:02", [300, 15])))).toEqual([["m", 300, 15]]);
+  });
+
+  test("leave out one that is gone or unreadable, and count only the others' own use", async () => {
+    const second = writeSecond();
+    expect(usageOf(second)).toEqual([["m", 110, 7]]);
+    const third = writeThird();
+    expect(usageOf(third)).toEqual([["m", 110, 7], ["n", 40, 2]]);
+    writeFirst();
+    rmSync(second);
+    await Bun.sleep(0);
+    mkdirSync(second);
+    expect(usageOf(third)).toEqual([["m", 250, 12], ["n", 40, 2]]);
+    expect(totalBefore(third, "2026-12-01T12:00:00.000Z")).toEqual(counts(250, 12));
+  });
+
+  test("are not looked for from the first one: no listing is made, which would hide a page written before the code yields", () => {
+    const first = writeFirst();
+    expect(usageOf(first)).toEqual([["m", 250, 12]]);
+    expect(totalBefore(first, "2026-12-01T10:00:03.000Z")).toEqual(counts(100, 5));
+    const second = writeSecond();
+    expect(rolloutOf(THREAD)).toBe(second);
+  });
+
+  test("are not looked for from a file outside a sessions folder", () => {
+    writeFirst();
+    const outside = path.join(folder, path.basename(writeSecond()));
+    copyFileSync(writeSecond(), outside);
+    expect(usageOf(outside)).toEqual([["m", 110, 7]]);
+  });
+
+  test("are watched as one file, the newest, for its own use", () => {
+    writeFirst();
+    writeSecond();
+    expect(watchThread(THREAD)()).toMatchObject({ provider: "openai", cost: [{ model: "m", inputTokens: 110, outputTokens: 7 }] });
   });
 });
 
