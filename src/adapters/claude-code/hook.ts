@@ -282,8 +282,8 @@ export class HookTranslator {
   /**
    * Claude Code takes no answer to a session's end; the session's row ends with the main agent's own
    * tokens, read from the input's transcript_path (trustmybot/tmb#254), and a reviewer host's run
-   * without a verdict ends with it. The transcript is read after the end is recorded, as Claude Code gives
-   * all session end hooks together about 1.5 seconds. Claude Code keeps each subagent's transcript apart, so these
+   * without a verdict ends with it. The transcript is read after the end is recorded, as Claude Code
+   * cancels the hook after the 10 seconds its settings entry gives it. Claude Code keeps each subagent's transcript apart, so these
    * tokens are not its runs'. A reading from `since` on is of the run the session claimed, not of the session.
    */
   private sessionEnd(input: JsonObject, run: HookRun): string {
