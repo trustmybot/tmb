@@ -299,11 +299,11 @@ For more information, try 'tmb --help'.
 
 ## Report a bug in tmb
 
-When tmb itself goes wrong, a bug report can reach tmb's maintainers as a public issue on `trustmybot/tmb`, from the account `gh` is signed in as, or from yours when you submit the bug form yourself. Nothing is ever sent by itself: you read each report whole and say what to do with it.
+When tmb itself goes wrong, a bug report can reach tmb's maintainers as a public issue on `trustmybot/tmb`, from the account `gh` is signed in as, or from yours when you submit the bug form yourself. Before a report is published, you read it whole and say what to do with it.
 
 | Command | Does |
 |---|---|
-| `tmb feedback [<text>]` | Drafts a report, shows it whole and asks one question before sending: send a new report, add it to a matching one, or send nothing. Enter, or anything but a clear pick, sends nothing. `<text>` says what you were doing; without it tmb asks. The report includes the last error tmb gave on this machine in the past 24 hours. |
+| `tmb feedback [<text>]` | Drafts a report, shows it whole and asks one question before sending: send a new report, add it to a matching one, or send nothing. Enter, or anything but a clear pick, sends nothing. `<text>` says what you were doing; without it tmb asks. The report includes the last error tmb gave on this machine in the past 24 hours. With signed-in `gh`, the command searches GitHub for duplicates using the cleaned first error line. |
 | `tmb feedback on` and `off` | Turns the feedback program on or off. |
 | `tmb feedback status` | Shows whether the program is on, and why. |
 
@@ -322,7 +322,7 @@ When tmb itself goes wrong, a bug report can reach tmb's maintainers as a public
 | `DO_NOT_TRACK=1` | The same. |
 | `TMB_FEEDBACK_REPO=owner/name` | Sends reports to another repo, to try the two routes on a fork. |
 
-The planner has two tools for this, `feedback_draft` and `feedback_send`. Both are the planner's alone and are refused while the program is off. `feedback_draft` gives the question `tmb feedback` asks, as a card or as numbered text, and `feedback_send` is refused unless it carries your answer to it; a number is no answer to a card. In an [unattended run](#unattended-runs) a draft is kept as a file and no report is sent.
+The planner has two tools for this, `feedback_draft` and `feedback_send`. Both are available to the planner while the program is on. `feedback_draft` gives the publication question as a card or as numbered text. `feedback_send` requires your answer to that question. Numeric answers work with numbered text. Session drafts use the built-in form and check the project record for matches. When you request or authorize a GitHub duplicate lookup, `feedback_draft` can send a public-safe error excerpt in `github_query` to GitHub through signed-in `gh`. In an [unattended run](#unattended-runs) a draft is kept as a file and no report is sent.
 
 ## How the planner explains
 
