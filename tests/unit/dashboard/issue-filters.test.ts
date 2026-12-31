@@ -410,7 +410,7 @@ describe("an issue's row", () => {
 
   test("has the planner's tile and each assignee's at its right edge", () => {
     expect(full.people).toHaveLength(3);
-    expect(full.people[0]).toBe("Planner: Checkout");
+    expect(full.people[0]).toBe("Planner: Checkout, Claude Code");
     expect(full.people.slice(1)).toEqual(["Assigned to zax", "Assigned to kim"]);
   });
 

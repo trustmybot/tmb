@@ -187,7 +187,7 @@ describe("the Tasks page", () => {
       const { side, facts } = taskRow({ ...TASKS[0]!, planners });
       const beside = markup(side);
       expect(said(beside)).toMatch(/Tokens ?9\.5k ?1 of 4 runs not measured ?Amount ?not priced.+/);
-      expect(beside).toContain('role="img" aria-label="Planner: Ada" title="Planner: Ada"');
+      expect(beside).toContain('role="img" aria-label="Planner: Ada, Claude Code" title="Planner: Ada, Claude Code"');
       expect(beside.match(/data-row-figures=/g)).toHaveLength(1);
       expect(beside).toContain('data-tour="task-tokens"');
       expect(markup(facts)).not.toContain("9.5k");

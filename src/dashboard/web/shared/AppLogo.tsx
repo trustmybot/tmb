@@ -13,13 +13,14 @@ type AppLogoProps = {
   host: string | null;
   size?: 'text' | AvatarSize;
   isNamedBeside?: boolean;
-  /** Marks the chip of a session billed by the API or on a local model, which it then always says; a bare logo has no mark. */
+  /** Marks the chip of a session billed by the API or on a local model, which its words then always say; a bare logo has no mark. */
   billedAs?: BilledAs;
 };
 
 /**
  * The app's logo, bare at the size of the text around it or on the glass chip of an Avatar's size; the app's name in words for a host with no
  * logo. The logo says the app's name to a screen reader and on hover, unless `isNamedBeside`: the words beside it say it already.
+ * In a list's planner, the words over the whole cell stand in for the logo's and say the same.
  */
 export function AppLogo({ host, size = 'text', isNamedBeside = false, billedAs }: AppLogoProps) {
   const logo = logoIn(APP_LOGOS, host);

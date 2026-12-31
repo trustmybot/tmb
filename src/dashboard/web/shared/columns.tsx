@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { ModelTokens, Row } from '../api/index.ts';
 import type { Column } from './DataTable.tsx';
 import { RelativeTime } from '../ui/index.ts';
@@ -5,6 +6,8 @@ import { AppName } from './AppLogo.tsx';
 import { AuthorCell, authorOf, runAuthor } from './Author.tsx';
 import { Badge } from './Badge.tsx';
 import { exactCount } from './counts.ts';
+import { MUTED_DASH } from './mutedDash.tsx';
+import { PlannerFact, PlannerTerm } from './Planner.tsx';
 import { pageHref } from './route.ts';
 import { runTokenTotal, runUsage, TokenFigure } from './usage.tsx';
 
@@ -46,7 +49,6 @@ export const shaCell = (key: string) => (r: Row) => <span className="text-xs"><S
 export const endedBadge = (resultKey: string, done: string) => (r: Row) =>
   <Badge value={r['ended_at'] ? (r[resultKey] ?? done) : 'running'} />;
 
-export const MUTED_DASH = <span className="text-fg-muted">—</span>;
 const count = (n: number) => n.toLocaleString();
 
 const cacheText = (t: ModelTokens) => `cache read ${count(t.cacheRead)}, cache write ${count(t.cacheWrite)}`;
@@ -120,10 +122,14 @@ const hostCell = (r: Row) => {
   return host ? <AppName host={host} /> : MUTED_DASH;
 };
 
+/** A fact's name, which may have its help beside it, and its value. */
+type RunFact = Pick<Column, 'key' | 'cell'> & { header: ReactNode };
+
 /** An agent run's facts, as a task's timeline lists them. */
-export const RUN_COLUMNS: Column[] = [
+export const RUN_COLUMNS: RunFact[] = [
   { key: 'role', header: 'Role', cell: (r) => <AuthorCell author={runAuthor(r)} /> },
   { key: 'outcome', header: 'Status', cell: endedBadge('outcome', 'ended') },
+  { key: 'planner', header: <PlannerTerm isAtRightEdge={false} />, cell: (r) => <PlannerFact row={r} /> },
   { key: 'host', header: 'Host', cell: hostCell },
   { key: 'started_at', header: 'Started', cell: time('started_at') },
   { key: 'ended_at', header: 'Ended', cell: time('ended_at') },

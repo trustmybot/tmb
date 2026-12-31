@@ -321,7 +321,7 @@ describe("a pull request's page", () => {
     const newest = started("second-id", "Dashboard");
     const cell = partOf(rowOf(ids.branch), "side");
     expect(textOf(cell)).toBe("Dashboard+1");
-    expect(cell).toContain('role="img" aria-label="Planner: Dashboard, Checkout" title="Planner: Dashboard, Checkout"');
+    expect(cell).toContain('role="img" aria-label="Planner: Dashboard, Codex; Checkout, Codex" title="Planner: Dashboard, Codex; Checkout, Codex"');
     for (const markup of [page(ids.branch), sidebar(newest)]) {
       expect(markup).toContain('aria-label="About Planner"');
       expect(markup).not.toMatch(/first-id|second-id|Copy session id/);
