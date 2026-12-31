@@ -198,6 +198,12 @@ export class CodexHookTranslator {
     "session-end": (input, run) => this.sessionEnd(input, run),
   };
 
+  private plannerGuidance(run: HookRun): { opening?: string; hostNote?: string } {
+    return run.localSession === undefined
+      ? { hostNote: run.unattended ? START_SUBAGENT_NOTE : `${START_SUBAGENT_NOTE}\n\n${ASK_USER_NOTE}` }
+      : { opening: localRoleInstruction(PLANNER_ROLE, toolName, LOCAL_RUN.plannerStartNote, true) };
+  }
+
   /**
    * The role and the project's state in one text, opening the record's session under Codex's
    * session_id. Codex gives SessionStart's stdout to the model as plain text, up to 2,500 tokens
@@ -224,7 +230,7 @@ export class CodexHookTranslator {
         withRole: true,
         budget: SESSION_TEXT_BUDGET_BYTES,
         budgetUnit: "bytes",
-        ...(local ? { opening: localRoleInstruction(PLANNER_ROLE, toolName, LOCAL_RUN.plannerStartNote, true) } : { hostNote: run.unattended ? START_SUBAGENT_NOTE : `${START_SUBAGENT_NOTE}\n\n${ASK_USER_NOTE}` }),
+        ...this.plannerGuidance(run),
         hostFamily: MODEL_FAMILY,
         model: stringField(input, "model"),
         // A local planner's command lists the commit folders as writable itself, and it starts no Codex subagent.
@@ -369,7 +375,7 @@ export class CodexHookTranslator {
       host: HOST_ID,
       budget: SESSION_TEXT_BUDGET_BYTES,
       budgetUnit: "bytes",
-      ...(main ? { hostSessionId: session, cost, provider, billing, folder: folderOf(input), prompt: stringField(input, "prompt"), requestedModel: stringField(input, "model"), start: run.start, localSession: run.localSession, activity: run.activity, connections: run.connections, sessionTitle: sessionTitleOf(input), updateNotice: run.updateNotice, endedAgents: endedAgentsOf(run) } : {}),
+      ...(main ? { hostSessionId: session, cost, provider, billing, folder: folderOf(input), prompt: stringField(input, "prompt"), requestedModel: stringField(input, "model"), start: run.start, localSession: run.localSession, activity: run.activity, connections: run.connections, sessionTitle: sessionTitleOf(input), updateNotice: run.updateNotice, plannerGuidance: this.plannerGuidance(run), endedAgents: endedAgentsOf(run) } : {}),
     }).context;
   }
 

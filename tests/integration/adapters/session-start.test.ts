@@ -132,6 +132,47 @@ describe("tmb hook session-start", () => {
   }, 90_000);
 });
 
+test.each(["claude-code", "codex"])("%s refreshes Planner guidance on a prompt in the same session", async (host) => {
+  const project = path.join(scratch, `refresh-${host}`);
+  const sessionId = "existing-planner";
+  makeRecord(project);
+  if (host === "claude-code") {
+    const command = `"${process.execPath}" "${CLI}" hook session-start-role`;
+    mkdirSync(path.join(project, ".claude"));
+    writeFileSync(path.join(project, ".claude", "settings.local.json"), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: "command", command }] }] } }));
+  }
+  const codexHome = path.join(project, "codex-home");
+  mkdirSync(codexHome);
+  const contextOf = (hook: string, event: string) => {
+    const input = JSON.stringify({ session_id: sessionId, hook_event_name: event, cwd: project, source: "startup", prompt: "Continue." });
+    const { status, stderr, stdout } = run(process.execPath, [CLI, "hook", hook, "--host", host], project, input, { CODEX_HOME: codexHome });
+    expect(status).toBe(0);
+    expect(stderr).toBe("");
+    return host === "codex" || stdout === "" ? stdout : JSON.parse(stdout).hookSpecificOutput.additionalContext as string;
+  };
+  if (host === "claude-code") expect(contextOf("session-start-role", "SessionStart")).toContain("the planner");
+  expect(contextOf("session-start", "SessionStart")).toContain("## On this host");
+  await afterStartDone(project);
+  expect(contextOf("user-prompt-submit", "UserPromptSubmit")).toBe("");
+
+  const opened = openProjectStore(project, { create: false });
+  if (!opened.ok) throw opened.error;
+  try {
+    const id = opened.store.sessionOf(host, sessionId)!.id;
+    const startup = opened.store.sessions.plannerGuidance(id);
+    expect(startup?.source).toBe(host === "claude-code" ? "split-start-scheduled" : "session-start");
+    opened.store.sessions.markPlannerGuidance(id, "previous-build-digest", startup!.source);
+    const turn = contextOf("user-prompt-submit", "UserPromptSubmit");
+    expect(turn).toContain("supersedes earlier tmb Planner guidance");
+    expect(turn).toContain("the planner");
+    expect(turn).not.toContain("Open work in the record");
+    expect(contextOf("user-prompt-submit", "UserPromptSubmit")).toBe("");
+    expect(opened.store.sessions.plannerGuidance(id)).toMatchObject({ digest: startup?.digest, source: "user-prompt-submit" });
+  } finally {
+    opened.store.close();
+  }
+});
+
 describe("tmb init and remove", () => {
   test("add then take away the hook in a git project, keeping other settings", () => {
     const project = mkdtempSync(path.join(scratch, "project-"));

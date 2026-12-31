@@ -71,6 +71,40 @@ describe("hook session-start", () => {
     expect(textOf("session-start", { unattended: true })).toStartWith(UNATTENDED_SECTION);
   });
 
+  test("refreshes changed Planner guidance on a turn after the split startup", () => {
+    settingsFile.install(project, BINARY);
+    const opened = openRecord({}, project);
+    try {
+      const sessionId = "planner-split-start";
+      const answer = (hook: string, extra = {}) =>
+        adapter.answerHook(hook, JSON.stringify({ session_id: sessionId, cwd: project, ...extra }), ATTENDED) as string;
+      const context = (output: string) => JSON.parse(output).hookSpecificOutput.additionalContext as string;
+      expect(context(answer("session-start-role"))).toStartWith(PLANNER_ROLE_START);
+      expect(opened.store.sessionOf("claude-code", sessionId)).toBeNull();
+      const state = context(answer("session-start"));
+      expect(state).toContain("For worker and reviewer Agent calls");
+      expect(state).not.toContain(PLANNER_ROLE_START);
+
+      const id = opened.store.sessionOf("claude-code", sessionId)!.id;
+      const startup = opened.store.sessions.plannerGuidance(id);
+      expect(startup).toMatchObject({ digest: expect.any(String), at: expect.any(String), source: "split-start-scheduled" });
+      expect(answer("user-prompt-submit", { prompt: "Continue." })).toBe("");
+
+      opened.store.sessions.markPlannerGuidance(id, "previous-build-digest", "split-start-scheduled");
+      expect(answer("user-prompt-submit", { agent_id: "worker-id", agent_type: "worker", prompt: "Continue." })).toBe("");
+      const refreshed = context(answer("user-prompt-submit", { prompt: "Continue." }));
+      expect(refreshed).toContain("supersedes earlier tmb Planner guidance");
+      expect(refreshed).toContain(PLANNER_ROLE_START);
+      expect(refreshed).toContain("For worker and reviewer Agent calls");
+      expect(refreshed).not.toContain(OPEN_WORK_HEADING);
+      expect(refreshed.length).toBeLessThanOrEqual(HOOK_TEXT_CAP);
+      expect(opened.store.sessions.plannerGuidance(id)).toMatchObject({ digest: startup?.digest, source: "user-prompt-submit" });
+      expect(answer("user-prompt-submit", { prompt: "Continue." })).toBe("");
+    } finally {
+      opened.store.close();
+    }
+  });
+
   test("settings an older tmb wired, with no role hook, get the role in the state's text, and doctor and init agree on the gap", () => {
     const old = tmbHooks(BINARY);
     old.SessionStart = old.SessionStart.filter((group) => !group.hooks[0]!.command.endsWith("session-start-role"));
