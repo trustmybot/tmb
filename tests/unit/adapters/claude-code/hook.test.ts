@@ -571,3 +571,43 @@ test.each(["user-prompt-submit", "session-end"])("a session recorded with copied
   expect(after.cost).toEqual(before.cost);
   expect(after.amount).toEqual(before.amount);
 });
+
+describe.each(["user-prompt-submit", "session-end"])("a local planner session's %s", (event) => {
+  const session_id = "local-chat";
+  const model = "local-m";
+  const localRun = { ...ATTENDED, localSession: { server: "http://127.0.0.1:11434", model } };
+  const request = (id: string, named: string, timestamp: string, input_tokens: number, output_tokens: number, cache_read_input_tokens = 0) =>
+    JSON.stringify({ type: "assistant", sessionId: session_id, timestamp, message: { id, model: named, usage: { input_tokens, output_tokens, cache_read_input_tokens, service_tier: "standard" } } });
+
+  function costAfter(...readings: string[][]) {
+    createRecord();
+    const transcript_path = path.join(project, `${session_id}.jsonl`);
+    const input = JSON.stringify({ cwd: project, session_id, transcript_path });
+    adapter.answerHook("session-start", input, localRun);
+    readings.forEach((requests, i) => {
+      writeFileSync(transcript_path, requests.join("\n"));
+      adapter.answerHook(i === readings.length - 1 ? event : "user-prompt-submit", input, localRun);
+    });
+    const { store } = openRecord({}, project);
+    try {
+      return store.sessionOf("claude-code", session_id)!.cost!;
+    } finally {
+      store.close();
+    }
+  }
+
+  test("adds the local requests to those of the hosted chat it resumed", () => {
+    const hosted = request("hosted", "claude-opus-5-6", "2026-12-21T10:00:00.000Z", 100, 5000, 900_000);
+    const local = [request("local-1", model, "2026-12-21T11:00:00.000Z", 200_000, 5000), request("local-2", model, "2026-12-21T12:00:00.000Z", 250_000, 7000)];
+    const cost = costAfter([hosted], [hosted, ...local]);
+    expect(cost).toHaveLength(1);
+    expect(cost[0]).toMatchObject({ model, inputTokens: 450_100, outputTokens: 17_000, cacheReadTokens: 900_000, cacheWriteTokens: 0, firstUsedAt: "2026-12-21T10:00:00.000Z", lastUsedAt: "2026-12-21T12:00:00.000Z" });
+    expect(cost[0]!.parts!.reduce((sum, { inputTokens }) => sum + inputTokens, 0)).toBe(450_100);
+  });
+
+  test("adds up the two models its transcript names", () => {
+    const cost = costAfter([request("one", "a-model", "2026-12-21T10:00:00.000Z", 1000, 50), request("two", "b-model", "2026-12-21T11:00:00.000Z", 100, 800)]);
+    expect(cost).toHaveLength(1);
+    expect(cost[0]).toMatchObject({ model, inputTokens: 1100, outputTokens: 850, cacheReadTokens: 0, cacheWriteTokens: 0 });
+  });
+});
