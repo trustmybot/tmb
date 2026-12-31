@@ -162,9 +162,9 @@ export function signalsModel(read: InsightSignals): SignalsModel {
 
 /** What the help beside the sentence says of the states. */
 export const SIGNALS_HELP: readonly string[] = [
-  'Each key figure takes your latest tasks or pull requests and the ones right before them, which are the usual value. It is better or worse only when the 95% intervals of the two do not overlap, and did not at the last steps either, so one bad hour raises nothing.',
-  "May be worse and may be better mean a likely change that is not proven: the two intervals overlap, but each value lies outside the other's interval.",
-  'Steady means unchanged, not good: a figure that was always poor is steady. Too little data means there are not yet enough items to tell.',
-  'With a date picked under Period, the days after it stand against as many right before it. Every item of both counts, and nothing has to last.',
+  'Each key figure sets your latest tasks or pull requests against the usual: the ones right before them. Better or worse means the 95% intervals of the two do not overlap, and did not at the last steps either.',
+  "May be worse or better is likely, not proven: the intervals overlap, but each value lies outside the other's.",
+  'Steady means unchanged, not good. Too little data means too few items to tell.',
+  'With a date picked under Period, the days after it stand against as many right before it, and nothing has to last.',
   'It says what changed and where to look, never why.',
 ];
