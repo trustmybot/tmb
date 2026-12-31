@@ -230,7 +230,7 @@ describe("managed Codex enrollment", () => {
     });
     const nonce = first?.args.at(-1);
     expect(nonce).toMatch(/^[0-9a-f]{32}$/);
-    expect(first?.args).toEqual([f.helper, "SessionStart", sessionId, project, f.executable, String(f.occurredMs), nonce]);
+    expect(first?.args.slice(0, -1)).toEqual([f.helper, "SessionStart", sessionId, project, f.executable, String(f.occurredMs)]);
     const file = path.join(f.results, nonce + ".handoff");
     expect(readdirSync(f.results)).toEqual([nonce + ".handoff"]);
     expect(lstatSync(file).mode & 0o777).toBe(0o600);
