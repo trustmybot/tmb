@@ -293,9 +293,11 @@ A2A leaves three things out, and tmb adds them: one message to every session, a 
 
 BoToB is a local messenger with a client named `btb`. With project integration off, hooks and messaging make no BoToB calls. The [managed update path](../flows/1_INSTALL.md#managed-botob-releases) can still run isolated verification probes on downloaded candidates.
 
-With existing owner authorization, a trusted [Codex lifecycle event](ADAPTERS.md#an-optional-name-in-botob) can enroll an open, user-started main planner in its exact launch directory. The native helper returns the host session, name, directory and binding reference through a private, single-use result. A short-lived TMB process records the fresh result after the hook hands control to the native helper. A later eligible hook or the routing check before a directed request or Broadcast can also consume the result. This makes the binding available for route selection before the planner’s next prompt. An unused result expires after five minutes. If it expires before TMB records it, another trusted lifecycle event can supply fresh evidence. A saved binding describes the last verification. BoToB still checks the actual recipient at submission.
+TMB pauses automatic enrollment with the current BoToB contract, including for projects with existing owner authorization. Even a denied enrollment can start a server for pending work. That server can reopen a store with migration enabled. The packaged native helper returns without starting a client.
 
-A worker, reviewer, subagent, automated launch or unknown role cannot enroll. Missing host evidence, a blocked process check or an incompatible runtime leaves the planner on ordinary TMB communication. Claude Code has no verified automatic route in this integration. An existing alias does not qualify a session.
+Isolated fixtures exercise the future [Codex lifecycle path](ADAPTERS.md#an-optional-name-in-botob). It checks an open, user-started main planner in its exact launch directory. A short-lived TMB process records the private, single-use result after the helper runs. A later eligible hook or a route check can also consume the result within five minutes. A saved binding describes the last verification. BoToB checks the current recipient when it accepts a submission.
+
+Workers, reviewers, subagents, automated launches and unknown roles cannot qualify. Claude Code lacks a verified automatic route. An existing alias does not qualify a session.
 
 ### A request's wake may go through BoToB
 

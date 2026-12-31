@@ -237,6 +237,7 @@ static BOOL runtimeReady(NSDictionary *runtime, NSDictionary *metadata) {
         [compatibility[@"server_store"] isEqual:@"compatible"];
 }
 
+__attribute__((unused))
 static void run(NSArray<NSString *> *args) {
     if (args.count != 6) return;
     NSString *event = args[1], *session = args[2], *scope = args[3], *candidate = args[4], *timestamp = args[5];
@@ -284,12 +285,7 @@ static void run(NSArray<NSString *> *args) {
     [result writeToFile:file options:NSDataWritingAtomic error:NULL];
 }
 
-int main(int argc, __unused const char *argv[]) {
-    @autoreleasepool {
-        signal(SIGPIPE, SIG_IGN);
-        if (argc != 6) return 0;
-        @try { run(NSProcessInfo.processInfo.arguments); }
-        @catch (NSException *exception) {}
-        return 0;
-    }
+int main(void) {
+    // Keep the marker in the shipped artifact while enrollment can start a migrating server.
+    return 0;
 }

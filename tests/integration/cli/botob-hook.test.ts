@@ -138,17 +138,19 @@ describe("managed Codex enrollment", () => {
     runtime.updaterOptions = () => ({ ...options, stateDir, program: { name: "tmb-dev", channel } });
     const occurredMs = Date.now() - age;
     const source = JSON.stringify({ session_id: sessionId, cwd: dir, transcript_path: rollout, hook_event_name: event, ...hook });
-    const calls = { probes: 0, handoffs: [] as unknown[] };
+    const calls = { probes: 0, handoffs: [] as unknown[], completions: 0 };
     const helper = path.join(managedDir, "enrollment", "tmb-codex-enrollment");
-    const outcome = () => prepareBotobEnrollment(runtime, adapter, event === "SessionStart" ? "session-start" : "user-prompt-submit", source, occurredMs, {
+    const outcome = (fixtureHandoff = true, afterRuntimeSnapshot?: () => void) => prepareBotobEnrollment(runtime, adapter, event === "SessionStart" ? "session-start" : "user-prompt-submit", source, occurredMs, {
       trustedParent: () => trusted,
       inspect: () => {
         calls.probes++;
+        afterRuntimeSnapshot?.();
         return ready
           ? { status: "ready", managedDir, executable, version: "0.1.0-dev.22.gh22", buildId: "fixture", supportedSchema: 14, storeSchema: 14, server: { state: "absent" } }
           : { status: "blocked", reason: "Store schema differs." };
       },
-      handoff: input => { calls.handoffs.push(input); return { helper, args: [helper] }; },
+      ...(fixtureHandoff ? { handoff: input => { calls.handoffs.push(input); return { helper, args: [helper] }; } } : {}),
+      onPrepared: () => { calls.completions++; },
     });
     const resultFile = path.join(results, `${sessionId}-${createHash("sha256").update(dir).digest("hex")}.json`);
     const writeResult = (patch = {}) => writeFileSync(resultFile, JSON.stringify({
@@ -158,13 +160,27 @@ describe("managed Codex enrollment", () => {
     return { calls, outcome, occurredMs, home, managedDir, executable, helper, resultFile, writeResult, binding };
   }
 
+  test.each(["authorized", "denied"])("the production gate precedes probing a compatible store for a would-be %s enrollment", grant => {
+    const f = fixture({ event: "SessionStart" });
+    const currentStore = { schema: 14, pendingDelivery: true };
+    const restoredStore = { schema: 9, pendingDelivery: true };
+    let storeAtStartup = currentStore;
+    const suppliesFreshResult = grant === "authorized";
+    if (suppliesFreshResult) f.writeResult();
+    expect(f.outcome(false, () => { storeAtStartup = restoredStore; })).toBeNull();
+    expect(storeAtStartup).toBe(currentStore);
+    expect(f.calls).toEqual({ probes: 0, handoffs: [], completions: 0 });
+    expect(f.binding()).toBeNull();
+    expect(existsSync(f.resultFile)).toBe(suppliesFreshResult);
+  });
+
   test.each(["SessionStart", "UserPromptSubmit"])("the normal %s selects the explicit client and records a prior fresh result once", event => {
     const f = fixture({ event, env: { OPENAI_API_KEY: "excluded-test-value" } });
     f.writeResult();
     expect(f.outcome()).toEqual({ helper: f.helper, args: [f.helper], env: {
       HOME: f.home, BTB_HOME: path.join(f.home, ".btb"), CODEX_HOME: path.join(f.home, ".codex"), CODEX_THREAD_ID: sessionId,
     } });
-    expect(f.calls).toEqual({ probes: 1, handoffs: [{
+    expect(f.calls).toEqual({ probes: 1, completions: 1, handoffs: [{
       managedDir: f.managedDir, executable: f.executable, scope: project, sessionId, event, occurredMs: f.occurredMs,
     }] });
     expect(f.binding()).toMatchObject({ hostSessionId: sessionId, scope: project, name: `codex-${sessionId}`, bindingRef: reference });
@@ -196,7 +212,7 @@ describe("managed Codex enrollment", () => {
     const f = fixture(options);
     f.writeResult();
     expect(f.outcome()).toBeNull();
-    expect(f.calls).toEqual({ probes: 0, handoffs: [] });
+    expect(f.calls).toEqual({ probes: 0, handoffs: [], completions: 0 });
     expect(f.binding()).toBeNull();
     expect(existsSync(f.resultFile)).toBe(true);
   });
@@ -212,13 +228,13 @@ describe("managed Codex enrollment", () => {
     const off = fixture({ dir: newProject("disabled", false) });
     off.writeResult();
     expect(off.outcome()).toBeNull();
-    expect(off.calls).toEqual({ probes: 0, handoffs: [] });
+    expect(off.calls).toEqual({ probes: 0, handoffs: [], completions: 0 });
     expect(off.binding()).toBeNull();
 
     const blocked = fixture({ ready: false });
     blocked.writeResult();
     expect(blocked.outcome()).toBeNull();
-    expect(blocked.calls).toEqual({ probes: 1, handoffs: [] });
+    expect(blocked.calls).toEqual({ probes: 1, handoffs: [], completions: 0 });
     expect(blocked.binding()).toBeNull();
 
     const ready = fixture();

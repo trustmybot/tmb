@@ -200,11 +200,11 @@ flowchart TD
 
 ### Authorize BoToB for a project
 
-With [BoToB enabled](../architecture/CONFIG.md#botob-1), `tmb-dev update` from the project root in an interactive macOS terminal reports the verified runtime and why setup is paused. The current BoToB contract can open and migrate a store after an approval prompt. Even a compatible preflight cannot guard that later open. TMB requires a contract that prevents automatic migration in grant and notification operations.
+With [BoToB enabled](../architecture/CONFIG.md#botob-1), `tmb-dev update` from the project root in an interactive macOS terminal reports the verified runtime and why setup is paused. The current BoToB contract can open and migrate a store after an approval prompt. Even a compatible preflight cannot guard that later open. Enrollment can also start pending delivery and reopen the store with migration enabled, even when BoToB denies the enrollment. TMB requires protection from migration throughout grant, enrollment and notification operations, including any server they start.
 
 Once that contract is available, setup calls for separate approvals for the dedicated Codex helper and for service delivery in the exact project directory. A stored credential alone cannot prove an active grant. Background updates and `--check` skip owner prompts.
 
-The [planner integration](../architecture/COMMUNICATION.md#an-optional-name-in-botob) checks the selected executable, capabilities, build identity, store schema and running server. A mismatched server or a store that needs migration blocks use. Keep the earlier build and pending work intact. Coordinate recovery with BoToB before changing a shared store. TMB never opens its database or replaces the standalone client.
+The runtime report describes the selected executable, capabilities, build identity, store schema and running server. A mismatched server or a store that needs migration blocks use. Keep the earlier build and pending work intact. Coordinate recovery with BoToB before changing a shared store. TMB never opens its database or replaces the standalone client.
 
 ### An open session looks for updates
 

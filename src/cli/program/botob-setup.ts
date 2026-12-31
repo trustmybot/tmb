@@ -111,7 +111,7 @@ function offerBotobGrants(runtime: SetupRuntime, stateDir: string, scope: string
   // A runtime snapshot cannot protect the store while an owner prompt is open.
   const { grant } = ports;
   if (grant === undefined) {
-    runtime.err("BoToB setup paused until grants and notifications can run without automatic store migration.");
+    runtime.err("BoToB setup paused until grants, enrollment and notifications can run without automatic store migration.");
     return;
   }
 

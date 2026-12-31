@@ -71,6 +71,11 @@ test.skipIf(process.platform !== "darwin")("signed native helper bundles in dev 
   const artifact = path.join(scratch, "helper");
   buildEnrollmentHelper(artifact);
   verifyEnrollmentHelper(artifact);
+  for (const arch of ["arm64", "x86_64"]) {
+    const imports = Bun.spawnSync(["/usr/bin/nm", "-arch", arch, "-u", artifact]);
+    expect(imports.exitCode).toBe(0);
+    expect(imports.stdout.toString("utf8")).not.toContain("_OBJC_CLASS_$_NSTask");
+  }
   const define = enrollmentHelperDefine(artifact);
   const before = process.env.TMB_BOTOB_ENROLLMENT_HELPER_FILE;
   const build = { outfile: path.join(scratch, "test"), gitSha: "fixture", version: "0.1.0-dev.1" };

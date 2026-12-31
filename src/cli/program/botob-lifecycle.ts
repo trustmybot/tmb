@@ -3,8 +3,8 @@ import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } fro
 import path from "node:path";
 import { HOST_ADAPTERS, type HostAdapter } from "../../adapters/index.ts";
 import { botobOn, isOpenMainPlanner, LOCAL_SESSION_VARIABLES, openProjectStore, projectDbPath, readSettings, type Store, UNATTENDED_VARIABLE } from "../../engine/index.ts";
-import { botobEnrollmentHandoff, isBotobEnrollmentSession, isFreshBotobEnrollment, takeBotobEnrollmentResult } from "./botob-enrollment-helper.ts";
-import { inspectBotobRuntime } from "./botob-runtime.ts";
+import { type botobEnrollmentHandoff, isBotobEnrollmentSession, isFreshBotobEnrollment, takeBotobEnrollmentResult } from "./botob-enrollment-helper.ts";
+import type { inspectBotobRuntime } from "./botob-runtime.ts";
 import type { Runtime } from "./runtime.ts";
 
 type EnrollmentContext = { projectDir: string; hostSessionId: string };
@@ -90,8 +90,10 @@ export function hasBotobRoleMarkers(env: NodeJS.ProcessEnv): boolean {
 
 export function prepareBotobEnrollment(
   runtime: Runtime, adapter: HostAdapter, event: string, stdinText: string, occurredMs: number,
-  { trustedParent = codexParent, inspect = inspectBotobRuntime, handoff = botobEnrollmentHandoff, onPrepared }: LifecyclePorts = {},
+  { trustedParent = codexParent, inspect, handoff, onPrepared }: LifecyclePorts = {},
 ): { helper: string; args: string[]; env: Record<string, string> } | null {
+  // Even a denied enrollment can start delivery and reopen the store with migration enabled.
+  if (!inspect || !handoff) return null;
   if (adapter.id !== "codex" || !runtime.compiled || runtime.ports.platform !== "darwin" ||
       !isFreshBotobEnrollment(occurredMs)) return null;
   const { env } = runtime;

@@ -55,7 +55,7 @@ The words host, engine, host adapter and gate are in [the glossary](README.md#gl
 | Restart the host | Says how the user restarts the host, for a session whose tool server cannot move to a new build by itself. |
 | Reload tool definitions | Says what loads a tool's full new definition in a running session, for the line of a session's move ([Hot update](../flows/1_INSTALL.md#hot-update)); a host with no such way names a new session. |
 | Name the session | Says where the tool server finds the host's own id for the session that calls it ([The tool server learns its session the host's way](#the-tool-server-learns-its-session-the-hosts-way)). |
-| Check BoToB enrollment eligibility | Require positive user-main evidence from a [trusted lifecycle event](#an-optional-name-in-botob). |
+| Check BoToB enrollment eligibility | Isolated fixtures require positive user-main evidence from a [trusted lifecycle event](#an-optional-name-in-botob). |
 | Name its subscription's vendor | Says whose subscription the host signs in with. The dashboard takes that vendor as who served a subscription run that names no provider. |
 | Continue a role | Says how the host goes on with a session that ended to wait for an answer; Claude Code and Codex for now ([A role that asks a question](#a-role-that-asks-a-question)). |
 | Last activity | Says when a subagent, or a whole session, last did something, or that it cannot tell ([When an agent last did something](#when-an-agent-last-did-something)). |
@@ -86,9 +86,9 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 
 ### An optional name in BoToB
 
-On macOS, Codex `SessionStart` and `UserPromptSubmit` hooks check a user-started main thread, the original event, process ancestry, rollout and canonical project directory before handing control to the dedicated native helper. The helper independently validates the host before enrolling. Prompt text stays with Codex. A simulated session start from a tool call lacks the required evidence.
+Isolated macOS fixtures exercise the Codex `SessionStart` and `UserPromptSubmit` flow. It checks a user-started main thread, the original event, process ancestry, rollout and canonical project directory. The native helper has its own host checks. A simulated session start from a tool call lacks the required evidence. [Automatic enrollment is paused](COMMUNICATION.md#an-optional-name-in-botob) while BoToB can start pending delivery and reopen the store with automatic migration.
 
-A subagent can share its main session's identifier. The tool server also checks the individual call's thread identity and origin before allowing [service wakes](COMMUNICATION.md#a-requests-wake-may-go-through-botob). Claude and other hosts lack an equivalent verified path here.
+A subagent can share its main session's identifier. The conditional service path also checks the individual tool call's thread identity and origin. Claude and other hosts lack an equivalent verified path here.
 
 ## Where Claude Code finds the tool server
 
