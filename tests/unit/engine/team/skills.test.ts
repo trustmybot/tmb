@@ -188,6 +188,11 @@ describe("tmb's own skills", () => {
     expect(role).not.toContain("tmb-skill-creator");
   });
 
+  test("the Planner routes deep or requested system reviews directly to system review", () => {
+    const role = readFileSync(path.join(REPO_ROOT, "prompts/roles/planner/ROLE.md"), "utf8");
+    expect(role.split("\n")).toContain("- Deep or requested system review: tmb-system-review.");
+  });
+
   test("every planning reference ships and is linked from the stage that needs it", () => {
     const folder = path.join(SKILLS_DIR, "tmb-software-planning");
     const planning = SKILLS.find(({ name }) => name === "tmb-software-planning")!;
