@@ -61,7 +61,7 @@ export type Headline = { tone: SignalTone; words: string };
  * results, and with better results it is a trade-off and no alert. Only clear changes are read together so.
  */
 export function headlineOf({ signals, split }: Pick<InsightSignals, 'signals' | 'split'>): Headline {
-  const than = split === null ? 'than usual' : `than before ${dayWords(split.after.from)}`;
+  const than = split === null ? 'than usual' : 'than the days before';
   const keysIn = (state: SignalState) => signals.filter((signal) => signal.state === state).map(({ key }) => key);
   const [worse, mayBeWorse, better, mayBeBetter] = [keysIn('worse'), keysIn('may_be_worse'), keysIn('better'), keysIn('may_be_better')];
   const told = signals.length - keysIn('too_little').length;
@@ -138,7 +138,7 @@ export const splitSpanWords = ({ after, before }: NonNullable<InsightSignals['sp
 export function signalsModel(read: InsightSignals): SignalsModel {
   const { signals, split, waiting } = read;
   const headline = headlineOf(read);
-  const labels = split === null ? { latest: 'Latest', usual: 'Usual' } : { latest: 'After', usual: 'Before' };
+  const labels = split === null ? { latest: 'Latest', usual: 'Usual' } : { latest: 'Picked days', usual: 'Days before' };
   const rows = signals.map((signal): SignalRow => {
     const figure = (at: 'latest' | 'usual'): SignalFigure => ({ label: labels[at], value: figureWords(signal[at], signal.unit), basis: `${plural(signal[at].basis, signal.basis.one, signal.basis.many)}` });
     const tone = headline.tone === 'trade_off' && signal.key === AMOUNT ? 'trade_off' : signal.state;

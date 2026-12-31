@@ -23,8 +23,6 @@ export type InsightFilterOptions = {
   intent: InsightFilterOption[];
   /** Every intent of the record, for the filter to name. */
   intents: Intent[];
-  /** What the period's charts over time draw a column for when none is chosen. */
-  granularity: Granularity;
 };
 
 /** One bucket's tokens per model, over the runs that used it, and per role and model, over the main sessions that did, each with its amount; and how many of its runs and sessions were measured and not. */

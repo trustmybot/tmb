@@ -12,8 +12,6 @@ import { NO_FILTERS } from './filters.ts';
 import { defaultChanges, MAX_PERIODS, periodOfPick, pickedOf, presetRanges, savedChanges } from './period.ts';
 import { type InsightScope, useInsight } from './reads.ts';
 
-const CALENDAR = 'range';
-
 /** The period button's words, a period's colour before the name of each one compared. */
 export const PeriodSummary = ({ parts }: { parts: readonly SummaryPart[] }) =>
   parts.map(({ words, place }, i) => (
@@ -26,8 +24,8 @@ export const PeriodSummary = ({ parts }: { parts: readonly SummaryPart[] }) =>
 export function PeriodMenu({ scope }: { scope: InsightScope }) {
   const parts = periodSummaryParts(scope.period, scope.compared, scope.today);
   const summary = parts.map(({ words }) => words).join('');
-  const calendar = { key: CALENDAR, label: 'Range', icon: CalendarIcon, current: summary, holdsDraft: true, choices: (close: () => void) => <PeriodCalendar scope={scope} onDone={close} /> };
-  return <SettingsMenu name="Period" icon={CalendarIcon} summary={summary} summaryContent={<PeriodSummary parts={parts} />} rows={[calendar]} opensAt={CALENDAR} />;
+  const calendar = { key: 'range', label: 'Range', icon: CalendarIcon, current: summary, holdsDraft: true, choices: (close: () => void) => <PeriodCalendar scope={scope} onDone={close} /> };
+  return <SettingsMenu name="Period" icon={CalendarIcon} summary={summary} summaryContent={<PeriodSummary parts={parts} />} rows={[calendar]} />;
 }
 
 /** The first day of any row an All Time read counts; undefined until the read answers. */

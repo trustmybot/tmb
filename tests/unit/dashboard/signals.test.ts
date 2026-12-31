@@ -140,11 +140,12 @@ describe("the sentence", () => {
     expect(rows.at(-1)).toMatchObject({ tone: "trade_off", state: "Trade-off" });
   });
 
-  test("names the date in place of usual when one is picked", () => {
+  test("names the days before in place of usual when days are picked", () => {
     const split = { before: { from: "2026-11-01", to: "2026-11-30" }, after: { from: "2026-12-01", to: "2026-12-30" } };
-    expect(said({}, split).words).toBe("Steady. Nothing is worse than before 1 Dec 2026.");
-    expect(said({ firstCheckPassed: "worse" }, split).words).toBe("Something is wrong. Tasks pass their first check less often than before 1 Dec 2026.");
-    expect(words.signalsModel(read({}, split)).rows[0]).toMatchObject({ latest: { label: "After" }, usual: { label: "Before" } });
+    expect(said({}, split).words).toBe("Steady. Nothing is worse than the days before.");
+    expect(said({ firstCheckPassed: "worse" }, split).words).toBe("Something is wrong. Tasks pass their first check less often than the days before.");
+    expect(words.signalsModel(read({}, split)).rows[0]).toMatchObject({ latest: { label: "Picked days" }, usual: { label: "Days before" } });
+    expect(words.signalsModel(read({}, split)).subtitle).toBe("1 Dec to 30 Dec 2026 against 1 Nov to 30 Nov 2026");
   });
 });
 

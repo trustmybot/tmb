@@ -91,7 +91,6 @@ async function main(): Promise<void> {
       name: "Period",
       icon: CalendarIcon,
       summary: "Last 7 days",
-      opensAt: "range",
       rows: [
         {
           key: "range",

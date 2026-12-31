@@ -44,6 +44,7 @@ import {
   clearChange,
   COMPARE_MEASURES,
   type ComparedWith,
+  dayCount,
   dayOfPlace,
   daysBetween,
   DEFAULT_LABEL_GROUP,
@@ -199,7 +200,7 @@ const DONE_NAMES_SQL = DONE_NAMES.map((name) => `'${name}'`).join(", ");
  * each place, a day or, by the hour, an hour, is in, and the instants worth asking SQL for, a day wider on each side so
  * no offset loses a row; the rows are then kept by their place, which each holds as its `day`. `keeps` tells whether the intents chosen keep a row.
  */
-type InsightWindow = { granularity: Granularity; days: string[]; buckets: TimeBucket[]; bucketOf: Map<string, number>; since: string; until: string; tzOffset: number; filters: InsightFilters; keeps: (work: WorkRef) => boolean; models: ModelList };
+type InsightWindow = { granularity: Granularity; period: DayRange; buckets: TimeBucket[]; bucketOf: Map<string, number>; since: string; until: string; tzOffset: number; filters: InsightFilters; keeps: (work: WorkRef) => boolean; models: ModelList };
 
 /** The place of `instant` in the window, null when it is outside it. */
 function placeIn(window: InsightWindow, instant: string): string | null {
@@ -302,18 +303,19 @@ export class InsightQueries {
     return typeof first?.at === "string" ? dayAt(first.at, tzOffset) : null;
   }
 
-  /** The period's days at the scope's offset; All Time starts on the record's first day, or on `to` when that is later. A read of several periods takes the list of models once and hands it to each. */
+  /** The period's days at the scope's offset, none before the record's first day, where All Time starts; its whole length, those days included, chooses what a chart draws a column for. A record with no first day has the period's last day alone. A read of several periods takes the list of models once and hands it to each. */
   private insightWindow(scope: InsightScope, models = this.reader.modelList()): InsightWindow {
     const { period, tzOffset } = scope;
-    const first = period.from ?? this.firstDay(tzOffset) ?? period.to;
-    const days = daysBetween(first < period.to ? first : period.to, period.to);
+    const recordStart = this.firstDay(tzOffset) ?? period.to;
+    const from = period.from ?? (recordStart < period.to ? recordStart : period.to);
+    const days = daysBetween(from < recordStart ? recordStart : from, period.to);
     const startOf = (day: string) => Date.parse(`${day}T00:00:00.000Z`) - tzOffset * MINUTE_MS;
-    const since = new Date(startOf(days[0]!) - DAY_MS).toISOString();
+    const since = new Date(startOf(days[0] ?? period.to) - DAY_MS).toISOString();
     const until = new Date(startOf(addDays(period.to, 1)) + DAY_MS).toISOString();
-    const granularity = scope.granularity ?? defaultGranularity(days.length);
+    const granularity = scope.granularity ?? defaultGranularity(dayCount(from, period.to));
     const buckets = timeBuckets(days, granularity);
     const bucketOf = new Map(buckets.flatMap((bucket, i) => (granularity === "hour" ? [bucket.from] : daysBetween(bucket.from, bucket.to)).map((place) => [place, i] as const)));
-    return { granularity, days, buckets, bucketOf, since, until, tzOffset, filters: scope.filters, keeps: intentFilter(this.reader.db, scope.filters.intent), models };
+    return { granularity, period: { from, to: period.to }, buckets, bucketOf, since, until, tzOffset, filters: scope.filters, keeps: intentFilter(this.reader.db, scope.filters.intent), models };
   }
 
   /** The rows of `select` whose `at` column falls in the window, each with its place there. */
@@ -435,7 +437,7 @@ export class InsightQueries {
       const withSessions = sessions.filter(({ session }) => sessionPassesFilters(session, scope.filters, "intent")).length;
       return mostHeldFirst([...new Set([null, ...ofIssues, ...ofRuns, ...scope.filters.intent])].map((value) => ({ value, runs: ofRuns.filter((id) => id === value).length, sessions: value === null ? withSessions : 0 })));
     };
-    return { granularity: window.granularity, role: optionsOf("role"), vendor: optionsOf("vendor"), family: optionsOf("family"), model: optionsOf("model"), model_id: optionsOf("model_id"), effort: optionsOf("effort"), billing: optionsOf("billing"), intent: intentOptions(), intents: intents.all };
+    return { role: optionsOf("role"), vendor: optionsOf("vendor"), family: optionsOf("family"), model: optionsOf("model"), model_id: optionsOf("model_id"), effort: optionsOf("effort"), billing: optionsOf("billing"), intent: intentOptions(), intents: intents.all };
   }
 
   /**
@@ -1227,7 +1229,7 @@ export class InsightQueries {
     const intents = workIntents(this.reader.db);
     const works = this.work.workBindings();
     const runs = windows.map((window) => this.exploredRuns(window, scope.repo, issues, intents, works));
-    return { periods: windows.map(({ buckets }) => ({ from: buckets[0]!.from, to: buckets.at(-1)!.to })), ...pivotOf(this.reader.db, runs, pivot) };
+    return { periods: windows.map((window) => window.period), ...pivotOf(this.reader.db, runs, pivot) };
   }
 
   /** Every issue, whichever repo it is in, as a run may be for an issue of another repo. */
@@ -1317,7 +1319,7 @@ export class InsightQueries {
 
   /**
    * Whether each key figure of delivery is better, steady or worse than usual, over the whole record up to today,
-   * or after the date picked against before it. Each counts its items as its own card does. Only the amount counts runs, so only it takes the filters; every one takes the intent.
+   * or over the days picked against as many right before them. Each counts its items as its own card does. Only the amount counts runs, so only it takes the filters; every one takes the intent.
    */
   insightSignals(projectDir: string, scope: InsightScope, split: { before: DayRange; after: DayRange } | null = null): InsightSignals {
     const window = this.insightWindow({ ...scope, period: { from: null, to: this.today(scope.tzOffset) }, granularity: "day" });
@@ -1433,7 +1435,7 @@ export class InsightQueries {
       toolCallsPerRun: meanValue(ofRuns((run) => run.toolCalls)),
     };
     const hasData = runs.length > 0 || tokens.sessions + tokens.sessionsNotMeasured > 0 || closed.basis > 0 || quality.verdicts > 0 || quality.checkRuns > 0;
-    const period = { amount: tokens.amount, from: window.days[0]!, to: window.days.at(-1)!, hasData, notInPullRequest: quality.notInPullRequest, runs: tokens.runs, notMeasured: tokens.notMeasured, sessions: tokens.sessions, sessionsNotMeasured: tokens.sessionsNotMeasured, buckets };
+    const period = { amount: tokens.amount, ...window.period, hasData, notInPullRequest: quality.notInPullRequest, runs: tokens.runs, notMeasured: tokens.notMeasured, sessions: tokens.sessions, sessionsNotMeasured: tokens.sessionsNotMeasured, buckets };
     return { granularity: tokens.granularity, period, values };
   }
 }

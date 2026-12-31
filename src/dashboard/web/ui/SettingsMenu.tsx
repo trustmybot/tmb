@@ -154,7 +154,7 @@ function SettingRow({
   still: boolean;
   geometry: Geometry;
   overProblem: boolean;
-  /** Its menu holds no other setting and opens at it: the panel stands under the control, with no tile. */
+  /** Its menu holds no other setting: the panel stands under the control, with no tile. */
   isAlone: boolean;
   onExpand: (key: string) => void;
   onPoint: (key: string) => void;
@@ -292,13 +292,12 @@ export interface SettingsMenuProps {
   summaryContent?: ReactNode;
   /** Cuts a long summary with an ellipsis, its whole text staying in the control's name. */
   summaryOnOneLine?: boolean;
+  /** A single setting has no tile, and its panel opens with the menu. */
   rows: readonly MenuSetting[];
   /** Shown under the open menu's tiles. */
   problem?: string | null;
   /** Keeps the menu shut and is the control's tooltip, the control still taking focus so that a screen reader reads it. */
   disabledReason?: string;
-  /** The setting whose panel opens with the menu; when the menu holds no other, it is drawn without its tile. */
-  opensAt?: string;
   startsOpen?: boolean;
   /** Told each time the menu opens. */
   onOpen?: () => void;
@@ -308,9 +307,11 @@ export interface SettingsMenuProps {
   trigger?: (control: SettingsTrigger) => ReactNode;
 }
 
-export function SettingsMenu({ name, icon: MenuIcon, summary, summaryContent = summary, summaryOnOneLine = false, rows, problem, disabledReason, opensAt, startsOpen = false, onOpen, onClose, trigger }: SettingsMenuProps) {
+export function SettingsMenu({ name, icon: MenuIcon, summary, summaryContent = summary, summaryOnOneLine = false, rows, problem, disabledReason, startsOpen = false, onOpen, onClose, trigger }: SettingsMenuProps) {
   const [open, setOpen] = useState(startsOpen);
-  const [expanded, setExpanded] = useState<string | null>(startsOpen ? (opensAt ?? null) : null);
+  const loneSetting = rows.length === 1 ? rows[0]!.key : null;
+  const isAlone = loneSetting !== null;
+  const [expanded, setExpanded] = useState<string | null>(startsOpen ? loneSetting : null);
   const [geometry, setGeometry] = useState<Geometry | null>(null);
   const [played, setPlayed] = useState(startsOpen);
   const [closing, setClosing] = useState(false);
@@ -400,7 +401,6 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryContent = s
   );
   const closeToControl = useCallback(() => close(true), [close]);
   const closed = useCallback(() => setClosing(false), []);
-  const isAlone = rows.length === 1 && rows[0]!.key === opensAt;
   const gooShown = !still && played && !isAlone;
 
   useEffect(() => {
@@ -480,7 +480,7 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryContent = s
     setPlayed(true);
     setClosing(false);
     setOpen(true);
-    setExpanded(opensAt ?? null);
+    setExpanded(loneSetting);
   };
 
   /** Up and Down move among the tiles, or among the choices of the open panel; the arrow towards the panel enters it at the chosen choice, and the other one returns to its tile. */
