@@ -7,7 +7,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { Database } from "bun:sqlite";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type Actor, openProjectStore, projectDbPath, writeSetting } from "../../../src/engine/index.ts";
+import { type Actor, type AmountLine, type MissingAmount, openProjectStore, type PublishedPrice, projectDbPath, writeSetting } from "../../../src/engine/index.ts";
 import type { ComparedMeasure, InsightCompare, InsightFilterOptions, InsightTokens, Row } from "../../../src/dashboard/web/api/index.ts";
 import { parseFilters, RecordQueries } from "../../../src/dashboard/record/index.ts";
 import { gitRepo } from "../../lib/project.ts";
@@ -466,7 +466,7 @@ describe("the days a session's tokens and amount stand on", () => {
 
   test("the parts give only what the readings do not account for, the oldest first", () => {
     session("2026-03-02T02:00:00.000Z", costOf(LONG), LONG_PRICES, [["2026-03-05T12:00:00.000Z", 1, 150], ["2026-03-06T13:00:00.000Z", 3, 400]]);
-    expect(shown("2026-03-01", "2026-03-10")).toEqual({ "2026-03-02": [100, 1], "2026-03-04": [50, 2], "2026-03-05": [150, 0], "2026-03-06": [400, 4] });
+    expect(shown("2026-03-01", "2026-03-10")).toEqual({ "2026-03-02": [100, 1], "2026-03-04": [50, 0.504950495], "2026-03-05": [150, 1.495049505], "2026-03-06": [400, 4] });
   });
 
   test("a negative reading comes off the tokens it corrects, and off the nearest day's when its own has too few", () => {
@@ -492,6 +492,70 @@ describe("the days a session's tokens and amount stand on", () => {
   test("use from before the record began is on the session's start, so all time holds every token", () => {
     session("2026-03-02T02:00:00.000Z", costOf([["2026-01-05T03:00:00.000Z", 1, 100], ["2026-03-03T03:00:00.000Z", 1, 50]]), { "2026-01-05": 1, "2026-03-03": 2 });
     expect(shown(null, "2026-03-10", 0, "day")).toEqual({ "2026-03-02": [100, 1], "2026-03-03": [50, 2] });
+  });
+
+  describe("one UTC day on several places", () => {
+    const START = "2026-03-02T09:00:00.000Z";
+    const MORNING = "2026-03-02T10:00:00.000Z";
+    const EVENING = "2026-03-02T20:00:00.000Z";
+    const UTC_DAY = "2026-03-02";
+    const line = (price: number, options: Partial<AmountLine> = {}): AmountLine => ({ model: "opus", day: UTC_DAY, currency: "USD", low: price, high: price, prices: [], ...options });
+    const setAmount = (lines: AmountLine[], missing: MissingAmount[] = []) => db.query("UPDATE sessions SET amount = ? WHERE started_at = ?").run(JSON.stringify({ lines, missing }), START);
+    const partialOn = (...scope: Parameters<typeof read>) => read(...scope).buckets.filter(({ amount }) => amount.partial).map(({ from }) => from);
+    /** Adds a price of each kind for opus, and gives their ids. */
+    const addPrices = (prices: Array<[kind: PublishedPrice["kind"], amount: number, tier?: string]>): number[] => {
+      const row = { vendor: "anthropic", model: "opus", cacheTtl: null, promptOver: null, promptUpTo: null, region: null, currency: "USD", validFrom: "2026-01-01T00:00:00Z", validFromBasis: "published", fetchedAt: "2026-03-01T00:00:00.000Z", source: "https://example.test/prices" };
+      record.store.prices.addPrices({ prices: prices.map(([kind, amount, tier = "standard"]) => ({ ...row, kind, amount, tier })), days: [] });
+      return record.store.prices.pricesOf(["opus"]).map(({ id }) => id);
+    };
+
+    test("is on each local day that holds its tokens, with no day partly priced", () => {
+      session(START, costOf([[MORNING, 0, 100], [EVENING, 0, 50]]), { [UTC_DAY]: 3 });
+      expect(shown("2026-03-01", "2026-03-10", 480)).toEqual({ "2026-03-02": [100, 2], "2026-03-03": [50, 1] });
+      expect(partialOn("2026-03-01", "2026-03-10", 480)).toEqual([]);
+      expect(shown("2026-03-01", "2026-03-10", -300)).toEqual({ "2026-03-02": [150, 3] });
+      session("2026-03-05T01:00:00.000Z", costOf([["2026-03-05T02:00:00.000Z", 0, 30], ["2026-03-05T12:00:00.000Z", 0, 10]]), { "2026-03-05": 4 });
+      expect(shown("2026-03-03", "2026-03-10", -300)).toEqual({ "2026-03-04": [30, 3], "2026-03-05": [10, 1] });
+      expect(partialOn("2026-03-01", "2026-03-10", -300)).toEqual([]);
+      expect(read("2026-03-01", "2026-03-10", 480).amount).toMatchObject({ totals: [{ low: 7, high: 7 }], partial: false });
+    });
+
+    test("is on each hour that holds its tokens, with readings too, and one read after midnight is of the day before", () => {
+      const readings: Part[] = [[MORNING, 0, 100], ["2026-03-02T10:30:00.000Z", 0, 100], [EVENING, 0, 150], ["2026-03-03T00:05:00.000Z", 0, 50]];
+      session(START, costOf([[MORNING, 0, 400]]), { [UTC_DAY]: 4 }, readings);
+      expect(shown("2026-03-02", "2026-03-03", 0, "hour")).toEqual({ "2026-03-02T10": [200, 2], "2026-03-02T20": [150, 1.5], "2026-03-03T00": [50, 0.5] });
+      expect(partialOn("2026-03-02", "2026-03-03", 0, "hour")).toEqual([]);
+    });
+
+    test("is shared by the line's own prices for each kind of token, low and high alike, the mean of a kind with several", () => {
+      session(START, costOf([[MORNING, 100, 0], [EVENING, 0, 100]]), {});
+      const prices = addPrices([["input", 1], ["output", 3], ["output", 5, "batch"]]);
+      setAmount([line(5, { high: 10, prices })]);
+      const { buckets } = read("2026-03-02", "2026-03-03", 480, "day");
+      expect(buckets.map(({ amount }) => amount.totals)).toEqual([[{ currency: "USD", low: 1, high: 2 }], [{ currency: "USD", low: 4, high: 8 }]]);
+    });
+
+    test("is shared by all tokens when the record no longer holds the prices", () => {
+      session(START, costOf([[MORNING, 100, 0], [EVENING, 0, 100]]), {});
+      setAmount([line(5, { prices: [987654] })]);
+      expect(shown("2026-03-02", "2026-03-03", 480, "day")).toEqual({ "2026-03-02": [0, 2.5], "2026-03-03": [100, 2.5] });
+    });
+
+    test("adds up to the line when it does not divide evenly", () => {
+      session(START, costOf([[MORNING, 0, 1], ["2026-03-02T12:00:00.000Z", 0, 1], [EVENING, 0, 1]]), { [UTC_DAY]: 1 });
+      expect(shown("2026-03-02", "2026-03-02", 0, "hour")).toEqual({ "2026-03-02T10": [1, 0.3333333333], "2026-03-02T12": [1, 0.3333333334], "2026-03-02T20": [1, 0.3333333333] });
+      expect(read("2026-03-02", "2026-03-02", 0, "hour").amount.totals).toEqual([{ currency: "USD", low: 1, high: 1 }]);
+    });
+
+    test("a part with no price is on each place of its day and on no other", () => {
+      session(START, costOf([[MORNING, 0, 100], [EVENING, 0, 50], ["2026-03-05T10:00:00.000Z", 0, 20]]), {});
+      setAmount([line(3), line(2, { day: "2026-03-05" })], [{ model: "opus", day: UTC_DAY, why: "no_price" }]);
+      expect(partialOn("2026-03-01", "2026-03-10", 480)).toEqual(["2026-03-02", "2026-03-03"]);
+      expect(partialOn("2026-03-01", "2026-03-10")).toEqual(["2026-03-02"]);
+      setAmount([line(2, { day: "2026-03-05" })], [{ model: "opus", day: UTC_DAY, why: "no_price" }]);
+      expect(partialOn("2026-03-05", "2026-03-10", 480)).toEqual([]);
+      expect(shown("2026-03-01", "2026-03-10", 480)).toEqual({ "2026-03-02": [100, 0], "2026-03-03": [50, 0], "2026-03-05": [20, 2] });
+    });
   });
 
   describe("a session with a total alone that went on past the place it stands on", () => {

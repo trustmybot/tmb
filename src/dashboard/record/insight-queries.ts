@@ -8,6 +8,7 @@ import {
   PANEL_REPORT,
   triageMarks,
   type ModelUsage,
+  type PriceRow,
   RENAMED_STATES,
   STOP_CAUSES,
   STOPPED,
@@ -26,7 +27,7 @@ import {
   WORKER,
 } from "../../engine/index.ts";
 import type { BoundPullRequest, BurnUp, CheckCommand, ComparedBucket, ComparedPeriod, CompareMeasure, CompareMeasureKey, DayRange, EscapedPullRequest, ExpensiveTask, ExpensiveTasks, FailedRemoteCheck, FailingChecks, FirstChecks, Granularity, InsightChecks, InsightCompare, InsightCost, InsightExplore, InsightFilterOption, InsightFilterOptions, InsightFlow, InsightOutcomes, InsightQuality, InsightSignals, InsightThroughput, InsightTokens, Intent, IntervalValue, LeadTimes, MeasureChange, MedianTime, MilestoneBacklog, MilestoneChoice, ModelTokens, Pivot, PullRequestLeadTime, PullRequestReviewsPassed, RecordedRate, RemoteFailures, RerunTasks, ReviewFailures, Rework, ReworkCause, ReworkRate, Row, SignalKey, StatusToday, StopCause, StoppedRuns, TasksPastReview, TimeBucket, TokenCounts, Tokens, UsageAmount, WaitingGroup, WaitingItem, WaitingOnHuman, WaitingPullRequest, WaitingWork } from "../answers/index.ts";
-import { type BilledAmount, type HeldAmount, heldAmountOf } from "./amounts.ts";
+import { type BilledAmount, type HeldAmount, heldAmountOf, sharesOfLine } from "./amounts.ts";
 import { type CostRun, type CostTask, type MergedPullRequest, pullRequestCostsOf, reworkCostsOf, taskCostsOf, type TaskTurns, usesOf, wholeAmount } from "./cost.ts";
 import { type ExploredRun, pivotOf } from "./explore.ts";
 import { intentFilter, type WorkIntents, workIntents, type WorkRef } from "./intents.ts";
@@ -229,9 +230,11 @@ function unaccountedUsage(cost: readonly ModelUsage[], readings: readonly ModelU
 /** One model's tokens on one place, a day or an hour, and one UTC day. */
 type PlacedUsage = { place: string; utcDay: string; usage: ModelUsage };
 
+const daysApart = (one: string, other: string) => Math.abs(dayCount(one, other) - 1);
+
 /** The nearest UTC day first, the later of two as near, since a reading comes after the use it counts; on one UTC day, the local day of its name, then the earliest place. */
 function nearestFirst(placed: readonly PlacedUsage[], utcDay: string): PlacedUsage[] {
-  const distance = (one: PlacedUsage) => Math.abs(dayCount(utcDay, one.utcDay) - 1);
+  const distance = (one: PlacedUsage) => daysApart(utcDay, one.utcDay);
   const isNamesake = (one: PlacedUsage) => Number(dayOfPlace(one.place) === utcDay);
   return [...placed].sort((a, b) => distance(a) - distance(b) || b.utcDay.localeCompare(a.utcDay) || isNamesake(b) - isNamesake(a) || a.place.localeCompare(b.place));
 }
@@ -261,18 +264,53 @@ function placedUsage(timed: readonly TimedUsage[], placeOf: (at: string) => stri
   return placed.filter(({ usage }) => totalOf(usage) > 0).sort((a, b) => a.place.localeCompare(b.place));
 }
 
+/** The amount day that use on `utcDay` belongs to: its own, else the nearest, the earlier of two as near, since a reading comes after the use it counts. */
+const amountDayOf = (utcDay: string, amountDays: readonly string[]): string | undefined =>
+  [...amountDays].sort((a, b) => daysApart(a, utcDay) - daysApart(b, utcDay) || a.localeCompare(b))[0];
+
+/** One model's tokens on each place, in order of place. */
+function usageByPlace(placed: readonly PlacedUsage[]): Map<string, ModelUsage> {
+  const byPlace = new Map<string, ModelUsage>();
+  for (const { place, usage } of placed) {
+    const held = byPlace.get(place);
+    const added = { ...usage };
+    if (held !== undefined) for (const kind of USAGE_KINDS) added[kind] += held[kind];
+    byPlace.set(place, added);
+  }
+  return byPlace;
+}
+
 /**
- * A session's amount on the places of its tokens: an amount is kept by UTC day, so each part goes where the session
- * used that model on that UTC day, else on the nearest one, and one that names no day where it first used the
- * model. One of a model with no tokens is at the session's start.
+ * A session's amount on the places of its tokens. An amount is kept by UTC day, whose tokens can stand on several
+ * places, so a line is divided over all that hold tokens of its day, by what they weigh at the line's own prices:
+ * this prices nothing, it divides an amount the record holds. A day no tokens belong to goes to the nearest UTC day
+ * with tokens. A missing part is on each place of its day too, and one that names no day where the session first
+ * used the model. A part of a model with no tokens is at the session's start.
  */
-function placedAmount({ lines, missing }: BilledAmount, placed: readonly PlacedUsage[], startPlace: string): Pick<BilledAmount, "lines" | "missing"> {
-  const onPlace = <P extends { model: string; day?: string }>(part: P): P => {
-    const ofModel = placed.filter(({ usage }) => usage.model === part.model);
-    const [nearest] = part.day === undefined ? ofModel : nearestFirst(ofModel, part.day);
-    return { ...part, day: nearest?.place ?? startPlace };
+function placedAmount({ lines, missing }: BilledAmount, placed: readonly PlacedUsage[], startPlace: string, pricesWithIds: (ids: readonly number[]) => PriceRow[]): Pick<BilledAmount, "lines" | "missing"> {
+  const placesOfDay = new Map<string, Map<string, Map<string, ModelUsage>>>();
+  for (const model of new Set([...lines, ...missing].map((part) => part.model))) {
+    const ofModel = placed.filter(({ usage }) => usage.model === model);
+    const days = [...new Set([...lines, ...missing].flatMap((part) => (part.model === model && part.day !== undefined ? [part.day] : [])))];
+    const owned = ofModel.map((one) => ({ one, day: amountDayOf(one.utcDay, days) }));
+    placesOfDay.set(model, new Map(days.map((day) => {
+      const own = owned.filter((use) => use.day === day).map(({ one }) => one);
+      const nearest = nearestFirst(ofModel, day)[0]?.utcDay;
+      return [day, usageByPlace(own.length > 0 ? own : ofModel.filter(({ utcDay }) => utcDay === nearest))];
+    })));
+  }
+  return {
+    lines: lines.flatMap((line) => {
+      const places = placesOfDay.get(line.model)!.get(line.day)!;
+      if (places.size < 2) return [{ ...line, day: [...places.keys()][0] ?? startPlace }];
+      const shares = sharesOfLine(line, [...places.values()], pricesWithIds(line.prices));
+      return [...places.keys()].map((day, i) => ({ ...line, ...shares[i]!, day }));
+    }),
+    missing: missing.flatMap((part) => {
+      const places = part.day === undefined ? placed.filter(({ usage }) => usage.model === part.model).slice(0, 1).map(({ place }) => place) : [...placesOfDay.get(part.model)!.get(part.day)!.keys()];
+      return (places.length === 0 ? [startPlace] : places).map((day) => ({ ...part, day }));
+    }),
   };
-  return { lines: lines.map(onPlace), missing: missing.map(onPlace) };
 }
 
 /** A pull request's lead time, the day that places it in the period, and when it merged. */
@@ -463,6 +501,12 @@ export class InsightQueries {
       const added = measuredCost({ cost: row.delta });
       if (added !== null && typeof row.at === "string") session.readings.push({ at: row.at, cost: added });
     }
+    let prices: Map<number, PriceRow> | undefined;
+    /** Read at the first line that is on several places, those of every session at once. */
+    const pricesWithIds = (ids: readonly number[]): PriceRow[] => {
+      prices ??= new Map(this.reader.store.prices.pricesWithIds([...new Set([...recorded.values()].flatMap(({ amount }) => amount?.lines.flatMap((line) => line.prices) ?? []))]).map((row) => [row.id, row]));
+      return ids.flatMap((id) => prices!.get(id) ?? []);
+    };
     return [...recorded.values()].flatMap(({ id, conversation, host, role, vendor, billing, startedAt, endedAt, cost, amount, readings }): SessionUsage[] => {
       const keeps = (...models: string[]) => sessionPassesFilters({ role, vendor, billing, models: models.map((id) => window.models.levelsOf(id)) }, filters);
       const placeOf = (at: string) => placeAt(at, window.tzOffset, window.granularity)!;
@@ -475,7 +519,7 @@ export class InsightQueries {
       };
       const placed = placedUsage(timed, usePlaceOf);
       const isShown = ({ model, day }: { model: string; day?: string }) => day !== undefined && window.bucketOf.has(day) && keeps(model);
-      const whole = placedAmount(amount ?? { lines: [], missing: [], billing: null }, placed, startPlace);
+      const whole = placedAmount(amount ?? { lines: [], missing: [], billing: null }, placed, startPlace, pricesWithIds);
       const shown: BilledAmount = { lines: whole.lines.filter(isShown), missing: whole.missing.filter(isShown), billing: amount?.billing ?? null };
       const isUndated = timed.some(({ at, usage, lastAt }) => {
         const last = lastAt === undefined ? null : (lastAt ?? endedAt);
