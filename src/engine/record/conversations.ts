@@ -1,7 +1,7 @@
 // The conversations the user has with a planner, above the sessions its host keeps of each: a clear, and whatever else makes a host start
 // another transcript file, gives a conversation a new session. The conversation alone holds the address, the shown name and the labels, so
 // they stay whichever of its sessions is in use. One with no session left is read nowhere.
-import type { Actor } from "./actor.ts";
+import { type Actor, TMB } from "./actor.ts";
 import { moveUntold } from "./deliveries.ts";
 import { type EventLog, actorOf } from "./event-log.ts";
 import type { SessionNameSource } from "./values.ts";
@@ -43,9 +43,6 @@ type ConversationRow = {
 };
 
 type Member = { id: string; started_at: string; ended_at: string | null };
-
-/** Making, joining and leaving a conversation is no act of the session itself. */
-const TMB: Actor = { kind: "tmb", source: "lifecycle" };
 
 /** The order in which the first of a conversation's sessions is its current one. */
 export const CURRENT_FIRST = "ended_at IS NULL DESC, started_at DESC, id DESC";
@@ -158,11 +155,11 @@ export class ConversationRepository {
       // With other sessions left in it, the joiner's own conversation keeps what it has.
       const isLeftEmpty = own.sessionIds.length === 1;
       if (isLeftEmpty && own.name !== null) this.log.update(actor, "conversation", own.id, { name: null, name_source: null });
-      const taken = !isLeftEmpty ? {} : {
+      const taken = isLeftEmpty ? {
         ...(target.name === null && own.name !== null ? { name: own.name, name_source: own.nameSource } : {}),
         ...(target.hostName === null && own.hostName !== null ? { host_name: own.hostName } : {}),
         ...(target.areas.length === 0 && own.areas.length > 0 ? { areas: own.areas } : {}),
-      };
+      } : {};
       if (Object.keys(taken).length > 0) this.log.update(actor, "conversation", conversationId, taken);
       for (const { id, started_at, ended_at } of members) {
         if (ended_at === null && (started_at <= joiner.started_at || joiner.ended_at === null)) this.log.update(actor, "session", id, { ended_at: later(joiner.started_at, started_at) });

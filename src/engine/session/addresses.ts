@@ -1,7 +1,7 @@
 // The one word each conversation with a planner, and so its current session, is written by (docs/architecture/COMMUNICATION.md, section 3): made once, when it is first needed,
 // from the name its host shows, and changed by the user alone. A worker's or a reviewer's session has no conversation, and so none.
 import { HandlerError, MINUTE_MS, runningName } from "../platform/index.ts";
-import { type Actor, HUMAN, type Session, type Store } from "../record/index.ts";
+import { type Actor, HUMAN, type Session, type Store, TMB } from "../record/index.ts";
 import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
 
 /** The most characters of an address. */
@@ -9,9 +9,6 @@ export const ADDRESS_MAX = 32;
 
 /** The name each open session of a host shows, by the host's own id for the session; empty for a host that gives none. Never throws. */
 export type SessionNames = (host: string) => ReadonlyMap<string, string>;
-
-/** An address tmb makes, and a host's name it keeps, are no act of the session they are of. */
-const TMB: Actor = { kind: "tmb", source: "lifecycle" };
 
 /** A name in its one-word form, as an address holds it: lower case, each run of characters other than letters and digits as one hyphen, and none at either end. */
 export const oneWordName = (name: string): string =>
