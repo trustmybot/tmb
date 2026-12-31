@@ -32,13 +32,17 @@ function expectStillOpen(id: string, tip: string): void {
 
 describe("a close with every criterion done", () => {
   test("folds the task, and the brief gives each criterion's mark and note in the criteria's order", async () => {
-    const task = committedTask({ review: "deep", review_reason: "a new format" });
+    const scope = { base: featureTip(), source: "code_graph_scope", anchors: ["src/a"] };
+    const task = committedTask({ review: "deep", review_reason: "a new format", scope_evidence: scope });
     const closed = await taskClose(store, WORKER, { id: task.id, checklist: [{ ...SECOND, note: " csv.test.ts\n  passes " }, FIRST] }, context());
 
     expect(featureTip()).toBe(task.head);
     expect(closed.brief.spec.checklist).toEqual([FIRST, SECOND]);
     const kept = briefSpec(task.id);
-    expect(kept).toEqual({ ...task.brief.spec, checklist: [FIRST, SECOND] });
+    expect(kept).toEqual({ ...task.brief.spec, checklist: [FIRST, SECOND], scopeEvidence: scope });
+    expect(JSON.parse(store.getTask(task.id)!.spec)).toMatchObject({
+      impactEvidence: { from: scope.base, to: task.head },
+    });
   });
 
   test("a failed check keeps no marks, and the next close gives them again", async () => {
@@ -156,10 +160,11 @@ describe("who needs a checklist", () => {
 
   test("a task whose old spec has no criteria needs none, and a mark there is refused", async () => {
     const task = committedTask();
-    store.updateTask(PLANNER, task.id, { spec: "Add the feature, as plain text." });
+    const legacySpec = "  Add the feature, as plain text.\r\nKeep its original wording.\n";
+    store.updateTask(PLANNER, task.id, { spec: legacySpec });
     const error = await asyncRefusal(() => taskClose(store, WORKER, { id: task.id, checklist: [FIRST] }, context()));
     expect(error.message).toContain("Leave checklist out");
     await taskClose(store, WORKER, { id: task.id }, context());
-    expect(store.getTask(task.id)).toMatchObject({ state: "done", spec: "Add the feature, as plain text." });
+    expect(store.getTask(task.id)).toMatchObject({ state: "done", spec: legacySpec });
   });
 });

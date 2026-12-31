@@ -56,6 +56,9 @@ const IMPACT_BYTE_LIMIT = 4096;
 
 export function specWithImpact(task: Task, marks: CriterionMark[], evidence: StoredImpactEvidence): string {
   const fields = storedSpec(task);
+  if (typeof fields.intent !== "string" && marks.length === 0 && fields.checklist === undefined && fields.scopeEvidence === undefined && fields.impactEvidence === undefined) {
+    return task.spec;
+  }
   return JSON.stringify({
     ...(typeof fields.intent === "string" ? {} : { intent: task.spec }),
     ...fields,
