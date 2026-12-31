@@ -8,7 +8,8 @@ export function emptyFile(): PriceFile {
   return { schema_version: 1, vendors: {}, prices: [], exchange_rates: { source: ECB_URL, checked_at: null, days: [] } };
 }
 
-function lines(items: unknown[], indent: string): string {
+/** A JSON list with one item per line. */
+export function lines(items: unknown[], indent: string): string {
   return items.length === 0 ? "[]" : `[\n${items.map((i) => `${indent}  ${JSON.stringify(i)}`).join(",\n")}\n${indent}]`;
 }
 
@@ -37,14 +38,13 @@ function orderRow(r: Row): Row {
   };
 }
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const isTime = (v: unknown): boolean => typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v) && !Number.isNaN(Date.parse(v));
+export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+export const isTime = (v: unknown): boolean => typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v) && !Number.isNaN(Date.parse(v));
 const limit = (v: unknown): boolean => v === null || (typeof v === "number" && Number.isInteger(v) && v > 0);
 
-function checkRow(r: unknown, at: string): string | null {
-  if (!isObject(r)) return `${at} is not an object`;
+/** What is wrong with the fields of a Key in this object, or null. */
+export function checkKey(r: Record<string, unknown>, at: string): string | null {
   const bad = (field: string): string => `${at}: ${field} is ${JSON.stringify(r[field])}`;
-  if (!(VENDORS as readonly unknown[]).includes(r.vendor)) return bad("vendor");
   if (typeof r.model !== "string" || r.model === "") return bad("model");
   if (!(KINDS as readonly unknown[]).includes(r.kind)) return bad("kind");
   if (r.cache_ttl !== null && !(TTLS as readonly unknown[]).includes(r.cache_ttl)) return bad("cache_ttl");
@@ -52,6 +52,15 @@ function checkRow(r: unknown, at: string): string | null {
   if (!limit(r.prompt_over)) return bad("prompt_over");
   if (!limit(r.prompt_up_to)) return bad("prompt_up_to");
   if (r.region !== null && r.region !== "us") return bad("region");
+  return null;
+}
+
+function checkRow(r: unknown, at: string): string | null {
+  if (!isObject(r)) return `${at} is not an object`;
+  const bad = (field: string): string => `${at}: ${field} is ${JSON.stringify(r[field])}`;
+  if (!(VENDORS as readonly unknown[]).includes(r.vendor)) return bad("vendor");
+  const wrongKey = checkKey(r, at);
+  if (wrongKey) return wrongKey;
   if (r.amount !== null && !(typeof r.amount === "number" && Number.isFinite(r.amount) && r.amount >= 0)) return bad("amount");
   if (typeof r.currency !== "string" || !/^[A-Z]{3}$/.test(r.currency)) return bad("currency");
   if (!isTime(r.valid_from)) return bad("valid_from");

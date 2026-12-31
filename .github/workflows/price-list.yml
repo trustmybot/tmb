@@ -5,7 +5,9 @@ name: price-list
 # record of what each page said and when: it is its own branch with its own history, never dev or main, so a
 # daily commit never lands in the code's history or triggers its workflows. The job pushes without force, and it is
 # red when any source could not be read, changed implausibly or failed its check: the others are still published.
-# It is also red when a few OpenRouter prices jumped: only their models are held back, and its other prices are published.
+# When a few OpenRouter prices jump, only their models are held back, and its other prices are published. The run is red on
+# the day a price is first held back; later runs name it without being red, because held.json, beside prices.json on the
+# branch, keeps the known ones.
 # Run it by hand with `accept` set to let one source through the plausibility rules after you looked at its page.
 
 on:
@@ -109,6 +111,7 @@ jobs:
             exit 0
           fi
           git add prices.json
+          if [ -f held.json ]; then git add held.json; fi
           if git diff --cached --quiet; then
             echo "The prices branch already matches the sources."
             exit 0
@@ -120,5 +123,5 @@ jobs:
       - name: Fail when a source failed
         if: steps.update.outcome == 'failure' || steps.history.outcome == 'failure'
         run: |
-          echo "At least one source failed or had prices held back; see the steps 'Read the archived pages' and 'Read the sources'."
+          echo "At least one source or held.json could not be read, a source was refused, or a price was held back for the first time; see the steps 'Read the archived pages' and 'Read the sources'."
           exit 1

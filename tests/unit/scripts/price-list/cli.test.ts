@@ -261,7 +261,7 @@ describe("OpenRouter prices that jump", () => {
     const before = rowsOf(t.file).prices;
     expect(await main([t.file], t.io(oneJump, DAY_2))).toBe(1);
     expect(t.err).toEqual([
-      "openrouter: held back openai/gpt-6.3-astra input (standard, prompt up to 272000) 8 -> 100; nothing is written for this model: check the page, then run with --accept openrouter",
+      "openrouter: held back openai/gpt-6.3-astra input (standard, prompt up to 272000) 8 -> 100, new on 2026-12-22; nothing is written for this model: check the page, then run with --accept openrouter",
     ]);
     const held = rowsOf(t.file);
     expect(held.prices.slice(before.length).map((r) => [r.vendor, r.model, r.kind, r.amount])).toEqual([
@@ -281,15 +281,15 @@ describe("OpenRouter prices that jump", () => {
     t.done();
   });
 
-  test("the run stays red while the jump lasts and is clean once the price moves back", async () => {
+  test("the run names the jump while it lasts and is clean once the price moves back", async () => {
     const t = setup();
     await main([t.file], t.io());
     const toZero = edited((models) => price(models, "filler/m0", { prompt: "0" }));
     const before = openrouterOf(t.file);
     expect(await main([t.file], t.io(toZero, DAY_2))).toBe(1);
-    expect(await main([t.file], t.io(toZero, "2026-12-23T17:17:00.000Z"))).toBe(1);
+    expect(await main([t.file], t.io(toZero, "2026-12-23T17:17:00.000Z"))).toBe(0);
     expect(t.err.length).toBe(2);
-    expect(t.err[1]).toMatch(/held back filler\/m0 input \(standard\) 1 -> 0;/);
+    expect(t.err[1]).toMatch(/held back filler\/m0 input \(standard\) 1 -> 0, known since 2026-12-22;/);
     expect(await main([t.file], t.io({}, "2026-12-24T17:17:00.000Z"))).toBe(0);
     expect(openrouterOf(t.file)).toEqual(before);
     t.done();
