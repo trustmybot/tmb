@@ -852,5 +852,5 @@ The run ends when the stop comes, as Codex writes `task_complete` just after it.
 - **Edge case 1.** The evidence is missing. The call passes.
 - **Edge case 2.** A Codex thread's id is not its session's. Its `thread_source` decides: `subagent` is refused, and `user` passes. Without that field, the call counts as a subagent's.
 - **Edge case 3.** A Claude Code tool server still holds the id of an earlier session. The call passes, as this is an ordinary main session.
-- **Edge case 4.** An earlier build wired the Claude Code project. The rule holds there from the next session start, which refreshes the hooks.
+- **Edge case 4.** An earlier build wired the Claude Code project. The next session start refreshes the hooks, and the rule holds from the session after it.
 - **Limit.** The evidence is the host's word. It is no defence against a program that forges it, as the record is on the user's own computer.
