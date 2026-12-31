@@ -293,7 +293,7 @@ A2A leaves three things out, and tmb adds them: one message to every session, a 
 
 BoToB is a local messenger with a client named `btb`. With project integration off, hooks and messaging make no BoToB calls. The [managed update path](../flows/1_INSTALL.md#managed-botob-releases) can still run isolated verification probes on downloaded candidates.
 
-TMB pauses automatic enrollment with the current BoToB contract, including for projects with existing owner authorization. Even a denied enrollment can start a server for pending work. That server can reopen a store with migration enabled. The packaged native helper returns without starting a client.
+BoToB dev.23 introduced the capability `integration_no_migrate_v1`. It protects the store from automatic migration during integration operations, including pending delivery startup. TMB still pauses automatic enrollment while coordinated rollout is pending, including for projects with existing owner authorization. The packaged native helper returns without starting a client.
 
 Isolated fixtures exercise the future [Codex lifecycle path](ADAPTERS.md#an-optional-name-in-botob). It checks an open, user-started main planner in its exact launch directory. A short-lived TMB process records the private, single-use result after the helper runs. A later eligible hook or a route check can also consume the result within five minutes. A saved binding describes the last verification. BoToB checks the current recipient when it accepts a submission.
 
@@ -301,9 +301,9 @@ Workers, reviewers, subagents, automated launches and unknown roles cannot quali
 
 ### A request's wake may go through BoToB
 
-TMB submits no new BoToB notifications with the current contract. Directed requests and human Dashboard Broadcasts use ordinary TMB wakes even when both switches are on. Reading an existing route can still check its receipt through BoToB’s read-only lookup.
+TMB keeps new BoToB notifications paused while coordinated rollout is pending. Directed requests and human Dashboard Broadcasts use ordinary TMB wakes even when both switches are on. Reading an existing route can still check its receipt through BoToB’s read-only lookup.
 
-Isolated fixtures cover the conditional Normal delivery path for a future contract that protects the store from automatic migration. That path covers directed requests from verified main planners and human Dashboard Broadcasts. A passive planner notice stays passive. A request without a named recipient retains TMB's existing wake policy. Handovers remain separate actions.
+Isolated fixtures cover the conditional Normal delivery path with a verified build that protects the store from automatic migration. That path covers directed requests from verified main planners and human Dashboard Broadcasts. A passive planner notice stays passive. A request without a named recipient retains TMB's existing wake policy. Handovers remain separate actions.
 
 1. Before committing a route, TMB checks project scope, open sessions, bindings and service availability. Recipients without a service route retain their ordinary TMB wake behavior.
 2. TMB records each selected recipient and expected binding with the message. It claims each dispatch once and sends an opaque event key and conditional targets. Request text and instructions stay in TMB.

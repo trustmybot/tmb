@@ -200,9 +200,9 @@ flowchart TD
 
 ### Authorize BoToB for a project
 
-With [BoToB enabled](../architecture/CONFIG.md#botob-1), `tmb-dev update` from the project root in an interactive macOS terminal reports the verified runtime and why setup is paused. The current BoToB contract can open and migrate a store after an approval prompt. Even a compatible preflight cannot guard that later open. Enrollment can also start pending delivery and reopen the store with migration enabled, even when BoToB denies the enrollment. TMB requires protection from migration throughout grant, enrollment and notification operations, including any server they start.
+With [BoToB enabled](../architecture/CONFIG.md#botob-1), `tmb-dev update` from the project root in an interactive macOS terminal reports the verified runtime and why setup is paused. TMB requires BoToB's `integration_no_migrate_v1` capability, introduced in dev.23, to protect the store during grants, enrollment, notifications and any server they start. When the selected build provides that capability, setup remains paused in TMB while rollout is pending. A shared store requires a coordinated switch to a single verified build across its writers.
 
-Once that contract is available, setup calls for separate approvals for the dedicated Codex helper and for service delivery in the exact project directory. A stored credential alone cannot prove an active grant. Background updates and `--check` skip owner prompts.
+When TMB enables setup, it requires separate approvals for the dedicated Codex helper and for service delivery in the exact project directory. A stored credential alone cannot prove an active grant. Background updates and `--check` skip owner prompts.
 
 The runtime report describes the selected executable and build, store schema and running server. It can also explain when required capabilities are missing. A mismatched server or a store that needs migration blocks use. Keep the earlier build and pending work intact. Coordinate recovery with BoToB before changing a shared store. TMB never opens its database or replaces the standalone client.
 

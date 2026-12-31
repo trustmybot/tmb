@@ -75,7 +75,7 @@ function fixture(botob: { enabled: boolean; deliver_requests: boolean } = { enab
   return { run, runtime, updater, ports, ready, empty, reports, calls, output, errors, executable, helper, root, botobHome, managedDir, scope, unrelated, identity, recordFile };
 }
 
-test("a diagnostic for either an empty or current store cannot permit a migration-prone owner prompt", () => {
+test("reports the TMB rollout pause for either an empty or current store with migration protection", () => {
   const f = fixture();
   for (const report of [f.empty, f.ready]) {
     f.reports.push(report);
@@ -86,8 +86,7 @@ test("a diagnostic for either an empty or current store cannot permit a migratio
     });
   }
   expect(f.calls.map(call => call[0])).toEqual(["probe", "probe"]);
-  expect(f.errors).toHaveLength(2);
-  expect(f.errors.every(line => line.includes("without automatic store migration"))).toBe(true);
+  expect(f.errors).toEqual(Array(2).fill("BoToB setup is paused in TMB until coordinated rollout is available."));
 });
 
 test("withholds fixture grants when the runtime does not advertise the strict contract", () => {
@@ -95,7 +94,7 @@ test("withholds fixture grants when the runtime does not advertise the strict co
   f.reports.push({ ...f.empty, integrationNoMigrate: false });
   f.run();
   expect(f.calls.map(call => call[0])).toEqual(["probe"]);
-  expect(f.errors.join("\n")).toContain("without automatic store migration");
+  expect(f.errors).toEqual(["BoToB setup paused. The selected BoToB build lacks protection against automatic store migration."]);
 });
 
 test("does not retry without protection when a legacy store appears during an owner prompt", () => {
@@ -271,7 +270,7 @@ test.each([false, true])("preserves an older TMB record during setup when opt-in
     kept.close();
   }
   expect(f.calls.map(([action]) => action)).toEqual(enabled ? ["probe"] : []);
-  expect(f.errors).toEqual(enabled ? [expect.stringContaining("without automatic store migration")] : []);
+  expect(f.errors).toEqual(enabled ? [expect.stringContaining("paused in TMB")] : []);
 });
 
 test("skips BoToB entirely for an opted-out project or a folder with no project", () => {

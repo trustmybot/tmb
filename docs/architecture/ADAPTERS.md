@@ -87,7 +87,7 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 
 ### An optional name in BoToB
 
-Isolated macOS fixtures exercise the Codex `SessionStart` and `UserPromptSubmit` flow. It checks a user-started main thread, the original event, process ancestry, rollout and canonical project directory. The native helper has its own host checks. A simulated session start from a tool call lacks the required evidence. [Automatic enrollment is paused](COMMUNICATION.md#an-optional-name-in-botob) while BoToB can start pending delivery and reopen the store with automatic migration.
+Isolated macOS fixtures exercise the Codex `SessionStart` and `UserPromptSubmit` flow. It checks a user-started main thread, the original event, process ancestry, rollout and canonical project directory. The native helper has its own host checks. A simulated session start from a tool call lacks the required evidence. [Automatic enrollment is paused](COMMUNICATION.md#an-optional-name-in-botob) in TMB while coordinated rollout is pending.
 
 A subagent can share its main session's identifier. The conditional service path also checks the individual tool call's thread identity and origin. Claude and other hosts lack an equivalent verified path here.
 
