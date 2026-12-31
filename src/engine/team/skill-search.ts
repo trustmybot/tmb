@@ -3,10 +3,10 @@ import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { rankByTopic } from "../../topic-search.ts";
 import type { Store } from "../record/index.ts";
-import { copiesOf, rolesOf } from "./project-skills.ts";
+import { copiesOf, heldFolders, rolesOf } from "./project-skills.ts";
 import { SKILL_NAME } from "./prompt-headers.ts";
 import { projectSkillFilesOf } from "./role-skills.ts";
-import { isThere } from "./skill-copies.ts";
+import { hashOnDisk } from "./skill-copies.ts";
 import { isFrontmatterEnd, SKILL_DESCRIPTION_MAX, SKILL_MAX_LINES, SKILL_NAME_MAX } from "./skill-check.ts";
 import { SKILLS } from "./skills.ts";
 
@@ -79,13 +79,23 @@ function availableSkills(store: Store, root: string, host: string, role: string)
     const folder = path.relative(root, path.dirname(file)).split(path.sep).join("/");
     const copies = copiesOf(extension);
     if (copies !== null && !copies.includes(folder)) continue;
-    // A legacy row without copy locations cannot identify its copy if several hosts have this name.
-    if (copies === null && [...hosts.values()].some((other) => {
-      const otherFile = other.file(root, name);
-      return otherFile !== file && isThere(path.dirname(otherFile));
-    })) continue;
     const header = skillHeader(root, file, name);
-    if (header !== undefined && !files.hasMark(header.text)) matches.set(name, { name, description: header.description, path: file });
+    if (header === undefined || files.hasMark(header.text)) continue;
+    if (copies === null) {
+      const targets = new Map([...hosts.values()].map((hostFiles) => {
+        const candidate = hostFiles.file(root, name);
+        const folder = path.dirname(candidate);
+        const relative = path.relative(root, folder).split(path.sep).join("/");
+        return [folder, { folder, relative, file: candidate, hostFiles }] as const;
+      }));
+      const held = heldFolders(extension, [...targets.values()], (folder, candidate) => {
+        const target = targets.get(folder)!;
+        const candidateHeader = candidate === file ? header : skillHeader(root, candidate, name);
+        return candidateHeader === undefined || target.hostFiles.hasMark(candidateHeader.text) ? null : hashOnDisk(folder);
+      });
+      if (!held.includes(folder)) continue;
+    }
+    matches.set(name, { name, description: header.description, path: file });
   }
   return [...matches.values()];
 }

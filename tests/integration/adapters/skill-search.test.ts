@@ -111,6 +111,55 @@ test("a connected session sees install, edits, attachment changes and removal", 
   expect(await search(client, name, { role: "reviewer" })).toEqual({ matches: [] });
 });
 
+test("finds an approved legacy copy despite a same-name directory on another host", async () => {
+  const name = "check-levees";
+  const description = "Inspect flood protection maps.";
+  const file = codex.projectSkills.skillFile(project.dir, name);
+  const otherFile = claude.projectSkills.skillFile(project.dir, name);
+  const folder = path.dirname(file);
+  put(file, content(name, description));
+  put(path.join(folder, "evals", "check", "prompt.md"), "Inspect a levee map.");
+  put(path.join(folder, "evals", "check", "case.yaml"), "name: check");
+  const hosts = [codex.projectSkills];
+  const roles = ["worker"];
+  const shown = readSkillInstall(project.store, hosts, project.dir, name, roles);
+  const { skill } = installSkill(project.store, hosts, project.dir, name, roles, shown, HUMAN);
+  const approved = { roles, sha256: shown.hash };
+  project.store.setExtensionAttachments(skill.id, [approved], HUMAN);
+
+  const client = await connect(codex.id);
+  const otherHost = await connect(claude.id);
+  const expected = { matches: [{ name, description, path: file }] };
+  const empty = { matches: [] };
+  mkdirSync(path.dirname(otherFile), { recursive: true });
+  expect(await search(client, name, { role: "worker" })).toEqual(expected);
+  expect(await search(client, name, { role: "reviewer" })).toEqual(empty);
+  expect(await search(otherHost, name, { role: "worker" })).toEqual(empty);
+
+  put(otherFile, content(name, "Unrelated levee skill."));
+  expect(await search(client, name, { role: "worker" })).toEqual(expected);
+  expect(await search(otherHost, name, { role: "worker" })).toEqual(empty);
+
+  rmSync(path.dirname(otherFile), { recursive: true });
+  symlinkSync(folder, path.dirname(otherFile));
+  expect(await search(client, name, { role: "worker" })).toEqual(expected);
+  expect(await search(otherHost, name, { role: "worker" })).toEqual(empty);
+  rmSync(path.dirname(otherFile));
+  put(otherFile, content(name, "Unrelated levee skill."));
+
+  put(file, content(name, "Edited levee skill."));
+  expect(await search(client, name, { role: "worker" })).toEqual(empty);
+  expect(await search(otherHost, name, { role: "worker" })).toEqual(empty);
+
+  project.store.setExtensionAttachments(skill.id, [{ roles }], HUMAN);
+  expect(await search(client, name, { role: "worker" })).toEqual(empty);
+  expect(await search(otherHost, name, { role: "worker" })).toEqual(empty);
+  rmSync(path.dirname(otherFile), { recursive: true });
+  expect(await search(client, name, { role: "worker" })).toEqual({
+    matches: [{ name, description: "Edited levee skill.", path: file }],
+  });
+});
+
 test("finds an installed skill with a large YAML header", async () => {
   const name = "check-bathymetry";
   const file = codex.projectSkills.skillFile(project.dir, name);

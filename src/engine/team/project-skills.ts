@@ -78,19 +78,24 @@ export function copiesOf(extension: Extension): string[] | null {
   return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : null;
 }
 
+type SkillLocation = Pick<SkillTarget, "relative" | "folder" | "file">;
+type SkillHashReader = (folder: string, file: string) => string | null;
+
 /**
  * The folders of `targets` among which nothing tells an older build's one copy from a folder of the
  * user's own, as its row names no folder: several are there, and none has the approved files or, with
  * no hash recorded, they differ. Empty when the copy is known.
  */
-export function undecidedFolders(extension: Extension, targets: readonly SkillTarget[]): string[] {
+export function undecidedFolders(extension: Extension, targets: readonly SkillLocation[], readHash: SkillHashReader = hashOnDisk): string[] {
   if (copiesOf(extension) !== null) return [];
   const there = targets.filter((target) => isThere(target.folder));
   if (there.length < 2) return [];
   const approved = sha256Of(extension);
-  const hashes = there.map((target) => hashOnDisk(target.folder));
-  const known = approved === null ? !hashes.includes(null) && new Set(hashes).size === 1 : hashes.includes(approved);
-  return known ? [] : there.map(({ relative }) => relative);
+  if (approved !== null) {
+    return there.some(({ folder, file }) => readHash(folder, file) === approved) ? [] : there.map(({ relative }) => relative);
+  }
+  const hashes = there.map(({ folder, file }) => readHash(folder, file));
+  return !hashes.includes(null) && new Set(hashes).size === 1 ? [] : there.map(({ relative }) => relative);
 }
 
 /** What settles the undecided `folders`: with one left, it is the skill's copy. */
@@ -101,14 +106,19 @@ export const moveAwayStep = (folders: readonly string[]): string => `move away e
  * one, for the first host set up. A host added since can come first, so a target with the approved
  * files is taken before one that is only there. While that copy is undecided, none is held.
  */
-export function heldFolders(extension: Extension, targets: readonly SkillTarget[]): string[] {
+export function heldFolders(extension: Extension, targets: readonly SkillLocation[], readHash: SkillHashReader = hashOnDisk): string[] {
   const copies = copiesOf(extension);
   if (copies !== null) return copies;
   const there = targets.filter((target) => isThere(target.folder));
-  const approved = sha256Of(extension);
-  if (undecidedFolders(extension, targets).length > 0) return [];
-  const intact = approved === null ? undefined : there.find((target) => hashOnDisk(target.folder) === approved);
-  const placed = intact ?? there[0] ?? targets[0];
+  if (there.length > 1) {
+    const approved = sha256Of(extension);
+    if (approved !== null) {
+      const intact = there.find(({ folder, file }) => readHash(folder, file) === approved);
+      return intact === undefined ? [] : [intact.relative];
+    }
+    if (undecidedFolders(extension, targets, readHash).length > 0) return [];
+  }
+  const placed = there[0] ?? targets[0];
   return placed === undefined ? [] : [placed.relative];
 }
 
