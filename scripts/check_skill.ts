@@ -13,7 +13,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { isToolName, OPERATIONS } from "../src/engine/tools/handlers/operation-table.ts";
 import { servedCodeGraphToolNames } from "../src/engine/tools/handlers/code-graph-passthrough.ts";
 import { parseSkillFolder, SKILL_NAME } from "../src/engine/team/prompt-headers.ts";
-import { SKILL_DESCRIPTION_MAX, SKILL_MAX_LINES, SKILL_NAME_MAX } from "../src/engine/team/skill-check.ts";
+import { frontmatterEnd, SKILL_DESCRIPTION_MAX, SKILL_MAX_LINES, SKILL_NAME_MAX } from "../src/engine/team/skill-check.ts";
 import { INLINE_LINK, proseLines, SKIPPED_SCHEME } from "./markdown-links.ts";
 
 const BUILT_IN_SKILLS = resolve(import.meta.dir, "../prompts/skills");
@@ -80,7 +80,7 @@ export function checkSkill(
   const lines = source.split(/\r?\n/u);
   if (lines.at(-1) === "") lines.pop();
   if (lines[0]?.trim() !== "---") return { errs: ["frontmatter does not open with ---"], warns };
-  const end = lines.findIndex((line, index) => index > 0 && /^---[ \t]*$/u.test(line));
+  const end = frontmatterEnd(lines);
   if (end < 0) return { errs: ["frontmatter does not close with ---"], warns };
 
   const header = lines.slice(1, end).join("\n");

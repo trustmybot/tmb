@@ -6,18 +6,19 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { checkSkill, loadTools, skillFolders } from "../../scripts/check_skill.ts";
+import { checkSkillFolder } from "../../src/engine/team/skill-check.ts";
 
 setDefaultTimeout(30_000);
 
 const SKILLS = path.resolve(import.meta.dir, "../../prompts/skills");
 const tools = loadTools();
 
-function skillWith(folderName: string, skillMd: string): { folder: string; cleanup: () => void } {
+function skillWith(folderName: string, skillMd: string): { root: string; folder: string; cleanup: () => void } {
   const root = mkdtempSync(path.join(tmpdir(), "check-skill-"));
   const folder = path.join(root, "prompts", "skills", folderName);
   mkdirSync(folder, { recursive: true });
   writeFileSync(path.join(folder, "SKILL.md"), skillMd);
-  return { folder, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+  return { root, folder, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 
 const VALID_HEADER = (name: string) => `---\nname: ${name}\ndescription: Adds catalog entries for new products.\n---\n`;
@@ -87,11 +88,34 @@ describe("built-in loader compatibility", () => {
 });
 
 describe("portable YAML frontmatter fences", () => {
+  const description = "---\r\nname: catalog-entry\r\ndescription: |\r\n  ---\r\n  Use for products.\r\n";
+  const draftOptions = { testCase: false, filesOnly: true };
+
   test("indented dashes start a literal description and a column-one fence closes it", () => {
-    const text = "---\r\nname: catalog-entry\r\ndescription: |\r\n  ---\r\n  Use for products.\r\n--- \t\r\nAdd a product.\r\n";
-    const { folder, cleanup } = skillWith("catalog-entry", text);
+    const { root, folder, cleanup } = skillWith("catalog-entry", description + "--- \t\r\nAdd a product.\r\n");
     try {
       expect(checkSkill(folder, tools)).toEqual({ errs: [], warns: [] });
+      expect(checkSkillFolder(root, folder, draftOptions)).toBe(folder);
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("indented dashes do not close an unclosed YAML header", () => {
+    const { root, folder, cleanup } = skillWith("catalog-entry", description);
+    try {
+      expect(checkSkill(folder, tools).errs).toEqual(["frontmatter does not close with ---"]);
+      expect(() => checkSkillFolder(root, folder, draftOptions)).toThrow("the frontmatter is not closed");
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("indented dashes do not hide malformed YAML before the closing fence", () => {
+    const { root, folder, cleanup } = skillWith("catalog-entry", description + "license: [MIT\r\n---\r\n");
+    try {
+      expect(checkSkill(folder, tools).errs[0]).toContain("frontmatter is not valid YAML");
+      expect(() => checkSkillFolder(root, folder, draftOptions)).toThrow("the frontmatter is not valid YAML");
     } finally {
       cleanup();
     }
