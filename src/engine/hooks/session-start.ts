@@ -453,6 +453,9 @@ type RecordStates = {
 /** The state's text by priority, and the one-time news it holds whole. */
 type FallbackText = { text: string; messagesTold: readonly string[]; pendingTold: readonly string[]; outsideTold: readonly string[] };
 
+/** Extra room for open work, directory and missing-field entries beyond their zero-entry summaries. */
+const OPTIONAL_STARTUP_LIST_BUDGET = 1_200;
+
 /** One session start: the texts its host is given, built from the options it was started with. */
 class SessionStart {
   /** The record's id of the session this start opened, once the record is read; null when it opened none. */
@@ -701,17 +704,25 @@ class SessionStart {
       const missingAt = missingRequiredSection(opened.store, areas);
       const workAt = openWorkAt(opened.store, tipOf, areas);
       const map = projectMapAt(projectDir, opened.store);
+      const unit = texts.budgetUnit ?? "characters";
+      const listSize = (issues: string, missing: string, directories: string) =>
+        textSize(issues, unit) + textSize(missing, unit) + textSize(directories, unit);
+      const maxLists = texts.budget === undefined
+        ? Infinity
+        : listSize(workAt(0), missingAt(0), map.section(0)) + OPTIONAL_STARTUP_LIST_BUDGET;
+      const rendered = [];
       // Only formats: what a size needs of the record, git and the graph is read above, once for them all.
-      const renderWork = (size: ListSizes) => {
+      for (const size of sizes) {
         const issues = workAt(size.work);
         const missing = missingAt(size.work);
+        const directories = map.section(size.dirs);
+        if (listSize(issues, missing, directories) > maxLists) continue;
         const afterStalled = `${missing === "" ? "" : `\n\n${missing}`}${changed}${ended}${behind}`;
         const work = `${issues}${stalled(size.stalled)}${afterStalled}`;
         // Before the titles it speaks of, where a cut at the budget never reaches it.
         const withheld = hasWithheldTitle(work) ? `${TITLES_WITHHELD_LINE}\n\n` : "";
-        return { work, workWithoutStalled: `${issues}${afterStalled}`, withheld, map: map.section(size.dirs) };
-      };
-      const rendered = sizes.map(renderWork);
+        rendered.push({ work, workWithoutStalled: `${issues}${afterStalled}`, withheld, map: directories });
+      }
       const states = rendered.map(({ work, withheld, map }) => `${head}${withheld}${work}${settings}${fromRemote}${backfills}${map}${told}`);
       const shortest = rendered.at(-1)!;
       const shortestRest = (whole: WholeSections) =>
