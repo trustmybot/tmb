@@ -7,7 +7,7 @@ metadata:
 
 # Create or audit a skill
 
-The [Agent Skills specification](https://agentskills.io/specification) defines the portable format. TMB's loader, permissions, install gate and evaluator define what works in TMB. The [Agent Skills best practices](https://agentskills.io/skill-creation/best-practices) and [Claude authoring guide](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices) offer techniques to use when they help.
+The [Agent Skills specification](https://agentskills.io/specification) defines the portable format. TMB's loader, permissions, install gate and evaluator define what works in TMB. The [Agent Skills best practices](https://agentskills.io/skill-creation/best-practices) and vendor authoring guides offer optional techniques.
 
 ## Choose the route
 
