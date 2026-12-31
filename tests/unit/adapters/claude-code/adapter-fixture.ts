@@ -58,7 +58,7 @@ export const tmbHooks = (tmbCommand: readonly string[]) => ({
   PostToolUseFailure: [{ matcher: "Agent|Task", hooks: [{ type: "command", command: hookCommand(tmbCommand, "post-tool-use-failure") }] }],
   SubagentStop: [{ hooks: [{ type: "command", command: hookCommand(tmbCommand, "subagent-stop") }] }],
   UserPromptSubmit: [{ hooks: [{ type: "command", command: hookCommand(tmbCommand, "user-prompt-submit") }] }],
-  SessionEnd: [{ hooks: [{ type: "command", command: hookCommand(tmbCommand, "session-end") }] }],
+  SessionEnd: [{ hooks: [{ type: "command", command: hookCommand(tmbCommand, "session-end"), timeout: 10 }] }],
   Stop: [{ hooks: [{ type: "command", command: hookCommand(tmbCommand, "stop") }] }],
   FileChanged: [{ matcher: "tmb-wake", hooks: [{ type: "command", command: hookCommand(tmbCommand, "wake"), asyncRewake: true }] }],
   CwdChanged: [{ hooks: [{ type: "command", command: hookCommand(tmbCommand, "cwd-changed") }] }],
