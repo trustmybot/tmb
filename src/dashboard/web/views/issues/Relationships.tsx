@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { XIcon } from '@primer/octicons-react';
 import { useApi, useIssueLinkWrite, type IssueDetail, type IssueLinkKind, type LinkedIssue, type Row } from '../../api/index.ts';
-import { Badge, ENTITY_LINK, FIELD, hrefFor, matchesSearch, repoRead } from '../../shared/index.ts';
+import { ENTITY_LINK, FIELD, hrefFor, matchesSearch, repoRead } from '../../shared/index.ts';
 import { Button, ChoiceMenu, HoverHighlight, ProgressBar } from '../../ui/index.ts';
+import { IssueStatusCircle } from './IssueStatusCircle.tsx';
 import { Group, None, Section } from './Section.tsx';
 import { WriteError } from './WriteError.tsx';
 
@@ -25,16 +26,22 @@ const STAGES = [
   { value: 'integration', name: 'Integration', hint: 'It cannot be merged' },
 ];
 
+const LeadingCircle = ({ issue }: { issue: Row }) => (
+  <span className="flex h-[1lh] shrink-0 items-center">
+    <IssueStatusCircle issue={issue} />
+  </span>
+);
+
 function LinkRow({ link, relation, onRemove }: { link: LinkedIssue; relation: string; onRemove?: () => void }) {
   return (
     <li className="flex items-start gap-2">
+      <LeadingCircle issue={link} />
       <span className="min-w-0 flex-1">
         <a href={hrefFor('issue', link.id)} className={`${ENTITY_LINK} break-words text-fg`}>
           {link.title}
         </a>
         {link.stage && <span className="block text-fg-muted">blocks {link.stage}</span>}
       </span>
-      <Badge value={link.state} />
       {onRemove && (
         <button
           type="button"
@@ -100,8 +107,8 @@ function AddLink({ issue, repo, onDone }: { issue: Row; repo: string | null; onD
                     className="flex w-full cursor-pointer items-start gap-2 rounded-inner px-2 py-1.5 text-left text-fg focus-visible:outline-2 focus-visible:outline-(--tmb-teal) disabled:cursor-not-allowed disabled:opacity-50"
                     onClick={() => add(i)}
                   >
+                    <LeadingCircle issue={i} />
                     <span className="min-w-0 flex-1 break-words">{String(i['title'])}</span>
-                    <Badge value={i['state']} />
                   </button>
                 </li>
               ))}

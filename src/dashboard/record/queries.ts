@@ -415,7 +415,7 @@ export class RecordQueries {
   private relationships(id: string): IssueDetail["relationships"] {
     const read = (own: string, other: string) =>
       this.reader.all(
-        `SELECT l.kind, l.stage, i.id, i.title, i.state, i.updated_at FROM issue_links l JOIN issues i ON i.id = l.${other}
+        `SELECT l.kind, l.stage, i.id, i.title, i.state, i.status, i.status_category, i.priority, i.updated_at FROM issue_links l JOIN issues i ON i.id = l.${other}
           WHERE l.${own} = ? AND l.removed_at IS NULL ORDER BY l.id`,
         id,
       ) as LinkedIssue[];

@@ -147,8 +147,41 @@ describe("what the sidebar shows", () => {
     ]);
     const [view] = await page(made["Centre"]!, [{ wait: "Participants" }]);
     const text = view!.sections["Relationships"]!;
-    for (const part of ["ParentIts parentopen", "Sub-issues2 of 3 closed", "Sub oneclosed", "Blocked byIts blockerblocks validationopen", "BlocksWaits for itopen", "Duplicate ofIts originalopen", "DuplicatesIts copyopen"]) expect(text).toContain(part);
+    for (const part of ["ParentIts parent", "Sub-issues2 of 3 closed", "Sub one", "Blocked byIts blockerblocks validation", "BlocksWaits for it", "Duplicate ofIts original", "DuplicatesIts copy"]) expect(text).toContain(part);
     expect(text).not.toContain("Unlinked again");
+  });
+
+  test("a linked issue and a search match show the circle of their status and priority by name, a match as one focus stop, and no state badge", async () => {
+    const [centre, started, urgent, dropped] = withStore((store) => {
+      const issue = (title: string, fields?: Parameters<Store["updateIssue"]>[2]) => {
+        const id = store.createIssue(HUMAN, { title, body: "" });
+        if (fields) store.updateIssue(HUMAN, id, fields);
+        return id;
+      };
+      const ids = [issue("Circled"), issue("Circle started", { status: "in_progress", priority: "high" }), issue("Circle urgent", { status: "todo", priority: "urgent" }), issue("Circle dropped", { status: "not_planned" })] as const;
+      store.linkIssues(ids[0], "parent", ids[1], PLANNER);
+      store.linkIssues(ids[0], "blocked_by", ids[2], PLANNER);
+      store.linkIssues(ids[3], "parent", ids[0], PLANNER);
+      return ids;
+    });
+    const section = '[data-sidebar-section="Relationships"]';
+    const named = (name: string) => `[role="img"][aria-label="${name}"][title="${name}"]`;
+    const linked = (id: string, name: string) => `${section} li:has(${named(name)}):has(a[href="#/issues/${id}"])`;
+    const match = (name: string) => `${section} [aria-label="Issues found"] button > span:first-child ${named(name)}`;
+    const matches = `${section} [aria-label="Issues found"] button`;
+    const stopsInside = `${matches} :is(a, button, input, [tabindex])`;
+    const circles = { [linked(started, "In progress, high priority")]: ["Circle started"], [linked(urgent, "Todo, urgent priority")]: ["Circle urgent"], [linked(dropped, "Not planned, no priority")]: ["Circle dropped"] };
+    const found = { ...circles, [match("In progress, high priority")]: [""], [match("Todo, urgent priority")]: [""], [match("Not planned, no priority")]: [""], [matches]: ["Circle started", "Circle urgent", "Circle dropped"], [stopsInside]: [] };
+    const [rendered] = renderSteps(server.url, [
+      {
+        hash: `#/issues/${centre}`,
+        press: ['[aria-label="Add a relationship"]'],
+        fill: [{ selector: '[aria-label="Search issues by title"]', value: "circle " }],
+        texts: ["Pick an issue to link it"],
+        selectors: Object.keys(found),
+      },
+    ]);
+    expect(rendered!.found).toEqual(found);
   });
 
   test("the pull requests of its feature branches and tasks, with state and checks in words", async () => {
@@ -368,10 +401,10 @@ describe("what the user changes there", () => {
       { menu: "Relationship", pick: "Blocked by" },
       { menu: "Blocked stage", pick: "Integration" },
       { type: "Search issues by title", text: "target of" },
-      { click: "Target of a linkopen" },
+      { click: "Target of a link" },
       { wait: "blocks integration" },
     ]);
-    expect(views.at(-1)!.sections["Relationships"]).toContain("Blocked byTarget of a linkblocks integrationopen");
+    expect(views.at(-1)!.sections["Relationships"]).toContain("Blocked byTarget of a linkblocks integration");
     expect((await detail(id)).relationships.links).toMatchObject([{ kind: "blocked_by", id: made["Target of a link"], stage: "integration" }]);
     const link = withStore((store) => store.getIssue(id)!.links.find((l) => l.targetId === made["Target of a link"])!);
     expect(lastActor(link.id)).toEqual(HUMAN);
@@ -397,10 +430,10 @@ describe("what the user changes there", () => {
       { click: "Add a relationship" },
       { menu: "Relationship", pick: "Sub-issue" },
       { type: "Search issues by title", text: "target of" },
-      { click: "Target of a linkopen" },
+      { click: "Target of a link" },
       { wait: "0 of 1 closed" },
     ]);
-    expect(views.at(-1)!.sections["Relationships"]).toContain("Sub-issues0 of 1 closedTarget of a linkopen");
+    expect(views.at(-1)!.sections["Relationships"]).toContain("Sub-issues0 of 1 closedTarget of a link");
     expect((await detail(child)).relationships.links).toMatchObject([{ kind: "parent", id: parent }]);
     const link = withStore((store) => store.getIssue(child)!.links.find((l) => l.targetId === parent)!);
     expect(lastActor(link.id)).toEqual(HUMAN);
@@ -418,12 +451,12 @@ describe("what the user changes there", () => {
       { menu: "Relationship", pick: "Blocks" },
       { menu: "Blocked stage", pick: "Validation" },
       { type: "Search issues by title", text: "target of" },
-      { click: "Target of a linkopen" },
-      { wait: "BlocksTarget of a linkblocks validationopen" },
+      { click: "Target of a link" },
+      { wait: "BlocksTarget of a linkblocks validation" },
     ]);
     expect((await detail(blocked)).relationships.links).toMatchObject([{ kind: "blocked_by", id: blocker, stage: "validation" }]);
 
-    const removed = await page(blocker, [{ click: "Remove blocked issue Target of a link" }, { wait: "CentreopenDevelopment" }]);
+    const removed = await page(blocker, [{ click: "Remove blocked issue Target of a link" }, { wait: "CentreDevelopment" }]);
     expect(removed.at(-1)!.sections["Relationships"]).not.toContain("Target of a link");
     expect((await detail(blocked)).relationships.links).toEqual([]);
   });
@@ -434,7 +467,7 @@ describe("what the user changes there", () => {
         { click: "Add a relationship" },
         { menu: "Relationship", pick: "Blocked by" },
         { type: "Search issues by title", text: "centre" },
-        { click: "Centreopen" },
+        { click: "Centre" },
         { wait: "two issues never block each other" },
       ])
     ).at(-1)!;

@@ -9,7 +9,7 @@ import type { Intent } from "./work.ts";
 export type IssueLinkKind = "parent" | "blocked_by" | "duplicate_of";
 
 /** The issue at the other end of a live link; `stage` is what a blocked_by link blocks, null when not recorded. */
-export type LinkedIssue = { kind: IssueLinkKind; stage: string | null; id: string; title: string; state: string; updated_at: string };
+export type LinkedIssue = { kind: IssueLinkKind; stage: string | null; id: string; title: string; state: string; status: string | null; status_category: string | null; priority: string | null; updated_at: string };
 
 /** A pull request of an issue; `checks` is the remote's own word for its checks, null when not recorded. */
 export type IssuePullRequest = Pick<BoundPullRequest, "id" | "url" | "title" | "state" | "draft"> & { checks: string | null };
