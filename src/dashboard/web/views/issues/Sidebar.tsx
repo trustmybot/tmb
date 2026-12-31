@@ -1,10 +1,10 @@
 import { type IssueDetail, type IssueOptions, type Row, useIssueChoices } from '../../api/index.ts';
-import { AuthorLine, authorOf, Avatar, Badge, chosenRepo, ENTITY_LINK, hrefFor, listValues, PlannerFact, recorderOf, repoRead, useAccountRead, useRepoFilter } from '../../shared/index.ts';
+import { AuthorLine, authorOf, Avatar, chosenRepo, ENTITY_LINK, hrefFor, listValues, PlannerFact, recorderOf, repoRead, useAccountRead, useRepoFilter } from '../../shared/index.ts';
 import { Label } from '../../ui/index.ts';
 import { ChoiceField } from './ChoiceField.tsx';
 import { Development } from './Development.tsx';
 import { capitalized, PRIORITIES } from './issueWords.ts';
-import { Relationships } from './Relationships.tsx';
+import { LeadingCircle, Relationships } from './Relationships.tsx';
 import { IssueMessages } from './IssueMessages.tsx';
 import { participantsOf } from './participants.ts';
 import { MirroredFrom, SyncStatus } from './remote.tsx';
@@ -62,10 +62,10 @@ export function Sidebar({ detail, onRefused }: { detail: IssueDetail; onRefused:
       {detail.intent && (
         <Section title="Intent">
           <span className="flex items-start gap-2">
+            <LeadingCircle issue={detail.intent} />
             <a href={hrefFor('issue', detail.intent.id)} className={`${ENTITY_LINK} min-w-0 flex-1 break-words text-fg`}>
               {detail.intent.title}
             </a>
-            <Badge value={detail.intent.state} />
           </span>
         </Section>
       )}

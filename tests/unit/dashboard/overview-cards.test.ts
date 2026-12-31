@@ -8,7 +8,7 @@ import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { InsightSignals, SignalKey, SignalState } from "../../../src/dashboard/answers/index.ts";
+import type { InsightSignals, LiveRun, SignalKey, SignalState } from "../../../src/dashboard/answers/index.ts";
 import { SIGNALS } from "../../../src/dashboard/record/signals.ts";
 import { EXCEPTION_CAUSES } from "./engine-values.ts";
 import { textOf } from "./html-text.ts";
@@ -27,7 +27,7 @@ let NeedsAttention: ComponentType<Q<Entry[]>>;
 let CAUSE_LINE: Record<string, { line: string; needsYou: boolean }>;
 let TasksByStatus: ComponentType<{ rows: Array<{ state: string; count: number }> }>;
 let OpenIssues: ComponentType<Q<Array<Record<string, unknown>>>>;
-let LiveActivity: ComponentType<Q<Run[]>>;
+let LiveActivity: ComponentType<Q<Run[]> & { runs: readonly LiveRun[] }>;
 let Elapsed: ComponentType<{ since: unknown; now?: number }>;
 let elapsed: { elapsedText(s: number): string; elapsedWords(s: number): string; elapsedSeconds(since: unknown, now: number): number };
 let status: { STATUS: Record<string, { tone: string; word: string }> };
@@ -158,7 +158,7 @@ const run = (id: string, running: boolean, extra: Record<string, unknown> = {}):
 
 describe("Live activity", () => {
   test("a running row has the running badge, its model's maker's logo, its role, linked task and model, and an elapsed time", () => {
-    const html = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("a", true), run("b", false)], error: null } }));
+    const html = renderToStaticMarkup(createElement(LiveActivity, { runs: [], q: { data: [run("a", true), run("b", false)], error: null } }));
     expect(html).toContain('href="#/tasks/task-a"');
     expect(html).toContain('<span role="img" aria-label="Anthropic" title="Anthropic" data-maker-logo="Anthropic"');
     expect(html).toContain(">opus</span>");
@@ -171,21 +171,21 @@ describe("Live activity", () => {
   });
 
   test("a run billed by the API says which after its model and is marked on its chip, and its title does not", () => {
-    const html = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("f", true, { model: "anthropic/claude-opus-5-6", billed_as: "api", api: "OpenRouter API" })], error: null } }));
+    const html = renderToStaticMarkup(createElement(LiveActivity, { runs: [], q: { data: [run("f", true, { model: "anthropic/claude-opus-5-6", billed_as: "api", api: "OpenRouter API" })], error: null } }));
     expect(textOf(html, "|")).toContain("|anthropic/claude-opus-5-6 · OpenRouter API|");
     expect(textOf(html).split("API")).toHaveLength(2);
     expect(html).toContain('aria-label="Anthropic, billed by the API"');
     expect(html.split("data-api-mark")).toHaveLength(2);
-    expect(renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("g", true)], error: null } }))).not.toMatch(/API|data-api-mark/);
+    expect(renderToStaticMarkup(createElement(LiveActivity, { runs: [], q: { data: [run("g", true)], error: null } }))).not.toMatch(/API|data-api-mark/);
   });
 
   test("a run whose model is not reported yet shows the requested one by itself", () => {
-    const html = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("d", true, { model: null, requested_model: "sonnet" })], error: null } }));
+    const html = renderToStaticMarkup(createElement(LiveActivity, { runs: [], q: { data: [run("d", true, { model: null, requested_model: "sonnet" })], error: null } }));
     expect(textOf(html, "|")).toContain("|sonnet|");
   });
 
   test("a row is its large logo, then its role and work over its model, effort and API, then its status above its time", () => {
-    const html = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("h", true, { effort: "high", api: "Anthropic API" })], error: null } }));
+    const html = renderToStaticMarkup(createElement(LiveActivity, { runs: [], q: { data: [run("h", true, { effort: "high", api: "Anthropic API" })], error: null } }));
     const row = html.slice(html.indexOf("data-run="));
     expect(row).toMatch(/^[^>]*><span [^>]*data-maker-logo="Anthropic" class="[^"]*size-10/);
     const places = ["data-maker-logo", ">worker<", ">Task h<", ">opus · high effort · Anthropic API<", "data-status-tone", "running for"].map((part) => row.indexOf(part));
@@ -195,13 +195,13 @@ describe("Live activity", () => {
   });
 
   test("a run with no host or model shows neither, and a run on no task says so", () => {
-    const html = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("c", false, { host: null, model: null, task_id: null, task_title: null })], error: null } }));
+    const html = renderToStaticMarkup(createElement(LiveActivity, { runs: [], q: { data: [run("c", false, { host: null, model: null, task_id: null, task_title: null })], error: null } }));
     expect(textOf(html)).not.toContain(" · opus");
     expect(textOf(html)).toContain("no task");
   });
 
   test("a review of a whole branch says how many tasks it covers and links to their pull request, or to their first issue while they are in none", () => {
-    const shown = (delivery: unknown) => renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("r", true, { role: "reviewer", task_id: null, task_title: null, delivery })], error: null } }));
+    const shown = (delivery: unknown) => renderToStaticMarkup(createElement(LiveActivity, { runs: [], q: { data: [run("r", true, { role: "reviewer", task_id: null, task_title: null, delivery })], error: null } }));
     const inOne = shown({ pull_request: { id: "P1", title: "Dashboard work", url: "https://github.com/o/r/pull/7" }, issues: [], tasks: 2 });
     expect(textOf(inOne)).toContain("review covering 2 tasks in Dashboard work");
     expect(inOne).toContain('href="#/pulls/P1"');
@@ -211,14 +211,53 @@ describe("Live activity", () => {
   });
 
   test("a run on no task that judged one names that task's issue, and no row names a feature branch", () => {
-    const html = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("e", true, { task_id: null, task_title: null, issue_id: "I1", issue_title: "The issue", feature_id: "F1", feature_name: "feat/x" })], error: null } }));
+    const html = renderToStaticMarkup(createElement(LiveActivity, { runs: [], q: { data: [run("e", true, { task_id: null, task_title: null, issue_id: "I1", issue_title: "The issue", feature_id: "F1", feature_name: "feat/x" })], error: null } }));
     expect(html).toContain('href="#/issues/I1"');
     expect(textOf(html)).toContain("The issue");
     expect(html).not.toContain("feat/x");
   });
 
+  describe("an open run's state", () => {
+    const MINUTE = 60_000;
+    const ago = (minutes: number) => new Date(Date.now() - minutes * MINUTE - 5_000).toISOString();
+    const liveRun = (id: string, extra: Partial<LiveRun> = {}): LiveRun => ({
+      id, session_id: null, role: "worker", host: "claude-code", model: "opus", requested_model: null, effort: null, task_id: `task-${id}`, task_title: `Task ${id}`, issue_id: null, issue_title: null,
+      started_at: ago(67), stalled: false, stalled_at: ago(-30), last_event_at: ago(3), author_session: null, maker: "Anthropic", billed_as: "subscription", api: null, ran_another_model: false, ...extra,
+    });
+    const shown = (row: Run, runs: LiveRun[]) => renderToStaticMarkup(createElement(LiveActivity, { runs, q: { data: [row], error: null } }));
+
+    test.each([
+      ["held by the stale rule when the page read it", { stalled: true, stalled_at: null, last_event_at: ago(42) }, "No event for 42 min"],
+      ["whose stalled_at has passed since the read", { stalled: false, stalled_at: ago(1), last_event_at: ago(31) }, "No event for 31 min"],
+    ])("a run %s has the Live page's words and no mark of a working row, and keeps its elapsed time", (_, extra, words) => {
+      const html = shown(run("a", true), [liveRun("other"), liveRun("a", extra)]);
+      expect(textOf(html)).toContain(words);
+      expect(html).toContain('data-status-tone="warn"');
+      expect(html).not.toContain('data-status-tone="run"');
+      expect(html).not.toContain('data-running="true"');
+      expect(html).toContain("running for 2 minutes<");
+    });
+
+    test.each([
+      ["a working run", [liveRun("a")]],
+      ["a running row with no open run of its id", [liveRun("other", { stalled: true })]],
+    ])("%s shows running", (_, runs) => {
+      const html = shown(run("a", true), runs);
+      expect(html).toBe(shown(run("a", true), []));
+      expect(html).toContain('data-status-tone="run"');
+      expect(html).toContain('data-running="true"');
+      expect(textOf(html)).not.toContain("No event");
+    });
+
+    test("an ended run keeps its outcome, though the open runs still hold it as stalled", () => {
+      const html = shown(run("a", false), [liveRun("a", { stalled: true })]);
+      expect(textOf(html)).toContain("finished");
+      expect(textOf(html)).not.toContain("No event");
+    });
+  });
+
   test("says in words when the record has no run", () => {
-    expect(textOf(renderToStaticMarkup(createElement(LiveActivity, { q: { data: [], error: null } })))).toContain("No Agent Runs Yet");
+    expect(textOf(renderToStaticMarkup(createElement(LiveActivity, { runs: [], q: { data: [], error: null } })))).toContain("No Agent Runs Yet");
   });
 });
 
@@ -260,7 +299,7 @@ describe("the elapsed time", () => {
       expect(html).toContain("tabular-nums");
       expect(html).toContain(`running for ${words}`);
       expect(elapsed.elapsedText(seconds)).toBe(text);
-      const row = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [{ ...run("t", true), started_at: new Date(Date.now() - seconds * 1000).toISOString() }], error: null } }));
+      const row = renderToStaticMarkup(createElement(LiveActivity, { runs: [], q: { data: [{ ...run("t", true), started_at: new Date(Date.now() - seconds * 1000).toISOString() }], error: null } }));
       expect(row).toContain(`running for ${words}<`);
     }
   });
@@ -347,6 +386,20 @@ describe("the Overview's layout", () => {
     expect(linkOf(issues)).toBeDefined();
     expect(linkOf(issues)).toBe(linkOf(renderToStaticMarkup(createElement(TasksByStatus, { rows: [] })))!);
     expect(issues.match(/View All Issues/g)).toHaveLength(1);
+  });
+
+  test("Open Issues gives each issue the Issues page's circle, named by its status and priority", async () => {
+    const { IssueStatusCircle } = await import(path.join(WEB, "views", "issues", "index.ts"));
+    const issues = [
+      { id: "I1", title: "One", state: "open", status: "in_progress", status_category: "started", priority: "urgent", updated_at: "2026-12-21T12:00:00.000Z" },
+      { id: "I2", title: "Two", state: "open", status: "todo", status_category: "planned", priority: "low", updated_at: "2026-12-21T11:00:00.000Z" },
+      { id: "I3", title: "Three", state: "open", status: null, status_category: null, priority: null, updated_at: "2026-12-21T10:00:00.000Z" },
+    ];
+    const html = renderToStaticMarkup(createElement(OpenIssues, { q: { data: issues, error: null } }));
+    const circles = html.split('data-issue="').slice(1).map((row) => /<span[^>]*role="img"[^]*?<\/svg><\/span>/.exec(row)![0]);
+    expect(circles).toEqual(issues.map((issue) => renderToStaticMarkup(createElement(IssueStatusCircle, { issue }))));
+    expect(new Set(circles.map((circle) => /<svg[^]*<\/svg>/.exec(circle)![0])).size).toBe(3);
+    expect(circles.map((circle) => /aria-label="([^"]*)" title="\1"/.exec(circle)?.[1])).toEqual(["In progress, urgent priority", "Todo, low priority", "Open, no priority"]);
   });
 
   test("puts the two cards side by side above 860px and stacks them at 860px and narrower", () => {

@@ -1,15 +1,14 @@
 // An issue's own page, and what a new issue can name.
-import type { BoundPullRequest, TaskGroup } from "./pull-requests.ts";
+import type { BoundPullRequest, PullRequestIssue, TaskGroup } from "./pull-requests.ts";
 import type { PendingChange, ShownRemoteEdit, ShownTicks } from "./remote-changes.ts";
 import type { Row } from "./rows.ts";
 import type { TasksUsage } from "./tasks.ts";
-import type { Intent } from "./work.ts";
 
 /** How one issue links to another: the other is its parent, blocks it, or is the issue it duplicates. */
 export type IssueLinkKind = "parent" | "blocked_by" | "duplicate_of";
 
 /** The issue at the other end of a live link; `stage` is what a blocked_by link blocks, null when not recorded. */
-export type LinkedIssue = { kind: IssueLinkKind; stage: string | null; id: string; title: string; state: string; updated_at: string };
+export type LinkedIssue = { kind: IssueLinkKind; stage: string | null; id: string; title: string; state: string; status: string | null; status_category: string | null; priority: string | null; updated_at: string };
 
 /** A pull request of an issue; `checks` is the remote's own word for its checks, null when not recorded. */
 export type IssuePullRequest = Pick<BoundPullRequest, "id" | "url" | "title" | "state" | "draft"> & { checks: string | null };
@@ -22,7 +21,7 @@ export type IssueDetail = {
   /** `links` are the issue's own; `linked` are those other issues hold to it, such as a sub-issue's parent link. */
   relationships: { links: LinkedIssue[]; linked: LinkedIssue[] };
   /** Null for an issue that has none or is itself one. */
-  intent: Intent | null;
+  intent: PullRequestIssue | null;
   pull_requests: IssuePullRequest[];
   comments: Row[];
   decision_in_force: string | null;

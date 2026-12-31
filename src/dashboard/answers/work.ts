@@ -14,7 +14,7 @@ export type RanOn = { maker: string | null } & Billed;
 
 /**
  * A session as the pages name it: by the name its host shows, else by its address, else by its host alone.
- * `told_by` is what tells it from the project's other sessions: its name alone, or beside it its app, which is its host, its address, or both.
+ * `told_by` is what tells it from the project's other sessions, an open one only from the other open ones: its name alone, or beside it its app, which is its host, its address, or both.
  * One with no address is told by `started_at` in its place, to the `second` when another with none started in the same minute. `billed_as` and `api` say how it is billed.
  */
 export type NamedSession = { address: string | null; host: string; name: string | null; started_at: string; told_by: "name" | "app" | "address" | "app_and_address" | "second" | "app_and_second" } & Billed;

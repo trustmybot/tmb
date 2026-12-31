@@ -18,6 +18,7 @@ setDefaultTimeout(30_000);
 const VIEWS = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views");
 const { matchesPullRequest, PULL_REQUEST_FILTERS, PULL_REQUEST_SORT_COLUMNS, PULL_REQUEST_SORTS, PULL_REQUEST_TABS, PullRequestList } = await import(path.join(VIEWS, "pulls", "PullRequestsView.tsx"));
 const { pullRequestRow } = await import(path.join(VIEWS, "pulls", "pullRequestRow.tsx"));
+const { issueRow } = await import(path.join(VIEWS, "issues", "index.ts"));
 const { PullRequestPage } = await import(path.join(VIEWS, "pulls", "PullRequestView.tsx"));
 const { TimelineSection } = await import(path.join(VIEWS, "tasks", "TimelineSection.tsx"));
 const { Markdown } = await import(path.join(VIEWS, "..", "ui", "index.ts"));
@@ -423,16 +424,34 @@ describe("a pull request's issues and tasks", () => {
   const branchOf = (name: string) => store.createFeature(PLANNER, { name, baseBranch: "dev", baseCommit: "base", repo: "tools" });
   const taskOn = (featureId: string, title: string, state: string, issueId = ids.issue) => store.appendTask(PLANNER, { issueId, title, featureId, state, repo: "tools" });
 
-  test("the sidebar lists the issues it closes apart from those it only cites, each a link with its state in icon and word and its share of the issue's tasks; one not in the record keeps its link to GitHub", () => {
+  test("the sidebar lists the issues it closes apart from those it only cites, each a link with its share of the issue's tasks; one not in the record keeps its link to GitHub", () => {
     const second = store.mirror.createMirrored(SYNCER, "issue", { title: "A second goal", body: "", repo_id: store.registerRepo(HUMAN, "tools"), state: "open", remote: REMOTE, remote_id: "I6", remote_url: `https://${REMOTE}/issues/6` });
     taskOn(ids.feature, "For the second goal", "in_progress", second);
     const markup = page(pullRequest(43, { feature_id: ids.feature, link_source: "tmb", closes: JSON.stringify([5, 99]), closes_read: 1 }));
-    expect(issueLines(markup)).toBe("|Issues|Closes|The goal|open|2 of this issue's 3 tasks will ship here|1 task is in no pull request yet|#99, not in this record|Only Cites|A second goal|open|This issue's only task will ship here|");
+    expect(issueLines(markup)).toBe("|Issues|Closes|The goal|2 of this issue's 3 tasks will ship here|1 task is in no pull request yet|#99, not in this record|Only Cites|A second goal|This issue's only task will ship here|");
     for (const id of [ids.issue, second]) expect(issuesOf(markup)).toContain(`href="#/issues/${id}"`);
-    expect(issuesOf(markup)).toContain("octicon-issue-opened");
     expect(issuesOf(markup)).toContain(`href="https://${REMOTE}/issues/99"`);
     expect(container(markup, "Tasks")).toContain("For the second goal");
-    expect(issueLines(page(ids.issueOnly))).toBe("|Issues|Closes|The goal|open|None of this issue's tasks shipped here|2 tasks will ship in|o/r#43|open|1 task is in no pull request yet|");
+    expect(issueLines(page(ids.issueOnly))).toBe("|Issues|Closes|The goal|None of this issue's tasks shipped here|2 tasks will ship in|o/r#43|open|1 task is in no pull request yet|");
+  });
+
+  test("each issue has the circle of its status and priority before its title, as the Issues page draws it, and no badge; one not in the record has none", () => {
+    const closed = store.mirror.createMirrored(SYNCER, "issue", { title: "A finished goal", body: "", repo_id: store.registerRepo(HUMAN, "tools"), state: "closed", remote: REMOTE, remote_id: "I6", remote_url: `https://${REMOTE}/issues/6` });
+    write("UPDATE issues SET status = 'in_progress', status_category = 'started', priority = 'high' WHERE id = ?", ids.issue);
+    taskOn(ids.feature, "For the finished goal", "in_progress", closed);
+    const markup = issuesOf(page(pullRequest(43, { feature_id: ids.feature, link_source: "tmb", closes: JSON.stringify([5, 99]), closes_read: 1 })));
+    const circleIn = (html: string) => /<span data-issue-status=.*?<\/svg><\/span>/s.exec(html)?.[0];
+    const [started, notHeld, finished] = markup.split("<li data-linked-issue").slice(1) as [string, string, string];
+    const listed = new Map(queries.issues().map((row) => [row.id, renderToStaticMarkup(createElement("p", null, issueRow(row, null).mark))]));
+    for (const [item, id, name] of [[started, ids.issue, "In progress, high priority"], [finished, closed, "Closed, no priority"]] as const) {
+      expect(namesIn(item)).toEqual([name]);
+      expect(circleIn(item)).toBe(circleIn(listed.get(id)!)!);
+      expect(item.indexOf("data-issue-status")).toBeLessThan(item.indexOf(`href="#/issues/${id}"`));
+    }
+    expect(started).toMatch(/<\/svg><\/span><\/span><div [^>]*><div><a [^>]*>The goal<\/a><\/div><p>/);
+    expect(namesIn(notHeld)).toEqual([]);
+    expect(notHeld).toContain("#99, not in this record");
+    expect(markup).not.toContain("data-status-tone");
   });
 
   test("the share line counts the issue's tasks in the pull request against all of them, in the words its state allows, and says all, none and the only one in words", () => {
