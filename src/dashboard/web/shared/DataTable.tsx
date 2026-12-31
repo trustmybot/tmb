@@ -28,6 +28,9 @@ export interface TableSort {
   desc: boolean;
 }
 
+/** A value that has an order: an array or an object has none, and a sort would compare it as text. */
+export type SortValue = string | number | boolean | Date | null | undefined;
+
 export interface Column {
   key: string;
   header: string;
@@ -41,14 +44,24 @@ export interface Column {
   /** Shows the column only once the table's card is this wide (sm 40rem, md 48rem, lg 70rem, xl 80rem, laptop 82rem, desktop 85rem, 2xl 96rem, monitor 100rem, 3xl 120rem), so a narrow card drops it before squeezing the main column. */
   hideBelow?: 'sm' | 'md' | 'lg' | 'xl' | 'laptop' | 'desktop' | '2xl' | 'monitor' | '3xl';
   /** What the column sorts by, when not the value it shows, such as a priority's rank. */
-  sortValue?: (row: Row) => unknown;
-  /** Orders two rows that both have a sort value, when it is not one text or number. */
+  sortValue?: (row: Row) => SortValue;
+  /** Orders two rows that both have a sort value, when one text or number cannot. */
   compare?: (a: Row, b: Row) => number;
   /** Keeps rows with no sort value last in both directions; without it they count as the lowest. */
   emptyLast?: boolean;
   /** Where a column of numbers stands: at the right with its heading, in digits of equal width. */
   align?: 'end';
 }
+
+type PlainKey<R> = { [K in keyof R]-?: R[K] extends SortValue ? K : never }[keyof R] & string;
+
+/** A column of a table whose rows are `R`: one whose field in `R` has no order must say what it sorts by. */
+export type ColumnOf<R> = Omit<Column, 'key' | 'sortValue' | 'compare'> &
+  (
+    | (Pick<Column, 'sortValue' | 'compare'> & { key: PlainKey<R> })
+    | (Required<Pick<Column, 'sortValue'>> & Pick<Column, 'key' | 'compare'>)
+    | (Required<Pick<Column, 'compare'>> & Pick<Column, 'key' | 'sortValue'>)
+  );
 
 // Measured on the card, not the viewport: a scrollspy navigation, a scrollbar or a narrow pane takes room the viewport still counts.
 const HIDE_BELOW = {
@@ -179,8 +192,8 @@ function useHeldWidths(table: RefObject<HTMLTableElement | null>, card: RefObjec
   return { drawing: `${resized.redrawn} ${view}`, widths: isLong && held?.key === key ? held.widths : null };
 }
 
-export function DataTable({
-  rows,
+export function DataTable<R extends object>({
+  rows: typedRows,
   columns,
   filter = true,
   sort,
@@ -190,8 +203,8 @@ export function DataTable({
   stickyHead = false,
   detail,
 }: {
-  rows: Row[];
-  columns: Column[];
+  rows: readonly R[];
+  columns: ReadonlyArray<ColumnOf<NoInfer<R>>>;
   filter?: boolean;
   /** The sort the page keeps, such as in its address; the table keeps its own when left out. */
   sort?: TableSort | null;
@@ -205,6 +218,7 @@ export function DataTable({
   /** Gives each row a button that shows more under it. */
   detail?: RowDetail;
 }) {
+  const rows = typedRows as readonly object[] as Row[];
   const density = DENSITY[compact ? 'compact' : 'regular'];
   const [ownSorting, setOwnSorting] = useState<SortingState>([]);
   const controlled = onSort !== undefined;

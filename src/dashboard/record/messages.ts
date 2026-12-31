@@ -1,7 +1,7 @@
 // The reads behind the Messages page: the threads of the messages between conversations with a planner, the user's own to all of them, and one thread in full. Who read a
 // message, what was done to it and whether its holder is gone are the engine's own reads; a change is told as a sentence, never by its id.
 import type { Database } from "bun:sqlite";
-import { botobWakeEvidence, type ChangeFacts, changeFacts, type FailedCheck, type Hearing, hearsAtTurns, isHolderGone, loginsByRepo, type Message, type MessageState, type MessageStep, messageSteps, plannerSessionsNow, postRow, readersOf, type Session, type SessionSigns, type Store, wokenBy } from "../../engine/index.ts";
+import { botobWakeEvidence, type ChangeFacts, changeFacts, type FailedCheck, type Hearing, hearsAtTurns, isHolderGone, loginsByRepo, type Message, type MessageState, type MessageStep, messageSteps, postRow, readersOf, type Session, type SessionSigns, type Store, wokenBy } from "../../engine/index.ts";
 import type { ChangedItem, CheckedBranch, MessageEventKind, MessageParty, MessageThread, MessageThreadDetail, MessageThreads, NamedSession, OfferedThreads, UnreadSession, UserThread } from "../answers/index.ts";
 import { branchCheckSentence, changeSentence, goneCheckSentence, inOneLine } from "./change-sentences.ts";
 import { NamedSessions } from "./named-sessions.ts";
@@ -47,22 +47,15 @@ class ThreadReader {
   private readonly sessions: NamedSessions;
   private readonly changes: ReadonlyMap<string, ChangeFacts>;
   private logins: ReturnType<typeof loginsByRepo> | null = null;
-  private openNow: ReadonlyMap<string, Session> | null = null;
 
   constructor(
     private readonly db: Database,
     private readonly store: Store,
-    private readonly signs: SessionSigns,
+    signs: SessionSigns,
     threads: readonly (readonly Message[])[],
   ) {
-    this.sessions = new NamedSessions(store);
+    this.sessions = new NamedSessions(store, signs);
     this.changes = changeFacts(store, threads.flat().flatMap(({ aboutEvent }) => aboutEvent ?? []));
-  }
-
-  /** The open sessions by id, looked up only once a message asks for them. */
-  private open(): ReadonlyMap<string, Session> {
-    this.openNow ??= new Map(plannerSessionsNow(this.store, null, this.signs).open.map((session) => [session.id, session]));
-    return this.openNow;
   }
 
   /** The conversation of the session: the same object for each session of one. */
@@ -72,7 +65,7 @@ class ThreadReader {
 
   /** Whether the conversation of the session is open, whichever of its sessions is in use now. */
   private isOpen(id: string): boolean {
-    return this.open().has(this.store.sessions.newestOf(id));
+    return this.sessions.open().has(this.store.sessions.newestOf(id));
   }
 
   /** The user where the record names no session. */
@@ -83,7 +76,7 @@ class ThreadReader {
   private isWoken(id: string, message: Message, hearing: HearingReader): boolean {
     const target = wokenBy(this.store, message);
     if (target !== "every" && target !== id) return false;
-    const session = this.open().get(id);
+    const session = this.sessions.open().get(id);
     return session !== undefined && hearing(session) === "woken";
   }
 

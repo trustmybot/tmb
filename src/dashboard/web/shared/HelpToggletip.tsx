@@ -62,9 +62,9 @@ const now = () => performance.now();
 /**
  * Explains one word: by a small trigger beside it, named "About" the word, or by the word itself, `children`,
  * with the text as its description, a paragraph for each string of it. The panel opens below it, or above the dock on a phone,
- * and scrolls when long.
+ * and scrolls when long. `isAtRightEdge`, for a word in a sidebar at the page's right, opens it leftwards while the sidebar stands there.
  */
-export function HelpToggletip({ term, text, children }: { term: string; text: string | readonly string[]; children?: ReactNode }) {
+export function HelpToggletip({ term, text, isAtRightEdge = false, children }: { term: string; text: string | readonly string[]; isAtRightEdge?: boolean; children?: ReactNode }) {
   const id = useId();
   const panelId = `${id}-panel`;
   const headingId = `${id}-heading`;
@@ -146,7 +146,7 @@ export function HelpToggletip({ term, text, children }: { term: string; text: st
         onPointerDown={() => {
           if (!current.current.pinned) dispatch({ type: 'click' });
         }}
-        className={`${PANEL} font-normal sm:left-0 ${state.open ? 'visible opacity-100' : 'invisible opacity-0'}`}
+        className={`${PANEL} font-normal sm:left-0 ${isAtRightEdge ? 'md:right-0 md:left-auto' : ''} ${state.open ? 'visible opacity-100' : 'invisible opacity-0'}`}
       >
         {!isWord && <h2 id={headingId} className="text-sm font-semibold">{term}</h2>}
         {[text].flat().map((paragraph) => (

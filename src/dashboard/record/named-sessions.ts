@@ -1,6 +1,6 @@
 // Who a conversation is to a person: the name its host shows, its address and its host, and what tells it from another conversation of that name;
 // and what the run of an agent that is no planner ran on.
-import { type Actor, MINUTE_MS, oneWordName, PLANNER_ROLE, type Session, type Store } from "../../engine/index.ts";
+import { type Actor, MINUTE_MS, oneWordName, PLANNER_ROLE, plannerSessionsNow, type Session, type SessionSigns, type Store } from "../../engine/index.ts";
 import type { NamedSession, RanOn, WorkPlanner } from "../answers/index.ts";
 import { billedOf, NOT_RECORDED, ranOn } from "./ran-on.ts";
 
@@ -31,8 +31,25 @@ export class NamedSessions {
   private readonly starts = new Map<string, string>();
   private readonly plannersOver = new Map<string, string | null>();
   private current: { byConversation: ReadonlyMap<string, Session>; byName: ReadonlyMap<string, readonly Session[]> } | null = null;
+  private sessionsNow: { open: ReadonlyMap<string, Session>; lastEventAt: (session: Session) => string } | null = null;
 
-  constructor(private readonly store: Store) {}
+  constructor(
+    private readonly store: Store,
+    private readonly signs: SessionSigns,
+  ) {}
+
+  /** The current session of each open conversation, by its id, as the engine judges them; read only once something asks. */
+  open(): ReadonlyMap<string, Session> {
+    return this.readNow().open;
+  }
+
+  private readNow(): NonNullable<NamedSessions["sessionsNow"]> {
+    if (this.sessionsNow === null) {
+      const { open, lastEventAt } = plannerSessionsNow(this.store, null, this.signs);
+      this.sessionsNow = { open: new Map(open.map((session) => [session.id, session])), lastEventAt };
+    }
+    return this.sessionsNow;
+  }
 
   /** The session as it is now: the current one of its conversation. */
   now(id: string): NamedSession {
@@ -58,14 +75,9 @@ export class NamedSessions {
     return named;
   }
 
-  /** The planners' sessions these ids name, in their order, each conversation once; a null and one the record does not hold are left out. */
+  /** The conversations of the sessions these ids name, in their order, each once; a null and one the record does not hold are left out. */
   behind(ids: ReadonlyArray<string | null>): WorkPlanner[] {
-    const idsOf = new Map<NamedSession, Set<string>>();
-    for (const id of ids) {
-      const named = id === null ? null : this.find(id);
-      if (named !== null) idsOf.set(named, (idsOf.get(named) ?? new Set()).add(this.sessionOf(id!)!.hostSessionId));
-    }
-    return [...idsOf].map(([named, hostSessionIds]) => ({ ...named, host_session_ids: [...hostSessionIds] }));
+    return [...new Set(ids.map((id) => (id === null ? null : this.find(id))))].filter((named) => named !== null);
   }
 
   /** The planner's session that work in the session `id` ran under: itself when it is a planner's, else its parent when that is; null for neither. */
@@ -125,12 +137,22 @@ export class NamedSessions {
 
   /**
    * The current sessions of the project's other conversations of this name; none for a session of no conversation, such as a worker's own.
-   * An open one is told only from the other open ones: an ended one of its name is no longer there to mistake it for. An ended one is
-   * told from all, so its work still says who acted.
+   * An open one is told only from the other open ones: one of its name that is not open is no longer there to mistake it for. A quiet one,
+   * neither open nor ended, is told from the open ones and from the quiet ones whose last event is no earlier than its own, so the one used
+   * last keeps its plain name however long nobody uses it. An ended one is told from all, so its work still says who acted.
    */
   private othersOf(session: Session): readonly Session[] {
     if (session.conversationId === null) return [];
-    return (this.currentSessions().byName.get(nameKey(session)) ?? []).filter(({ conversationId, endedAt }) => conversationId !== session.conversationId && (session.endedAt !== null || endedAt === null));
+    const namesakes = (this.currentSessions().byName.get(nameKey(session)) ?? []).filter(({ conversationId }) => conversationId !== session.conversationId);
+    if (namesakes.length === 0 || session.endedAt !== null) return namesakes;
+    if (this.isOpenForName(session)) return namesakes.filter((other) => this.isOpenForName(other));
+    const { lastEventAt } = this.readNow();
+    return namesakes.filter((other) => this.isOpenForName(other) || (other.endedAt === null && lastEventAt(other) >= lastEventAt(session)));
+  }
+
+  /** Whether a conversation, by its current session, is open for its name: the engine counts one as open for a while after its end, a name does not. */
+  private isOpenForName({ id, endedAt }: Session): boolean {
+    return endedAt === null && this.open().has(id);
   }
 
   /** The current session of each conversation. */

@@ -112,7 +112,7 @@ describe("a session", () => {
           return id;
         }) as [string, string];
         record.store.endSession("codex", "dashboard");
-        const names = new NamedSessions(record.store);
+        const names = new NamedSessions(record.store, {});
         for (const words of [sessionWords, sessionText]) expect([ended, open].map((id) => words(names.now(id)))).toEqual([`${name} (dashboard)`, name]);
       } finally {
         record.close();
