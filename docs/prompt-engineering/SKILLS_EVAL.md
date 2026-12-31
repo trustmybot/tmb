@@ -1,21 +1,16 @@
 # Evaluating a skill
 
-How a skill made in a tmb project, by a user or by a tmb developer, is built and evaluated to work under tmb. The steps an agent follows are in the shipped skill, [`prompts/skills/tmb-skill-creator/`](../../prompts/skills/tmb-skill-creator/SKILL.md); this page holds the background and the sources, which a skill folder does not (it has no README).
+TMB can evaluate an Agent Skill with realistic requests and observable outcomes. The [shipped creator](../../prompts/skills/tmb-skill-creator/SKILL.md) gives the authoring routes, including static checks for edits that do not need an evaluation.
 
 ## Sources
 
-| Source | What tmb takes from it |
+| Source | What it defines |
 |---|---|
-| [Agent Skills specification](https://agentskills.io/specification) | The folder, the frontmatter fields and their limits. Checked with the reference validator, `agentskills validate <folder>` from PyPI's `skills-ref` ([anthropics/agentskills](https://github.com/anthropics/agentskills)). |
-| Anthropic, [The Complete Guide to Building Skills for Claude](https://resources.anthropic.com/hubfs/The-Complete-Guide-to-Building-Skill-for-Claude.pdf) | The description's shape, the body template, the five patterns, and the three kinds of test: triggering, functional and performance against a baseline. |
-| Anthropic's skill-creator skill, as installed with Claude Code | The evaluation loop: write realistic cases, run each with the skill and without it, grade with assertions a check can see, read the transcripts, generalize the fix, run again. Its case layout, `evals/<case>/` with `prompt.md`, `case.yaml` and `graders/`, is the one tmb's cases use. |
-| `claude plugin eval` (Claude Code 2.1.328) | The runner behind `skill_eval` on Claude Code: it runs each case, grades it with an LLM judge over the trace, and writes a JSON result and an HTML report. |
+| [Agent Skills specification](https://agentskills.io/specification) | The portable skill folder and frontmatter fields. |
+| [Agent Skills best practices](https://agentskills.io/skill-creation/best-practices) and [Claude authoring guide](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices) | Optional techniques for writing, testing and refining skills. |
+| TMB's evaluator and host adapter | The supported hosts, role permissions, fixture layout and execution behavior described below. |
 
-Where these disagree, the specification wins, then the guide, then tmb's own rules.
-
-## What tmb does, and what the skill does
-
-Anthropic's skill-creator walks an agent through every part of a run by hand: spawning the runs, timing them, grading, aggregating, a viewer. Under tmb most of that is the `skill_eval` tool's job, so tmb-skill-creator keeps only what needs judgment: whether the thing is a skill at all, the description, the cases' wording, and what to change after a run.
+## What the evaluator does
 
 | Part | Who |
 |---|---|
@@ -47,15 +42,15 @@ For a single repo, the copy is its base branch's tree, committed. For a workspac
 
 ## The cases
 
-A skill's cases live in its own `evals/` folder, which the prompt loader never reads, so they never ship with the skill. Three kinds, from the guide:
+A skill's evaluation fixtures live in its `evals/` folder. The shipped prompt loader excludes that folder. Choose the case that fits the behavior you need to measure.
 
 | Kind | Passes when |
 |---|---|
 | Load | The skill loads on an obvious or a paraphrased request |
 | Near-miss | It does not load on a request that shares its words but belongs to a neighbour skill |
-| Function | Its graders pass with the skill, and its score is above the run without it |
+| Function | The graders observe the expected result. Compare the two arms to see what the skill adds. |
 
-A skill is done when every case passes and each function case's difference is above 0. The templates are in the skill's [`references/evaluation.md`](../../prompts/skills/tmb-skill-creator/references/evaluation.md).
+Interpret results against the task's goals and inspect failures in both arms. Report scores only from completed cases and name the host, settings and coverage. Static checks support format and correctness claims. Use run evidence for claims about runtime behavior. The templates are in the skill's [`references/evaluation.md`](../../prompts/skills/tmb-skill-creator/references/evaluation.md).
 
 Every [shipped skill](../../prompts/skills/) has an `evals/` folder with requests that should load the skill and similar requests that should leave it out. A case describes the expected result. Check the evaluation report to see whether it passed.
 
@@ -66,4 +61,4 @@ Nine skills also have cases in [the prompt test suite](../../tests/prompts/). Th
 | Host | Evaluation |
 |---|---|
 | Claude Code | `claude plugin eval`, through the Claude Code adapter. The run needs the network to the model's API and runs outside Claude Code's own sandbox. |
-| Other hosts | PLACEHOLDER: not covered yet. `skill_eval` and `skill_eval_report` refuse with "this host has no skill evaluation yet", and the skill is installed after the checklist alone, saying it has no scores. |
+| Other hosts | `skill_eval` and `skill_eval_report` refuse with "this host has no skill evaluation yet". Report the limit and any static checks you completed. |

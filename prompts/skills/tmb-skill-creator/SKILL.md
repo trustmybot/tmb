@@ -17,7 +17,7 @@ The [Agent Skills specification](https://agentskills.io/specification) defines t
 | Draft a new project skill | Write `.tmb/skills/<name>/SKILL.md` and any supporting files it needs. Hosts load the installed copies. |
 | Revise an installed project or published skill | Use `tmb skill draft <name>` to start from the approved copy. Edit the draft and keep its recorded origin. |
 | Install a published skill | Follow the [published skill route](references/checklist.md#published-skills). |
-| Audit shipped prompts or review a PR | Follow the [audit procedure](references/checklist.md#prompt-audit). Inspect and report within the requested scope. |
+| Audit shipped prompts or prompt changes in a PR | Follow the [audit procedure](references/checklist.md#prompt-audit). Inspect and report within the requested scope. |
 
 If a host is missing a previously approved copy, `tmb skill restore` can copy it from the recorded approved files without a new approval. Follow its diagnostics for anything it leaves.
 

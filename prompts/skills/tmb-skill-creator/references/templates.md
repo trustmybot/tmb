@@ -30,4 +30,4 @@ Name the actual tool and any inputs the agent needs to locate. Include an exampl
 
 ## A workflow with supporting files
 
-Link a reference where the workflow branches. For example, “For a rollback, read [recovery](references/recovery.md) for the conditions and commands.” Put reusable output templates in `assets/` and reviewed automation in `scripts/`. Keep evaluation requests and graders in [evaluation fixtures](evaluation.md).
+Link a reference where the workflow branches. For example, “For a rollback, read `references/recovery.md` for the conditions and commands.” Put reusable output templates in `assets/` and reviewed automation in `scripts/`. Keep evaluation requests and graders in [evaluation fixtures](evaluation.md).

@@ -17,7 +17,7 @@ allowed_tools: [Skill, Read]
 please add a new product to the catalog
 ```
 
-The settings block uses those four keys. Scope the tools to the case. Name TMB tools as `mcp__tmb__<tool>` in the fixture.
+Scope the fixture's tools and turn budget to the case. Name TMB tools as `mcp__tmb__<tool>` in the fixture.
 
 `evals/loads-on-add-product/case.yaml`
 
@@ -43,7 +43,7 @@ For a functional case, grade observable outcomes. Increase the turn allowance wh
 
 ## Run and interpret
 
-When a model run is authorized and helps answer the question, the planner calls `skill_eval` with `skill_dir` and the agreed run settings. Read the run ID with `skill_eval_report`. TMB compares runs with and without the skill in throwaway project copies, on supported hosts, and keeps reports local.
+When a model run is authorized and helps answer the question, the planner calls `skill_eval` with `skill_dir` and any requested `runs` or `model` settings. Omit those settings to use host defaults. Pass the returned `run_id` to `skill_eval_report` to read progress and results. TMB compares runs with and without the skill in throwaway project copies, on supported hosts, and keeps reports local.
 
 If both arms fail, inspect the fixture and tools. If the skill misses or overtriggers, revise the description based on the scenario. If it loads and the workflow fails, inspect the transcript and improve the relevant decision or instructions. Compare the same cases and settings before attributing a score change to the skill. For a broader benchmark, use representative tasks, judge artifacts against source evidence and reserve cases for final verification.
 

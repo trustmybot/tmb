@@ -20,7 +20,7 @@ function skillWith(folderName: string, skillMd: string): { folder: string; clean
   return { folder, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 
-const VALID_HEADER = (name: string) => `---\nname: ${name}\ndescription: Does a thing. Use when asked. Do NOT use for others.\n---\n`;
+const VALID_HEADER = (name: string) => `---\nname: ${name}\ndescription: Adds catalog entries for new products.\n---\n`;
 
 describe("shipped skills pass the skill checker", () => {
   const folders = skillFolders(SKILLS);
@@ -34,6 +34,28 @@ describe("shipped skills pass the skill checker", () => {
       expect(checkSkill(folder, tools).errs).toEqual([]);
     });
   }
+});
+
+describe("the checker accepts straightforward skills", () => {
+  test("a short skill needs only portable fields and useful instructions", () => {
+    const { folder, cleanup } = skillWith("claude-catalog", VALID_HEADER("claude-catalog") + "# Add a product\nUse the catalog schema.\n");
+    try {
+      expect(checkSkill(folder, tools)).toEqual({ errs: [], warns: [] });
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("500 lines pass and a long body gets an advisory estimate", () => {
+    const { folder, cleanup } = skillWith("long-skill", VALID_HEADER("long-skill") + ("catalog entry ".repeat(4) + "\n").repeat(496));
+    try {
+      const result = checkSkill(folder, tools);
+      expect(result.errs).toEqual([]);
+      expect(result.warns.join("\n")).toContain("estimated tokens");
+    } finally {
+      cleanup();
+    }
+  });
 });
 
 describe("the checker finds a broken skill", () => {
@@ -61,6 +83,46 @@ describe("the checker finds a broken skill", () => {
     const { folder, cleanup } = skillWith("real-tool", VALID_HEADER("real-tool") + "# Body\nCall MCP tool: `task_brief`\n");
     try {
       expect(checkSkill(folder, tools).errs).toEqual([]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("501 lines fail the TMB limit", () => {
+    const { folder, cleanup } = skillWith("long-skill", VALID_HEADER("long-skill") + "An instruction.\n".repeat(497));
+    try {
+      expect(checkSkill(folder, tools).errs.join("\n")).toContain("501 lines (TMB: at most 500)");
+    } finally {
+      cleanup();
+    }
+  });
+
+  const invalidHeaders = [
+    ["malformed YAML", "description: Adds products: one at a time.", "not valid YAML"],
+    ["non-string description", "description: 123", "description must be a non-empty string"],
+    ["unknown field", "description: Adds catalog entries.\nversion: 1", "top-level field 'version'"],
+    ["non-string metadata", "description: Adds catalog entries.\nmetadata:\n  version: 1", "metadata.version must be a string"],
+    ["non-string allowed-tools", "description: Adds catalog entries.\nallowed-tools: [Read]", "allowed-tools must be"],
+    ["non-string license", "description: Adds catalog entries.\nlicense: [MIT]", "license must be a string"],
+    ["invalid compatibility", "description: Adds catalog entries.\ncompatibility: []", "compatibility must be 1-500 chars"],
+    ["TMB restricted header characters", 'description: "Adds <product>."', "angle bracket"],
+  ] as const;
+
+  for (const [condition, fields, error] of invalidHeaders) {
+    test(condition + " is an ERROR", () => {
+      const { folder, cleanup } = skillWith("catalog-entry", `---\nname: catalog-entry\n${fields}\n---\nAdd a product.\n`);
+      try {
+        expect(checkSkill(folder, tools).errs.join("\n")).toContain(error);
+      } finally {
+        cleanup();
+      }
+    });
+  }
+
+  test("a link to a missing reference is an ERROR", () => {
+    const { folder, cleanup } = skillWith("bad-link", VALID_HEADER("bad-link") + "Read the [schema](references/schema.md#product).\n");
+    try {
+      expect(checkSkill(folder, tools).errs.join("\n")).toContain("link to missing file references/schema.md");
     } finally {
       cleanup();
     }
