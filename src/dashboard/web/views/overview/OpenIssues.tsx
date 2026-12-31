@@ -1,7 +1,8 @@
 import { IssueOpenedIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
-import { hrefFor, inRepo, Loading, pageHref, statusLook, toneClass, useChosenRepo } from '../../shared/index.ts';
+import { hrefFor, inRepo, Loading, pageHref, useChosenRepo } from '../../shared/index.ts';
 import { Blankslate, Box, BoxHeader, BoxRow, RelativeTime } from '../../ui/index.ts';
+import { IssueStatusCircle } from '../issues/index.ts';
 
 const LIMIT = 5;
 
@@ -11,8 +12,6 @@ export const recentOpen = (issues: Row[]) =>
     .sort((a, b) => String(b['updated_at'] ?? '').localeCompare(String(a['updated_at'] ?? '')))
     .slice(0, LIMIT);
 
-const OPEN = statusLook('open');
-
 function IssueRows({ issues }: { issues: Row[] }) {
   const rows = recentOpen(issues);
   const repo = useChosenRepo();
@@ -21,7 +20,9 @@ function IssueRows({ issues }: { issues: Row[] }) {
     <div>
       {rows.map((i) => (
         <BoxRow key={String(i['id'])} data-issue={String(i['id'])} className="flex gap-2 tmb-row-hover">
-          <OPEN.icon size={16} className={`mt-0.5 shrink-0 ${toneClass(OPEN.tone)} text-(--tone-text)`} aria-label="Open issue" />
+          <span className="flex h-[1lh] shrink-0 items-center">
+            <IssueStatusCircle issue={i} />
+          </span>
           <span className="min-w-0">
             <a href={hrefFor('issue', i['id'])} className="block break-words font-semibold text-fg hover:text-accent">
               {String(i['title'] ?? '')}

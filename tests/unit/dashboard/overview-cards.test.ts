@@ -349,6 +349,20 @@ describe("the Overview's layout", () => {
     expect(issues.match(/View All Issues/g)).toHaveLength(1);
   });
 
+  test("Open Issues gives each issue the Issues page's circle, named by its status and priority", async () => {
+    const { IssueStatusCircle } = await import(path.join(WEB, "views", "issues", "index.ts"));
+    const issues = [
+      { id: "I1", title: "One", state: "open", status: "in_progress", status_category: "started", priority: "urgent", updated_at: "2026-12-21T12:00:00.000Z" },
+      { id: "I2", title: "Two", state: "open", status: "todo", status_category: "planned", priority: "low", updated_at: "2026-12-21T11:00:00.000Z" },
+      { id: "I3", title: "Three", state: "open", status: null, status_category: null, priority: null, updated_at: "2026-12-21T10:00:00.000Z" },
+    ];
+    const html = renderToStaticMarkup(createElement(OpenIssues, { q: { data: issues, error: null } }));
+    const circles = html.split('data-issue="').slice(1).map((row) => /<span[^>]*role="img"[^]*?<\/svg><\/span>/.exec(row)![0]);
+    expect(circles).toEqual(issues.map((issue) => renderToStaticMarkup(createElement(IssueStatusCircle, { issue }))));
+    expect(new Set(circles.map((circle) => /<svg[^]*<\/svg>/.exec(circle)![0])).size).toBe(3);
+    expect(circles.map((circle) => /aria-label="([^"]*)" title="\1"/.exec(circle)?.[1])).toEqual(["In progress, urgent priority", "Todo, low priority", "Open, no priority"]);
+  });
+
   test("puts the two cards side by side above 860px and stacks them at 860px and narrower", () => {
     const source = readFileSync(path.join(WEB, "views", "overview", "Overview.tsx"), "utf8");
     const place = /<CardPlace side="left" data-overview-live="" className="([^"]+)">\s*<NeedsAttention[^>]*\/>\s*<LiveActivity/.exec(source);
