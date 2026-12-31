@@ -41,6 +41,10 @@ How large each file may be follows from how it loads:
 | A skill's `SKILL.md` | 500 lines | Anthropic's limit for a skill's main file. |
 | All rule files together | Under 200 lines | Each loads on every run of the roles it names. |
 
+The Planner's source `ROLE.md` has a 3,553 UTF-8 byte limit. The startup hook also fits its dynamic state to the host's budget, including the combined opening and role on hosts that use one block. Claude Code measures characters and Codex measures UTF-8 bytes. Optional open-work, missing-field and directory entries add at most 1,200 of the host's units beyond their zero-entry summaries in a budgeted start. Critical notices and setup use the remaining space through the existing priority rules.
+
+Ordinary Planner work through `task_start` uses the planning skill's main file and has a 7,608 UTF-8 byte limit, including any instruction required on that path. The main source also has an 80-line limit. The Planner role, planning skill and all its shipped references together have a budget of 320 lines, 4,500 whitespace-delimited words and 30,000 UTF-8 bytes. The aggregate check counts each source file once. Link references from the phase that needs them and keep post-close and delivery details out of the ordinary planning procedure.
+
 - **Example 1.** "Plan with the user and record each decision on its issue" applies to every decision the planner hears. It loads with the planner: `prompts/roles/planner/ROLE.md`.
 - **Example 2.** "What to do when a close is refused on a conflict" applies only after a refused close. It loads then: the recovery skill.
 - **Edge case.** A line is used in most sessions but not all. It is situational: it goes in a skill. The role keeps only the pointer that says when to load it.

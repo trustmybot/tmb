@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { DOCTOR_HEADING, handleEvent, HOST_NOTE_HEADING, OPEN_WORK_HEADING, OPEN_WORK_MAX, plannerRole, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
+import { ATTRIBUTION_HEADING, DOCTOR_HEADING, handleEvent, HOST_NOTE_HEADING, OPEN_WORK_HEADING, OPEN_WORK_MAX, plannerRole, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { namingProgram } from "../../../../src/engine/platform/program.ts";
 import { areaLine, BROKEN_CONCEPTS_MAX } from "../../../../src/engine/session/project-map.ts";
@@ -92,6 +92,85 @@ describe("session start", () => {
     expect(text).toContain("issue_list, feature_list, task_list, settings_get and code_graph_map show the rest");
   });
 
+  test.each([
+    { budget: 8_000, budgetUnit: "characters" },
+    { budget: 9_500, budgetUnit: "bytes" },
+  ] as const)("keeps Planner startup lean under heavy open work with a $budget-$budgetUnit host budget", ({ budget, budgetUnit }) => {
+    withStore((store) => {
+      onboarded(store);
+      store.recordFreeze(HUMAN, { reason: "waiting for the release" });
+      const extension = store.recordExtensionInstall({ kind: "skill", name: "project-skill", source: "project", attachments: [{ roles: ["planner"] }] }, HUMAN);
+      store.markExtensionBroken(extension.id, "wiring failed", HUMAN);
+      for (let i = 1; i <= 100; i++) store.createIssue(HUMAN, { title: `Resume me ${i} ${"詳細 🚀 ".repeat(14)}` });
+    });
+    const opening = "Local planner instruction 🌱.";
+    const text = handleEvent({
+      type: "session-start",
+      projectDir: project,
+      unattended: false,
+      refreshed: "Project host files refreshed.",
+      doctor: () => "Project needs a check.",
+      texts: { withRole: true, budget, budgetUnit, opening, hostFamily: "Codex", hostNote: "Host launch guidance.", leftovers: () => ["Finish setup with tmb init."] },
+    }).context;
+    expect(text).toStartWith(opening);
+    expect(text).toContain(namingProgram(plannerRole).trimEnd());
+    expect(text).toContain("Host launch guidance.");
+    expect(text).toContain("Finish setup with tmb init.");
+    expect(text).toContain("waiting for the release");
+    expect(text).toContain(ATTRIBUTION_HEADING);
+    expect(text).toContain("project-skill (source");
+    expect(text).toContain("Project host files refreshed.");
+    expect(text).toContain("Project needs a check.");
+    expect(text).toContain("issue_list shows them all");
+    expect(text.match(/^- .*Resume me /gm)?.length).toBeGreaterThan(0);
+    expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(6_800);
+    expect(budgetUnit === "bytes" ? Buffer.byteLength(text, "utf8") : text.length).toBeLessThanOrEqual(budget);
+  });
+
+  test.each([
+    { budget: 8_000, budgetUnit: "characters", detail: "詳細 🚀 ", depth: 90 },
+    { budget: 9_500, budgetUnit: "bytes", detail: "details ", depth: 87 },
+  ] as const)("preserves failed-task recovery ahead of lean open work under a $budget-$budgetUnit host budget", ({ budget, budgetUnit, detail, depth }) => {
+    const worktree = "/tmp/" + "directory/".repeat(depth) + "work";
+    let issueId = "";
+    withStore((store) => {
+      onboarded(store);
+      issueId = store.createIssue(HUMAN, { title: "Goal" });
+      store.appendTask(HUMAN, { issueId, title: "In progress", state: "in_progress", worktree });
+      store.createIssue(HUMAN, { title: "Another open issue " + detail.repeat(30) });
+    });
+    const start = (limit: number = budget) => handleEvent({
+      type: "session-start",
+      projectDir: project,
+      unattended: false,
+      texts: { withRole: false, budget: limit, budgetUnit },
+    }).context;
+    const ordinary = start();
+    expect(ordinary).toContain("Another open issue");
+    expect(ordinary).not.toContain("Needs attention");
+
+    let failed = "";
+    withStore((store) => {
+      failed = store.appendTask(HUMAN, { issueId, title: "Actionable failure", state: "in_progress" });
+      store.updateTask(HUMAN, failed, { state: "failed", move: { cause: "environment_broken", causeRef: null, note: "the worktree broke" } });
+    });
+    const warned = start();
+    const action = `- ${failed} Actionable failure: task_failed`;
+    expect(warned.split("\n").find((line) => line.startsWith(action)) ?? "").toContain("task_start with reopen, or task_abandon");
+    expect(warned.indexOf(action)).toBeLessThan(warned.indexOf("Newest first:"));
+    const lists = (text: string) => text.split(OPEN_WORK_HEADING)[1]!.split("\n\n## ")[0];
+    expect(lists(warned)).toBe(lists(ordinary));
+    for (const text of [ordinary, warned]) {
+      expect(budgetUnit === "bytes" ? Buffer.byteLength(text, "utf8") : text.length).toBeLessThanOrEqual(budget);
+      expect(Buffer.byteLength(text, "utf8")).toBeLessThan(4_000);
+    }
+
+    const constrained = start(500);
+    expect(constrained.split("\n").find((line) => line.startsWith(action)) ?? "").toContain("task_start with reopen, or task_abandon");
+    expect(constrained).toContain("cut to fit");
+    expect(budgetUnit === "bytes" ? Buffer.byteLength(constrained, "utf8") : constrained.length).toBeLessThanOrEqual(500);
+  });
+
   test("places texts.opening before unattended, role and state, counts it against budget, and leaves output unchanged when omitted or blank", () => {
     withStore((store) => store.createIssue({ kind: "human" }, { title: "Resume me" }));
     const plain = handleEvent({ type: "session-start", projectDir: project, unattended: true, texts: { withRole: true, hostNote: "Host line." } }).context;
@@ -139,7 +218,7 @@ describe("session start", () => {
   test("when opening and role alone are over the budget, keeps opening, head and role whole and still includes the state's cut line", () => {
     withStore((store) => store.createIssue({ kind: "human" }, { title: "Resume me" }));
     const opening = "Local planner instruction that must never be dropped.";
-    const budget = 5_000;
+    const budget = Buffer.byteLength(namingProgram(plannerRole), "utf8");
     const text = handleEvent({
       type: "session-start",
       projectDir: project,

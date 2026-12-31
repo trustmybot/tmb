@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { openProjectStore, type Store, subagentRolesOf, writeSetting } from "../../../../src/engine/index.ts";
+import { openProjectStore, plannerRole, type Store, subagentRolesOf, writeSetting } from "../../../../src/engine/index.ts";
 import { createdSubagentRole, detachRoleFromProjectSkills, projectSkillsOf, registerSkillFile, roleSkillsText, SUBAGENT_ROLES } from "../../../../src/engine/team/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { usingStore } from "../../../lib/record.ts";
@@ -91,6 +91,22 @@ describe("a deleted created role leaves every skill's roles", () => {
       expect(store.getExtension(id)!.attachments).toEqual([{ roles: ["worker", "designer"] }]);
     });
   });
+});
+
+test("a host outside the project can locate the Planner's skills without preloading planning references", () => {
+  const host = "test-planner-worktree";
+  const skillFile = (dir: string, name: string) => path.join(dir, ".agents", "skills", name, "SKILL.md");
+  registerSkillFile(host, skillFile);
+  const installed = ["tmb-software-planning", "tmb-skill-creator"];
+  for (const name of installed) {
+    const file = skillFile(project, name);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, "Installed skill.");
+  }
+  const instructions = roleSkillsText(project, host, { prompt: plannerRole });
+  for (const name of installed) expect(instructions).toContain(skillFile(project, name));
+  expect(instructions).not.toContain("Load the skill");
+  expect(instructions).not.toContain("references/");
 });
 
 describe("roleSkillsText with a former skill name", () => {

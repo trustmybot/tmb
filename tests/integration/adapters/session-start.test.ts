@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { openProjectStore, plannerRole, UNATTENDED_SECTION } from "../../../src/engine/index.ts";
+import { openProjectStore, UNATTENDED_SECTION } from "../../../src/engine/index.ts";
 import { pathWithFakeClaude } from "../../lib/fake-host.ts";
 import { asHuman } from "../../lib/as-human.ts";
 import { afterStartDone, startChecksOf } from "../../lib/after-start.ts";
@@ -15,8 +15,6 @@ setDefaultTimeout(30_000);
 
 const ROOT = REPO_ROOT;
 const CLI = path.join(ROOT, "src", "cli", "index.ts");
-/** The planner's role as its session takes it: prompts/roles/planner/ROLE.md after its header, then the rules. */
-const PLANNER_ROLE = plannerRole;
 
 let scratch: string;
 // The folder the session-start hook runs in: a temp project with an empty record, never the checkout. A hook run in
@@ -64,19 +62,10 @@ function run(command: string, args: string[], cwd: string, input?: string, extra
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
-/** The body of a `## heading` section in prompts/roles/planner/ROLE.md, up to the next heading. */
-function plannerSection(heading: string): string {
-  const start = PLANNER_ROLE.indexOf(`## ${heading}\n`);
-  if (start === -1) throw new Error(`prompts/roles/planner/ROLE.md has no '## ${heading}' section`);
-  const body = PLANNER_ROLE.slice(start + heading.length + 4);
-  const end = body.search(/^#{1,6} /m);
-  return (end === -1 ? body : body.slice(0, end)).trim();
-}
-
 describe("tmb hook session-start", () => {
-  test("answers a SessionStart event with the planner role", () => {
+  test.each(["session-start", "session-start-role"])("%s answers a SessionStart event with the planner role and design authority", (hook) => {
     const event = JSON.stringify({ session_id: "integration", hook_event_name: "SessionStart", source: "startup", cwd: away });
-    const result = run(process.execPath, [CLI, "hook", "session-start"], away, event);
+    const result = run(process.execPath, [CLI, "hook", hook], away, event);
     expect(result.status).toBe(0);
     expect(result.stderr).toBe("");
 
@@ -84,9 +73,7 @@ describe("tmb hook session-start", () => {
     expect(output.hookSpecificOutput.hookEventName).toBe("SessionStart");
     const context = output.hookSpecificOutput.additionalContext;
     expect(context).toMatch(/^# You are bro\b/m);
-    const workFlow = plannerSection("How work flows");
-    expect(workFlow).toContain("The project's design docs say what the system should be");
-    expect(context).toContain(workFlow);
+    expect(context).toContain("The project's design docs say what the system should be. When code, a spec or a request disagrees, ask the user before changing either.");
   });
 
   test("ends, its output pipes closed, once it has answered, while the process that follows it still polls", async () => {

@@ -337,6 +337,15 @@ A record from before schema version 31 named these states `open`, `closed`, `rea
 - **Edge case 1.** A check fails on a pull request that no feature branch or task of the record opened. No task can name it as its cause; the task starts without one.
 - **Edge case 2.** One task fixes two failed checks. It names one of them.
 
+## Reading task status
+
+The planner can call `task_brief` with the task's `id` and `status: true` to read one task's recorded state, run status and close evidence. The worker reads the full brief or uses `compact: true` for the spec and project folder. Status mode cannot be combined with `compact: true` or `spawn_alias`.
+
+- `runs` counts the task's recorded runs, shows up to five without an end and gives its latest ended run. An unended run records a start. Follow `next` and check in if progress is unclear. If the check-in leaves progress unclear, use `run_list` with the task's `task_id` and `state: stale`, then follow [the stuck-task checks](#debugging-a-stuck-task).
+- `outstandingCriteria` lists unfinished or unmarked criteria by number. Use the full `task_brief` for their wording and the recorded proofs.
+- `checks` gives the latest recorded run for the current attempt, or the run referenced by the fold at its commit. `not_recorded` means status has no such result. Use `task_history` for the commands, output, and earlier attempts.
+- `closeWarnings`, `scope` and `impact` surface recorded warnings and evidence gaps. Use the close receipt for full warnings and `feature_brief` for integrated impact and review readiness. Use `issue_get` for the issue's required outcomes and acceptance.
+
 ## Debugging a stuck task
 
 **tmb has no watcher, so a stuck task is found at the next session start or by `tmb doctor`** ([TRAJECTORY.md](../architecture/TRAJECTORY.md)).

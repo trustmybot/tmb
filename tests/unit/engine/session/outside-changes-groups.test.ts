@@ -251,6 +251,33 @@ describe("what a cut text marks told", () => {
     expect(told()).toEqual([]);
   });
 
+  test("a grouped failure cannot bypass an intervening check result on the same pull request", () => {
+    const pr = pullRequest(7, { feature: "feat/a" });
+    const oversized = pullRequest(8, { feature: "feat/large", url: `https://github.com/o/${"long".repeat(300)}/pull/8` });
+    takeOutsideChanges(store);
+    store.mirror.updateMirrored(SYNCER, "pull_request", oversized, { checks: "failure" });
+    failOnPull(pr, ["unit"], 3);
+    store.mirror.updateMirrored(SYNCER, "pull_request", pr, { checks: "success" });
+    failOnPull(pr, ["lint"], 3);
+    const issue = store.createIssue(HUMAN, { title: "Local follow-up" });
+
+    const session = routed(store);
+    const full = readOutsideChanges(store, session).fit();
+    const [header, oversizedLine, group, passed] = full.text.split("\n- ");
+    expect(oversizedLine).toContain("checks failed");
+    expect(group).toContain("2 failed checks");
+    expect(passed).toContain("checks passed");
+    const budget = textSize(`${header}\n- ${group}`, "bytes");
+    const first = takeOutsideChanges(store, undefined, budget, "bytes", true);
+    expect(lines(first)).toEqual([expect.stringContaining(issue)]);
+    expect(takeOutsideChanges(store, undefined, budget, "bytes", true)).toBe("");
+
+    const remaining = readOutsideChanges(store, session).fit();
+    expect(remaining.told).toEqual(full.told.slice(0, -1));
+    expect(takeOutsideChanges(store)).toBe(remaining.text);
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
   test.each(Array.from({ length: 25 }, (_, seed) => seed + 1))("seed %i: tellings with any count and budget give each failure and note once until nothing is left", (seed) => {
     let state = seed;
     const int = (min: number, max: number): number => {
@@ -323,6 +350,27 @@ describe("a line told to several sessions", () => {
     for (const [id, name] of [[a, "Alpha"], [b, "Beta"], [c, "Gamma"]] as const) store.sessions.setHostName(PLANNER, id, name);
     connected = ["a", "b", "c"];
     ask(a);
+  });
+
+  test("a shortened shared notice keeps the claim instruction and its event ID", () => {
+    failOnDev(JOBS, 3, { failures: ["x".repeat(79), "y".repeat(79), "z".repeat(79)] });
+    routeOutsideChanges(store, a, signs);
+    const plan = readOutsideChanges(store, a);
+    const { text: full, told } = plan.fit();
+    const header = textSize(full.slice(0, full.indexOf("\n- ") + 1), "bytes");
+    const tooTight = plan.fit(header + 200, "bytes", true);
+    expect(tooTight).toEqual({ text: "", told: [] });
+    markOutsideChangesTold(store, a, tooTight.told);
+    expect(readOutsideChanges(store, a).fit().told).toEqual(told);
+
+    const budget = header + 400;
+    const shortened = takeFor(store, a, undefined, budget, "bytes");
+    expect(textSize(shortened, "bytes")).toBeLessThanOrEqual(budget);
+    expect(shortened).toContain("cut to fit");
+    expect(changeIn(shortened)).toBe(changeIn(full));
+    expect(shortened).toContain("also told to 2 other sessions");
+    expect(acts(a).claim({ change: changeIn(shortened) }).change!.line).toContain(`failed check ${idOf("unit", 3)} "unit"`);
+    expect(readOutsideChanges(store, a).fit()).toEqual({ text: "", told: [] });
   });
 
   test("a claim holds the whole group for the others, whichever event their line named, and what is read later is claimed by itself", () => {

@@ -123,12 +123,15 @@ export type AreaWarning = { area: string; feature: string; message: string };
 
 // --- task_brief ---------------------------------------------------------------------------
 
+export type TaskBriefRequest = { id: string; compact?: boolean; status?: boolean; spawn_alias?: string };
+
 export const taskBriefSchema: InputSchema = {
   type: "object",
   properties: {
     id: { type: "string", description: "The task's id.", pattern: RECORD_ID },
     spawn_alias: SPAWN_ALIAS_FIELD,
     compact: { type: "boolean", description: "Return the Worker brief without launch instructions or duplicate checks. Defaults to false." },
+    status: { type: "boolean", description: "Return the Planner's read-only task, run and close status. Use in place of task_brief plus run_list. Incompatible with compact: true or spawn_alias." },
   },
   required: ["id"],
   additionalProperties: false,

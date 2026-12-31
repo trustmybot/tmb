@@ -142,11 +142,19 @@ describe.skipIf(process.platform === "win32")("the git processes of a start do n
   /** The git commands of a start on that project, by name alone, since their arguments name the branches. */
   function commands(kind: (typeof KINDS)[number], open: number, merged: number): string[] {
     projectWith(kind, open, merged);
-    const { result, calls } = countingGit(() => start(200_000));
-    expect(result).toContain(`- feat/open-${Math.min(open, 20) - 1} (repo project folder)`);
+    const full = countingGit(() => start());
+    const { result, calls } = countingGit(() => start(9_500));
+    expect(full.result).toContain(`- feat/open-${open - 1} (repo project folder)`);
+    expect(result).toContain("- feat/open-0 (repo project folder)");
     expect(result).toContain("base moved since the review");
+    if (open === 20) {
+      expect(result).not.toContain("- feat/open-19 (repo project folder)");
+      expect(result).toMatch(/…and \d+ newer open feature branches; feature_list shows them all/);
+    }
     // git's version is asked once in the life of the process, by whichever start first needs it.
-    return calls.map((call) => call.split(" ")[0]!).filter((command) => command !== "version");
+    const recurring = (calls: string[]) => calls.filter((call) => call !== "version");
+    expect(recurring(calls)).toEqual(recurring(full.calls));
+    return recurring(calls).map((call) => call.split(" ")[0]!);
   }
 
   test.each([...KINDS])("%s: the same with 2 and with 20 open, and with 0 and 50 merged", (kind) => {

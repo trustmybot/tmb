@@ -267,7 +267,7 @@ const DEFINITIONS = {
     title: "Read a task's brief",
     permission: "record.read",
     description:
-      "A task's spec, worktree, branch, project folder and close checks. Use it when you start a task: a worker reads it before anything else, verifies each criterion is actionable before it starts, and works only in that folder. With spawn_alias the planner names a local launch when the brief has no readable name.",
+      "A task's spec, worktree, branch, project folder and close checks. Use it when you start a task: a worker reads it before anything else, verifies each criterion is actionable before it starts, and works only in that folder. With spawn_alias the planner names a local launch when the brief has no readable name. With status, the planner reads a compact task, run and close summary in one call; feature_brief gives review readiness.",
     inputSchema: taskInputs.taskBriefSchema,
     run: task.taskBriefForTool,
     annotations: { readOnlyHint: false, openWorldHint: false },

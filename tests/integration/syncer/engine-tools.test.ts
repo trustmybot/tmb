@@ -115,7 +115,7 @@ describe("the engine's tools with the syncer", () => {
     expect(fold().updated).toBe(5);
     expect(takeOutsideChanges(store)).toBe("");
     fold({ title: "Another title", updated_at: "2026-12-24T00:00:00Z" });
-    expect(takeOutsideChanges(store)).toContain('retitled "Another title", opened by "Zax-TMB" (MEMBER) on the remote');
+    expect(takeOutsideChanges(store)).toContain('retitled "Another title", opened by "Zax-TMB" (MEMBER) via tmb\'s syncer');
   });
 
   test("a mention of the project's account that a fold reads is told to the planner once, by its writer's row, and not at a later fold", () => {
@@ -131,8 +131,8 @@ describe("the engine's tools with the syncer", () => {
     const lines = takeOutsideChanges(store).split("\n").filter((line) => line.startsWith("- "));
     expect(lines).toHaveLength(4);
     expect(lines[0]).toContain(`: body changed, mentions the project's account, opened by "octocat" (MEMBER)`);
-    expect(lines[1]).toContain(`: comment added: "@zax, a member asks", mentions the project's account, by "ann" (MEMBER) on the remote, through tmb's syncer, "${URL}/issues/1#issuecomment-1" at`);
-    expect(lines[2]).toContain(`: comment added, mentions the project's account, by "ann" (NONE) on the remote, through tmb's syncer, "${URL}/issues/1#issuecomment-2" at`);
+    expect(lines[1]).toContain(`: comment added: "@zax, a member asks", mentions the project's account, by "ann" (MEMBER) via tmb's syncer, "${URL}/issues/1#issuecomment-1" at`);
+    expect(lines[2]).toContain(`: comment added, mentions the project's account, by "ann" (NONE) via tmb's syncer, "${URL}/issues/1#issuecomment-2" at`);
     expect(lines[3]).toContain(`: comment added: "no one is called", by "ann" (MEMBER)`);
 
     // The same text read again, and an edit that drops the mention, tell no mention.
@@ -180,8 +180,8 @@ describe("the engine's tools with the syncer", () => {
     pulls = [pull(2), pull(3, { body: "", updated_at: "2026-11-28T00:00:00Z" })];
     await poll();
     expect(news()).toEqual([
-      expect.stringContaining(`- pull request #3 ${URL}/pull/3 (no feature branch is open for it): review requested from the account's team "core", opened by "octocat" (role unknown) on the remote, through tmb's syncer at`),
-      expect.stringContaining(`: comment edited: "now ${CORE}", mentions the account's team "core", by "ann" (MEMBER) on the remote, through tmb's syncer, "${URL}/issues/1#issuecomment-2" at`),
+      expect.stringContaining(`- pull request #3 ${URL}/pull/3 (no feature branch is open for it): review requested from the account's team "core", opened by "octocat" (role unknown) via tmb's syncer at`),
+      expect.stringContaining(`: comment edited: "now ${CORE}", mentions the account's team "core", by "ann" (MEMBER) via tmb's syncer, "${URL}/issues/1#issuecomment-2" at`),
     ]);
     await poll();
     expect(news()).toEqual([]);
