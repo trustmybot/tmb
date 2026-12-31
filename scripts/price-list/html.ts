@@ -57,13 +57,12 @@ function commentEnd(html: string, at: number): number {
   return COMMENT_END.test(html) ? COMMENT_END.lastIndex : -1;
 }
 
-/** The first end tag of this name from here on, as a browser finds it: in any case, with spaces or attributes. Null when there is no whole one. */
-function endTag(html: string, name: string, from: number): { start: number; end: number } | null {
+/** Where the first end tag of this name from here on ends, as a browser finds it: in any case, with spaces or attributes. -1 when there is no whole one. */
+function endTagEnd(html: string, name: string, from: number): number {
   const closing = new RegExp(`</${name}(?=[\\s/>])`, "gi");
   closing.lastIndex = from;
-  const start = closing.exec(html)?.index;
-  const end = start === undefined ? 0 : html.indexOf(">", closing.lastIndex) + 1;
-  return start === undefined || end === 0 ? null : { start, end };
+  const end = closing.test(html) ? html.indexOf(">", closing.lastIndex) : -1;
+  return end < 0 ? -1 : end + 1;
 }
 
 /**
@@ -112,7 +111,7 @@ export function* tokensOf(html: string): Generator<Token> {
     // Only an svg can close itself; a "/" at the end of another one's tag says nothing.
     const tagEnd = name === "svg" ? ends[at + 1 + name.length]! : -1;
     if (tagEnd >= 0 && html[tagEnd - 1] === "/") return tagEnd + 1;
-    const end = name === COMMENT ? commentEnd(html, at) : (endTag(html, name, at + 1 + name.length)?.end ?? -1);
+    const end = name === COMMENT ? commentEnd(html, at) : endTagEnd(html, name, at + 1 + name.length);
     if (end < 0) unclosed.add(name);
     return end;
   };
