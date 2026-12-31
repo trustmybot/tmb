@@ -86,6 +86,54 @@ describe("a cost is written with its amount", () => {
     expect(lastEvent(s, id).data).toMatchObject({ usage_delta: [unsplit("a", M)], amount: s.getSession(id)!.amount });
   });
 
+  describe("a reading higher in some counters and lower in others than the recorded one", () => {
+    const deltasOf = (s: Store, id: string) => s.history(id).flatMap((event) => (event.data.usage_delta ?? []) as ModelUsage[]);
+    const recorded = used("a", part(DAY_1, { cacheWriteTokens: M }));
+    const mixed = used("a", part(DAY_1, { inputTokens: 2 * M }));
+
+    test("leaves the recorded usage and its amount as they are until a reading covers it", () => {
+      const s = open();
+      withPrices(s, price(), price({ kind: "cache_write", amount: 6 }));
+      const id = openSession(s);
+      s.sessions.recordUsage("host-a", "s", [recorded]);
+      const before = s.getSession(id)!;
+      expect(before.amount).toEqual(whole(line(9, [1, 2])));
+
+      expect(s.sessions.recordUsage("host-a", "s", [mixed])).toBe(false);
+      expect(s.getSession(id)).toEqual(before);
+      s.endSession("host-a", "s", [mixed]);
+      expect(s.getSession(id)!.cost).toEqual([recorded]);
+      expect(s.getSession(id)!.amount).toEqual(before.amount);
+      expect(deltasOf(s, id)).toHaveLength(1);
+
+      openSession(s);
+      const covering = used("a", part(DAY_1, { inputTokens: 2 * M, cacheWriteTokens: M }));
+      expect(s.sessions.recordUsage("host-a", "s", [covering])).toBe(true);
+      expect(s.getSession(id)!.cost).toEqual([covering]);
+      expect(s.getSession(id)!.amount).toEqual(whole(line(12, [1, 2])));
+      expect(deltasOf(s, id).slice(1)).toEqual([unsplit("a", M)]);
+    });
+
+    test("still raises each counter of a recorded usage without parts", () => {
+      const s = open();
+      const id = openSession(s);
+      s.sessions.recordUsage("host-a", "s", [{ ...unsplit("a", M), cacheWriteTokens: M }]);
+      expect(s.sessions.recordUsage("host-a", "s", [mixed])).toBe(true);
+      expect(s.getSession(id)!.cost).toEqual([{ ...unsplit("a", 2 * M), cacheWriteTokens: M }]);
+      expect(deltasOf(s, id).slice(1)).toEqual([unsplit("a", M)]);
+    });
+
+    test("holds back only its own model", () => {
+      const s = open();
+      const id = openSession(s);
+      s.sessions.recordUsage("host-a", "s", [recorded, used("b", part(DAY_1))]);
+      const advanced = used("b", part(DAY_1), part(DAY_2));
+      expect(s.sessions.recordUsage("host-a", "s", [mixed, advanced])).toBe(true);
+      expect(s.getSession(id)!.cost).toEqual([recorded, advanced]);
+      expect(deltasOf(s, id).slice(2)).toEqual([unsplit("b", M)]);
+    });
+  });
+
   test("a run asked for a model has none until its stop, whose one event writes the reported model, the cost and the amount", () => {
     const s = open();
     withPrices(s, price());

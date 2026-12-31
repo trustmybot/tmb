@@ -207,14 +207,14 @@ describe("the flow read", () => {
   });
 
   test("the backlog counts issues opened and closed per bucket and open at its end, none before the record held issues", async () => {
-    const { backlog, granularity } = await flow(`from=${dayBack(10)}&to=${dayBack(0)}&by=day`);
+    const { backlog, granularity } = await flow(`from=${dayBack(10)}&to=${dayBack(0)}`);
     expect(granularity).toBe("day");
     expect(backlog.buckets.map((b) => [b.opened, b.closed, b.open])).toEqual([[null, null, null], [2, 0, 2], [1, 1, 2], [0, 0, 2], [0, 0, 2], [0, 0, 2], [0, 0, 2], [5, 0, 7], [1, 5, 3], [0, 0, 3], [0, 0, 3]]);
     expect((await flow("days=7&repo=lint")).backlog.buckets.at(-1)).toMatchObject({ open: 1 });
   });
 
   test("the backlog splits by the milestone each issue holds today, in one order whatever the period, and its counts add up to the whole", async () => {
-    const params = `from=${dayBack(10)}&to=${dayBack(0)}&by=day`;
+    const params = `from=${dayBack(10)}&to=${dayBack(0)}`;
     const { backlog } = await flow(params);
     expect(backlog.milestones.map((m) => [m.title, m.repo, m.open.at(-1)])).toEqual([["Beta", "shop", 1], ["Lint first", "lint", 1], ["Alpha", "shop", 0], [null, null, 1]]);
     for (const [i, bucket] of backlog.buckets.entries()) {
@@ -279,7 +279,7 @@ describe("the flow read", () => {
   });
 
   test("the burn-up is of the milestone with the most open issues, or of the one chosen, over the issues it holds today", async () => {
-    const params = `from=${dayBack(10)}&to=${dayBack(0)}&by=day`;
+    const params = `from=${dayBack(10)}&to=${dayBack(0)}`;
     const { burnUp } = await flow(params);
     const beta = burnUp.milestones.find((m) => m.title === "Beta")!;
     expect(burnUp.chosen).toBe(beta.id);

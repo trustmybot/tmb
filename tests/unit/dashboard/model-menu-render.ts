@@ -29,7 +29,6 @@ type Dom = {
 
 const held = (value: string | null, runs: number) => ({ value, runs, sessions: 0 });
 const OPTIONS = {
-  granularity: "week",
   role: [],
   vendor: [held("OpenAI", 4), { value: "Anthropic", runs: 5, sessions: 2 }, held(null, 1)],
   family: [held("Claude", 7), held(null, 1)],

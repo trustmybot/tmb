@@ -24,6 +24,7 @@ import {
   SettingChangeRepository,
 } from "./audit.ts";
 import { DeliveryRepository } from "./deliveries.ts";
+import { BotobDeliveryRepository } from "./botob-delivery.ts";
 import { MessageRouteRepository } from "./message-routes.ts";
 import { type Doc, type DocChanges, DocRepository, type NewDoc } from "./docs.ts";
 import { type EntryDetail, EventLog } from "./event-log.ts";
@@ -167,6 +168,7 @@ export class Store {
   readonly deliveries: DeliveryRepository;
   /** The requests whose wake goes through another program than tmb, and how each send ended. */
   readonly messageRoutes: MessageRouteRepository;
+  readonly botobDelivery: BotobDeliveryRepository;
   /** A repo's design documents (trustmybot/tmb#302). */
   readonly docs: DocRepository;
   /** The agents, skills, tool servers and host plugins a project added to its team (trustmybot/tmb#468). */
@@ -213,6 +215,7 @@ export class Store {
     this.messages = new MessageRepository(this.log);
     this.deliveries = new DeliveryRepository(this.log);
     this.messageRoutes = new MessageRouteRepository(this.log);
+    this.botobDelivery = new BotobDeliveryRepository(this.log, this.sessions);
     this.docs = new DocRepository(this.log);
     this.extensions = new ExtensionRepository(this.log);
     this.startChecks = new StartChecksRepository(this.log);

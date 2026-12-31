@@ -4,6 +4,7 @@ export { BotobCommand } from "./botob.ts";
 export { CodeGraphCommand } from "./code-graph.ts";
 export { ConfigCommand } from "./config.ts";
 export { DashboardCommand } from "./dashboard.ts";
+export { BotobCompletionCommand } from "./botob-completion.ts";
 export { AfterStartCommand, DoctorCommand } from "./doctor/index.ts";
 export { ExplainCommand } from "./explain.ts";
 export { FeatureCommand } from "./feature.ts";

@@ -34,9 +34,8 @@ describe("picking a range", () => {
     expect(step("opens")).toMatchObject({ open: true, months: ["November 2026", "December 2026"], numbers: ["2026-12-16: 1"], rows: ["1 | Period 1 | 16 Dec to 22 Dec 2026 | 7 days"], groups: ["Days: Last 7 days", "Week", "Month", "Quarter"], pressed: ["Days: Last 7 days"], saveDisabled: false });
   });
 
-  test("the calendar has no heading and no line naming the current selection, unlike the menu's other setting", () => {
-    expect(step("opens").heading).toEqual([]);
-    expect(step("point at Group by's tile").heading).toEqual(["Group byDay"]);
+  test("the calendar has no heading and no line naming the current selection, and its menu of one setting no tile", () => {
+    expect(step("opens")).toMatchObject({ heading: [], tiles: 0 });
   });
 
   test("two clicks make a range that starts on the earlier day, whichever came first", () => {
@@ -97,7 +96,9 @@ describe("picking a range", () => {
     expect(step("save half picked")).toMatchObject({ open: true, saved: [] });
   });
 
-  test("Save hands the periods over and closes; Escape closes with nothing saved", () => {
+  test("Save hands the periods over and closes; Escape and a press outside close with nothing saved", () => {
+    expect(step("opens to press outside").open).toBe(true);
+    expect(step("press outside").open).toBe(false);
     expect(step("Escape closes unsaved")).toMatchObject({ open: false, saved: [], focus: "Period: Last 7 days" });
     expect(step("opens again").rows).toEqual(step("opens").rows);
     expect(step("save")).toMatchObject({ open: false, saved: [[{ preset: "7" }, { from: "2026-02-05", to: "2026-03-30" }]], focus: "Period: Last 7 days" });
@@ -175,10 +176,6 @@ describe("several periods", () => {
     for (const name of ["point at Period 1 on the calendar", "point at Period 2's row"]) expect(step(name)).toMatchObject({ numbers, rows });
   });
 
-  test("the pointer passing over the menu's other setting keeps the calendar and its unsaved periods", () => {
-    expect(step("pass over Group by").rows).toHaveLength(2);
-  });
-
   test("removing a period closes the gap in the numbers", () => {
     expect(step("remove Period 1")).toMatchObject({ numbers: ["2026-11-01: 1"], rows: ["1 | Period 1 | 1 Nov to 30 Nov 2026 | 30 days"] });
   });
@@ -206,6 +203,13 @@ describe("the wheel pickers of ranges", () => {
     expect(step("opens").foot).toEqual(["All time", "Save"]);
     expect(step("All time")).toMatchObject({ pressed: ["All time"], groups: ["Days", "Week", "Month", "Quarter"], focus: "All time", rows: ["1 | Period 1 | 1 Jul to 20 Aug 2026 | 51 days", "2 | Period 2 | Through 22 Dec 2026"] });
     expect(picking.presetGroupPick({ preset: "all" }, [{ group: null, key: "all", label: "All time", span: { from: null, to: "2026-12-22" } }], "2026-12-22")).toBeNull();
+  });
+
+  test("an action stands in the bottom row between All time and Save, all of one size, and a press runs it alone", () => {
+    const opened = step("opens with an action");
+    expect(opened).toMatchObject({ foot: ["All time", "Back to default", "Save"], otherSizes: [], acted: 0 });
+    expect(step("press the action")).toMatchObject({ open: false, acted: 1, saved: opened.saved });
+    expect(/\.tmb-calendar-foot \{[^}]*flex-wrap: wrap;/.test(SKIN)).toBe(true);
   });
 
   test("Quarter opens on the current quarter, quarters on the left and years on the right", () => {

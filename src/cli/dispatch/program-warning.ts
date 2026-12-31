@@ -5,9 +5,9 @@
  * The commands that say no such line: init and remove move or unwire the project, mcp and hook
  * are the wiring's own calls, after-session-start is a hook's own, help and version are about the program, not the project, update,
  * code-graph, place-code-graph and look-for-update change the running program itself, purge removes tmb's own data, and graph,
- * removed, says its one line alone. pre-push still says it.
+ * removed, says its one line alone. BoToB completion only consumes a private hook result. pre-push still says it.
  */
-const SILENT_COMMANDS: ReadonlySet<string> = new Set(["init", "remove", "mcp", "hook", "after-session-start", "help", "version", "update", "purge", "graph", "code-graph", "botob", "place-code-graph", "look-for-update"]);
+const SILENT_COMMANDS: ReadonlySet<string> = new Set(["init", "remove", "mcp", "hook", "after-session-start", "complete-botob-enrollment", "help", "version", "update", "purge", "graph", "code-graph", "botob", "place-code-graph", "look-for-update"]);
 
 /** Whether `command` may say the line; the silent ones never read the wiring. */
 export function mayWarnOtherProgram(command: string): boolean {

@@ -2,7 +2,7 @@
 // its day and week buckets, every percentile, and Compare Periods' measures and their change,
 // computed here and nowhere else.
 import { dayOfPlace, placeAt } from "../../local-times.ts";
-import { MAX_HOURLY_DAYS, MAX_PERIODS, periodParamNames } from "../../compare-periods.ts";
+import { MAX_PERIODS, periodParamNames } from "../../compare-periods.ts";
 import { isDay, UNKNOWN_GROUP } from "../../engine/index.ts";
 import type { AmountSum, AmountValue, BacklogBucket, BasisWords, BurnUpBucket, ChangeWord, CompareMeasure, Granularity, Interval, IntervalValue, Listed, MeasureChange, MeasureSummary, SessionsLeftOut, TimeBucket, UsageAmount, WithTally } from "../answers/index.ts";
 import { type HeldAmount, isEstimate, taskAmountOf } from "./amounts.ts";
@@ -136,28 +136,29 @@ export const isSetupFailure = (failedOutputs: readonly string[]): boolean =>
 /** The first `limit` of `rows`, and how many are past the list. */
 export const listed = <T>(rows: readonly T[], limit: number = OUTLIER_LIST_LIMIT): Listed<T> => ({ rows: rows.slice(0, limit), more: Math.max(0, rows.length - limit) });
 
-/** A period longer than this many days is drawn by the week when the read names no granularity. */
+/** The longest period, in days, that is drawn by the hour. */
+export const MAX_HOURLY_DAYS = 3;
+/** A period longer than this many days is drawn by the week. */
 export const WEEK_DEFAULT_OVER_DAYS = 14;
 
-/** What a chart over time draws one column for. */
-export const GRANULARITIES = ["week", "day", "hour"] as const satisfies readonly Granularity[];
+/** The most days before the record's first one, ten years of them, that a compared period draws so that its columns line up with the others'; with more, it is drawn from the record's first day. */
+export const MAX_COMPARED_DAYS_BEFORE_RECORD = 3660;
 
-/** The granularity the `by` parameter names, null when it names none. Throws PeriodError for any other value. */
-export function parseGranularity(by: string | null): Granularity | null {
-  if (!by) return null;
-  const named = GRANULARITIES.find((g) => g === by);
-  if (named === undefined) throw new PeriodError(`by must be one of ${GRANULARITIES.join(", ")}, got ${JSON.stringify(by)}`);
-  return named;
+/** What a chart over time draws one column for, by the length of its period. */
+export function defaultGranularity(days: number): Granularity {
+  if (days <= MAX_HOURLY_DAYS) return "hour";
+  return days > WEEK_DEFAULT_OVER_DAYS ? "week" : "day";
 }
 
-/** Throws PeriodError for a period too long to draw by the hour; All Time, whose length the parameters do not say, always is. */
-export function checkGranularity(granularity: Granularity | null, periods: readonly Period[]): void {
-  if (granularity !== "hour") return;
-  if (periods.some(({ from, to }) => from === null || daysBetween(from, to).length > MAX_HOURLY_DAYS)) throw new PeriodError(`by=hour takes a period of ${MAX_HOURLY_DAYS} days at most`);
-}
+/** The first day of a period: All Time's is the record's first, or its last day alone when the record starts no earlier. */
+export const firstDayOf = ({ from, to }: Period, recordStart: string | null): string => from ?? (recordStart !== null && recordStart < to ? recordStart : to);
 
-/** The granularity a period of `dayCount` days is drawn by when none is named. */
-export const defaultGranularity = (dayCount: number): Granularity => (dayCount > WEEK_DEFAULT_OVER_DAYS ? "week" : "day");
+/** What several periods are all drawn by: hours when each is short enough for them, else days or weeks by Period 2's length. All Time has its length in a record that starts on `recordStart`. */
+export function comparedGranularity(second: Period, { baseline, later }: ComparedWith, recordStart: string | null): Granularity {
+  const byLength = (period: Period) => defaultGranularity(dayCount(firstDayOf(period, recordStart), period.to));
+  const ofSecond = byLength(second);
+  return ofSecond === "hour" && ![baseline, ...later].every((period) => byLength(period) === "hour") ? "day" : ofSecond;
+}
 
 export { dayOfPlace, placeAt };
 
@@ -534,7 +535,7 @@ export function canStandUnder(value: string | null, dimension: InsightDimension,
 }
 
 /** One Insights read: its period and filters, the browser's offset from UTC, the repo it narrows to, and what a chart over time draws a column for, by the period's length when left out. */
-export type InsightScope = { period: Period; filters: InsightFilters; tzOffset: number; repo?: string; granularity?: Granularity | null };
+export type InsightScope = { period: Period; filters: InsightFilters; tzOffset: number; repo?: string; granularity?: Granularity };
 
 /**
  * The percentile method: nearest rank, the smallest value with at least p% of the values at or
@@ -602,9 +603,11 @@ const summaryOfHeld = (held: ReadonlyArray<number | null>): MeasureSummary => {
 /** The spread of the rows' amounts, over `uses`, the runs or main sessions they are made of. */
 export const amountSummary = (amounts: ReadonlyArray<AmountSum | null>, uses: readonly AmountUse[]): WithTally<MeasureSummary> => ({ ...summaryOfHeld(amountValues(amounts)), tally: usageAmountOf(uses) });
 
+/** How many days run from `from` through `to`. */
+export const dayCount = (from: string, to: string): number => Math.round((Date.parse(`${to}T00:00:00.000Z`) - Date.parse(`${from}T00:00:00.000Z`)) / DAY_MS) + 1;
+
 /** Every calendar day from `from` through `to`, as YYYY-MM-DD, oldest first; none when `from` is after `to`. */
 export function daysBetween(from: string, to: string): string[] {
   const start = Date.parse(`${from}T00:00:00.000Z`);
-  const count = Math.round((Date.parse(`${to}T00:00:00.000Z`) - start) / DAY_MS) + 1;
-  return Array.from({ length: Math.max(count, 0) }, (_, i) => new Date(start + i * DAY_MS).toISOString().slice(0, 10));
+  return Array.from({ length: Math.max(dayCount(from, to), 0) }, (_, i) => new Date(start + i * DAY_MS).toISOString().slice(0, 10));
 }

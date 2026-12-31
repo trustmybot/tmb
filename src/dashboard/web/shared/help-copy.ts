@@ -127,7 +127,7 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
       title: 'Page dock',
       text: 'This dock opens the other pages. When it is hidden, move the pointer to the bottom edge of the window, or open the Theme menu and set [Docks] to [Always shown] to keep both docks out.',
     },
-    { target: 'menu-Period', title: 'Days on the charts', text: 'This button opens a calendar. Its presets are under [Days], [Week], [Month] and [Quarter], with [All time] at the bottom.' },
+    { target: 'menu-Period', title: 'Days on the charts', text: 'This button opens a calendar. Its presets are under [Days], [Week], [Month] and [Quarter], with [All time] at the bottom, and Summary compares the days you pick with as many right before them.' },
     {
       target: 'period-line',
       title: 'Compare periods',

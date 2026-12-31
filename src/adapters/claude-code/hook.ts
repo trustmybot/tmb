@@ -1,8 +1,8 @@
 // Claude Code's hooks in, the engine's events out; the engine's answers back as Claude Code's hook output.
 import { costUnderModel, type Decision, decide, decideClaimed, handleEvent, LOCAL_PROVIDER, MAIN_AGENT, projectRootOf, type SessionReading, sessionWakeFile, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
-import { botobPrompt, type HookReply, type HookRun } from "../host-adapter.ts";
+import type { HookReply, HookRun } from "../host-adapter.ts";
 import { calledTool, isObject, type JsonObject, leftoversTexts } from "../common/index.ts";
-import { BOTOB_SURFACES, DEFAULT_SUBAGENT, HOOK_TEXT_CAP, HOST_ID, MODEL_FAMILY, MODELS, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
+import { DEFAULT_SUBAGENT, HOOK_TEXT_CAP, HOST_ID, MODEL_FAMILY, MODELS, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
 import { START_ON_ANOTHER_MODEL } from "./models.ts";
 import type { SessionRoute, SessionTranscript, SubagentTranscript } from "./usage.ts";
 import { type HookName, RUN_TOOLS, type SettingsFile, TASK_CLOSE_TOOL, TASK_NAMING_TOOLS } from "./settings.ts";
@@ -89,15 +89,12 @@ function denyOutput(answer: Decision): string {
   return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: answer.reason } });
 }
 
-/** What the prompt says of the session for a name in BoToB; Claude Code names its surface in the environment. */
-const botobOf = (run: HookRun) => botobPrompt(run, () => BOTOB_SURFACES.includes(run.botob?.surface ?? ""));
-
-/** Reads a main session's transcript once for its prompt: its tokens, the provider of its model and its billing, each null when it cannot. */
-export type SessionTranscriptReader = (transcriptFile: string | undefined) => SessionTranscript;
+/** Reads a main session's transcript once for its prompt: the tokens of the requests the session made, the provider of its model and its billing, each null when it cannot. */
+export type SessionTranscriptReader = (transcriptFile: string | undefined, mainSessionId?: string) => SessionTranscript;
 /** Reads the provider and the billing a main session's transcript names, each null when it cannot. */
 export type RouteReader = (transcriptFile: string | undefined) => SessionRoute;
-/** Reads a subagent's transcript, or a main session's, once for its stop: its tokens, effort, provider, billing, tool calls and first prompt, each null when it cannot; only what was written at `since` or later when it is given. */
-export type StopTranscriptReader = (transcriptFile: string | undefined, since?: string) => SubagentTranscript;
+/** Reads a subagent's transcript, or a main session's, once for its stop: its tokens, effort, provider, billing, tool calls and first prompt, each null when it cannot; only what was written at `since` or later when it is given, and only the tokens of the requests `mainSessionId` made when that is. */
+export type StopTranscriptReader = (transcriptFile: string | undefined, since?: string, mainSessionId?: string) => SubagentTranscript;
 
 /** Translates each Claude Code hook tmb wires; one instance per adapter. */
 export class HookTranslator {
@@ -264,14 +261,14 @@ export class HookTranslator {
   private userPromptSubmit(input: JsonObject, run: HookRun): string {
     if (hostAgentIdOf(input) !== undefined) return "";
     const session = hostSessionIdOf(input);
-    const { usage: cost, provider, billing } = this.readSession(session === undefined ? undefined : stringField(input, "transcript_path"));
+    const { usage: cost, provider, billing } = this.readSession(session === undefined ? undefined : stringField(input, "transcript_path"), session);
     const turn = { projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: session, cost, provider, billing, folder: stringField(input, "cwd"), prompt: stringField(input, "prompt"), runner: stringField(input, "agent_type"), start: run.start, localSession: run.localSession };
-    return addedText(handleEvent({ type: "planner-turn", ...turn, activity: run.activity, connections: run.connections, sessionTitle: stringField(input, "session_title"), updateNotice: run.updateNotice, ...botobOf(run), budget: HOOK_TEXT_CAP, budgetUnit: "characters" }).context, "UserPromptSubmit");
+    return addedText(handleEvent({ type: "planner-turn", ...turn, activity: run.activity, connections: run.connections, sessionTitle: stringField(input, "session_title"), updateNotice: run.updateNotice, budget: HOOK_TEXT_CAP, budgetUnit: "characters" }).context, "UserPromptSubmit");
   }
 
-  /** A main session's own transcript, from `since` on when it is given: its tokens, effort, provider, billing and tool calls. */
-  readingOf(transcript: string | undefined, since?: string): SessionReading {
-    const { usage: cost, effort, provider, billing, tools } = this.readStopTranscript(transcript, since);
+  /** A main session's own transcript, from `since` on when it is given: its tokens, effort, provider, billing and tool calls. With `mainSessionId`, the tokens are only those of the requests that session made. */
+  readingOf(transcript: string | undefined, since?: string, mainSessionId?: string): SessionReading {
+    const { usage: cost, effort, provider, billing, tools } = this.readStopTranscript(transcript, since, mainSessionId);
     return { cost, effort, provider, billing, ...(tools ?? {}) };
   }
 
@@ -287,11 +284,12 @@ export class HookTranslator {
    * tokens, read from the input's transcript_path (trustmybot/tmb#254), and a reviewer host's run
    * without a verdict ends with it. The transcript is read after the end is recorded, as Claude Code gives
    * all session end hooks together about 1.5 seconds. Claude Code keeps each subagent's transcript apart, so these
-   * tokens are not its runs'.
+   * tokens are not its runs'. A reading from `since` on is of the run the session claimed, not of the session.
    */
   private sessionEnd(input: JsonObject, run: HookRun): string {
     if (hostAgentIdOf(input) !== undefined) return "";
-    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), start: run.start, localSession: run.localSession, cleared: input.reason === "clear", read: (since) => this.readingOf(stringField(input, "transcript_path"), since) });
+    const session = hostSessionIdOf(input);
+    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: session, start: run.start, localSession: run.localSession, cleared: input.reason === "clear", read: (since) => this.readingOf(stringField(input, "transcript_path"), since, since === undefined ? session : undefined) });
     return "";
   }
 

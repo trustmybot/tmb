@@ -4,13 +4,13 @@
 import { hostname } from "node:os";
 import path from "node:path";
 import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, type RecordReadListener, type SessionSigns, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
-import { endUserNotice, hearingOf, MESSAGE_TEXT_MAX, sendUserNotice, wakeAllFor } from "../../engine/index.ts";
+import { dispatchBotobWakes, endUserNotice, hearingOf, MESSAGE_TEXT_MAX, reconcileBotobWakes, sendUserNotice, wakeAllFor, withBotobDispatch } from "../../engine/index.ts";
 import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import { createMilestone, editMilestone, setMilestoneState } from "../../engine/index.ts";
 import type { AnsweredRemoteEdits, AnsweredTicks, IssueDetail, NoticeLimits, PinList, RecordVersion, RepoList, WriteToken } from "../answers/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { checkGranularity, type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, namesComparedWith, parseComparedWith, parseDeliveries, parseFilters, parseGranularity, parseMessageFilters, parsePeriod, parsePivot, parseRunFilters, parseRunSort, parseSplit, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
+import { type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, namesComparedWith, parseComparedWith, parseDeliveries, parseFilters, parseMessageFilters, parsePeriod, parsePivot, parseRunFilters, parseRunSort, parseSplit, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
 import { gitUserName, machineName, projectIdentity } from "./identity.ts";
 import { issueOptions } from "./issue-options.ts";
 import { madeOrKept } from "./kept-edit.ts";
@@ -205,7 +205,7 @@ export class DashboardRoutes {
       }),
       // What planner sessions and the user tell each other, never from the remote.
       "/api/messages": this.read((req) => q.messageThreads(this.sessionSigns(), parseMessageFilters(new URL(req.url).searchParams), offsetOf(req)), "none"),
-      "/api/messages/:id": this.read((req) => q.messageThread(this.sessionSigns(), (session) => hearingOf(this.context.projectDir, session, this.context.sessionWakers), req.params.id!), "none"),
+      "/api/messages/:id": this.read((req) => this.readMessageThread(req.params.id!), "none"),
       // The user's notice to every planner session, and its end.
       "/api/broadcasts": {
         GET: this.read((): NoticeLimits => ({ text_max: MESSAGE_TEXT_MAX }), "none"),
@@ -233,7 +233,8 @@ export class DashboardRoutes {
       "/api/insights/filters": this.read((req) => q.insights.insightFilterOptions(this.insightScopeOf(req))),
       "/api/insights/compare": this.read((req) => {
         const scope = this.insightScopeOf(req);
-        return q.insights.insightCompare(scope, this.comparedWith(req, scope.tzOffset));
+        const compared = this.comparedWith(req, scope.tzOffset);
+        return q.insights.insightCompare(scope, compared);
       }),
       "/api/checks": this.read((req) => q.checkRuns(limit(req), this.repoOf(req))),
       "/api/failed-checks": this.read((req) => q.failedChecks(limit(req), this.repoOf(req))),
@@ -295,17 +296,14 @@ export class DashboardRoutes {
    * An Insights read's period, filters, offset and repo from its parameters: `days` (7, 30, 90 or
    * all) or `from` and `to`, today being today at `tz_offset`; `role`, `vendor`, `family`, `model`, `model_id`
    * and `effort`, each repeated, `~none` for runs that name none, `billing`, by its name, and `intent`, an issue id, `~none` for
-   * what belongs to no intent; `by`, week, day or, for a period
-   * of three days at most, hour, for what a chart over time draws a column for, by the period's length when left out. What they cannot name is refused, never widened.
+   * what belongs to no intent. What they cannot name is refused, never widened.
    */
   private insightScopeOf(req: Request): InsightScope {
     const tzOffset = tzOffsetOf(req);
     const params = new URL(req.url).searchParams;
     return refusingPeriods(() => {
       const period = parsePeriod({ days: params.get("days"), from: params.get("from"), to: params.get("to") }, this.queries.insights.today(tzOffset));
-      const granularity = parseGranularity(params.get("by"));
-      checkGranularity(granularity, [period]);
-      return { period, filters: this.filtersOf(req), tzOffset, repo: this.repoOf(req), granularity };
+      return { period, filters: this.filtersOf(req), tzOffset, repo: this.repoOf(req) };
     });
   }
 
@@ -315,12 +313,29 @@ export class DashboardRoutes {
     return { ...(activity && { activity: { projectDir, probe: activity } }), ...(this.connections && { connections: this.connections }) };
   }
 
-  /** Saves the user's notice, then wakes the idle sessions for it: once it is in the record, so that a woken session's hook finds it. */
+  private readMessageThread(id: string) {
+    const signs = this.sessionSigns();
+    const { projectDir, sessionWakers, botobService } = this.context;
+    if (botobService !== undefined) {
+      const messageIds = new Set(this.store.messages.thread(id).map((message) => message.id));
+      if (messageIds.size > 0 && this.store.botobDelivery.pendingReceipts().some((route) => messageIds.has(route.messageId))) {
+        reconcileBotobWakes(this.store, projectDir, signs, botobService, { messageIds });
+      }
+    }
+    return this.queries.messageThread(signs, (session) => hearingOf(projectDir, session, sessionWakers), id);
+  }
+
   private sendNotice({ text, replaces }: Json) {
     const signs = this.sessionSigns();
-    const sent = sendUserNotice(this.store, this.actor, signs, text, replaces);
-    wakeAllFor(this.store, this.context.projectDir, sent.id, signs, this.context.sessionWakers);
-    return sent;
+    const { projectDir, sessionWakers, botobService } = this.context;
+    const answer = withBotobDispatch(botobService, (provider) => {
+      const dispatch = provider === undefined ? undefined : { projectDir, provider };
+      const sent = sendUserNotice(this.store, this.actor, signs, text, replaces, dispatch);
+      const evidence = provider === undefined ? [] : dispatchBotobWakes(this.store, sent.id, projectDir, signs, provider);
+      return evidence.length === 0 ? sent : { ...sent, botob_delivery: evidence };
+    });
+    wakeAllFor(this.store, projectDir, answer.id, signs, sessionWakers);
+    return answer;
   }
 
   /** The runs a read keeps, from `role`, `vendor`, `family`, `model`, `model_id`, `effort`, `billing` and `intent`, each repeated, `~none` for runs that name none. */
@@ -336,11 +351,7 @@ export class DashboardRoutes {
 
   /** The periods compared with the read's own, from their parameters: Period 1, the 30 days before the last 30 when none names it, and Periods 3 and on. */
   private comparedWith(req: Request, tzOffset: number): ComparedWith {
-    return this.chosenOf(req, (params) => {
-      const compared = parseComparedWith(params, this.queries.insights.today(tzOffset));
-      checkGranularity(parseGranularity(params.get("by")), [compared.baseline, ...compared.later]);
-      return compared;
-    });
+    return this.chosenOf(req, (params) => parseComparedWith(params, this.queries.insights.today(tzOffset)));
   }
 
   /** The same for a read that compares only when its parameters name a period to compare with. */

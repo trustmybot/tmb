@@ -55,7 +55,7 @@ The words host, engine, host adapter and gate are in [the glossary](README.md#gl
 | Restart the host | Says how the user restarts the host, for a session whose tool server cannot move to a new build by itself. |
 | Reload tool definitions | Says what loads a tool's full new definition in a running session, for the line of a session's move ([Hot update](../flows/1_INSTALL.md#hot-update)); a host with no such way names a new session. |
 | Name the session | Says where the tool server finds the host's own id for the session that calls it ([The tool server learns its session the host's way](#the-tool-server-learns-its-session-the-hosts-way)). |
-| Judge the surface for a name in BoToB | Names the variables that tell the session and its surface, and says whether a session is a chat of the user's on a supported surface; Claude Code and Codex for now ([An optional name in BoToB](#an-optional-name-in-botob)). |
+| Check BoToB enrollment eligibility | Require positive evidence of a user-started main session from a [trusted lifecycle event](#an-optional-name-in-botob). |
 | Name its subscription's vendor | Says whose subscription the host signs in with. The dashboard takes that vendor as who served a subscription run that names no provider. |
 | Continue a role | Says how the host goes on with a session that ended to wait for an answer; Claude Code and Codex for now ([A role that asks a question](#a-role-that-asks-a-question)). |
 | Last activity | Says when a subagent, or a whole session, last did something, or that it cannot tell ([When an agent last did something](#when-an-agent-last-did-something)). |
@@ -87,11 +87,9 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 
 ### An optional name in BoToB
 
-**An adapter may give what tmb needs to judge whether a session may take [a name in BoToB](COMMUNICATION.md#an-optional-name-in-botob).** It names the variable that holds the session's id in a command the host runs, and one that names the surface when the host sets one. The command line reads both and passes their values on. At a prompt the adapter judges its own surface, and anything it does not know is not supported. A host whose adapter gives none is never asked.
+After [owner setup](../flows/1_INSTALL.md#authorize-botob-for-a-project), an eligible Codex main planner on macOS can enroll at `SessionStart` or `UserPromptSubmit`. TMB checks the original event, parent process, rollout and canonical project directory before handing a fresh, single-use request to its native helper. The helper checks the host evidence, project approval and active build again before enrollment. A simulated session start from a tool call lacks this evidence. A session title or an existing alias cannot prove eligibility.
 
-- **Claude Code.** `CLAUDE_CODE_SESSION_ID`, and the surface in `CLAUDE_CODE_ENTRYPOINT`: `cli` or `claude-desktop`.
-- **Codex.** `CODEX_THREAD_ID`. The surface is in the first `session_meta` of the session's rollout: originator `codex-tui` with source `vscode` or `cli`, or originator `Codex Desktop` with source `vscode`. Its `thread_source` is `user`, and it names no parent thread.
-- **Antigravity.** None.
+A subagent can share its main session's identifier. The conditional service path also checks the individual tool call's thread identity and origin. Claude and other hosts lack an equivalent verified path here.
 
 ## Where Claude Code finds the tool server
 
@@ -654,6 +652,8 @@ Every record names the role that made it. How the role is checked is in [ROLES.m
 ## Where a run's model, effort and usage come from
 
 **Claude Code and Codex read the main transcript on UserPromptSubmit and SessionEnd.** A prompt sees the previous turn, so usage can lag until the next prompt or end. Only main session hooks record it. Missing or unreadable transcripts leave the last measured cost in place; hosts without a usage reader or end hook cannot supply a final reading. Claude Code's SessionEnd records the end and its reason first and reads the transcript after, since Claude Code gives all SessionEnd hooks together about 1.5 seconds. Antigravity has neither hook, so it reads at each Stop of the main agent, below. Accounting failures do not change the hook's normal answer. No transcript path or message text is stored in usage events.
+
+**A Claude Code session's tokens are those of the requests it made.** When a sent message is edited or a chat is forked, the new session's transcript opens with a copy of the earlier messages. A line belongs to the session its `requestSessionId` names, or, where it has none, its `sessionId`; one that names another session adds nothing, and one that names none counts. A subagent's transcript names its parent's session on its lines, so all of them count.
 
 For a worker or reviewer start or stop, Codex reads the child's rollout. Its metadata identifies the child thread, and `session_meta.source.subagent.thread_spawn` gives the spawn name in the final component of `agent_path` and the parent in `parent_thread_id`. A start binds the child to the matching open run of the parent. A stop can use that binding when its rollout is unavailable. A start or stop without a rollout can also use the session's single unresolved run of that role when it is still open. Multiple unresolved runs or conflicting child, parent, role, or attempt evidence leave the runs alone. In-flight agents launched under earlier versions can still be matched from their rollouts. Claude Code supplies the child's original start prompt from its transcript.
 

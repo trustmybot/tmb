@@ -51,17 +51,15 @@ ${JSON_NOTE}`;
         return;
       }
       readHostNames(store, sessionNamesOf(this.adapters), store.sessions.plannerSessions().map(({ host }) => host));
-      const sessions = withBotob(store, listSessions(store, null, signsOf(projectDir, { activity: activityProbeOf(this.adapters), connections: this.connections })));
+      const sessions = withBotob(store, projectDir, listSessions(store, null, signsOf(projectDir, { activity: activityProbeOf(this.adapters), connections: this.connections })));
       if (request.json) output.out(JSON.stringify(sessions, null, 2));
       else output.out(sessions.length === 0 ? "No planner session is open." : sessions.map(sessionLine).join("\n"));
     });
   }
 }
 
-/** The session's standing with BoToB, which has none while the setting is off. */
 function botobText(standing: BotobStanding | undefined): string {
-  if (standing === undefined) return "";
-  return `  BoToB: ${standing.state === "proven" ? `proven ${standing.proven_at}` : standing.state === "asked" ? "asked, not proven" : "not asked"}`;
+  return standing === undefined ? "" : `  BoToB: verified at ${standing.verified_at}`;
 }
 
 function sessionLine({ address, shown_name, host, state, botob }: ListedSession & { botob?: BotobStanding }): string {

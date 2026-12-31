@@ -47,6 +47,7 @@ function fixture(options: {
   const calls: BotobReleaseOptions[] = [];
   const ports = {
     env,
+    stdin: { isTTY: false },
     stdout: { write: (value: string) => out.push(value) },
     stderr: { write: (value: string) => err.push(value) },
     execPath: target,

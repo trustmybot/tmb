@@ -114,7 +114,7 @@ describe("the Summary tab", () => {
   });
 
   test("the comparison stands under the signals only in Compare Periods", () => {
-    const at = `#/insights/summary?${PERIOD}&${BASELINE}&repo=shop&by=day`;
+    const at = `#/insights/summary?${PERIOD}&${BASELINE}&repo=shop`;
     const [single, both] = render([
       { hash: at, texts: ["on you, as of now"], selectors: ["[data-signal]", "[data-compare]"] },
       { hash: `${at}&compare=1`, texts: ["on you, as of now", "Output tokens, both periods"], selectors: ["[data-signal]", "[data-compare]"] },
@@ -126,7 +126,7 @@ describe("the Summary tab", () => {
 
   test("Compare Periods says which measures ignore the filters while one other than the intent is set", () => {
     const NOTE = "[data-compare] [data-filters-ignored]";
-    const comparedWith = (filters: string): RenderStep => ({ hash: `#/insights/summary?${PERIOD}&${BASELINE}&repo=shop&by=day&compare=1${filters}`, texts: ["Output tokens, both periods"], selectors: ["[data-compare]", NOTE] });
+    const comparedWith = (filters: string): RenderStep => ({ hash: `#/insights/summary?${PERIOD}&${BASELINE}&repo=shop&compare=1${filters}`, texts: ["Output tokens, both periods"], selectors: ["[data-compare]", NOTE] });
     const [byRole, unfiltered, byIntent] = render([comparedWith("&role=worker"), comparedWith(""), comparedWith(`&intent=${FILTER_NONE}`)]);
     expect(byRole!.found[NOTE]).toEqual(["Closed tasks and the check pass rate ignore the role, vendor, family, model, model ID, effort and billing filters: a closed task or a check run has no one role, model, effort or billing."]);
     for (const step of [unfiltered!, byIntent!]) {
