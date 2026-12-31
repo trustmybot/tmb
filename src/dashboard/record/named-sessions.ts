@@ -31,7 +31,7 @@ export class NamedSessions {
   private readonly starts = new Map<string, string>();
   private readonly plannersOver = new Map<string, string | null>();
   private current: { byConversation: ReadonlyMap<string, Session>; byName: ReadonlyMap<string, readonly Session[]> } | null = null;
-  private openNow: ReadonlyMap<string, Session> | null = null;
+  private sessionsNow: { open: ReadonlyMap<string, Session>; lastEventAt: (session: Session) => string } | null = null;
 
   constructor(
     private readonly store: Store,
@@ -40,8 +40,15 @@ export class NamedSessions {
 
   /** The current session of each open conversation, by its id, as the engine judges them; read only once something asks. */
   open(): ReadonlyMap<string, Session> {
-    this.openNow ??= new Map(plannerSessionsNow(this.store, null, this.signs).open.map((session) => [session.id, session]));
-    return this.openNow;
+    return this.readNow().open;
+  }
+
+  private readNow(): NonNullable<NamedSessions["sessionsNow"]> {
+    if (this.sessionsNow === null) {
+      const { open, lastEventAt } = plannerSessionsNow(this.store, null, this.signs);
+      this.sessionsNow = { open: new Map(open.map((session) => [session.id, session])), lastEventAt };
+    }
+    return this.sessionsNow;
   }
 
   /** The session as it is now: the current one of its conversation. */
@@ -130,14 +137,17 @@ export class NamedSessions {
 
   /**
    * The current sessions of the project's other conversations of this name; none for a session of no conversation, such as a worker's own.
-   * An open one is told only from the other open ones: one of its name that is not open is no longer there to mistake it for. One that
-   * is not open is told from all, so its work still says who acted.
+   * An open one is told only from the other open ones: one of its name that is not open is no longer there to mistake it for. A quiet one,
+   * neither open nor ended, is told from the open ones and from the quiet ones whose last event is no earlier than its own, so the one used
+   * last keeps its plain name however long nobody uses it. An ended one is told from all, so its work still says who acted.
    */
   private othersOf(session: Session): readonly Session[] {
     if (session.conversationId === null) return [];
     const namesakes = (this.currentSessions().byName.get(nameKey(session)) ?? []).filter(({ conversationId }) => conversationId !== session.conversationId);
-    if (namesakes.length === 0 || !this.isOpenForName(session)) return namesakes;
-    return namesakes.filter((other) => this.isOpenForName(other));
+    if (namesakes.length === 0 || session.endedAt !== null) return namesakes;
+    if (this.isOpenForName(session)) return namesakes.filter((other) => this.isOpenForName(other));
+    const { lastEventAt } = this.readNow();
+    return namesakes.filter((other) => this.isOpenForName(other) || (other.endedAt === null && lastEventAt(other) >= lastEventAt(session)));
   }
 
   /** Whether a conversation, by its current session, is open for its name: the engine counts one as open for a while after its end, a name does not. */

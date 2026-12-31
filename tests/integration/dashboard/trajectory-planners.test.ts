@@ -169,8 +169,8 @@ test("each list runs as many queries for many rows of one session as for one", (
 describe("of conversations of one name whose sessions have no end, every page shows", () => {
   const PORT = 7479;
   const DAY_AND_A_HALF = 36 * 60 * 60_000;
-  const quietly = <T>(act: () => T): T => {
-    setSystemTime(new Date(Date.now() - DAY_AND_A_HALF));
+  const quietly = <T>(act: () => T, since = new Date(Date.now() - DAY_AND_A_HALF)): T => {
+    setSystemTime(since);
     try {
       return act();
     } finally {
@@ -226,6 +226,32 @@ describe("of conversations of one name whose sessions have no end, every page sh
   test("two in use at once by their addresses", async () => {
     const made = [working("codex-15"), working("codex-21")];
     expect(await pages(made.map(({ issueId }) => issueId))).toEqual(onEach({ "codex-15": "address", "codex-21": "address" }));
+  });
+
+  describe("with none in use,", () => {
+    const [EARLIEST, EARLIER, LAST] = [4, 3, 2].map((days) => new Date(Date.now() - days * DAY_AND_A_HALF)) as [Date, Date, Date];
+    const quietSince = (since: Record<string, Date>) => Object.entries(since).map(([address, at]) => quietly(() => working(address), at).issueId);
+
+    test("the one of two used last by its name alone, and the other by its address", async () => {
+      const issues = quietSince({ "codex-21": LAST, "codex-15": EARLIER });
+      expect(await pages(issues)).toEqual(onEach({ "codex-15": "address", "codex-21": "name" }));
+    });
+
+    test("the one of three used last by its name alone, and each earlier one by its address", async () => {
+      const issues = quietSince({ "codex-15": EARLIER, "codex-21": LAST, "codex-9": EARLIEST });
+      expect(await pages(issues)).toEqual(onEach({ "codex-9": "address", "codex-15": "address", "codex-21": "name" }));
+    });
+
+    test("two with one last event by their addresses", async () => {
+      const issues = quietSince({ "codex-15": LAST, "codex-21": LAST });
+      expect(await pages(issues)).toEqual(onEach({ "codex-15": "address", "codex-21": "address" }));
+    });
+
+    test("one with no end by its name alone beside an ended one used later, which shows its address", async () => {
+      const issues = quietSince({ "codex-15": EARLIER, "codex-21": LAST });
+      store.endSession("codex", "codex-21");
+      expect(await pages(issues)).toEqual(onEach({ "codex-15": "name", "codex-21": "address" }));
+    });
   });
 
   test("one its connection holds open as in use, however quiet it is", async () => {
