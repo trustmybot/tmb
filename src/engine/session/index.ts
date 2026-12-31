@@ -8,6 +8,7 @@ export { feedbackQuestionnaire, SEND_NEW, SEND_NOTHING } from "./feedback-questi
 export { cutNote, fitted, joined, type ListSizes, listSizes, sliceToSize, textSize, type TextUnit } from "./fit.ts";
 export { frozenLine } from "./freeze-line.ts";
 export { EXCEPTION_CAUSES, type ExceptionCause, type FeatureBaseHeldBy, type FeatureTip, type FeatureTipOf, type FeatureTips, memoisedTipOf, needsAttention, type PendingException, pendingExceptions } from "./needs-attention.ts";
+export { deliverInterruptedRun } from "./interrupted-work.ts";
 export { lacking, type RequiredFacts } from "./lacks.ts";
 export { issueLacks, MISSING_REQUIRED_HEADING, MISSING_REQUIRED_MAX, missingRequiredSection } from "./required-gaps.ts";
 export { OPEN_WORK_HEADING, OPEN_WORK_MAX, openWork, openWorkAt } from "./open-work.ts";

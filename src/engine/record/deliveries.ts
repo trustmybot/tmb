@@ -57,14 +57,16 @@ export class DeliveryRepository {
   }
 
   /**
-   * The news that no session was told of and that no request holds, as every session's deliveries of it, offers included.
+   * The news that no session was told of and that no request holds, as every session's deliveries of it, offers included. The end of a run
+   * is left out: it concerns only the planner that started the run, so no other session is offered it.
    * It starts from the untold deliveries and asks the index on events once for each, so the ones told, which only grow in number, cost nothing.
    */
   toldToNone(): Delivery[] {
     const told = "SELECT 1 FROM deliveries other WHERE other.event_id = picked.event_id AND other.told_at IS NOT NULL";
     const claimed = "SELECT 1 FROM messages WHERE about_event = picked.event_id AND state NOT IN ('canceled', 'rejected', 'failed')";
+    const isRunEnd = "SELECT 1 FROM events WHERE events.id = picked.event_id AND events.record_kind = 'run'";
     // The "+" keeps SQLite from reading every delivery through the index on events to save the sort.
-    const rows = this.log.db.query(`SELECT * FROM deliveries picked WHERE told_at IS NULL AND rule IS NOT NULL AND NOT EXISTS (${told}) AND NOT EXISTS (${claimed}) ORDER BY +event_id, session_id`).all();
+    const rows = this.log.db.query(`SELECT * FROM deliveries picked WHERE told_at IS NULL AND rule IS NOT NULL AND NOT EXISTS (${told}) AND NOT EXISTS (${claimed}) AND NOT EXISTS (${isRunEnd}) ORDER BY +event_id, session_id`).all();
     return (rows as DeliveryRow[]).map(toDelivery);
   }
 

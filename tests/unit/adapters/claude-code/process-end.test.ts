@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { HOST_CONVERSATION_VARIABLE, registerAppChats } from "../../../../src/adapters/claude-code/app-chats.ts";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import type { Run, Store } from "../../../../src/engine/record/index.ts";
 import { withRecordAt } from "../../../lib/record.ts";
@@ -261,5 +262,36 @@ describe("a run whose subagent cannot be told or read ends with its usage not me
     writeSubagent("w1", { prompt: `task_id=${task}`, role: null });
     end("a", "other");
     expect(ending(id)).toEqual(canceled(20));
+  });
+});
+
+describe("the next prompt after an edit that took the process down", () => {
+  const prompt = (session: string) => hook("user-prompt-submit", session, { prompt: "go on" });
+  const TOLD = "## Work of yours that stopped";
+  const CHAT = "local_1";
+  /** The desktop app's file of the chat, which lists these sessions, the last its current one. */
+  function listAsOneChat(...sessions: string[]): void {
+    const folder = path.join(project, "chats", "account", "org");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(path.join(folder, `${CHAT}.json`), JSON.stringify({ sessionId: CHAT, cliSessionId: sessions.at(-1), priorCliSessionIds: sessions.slice(0, -1) }));
+    registerAppChats({ [HOST_CONVERSATION_VARIABLE]: CHAT }, () => path.join(project, "chats"));
+  }
+  afterEach(() => registerAppChats());
+
+  test.each([
+    ["starts before the old session's end is handled", ["start", "end"]],
+    ["starts after it", ["end", "start"]],
+  ] as const)("names the stopped worker and reviewer once, when the next session %s", (_, order) => {
+    newBranch("fix/one");
+    startRun("worker", `task_id=${task}`);
+    startRun("reviewer", "feature=fix/one");
+    writeSubagent("w1", { prompt: `task_id=${task}` });
+    listAsOneChat("a", "b");
+    for (const step of order) step === "end" ? end("a", "other") : start("b");
+    const told = prompt("b");
+    expect(told).toContain(TOLD);
+    expect(told).toContain(`The worker on task ${task} \\"task\\". The task's worktree keeps what was not committed.`);
+    expect(told).toContain('The reviewer on feature branch \\"fix/one\\".');
+    expect(prompt("b")).not.toContain(TOLD);
   });
 });

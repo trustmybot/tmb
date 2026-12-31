@@ -110,6 +110,16 @@ flowchart LR
 - **Edge case 2.** An agent's event comes under the new session before that session's next prompt. tmb [asks the host](#3-every-session-has-a-name) first, so the event reaches its run when the host lists the session. When the host does not list it yet, or says nothing, it is still another conversation's, so the event changes no run.
 - **Edge case 3.** The new session's first prompt claims a run of its own. It leaves the conversation, and the conversation's other runs stay the planner's.
 
+### A planner hears of its work that stopped
+
+**When a host's process ends and takes a subagent down before its work is finished, the conversation that started it is told once, at its next prompt.** The user's edit of a sent message ends the process so, and the chat may still say that the worker runs. [ADAPTERS.md](ADAPTERS.md#where-a-runs-model-effort-and-usage-come-from) says when a session's end takes the process down.
+
+- **What is told.** One line for each piece of work, with the role, and the task's id and title or the feature branch's name. For a task with a worktree it adds that the worktree keeps what was not committed. The section comes before the messages, and says that no report will come and to start the work again if it is still wanted. Lines that do not fit the turn are told at the next one.
+- **To whom.** The conversation's current session, whether it joined before the end was handled or joins later. No other session is told of it or offered it. It wakes nobody, so an idle planner hears of it at its next prompt.
+- **What is left out.** Work that is no longer to be done or was started again by the time of the prompt: the task is no longer in progress, the feature branch takes no review any more or got a verdict or a waiver since, or a run of the same role on the same work is open or started later. In a panel review only a run on the same host counts, as each host has its own part. A run that its own stop ended is not told.
+- **Example.** A worker is at work on "Fix login", and the user edits an earlier message in the desktop app. The next prompt says: `- The worker on task 01MB5SDP08VHD8RWYE4B90QHHV "Fix login". The task's worktree keeps what was not committed.` The prompt after it says nothing.
+- **Edge case.** The worker stopped, and another session started the task again before the first one's next prompt. That prompt says nothing of it, nor does a later one.
+
 ## 4. Every open session a change concerns hears of it
 
 **bro2bro picks the sessions by fixed rules over the record, and combines what the rules pick. No model guesses, and the record keeps which rule chose each delivery.** The rules hold for a change on the remote, a mention of the project's account and a change on the dashboard. They need no label and no setting.

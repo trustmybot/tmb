@@ -7,7 +7,7 @@
 // A record tmb cannot read denies, so nothing runs unguarded in a project whose record is broken.
 import { adoptWorktree, agentNameInPrompt, agentStartLine, currentSpawn, featureNameInPrompt, reviewLine, type SpawnCandidate, type SpawnNameKind, type SpawnNamer, takesReview, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
 import { frozenRefusal } from "../gates/index.ts";
-import { joinSubagentConversation, unjoinedHostConversation } from "../session/index.ts";
+import { deliverInterruptedRun, joinSubagentConversation, unjoinedHostConversation } from "../session/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { billingOf, hostRole } from "../workspace/index.ts";
 import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun, subagentRolesOf } from "../team/index.ts";
@@ -1106,8 +1106,9 @@ type EndedSession = { projectDir: string; host: string; hostSessionId: string };
 
 /**
  * Ends every open run of a subagent that the session, or an earlier one of its conversation, started in the host's process
- * that ended, as a stop of that subagent would. A run whose subagent cannot be told ends with its usage not measured. Runs
- * of a later session, which the next process may have started already, and a run a session claimed as its own, stay open.
+ * that ended, as a stop of that subagent would, and leaves each that did not finish for its planner to hear of. A run whose
+ * subagent cannot be told ends with its usage not measured. Runs of a later session, which the next process may have started
+ * already, and a run a session claimed as its own, stay open.
  */
 export function endRunsOfEndedProcess(store: Store, ended: EndedSession, subagentsOf: (hostSessionIds: readonly string[]) => HostSubagent[]): void {
   const own = store.sessionOf(ended.host, ended.hostSessionId);
@@ -1121,6 +1122,7 @@ export function endRunsOfEndedProcess(store: Store, ended: EndedSession, subagen
   for (const run of runs.reverse()) {
     const subagent = subagentOn(store, ended, run, subagents);
     decideOn(store, { type: "after-agent-stop", ...ended, role: run.role, action: run.role, runOfEndedProcess: run.id, ...subagent });
+    deliverInterruptedRun(store, run.id, own.id);
   }
 }
 
