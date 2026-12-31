@@ -29,6 +29,7 @@ export { ANY_VALUE, applyFilters, AUTHOR_FIELD, BAR_BUTTON, BILLING_FIELD, type 
 export { AREA_MEANING, CONCEPT_MEANING, HELP, helpKey, PAGE_NAME, tourAt, TRAJECTORY_PAGE_NAME } from './help-copy.ts';
 export { HelpToggletip } from './HelpToggletip.tsx';
 export { useListParams } from './list/index.ts';
+export { NAMED_ROWS_PARAM, namedRowsValue, useNamedRows } from './namedRows.tsx';
 export { lastTrajectoryPage, rememberTrajectoryPage, TRAJECTORY_NAME, TRAJECTORY_PAGES, TRAJECTORY_TAB, TrajectoryArea, trajectoryPageOf } from './TrajectoryArea.tsx';
 export { Loading } from './Loading.tsx';
 export { OnceReposRead } from './OnceReposRead.tsx';

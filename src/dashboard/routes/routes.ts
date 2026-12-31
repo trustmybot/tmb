@@ -10,7 +10,7 @@ import { createMilestone, editMilestone, setMilestoneState } from "../../engine/
 import type { AnsweredRemoteEdits, AnsweredTicks, IssueDetail, NoticeLimits, PinList, RecordVersion, RepoList, WriteToken } from "../answers/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { checkGranularity, type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, namesComparedWith, parseComparedWith, parseDeliveries, parseFilters, parseGranularity, parseMessageFilters, parsePeriod, parsePivot, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
+import { checkGranularity, type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, namesComparedWith, parseComparedWith, parseDeliveries, parseFilters, parseGranularity, parseMessageFilters, parsePeriod, parsePivot, parseRunFilters, parseRunSort, parseSplit, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
 import { gitUserName, machineName, projectIdentity } from "./identity.ts";
 import { issueOptions } from "./issue-options.ts";
 import { madeOrKept } from "./kept-edit.ts";
@@ -237,10 +237,10 @@ export class DashboardRoutes {
       }),
       "/api/insights/hosts": this.read((req) => q.insights.insightHosts(this.insightScopeOf(req))),
       "/api/insights/cost": this.read((req) => q.insights.insightCost(this.insightScopeOf(req))),
-      "/api/insights/summary": this.read((req) => {
+      "/api/insights/signals": this.read((req) => {
         const scope = this.insightScopeOf(req);
-        const compared = this.namedComparedWith(req, scope.tzOffset);
-        return refreshed(() => q.insights.insightSummary(this.context.projectDir, scope, compared));
+        const split = this.chosenOf(req, (params) => parseSplit(params.get("split"), q.insights.today(scope.tzOffset)));
+        return refreshed(() => q.insights.insightSignals(this.context.projectDir, scope, split));
       }),
       "/api/insights/filters": this.read((req) => q.insights.insightFilterOptions(this.insightScopeOf(req))),
       "/api/insights/compare": this.read((req) => {

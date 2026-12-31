@@ -100,7 +100,8 @@ const cardAt = (card: string) => `[data-insights-card="${card}"]`;
 test("every figure with data says too few to compare, in tokens and in amounts, and no other words for it", () => {
   const pages = ["tokens", "amount"].flatMap((measure) => INSIGHT_SECTIONS.map((section) => ({ measure, section })));
   const rendered = render(pages.map(({ measure, section }) => ({ hash: `#/insights/${section.key}?days=7&measure=${measure}`, texts: [section.title], selectors: section.cards.map(cardAt) })));
-  const hidden = (measure: string, card: string) => COMPARE_CARDS.has(card) || (measure === "amount" && TOKEN_KIND_CARDS.has(card));
+  // The signals say it as a state: insights-signals.test.ts covers it.
+  const hidden = (measure: string, card: string) => card === "signals" || COMPARE_CARDS.has(card) || (measure === "amount" && TOKEN_KIND_CARDS.has(card));
   const silent = pages.flatMap(({ measure, section }, i) =>
     section.cards.flatMap((card) => {
       const text = rendered[i]!.found[cardAt(card)]?.[0];
@@ -114,9 +115,9 @@ test("every figure with data says too few to compare, in tokens and in amounts, 
 test("a comparison of two periods on too few rows says so in place of a change", () => {
   const cards = [...COMPARE_CARDS].map(cardAt);
   const compared = `from=${dayBack(6)}&to=${dayBack(0)}&p1_from=${dayBack(13)}&p1_to=${dayBack(7)}&compare=1`;
-  const pages = render(["summary", "models"].map((section) => ({ hash: `#/insights/${section}?${compared}`, texts: ["Period 1"], selectors: [...cards, cardAt("headline-measures")] })));
+  const pages = render(["summary", "models"].map((section) => ({ hash: `#/insights/${section}?${compared}`, texts: ["Period 1"], selectors: cards })));
   const texts = pages.flatMap((page) => Object.values(page.found).flat());
-  expect(texts).toHaveLength(3);
+  expect(texts).toHaveLength(2);
   for (const text of texts) expect(text).toMatch(/too few to compare/i);
 });
 

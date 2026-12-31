@@ -34,6 +34,7 @@ import {
   useKeptPlaces,
   useListParams,
   useListQuery,
+  useNamedRows,
   useOrderedRows,
   usePinChanging,
   usePinnedRows,
@@ -121,7 +122,9 @@ const matches = (task: Row, needle: string) =>
 const TASK_PINS: PinnedShape = { refOf: (r) => ({ kind: 'task', id: String(r['id']) }) };
 
 /** Without `changing` no task can be selected. */
-export function TaskList({ rows, pins, changing }: { rows: Row[]; pins?: PinnedRows; changing?: Changing<PinChange> }) {
+export function TaskList({ rows: all, pins: allPins, changing }: { rows: Row[]; pins?: PinnedRows; changing?: Changing<PinChange> }) {
+  const { rows, notice } = useNamedRows(all, 'task');
+  const pins = notice === null ? allPins : undefined;
   const fields = useMemo(() => taskFilters(rows), [rows]);
   const query = useListQuery(fields, TASK_DEFAULT_SORT, TASK_TABS);
   const searched = rows.filter((r) => matches(r, query.needle));
@@ -140,6 +143,7 @@ export function TaskList({ rows, pins, changing }: { rows: Row[]; pins?: PinnedR
         {counted} {ofTab}
         {counted === 1 ? 'task' : 'tasks'}
       </p>
+      {notice}
       <ListRows
         header={
           <>

@@ -35,6 +35,7 @@ import {
   type TableSort,
   textValues,
   useListQuery,
+  useNamedRows,
   useOrderedRows,
   useRepoRead,
   useSelectedAccount,
@@ -125,7 +126,8 @@ const knownSort = (sort: TableSort) => (PULL_REQUEST_SORT_COLUMNS.some(({ key })
 export const matchesPullRequest = (r: Row, needle: string) => matchesSearch(needle, [r['id'], r['title'], pullRequestName(r), r['author'], r['task_title'], ...listValues('labels')(r)]);
 
 /** `account` is the selected account, whose pull requests the Author filter starts on until the address names an author. */
-export function PullRequestList({ rows, account = null }: { rows: Row[]; account?: string | null }) {
+export function PullRequestList({ rows: all, account = null }: { rows: Row[]; account?: string | null }) {
+  const { rows, notice } = useNamedRows(all, 'pull request');
   const fields = useMemo(() => pullRequestFilters(rows, account), [rows, account]);
   const query = useListQuery(fields, PULL_REQUEST_DEFAULT_SORT, PULL_REQUEST_TABS);
   const searched = rows.filter((r) => matchesPullRequest(r, query.needle));
@@ -141,6 +143,7 @@ export function PullRequestList({ rows, account = null }: { rows: Row[]; account
         {ordered.length} {tabWord}
         {ordered.length === 1 ? 'pull request' : 'pull requests'}
       </p>
+      {notice}
       <ListRows
         header={
           <ListHeader

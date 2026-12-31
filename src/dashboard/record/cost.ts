@@ -19,12 +19,12 @@ export type CostRun = {
   amount: HeldAmount;
 };
 
-const usesOf = (runs: readonly CostRun[]): AmountUse[] => runs.map((run) => useOfRun(run.amount));
+export const usesOf = (runs: readonly CostRun[]): AmountUse[] => runs.map((run) => useOfRun(run.amount));
 const tokensOfRun = (run: CostRun): number | null => (run.usage === null ? null : run.usage.reduce((sum, { tokens }) => sum + tokens, 0));
 const runTokens = (runs: readonly CostRun[]) => sumOf(runs.map(tokensOfRun)) ?? 0;
 const isWhollyPriced = (amount: HeldAmount) => isPriced(amount) && !amount.partial;
 /** The one total of runs that are each wholly priced, null when any is not. */
-const wholeAmount = (runs: readonly CostRun[]): AmountSum | null => (runs.length > 0 && runs.every((run) => isWhollyPriced(run.amount)) ? taskAmountOf(runs.map((run) => run.amount)) : null);
+export const wholeAmount = (runs: readonly CostRun[]): AmountSum | null => (runs.length > 0 && runs.every((run) => isWhollyPriced(run.amount)) ? taskAmountOf(runs.map((run) => run.amount)) : null);
 
 export function modelCostsOf(runs: readonly CostRun[]): ModelCost[] {
   const uses = runs.flatMap((run): Array<{ model: string | null; tokens: number; amount: HeldAmount }> => {
@@ -85,11 +85,11 @@ export function taskCostsOf(tasks: readonly CostTask[], runs: ReadonlyMap<string
   };
 }
 
-/** A pull request merged on `mergedOn`, and the tasks that belong to it; `name` is its title, its url until that is read. */
-export type MergedPullRequest = { id: string; url: string; name: string; mergedOn: string; taskIds: readonly string[] };
+/** A pull request merged at `mergedAt`, on the local day `mergedOn`, and the tasks that belong to it; `name` is its title, its url until that is read. */
+export type MergedPullRequest = { id: string; url: string; name: string; mergedAt: string; mergedOn: string; taskIds: readonly string[] };
 
 export function pullRequestCostsOf(merged: readonly MergedPullRequest[], runs: ReadonlyMap<string, readonly CostRun[]>, notInPullRequest: number): PullRequestCosts {
-  const held = merged.map(({ taskIds, ...pull }) => ({ pull, tasks: taskIds.length, runs: taskIds.flatMap((id) => runs.get(id) ?? []) }));
+  const held = merged.map(({ taskIds, mergedAt: _, ...pull }) => ({ pull, tasks: taskIds.length, runs: taskIds.flatMap((id) => runs.get(id) ?? []) }));
   const withRuns = held.filter((of) => of.runs.length > 0);
   return {
     amount: amountSummary(withRuns.map((of) => wholeAmount(of.runs)), usesOf(withRuns.flatMap((of) => of.runs))),

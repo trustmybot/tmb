@@ -216,21 +216,6 @@ export type BurnUp = { milestones: MilestoneChoice[]; chosen: string | null; buc
 /** GET /api/insights/flow: how work moves from its first task to a closed issue, and what waits on the user now. */
 export type InsightFlow = TimedRead & { leadTime: LeadTimes; waiting: WaitingOnHuman; backlog: Backlog; issueTokens: IssueTokens; statusToday: StatusToday; burnUp: BurnUp; closes: ClosesPerDay; hours: RunHours };
 
-/** A measure in one bucket of the period; its value null where nothing was there to measure. */
-export type SummaryPoint = TimeBucket & { value: number | null; basis: number };
-
-/** A later period's change from Period 1. */
-export type Changed = { change: MeasureChange };
-
-/** A token measure as an amount: its value over the period, over time and against the baseline, as for the tokens; `notMeasured` rows have no price. */
-export type SummaryAmount = { period: AmountValue; series: Array<WithTally<SummaryPoint>>; notMeasured: number; baseline: AmountValue | null; change: MeasureChange | null; later: Array<AmountValue & Changed> };
-
-/** One headline measure over the period; `amount` is the same of a token measure in money, null for any other; `series` is null for one the record holds only as of now, and `baseline` and `change` are null when no baseline was asked for; `later` is its value in Periods 3 and on, each with its change from the baseline. */
-export type SummaryValue = SummaryMeasure & { period: IntervalValue; series: SummaryPoint[] | null; notMeasured: number; baseline: IntervalValue | null; change: MeasureChange | null; later: Array<IntervalValue & Changed>; amount: SummaryAmount | null };
-
-/** GET /api/insights/summary: the headline measures, and the days of the baseline and of Periods 3 and on when they were asked for. */
-export type InsightSummary = TimedRead & { measures: SummaryValue[]; baseline: DayRange | null; later: DayRange[] };
-
 /** GET /api/insights/throughput: tasks closed in each day or week of the period, oldest first. */
 export type InsightThroughput = TimedRead & { buckets: Array<TimeBucket & { closed: number }>; notMeasured: number };
 
@@ -322,11 +307,6 @@ export type RunHours = { block: number; steps: number[]; cells: HourCell[] };
 
 /** The issues closed on each day, null for a day before the record held issues, with the strength each count is drawn in, null for none. */
 export type ClosesPerDay = { steps: number[]; days: Array<{ day: string; closed: number | null; step: number | null }> };
-
-export type SummaryMeasureKey = "firstCheckRate" | "reopenRate" | "closedTasks" | "medianLeadMs" | "tokensPerClosedIssue" | "outputTokensPerRun" | "waitingOnHuman";
-
-/** A headline measure of the Summary tab; `inAmount` is what a token measure is called, and rests on, as an amount. */
-export type SummaryMeasure = { key: SummaryMeasureKey; name: string; unit: MeasureUnit; better: BetterDirection; basis: BasisWords; inAmount?: { name: string; basis: BasisWords } };
 
 /** What a group of runs adds up to: tokens over its measured runs, null when it has none, run time over its ended ones, its part of every run's output tokens, its amount over its priced ones, and that amount's part of every run's. */
 export type WorkTally = { runs: number; notMeasured: number; issues: number; outputTokens: number | null; totalTokens: number | null; durationMs: number | null; notEnded: number; share: number | null; amount: UsageAmount; amountShare: number | null };

@@ -22,7 +22,8 @@ import { ReopenCausesCard, RerunTasksCard, ReviewFailuresCard, ReworkRatesCard, 
 import { type InsightScope, SECTION_PARAM, useInsightScope } from './reads.ts';
 import { CARD_SIDES, CardAnchor, scrollToCard, Section } from './Section.tsx';
 import { COMPARE_CARDS, type InsightCardKey, type InsightSection, linkedCard, openSection, sectionOfCard, TOKEN_KIND_CARDS } from './sections.ts';
-import { HeadlinesCard } from './SummaryCards.tsx';
+import { SignalsCard } from './SignalsCard.tsx';
+import { splitWords } from './split.ts';
 import { TaskTokensCard } from './TaskTokensCard.tsx';
 import { ThroughputCard } from './ThroughputCard.tsx';
 import { RoleMeasureCard, RoleUsageCard, RunDurationCards } from './TimeCards.tsx';
@@ -32,7 +33,7 @@ import { AreaByTypeCard, LabelTokensCard, RoleTokensCard, TopIssuesCard, TypeTok
 
 type ScopedCard = ComponentType<{ scope: InsightScope }>;
 
-const CARDS: Readonly<Record<Exclude<InsightCardKey, 'headline-measures' | 'compare-periods'>, ScopedCard>> = {
+const CARDS: Readonly<Record<Exclude<InsightCardKey, 'signals' | 'compare-periods'>, ScopedCard>> = {
   'label-tokens': LabelTokensCard,
   'type-tokens': TypeTokensCard,
   'role-tokens': RoleTokensCard,
@@ -139,7 +140,7 @@ export function InsightsView({ section }: { section?: string }) {
           <InsightFilters scope={scope} />
         </div>
         <p className="text-sm text-fg-muted" data-tour="period-line" data-period-line="">
-          {scope.compared.length > 0 ? comparedLine(open.key, scope, period) : period}, days in your time zone and weeks from Monday.
+          {scope.compared.length > 0 ? comparedLine(open.key, scope, period) : scope.split !== null ? `Summary reads ${splitWords(scope.split)}; every other chart shows ${period.replace(/^\w/, (c) => c.toLowerCase())}` : period}, days in your time zone and weeks from Monday.
         </p>
       </div>
       <InsightSectionNav current={open.key} />
@@ -164,8 +165,8 @@ function SectionBody({ section, scope }: { section: InsightSection; scope: Insig
   if (section.key === 'summary') {
     return (
       <div className="grid min-w-0 grid-cols-1 gap-6">
-        <CardAnchor card="headline-measures" side="both">
-          <HeadlinesCard scope={scope} />
+        <CardAnchor card="signals" side="both">
+          <SignalsCard scope={scope} />
         </CardAnchor>
         {comparing ? (
           <CardAnchor card="compare-periods" side="both">

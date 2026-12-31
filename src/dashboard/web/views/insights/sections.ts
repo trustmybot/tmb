@@ -4,7 +4,7 @@ import { CpuIcon, MeterIcon, ServerIcon, ShieldCheckIcon, StackIcon, TableIcon, 
 import { CircleDollarSign } from 'lucide-react';
 
 export const INSIGHT_SECTIONS = [
-  { key: 'summary', title: 'Summary', icon: MeterIcon, cards: ['headline-measures', 'compare-periods'] },
+  { key: 'summary', title: 'Summary', icon: MeterIcon, cards: ['signals', 'compare-periods'] },
   { key: 'work-mix', title: 'Work mix', icon: StackIcon, cards: ['label-tokens', 'type-tokens', 'role-tokens', 'issue-tokens', 'area-by-type', 'top-issues', 'expensive-tasks'] },
   {
     key: 'models',

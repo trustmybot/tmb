@@ -12,7 +12,7 @@ setDefaultTimeout(30_000);
 const RENDER = path.join(import.meta.dir, "charts-render.ts");
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 // The web's .tsx is imported at run time, as the other dashboard tests do: the root typecheck has no JSX or DOM.
-const { BarList, BoxPlot, CalendarHeatmap, changeWords, ChartCard, ChartTableView, ColumnChart, csvCell, Heatmap, Histogram, KpiTile, Legend, LineChart, logTicks, MAX_LEGEND_ENTRIES, MAX_NAMED_SERIES, placeMarkers, RateTile, ScatterPlot, SERIES_PATTERNS, seriesLook, Sparkline, squarify, StackedBar, tileLines, toCsv, Treemap } = await import(path.join(WEB, "ui", "index.ts"));
+const { BarList, BoxPlot, CalendarHeatmap, changeWords, ChartCard, ChartTableView, ColumnChart, csvCell, Heatmap, Histogram, Legend, LineChart, logTicks, MAX_LEGEND_ENTRIES, MAX_NAMED_SERIES, placeMarkers, RateTile, ScatterPlot, SERIES_PATTERNS, seriesLook, Sparkline, squarify, StackedBar, tileLines, toCsv, Treemap } = await import(path.join(WEB, "ui", "index.ts"));
 const { groupSeriesIntoOther, seriesLooks } = await import(path.join(WEB, "ui", "charts", "series.ts"));
 const { figureColumns, sortedPlaces } = await import(path.join(WEB, "ui", "charts", "tableSort.ts"));
 const { shiftInside, textWidth } = await import(path.join(WEB, "ui", "charts", "parts.tsx"));
@@ -869,26 +869,6 @@ describe("Sparkline", () => {
     expect(markup.match(/tabindex="0"/g)).toHaveLength(1);
     expect(markup).toMatch(/aria-label="b: 2" tabindex="0"/);
     expect(markup).toContain('aria-label="a: 1"');
-  });
-});
-
-describe("KpiTile", () => {
-  const props = { title: "Reopen rate", href: "#/insights/quality", value: "12.5%", basis: "on 40 tasks", sparkline: { label: "Over time", points: [{ key: "a", value: 1, words: "a: 1" }, { key: "b", value: 2, words: "b: 2" }] } };
-  const tile = (of: Record<string, unknown> = {}) => html(createElement(KpiTile, { ...props, ...of }));
-
-  test("the value is plain text beside its line, its name links to what explains it, and its count and interval are in words", () => {
-    const markup = tile({ interval: "95% interval 5% to 26%" });
-    expect(markup).toMatch(/data-kpi-value="">12\.5%</);
-    expect(markup).toMatch(/href="#\/insights\/quality"[^>]*>Reopen rate</);
-    expect(markup).toContain("data-sparkline");
-    for (const text of ["on 40 tasks", "95% interval 5% to 26%"]) expect(words(markup)).toContain(text);
-  });
-
-  test("on too few rows it says few runs, keeps its value and draws no line", () => {
-    const markup = tile({ few: "few runs" });
-    expect(words(markup)).toContain("few runs");
-    expect(markup).toContain("12.5%");
-    expect(markup).not.toContain("data-sparkline");
   });
 });
 

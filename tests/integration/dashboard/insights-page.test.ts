@@ -157,7 +157,7 @@ describe("the Insights page", () => {
   beforeAll(() => {
     steps.push(
       ...render([
-        { hash: "#/insights?by=day", texts: ["Summary shows up to 6 periods side by side", "As of now, whatever the period"], selectors: [HEADING, CURRENT_SECTION, SECTION_LINKS, CARDS, PERIOD_BUTTON, CHOICES] },
+        { hash: "#/insights?by=day", texts: ["Summary shows up to 6 periods side by side", "on you, as of now"], selectors: [HEADING, CURRENT_SECTION, SECTION_LINKS, CARDS, PERIOD_BUTTON, CHOICES] },
         { hash: "#/insights/work-mix?by=day", texts: ["Most expensive tasks", "Output tokens per closed issue"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
         { hash: "#/insights/models?by=day", texts: ["Calls per tool", "Bash", "Run duration: worker"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
         { hash: "#/insights/cost?by=day", texts: ["Cost per million tokens", "No amount to show"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
@@ -240,9 +240,8 @@ describe("the Insights page", () => {
     expect(seventh!.found["[data-period-row]"]).toHaveLength(6);
     expect(seventh!.found["[data-calendar-note]"]).toEqual(["Insights compares 6 periods at most. Remove one to add another."]);
 
-    const [reopened] = render([{ hash: `#/insights/summary?${new URLSearchParams(address)}`, texts: ["Output tokens, all 6 periods"], press: [PERIOD_BUTTON], selectors: ["[data-period-row]", "[data-later-period]", `[data-compare] th`, `[data-chart-card] [data-series]`] }]);
+    const [reopened] = render([{ hash: `#/insights/summary?${new URLSearchParams(address)}`, texts: ["Output tokens, all 6 periods"], press: [PERIOD_BUTTON], selectors: ["[data-period-row]", `[data-compare] th`, `[data-chart-card] [data-series]`] }]);
     expect(reopened!.found["[data-period-row]"]).toHaveLength(6);
-    expect(reopened!.found["[data-later-period]"]).toHaveLength(4 * 6);
     expect(reopened!.found["[data-compare] th"]).toEqual(["Measure", ...[1, 2, 3, 4, 5, 6].map((n) => `Period ${n}`)]);
     expect(reopened!.found["[data-chart-card] [data-series]"]).toHaveLength(6);
     expect(reopened!.found["[data-chart-card] [data-series]"]![5]).toContain("from Period 1: ");
@@ -251,7 +250,7 @@ describe("the Insights page", () => {
   test("only the open section's reads are fetched, each with the default 30 days and the browser's time zone offset", () => {
     const names = (step: RenderedStep) => new Set(step.reads.flatMap((url) => /\/api\/insights\/([\w-]+)\?/.exec(url)?.[1] ?? []));
     const added = steps.map((step, i) => [...names(step)].filter((name) => i === 0 || !names(steps[i - 1]!).has(name)).sort());
-    expect(added).toEqual([["filters", "summary"], ["flow", "quality", "tokens", "work-mix"], ["models", "task-tokens", "time", "tools"], ["cost"], ["hosts"], ["outcomes"], ["checks", "throughput"], ["explore"]]);
+    expect(added).toEqual([["filters", "signals"], ["flow", "quality", "tokens", "work-mix"], ["models", "task-tokens", "time", "tools"], ["cost"], ["hosts"], ["outcomes"], ["checks", "throughput"], ["explore"]]);
     for (const name of READS) {
       const urls = insightReads(flow, name);
       expect(urls.length).toBeGreaterThan(0);

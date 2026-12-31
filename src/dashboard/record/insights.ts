@@ -4,7 +4,7 @@
 import { dayOfPlace, placeAt } from "../../local-times.ts";
 import { MAX_HOURLY_DAYS, MAX_PERIODS, periodParamNames } from "../../compare-periods.ts";
 import { isDay, UNKNOWN_GROUP } from "../../engine/index.ts";
-import type { AmountSum, AmountValue, BacklogBucket, BasisWords, BurnUpBucket, ChangeWord, ClosesPerDay, CompareMeasure, DurationSpread, Granularity, HostsMix, Interval, InsightTools, IntervalValue, Listed, MeasureChange, MeasureSummary, ModelChange, ModelGroup, ModelMeasures, ModelsMix, PerIssue, RoleTokens, RunHours, RunShare, SessionsLeftOut, Spread, SpreadBucket, SummaryMeasure, TimeBucket, TimedRun, UsageAmount, WithTally, WorkMix, WorkName, WorkTally } from "../answers/index.ts";
+import type { AmountSum, AmountValue, BacklogBucket, BasisWords, BurnUpBucket, ChangeWord, ClosesPerDay, CompareMeasure, DurationSpread, Granularity, HostsMix, Interval, InsightTools, IntervalValue, Listed, MeasureChange, MeasureSummary, ModelChange, ModelGroup, ModelMeasures, ModelsMix, PerIssue, RoleTokens, RunHours, RunShare, SessionsLeftOut, Spread, SpreadBucket, TimeBucket, TimedRun, UsageAmount, WithTally, WorkMix, WorkName, WorkTally } from "../answers/index.ts";
 import { type HeldAmount, isEstimate, taskAmountOf } from "./amounts.ts";
 import { DAY_MS, MINUTE_MS } from "../../engine/index.ts";
 
@@ -280,17 +280,6 @@ export const COMPARE_MEASURES: readonly CompareMeasure[] = [
   { key: "toolCallsPerRun", name: "Tool calls per run", unit: "count", better: "lower", basis: { one: "run with tool counts", many: "runs with tool counts", few: TOO_FEW } },
 ];
 
-/** The Summary tab's headline measures, in the order its tiles stand. */
-export const SUMMARY_MEASURES: readonly SummaryMeasure[] = [
-  { key: "firstCheckRate", name: "First-time pass rate", unit: "rate", better: "higher", basis: { one: "task with a check run", many: "tasks with a check run", few: TOO_FEW } },
-  { key: "reopenRate", name: "Reopen rate", unit: "rate", better: "lower", basis: { one: "task with a check run", many: "tasks with a check run", few: TOO_FEW } },
-  { key: "closedTasks", name: "Tasks closed", unit: "count", better: "none", basis: { one: "closed task", many: "closed tasks", few: TOO_FEW } },
-  { key: "medianLeadMs", name: "Median lead time", unit: "duration", better: "lower", basis: { one: "pull request", many: "pull requests", few: TOO_FEW } },
-  { key: "tokensPerClosedIssue", name: "Output tokens per closed issue", unit: "tokens", better: "none", basis: { one: "closed issue with measured runs", many: "closed issues with measured runs", few: TOO_FEW }, inAmount: { name: "Amount per closed issue", basis: { one: "closed issue with priced runs", many: "closed issues with priced runs", few: TOO_FEW } } },
-  { key: "outputTokensPerRun", name: "Median output tokens per run", unit: "tokens", better: "none", basis: MEASURED_RUNS, inAmount: { name: "Median amount per run", basis: PRICED_RUNS } },
-  { key: "waitingOnHuman", name: "Waiting on you", unit: "count", better: "lower", basis: { one: "item waiting now", many: "items waiting now", few: TOO_FEW } },
-];
-
 /**
  * The change of `measure` from `before`, Period 1's value, to `after`, a later period's. A count, tokens, an
  * amount or a duration changes in percent of `before`, so a `before` of zero or none has no baseline; a rate
@@ -418,7 +407,8 @@ export function totalValue(values: readonly IssueValue[]): IntervalValue {
   return { value: total, basis: values.length, interval: values.length === 0 ? null : { low: Math.max(0, total - reach), high: total + reach } };
 }
 
-const overlap = (a: Interval, b: Interval) => a.low <= b.high && b.low <= a.high;
+/** Whether two intervals share any value: only values whose intervals share none are told apart. */
+export const overlap = (a: Interval, b: Interval) => a.low <= b.high && b.low <= a.high;
 
 /** The change of `measure` between two groups, called only when both rest on MIN_SAMPLE rows or more and their intervals stand apart. */
 export function clearChange(measure: Pick<CompareMeasure, "unit" | "better">, before: IntervalValue, after: IntervalValue): MeasureChange {

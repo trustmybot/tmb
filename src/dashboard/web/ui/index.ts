@@ -55,7 +55,6 @@ export { type ColumnPanel, ColumnPanels } from './charts/ColumnPanels.tsx';
 export { type Cell, type ChartLink, type ChartTable, csvCell, csvFileName, downloadCsv, linkWords, toCsv } from './charts/csv.ts';
 export { Heatmap, type HeatmapAxisItem, type HeatmapCell, type HeatmapProps } from './charts/Heatmap.tsx';
 export { Histogram, type HistogramBucket, type HistogramProps, placeMarkers } from './charts/Histogram.tsx';
-export { KpiTile, type KpiTileProps } from './charts/KpiTile.tsx';
 export { ColourMark, Legend, type LegendEntry } from './charts/parts.tsx';
 export { LineChart, type LineChartProps, type LinePoint } from './charts/LineChart.tsx';
 export { RateTile, type RateTileProps, rateWords } from './charts/RateTile.tsx';

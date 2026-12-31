@@ -32,6 +32,7 @@ export {
   PERCENTILE_METHOD,
   TOP_TOOLS,
 } from "./insights.ts";
+export { LASTING_STEPS, parseSplit, SIGNAL_WINDOWS } from "./signals.ts";
 export { parsePivot, PIVOT_AGGREGATES, PIVOT_DIMENSIONS, PIVOT_MEASURES } from "./explore.ts";
 export { parseRunFilters, parseRunSort, type RunFilters } from "./run-filters.ts";
 export { type BindableTask, pullRequestOfTask } from "./pull-request-reads.ts";

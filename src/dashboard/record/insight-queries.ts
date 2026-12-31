@@ -25,9 +25,9 @@ import {
   VERDICT_PASS,
   WORKER,
 } from "../../engine/index.ts";
-import type { AmountValue, BoundPullRequest, BurnUp, CheckCommand, ComparedBucket, ComparedPeriod, CompareMeasure, CompareMeasureKey, EscapedPullRequest, ExpensiveTask, ExpensiveTasks, FailedRemoteCheck, FailingChecks, FirstChecks, GateRefusal, GateRefusals, Granularity, InsightChecks, InsightCompare, InsightCost, InsightExplore, InsightFilterOption, InsightFilterOptions, InsightFlow, InsightHosts, InsightModels, InsightOutcomes, InsightQuality, InsightSummary, InsightTaskTokens, InsightThroughput, InsightTime, InsightTokens, InsightTools, InsightWorkMix, Intent, IntervalValue, IssueTokens, LeadTimes, MeasureChange, MedianTime, MilestoneBacklog, MilestoneChoice, ModelTokens, Pivot, PullRequestLeadTime, PullRequestReviewsPassed, RecordedRate, RemoteFailures, RerunTasks, ReviewedThing, ReviewFailures, ReviewQuality, Rework, ReworkCause, ReworkRate, Row, StatusToday, StopCause, StoppedRuns, SummaryAmount, SummaryMeasureKey, SummaryPoint, SummaryValue, TaskOutcome, TaskRuns, TasksPastReview, TaskTokens, TimeBucket, TimedRun, Tokens, TokenSpread, UsageAmount, WaitingGroup, WaitingItem, WaitingOnHuman, WaitingPullRequest, WaitingWork, WithTally } from "../answers/index.ts";
+import type { AmountValue, BoundPullRequest, BurnUp, CheckCommand, ComparedBucket, ComparedPeriod, CompareMeasure, CompareMeasureKey, DayRange, EscapedPullRequest, ExpensiveTask, ExpensiveTasks, FailedRemoteCheck, FailingChecks, FirstChecks, GateRefusal, GateRefusals, Granularity, InsightChecks, InsightCompare, InsightCost, InsightExplore, InsightFilterOption, InsightFilterOptions, InsightFlow, InsightHosts, InsightModels, InsightOutcomes, InsightQuality, InsightSignals, InsightTaskTokens, InsightThroughput, InsightTime, InsightTokens, InsightTools, InsightWorkMix, Intent, IntervalValue, IssueTokens, LeadTimes, MeasureChange, MedianTime, MilestoneBacklog, MilestoneChoice, ModelTokens, Pivot, PullRequestLeadTime, PullRequestReviewsPassed, RecordedRate, RemoteFailures, RerunTasks, ReviewedThing, ReviewFailures, ReviewQuality, Rework, ReworkCause, ReworkRate, Row, SignalKey, StatusToday, StopCause, StoppedRuns, TaskOutcome, TaskRuns, TasksPastReview, TaskTokens, TimeBucket, TimedRun, Tokens, TokenSpread, UsageAmount, WaitingGroup, WaitingItem, WaitingOnHuman, WaitingPullRequest, WaitingWork, WithTally } from "../answers/index.ts";
 import { type BilledAmount, type HeldAmount, heldAmountOf, taskAmountOf } from "./amounts.ts";
-import { type CostRun, COST_TOKENS, type CostTask, type MergedPullRequest, modelCostsOf, pullRequestCostsOf, reworkCostsOf, roleCostsOf, taskCostsOf, type TaskTurns } from "./cost.ts";
+import { type CostRun, COST_TOKENS, type CostTask, type MergedPullRequest, modelCostsOf, pullRequestCostsOf, reworkCostsOf, roleCostsOf, taskCostsOf, type TaskTurns, usesOf, wholeAmount } from "./cost.ts";
 import { type ExploredRun, pivotOf } from "./explore.ts";
 import { intentFilter, type WorkIntents, workIntents, type WorkRef } from "./intents.ts";
 import { failedRemoteChecks, shownEnding } from "./failed-checks.ts";
@@ -77,7 +77,6 @@ import {
   meanValue,
   medianValue,
   rateValue,
-  SUMMARY_MEASURES,
   totalValue,
   usageAmountOf,
   useOfRun,
@@ -109,6 +108,7 @@ import {
   workMixOf,
   type WorkRun,
 } from "./insights.ts";
+import { type SignalItem, type SignalItems, signalOf, SIGNALS, splitSignalOf } from "./signals.ts";
 import { NamedSessions } from "./named-sessions.ts";
 import { typeSpelling } from "./issue-types.ts";
 import { billedName, billedOf, type BillingSource, ranAnotherModel, servedBy, type VendorSource } from "./ran-on.ts";
@@ -221,21 +221,10 @@ function unaccountedUsage(cost: ModelUsage[], readings: ModelUsage[]): ModelUsag
     .filter((usage) => totalOf(usage) > 0);
 }
 
-/** A pull request's lead time and the day that places it in the period. */
-type PullRequestLead = PullRequestLeadTime & { day: string };
+/** A pull request's lead time, the day that places it in the period, and when it merged. */
+type PullRequestLead = PullRequestLeadTime & { day: string; mergedAt: string | null };
 type ClosedIssue = { id: string; day: string; runs: number; notMeasured: number; outputTokens: number; amounts: HeldAmount[] };
 const tokensMeasured = (issue: ClosedIssue) => issue.runs > issue.notMeasured;
-
-/** One measure's rows in a window, each on the day it counts on, and the value any of them give. */
-type Headline = { rows: Array<IssueValue & { day: string }>; valueOf: (rows: readonly IssueValue[]) => IntervalValue; notMeasured: number; amount?: HeadlineAmount };
-/** A token measure's rows by their amount, each on its day with the amounts of the runs it is made of. */
-type HeadlineAmount = Array<{ day: string; issueKey: string; amounts: HeldAmount[] }>;
-
-/** The median amount of the rows, an issue's or a run's, over the runs they are made of. */
-const headlineAmount = (rows: HeadlineAmount): AmountValue => ({
-  ...medianValue(amountIssueValues(rows.map(({ issueKey, amounts }) => ({ issueKey, amount: taskAmountOf(amounts) })))),
-  tally: usageAmountOf(rows.flatMap(({ amounts }) => amounts.map(useOfRun))),
-});
 
 const figureChange = (measure: CompareMeasure, before: IntervalValue, after: IntervalValue): MeasureChange =>
   before.tally && after.tally ? amountChange({ ...before, tally: before.tally }, { ...after, tally: after.tally }) : clearChange(measure, before, after);
@@ -805,8 +794,7 @@ export class InsightQueries {
     const checked = this.checksInWindow(window, repo, "c.task_id", [FIRST_CHECK_RUN]).map((check) => String(check.task_id));
     const tasks = checked.filter((id) => passedFirst.has(id));
 
-    const reviews = this.reader.allIn(repo, `SELECT v.created_at, v.verdict, v.feature_id, ${REVIEW_WORK} AS bound_work ${REVIEW_FROM}`, REVIEW_IN_REPO, WHOLE_BRANCH_REVIEWS, "ORDER BY v.id").filter((review) => window.keeps({ feature: review.feature_id }));
-    const byPullRequest = Map.groupBy(reviews, (review) => works.pullRequestOf(review.bound_work)?.id ?? null);
+    const byPullRequest = this.reviewedPullRequests(window, repo, works);
     const notInPullRequest = (byPullRequest.get(null) ?? []).filter((review) => inPeriod(review.created_at)).length;
     const pullRequests = [...byPullRequest].filter(([id, held]) => id !== null && inPeriod(held[0]!.created_at));
     const pullRequestsReopened = pullRequests.filter(([id]) => works.tasksOf.get(id)?.some((task) => reopened.has(task.id)));
@@ -825,6 +813,12 @@ export class InsightQueries {
       causes: [...Map.groupBy(movesInPeriod, (move) => move.cause)].map(([cause, held]) => ({ cause, count: held.length })).sort((a, b) => b.count - a.count || a.cause.localeCompare(b.cause)),
       tasksReopened: new Set(movesInPeriod.map((move) => move.taskId)).size,
     };
+  }
+
+  /** Every review of a whole branch the intents chosen keep, oldest first, by the pull request it judged, under null while its work is in none. */
+  private reviewedPullRequests(window: InsightWindow, repo: string | undefined, works: WorkBindings): Map<string | null, Row[]> {
+    const reviews = this.reader.allIn(repo, `SELECT v.created_at, v.verdict, v.feature_id, ${REVIEW_WORK} AS bound_work ${REVIEW_FROM}`, REVIEW_IN_REPO, WHOLE_BRANCH_REVIEWS, "ORDER BY v.id").filter((review) => window.keeps({ feature: review.feature_id }));
+    return Map.groupBy(reviews, (review) => works.pullRequestOf(review.bound_work)?.id ?? null);
   }
 
   /** A failure counts in the period its check ended in, or was recorded in when the remote names no time. */
@@ -851,18 +845,27 @@ export class InsightQueries {
     return new Set(checked.map(({ id }) => String(id)));
   }
 
-  private pullRequestReviewsPassed(window: InsightWindow, repo: string | undefined, checks: FailedRemoteCheck[], works: WorkBindings, recorded: (held: ReadonlyArray<BoundPullRequest | null>) => boolean): PullRequestReviewsPassed {
+  /** The passed reviews of a pull request in the window, each with the failed remote checks on its commit and whether one failed after it, and how many passed reviews are of work in no pull request yet. */
+  private passedReviews(window: InsightWindow, repo: string | undefined, checks: FailedRemoteCheck[], works: WorkBindings) {
     const passed = this.inWindow(window, repo, `SELECT v.created_at AS at, v.feature_id, v.commit_sha, ${REVIEW_WORK} AS bound_work ${REVIEW_FROM}`, REVIEW_IN_REPO, "v.created_at", [...WHOLE_BRANCH_REVIEWS, `v.verdict = '${VERDICT_PASS}'`]).filter((review) =>
       window.keeps({ feature: review.feature_id }),
     );
     const failuresOn = Map.groupBy(checks.flatMap((check) => check.pull_requests.map((held) => ({ id: check.id, on: JSON.stringify([held.id, held.head_commit]) }))), ({ on }) => on);
+    const escapedAt = new Map(checks.filter((check) => check.escaped_review).map((check) => [check.id, Date.parse(check.ended_at ?? check.recorded_at)]));
     const reviews = passed.flatMap((review) => {
       const pullRequest = works.pullRequestOf(review.bound_work);
-      return pullRequest === null ? [] : [{ at: Date.parse(String(review.at)), pullRequest, failures: failuresOn.get(JSON.stringify([pullRequest.id, review.commit_sha])) ?? [] }];
+      if (pullRequest === null) return [];
+      const at = String(review.at);
+      const failures = failuresOn.get(JSON.stringify([pullRequest.id, review.commit_sha])) ?? [];
+      return [{ at, commit: String(review.commit_sha), pullRequest, failures, failedAfter: failures.some(({ id }) => (escapedAt.get(id) ?? Number.NEGATIVE_INFINITY) >= Date.parse(at)) }];
     });
-    const escapedAt = new Map(checks.filter((check) => check.escaped_review).map((check) => [check.id, Date.parse(check.ended_at ?? check.recorded_at)]));
+    return { reviews, notInPullRequest: passed.length - reviews.length };
+  }
+
+  private pullRequestReviewsPassed(window: InsightWindow, repo: string | undefined, checks: FailedRemoteCheck[], works: WorkBindings, recorded: (held: ReadonlyArray<BoundPullRequest | null>) => boolean): PullRequestReviewsPassed {
+    const { reviews, notInPullRequest } = this.passedReviews(window, repo, checks, works);
     const failed = reviews.filter((review) => review.failures.length > 0);
-    const failedAfter = failed.filter((review) => review.failures.some(({ id }) => (escapedAt.get(id) ?? Number.NEGATIVE_INFINITY) >= review.at));
+    const failedAfter = reviews.filter((review) => review.failedAfter);
     const measured = recorded(reviews.map((review) => review.pullRequest));
     const pullRequestsOf = (held: typeof reviews) => new Set(held.map((review) => review.pullRequest.id)).size;
     return {
@@ -871,7 +874,7 @@ export class InsightQueries {
       pullRequestsFailed: pullRequestsOf(failed),
       failedAfter: recordedRateOf(failedAfter.length, reviews.length, measured),
       pullRequestsFailedAfter: pullRequestsOf(failedAfter),
-      notInPullRequest: passed.length - reviews.length,
+      notInPullRequest,
     };
   }
 
@@ -1177,6 +1180,7 @@ export class InsightQueries {
           leadMs: openingTimed ? durationMs(firstStart, p.opened_at) : null,
           mergeMs: openingTimed ? durationMs(p.opened_at, mergeTimed) : null,
           merged: p.state === "merged" || mergedAt !== null,
+          mergedAt,
         },
       ];
     });
@@ -1186,7 +1190,7 @@ export class InsightQueries {
 
   private leadTimes(window: InsightWindow, repo: string | undefined): LeadTimes {
     const { leads, notInPullRequest } = this.pullRequestLeads(window, repo, this.work.workBindings());
-    const pullRequests = leads.map(({ day: _, ...lead }) => lead);
+    const pullRequests = leads.map(({ day: _, mergedAt: _merged, ...lead }) => lead);
     const medianOf = (stretch: "leadMs" | "mergeMs"): MedianTime => {
       const { value, basis, interval } = medianValue(pullRequests.flatMap((p) => (p[stretch] === null ? [] : [{ issueKey: p.id, value: p[stretch] }])));
       return { medianMs: value, measured: basis, interval };
@@ -1604,7 +1608,7 @@ export class InsightQueries {
       "ORDER BY at, p.id",
     ).flatMap((pull) => {
       if (typeof pull.at !== "string" || !holdsWork(pull, works) || !isInWindow(window, pull.at) || !window.keeps({ pullRequest: pull.id })) return [];
-      return [{ id: String(pull.id), url: String(pull.url), name: titleOf(pull as Pick<BoundPullRequest, "title" | "url">), mergedOn: dayAt(pull.at, window.tzOffset)!, taskIds: (works.tasksOf.get(String(pull.id)) ?? []).map((task) => task.id) }];
+      return [{ id: String(pull.id), url: String(pull.url), name: titleOf(pull as Pick<BoundPullRequest, "title" | "url">), mergedAt: pull.at, mergedOn: dayAt(pull.at, window.tzOffset)!, taskIds: (works.tasksOf.get(String(pull.id)) ?? []).map((task) => task.id) }];
     });
   }
 
@@ -1791,105 +1795,63 @@ export class InsightQueries {
   }
 
   /**
-   * The Summary tab's headline measures over the period, each also over the periods `compared` names when given,
-   * with its change from the baseline. Only the two token measures count runs, so only they take the
-   * filters; every one takes the intent. What waits on the user is known only as of now, so it has no series and no baseline.
+   * Whether each key figure of delivery is better, steady or worse than usual, over the whole record up to today,
+   * or after the date picked against before it. Each counts its items as its own card does. Only the amount counts runs, so only it takes the filters; every one takes the intent.
    */
-  insightSummary(projectDir: string, scope: InsightScope, compared?: ComparedWith): InsightSummary {
-    const window = this.insightWindow(scope);
-    const timelines = this.issueTimelines(window, scope.repo).byIssue;
-    const works = this.work.workBindings();
-    const now = this.headlines(window, scope.repo, timelines, works);
-    const over = (period: Period) => {
-      const held = this.insightWindow({ ...scope, period, granularity: window.granularity }, window.models);
-      return { headlines: this.headlines(held, scope.repo, timelines, works), span: { from: held.days[0]!, to: held.days.at(-1)! } };
-    };
-    const before = compared === undefined ? null : over(compared.baseline);
-    const later = (compared?.later ?? []).map(over);
-    const then = before?.headlines ?? null;
-    const span = before?.span ?? null;
-    const held = span !== null && this.recordHolds(span, scope.tzOffset);
-    const first = this.firstDay(scope.tzOffset);
-    const { pullRequests, tasks, work, issues, notMeasured } = this.waitingOnHuman(projectDir, scope.repo, window.keeps);
-    const waiting = pullRequests.count + tasks.count + work.count + issues.count;
-    const changeFrom = <V>(was: V, changed: (was: V) => MeasureChange): MeasureChange => (held ? changed(was) : { kind: "no_baseline" });
-    const amountOver = (rows: HeadlineAmount, was: AmountValue | null, laterRows: readonly HeadlineAmount[]): SummaryAmount => {
-      const period = headlineAmount(rows);
-      const byBucket = Map.groupBy(rows, (row) => window.bucketOf.get(row.day)!);
-      return {
-        period,
-        series: window.buckets.map((bucket, i) => {
-          const { value, basis, tally } = headlineAmount(byBucket.get(i) ?? []);
-          return { ...bucket, value, basis, tally };
-        }),
-        notMeasured: rows.length - period.basis,
-        baseline: was,
-        change: was && changeFrom(was, (before) => amountChange(before, period)),
-        later: laterRows.map((rows) => {
-          const value = headlineAmount(rows);
-          return { ...value, change: changeFrom(was!, (before) => amountChange(before, value)) };
-        }),
-      };
-    };
+  insightSignals(projectDir: string, scope: InsightScope, split: { before: DayRange; after: DayRange } | null = null): InsightSignals {
+    const window = this.insightWindow({ ...scope, period: { from: null, to: this.today(scope.tzOffset) }, granularity: "day" });
+    const held = this.signalItems(window, scope.repo);
+    const { pullRequests, tasks, work, issues } = this.waitingOnHuman(projectDir, scope.repo, window.keeps);
     return {
-      granularity: window.granularity,
-      minSample: MIN_SAMPLE,
-      baseline: span,
-      later: later.map((held) => held.span),
-      measures: SUMMARY_MEASURES.map((measure): SummaryValue => {
-        if (measure.key === "waitingOnHuman") {
-          return { ...measure, period: { value: waiting, basis: waiting, interval: null }, series: null, notMeasured, baseline: null, change: span === null ? null : { kind: "no_baseline" }, later: [], amount: null };
-        }
-        const { rows, valueOf, notMeasured: unmeasured, amount: priced } = now[measure.key];
-        const period = valueOf(rows);
-        const baselineValue = then === null ? null : then[measure.key].valueOf(then[measure.key].rows);
-        const byBucket = Map.groupBy(rows, (row) => window.bucketOf.get(row.day)!);
-        const series = window.buckets.map((bucket, i): SummaryPoint => {
-          const { value, basis } = valueOf(byBucket.get(i) ?? []);
-          return { ...bucket, value: first === null || bucket.to < first ? null : value, basis };
-        });
-        const change = baselineValue && changeFrom(baselineValue, (was) => clearChange(measure, was, period));
-        const { key } = measure;
-        const laterHeld = later.map(({ headlines }) => headlines[key]);
-        const laterValues = laterHeld.map(({ rows, valueOf }) => {
-          const value = valueOf(rows);
-          return { ...value, change: changeFrom(baselineValue!, (was) => clearChange(measure, was, value)) };
-        });
-        const amountBefore = then?.[measure.key].amount;
-        const amount = priced === undefined ? null : amountOver(priced, amountBefore === undefined ? null : headlineAmount(amountBefore), laterHeld.map((held) => held.amount!));
-        return { ...measure, period, series, notMeasured: unmeasured, baseline: baselineValue, change, later: laterValues, amount };
-      }),
+      signals: SIGNALS.map((measure) => (split === null ? signalOf(measure, held[measure.key]) : splitSignalOf(measure, held[measure.key], split))),
+      split,
+      waiting: pullRequests.count + tasks.count + work.count + issues.count,
     };
   }
 
-  /** What each headline measure counts in the window, and how its value is told from any of those rows. */
-  private headlines(window: InsightWindow, repo: string | undefined, timelines: ReadonlyMap<string, IssueTimeline>, works: WorkBindings): Record<Exclude<SummaryMeasureKey, "waitingOnHuman">, Headline> {
-    const checks = this.checksInWindow(window, repo, "c.task_id", [FIRST_CHECK_RUN]).map((check) => ({ day: check.day, issueKey: String(check.task_id) }));
-    const passedFirst = this.firstCheckPassed(repo);
+  /** The items each signal counts in the window, oldest first. */
+  private signalItems(window: InsightWindow, repo: string | undefined): Record<SignalKey, SignalItems> {
+    const works = this.work.workBindings();
+    const inOrder = (rows: ReadonlyArray<{ id: string; at: string; value: number | boolean }>): SignalItem[] =>
+      rows
+        .flatMap(({ id, at, value }) => {
+          const day = placeIn(window, at);
+          return day === null ? [] : [{ id, day, value: Number(value), time: Date.parse(at) }];
+        })
+        .sort((a, b) => a.time - b.time || a.id.localeCompare(b.id))
+        .map(({ time: _, ...item }) => item);
+
+    const firstChecks = this.checksInWindow(window, repo, "c.task_id, c.result", [FIRST_CHECK_RUN, `c.result IN ('${CHECK_PASSED}', '${CHECK_FAILED}')`]);
+    const firstReviews = [...this.reviewedPullRequests(window, repo, works)].flatMap(([id, reviews]) => (id === null ? [] : [{ id, at: String(reviews[0]!.created_at), value: reviews[0]!.verdict === VERDICT_PASS }]));
+    const checks = failedRemoteChecks(this.reader.store, { repoId: this.reader.repoIdOf(repo) });
+    const ranOn = this.remoteCheckRuns();
+    const passedReviews = this.passedReviews(window, repo, checks, works).reviews.filter((review) => review.failures.length > 0 || ranOn(review.pullRequest.id, review.commit));
     const moves = this.reworkMoves(repo);
     const reopened = new Set(moves.map((move) => move.taskId));
-    const reopeningRecorded = checks.some(({ issueKey }) => reopened.has(issueKey)) || moves.some((move) => isInWindow(window, move.at));
-    const rate = (rows: Array<{ day: string; issueKey: string }>, counts: (id: string) => boolean): Headline["rows"] => rows.map((row) => ({ ...row, value: counts(row.issueKey) ? 1 : 0 }));
-    const shareWhen = (recorded: boolean) => (rows: readonly IssueValue[]) => rateValue(rows.filter(({ value }) => value === 1).length, rows.length, recorded);
-    const judged = checks.filter(({ issueKey }) => passedFirst.has(issueKey));
-    const closed = this.closedTasks(window, repo);
-    const { leads } = this.pullRequestLeads(window, repo, works);
-    const measuredLeads = leads.flatMap(({ id, day, leadMs }) => (leadMs === null ? [] : [{ day, issueKey: id, value: leadMs }]));
-    const issues = this.closedIssues(window, timelines).filter((issue) => issue.runs > 0);
-    const measuredIssues = issues.filter(tokensMeasured).map(({ id, day, outputTokens }) => ({ day, issueKey: id, value: outputTokens }));
-    const runs = this.runsInWindow(window, repo, `r.cost, r.usage_source, r.amount, r.billing, ${ISSUE_KEY_COLUMNS}`);
-    const measuredRuns = runs.flatMap((run) => {
-      const tokens = tokensOf(measuredCost(run));
-      return tokens === null ? [] : [{ day: run.day, issueKey: issueKeyOf(run), value: tokens.output }];
-    });
+    const closed = this.work.closings(repo).filter((task) => typeof task.at === "string" && window.keeps({ issue: task.issue_id }));
+    const merges = this.pullRequestLeads(window, repo, works).leads.flatMap(({ id, mergeMs, mergedAt }) => (mergeMs === null || mergedAt === null ? [] : [{ id, at: mergedAt, value: mergeMs }]));
+
+    const ownRuns = Map.groupBy(this.costRuns(repo, window).filter((run) => run.taskId !== null), (run) => run.taskId!);
+    const merged = this.mergedPullRequests(window, repo, works).map((pull) => ({ ...pull, runs: pull.taskIds.flatMap((id) => ownRuns.get(id) ?? []) }));
+    const values = amountValues(merged.map(({ runs }) => wholeAmount(runs)));
+    const usesOfPull = new Map(merged.map(({ id, runs }) => [id, usesOf(runs)]));
+    const priced = inOrder(merged.flatMap(({ id, mergedAt }, i) => (values[i] == null ? [] : [{ id, at: mergedAt, value: values[i] }])));
     return {
-      firstCheckRate: { rows: rate(judged, (id) => passedFirst.get(id)!), valueOf: shareWhen(true), notMeasured: checks.length - judged.length },
-      reopenRate: { rows: rate(checks, (id) => reopened.has(id)), valueOf: shareWhen(reopeningRecorded), notMeasured: 0 },
-      closedTasks: { rows: closed.tasks.map((task) => ({ ...task, value: 1 })), valueOf: totalValue, notMeasured: closed.notMeasured },
-      medianLeadMs: { rows: measuredLeads, valueOf: medianValue, notMeasured: leads.length - measuredLeads.length },
-      tokensPerClosedIssue: { rows: measuredIssues, valueOf: medianValue, notMeasured: issues.length - measuredIssues.length, amount: issues.map(({ id, day, amounts }) => ({ day, issueKey: id, amounts })) },
-      outputTokensPerRun: { rows: measuredRuns, valueOf: medianValue, notMeasured: runs.length - measuredRuns.length, amount: runs.map((run) => ({ day: run.day, issueKey: issueKeyOf(run), amounts: [runAmount(run)] })) },
+      firstCheckPassed: { items: inOrder(firstChecks.map((check) => ({ id: String(check.task_id), at: String(check.at), value: check.result === CHECK_PASSED }))) },
+      firstReviewPassed: { items: inOrder(firstReviews) },
+      remoteFailedAfterReview: { items: inOrder(passedReviews.map(({ pullRequest, at, failedAfter }) => ({ id: pullRequest.id, at, value: failedAfter }))) },
+      tasksReopened: { items: inOrder(closed.map((task) => ({ id: String(task.id), at: String(task.at), value: reopened.has(String(task.id)) }))), recorded: moves.length > 0 },
+      timeToMerge: { items: inOrder(merges) },
+      amountPerPullRequest: { items: priced.map((item) => ({ ...item, uses: usesOfPull.get(item.id)! })) },
     };
+  }
+
+  /** Whether the record holds that remote checks ran on a pull request's commit, by a check that passed on it, or by the result of all its checks when it is the newest commit. */
+  private remoteCheckRuns(): (pullRequestId: string, commit: string) => boolean {
+    const keyOf = (id: unknown, commit: unknown) => JSON.stringify([id, commit]);
+    const ran = this.reader.all("SELECT pull_request_id AS id, head_commit FROM passed_checks UNION SELECT id, head_commit FROM pull_requests WHERE checks NOT IN ('pending', 'expected')");
+    const held = new Set(ran.map(({ id, head_commit: commit }) => keyOf(id, commit)));
+    return (id, commit) => held.has(keyOf(id, commit));
   }
 
   /** Whether any of the period's days is one the record had begun by. */
