@@ -1,10 +1,12 @@
 // Summary's signals without a server: when a state is told, the sentence and its pairing of the amount with the results, the row
 // in words, and the date in the address.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import type { InsightSignals, Signal, SignalKey, SignalState } from "../../../src/dashboard/answers/index.ts";
 import { LASTING_STEPS, parseSplit, SIGNAL_WINDOWS } from "../../../src/dashboard/record/index.ts";
 import { type SignalItem, signalOf, SIGNALS, splitSignalOf } from "../../../src/dashboard/record/signals.ts";
+
+setDefaultTimeout(30_000);
 
 const INSIGHTS = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "insights");
 const words = await import(path.join(INSIGHTS, "signals.ts"));

@@ -68,12 +68,15 @@ export function SignalsBody({ headline, rows, waiting }: Pick<SignalsModel, 'hea
         <span className={`${tone} mt-1 shrink-0 text-(--tone-text)`}>
           <Glyph size={24} aria-hidden="true" />
         </span>
-        <p className="min-w-0 text-xl font-semibold text-balance text-fg sm:text-2xl" data-signals-headline={headline.tone}>
-          {headline.words}
-        </p>
-        <span className="mt-1.5 shrink-0">
-          <HelpToggletip term="How this is worked out" text={SIGNALS_HELP} />
-        </span>
+        <div className="min-w-0 space-y-1.5">
+          <p className="text-xl font-semibold text-balance text-fg sm:text-2xl" data-signals-headline={headline.tone}>
+            {headline.words}
+          </p>
+          <div className="flex items-center gap-2 text-sm text-fg-muted">
+            <HelpToggletip term="How this is worked out" text={SIGNALS_HELP} />
+            Steady means unchanged, not good.
+          </div>
+        </div>
       </div>
       <ul className="min-w-0">
         {rows.map((row) => (

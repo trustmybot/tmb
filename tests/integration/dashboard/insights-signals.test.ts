@@ -10,7 +10,7 @@ import { readApi, renderSteps } from "./api-fixtures.ts";
 import { type Delivery, DELIVERY_HOURS, GOOD_DELIVERY, writeDeliveries } from "./deliveries.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
 
-setDefaultTimeout(60_000);
+setDefaultTimeout(30_000);
 
 const NOW = Date.now();
 const HOUR_MS = 3_600_000;
