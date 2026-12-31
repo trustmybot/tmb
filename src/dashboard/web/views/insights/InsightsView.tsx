@@ -1,5 +1,6 @@
 import { notifyManager, useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { type ComponentType, useEffect, useRef } from 'react';
+import type { TimeRange } from '../../../../local-times.ts';
 import type { InsightSignals } from '../../api/index.ts';
 import { queryHref, useHashParam } from '../../shared/index.ts';
 import { CardColumns, cardSides } from '../../ui/index.ts';
@@ -12,17 +13,16 @@ import { InsightFilters } from './InsightFilters.tsx';
 import { InsightSectionNav } from './InsightSectionNav.tsx';
 import { StopCausesCard } from './OutcomeCards.tsx';
 import { MeasureMenu } from './MeasureMenu.tsx';
-import { MAX_PERIODS, modeChanges, periodWords } from './period.ts';
+import { MAX_PERIODS, modeChanges, periodWords, spanWords } from './period.ts';
 import { PeriodMenu } from './PeriodMenu.tsx';
 import { ExpensiveTasksCard, FailingChecksCard, FirstChecksCard, StoppedRunsCard } from './QualityCards.tsx';
 import { RemoteFailuresCard } from './RemoteFailuresCard.tsx';
 import { ReopenCausesCard, RerunTasksCard, ReviewFailuresCard, ReworkRatesCard } from './ReworkCards.tsx';
-import { type InsightScope, SECTION_PARAM, useInsight, useInsightScope } from './reads.ts';
+import { type InsightScope, pickedDays, SECTION_PARAM, useInsight, useInsightScope } from './reads.ts';
 import { CARD_SIDES, CardAnchor, scrollToCard, Section } from './Section.tsx';
 import { type InsightCardKey, type InsightSection, type InsightSectionKey, linkedCard, openSection, sectionOfCard } from './sections.ts';
 import { SignalsCard } from './SignalsCard.tsx';
 import { splitSpanWords } from './signals.ts';
-import { type Split, splitWords } from './split.ts';
 import { ThroughputCard } from './ThroughputCard.tsx';
 
 type ScopedCard = ComponentType<{ scope: InsightScope }>;
@@ -51,12 +51,6 @@ const CARDS: Readonly<Record<Exclude<InsightCardKey, 'signals' | 'compare-period
   waiting: WaitingCard,
   pivot: PivotCard,
 };
-
-/** The controls that a section's cards use beside the period and the filters. */
-const controlsOf = (section: InsightSectionKey, { compared }: InsightScope) => ({
-  measure: section === 'summary' && compared.length > 0,
-  granularity: section === 'cost' || section === 'flow' || (section === 'summary' && compared.length > 0),
-});
 
 const SCROLL_KEYS = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '];
 
@@ -95,14 +89,13 @@ export function InsightsView({ section }: { section?: string }) {
   const linked = useHashParam(SECTION_PARAM);
   const card = linkedCard(linked);
   const open = openSection(section, linked);
-  const controls = controlsOf(open.key, scope);
   const period = periodWords(scope.period, scope.today);
   return (
     <div className="tmb-beside-side-dock min-w-0 space-y-6">
       <div className="space-y-3">
         <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
-          <PeriodMenu scope={scope} isGrouped={controls.granularity} />
-          {controls.measure && <MeasureMenu measure={scope.measure} />}
+          <PeriodMenu scope={scope} />
+          {open.key === 'summary' && scope.compared.length > 0 && <MeasureMenu measure={scope.measure} />}
           <InsightFilters scope={scope} />
         </div>
         <p className="text-sm text-fg-muted" data-tour="period-line" data-period-line="">
@@ -122,18 +115,19 @@ const lowerFirst = (words: string) => words.replace(/^\w/, (c) => c.toLowerCase(
 
 const DAYS_AND_WEEKS = 'days in your time zone and weeks from Monday.';
 
-/** What the section's charts cover. Summary's signals take no period, so on Summary it says what they compare. */
+/** What the section's charts cover. On Summary it says what the signals compare. */
 function PeriodLine({ section, scope, period }: { section: InsightSectionKey; scope: InsightScope; period: string }) {
   if (scope.compared.length > 0) return `${comparedLine(section, scope, period)}, ${DAYS_AND_WEEKS}`;
   if (section !== 'summary') return `${period}, ${DAYS_AND_WEEKS}`;
-  if (scope.split !== null) return <SplitLine scope={scope} split={scope.split} />;
+  const picked = pickedDays(scope);
+  if (picked !== null) return <PickedDaysLine scope={scope} picked={picked} />;
   return 'Summary compares your latest work with the work before it, whatever the period.';
 }
 
 /** The two spans as the signals' read answers them, which the card under the line reads too. */
-function SplitLine({ scope, split }: { scope: InsightScope; split: Split }) {
+function PickedDaysLine({ scope, picked }: { scope: InsightScope; picked: TimeRange }) {
   const spans = useInsight<InsightSignals>('signals', scope).data?.split;
-  return `Summary compares ${spans ? splitSpanWords(spans, 'with') : `your work ${splitWords(split)}`}, days in your time zone.`;
+  return `Summary compares ${spans ? splitSpanWords(spans, 'with') : `${spanWords(picked.from, picked.to)} with as many days right before`}, days in your time zone.`;
 }
 
 /** Which cards compare the periods, and which show Period 2 alone. */

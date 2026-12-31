@@ -136,16 +136,21 @@ const TOKEN_COUNTS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWr
 
 const sameTotals = (a: ModelUsage, b: ModelUsage): boolean => TOKEN_COUNTS.every((key) => a[key] === b[key]);
 
+/** Whether a reading counts other requests than the recorded one: a count of the same ones never rises in one counter and falls in another. */
+const isAnotherCount = (recorded: ModelUsage, reading: ModelUsage): boolean =>
+  TOKEN_COUNTS.some((key) => reading[key] > recorded[key]) && TOKEN_COUNTS.some((key) => reading[key] < recorded[key]);
+
 /**
  * Merge measured cumulative totals without letting stale readings reduce any counter. A merged model
  * keeps the parts of a reading with its very totals, the new one's first: parts of any other reading
- * would not add up to them.
+ * would not add up to them. Recorded usage with parts stays whole until a reading of another count covers it.
  */
 function reconcileUsage(previous: ModelUsage[] | null, measured: ModelUsage[] | null | undefined): { cost: ModelUsage[]; delta: ModelUsage[] } {
   const models = new Map((previous ?? []).map((usage) => [usage.model, { ...usage }]));
   const increments = new Map<string, ModelUsage>();
   for (const usage of measured ?? []) {
     const held = models.get(usage.model);
+    if (held?.parts !== undefined && isAnotherCount(held, usage)) continue;
     const { parts: heldParts, ...heldTotals } = held ?? { model: usage.model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
     const total: ModelUsage = heldTotals;
     const hadUsage = TOKEN_COUNTS.some((key) => total[key] > 0);

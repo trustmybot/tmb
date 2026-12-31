@@ -8,7 +8,7 @@ import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 import { type UsualDuration, usualDurationOf, windowStart } from "./run-durations.ts";
 import { installedAgentOf } from "./extensions.ts";
 import { type HostProcess, type HostReport, type HostRunReading, type HostToolCounts, type SourcedVendorCost, vendorReportedCostOf } from "./host-report.ts";
-import { mainModelOf, type ModelUsage, runCostOf, type ToolUse } from "./usage.ts";
+import { addedUsage, mainModelOf, type ModelUsage, runCostOf, type ToolUse } from "./usage.ts";
 import { type Billing, type EffortSource, type StopCause, type UsageSource, ValueError } from "./values.ts";
 
 /** What a run's stop says of its usage: where its tokens came from, and its tool calls when the host's transcript gave them. */
@@ -340,9 +340,9 @@ function reportedCost({ usage }: HostRunReading, ranOn: string | null): ModelUsa
   return cost.length === 0 ? null : cost;
 }
 
-/** `cost` with every usage entry's model renamed to `model`, for a local server run or session whose host reported another model's name. */
+/** `cost` as one entry under `model`, its entries added up, for a local server run or session whose host reported other models' names; empty when `cost` is. */
 export function costUnderModel(cost: readonly ModelUsage[], model: string): ModelUsage[] {
-  return cost.map((entry) => ({ ...entry, model }));
+  return cost.length === 0 ? [] : [{ ...cost.reduce(addedUsage), model }];
 }
 
 function addedTools(counted: HostToolCounts, more: HostToolCounts): HostToolCounts {

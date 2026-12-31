@@ -1,6 +1,7 @@
 // A settings menu: one glass control that, on open, drops a column of glass tiles through a goo
 // filter, one tile per setting. Pointing at, focusing or tapping a tile opens a panel beside that one
-// tile, its choices listed top to bottom; the others stay tiles. The control shows its icon alone, or
+// tile, its choices listed top to bottom; the others stay tiles. A menu of one setting that opens at it
+// draws no tile, only its panel under the control. The control shows its icon alone, or
 // beside it a summary of what is chosen.
 import { type Icon as Octicon, XIcon } from '@primer/octicons-react';
 import type { LucideIcon } from 'lucide-react';
@@ -140,6 +141,7 @@ function SettingRow({
   still,
   geometry,
   overProblem,
+  isAlone,
   onExpand,
   onPoint,
   onClose,
@@ -152,6 +154,8 @@ function SettingRow({
   still: boolean;
   geometry: Geometry;
   overProblem: boolean;
+  /** Its menu holds no other setting: the panel stands under the control, with no tile. */
+  isAlone: boolean;
   onExpand: (key: string) => void;
   onPoint: (key: string) => void;
   onClose: () => void;
@@ -159,7 +163,7 @@ function SettingRow({
   const faceId = useId();
   const { size, gap, expandLeft, room, viewTop, viewHeight, rem } = geometry;
   const back = count - 1 - index;
-  const hidden = expandLeft ? 'inset(0% 0% 100% 100%)' : 'inset(0% 100% 100% 0%)';
+  const hidden = isAlone ? 'inset(0% 0% 100% 0%)' : expandLeft ? 'inset(0% 0% 100% 100%)' : 'inset(0% 100% 100% 0%)';
   const side = expandLeft ? 'left' : 'right';
   const top = (index + 1) * (size + gap);
   const windowBottom = viewHeight - EDGE;
@@ -167,14 +171,14 @@ function SettingRow({
     tileTop: viewTop + top,
     firstTileTop: viewTop + size + gap,
     bottom: overProblem ? Math.min(windowBottom, viewTop + (count + 1) * (size + gap) - gap) : windowBottom,
-    least: rem * (row.holdsDraft ? DRAFT_PANEL_LEAST_REM : PANEL_LEAST_REM),
+    least: rem * (row.holdsDraft && !isAlone ? DRAFT_PANEL_LEAST_REM : PANEL_LEAST_REM),
   });
   const stretchStyle = {
     top: stretch.top - viewTop - top,
     height: stretch.height,
     '--tmb-setting-panel-lead': `${stretch.lead}px`,
-    '--tmb-setting-panel-gap': `${gap}px`,
-    '--tmb-setting-panel-room': `${Math.max(0, room - size - gap)}px`,
+    '--tmb-setting-panel-gap': `${isAlone ? 0 : gap}px`,
+    '--tmb-setting-panel-room': `${isAlone ? room : Math.max(0, room - size - gap)}px`,
   } as CSSProperties;
   const RowIcon = row.icon;
   return (
@@ -182,26 +186,28 @@ function SettingRow({
       className="tmb-settings-menu-row"
       data-setting={row.key}
       data-expanded={expanded || undefined}
-      style={{ top }}
+      style={isAlone ? { top, left: expandLeft ? size : 0, width: 0 } : { top }}
       onPointerEnter={() => onPoint(row.key)}
       onFocus={() => onExpand(row.key)}
     >
-      <motion.button
-        type="button"
-        className="tmb-settings-menu-sub-trigger tmb-control tmb-glass"
-        data-hover-highlight-host=""
-        aria-label={`${row.label}: ${row.current}`}
-        aria-expanded={expanded}
-        aria-controls={expanded ? faceId : undefined}
-        data-side={side}
-        initial={false}
-        animate={still ? { opacity: open ? 1 : 0, scale: 1 } : open ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.86 }}
-        transition={still ? FADE : open ? { delay: index * STAGGER_S + 0.24, duration: 0.14 } : { delay: back * 0.04, duration: 0.08 }}
-        onClick={() => onExpand(row.key)}
-      >
-        <RowIcon size={16} aria-hidden="true" />
-        {open && <HoverHighlight />}
-      </motion.button>
+      {!isAlone && (
+        <motion.button
+          type="button"
+          className="tmb-settings-menu-sub-trigger tmb-control tmb-glass"
+          data-hover-highlight-host=""
+          aria-label={`${row.label}: ${row.current}`}
+          aria-expanded={expanded}
+          aria-controls={expanded ? faceId : undefined}
+          data-side={side}
+          initial={false}
+          animate={still ? { opacity: open ? 1 : 0, scale: 1 } : open ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.86 }}
+          transition={still ? FADE : open ? { delay: index * STAGGER_S + 0.24, duration: 0.14 } : { delay: back * 0.04, duration: 0.08 }}
+          onClick={() => onExpand(row.key)}
+        >
+          <RowIcon size={16} aria-hidden="true" />
+          {open && <HoverHighlight />}
+        </motion.button>
+      )}
       {expanded && (
         <div className="tmb-settings-menu-positioner" data-side={side} data-wide={row.holdsDraft || undefined} style={stretchStyle}>
           <div className="tmb-settings-menu-hover-bridge">
@@ -286,13 +292,12 @@ export interface SettingsMenuProps {
   summaryContent?: ReactNode;
   /** Cuts a long summary with an ellipsis, its whole text staying in the control's name. */
   summaryOnOneLine?: boolean;
+  /** A single setting has no tile, and its panel opens with the menu. */
   rows: readonly MenuSetting[];
   /** Shown under the open menu's tiles. */
   problem?: string | null;
   /** Keeps the menu shut and is the control's tooltip, the control still taking focus so that a screen reader reads it. */
   disabledReason?: string;
-  /** The setting whose panel opens with the menu. */
-  opensAt?: string;
   startsOpen?: boolean;
   /** Told each time the menu opens. */
   onOpen?: () => void;
@@ -302,9 +307,11 @@ export interface SettingsMenuProps {
   trigger?: (control: SettingsTrigger) => ReactNode;
 }
 
-export function SettingsMenu({ name, icon: MenuIcon, summary, summaryContent = summary, summaryOnOneLine = false, rows, problem, disabledReason, opensAt, startsOpen = false, onOpen, onClose, trigger }: SettingsMenuProps) {
+export function SettingsMenu({ name, icon: MenuIcon, summary, summaryContent = summary, summaryOnOneLine = false, rows, problem, disabledReason, startsOpen = false, onOpen, onClose, trigger }: SettingsMenuProps) {
   const [open, setOpen] = useState(startsOpen);
-  const [expanded, setExpanded] = useState<string | null>(startsOpen ? (opensAt ?? null) : null);
+  const loneSetting = rows.length === 1 ? rows[0]!.key : null;
+  const isAlone = loneSetting !== null;
+  const [expanded, setExpanded] = useState<string | null>(startsOpen ? loneSetting : null);
   const [geometry, setGeometry] = useState<Geometry | null>(null);
   const [played, setPlayed] = useState(startsOpen);
   const [closing, setClosing] = useState(false);
@@ -394,7 +401,7 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryContent = s
   );
   const closeToControl = useCallback(() => close(true), [close]);
   const closed = useCallback(() => setClosing(false), []);
-  const gooShown = !still && played;
+  const gooShown = !still && played && !isAlone;
 
   useEffect(() => {
     if (!closing) return;
@@ -473,7 +480,7 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryContent = s
     setPlayed(true);
     setClosing(false);
     setOpen(true);
-    setExpanded(opensAt ?? null);
+    setExpanded(loneSetting);
   };
 
   /** Up and Down move among the tiles, or among the choices of the open panel; the arrow towards the panel enters it at the chosen choice, and the other one returns to its tile. */
@@ -505,7 +512,7 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryContent = s
   };
 
   const onPanelPointerLeave = (e: ReactPointerEvent) => {
-    if (e.pointerType === 'touch' || holdingDraft) return;
+    if (e.pointerType === 'touch' || holdingDraft || isAlone) return;
     const focusedRow = (document.activeElement?.closest('.tmb-settings-menu-row') as HTMLElement | null)?.dataset['setting'];
     setExpanded(panel.current?.contains(document.activeElement) && focusedRow ? focusedRow : null);
   };
@@ -589,6 +596,7 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryContent = s
                   still={still}
                   geometry={geometry}
                   overProblem={Boolean(problem)}
+                  isAlone={isAlone}
                   onExpand={setExpanded}
                   onPoint={onRowPointerEnter}
                   onClose={closeToControl}
