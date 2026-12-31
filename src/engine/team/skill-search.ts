@@ -1,6 +1,7 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { rankByTopic } from "../../topic-search.ts";
 import type { Store } from "../record/index.ts";
 import { copiesOf, rolesOf } from "./project-skills.ts";
 import { SKILL_NAME } from "./prompt-headers.ts";
@@ -89,27 +90,16 @@ function availableSkills(store: Store, root: string, host: string, role: string)
   return [...matches.values()];
 }
 
-const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-
 function concise(description: string): string {
   const text = Array.from(description.replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim());
   return text.length <= MAX_DESCRIPTION_LENGTH ? text.join("") : `${text.slice(0, MAX_DESCRIPTION_LENGTH - 1).join("").trimEnd()}…`;
 }
 
 export function searchSkills(store: Store, projectDir: string, host: string, role: string, query: string, limit: number): SkillMatch[] {
-  const terms = new Set(words(query));
-  if (terms.size === 0) return [];
-  const exact = query.trim().toLowerCase();
-  return availableSkills(store, realpathSync(projectDir), host, role)
-    .map((skill) => {
-      const nameWords = new Set(words(skill.name));
-      const allWords = new Set([...nameWords, ...words(skill.description)]);
-      const overlap = [...terms].filter((term) => allWords.has(term)).length;
-      const nameOverlap = [...terms].filter((term) => nameWords.has(term)).length;
-      return { skill, exact: Number(skill.name === exact), overlap, nameOverlap };
-    })
-    .filter(({ overlap }) => overlap > 0)
-    .sort((a, b) => b.exact - a.exact || b.overlap - a.overlap || b.nameOverlap - a.nameOverlap || (a.skill.name < b.skill.name ? -1 : 1))
+  if (!/[\p{L}\p{N}]/u.test(query)) return [];
+  const skills = availableSkills(store, realpathSync(projectDir), host, role)
+    .sort((a, b) => (a.name < b.name ? -1 : 1));
+  return rankByTopic(query, skills, ({ name, description }) => ({ name, about: [description], code: [] }))
     .slice(0, limit)
-    .map(({ skill }) => ({ ...skill, description: concise(skill.description) }));
+    .map((skill) => ({ ...skill, description: concise(skill.description) }));
 }
