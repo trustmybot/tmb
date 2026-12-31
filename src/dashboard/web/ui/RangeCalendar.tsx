@@ -17,6 +17,8 @@ export interface RangeCalendarProps {
   presets: readonly PresetRange[];
   /** The periods in force, in their order. */
   periods: readonly PickedPeriod[];
+  /** Whether `periods` stand because nobody picked any: the first click on a day then replaces them. */
+  isDefault?: boolean;
   /** The most periods that can be picked; at that many, a click outside them changes nothing. */
   max: number;
   /** Said once a click is refused because `max` periods are picked: why no other can be added. */
@@ -55,9 +57,9 @@ const dayUnder = (target: EventTarget) => (target as Element).closest<HTMLButton
 /** The skin's band colours of a day or a row: its period's, and below it that of a second period on the same day. */
 const bandColours = (slot: number, below = slot) => ({ '--period': periodColour(slot), '--period-below': periodColour(below) }) as CSSProperties;
 
-export function RangeCalendar({ today, firstDay, presets, periods, max, fullReason, onSave, action }: RangeCalendarProps) {
+export function RangeCalendar({ today, firstDay, presets, periods, isDefault = false, max, fullReason, onSave, action }: RangeCalendarProps) {
   const periodName = (slot: number) => `Period ${slot + 1}`;
-  const [picking, setPicking] = useState<Picking>(() => startPicking(periods));
+  const [picking, setPicking] = useState<Picking>(() => startPicking(periods, isDefault));
   const [refused, setRefused] = useState(false);
   const [pointed, setPointed] = useState<Pointed>(null);
   const { slots, active, pivot } = picking;

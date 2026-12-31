@@ -332,7 +332,7 @@ export class DashboardRoutes {
     return refusingPeriods(() => parse(new URL(req.url).searchParams));
   }
 
-  /** The periods compared with the read's own, from their parameters: Period 1, the 30 days before the last 30 when none names it, and Periods 3 and on. */
+  /** The periods compared with the read's own, from their parameters: Period 1, the default baseline when none names it, and Periods 3 and on. */
   private comparedWith(req: Request, tzOffset: number): ComparedWith {
     return this.chosenOf(req, (params) => parseComparedWith(params, this.queries.insights.today(tzOffset)));
   }

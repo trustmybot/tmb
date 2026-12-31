@@ -2,7 +2,7 @@
 // its day and week buckets, every percentile, and Compare Periods' measures and their change,
 // computed here and nowhere else.
 import { dayOfPlace, placeAt } from "../../local-times.ts";
-import { MAX_PERIODS, periodParamNames } from "../../compare-periods.ts";
+import { DEFAULT_PERIOD_DAYS, MAX_PERIODS, periodParamNames } from "../../compare-periods.ts";
 import { isDay, UNKNOWN_GROUP } from "../../engine/index.ts";
 import type { AmountSum, AmountValue, BacklogBucket, BasisWords, BurnUpBucket, ChangeWord, CompareMeasure, Granularity, Interval, IntervalValue, Listed, MeasureChange, MeasureSummary, SessionsLeftOut, TimeBucket, UsageAmount, WithTally } from "../answers/index.ts";
 import { type HeldAmount, isEstimate, taskAmountOf } from "./amounts.ts";
@@ -11,7 +11,6 @@ import { DAY_MS } from "../../engine/index.ts";
 /** The presets the Insights page offers, in days back from today, today included. */
 export const INSIGHT_RANGES = [7, 30, 90] as const;
 export type InsightRange = (typeof INSIGHT_RANGES)[number];
-export const DEFAULT_INSIGHT_RANGE: InsightRange = 30;
 /** The `days` value for All Time: every day from the record's first through today. */
 export const ALL_TIME = "all";
 
@@ -33,8 +32,8 @@ export function addDays(day: string, by: number): string {
 }
 
 /**
- * The period the parameters name, `today` being today in the browser's time zone: the last 30
- * days when they name none. Throws PeriodError for a period they cannot name: a `days` that is no
+ * The period the parameters name, `today` being today in the browser's time zone: the default
+ * when they name none. Throws PeriodError for a period they cannot name: a `days` that is no
  * preset, `days` with dates, one date without the other, an unparsable date, From after To, or a
  * date after today.
  */
@@ -44,7 +43,7 @@ export function parsePeriod(params: PeriodParams, today: string): Period {
   const to = params.to || null;
   if (days !== null && (from !== null || to !== null)) throw new PeriodError("send either days or from and to, not both");
   if (from === null && to === null) {
-    if (days === null) return { from: addDays(today, 1 - DEFAULT_INSIGHT_RANGE), to: today };
+    if (days === null) return { from: addDays(today, 1 - DEFAULT_PERIOD_DAYS), to: today };
     if (days === ALL_TIME) return { from: null, to: today };
     const preset = INSIGHT_RANGES.find((n) => String(n) === days);
     if (preset === undefined) throw new PeriodError(`days must be one of ${[...INSIGHT_RANGES, ALL_TIME].join(", ")}, got ${JSON.stringify(days)}`);
@@ -60,11 +59,11 @@ export function parsePeriod(params: PeriodParams, today: string): Period {
 }
 
 /**
- * Period 1 of a comparison, as parsePeriod reads it; when the parameters name none, the 30 days
- * before the last 30, so that it sits right before Period 2's default.
+ * Period 1 of a comparison, as parsePeriod reads it; when the parameters name none, as many
+ * days as the default has, right before it.
  */
 export function parseBaselinePeriod(params: PeriodParams, today: string): Period {
-  if (!params.days && !params.from && !params.to) return { from: addDays(today, 1 - 2 * DEFAULT_INSIGHT_RANGE), to: addDays(today, -DEFAULT_INSIGHT_RANGE) };
+  if (!params.days && !params.from && !params.to) return { from: addDays(today, 1 - 2 * DEFAULT_PERIOD_DAYS), to: addDays(today, -DEFAULT_PERIOD_DAYS) };
   return parsePeriod(params, today);
 }
 

@@ -106,6 +106,31 @@ describe("picking a range", () => {
     expect(step("save 14 Dec beside the week").saved.at(-1)).toEqual([{ from: "2026-12-01", to: "2026-12-07" }, day]);
   });
 
+  test("the first click on the default, inside it, at an end of it or outside it, leaves that one day alone with Save on, and a second makes a range", () => {
+    for (const [at, date, words, range] of [["inside", "2026-12-18", "18 Dec", "18 Dec to 20 Dec 2026 | 3 days"], ["at an end of", "2026-12-16", "16 Dec", "16 Dec to 20 Dec 2026 | 5 days"], ["outside", "2026-12-10", "10 Dec", "10 Dec to 20 Dec 2026 | 11 days"]] as const) {
+      expect(step(`opens on the default for ${at} it`)).toMatchObject({ rows: step("opens").rows, saveDisabled: false });
+      expect(step(`click ${at} the default`)).toMatchObject({ days: [`${date}: single 1`], rows: [`1 | Period 1 | ${words} 2026 | 1 day`], saveDisabled: false, note: "" });
+      expect(step(`click 20 Dec after ${at} the default`).rows).toEqual([`1 | Period 1 | ${range}`]);
+    }
+    const presets = [{ group: "Days", key: "7", label: "Last 7 days", span: { from: "2026-12-16", to: "2026-12-22" } }];
+    const opened = picking.startPicking([{ preset: "7" }], true);
+    for (const day of ["2026-12-16", "2026-12-18", "2026-12-22", "2026-12-10"]) {
+      const clicked = picking.pickDay(opened, day, presets, 1);
+      expect(clicked).toEqual({ slots: [{ from: day, to: day }], active: 0, pivot: day });
+      expect(picking.pickDay(clicked, day, presets, 1)).toEqual(picking.startPicking([]));
+    }
+    expect(picking.wholePeriods(opened)).toEqual([{ preset: "7" }]);
+    expect(picking.removePeriod(opened, 0)).toEqual(picking.startPicking([]));
+  });
+
+  test("a preset chosen over the default is a pick: a click inside it shortens it, one on an end clears it and one outside starts the next", () => {
+    expect(step("click inside Last week").rows).toEqual(["1 | Period 1 | 14 Dec to 16 Dec 2026 | 3 days"]);
+    const presets = [{ group: "Week", key: "last-week", label: "Last week", span: { from: "2026-12-14", to: "2026-12-20" } }];
+    const chosen = picking.pickPreset(picking.startPicking([{ preset: "7" }], true), { preset: "last-week" });
+    expect(picking.pickDay(chosen, "2026-12-20", presets, 6)).toEqual(picking.startPicking([]));
+    expect(picking.pickDay(chosen, "2026-12-10", presets, 6).slots).toEqual([{ preset: "last-week" }, { from: "2026-12-10", to: "2026-12-10" }]);
+  });
+
   test("a saved single day opened again is a whole period: a click on it clears it, one on another day starts the next", () => {
     const day = { from: "2026-12-14", to: "2026-12-14" };
     const click = (on: string) => picking.pickDay(picking.startPicking([day]), on, [], 6);

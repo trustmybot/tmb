@@ -1,7 +1,7 @@
 // The period the Insights page reads: a preset or a From and To date, both days inclusive in the
 // browser's time zone, kept in the address as `days`, a preset's key, or as `from` and `to`, and
 // named in words; and the ranges its calendar offers and hands back.
-import { MAX_PERIODS, periodParamNames, type PeriodParamNames } from '../../../../compare-periods.ts';
+import { DEFAULT_PERIOD_DAYS, MAX_PERIODS, periodParamNames, type PeriodParamNames } from '../../../../compare-periods.ts';
 import { addDays, dayWords, daysIn, type DaySpan, firstOfMonth, type PresetRange, quarterNumber, quarterSpan, lastOfMonth, type ListedPresetGroup, localToday, addMonths, monthOf, type PickedPeriod, spanWords, weekStart } from '../../ui/index.ts';
 
 export { addDays, dayWords, localToday, MAX_PERIODS, spanWords };
@@ -24,7 +24,7 @@ export const PRESETS = ['7', '30', '90', 'all'] as const;
 export type PresetKey = (typeof PRESETS)[number];
 const isPreset = (value: string | null): value is PresetKey => PRESETS.some((preset) => preset === value);
 
-export const DEFAULT_PRESET: PresetKey = '30';
+export const DEFAULT_PRESET: PresetKey = `${DEFAULT_PERIOD_DAYS}`;
 
 /** `savedAs` is the key of the preset the dates come from, such as `last-week` or `2026-q4`: the address keeps it, so the dates follow today, and the reads take the dates. */
 export type InsightPeriod = { preset: PresetKey } | { preset: 'custom'; from: string; to: string; savedAs?: string };
@@ -92,8 +92,8 @@ export const noPeriod = (names: PeriodParamNames): Record<string, null> => ({ [n
 /** The parameters of the periods compared, but Period 2, which every read takes as its own. */
 export const comparedParams = (compared: readonly InsightPeriod[]): Array<[string, string]> => compared.flatMap((period, place) => (place === 1 ? [] : periodParams(period, periodParamNames(place))));
 
-/** Compare Periods' default Period 1: the 30 days before the default Period 2, the last 30. */
-export const defaultBaseline = (today: string): InsightPeriod => ({ preset: 'custom', from: addDays(today, -59), to: addDays(today, -30) });
+/** Compare Periods' default Period 1: as many days as the default Period 2 has, right before it. */
+export const defaultBaseline = (today: string): InsightPeriod => ({ preset: 'custom', from: addDays(today, 1 - 2 * DEFAULT_PERIOD_DAYS), to: addDays(today, -DEFAULT_PERIOD_DAYS) });
 
 export const COMPARE_PARAM = 'compare';
 const COMPARE_ON = '1';
@@ -106,7 +106,7 @@ export const modeOf = (params: URLSearchParams): InsightMode => (params.get(COMP
 /** The address's changes for `mode`: Single Period drops every period but its own with the mode. */
 export const modeChanges = (mode: InsightMode): Record<string, string | null> => (mode === 'compare' ? { [COMPARE_PARAM]: COMPARE_ON } : { [COMPARE_PARAM]: null, ...Object.assign({}, ...COMPARED_NAMES.map(noPeriod)) });
 
-/** Period 1, the baseline, as the address names it; the 30 days before the last 30 when it names none. */
+/** Period 1, the baseline, as the address names it; the default baseline when it names none. */
 export const baselineOf = (params: URLSearchParams, today: string): InsightPeriod => periodOf(params, today, BASELINE_NAMES, defaultBaseline(today));
 
 /** Every period the address compares, in order; none in Single Period. */

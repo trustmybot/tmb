@@ -15,15 +15,15 @@ export type PresetGroup = (typeof PRESET_GROUPS)[number];
 /** A range of no group is in no wheel picker: the calendar gives it a button of its own beside Save. */
 export type PresetRange = { group: ListedPresetGroup | null; key: string; label: string; span: DaySpan };
 
-/** `slots[i]` is Period i + 1, null while no day of it is picked; `active` is the one being edited, and `pivot` its one day while a single click has begun it, from which the next click extends it. */
-export type Picking = { slots: readonly (PickedPeriod | null)[]; active: number; pivot: string | null };
+/** `slots[i]` is Period i + 1, null while no day of it is picked; `active` is the one being edited, and `pivot` its one day while a single click has begun it, from which the next click extends it. `isDefault` marks periods the reader did not pick, until the first change. */
+export type Picking = { slots: readonly (PickedPeriod | null)[]; active: number; pivot: string | null; isDefault?: true };
 
 /** Each period's colour by its slot, the one list the calendar, the charts and the tables take it from; a seventh period would repeat the first one's, its number still telling it apart. */
 export const PERIOD_COLOURS = ['var(--tmb-period-1)', 'var(--tmb-period-2)', 'var(--tmb-period-3)', 'var(--tmb-period-4)', 'var(--tmb-period-5)', 'var(--tmb-period-6)'] as const;
 export const periodColour = (slot: number) => PERIOD_COLOURS[slot % PERIOD_COLOURS.length]!;
 
-export const startPicking = (periods: readonly PickedPeriod[]): Picking =>
-  periods.length === 0 ? { slots: [null], active: 0, pivot: null } : { slots: periods, active: periods.length - 1, pivot: null };
+export const startPicking = (periods: readonly PickedPeriod[], isDefault = false): Picking =>
+  periods.length === 0 ? { slots: [null], active: 0, pivot: null } : { slots: periods, active: periods.length - 1, pivot: null, ...(isDefault && { isDefault }) };
 
 export function spanOf(period: PickedPeriod, presets: readonly PresetRange[]): DaySpan {
   if ('from' in period) return period;
@@ -45,8 +45,10 @@ const beginPeriod = (slots: Picking['slots'], at: number, day: string): Picking 
  * A click on `day`: the first makes a period of that one day, and a second on another day makes it run between
  * the two, whichever is earlier; the same day again, or either end of a period, clears it; a day inside the
  * active period becomes its last; any other day keeps every period and starts the next, unless there are `max` already.
+ * Periods the reader did not pick are never edited: any day drops them and begins Period 1.
  */
 export function pickDay(picking: Picking, day: string, presets: readonly PresetRange[], max: number): Picking {
+  if (picking.isDefault) return pickDay(startPicking([]), day, presets, max);
   const { slots, active, pivot } = picking;
   if (pivot === day) return removePeriod(picking, active);
   if (pivot !== null) return { slots: setSlot(slots, active, { from: pivot < day ? pivot : day, to: pivot < day ? day : pivot }), active, pivot: null };
