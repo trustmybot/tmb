@@ -93,7 +93,7 @@ function readOwnedFile(file: string, limit: number, requiredMode: number, forbid
   }
 }
 
-function readOwnedJson(file: string, forbiddenMode: number): JsonObject {
+export function readOwnedJson(file: string, forbiddenMode: number): JsonObject {
   return jsonObject(JSON.parse(readOwnedFile(file, BOTOB_MAX_JSON_BYTES, 0o400, forbiddenMode).toString("utf8")));
 }
 

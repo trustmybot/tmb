@@ -7,6 +7,7 @@ import { botobOn, readProjectSettings, UNATTENDED_VARIABLE } from "../../engine/
 import { updateBotob, type Updater } from "../updates/index.ts";
 import { activateSelectedBotob } from "./botob-activation.ts";
 import { materializeBotobEnrollmentHelper } from "./botob-enrollment-helper.ts";
+import { rememberBotobHome, resolveBotobHome } from "./botob-home.ts";
 import { hasBotobRoleMarkers } from "./botob-lifecycle.ts";
 import {
   botobServiceIdentity, inspectActiveBotobRuntime, type inspectBotobRuntime, matchesBotobPin, readBotobPin,
@@ -186,11 +187,12 @@ function verifiedSelection(input: Parameters<typeof inspectBotobRuntime>[0], por
   }
 }
 
-const botobHomeOf = (env: NodeJS.ProcessEnv, home: string): string => env.BTB_HOME ?? path.join(home, ".btb");
-
 function setupActiveBuild(runtime: SetupRuntime, stateDir: string, scope: string, ports: SetupPorts): void {
   const home = runtime.env.HOME || homedir();
-  const botobHome = botobHomeOf(runtime.env, home);
+  // The activation before this step already told the user of a refusal.
+  const folder = resolveBotobHome(runtime.env, stateDir);
+  if ("reason" in folder) return;
+  const { botobHome } = folder;
   const input = { enabled: true, stateDir, home, botobHome };
   const pin = readBotobPin(botobHome);
   const staged = verifiedSelection(input, ports);
@@ -209,6 +211,7 @@ function setupActiveBuild(runtime: SetupRuntime, stateDir: string, scope: string
       runtime.err("BoToB setup paused because the active build changed. Run the update again.");
       return true;
     }
+    if ("reason" in rememberBotobHome(stateDir, botobHome)) return true;
     const report = inspectActiveBotobRuntime(input, ports.runtimePorts);
     if (!matchesBotobPin(report, pin)) {
       if (report.status !== "disabled") sayRuntime(runtime, report);
@@ -244,11 +247,10 @@ function activateForProject(updater: Updater, runtime: Runtime, quiet: boolean):
   } catch {
     return;
   }
-  const home = env.HOME || homedir();
-  const botobHome = botobHomeOf(env, home);
-  const activation = activateSelectedBotob({ env, scope, stateDir: updater.options.stateDir, home, botobHome });
+  const activation = activateSelectedBotob({ env, scope, stateDir: updater.options.stateDir, home: env.HOME || homedir() });
   if (quiet) return;
-  if (activation.status === "activated") runtime.out(`BoToB ${activation.version} is now active for ${JSON.stringify(botobHome)}.`);
+  if (activation.status === "activated") runtime.out(`BoToB ${activation.version} is now active for ${JSON.stringify(activation.botobHome)}.`);
+  if (activation.status === "refused") runtime.err(`${activation.reason} ${activation.fix}`);
   if (activation.status === "waiting") {
     const build = activation.version === undefined ? "The selected BoToB build" : `BoToB ${activation.version}`;
     runtime.err(`${build} is not active yet. ${activation.reason} The earlier choice is unchanged, and TMB tries again automatically.`);

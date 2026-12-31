@@ -5,6 +5,7 @@ import { HOST_ADAPTERS, type HostAdapter } from "../../adapters/index.ts";
 import { botobOn, botobOnIn, isOpenMainPlanner, LOCAL_SESSION_VARIABLES, openProjectStore, projectDbPath, readProjectSettings, type Store, UNATTENDED_VARIABLE } from "../../engine/index.ts";
 import { botobEnrollmentHandoff, isBotobEnrollmentNonce, isBotobEnrollmentSession, type BotobEnrollmentAttempt, isFreshBotobEnrollment, takeBotobEnrollmentResult } from "./botob-enrollment-helper.ts";
 import { activateSelectedBotob } from "./botob-activation.ts";
+import { resolveBotobHome } from "./botob-home.ts";
 import { inspectActiveBotobRuntime } from "./botob-runtime.ts";
 import type { Runtime } from "./runtime.ts";
 
@@ -95,9 +96,10 @@ export function prepareBotobEnrollment(
       if (!codexHome) return null;
       const provesSession = () => adapter.provesBotobSession?.(hook, realpathSync(codexHome), projectDir) === true;
       if (!provesSession()) return null;
-      if (env.BTB_HOME !== undefined && !path.isAbsolute(env.BTB_HOME)) return null;
-      const botobHome = env.BTB_HOME === undefined ? path.join(home, ".btb") : realpathSync(env.BTB_HOME);
-      if (runtime.updater().active) activate({ env, scope: projectDir, stateDir, home, botobHome });
+      if (runtime.updater().active) activate({ env, scope: projectDir, stateDir, home });
+      const folder = resolveBotobHome(env, stateDir);
+      if ("reason" in folder) return null;
+      const { botobHome } = folder;
       const selected = inspect({ enabled: true, stateDir, home, botobHome });
       if (selected.status !== "ready" || !selected.integrationNoMigrate || !eligibleSession(store, context) || !provesSession() || !isFreshBotobEnrollment(occurredMs)) return null;
 

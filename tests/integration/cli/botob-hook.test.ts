@@ -189,11 +189,8 @@ describe("managed Codex enrollment", () => {
     expect(readdirSync(f.results)).toEqual([path.basename(f.resultFile)]);
   });
 
-  test.skipIf(process.platform !== "darwin")("the default hook activates the selected build by itself, retries after a busy writer, and still needs enrollment approval", () => {
-    const f = fixture({ event: "SessionStart" });
-    const off = fixture({ event: "SessionStart", dir: newProject("off-with-selection", false) });
-    const optedOut = fixture({ event: "SessionStart", env: { TMB_NO_BOTOB_INSTALL: "1" } });
-    const botobHome = path.join(f.home, ".btb");
+  /** Selects a build whose client logs the BoToB folder of each call. */
+  function stageLoggingClient(f: { home: string; managedDir: string }) {
     const arch = process.arch === "arm64" ? "arm64" : "x64";
     const version = "0.1.0-dev.23.gh23";
     const buildId = "a".repeat(40);
@@ -214,8 +211,14 @@ describe("managed Codex enrollment", () => {
     });
     writeFileSync(source, `
       #include <stdio.h>
+      #include <stdlib.h>
       #include <string.h>
       int main(int argc, char **argv) {
+        char name[4096];
+        snprintf(name, sizeof name, "%s/client.log", getenv("HOME"));
+        FILE *log = fopen(name, "a");
+        fprintf(log, "%s\\n", getenv("BTB_HOME"));
+        fclose(log);
         if (argc != 3 || strcmp(argv[2], "--json")) return 1;
         if (!strcmp(argv[1], "capabilities")) puts(${capabilities});
         else if (!strcmp(argv[1], "runtime")) puts(${runtime});
@@ -232,6 +235,16 @@ describe("managed Codex enrollment", () => {
       version, commit: buildId, arch, archiveId: 1, checksumId: 2, archiveDigest: null, checksumDigest: null, executableSha256,
     }), { mode: 0o600 });
     writeFileSync(path.join(f.managedDir, `selection-${arch}.json`), JSON.stringify({ version }));
+    const calls = () => (existsSync(path.join(f.home, "client.log")) ? readFileSync(path.join(f.home, "client.log"), "utf8").trim().split("\n") : []);
+    return { arch, version, buildId, client, executableSha256, sha256, calls };
+  }
+
+  test.skipIf(process.platform !== "darwin")("the default hook activates the selected build by itself, retries after a busy writer, and still needs enrollment approval", () => {
+    const f = fixture({ event: "SessionStart" });
+    const off = fixture({ event: "SessionStart", dir: newProject("off-with-selection", false) });
+    const optedOut = fixture({ event: "SessionStart", env: { TMB_NO_BOTOB_INSTALL: "1" } });
+    const botobHome = path.join(f.home, ".btb");
+    const { arch, version, buildId, client, executableSha256, sha256 } = stageLoggingClient(f);
     const pinFile = botobHome + ".tmb-active.json";
     const writerLock = botobHome + ".tmb-writer.lock";
     const marker = botobServiceIdentity(f.managedDir, project, botobHome)!.credentialFile + ".enrollment";
@@ -266,6 +279,34 @@ describe("managed Codex enrollment", () => {
       if (previous) Object.defineProperty(globalThis, bindingName, previous);
       else Reflect.deleteProperty(globalThis, bindingName);
     }
+  });
+
+  test.skipIf(process.platform !== "darwin").each([
+    ["BTB_HOME is missing", "separate", undefined, false],
+    ["BTB_HOME names another folder", "separate", "other", false],
+    ["TMB_STATE_DIR is missing and the user's own state meets a separate folder", undefined, "separate", false],
+    ["an earlier build set the user's own state up", undefined, "separate", true],
+  ])("the hook leaves another BoToB folder alone when %s", (_name, first, second, earlierBuild) => {
+    const at = (name?: string) => fixture({ env: name === undefined ? {} : { BTB_HOME: path.join(scratch, name) } });
+    const right = at(first);
+    const folder = (name?: string) => (name === undefined ? path.join(right.home, ".btb") : path.join(scratch, name));
+    for (const name of [first, second]) if (name !== undefined) mkdirSync(folder(name), { mode: 0o700 });
+    const { calls } = stageLoggingClient(right);
+    expect(right.prepare()).toBeNull();
+    const made = calls();
+    expect(new Set(made)).toEqual(new Set([folder(first)]));
+    if (earlierBuild) rmSync(path.join(right.managedDir, "botob-home.json"), { force: true });
+
+    const wrong = at(second);
+    wrong.writeResult();
+    expect(wrong.prepare()).toBeNull();
+    expect(wrong.outcome()).toBeNull();
+    expect(wrong.calls).toEqual({ probes: 0, handoffs: [], completions: 0 });
+    expect(calls()).toEqual(made);
+    expect(existsSync(folder(second) + ".tmb-active.json")).toBe(false);
+    expect(existsSync(wrong.resultFile)).toBe(true);
+    expect(wrong.binding()).toBeNull();
+    expect(right.outcome()).not.toBeNull();
   });
 
   test("fixture enrollment requires the advertised no-migration capability before preparing the helper", () => {
@@ -583,6 +624,8 @@ describe("managed Codex enrollment", () => {
     ["a stable build", { channel: "stable" }],
     ["a source run", { compiled: false }],
     ["a relative home", { env: { HOME: "." } }],
+    ["an empty BTB_HOME", { env: { BTB_HOME: "" } }],
+    ["a relative BTB_HOME", { env: { BTB_HOME: "btb" } }],
     ["an empty CODEX_HOME", { env: { CODEX_HOME: "" } }],
     ["a missing CODEX_HOME folder", { env: { CODEX_HOME: "/nonexistent/codex" } }],
   ])("%s causes no runtime probe or helper handoff", (_name, options) => {
@@ -816,6 +859,17 @@ describe("production BoToB dispatch", () => {
     expect(woken.sort()).toEqual([...peers].sort());
     expect(f.log()).toEqual([]);
     expect(existsSync(lock)).toBe(true);
+  });
+
+  test.skipIf(process.platform !== "darwin")("a Dashboard Broadcast takes ordinary wakes when the state remembers another BoToB folder", async () => {
+    const f = managedClientFixture();
+    f.activate();
+    writeFileSync(path.join(scratch, "botob-releases", "botob-home.json"), JSON.stringify({ botobHome: path.join(scratch, "separate") }), { mode: 0o600 });
+    const woken: string[] = [];
+    const answer = await sendBroadcast(f.resolve, woken);
+    expect(answer).not.toHaveProperty("botob_delivery");
+    expect(woken.sort()).toEqual([...peers].sort());
+    expect(f.log()).toEqual([]);
   });
 
   test.skipIf(process.platform !== "darwin")("production receipt lookup works with only a verified staged client and sends no notification", () => {

@@ -366,6 +366,40 @@ describe.skipIf(process.platform !== "darwin")("activation after an update", () 
     expect(existsSync(lock)).toBe(true);
   });
 
+  test.each([
+    ["BTB_HOME is missing", "separate", undefined],
+    ["the user's own state meets a separate folder", undefined, "separate"],
+  ])("update refuses another BoToB folder once when %s, and doctor names both and the way to move", async (_name, first, second) => {
+    project(true);
+    const client = compileClient();
+    const folder = (name?: string) => path.join(root, name ?? ".btb");
+    const at = (name?: string) => fixture({ client, env: name === undefined ? {} : { BTB_HOME: folder(name) } });
+    const folderFinding = (run: ReturnType<typeof fixture>) => updateCheck(run.runtime.doctorEnvironment(root)).filter(({ check }) => check === "BoToB folder");
+    const right = at(first);
+    await right.update();
+    expect(existsSync(folder(first) + ".tmb-active.json")).toBe(true);
+    expect(folderFinding(right)).toEqual([]);
+
+    const wrong = at(second);
+    await wrong.update();
+    const memory = path.join(wrong.stateDir, "botob-releases", "botob-home.json");
+    const said = wrong.err.join("");
+    for (const part of [folder(first), folder(second), "BTB_HOME", memory]) expect(said).toContain(part);
+    expect(said.match(/is likely missing or different/g)).toHaveLength(1);
+    expect(existsSync(folder(second) + ".tmb-active.json")).toBe(false);
+    expect(services(wrong.stateDir)).toBe(false);
+    const found = folderFinding(wrong);
+    expect(found).toEqual([expect.objectContaining({ status: "warn" })]);
+    for (const part of [folder(first), folder(second), "BTB_HOME", memory]) expect(JSON.stringify(found)).toContain(part);
+
+    const quiet = at(second);
+    await quiet.look();
+    expect([...quiet.out, ...quiet.err]).toEqual([]);
+
+    writeFileSync(memory, "{");
+    expect(folderFinding(right)).toEqual([expect.objectContaining({ status: "warn", summary: expect.stringContaining(memory) })]);
+  });
+
   test("a disabled project, no project, a role start and a check only stage or report", async () => {
     const client = compileClient();
     await fixture({ client }).update();
@@ -376,6 +410,7 @@ describe.skipIf(process.platform !== "darwin")("activation after an update", () 
     await fixture({ client }).update(["--check"]);
     await fixture({ client, env: { TMB_START_ID: "start" } }).update();
     expect(activeVersion()).toBeUndefined();
+    expect(existsSync(path.join(root, "state", "botob-releases", "botob-home.json"))).toBe(false);
     expect(lastBotobUpdate(path.join(root, "state"))).toMatchObject({ status: "staged", version: botobVersion });
   });
 });
