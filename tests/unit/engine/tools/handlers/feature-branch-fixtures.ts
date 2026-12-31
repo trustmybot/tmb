@@ -111,11 +111,13 @@ function projectFiles(folder = project): ProjectFile[] {
 
 type Table = { name: string; rows: Record<string, unknown>[] };
 
-/** Every table of the record with its rows. */
+/** The record's ordinary and virtual tables with their rows. */
 function recordTables(): Table[] {
   const db = new Database(projectDbPath(project), { readonly: true });
   try {
-    const tables = db.query<{ name: string }, []>("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").all();
+    const tables = db.query<{ name: string }, []>(
+      "SELECT name FROM pragma_table_list WHERE schema = 'main' AND type IN ('table', 'virtual') AND name <> 'sqlite_schema' ORDER BY name",
+    ).all();
     return tables.map(({ name }) => ({ name, rows: db.query<Record<string, unknown>, []>(`SELECT * FROM "${name}"`).all() }));
   } finally {
     db.close();
