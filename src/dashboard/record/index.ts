@@ -16,7 +16,6 @@ export {
   parseComparedWith,
   checkGranularity,
   FILTER_NONE,
-  HISTOGRAM_BUCKETS,
   INSIGHT_DIMENSIONS,
   INSIGHT_RANGES,
   type FilterName,
@@ -30,7 +29,6 @@ export {
   type Period,
   PeriodError,
   PERCENTILE_METHOD,
-  TOP_TOOLS,
 } from "./insights.ts";
 export { LASTING_STEPS, parseSplit, SIGNAL_WINDOWS } from "./signals.ts";
 export { parsePivot, PIVOT_AGGREGATES, PIVOT_DIMENSIONS, PIVOT_MEASURES } from "./explore.ts";

@@ -4,12 +4,10 @@ import type { BasisWords, InsightExplore, MeasureUnit, Pivot, PivotAggregate, Pi
 import { intentName, modelValueName, moneyFormat, NO_INTENT } from '../../shared/index.ts';
 import { addDays, type BarListItem, type Cell, type ChartTable, type ColumnCategory, type OrdinarySeries, OTHER_COLOUR, OTHER_KEY, periodColour, type Series } from '../../ui/index.ts';
 import { periodKey, periodLabel, seriesOfPeriod, valueWords, withPeriodColours } from './compare.ts';
-import { bucketName, exactCount, NOT_MEASURED, NOT_PRICED, measuredWords, percentileBasis, plural, RUNS, sampleWords, TOO_FEW } from './format.ts';
+import { bucketName, exactCount, NOT_MEASURED, NOT_PRICED, measuredWords, percentileBasis, plural, RUNS, sampleWords, TOO_FEW, typeName } from './format.ts';
 import { type CardModel, pullRequestName } from './mappings.ts';
 import { amountState, grouped } from './measure.ts';
-import { hostName } from './models.ts';
 import { dayWords, localToday } from './period.ts';
-import { markName, typeName } from './workMix.ts';
 
 export const PIVOT_MEASURE_PARAM = 'pivot_measure';
 export const PIVOT_AGGREGATE_PARAM = 'pivot_aggregate';
@@ -117,11 +115,11 @@ export function dimensionValueName(dimension: PivotDimension, value: string | nu
     case 'model_id':
       return modelValueName(dimension, value);
     case 'host':
-      return hostName(value);
+      return value ?? 'a host not recorded';
     case 'type':
       return typeName(value);
     case 'area':
-      return markName(value, dimension);
+      return value === null ? 'no area' : value.slice(dimension.length + 1);
     case 'repo':
       return value === PROJECT_FOLDER ? 'project folder' : (value ?? 'no repo');
     case 'work':

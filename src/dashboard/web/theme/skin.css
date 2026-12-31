@@ -70,10 +70,10 @@
   --tmb-menu-mark: 16px;
   --tmb-popover-gap: 0.375rem;
   --tmb-card-gap: 1.5rem;
-  --tmb-chart-full-layer: 60;
-  --tmb-chart-full-pad-x: var(--tmb-gutter);
-  --tmb-chart-full-pad-y: 0.875rem;
-  --tmb-chart-full-fade: 0.15s;
+  --tmb-full-card-layer: 60;
+  --tmb-full-card-pad-x: var(--tmb-gutter);
+  --tmb-full-card-pad-y: 0.875rem;
+  --tmb-full-card-fade: 0.15s;
   --tmb-scrollspy-edge: 0.375rem;
   --tmb-scrollspy-top: 5rem;
   --tmb-scrollspy-bottom: var(--tmb-dock-clearance);
@@ -163,11 +163,8 @@
   --tmb-chart-series-2: light-dark(rgb(13 148 136 / 0.48), rgb(45 212 191 / 0.48));
   --tmb-chart-series-3: light-dark(rgb(13 148 136 / 0.3), rgb(45 212 191 / 0.3));
   --tmb-chart-other: light-dark(rgb(110 119 129 / 0.55), rgb(139 148 158 / 0.55));
-  --tmb-chart-heat-1: light-dark(rgb(13 148 136 / 0.1), rgb(45 212 191 / 0.08));
-  --tmb-chart-heat-2: light-dark(rgb(13 148 136 / 0.22), rgb(45 212 191 / 0.17));
-  --tmb-chart-heat-3: light-dark(rgb(13 148 136 / 0.34), rgb(45 212 191 / 0.26));
-  --tmb-chart-heat-4: light-dark(rgb(13 148 136 / 0.47), rgb(45 212 191 / 0.35));
-  --tmb-chart-heat-5: light-dark(rgb(13 148 136 / 0.6), rgb(45 212 191 / 0.45));
+  --tmb-chart-box: light-dark(rgb(13 148 136 / 0.22), rgb(45 212 191 / 0.17));
+  --tmb-chart-point: light-dark(rgb(13 148 136 / 0.34), rgb(45 212 191 / 0.26));
   --tmb-chart-wash: 0.16;
   --tmb-chart-grid: light-dark(rgb(12 60 54 / 0.1), rgb(255 255 255 / 0.08));
   --tmb-chart-axis: light-dark(rgb(12 60 54 / 0.32), rgb(255 255 255 / 0.26));
@@ -546,12 +543,12 @@ html[data-tmb-reveal]::view-transition-new(root) {
   /* A chart card in full screen lies over the whole window, plain rather than glass, and scrolls what does not fit.
      The page's column, a stacking context, comes with it over the docks. */
   .tmb-column:has(.tmb-chart-full) {
-    z-index: var(--tmb-chart-full-layer);
+    z-index: var(--tmb-full-card-layer);
   }
   .tmb-card.tmb-chart-full {
     position: fixed;
     inset: 0;
-    z-index: var(--tmb-chart-full-layer);
+    z-index: var(--tmb-full-card-layer);
     height: 100dvh;
     overflow: hidden auto;
     overscroll-behavior: contain;
@@ -559,18 +556,18 @@ html[data-tmb-reveal]::view-transition-new(root) {
     background: var(--tmb-popover);
     box-shadow: none;
     outline: none;
-    animation: tmb-chart-full-in var(--tmb-chart-full-fade) ease-out;
+    animation: tmb-chart-full-in var(--tmb-full-card-fade) ease-out;
   }
   .tmb-chart-full > header {
     position: sticky;
     top: 0;
     z-index: 3;
-    padding: var(--tmb-chart-full-pad-y) var(--tmb-chart-full-pad-x);
+    padding: var(--tmb-full-card-pad-y) var(--tmb-full-card-pad-x);
     border-radius: 0;
     background: inherit;
   }
   .tmb-chart-full > header + div {
-    padding: var(--tmb-chart-full-pad-y) var(--tmb-chart-full-pad-x) calc(var(--tmb-chart-full-pad-y) + env(safe-area-inset-bottom, 0px));
+    padding: var(--tmb-full-card-pad-y) var(--tmb-full-card-pad-x) calc(var(--tmb-full-card-pad-y) + env(safe-area-inset-bottom, 0px));
   }
   @keyframes tmb-chart-full-in {
     from {

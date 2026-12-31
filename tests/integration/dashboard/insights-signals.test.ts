@@ -213,7 +213,7 @@ describe("the page", () => {
   test("a date picked on the calendar reaches the address on Save, alone or as a range, and can be cleared", () => {
     const day = new Date(NOW - 3 * 24 * HOUR_MS).toISOString().slice(0, 10);
     const later = new Date(NOW - 24 * HOUR_MS).toISOString().slice(0, 10);
-    const PERIOD_BUTTON = ".tmb-settings-menu-trigger[data-summary]:has(+ .tmb-settings-menu-trigger)";
+    const PERIOD_BUTTON = ".tmb-settings-menu-trigger[data-tour=menu-Period]";
     const open = [PERIOD_BUTTON, '[data-setting="split"] .tmb-settings-menu-sub-trigger'];
     const at = "#/insights/summary?days=30";
     const [alone, range, cleared] = renderSteps(

@@ -1,6 +1,6 @@
 // The Insights page's Quality section, run as `tmb dashboard` over a workspace of two repos: the
 // first-time pass rate with a worktree setup failure apart from a failure of the work, the check
-// commands that fail most, the most expensive tasks, stopped runs and gate refusals, each with the
+// commands that fail most, the most expensive tasks, and stopped runs, each with the
 // count it rests on, under a period, a repo and the run filters, and said in words on the page.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -11,7 +11,6 @@ import { type Actor, openProjectStore, type StopCause, writeSetting } from "../.
 import type { InsightQuality } from "../../../src/dashboard/web/api/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { gitRepo } from "../../lib/project.ts";
-import { writeGateDecision } from "../../lib/record-rows.ts";
 import { unpriced } from "../../unit/dashboard/usage-amounts.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
@@ -33,7 +32,6 @@ const TESTS = "bun test";
 const dayBack = (daysAgo: number) => new Date(Date.now() - daysAgo * DAY_MS).toISOString().slice(0, 10);
 const at = (daysAgo: number, time = "12:00") => `${dayBack(daysAgo)}T${time}:00.000Z`;
 const cost = (output: number) => [{ model: "opus", inputTokens: 1, outputTokens: output, cacheReadTokens: 0, cacheWriteTokens: 0 }];
-const push = (repo?: string) => JSON.stringify({ type: "before-push", raisedBy: "git", remote: "origin", ...(repo === undefined ? {} : { repo }) });
 
 let scratch: string;
 let dashboard: RunningDashboard;
@@ -98,14 +96,6 @@ beforeAll(async () => {
 
     const verdict = (value: string) => store.backdated(at(2), () => store.appendReview(REVIEWER, { taskId: ids.dear, commitSha: COMMIT, verdict: value, carriedFrom: null }));
     for (const value of ["fail", "pass", "pass"]) verdict(value);
-
-    const decide = (daysAgo: number, event: string, decision: "allow" | "deny", reason: string, runId?: string) => store.backdated(at(daysAgo), () => writeGateDecision(store, WORKER, { event, decision, reason, runId: runId ?? null }));
-    decide(3, push("shop"), "deny", "the push brings a commit no review passed:\n  abc one");
-    decide(2, push("shop"), "deny", "the push brings a commit no review passed:\n  def two");
-    decide(1, JSON.stringify({ type: "before-agent-start", role: "worker" }), "deny", "the start prompt names no task");
-    decide(1, "PreToolUse", "deny", "outside the worktree", ids.shopStopped);
-    decide(1, push("lint"), "allow", "fine");
-    decide(20, push("lint"), "deny", "out of the 7 days");
   } finally {
     store.close();
   }
@@ -123,12 +113,12 @@ async function quality(params = "days=7"): Promise<InsightQuality> {
 
 describe("the quality read", () => {
   test("a task counts once, by its first check run, with a setup failure apart from a failure of the work", async () => {
-    expect((await quality()).firstChecks).toEqual({ tasks: 13, passed: PASSING_TASKS, failedWork: 3, failedSetup: 2, notMeasured: 1 });
+    expect((await quality()).firstChecks).toEqual({ tasks: 13, passed: PASSING_TASKS, failedWork: 3, failedSetup: 2, notMeasured: 1, interval: { low: expect.closeTo(0.355, 2), high: expect.closeTo(0.823, 2) } });
   });
 
   test("the period and the repo narrow the first check runs", async () => {
-    expect((await quality(`from=${dayBack(20)}&to=${dayBack(20)}`)).firstChecks).toEqual({ tasks: 1, passed: 1, failedWork: 0, failedSetup: 0, notMeasured: 0 });
-    expect((await quality("days=7&repo=lint")).firstChecks).toEqual({ tasks: 1, passed: 0, failedWork: 1, failedSetup: 0, notMeasured: 0 });
+    expect((await quality(`from=${dayBack(20)}&to=${dayBack(20)}`)).firstChecks).toMatchObject({ tasks: 1, passed: 1, failedWork: 0, failedSetup: 0, notMeasured: 0 });
+    expect((await quality("days=7&repo=lint")).firstChecks).toMatchObject({ tasks: 1, passed: 0, failedWork: 1, failedSetup: 0, notMeasured: 0 });
   });
 
   test("check commands rank by failures, each with how often it ran; one not run is counted apart", async () => {
@@ -179,26 +169,6 @@ describe("the quality read", () => {
     expect((await quality("days=7&model_id=opus")).stoppedRuns.runs.rows.map((r) => r.runId)).toEqual([ids.shopStopped]);
     expect((await quality("days=7&repo=shop")).stoppedRuns.runs.rows.map((r) => r.runId)).toEqual([ids.shopStopped]);
   });
-
-  test("gate refusals come newest first, each with its gate, the reason's first line and the task of its run", async () => {
-    const { gateRefusals } = await quality();
-    expect(gateRefusals).toMatchObject({ refused: 4, decisions: 5, notMeasured: 0, withoutRepo: 0 });
-    expect(gateRefusals.refusals.more).toBe(0);
-    expect(gateRefusals.refusals.rows.map((r) => r.at)).toEqual([at(1), at(1), at(2), at(3)]);
-    expect(gateRefusals.refusals.rows.map((r) => [r.gate, r.reason, r.task])).toEqual([
-      ["PreToolUse", "outside the worktree", { id: ids.dear, title: "Dear task" }],
-      ["before-agent-start", "the start prompt names no task", null],
-      ["before-push", "the push brings a commit no review passed:", null],
-      ["before-push", "the push brings a commit no review passed:", null],
-    ]);
-  });
-
-  test("a repo keeps the refusals its runs met or its pushes name, and counts those that name no repo", async () => {
-    const shop = (await quality("days=7&repo=shop")).gateRefusals;
-    expect(shop).toMatchObject({ refused: 3, decisions: 3, withoutRepo: 1 });
-    expect(shop.refusals.rows.map((r) => r.gate)).toEqual(["PreToolUse", "before-push", "before-push"]);
-    expect((await quality("days=7&repo=lint")).gateRefusals).toMatchObject({ refused: 0, decisions: 1, withoutRepo: 1 });
-  });
 });
 
 describe("the page", () => {
@@ -208,13 +178,13 @@ describe("the page", () => {
     if (result.status !== 0) throw new Error(`the page did not render: ${result.stderr}`);
     return JSON.parse(result.stdout) as RenderedStep[];
   };
-  const WORK_MIX = '[data-insights-section="work-mix"]';
+  const COST = '[data-insights-section="cost"]';
   const SECTION = '[data-insights-section="quality"]';
 
-  test("Quality says every count in words, with links and too few to compare, and Work mix the most expensive tasks", () => {
-    const [page, workMix] = render([
-      { hash: "#/insights/quality?days=7", texts: ["First-time pass rate", "Gate refusals"], selectors: [SECTION, "[data-segment]", "[data-stopped-runs]"] },
-      { hash: "#/insights/work-mix?days=7", texts: ["Most expensive tasks"], selectors: [WORK_MIX] },
+  test("Quality says every count in words, with links and too few to compare, and Cost the most expensive tasks", () => {
+    const [page, costs] = render([
+      { hash: "#/insights/quality?days=7", texts: ["First-time pass rate", "Stopped runs"], selectors: [SECTION, "[data-segment]", "[data-stopped-runs]"] },
+      { hash: "#/insights/cost?days=7", texts: ["Most expensive tasks"], selectors: [COST] },
     ]);
     expect(page!.found["[data-segment]"]).toEqual(expect.arrayContaining(["passed first time8 tasks (62%)", "failed on the work3 tasks (23%)", "failed on setup2 tasks (15%)"]));
     const text = page!.found[SECTION]![0]!;
@@ -222,15 +192,13 @@ describe("the page", () => {
       "8 of 13 tasks passed their first check run",
       "On 13 tasks with a check run",
       "1 task not measured",
-      "On 3 reviews, too few to compare",
       "on 12 command runs",
       "on 1 command run, too few to compare",
       "On 2 stopped runs of 6 ended runs, too few to compare",
-      "On 4 refusals, too few to compare, of 5 gate decisions",
     ]) {
       expect(text).toContain(words);
     }
-    for (const words of ["On 2 tasks with measured runs, too few to compare", "3 runs; 1 run not measured"]) expect(workMix!.found[WORK_MIX]![0]).toContain(words);
+    for (const words of ["On 2 tasks with measured runs, too few to compare", "3 runs; 1 run not measured"]) expect(costs!.found[COST]![0]).toContain(words);
     expect(page!.found["[data-stopped-runs]"]![0]).toContain("worker · opus · started");
     expect(page!.found["[data-stopped-runs]"]![0]).toContain("5 min · max turns");
     expect(page!.found["[data-stopped-runs]"]![0]).toContain("reviewer · sonnet · started");
@@ -238,14 +206,13 @@ describe("the page", () => {
   });
 
   test("the cards that cannot apply a run filter say so, and a repo with nothing measured draws no zero", () => {
-    const [filtered, lint, lintMix] = render([
-      { hash: "#/insights/quality?days=7&role=reviewer", texts: ["Gate refusals", "a gate decision can name no agent run"], selectors: [SECTION] },
-      { hash: "#/insights/quality?days=7&repo=lint", texts: ["Gate refusals", "The gate refused nothing"], selectors: [SECTION, `${SECTION} [data-card-state="empty"]`] },
-      { hash: "#/insights/work-mix?days=7&repo=lint", texts: ["Most expensive tasks"], selectors: [`${WORK_MIX} [data-card-state="empty"]`] },
+    const [filtered, lint, lintCost] = render([
+      { hash: "#/insights/quality?days=7&role=reviewer", texts: ["a check run names no agent run", "Stopped runs"], selectors: [SECTION] },
+      { hash: "#/insights/quality?days=7&repo=lint", texts: ["Stopped runs", "First-time pass rate"], selectors: [SECTION, `${SECTION} [data-card-state="empty"]`] },
+      { hash: "#/insights/cost?days=7&repo=lint", texts: ["Most expensive tasks"], selectors: [`${COST} [data-card-state="empty"]`] },
     ]);
     expect(filtered!.found[SECTION]![0]).toContain("a check run names no agent run");
-    const empty = [...lint!.found[`${SECTION} [data-card-state="empty"]`]!, ...lintMix!.found[`${WORK_MIX} [data-card-state="empty"]`]!];
-    for (const title of ["Reviews passed", "Most expensive tasks", "Stopped runs"]) expect(empty.find((card) => card.startsWith(title))).toContain("No data in the last 7 days");
-    expect(empty.find((card) => card.startsWith("Gate refusals"))).toContain("1 refusal that names no repo left out");
+    const empty = [...lint!.found[`${SECTION} [data-card-state="empty"]`]!, ...lintCost!.found[`${COST} [data-card-state="empty"]`]!];
+    for (const title of ["Most expensive tasks", "Stopped runs"]) expect(empty.find((card) => card.startsWith(title))).toContain("No data in the last 7 days");
   });
 });

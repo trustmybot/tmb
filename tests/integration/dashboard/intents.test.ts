@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { InsightCompare, InsightExplore, InsightFilterOptions, InsightFlow, InsightThroughput, InsightTime, InsightTokens, Row, RunListPage } from "../../../src/dashboard/web/api/index.ts";
+import type { InsightCompare, InsightExplore, InsightFilterOptions, InsightFlow, InsightThroughput, InsightTokens, Row, RunListPage } from "../../../src/dashboard/web/api/index.ts";
 import { type Actor, type Amount, openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { readApi, renderSteps } from "./api-fixtures.ts";
@@ -58,15 +58,15 @@ beforeAll(async () => {
     const feature = store.createFeature(PLANNER, { name: "feat/both", baseBranch: "main", baseCommit: "0123456789abcdef0123456789abcdef01234567" });
     const task = (issueId: string, title: string, featureId?: string) => store.appendTask(PLANNER, { issueId, title, state: "in_progress", kind: "code", ...(featureId === undefined ? {} : { featureId }) });
     const [grand, past, lone] = [task(issues.grandchild, "Grand task", feature), task(issues.pastChild, "Past task", feature), task(issues.lone, "Lone task")];
-    const run = (role: string, taskId: string | null, outputTokens: number, usd?: number) => {
+    const run = (role: string, taskId: string | null, outputTokens: number, usd?: number, stopped = false) => {
       const actor: Actor = { kind: "agent", role, host: "claude-code" };
       const id = store.appendRun(actor, { role, startedAt: HOUR_AGO, ...(taskId === null ? {} : { taskId }) });
-      store.endRun(actor, id, { endedAt: ENDED, outcome: "finished", model: "opus", cost: [{ model: "opus", inputTokens: 1, outputTokens, cacheReadTokens: 0, cacheWriteTokens: 0 }], usage: { usageSource: "transcript" } });
+      store.endRun(actor, id, { endedAt: ENDED, ...(stopped ? { outcome: "stopped", stopCause: "max_turns" } : { outcome: "finished" }), model: "opus", cost: [{ model: "opus", inputTokens: 1, outputTokens, cacheReadTokens: 0, cacheWriteTokens: 0 }], usage: { usageSource: "transcript" } });
       if (usd !== undefined) amounts.push([id, { lines: [{ model: "opus", day: ENDED.slice(0, 10), currency: "USD", low: usd, high: usd, prices: [1] }], missing: [] }]);
     };
     run("worker", grand, 100, 1);
     run("worker", grand, 200, 2);
-    run("worker", past, 400, 4);
+    run("worker", past, 400, 4, true);
     run("worker", lone, 800, 8);
     run("reviewer", null, 1600);
     const checkId = store.appendCheckRun(WORKER, { taskId: grand, commitSha: "abcdef1234567", startedAt: HOUR_AGO });
@@ -157,7 +157,7 @@ describe("the lists", () => {
 });
 
 describe("Insights", () => {
-  const runsOf = async (query: string) => (await read<InsightTime>(`insights/time?${query}`)).roles.reduce((sum, role) => sum + role.runs, 0);
+  const runsOf = async (query: string) => (await read<InsightExplore>(`insights/explore?pivot_measure=runs&pivot_group=role&${query}`)).cells.reduce((sum, { runs }) => sum + runs, 0);
 
   test("the reads over runs count the intent's runs, and the parts add up to the whole", async () => {
     expect(await Promise.all([issues.goal, issues.past, NONE].map((id) => runsOf(`intent=${id}`)))).toEqual([2, 1, 2]);
@@ -209,7 +209,7 @@ describe("Insights", () => {
   });
 
   test("the page keeps the choice in its address and hands it to the reads", () => {
-    const [shown, flow] = render([{ hash: `#/insights/models?intent=${issues.goal}`, texts: ["Intent: Goal", "Main sessions are left out while an intent is chosen"], selectors: ["[data-filter-count]"] }, { hash: `#/insights/flow?intent=${issues.past}`, texts: ["Lead time per pull request"] }]);
+    const [shown, flow] = render([{ hash: `#/insights/cost?intent=${issues.goal}`, texts: ["Intent: Goal", "Main sessions are left out while an intent is chosen"], selectors: ["[data-filter-count]"] }, { hash: `#/insights/flow?intent=${issues.past}`, texts: ["Lead time per pull request"] }]);
     expect(shown!.found["[data-filter-count]"]).toEqual(["1 filter"]);
     expect(shown!.reads.some((url) => url.includes("insights/tokens") && url.includes(`intent=${issues.goal}`))).toBe(true);
     expect(flow!.text).not.toContain("do not apply here");

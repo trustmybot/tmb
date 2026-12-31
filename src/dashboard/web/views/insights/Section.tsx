@@ -5,11 +5,7 @@ import type { InsightCardKey, InsightSectionKey } from './sections.ts';
 
 /** The cards with a side of their own; the others take the left and the right in turn. */
 export const CARD_SIDES: Readonly<Partial<Record<InsightCardKey, CardSide>>> = {
-  'label-tokens': 'both',
-  'model-share': 'both',
-  'model-changes': 'both',
-  'model-averages': 'both',
-  'host-share': 'both',
+  'amount-per-task': 'right',
   pivot: 'both',
 };
 

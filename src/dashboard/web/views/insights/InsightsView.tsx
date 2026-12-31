@@ -4,95 +4,57 @@ import { queryHref, useHashParam } from '../../shared/index.ts';
 import { CardColumns, cardSides } from '../../ui/index.ts';
 import { SlowestChecksCard } from './ChecksCard.tsx';
 import { CompareResults } from './ComparePeriods.tsx';
-import { BacklogCard, BurnUpCard, ClosesPerDayCard, IssueTokensCard, LeadTimeCard, RunHoursCard, StatusTodayCard, WaitingCard } from './FlowCards.tsx';
-import { CostPerMillionCard, PullRequestAmountCard, ReworkAmountCard, RoleAmountCard, TaskAmountCard, TaskTokensAmountCard, UsageOverTimeCard } from './CostCards.tsx';
-import { HostBoxCard, HostPassRateCard, HostShareCard, HostUsageCard } from './HostCards.tsx';
+import { BacklogCard, BurnUpCard, LeadTimeCard, StatusTodayCard, WaitingCard } from './FlowCards.tsx';
+import { PullRequestAmountCard, ReworkAmountCard, TaskAmountCard, UsageOverTimeCard } from './CostCards.tsx';
 import { PivotCard, PivotMenu } from './ExploreCards.tsx';
 import { InsightFilters } from './InsightFilters.tsx';
 import { InsightSectionNav } from './InsightSectionNav.tsx';
-import { RunOutcomesCard, StopCausesCard } from './OutcomeCards.tsx';
-import { byMeasure } from './measure.ts';
+import { StopCausesCard } from './OutcomeCards.tsx';
 import { MeasureMenu } from './MeasureMenu.tsx';
-import { ModelAveragesCard, ModelBoxCard, ModelChangesCard, ModelShareCard, ModelUsageCard } from './ModelCards.tsx';
 import { MAX_PERIODS, modeChanges, periodWords } from './period.ts';
 import { PeriodMenu } from './PeriodMenu.tsx';
-import { ExpensiveTasksCard, FailingChecksCard, FirstChecksCard, GateRefusalsCard, PassRatesCard, ReviewAttemptsCard, ReviewsPassedCard, StoppedRunsCard } from './QualityCards.tsx';
+import { ExpensiveTasksCard, FailingChecksCard, FirstChecksCard, StoppedRunsCard } from './QualityCards.tsx';
 import { RemoteFailuresCard } from './RemoteFailuresCard.tsx';
-import { ReopenCausesCard, RerunTasksCard, ReviewFailuresCard, ReworkRatesCard, TaskRunsCard } from './ReworkCards.tsx';
+import { ReopenCausesCard, RerunTasksCard, ReviewFailuresCard, ReworkRatesCard } from './ReworkCards.tsx';
 import { type InsightScope, SECTION_PARAM, useInsightScope } from './reads.ts';
 import { CARD_SIDES, CardAnchor, scrollToCard, Section } from './Section.tsx';
-import { COMPARE_CARDS, type InsightCardKey, type InsightSection, linkedCard, openSection, sectionOfCard, TOKEN_KIND_CARDS } from './sections.ts';
+import { type InsightCardKey, type InsightSection, type InsightSectionKey, linkedCard, openSection, sectionOfCard } from './sections.ts';
 import { SignalsCard } from './SignalsCard.tsx';
 import { splitWords } from './split.ts';
-import { TaskTokensCard } from './TaskTokensCard.tsx';
 import { ThroughputCard } from './ThroughputCard.tsx';
-import { RoleMeasureCard, RoleUsageCard, RunDurationCards } from './TimeCards.tsx';
-import { SwitchedTokensCard, TokensCard } from './TokensCard.tsx';
-import { ToolsCard } from './ToolsCard.tsx';
-import { AreaByTypeCard, LabelTokensCard, RoleTokensCard, TopIssuesCard, TypeTokensCard } from './WorkMixCards.tsx';
 
 type ScopedCard = ComponentType<{ scope: InsightScope }>;
 
 const CARDS: Readonly<Record<Exclude<InsightCardKey, 'signals' | 'compare-periods'>, ScopedCard>> = {
-  'label-tokens': LabelTokensCard,
-  'type-tokens': TypeTokensCard,
-  'role-tokens': RoleTokensCard,
-  'area-by-type': AreaByTypeCard,
-  'top-issues': TopIssuesCard,
   'expensive-tasks': ExpensiveTasksCard,
-  'issue-tokens': IssueTokensCard,
-  'model-share': ModelShareCard,
-  'model-changes': ModelChangesCard,
-  'model-tokens': ModelUsageCard,
-  'model-durations': ({ scope }) => <ModelBoxCard scope={scope} measure="durationMs" />,
-  'model-averages': ModelAveragesCard,
-  'output-tokens': SwitchedTokensCard,
-  'input-tokens': ({ scope }) => <TokensCard scope={scope} measure="input" />,
-  'cache-read-tokens': ({ scope }) => <TokensCard scope={scope} measure="cacheRead" />,
-  'cache-write-tokens': ({ scope }) => <TokensCard scope={scope} measure="cacheWrite" />,
-  'task-tokens': TaskTokensCard,
-  'run-duration': RunDurationCards,
-  'tool-calls-per-run': ({ scope }) => <RoleMeasureCard scope={scope} measure="toolCalls" />,
-  'output-tokens-per-run': RoleUsageCard,
-  'cache-hit-share': ({ scope }) => <RoleMeasureCard scope={scope} measure="cacheHitShare" />,
-  'calls-per-tool': ToolsCard,
-  'cost-per-million': CostPerMillionCard,
-  'task-tokens-amount': TaskTokensAmountCard,
   'usage-over-time': UsageOverTimeCard,
   'amount-per-task': TaskAmountCard,
   'amount-per-pull-request': PullRequestAmountCard,
   'rework-amount': ReworkAmountCard,
-  'role-amount': RoleAmountCard,
-  'host-share': HostShareCard,
-  'host-tokens': HostUsageCard,
-  'host-durations': ({ scope }) => <HostBoxCard scope={scope} measure="durationMs" />,
-  'host-pass-rate': HostPassRateCard,
   'first-checks': FirstChecksCard,
   'rework-rates': ReworkRatesCard,
   'remote-failures': RemoteFailuresCard,
   'reopen-causes': ReopenCausesCard,
-  'task-runs': TaskRunsCard,
   'rerun-tasks': RerunTasksCard,
   'review-failures': ReviewFailuresCard,
-  'reviews-passed': ReviewsPassedCard,
-  'pass-rates': PassRatesCard,
-  'review-attempts': ReviewAttemptsCard,
   'failing-checks': FailingChecksCard,
-  'run-outcomes': RunOutcomesCard,
   'stop-causes': StopCausesCard,
   'stopped-runs': StoppedRunsCard,
-  'gate-refusals': GateRefusalsCard,
   'closed-tasks': ThroughputCard,
   backlog: BacklogCard,
   'status-today': StatusTodayCard,
   'burn-up': BurnUpCard,
-  'closes-per-day': ClosesPerDayCard,
-  'run-hours': RunHoursCard,
   'slowest-checks': SlowestChecksCard,
   'lead-time': LeadTimeCard,
   waiting: WaitingCard,
   pivot: PivotCard,
 };
+
+/** The controls that a section's cards use beside the period and the filters. */
+const controlsOf = (section: InsightSectionKey, { compared }: InsightScope) => ({
+  measure: section === 'cost' || (section === 'summary' && compared.length > 0),
+  granularity: section === 'cost' || section === 'flow' || (section === 'summary' && compared.length > 0),
+});
 
 const SCROLL_KEYS = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '];
 
@@ -128,15 +90,17 @@ function ScrollToCard({ card, open }: { card: InsightCardKey; open: InsightSecti
 
 export function InsightsView({ section }: { section?: string }) {
   const scope = useInsightScope();
-  const card = linkedCard(useHashParam(SECTION_PARAM));
-  const open = openSection(section, card);
+  const linked = useHashParam(SECTION_PARAM);
+  const card = linkedCard(linked);
+  const open = openSection(section, linked);
+  const controls = controlsOf(open.key, scope);
   const period = periodWords(scope.period, scope.today);
   return (
     <div className="tmb-beside-side-dock min-w-0 space-y-6">
       <div className="space-y-3">
         <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
-          <PeriodMenu scope={scope} />
-          {open.key !== 'explore' && <MeasureMenu measure={scope.measure} />}
+          <PeriodMenu scope={scope} isGrouped={controls.granularity} />
+          {controls.measure && <MeasureMenu measure={scope.measure} />}
           <InsightFilters scope={scope} />
         </div>
         <p className="text-sm text-fg-muted" data-tour="period-line" data-period-line="">
@@ -162,11 +126,11 @@ function periodLine(section: InsightSection['key'], scope: InsightScope, period:
 }
 
 /** Which cards compare the periods, and which show Period 2 alone. */
-function comparedLine(section: InsightSection['key'], { compared, measure }: InsightScope, period: string): string {
+function comparedLine(section: InsightSectionKey, { compared }: InsightScope, period: string): string {
   const periods = `the ${compared.length === 2 ? 'two' : compared.length} periods`;
   const second = `Period 2: ${lowerFirst(period)}`;
   if (section === 'explore') return `The pivot compares ${periods}`;
-  return `Summary compares ${periods}, and Models each model's ${byMeasure(measure, { tokens: "tokens per run and each task's tokens", amount: 'amount per run' })} in them; every other chart shows ${second}`;
+  return `Summary compares ${periods}; every other chart shows ${second}`;
 }
 
 function SectionBody({ section, scope }: { section: InsightSection; scope: InsightScope }) {
@@ -187,13 +151,12 @@ function SectionBody({ section, scope }: { section: InsightSection; scope: Insig
       </div>
     );
   }
-  const cards = section.cards.filter((card) => (comparing || !COMPARE_CARDS.has(card)) && (scope.measure === 'tokens' || !TOKEN_KIND_CARDS.has(card)));
-  const sides = cardSides(cards.map((card) => CARD_SIDES[card]));
+  const sides = cardSides(section.cards.map((card) => CARD_SIDES[card]));
   return (
     <>
       {section.key === 'explore' && <PivotMenu />}
       <CardColumns>
-        {cards.map((card, i) => {
+        {section.cards.map((card, i) => {
           const Card = CARDS[card];
           return (
             <CardAnchor key={card} card={card} side={sides[i]!}>

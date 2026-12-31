@@ -3,7 +3,7 @@
 import { GitBranchIcon, NumberIcon, StackIcon, TableIcon } from '@primer/octicons-react';
 import { Sigma } from 'lucide-react';
 import { type InsightExplore, type PivotDimension, useApi } from '../../api/index.ts';
-import { type Column, DataTable, goQuery, useListParams, useRepoFilter } from '../../shared/index.ts';
+import { goQuery, useListParams, useRepoFilter } from '../../shared/index.ts';
 import { BarList, browserTzOffset, ChoiceGroup, ColumnChart, type MenuSetting, SettingsMenu } from '../../ui/index.ts';
 import {
   choicesOf,
@@ -20,7 +20,6 @@ import {
   pivotTitle,
 } from './explore.ts';
 import { InsightCard } from './InsightCard.tsx';
-import { Wide } from './ModelCards.tsx';
 import { type InsightName, insightRead, type InsightScope } from './reads.ts';
 import { Remarks } from './Section.tsx';
 
@@ -77,16 +76,14 @@ export function PivotCard({ scope }: { scope: InsightScope }) {
   const pivot = pivotOfAddress(useListParams());
   const q = useExploreRead<InsightExplore>('explore', scope, pivotParams(pivot));
   return (
-    <Wide>
-      <InsightCard title={pivotTitle(pivot)} subtitle="Over the agent runs; main sessions are not counted" q={q} scope={scope} model={pivotModel} footer={(m) => <Remarks remarks={m.remarks} />}>
-        {(m) =>
-          m.items === null ? (
-            <ColumnChart label={m.label} series={m.series} categories={m.categories} format={m.format} tipFormat={m.exact} grouped fitLabels fractionalTicks={m.pivot.measure === 'amount' && m.pivot.aggregate !== 'count'} />
-          ) : (
-            <BarList label={m.label} items={m.items} format={m.format} tipFormat={m.exact} />
-          )
-        }
-      </InsightCard>
-    </Wide>
+    <InsightCard title={pivotTitle(pivot)} subtitle="Over the agent runs; main sessions are not counted" q={q} scope={scope} model={pivotModel} footer={(m) => <Remarks remarks={m.remarks} />}>
+      {(m) =>
+        m.items === null ? (
+          <ColumnChart label={m.label} series={m.series} categories={m.categories} format={m.format} tipFormat={m.exact} grouped fitLabels fractionalTicks={m.pivot.measure === 'amount' && m.pivot.aggregate !== 'count'} />
+        ) : (
+          <BarList label={m.label} items={m.items} format={m.format} tipFormat={m.exact} />
+        )
+      }
+    </InsightCard>
   );
 }

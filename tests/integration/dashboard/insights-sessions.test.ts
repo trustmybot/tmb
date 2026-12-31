@@ -7,7 +7,7 @@ import { Database } from "bun:sqlite";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Actor, openProjectStore, projectDbPath, writeSetting } from "../../../src/engine/index.ts";
-import type { ComparedMeasure, InsightCompare, InsightFilterOptions, InsightOutcomes, InsightTime, InsightTokens, InsightTools, Row } from "../../../src/dashboard/web/api/index.ts";
+import type { ComparedMeasure, InsightCompare, InsightFilterOptions, InsightTokens, Row } from "../../../src/dashboard/web/api/index.ts";
 import { gitRepo } from "../../lib/project.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
@@ -126,15 +126,6 @@ describe("with no repo filter", () => {
     expect(buckets.flatMap((b) => [...b.models, ...b.mainModels].map((m) => m.model))).not.toContain("<synthetic>");
   });
 
-  test("the planner is a role of the token measures, over its sessions, and has no duration or tool calls", async () => {
-    const planner = (await read<InsightTime>("time?days=7")).roles.find((r) => r.role === "planner")!;
-    expect(planner).toMatchObject({ runs: 0, sessions: 5 });
-    expect(planner.outputTokens).toMatchObject({ count: 2, max: 1007, sessions: 2, notMeasured: 3, sessionsNotMeasured: 3 });
-    expect(planner.cacheHitShare).toMatchObject({ count: 2, sessions: 2 });
-    expect(planner.durationMs).toMatchObject({ count: 0, notMeasured: 0 });
-    expect(planner.toolCalls).toMatchObject({ count: 0, notMeasured: 0 });
-  });
-
   test("Compare Periods' token totals count sessions; its measures per run and its cache hit share do not", async () => {
     const compared = await read<InsightCompare>(`compare?days=7&p1_from=${dayBack(41)}&p1_to=${dayBack(39)}`);
     const m = byKey(compared);
@@ -208,12 +199,6 @@ describe("the filters", () => {
     expect(await read<InsightTokens>("tokens?days=7&effort=~none")).toMatchObject({ sessions: 0, sessionsLeftOut: ["effort"] });
     expect((await read<InsightFilterOptions>("filters?days=7&effort=high")).role.find((o) => o.value === "planner")).toEqual({ value: "planner", runs: 0, sessions: 0 });
   });
-
-  test("the reads over runs alone count no session", async () => {
-    expect(await read<InsightTools>("tools?days=7")).toMatchObject({ runs: 3, notMeasured: 0 });
-    const outcomes = await read<InsightOutcomes>("outcomes?days=7");
-    expect(outcomes.buckets.reduce((n, b) => n + b.finished + b.stopped, 0) + outcomes.notMeasured).toBe(3);
-  });
 });
 
 describe("with a repo filter", () => {
@@ -221,9 +206,6 @@ describe("with a repo filter", () => {
     const tokens = await read<InsightTokens>("tokens?days=7&repo=shop");
     expect(totals(tokens)).toEqual(RUN_TOTALS);
     expect(tokens).toMatchObject({ runs: 2, sessions: 0, sessionsNotMeasured: 0, sessionsLeftOut: ["repo"] });
-    const time = await read<InsightTime>("time?days=7&repo=shop");
-    expect(time.roles.map((r) => r.role)).toEqual(["reviewer", "worker"]);
-    expect(time.sessionsLeftOut).toEqual(["repo"]);
     const compared = await read<InsightCompare>("compare?days=7&repo=shop");
     expect(compared.sessionsLeftOut).toEqual(["repo"]);
     expect(byKey(compared).outputTokens!.periods[1]!).toMatchObject({ value: RUN_TOTALS.output, sessions: 0 });
@@ -234,29 +216,25 @@ describe("with a repo filter", () => {
 describe("the page", () => {
   const LEFT_OUT = "[data-sessions-left-out]";
 
-  test("names runs and main sessions apart in every token card, and draws no duration card for the planner", () => {
+  test("names runs and main sessions apart on the tokens card", () => {
     const [page, compared] = render([
-      { hash: "#/insights/models?days=7", texts: ["Output tokens per run or session", "Run duration: worker"], selectors: ["[data-basis]", "[data-not-measured]", LEFT_OUT] },
+      { hash: "#/insights/cost?days=7", texts: ["Tokens per day"], selectors: ["[data-basis]", "[data-not-measured]", LEFT_OUT] },
       { hash: "#/insights?days=7&compare=1", texts: ["Output tokens, both periods", "Main sessions not measured"], selectors: [LEFT_OUT] },
     ]);
-    // Four token cards, the two token measures per role and, for what is not measured, the averages by model.
-    expect(page!.found["[data-basis]"]!.filter((t) => t === "On 2 measured runs and 3 measured main sessions, too few to compare")).toHaveLength(6);
-    expect(page!.found["[data-not-measured]"]!.filter((t) => t === "1 run and 3 main sessions not measured")).toHaveLength(7);
+    expect(page!.found["[data-basis]"]!.filter((t) => t === "On 2 measured runs and 3 measured main sessions, too few to compare")).toHaveLength(1);
+    expect(page!.found["[data-not-measured]"]!.filter((t) => t === "1 run and 3 main sessions not measured")).toHaveLength(1);
     expect(page!.found[LEFT_OUT] ?? []).toEqual([]);
-    expect(page!.text).not.toContain("Run duration: planner");
-    expect(page!.labels.some((label) => label.startsWith("planner: median"))).toBe(true);
     expect(compared!.text).toContain("Main sessions not measured, left out of every token figure: 0 in Period 1, 3 in Period 2.");
   });
 
-  test("with a repo chosen, each token card says main sessions are not counted for one repo", () => {
-    const [page] = render([{ hash: "#/insights/models?days=7&repo=shop", texts: ["Output tokens per run or session", "not counted for one repo"], selectors: [LEFT_OUT] }]);
-    expect(page!.found[LEFT_OUT]).toHaveLength(7);
-    expect(page!.found[LEFT_OUT]!.every((t) => t.startsWith("Main sessions are not counted for one repo"))).toBe(true);
+  test("with a repo chosen, the tokens card says main sessions are not counted for one repo", () => {
+    const [page] = render([{ hash: "#/insights/cost?days=7&repo=shop", texts: ["not counted for one repo"], selectors: [LEFT_OUT] }]);
+    expect(page!.found[LEFT_OUT]).toEqual([expect.stringMatching(/^Main sessions are not counted for one repo/)]);
   });
 
-  test("with an effort chosen, each token card says main sessions are left out", () => {
-    const [page] = render([{ hash: "#/insights/models?days=7&effort=high", texts: ["Output tokens per run or session", "a session records no effort"], selectors: [LEFT_OUT] }]);
-    expect(page!.found[LEFT_OUT]).toHaveLength(7);
+  test("with an effort chosen, the tokens card says main sessions are left out", () => {
+    const [page] = render([{ hash: "#/insights/cost?days=7&effort=high", texts: ["a session records no effort"], selectors: [LEFT_OUT] }]);
+    expect(page!.found[LEFT_OUT]).toHaveLength(1);
   });
 });
 

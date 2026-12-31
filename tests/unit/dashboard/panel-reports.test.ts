@@ -43,8 +43,8 @@ function report(host: string, model: string): void {
 }
 
 function figures() {
-  const { verdicts, reviewed, passedFirst, attempts, notMeasured, rework, reviewFailures } = queries.insights.insightQuality(SCOPE);
-  return { verdicts, reviewed, passedFirst, attempts: attempts.map((held) => held.attempts), notMeasured, pullRequests: rework.pullRequests, notInPullRequest: rework.notInPullRequest, reviewFailures };
+  const { rework, reviewFailures } = queries.insights.insightQuality(SCOPE);
+  return { pullRequests: rework.pullRequests, notInPullRequest: rework.notInPullRequest, reviewFailures };
 }
 const waiting = () => queries.insights.insightFlow(record.dir, SCOPE).waiting.work.rows;
 
@@ -64,7 +64,7 @@ test("no pass or fail figure counts a report, alone or beside a verdict", () => 
   expect(figures()).toEqual(none);
   appendPassReview(store, reviewerOn("claude-code"), TIP, { featureId }, null);
   const passed = figures();
-  expect(passed).toMatchObject({ verdicts: { pass: 1, fail: 0 }, reviewed: 1, passedFirst: 1, attempts: [1], notMeasured: 0 });
+  expect(passed).toMatchObject({ pullRequests: { passedFirst: { count: 1, total: 1 } }, notInPullRequest: 0, reviewFailures: { reviews: 1, failed: 0 } });
   report("codex", "gpt");
   expect(figures()).toEqual(passed);
 });

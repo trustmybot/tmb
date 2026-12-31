@@ -37,19 +37,17 @@ afterAll(() => {
 
 const figures = (scope: ReturnType<typeof scopeOf>) => {
   const tokens = queries.insights.insightTokens(scope);
-  const models = queries.insights.insightModels(scope);
   return {
     sessions: tokens.sessions + tokens.sessionsNotMeasured,
     output: tokens.buckets.flatMap((bucket) => bucket.mainModels).reduce((sum, model) => sum + model.output, 0),
-    ofModels: models.sessions.map((group) => [group.sessions, group.outputTokens.median]),
     offered: queries.insights.insightFilterOptions(scope).model_id.map(({ value, sessions }) => [value, sessions]),
   };
 };
 
 test("a session outside the period is in no session figure, and is in those of its own period", () => {
-  expect(figures(MARCH)).toEqual({ sessions: 1, output: 100, ofModels: [[1, 100]], offered: [["opus", 1]] });
-  expect(figures(scopeOf("2026-01-01", "2026-01-31"))).toEqual({ sessions: 1, output: 7000, ofModels: [[1, 7000]], offered: [["opus", 1]] });
-  expect(figures(scopeOf("2026-02-01", "2026-02-28"))).toEqual({ sessions: 0, output: 0, ofModels: [], offered: [] });
+  expect(figures(MARCH)).toEqual({ sessions: 1, output: 100, offered: [["opus", 1]] });
+  expect(figures(scopeOf("2026-01-01", "2026-01-31"))).toEqual({ sessions: 1, output: 7000, offered: [["opus", 1]] });
+  expect(figures(scopeOf("2026-02-01", "2026-02-28"))).toEqual({ sessions: 0, output: 0, offered: [] });
 });
 
 test("the read of session usage answers only the sessions of the days it is given", () => {

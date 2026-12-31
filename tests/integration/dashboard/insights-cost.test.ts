@@ -91,16 +91,10 @@ async function read(query = ""): Promise<InsightCost> {
 }
 
 describe("the read", () => {
-  test("a model's cost is over every kind of token of its priced runs", async () => {
-    const { models, amount } = await read();
-    expect(amount).toMatchObject({ runs: 6, priced: 5 });
-    expect(models.map(({ model, perMillion }) => [model, perMillion])).toEqual([["opus", 2.75], ["sonnet", 0.5]]);
-  });
-
   test("a task's own runs are those on it and the reviews of it, not the reviews of its branch", async () => {
     const { tasks } = await read();
     expect(tasks.amount).toMatchObject({ runs: 5, priced: 4 });
-    expect(tasks).toMatchObject({ notPriced: 1, tasks: [{ title: "Reworked", runs: 2, totalTokens: 2_000_000 }] });
+    expect(tasks).toMatchObject({ notPriced: 1, priced: 1 });
     expect(tasks.groups.area.map(({ name, amount }) => [name, amount.median, amount.notMeasured])).toEqual([["area/web", 4, 1]]);
   });
 
@@ -116,11 +110,9 @@ describe("the read", () => {
 
   test("the model filter and the period narrow every figure", async () => {
     const sonnet = await read("?model_id=sonnet");
-    expect(sonnet.models.map(({ model }) => model)).toEqual(["sonnet"]);
     expect(sonnet.tasks.amount).toMatchObject({ runs: 1, priced: 1 });
-    expect(sonnet.roles.roles.map(({ role }) => role)).toEqual(["reviewer"]);
     const before = await read("?from=2020-01-01&to=2020-01-02");
-    expect(before).toMatchObject({ amount: { runs: 0 }, models: [], pullRequests: { pullRequests: [], withoutRuns: 0 } });
+    expect(before).toMatchObject({ tasks: { amount: { runs: 0 } }, pullRequests: { pullRequests: [], withoutRuns: 0 } });
   });
 });
 
@@ -133,12 +125,13 @@ describe("the section", () => {
   const COVERAGE = "[data-amount-coverage]";
   const GROUPING = '[aria-label="Group tasks by"] [aria-checked="true"]';
 
-  test("its seven cards are the same in Tokens and in Amount, each saying how many runs it covers", () => {
-    const [tokens, amount] = render(["", "?measure=amount"].map((query) => ({ hash: `#/insights/cost${query}`, texts: ["Cost per million tokens", "Tokens per week"], selectors: [CARDS, COVERAGE] })));
-    expect(tokens!.found[CARDS]).toHaveLength(7);
-    expect(tokens!.found[COVERAGE]).toHaveLength(7);
-    for (const words of tokens!.found[COVERAGE]!) expect(words).toMatch(/\d+ of \d+ runs? priced/);
-    expect(amount!.found).toEqual(tokens!.found);
+  test("its five cards are the same in Tokens and in Amount, each amount saying how many runs it covers", () => {
+    const [tokens, amount] = render(["", "?measure=amount"].map((query) => ({ hash: `#/insights/cost${query}`, texts: ["Amount per task", "Most expensive tasks", "Tokens per week"], selectors: [CARDS, COVERAGE] })));
+    expect(tokens!.found[CARDS]).toHaveLength(5);
+    // The most expensive tasks alone follow the measure chosen, so in tokens that card covers no amount.
+    expect([tokens, amount].map((step) => step!.found[COVERAGE]!.length)).toEqual([4, 5]);
+    for (const words of amount!.found[COVERAGE]!) expect(words).toMatch(/\d+ of \d+ runs? priced/);
+    expect(amount!.found[CARDS]!.slice(0, 4)).toEqual(tokens!.found[CARDS]!.slice(0, 4));
   });
 
   test("the grouping of the amount per task is a switch in its card, kept in the address", () => {

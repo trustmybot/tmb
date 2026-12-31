@@ -7,12 +7,6 @@ export type Granularity = "week" | "day" | "hour";
 /** What one column covers, both ends inclusive: days as YYYY-MM-DD, or one hour of a day as YYYY-MM-DDTHH; `partial` marks a week the period's edge cut short. */
 export type TimeBucket = { from: string; to: string; partial: boolean };
 
-/** One histogram bucket: the values from `from` up to `to`, the last bucket including `to`. */
-export type SpreadBucket = { from: number; to: number; count: number };
-
-/** A measure's spread over the rows that have it, with nearest-rank p50 and p95, the p95 null on too few rows for one; `notMeasured` rows lack it and are in no bucket. */
-export type Spread = { count: number; p50: number | null; p95: number | null; max: number | null; buckets: SpreadBucket[]; notMeasured: number };
-
 /** What a measure's values come to: the quartiles are null on fewer than `minSample` of them, when `values` holds each one instead, smallest first, and the 10th and 90th percentiles on too few for one. `notMeasured` rows lack the measure and are in none of these. */
 export type MeasureSummary = {
   count: number;

@@ -152,18 +152,12 @@ describe.each(REPOS)("narrowed to %s", (repo) => {
   test("Insights: every read counts only the repo's runs, reviews, check runs and tasks", async () => {
     const models = (await read<{ buckets: Array<{ models: Array<{ model: string }> }> }>("insights/tokens", repo)).buckets.flatMap((d) => d.models.map((m) => m.model));
     expect(models).toEqual([`model-of-${repo}`]);
-    expect((await read<{ roles: Array<{ role: string; runs: number }> }>("insights/time", repo)).roles).toMatchObject([{ role: "worker", runs: 1 }]);
-    expect(await read<Row>("insights/quality", repo)).toMatchObject({ reviewed: 1, passedFirst: 1, checkRuns: 1, checksPassed: 1, attempts: [{ kind: "pull_request", id: mine().pullRequest }] });
+    expect((await read<{ cells: Row[] }>("insights/explore?pivot_measure=runs&pivot_group=role", repo)).cells).toMatchObject([{ group: "worker", runs: 1 }]);
+    expect(await read<Row>("insights/cost", repo)).toMatchObject({ tasks: { amount: { runs: 2 } } });
+    expect(await read<Row>("insights/quality", repo)).toMatchObject({ reviewFailures: { reviews: 1, failed: 0 }, stoppedRuns: { stopped: 0, ended: 1 }, expensiveTasks: { tasks: { rows: [{ id: mine().task, runs: 1 }] } } });
     const closed = (await read<{ buckets: Array<{ closed: number }> }>("insights/throughput", repo)).buckets.reduce((n, d) => n + d.closed, 0);
     expect(closed).toBe(1);
-    expect((await read<{ tools: Array<{ tool: string }> }>("insights/tools", repo)).tools.map((t) => t.tool)).toEqual([`tool-of-${repo}`]);
-    expect((await read<{ buckets: Array<{ finished: number }> }>("insights/outcomes", repo)).buckets.reduce((n, d) => n + d.finished, 0)).toBe(1);
     expect((await read<{ commands: Array<{ command: string }> }>("insights/checks", repo)).commands.map((c) => c.command)).toEqual([`check-of-${repo}`]);
-    const mix = await read<{ taskRuns: Row; labels: Row[]; issues: Row[] }>("insights/work-mix", repo);
-    expect(mix.taskRuns).toMatchObject({ runs: 1, issues: 1, outputTokens: 1 });
-    expect(mix.labels).toMatchObject([{ name: null, runs: 1 }]);
-    expect(mix.issues.map((issue) => issue["id"])).toEqual([mine().issue]);
-    expect(await read<Row>("insights/models", repo)).toMatchObject({ runs: 1, modelIds: [{ role: "worker", runs: 1, tasks: 1 }], sessions: [] });
   });
 });
 
@@ -180,10 +174,7 @@ describe("without a repo", () => {
     expect(await read<Row>("summary")).toMatchObject({ issues: { open: 3, closed: 2 }, tasks_in_no_pull_request: 4, open_runs: 3 });
     expect((await read<Array<{ work_id: string }>>("needs-attention")).map((e) => e.work_id).sort()).toEqual(sorted(all("failedTask")));
     expect(await read<Row[]>("live-activity")).toHaveLength(5);
-    expect((await read<{ tools: Array<{ tool: string }> }>("insights/tools")).tools.map((t) => t.tool)).toEqual(REPOS.map((repo) => `tool-of-${repo}`));
-    expect(await read<Row>("insights/quality")).toMatchObject({ reviewed: 2 });
-    expect(await read<Row>("insights/work-mix")).toMatchObject({ taskRuns: { runs: 2, issues: 2 } });
-    expect(await read<Row>("insights/models")).toMatchObject({ runs: 2 });
+    expect(await read<Row>("insights/quality")).toMatchObject({ reviewFailures: { reviews: 2 }, stoppedRuns: { ended: 2 } });
   });
 
   test("an empty repo parameter reads every repo", async () => {
@@ -191,7 +182,7 @@ describe("without a repo", () => {
   });
 });
 
-const INSIGHTS = ["signals", "flow", "tokens", "time", "quality", "throughput", "tools", "outcomes", "checks", "work-mix", "models", "hosts"].map((read) => `insights/${read}`);
+const INSIGHTS = ["signals", "flow", "tokens", "quality", "throughput", "outcomes", "checks", "cost", "explore"].map((read) => `insights/${read}`);
 
 test("a repo the workspace does not have is refused, with its repos named", async () => {
   for (const route of ["issues", "tasks", "pull-requests", "runs", "run-list", "run-totals", "checks", "gate-decisions", "summary", "needs-attention", "live-activity", "run-measures/sessions", "run-measures/days", ...INSIGHTS]) {

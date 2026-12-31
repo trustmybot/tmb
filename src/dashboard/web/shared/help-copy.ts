@@ -134,9 +134,9 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
       text: `You can compare up to ${MAX_PERIODS} periods, and this line says which ones the charts show. In the calendar, press a day outside a marked range to start another; each one is measured against Period 1.`,
     },
     {
-      target: 'menu-Measure',
-      title: 'Tokens or money',
-      text: 'This menu switches the charts between [Tokens] and [Amount], the cost in money. The Model menu, in the same row, which says [All models], filters them by vendor, family, model, model ID or effort.',
+      target: 'menu-Model',
+      title: 'Models, tokens and money',
+      text: 'The Model menu, which says [All models], filters the charts by vendor, family, model, model ID or effort. On Cost, the Measure menu beside it switches the charts between [Tokens] and [Amount], the cost in money.',
     },
   ],
   code: [

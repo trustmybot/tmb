@@ -215,27 +215,15 @@ export class DashboardRoutes {
       "/api/run-measures/sessions": this.read((req) => q.sessionMeasures(limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/run-measures/days": this.read((req) => q.dayMeasures(tzOffsetOf(req), limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/insights/tokens": this.read((req) => q.insights.insightTokens(this.insightScopeOf(req))),
-      "/api/insights/time": this.read((req) => q.insights.insightTime(this.insightScopeOf(req))),
       "/api/insights/quality": this.read((req) => q.insights.insightQuality(this.insightScopeOf(req))),
       "/api/insights/flow": this.read((req) => refreshed(() => q.insights.insightFlow(this.context.projectDir, this.insightScopeOf(req), param(req, "milestone") || undefined))),
       "/api/insights/throughput": this.read((req) => q.insights.insightThroughput(this.insightScopeOf(req))),
-      "/api/insights/task-tokens": this.read((req) => {
-        const scope = this.insightScopeOf(req);
-        return q.insights.insightTaskTokens(scope, this.namedComparedWith(req, scope.tzOffset));
-      }),
-      "/api/insights/tools": this.read((req) => q.insights.insightTools(this.insightScopeOf(req))),
       "/api/insights/outcomes": this.read((req) => q.insights.insightOutcomes(this.insightScopeOf(req))),
       "/api/insights/checks": this.read((req) => q.insights.insightChecks(this.insightScopeOf(req))),
-      "/api/insights/work-mix": this.read((req) => q.insights.insightWorkMix(this.insightScopeOf(req), param(req, "label_group") || undefined)),
-      "/api/insights/models": this.read((req) => {
-        const scope = this.insightScopeOf(req);
-        return q.insights.insightModels(scope, this.namedComparedWith(req, scope.tzOffset));
-      }),
       "/api/insights/explore": this.read((req) => {
         const scope = this.insightScopeOf(req);
         return q.insights.insightExplore(scope, this.chosenOf(req, parsePivot), this.namedComparedWith(req, scope.tzOffset));
       }),
-      "/api/insights/hosts": this.read((req) => q.insights.insightHosts(this.insightScopeOf(req))),
       "/api/insights/cost": this.read((req) => q.insights.insightCost(this.insightScopeOf(req))),
       "/api/insights/signals": this.read((req) => {
         const scope = this.insightScopeOf(req);

@@ -153,10 +153,10 @@ describe("the product tours' steps", () => {
     expect(["section-Spec", "task-tokens"].filter(isWritten)).toEqual([]);
   });
 
-  test("on Insights the steps are the two docks, the period calendar, comparing periods, and the Measure and Model menus", () => {
+  test("on Insights the steps are the two docks, the period calendar, comparing periods, and the Model and Measure menus", () => {
     const steps = textsOf("insights");
-    const topics = [/left edge/, /bottom edge.*\[Docks\].*both docks/, /calendar.*presets/, new RegExp(`compare up to ${MAX_PERIODS} periods.*outside a marked range`), /\[Amount\].*Model menu/];
-    expect(HELP["insights"]!.map(({ target }) => target)).toEqual(["sections-dock", "page-dock", "menu-Period", "period-line", "menu-Measure"]);
+    const topics = [/left edge/, /bottom edge.*\[Docks\].*both docks/, /calendar.*presets/, new RegExp(`compare up to ${MAX_PERIODS} periods.*outside a marked range`), /Model menu.*vendor.*\[Amount\]/];
+    expect(HELP["insights"]!.map(({ target }) => target)).toEqual(["sections-dock", "page-dock", "menu-Period", "period-line", "menu-Model"]);
     expect(steps).toHaveLength(topics.length);
     topics.forEach((topic, at) => expect(steps[at]).toMatch(topic));
     expect(steps.join(" ")).not.toMatch(/first day|last day|shorten|clear|\bcross\b|\[Save\]/i);

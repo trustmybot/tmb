@@ -24,11 +24,20 @@ export const PeriodSummary = ({ parts }: { parts: readonly SummaryPart[] }) =>
     </Fragment>
   ));
 
-export function PeriodMenu({ scope }: { scope: InsightScope }) {
+/** `isGrouped` says whether any card shown groups its figures by day or week. */
+export function PeriodMenu({ scope, isGrouped }: { scope: InsightScope; isGrouped: boolean }) {
   const { period, compared, today, split } = scope;
-  const by = useGranularity(scope);
+  const granularity = useGranularity(scope);
+  const by = isGrouped ? granularity : undefined;
   const choices = granularityChoices(scope);
   const comparing = compared.length > 0;
+  const grouping: MenuSetting = {
+    key: 'by',
+    label: 'Group by',
+    icon: GraphIcon,
+    current: choices.find((c) => c.value === by)?.label ?? "Set by the period's length",
+    choices: <ChoiceGroup label="Group by" choices={choices} value={by} onPick={(next) => goQuery({ [GRANULARITY_PARAM]: next })} />,
+  };
   const rows: MenuSetting[] = [
     {
       key: CALENDAR,
@@ -46,13 +55,7 @@ export function PeriodMenu({ scope }: { scope: InsightScope }) {
       holdsDraft: true,
       choices: (close) => <SplitCalendar scope={scope} onSaved={close} />,
     },
-    {
-      key: 'by',
-      label: 'Group by',
-      icon: GraphIcon,
-      current: choices.find((c) => c.value === by)?.label ?? "Set by the period's length",
-      choices: <ChoiceGroup label="Group by" choices={choices} value={by} onPick={(next) => goQuery({ [GRANULARITY_PARAM]: next })} />,
-    },
+    ...(isGrouped ? [grouping] : []),
   ];
   const chosen = [...periodSummaryParts(period, compared, today, by), ...(split === null ? [] : [{ words: ` · ${splitWords(split)}` }])];
   return <SettingsMenu name="Period" icon={CalendarIcon} summary={chosen.map(({ words }) => words).join('')} summaryContent={<PeriodSummary parts={chosen} />} rows={rows} opensAt={split === null ? CALENDAR : SPLIT} />;

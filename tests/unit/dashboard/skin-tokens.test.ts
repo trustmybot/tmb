@@ -236,7 +236,7 @@ describe("an issue's status circle", () => {
 });
 
 describe("the charts take every colour and opacity from chart tokens with a day and a night value", () => {
-  const CHARTS = ["BarList.tsx", "BoxPlot.tsx", "CalendarHeatmap.tsx", "ChartCard.tsx", "ColumnChart.tsx", "Heatmap.tsx", "Histogram.tsx", "LineChart.tsx", "parts.tsx", "RateTile.tsx", "ScatterPlot.tsx", "series.ts", "Sparkline.tsx", "squarify.ts", "StackedBar.tsx", "Treemap.tsx"];
+  const CHARTS = ["BarList.tsx", "BoxPlot.tsx", "ChartCard.tsx", "ColumnChart.tsx", "LineChart.tsx", "parts.tsx", "RateTile.tsx", "series.ts", "Sparkline.tsx", "squarify.ts", "StackedBar.tsx"];
 
   test("the colour and radius scan reads every chart file", () => {
     const names = SCANNED.map((f) => path.relative(WEB, f));
@@ -254,24 +254,6 @@ describe("the charts take every colour and opacity from chart tokens with a day 
       const overridden = night.includes(`${name}:`) && autoNight.includes(`${name}:`);
       expect({ name, dayAndNight: paired !== undefined ? paired.day !== paired.night : overridden }).toEqual({ name, dayAndNight: true });
     }
-  });
-
-  test("a chart's text stays readable on the strongest step of the heatmap, by day and by night", () => {
-    const t = tokens();
-    const over = (step: string, ground: number[]) => {
-      const [r, g, b, a] = [...step.matchAll(/[\d.]+/g)].map((m) => Number(m[0]));
-      return [r!, g!, b!].map((c, i) => c * a! + ground[i]! * (1 - a!));
-    };
-    const strongest = t.get("--tmb-chart-heat-5")!;
-    const text = t.get("--tmb-chart-marker")!;
-    const rgb = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
-    const luminance = (c: number[]) => c.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0);
-    const ratio = (a: number[], b: number[]) => {
-      const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-      return (hi! + 0.05) / (lo! + 0.05);
-    };
-    expect(ratio(rgb(text.day), over(strongest.day, [255, 255, 255]))).toBeGreaterThanOrEqual(4.5);
-    expect(ratio(rgb(text.night), over(strongest.night, [24, 30, 38]))).toBeGreaterThanOrEqual(4.5);
   });
 
   test("every chart token a chart names is defined in the skin", () => {

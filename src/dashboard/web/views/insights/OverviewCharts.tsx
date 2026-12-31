@@ -17,7 +17,7 @@ export function OverviewCharts() {
   const scope = defaultScope();
   return (
     <CardPlace side="left" data-overview-charts="">
-      <TokensCard scope={scope} action={cardLink('output-tokens', 'Open Tokens in Insights')} />
+      <TokensCard scope={scope} action={cardLink('usage-over-time', 'Open Tokens in Insights')} />
       <ThroughputCard scope={scope} action={cardLink('closed-tasks', 'Open Closed Tasks in Insights')} />
     </CardPlace>
   );

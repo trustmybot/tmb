@@ -2,23 +2,15 @@
 // issues closed each day and the runs by weekday and hour. The read computes every count and step;
 // these only pick and name.
 import type { InsightFlow } from '../../api/index.ts';
-import type { CalendarHeatmapProps, Choice, HeatmapProps, LineChartProps, LinePoint, StackedSegment } from '../../ui/index.ts';
-import { bucketCell, bucketName, dayLabel, exactCount, GRANULARITY_NAME, measuredWords, plural, sampleWords, TOO_FEW, RUNS, NOT_MEASURED } from './format.ts';
+import type { Choice, LineChartProps, LinePoint, StackedSegment } from '../../ui/index.ts';
+import { bucketCell, bucketName, exactCount, GRANULARITY_NAME, measuredWords, plural, TOO_FEW, NOT_MEASURED } from './format.ts';
 import { bucketColumn, type CardModel, joined, statusSeries } from './mappings.ts';
 import { type InsightPeriod, periodPhrase } from './period.ts';
 
 const ISSUES = { one: 'issue', many: 'issues', few: TOO_FEW };
-const CLOSINGS = { one: 'closing', many: 'closings', few: TOO_FEW };
 const NO_STATUS = 'no status';
 
 const total = (counts: readonly number[]) => counts.reduce((sum, n) => sum + n, 0);
-
-/** The whole counts each strength stands for, "3 to 4"; null for a strength between two whole counts. */
-export const countStepLabels = (steps: readonly number[]): (string | null)[] =>
-  steps.map((upTo, i) => {
-    const [from, to] = [Math.floor(steps[i - 1] ?? 0) + 1, Math.floor(upTo)];
-    return from > to ? null : from === to ? exactCount(from) : `${exactCount(from)} to ${exactCount(to)}`;
-  });
 
 /** The issues as they stand now, the open ones by status where the record holds one. */
 export function statusToday(read: InsightFlow): CardModel & { segments: StackedSegment[]; remarks: string[] } {
@@ -68,45 +60,5 @@ export function burnUp(read: InsightFlow, period: InsightPeriod): CardModel & { 
     table: { columns: [GRANULARITY_NAME[read.granularity], 'Closed', 'All issues'], rows: buckets.map((b) => [bucketCell(b), b.closed ?? NOT_MEASURED, b.total ?? NOT_MEASURED]) },
     basis: measuredWords(issues, ISSUES, read.minSample),
     note: joined(before > 0 ? `${plural(before, read.granularity)} before the record held issues not measured` : undefined, notMeasured > 0 ? `${plural(notMeasured, 'issue')} recorded as closed already not measured` : undefined),
-  };
-}
-
-export function closesPerDay(read: InsightFlow, period: InsightPeriod): CardModel & Omit<CalendarHeatmapProps, 'label'> {
-  const { steps, days } = read.closes;
-  const held = days.filter((d) => d.closed !== null);
-  const closed = total(held.map((d) => d.closed!));
-  const most = held.reduce<(typeof held)[number] | null>((a, b) => (a === null || b.closed! > a.closed! ? b : a), null);
-  const before = days.length - held.length;
-  return {
-    days: days.map((d) => ({ day: d.day, label: dayLabel(d.day), text: d.closed === null ? null : exactCount(d.closed), detail: `${dayLabel(d.day)}: ${d.closed === null ? NOT_MEASURED : `${plural(d.closed, 'issue')} closed`}`, step: d.step })),
-    stepLabels: countStepLabels(steps),
-    empty: closed === 0,
-    emptyText: held.length === 0 ? undefined : `No issue closed ${periodPhrase(period)}`,
-    label: most === null || closed === 0 ? 'No issue closed' : `${plural(closed, 'issue')} closed ${periodPhrase(period)}, most on ${dayLabel(most.day)} with ${exactCount(most.closed!)}.`,
-    table: { columns: ['Day', 'Issues closed'], rows: days.map((d) => [d.day, d.closed ?? NOT_MEASURED]) },
-    basis: measuredWords(closed, CLOSINGS, read.minSample),
-    note: joined(before > 0 ? `${plural(before, 'day')} before the record held issues not measured` : undefined, read.backlog.notMeasured > 0 ? `${plural(read.backlog.notMeasured, 'issue')} recorded as closed already not measured` : undefined),
-  };
-}
-
-const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const twoDigits = (hour: number) => String(hour).padStart(2, '0');
-
-/** The runs by the weekday and the block of hours they started in. */
-export function runHours(read: InsightFlow, period: InsightPeriod): CardModel & Omit<HeatmapProps, 'label' | 'fewLabel'> {
-  const { block, steps, cells } = read.hours;
-  const runs = total(cells.map((c) => c.runs));
-  const blockName = (at: number) => `${twoDigits(at * block)}-${twoDigits((at + 1) * block)}`;
-  const blocks = [...new Set(cells.map((c) => c.block))].sort((a, b) => a - b);
-  const most = cells.reduce((a, b) => (b.runs > a.runs ? b : a), cells[0]!);
-  return {
-    rows: WEEKDAYS.map((label, weekday) => ({ key: String(weekday), label })),
-    columns: blocks.map((at) => ({ key: String(at), label: blockName(at) })),
-    cells: cells.map((c) => ({ row: String(c.weekday), column: String(c.block), text: exactCount(c.runs), detail: plural(c.runs, 'run'), step: c.step })),
-    stepLabels: countStepLabels(steps).map((words) => words && `${words} ${words === '1' ? 'run' : 'runs'}`),
-    empty: runs === 0,
-    label: runs === 0 ? 'No runs' : `${plural(runs, 'run')} ${periodPhrase(period)}, most on ${WEEKDAYS[most.weekday]!} ${blockName(most.block)} with ${exactCount(most.runs)}.`,
-    table: { columns: ['Weekday', ...blocks.map(blockName)], rows: WEEKDAYS.map((name, weekday) => [name, ...blocks.map((at) => cells.find((c) => c.weekday === weekday && c.block === at)!.runs)]) },
-    basis: sampleWords(runs, RUNS, read.minSample),
   };
 }

@@ -10,7 +10,12 @@ import { gitRepo } from "../../lib/project.ts";
 import { readApi, renderSteps } from "./api-fixtures.ts";
 import type { RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
-import type { InsightExplore } from "../../../src/dashboard/answers/index.ts";
+import type { InsightCost, InsightExplore } from "../../../src/dashboard/answers/index.ts";
+import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
+import { RecordQueries } from "../../../src/dashboard/record/index.ts";
+import { NO_FILTERS } from "../../../src/dashboard/record/insights.ts";
+import { openRecord } from "../../lib/record.ts";
+import { SUBSCRIPTION_VENDORS } from "./start-dashboard.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -153,6 +158,109 @@ describe("the pivot read", () => {
     const answer = await fetch(urlOf(`explore?${query}`));
     expect(answer.status).toBe(400);
     expect(await answer.text()).toContain(query.split("&").at(-1)!.split("=")[0]!);
+  });
+});
+
+describe("who served a run and what its model is", () => {
+  const today = { from: null, to: ago(0).slice(0, 10) };
+  const RUNS_BY = { measure: "runs", aggregate: "count", split: null } as const;
+  const scopeOf = (filters: Partial<typeof NO_FILTERS> = {}) => ({ period: today, tzOffset: 0, filters: { ...NO_FILTERS, ...filters } });
+  /** Each group with its runs, by name. */
+  const groupsOf = (queries: RecordQueries, group: "vendor" | "family" | "model" | "model_id", filters: Partial<typeof NO_FILTERS> = {}) =>
+    queries.insights.insightExplore(scopeOf(filters), { ...RUNS_BY, group }).cells.map((cell) => [cell.group, cell.runs]).toSorted(([a], [b]) => String(a).localeCompare(String(b)));
+  const withRuns = (each: (db: Database, run: () => string) => void, check: (db: Database) => void) => {
+    const record = openRecord();
+    const db = new Database(record.path);
+    try {
+      each(db, () => record.store.appendRun(PLANNER, { role: "worker", startedAt: ago(0, -60) }));
+      check(db);
+    } finally {
+      db.close();
+      record.close();
+    }
+  };
+
+  test("the vendor is who served each run, whoever made its model, and choosing it still offers the model's ID", () => {
+    const MODEL = "claude-opus-5-5";
+    const SERVED: ReadonlyArray<[provider: string | null, billing: string | null, runs: number]> = [["openrouter", "api", 4], ["local", null, 3], [null, "subscription", 2], [null, null, 1]];
+    withRuns(
+      (db, run) => {
+        for (const [provider, billing, count] of SERVED) for (let i = 0; i < count; i++) db.query("UPDATE runs SET provider = ?, billing = ?, model = ? WHERE id = ?").run(provider, billing, MODEL, run());
+      },
+      (db) => {
+        const queries = new RecordQueries(db, undefined, undefined, SUBSCRIPTION_VENDORS);
+        expect(groupsOf(queries, "vendor")).toEqual([["Anthropic", 2], ["Local", 3], [null, 1], ["OpenRouter", 4]]);
+        expect(groupsOf(queries, "vendor", { vendor: ["Anthropic"] })).toEqual([["Anthropic", 2]]);
+        expect(groupsOf(queries, "vendor", { vendor: [null] })).toEqual([[null, 1]]);
+        expect(queries.insights.insightFilterOptions(scopeOf({ vendor: ["OpenRouter"] })).model_id).toEqual([{ value: MODEL, runs: 4, sessions: 0 }]);
+      },
+    );
+  });
+
+  test("family and model are what the models table says of a run's ID, whatever its name tells, a part it leaves empty is unknown, and the table is read once", () => {
+    const LISTED: ReadonlyArray<[id: string | null, row: [family: string | null, model: string | null] | null, runs: number]> = [["claude-opus-5-6", ["Gemini", "Pro"], 4], ["gpt-6.2-sol", ["GPT", null], 3], ["claude-sonnet-5", null, 2], [null, null, 1]];
+    withRuns(
+      (db, run) => {
+        for (const [id, row, count] of LISTED) {
+          if (row !== null) db.query("INSERT INTO models (id, family, model) VALUES (?, ?, ?)").run(id, ...row);
+          for (let i = 0; i < count; i++) db.query("UPDATE runs SET model = ? WHERE id = ?").run(id, run());
+        }
+      },
+      (db) => {
+        let lookups = 0;
+        const counted = new Proxy(db, { get: (target, key) => (key !== "query" ? Reflect.get(target, key) : (sql: string) => ((lookups += Number(sql.includes("FROM models"))), target.query(sql))) });
+        const queries = new RecordQueries(counted);
+        expect(groupsOf(queries, "family")).toEqual([["Gemini", 4], ["GPT", 3], [null, 1], ["unknown", 2]]);
+        expect(lookups).toBe(1);
+        expect(groupsOf(queries, "model")).toEqual([[null, 1], ["Pro", 4], ["unknown", 5]]);
+        const offered = queries.insights.insightFilterOptions(scopeOf({ family: ["Gemini"], model_id: ["claude-opus-5-6", "gpt-6.2-sol"] }));
+        expect(offered.model.map(({ value }) => value)).toEqual(["Pro"]);
+        expect(offered.model_id).toEqual([{ value: "claude-opus-5-6", runs: 4, sessions: 0 }]);
+        expect(groupsOf(queries, "model_id", { family: ["Claude"] })).toEqual([]);
+        expect(groupsOf(queries, "model_id", { model: ["unknown"] })).toEqual([["claude-sonnet-5", 2], ["gpt-6.2-sol", 3]]);
+      },
+    );
+  });
+
+  test("`tmb dashboard` takes from every registered adapter the vendor of its host's subscription", async () => {
+    const folder = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-dashboard-vendors-")));
+    let served: RunningDashboard | undefined;
+    try {
+      gitRepo(folder, { "README.md": "vendors\n" });
+      const opened = openProjectStore(folder, { create: true });
+      if (!opened.ok) throw opened.error;
+      for (const { id: host } of HOST_ADAPTERS) opened.store.appendRun({ kind: "agent", role: "worker", host }, { role: "worker", startedAt: ago(0, -60) });
+      opened.store.close();
+      const db = new Database(projectDbPath(folder));
+      db.run("UPDATE runs SET billing = 'subscription'");
+      db.close();
+      served = await spawnDashboard(folder);
+      const { cells } = await readApi<InsightExplore>(new URL("api/insights/explore?pivot_measure=runs&pivot_group=host&pivot_split=vendor", served.url));
+      expect(Object.fromEntries(cells.map(({ group, split }) => [group, split]))).toEqual({ "claude-code": "Anthropic", codex: "OpenAI", antigravity: "Google" });
+    } finally {
+      served?.process.kill("SIGTERM");
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  test("a type held in two cases counts once in the pivot and the cost, as most issues spell it and as the capitalised of a tie", async () => {
+    const db = new Database(projectDbPath(scratch));
+    const issues = (db.query("SELECT DISTINCT i.id FROM issues i JOIN tasks t ON t.issue_id = i.id JOIN runs r ON r.task_id = t.id LIMIT 3").all() as { id: string }[]).map(({ id }) => id);
+    const setTypes = (...types: Array<string | null>) => types.forEach((type, i) => db.run("UPDATE issues SET type = ? WHERE id = ?", [type, issues[i]!]));
+    const typesRead = async () => {
+      const cost = await readApi<InsightCost>(urlOf("cost"));
+      return [(await pivot("pivot_measure=runs&pivot_group=type")).groups, cost.tasks.groups.type.map(({ name }) => name)].map((names) => names.filter((name) => name !== null));
+    };
+    try {
+      setTypes("feature", "Feature", null);
+      expect(await typesRead()).toEqual([["Feature"], ["Feature"]]);
+      setTypes("feature", "Feature", "feature");
+      expect(await typesRead()).toEqual([["feature"], ["feature"]]);
+      expect(db.query("SELECT type FROM issues WHERE id = ?").get(issues[1]!)).toEqual({ type: "Feature" });
+    } finally {
+      setTypes(null, null, null);
+      db.close();
+    }
   });
 });
 

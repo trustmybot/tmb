@@ -22,8 +22,8 @@ const POINT = 3.5;
 const POINT_LANES = [0, -5, 5];
 const LABEL_GAP = 10;
 
-const BOX = { fill: 'var(--tmb-chart-heat-2)', stroke: 'var(--tmb-chart-series-0)' };
-const POINT_LOOK = { fill: 'var(--tmb-chart-heat-3)', stroke: 'var(--tmb-chart-series-0)' };
+const BOX = { fill: 'var(--tmb-chart-box)', stroke: 'var(--tmb-chart-series-0)' };
+const POINT_LOOK = { fill: 'var(--tmb-chart-point)', stroke: 'var(--tmb-chart-series-0)' };
 const LINE_LOOK = { stroke: 'var(--tmb-chart-marker)' };
 const MEAN_LOOK = { fill: 'var(--tmb-popover)', stroke: 'var(--tmb-chart-marker)' };
 

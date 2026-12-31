@@ -46,15 +46,12 @@ export { DEFAULT_HOVER_HIGHLIGHT_TONE, HOVER_HIGHLIGHT_HOST, HOVER_HIGHLIGHT_ROW
 export { TextShimmerWave } from './TextShimmerWave.tsx';
 export { BACKGROUND_CHOICES, COLOR_MODE_CHOICES, DOCKS_CHOICES, FONT_CHOICES, IDENTITY_CHOICES, ThemeMenu, type ThemeSetting } from './ThemeMenu.tsx';
 export { TmbMark } from './TmbMark.tsx';
-export { BarList, changeWords, type BarListItem, type BarListProps } from './charts/BarList.tsx';
+export { BarList, type BarListItem, type BarListProps } from './charts/BarList.tsx';
 export { BoxPlot, type BoxPlotProps, type BoxPlotRow, logTicks } from './charts/BoxPlot.tsx';
-export { CalendarHeatmap, type CalendarHeatmapProps, type CalendarHeatmapDay } from './charts/CalendarHeatmap.tsx';
 export { ChartCard, type ChartCardProps, ChartTableView, type ChartView } from './charts/ChartCard.tsx';
 export { ColumnChart, type ColumnCategory, type ColumnChartProps } from './charts/ColumnChart.tsx';
 export { type ColumnPanel, ColumnPanels } from './charts/ColumnPanels.tsx';
 export { type Cell, type ChartLink, type ChartTable, csvCell, csvFileName, downloadCsv, linkWords, toCsv } from './charts/csv.ts';
-export { Heatmap, type HeatmapAxisItem, type HeatmapCell, type HeatmapProps } from './charts/Heatmap.tsx';
-export { Histogram, type HistogramBucket, type HistogramProps, placeMarkers } from './charts/Histogram.tsx';
 export { ColourMark, Legend, type LegendEntry } from './charts/parts.tsx';
 export { LineChart, type LineChartProps, type LinePoint } from './charts/LineChart.tsx';
 export { RateTile, type RateTileProps, rateWords } from './charts/RateTile.tsx';
@@ -81,11 +78,9 @@ export {
   type StatusSeries,
   TOOLTIP_OFFSET,
 } from './charts/series.ts';
-export { type ScatterGroup, ScatterPlot, type ScatterPlotProps, type ScatterPoint } from './charts/ScatterPlot.tsx';
 export { Sparkline, type SparklineProps, type SparkPoint } from './charts/Sparkline.tsx';
 export { squarify } from './charts/squarify.ts';
 export { StackedBar, type StackedBarProps, type StackedSegment } from './charts/StackedBar.tsx';
-export { tileLines, Treemap, type TreemapProps, type TreemapTile } from './charts/Treemap.tsx';
 export { DRAWN_FIRST, DRAWN_WHOLE, drawnSpans, isPassing, REACH, type Span, spanWithin, useRowWatch, wholeBlocks } from './rowsNear.ts';
 export { SWALLOWED_CLICK, useLeaving, useOpened } from './useLeaving.ts';
 export { DAY_MS, HOUR_MS, MINUTE_MS, SECOND_MS, TICK_MS } from './time.ts';

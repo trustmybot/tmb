@@ -97,29 +97,19 @@ async function read<T>(route: string): Promise<T> {
 
 describe("the rework of the quality read", () => {
   test("tasks and pull requests apart, and no failed remote check inferred from a pull request's result or a fix of it", async () => {
-    const { rework, remoteFailures, intervals, firstChecks } = await read<InsightQuality>("quality");
+    const { rework, remoteFailures, firstChecks } = await read<InsightQuality>("quality");
     expect(rework.tasks).toMatchObject({ passedFirst: { count: 13, total: 25 }, reopened: { count: 2, total: 25 } });
     expect(remoteFailures).toMatchObject({ passedReview: { count: 0, total: 0, interval: null }, endings: [], tasks: { failedAfter: { count: 0 } } });
     expect(rework.pullRequests).toMatchObject({ passedFirst: { count: 1, total: 2 }, reopened: { count: 0, total: 2 } });
-    expect(rework.tasks.passedFirst.interval).toEqual(intervals.firstChecks);
+    expect(rework.tasks.passedFirst.interval).toEqual(firstChecks.interval);
     expect(rework.tasks.passedFirst.count).toBe(firstChecks.passed);
     expect(rework).toMatchObject({ causes: [{ cause: "pull_request_fix", count: 1 }, { cause: "reopened", count: 1 }], tasksReopened: 2 });
   });
 
-  test("the period places a task by its first check run; the rework ignores the filters, the runs per task follow them", async () => {
+  test("the period places a task by its first check run; the rework ignores the filters", async () => {
     expect((await read<InsightQuality>("quality?days=7")).rework.tasks.passedFirst).toMatchObject({ count: 13, total: 13 });
     const high = await read<InsightQuality>("quality?effort=high");
     expect(high.rework.tasks.passedFirst.total).toBe(25);
-    expect(high.taskRuns.tasks).toHaveLength(2);
-    expect((await read<InsightQuality>("quality?model_id=gpt-6")).taskRuns.tasks.map((task) => task.id)).toEqual([ids.reworked]);
-    expect((await read<InsightQuality>("quality?role=reviewer")).taskRuns.tasks).toEqual([]);
-  });
-
-  test("each task's runs, tokens and outcome", async () => {
-    const { tasks, notMeasured } = (await read<InsightQuality>("quality")).taskRuns;
-    expect(notMeasured).toBe(0);
-    expect(tasks.find((task) => task.id === ids.reworked)).toMatchObject({ runs: 2, outputTokens: 105, outcome: "reworked" });
-    expect(tasks.filter((task) => task.outcome === "not_checked").map((task) => task.title).sort()).toEqual(["Work on feat/easy", "Work on feat/hard"]);
   });
 });
 
@@ -127,15 +117,12 @@ function render(steps: RenderStep[]): RenderedStep[] {
   return renderSteps(dashboard.url, steps, ["[]"]);
 }
 
-test("the tab draws them: the rate strips, the causes and the tasks as shapes", async () => {
+test("the tab draws them: the rate strips and the causes", () => {
   const STRIPS = "[data-rate-strip] h4";
-  const { tasks } = (await read<InsightQuality>("quality?role=worker")).taskRuns;
-  const toReworked = Array<string>(tasks.findIndex((task) => task.id === ids.reworked)).fill("ArrowRight");
   const [quality] = render([
-    { hash: "#/insights/quality?role=worker", texts: ["fix for its open pull request", "Runs and tokens per task"], keys: { selector: '[data-insights-card="task-runs"] [data-mark]', pressed: toReworked }, selectors: [STRIPS] },
+    { hash: "#/insights/quality?role=worker", texts: ["fix for its open pull request"], selectors: [STRIPS] },
   ]);
   expect(quality!.found[STRIPS]).toEqual(["Tasks", "Pull requests"]);
   expect(quality!.text).toContain("13 of 25 tasks · 95% interval 33% to 70%");
   expect(quality!.text).toContain("a task or a pull request has no one role, model, effort or billing");
-  expect(quality!.labels.join("\n")).toContain("New 0: 2 runs, 105 output tokens, failed its first check or was reopened");
 });
