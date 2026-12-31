@@ -3,7 +3,7 @@
 // re-run of init changes no file.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { initLog } from "../../lib/init-log.ts";
@@ -114,6 +114,23 @@ describe("tmb init, then the settings in .tmb/config.toml", () => {
       expect(config(project).botob).toEqual(value);
       expect(tmb(["config"], project)).toEndWith(line);
     }
+  }, 30_000);
+
+  test("botob is off while config.toml is missing after an opt-out, and init recreates the file with the default", () => {
+    const project = newBunProject();
+    tmb(["init", "--host", "claude-code"], project);
+    const file = path.join(project, ".tmb", "config.toml");
+    const unset = "# [botob] # not set\n# enabled = true # not set: true | false\n# deliver_requests = false # not set: true | false\n";
+    writeFileSync(file, readFileSync(file, "utf8").replace(unset, "[botob]\nenabled = false\n"));
+    expect(tmb(["config"], project)).toEndWith("botob: off\n");
+    rmSync(file);
+    expect(tmb(["config"], project)).toEndWith("botob: off (config.toml is missing)\n");
+    expect(config(project).botob).toBeNull();
+    expect(existsSync(file)).toBe(false);
+    tmb(["init", "--host", "claude-code"], project);
+    expect(readFileSync(file, "utf8")).toContain(unset);
+    expect(config(project).botob).toBeNull();
+    expect(tmb(["config"], project)).toEndWith("botob: on (not set)\n");
   }, 30_000);
 
   test("a host_billing line that holds a key pasted by mistake is refused by its line, and tmb config does not show it", () => {

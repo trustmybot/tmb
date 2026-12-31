@@ -2,6 +2,7 @@
 import { listRepos } from "./kept-lists.ts";
 import { labelListInForce, type LabelListInForce } from "./label-list.ts";
 import type { ListsInForce } from "./lists-in-force.ts";
+import { CONFIG_FILE_NAME } from "./project.ts";
 import { roleModelText } from "./role-model-text.ts";
 import { type Account, type DashboardSettings, DEFAULT_ATTRIBUTION, DEFAULT_PR_MERGER, FROM_REMOTE, type FromRemote, DEFAULT_TMB_FILES, type HostBillings, type HostRoles, type RoleHosts, type IssueFields, type IssueTypes, type LabelList, PR_TESTS_PARTS, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, SETTING_NAMES, type SettingName, type Settings, SYNC_KINDS, type SyncSettings } from "./setting-types.ts";
 import { botobDeliversRequests, botobOn, syncOf } from "./settings.ts";
@@ -135,8 +136,8 @@ function syncText(sync: SyncSettings | null): string {
   return [...own, ...kinds].join(", ");
 }
 
-/** One line per setting, as the command line shows them. */
-export function settingLines(settings: Settings, listsOf?: (repo: string | null) => ListsInForce): string[] {
+/** One line per setting, as the command line shows them. `configFileFound` false shows BoToB as off, as botobOnIn reads it. */
+export function settingLines(settings: Settings, listsOf?: (repo: string | null) => ListsInForce, configFileFound = true): string[] {
   // repos shows only in a workspace, where it is set; a single-repo project never has it.
   return SETTING_NAMES.map((name): string | null => {
     const value = settings[name];
@@ -162,6 +163,7 @@ export function settingLines(settings: Settings, listsOf?: (repo: string | null)
       const entries = Object.entries((value ?? {}) as RoleHosts);
       return `${LABELS[name]}: ${entries.length === 0 ? "each role a subagent of the planner's own host" : entries.map(([role, host]) => `${role} ${host}`).join(", ")}${value === null ? " (not set)" : ""}`;
     }
+    if (name === "botob" && !configFileFound) return `${LABELS[name]}: off (${CONFIG_FILE_NAME} is missing)`;
     if (name === "botob") return `${LABELS[name]}: ${botobOn(settings) ? "on" : "off"}${botobDeliversRequests(settings) ? ", delivers requests" : ""}${value === null ? " (not set)" : ""}`;
     if (name === "sync") return `${LABELS[name]}: ${syncText(value as SyncSettings | null)}${value === null ? " (not set)" : ""}`;
     if (name === "account" && value === null) return `${LABELS[name]}: (not set; every issue is the user's)`;

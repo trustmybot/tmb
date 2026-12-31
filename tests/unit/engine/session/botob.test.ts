@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isOpenMainPlanner, listSessions, signsOf, withBotob } from "../../../../src/engine/session/index.ts";
+import { configFilePath } from "../../../../src/engine/workspace/index.ts";
 import { openRecord, type TestRecord } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -37,6 +38,15 @@ test("shows the snapshot when enabled is left out, and hides it once disabled", 
   expect(withStanding()[0]).toHaveProperty("botob");
   record.set("botob", { enabled: false });
   expect(withStanding()).toEqual(listed());
+});
+
+test("hides a stale snapshot while the config file is missing, and shows it again once a valid file leaves the setting unset", () => {
+  expect(save()).toBe(true);
+  const file = configFilePath(record.store.folder);
+  rmSync(file);
+  expect(withStanding()).toEqual(listed());
+  writeFileSync(file, `[host_roles]\n${HOST} = "planner"\n`);
+  expect(withStanding()[0]).toHaveProperty("botob");
 });
 
 test("does not show a binding when the canonical project differs", () => {

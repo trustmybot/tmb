@@ -209,15 +209,19 @@ function checkStoredSettings(file: string, text: string, storedFile: Record<stri
   }
 }
 
+/** The settings in the config file in `folder`, every key null when the file is missing. Throws as settingsOfConfigText does. */
+export function readConfigFile(folder: string): Settings {
+  const text = configFileText(folder);
+  return text === null ? defaultSettings() : settingsOfConfigText(folder, text);
+}
+
 /**
- * The settings in the config file in `folder`, every key null when the file is missing. Throws
+ * The settings in `text`, the config file's in `folder`. Throws
  * SettingError naming the file and the line when the file does not parse, when it holds the shape of a key, or when a key breaks the
  * rule a write would check it by: there is no fallback.
  */
-export function readConfigFile(folder: string): Settings {
+export function settingsOfConfigText(folder: string, text: string): Settings {
   const file = configFilePath(folder);
-  if (!existsSync(file)) return defaultSettings();
-  const text = readFileSync(file, "utf8");
   let stored: Record<string, unknown>;
   try {
     stored = Bun.TOML.parse(text) as Record<string, unknown>;
@@ -245,8 +249,8 @@ export function readConfigFile(folder: string): Settings {
  */
 export function readProjectSettings(projectDir: string): Settings {
   const folder = path.join(projectDir, PROJECT_DIR_NAME);
-  const settings = readConfigFile(folder);
-  return existsSync(configFilePath(folder)) ? settings : { ...settings, botob: { enabled: false } };
+  const text = configFileText(folder);
+  return text === null ? { ...defaultSettings(), botob: { enabled: false } } : settingsOfConfigText(folder, text);
 }
 
 /** Whether the config file in `folder`, which holds `settings`, is missing or lacks the line of a setting left unset. */

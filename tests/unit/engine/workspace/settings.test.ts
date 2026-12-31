@@ -7,7 +7,7 @@ import path from "node:path";
 import { issueRemoteOf, settingsOf, loginsOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, registerHostModels, roleModelText, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
-import { billingOf, botobDeliversRequests, botobOn, configFilePath, configFileText, hostsWithNoBilling, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_PRESETS, syncAnswered, syncPresetOf, type SyncSettings, changedSync } from "../../../../src/engine/workspace/index.ts";
+import { billingOf, botobDeliversRequests, botobOn, botobOnIn, configFilePath, configFileText, hostsWithNoBilling, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_PRESETS, syncAnswered, syncPresetOf, type SyncSettings, changedSync } from "../../../../src/engine/workspace/index.ts";
 import type { PrTests, TestSuite } from "../../../../src/engine/workspace/setting-types.ts";
 import { copyEmptyRecord } from "../../../lib/record.ts";
 import { WRITTEN_DEFAULTS } from "../../../lib/values.ts";
@@ -526,6 +526,17 @@ describe("dashboard", () => {
 
 describe("botob", () => {
   const edit = (text: string) => writeFileSync(configFilePath(dir), `${text}\n`);
+
+  test("is off for the store while the file is missing, which reads as unset, and on again once a write recreates it", () => {
+    edit("[botob]\nenabled = false");
+    expect(botobOnIn(store)).toBe(false);
+    rmSync(configFilePath(dir));
+    expect(botobOnIn(store)).toBe(false);
+    expect(readSettings(store).botob).toBeNull();
+    writeSetting(store, HUMAN, "base_branch", "main");
+    expect(readSettings(store).botob).toBeNull();
+    expect(botobOnIn(store)).toBe(true);
+  });
 
   test("is on unless enabled = false, and requests go through it only when it is on and deliver_requests = true", () => {
     for (const [text, value, on, delivers, line] of [

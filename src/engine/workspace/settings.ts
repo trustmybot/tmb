@@ -2,11 +2,10 @@
 // through tmb also records one setting_changes row, as history only. The dashboard's pins are the one
 // exception: they are in no config file, and their newest setting change holds them in force
 // (CONFIG.md, "Project settings live in a config file"; TRAJECTORY.md; trustmybot/tmb#305).
-import { existsSync } from "node:fs";
 import { DEFAULT_RESOLUTION_STRATEGY, type ResolutionStrategy } from "../graph/index.ts";
 import type { Actor, Billing, Store } from "../record/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS, type ThemeValues } from "../../theme-settings.ts";
-import { configFileLacksLines, configFilePath, configFileText, normalisedSettings, readConfigFile, restoreConfigFile, writeConfigFile } from "./config-file.ts";
+import { configFileLacksLines, configFileText, defaultSettings, normalisedSettings, restoreConfigFile, settingsOfConfigText, writeConfigFile } from "./config-file.ts";
 import { ISSUE_SYNC_BEFORE_TABLE, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
 import { type Account, DEFAULT_ATTRIBUTION, DEFAULT_BOTOB, DEFAULT_HOST_ROLE, type PrTests, type HostRole, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingName, SYNC_DEFAULTS, SYNC_KINDS, type SyncInForce } from "./setting-types.ts";
 import { presetValues, settledSync, syncOverridden } from "./sync-preset.ts";
@@ -32,12 +31,16 @@ function settingsFromRows(store: Store): Settings {
  * SettingError when the file does not parse.
  */
 export function readSettings(store: Store): Settings {
-  const folder = store.folder;
-  const fileExists = existsSync(configFilePath(folder));
+  return readSettingsWithSource(store).settings;
+}
+
+/** The settings as readSettings gives them, and whether the config file was there, from one read of it. */
+export function readSettingsWithSource(store: Store): { settings: Settings; configFileFound: boolean } {
+  const text = configFileText(store.folder);
   const written = store.configFileWritten();
-  if (fileExists && !written) markConfigFileWrittenIfAble(store);
-  if (fileExists || written) return readConfigFile(folder);
-  return settingsFromRows(store);
+  if (text === null) return { settings: written ? defaultSettings() : settingsFromRows(store), configFileFound: false };
+  if (!written) markConfigFileWrittenIfAble(store);
+  return { settings: settingsOfConfigText(store.folder, text), configFileFound: true };
 }
 
 /**
@@ -293,6 +296,12 @@ export function attributionOn(settings: Settings): boolean {
 /** Whether BoToB is enabled for the project: the setting, else true. */
 export function botobOn(settings: Settings): boolean {
   return settings.botob?.enabled ?? DEFAULT_BOTOB.enabled;
+}
+
+/** Whether BoToB is enabled for the store's project. Off while the config file is missing, as it cannot show whether the user had turned BoToB off. */
+export function botobOnIn(store: Store): boolean {
+  const { settings, configFileFound } = readSettingsWithSource(store);
+  return configFileFound && botobOn(settings);
 }
 
 /** Whether directed requests and human Broadcasts may wake planners through BoToB. Off unless `deliver_requests = true`, and always off with BoToB disabled. */

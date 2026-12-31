@@ -291,6 +291,26 @@ describe("managed Codex enrollment", () => {
     expect(withRecordAt(project, store => consumeBotobEnrollmentResult(store, { managedDir: f.managedDir, projectDir: project, hostSessionId: sessionId, botobHome: path.join(f.home, ".btb") }))).toBe(false);
   });
 
+  test("a missing config file probes nothing, and one deleted during the probe keeps the pending result", () => {
+    const f = fixture();
+    f.writeResult();
+    const file = path.join(project, ".tmb", "config.toml");
+    const kept = readFileSync(file, "utf8");
+    unlinkSync(file);
+    expect(f.outcome()).toBeNull();
+    expect(f.calls).toEqual({ probes: 0, handoffs: [], completions: 0 });
+    writeFileSync(file, kept);
+    expect(f.prepare({
+      inspect: () => {
+        unlinkSync(file);
+        return { status: "ready", integrationNoMigrate: true, managedDir: f.managedDir, executable: f.executable, version: "0.1.0-dev.22.gh22", buildId: "fixture", supportedSchema: 14, storeSchema: 14, server: { state: "absent" } };
+      },
+    })).toBeNull();
+    expect(f.calls.completions).toBe(0);
+    expect(f.binding()).toBeNull();
+    expect(existsSync(f.resultFile)).toBe(true);
+  });
+
   test("the default Codex folder is under the canonical home", () => {
     const linkedHome = path.join(scratch, "linked-home");
     symlinkSync(path.join(scratch, "home"), linkedHome);
