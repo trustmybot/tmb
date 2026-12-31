@@ -1138,13 +1138,15 @@ function unitsOf(store: Store, changes: readonly Change[], own: ReadonlyMap<stri
 }
 
 /** The records and branches whose earlier notices must be delivered first. */
-function noticeSubjects(store: Store, { recordKind, recordId, data }: StoredEvent, pullSubjects: (id: string) => string[]): string[] {
+function noticeSubjects(store: Store, { event, data }: Change, pullSubjects: (id: string) => string[]): string[] {
+  const { recordKind, recordId } = event;
   switch (recordKind) {
     case "pull_request":
       return [...pullSubjects(recordId)];
-    case "comment":
-    case "pull_request_review": {
-      const row = store.mirror.rowOf(recordKind, recordId);
+    case "pull_request_review":
+      return typeof data.pull_request_id === "string" ? [recordId, ...pullSubjects(data.pull_request_id)] : [recordId];
+    case "comment": {
+      const row = store.mirror.rowOf("comment", recordId);
       const pull = data.pull_request_id ?? row?.pull_request_id;
       const issue = data.issue_id ?? row?.issue_id;
       if (typeof pull === "string") return [recordId, ...pullSubjects(pull)];
@@ -1154,7 +1156,7 @@ function noticeSubjects(store: Store, { recordKind, recordId, data }: StoredEven
       const check = store.getFailedCheck(recordId);
       if (check === null) return [recordId];
       if (check.pullRequestId !== null) return [recordId, ...pullSubjects(check.pullRequestId)];
-      const pulls = new Set([...store.failedChecks.pullRequestsTiedTo(recordId), ...names(data.pull_requests)]);
+      const pulls = new Set([...store.failedChecks.pullRequestsTiedTo(recordId), ...names(event.data.pull_requests)]);
       return [recordId, JSON.stringify([check.repoId, check.branch]), ...[...pulls].flatMap((id) => typeof id === "string" ? pullSubjects(id) : [])];
     }
     default:
@@ -1164,7 +1166,7 @@ function noticeSubjects(store: Store, { recordKind, recordId, data }: StoredEven
 
 /** A grouped notice may span intervening events, so check each constituent before letting its line overtake another. */
 function* independentNoticesAfterGap(store: Store, units: readonly Unit[], events: readonly StoredEvent[]): Iterable<{ unit: Unit; at: number }> {
-  const unitOf = new Map(units.flatMap((unit) => unit.changes.map(({ event }) => [event.id, unit] as const)));
+  const noticeOf = new Map(units.flatMap((unit) => unit.changes.map((change) => [change.event.id, { unit, change }] as const)));
   const subjectsByPull = new Map<string, string[]>();
   const pullSubjects = (id: string): string[] => {
     let keys = subjectsByPull.get(id);
@@ -1181,9 +1183,10 @@ function* independentNoticesAfterGap(store: Store, units: readonly Unit[], event
     const last = unit.changes.reduce((id, { event }) => event.id > id ? event.id : id, "");
     while (index < events.length && events[index]!.id <= last) {
       const event = events[index++]!;
-      const owner = unitOf.get(event.id);
-      if (owner === undefined) continue;
-      const keys = noticeSubjects(store, event, pullSubjects);
+      const notice = noticeOf.get(event.id);
+      if (notice === undefined) continue;
+      const { unit: owner, change } = notice;
+      const keys = noticeSubjects(store, change, pullSubjects);
       if (owner.requestId !== null) keys.push(owner.requestId);
       subjects.set(event.id, keys);
       for (const key of keys) {
