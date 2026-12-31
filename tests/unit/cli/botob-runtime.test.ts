@@ -256,7 +256,9 @@ int main(void) {
   return 0;
 }
 `);
-  execFileSync("/usr/bin/clang", [source, "-o", executable], { timeout: 10_000, killSignal: "SIGKILL" });
+  execFileSync("/usr/bin/clang", ["-arch", architecture === "x64" ? "x86_64" : architecture, source, "-o", executable], {
+    timeout: 10_000, killSignal: "SIGKILL",
+  });
   chmodSync(executable, 0o700);
   writeFileSync(path.join(f.managedDir, "selection-" + architecture + ".json"),
     JSON.stringify({ version: VERSION }), { mode: 0o644 });
