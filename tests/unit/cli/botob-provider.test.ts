@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { acceptsCodexBotobCall, managedBotobProvider } from "../../../src/cli/program/botob-provider.ts";
 import { botobServiceIdentity, type BotobRuntime } from "../../../src/cli/program/botob-runtime.ts";
-import { dispatchBotobWakes, type BotobService, type OperationContext } from "../../../src/engine/index.ts";
+import type { BotobService, OperationContext } from "../../../src/engine/index.ts";
 import type { BotobServiceOptions } from "../../../src/cli/program/botob-service.ts";
 import { openRecord, runTool, sendUserNotice, type TestRecord } from "../../lib/record.ts";
 
@@ -249,135 +248,6 @@ test("turning off project delivery after qualification prevents a notification",
   expect(managed.notify("event", [{ name: "first", bindingRef }])).toEqual([{ recipient: "first", status: "not_sent" }]);
   expect(probes).toHaveLength(1);
   expect(launches).toEqual([]);
-});
-
-function managedClientFixture() {
-  const arch = process.arch === "arm64" ? "arm64" : "x64";
-  const activeVersion = "0.1.0-dev.23.gh23";
-  const stagedVersion = "0.1.0-dev.24.gh24";
-  const botobHome = path.join(scratch, ".btb");
-  const pinFile = botobHome + ".tmb-active.json";
-  const trace = path.join(scratch, "client.jsonl");
-  const source = path.join(scratch, "client.m");
-  const binary = path.join(scratch, "fixture-client");
-  writeFileSync(trace, "");
-  writeFileSync(source, `
-    #import <Foundation/Foundation.h>
-    int main(int argc, const char **argv) {
-      @autoreleasepool {
-        if (argc < 2) return 1;
-        NSString *command = @(argv[1]);
-        NSString *folder = [@(argv[0]) stringByDeletingLastPathComponent].lastPathComponent;
-        NSString *version = [folder substringToIndex:folder.length - ${arch.length + 1}];
-        NSDictionary *env = NSProcessInfo.processInfo.environment;
-        NSMutableDictionary *call = [@{@"command": command, @"version": version} mutableCopy];
-        NSDictionary *answer;
-        if ([command isEqual:@"capabilities"]) {
-          NSMutableArray *capabilities = [@[@"enrollment", @"integration_enrollment", @"enrollment_binding_references",
-            @"service_notifications", @"service_notification_directories", @"service_receipts"] mutableCopy];
-          if ([version isEqual:@"${activeVersion}"]) [capabilities addObject:@"integration_no_migrate_v1"];
-          answer = @{@"version": @1, @"result": command, @"capabilities": capabilities};
-        } else if ([command isEqual:@"runtime"]) {
-          answer = @{@"version": @1, @"result": command,
-            @"client": @{@"version": version, @"build_id": @"${buildId}", @"supported_schema": @14},
-            @"store": @{@"state": @"present", @"schema": @14}, @"server": @{@"state": @"absent"},
-            @"compatibility": @{@"client_store": @"compatible", @"server_store": @"not_applicable"}};
-        } else {
-          BOOL notify = [command isEqual:@"service-notify"];
-          NSData *input = [NSFileHandle.fileHandleWithStandardInput readDataToEndOfFile];
-          NSDictionary *request = [NSJSONSerialization JSONObjectWithData:input options:0 error:NULL];
-          call[@"args"] = [NSProcessInfo.processInfo.arguments subarrayWithRange:NSMakeRange(1, argc - 1)];
-          call[@"locked"] = @([NSFileManager.defaultManager fileExistsAtPath:[env[@"BTB_HOME"] stringByAppendingString:@".tmb-writer.lock"]]);
-          call[@"recipients"] = request[@"recipients"];
-          call[@"keys"] = [request.allKeys sortedArrayUsingSelector:@selector(compare:)];
-          NSMutableArray *results = [NSMutableArray array];
-          for (id recipient in request[@"recipients"]) {
-            [results addObject:notify
-              ? @{@"recipient": recipient[@"name"], @"enqueue": @"queued", @"delivery": @"host_accepted"}
-              : @{@"recipient": recipient, @"status": @"recorded", @"delivery": @"host_accepted"}];
-          }
-          answer = @{@"version": request[@"version"], @"results": results};
-        }
-        NSFileHandle *log = [NSFileHandle fileHandleForWritingAtPath:[env[@"HOME"] stringByAppendingPathComponent:@"client.jsonl"]];
-        [log seekToEndOfFile];
-        [log writeData:[NSJSONSerialization dataWithJSONObject:call options:0 error:NULL]];
-        [log writeData:[NSData dataWithBytes:"\\n" length:1]];
-        [log closeFile];
-        NSData *reply = [NSJSONSerialization dataWithJSONObject:answer options:0 error:NULL];
-        return fwrite(reply.bytes, 1, reply.length, stdout) != reply.length;
-      }
-    }
-  `);
-  const build = Bun.spawnSync(["/usr/bin/xcrun", "clang", "-arch", arch === "x64" ? "x86_64" : arch,
-    "-fobjc-arc", "-framework", "Foundation", source, "-o", binary]);
-  expect(build.stderr.toString()).toBe("");
-  expect(build.exitCode).toBe(0);
-  const executableSha256 = createHash("sha256").update(readFileSync(binary)).digest("hex");
-  function stage(version: string) {
-    const release = path.join(managedDir, `${version}-${arch}`);
-    mkdirSync(release, { mode: 0o700 });
-    const file = path.join(release, "btb");
-    copyFileSync(binary, file);
-    chmodSync(file, 0o700);
-    writeFileSync(path.join(release, "release.json"), JSON.stringify({
-      version, commit: buildId, arch, archiveId: 1, checksumId: 2, archiveDigest: null, checksumDigest: null, executableSha256,
-    }), { mode: 0o600 });
-    return file;
-  }
-  const activeExecutable = stage(activeVersion);
-  stage(stagedVersion);
-  const selection = path.join(managedDir, `selection-${arch}.json`);
-  writeFileSync(selection, JSON.stringify({ version: stagedVersion }), { mode: 0o600 });
-  const activate = () => writeFileSync(pinFile, JSON.stringify({
-    format: 1, botobHome, executable: activeExecutable, version: activeVersion, buildId, arch, executableSha256,
-  }), { mode: 0o600 });
-  const log = () => readFileSync(trace, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line));
-  const resolve = managedBotobProvider({
-    projectDir: project.dir, installedDev: true, stateDir: scratch, env: { HOME: scratch, PATH: "/stale", BTB_HOME: botobHome },
-  })!;
-  return { activeVersion, stagedVersion, botobHome, selection, activate, log, resolve };
-}
-
-test.skipIf(process.platform !== "darwin")("production process uses the pinned build for directed and Broadcast wakes and sends each route once", async () => {
-  const f = managedClientFixture();
-  expect(f.resolve(project.dir)).toBeUndefined();
-  expect(f.log()).toEqual([]);
-  f.activate();
-
-  const directed = await call(request(), f.resolve) as { id: string };
-  expect(directed).toMatchObject({ botob_delivery: [{ sessionId: ids.first, enqueue: "queued", delivery: "host_accepted" }] });
-  expect(woken).toEqual([]);
-  unlinkSync(f.selection);
-  const signs = { connections };
-  const broadcast = sendUserNotice(project.store, { kind: "human" }, signs, "private notice", undefined, {
-    projectDir: project.dir, provider: f.resolve,
-  });
-  const dispatch = (id: string) => dispatchBotobWakes(project.store, id, project.dir, signs, f.resolve);
-  expect(dispatch(broadcast.id)).toHaveLength(3);
-  dispatch(broadcast.id);
-  dispatch(directed.id);
-
-  const calls = f.log().filter(call => call.command === "service-notify");
-  const expected = (name: string) => ({ name, expected_binding_ref: bindingRef });
-  expect(calls.map(call => call.recipients.sort((a: {name: string}, b: {name: string}) => a.name.localeCompare(b.name)))).toEqual([
-    [expected("first")], ["first", "second", "sender"].map(expected),
-  ]);
-  for (const sent of calls) {
-    expect(sent).toMatchObject({ version: f.activeVersion, args: ["service-notify", "--no-migrate"], locked: true,
-      keys: ["credential", "event_key", "recipients", "service", "version"] });
-  }
-  expect(f.log().every(call => call.version === f.activeVersion)).toBe(true);
-  expect(existsSync(f.botobHome + ".tmb-writer.lock")).toBe(false);
-});
-
-test.skipIf(process.platform !== "darwin")("production receipt lookup works with only a verified staged client and sends no notification", () => {
-  const f = managedClientFixture();
-  expect(f.resolve.receiptLookup!(project.dir)?.receipt("event", ["first"])).toEqual([
-    { recipient: "first", status: "recorded", delivery: "host_accepted" },
-  ]);
-  expect(f.log().filter(call => call.command.startsWith("service-"))).toEqual([
-    expect.objectContaining({ version: f.stagedVersion, args: ["service-receipt"], locked: false, recipients: ["first"] }),
-  ]);
 });
 
 test("directed wake records uncertainty once and a bound planner's thread read only looks up its receipt", async () => {

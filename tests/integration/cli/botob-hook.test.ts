@@ -1,15 +1,16 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapterById } from "../../../src/adapters/index.ts";
-import { Runtime, consumeBotobEnrollmentResult, prepareBotobEnrollment } from "../../../src/cli/program/index.ts";
+import { Runtime, consumeBotobEnrollmentResult, managedBotobProvider, prepareBotobEnrollment } from "../../../src/cli/program/index.ts";
 import { botobEnrollmentHandoff } from "../../../src/cli/program/botob-enrollment-helper.ts";
 import { botobServiceIdentity } from "../../../src/cli/program/botob-runtime.ts";
+import { dispatchBotobWakes } from "../../../src/engine/index.ts";
 import { CLI_ENTRY } from "../../lib/paths.ts";
-import { openRecord, withRecordAt } from "../../lib/record.ts";
+import { openRecord, runTool, sendUserNotice, type TestRecord, withRecordAt } from "../../lib/record.ts";
 import { type StandInBtb, standInBtb } from "../../lib/stand-in-btb.ts";
 import { executableIn } from "../../lib/stand-in-process.ts";
 import { askToolServer } from "../../lib/tool-server.ts";
@@ -442,6 +443,168 @@ describe("managed Codex enrollment", () => {
     expect(ready.binding()).toBeNull();
     expect(existsSync(ready.resultFile)).toBe(false);
   });
+});
+
+function managedClientFixture() {
+  const managedDir = path.join(scratch, "botob-releases");
+  mkdirSync(managedDir, { mode: 0o700 });
+  mkdirSync(path.join(managedDir, "services"), { mode: 0o700 });
+  const arch = process.arch === "arm64" ? "arm64" : "x64";
+  const activeVersion = "0.1.0-dev.23.gh23";
+  const stagedVersion = "0.1.0-dev.24.gh24";
+  const botobHome = path.join(scratch, ".btb");
+  const credential = botobServiceIdentity(managedDir, project, botobHome)!.credentialFile;
+  writeFileSync(credential, "1".repeat(32), { mode: 0o600 });
+  const buildId = "2".repeat(40);
+  const pinFile = botobHome + ".tmb-active.json";
+  const trace = path.join(scratch, "client.jsonl");
+  const source = path.join(scratch, "client.m");
+  const binary = path.join(scratch, "fixture-client");
+  writeFileSync(trace, "");
+  writeFileSync(source, `
+    #import <Foundation/Foundation.h>
+    int main(int argc, const char **argv) {
+      @autoreleasepool {
+        if (argc < 2) return 1;
+        NSString *command = @(argv[1]);
+        NSString *folder = [@(argv[0]) stringByDeletingLastPathComponent].lastPathComponent;
+        NSString *version = [folder substringToIndex:folder.length - ${arch.length + 1}];
+        NSDictionary *env = NSProcessInfo.processInfo.environment;
+        NSMutableDictionary *call = [@{@"command": command, @"version": version} mutableCopy];
+        NSDictionary *answer;
+        if ([command isEqual:@"capabilities"]) {
+          NSMutableArray *capabilities = [@[@"enrollment", @"integration_enrollment", @"enrollment_binding_references",
+            @"service_notifications", @"service_notification_directories", @"service_receipts"] mutableCopy];
+          if ([version isEqual:@"${activeVersion}"]) [capabilities addObject:@"integration_no_migrate_v1"];
+          answer = @{@"version": @1, @"result": command, @"capabilities": capabilities};
+        } else if ([command isEqual:@"runtime"]) {
+          answer = @{@"version": @1, @"result": command,
+            @"client": @{@"version": version, @"build_id": @"${buildId}", @"supported_schema": @14},
+            @"store": @{@"state": @"present", @"schema": @14}, @"server": @{@"state": @"absent"},
+            @"compatibility": @{@"client_store": @"compatible", @"server_store": @"not_applicable"}};
+        } else {
+          BOOL notify = [command isEqual:@"service-notify"];
+          NSData *input = [NSFileHandle.fileHandleWithStandardInput readDataToEndOfFile];
+          NSDictionary *request = [NSJSONSerialization JSONObjectWithData:input options:0 error:NULL];
+          call[@"args"] = [NSProcessInfo.processInfo.arguments subarrayWithRange:NSMakeRange(1, argc - 1)];
+          call[@"locked"] = @([NSFileManager.defaultManager fileExistsAtPath:[env[@"BTB_HOME"] stringByAppendingString:@".tmb-writer.lock"]]);
+          call[@"recipients"] = request[@"recipients"];
+          call[@"keys"] = [request.allKeys sortedArrayUsingSelector:@selector(compare:)];
+          NSMutableArray *results = [NSMutableArray array];
+          for (id recipient in request[@"recipients"]) {
+            [results addObject:notify
+              ? @{@"recipient": recipient[@"name"], @"enqueue": @"queued", @"delivery": @"host_accepted"}
+              : @{@"recipient": recipient, @"status": @"recorded", @"delivery": @"host_accepted"}];
+          }
+          answer = @{@"version": request[@"version"], @"results": results};
+        }
+        NSFileHandle *log = [NSFileHandle fileHandleForWritingAtPath:[env[@"HOME"] stringByAppendingPathComponent:@"client.jsonl"]];
+        [log seekToEndOfFile];
+        [log writeData:[NSJSONSerialization dataWithJSONObject:call options:0 error:NULL]];
+        [log writeData:[NSData dataWithBytes:"\\n" length:1]];
+        [log closeFile];
+        NSData *reply = [NSJSONSerialization dataWithJSONObject:answer options:0 error:NULL];
+        return fwrite(reply.bytes, 1, reply.length, stdout) != reply.length;
+      }
+    }
+  `);
+  const build = Bun.spawnSync(["/usr/bin/xcrun", "clang", "-arch", arch === "x64" ? "x86_64" : arch,
+    "-fobjc-arc", "-framework", "Foundation", source, "-o", binary]);
+  expect(build.stderr.toString()).toBe("");
+  expect(build.exitCode).toBe(0);
+  const executableSha256 = createHash("sha256").update(readFileSync(binary)).digest("hex");
+  function stage(version: string) {
+    const release = path.join(managedDir, `${version}-${arch}`);
+    mkdirSync(release, { mode: 0o700 });
+    const file = path.join(release, "btb");
+    copyFileSync(binary, file);
+    chmodSync(file, 0o700);
+    writeFileSync(path.join(release, "release.json"), JSON.stringify({
+      version, commit: buildId, arch, archiveId: 1, checksumId: 2, archiveDigest: null, checksumDigest: null, executableSha256,
+    }), { mode: 0o600 });
+    return file;
+  }
+  const activeExecutable = stage(activeVersion);
+  stage(stagedVersion);
+  const selection = path.join(managedDir, `selection-${arch}.json`);
+  writeFileSync(selection, JSON.stringify({ version: stagedVersion }), { mode: 0o600 });
+  const activate = () => writeFileSync(pinFile, JSON.stringify({
+    format: 1, botobHome, executable: activeExecutable, version: activeVersion, buildId, arch, executableSha256,
+  }), { mode: 0o600 });
+  const log = () => readFileSync(trace, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line));
+  const resolve = managedBotobProvider({
+    projectDir: project, installedDev: true, stateDir: scratch, env: { HOME: scratch, PATH: "/stale", BTB_HOME: botobHome },
+  })!;
+  return { activeVersion, stagedVersion, botobHome, selection, activate, log, resolve };
+}
+
+describe("production BoToB dispatch", () => {
+  let record: TestRecord;
+  const peers = ["first", "second", "sender"] as const;
+  const bindingRef = "0".repeat(32);
+  const connections = () => ({ sessions: peers.map(hostSessionId => ({ host: "codex", hostSessionId })), unnamed: false, namingHosts: ["codex"] });
+  let ids: Record<(typeof peers)[number], string>;
+
+  beforeEach(() => {
+    project = path.join(scratch, "delivery-project");
+    mkdirSync(project);
+    record = openRecord({ host_roles: { codex: "planner" }, botob: { enabled: true, deliver_requests: true } }, project);
+    ids = Object.fromEntries(peers.map(hostSessionId => {
+      const sessionId = record.store.openSession({ host: "codex", hostSessionId, role: "planner" });
+      expect(record.store.botobDelivery.saveBinding({
+        sessionId, hostSessionId, scope: project, name: hostSessionId, bindingRef, verifiedAt: new Date().toISOString(),
+      })).toBe(true);
+      return [hostSessionId, sessionId];
+    })) as typeof ids;
+  });
+
+  afterEach(() => record.close());
+
+  test.skipIf(process.platform !== "darwin")("production process uses the pinned build for directed and Broadcast wakes and sends each route once", async () => {
+    const f = managedClientFixture();
+    expect(f.resolve(project)).toBeUndefined();
+    expect(f.log()).toEqual([]);
+    f.activate();
+
+    const woken: string[] = [];
+    const directed = await runTool("session_message", record.store, { kind: "agent", role: "planner", host: "codex", session: ids.sender },
+      { action: "request", to: ids.first, text: "private work" },
+      { projectDir: project, botobService: f.resolve, connections, sessionWakers: () => id => void woken.push(id) }) as { id: string };
+    expect(directed).toMatchObject({ botob_delivery: [{ sessionId: ids.first, enqueue: "queued", delivery: "host_accepted" }] });
+    expect(woken).toEqual([]);
+    unlinkSync(f.selection);
+    const signs = { connections };
+    const broadcast = sendUserNotice(record.store, { kind: "human" }, signs, "private notice", undefined, {
+      projectDir: project, provider: f.resolve,
+    });
+    const dispatch = (id: string) => dispatchBotobWakes(record.store, id, project, signs, f.resolve);
+    expect(dispatch(broadcast.id)).toHaveLength(3);
+    dispatch(broadcast.id);
+    dispatch(directed.id);
+
+    const calls = f.log().filter(call => call.command === "service-notify");
+    const expected = (name: string) => ({ name, expected_binding_ref: bindingRef });
+    expect(calls.map(call => call.recipients.sort((a: {name: string}, b: {name: string}) => a.name.localeCompare(b.name)))).toEqual([
+      [expected("first")], ["first", "second", "sender"].map(expected),
+    ]);
+    for (const sent of calls) {
+      expect(sent).toMatchObject({ version: f.activeVersion, args: ["service-notify", "--no-migrate"], locked: true,
+        keys: ["credential", "event_key", "recipients", "service", "version"] });
+    }
+    expect(f.log().every(call => call.version === f.activeVersion)).toBe(true);
+    expect(existsSync(f.botobHome + ".tmb-writer.lock")).toBe(false);
+  });
+
+  test.skipIf(process.platform !== "darwin")("production receipt lookup works with only a verified staged client and sends no notification", () => {
+    const f = managedClientFixture();
+    expect(f.resolve.receiptLookup!(project)?.receipt("event", ["first"])).toEqual([
+      { recipient: "first", status: "recorded", delivery: "host_accepted" },
+    ]);
+    expect(f.log().filter(call => call.command.startsWith("service-"))).toEqual([
+      expect.objectContaining({ version: f.stagedVersion, args: ["service-receipt"], locked: false, recipients: ["first"] }),
+    ]);
+  });
+
 });
 
 describe("a request through the tool server", () => {
