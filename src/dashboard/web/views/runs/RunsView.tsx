@@ -1,7 +1,9 @@
 import { CalendarIcon, CommentDiscussionIcon, IterationsIcon, PersonIcon, PlayIcon, SearchIcon, ServerIcon, ShieldCheckIcon, StackIcon, StopIcon, VerifiedIcon, XIcon } from '@primer/octicons-react';
+import { CircleDollarSign } from 'lucide-react';
 import { type ReactNode, useMemo, useState } from 'react';
 import { type ConversationMeasures, type GateDecisionPage, type InsightFilterOptions, type Intent, type PinChange, type Row, type RunKind, type RunListPage, type RunTotals, type SessionMeasures, useApiPages } from '../../api/index.ts';
 import {
+  amountColumn,
   authorCell,
   authorName,
   badge,
@@ -33,6 +35,7 @@ import {
   queryHref,
   readChoice,
   repoRead,
+  RowFigure,
   SessionName,
   sessionText,
   Sha,
@@ -41,6 +44,7 @@ import {
   type TabField,
   tabCounts,
   type TableSort,
+  TaskAmountOrNone,
   textValues,
   time,
   timeRangeField,
@@ -85,20 +89,33 @@ export const GATE_DECISION_COLUMNS: Column[] = [
 
 const count = (key: string) => (r: Row) => (typeof r[key] === 'number' ? r[key].toLocaleString() : '—');
 
-const FIGURE_COLUMNS: readonly Column[] = [
+const figureColumns = (unmeasuredHiddenBelow: Column['hideBelow']): readonly Column[] => [
   { key: 'runs', header: 'Runs', align: 'end', cell: count('runs') },
-  { key: 'unmeasured', header: 'Unmeasured', align: 'end', cell: count('unmeasured'), hideBelow: 'sm' },
+  { key: 'unmeasured', header: 'Unmeasured', align: 'end', cell: count('unmeasured'), hideBelow: unmeasuredHiddenBelow },
   { key: 'tokens', header: 'Tokens', align: 'end', cell: modelTokensCell('tokens') },
 ];
+
+const AMOUNT_COLUMN: Column = amountColumn({
+  title: "What the same tokens as under Tokens cost at the vendors' list prices, per currency",
+  cell: (r) => (
+    // A long table keeps the widths of its first rows, so without a width of its own the column could cut a later amount's first digits off.
+    <span className="block min-w-[9.5rem]">
+      <RowFigure of={AMOUNT_COLUMN} icon={CircleDollarSign}>
+        <TaskAmountOrNone amount={(r as unknown as SessionMeasures).amount} />
+      </RowFigure>
+    </span>
+  ),
+});
 
 const conversationIn = (r: Row) => r as unknown as ConversationMeasures;
 
 export const CONVERSATION_MEASURE_COLUMNS: Column[] = [
   { key: 'conversation', header: 'Conversation', sortValue: (r) => sessionText(conversationIn(r)), cell: (r) => <SessionName session={conversationIn(r)} /> },
-  { key: 'started_at', header: 'Started', title: 'When its first session started', cell: time('started_at'), hideBelow: 'desktop' },
+  { key: 'started_at', header: 'Started', title: 'When its first session started', cell: time('started_at'), hideBelow: '2xl' },
   { key: 'last_event_at', header: 'Last event', title: 'The newest event of any of its sessions', cell: time('last_event_at') },
   { key: 'sessions', header: 'Sessions', align: 'end', title: 'How many sessions its app kept of it', sortValue: (r) => conversationIn(r).sessions.length, cell: (r) => conversationIn(r).sessions.length.toLocaleString() },
-  ...FIGURE_COLUMNS,
+  ...figureColumns('desktop'),
+  AMOUNT_COLUMN,
 ];
 
 const SESSION_MEASURE_COLUMNS: Column[] = [
@@ -117,7 +134,8 @@ const SESSION_MEASURE_COLUMNS: Column[] = [
   },
   { key: 'started_at', header: 'Started', cell: time('started_at') },
   { key: 'ended_at', header: 'Ended', cell: (r) => (r['ended_at'] === null ? 'open' : time('ended_at')(r)) },
-  ...FIGURE_COLUMNS,
+  ...figureColumns('sm'),
+  AMOUNT_COLUMN,
 ];
 
 const sessionRows = (sessions: readonly SessionMeasures[]) => sessions as unknown as Row[];
@@ -131,7 +149,7 @@ const CONVERSATION_SESSIONS = {
 
 export const DAY_MEASURE_COLUMNS: Column[] = [
   { key: 'day', header: 'Day' },
-  ...FIGURE_COLUMNS,
+  ...figureColumns('sm'),
   { key: 'duration_ms', header: 'Duration', align: 'end', cell: (r) => durationText(Number(r['duration_ms'] ?? 0)), hideBelow: 'sm' },
 ];
 

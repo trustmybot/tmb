@@ -20,9 +20,10 @@ import {
   ticksToConfirm,
 } from "../../engine/index.ts";
 import type { BoundPullRequest, CheckRun, ConversationMeasures, EditedTitle, FailedRemoteCheck, GateDecisionPage, Intent, IssueCount, IssueDetail, IssueOfPullRequest, IssueOptions, IssuePullRequest, LinkedIssue, ListPins, MessageThreadDetail, MessageThreads, Milestone, MilestoneDetail, PendingChange, PinList, PinnedRow, PullRequestDetail, PullRequestIssue, PullRequestRow, PullRequestTask, ReviewFinding, Row, RunListPage, RunTotals, SummedRuns, TaskAmountTotal, TaskDetail, TaskGroup, TasksUsage, TaskTokenTotal, WorkPlanner } from "../answers/index.ts";
+import { heldAmountOf } from "./amounts.ts";
 import { type WorkIntents, workIntents } from "./intents.ts";
 import { failedRemoteCheckCount, failedRemoteChecks, failedRemoteChecksOfTask, shownEnding } from "./failed-checks.ts";
-import { type DimensionValues, NO_MODEL_LEVELS } from "./insights.ts";
+import { type AmountUse, type DimensionValues, NO_MODEL_LEVELS, usageAmountOf, useOfRun } from "./insights.ts";
 import { type HearingReader, type MessageFilters, messageThread, messageThreads } from "./messages.ts";
 import { NamedSessions } from "./named-sessions.ts";
 import { NOT_RECORDED, type RanOnRow, runRanOn } from "./ran-on.ts";
@@ -48,6 +49,7 @@ import {
   runRow,
   RUNS_IN_REPO,
   shape,
+  storedAmount,
   TokensPerModel,
   usageOf,
   usageOfRuns,
@@ -649,17 +651,17 @@ export class RecordQueries {
 
   /**
    * One row per conversation, the last used first: its name, when its first session started, when any of them last wrote to the record, or started when none did, its runs, those
-   * with no cost, and its tokens per model, its sessions' own cost and its runs' summed; and the same of each of its
+   * with no cost, its tokens per model, its sessions' own cost and its runs' summed, and the amount of those tokens; and the same of each of its
    * `sessions`, newest first. A run counts for the session of the conversation it was started in. Narrowed to a repo or
-   * filtered: only the conversations with a run kept, each with only those runs and their tokens, as a session's own cost is no run's.
+   * filtered: only the conversations with a run kept, each with only those runs, their tokens and their amount, as a session's own cost is no run's.
    */
   conversationMeasures(limit: number, repo?: string, filters: RunFilters = NO_RUN_FILTERS): ConversationMeasures[] {
     const every = isEveryRun(repo, filters);
     const kept = this.keptRuns(filters);
-    const runsOf = Map.groupBy(this.reader.allIn(repo, `SELECT ${RUN_CONVERSATION_SESSION} AS session_id, r.cost${RUN_FROM}`, RUN_IN_REPO, kept.conditions, "", ...kept.params), (run) => run.session_id);
+    const runsOf = Map.groupBy(this.reader.allIn(repo, `SELECT ${RUN_CONVERSATION_SESSION} AS session_id, r.cost, r.amount, r.billing${RUN_FROM}`, RUN_IN_REPO, kept.conditions, "", ...kept.params), (run) => run.session_id);
     const among = every ? "conversation_id IS NOT NULL" : `conversation_id IN (SELECT conversation_id FROM sessions WHERE id IN ${LISTED})`;
     const members = this.reader.all(
-      `SELECT id, conversation_id, host_session_id, started_at, ended_at, cost FROM sessions WHERE ${among} ORDER BY started_at DESC, id DESC`,
+      `SELECT id, conversation_id, host_session_id, started_at, ended_at, cost, amount, billing FROM sessions WHERE ${among} ORDER BY started_at DESC, id DESC`,
       ...(every ? [] : [JSON.stringify([...runsOf.keys()])]),
     );
     const lastEvents = this.reader.store.sessions.lastEventsAt(members.map((session) => String(session.id)));
@@ -668,11 +670,14 @@ export class RecordQueries {
       .sort((a, b) => b.last_event_at.localeCompare(a.last_event_at) || b.id.localeCompare(a.id))
       .slice(0, limit);
     const measuresOf = (sessions: readonly Row[]): SummedRuns => {
-      const costs = sessions.flatMap((session) => runsOf.get(session.id) ?? []).map((run) => runCostOf(run.cost));
+      const runs = sessions.flatMap((session) => runsOf.get(session.id) ?? []);
+      const costs = runs.map((run) => runCostOf(run.cost));
+      const ownUsage = every ? sessions.map((session) => ({ session, cost: runCostOf(session.cost) ?? [] })).filter(({ cost }) => cost.length > 0) : [];
       const tokens = new TokensPerModel();
-      if (every) for (const session of sessions) tokens.add(runCostOf(session.cost));
+      for (const { cost } of ownUsage) tokens.add(cost);
       for (const cost of costs) tokens.add(cost);
-      return { runs: costs.length, unmeasured: costs.filter((cost) => cost === null).length, tokens: tokens.rows() };
+      const uses: AmountUse[] = [...ownUsage.map(({ session }) => ({ conversation: String(session.conversation_id), amount: heldAmountOf(storedAmount(session)) })), ...runs.map((run) => useOfRun(runAmount(run)))];
+      return { runs: runs.length, unmeasured: costs.filter((cost) => cost === null).length, tokens: tokens.rows(), amount: usageAmountOf(uses) };
     };
     const names = new NamedSessions(this.reader.store);
     return lastUsed.map(({ id, sessions, last_event_at }) => ({

@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import type { AmountTotal, Row, ShownAmount, TaskAmountTotal } from '../api/index.ts';
+import type { AmountTotal, Row, ShownAmount, TaskAmountTotal, UsageAmount } from '../api/index.ts';
 import { AMOUNT_SOURCES_HELP, ESTIMATE_MARK, estimatesIn, REPORTED_BY_VENDOR, runSourceWords, sumSourceWords } from './amountSource.ts';
 import type { Column } from './DataTable.tsx';
 import { LeftOut } from './usage.tsx';
@@ -88,7 +88,16 @@ export function RunAmount({ amount, stacked = false }: { amount: ShownAmount; st
   );
 }
 
-const gapNotes = ({ partial, runs, priced }: TaskAmountTotal): string[] => [...(priced < runs ? [`${priced} of ${runs} runs have an amount`] : []), ...(partial ? ['Some runs have tokens with no price'] : [])];
+/** The amount of runs, or of runs and the own usage of the conversation they were started in. */
+type SummedAmount = TaskAmountTotal & Partial<Pick<UsageAmount, 'conversations' | 'pricedConversations' | 'estimatedConversations'>>;
+
+/** Whether a sum leaves out tokens other than those of the runs it counts as not priced. */
+const isPartial = ({ partial, conversations = 0, pricedConversations = 0 }: SummedAmount) => partial || pricedConversations < conversations;
+
+const gapNotes = (amount: SummedAmount): string[] => {
+  const { runs, priced, conversations = 0 } = amount;
+  return [...(priced < runs ? [`${priced} of ${runs} runs have an amount`] : []), ...(isPartial(amount) ? [conversations > 0 ? 'Some of the tokens have no price' : 'Some runs have tokens with no price'] : [])];
+};
 
 /** The amount of several runs together on one line, to the cent: "USD 4.85". */
 export const amountWords = ({ totals }: Pick<TaskAmountTotal, 'totals'>) => totals.map((total) => moneyText(total, shortFigure)).join(', ');
@@ -100,14 +109,14 @@ export const exactAmountWords = ({ totals }: Pick<TaskAmountTotal, 'totals'>) =>
 export const moneyFormat = (currency: string) => (value: number) => moneyText({ currency, low: value, high: value }, shortFigure);
 
 /** The amount of several runs together, marked when any of them is an estimate, with how many of them are priced and how many are left out when not all are; `inline` flows as text, for a line cut where it does not fit. */
-export function TaskAmount({ amount, stacked = false, inline = false }: { amount: TaskAmountTotal; stacked?: boolean; inline?: boolean }) {
-  const { totals, partial, runs, priced } = amount;
+export function TaskAmount({ amount, stacked = false, inline = false }: { amount: SummedAmount; stacked?: boolean; inline?: boolean }) {
+  const { totals, runs, priced } = amount;
   const left = runs - priced;
-  return <AmountFigure totals={totals} estimate={estimatesIn(amount) > 0} leftOut={[...(partial ? ['partial'] : []), ...(left > 0 ? [`${priced} of ${runs} runs`, `${left} not priced`] : [])]} stacked={stacked} inline={inline} title={[sumSourceWords(amount) ?? '', ...gapNotes(amount)].filter(Boolean)} />;
+  return <AmountFigure totals={totals} estimate={estimatesIn(amount) > 0} leftOut={[...(isPartial(amount) ? ['partial'] : []), ...(left > 0 ? [`${priced} of ${runs} runs`, `${left} not priced`] : [])]} stacked={stacked} inline={inline} title={[sumSourceWords(amount) ?? '', ...gapNotes(amount)].filter(Boolean)} />;
 }
 
 /** The same in a list's cell, or "not priced" when none of the runs is. */
-export const TaskAmountOrNone = ({ amount }: { amount: TaskAmountTotal | null | undefined }) => (amount && amount.totals.length > 0 ? <TaskAmount amount={amount} stacked /> : NOT_PRICED);
+export const TaskAmountOrNone = ({ amount }: { amount: SummedAmount | null | undefined }) => (amount && amount.totals.length > 0 ? <TaskAmount amount={amount} stacked /> : NOT_PRICED);
 
 const PANEL_GAP_PX = 4;
 const PANEL_MARGIN_PX = 12;
