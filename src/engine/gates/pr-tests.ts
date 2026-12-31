@@ -31,7 +31,7 @@ export type TestOrigin = { file?: string; classname?: string; suite?: string; sh
  * that wrote it exited 0, and `finished` whether it ended by itself, not by its time limit or a signal; a result that lacks
  * either, as an earlier tmb's may, counts as no.
  */
-export type TestReport = { outcomes: TestOutcomes; origins?: Record<string, TestOrigin>; exitedZero?: boolean; finished?: boolean };
+export type TestReport = { outcomes: TestOutcomes; origins?: Record<string, TestOrigin>; exitedZero?: boolean; finished?: boolean; interruption?: string };
 
 /** The most regressions a refusal names one by one; the rest it counts. */
 export const REGRESSIONS_NAMED = 20;
@@ -72,7 +72,7 @@ type Frame = { tag: string; name: string | null; testcase?: { key: string; outco
  * well-formed XML or holds no testsuites or testsuite root. Keeps where each test lives, for the
  * missing-test rule.
  */
-export function parseJunit(xml: string): Required<Omit<TestReport, "exitedZero" | "finished">> {
+export function parseJunit(xml: string): Required<Omit<TestReport, "exitedZero" | "finished" | "interruption">> {
   const outcomes: TestOutcomes = {};
   const origins: Record<string, TestOrigin> = {};
   const record = (testcase: NonNullable<Frame["testcase"]>): void => {
@@ -209,7 +209,9 @@ export async function runTestSuite(prTests: TestSuite, folder: string, timeoutMs
   const tail = result.outputTail.trim() === "" ? "it printed nothing" : `its output ends:\n${result.outputTail}`;
   if (!existsSync(report)) return { problem: `${ran} and wrote no report at ${prTests.report}; ${tail}` };
   try {
-    return { ...parseJunit(readFileSync(report, "utf8")), exitedZero: result.exitCode === 0, finished: result.exitCode !== null && result.exitCode <= OWN_EXIT_CODE_MAX };
+    const finished = result.exitCode !== null && result.exitCode <= OWN_EXIT_CODE_MAX;
+    const interruption = finished ? {} : { interruption: `${ran} and wrote a report before it stopped; ${tail}` };
+    return { ...parseJunit(readFileSync(report, "utf8")), exitedZero: result.exitCode === 0, finished, ...interruption };
   } catch (error) {
     if (!(error instanceof JunitParseError)) throw error;
     return { problem: `${ran}, and its report ${prTests.report} does not parse as JUnit XML (${error.message}); ${tail}` };
@@ -304,7 +306,7 @@ type PassedAt = { commit: string; passed: number };
 export type BuildsOn = PassedAt & { start?: PassedAt };
 /** What kept outcomes say when they are a tip's clean result: the suite's command before its commits were filled in, what the run built on, and the tests that passed only in a retry, when one ran. */
 type CleanMark = { setting: string; buildsOn: BuildsOn | null; base?: string; flaky?: string[] };
-type KeptFile = Required<Omit<TestReport, "finished">> & { commit: string; suite: TestSuite; clean: CleanMark | null; runContext?: string; retry?: string | null };
+type KeptFile = Required<Omit<TestReport, "finished" | "interruption">> & { commit: string; suite: TestSuite; clean: CleanMark | null; runContext?: string; retry?: string | null };
 
 function readKept(file: string): KeptFile | null {
   try {
@@ -590,6 +592,12 @@ export async function comparePrTests(
 ): Promise<PrTestsComparison> {
   const runContext = context?.scope;
   const reuse = context?.reuse ?? true;
+  const runToCompletion = async (commit: string, named: TestSuite): Promise<SuiteRun> => {
+    const result = await runAt(commit, named);
+    return context !== undefined && !("problem" in result) && result.finished === false
+      ? { problem: result.interruption ?? `\`${named.command}\` stopped before it finished` }
+      : result;
+  };
   const runScoped = (file: string, keepUncompared: boolean, kept: () => TestReport | null, run: () => Promise<SuiteRun>) =>
     reuse ? runOnce<TestReport>(file, limitMs, keepUncompared, kept, run) : run();
   const isKeptClean = () => reuse && keptCleanResult(suite, tip, base, folder, fileExistsAtTip, runContext) !== null;
@@ -599,7 +607,7 @@ export async function comparePrTests(
     const keepClean = (atTip: TestReport, flaky?: string[]) => keepOutcomes(folder, tip, prTests, atTip, { setting: suite.command, buildsOn, base, flaky }, runContext);
     const tipFile = outcomesFile(folder, tip, prTests, runContext);
     const keptAtTip = () => uncomparedRun<TestReport>(tipFile) ?? (isKeptClean() ? keptOutcomes(folder, tip, prTests, runContext) : null);
-    const first = await runScoped(tipFile, true, keptAtTip, () => runAt(tip, prTests));
+    const first = await runScoped(tipFile, true, keptAtTip, () => runToCompletion(tip, prTests));
     if ("problem" in first) return { problem: first.problem, commit: tip };
     const { retry } = suite;
     // Another call kept it clean while this one waited: what its retry found stays as it is.
@@ -608,7 +616,7 @@ export async function comparePrTests(
       const again: TestSuite = { command: retryOf(suiteFor({ ...suite, command: retry! }, tip, buildsOn?.commit ?? base).command, files), report: suite.report };
       if (Buffer.byteLength(again.command) > RETRY_COMMAND_BYTES_MAX) return null;
       const commit = at === "tip" ? tip : base;
-      return settledBy(await runScoped(outcomesFile(folder, commit, again, runContext), false, () => null, () => runAt(commit, again)));
+      return settledBy(await runScoped(outcomesFile(folder, commit, again, runContext), false, () => null, () => runToCompletion(commit, again)));
     };
     // cmd.exe does not read the quotes around the file names.
     const canRetry = retry !== undefined && process.platform !== "win32" && fileExistsAtTip !== undefined && fileExistsAtBase !== undefined;
@@ -628,7 +636,7 @@ export async function comparePrTests(
       }
     }
     const atBase = await runScoped(outcomesFile(folder, base, prTests, runContext), false, keptAtBase, async () => {
-      const ran = await runAt(base, prTests);
+      const ran = await runToCompletion(base, prTests);
       if (!("problem" in ran)) keepOutcomes(folder, base, prTests, ran, undefined, runContext);
       return ran;
     });

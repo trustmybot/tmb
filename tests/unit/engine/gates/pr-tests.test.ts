@@ -290,6 +290,23 @@ describe("comparePrTests", () => {
     expect(keptCleanResult(PR_TESTS, "tip", "base", folder, undefined, undefined, prTestProjectScope(folder))).toMatchObject({ failingOnBoth: ["a"] });
   });
 
+  test("a valid JUnit report from a timed-out command cannot be reused", async () => {
+    const suite = { command: `printf '<testsuite name="s"><testcase name="t"/></testsuite>' > out.xml; echo wrote report; sleep 10`, report: "out.xml" };
+    const limitMs = 1000;
+    const context = prTestRunContext(folder, folder, [], limitMs, []);
+    const compare = (runAt: (commit: string, suite: TestSuite) => Promise<SuiteRun>) =>
+      comparePrTests(suite, "tip", "base", folder, runAt, undefined, limitMs, undefined, undefined, context);
+    expect(await compare((_commit, named) => runTestSuite(named, folder, limitMs))).toEqual({
+      commit: "tip", problem: expect.stringMatching(/stopped after the 1 s time limit[\s\S]*wrote report/),
+    });
+    expect(keptCleanResult(suite, "tip", "base", folder, undefined, context.scope)).toBeNull();
+
+    const rerun = runner({ tip: { outcomes: { "s > t": "passed" }, exitedZero: true, finished: true } });
+    expect(await compare(rerun.runAt)).toEqual({ regressions: [], missing: [] });
+    expect(await compare(rerun.runAt)).toEqual({ regressions: [], missing: [] });
+    expect(rerun.ran).toEqual(["tip"]);
+  });
+
   test("a command that names {base} and {tip} runs with both commits at each, and is kept for that pair only", async () => {
     const named = { command: "t {base} {tip} {base} ${base}", report: "out.xml" };
     const ran: string[] = [];
