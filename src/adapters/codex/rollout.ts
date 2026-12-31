@@ -5,7 +5,7 @@ import { closeSync, fstatSync, openSync, readFileSync } from "node:fs";
 import type { Billing, ModelUsage, SessionReading, TmbEvent } from "../../engine/index.ts";
 import { calledTool, isObject, type JsonObject, promptRange, type RequestUsage, type ToolCall, type ToolCounts, toolCountsOf, usageParts } from "../common/index.ts";
 import type { SessionLook } from "../host-adapter.ts";
-import { rolloutOf } from "./activity.ts";
+import { pagesUpTo, rolloutOf } from "./activity.ts";
 import { API_RUN, ASK_TOOL, HOLD_OPENING, HOOK_PROMPT_TAG, REPLY_TAG } from "./host.ts";
 
 /** What a rollout shows: each field null when the file has no line for it, and `tools` only when it has no line tmb can read. `providerId` is Codex's own id of the thread's provider, and `provider` what the record calls it. */
@@ -23,10 +23,12 @@ export const isInlineProviderId = (prefix: string, id: string): boolean => id.st
 /** The prompt size at which an OpenAI model's price changes, from https://developers.openai.com/api/docs/pricing.md. */
 const PROMPT_LIMITS = [272_000];
 
+const isCount = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
+
 /** The whole prompt of the one request a token_count reports, cached and written tokens included; null when it does not say. */
 function promptTokens(info: JsonObject): number | null {
   const prompt = isObject(info.last_token_usage) ? info.last_token_usage.input_tokens : undefined;
-  return typeof prompt === "number" && Number.isFinite(prompt) && prompt >= 0 ? prompt : null;
+  return isCount(prompt) ? prompt : null;
 }
 
 const COUNTERS = ["input_tokens", "cached_input_tokens", "output_tokens", "cache_write_input_tokens"] as const;
@@ -45,6 +47,17 @@ function linesOf(rollout: string): RolloutLine[] {
     try {
       const entry: unknown = JSON.parse(line);
       return isObject(entry) && isObject(entry.payload) ? [entry as RolloutLine] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** The lines of each page of the thread up to the one at `file`, in order; a page that cannot be read is left out. */
+function pagesOfRollout(file: string): RolloutLine[][] {
+  return pagesUpTo(file).flatMap((page) => {
+    try {
+      return [linesOf(readFileSync(page, "utf8"))];
     } catch {
       return [];
     }
@@ -137,17 +150,33 @@ function toolsOf(lines: readonly RolloutLine[]): ToolCounts {
 }
 
 /**
- * Read cumulative advances under the model active when each total was reported. With `since`, only the advances and the calls
- * written then or later count; the lines before say what the thread had used, and the model and effort until a later line names them.
+ * What the thread had used before the first total a page reports, for each counter that says so: the total itself when an
+ * earlier line reported it, else the total less its last request. Codex may carry the total on over an edit or go back to an earlier one.
+ */
+function baseOfPage({ info, total }: { info: JsonObject; total: JsonObject }, repeated: boolean): [string, number][] {
+  const request = isObject(info.last_token_usage) ? info.last_token_usage : {};
+  return COUNTERS.flatMap((key): [string, number][] => {
+    const current = total[key];
+    const last = repeated ? 0 : request[key];
+    return isCount(current) && isCount(last) && last <= current ? [[key, current - last]] : [];
+  });
+}
+
+/**
+ * Read a thread's pages, in order, as one rollout: cumulative advances under the model active when each total was reported.
+ * With `since`, only the advances and the calls written then or later count; the lines before say what the thread had used, and the model and effort until a later line names them.
  * With `until`, nothing written after it counts.
  */
-export function readingOfRollout(rollout: string, since?: string, until?: string): RolloutReading {
+function readingOfPages(pages: readonly RolloutLine[][], since?: string, until?: string): RolloutReading {
   let model: string | null = null;
   let effort: string | null = null;
   const previous = new Map<string, number>();
   const perModel = new Map<string, ModelUsage>();
   const requests = new Map<string, RequestUsage[]>();
-  const everyLine = linesOf(rollout);
+  const pagesOnHistory = new Set(pages.map(metaOf).filter((meta) => isObject(meta?.history_base)));
+  const totalsSeen = new Set<string>();
+  let awaitsNewTotal = false;
+  const everyLine = pages.flat();
   const lines = until === undefined ? everyLine : linesUntil(everyLine, until);
   const start = since === undefined ? 0 : firstLineSince(lines, since);
   for (const [index, entry] of lines.entries()) {
@@ -157,9 +186,17 @@ export function readingOfRollout(rollout: string, since?: string, until?: string
       effort = text(payload.effort);
       continue;
     }
+    if (pagesOnHistory.has(payload)) awaitsNewTotal = true;
     const reported = totalOf(entry);
     if (reported === null) continue;
     const { info, total } = reported;
+    const counts = JSON.stringify(COUNTERS.map((key) => total[key]));
+    if (awaitsNewTotal) {
+      const repeated = totalsSeen.has(counts);
+      for (const [key, base] of baseOfPage(reported, repeated)) previous.set(key, base);
+      awaitsNewTotal = repeated;
+    }
+    totalsSeen.add(counts);
     const advances = COUNTERS.map((key) => {
       const current = total[key];
       const before = previous.get(key) ?? 0;
@@ -209,11 +246,15 @@ export function readingOfRollout(rollout: string, since?: string, until?: string
   return { model, effort, providerId, provider, billing, usage: perModel.size === 0 ? null : [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model)), tools };
 }
 
-/** Reads the rollout at `file`, from `since` on and up to `until` when they are given; nothing when the path is missing, null or unreadable. */
+/** Reads the text of one rollout file alone, without the other pages of its thread. */
+export const readingOfRollout = (rollout: string, since?: string): RolloutReading => readingOfPages([linesOf(rollout)], since);
+
+/** Reads the thread whose rollout is at `file`, that page and those before it, from `since` on and up to `until` when they are given; nothing when the path is missing, null or unreadable. */
 export function readRollout(file: string | undefined | null, since?: string, until?: string): RolloutReading {
   if (file === undefined || file === null || file === "") return NOTHING;
   try {
-    return readingOfRollout(readFileSync(file, "utf8"), since, until);
+    const pages = pagesOfRollout(file);
+    return pages.length === 0 ? NOTHING : readingOfPages(pages, since, until);
   } catch {
     return NOTHING;
   }
@@ -241,7 +282,7 @@ function newerThan(seen: Seen | undefined, file: string): (Seen & { rollout: str
   }
 }
 
-/** Watches the rollout of the thread `threadId` while Codex writes it: each call gives its provider's id and the use from `since` on. A rollout that is gone is looked up again, as Codex may have moved it. Another file in its place counts as gone, as Codex goes on writing to the one it holds open. */
+/** Watches the newest page of the thread `threadId` while Codex writes it: each call gives its provider's id and the use from `since` on. A rollout that is gone is looked up again, as Codex may have moved it. Another file in its place counts as gone, as Codex goes on writing to the one it holds open. */
 export function watchThread(threadId: string, since?: string): () => SessionLook {
   let file: string | null = null;
   let seen: Seen | undefined;
@@ -259,16 +300,14 @@ export function watchThread(threadId: string, since?: string): () => SessionLook
   };
 }
 
-/** The last token total the rollout at `file` held before `since`, by Codex's own names; empty when it held none, null when it cannot be read. */
+/** The last token total the rollout at `file` and the pages before it held before `since`, by Codex's own names; empty when they held none, null when none can be read. */
 export function totalBefore(file: string | null, since: string): JsonObject | null {
   if (file === null) return null;
-  try {
-    const lines = linesOf(readFileSync(file, "utf8"));
-    const last = lines.slice(0, firstLineSince(lines, since)).findLast((line) => totalOf(line) !== null);
-    return last === undefined ? {} : totalOf(last)!.total;
-  } catch {
-    return null;
-  }
+  const pages = pagesOfRollout(file);
+  if (pages.length === 0) return null;
+  const lines = pages.flat();
+  const last = lines.slice(0, firstLineSince(lines, since)).findLast((line) => totalOf(line) !== null);
+  return last === undefined ? {} : totalOf(last)!.total;
 }
 
 /** What a main session's own rollout at `file` says of it, from `since` on when it is given: its tokens, effort, provider, billing and tool calls. */

@@ -6,6 +6,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { isObject, type JsonObject } from "../common/index.ts";
 import type { BotobHookEvidence } from "../host-adapter.ts";
+import { ROLLOUT_ID, rolloutNameOf } from "./activity.ts";
 
 const HEADER_BYTES = 64 * 1024;
 const STATE_FILE = "state_5.sqlite";
@@ -13,16 +14,11 @@ const STATE_BUSY_MS = 250;
 /** Where SQLite's file header holds the read version, which is 2 for a database in WAL mode. */
 const READ_VERSION_OFFSET = 19;
 const WAL_VERSION = 2;
-const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const ROLLOUT_ID = new RegExp(`^${UUID}$`);
-const PAGE_NAME = new RegExp(`^(.*)_(${UUID})\\.jsonl$`);
 
 /** The conversation's own rollout ID or a later page's; null when the name is not of this conversation. */
 function rolloutIdOf(file: string, conversation: string): string | null {
-  const leaf = path.basename(file);
-  const page = PAGE_NAME.exec(leaf);
-  const stem = page?.[1] ?? leaf.replace(/\.jsonl$/, "");
-  return leaf.endsWith(".jsonl") && stem.startsWith("rollout-") && stem.endsWith(`-${conversation}`) ? page?.[2] ?? conversation : null;
+  const name = rolloutNameOf(path.basename(file));
+  return name !== null && name.stem.endsWith(`-${conversation}`) ? name.pageId ?? conversation : null;
 }
 
 function readStart(file: string, length: number): Buffer | null {
