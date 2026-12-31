@@ -1,12 +1,15 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { botobServiceIdentity } from "./botob-runtime.ts";
 
 type Artifact = { data: string; sha256: string };
 declare const TMB_BOTOB_ENROLLMENT_HELPER: Artifact | undefined;
 
 type EnrollmentAddress = { managedDir: string; sessionId: string; scope: string };
 type EnrollmentHandoff = EnrollmentAddress & {
+  botobHome: string;
+  rollout: string;
   executable: string;
   event: "SessionStart" | "UserPromptSubmit";
   occurredMs: number;
@@ -25,6 +28,7 @@ const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const HASH = /^[0-9a-f]{64}$/;
 const ENROLLMENT_BINDING_REFERENCE = /^[0-9a-f]{32}$/;
 const MAX_ARTIFACT_BYTES = 512 * 1024;
+const MAX_HANDOFF_BYTES = 16 * 1024;
 
 export const isBotobEnrollmentSession = (id: string): boolean => SESSION.test(id);
 
@@ -87,27 +91,69 @@ export function materializeBotobEnrollmentHelper(managedDir: string): string | n
   }
 }
 
-/** The caller has validated the host hook, selected client and project opt-in. Preserve the hook's process lineage on exec. */
-export function botobEnrollmentHandoff(input: EnrollmentHandoff): { helper: string; args: string[] } | null {
-  const { managedDir, executable, scope, sessionId, occurredMs, event } = input;
+function enrollmentResultsDirectory(managedDir: string): string {
+  privateDirectory(managedDir);
+  const authority = path.join(managedDir, "enrollment");
+  privateDirectory(authority);
+  const results = path.join(authority, "results");
+  privateDirectory(results);
+  return results;
+}
+
+function enrollmentApproved(managedDir: string, scope: string, botobHome: string): boolean {
+  const identity = botobServiceIdentity(managedDir, scope, botobHome);
+  if (!identity) return false;
+  privateDirectory(path.dirname(identity.credentialFile));
+  const marker = lstatSync(identity.credentialFile + ".enrollment", { throwIfNoEntry: false });
+  return marker !== undefined && marker.isFile() && marker.uid === process.geteuid?.() &&
+    (marker.mode & 0o7777) === 0o600 && marker.nlink === 1 && marker.size === 0;
+}
+
+function writeEnrollmentHandoff(file: string, data: string): void {
+  const fd = openSync(file, "wx", 0o600);
+  try {
+    try {
+      writeFileSync(fd, data);
+    } finally {
+      closeSync(fd);
+    }
+  } catch (error) {
+    removeFile(file);
+    throw error;
+  }
+}
+
+/** Preserve the verified hook's process lineage on exec. */
+export function botobEnrollmentHandoff(
+  input: EnrollmentHandoff, materialize = materializeBotobEnrollmentHelper,
+): { helper: string; args: string[] } | null {
+  const { managedDir, executable, scope, sessionId, occurredMs, event, botobHome, rollout } = input;
   try {
     if (!isBotobEnrollmentSession(sessionId) || !isFreshBotobEnrollment(occurredMs) ||
         (event !== "SessionStart" && event !== "UserPromptSubmit") ||
-        !samePath(executable) || path.basename(executable) !== "btb" ||
-        path.dirname(path.dirname(executable)) !== managedDir || !samePath(scope)) return null;
-    const helper = materializeBotobEnrollmentHelper(managedDir);
-    return helper ? { helper, args: [helper, event, sessionId, scope, executable, String(occurredMs)] } : null;
+        !samePath(rollout) || !samePath(executable) || path.basename(executable) !== "btb" ||
+        path.dirname(path.dirname(executable)) !== managedDir || !enrollmentApproved(managedDir, scope, botobHome)) return null;
+    privateDirectory(path.dirname(executable));
+    const client = lstatSync(executable);
+    if (!client.isFile() || client.uid !== process.geteuid?.() || (client.mode & 0o7077) !== 0 ||
+        (client.mode & 0o500) !== 0o500) return null;
+
+    const data = JSON.stringify({ event, sessionId, scope, executable, occurredMs, botobHome, rollout });
+    if (Buffer.byteLength(data) > MAX_HANDOFF_BYTES) return null;
+    const helper = materialize(managedDir);
+    if (helper !== path.join(managedDir, "enrollment", EXECUTABLE) ||
+        !samePath(helper) || !isFreshBotobEnrollment(occurredMs)) return null;
+
+    const nonce = randomBytes(16).toString("hex");
+    writeEnrollmentHandoff(path.join(enrollmentResultsDirectory(managedDir), nonce + ".handoff"), data);
+    return { helper, args: [helper, event, sessionId, scope, executable, String(occurredMs), nonce] };
   } catch {
     return null;
   }
 }
 
 function enrollmentResultFile({ managedDir, sessionId, scope }: EnrollmentAddress): string {
-  privateDirectory(managedDir);
-  const home = path.join(managedDir, "enrollment");
-  privateDirectory(home);
-  const dir = path.join(home, "results");
-  privateDirectory(dir);
+  const dir = enrollmentResultsDirectory(managedDir);
   if (!samePath(scope)) throw new Error("The enrollment directory does not match its scope.");
   return path.join(dir, `${sessionId}-${sha256(scope)}.json`);
 }

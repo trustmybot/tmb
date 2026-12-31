@@ -125,8 +125,8 @@ export function prepareBotobEnrollment(
 
       consumeBotobEnrollmentResult(store, { ...context, managedDir: selected.managedDir });
       const next = handoff({
-        managedDir: selected.managedDir, executable: selected.executable, scope: projectDir,
-        sessionId: hook.hostSessionId, event: hook.event, occurredMs,
+        managedDir: selected.managedDir, executable: selected.executable, scope: projectDir, botobHome,
+        sessionId: hook.hostSessionId, event: hook.event, occurredMs, rollout: hook.rollout,
       });
       if (!next) return null;
       onPrepared?.({ ...context, stateDir, home, occurredMs });

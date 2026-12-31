@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapterById } from "../../../src/adapters/index.ts";
 import { Runtime, consumeBotobEnrollmentResult, prepareBotobEnrollment } from "../../../src/cli/program/index.ts";
+import { botobEnrollmentHandoff } from "../../../src/cli/program/botob-enrollment-helper.ts";
+import { botobServiceIdentity } from "../../../src/cli/program/botob-runtime.ts";
 import { CLI_ENTRY } from "../../lib/paths.ts";
 import { openRecord, withRecordAt } from "../../lib/record.ts";
 import { type StandInBtb, standInBtb } from "../../lib/stand-in-btb.ts";
@@ -111,8 +113,10 @@ describe("managed Codex enrollment", () => {
   const adapter = adapterById("codex");
 
   function fixture({ dir = project, event = "UserPromptSubmit", meta = {}, hook = {}, env = {}, role = "planner",
-      trusted = true, ready = true, integrationNoMigrate = true, supported = true, channel = "dev", compiled = true, age = 0, launchFolder = "." }: {
+      trusted = true, ready = true, integrationNoMigrate = true, supported = true, channel = "dev", compiled = true, age = 0, launchFolder = ".",
+      chatId = sessionId, rolloutId = chatId, ppid = 42, compacted = false }: {
     dir?: string; event?: string; meta?: object; hook?: object; env?: Env; role?: string;
+    chatId?: string; rolloutId?: string; ppid?: number; compacted?: boolean;
     trusted?: boolean; ready?: boolean; integrationNoMigrate?: boolean; supported?: boolean; channel?: "dev" | "stable"; compiled?: boolean; age?: number; launchFolder?: string | null;
   } = {}) {
     const home = path.join(scratch, "home");
@@ -123,25 +127,26 @@ describe("managed Codex enrollment", () => {
     const results = path.join(managedDir, "enrollment", "results");
     mkdirSync(results, { recursive: true, mode: 0o700 });
     mkdirSync(sessions, { recursive: true, mode: 0o700 });
-    const rollout = path.join(sessions, `rollout-fixture-${sessionId}.jsonl`);
+    const rollout = path.join(sessions, `rollout-fixture-${rolloutId}.jsonl`);
     writeFileSync(rollout, JSON.stringify({
-      type: "session_meta", payload: { id: sessionId, cwd: dir, originator: "codex-tui", source: "cli", thread_source: "user", ...meta },
+      type: "session_meta", payload: { id: rolloutId, cwd: dir, originator: "codex-tui", source: "cli", thread_source: "user", ...meta },
     }) + "\n", { mode: 0o600 });
-    withRecordAt(dir, store => store.openSession({ host: "codex", hostSessionId: sessionId, role, launchFolder }));
+    if (compacted) writeFileSync(rollout, JSON.stringify({ type: "compacted", payload: { message: "Summary" } }) + "\n", { flag: "a" });
+    withRecordAt(dir, store => store.openSession({ host: "codex", hostSessionId: chatId, role, launchFolder }));
     const runtime = new Runtime({
-      main: compiled ? "/$bunfs/root/tmb" : CLI_ENTRY, env: { HOME: home, CODEX_THREAD_ID: sessionId, ...env },
-      cwd: () => dir, ppid: 42, platform: supported ? "darwin" : "linux", stderr: process.stderr, stdout: process.stdout,
+      main: compiled ? "/$bunfs/root/tmb" : CLI_ENTRY, env: { HOME: home, CODEX_THREAD_ID: chatId, ...env },
+      cwd: () => dir, ppid, platform: supported ? "darwin" : "linux", stderr: process.stderr, stdout: process.stdout,
       stdin: process.stdin, execPath: process.execPath, pid: process.pid, readStdin: async () => "",
       once: () => {}, exit: () => {},
     });
     const options = runtime.updaterOptions();
     runtime.updaterOptions = () => ({ ...options, stateDir, program: { name: "tmb-dev", channel } });
     const occurredMs = Date.now() - age;
-    const source = JSON.stringify({ session_id: sessionId, cwd: dir, transcript_path: rollout, hook_event_name: event, ...hook });
+    const source = JSON.stringify({ session_id: chatId, cwd: dir, transcript_path: rollout, hook_event_name: event, ...hook });
     const calls = { probes: 0, handoffs: [] as unknown[], completions: 0 };
     const helper = path.join(managedDir, "enrollment", "tmb-codex-enrollment");
-    const outcome = (fixtureHandoff = true, afterRuntimeSnapshot?: () => void) => prepareBotobEnrollment(runtime, adapter, event === "SessionStart" ? "session-start" : "user-prompt-submit", source, occurredMs, {
-      trustedParent: () => trusted,
+    const outcome = (fixtureHandoff: boolean | typeof botobEnrollmentHandoff = true, afterRuntimeSnapshot?: () => void) => prepareBotobEnrollment(runtime, adapter, event === "SessionStart" ? "session-start" : "user-prompt-submit", source, occurredMs, {
+      trustedParent: pid => trusted && pid === ppid,
       inspect: () => {
         calls.probes++;
         afterRuntimeSnapshot?.();
@@ -149,15 +154,19 @@ describe("managed Codex enrollment", () => {
           ? { status: "ready", integrationNoMigrate, managedDir, executable, version: "0.1.0-dev.22.gh22", buildId: "fixture", supportedSchema: 14, storeSchema: 14, server: { state: "absent" } }
           : { status: "blocked", reason: "Store schema differs." };
       },
-      ...(fixtureHandoff ? { handoff: input => { calls.handoffs.push(input); return { helper, args: [helper] }; } } : {}),
+      ...(fixtureHandoff ? { handoff: input => {
+        calls.handoffs.push(input);
+        return typeof fixtureHandoff === "function" ? fixtureHandoff(input) : { helper, args: [helper] };
+      } } : {}),
       onPrepared: () => { calls.completions++; },
     });
-    const resultFile = path.join(results, `${sessionId}-${createHash("sha256").update(dir).digest("hex")}.json`);
+    const resultFile = path.join(results, `${chatId}-${createHash("sha256").update(dir).digest("hex")}.json`);
     const writeResult = (patch = {}) => writeFileSync(resultFile, JSON.stringify({
-      version: 1, scope: dir, sessionId, name: `codex-${sessionId}`, bindingRef: reference, occurredMs, ...patch,
+      version: 1, scope: dir, sessionId: chatId, name: `codex-${chatId}`, bindingRef: reference, occurredMs, ...patch,
     }), { mode: 0o600 });
-    const binding = () => withRecordAt(dir, store => store.botobDelivery.getBinding(store.sessionOf("codex", sessionId)!.id));
-    return { calls, outcome, occurredMs, home, managedDir, executable, helper, resultFile, writeResult, binding };
+    const recordId = () => withRecordAt(dir, store => store.sessionOf("codex", chatId)!.id);
+    const binding = () => withRecordAt(dir, store => store.botobDelivery.getBinding(store.sessionOf("codex", chatId)!.id));
+    return { calls, outcome, occurredMs, home, managedDir, executable, helper, results, resultFile, rollout, writeResult, binding, recordId };
   }
 
   test.each(["authorized", "denied"])("the production gate precedes probing a compatible store for a would-be %s enrollment", grant => {
@@ -190,11 +199,123 @@ describe("managed Codex enrollment", () => {
       HOME: f.home, BTB_HOME: path.join(f.home, ".btb"), CODEX_HOME: path.join(f.home, ".codex"), CODEX_THREAD_ID: sessionId,
     } });
     expect(f.calls).toEqual({ probes: 1, completions: 1, handoffs: [{
-      managedDir: f.managedDir, executable: f.executable, scope: project, sessionId, event, occurredMs: f.occurredMs,
+      managedDir: f.managedDir, executable: f.executable, scope: project, sessionId, event, occurredMs: f.occurredMs, botobHome: path.join(f.home, ".btb"), rollout: f.rollout,
     }] });
     expect(f.binding()).toMatchObject({ hostSessionId: sessionId, scope: project, name: `codex-${sessionId}`, bindingRef: reference });
     expect(existsSync(f.resultFile)).toBe(false);
     expect(withRecordAt(project, store => consumeBotobEnrollmentResult(store, { managedDir: f.managedDir, projectDir: project, hostSessionId: sessionId }))).toBe(false);
+  });
+
+  function handoffFixture(options?: Parameters<typeof fixture>[0]) {
+    const f = fixture(options);
+    const botobHome = path.join(f.home, ".btb");
+    const marker = botobServiceIdentity(f.managedDir, options?.dir ?? project, botobHome)!.credentialFile + ".enrollment";
+    mkdirSync(path.dirname(f.executable), { recursive: true, mode: 0o700 });
+    mkdirSync(path.dirname(marker), { recursive: true, mode: 0o700 });
+    writeFileSync(f.executable, "", { mode: 0o700 });
+    writeFileSync(f.helper, "", { mode: 0o700 });
+    const prepare = () => f.outcome(input => botobEnrollmentHandoff(input, () => f.helper));
+    return { ...f, botobHome, marker, prepare };
+  }
+
+  test("an approved hook creates only a private handoff for that event", () => {
+    const f = handoffFixture({ event: "SessionStart", env: { OPENAI_API_KEY: "excluded-test-value" } });
+    expect(f.prepare()).toBeNull();
+    expect(readdirSync(f.results)).toEqual([]);
+    writeFileSync(f.marker, "", { mode: 0o600 });
+
+    const first = f.prepare();
+    expect(first?.env).toEqual({
+      HOME: f.home, BTB_HOME: f.botobHome, CODEX_HOME: path.join(f.home, ".codex"), CODEX_THREAD_ID: sessionId,
+    });
+    const nonce = first?.args.at(-1);
+    expect(nonce).toMatch(/^[0-9a-f]{32}$/);
+    expect(first?.args).toEqual([f.helper, "SessionStart", sessionId, project, f.executable, String(f.occurredMs), nonce]);
+    const file = path.join(f.results, nonce + ".handoff");
+    expect(readdirSync(f.results)).toEqual([nonce + ".handoff"]);
+    expect(lstatSync(file).mode & 0o777).toBe(0o600);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
+      event: "SessionStart", sessionId, scope: project, executable: f.executable, occurredMs: f.occurredMs, botobHome: f.botobHome, rollout: f.rollout,
+    });
+
+    const next = f.prepare()?.args.at(-1);
+    expect(next).toMatch(/^[0-9a-f]{32}$/);
+    expect(next).not.toBe(nonce);
+    expect(readdirSync(f.results).sort()).toEqual([nonce + ".handoff", next + ".handoff"].sort());
+  });
+
+  test.each(["wrong home", "linked marker", "public marker", "unsafe results", "stale hook"])("%s prevents a real handoff", reason => {
+    const f = handoffFixture(reason === "wrong home" ? { env: { BTB_HOME: scratch } } : reason === "stale hook" ? { age: 11_000 } : undefined);
+    if (reason === "linked marker") {
+      const target = path.join(scratch, "other-marker");
+      writeFileSync(target, "", { mode: 0o600 });
+      symlinkSync(target, f.marker);
+    } else {
+      writeFileSync(f.marker, "", { mode: reason === "public marker" ? 0o644 : 0o600 });
+    }
+    if (reason === "unsafe results") chmodSync(f.results, 0o755);
+    expect(f.prepare()).toBeNull();
+    expect(readdirSync(f.results)).toEqual([]);
+    expect(f.calls.completions).toBe(0);
+  });
+
+  test("an approved home still gets no runtime calls or handoff for a disabled project", () => {
+    const f = handoffFixture({ dir: newProject("off-with-grant", false) });
+    writeFileSync(f.marker, "", { mode: 0o600 });
+    expect(f.prepare()).toBeNull();
+    expect(f.calls).toEqual({ probes: 0, handoffs: [], completions: 0 });
+    expect(readdirSync(f.results)).toEqual([]);
+  });
+
+  test("the same chat retains its identity across runtime relaunch and compaction", () => {
+    const started = handoffFixture({ event: "SessionStart", hook: { source: "startup" } });
+    writeFileSync(started.marker, "", { mode: 0o600 });
+    started.writeResult();
+    expect(started.prepare()?.args[2]).toBe(sessionId);
+    expect(started.binding()?.bindingRef).toBe(reference);
+    const firstId = started.recordId();
+
+    for (const source of ["resume", "compact"]) {
+      const later = handoffFixture({ event: "SessionStart", hook: { source }, ppid: 43, compacted: source === "compact" });
+      expect(later.prepare()?.args[2]).toBe(sessionId);
+      expect(later.recordId()).toBe(firstId);
+      expect(later.binding()?.bindingRef).toBe(reference);
+    }
+  });
+
+  test.each([["a new chat", {}], ["a user fork", { forked_from_id: sessionId }]])("%s can only enroll its own verified chat UUID", (_label, meta) => {
+    const root = handoffFixture();
+    writeFileSync(root.marker, "", { mode: 0o600 });
+    root.writeResult();
+    expect(root.prepare()?.args[2]).toBe(sessionId);
+
+    const chatId = "aac26009-2d7d-45f6-b08b-6130dbec0311";
+    const ownChat = handoffFixture({ chatId, meta });
+    expect(ownChat.recordId()).not.toBe(root.recordId());
+    expect(ownChat.prepare()?.args[2]).toBe(chatId);
+    expect(ownChat.binding()).toBeNull();
+
+    ownChat.writeResult({ bindingRef: "b".repeat(32) });
+    expect(ownChat.prepare()?.args[2]).toBe(chatId);
+    expect(ownChat.binding()).toMatchObject({ hostSessionId: chatId, bindingRef: "b".repeat(32) });
+    expect(root.binding()).toMatchObject({ hostSessionId: sessionId, bindingRef: reference });
+  });
+
+  test("a fork reporting the shared root session ID cannot consume the root's pending result", () => {
+    const root = handoffFixture();
+    writeFileSync(root.marker, "", { mode: 0o600 });
+    root.writeResult();
+    expect(root.prepare()?.args[2]).toBe(sessionId);
+
+    root.writeResult({ bindingRef: "b".repeat(32) });
+    const fork = handoffFixture({
+      rolloutId: "aac26009-2d7d-45f6-b08b-6130dbec0311", meta: { forked_from_id: sessionId }, env: { CODEX_THREAD_ID: undefined },
+    });
+    expect(readdirSync(path.dirname(root.rollout)).sort()).toEqual([path.basename(root.rollout), path.basename(fork.rollout)].sort());
+    expect(fork.prepare()).toBeNull();
+    expect(fork.calls).toEqual({ probes: 0, handoffs: [], completions: 0 });
+    expect(existsSync(root.resultFile)).toBe(true);
+    expect(root.binding()?.bindingRef).toBe(reference);
   });
 
   test.each<[string, NonNullable<Parameters<typeof fixture>[0]>]>([
