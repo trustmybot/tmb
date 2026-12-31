@@ -9,7 +9,7 @@
 // and comes back before any read has answered, with only the scrolls since then reported, clicks what each `press`
 // selector names, types each `fill` value into the field its selector names and leaves the field, as a
 // person would, or with `pressOutside` presses the page beside it, presses each of `keys` in the field its selector names, then waits until it shows every text and
-// every read it started has answered and been drawn, and reports its text, every aria-label it
+// every read it started has answered and been drawn, and reports its text without the header's running clock, every aria-label it
 // holds, each link that has one with its address, the API paths it has read so far, its address, the text of each element it scrolled to, what the page showed at its last scroll and, for each selector, the text of each
 // element it matches. An optional third argument, a JSON list of path
 // fragments, makes every API read whose path holds one of them answer 500.
@@ -53,6 +53,8 @@ async function main(): Promise<void> {
   dom.document.body.appendChild(root);
   // The whole body, as a menu opens beside the page's root.
   const page = dom.document.body;
+  // Without the header's running clock, so that two readings of an unchanged page are equal.
+  const pageText = () => (page.textContent ?? "").replace(page.querySelector("[data-live] time")?.textContent ?? "", "");
   // A read that fails is asked for again as often as in the product, which sets the count of each read, and at once.
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0, staleTime: Infinity } } });
   createRoot(root).render(react.createElement(QueryClientProvider, { client }, react.createElement(App)));
@@ -64,7 +66,7 @@ async function main(): Promise<void> {
   let turnsWheel = false;
   (globalThis as unknown as { Element: { prototype: { scrollIntoView(this: Found): void } } }).Element.prototype.scrollIntoView = function () {
     scrolledTo.push(this);
-    textAtLastScroll = page.textContent;
+    textAtLastScroll = pageText();
     if (turnsWheel) page.dispatchEvent(new Event("wheel", { bubbles: true }));
   };
   for (const step of steps) {
@@ -126,7 +128,7 @@ async function main(): Promise<void> {
     }
     for (;;) {
       await settle(deadline);
-      const text = page.textContent ?? "";
+      const text = pageText();
       const missing = step.texts.filter((t) => !text.includes(t));
       if (missing.length === 0) break;
       if (Date.now() > deadline) throw new Error(`${step.hash} never showed ${JSON.stringify(missing)}; it shows: ${text.slice(0, 1500)}`);
@@ -135,7 +137,7 @@ async function main(): Promise<void> {
     const found = Object.fromEntries((step.selectors ?? []).map((s) => [s, Array.from(page.querySelectorAll(s), (e) => e.textContent ?? "")]));
     const labels = Array.from(page.querySelectorAll("[aria-label]"), (e) => e.getAttribute("aria-label") ?? "");
     const links = Array.from(page.querySelectorAll("a[href][aria-label]"), (e) => ({ name: e.getAttribute("aria-label") ?? "", href: e.getAttribute("href") ?? "" }));
-    out.push({ text: page.textContent ?? "", found, labels, links, reads: [...reads], hash: dom.window.location.hash, scrolledTo: scrolledTo.map((e) => e.textContent ?? ""), textAtLastScroll });
+    out.push({ text: pageText(), found, labels, links, reads: [...reads], hash: dom.window.location.hash, scrolledTo: scrolledTo.map((e) => e.textContent ?? ""), textAtLastScroll });
   }
   await printReport(out);
 }

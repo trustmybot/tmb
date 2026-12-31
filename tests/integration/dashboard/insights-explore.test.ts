@@ -131,11 +131,10 @@ describe("the pivot read", () => {
     expect(severalAreas).toBe(4);
   });
 
-  test("a pivot by week counts whole days, whatever column the charts over time draw", async () => {
-    const byWeek = (by: string) => pivot(`pivot_measure=runs&pivot_aggregate=count&pivot_group=week&from=${dayBack(2)}&to=${dayBack(0)}&by=${by}`);
-    const byHour = await byWeek("hour");
-    expect(byHour.cells).not.toHaveLength(0);
-    expect(byHour).toEqual(await byWeek("day"));
+  test("a pivot by week counts whole days, though the charts over time draw a period that short by the hour", async () => {
+    const { cells } = await pivot(`pivot_measure=runs&pivot_aggregate=count&pivot_group=week&from=${dayBack(2)}&to=${dayBack(0)}`);
+    expect(cells).not.toHaveLength(0);
+    for (const { group } of cells) expect(group).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
   test("the filters narrow it, and each period is counted apart, Period 1 first", async () => {

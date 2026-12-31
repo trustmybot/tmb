@@ -61,7 +61,7 @@ export type Headline = { tone: SignalTone; words: string };
  * results, and with better results it is a trade-off and no alert. Only clear changes are read together so.
  */
 export function headlineOf({ signals, split }: Pick<InsightSignals, 'signals' | 'split'>): Headline {
-  const than = split === null ? 'than usual' : `than before ${dayWords(split.after.from)}`;
+  const than = split === null ? 'than usual' : 'than in the days before';
   const keysIn = (state: SignalState) => signals.filter((signal) => signal.state === state).map(({ key }) => key);
   const [worse, mayBeWorse, better, mayBeBetter] = [keysIn('worse'), keysIn('may_be_worse'), keysIn('better'), keysIn('may_be_better')];
   const told = signals.length - keysIn('too_little').length;
@@ -77,7 +77,10 @@ export function headlineOf({ signals, split }: Pick<InsightSignals, 'signals' | 
   if (better.length > 0 && !isTradeOff) parts.push({ tone: 'better', words: `Better ${than}: ${changeWords(better, 'better')}.` });
   if (mayBeBetter.length > 0) parts.push({ tone: 'may_be_better', words: `May be better ${than}: ${changeWords(mayBeBetter, 'may_be_better')}.` });
   const [first] = parts;
-  if (first === undefined) return { tone: 'steady', words: `Steady. Nothing is worse ${than}${told === signals.length ? '' : ` in the ${told} of ${signals.length} key figures with enough data`}.` };
+  if (first === undefined) {
+    const among = told === signals.length ? '' : ` in the ${told} of ${signals.length} key figures with enough data`;
+    return { tone: 'steady', words: split === null ? `Steady. Nothing is worse ${than}${among}.` : `Steady. Nothing${among} is worse ${than}.` };
+  }
   return { tone: first.tone, words: parts.map(({ words }) => words).join(' ') };
 }
 
@@ -132,13 +135,13 @@ function detailOf({ state, since, needed, latest, usual, basis }: Signal, isSpli
   return `Needs ${plural(needed, basis.one, basis.many)} ${isSplit ? 'on each side' : 'in each value'}`;
 }
 
-/** The days after the picked date and as many before it, by their dates. */
+/** The days picked and as many right before them, by their dates. */
 export const splitSpanWords = ({ after, before }: NonNullable<InsightSignals['split']>, between: string) => `${spanWords(after.from, after.to)} ${between} ${spanWords(before.from, before.to)}`;
 
 export function signalsModel(read: InsightSignals): SignalsModel {
   const { signals, split, waiting } = read;
   const headline = headlineOf(read);
-  const labels = split === null ? { latest: 'Latest', usual: 'Usual' } : { latest: 'After', usual: 'Before' };
+  const labels = split === null ? { latest: 'Latest', usual: 'Usual' } : { latest: 'Picked days', usual: 'Days before' };
   const rows = signals.map((signal): SignalRow => {
     const figure = (at: 'latest' | 'usual'): SignalFigure => ({ label: labels[at], value: figureWords(signal[at], signal.unit), basis: `${plural(signal[at].basis, signal.basis.one, signal.basis.many)}` });
     const tone = headline.tone === 'trade_off' && signal.key === AMOUNT ? 'trade_off' : signal.state;
@@ -168,6 +171,6 @@ export const SIGNALS_HELP: readonly string[] = [
   'Each key figure sets your latest tasks or pull requests against the usual: the ones right before them. Better or worse means the 95% intervals of the two do not overlap, and did not at the last steps either.',
   "May be worse or better is likely, not proven: the intervals overlap, but each value lies outside the other's.",
   'Steady means unchanged, not good. Too little data means too few to compare.',
-  'With a date picked under Period, the days after it stand against as many right before it, and nothing has to last.',
+  'With days picked under Period, they stand against as many right before them, and nothing has to last.',
   'It says what changed and where to look, never why.',
 ];

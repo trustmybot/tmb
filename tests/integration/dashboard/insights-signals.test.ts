@@ -1,5 +1,5 @@
 // Summary's signals over `tmb dashboard`: which items each key figure counts, what makes a state, and the same figures
-// before and after a date, on made-up projects of deliveries in a row.
+// the days picked against as many before them, on made-up projects of deliveries in a row.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -136,13 +136,14 @@ describe("the state", () => {
   });
 });
 
-describe("before and after a date", () => {
+describe("the days picked", () => {
+  const TODAY = new Date(NOW).toISOString().slice(0, 10);
   const date = dayOf(CHANGE, LONG, DELIVERY_HOURS);
 
-  test("the days from the date through today stand against as many right before, every item of both counted", async () => {
-    const { split, by } = await signals("long", `&split=${date}`);
+  test("stand against as many right before, every item of both counted", async () => {
+    const { split, by } = await signals("long", `&split=${date}..${TODAY}`);
     const days = (Date.parse(split!.after.to) - Date.parse(split!.after.from)) / (24 * HOUR_MS) + 1;
-    expect(split!.after).toEqual({ from: date, to: new Date(NOW).toISOString().slice(0, 10) });
+    expect(split!.after).toEqual({ from: date, to: TODAY });
     expect((Date.parse(split!.before.to) - Date.parse(split!.before.from)) / (24 * HOUR_MS) + 1).toBe(days);
     expect(Date.parse(date) - Date.parse(split!.before.to)).toBe(24 * HOUR_MS);
     expect(by.firstCheckPassed).toMatchObject({ state: "worse", since: null, needed: 10 });
@@ -151,7 +152,7 @@ describe("before and after a date", () => {
     expect(by.remoteFailedAfterReview.state).toBe("too_little");
   });
 
-  test("a range ends the days after, and a change that did not last counts in it", async () => {
+  test("may end before today, and a change that did not last counts in them", async () => {
     const [from, to] = [dayOf(CHANGE - 60, LONG), dayOf(CHANGE - 30, LONG)];
     const { split, by } = await signals("long", `&split=${from}..${to}`);
     expect(split!.after).toEqual({ from, to });
@@ -159,7 +160,15 @@ describe("before and after a date", () => {
     expect(by.firstCheckPassed.ids.length).toBe(by.firstCheckPassed.latest.basis);
   });
 
-  test("a date that is none, or after today, is refused", async () => {
+  test("answer within a second from the year 1, with no course before the first item", async () => {
+    const start = performance.now();
+    const { split, by } = await signals("long", `&split=0001-01-01..${TODAY}`);
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(split!.after).toEqual({ from: "0001-01-01", to: TODAY });
+    expect(by.firstCheckPassed.course[0]!.from).toBe(dayOf(0, LONG));
+  });
+
+  test("that are no days, or after today, are refused", async () => {
     for (const split of ["yesterday", "2026-13-01", "2999-01-01", `${date}T09`]) {
       const res = await fetch(new URL(`/api/insights/signals?tz_offset=0&split=${split}`, dashboards.long.url));
       expect(res.status).toBe(400);
@@ -181,20 +190,25 @@ describe("the page", () => {
     expect(summary!.found["[data-signals-waiting]"]).toEqual(["Nothing waits on you, as of now"]);
   });
 
-  test("the line above the card says what Summary compares, and on another section the period", () => {
+  test("the line above the card says what Summary compares: both spans for a period picked, else its usual comparison", () => {
     const LINE = "[data-period-line]";
-    const [usual, split, flow] = renderSteps(
+    const SUBTITLE = '[data-insights-card="signals"]';
+    const summary = (query: string) => ({ hash: `#/insights/summary${query}`, texts: ["First check passed"], selectors: [LINE, SUBTITLE, "[data-calendar-action]"] });
+    const [unpicked, allTime, oldLink, preset, days, compared, flow] = renderSteps(
       dashboards.long.url,
-      [
-        { hash: "#/insights/summary?days=30", texts: ["First check passed"], selectors: [LINE] },
-        { hash: `#/insights/summary?days=30&split=${dayOf(CHANGE, LONG)}`, texts: ["First check passed"], selectors: [LINE] },
-        { hash: "#/insights/flow?days=30", texts: ["The last 30 days"], selectors: [LINE] },
-      ],
+      [summary(""), summary("?days=all"), summary(`?split=${dayOf(CHANGE, LONG)}`), summary("?days=30"), summary("?from=2026-01-10&to=2026-01-12"), summary("?compare=1&days=7&p1_days=30"), { hash: "#/insights/flow?days=30", texts: ["The last 30 days"], selectors: [LINE] }],
       [],
       { TZ: "UTC" },
     );
-    expect(usual!.found[LINE]![0]).toBe("Summary compares your latest work with the work before it, whatever the period.");
-    expect(split!.found[LINE]![0]).toMatch(/^Summary compares \d{1,2} \w{3}.* to \d{1,2} \w{3} \d{4} with \d{1,2} \w{3}.* to \d{1,2} \w{3} \d{4}, days in your time zone\.$/);
+    for (const usual of [unpicked!, allTime!, oldLink!]) {
+      expect(usual.found[LINE]![0]).toBe("Summary compares your latest work with the work before it, whatever the period.");
+      expect(usual.found[SUBTITLE]![0]).toContain("Your latest work against the work before it");
+    }
+    expect(preset!.found[LINE]![0]).toMatch(/^Summary compares \d{1,2} \w{3}.* to \d{1,2} \w{3} \d{4} with \d{1,2} \w{3}.* to \d{1,2} \w{3} \d{4}, days in your time zone\.$/);
+    expect(days!.found[LINE]![0]).toBe("Summary compares 10 Jan to 12 Jan 2026 with 7 Jan to 9 Jan 2026, days in your time zone.");
+    expect(days!.found[SUBTITLE]![0]).toContain("10 Jan to 12 Jan 2026 against 7 Jan to 9 Jan 2026");
+    expect(compared!.found[LINE]![0]).toStartWith("Summary compares the two periods");
+    expect(compared!.found[SUBTITLE]![0]).toContain("Your latest work against the work before it");
     expect(flow!.found[LINE]![0]).toMatch(/^The last 30 days, /);
   });
 
@@ -208,27 +222,5 @@ describe("the page", () => {
     expect(tasks!.text).toContain(`Task ${CHANGE}`);
     expect(tasks!.text).not.toContain(`Task ${CHANGE - 1}`);
     expect(pulls!.found["[data-named-rows]"]).toEqual(["Only the 1 pull request behind a figure on Insights.Show all"]);
-  });
-
-  test("a date picked on the calendar reaches the address on Save, alone or as a range, and can be cleared", () => {
-    const day = new Date(NOW - 3 * 24 * HOUR_MS).toISOString().slice(0, 10);
-    const later = new Date(NOW - 24 * HOUR_MS).toISOString().slice(0, 10);
-    const PERIOD_BUTTON = ".tmb-settings-menu-trigger[data-tour=menu-Period]";
-    const open = [PERIOD_BUTTON, '[data-setting="split"] .tmb-settings-menu-sub-trigger'];
-    const at = "#/insights/summary?days=30";
-    const [alone, range, cleared] = renderSteps(
-      dashboards.long.url,
-      [
-        { hash: at, texts: ["First check passed"], press: [...open, `[data-day="${day}"]`, "[data-calendar-save]"], selectors: [PERIOD_BUTTON] },
-        { hash: at, texts: ["First check passed"], press: [...open, `[data-day="${day}"]`, `[data-day="${later}"]`, "[data-calendar-save]"], selectors: [HEADLINE] },
-        { hash: `${at}&split=${day}`, texts: ["First check passed"], press: [PERIOD_BUTTON, "[data-split-clear]"], selectors: [HEADLINE] },
-      ],
-      [],
-      { TZ: "UTC" },
-    );
-    expect(alone!.hash).toBe(`${at}&split=${day}`);
-    expect(alone!.found[PERIOD_BUTTON]![0]).toContain("before and after");
-    expect(range!.hash).toBe(`${at}&split=${day}..${later}`);
-    expect(cleared!.hash).toBe(at);
   });
 });

@@ -65,6 +65,9 @@ function namedPeriod(params: URLSearchParams, today: string, names: PeriodParamN
 /** The period the address names under `names`, or `fallback`. */
 export const periodOf = (params: URLSearchParams, today: string, names: PeriodParamNames = PERIOD_NAMES, fallback: InsightPeriod = DEFAULT_PERIOD): InsightPeriod => namedPeriod(params, today, names) ?? fallback;
 
+/** Whether the address names a period, single or compared, rather than leaving the default. */
+export const namesPeriod = (params: URLSearchParams, today: string): boolean => modeOf(params) === 'compare' || namedPeriod(params, today, PERIOD_NAMES) !== null;
+
 /** Periods 3 and on that the address names, in order; one it names wrongly is left out, and the rest move up. */
 const laterPeriods = (params: URLSearchParams, today: string): InsightPeriod[] => LATER_NAMES.map((names) => namedPeriod(params, today, names)).filter((period) => period !== null);
 
@@ -116,6 +119,9 @@ export function savedChanges(periods: readonly InsightPeriod[]): Record<string, 
   if (others.length === 0) return { ...modeChanges('single'), ...periodChanges(first) };
   return { ...modeChanges('single'), ...modeChanges('compare'), ...Object.assign({}, ...periods.map((period, place) => periodChanges(period, periodParamNames(place)))) };
 }
+
+/** The address's changes that drop every period, so that the default stands. */
+export const defaultChanges = (): Record<string, string | null> => ({ ...modeChanges('single'), ...noPeriod(PERIOD_NAMES) });
 
 /** The days a period spans, From null for All Time, whose first day only the reads know. */
 export function periodSpan(period: InsightPeriod, today: string): { from: string | null; to: string } {

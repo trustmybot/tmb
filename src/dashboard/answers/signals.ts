@@ -17,11 +17,11 @@ export type SignalMeasure = { key: SignalKey; name: string; unit: MeasureUnit; b
 export type SignalPoint = DayRange & { value: number | null; basis: number; tally?: UsageAmount };
 
 /**
- * One key figure: `latest` against `usual`, the items right before it, or, with a date picked, after it against before it.
- * `since` is the day the state was first true, null for a steady one or too little data and with a date picked; `ids` are the tasks or
+ * One key figure: `latest` against `usual`, the items right before it, or, with days picked, those days against as many right before them.
+ * `since` is the day the state was first true, null for a steady one or too little data and with days picked; `ids` are the tasks or
  * pull requests behind `latest`; `needed` is how many items each value takes to be told apart; `course` is the value over time, oldest first.
  */
 export type Signal = SignalMeasure & { latest: IntervalValue; usual: IntervalValue; state: SignalState; since: string | null; ids: string[]; needed: number; course: SignalPoint[] };
 
-/** GET /api/insights/signals: every key figure, the days before and after the date picked, null when none is, and how many items wait on the user now. */
+/** GET /api/insights/signals: every key figure, the days picked as `after` and as many right before them as `before`, null when none are, and how many items wait on the user now. */
 export type InsightSignals = { signals: Signal[]; split: { before: DayRange; after: DayRange } | null; waiting: number };
