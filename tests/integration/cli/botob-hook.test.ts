@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
@@ -8,9 +9,13 @@ import { adapterById } from "../../../src/adapters/index.ts";
 import { Runtime, consumeBotobEnrollmentResult, managedBotobProvider, prepareBotobEnrollment } from "../../../src/cli/program/index.ts";
 import { botobEnrollmentHandoff } from "../../../src/cli/program/botob-enrollment-helper.ts";
 import { botobServiceIdentity } from "../../../src/cli/program/botob-runtime.ts";
-import { dispatchBotobWakes } from "../../../src/engine/index.ts";
+import { type GraphReads } from "../../../src/dashboard/graph/index.ts";
+import { RequestGuard, type RouteRequest } from "../../../src/dashboard/http/index.ts";
+import { type PullRequestRefresher, RecordQueries } from "../../../src/dashboard/record/index.ts";
+import { DashboardRoutes } from "../../../src/dashboard/routes/index.ts";
+import { type BotobServiceProvider, dispatchBotobWakes } from "../../../src/engine/index.ts";
 import { CLI_ENTRY } from "../../lib/paths.ts";
-import { openRecord, runTool, sendUserNotice, type TestRecord, withRecordAt } from "../../lib/record.ts";
+import { openRecord, runTool, type TestRecord, withRecordAt } from "../../lib/record.ts";
 import { type StandInBtb, standInBtb } from "../../lib/stand-in-btb.ts";
 import { executableIn } from "../../lib/stand-in-process.ts";
 import { askToolServer } from "../../lib/tool-server.ts";
@@ -545,6 +550,31 @@ describe("production BoToB dispatch", () => {
   const connections = () => ({ sessions: peers.map(hostSessionId => ({ host: "codex", hostSessionId })), unnamed: false, namingHosts: ["codex"] });
   let ids: Record<(typeof peers)[number], string>;
 
+  async function sendBroadcast(botobService: BotobServiceProvider, woken: string[]) {
+    const db = new Database(record.path, { readonly: true });
+    try {
+      const guard = new RequestGuard();
+      guard.listenOn(7477);
+      const sideEffects = { refresh: () => undefined, route: () => () => new Response(null) };
+      const routes = new DashboardRoutes(
+        record.store, { kind: "human" }, new RecordQueries(db), guard,
+        sideEffects as unknown as GraphReads, sideEffects as unknown as PullRequestRefresher,
+        { projectDir: project, botobService, sessionWakers: () => id => void woken.push(id) },
+        undefined, connections,
+      ).table(null);
+      const input = Object.assign(new Request("http://127.0.0.1:7477/api/broadcasts", {
+        method: "POST",
+        headers: { host: "127.0.0.1:7477", "content-type": "application/json", "x-tmb-token": guard.token },
+        body: JSON.stringify({ text: "private work" }),
+      }), { params: {} });
+      const response = await (routes["/api/broadcasts"].POST as (req: RouteRequest) => Promise<Response>)(input);
+      expect(response.status).toBe(200);
+      return await response.json() as { id: string; botob_delivery?: unknown[] };
+    } finally {
+      db.close();
+    }
+  }
+
   beforeEach(() => {
     project = path.join(scratch, "delivery-project");
     mkdirSync(project);
@@ -574,11 +604,10 @@ describe("production BoToB dispatch", () => {
     expect(woken).toEqual([]);
     unlinkSync(f.selection);
     const signs = { connections };
-    const broadcast = sendUserNotice(record.store, { kind: "human" }, signs, "private notice", undefined, {
-      projectDir: project, provider: f.resolve,
-    });
+    const broadcast = await sendBroadcast(f.resolve, woken);
+    expect(broadcast.botob_delivery).toHaveLength(3);
+    expect(woken).toEqual([]);
     const dispatch = (id: string) => dispatchBotobWakes(record.store, id, project, signs, f.resolve);
-    expect(dispatch(broadcast.id)).toHaveLength(3);
     dispatch(broadcast.id);
     dispatch(directed.id);
 
@@ -593,6 +622,20 @@ describe("production BoToB dispatch", () => {
     }
     expect(f.log().every(call => call.version === f.activeVersion)).toBe(true);
     expect(existsSync(f.botobHome + ".tmb-writer.lock")).toBe(false);
+  });
+
+  test.skipIf(process.platform !== "darwin")("a Dashboard Broadcast takes ordinary wakes while the shared-home writer is busy", async () => {
+    const f = managedClientFixture();
+    f.activate();
+    const lock = f.botobHome + ".tmb-writer.lock";
+    mkdirSync(lock, { mode: 0o700 });
+    const woken: string[] = [];
+    const answer = await sendBroadcast(f.resolve, woken);
+    expect(answer).not.toHaveProperty("botob_delivery");
+    expect(record.store.botobDelivery.routesForMessage(answer.id)).toEqual([]);
+    expect(woken.sort()).toEqual([...peers].sort());
+    expect(f.log()).toEqual([]);
+    expect(existsSync(lock)).toBe(true);
   });
 
   test.skipIf(process.platform !== "darwin")("production receipt lookup works with only a verified staged client and sends no notification", () => {

@@ -1,7 +1,7 @@
 // The messages between planner sessions (docs/architecture/COMMUNICATION.md): one `session_message` tool sends, claims, answers, hands over,
 // ends and lists them. session/message-acts.ts holds who may do each; this file checks the input and names each refusal.
 import { type Actor, sessionOfActor, type Store } from "../../record/index.ts";
-import { type ActAnswer, botobWakeEvidence, dispatchBotobWakes, type ListAnswer, messageActs, type Named, reconcileBotobWakes, signsOf, type ThreadAnswer, wakeFor } from "../../session/index.ts";
+import { type ActAnswer, botobWakeEvidence, dispatchBotobWakes, type ListAnswer, messageActs, type Named, reconcileBotobWakes, signsOf, type ThreadAnswer, wakeFor, withBotobDispatch } from "../../session/index.ts";
 import type { OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
@@ -57,12 +57,12 @@ export function sessionMessage(store: Store, actor: Actor, input: unknown, conte
   };
   const requesting = (issueId: string | undefined): ActAnswer => {
     const { projectDir } = context;
-    if (botobService !== undefined && request.to !== undefined) {
-      const answer = acts.request(text, request.to, issueId, { projectDir, provider: botobService });
-      if (answer.botob_delivery === undefined) return waking(answer);
-      return { ...answer, botob_delivery: dispatchBotobWakes(store, answer.id, projectDir, signs, botobService) };
-    }
-    return waking(acts.request(text, request.to, issueId));
+    const answer = withBotobDispatch(request.to === undefined ? undefined : botobService, (provider) => {
+      const sent = acts.request(text, request.to, issueId, provider === undefined ? undefined : { projectDir, provider });
+      return provider === undefined || sent.botob_delivery === undefined ? sent
+        : { ...sent, botob_delivery: dispatchBotobWakes(store, sent.id, projectDir, signs, provider) };
+    });
+    return answer.botob_delivery === undefined ? waking(answer) : answer;
   };
   const { action, text = "", to = "", message = "", issue_id, thread } = request;
   switch (action) {

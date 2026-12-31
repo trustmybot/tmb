@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -230,6 +231,66 @@ test("a fixture rechecks the capability before submitting a planned wake", () =>
   observed = { ...observed, integrationNoMigrate: false };
   expect(managed.notify("event", [{ name: "first", bindingRef }])).toEqual([{ recipient: "first", status: "not_sent" }]);
   expect(notifications).toEqual([]);
+});
+
+test("a directed request takes the ordinary wake if its shared-home writer is busy", async () => {
+  const lock = path.join(scratch, ".btb.tmb-writer.lock");
+  mkdirSync(lock, { mode: 0o700 });
+  const answer = await call(request()) as { id: string };
+  expect(answer).not.toHaveProperty("botob_delivery");
+  expect(project.store.botobDelivery.routesForMessage(answer.id)).toEqual([]);
+  expect(woken).toEqual(["first"]);
+  expect(probes).toEqual([]);
+  expect(launches).toEqual([]);
+  expect(existsSync(lock)).toBe(true);
+});
+
+test("a directed request reserves the writer before commit and releases it after a transport error", async () => {
+  const lock = path.join(scratch, ".btb.tmb-writer.lock");
+  const observations: { locked: boolean; requests: number }[] = [];
+  const resolve = managedBotobProvider({
+    projectDir: project.dir, stateDir: scratch, installedDev: true, env: { HOME: scratch },
+  }, {
+    inspect: () => {
+      observations.push({ locked: existsSync(lock), requests: project.store.messages.openRequests().length });
+      return observed;
+    },
+    service: () => ({
+      notify: (...args) => {
+        expect(existsSync(lock)).toBe(true);
+        notifications.push(args);
+        throw new Error("transport outcome is unknown");
+      },
+      receipt: () => [],
+    }),
+  });
+  const answer = await call(request(), resolve) as { id: string };
+  expect(observations).toEqual([{ locked: true, requests: 0 }, { locked: true, requests: 1 }]);
+  expect(answer).toMatchObject({ botob_delivery: [{ dispatchClaimed: true, enqueue: "unknown" }] });
+  expect(notifications).toEqual([[answer.id, [{ name: "first", bindingRef }]]]);
+  expect(woken).toEqual([]);
+  expect(existsSync(lock)).toBe(false);
+});
+
+test("a directed request consumes its recipient's pending enrollment before reserving the writer", async () => {
+  const sessionId = "6a62b45c-2f02-4a69-b9d4-cea20c9a71c0";
+  const recipient = project.store.openSession({ host: "codex", hostSessionId: sessionId, role: "planner" });
+  const botobHome = path.join(scratch, ".btb");
+  const results = path.join(managedDir, "enrollment", "results");
+  mkdirSync(results, { recursive: true, mode: 0o700 });
+  const key = createHash("sha256").update(project.dir + "\0" + botobHome).digest("hex");
+  const file = path.join(results, `${sessionId}-${key}.json`);
+  const name = `codex-${sessionId}`;
+  writeFileSync(file, JSON.stringify({
+    version: 2, sessionId, scope: project.dir, botobHome, name, bindingRef, nonce: "2".repeat(32), occurredMs: Date.now(),
+  }), { mode: 0o600 });
+  const answer = await call({ ...request(), to: recipient }, provider(), {
+    connections: () => ({ ...connections(), sessions: [...connections().sessions, { host: "codex", hostSessionId: sessionId }] }),
+  }) as { id: string };
+  expect(answer).toMatchObject({ botob_delivery: [{ sessionId: recipient, dispatchClaimed: true }] });
+  expect(notifications).toEqual([[answer.id, [{ name, bindingRef }]]]);
+  expect(existsSync(file)).toBe(false);
+  expect(woken).toEqual([]);
 });
 
 test("a busy writer lock prevents the final probe and notification", () => {

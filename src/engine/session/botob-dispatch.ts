@@ -7,7 +7,10 @@ import { isOpenMainPlanner } from "./botob.ts";
 import { isUntoldOf } from "./message-news.ts";
 import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
 
+type ReservedWriter = { service: BotobService; release: () => void };
+
 export type BotobServiceProvider = ((scope: string) => BotobService | undefined) & {
+  reserveWriter?: (scope: string) => ReservedWriter | undefined;
   receiptLookup?: (scope: string) => Pick<BotobService, "receipt"> | undefined;
   consumeEnrollment?: (store: Store, session: Session, scope: string) => void;
 };
@@ -42,6 +45,33 @@ function serviceAt(provider: BotobServiceProvider, scope: string): BotobService 
     return provider(scope);
   } catch {
     return undefined;
+  }
+}
+
+/** Reserve after enrollment is consumed and retain the writer through the message commit and dispatch. */
+export function withBotobDispatch<T>(provider: BotobServiceProvider | undefined, action: (provider?: BotobServiceProvider) => T): T {
+  const reserve = provider?.reserveWriter;
+  if (reserve === undefined) return action(provider);
+  let reservation: ReservedWriter | undefined;
+  let reservedScope: string | undefined;
+  const scoped: BotobServiceProvider = (scope) => {
+    if (reservedScope === undefined) {
+      reservedScope = scope;
+      reservation = reserve(scope);
+    }
+    return scope === reservedScope ? reservation?.service : undefined;
+  };
+  scoped.consumeEnrollment = provider?.consumeEnrollment;
+  try {
+    return action(scoped);
+  } finally {
+    const held = reservation;
+    reservation = undefined;
+    try {
+      held?.release();
+    } catch {
+      // The recorded outcome still holds if an interrupted lock needs operator recovery.
+    }
   }
 }
 

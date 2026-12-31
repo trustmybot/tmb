@@ -3,7 +3,7 @@ import path from "node:path";
 import { botobOn, type BotobService, type BotobServiceProvider, readProjectSettings, UNATTENDED_VARIABLE } from "../../engine/index.ts";
 import { isBotobEnrollmentSession } from "./botob-enrollment-helper.ts";
 import { consumeBotobEnrollmentResult, hasBotobRoleMarkers } from "./botob-lifecycle.ts";
-import { botobServiceIdentity, inspectActiveBotobRuntime, inspectBotobRuntime, withBotobWriterLock } from "./botob-runtime.ts";
+import { botobServiceIdentity, inspectActiveBotobRuntime, inspectBotobRuntime, takeBotobWriterLock, withBotobWriterLock } from "./botob-runtime.ts";
 import { botobCredentialAvailable, botobReceiptLookup, botobService, type BotobServiceOptions } from "./botob-service.ts";
 
 type ProviderOptions = {
@@ -90,32 +90,45 @@ export function managedBotobProvider(
       : receiptLookup(options).receipt(key, names);
   };
 
+  const qualifiedService = (scope: string, selected: QualifiedRuntime, reserved: boolean): BotobService => ({
+    notify: (key, targets) => {
+      const unavailable = (status: "not_sent" | "unknown" = "not_sent") =>
+        targets.map(({ name }) => ({ recipient: name, status }));
+      let attempted = false;
+      const submit = () => {
+        const current = qualifyRuntime(scope, true);
+        if (current === undefined || current.options.executable !== selected.options.executable ||
+            current.version !== selected.version || current.buildId !== selected.buildId ||
+            !isDeliveryScope(scope)) return unavailable();
+
+        const client = service(current.options);
+        attempted = true;
+        return client.notify(key, targets);
+      };
+      try {
+        if (!isDeliveryScope(scope)) return unavailable();
+        return reserved ? submit() : withBotobWriterLock(botobHome, submit) ?? unavailable();
+      } catch {
+        return unavailable(attempted ? "unknown" : "not_sent");
+      }
+    },
+    receipt: receipt(scope),
+  });
+
   const provider: BotobServiceProvider = (scope) => {
     const selected = qualifyRuntime(scope, true);
-    if (selected === undefined) return undefined;
-    return {
-      notify: (key, targets) => {
-        const unavailable = (status: "not_sent" | "unknown" = "not_sent") =>
-          targets.map(({ name }) => ({ recipient: name, status }));
-        let attempted = false;
-        try {
-          if (!isDeliveryScope(scope)) return unavailable();
-          return withBotobWriterLock(botobHome, () => {
-            const current = qualifyRuntime(scope, true);
-            if (current === undefined || current.options.executable !== selected.options.executable ||
-                current.version !== selected.version || current.buildId !== selected.buildId ||
-                !isDeliveryScope(scope)) return unavailable();
-
-            const client = service(current.options);
-            attempted = true;
-            return client.notify(key, targets);
-          }) ?? unavailable();
-        } catch {
-          return unavailable(attempted ? "unknown" : "not_sent");
-        }
-      },
-      receipt: receipt(scope),
-    };
+    return selected === undefined ? undefined : qualifiedService(scope, selected, false);
+  };
+  provider.reserveWriter = (scope) => {
+    if (!isDeliveryScope(scope)) return undefined;
+    const release = takeBotobWriterLock(botobHome);
+    if (release === undefined) return undefined;
+    const selected = qualifyRuntime(scope, true);
+    if (selected === undefined) {
+      release();
+      return undefined;
+    }
+    return { service: qualifiedService(scope, selected, true), release };
   };
   provider.receiptLookup = scope => qualifyRuntime(scope) === undefined ? undefined : { receipt: receipt(scope) };
   provider.consumeEnrollment = (store, session, scope) => {

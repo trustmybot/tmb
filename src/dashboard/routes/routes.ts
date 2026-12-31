@@ -4,7 +4,7 @@
 import { hostname } from "node:os";
 import path from "node:path";
 import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, type RecordReadListener, type SessionSigns, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
-import { dispatchBotobWakes, endUserNotice, hearingOf, MESSAGE_TEXT_MAX, reconcileBotobWakes, sendUserNotice, wakeAllFor } from "../../engine/index.ts";
+import { dispatchBotobWakes, endUserNotice, hearingOf, MESSAGE_TEXT_MAX, reconcileBotobWakes, sendUserNotice, wakeAllFor, withBotobDispatch } from "../../engine/index.ts";
 import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import { createMilestone, editMilestone, setMilestoneState } from "../../engine/index.ts";
 import type { AnsweredRemoteEdits, AnsweredTicks, IssueDetail, NoticeLimits, PinList, RecordVersion, RepoList, WriteToken } from "../answers/index.ts";
@@ -330,11 +330,14 @@ export class DashboardRoutes {
   private sendNotice({ text, replaces }: Json) {
     const signs = this.sessionSigns();
     const { projectDir, sessionWakers, botobService } = this.context;
-    const dispatch = botobService === undefined ? undefined : { projectDir, provider: botobService };
-    const sent = sendUserNotice(this.store, this.actor, signs, text, replaces, dispatch);
-    const evidence = botobService === undefined ? [] : dispatchBotobWakes(this.store, sent.id, projectDir, signs, botobService);
-    wakeAllFor(this.store, projectDir, sent.id, signs, sessionWakers);
-    return evidence.length === 0 ? sent : { ...sent, botob_delivery: evidence };
+    const answer = withBotobDispatch(botobService, (provider) => {
+      const dispatch = provider === undefined ? undefined : { projectDir, provider };
+      const sent = sendUserNotice(this.store, this.actor, signs, text, replaces, dispatch);
+      const evidence = provider === undefined ? [] : dispatchBotobWakes(this.store, sent.id, projectDir, signs, provider);
+      return evidence.length === 0 ? sent : { ...sent, botob_delivery: evidence };
+    });
+    wakeAllFor(this.store, projectDir, answer.id, signs, sessionWakers);
+    return answer;
   }
 
   /** The runs a read keeps, from `role`, `vendor`, `family`, `model`, `model_id`, `effort`, `billing` and `intent`, each repeated, `~none` for runs that name none. */

@@ -292,7 +292,7 @@ export function stagedBotobPin(input: RuntimeInputs, ports: RuntimePorts = {}): 
   return pinFor(verifyRelease(managedDir, arch, stagedVersion(managedDir, arch)), input.botobHome, arch);
 }
 
-export function withBotobWriterLock<T>(botobHome: string, fn: () => T): T | undefined {
+export function takeBotobWriterLock(botobHome: string): (() => void) | undefined {
   if (!isSafeBotobHome(botobHome)) return undefined;
   const lock = botobHome + ".tmb-writer.lock";
   try {
@@ -302,11 +302,19 @@ export function withBotobWriterLock<T>(botobHome: string, fn: () => T): T | unde
     throw error;
   }
   const acquired = lstatSync(lock);
+  return () => {
+    const current = lstatSync(lock, { throwIfNoEntry: false });
+    if (current?.isDirectory() && current.dev === acquired.dev && current.ino === acquired.ino) rmdirSync(lock);
+  };
+}
+
+export function withBotobWriterLock<T>(botobHome: string, fn: () => T): T | undefined {
+  const release = takeBotobWriterLock(botobHome);
+  if (release === undefined) return undefined;
   try {
     return fn();
   } finally {
-    const current = lstatSync(lock, { throwIfNoEntry: false });
-    if (current?.isDirectory() && current.dev === acquired.dev && current.ino === acquired.ino) rmdirSync(lock);
+    release();
   }
 }
 
