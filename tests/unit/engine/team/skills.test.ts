@@ -350,21 +350,37 @@ describe("tmb's own skills", () => {
       const prose = "Use tmb-planning and `team_role_change`.";
       const keepRef = `[notes]: <${current}/references/notes team_role_change.md>`;
       const oldRef = `[guide]: <${former}/SKILL.md#custom:section> "Guide"`;
+      const command = `\`cat -n ${former}/SKILL.md | head -n 20\``;
+      const quotedCommand = `\`cat "${current}/references/notes team_role_change.md" "${former}/references/checklist.md"\``;
+      const queriedLink = `[Source](${former}/SKILL.md?view=source#step-8-walk-the-checklist)`;
+      const customRef = "> [tool notes]: <files/notes team_role_change.md>";
       const prompt = [
-        `${oldLink} ${escapedOldLink} ${currentLinks}`,
+        `\uFEFF${oldLink} ${escapedOldLink} ${currentLinks} ${queriedLink}`,
         `Read ${codePath} and ${oldCode}. ${prose}`,
+        `Run ${command} or ${quotedCommand}.`,
         "[notes] and [guide].",
         "",
         keepRef,
         oldRef,
+        "",
+        "> [tool notes] and [quoted guide].",
+        ">",
+        customRef,
+        `> [quoted guide]: <${former}/SKILL.md?view=source> "Guide"`,
       ].join("\n");
       const expected = [
-        `[Old](${current}/SKILL.md). [Escaped old](${current}/references/skills.md#authoring-checks) ${currentLinks}`,
+        `\uFEFF[Old](${current}/SKILL.md). [Escaped old](${current}/references/skills.md#authoring-checks) ${currentLinks} [Source](${current}/references/skills.md?view=source#authoring-checks)`,
         `Read ${codePath} and \`${current}/SKILL.md\`. Use tmb-software-planning and \`team_role_permission_set\`.`,
+        `Run \`cat -n ${current}/SKILL.md | head -n 20\` or \`cat "${current}/references/notes team_role_change.md" "${current}/SKILL.md"\`.`,
         "[notes] and [guide].",
         "",
         keepRef,
         `[guide]: <${current}/SKILL.md> "Guide"`,
+        "",
+        "> [tool notes] and [quoted guide].",
+        ">",
+        customRef,
+        `> [quoted guide]: <${current}/SKILL.md?view=source> "Guide"`,
       ].join("\n");
 
       project.store.createRole({ kind: "human" }, { name: "author", purpose: "Authors prompts.", prompt });

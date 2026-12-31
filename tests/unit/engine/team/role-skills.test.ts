@@ -118,6 +118,19 @@ describe("roleSkillsText with a former skill name", () => {
     expect(roleSkillsText(project, host, { prompt: "Edit code using my-tmb-skill-creator or tmb-skill-creator_extra." })).toBe("");
   });
 
+  test("renders an ordinary stored prompt verbatim", () => {
+    const prompt = [
+      "Use tmb-prompt-engineering and keep a-tmb-skill-creator and tmb-planning_extra.",
+      "",
+      "> [notes]: <files/notes with spaces.md>",
+      "",
+      "Read [notes] with `cat -n 'files/notes with spaces.md'`.",
+    ].join("\n");
+    withStore((store) => store.createRole(PLANNER, { name: "author", purpose: "Authors prompts.", prompt }));
+    const role = withStore((store) => subagentRolesOf(store, "test-ordinary-prompt").find(({ name }) => name === "author")!);
+    expect(role.prompt.split('\n\nPass `role: "author"`')[0]).toBe(prompt);
+  });
+
   test("keeps the host's retained creator destination and migrates adjacent instructions", () => {
     const host = "test-creator-link-collision";
     const directory = ".agents/skills/tmb-skill-creator";
@@ -127,10 +140,11 @@ describe("roleSkillsText with a former skill name", () => {
     registerSkillFile(host, undefined, () => skillFile);
 
     const link = `[Creator](${directory}/SKILL.md#custom:section)`;
-    const prompt = `Read ${link}, then call \`team_role_change\`.`;
+    const command = `\`cat ${directory}/SKILL.md | head -n 20\``;
+    const prompt = `Read ${link} with ${command}, then call \`team_role_change\`.`;
     withStore((store) => store.createRole(PLANNER, { name: "author", purpose: "Authors prompts.", prompt }));
     const role = withStore((store) => subagentRolesOf(store, host).find(({ name }) => name === "author")!);
-    expect(role.prompt).toStartWith(`Read ${link}, then call \`team_role_permission_set\`.\n`);
+    expect(role.prompt).toStartWith(`Read ${link} with ${command}, then call \`team_role_permission_set\`.\n`);
     expect(roleSkillsText(project, host, role)).toContain(`- tmb-skill-creator: ${skillFile}`);
   });
 
