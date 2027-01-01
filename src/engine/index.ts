@@ -1,7 +1,7 @@
 import type { FeedbackEnv } from "./feedback/index.ts";
 import type { Billing, ModelUsage } from "./record/index.ts";
 import type { LocalSession } from "./team/index.ts";
-import { type EndedAgentReader, mainAgentStop, mainAgentTurn, mainSessionEnd, recordTurnUsage, type RoleStart, sessionInUse, type SessionReader, type SessionReading, sessionWake, type SessionStartTexts, sessionRole, sessionStartContext } from "./hooks/index.ts";
+import { type EndedAgentReader, mainAgentStop, mainAgentTurn, mainSessionEnd, type PlannerGuidanceOptions, recordTurnUsage, type RoleStart, sessionInUse, type SessionReader, type SessionReading, sessionWake, type SessionStartTexts, sessionRole, sessionStartContext } from "./hooks/index.ts";
 export { postRow, repoOfPost } from "./session/index.ts";
 export { commitsLeft, type ComparedCommits, holdsBaseCommit, type IndexLine, type IndexOutcome, namedCommits, oneLineText, type OutdatedEntries, outdatedEntries, type OutdatedEntry, rememberCompared, storeStart } from "./session/index.ts";
 import type { ActivityProbe, ProjectConnections, TextUnit } from "./session/index.ts";
@@ -11,7 +11,7 @@ import type { ActivityProbe, ProjectConnections, TextUnit } from "./session/inde
  * in the run, as whoever started tmb said. `host` is the adapter's id; an event with none is
  * answered as the planner's. A session start answers with the project's state, and the role too
  * unless `texts` says the host takes it apart, from `session-role`, which only reads. Before the
- * main agent's turn, `planner-turn` answers with what changed outside its chat, or nothing. `session-wake`
+ * main agent's turn, `planner-turn` answers with notices and any changed Planner guidance that fits. `session-wake`
  * answers with the untold messages, and with what changed outside its chat only when a comment that may wake it is among that, once a write to the session's wake file asks for them.
  * `hostSessionId` is the host's own id for the session, when it gives one: a session start opens
  * its `sessions` row, or makes an ended one active again, and a session end ends it (trustmybot/tmb#63),
@@ -35,7 +35,7 @@ import type { ActivityProbe, ProjectConnections, TextUnit } from "./session/inde
 export type EngineEvent =
   | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string, startingSession: string | null) => string | null; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; texts?: SessionStartTexts; hostSessionId?: string; folder?: string; folderIsFallback?: boolean; prompt?: string; requestedModel?: string; start?: RoleStart; localSession?: LocalSession; cleared?: boolean }
   | { type: "session-role"; projectDir: string; host?: string; hostSessionId?: string; folder?: string; start?: RoleStart }
-  | { type: "planner-turn"; projectDir: string; host?: string; hostSessionId?: string; cost?: ModelUsage[] | null; folder?: string; prompt?: string; requestedModel?: string; runner?: string; provider?: string | null; billing?: Billing | null; start?: RoleStart; localSession?: LocalSession; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; updateNotice?: () => string | null; budget?: number; budgetUnit?: TextUnit; endedAgents?: EndedAgentReader }
+  | { type: "planner-turn"; projectDir: string; host?: string; hostSessionId?: string; cost?: ModelUsage[] | null; folder?: string; prompt?: string; requestedModel?: string; runner?: string; provider?: string | null; billing?: Billing | null; start?: RoleStart; localSession?: LocalSession; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; plannerGuidance?: PlannerGuidanceOptions; updateNotice?: () => string | null; budget?: number; budgetUnit?: TextUnit; endedAgents?: EndedAgentReader }
   | { type: "session-wake"; projectDir: string; host: string; hostSessionId?: string; budget?: number; budgetUnit?: TextUnit }
   | { type: "main-agent-stop"; projectDir: string; host: string; hostSessionId?: string; read: SessionReader; endedAgents?: EndedAgentReader }
   | { type: "session-usage"; projectDir: string; host: string; hostSessionId?: string; cost: ModelUsage[] | null; idle?: boolean; localSession?: LocalSession }

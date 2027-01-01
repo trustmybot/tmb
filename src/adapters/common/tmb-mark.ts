@@ -34,7 +34,10 @@ export class TmbMark {
 
   /** Whether tmb wrote the file: it opens with tmb's marker or an earlier one, with or without a checksum after it. */
   isOurs(file: string): boolean {
-    const text = normalisedText(file);
+    return this.hasMark(normalisedText(file));
+  }
+
+  hasMark(text: string): boolean {
     return [this.spec.current, ...this.spec.earlier].some((marker) => this.opensWith(text, marker));
   }
 
