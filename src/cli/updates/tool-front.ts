@@ -15,7 +15,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, type DiscoverResult, PROTOCOL_VERSION_META_KEY, SERVER_INFO_META_KEY, SUBSCRIPTION_ID_META_KEY, type SubscriptionFilter } from "@modelcontextprotocol/server";
-import { cleanMessageOf, CODE_GRAPH_KEY, RERUN_KEY } from "../../engine/index.ts";
+import { cleanMessageOf, CODE_GRAPH_KEY, MOVED_FROM_VARIABLE, RERUN_KEY } from "../../engine/index.ts";
 import type { FrontReplacement, HandOver, Successor } from "./hand-over.ts";
 import { HostInput } from "./host-input.ts";
 import { describeToolChanges } from "./tool-changes.ts";
@@ -609,7 +609,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
     if (failedFor !== null && failedFor.build === installed && failedFor.codeGraph === codeGraph) return stays;
     const from = engineVersion;
     const fromCodeGraph = codeGraphs.get(engine);
-    const next = start(options.installedEngine, otherBuild ? { ...options.env, TMB_MOVED_FROM: from } : options.env);
+    const next = start(options.installedEngine, otherBuild ? { ...options.env, [MOVED_FROM_VARIABLE]: from } : options.env);
     try {
       const request: Message = envelope === null ? { method: "initialize", params: initialize!.params } : { method: "server/discover", params: { _meta: envelope } };
       const answer = await open(next, request);
