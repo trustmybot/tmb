@@ -203,7 +203,7 @@ What a change's line holds, and what the planner may do with a post, depend on w
 
 **A planner writes to another with `btb send <name>`, the text on standard input.** tmb carries no message between sessions, keeps none and decides nothing about one. BoToB is a program of its own, with its own names and its own record, and `btb --help` says the rest.
 
-- **How a planner knows.** On macOS, the session start says how to write to another planner, and this chat's own BoToB name when tmb knows it. `tmb session list` shows each open session's.
+- **How a planner knows.** On macOS, where [tmb installs BoToB](../flows/1_INSTALL.md#botob-one-program-for-every-project), the session start says how to write to another planner, and this chat's own BoToB name when tmb knows it. `tmb session list` shows each open session's.
 - **Joining.** A chat needs a name to be written to. [A Codex main chat can get one by itself](#an-optional-name-in-botob). Any other chat BoToB supports joins with `btb join <name>`, and the session start says to run that only once the user asks. A chat that joined by hand can be written to, but tmb does not wake it for comments.
 - **What tmb knows.** Only the names of chats it enrolled itself. So "tmb knows no BoToB name of it" does not say that the chat has none.
 
@@ -211,7 +211,8 @@ What a change's line holds, and what the planner may do with a post, depend on w
 
 - **Example 1.** A planner writes "the user said to merge". The receiver takes it as a report, and asks the user where the user's yes is needed.
 - **Example 2.** A planner quotes a GitHub comment. The rules on who wrote that comment still hold after it is passed on.
-- **Edge case.** BoToB is off, is not installed, or the other chat has no name. Nothing in tmb stands in for it: the planner tells the user.
+- **Edge case 1.** BoToB is missing or cannot be used, or the other chat has no name. Nothing in tmb stands in for it: the planner tells the user.
+- **Edge case 2.** On Linux and Windows BoToB is not available yet, and the session start says so.
 
 ## 7. News waits for a turn, and a comment may wake
 
@@ -271,11 +272,11 @@ What a change's line holds, and what the planner may do with a post, depend on w
 
 **tmb wakes a chat only by a BoToB name it enrolled and verified itself.** No model runs a join command for it. See [owner setup](../flows/1_INSTALL.md#authorize-botob-for-a-project).
 
-[No setting switches BoToB off](CONFIG.md#retired-keys), and comments wake nobody until [`wake_from`](CONFIG.md#wake_from) names somebody. The [managed update path](../flows/1_INSTALL.md#managed-botob-releases) can still run isolated verification probes on downloaded candidates. tmb runs BoToB on macOS alone for now.
+[No setting switches BoToB off](CONFIG.md#retired-keys), and comments wake nobody until [`wake_from`](CONFIG.md#wake_from) names somebody. tmb runs BoToB [on macOS alone for now](../flows/1_INSTALL.md#botob-one-program-for-every-project).
 
 **Who can enroll.** A Codex main chat that the user opened in the project's own folder, and only there, at its session start or a prompt. In the Codex app the first message is the first such moment. Workers, reviewers, subagents, automated launches and unknown roles cannot. Claude Code and Antigravity have no verified route. A name the chat already has in BoToB does not qualify it.
 
-The [active build](../flows/1_INSTALL.md#activate-the-selected-botob-build) is shared by writers for one BoToB home. tmb verifies the executable and requires `integration_no_migrate_v1`, introduced in dev.23. Grants, enrollment and notification use a final `--no-migrate` and never retry without it. This protects downstream opens, including pending delivery startup. tmb serializes these writes with build changes. A busy writer lock or a different active server blocks the operation.
+Every project uses [the one shared program](../flows/1_INSTALL.md#botob-one-program-for-every-project), which can be replaced at any moment. So tmb looks at the file and asks the program what it can do before each use, and requires `integration_no_migrate_v1`, introduced in dev.23. Grants, enrollment and notification use a final `--no-migrate` and never retry without it. This protects downstream opens, including pending delivery startup. One tmb process at a time writes to a BoToB home. A busy writer lock, or a server that does not fit the store, blocks the operation.
 
 The [Codex lifecycle path](ADAPTERS.md#an-optional-name-in-botob) checks an open, user-started main planner in its exact launch directory. Its `conversation_id` is the concrete thread UUID in the original rollout header. A fork can report its parent’s session tree ID. If that ID differs from the fork’s own rollout UUID, enrollment stops without touching the parent’s binding. The BoToB dev.23 wire field remains `session_id`.
 
@@ -285,12 +286,12 @@ The private, single-use result belongs to one BoToB home, project, conversation 
 
 Once [`wake_from`](CONFIG.md#wake_from) names somebody and the owner has authorized BoToB, [a comment that wakes a session](#a-comment-wakes-a-session) reaches a session with a verified binding. tmb alone picks the sessions, by the rules of that section, and BoToB only delivers.
 
-1. **The route comes first.** The listener reserves the writer when it picks a session. Then one write reads everything again: the switches, the project scope, that the session is open, its binding, and that the comment is untold to it and may still wake. The same write stores and claims the route, in [`botob_comment_routes`](TRAJECTORY.md#botob_comment_routes). The send follows it.
+1. **The route comes first.** The listener reserves the writer when it picks a session. Then one write reads everything again: the project scope, that the session is open, its binding, and that the comment is untold to it and may still wake. The same write stores and claims the route, in [`botob_comment_routes`](TRAJECTORY.md#botob_comment_routes). The send follows it.
 2. **The send holds an opaque key, the name and the binding reference,** and nothing of the comment. The key is the same for every recipient of one comment. The comment stays untold and unclaimed until a session reads it.
-3. **One wake per comment and session.** While a route exists, nothing wakes that session for that comment again, also after a restart, from another process, or with BoToB turned off since.
+3. **One wake per comment and session.** While a route exists, nothing wakes that session for that comment again, also after a restart, or from another process.
 4. **A wake BoToB took, or may have taken, counts as a wake.** A certain refusal (`not_sent`, `unauthorized`, `not_enrolled` or `target_changed`) does not, so another session may be picked at once. When tmb had offered the comment to the refused session for this wake alone, it takes the offer back.
-5. **Without BoToB nobody is woken.** While it is off, not set up, busy or unavailable, no route is written, and a later pass may try again. So it is for a session whose BoToB name another open one shares. Each session the comment was routed to reads it at its next turn.
-6. **A route with no final result is looked up by its receipt,** never by a second send, while all of these hold: both project switches are on, the session is open with the same scope, name and binding reference as the route, the comment is untold to it, and the claim is less than 24 hours old. The receipt updates the stored evidence alone. BoToB itself drops a wake it has not delivered after those 24 hours.
+5. **Without BoToB nobody is woken.** While it is missing, not approved, busy or unavailable, no route is written, and a later pass may try again. So it is for a session whose BoToB name another open one shares. Each session the comment was routed to reads it at its next turn.
+6. **A route with no final result is looked up by its receipt,** never by a second send, while all of these hold: the session is open with the same scope, name and binding reference as the route, the comment is untold to it, and the claim is less than 24 hours old. The receipt updates the stored evidence alone. BoToB itself drops a wake it has not delivered after those 24 hours.
 7. **While such a wake waits, BoToB's server is started again if it is down.** After the receipts, and before the writer is reserved for a send, a pass with at least one route still looked up by step 6 runs `btb resume-delivery --json --no-migrate` once. Without such a route it never does. The command sends and changes no wake, and tmb runs it only with a ready, migration-protected BoToB that has the capability `resume_delivery`, holding the writer lock for it alone. Whatever comes of it, an error, a timeout or a busy lock included, no stored result changes and the pass goes on. Only a receipt tells what became of a wake: no answer about the server does.
 8. **A wake BoToB says it did not record leaves no trace.** It answers a send with the error `not_submitted` when it recorded nothing of it, such as while it is being updated. One write then removes the claimed route and takes back the offer made for this wake, and the pass sends no other wake. A later pass tries the same session again, with the same key. So does any other listener that read the claim before it was removed: at the start of each pass a listener forgets the wakes whose route is gone, and a wake that still counts keeps its 10 minutes. tmb waits up to 20 seconds for the answer to a send, longer than BoToB itself waits for a store it cannot use. A send with no sure answer also ends the sends of its pass, so a pass holds BoToB for one unanswered send at most; its route stays and counts as a wake, and a later pass tries the other comments. A route that holds any result or delivery is never removed, and when the removal fails the claim stays and counts as a wake. Every other error and a missing answer, `store_unavailable` and a timeout included, stay uncertain and are never sent again.
 
@@ -374,9 +375,9 @@ flowchart LR
 
 A listener that ended all the same, such as one that died after its stream failed, is started again by the next hook of an open session, at the earliest 2 minutes after its last start. So one that cannot run does not start a process on every tool call.
 
-It ends as before when `wake_from` is unset or empty, when `deliver_requests` or BoToB is off, when no planner session is open, when another listener holds its claim, or when it is stopped. A lease it renewed itself holds to its end, so with no end hook it may outlive the last session by one lease.
+It ends as before when `wake_from` is unset or empty, when sync reads no comments, when no planner session is open, when another listener holds its claim, or when it is stopped. A lease it renewed itself holds to its end, so with no end hook it may outlive the last session by one lease.
 
-- **Example.** `wake_from = ["ann"]` with `deliver_requests = true`, and the only session is left idle overnight. The listener renews its lease through the night, and a comment by `ann` at 03:00 that mentions the account is in the record about 2 minutes later, and [wakes the session](#a-comment-wakes-a-session).
+- **Example.** `wake_from = ["ann"]`, and the only session is left idle overnight. The listener renews its lease through the night, and a comment by `ann` at 03:00 that mentions the account is in the record about 2 minutes later, and [wakes the session](#a-comment-wakes-a-session).
 - **Edge case 1.** The host is killed in that night. Its tool server's connection is gone, so the listener renews no more and exits when its lease runs out.
 - **Edge case 2.** The user empties `wake_from` while the listener runs with no stream left. It exits at its next check.
 - **Edge case 3.** Updates are off (`TMB_NO_UPDATE=1`), or tmb runs from source. tmb then has no connections to read, so only activity in the last 30 minutes shows a session as open. Once every session has been idle for longer, the listener ends when its lease runs out.
