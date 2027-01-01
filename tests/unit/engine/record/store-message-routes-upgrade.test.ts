@@ -5,7 +5,7 @@ import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, SCHEMA_VERSION, runStep } from "../../../../src/engine/record/schema.ts";
 import { openedStore } from "../../../lib/record.ts";
-import { PLANNER, dbPath, peek, snapshot, useStoreFixture, EVENTS_SQL, besidesConversations } from "../../../lib/store-fixtures.ts";
+import { PLANNER, dbPath, peek, raw, snapshot, useStoreFixture, EVENTS_SQL, besidesConversations } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -19,7 +19,7 @@ const AT = "2026-12-01T00:00:00.000Z";
 const events = () => peek((db) => db.query(EVENTS_SQL).all());
 const rowsOf = (db: Database) => besidesConversations(snapshot(db));
 
-test("a held request has no route after the upgrade, and a route kept later outlives a rebuild", () => {
+test("a held request has no route after the upgrade, and a route an earlier build kept outlives a rebuild", () => {
   const db = new Database(dbPath, { create: true });
   for (const step of SCHEMA_STEPS.slice(0, 76)) runStep(db, step);
   db.run("PRAGMA user_version = 76");
@@ -35,12 +35,11 @@ test("a held request has no route after the upgrade, and a route kept later outl
   expect(peek((held) => held.query("SELECT (SELECT count(*) FROM message_routes) AS routes, (SELECT user_version FROM pragma_user_version) AS version").get())).toEqual({ routes: 0, version: SCHEMA_VERSION });
 
   const { id } = s.messages.create(PLANNER, { kind: "request", fromSession: from, toSession: to, body: "Run the tests" });
-  expect(s.messageRoutes.get(id)).toBeNull();
-  s.messageRoutes.add(id, to, "botob");
-  s.messageRoutes.settle(id, "unknown");
-  s.messageRoutes.settle(id, "accepted");
-  const kept = s.messageRoutes.get(id);
-  expect(kept).toMatchObject({ messageId: id, sessionId: to, transport: "botob", outcome: "unknown" });
+  const routes = () => peek((held) => held.query("SELECT * FROM message_routes").all());
+  expect(routes()).toEqual([]);
+  raw(`INSERT INTO message_routes VALUES ('${id}', '${to}', 'botob', 'unknown', '${AT}', '${AT}')`);
+  const kept = routes();
+  expect(kept).toMatchObject([{ message_id: id, session_id: to, transport: "botob", outcome: "unknown" }]);
   s.rebuildProjections();
-  expect(s.messageRoutes.get(id)).toEqual(kept);
+  expect(routes()).toEqual(kept);
 });

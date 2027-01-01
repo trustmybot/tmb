@@ -284,14 +284,15 @@ describe("a delivery", () => {
   test("is untold in the order of the events until it is marked, and only an untold one can be taken back", () => {
     const { s, a, b, change } = setUp();
     const notice = s.messages.create(PLANNER, { kind: "notice", fromSession: a, body: "Hold" });
+    const told = () => s.deliveries.ofEvents([created]).filter(({ toldAt }) => toldAt !== null);
     const created = s.newestEventId()!;
     s.deliveries.add(created, [a, b].map((sessionId) => ({ sessionId, messageId: notice.id })));
     s.deliveries.add(change, [{ sessionId: b, rule: "all" }]);
     expect(s.deliveries.untold(b).map(({ eventId }) => eventId)).toEqual([change, created]);
-    expect(s.deliveries.toldOf(notice.id)).toEqual([]);
+    expect(told()).toEqual([]);
     s.deliveries.markTold(b, [created]);
     expect(s.deliveries.untold(b).map(({ eventId }) => eventId)).toEqual([change]);
-    expect(s.deliveries.toldOf(notice.id)).toEqual([expect.objectContaining({ sessionId: b, eventId: created, rule: null, toldAt: expect.any(String) })]);
+    expect(told()).toEqual([expect.objectContaining({ sessionId: b, eventId: created, rule: null, toldAt: expect.any(String) })]);
     expect([s.deliveries.removeUntold(b, created), s.deliveries.removeUntold(b, change), s.deliveries.removeUntold(b, change)]).toEqual([false, true, false]);
     expect(deliveries()).toHaveLength(2);
   });

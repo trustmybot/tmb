@@ -5,9 +5,9 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { handleEvent, hearingOf, projectDbPath, registerNewsAtStartOnly } from "../../../../src/engine/index.ts";
+import { handleEvent, projectDbPath, registerNewsAtStartOnly } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { changeClaims, listSessions, openWakeFile, routeOutsideChanges, takeClaimNews, takeOutsideChanges } from "../../../../src/engine/session/index.ts";
+import { changeClaims, listSessions, routeOutsideChanges, takeClaimNews, takeOutsideChanges } from "../../../../src/engine/session/index.ts";
 import { CLEAR_WITHIN_MS } from "../../../../src/engine/session/addresses.ts";
 import { OFFER_ON_AFTER_MS } from "../../../../src/engine/session/routing.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
@@ -258,16 +258,6 @@ describe("a change left untold", () => {
 });
 
 describe("a host that raises no turn", () => {
-  test("a session can be woken by its file or its host's command, or hears at its next turn, or only at its start or when it lists", () => {
-    const COMMAND_HOST = "host-command";
-    openWakeFile(store, project, store.getSession(a)!);
-    const hearing = (host: string, hostSessionId: string) =>
-      hearingOf(project, store.getSession(store.openSession({ host, hostSessionId, role: "planner" }))!, (named) => (named === COMMAND_HOST ? () => {} : undefined));
-    expect([hearing("host-a", "a"), hearing(COMMAND_HOST, "c-1")]).toEqual(["woken", "woken"]);
-    expect([hearing("host-a", "b"), hearing(COMMAND_HOST, "-c")]).toEqual(["next_turn", "next_turn"]);
-    expect(hearing(QUIET_HOST, "quiet")).toBe("start_or_list");
-  });
-
   test("a change for its open session is offered to the others at once, and its list shows it with how to claim it, once", () => {
     const quiet = open("quiet");
     connected.push("quiet");

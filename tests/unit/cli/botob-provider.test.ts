@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { acceptsCodexBotobCall, managedBotobProvider } from "../../../src/cli/program/botob-provider.ts";
+import { managedBotobProvider } from "../../../src/cli/program/botob-provider.ts";
 import { botobServiceIdentity, type BotobRuntime } from "../../../src/cli/program/botob-runtime.ts";
 import type { BotobService } from "../../../src/engine/index.ts";
 import type { BotobServiceOptions } from "../../../src/cli/program/botob-service.ts";
@@ -15,9 +15,6 @@ const bindingRef = "0".repeat(32);
 const credential = "1".repeat(32);
 const buildId = "2".repeat(40);
 const settings = { enabled: true, deliver_requests: true };
-const meta = (source: string, threadId = "sender") => ({
-  sessionId: "sender", threadId, "x-codex-turn-metadata": { thread_source: source },
-});
 
 let scratch: string;
 let project: TestRecord;
@@ -67,18 +64,6 @@ function provider(overrides: NodeJS.ProcessEnv = {}, installedDev = true) {
     receiptLookup: options => ({ receipt: service(options).receipt }),
   });
 }
-
-test("requires the concrete Codex chat UUID and main turn metadata on every call", () => {
-  const chatId = "5dc26009-2d7d-45f6-b08b-6130dbec0311";
-  const main = { ...meta("user", chatId), sessionId: chatId };
-  expect(acceptsCodexBotobCall(main, chatId, chatId)).toBe(true);
-  expect(acceptsCodexBotobCall({ ...main, ...meta("subagent", chatId), sessionId: chatId }, chatId)).toBe(false);
-  expect(acceptsCodexBotobCall({ ...main, threadId: "aac26009-2d7d-45f6-b08b-6130dbec0311" }, chatId)).toBe(false);
-  expect(acceptsCodexBotobCall(main, chatId, "other-environment")).toBe(false);
-  expect(acceptsCodexBotobCall({ ...main, threadId: undefined }, chatId, chatId)).toBe(false);
-  expect(acceptsCodexBotobCall(meta("user"), "sender")).toBe(false);
-  expect(acceptsCodexBotobCall({ sessionId: chatId, threadId: chatId }, chatId)).toBe(false);
-});
 
 test("source, unattended, role and local starts cannot create a provider", () => {
   expect(provider({}, false)).toBeUndefined();

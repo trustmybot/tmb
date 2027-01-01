@@ -1,5 +1,6 @@
 // trustmybot/tmb#70: tmb doctor reads the session listener's sync_state row as the listener's, not as a
 // poll: its error is its own `session listener` finding, and its synced_at (when it started) is no sync.
+import { realpathSync } from "node:fs";
 import { hostname } from "node:os";
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { lastSynced, remoteSyncCheck } from "../../../src/cli/commands/doctor/state-checks.ts";
@@ -131,13 +132,22 @@ test("with no list polled, the remote is not reported as never synced", () => {
   expect(poll!.summary).toBe(`the project: ${REMOTE}: the sync setting polls no list`);
 });
 
-/** What doctor says of waking (trustmybot/tmb#1198), with these sessions connected on a host tmb can wake and on one it cannot. */
-function waking(settings: Partial<Settings>, { can = [], cannot = [] }: { can?: string[]; cannot?: string[] } = {}) {
-  const adapters = [{ id: "loud", wakeSession: () => { throw new Error("doctor wakes nobody"); }, toolCallSessionId: () => null }, { id: "mute", toolCallSessionId: () => null }];
-  const sessions = [...can.map((id) => ({ host: "loud", id })), ...cannot.map((id) => ({ host: "mute", id }))];
-  const env = { now: DOCTOR_ENV.now, adapters, connections: () => ({ sessions, unnamed: false }) } as unknown as DoctorEnv;
+const DELIVERED: Settings["botob"] = { deliver_requests: true };
+
+/** What doctor says of waking (trustmybot/tmb#1198), with these sessions connected, `bound` with a BoToB binding of this project, `elsewhere` with another's. */
+function waking(settings: Partial<Settings>, { bound = [], elsewhere = [], unbound = [], botob = DELIVERED }: { bound?: string[]; elsewhere?: string[]; unbound?: string[]; botob?: Settings["botob"] } = {}) {
+  const host = "loud";
+  const sessions = [...bound, ...elsewhere, ...unbound].map((id) => ({ host, id }));
+  const env = { now: DOCTOR_ENV.now, adapters: [{ id: host, toolCallSessionId: () => null }], connections: () => ({ sessions, unnamed: false }) } as unknown as DoctorEnv;
+  openRecord({ botob }, project).close();
   return withStore((store) => {
-    for (const { host, id } of [...sessions, { host: "loud", id: "closed" }]) store.openSession({ host, hostSessionId: id, role: "planner" });
+    const bind = (id: string, scope: string): void => {
+      const sessionId = store.openSession({ host, hostSessionId: id, role: "planner" });
+      store.botobDelivery.saveBinding({ sessionId, hostSessionId: id, name: id, bindingRef: `reference-${id}`, scope, verifiedAt: STARTED });
+    };
+    for (const id of [...bound, "closed"]) bind(id, realpathSync(project));
+    for (const id of elsewhere) bind(id, "/another/project");
+    for (const id of unbound) store.openSession({ host, hostSessionId: id, role: "planner" });
     return wakeCheck(env, project, store, { ...SETTINGS, account: null, wake_from: null, ...settings } as Settings);
   });
 }
@@ -147,22 +157,26 @@ test("with wake_from naming someone, one line says whether the listener runs, wh
   put("review_comments", { syncedAt: "2026-11-20T09:58:00.000Z" });
   put("issues", { syncedAt: "2026-11-20T09:59:00.000Z" });
   put(LISTENER_ROW, { syncedAt: STARTED, claimedBy: `${process.pid}@${hostname()}`, claimUntil: "2026-11-20T10:20:00.000Z" });
-  const findings = waking({ wake_from: ["ann", "Zax", "api-bot"], account: ["zax"], repos: { api: { base_branch: "main", account: ["api-bot"] } } } as unknown as Partial<Settings>, { can: ["a", "b"], cannot: ["c"] });
+  const findings = waking({ wake_from: ["ann", "Zax", "api-bot"], account: ["zax"], repos: { api: { base_branch: "main", account: ["api-bot"] } } } as unknown as Partial<Settings>, { bound: ["a", "b"], elsewhere: ["c"], unbound: ["d"] });
   expect(findings).toHaveLength(1);
   expect(findings[0]).toMatchObject({ check: "comment wakes", status: "ok" });
   expect(findings[0]!.summary).toBe(
-    "wake_from names ann, Zax, api-bot: the session listener runs; comments were last read 2026-11-20T09:58:00.000Z; 2 of 3 open sessions can be woken; Zax, api-bot of the list are the project's own account, whose comments wake nobody",
+    "wake_from names ann, Zax, api-bot: the session listener runs; comments were last read 2026-11-20T09:58:00.000Z; 2 of 4 open sessions can be woken through BoToB; Zax, api-bot of the list are the project's own account, whose comments wake nobody",
   );
 });
 
 test("with no listener, no read and no open session, the line says each", () => {
   put(LISTENER_ROW, { syncedAt: STARTED });
-  expect(waking({ wake_from: ["ann"], account: ["zax"] })[0]!.summary).toBe("wake_from names ann: the session listener does not run; comments were never read; 0 of 0 open sessions can be woken");
+  expect(waking({ wake_from: ["ann"], account: ["zax"] })[0]!.summary).toBe("wake_from names ann: the session listener does not run; comments were never read; 0 of 0 open sessions can be woken through BoToB");
+});
+
+test.each([["unset", {}], ["off", { deliver_requests: false }], ["on, with BoToB disabled", { enabled: false, deliver_requests: true }]] as const)("with delivery %s, no bound session counts as one that can be woken", (_, botob) => {
+  expect(waking({ wake_from: ["ann"] }, { bound: ["a"], botob })[0]!.summary).toContain("; 0 of 1 open session can be woken through BoToB");
 });
 
 test("with wake_from empty or unset, doctor says nothing of waking", () => {
-  expect(waking({ wake_from: [] }, { can: ["a"] })).toEqual([]);
-  expect(waking({}, { can: ["a"] })).toEqual([]);
+  expect(waking({ wake_from: [] }, { bound: ["a"] })).toEqual([]);
+  expect(waking({}, { bound: ["a"] })).toEqual([]);
 });
 
 test("an error on the failed tests' names alone is a warning of its own, and the poll reads as synced", () => {

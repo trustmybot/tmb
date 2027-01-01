@@ -1,7 +1,7 @@
 // Claude Code's PreToolUse, PostToolUseFailure and SubagentStop hooks, translated into tmb events and answered.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Database } from "bun:sqlite";
@@ -281,6 +281,17 @@ describe("hook pre-tool-use", () => {
 
   test("still throws on input that is not JSON", () => {
     expect(() => adapter.answerHook("pre-tool-use", "{ not json", ATTENDED)).toThrow();
+  });
+});
+
+describe.each(["wake", "cwd-changed"])("the retired hook %s, which a chat on older settings still calls", (event) => {
+  test("answers nothing, whatever its input, and neither opens the record nor makes the folder", () => {
+    const input = JSON.stringify({ cwd: project, session_id: "s1", new_cwd: project });
+    expect(adapter.answerHook(event, input, ATTENDED)).toBe("");
+    expect(adapter.answerHook(event, "not json", ATTENDED)).toBe("");
+    breakRecord();
+    expect(adapter.answerHook(event, input, ATTENDED)).toBe("");
+    expect(existsSync(path.join(project, ".tmb", "wake"))).toBe(false);
   });
 });
 

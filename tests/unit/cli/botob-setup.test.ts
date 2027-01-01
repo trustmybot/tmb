@@ -315,6 +315,9 @@ test("requests the two owner approvals separately through the verified build and
   expect(f.errors).toEqual([]);
   expect(f.output.join("\n")).not.toContain(credentialContents.trim());
   expect(readFileSync(f.identity.credentialFile, "utf8")).toBe(credentialContents);
+  expect(f.output.join("\n")).toContain(
+    `a service account that lets the syncer wake the planners of "${f.scope}" through BoToB for GitHub comments that wake_from allows.`,
+  );
 });
 
 test("skips prior approvals while acknowledging that revocation can invalidate them", () => {

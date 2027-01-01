@@ -538,7 +538,7 @@ describe("botob", () => {
     expect(botobOnIn(store)).toBe(true);
   });
 
-  test("is on unless enabled = false, and requests go through it only when it is on and deliver_requests = true", () => {
+  test("is on unless enabled = false, and the syncer wakes planners through it only when it is on and deliver_requests = true", () => {
     for (const [text, value, on, delivers, line] of [
       ['base_branch = "main"', null, true, false, "botob: on (not set)"],
       ["# [botob]\n# enabled = false # not set: true | false", null, true, false, "botob: on (not set)"],
@@ -546,9 +546,9 @@ describe("botob", () => {
       ["[botob]\nenabled = false", { enabled: false }, false, false, "botob: off"],
       ["[botob]\nenabled = true", { enabled: true }, true, false, "botob: on"],
       ["[botob]\nenabled = true\ndeliver_requests = false", { enabled: true, deliver_requests: false }, true, false, "botob: on"],
-      ["[botob]\ndeliver_requests = true", { deliver_requests: true }, true, true, "botob: on, delivers requests"],
+      ["[botob]\ndeliver_requests = true", { deliver_requests: true }, true, true, "botob: on, the syncer wakes planners through BoToB for GitHub comments that wake_from allows"],
       ["[botob]\nenabled = false\ndeliver_requests = true", { enabled: false, deliver_requests: true }, false, false, "botob: off"],
-      ["[botob]\nenabled = true\ndeliver_requests = true", { enabled: true, deliver_requests: true }, true, true, "botob: on, delivers requests"],
+      ["[botob]\nenabled = true\ndeliver_requests = true", { enabled: true, deliver_requests: true }, true, true, "botob: on, the syncer wakes planners through BoToB for GitHub comments that wake_from allows"],
     ] as const) {
       edit(text);
       const settings = readSettings(store);

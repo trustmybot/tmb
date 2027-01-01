@@ -1029,13 +1029,21 @@ describe("runListener wakes the sessions a listed login's comment is for (trustm
   const ISSUE = "https://github.com/trustmybot/tmb/issues/1";
   type Written = { author?: string | null; role?: string; body?: string; n?: number; at?: string; editedAt?: string; review?: boolean; past?: boolean };
   const ids: Record<string, string> = {};
-  let hostOf: Record<string, string>;
   let connected: string[];
   let looks: number;
   let woken: string[];
   let onWake: (id: string) => void;
   const as = (name: string): Actor => ({ kind: "agent", role: "planner", host: HOST, session: ids[name]! }) as Actor;
-  const connections = () => (looks++, { sessions: connected.map((hostSessionId) => ({ host: hostOf[hostSessionId] ?? HOST, hostSessionId })), unnamed: false, namingHosts: [HOST, "mute-host"] });
+  const connections = () => (looks++, { sessions: connected.map((hostSessionId) => ({ host: HOST, hostSessionId })), unnamed: false, namingHosts: [HOST] });
+
+  const refOf = (name: string): string => `reference-${name}`;
+  const bind = (store: Store, name: string): void =>
+    void store.botobDelivery.saveBinding({ sessionId: ids[name]!, hostSessionId: name, name, bindingRef: refOf(name), scope: realpathSync(dir), verifiedAt: "2026-12-06T09:00:00.000Z" });
+  /** A stand-in for BoToB, under which each session is bound by its host's id; it keeps whom it was asked to wake. */
+  const botob: BotobServiceProvider = () => ({
+    notify: (_key, targets) => targets.map(({ name }) => (woken.push(name), onWake(name), { recipient: name, status: "queued", delivery: "queued" })),
+    receipt: (_key, names) => names.map((recipient) => ({ recipient, status: "unknown" })),
+  });
 
   /** Folds one comment as the listener's read does, on the issue or, for a review comment, on the pull request. */
   function write({ author = "octo", role = "MEMBER", body = "@zax please look", n = 9, at = "2026-12-06T10:01:00Z", editedAt, review = false, past = false }: Written = {}): void {
@@ -1048,15 +1056,17 @@ describe("runListener wakes the sessions a listed login's comment is for (trustm
     });
   }
 
-  /** Three idle sessions, the last one active last, in a record whose news was routed at their starts; and a listener that a hook gave a lease. */
-  function start(wakeFrom: string[] = ["Octo"], botob?: BotobServiceProvider) {
+  /** Three idle sessions that BoToB can wake, the last one active last, in a record whose news was routed at their starts; and a listener that a hook gave a lease. */
+  function start(wakeFrom: string[] = ["Octo"], provider: BotobServiceProvider = botob) {
     set("account", ["zax", "zax-bot"]);
     set("wake_from", wakeFrom);
-    [hostOf, connected, looks, woken, onWake] = [{}, ["a", "b", "c"], 0, [], () => undefined];
+    set("botob", { enabled: true, deliver_requests: true });
+    [connected, looks, woken, onWake] = [["a", "b", "c"], 0, [], () => undefined];
     withStore((store) => {
       new Folder(store, ".", false, settings()).fold(changes());
       for (const name of connected) {
         ids[name] = store.openSession({ host: HOST, hostSessionId: name, role: "planner" });
+        bind(store, name);
         Bun.sleepSync(2);
       }
       for (const name of connected) {
@@ -1073,8 +1083,7 @@ describe("runListener wakes the sessions a listed login's comment is for (trustm
     const listener = listen({
       readComments: async () => (reads++, coming.splice(0).forEach(write), []),
       signs: { connections },
-      botob,
-      wakers: (host) => (host === HOST ? (id) => (woken.push(id), onWake(id)) : undefined),
+      botob: provider,
     });
     let minutes = 0;
     /** One check that reads these comments, and whom it woke. */
@@ -1090,13 +1099,7 @@ describe("runListener wakes the sessions a listed login's comment is for (trustm
     const end = async (): Promise<void> => (listener.stop.abort(), void (await listener.run));
     return { ...listener, read, end };
   }
-  /** Moves a session to a host tmb has no way to wake. */
-  function cannotWake(name: string): void {
-    const db = new Database(dbPath());
-    db.run("UPDATE sessions SET host = 'mute-host' WHERE host_session_id = ?", [name]);
-    db.close();
-    hostOf[name] = "mute-host";
-  }
+  const cannotWake = (name: string): void => void withStore((store) => store.botobDelivery.removeBinding(ids[name]!, refOf(name)));
   const work = (...names: string[]): void => withStore((store) => names.forEach((name) => store.appendTask(as(name), { issueId: issueId(), title: "Work" })));
   /** `count` checks two minutes apart with no new comment, and whom each woke. */
   async function quiet(read: () => Promise<string[]>, count: number): Promise<string[][]> {
@@ -1132,7 +1135,7 @@ describe("runListener wakes the sessions a listed login's comment is for (trustm
       const listener = listen({
         answers: [...more, ["repos/trustmybot/tmb/issues/comments", () => jsonAnswer(feed)], ["repos/trustmybot/tmb/pulls/comments", jsonAnswer([])]],
         signs: { connections },
-        wakers: (host) => (host === HOST ? (id) => void woken.push(id) : undefined),
+        botob,
       });
       let ended = false;
       void listener.run.then(() => (ended = true));
@@ -1388,7 +1391,7 @@ describe("runListener wakes the sessions a listed login's comment is for (trustm
     await end();
   });
 
-  test("with the session at work on a host tmb cannot wake, one other is woken, told for whom it waits", async () => {
+  test("with the session at work not bound to BoToB, one other is woken, told for whom it waits", async () => {
     const { read, end } = start();
     work("b");
     cannotWake("b");
@@ -1529,6 +1532,7 @@ describe("runListener wakes the sessions a listed login's comment is for (trustm
         for (let n = 3; n < count; n += 1) {
           connected.push(`x${n}`);
           ids[`x${n}`] = store.openSession({ host: HOST, hostSessionId: `x${n}`, role: "planner" });
+          bind(store, `x${n}`);
         }
       });
       const wakes: { name: string; minute: number }[] = [];
@@ -1551,66 +1555,46 @@ describe("runListener wakes the sessions a listed login's comment is for (trustm
     await end();
   });
 
-  test("a wake that fails neither ends the listener nor keeps another session from its own", async () => {
+  test("a wake whose send fails neither ends the listener nor keeps another session from its own", async () => {
     const { read, end } = start();
     onWake = (id) => {
-      if (id === "a") throw new Error("the command failed");
+      if (id === "a") throw new Error("the send failed");
     };
     expect(await read({ body: "bro:name-a and bro:name-b" })).toEqual(["a", "b"]);
     expect(await read()).toEqual([]);
     await end();
   });
 
-  describe("through BoToB", () => {
-    /** Turns BoToB on and binds the session active last, "c"; the stand-in provider keeps each send. */
-    function bound() {
-      const scope = realpathSync(dir);
-      const sends: unknown[] = [];
-      set("botob", { enabled: true, deliver_requests: true });
-      withStore((store) => store.botobDelivery.saveBinding({ sessionId: ids.c!, hostSessionId: "c", name: "bound-c", bindingRef: "reference-c", scope, verifiedAt: "2026-12-06T09:00:00.000Z" }));
-      const botob: BotobServiceProvider = () => ({
-        notify: (key, targets) => (sends.push(targets), targets.map(({ name }) => ({ recipient: name, status: "queued", delivery: "queued" }))),
-        receipt: (_key, names) => names.map((recipient) => ({ recipient, status: "unknown" })),
-      });
-      return { botob, sends };
+  test("a listener that starts again within 10 minutes of a wake wakes no further session", async () => {
+    const first = start();
+    first.stop.abort();
+    await first.run;
+    const coming: Written[] = [{ body: "@zax the secret word" }];
+    const logs: string[] = [];
+    for (const minutes of [2, 4]) {
+      putListenerRow({ claimedBy: OWN_ID, claimUntil: "2999-01-01T00:00:00.000Z" });
+      let reads = 0;
+      const { run, clock, timer, stop } = listen({ botob, signs: { connections }, log: (line) => logs.push(line), readComments: async () => (reads++, coming.splice(0).forEach(write), []) });
+      clock.set(new Date(T0.getTime() + minutes * MINUTE));
+      timer.tick();
+      await until(() => reads === 1, "the comment read");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      stop.abort();
+      await run;
+      expect(woken).toEqual(["c"]);
     }
+    expect(logs.join("\n")).not.toContain("secret");
+  });
 
-    test("the provider delivers a bound session's wake, and a listener that starts again within 10 minutes wakes no further session", async () => {
-      const first = start();
-      const { botob, sends } = bound();
-      first.stop.abort();
-      await first.run;
-      const claim = () => putListenerRow({ claimedBy: OWN_ID, claimUntil: "2999-01-01T00:00:00.000Z" });
-      const signs = { connections };
-      const wakers = () => (id: string) => void woken.push(id);
-      const coming: Written[] = [{ body: "@zax the secret word" }];
-      const logs: string[] = [];
-      for (const minutes of [2, 4]) {
-        claim();
-        let reads = 0;
-        const { run, clock, timer, stop } = listen({ botob, signs, wakers, log: (line) => logs.push(line), readComments: async () => (reads++, coming.splice(0).forEach(write), []) });
-        clock.set(new Date(T0.getTime() + minutes * MINUTE));
-        timer.tick();
-        await until(() => reads === 1, "the comment read");
-        await new Promise((resolve) => setTimeout(resolve, 5));
-        stop.abort();
-        await run;
-        expect(sends).toEqual([[{ name: "bound-c", bindingRef: "reference-c" }]]);
-      }
-      expect(woken).toEqual([]);
-      expect(logs.join("\n")).not.toContain("secret");
-    });
-
-    test("a provider that throws does not end the listener, and the session is woken its host's own way", async () => {
-      const throwing: BotobServiceProvider = Object.assign(() => { throw new Error("the secret word"); }, { consumeEnrollment: () => { throw new Error("the secret word"); } });
-      const { read, end, logs } = start(["Octo"], throwing);
-      bound();
-      expect(await read({})).toEqual(["c"]);
-      expect(await read()).toEqual([]);
-      expect(logs.join("\n")).not.toContain("secret");
-      expect(logs.join("\n")).not.toContain("listener ended");
-      await end();
-    });
+  test("a provider that throws does not end the listener: nobody is woken, and the session is told at its next turn", async () => {
+    const throwing: BotobServiceProvider = Object.assign(() => { throw new Error("the secret word"); }, { consumeEnrollment: () => { throw new Error("the secret word"); } });
+    const { read, end, logs } = start(["Octo"], throwing);
+    expect(await read({})).toEqual([]);
+    expect(await read()).toEqual([]);
+    expect(logs.join("\n")).not.toContain("secret");
+    expect(logs.join("\n")).not.toContain("listener ended");
+    expect(tell("c")).toContain("please look");
+    await end();
   });
 
   test("with nothing to route or wake for, nobody asks which sessions are open", async () => {

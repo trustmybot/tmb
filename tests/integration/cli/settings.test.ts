@@ -102,12 +102,12 @@ describe("tmb init, then the settings in .tmb/config.toml", () => {
     const project = newBunProject();
     tmb(["init", "--host", "claude-code"], project);
     const file = path.join(project, ".tmb", "config.toml");
-    const unset = "# [botob] # not set\n# enabled = true # not set: true | false\n# deliver_requests = false # not set: true | false\n";
+    const unset = "# [botob] # not set\n# enabled = true # not set: true | false\n# Lets the syncer wake this project's planners through BoToB, for GitHub\n# comments that wake_from allows.\n# deliver_requests = false # not set: true | false\n";
     const kept = readFileSync(file, "utf8");
     expect(kept).toContain(unset);
     for (const [table, value, line] of [
       ["[botob]\nenabled = false\ndeliver_requests = true\n", { enabled: false, deliver_requests: true }, "botob: off\n"],
-      ["[botob]\ndeliver_requests = true\n", { deliver_requests: true }, "botob: on, delivers requests\n"],
+      ["[botob]\ndeliver_requests = true\n", { deliver_requests: true }, "botob: on, the syncer wakes planners through BoToB for GitHub comments that wake_from allows\n"],
     ] as const) {
       writeFileSync(file, kept.replace(unset, table));
       tmb(["init"], project);
@@ -120,7 +120,7 @@ describe("tmb init, then the settings in .tmb/config.toml", () => {
     const project = newBunProject();
     tmb(["init", "--host", "claude-code"], project);
     const file = path.join(project, ".tmb", "config.toml");
-    const unset = "# [botob] # not set\n# enabled = true # not set: true | false\n# deliver_requests = false # not set: true | false\n";
+    const unset = "# [botob] # not set\n# enabled = true # not set: true | false\n# Lets the syncer wake this project's planners through BoToB, for GitHub\n# comments that wake_from allows.\n# deliver_requests = false # not set: true | false\n";
     writeFileSync(file, readFileSync(file, "utf8").replace(unset, "[botob]\nenabled = false\n"));
     expect(tmb(["config"], project)).toEndWith("botob: off\n");
     rmSync(file);

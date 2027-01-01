@@ -78,8 +78,6 @@ describe("settings: setup", () => {
         UserPromptSubmit: ours.UserPromptSubmit,
         Stop: [...prior.hooks.Stop, ...ours.Stop],
         SessionEnd: ours.SessionEnd,
-        FileChanged: ours.FileChanged,
-        CwdChanged: ours.CwdChanged,
       },
     });
   });
@@ -124,15 +122,27 @@ describe("settings: setup", () => {
     expect(readJson(settingsFile.path(project))).toEqual(tmbSettings);
   });
 
-  test("a wake hook wired without asyncRewake is a gap that init closes", () => {
-    settingsFile.install(project, BINARY);
-    const settings = readJson(settingsFile.path(project)) as { hooks: Record<string, { hooks: { asyncRewake?: boolean }[] }[]> };
-    delete settings.hooks.FileChanged![0]!.hooks[0]!.asyncRewake;
-    writeFileSync(settingsFile.path(project), JSON.stringify(settings));
+  test.each([["a binary", `"${EXE}"`], ["source", `"${SOURCE[0]}" "${SOURCE[1]}"`]])("the two hooks an earlier tmb wired from %s to wake a session are a gap that init closes, and remove takes them out; the Human's hook there stays", (_, program) => {
+    const mine = { matcher: ".env", hooks: [{ type: "command", command: "direnv.sh" }] };
+    const old = JSON.stringify({
+      ...tmbSettings,
+      hooks: {
+        ...tmbHooks(BINARY),
+        FileChanged: [mine, { matcher: "tmb-wake", hooks: [{ type: "command", command: `${program} hook wake`, asyncRewake: true }] }],
+        CwdChanged: [{ hooks: [{ type: "command", command: `${program} hook cwd-changed` }] }],
+      },
+    });
+    mkdirSync(path.dirname(settingsFile.path(project)), { recursive: true });
+    writeFileSync(settingsFile.path(project), old);
 
-    expect(settingsFile.gaps(project, BINARY)).toEqual([".claude/settings.local.json lacks tmb's current FileChanged hook"]);
-    expect(settingsFile.install(project, BINARY).hooksAdded).toEqual(["FileChanged"]);
-    expect(readJson(settingsFile.path(project))).toEqual(tmbSettings);
+    expect(settingsFile.gaps(project, BINARY)).not.toEqual([]);
+    expect(settingsFile.install(project, BINARY).hooksRemoved).toEqual(["FileChanged", "CwdChanged"]);
+    expect(readJson(settingsFile.path(project))).toEqual({ ...tmbSettings, hooks: { ...tmbHooks(BINARY), FileChanged: [mine] } });
+    expect(settingsFile.gaps(project, BINARY)).toEqual([]);
+
+    writeFileSync(settingsFile.path(project), old);
+    settingsFile.remove(project);
+    expect(readJson(settingsFile.path(project))).toEqual({ hooks: { FileChanged: [mine] } });
   });
 
   test("only the SessionEnd hook carries a timeout, of 10 seconds", () => {
@@ -182,7 +192,7 @@ describe("hook commands", () => {
   });
 
   test("recognises each of tmb's hooks from a binary and from source, quoted or not", () => {
-    for (const name of ["session-start", "pre-tool-use", "post-tool-use-failure", "subagent-stop", "user-prompt-submit", "stop", "session-end", "wake", "cwd-changed"] as const) {
+    for (const name of ["session-start", "pre-tool-use", "post-tool-use-failure", "subagent-stop", "user-prompt-submit", "stop", "session-end"] as const) {
       expect(isTmbHookCommand(hookCommand(BINARY, name))).toBe(true);
       expect(isTmbHookCommand(hookCommand(SOURCE, name), name)).toBe(true);
       expect(isTmbHookCommand(`"/opt/bun/bin/bun" /srv/code/tmb/src/cli.ts hook ${name}`)).toBe(true);
