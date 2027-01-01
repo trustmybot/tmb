@@ -108,7 +108,7 @@ function enrollmentDirectory(managedDir: string, name: string, create: boolean):
 
 export const enrollmentResultsDirectory = (managedDir: string, create = false): string => enrollmentDirectory(managedDir, "results", create);
 
-/** Where tmb keeps the registrations that did not succeed, one file a chat. */
+/** Where tmb keeps the registrations that did not succeed and when each chat last started, one file a chat for each. */
 export const enrollmentRefusalsDirectory = (managedDir: string, create = false): string => enrollmentDirectory(managedDir, "refusals", create);
 
 /** The empty file by which tmb remembers that the owner approved enrollment, beside the project's service credential. */

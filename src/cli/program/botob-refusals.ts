@@ -1,8 +1,9 @@
-// What tmb keeps of a chat beside the record, in one small private file a chat in tmb's state folder: the moment of its latest start, and
-// its registration in BoToB that did not succeed, so that the next tries are spaced out instead of costing each prompt the same again.
+// What tmb keeps of a chat beside the record, in two small private files in tmb's state folder: the moment of its latest start, and its
+// registration in BoToB that did not succeed, so that the next tries are spaced out instead of costing each prompt the same again. Each
+// file is written whole, and they are apart so that a refusal written during a new start cannot put the moment of the one before back.
 // A file that cannot be read or written holds no try back.
 import { randomUUID } from "node:crypto";
-import { lstatSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { lstatSync, lutimesSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Session, Store } from "../../engine/index.ts";
 import { enrollmentRefusalsDirectory, isBotobEnrollmentSession, readPrivateResult, removeFile } from "./botob-enrollment-helper.ts";
@@ -78,9 +79,6 @@ export function waitsUntil(kept: KeptRefusal | null, standing: Standing): number
 /** How many failures in a row there are if the try made now fails too. */
 export const failuresWithThis = (kept: KeptRefusal | null, standing: Standing): number => (kept !== null && stillCounts(kept, standing) ? kept.count + 1 : 1);
 
-/** What the file holds; `started` is null when no start hook of the chat kept its moment. */
-type Entry = { started: number | null; refusal: KeptRefusal | null };
-
 const isMoment = (value: unknown): value is number => Number.isSafeInteger(value) && !Number.isNaN(new Date(value as number).getTime());
 
 /** The kept refusal of one chat, and the moment of its latest start. No method throws. */
@@ -88,53 +86,68 @@ export class ChatRefusal {
   constructor(private readonly managedDir: string, private readonly host: string, private readonly sessionId: string) {}
 
   read(): KeptRefusal | null {
-    return this.entry().refusal;
+    const { count, at, reason, program } = this.held(this.refusalName);
+    return Number.isSafeInteger(count) && (count as number) > 0 && Number.isSafeInteger(at) && isReason(reason) && (program === null || typeof program === "string")
+      ? { sessionId: this.sessionId, count: count as number, at: at as number, reason, program } : null;
   }
 
   /** When the chat's start hook last ran, as the record writes times; null when that is not kept. */
   latestStart(): string | null {
-    const { started } = this.entry();
-    return started === null ? null : new Date(started).toISOString();
+    const { started } = this.held(this.startName);
+    return isMoment(started) ? new Date(started).toISOString() : null;
   }
 
   /** Keeps the moment of a start of the chat, which ends the confirmation of a registration made before it. */
   keepStart(started: number): void {
-    this.write({ started, refusal: this.read() });
+    this.write(this.startName, { started });
   }
 
   keep(refusal: Omit<KeptRefusal, "sessionId">): void {
-    this.write({ started: this.entry().started, refusal: { sessionId: this.sessionId, ...refusal } });
+    this.touchStart();
+    this.write(this.refusalName, refusal);
   }
 
-  private entry(): Entry {
-    const nothing: Entry = { started: null, refusal: null };
+  private get refusalName(): string {
+    return `${this.sessionId}.${this.host}.json`;
+  }
+
+  private get startName(): string {
+    return `${this.sessionId}.${this.host}.start.json`;
+  }
+
+  /** What a file of this chat holds; empty when it cannot be used. */
+  private held(name: string): Record<string, unknown> {
     try {
-      const held = readPrivateResult(this.fileIn(enrollmentRefusalsDirectory(this.managedDir)));
-      if (held === null) return nothing;
-      const { sessionId, started, count, at, reason, program } = JSON.parse(held.text) as Record<keyof KeptRefusal | "started", unknown>;
-      if (sessionId !== this.sessionId) return nothing;
-      return {
-        started: isMoment(started) ? started : null,
-        refusal: Number.isSafeInteger(count) && (count as number) > 0 && Number.isSafeInteger(at) && isReason(reason) &&
-          (program === null || typeof program === "string") ? { sessionId, count: count as number, at: at as number, reason, program } : null,
-      };
+      const held = readPrivateResult(this.fileIn(enrollmentRefusalsDirectory(this.managedDir), name));
+      const value = held === null ? null : JSON.parse(held.text) as Record<string, unknown> | null;
+      return value?.sessionId === this.sessionId ? value : {};
     } catch {
-      return nothing;
+      return {};
     }
   }
 
-  private write({ started, refusal }: Entry): void {
+  private write(name: string, value: object): void {
     let temporary: string | undefined;
     try {
       const folder = enrollmentRefusalsDirectory(this.managedDir, true);
-      const file = this.fileIn(folder);
+      const file = this.fileIn(folder, name);
       temporary = `${file}.${randomUUID()}`;
-      writeFileSync(temporary, JSON.stringify({ sessionId: this.sessionId, ...(started === null ? {} : { started }), ...refusal }), { flag: "wx", mode: 0o600 });
+      writeFileSync(temporary, JSON.stringify({ sessionId: this.sessionId, ...value }), { flag: "wx", mode: 0o600 });
       renameSync(temporary, file);
       temporary = undefined;
       removeOldEntries(folder);
     } catch {
       if (temporary !== undefined) removeFile(temporary);
+    }
+  }
+
+  /** A chat with tries is not one that ended, so the moment of its start must not grow old and be removed. */
+  private touchStart(): void {
+    try {
+      const now = new Date();
+      lutimesSync(this.fileIn(enrollmentRefusalsDirectory(this.managedDir), this.startName), now, now);
+    } catch {
+      // No start is kept.
     }
   }
 
@@ -146,20 +159,18 @@ export class ChatRefusal {
 
   /** Forgets the refusal; the moment of the latest start stays. */
   clear(): void {
-    const { started } = this.entry();
-    if (started !== null) return this.write({ started, refusal: null });
     try {
       const folder = enrollmentRefusalsDirectory(this.managedDir);
-      removeFile(this.fileIn(folder));
+      removeFile(this.fileIn(folder, this.refusalName));
       removeOldEntries(folder);
     } catch {
       // No folder, so nothing is kept.
     }
   }
 
-  private fileIn(folder: string): string {
+  private fileIn(folder: string, name: string): string {
     if (!isBotobEnrollmentSession(this.sessionId)) throw new Error("Invalid BoToB session");
-    return path.join(folder, `${this.sessionId}.${this.host}.json`);
+    return path.join(folder, name);
   }
 }
 

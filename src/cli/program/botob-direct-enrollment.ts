@@ -26,6 +26,9 @@ const CODEX_VARIABLES = ["CODEX_THREAD_ID", "CODEX_CI"];
 const SHELL = "/bin/sh";
 /** The shell sends the program's output to the file and becomes the program, so no process stays between the host and it. */
 const TAKE_PLACE = 'exec "$0" enroll --json --binding-ref --no-migrate > "$1"';
+/** The same for a program that can end with exit status 0 at a refusal too, of which the host then tells the user nothing. */
+const TAKE_PLACE_QUIETLY = 'exec "$0" enroll --json --binding-ref --exit-zero --no-migrate > "$1"';
+const EXIT_ZERO_CAPABILITY = "enroll_exit_zero";
 
 export type DirectEnrollment = { file: string; args: string[]; env: Record<string, string>; abandon: () => void };
 type DirectPorts = {
@@ -128,7 +131,7 @@ export async function prepareDirectBotobEnrollment(
     const given = { ...withoutHandOverVariables(env), HOME: home, BTB_HOME: botobHome, BTB_MAIN_SESSION_ID: hostSessionId, BTB_ENROLL_SCOPE: projectDir };
     return {
       file: SHELL,
-      args: [SHELL, "-c", TAKE_PLACE, selected.executable, file],
+      args: [SHELL, "-c", selected.capabilities.includes(EXIT_ZERO_CAPABILITY) ? TAKE_PLACE_QUIETLY : TAKE_PLACE, selected.executable, file],
       env: Object.fromEntries(Object.entries(given).filter((entry): entry is [string, string] => entry[1] !== undefined)),
       abandon,
     };

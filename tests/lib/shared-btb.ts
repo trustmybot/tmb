@@ -14,6 +14,9 @@ export const BTB_CAPABILITIES = [
 /** Those of a BoToB that also registers Claude Code's chats for tmb. */
 export const BTB_CAPABILITIES_V2 = [...BTB_CAPABILITIES, "claude_enrollment_v2"];
 
+/** Those of a BoToB that can also end an enrollment with exit status 0 whatever comes of it. */
+export const BTB_CAPABILITIES_EXIT_ZERO = [...BTB_CAPABILITIES_V2, "enroll_exit_zero"];
+
 export const capabilitiesAnswer = (capabilities: readonly string[] = BTB_CAPABILITIES) => ({ version: 1, result: "capabilities", capabilities });
 
 export const runtimeAnswer = (over: object = {}) => ({
@@ -50,7 +53,8 @@ export function compiled(name: string, source: string): string {
   return path.join(folder, name);
 }
 
-/** Logs each call, and of an enrollment what it was given, runs what the test set for its command, then gives the answer the test set; without one it fails. */
+/** Logs each call, and of an enrollment what it was given, runs what the test set for its command, then gives the answer the test set; without one it fails.
+ * With `--exit-zero` an enrollment ends quietly and with exit status 0, and a program whose capabilities do not name that refuses the option. */
 const BTB_SOURCE = String.raw`
 #include <stdio.h>
 #include <stdlib.h>
@@ -58,6 +62,15 @@ const BTB_SOURCE = String.raw`
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+static int offers(const char *home, const char *capability) {
+  char name[4096], text[4096];
+  snprintf(name, sizeof name, "%s/stand-in-btb/capabilities.json", home);
+  FILE *from = fopen(name, "r");
+  if (!from) return 0;
+  text[fread(text, 1, sizeof text - 1, from)] = 0;
+  fclose(from);
+  return strstr(text, capability) != 0;
+}
 static const char *given(const char *name) { const char *value = getenv(name); return value ? value : ""; }
 int main(int argc, char **argv) {
   if (argc < 2) return 1;
@@ -69,7 +82,8 @@ int main(int argc, char **argv) {
   for (int i = 1; i < argc; i++) fprintf(log, "%s%s", i == 1 ? "" : " ", argv[i]);
   snprintf(name, sizeof name, "%s.tmb-writer.lock", store);
   fprintf(log, "\t%s\t%s\t", store, access(name, F_OK) ? "free" : "locked");
-  int byte;
+  int byte, exit_zero = 0;
+  for (int i = 2; i < argc; i++) if (!strcmp(argv[1], "enroll") && !strcmp(argv[i], "--exit-zero")) exit_zero = 1;
   if (!strcmp(argv[1], "enroll")) {
     char folder[4096];
     struct stat in;
@@ -83,14 +97,18 @@ int main(int argc, char **argv) {
   if (!strncmp(argv[1], "service-", 8) || !strcmp(argv[1], "enroll")) while ((byte = getchar()) != EOF) fputc(byte, log);
   fputc('\n', log);
   fclose(log);
+  if (exit_zero && !offers(home, "\"enroll_exit_zero\"")) {
+    fputs("{\"version\":2,\"result\":\"error\",\"error\":\"invalid_arguments\"}", stdout);
+    return 1;
+  }
   snprintf(name, sizeof name, "%s/stand-in-btb/%s.sh", home, argv[1]);
   if (!access(name, F_OK)) {
-    snprintf(command, sizeof command, "/bin/sh '%s'", name);
-    if (system(command)) return 1;
+    snprintf(command, sizeof command, "/bin/sh '%s'%s", name, exit_zero ? " 2>/dev/null" : "");
+    if (system(command)) return !exit_zero;
   }
   snprintf(name, sizeof name, "%s/stand-in-btb/%s.json", home, argv[1]);
   FILE *answer = fopen(name, "r");
-  if (!answer) return 1;
+  if (!answer) return !exit_zero;
   while ((byte = fgetc(answer)) != EOF) putchar(byte);
   return 0;
 }
