@@ -472,7 +472,7 @@ describe("a line told to several sessions", () => {
     connected = ["a", "b", "c"];
     failOnDev(["lint"], 3);
     ask(b);
-    expect(claimsOf(a).claim(eventOf("unit", 3)).note).toContain("which went to beta, gamma too");
+    expect(claimsOf(a).claim(eventOf("unit", 3)).note).toContain("which went to beta (tmb knows no BoToB name of it), gamma (tmb knows no BoToB name of it) too:");
   });
 
   test("a check that only a session now closed was given is offered to nobody once a claim holds it", () => {
