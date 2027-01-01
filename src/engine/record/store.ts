@@ -65,6 +65,7 @@ import { PendingPostRepository } from "./pending-posts.ts";
 import { RemoteEditRepository } from "./remote-edits.ts";
 import { LocalRunRepository } from "./local-runs.ts";
 import { ModelRequestRepository } from "./model-requests.ts";
+import { RequestReportRepository } from "./request-reports.ts";
 import { type RequestReading, UsageRecorder } from "./usage-recorder.ts";
 import { addModelsNamedBy, ModelRepository } from "./models.ts";
 import { QuestionRepository } from "./questions.ts";
@@ -181,6 +182,8 @@ export class Store {
   readonly prices: PriceRepository;
   /** The requests models answered, each held once, and the usage and amounts they add up to. */
   readonly modelRequests: ModelRequestRepository;
+  /** What a provider itself reports of each request it served, its real cost among them. */
+  readonly requestReports: RequestReportRepository;
   /** The checks that run after a session start: when they were last started, and what they last found. */
   readonly startChecks: StartChecksRepository;
   /** The base commits each repo's `tmb index --commits` runs compared (trustmybot/tmb#1294). */
@@ -193,6 +196,7 @@ export class Store {
     this.localRuns = new LocalRunRepository(this.log);
     this.prices = new PriceRepository(this.log);
     this.modelRequests = new ModelRequestRepository(this.log, this.prices);
+    this.requestReports = new RequestReportRepository(this.log, this.modelRequests);
     const usage = new UsageRecorder(this.log, this.modelRequests);
     this.issues = new IssueRepository(this.log);
     this.milestones = new MilestoneRepository(this.log);
@@ -322,7 +326,7 @@ export class Store {
   createdRecordIds(kind: RecordKind): string[] { return this.log.createdRecordIds(kind); }
   eventsById(ids: readonly string[]): StoredEvent[] { return this.log.eventsById(ids); }
   newestEventId(): string | null { return this.log.newestEventId(); }
-  /** Folds every event again, and adds the models that the requests, which no event holds, name. */
+  /** Folds every event again, and adds the models that the requests and their reports, which no event holds, name. */
   rebuildProjections(): void {
     this.log.transaction(() => {
       this.log.rebuildProjections();

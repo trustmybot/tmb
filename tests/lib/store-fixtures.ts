@@ -184,8 +184,14 @@ export function takeTodaysSessions(db: Database): void {
   addOldSessionColumns(db);
 }
 
+/** Turns a current database back into what version 84 stored: no report of a request. The caller sets the user_version. */
+export function downgradeRequestReportsToV84(db: Database): void {
+  db.run("DROP TABLE request_reports");
+}
+
 /** Turns a current database back into what version 83 stored: the full-text index holds its own copy of each text. The caller sets the user_version. */
 export function downgradeSearchIndexToV83(db: Database): void {
+  downgradeRequestReportsToV84(db);
   db.run("CREATE TEMP TABLE held AS SELECT entry, record_kind, record_id, issue_id, title, body FROM search_texts");
   db.run(`
 DROP TABLE search;

@@ -149,6 +149,10 @@ const PRICED_MODELS_SQL = `SELECT DISTINCT g.provider, g.model FROM usage_groups
       AND r.input_tokens + r.output_tokens + r.cache_read_tokens + r.cache_write_tokens > 0
   ) ORDER BY g.model`;
 
+/** A request's key begins with its source, of which there are few, so each id is found by the key and needs no index of its own. */
+const WITH_ID_SQL = `SELECT s.transcript, r.request_id, r.total, r.first_at, r.last_at, ${TOKENS_SQL}, ${SHARED_SQL}, g.run_id, g.session_id
+  FROM request_sources s CROSS JOIN model_requests r ON r.source_id = s.id AND r.request_id = ? JOIN usage_groups g ON g.id = r.group_id ORDER BY r.source_id LIMIT 1`;
+
 const OWNERS_SQL = `SELECT DISTINCT g.run_id, g.session_id FROM model_requests r JOIN usage_groups g ON g.id = r.group_id
   WHERE coalesce(r.first_at, r.last_at) < ? AND coalesce(r.last_at, r.first_at) >= ? ORDER BY g.run_id, g.session_id`;
 
@@ -217,6 +221,14 @@ function toRequest(row: RequestRow): Omit<ModelRequest, "id"> {
   };
   return { model: row.model, request, last: row.last_at === null ? null : isoOf(row.last_at) };
 }
+
+type HeldRequestRow = RequestRow & { transcript: string | null; request_id: string | Uint8Array; total: RequestTotal | null };
+const toHeldRequest = (row: HeldRequestRow): HeldRequest => ({
+  id: requestIdOf(row.request_id), transcript: row.transcript, total: row.total,
+  host: row.host, provider: row.provider, billing: row.billing,
+  ...(row.agent_id === null ? {} : { agentId: row.agent_id }),
+  ...toRequest(row),
+});
 
 /** The last use of each unsplit total of any token among these sums. */
 const unsplitIn = (sums: readonly SumRow[]): PlacedMeasure["unsplit"] =>
@@ -640,12 +652,15 @@ export class ModelRequestRepository {
 
   /** The owner's requests by the time they began, each with where it came from. */
   requestsOf(owner: UsageOwner): HeldRequest[] {
-    type Row = RequestRow & { transcript: string | null; request_id: string | Uint8Array; total: RequestTotal | null };
-    return (this.log.db.query(REQUESTS_OF_SQL[owner.of]).all(owner.id) as Row[]).map((row) => ({
-      id: requestIdOf(row.request_id), transcript: row.transcript, total: row.total,
-      host: row.host, provider: row.provider, billing: row.billing,
-      ...(row.agent_id === null ? {} : { agentId: row.agent_id }),
-      ...toRequest(row),
+    return (this.log.db.query(REQUESTS_OF_SQL[owner.of]).all(owner.id) as HeldRequestRow[]).map(toHeldRequest);
+  }
+
+  /** Those of `ids` that are held, by id, each with who made it. The ids must be unique across hosts, as a provider's own are. */
+  withIds(ids: readonly string[]): Map<string, { owner: UsageOwner; request: HeldRequest }> {
+    const find = this.log.db.query(WITH_ID_SQL);
+    return new Map([...new Set(ids)].flatMap((id) => {
+      const row = find.get(packedRequestId(id)) as (HeldRequestRow & { run_id: string | null; session_id: string | null }) | null;
+      return row === null ? [] : [[id, { owner: ownerOf(row), request: toHeldRequest(row) }] as const];
     }));
   }
 

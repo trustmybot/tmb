@@ -359,7 +359,7 @@ function computerOf(origin: string): Pick<LocalRunDetails, "chip" | "memoryBytes
 }
 
 /** Resolves to undefined after `ms`, and then ends what waits on `signal`; `stop` ends it early. */
-function timeLimit(ms: number): { readonly signal: AbortSignal; readonly over: Promise<undefined>; readonly stop: () => void } {
+export function timeLimit(ms: number): { readonly signal: AbortSignal; readonly over: Promise<undefined>; readonly stop: () => void } {
   const controller = new AbortController();
   let timer: Timer | undefined;
   const over = new Promise<undefined>((resolve) => {
