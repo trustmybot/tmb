@@ -1,6 +1,6 @@
 // Forked from Primer React DataTable (github.com/primer/react, MIT), rebuilt on TanStack Table and Primer tokens without @primer/react.
 import { type CSSProperties, type ReactNode, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronRightIcon, TableIcon } from '@primer/octicons-react';
+import { ChevronRightIcon, FilterIcon, TableIcon, XIcon } from '@primer/octicons-react';
 import {
   columnFilteringFeature,
   columnVisibilityFeature,
@@ -209,7 +209,7 @@ export function DataTable<R extends object>({
   /** The sort the page keeps, such as in its address; the table keeps its own when left out. */
   sort?: TableSort | null;
   onSort?: (next: TableSort | null) => void;
-  /** Shown in place of the table's own empty state when no row shows. */
+  /** Shown in place of the table's own empty state when it is given no rows. */
   empty?: ReactNode;
   /** Narrower cell padding and main column, for a table of many columns. */
   compact?: boolean;
@@ -253,6 +253,7 @@ export function DataTable<R extends object>({
   );
   // By its rows alone, as a detail opened under the last row drawn whole would draw a new body, and drop the focus from its button.
   const isLong = matching.length > DRAWN_WHOLE;
+  const root = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLTableElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const overflow = useOverflow(scroller);
@@ -261,6 +262,12 @@ export function DataTable<R extends object>({
   const heldTable: CSSProperties | undefined = widths ? { tableLayout: 'fixed', width: widths.reduce((sum, width) => sum + width, 0) } : undefined;
   // A box that scrolls sideways holds its sticky children, so a heading follows the page only where the box need not scroll.
   const isHeadStuck = stickyHead && !overflow.before && !overflow.after;
+
+  const clearFilter = () => {
+    // The button goes with the text, and would take the focus with it.
+    root.current!.querySelector<HTMLInputElement>('[role="search"] input')?.focus();
+    setGlobalFilter('');
+  };
 
   const cellOf = (col: Column, row: Row) => (col.cell ? col.cell(row) : formatCell(row[col.key]));
 
@@ -307,7 +314,7 @@ export function DataTable<R extends object>({
   );
 
   return (
-    <div className="space-y-3">
+    <div ref={root} className="space-y-3">
       {filter && (
         <ExpandingSearch label="Filter rows" placeholder="Filter…" value={globalFilter} onValueChange={setGlobalFilter} />
       )}
@@ -372,11 +379,18 @@ export function DataTable<R extends object>({
               {matching.length === 0 && (
                 <tr>
                   <td colSpan={columns.length}>
-                    {empty ?? (
+                    {rows.length === 0 ? (
+                      (empty ?? <Blankslate icon={TableIcon} heading={inRepo('No Rows Yet', repo)} />)
+                    ) : (
                       <Blankslate
-                        icon={TableIcon}
-                        heading={rows.length === 0 ? inRepo('No Rows Yet', repo) : 'No Matching Rows'}
-                        description={rows.length === 0 ? undefined : 'Try a different filter.'}
+                        icon={FilterIcon}
+                        heading="No Matching Rows"
+                        description={`Filter in force: “${globalFilter}”.`}
+                        action={
+                          <Button leadingVisual={XIcon} onClick={clearFilter}>
+                            Clear filter
+                          </Button>
+                        }
                       />
                     )}
                   </td>

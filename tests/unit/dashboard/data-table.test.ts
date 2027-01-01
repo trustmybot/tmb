@@ -1,10 +1,11 @@
 // The dashboard's DataTable on @tanstack/react-table 9: it renders its rows, filters them by the text
 // typed, and sorts them by a column when its header is clicked.
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { closePageWindow, openPageWindow } from "../../lib/page-window.ts";
 import type { TableStep } from "./data-table-render.ts";
 
 setDefaultTimeout(30_000);
@@ -161,5 +162,67 @@ describe("DataTable", () => {
   test("DataTable sorts text with numbers in it in natural order, version 9's alphanumeric sort", async () => {
     const steps = await clickThrough("Name", [{ name: "task 10" }, { name: "task 9" }, { name: "task 100" }]);
     expect(steps[1]?.rows.map((r) => r[0])).toEqual(["task 9", "task 10", "task 100"]);
+  });
+});
+
+describe("a DataTable whose own filter matches none of its rows", () => {
+  type El = { textContent: string | null; value: string; querySelector(selector: string): El | null; querySelectorAll(selector: string): Iterable<El>; appendChild(child: El): void; dispatchEvent(event: Event): boolean; focus(): void; click(): void; remove(): void };
+  const dom = globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean; document: { body: El; activeElement: El | null; createElement(tag: string): El } };
+  const FILTERED = "No Matching RowsFilter in force: “zeta”.Clear filter";
+
+  let act: typeof import("react").act;
+  let root: { render(node: unknown): void; unmount(): void };
+  let box: El;
+  let DataTable: never;
+
+  beforeAll(async () => {
+    openPageWindow({ url: "http://127.0.0.1/#/runs" });
+    dom.IS_REACT_ACT_ENVIRONMENT = true;
+    ({ act } = await import("react"));
+    ({ DataTable } = (await import(DATA_TABLE)) as { DataTable: never });
+    const { createRoot } = await import("react-dom/client");
+    box = dom.document.createElement("div");
+    dom.document.body.appendChild(box);
+    root = createRoot(box as never);
+  });
+  afterAll(async () => {
+    await act(async () => root.unmount());
+    box.remove();
+    await closePageWindow();
+  });
+
+  const draw = (data: object[]) => act(async () => root.render(createElement(DataTable, { rows: data, columns, empty: "nothing recorded" } as never)));
+  const body = () => box.querySelector("tbody")!.textContent;
+  const field = () => box.querySelector('input[aria-label="Filter rows"]');
+  const clearButton = () => [...box.querySelectorAll("button")].find((button) => button.textContent === "Clear filter");
+  async function filterBy(text: string): Promise<void> {
+    if (field() === null) await act(async () => box.querySelector('[aria-label="Search: Filter rows"]')!.click());
+    await act(async () => {
+      // React tracks the value it last set, so the native setter makes the change visible to onChange.
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field()), "value")!.set!.call(field(), text);
+      field()!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+
+  test("names the text typed, and its button clears it, shows every row and gives the focus to the filter field", async () => {
+    await draw(rows);
+    await filterBy("zeta");
+    expect(body()).toBe(FILTERED);
+    await act(async () => {
+      clearButton()!.focus();
+      clearButton()!.click();
+    });
+    expect(body()).toBe("beta2alpha10gamma1");
+    expect(field()!.value).toBe("");
+    expect(dom.document.activeElement === field()).toBe(true);
+  });
+
+  test("shows the page's own empty state only once it is given no rows", async () => {
+    await draw(rows);
+    await filterBy("zeta");
+    expect(body()).toBe(FILTERED);
+    await draw([]);
+    expect(body()).toBe("nothing recorded");
+    expect(clearButton()).toBeUndefined();
   });
 });

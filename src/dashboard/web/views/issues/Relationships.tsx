@@ -75,7 +75,7 @@ function AddLink({ issue, repo, onDone }: { issue: Row; repo: string | null; onD
   const [kind, setKind] = useState<Relation>('parent');
   const [stage, setStage] = useState('');
   const [search, setSearch] = useState('');
-  useUnsavedWork(kind !== 'parent' || stage !== '');
+  useUnsavedWork(kind !== 'parent' || stage !== '' || search !== '');
   const issues = useApi<Row[]>(repoRead('issues', repo));
   const write = useIssueLinkWrite(String(issue['id']));
   const needle = search.trim().toLowerCase();

@@ -42,7 +42,14 @@ export function removeDashboardEntry(stateDir: string, pid: number): void {
   rmSync(entryFile(stateDir, pid), { force: true });
 }
 
-/** Removes the entries of dashboards whose process ended without removing its own. */
+/** Removes the entries of dashboards whose process ended without removing its own. One that cannot be removed stays: no reader takes an ended process for a running dashboard. */
 export function clearEndedDashboards(stateDir: string): void {
-  for (const { pid } of dashboardEntries(stateDir)) if (!isRunning(pid)) removeDashboardEntry(stateDir, pid);
+  for (const { pid } of dashboardEntries(stateDir)) {
+    if (isRunning(pid)) continue;
+    try {
+      removeDashboardEntry(stateDir, pid);
+    } catch {
+      continue;
+    }
+  }
 }

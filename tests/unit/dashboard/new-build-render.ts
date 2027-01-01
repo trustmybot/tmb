@@ -1,15 +1,19 @@
 // Draws the page over a stand-in server whose answer to the version poll it changes, in a DOM of its own
-// process, and prints what the page showed and how often it reloaded at each step as JSON.
+// process, and prints what the page showed and how often it reloaded at each step as JSON. It names each step on
+// stderr as it begins, so that whoever ends a run that takes too long can say where it was.
 //
 // Usage: bun new-build-render.ts
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 import { printReport } from "../../lib/print-report.ts";
 
+/** What a line of stderr starts with that names the step begun. */
+export const STEP = "step: ";
+
 export type NewBuildReport = Record<string, { reloads: number; notice: string | null }>;
 
 type Element = { textContent: string | null; value: string; getAttribute(name: string): string | null; setAttribute(name: string, value: string): void; click(): void; dispatchEvent(event: Event): boolean; remove(): void; focus(): void; blur(): void };
-type Dom = { document: { body: Element & { appendChild(child: unknown): void }; createElement(tag: string): Element; querySelector(selector: string): Element | null; querySelectorAll(selector: string): Iterable<Element> }; HTMLTextAreaElement: { prototype: object }; window: { location: { hash: string; reload(): void } } };
+type Dom = { document: { body: Element & { appendChild(child: unknown): void }; createElement(tag: string): Element; querySelector(selector: string): Element | null; querySelectorAll(selector: string): Iterable<Element> }; window: { location: { hash: string; reload(): void } } };
 type Serving = { build: string; stays: { installed: string | null; reason: string; command: string } | null };
 
 /** Longer than the page waits between two looks at whether the reader is done: how long it is watched to prove that it does nothing. */
@@ -40,9 +44,12 @@ async function until(what: string, holds: () => boolean): Promise<void> {
   }
 }
 
+const begin = (step: string) => void process.stderr.write(`${STEP}${step}\n`);
+
 async function main(): Promise<void> {
+  begin("the pages are loaded");
   GlobalRegistrator.register({ url: "http://127.0.0.1/" });
-  const { document, window, HTMLTextAreaElement } = globalThis as unknown as Dom;
+  const { document, window } = globalThis as unknown as Dom;
   let reloads = 0;
   window.location.reload = () => void (reloads += 1);
   let serving: Serving = { build: "1.0.0", stays: null };
@@ -52,7 +59,7 @@ async function main(): Promise<void> {
     return Promise.resolve(read in READS ? Response.json(READS[read]) : Response.json({ error: "not_found", message: "none" }, { status: 404 }));
   }) as typeof fetch;
 
-  const [{ App }, { LabelsView }, { Composer }, { createRoot }, { QueryClient, QueryClientProvider }, { useLiveRefresh }, react] = await Promise.all([import(path.join(WEB, "App.tsx")), import(path.join(WEB, "views", "labels", "index.ts")), import(path.join(WEB, "views", "issues", "Composer.tsx")), import("react-dom/client"), import("@tanstack/react-query"), import(path.join(WEB, "api", "index.ts")), import("react")]);
+  const [{ App }, { LabelsView }, { Composer }, { Relationships }, { createRoot }, { QueryClient, QueryClientProvider }, { useLiveRefresh }, react] = await Promise.all([import(path.join(WEB, "App.tsx")), import(path.join(WEB, "views", "labels", "index.ts")), import(path.join(WEB, "views", "issues", "Composer.tsx")), import(path.join(WEB, "views", "issues", "Relationships.tsx")), import("react-dom/client"), import("@tanstack/react-query"), import(path.join(WEB, "api", "index.ts")), import("react")]);
   const report: NewBuildReport = {};
   let root: { unmount(): void } | null = null;
   let client = new QueryClient();
@@ -91,6 +98,7 @@ async function main(): Promise<void> {
     await poll({ build: "1.0.0", stays: null });
   };
   const during = async (step: string, tag: string, attributes: Record<string, string>, value = "", focused = false) => {
+    begin(step);
     await reopen();
     const held = document.createElement(tag);
     for (const [name, text] of Object.entries(attributes)) held.setAttribute(name, text);
@@ -100,6 +108,7 @@ async function main(): Promise<void> {
     await poll({ build: "2.0.0", stays: null });
     await watched();
     note(step);
+    begin(`${step}, ended`);
     if (focused) held.blur();
     else held.remove();
     await reloaded(`${step}, ended`);
@@ -119,28 +128,32 @@ async function main(): Promise<void> {
   };
   const press = async (name: string) => (await shown(name)).click();
   const COMMENT = 'textarea[aria-label="Comment body"]';
-  const typeComment = async (value: string) => {
-    await until("the comment field is drawn", () => document.querySelector(COMMENT) !== null);
-    const field = document.querySelector(COMMENT)!;
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, value);
+  const typeInto = async (selector: string, value: string) => {
+    await until(`${selector} is drawn`, () => document.querySelector(selector) !== null);
+    const field = document.querySelector(selector)!;
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, value);
     field.dispatchEvent(new Event("input", { bubbles: true }));
   };
   /** Another build serves the page while work is unsaved, from `start`, which waits until the page shows that work, until `end`. */
   const holding = async (step: string, page: { hash?: string; beside?: unknown }, start: () => Promise<void>, end: () => Promise<void>) => {
+    begin(step);
     await reopen(page.hash, page.beside);
     await start();
     await poll({ build: "2.0.0", stays: null });
     await watched();
     note(step);
+    begin(`${step}, ended`);
     await end();
     await reloaded(`${step}, ended`);
     note(`${step}, ended`);
   };
 
+  begin("the same build");
   await reopen();
   await poll({ build: "1.0.0", stays: null });
   await watched();
   note("the same build");
+  begin("another build");
   await poll({ build: "2.0.0", stays: null });
   await reloaded("another build");
   await poll({ build: "2.0.0", stays: null });
@@ -163,8 +176,8 @@ async function main(): Promise<void> {
     await press("Pin");
     await shown("Apply changes to 1 issue");
   };
-  await holding("a list change chosen", { hash: "#/issues" }, choosePin, () => press("Cancel"));
-  await holding("a list change chosen and then applied", { hash: "#/issues" }, choosePin, () => press("Apply changes to 1 issue"));
+  await holding("rows being selected with a change chosen", { hash: "#/issues" }, choosePin, () => press("Cancel"));
+  await holding("rows being selected with a change that is then applied", { hash: "#/issues" }, choosePin, () => press("Apply changes to 1 issue"));
   // Drawn outside the Manage drawer, which is a dialog and so holds the page by itself.
   const labels = { beside: react.createElement(LabelsView) };
   const removeLabel = async () => {
@@ -179,36 +192,56 @@ async function main(): Promise<void> {
   };
   await holding("a choice in the New issue form", { hash: "#/issues?new=1" }, chooseHigh, () => press("Cancel"));
   const previewed = async () => {
-    await typeComment("half a comment");
+    await typeInto(COMMENT, "half a comment");
     await shown("Add Note");
     await press("Preview");
     await until("the preview stands in place of the comment field", () => document.querySelector(COMMENT) === null);
   };
   await holding("a comment in preview", { beside: react.createElement(Composer, { id: "01A", open: true, issue: {} }) }, previewed, async () => {
     await press("Write");
-    await typeComment("");
+    await typeInto(COMMENT, "");
   });
+  const relating = { beside: react.createElement(Relationships, { issue: { id: "01B", title: "Second" }, repo: null, relationships: { links: [], linked: [] } }) };
+  const RELATED = 'input[aria-label="Search issues by title"]';
+  const searchRelated = async () => {
+    await press("Add a relationship");
+    await typeInto(RELATED, "nowhere");
+    await until("the form answers the search", () => document.body.textContent!.includes("No issue has that in its title"));
+  };
+  const leaveSearch = async () => {
+    await searchRelated();
+    await poll({ build: "2.0.0", stays: null });
+    await watched();
+    document.querySelector(RELATED)!.blur();
+  };
+  await holding("a relationship search, with the focus and without it", relating, leaveSearch, () => typeInto(RELATED, ""));
+  await holding("a relationship search whose form is then closed", relating, leaveSearch, () => press("Cancel adding a relationship"));
   window.location.hash = "";
 
+  begin("a dashboard that stays");
   await reopen();
   await poll({ build: "1.0.0", stays: { installed: "2.0.0", reason: "this system cannot replace a running process", command: "tmb-dev dashboard --port 7615" } });
   await until("the notice appears", () => notice() !== null);
   await watched();
   note("a dashboard that stays");
+  begin("with no installed version known");
   const before = notice();
   await poll({ build: "1.0.0", stays: { installed: null, reason: "it gave no version", command: "tmb dashboard" } });
   await until("the notice changes", () => notice() !== before);
   note("with no installed version known");
+  begin("one that stays no more");
   await poll({ build: "1.0.0", stays: null });
   await until("the notice goes", () => notice() === null);
   note("one that stays no more");
   await printReport(report);
 }
 
-main().then(
-  () => process.exit(0),
-  (error: unknown) => {
-    process.stderr.write(String(error instanceof Error ? error.stack : error));
-    process.exit(1);
-  },
-);
+if (import.meta.main) {
+  main().then(
+    () => process.exit(0),
+    (error: unknown) => {
+      process.stderr.write(String(error instanceof Error ? error.stack : error));
+      process.exit(1);
+    },
+  );
+}

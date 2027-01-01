@@ -32,8 +32,6 @@ export function periodSummaryParts(period: InsightPeriod, compared: readonly Ins
   return compared.length === 0 ? [{ words: periodName(period).replace(/^\w/, (c) => c.toUpperCase()) }] : [{ words: 'Compare: ' }, ...comparedNames(compared, today)];
 }
 
-export const periodSummary = (...chosen: Parameters<typeof periodSummaryParts>): string => wordsOf(periodSummaryParts(...chosen));
-
 /** The path of the compare read: every period, the time zone offset, the filters and the repo. */
 export const compareRead = (compared: readonly InsightPeriod[], filters: FilterChoice, tzOffset: number, repo: string | null) =>
   repoRead(`insights/compare?${new URLSearchParams([...periodParams(compared[1]!), ...comparedParams(compared), ['tz_offset', String(tzOffset)], ...filterParams(filters)])}`, repo);
