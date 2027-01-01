@@ -465,6 +465,7 @@ A family keyword such as `opus` stands for the latest available model of that fa
 
 - **Order.** tmb holds each vendor's families from the least to the most capable: `haiku`, `sonnet`, `opus`, `fable`; `luna`, `sol`, `astra`; `hydrogen`, `helium`, `neon`, `carbon`. Efforts go `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. A family is found by its name, so a Claude range also works through another provider. A new version of a family needs no change.
 - **Effort.** A model between the ends takes any effort its host does. The minimum's own model takes the minimum's effort or a higher one, and the maximum's own model the maximum's effort or a lower one. An end without an effort leaves that side open. With one family at both ends, both efforts bound it. A model that an end's effort bounds needs an effort: without one, the host would pick it. On Antigravity every family needs one, since each variant's ID carries its effort.
+- **Refused when started.** A pair outside the range, and on a subagent's start one whose agent file would put another model in its place ([the native hook](ADAPTERS.md#each-role-runs-on-its-own-model)).
 - **Refused when saved.** A list of any other length, an end that is no family or one in no order above, an end's effort that is none of those above, ends of two vendors, a minimum above the maximum, a preferred pair outside the range, and a range beside a `server`, whose models have no order.
 
 ```toml
@@ -477,7 +478,7 @@ reviewer = { model = "opus", effort = "high" }
 
 `server` gives the base `http` or `https` address of a local model server. The address cannot include a username, password, query or fragment. The host must support local servers. A role with a server runs through `tmb role start`. See [local model roles](ADAPTERS.md#a-role-on-a-local-model).
 
-`billing = "api"` runs the role through `tmb role start` using the user's API key, up to `max_usd` US dollars per run or $5 when that field is omitted. API billing requires a host that supports it and a hosted model. With billing omitted, the run uses the host's billing. See [API-billed roles](ADAPTERS.md#a-role-on-the-users-own-api-key).
+`billing = "api"` runs the role through `tmb role start` using the user's API key, up to `max_usd` US dollars per run or $5 when that field is omitted. API billing requires a host that supports it and a hosted model, and a start refuses [a stored model the API does not serve](ADAPTERS.md#a-role-on-the-users-own-api-key). With billing omitted, the run uses the host's billing. See [API-billed roles](ADAPTERS.md#a-role-on-the-users-own-api-key).
 
 With a local server on a host whose adapter takes one:
 

@@ -51,6 +51,9 @@ function catalogSource({ projectDir, folder = projectDir, billing }: ModelSource
   return { provider, catalogFile, usesDefaultCatalog: provider === "openai" && !useConfigured };
 }
 
+/** The provider a start uses: the one the user's settings name, else OpenAI, as for each start the API bills. */
+export const codexModelProvider = (source: ModelSource): string => catalogSource(source).provider;
+
 /** The models of the provider a start uses: the catalog the user configured, else OpenAI's as Codex cached it, else, for OpenAI with no usable cache, the ones tmb recommends. */
 export function codexModelCatalog(source: ModelSource): ModelCatalog | undefined {
   const { provider, catalogFile, usesDefaultCatalog } = catalogSource(source);

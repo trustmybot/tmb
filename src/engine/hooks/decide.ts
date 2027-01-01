@@ -9,7 +9,7 @@ import { adoptWorktree, agentNameInPrompt, agentStartLine, currentSpawn, feature
 import { frozenRefusal } from "../gates/index.ts";
 import { deliverInterruptedRun, joinSubagentConversation, unjoinedHostConversation } from "../session/index.ts";
 import { API_BILLING, openProjectStore, hostRole, readNativeRoleModels, readSettings, modelNameOf, modelRulesOf } from "../workspace/index.ts";
-import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, ownBillingOf, type RunStart, STOPPED, roleEffort, startBilling, startRunAfter, startTaskRun, subagentRolesOf, takesDetectedBilling, startPair, startsByCommand } from "../team/index.ts";
+import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, ownBillingOf, type RunStart, STOPPED, roleEffort, startBilling, startRunAfter, startTaskRun, subagentRolesOf, takesDetectedBilling, resolveRoleModel, startPair, startsByCommand } from "../team/index.ts";
 import { type Actor, type Billing, IN_PROGRESS, LOCAL_PROVIDER, MAIN_AGENT, mainModelOf, OPEN, OPEN_FEATURE_STATES, type ModelUsage, PLANNER_ROLE, ROLES, UNNAMED_AGENT, type RoleName, type OpenResult, type Question, type Run, type RunUsage, type StartOptions, type StopCause, stopDetailOf, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
 import type { MissingRequests, RequestReading, RunRequest } from "./model-request.ts";
 import { spawnParentEnded, spawnWaitsForReply, waitsForReview } from "./spawn-candidates.ts";
@@ -598,15 +598,25 @@ class EventRules {
     const deny = (reason: string): Decision => ({ decision: "deny", reason: `${reason} ${command}` });
     if (startsByCommand(preference) || event.fromLocalSession) return deny(`The configured ${role} must start in its own host session to keep its model, effort, server and billing.`);
     const source = { projectDir, folder, hostProjectDir, sessionModel };
-    const file = modelRulesOf(host).nativeModelPair?.(source, role);
-    const model = requestedModel ?? file?.model;
-    const level = effort === null ? undefined : effort ?? file?.effort;
+    const rules = modelRulesOf(host);
+    const file = rules.nativeModelPair?.(source, role);
+    const winning = rules.agentFileWins === true ? file : undefined;
+    const model = winning?.model ?? requestedModel ?? file?.model;
+    const level = winning?.effort ?? (effort === null ? undefined : effort ?? file?.effort);
     if (model === undefined || (requestedModel !== undefined && file === undefined && effort === undefined)) {
       return deny(`The ${role}'s native start does not establish its model and effort.`);
     }
+    if (requestedModel !== undefined && requestedModel !== model) {
+      const idOf = (name: string): string => {
+        const resolved = resolveRoleModel(host, { model: name }, source);
+        return "error" in resolved ? name : resolved.pair.model;
+      };
+      if (idOf(requestedModel) !== idOf(model)) return deny(`The ${role}'s agent file names "${model}", and the start would run on it and not on "${requestedModel}".`);
+    }
     const actual = startPair(host, role, preference, { model, ...(level === undefined ? {} : { effort: level }) }, source);
     if ("error" in actual) return deny(actual.error);
-    if (actual.pair.model !== model && modelRulesOf(host).modelAlias?.(modelNameOf(model).name, source, level) === undefined) {
+    const named = requestedModel ?? model;
+    if (actual.pair.model !== named && rules.modelAlias?.(modelNameOf(named).name, source, level) === undefined) {
       return deny(`The native start must name the resolved model "${actual.pair.model}".`);
     }
     if (requestedModel === undefined) {

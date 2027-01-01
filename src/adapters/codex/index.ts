@@ -15,7 +15,7 @@ import { CODEX_EVENTS, CodexHookTranslator, isSubagentMeta, sessionIdOfMeta, ses
 import { CODEX_POSTS_HOOK, CodexHooksFile, type HookName, type HooksJson } from "./hooks-json.ts";
 import { tmbHookStates, untrustedEvents } from "./hooks-trust.ts";
 import { API_KEY, API_RUN, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, CODEX_POSTS_MAX_BYTES, HOOK_TEXT_CAP_BYTES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, KEY_REFUSED, MODEL_FAMILY, MODEL_OFFERS, LISTENER_LEASE_MS, MARKERS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET_BYTES, spawnNameOf, START_NOTES, startWaysOf, trustHooks, turnOnHooks, USER_FOLDER, codexModelFamily } from "./host.ts";
-import { codexModelCatalog } from "./model-catalog.ts";
+import { codexModelCatalog, codexModelProvider } from "./model-catalog.ts";
 import { appFolders, codexProgram, typedCommand } from "./program.ts";
 import { projectHooksAct } from "./project-hooks.ts";
 import { CodexRoleFiles, commandPair, interactiveCommand, nativeModelPair, roleCommand } from "./role-files.ts";
@@ -25,7 +25,10 @@ import { codexLeftovers } from "./sandbox.ts";
 import { sessionNames } from "./session-names.ts";
 import { hooksNamed, missingHooksLine, UserWideWiring } from "./user-wide.ts";
 
-registerHostModels(HOST_ID, { knownModels: CODEX_MODELS, modelCatalog: codexModelCatalog, nativeModelPair, needsCommandForModel: ({ model }) => model !== SESSION_MODEL && !CODEX_MODELS.includes(model), takesServer: true, takesApiKey: true });
+// `agentFileWins`: Codex sets the model and effort that the spawn_agent call names, then puts the role's own over them
+// (openai/codex at rust-v0.179.0: prepare_agent_spawn_config in codex-rs/core/src/agent/child_config.rs, lines 70-94, and
+// build_next_config in codex-rs/core/src/agent/role.rs, lines 184-192).
+registerHostModels(HOST_ID, { knownModels: CODEX_MODELS, modelCatalog: codexModelCatalog, modelProvider: codexModelProvider, nativeModelPair, agentFileWins: true, needsCommandForModel: ({ model }) => model !== SESSION_MODEL && !CODEX_MODELS.includes(model), takesServer: true, takesApiKey: true });
 registerCommandPair(HOST_ID, commandPair);
 registerHostConversations(HOST_ID, ONE_SESSION_CONVERSATIONS);
 // Codex looks for skills from the folder it runs in up to its git root, which for a worktree is the worktree itself.

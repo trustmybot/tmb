@@ -28,6 +28,8 @@ export type HostModelRules = {
   /** Model IDs or aliases known by the adapter. Dynamic catalogs may include further IDs. */
   knownModels?: readonly string[];
   modelCatalog?: (source: ModelSource) => ModelCatalog | undefined;
+  /** The provider a start uses, also when its models cannot be read. Left out, tmb cannot tell a start the API bills from another one by its provider. */
+  modelProvider?: (source: ModelSource) => string;
   /** The model a word of the host's own stands for; `unverified` when only the host can tell which model that is. */
   modelAlias?: (family: string, source: ModelSource, effort?: string) => { model: string; unverified?: true } | undefined;
   /** Whether a word of the host's own settings chooses models for a session and is no model a role can run on. */
@@ -36,6 +38,8 @@ export type HostModelRules = {
   modelVariantEffort?: (model: string) => string | undefined;
   needsCommandForModel?: (pair: { model: string; effort?: string }) => boolean;
   nativeModelPair?: (source: ModelSource, role: string) => { model?: string; effort?: string } | undefined;
+  /** Whether the model and effort of a role's agent file win over those the call that starts its subagent names. Left out, the call's win. */
+  agentFileWins?: boolean;
   /** Whether a `role_models` that maps roles straight to pairs, as files did before one table per host, reads as this host's. */
   readsOldRoleModels?: boolean;
   /** Whether the host's agent files take no effort, so a role's start there asks for none, whatever its pair or header names. */

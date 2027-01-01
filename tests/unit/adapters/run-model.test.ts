@@ -172,7 +172,7 @@ describe("native starts with a model preference", () => {
   const range = [{ model: "sol", effort: "high" }, preferred] as const;
 
   for (const role of ["worker", "reviewer"] as const) {
-    test(`routes a titled native Codex ${role} start, records its Astra pair and denies an out-of-range full ID`, () => {
+    test(`routes a titled native Codex ${role} start, records its Astra pair and refuses a call naming another model than its agent file`, () => {
       const target = role === "worker" ? { taskId: openTask() } : {
         featureId: withStore((store) => store.createFeature(PLANNER, { name: "feat/model-range", baseBranch: "main", baseCommit: "0".repeat(40) })),
       };
@@ -196,7 +196,8 @@ describe("native starts with a model preference", () => {
           tool_name: "collaborationspawn_agent",
           tool_input: { agent_type: role, task_name: taskName, ...(model === undefined ? {} : { model }), message: "" },
         }), ATTENDED);
-        expect(JSON.stringify(spawn("gpt-6.2-sol"))).toContain("outside its range");
+        expect(JSON.stringify(spawn("gpt-6.2-sol"))).toContain(`The ${role}'s agent file names`);
+        expect(withStore((store) => store.pageRuns({ role, limit: 5, offset: 0 }).runs)).toEqual([]);
         expect(spawn()).toBe("");
         withStore((store) => {
           const { runs } = store.pageRuns({ role, limit: 5, offset: 0 });

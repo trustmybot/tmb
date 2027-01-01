@@ -9,6 +9,7 @@ import { readSettings } from "../../../src/engine/index.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { hostRunLines } from "../../lib/host-runs/index.ts";
 import { CLI_ENTRY } from "../../lib/paths.ts";
+import { price } from "../../lib/prices.ts";
 import { gitRepo, OWN_IDENTITY } from "../../lib/project.ts";
 import { withRecordAt } from "../../lib/record.ts";
 import { filesHoldingText } from "../../lib/record-texts.ts";
@@ -43,6 +44,10 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(project, { recursive: true, force: true }));
 
+const openAiPrice = (model: string, kind: "input" | "output") => {
+  const { cache_ttl, prompt_over, prompt_up_to, valid_from, valid_from_basis, fetched_at, ...row } = price({ vendor: "openai", model, kind, amount: 1, valid_from: "2020-01-01T00:00:00.000Z" });
+  return { ...row, kind, cacheTtl: cache_ttl, promptOver: prompt_over, promptUpTo: prompt_up_to, validFrom: valid_from, validFromBasis: valid_from_basis, fetchedAt: fetched_at };
+};
 const withStore = <T>(use: Parameters<typeof withRecordAt<T>>[1]): T => withRecordAt(project, use);
 const seenFile = () => path.join(project, "seen.json");
 const seen = () => JSON.parse(readFileSync(seenFile(), "utf8")) as Seen;
@@ -293,6 +298,57 @@ describe.skipIf(process.platform === "win32")("a role on the user's own API key"
     expect(ended.status).toBe(1);
     expect(ended.stderr).toContain(words);
     expect(lastRun(task)).toMatchObject({ outcome: "stopped", stopCause: "failed", stopDetail: words });
+  });
+
+  test("on Codex never takes another provider's stored model to OpenAI, and starts on an OpenAI model named for the start", () => {
+    const task = openTask();
+    const stored = (worker: { model: string; billing?: "api" }) => settings({ role_models: { codex: { worker } } });
+    const resold = "anthropic/claude-opus-4.7";
+    // With a price for each, nothing but the provider stops a start.
+    const priced = ["gpt-oss:20b", "gpt-6-luna", "gpt-6.3-astra", resold];
+    withStore((store) => store.prices.addPrices({ prices: priced.flatMap((model) => [openAiPrice(model, "input"), openAiPrice(model, "output")]), days: [] }, [{ provider: "openai", models: priced }]));
+    const home = path.join(project, "codex-home");
+    mkdirSync(home);
+    const startWith = (codexSettings: string, ...more: string[]) => {
+      writeFileSync(path.join(home, "config.toml"), codexSettings);
+      rmSync(seenFile(), { force: true });
+      return start(["worker", `task_id=${task}`, "--host", "codex", ...more], { session: "codex-paid", lines: [] }, { CODEX_HOME: home, TMB_OPENAI_API_KEY: MADE_UP }, "codex");
+    };
+    const onOllama = 'model = "gpt-oss:20b"\nmodel_provider = "ollama"\n';
+    const refusedOn = (codexSettings: string, names: string[], step: string, ...more: string[]) => {
+      const ended = startWith(codexSettings, ...more);
+      expect(ended).toMatchObject({ status: 1, stdout: "" });
+      for (const part of [...names.map((name) => `"${name}"`), "as far as tmb can tell", `name another model with --model, or ${step}`]) expect(ended.stderr).toContain(part);
+      expect(existsSync(seenFile())).toBe(false);
+      expect(withStore((store) => store.listTaskRuns(task))).toEqual([]);
+    };
+    const refusedWith = (step: string, ...more: string[]) => refusedOn(onOllama, ["gpt-oss:20b", "ollama"], step, ...more);
+    const catalog = path.join(home, "models_cache.json");
+    for (const listed of [true, false]) {
+      if (listed) writeFileSync(catalog, JSON.stringify({ models: [{ slug: "gpt-6-luna" }] }));
+      else rmSync(catalog);
+      // A family tmb knows, of another vendor than the API's.
+      stored({ model: resold });
+      refusedOn('model_provider = "openrouter"\n', [resold, "openrouter"], "leave out --billing api", "--billing", "api");
+      stored({ model: "gpt-oss:20b", billing: "api" });
+      for (const asked of [[], ["--billing", "api"]]) refusedWith("change the role's model or billing in role_models", ...asked);
+      stored({ model: "gpt-oss:20b" });
+      for (const named of [[], ["--model", "gpt-oss:20b"]]) refusedWith("leave out --billing api", "--billing", "api", ...named);
+    }
+    const modelStarted = () => seen().args[seen().args.indexOf("-m") + 1];
+    startWith(onOllama, "--billing", "api", "--model", "gpt-6-luna");
+    expect(modelStarted()).toBe("gpt-6-luna");
+    expect(seen().args.join(" ")).toContain('model_provider="tmb_openai_');
+    startWith(onOllama);
+    expect(modelStarted()).toBe("gpt-oss:20b");
+    // A model of one of OpenAI's families may be newer than the catalog, or than tmb's own list when none was read.
+    stored({ model: "gpt-6.3-astra" });
+    for (const listed of [false, true]) {
+      if (listed) writeFileSync(catalog, JSON.stringify({ models: [{ slug: "gpt-6-luna" }] }));
+      startWith('model_provider = "proxy"\n', "--billing", "api");
+      expect(modelStarted()).toBe("gpt-6.3-astra");
+      expect(seen().args.join(" ")).toContain('model_provider="tmb_openai_');
+    }
   });
 
   test("leaves the key's value in no argument, setting, record or line of output, even when the host writes it", () => {
