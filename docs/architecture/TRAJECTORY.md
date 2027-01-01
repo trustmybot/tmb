@@ -1483,7 +1483,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 | `followUps` | The decisions and notes that narrow it, conflict with it or replace it, those it narrows or replaces, those that wait on its issue, and the open issues blocked by an issue whose work is listed |
 | `possible` | What only mentions it in text. An answer that is too long loses these first |
 
-Only a row of the record confirms an entry of the first three, and `because` names each such row: its `relation`, the two records it joins (`from` and `to`), and the `reason` a decision link gives.
+Only a row of the record confirms an entry of the first three, and `because` names each such row: its `relation`, the record it goes `from` and the one it goes `to`, and the `reason` a decision link gives.
 
 | `relation` | Confirms |
 |---|---|
