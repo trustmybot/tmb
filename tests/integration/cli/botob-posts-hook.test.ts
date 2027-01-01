@@ -10,7 +10,7 @@ import { adapterById } from "../../../src/adapters/index.ts";
 import { ChatRefusal, prepareBotobGroupPosts, prepareCodexGroupPosts, type Runtime } from "../../../src/cli/program/index.ts";
 import type { BotobRuntime } from "../../../src/cli/program/botob-runtime.ts";
 import { openRecord, withRecordAt } from "../../lib/record.ts";
-import { BTB_CAPABILITIES_EXIT_ZERO, BTB_CAPABILITIES_GROUPS, builtEnrollmentHelper, capabilitiesAnswer, enrollmentAnswer, placeSharedBtb, runtimeAnswer, startCodex } from "../../lib/shared-btb.ts";
+import { BTB_CAPABILITIES_EXIT_ZERO, BTB_CAPABILITIES_GROUPS, builtEnrollmentHelper, capabilitiesAnswer, compiled, enrollmentAnswer, placeSharedBtb, runtimeAnswer, startCodex } from "../../lib/shared-btb.ts";
 import { type ClaudeHook, standInClaude } from "../../lib/stand-in-claude.ts";
 import { executableIn, until } from "../../lib/stand-in-process.ts";
 
@@ -72,6 +72,15 @@ describe.skipIf(process.platform !== "darwin")("in a real process below a stand-
     expect(f.posts()).toEqual([{ args, botobHome, locked: false, input: JSON.stringify(f.event) }]);
     expect(f.shared.askedForPostsWith()).toEqual({ parent: pid, cwd: project, sessionId: chat, scope: project, streams: Array(3).fill("socket blocking") });
     expect(f.claude.lists()).toBe(0);
+  });
+
+  test("an answer of 200,000 bytes arrives whole", () => {
+    register();
+    useGroups();
+    const f = fixture();
+    const long = { hookSpecificOutput: { ...answer.hookSpecificOutput, additionalContext: "a".repeat(200_000) } };
+    f.shared.answer("group-unread", long);
+    expect(f.run()).toMatchObject({ out: JSON.stringify(long), err: "", status: 0 });
   });
 
   test("a chat not registered yet is checked as for a registration, gets its posts, and nothing of it is kept", () => {
@@ -152,6 +161,39 @@ describe.skipIf(process.platform !== "darwin")("in a real process below a stand-
     expect(f.run(over)).toMatchObject(silent);
     expect(f.shared.calls()).toEqual([]);
   });
+});
+
+/** Runs its arguments with pipes as standard output and error, and prints how the process left each, as a program that takes its place would find it. */
+const STREAM_MODES_SOURCE = String.raw`
+#include <fcntl.h>
+#include <spawn.h>
+#include <stdio.h>
+#include <sys/wait.h>
+#include <unistd.h>
+extern char **environ;
+int main(int argc, char **argv) {
+  int out[2], err[2], status = 0;
+  pid_t child;
+  if (argc < 2 || pipe(out) || pipe(err)) return 1;
+  posix_spawn_file_actions_t actions;
+  posix_spawn_file_actions_init(&actions);
+  posix_spawn_file_actions_adddup2(&actions, out[1], 1);
+  posix_spawn_file_actions_adddup2(&actions, err[1], 2);
+  if (posix_spawn(&child, argv[1], &actions, 0, argv + 1, environ) || waitpid(child, &status, 0) < 0) return 1;
+  for (int at = 0; at < 2; at++) puts(fcntl(at ? err[1] : out[1], F_GETFL) & O_NONBLOCK ? "nonblocking" : "blocking");
+  return status != 0;
+}
+`;
+
+test.skipIf(process.platform !== "darwin")("tmb's entry leaves standard output and error as they were given until it writes to them", () => {
+  const modesAfter = (...args: string[]) => {
+    const env = { PATH: "/usr/bin:/bin", HOME: home, TMB_STATE_DIR: path.join(home, "state"), CLAUDE_CONFIG_DIR: path.join(home, ".claude"), CODEX_HOME: path.join(home, ".codex"), BTB_HOME: botobHome, TMB_TEST: "1", TMB_NO_UPDATE: "1", TMB_NO_FEEDBACK: "1" };
+    const entry = path.resolve(import.meta.dir, "../../../src/cli/index.ts");
+    const { exitCode, stdout } = Bun.spawnSync([compiled("stream-modes", STREAM_MODES_SOURCE), process.execPath, entry, ...args], { cwd: project, env, stdin: new Blob(["{}"]) });
+    return { exitCode, modes: stdout.toString().trim().split("\n") };
+  };
+  for (const host of ["claude-code", "codex"]) expect(modesAfter("hook", "--host", host, "botob-posts")).toEqual({ exitCode: 0, modes: ["blocking", "blocking"] });
+  expect(modesAfter("--version")).toEqual({ exitCode: 0, modes: ["nonblocking", "blocking"] });
 });
 
 describe("before it hands over", () => {

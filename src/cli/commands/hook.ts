@@ -114,7 +114,6 @@ export class HookCommand extends ParsedCommand<HookOptions> {
       : prepareCodexGroupPosts(this.runtime, adapter, await this.runtime.ports.readStdin(), shared, performance.timeOrigin);
     if (posts !== null) {
       try {
-        for (const stream of [this.runtime.ports.stdout, this.runtime.ports.stderr]) makeBlocking(stream);
         process.execve(posts.file, posts.args, posts.env);
       } catch {
         // The posts stay unread, and the next prompt asks again.
@@ -230,14 +229,6 @@ export class HookCommand extends ParsedCommand<HookOptions> {
       return notice;
     }
   }
-}
-
-/**
- * Gives a program that takes this process's place the stream as the host opened it. Bun makes a pipe or socket of its own standard
- * output and error non-blocking once they are used, and that mode outlives the process: the program would lose what the host has not read yet.
- */
-function makeBlocking(stream: NodeJS.WriteStream): void {
-  (stream as { _handle?: { setBlocking?: (isBlocking: boolean) => number } })._handle?.setBlocking?.(true);
 }
 
 /** Whether the hook's input names a folder with no tmb project; false for an input that names none or that the adapter cannot read. Never throws. */
