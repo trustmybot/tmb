@@ -329,7 +329,7 @@ The Human on three pages ([docs/README.md](../README.md), [the architecture's RE
 | term:shared-folder |  |  |
 | term:code-graph | code graph, code-graph |  |
 | term:syncer | syncer |  |
-| term:bro2bro | bro2bro |  |
+| term:botob | BoToB |  |
 | term:dashboard |  |  |
 | term:spec |  |  |
 | term:brief |  |  |

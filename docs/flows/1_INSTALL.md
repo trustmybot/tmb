@@ -210,7 +210,7 @@ flowchart TD
 
 ### One BoToB folder for each state folder
 
-**tmb's state folder remembers the BoToB data folder it was set up with, and tmb uses no other.** `BTB_HOME` names that folder, and without it tmb takes `~/.btb`. A process that lost the variable is refused, not sent to `~/.btb`: it makes no BoToB call, and messages use the ordinary wake.
+**tmb's state folder remembers the BoToB data folder it was set up with, and tmb uses no other.** `BTB_HOME` names that folder, and without it tmb takes `~/.btb`. A process that lost the variable is refused, not sent to `~/.btb`: it makes no BoToB call, and wakes nobody.
 
 - **When it is remembered.** At the first activation, or when the build is found active already. A setup from an earlier build goes by its last successful activation until then. If you used its state folder with one BoToB folder, there is nothing to do. If you used it with two, tmb may refuse the one you use every day, as it cannot tell which you meant. The message then says how to keep one or move to the other.
 - **What is compared.** Real paths, so a link or a trailing slash makes no difference. An empty or relative `BTB_HOME` is refused. So is a record that cannot be read, or a folder that tmb cannot examine. The message names it and what to do. For example, when tmb cannot enter `botob-releases`, repair its owner or mode.
@@ -224,8 +224,8 @@ flowchart TD
 [BoToB is enabled by default](../architecture/CONFIG.md#botob-1); its grants are not given by default. Run `tmb-dev update` from the project root in an interactive macOS terminal. [Activation](#activate-the-selected-botob-build) needs no approval. The grants below do, and only this terminal command asks for them. Background updates, hooks and `--check` never do.
 
 1. **Check the active build.** The command shows its executable, version, build, store and server. While the selected build is not active yet, it asks for nothing and says that authorization waits.
-2. **Authorize this project.** BoToB separately asks for permission to enroll eligible Codex sessions and, with `deliver_requests` enabled, to send service wakes for this directory. An active build grants neither permission. If only enrollment succeeds, service setup remains incomplete. A credential file alone cannot prove a current grant.
-3. **Verify the route.** Use an eligible main chat in its original directory. Check the last verification with `tmb session list` and inspect [per-recipient delivery evidence](../architecture/COMMUNICATION.md#a-requests-wake-may-go-through-botob). An ordinary TMB wake alone does not confirm BoToB delivery.
+2. **Authorize this project.** BoToB separately asks for permission to enroll eligible Codex sessions and, with `deliver_requests` enabled, to let tmb wake them for this directory. An active build grants neither permission. If only enrollment succeeds, service setup remains incomplete. A credential file alone cannot prove a current grant.
+3. **Verify the route.** Use an eligible main chat in its original directory. `tmb session list` shows its BoToB name and when it was last verified, and `tmb doctor` shows whether it can be woken and [what became of the last wakes](../architecture/COMMUNICATION.md#a-comments-wake-may-go-through-botob).
 
 **If setup stops**, keep the earlier build and pending work intact. Check the reported store schema and server identity before retrying. A matching schema alone cannot identify the server. Coordinate recovery through BoToB before switching builds. Never retry an uncertain notification just to check its status.
 

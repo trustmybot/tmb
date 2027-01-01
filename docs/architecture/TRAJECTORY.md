@@ -2440,7 +2440,7 @@ One row per design document, so the planner finds the design whether it lives in
 
 #### `messages`
 
-**One row per message to planner sessions: a notice, a request or an answer** ([COMMUNICATION.md](COMMUNICATION.md)). What it says, who sent it and its thread never change; an updated event may set only `state`, `held_by` and `to_session`. One that ends a message may also carry `why`, the reason, which stays in the event and has no column. Record kind `message`. The planner's tool `session_message` writes it, and the dashboard's server writes the user's notices.
+**One row per [claim of an outside change](COMMUNICATION.md#5-one-session-claims-a-change): a request with the change's event in `about_event`.** The other rows are notices, requests and answers that sessions sent each other through an older tmb. They stay as history: nothing writes one or tells a session of it any more. What a row says, who sent it and its thread never change; an updated event may set only `state`, `held_by` and `to_session`. One that ends a message may also carry `why`, the reason, which stays in the event and has no column. Record kind `message`. The planner's tool `change_claim` writes it.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -2456,37 +2456,36 @@ One row per design document, so the planner finds the design whether it lives in
 | `held_by` | TEXT | nullable | FK → `sessions.id`. The session that claimed it. CHECK: only on a request, and set when `state` is `working` |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
-- **Example.** Two sessions claim one request at the same moment. Each claim reads the row and writes it under one write lock, so the second finds it `working` and is told who holds it.
+- **Example.** Two sessions claim one change at the same moment. Each claim reads the row and writes it under one write lock, so the second finds it `working` and is told who holds it.
 - **Example.** A session claims a comment on the remote that every session was told of. That makes a request with the comment's event in `about_event`, `working` and held by that session.
-- **Example.** The user announces something to every session. The notice has no `from_session`, and `created_by` is `{"kind":"human"}`.
 - **Edge case.** The session gives the comment up, and its request ends `failed`. The next claim makes a new request about the same event.
 
 #### `deliveries`
 
-**One row per planner session and event it is to be told of.** It is not folded from events, since being told changes nothing of the work, and a rebuild leaves it alone. UNIQUE on `session_id` with `event_id`, so one event reaches a session at most once. When a planner's session asks for its news, the changes made outside every chat since the last routing, and [those of the user's that GitHub did not take](#a-change-the-remote-did-not-take-yet-is-kept), are routed: one write adds a row for each session a change concerns and moves the position in `meta` past them ([ENGINE.md](ENGINE.md#tmbs-own-events)). A message's rows are written with the event they tell of, in one write. The end of a run that [stopped with its host's process](COMMUNICATION.md#a-planner-hears-of-its-work-that-stopped) gets one row, for the planner session that started the run or goes on in its conversation. A session that opened since gets a row for each active notice and each unclaimed request to every session when it asks.
+**One row per planner session and event it is to be told of.** It is not folded from events, since being told changes nothing of the work, and a rebuild leaves it alone. UNIQUE on `session_id` with `event_id`, so one event reaches a session at most once. When a planner's session asks for its news, the changes made outside every chat since the last routing, and [those of the user's that GitHub did not take](#a-change-the-remote-did-not-take-yet-is-kept), are routed: one write adds a row for each session a change concerns and moves the position in `meta` past them ([ENGINE.md](ENGINE.md#tmbs-own-events)). A claim's rows are written with the event they tell of, in one write. The end of a run that [stopped with its host's process](COMMUNICATION.md#a-planner-hears-of-its-work-that-stopped) gets one row, for the planner session that started the run or goes on in its conversation. 
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
 | `session_id` | TEXT | NOT NULL | FK → `sessions.id` |
-| `event_id` | TEXT | NOT NULL | FK → `events.id`. The change, or the event of the message |
-| `message_id` | TEXT | nullable | FK → `messages.id`. NULL on news. CHECK: exactly one of `rule` and `message_id` is set |
-| `rule` | TEXT | nullable | Why the news goes to this session: [ENUMS.md](../contributing/ENUMS.md#deliveriesrule--why-news-was-delivered-to-a-session). NULL on a message's row |
+| `event_id` | TEXT | NOT NULL | FK → `events.id`. The change, or the event of the claim |
+| `message_id` | TEXT | nullable | FK → `messages.id`. The claim. NULL on news. CHECK: exactly one of `rule` and `message_id` is set |
+| `rule` | TEXT | nullable | Why the news goes to this session: [ENUMS.md](../contributing/ENUMS.md#deliveriesrule--why-news-was-delivered-to-a-session). NULL on a claim's row |
 | `created_at` | TEXT | NOT NULL |  |
 | `told_at` | TEXT | nullable | When the session was told. NULL until then |
 
-- **Example.** A notice goes to three sessions, and later its sender lifts it. Each session has two rows, one for the event that made the notice and one for the event that lifted it.
+- **Example.** Two other sessions know of a claim, and later its holder finishes it. Each of the two has two rows, one for the event that made the claim and one for the event that ended it.
 - **Edge case.** A delivery the session was not told of yet can be taken back, and its row goes. One it was told of stays.
 - **Edge case.** Every session with a row of a change leaves it untold. Each open session with no row of it gets one, [until a session is told](COMMUNICATION.md#4-every-open-session-a-change-concerns-hears-of-it). The end of a run is never offered this way.
 
 #### `botob_bindings` and `botob_wake_routes`
 
-Schema 78 adds two tables in TMB's own record. A rebuild preserves both. Each binding ties a TMB session to its host session, name, binding reference, canonical directory and verification time. Each [wake route](COMMUNICATION.md#a-requests-wake-may-go-through-botob) snapshots that target for a message and recipient. A Broadcast can have several rows. Each event key, scope and target name is unique.
+Schema 78 adds two tables in TMB's own record. A rebuild preserves both. Each binding ties a TMB session to its host session, name, binding reference, canonical directory and verification time. Each wake route snapshotted that target for a message and recipient. Older builds wrote the routes, when a message between sessions could wake its receiver. Nothing adds or reads one now. Each event key, scope and target name is unique.
 
 The claim time precedes any enqueue or delivery outcome. For example, a crash after claiming can leave both outcomes empty. Reading the route cannot authorize a second submission.
 
 #### `message_routes`
 
-Schema 77 recorded one legacy route per directed request. These rows preserve earlier outcomes across rebuilds. They cannot establish a current binding.
+Schema 77 recorded one legacy route per directed request. Nothing adds one now. These rows preserve earlier outcomes across rebuilds. They cannot establish a current binding.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -2514,7 +2513,7 @@ The latest verified BoToB enrollment each TMB session has recorded. Version 78 a
 
 #### `botob_wake_routes`
 
-One service wake route per message and recipient. The caller saves the snapshot and the message in the same transaction before attempting dispatch. Version 78 adds this table empty. Existing `message_routes` rows and their behavior are preserved.
+One service wake route per message and recipient, as older builds wrote it. Nothing adds or updates one now; a [comment's wake](#botob_comment_routes) has its own table. Version 78 adds this table empty. Existing `message_routes` rows and their behavior are preserved.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -2529,7 +2528,7 @@ One service wake route per message and recipient. The caller saves the snapshot 
 | `delivery` | TEXT | nullable | The latest confirmed delivery state. See [ENUMS.md](../contributing/ENUMS.md#botob_wake_routesdelivery--delivery-evidence) |
 | `created_at`, `updated_at` | TEXT | NOT NULL | When the route was created and last updated |
 
-- **Example.** For a Broadcast, each recipient has a separate row, with the same event key for all recipients of that event. Binding changes leave those rows as recorded.
+- **Example.** For a message to every session, each recipient had a separate row, with the same event key for all recipients of that event. Binding changes leave those rows as recorded.
 - **Edge case.** If the process stops after claiming a route, the claim remains. Receipt lookup can advance the recorded delivery state. The route cannot be claimed again, and final delivery evidence stays as recorded.
 
 #### `botob_comment_routes`
