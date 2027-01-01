@@ -52,7 +52,7 @@ const bothCompatible = { client_store: "compatible", server_store: "compatible" 
 test("asks only the shared program below HOME, with bounded and credential-free probes against the requested store", () => {
   const f = fixture();
   expect(f.inspect()).toEqual({
-    status: "ready", resumeDelivery: false, executable: f.executable, identity: botobProgramIdentity(f.root)!,
+    status: "ready", resumeDelivery: false, capabilities: BTB_CAPABILITIES, executable: f.executable, identity: botobProgramIdentity(f.root)!,
     buildId: BTB_BUILD, version: BTB_VERSION, supportedSchema: SCHEMA, storeSchema: SCHEMA, server: { state: "absent" },
   });
   expect(f.calls.map(call => call.args)).toEqual([["capabilities", "--json"], ["runtime", "--json"]]);

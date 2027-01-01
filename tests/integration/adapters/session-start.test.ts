@@ -200,10 +200,17 @@ describe("tmb init and remove", () => {
       otherHook,
       { matcher: "Agent|Task|mcp__tmb__task_brief|mcp__tmb__task_close|mcp__tmb__feature_brief|mcp__tmb__feature_review|mcp__tmb__change_claim|mcp__tmb__tool_call", hooks: [{ type: "command", command: hookCommand("pre-tool-use") }] },
     ]);
-    expect(afterInit.hooks.SessionStart).toEqual([hookCommand("session-start-role"), hookCommand("session-start")].map((command) => ({ hooks: [{ type: "command", command }] })));
+    expect(afterInit.hooks.SessionStart).toEqual([
+      { hooks: [{ type: "command", command: hookCommand("session-start-role") }] },
+      { hooks: [{ type: "command", command: hookCommand("session-start") }] },
+      { hooks: [{ type: "command", command: hookCommand("botob-enroll"), timeout: 5 }] },
+    ]);
     expect(afterInit.hooks.PostToolUseFailure).toEqual([{ matcher: "Agent|Task", hooks: [{ type: "command", command: hookCommand("post-tool-use-failure") }] }]);
     expect(afterInit.hooks.SubagentStop).toEqual([{ hooks: [{ type: "command", command: hookCommand("subagent-stop") }] }]);
-    expect(afterInit.hooks.UserPromptSubmit).toEqual([{ hooks: [{ type: "command", command: hookCommand("user-prompt-submit") }] }]);
+    expect(afterInit.hooks.UserPromptSubmit).toEqual([
+      { hooks: [{ type: "command", command: hookCommand("user-prompt-submit") }] },
+      { hooks: [{ type: "command", command: hookCommand("botob-enroll-prompt"), timeout: 5 }] },
+    ]);
     expect(afterInit.hooks.SessionEnd).toEqual([{ hooks: [{ type: "command", command: hookCommand("session-end"), timeout: 10 }] }]);
 
     const remove = asHuman(process.execPath, [CLI, "remove", path.basename(project)], { cwd: project, env: testEnv() });

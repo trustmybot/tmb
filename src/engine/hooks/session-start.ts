@@ -207,7 +207,7 @@ const BOTOB_UNAVAILABLE_LINE = "Messaging another planner through BoToB is not a
 
 /**
  * How an open main planner writes to another one with BoToB, and its own name there as the record holds it, after what is wrong with BoToB
- * on this device; empty for any other session. Joining waits for the user's word, as tmb registers no chat by itself.
+ * on this device; empty for any other session. Joining by hand waits for the user's word: a chat that tmb registers by itself needs none, and has its name in the record soon after.
  */
 function botobSection(store: Store, projectDir: string, sessionId: string | null, found: BotobAtStart | null, platform: NodeJS.Platform = process.platform): string {
   const session = sessionId === null ? null : store.getSession(sessionId);

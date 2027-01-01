@@ -143,7 +143,7 @@ test("with no list polled, the remote is not reported as never synced", () => {
 const LOUD = "loud";
 /** Two hosts whose chats tmb does not register in BoToB, and one whose main chats it does. */
 const ADAPTERS = [{ id: LOUD, name: "Claude Code", toolCallSessionId: () => null }, { id: "quiet", name: "Antigravity" }, { id: "registered", name: "Codex", botobHookEvidence: () => null }];
-type Waking = { installed?: string | null; channel?: "dev" | "rc" | "stable"; credential?: boolean; bound?: string[]; elsewhere?: string[]; unbound?: string[]; sharing?: string[]; platform?: NodeJS.Platform; now?: () => Date };
+type Waking = { adapters?: object[]; installed?: string | null; channel?: "dev" | "rc" | "stable"; credential?: boolean; bound?: string[]; elsewhere?: string[]; unbound?: string[]; sharing?: string[]; platform?: NodeJS.Platform; now?: () => Date };
 
 /** Where the project's service credential is kept, in folders made now. */
 function credentialPath(): string {
@@ -153,11 +153,11 @@ function credentialPath(): string {
 }
 
 /** What doctor says of waking (trustmybot/tmb#1198), with these sessions connected, `bound` with a BoToB binding of this project, `elsewhere` with another's, `sharing` with one name for all. */
-function waking(settings: Partial<Settings>, { bound = [], elsewhere = [], unbound = [], sharing = [], platform = "darwin", now = DOCTOR_ENV.now, installed = "/bin/tmb-dev", channel = "dev", credential = true }: Waking = {}) {
+function waking(settings: Partial<Settings>, { bound = [], elsewhere = [], unbound = [], sharing = [], platform = "darwin", now = DOCTOR_ENV.now, installed = "/bin/tmb-dev", channel = "dev", credential = true, adapters = ADAPTERS }: Waking = {}) {
   if (credential) writeFileSync(credentialPath(), "1".repeat(32), { mode: 0o600 });
   const host = LOUD;
   const sessions = [...bound, ...elsewhere, ...unbound, ...sharing].map((id) => ({ host, id }));
-  const env = { now, platform, installed, program: { name: channel === "dev" ? "tmb-dev" : "tmb", channel }, stateDir: scratch, codeGraph: { env: { HOME: scratch } }, adapters: ADAPTERS, connections: () => ({ sessions, unnamed: false }) } as unknown as DoctorEnv;
+  const env = { now, platform, installed, program: { name: channel === "dev" ? "tmb-dev" : "tmb", channel }, stateDir: scratch, codeGraph: { env: { HOME: scratch } }, adapters, connections: () => ({ sessions, unnamed: false }) } as unknown as DoctorEnv;
   record.set("wake_from", settings.wake_from ?? []);
   return withStore((store) => {
     const bind = (id: string, scope: string, name = id): void => {
@@ -237,6 +237,12 @@ describe("the service credential is read from disk", () => {
   });
 });
 
+test("a chat of a host that tmb registers and does not wake is no chat a comment can wake", () => {
+  const adapters = ADAPTERS.map((adapter) => (adapter.id === LOUD ? { ...adapter, botobEnrollment: {} } : adapter));
+  const [found] = waking({ wake_from: ["ann"] }, { bound: ["a"], adapters });
+  expect(found).toMatchObject({ status: "warn", summary: expect.stringContaining("no comment can wake a session"), details: [`${record.store.sessionOf(LOUD, "a")!.id} cannot be woken: tmb wakes no chat of its host through BoToB`] });
+});
+
 test("each open session that cannot be woken is listed with why", () => {
   const [found] = waking({ wake_from: ["ann"] }, { bound: ["a"], elsewhere: ["b"], unbound: ["c"], sharing: ["d", "e"] });
   const named = (id: string) => record.store.sessionOf(LOUD, id)!.id;
@@ -255,20 +261,20 @@ describe("with delivery on and a planner open, doctor warns when no comment can 
   const NO_CREDENTIAL = "no BoToB service credential is on disk, so this tmb can send no wake";
   const NO_PROVIDER = "this tmb can wake no session, as only an installed tmb-dev can use BoToB, and an installed tmb-dev that serves this project may wake them";
   const AUTHORIZE = "run `tmb-dev update` in a terminal in the project's folder, which asks you to let tmb wake its sessions";
-  const NO_ROUTE = "A Claude Code or Antigravity chat cannot be woken, also when it joined BoToB itself: with those alone, nothing can be done yet";
+  const NO_ROUTE = "A Claude Code or Antigravity chat cannot be woken, also when it is registered in BoToB: with those alone, nothing can be done yet";
   const LEAD = "wake_from names ann, but no comment can wake a session: ";
 
   test("as none has a usable name", () => {
     expect(waking(WAKE_FROM, { unbound: ["c"] })[0]).toMatchObject({
       status: "warn",
       summary: `${LEAD}the one open planner session has no usable BoToB name; the session listener does not run; comments were never read; the BoToB service credential is on disk`,
-      fix: { say: `open a Codex main chat in the project's folder, as tmb registers those alone. ${NO_ROUTE}` },
+      fix: { say: `open a Codex main chat in the project's folder, as tmb wakes those alone. ${NO_ROUTE}` },
     });
   });
 
   test("as those with a name share it", () => {
     const [found] = waking(WAKE_FROM, { sharing: ["d", "e"] });
-    expect(found).toMatchObject({ status: "warn", fix: { say: `open a Codex main chat in the project's folder, as tmb registers those alone; of open sessions that share a BoToB name, close all but one. ${NO_ROUTE}` } });
+    expect(found).toMatchObject({ status: "warn", fix: { say: `open a Codex main chat in the project's folder, as tmb wakes those alone; of open sessions that share a BoToB name, close all but one. ${NO_ROUTE}` } });
     expect(found!.summary).toStartWith(`${LEAD}none of the 2 open planner sessions has a usable BoToB name; `);
   });
 
