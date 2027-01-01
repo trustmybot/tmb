@@ -251,7 +251,7 @@ describe("the retired keys", () => {
 
   test("CONFIG.md's table matches the list, row by row", () => {
     const table = tablesIn(section(readFileSync(path.join(ROOT, DOC), "utf8"), "## Retired keys", DOC)).find(({ header }) => header[0] === "Key")!;
-    const plain = (cell: string): string => cell.replace(/<!--.*?-->/g, "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replaceAll("`", "").trim();
+    const plain = (cell: string): string => cell.split("<!--")[0]!.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replaceAll("`", "").trim();
     expect(table.rows.map((row) => row.map(plain))).toEqual(RETIRED_KEYS.map(({ key, places, replacement, why }) => [key, places.join(", "), replacement ?? "nothing", `${why}.`]));
   });
 });
