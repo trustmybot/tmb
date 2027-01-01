@@ -214,7 +214,8 @@ describe.skipIf(process.platform === "win32")("an update installed while a dashb
     const url = await start({ STAND_IN_READY_MS: String(SHORT_READY_MS) });
     install(NEW, first);
     const stays = await staying(url);
-    expect(stays).toMatchObject({ installed: version, reason: expect.stringContaining(reason) });
+    expect(stays.installed).toBe(version);
+    expect(stays.reason).toContain(reason);
     expect(stays.reason).toEndWith("it is asked again every 2 seconds");
   });
 

@@ -192,7 +192,7 @@ flowchart TD
     E -- auto --> F["Installed at once"]
     E -- notify --> N["Kept; the planner tells the user once"]
     N -- "on the user's yes, the update command" --> F
-    F --> G["Every tmb call runs the installed build at once: host events, git's push hook, a command the user types, the dashboard"]
+    F --> G["Every tmb call runs the installed build at once: host events, git's push hook, a command the user types, a dashboard started from now on. One already open moves within seconds, or stays and says why"]
     G --> J["The next fresh tool list or call uses the new build. A call already running ends on the old one"]
     J --> K["The next open of the record upgrades it"]
     K --> M["Next session start: init's wiring is redone; the host reads the new files at the following session"]
