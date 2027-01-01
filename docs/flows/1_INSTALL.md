@@ -200,7 +200,7 @@ flowchart TD
 
 ### Activate the selected BoToB build
 
-**In a project with [BoToB enabled](../architecture/CONFIG.md#botob-1), as it is by default, tmb makes the selected build the active one for the BoToB data home by itself.** No terminal, restart, second command or agent action is needed. The active record applies to that data home across projects.
+**tmb makes the selected build the active one for the BoToB data home by itself.** No terminal, restart, second command or agent action is needed. The active record applies to that data home across projects.
 
 - **When.** After every managed update that runs in the project: `tmb-dev update`, `tmb-dev botob install`, an `auto` look and the step after tmb updates itself. An eligible Codex main planner also tries at its session start and at each prompt, before it uses BoToB. This covers a project enabled after the build was selected. When the active build is already the selected one, tmb compares a few small records and runs no client for it.
 - **Checks.** The executable must match its verified release, support `integration_no_migrate_v1`, and find an empty home or a store of its own schema. No BoToB server may be running. tmb holds the selection lock and the shared-home writer lock, checks all of this again, and only then replaces the active record.
@@ -221,7 +221,7 @@ flowchart TD
 
 ### Authorize BoToB for a project
 
-[BoToB is enabled by default](../architecture/CONFIG.md#botob-1); its grants are not given by default. Run `tmb-dev update` from the project root in an interactive macOS terminal. [Activation](#activate-the-selected-botob-build) needs no approval. The grants below do, and only this terminal command asks for them. Background updates, hooks and `--check` never do.
+[No setting switches BoToB off](../architecture/CONFIG.md#retired-keys); its grants are not given by default. Run `tmb-dev update` from the project root in an interactive macOS terminal. [Activation](#activate-the-selected-botob-build) needs no approval. The grants below do, and only this terminal command asks for them. Background updates, hooks and `--check` never do.
 
 1. **Check the active build.** The command shows its executable, version, build, store and server. While the selected build is not active yet, it asks for nothing and says that authorization waits.
 2. **Authorize this project.** BoToB separately asks for permission to enroll eligible Codex sessions and, with `deliver_requests` enabled, to let tmb wake them for this directory. An active build grants neither permission. If only enrollment succeeds, service setup remains incomplete. A credential file alone cannot prove a current grant.

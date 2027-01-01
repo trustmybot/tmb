@@ -203,7 +203,7 @@ What a change's line holds, and what the planner may do with a post, depend on w
 
 **A planner writes to another with `btb send <name>`, the text on standard input.** tmb carries no message between sessions, keeps none and decides nothing about one. BoToB is a program of its own, with its own names and its own record, and `btb --help` says the rest.
 
-- **How a planner knows.** On macOS, with [`botob`](CONFIG.md#botob-1) on, the session start says how to write to another planner, and this chat's own BoToB name when tmb knows it. `tmb session list` shows each open session's.
+- **How a planner knows.** On macOS, the session start says how to write to another planner, and this chat's own BoToB name when tmb knows it. `tmb session list` shows each open session's.
 - **Joining.** A chat needs a name to be written to. [A Codex main chat can get one by itself](#an-optional-name-in-botob). Any other chat BoToB supports joins with `btb join <name>`, and the session start says to run that only once the user asks. A chat that joined by hand can be written to, but tmb does not wake it for comments.
 - **What tmb knows.** Only the names of chats it enrolled itself. So "tmb knows no BoToB name of it" does not say that the chat has none.
 
@@ -236,7 +236,7 @@ What a change's line holds, and what the planner may do with a post, depend on w
 
 ### A comment wakes a session
 
-**Only a comment by a login the user listed in [`wake_from`](CONFIG.md#wake_from) wakes a session, and only while [`deliver_requests`](CONFIG.md#botob-1) is on. It reaches the session as data, by the same rules as any comment.** A comment on an issue, on a pull request or on a line of its change wakes when all of these hold:
+**Only a comment by a login the user listed in [`wake_from`](CONFIG.md#wake_from) wakes a session, and only once the owner has [authorized BoToB](../flows/1_INSTALL.md#authorize-botob-for-a-project). It reaches the session as data, by the same rules as any comment.** A comment on an issue, on a pull request or on a line of its change wakes when all of these hold:
 
 | What | The rule |
 |---|---|
@@ -269,9 +269,9 @@ What a change's line holds, and what the planner may do with a post, depend on w
 
 ## An optional name in BoToB
 
-**tmb wakes a chat only by a BoToB name it enrolled and verified itself.** No model runs a join command for it. See [project settings](CONFIG.md#botob-1) and [owner setup](../flows/1_INSTALL.md#authorize-botob-for-a-project).
+**tmb wakes a chat only by a BoToB name it enrolled and verified itself.** No model runs a join command for it. See [owner setup](../flows/1_INSTALL.md#authorize-botob-for-a-project).
 
-Project integration is [on by default](CONFIG.md#botob-1), and delivery is off. With project integration off, hooks and the listener make no BoToB calls. The [managed update path](../flows/1_INSTALL.md#managed-botob-releases) can still run isolated verification probes on downloaded candidates. tmb runs BoToB on macOS alone for now.
+[No setting switches BoToB off](CONFIG.md#retired-keys), and comments wake nobody until [`wake_from`](CONFIG.md#wake_from) names somebody. The [managed update path](../flows/1_INSTALL.md#managed-botob-releases) can still run isolated verification probes on downloaded candidates. tmb runs BoToB on macOS alone for now.
 
 **Who can enroll.** A Codex main chat that the user opened in the project's own folder, and only there, at its session start or a prompt. In the Codex app the first message is the first such moment. Workers, reviewers, subagents, automated launches and unknown roles cannot. Claude Code and Antigravity have no verified route. A name the chat already has in BoToB does not qualify it.
 
@@ -283,7 +283,7 @@ The private, single-use result belongs to one BoToB home, project, conversation 
 
 ### A comment's wake may go through BoToB
 
-With both [project switches](CONFIG.md#botob-1) on, [a comment that wakes a session](#a-comment-wakes-a-session) reaches a session with a verified binding. tmb alone picks the sessions, by the rules of that section, and BoToB only delivers.
+Once [`wake_from`](CONFIG.md#wake_from) names somebody and the owner has authorized BoToB, [a comment that wakes a session](#a-comment-wakes-a-session) reaches a session with a verified binding. tmb alone picks the sessions, by the rules of that section, and BoToB only delivers.
 
 1. **The route comes first.** The listener reserves the writer when it picks a session. Then one write reads everything again: the switches, the project scope, that the session is open, its binding, and that the comment is untold to it and may still wake. The same write stores and claims the route, in [`botob_comment_routes`](TRAJECTORY.md#botob_comment_routes). The send follows it.
 2. **The send holds an opaque key, the name and the binding reference,** and nothing of the comment. The key is the same for every recipient of one comment. The comment stays untold and unclaimed until a session reads it.
@@ -364,7 +364,7 @@ flowchart LR
 
 #### The listener stays while a comment may wake a session
 
-**While [`wake_from`](CONFIG.md#wake_from) names at least one login, [BoToB may wake planners](CONFIG.md#botob-1), sync reads comments and a planner session is open, the listener keeps reading comments, also while every session is idle.** An idle session runs no hook, so nothing else would renew its lease. A session counts as open by the signs used everywhere else: a live connection of its tool server, or recent activity. The listener reads them only when it would otherwise end, at its check every 60 seconds or when its last stream fails.
+**While [`wake_from`](CONFIG.md#wake_from) names at least one login, sync reads comments and a planner session is open, the listener keeps reading comments, also while every session is idle.** An idle session runs no hook, so nothing else would renew its lease. A session counts as open by the signs used everywhere else: a live connection of its tool server, or recent activity. The listener reads them only when it would otherwise end, at its check every 60 seconds or when its last stream fails.
 
 | What would end it | What it does instead |
 |---|---|
