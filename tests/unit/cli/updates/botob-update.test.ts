@@ -337,16 +337,17 @@ describe("doctor", () => {
   test("names an old pin and build that are left, with what stands in the way", () => {
     const run = fixture();
     const env = () => run.runtime.doctorEnvironment(root);
-    expect(oldBotobCheck(env())).toEqual([]);
+    const found = (over: Partial<ReturnType<typeof env>> = {}) => oldBotobCheck({ ...env(), ...over }, { arch: "arm64" });
+    expect(found()).toEqual([]);
     const pin = path.join(root, ".btb.tmb-active.json");
     const build = path.join(run.stateDir, "botob-releases", `${botobVersion}-arm64`);
     mkdirSync(build, { recursive: true, mode: 0o700 });
     writeFileSync(pin, "{}");
-    expect(oldBotobCheck(env())).toEqual([expect.objectContaining({
+    expect(found()).toEqual([expect.objectContaining({
       status: "warn", details: [pin, build], summary: expect.stringContaining("~/.local/bin/btb"), fix: { say: expect.stringContaining("`tmb-dev update` removes them") },
     })]);
-    expect(oldBotobCheck({ ...env(), platform: "linux" })).toEqual([]);
-    expect(SLOW_CHECKS.has(oldBotobCheck(env())[0]!.check)).toBe(true);
+    expect(found({ platform: "linux" })).toEqual([]);
+    expect(SLOW_CHECKS.has(found()[0]!.check)).toBe(true);
   });
 });
 

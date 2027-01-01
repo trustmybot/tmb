@@ -134,7 +134,7 @@ describe("doctor on the shared program", () => {
     test("names it once beside old copies", () => {
       hold(11);
       writeFileSync(path.join(home, ".btb.tmb-active.json"), "{}");
-      const told = [...botobCheck(env(), answering()), ...oldBotobCheck(env())];
+      const told = [...botobCheck(env(), answering()), ...oldBotobCheck(env(), answering())];
       expect(told.map(({ check }) => check)).toEqual(["BoToB", "old BoToB files"]);
       expect(JSON.stringify(told).split("rmdir")).toHaveLength(2);
       expect(JSON.stringify(told[1])).not.toContain(lock());
