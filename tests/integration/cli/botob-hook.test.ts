@@ -995,7 +995,7 @@ describe("Claude Code enrollment", () => {
       const given = await f.prepare();
       const [file] = f.files();
       expect(given).toMatchObject({
-        file: "/bin/sh", args: ["/bin/sh", "-c", expect.stringMatching(/^exec "\$0" enroll --json --binding-ref --no-migrate > "\$1"$/), f.program, path.join(f.results, file!)],
+        file: "/bin/sh", args: ["/bin/sh", "-c", 'exec "$0" enroll --json --binding-ref --no-migrate > "$1"', f.program, path.join(f.results, file!)],
         env: { HOME: f.home, BTB_HOME: path.join(f.home, ".btb"), BTB_MAIN_SESSION_ID: chat, BTB_ENROLL_SCOPE: project, CLAUDE_CODE_SESSION_ID: chat, KEPT: "yes" },
       });
       expect(given!.env).not.toHaveProperty("TMB_HANDED_OVER");
@@ -1311,7 +1311,8 @@ describe("Claude Code enrollment", () => {
         const start = fixture({ event: "botob-enroll", env: { CODEX_CI: "1" } });
         expect(await start.prepare()).toBeNull();
         const moment = start.keptStart();
-        expect([moment, start.kept()]).toMatchObject([{ started: expect.any(Number) }, { count: 2 }]);
+        expect(moment.started).toBeNumber();
+        expect(start.kept()).toMatchObject({ count: 2 });
         expect(await fixture().prepare()).not.toBeNull();
         expect([start.keptStart(), start.kept()]).toMatchObject([moment, { count: 1 }]);
       });

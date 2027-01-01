@@ -431,10 +431,10 @@ describe("on Codex", () => {
       openCodex();
       useGroups();
       const f = fixture({ env: { OPENAI_API_KEY: "excluded-test-value" } });
-      const given = f.prepare();
-      expect(given).toEqual({ file: f.helper, args: [f.helper, "posts"], env: { HOME: home, CODEX_HOME: path.join(home, ".codex"), BTB_HOME: botobHome, CODEX_THREAD_ID: chat }, abandon: expect.any(Function) });
+      const { abandon, ...given } = f.prepare()!;
+      expect(given).toEqual({ file: f.helper, args: [f.helper, "posts"], env: { HOME: home, CODEX_HOME: path.join(home, ".codex"), BTB_HOME: botobHome, CODEX_THREAD_ID: chat } });
       expect(f.handoffs).toEqual([{ managedDir: path.join(f.stateDir, "botob-releases"), home, executable: f.program, scope: project, botobHome, sessionId: chat, occurredMs: f.occurredMs, rollout: f.rollout, maxBytes: 9_000 }]);
-      given!.abandon!();
+      abandon!();
       expect(existsSync(f.file)).toBe(false);
       expect(existsSync(path.join(f.stateDir, "botob-releases", "botob-home.json"))).toBe(false);
     });

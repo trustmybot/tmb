@@ -273,7 +273,8 @@ describe("with delivery on and a planner open, doctor warns when no comment can 
 
   test("as no service credential is on disk, also beside a missing name", () => {
     const [found] = waking(WAKE_FROM, { bound: ["a"], credential: false });
-    expect(found).toMatchObject({ status: "warn", fix: { say: expect.stringContaining(`${AUTHORIZE}. If that is not confirmed, BoToB may hold an earlier approval`) } });
+    expect(found!.status).toBe("warn");
+    expect(found!.fix!.say).toContain(`${AUTHORIZE}. If that is not confirmed, BoToB may hold an earlier approval`);
     expect(found!.summary).toStartWith(`${LEAD}${NO_CREDENTIAL}; the session listener`);
     const [both] = waking(WAKE_FROM, { elsewhere: ["b"], credential: false });
     expect(both!.summary).toStartWith(`${LEAD}${NO_CREDENTIAL}; the one open planner session has no usable BoToB name; `);

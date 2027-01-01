@@ -444,8 +444,10 @@ describe("doctor on hooks that a host skips", () => {
       const id = open("a", { host });
       const adapter = { id: host, name: real.name, botobGroupPosts: real.botobGroupPosts, toolCallSessionId: () => null };
       const found = await look(["a"], { adapters: [adapter], connections: () => ({ sessions: [{ host, id: "a" }], unnamed: false }) });
-      expect(found).toMatchObject([{ summary: expect.stringContaining("so it gets no unread posts of BoToB groups"), fix: fix() }]);
+      expect(found).toHaveLength(1);
+      expect(found[0]!.summary).toContain("so it gets no unread posts of BoToB groups");
       expect(found[0]!.summary).toEndWith(`: ${id}`);
+      expect(found[0]!.fix).toEqual(fix());
     });
 
     test("names several in one finding", async () => {
