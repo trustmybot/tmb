@@ -9,7 +9,7 @@ export function writeGateDecision(store: Store, actor: Actor, given: { event: st
   return id;
 }
 
-/** A gate decision as a tmb before schema version 82 wrote it: `pending` in the log, then answered unless `decision` is left out. Returns its id. */
+/** A gate decision as a tmb that logged every call wrote it: `pending` in the log, then answered unless `decision` is left out. Returns its id. */
 export function writeOlderGateDecision(store: Store, actor: Actor, given: { event: string; decision?: GateAnswer; reason?: string; runId?: string }): string {
   const id = store["log"].create(actor, "gate_decision", { event: given.event, decision: "pending", reason: null, session_id: sessionOfActor(actor), run_id: null });
   if (given.decision !== undefined) store["log"].update(actor, "gate_decision", id, { decision: given.decision, reason: given.reason ?? "no rule denies it", ...(given.runId === undefined ? {} : { run_id: given.runId }) });

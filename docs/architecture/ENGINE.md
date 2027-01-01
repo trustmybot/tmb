@@ -178,19 +178,19 @@ flowchart TD
     F -- no --> DENY["Deny with the reason, and record it"]
     F -- yes --> G
     E -- anything else --> G["Allow"]
-    G --> H{"Decision recorded?"}
+    G --> H{"Call kept in the record?"}
     H -- yes --> OK["The host goes on, and still asks the user as it would without tmb"]
     H -- no --> DENY2
 ```
 
 ### Gates fail closed
 
-**A gate that cannot read the record or record its decision denies. A deny always says why, and what would be allowed.**
+**A gate that cannot read the record or write to it denies. A deny always says why, and what would be allowed.**
 
 | Case | Result |
 |---|---|
 | **A record tmb cannot read** | Closed. A record that is damaged, empty, reshaped by a newer tmb, or not writable where opening it needs a write, denies every agent start and push. The deny names the cause and the way out. |
-| **A decision tmb cannot record** | Closed: it denies. |
+| **A call tmb cannot write down**, before its work or with its answer | Closed: it denies. Only a refusal becomes a [gate decision](TRAJECTORY.md#7-a-gate-decision-is-one-refusal-of-the-gate). |
 | **A push hook that fails** | Closed: it refuses the push. |
 | **No record** | Open: it allows, and nothing is recorded. A project tmb was never set up in is not tmb's to gate. A push hook left in such a repo lets the push go and says so in one line. |
 | **A host event tmb itself cannot answer**, such as input it cannot parse | Open: the host goes on and tmb writes a note. A tmb fault must never break the user's session. The close and the push still check everything. |
