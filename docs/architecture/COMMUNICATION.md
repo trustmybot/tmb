@@ -49,7 +49,7 @@ flowchart LR
 
 ## 3. Every session has a name
 
-**Each planner session belongs to one conversation, and the conversation holds the address, a single short word that no two of a project ever share.** A conversation is what the user has with a planner. A session is one transcript file of it on the host, and a host starts another file when the user clears, or edits an earlier message. The database refuses a second conversation with an address, whatever its capitals. So a name never stands for two conversations, and no project has to follow a naming scheme.
+**Each planner session belongs to one conversation, and the conversation holds the address, a single short word that no two of a project ever share.** A conversation is what the user has with a planner. A session is one transcript file of it on the host, and a host starts another file when the user clears, or edits an earlier message. The database refuses a second conversation with an address, whatever its capitals. So an address always stands for the same conversation, and no project has to follow a naming scheme.
 
 - **What the conversation holds.** The address, the name the host shows and the labels, whichever of its sessions is in use. tmb makes it with the session's row. A worker's or a reviewer's session has none, and a session that claims a run leaves its conversation.
 - **Its current session** is its open one, the newest started when several are open, or the newest started when none is. What names any of its sessions is read as naming that one, so an old session id still reaches it. The conversation is open while one of its sessions is.
