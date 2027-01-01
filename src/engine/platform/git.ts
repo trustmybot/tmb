@@ -24,8 +24,8 @@ export type GitRunOptions = { maxOutputBytes?: number; input?: string };
 export const HANDED_OVER_VARIABLE = "TMB_HANDED_OVER";
 /** The installed file, for a kept build serving a handed-over call. */
 export const INSTALLED_FILE_VARIABLE = "TMB_INSTALLED_FILE";
-/** The variables that mark a handed-over call: a program the engine starts never inherits them. */
-export const HAND_OVER_VARIABLES = [HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE] as const;
+/** tmb's own variables between its processes, for a handed-over call or a move to another build: a program the engine starts never inherits them. */
+export const HAND_OVER_VARIABLES = [HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, "TMB_MOVED_FROM"] as const;
 
 /** The variables this process set for its own use, each with the value it set: name to value. */
 const processOnlyVariables = new Map<string, string>();

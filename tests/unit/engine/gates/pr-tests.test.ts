@@ -470,6 +470,28 @@ describe("comparePrTests", () => {
       expect(contextOf("npm test", [held, held]).reuse).toBe(true);
     });
 
+    describe("a launcher of the program its words name", () => {
+      const LAUNCHERS = ["nohup", "find", "caffeinate", "arch", "sudo", "doas", "setsid", "stdbuf", "script", "make", "gmake", "ninja", "just", "ruby", "perl", "git"];
+      for (const [name, args] of [...LAUNCHERS.map((name) => [name, "suite-program"]), ...["python", "python3", "python3.12"].map((name) => [name, "-m pytest"]), ["python3", "-Im pytest"], ["python3", "-mpytest"], ["python3", '"-m" pytest'], ["python3", "$FLAGS"]] as const) {
+        const command = `${name} ${args}`;
+        test(`\`${command}\` is unverified in a package script, and read in the setting`, () => {
+          program(name);
+          const at = commit({ test: command, nested: `suite-program && ${path.join(bin, name)} ${args}` });
+          expect(contextOf(command, [at]).reuse).toBe(true);
+          for (const run of ["npm test", "bun run test", "npm run nested"]) expect([run, contextOf(run, [at]).reuse]).toEqual([run, false]);
+        });
+      }
+
+      test("a link to one under another name is unverified, and python with a file is read", () => {
+        program("make");
+        program("python3");
+        symlinkSync(path.join(bin, "make"), path.join(bin, "build-tool"));
+        const at = commit({ linked: "build-tool test", file: "python3 run.py" });
+        expect(contextOf("npm run linked", [at]).reuse).toBe(false);
+        expect(contextOf("npm run file", [at]).reuse).toBe(true);
+      });
+    });
+
     test("an install counts the project's own install scripts", () => {
       const plain = commit({ postinstall: "suite-program" });
       const wrapped = commit({ prepare: "./wrapper.sh" });
@@ -630,6 +652,56 @@ describe("comparePrTests", () => {
       for (const command of ["bun run test", "npm test", "node scripts/run.ts", "bun install --frozen-lockfile", "(bun test)", "CI=1 bun test", "n=a bun test", "bun 2> err.log test", "echo $(npm test)"]) expect([command, allows(command)]).toEqual([command, true]);
       expect(allows("bun test", { retry: "bun test {files}" })).toBe(false);
       expect(allows("bun test", { retry: "bun run test {files}" })).toBe(true);
+    });
+
+    describe("tmb's own program and its update", () => {
+      /** The context of `bun test` while `target` has `value` at `key`. */
+      const contextWith = (target: object, key: string, value: unknown) => {
+        const before = Object.getOwnPropertyDescriptor(target, key);
+        Object.defineProperty(target, key, { value, configurable: true, enumerable: true, writable: true });
+        try {
+          return contextOf("bun test", []);
+        } finally {
+          if (before === undefined) Reflect.deleteProperty(target, key);
+          else Object.defineProperty(target, key, before);
+        }
+      };
+
+      test("another program file of tmb's leaves the context equal", () => {
+        program("tmb");
+        const before = contextOf("bun test", []);
+        expect(before.reuse).toBe(true);
+        expect(contextWith(process, "execPath", path.join(bin, "tmb"))).toEqual(before);
+      });
+
+      test("other versions bundled with tmb leave the context equal", () => {
+        const before = contextOf("bun test", []);
+        expect(contextWith(process, "versions", { ...process.versions, bun: "0.0.1" })).toEqual(before);
+      });
+
+      test("the version tmb moved from leaves the context equal", () => {
+        const before = process.env.TMB_MOVED_FROM;
+        try {
+          delete process.env.TMB_MOVED_FROM;
+          const unset = contextOf("bun test", []);
+          for (const from of ["1.0.0", "1.0.1"]) {
+            process.env.TMB_MOVED_FROM = from;
+            expect(contextOf("bun test", [])).toEqual(unset);
+          }
+        } finally {
+          if (before === undefined) delete process.env.TMB_MOVED_FROM;
+          else process.env.TMB_MOVED_FROM = before;
+        }
+      });
+
+      test("the bun on PATH counts, also when tmb runs on it", () => {
+        const bun = path.join(bin, "bun");
+        const before = contextWith(process, "execPath", bun);
+        program("bun");
+        const after = contextWith(process, "execPath", bun);
+        expect([before.reuse, after.reuse]).toEqual([true, true]);
+        expect(after.scope).not.toBe(before.scope);
+      });
     });
 
     test("a change of what the command starts changes the scope", () => {

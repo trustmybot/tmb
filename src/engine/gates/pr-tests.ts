@@ -265,7 +265,9 @@ export function prTestRunContexts(folder: string, projectDir: string, shared: re
     const hash = createHmac("sha256", key);
     const add = (value: unknown) => hash.update(JSON.stringify(value)).update("\0");
     const env = checkEnvironment(hostVariables);
-    add(["v2", realpathSync(projectDir), process.platform, process.arch, process.versions, limitMs, Object.keys(env).sort().map((name) => [name, env[name]])]);
+    // "v3" is the version of this gate's own logic: a change to what counts raises it. tmb's program and its bundled versions
+    // stay out, as the suite uses neither, so an update of tmb keeps the results.
+    add(["v3", realpathSync(projectDir), process.platform, process.arch, limitMs, Object.keys(env).sort().map((name) => [name, env[name]])]);
     const seen = new Set<string>();
     let entries = 0;
     const snapshot = (file: string, depth: number, record: (value: unknown) => void): void => {
@@ -306,7 +308,6 @@ export function prTestRunContexts(folder: string, projectDir: string, shared: re
       }
       for (const name of names.sort()) snapshot(path.join(file, name), depth + 1, record);
     };
-    snapshot(process.execPath, 0, add);
     for (const name of [...new Set(shared)].sort()) snapshot(path.join(projectDir, name), 0, add);
     if (shared.length > 0) {
       for (const name of LOCKFILES) {

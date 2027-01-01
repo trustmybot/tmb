@@ -22,6 +22,11 @@ const SCRIPT_SHELLS = ["bash", "sh", "zsh"];
 const PACKAGE_DISPATCHERS = new Set(["bunx", "corepack", "npx", "npx-cli.js", "pnpx", "yarnpkg"]);
 /** Installed programs that start other scripts or programs: one on PATH behind them would change unseen. */
 const SCRIPT_LAUNCHERS = new Set(["concurrently", "lerna", "npm-run-all", "npm-run-all2", "nr", "nx", "run-p", "run-s", "turbo", "wireit"]);
+/** Programs that start what their words or a file of theirs name: in a package script, a change of that program would go unseen. */
+const PROGRAM_LAUNCHERS = new Set(["arch", "caffeinate", "doas", "find", "git", "gmake", "just", "make", "ninja", "nohup", "perl", "ruby", "script", "setsid", "stdbuf", "sudo"]);
+const PYTHON = /^python[\d.]*$/;
+/** A word of a python call that is, or can become, its flag for a module. */
+const PYTHON_MODULE = /^-[A-Za-z]*m|\$/;
 /**
  * Folders directly in node_modules where tools keep what they derive from files the snapshot or the commit counts already, so
  * a run that writes there changes no dependency. Other dot folders hold packages or generated clients, and count.
@@ -163,6 +168,7 @@ class SuiteReader {
     const real = path.basename(target);
     const names = [path.basename(program), real];
     if (names.some((name) => PACKAGE_DISPATCHERS.has(name)) || target.includes("/corepack/")) throw new Error("opaque package dispatcher");
+    if (commit !== null && names.some((name) => PROGRAM_LAUNCHERS.has(name) || (PYTHON.test(name) && args.some((word) => PYTHON_MODULE.test(word.replace(/["']/g, "")))))) throw new Error("a launcher of other programs");
     const tools = new Set(names.flatMap((name) => TOOL_NAME.exec(name)?.[1] ?? []));
     if (installed !== null) {
       if (tools.size > 0 || names.some((name) => SCRIPT_LAUNCHERS.has(name.replace(/\.[cm]?js$/, "")))) throw new Error("an installed runtime, package manager or launcher");
