@@ -485,6 +485,106 @@ describe("comparePrTests", () => {
       expect(contextOf("suite-program", [at]).reuse).toBe(true);
     });
 
+    describe("a script's program in the project's own node_modules/.bin", () => {
+      const COMMANDS = ["npm test", "bun run test"];
+      const NODE_SCRIPT = "#!/usr/bin/env node\n";
+      const reuses = (script: string, shared: readonly string[] = ["node_modules"]) => {
+        const at = commit({ test: script });
+        return COMMANDS.map((command) => contextOf(command, [at], {}, shared).reuse);
+      };
+      /** Installs `file` in node_modules, with the link `name` to it in .bin. */
+      const install = (name: string, file: string, text: string | null = NODE_SCRIPT) => {
+        const target = path.join(repo, "node_modules", file);
+        mkdirSync(path.dirname(target), { recursive: true });
+        if (text === null) copyFileSync(Bun.which("true")!, target);
+        else writeFileSync(target, text);
+        chmodSync(target, 0o755);
+        link(name, path.join("..", file));
+      };
+      const link = (name: string, target: string) => {
+        mkdirSync(path.join(repo, "node_modules", ".bin"), { recursive: true });
+        symlinkSync(target, path.join(repo, "node_modules", ".bin", name));
+      };
+
+      beforeEach(() => {
+        writeFileSync(path.join(repo, ".gitignore"), "node_modules\n");
+        install("jest", "jest/bin/jest.js");
+        install("vitest", "vitest/vitest.mjs");
+      });
+
+      for (const script of ["jest", "vitest run"]) {
+        test(`\`${script}\` is reused, and its scope follows the runner, its packages and the runtime`, () => {
+          const at = commit({ test: script });
+          for (const command of COMMANDS) {
+            const scope = () => {
+              const context = contextOf(command, [at], {}, ["node_modules"]);
+              expect(context.reuse).toBe(true);
+              expect(contextOf(command, [at], {}, ["node_modules"])).toEqual(context);
+              return context.scope;
+            };
+            let last = scope();
+            for (const change of [
+              () => write(script === "jest" ? "node_modules/jest/bin/jest.js" : "node_modules/vitest/vitest.mjs", `${NODE_SCRIPT}// ${command}\n`),
+              () => write("node_modules/other/index.js", command),
+              () => program("node"),
+            ]) {
+              change();
+              const next = scope();
+              expect(next).not.toBe(last);
+              last = next;
+            }
+          }
+        });
+      }
+
+      test("a binary and a script of another runtime are reused", () => {
+        install("native", "native/bin/native", null);
+        install("bunned", "bunned/cli.ts", "#!/usr/bin/env bun\n");
+        install("fixed", "fixed/cli.js", `#!${path.join(bin, "node")}\n`);
+        for (const script of ["native", "bunned", "fixed"]) expect([script, ...reuses(script)]).toEqual([script, true, true]);
+      });
+
+      test("only inside a package script, and only from a shared folder", () => {
+        const at = commit({ test: "jest" });
+        expect(contextOf("jest", [at], {}, ["node_modules"]).reuse).toBe(false);
+        write("deps/a", "");
+        for (const shared of [[], ["deps"], ["node_modules/jest"]]) expect(reuses("jest", shared)).toEqual([false, false]);
+        mkdirSync(path.join(folder, "node_modules", ".bin"), { recursive: true });
+        writeFileSync(path.join(folder, "node_modules", ".bin", "above"), NODE_SCRIPT, { mode: 0o755 });
+        expect(reuses("above")).toEqual([false, false]);
+      });
+
+      test("what is no runner of a known runtime inside node_modules stays unverified", () => {
+        const outside = path.join(folder, "outside-runner.js");
+        writeFileSync(outside, NODE_SCRIPT, { mode: 0o755 });
+        link("outside", outside);
+        install("shelled", "shelled/cli", "#!/bin/sh\nexec node cli.js\n");
+        install("bare", "bare/cli", "exec node cli.js\n");
+        install("flagged", "flagged/cli.js", "#!/usr/bin/env -S node --require=/x.js\n");
+        install("unknown", "unknown/cli", "#!/usr/bin/env suite-program\n");
+        install("plain", "plain/cli.js");
+        chmodSync(path.join(repo, "node_modules", "plain", "cli.js"), 0o644);
+        program("plain");
+        install("npx", "npm/bin/npx-cli.js");
+        install("manager", "npm/bin/npm-cli.js");
+        install("yarn", "yarn/bin/yarn.js");
+        install("packed", "corepack/dist/packed.js");
+        for (const script of ["outside", "shelled", "bare", "flagged", "unknown", "plain", "npx jest", "manager test", "yarn jest", "packed"]) {
+          expect([script, ...reuses(script)]).toEqual([script, false, false]);
+        }
+        expect(reuses("jest")).toEqual([true, true]);
+        // A folder too deep for the snapshot refuses whole.
+        const deep = path.join(repo, "node_modules", "deep");
+        mkdirSync(path.join(deep, ...Array<string>(70).fill("d")), { recursive: true });
+        expect(reuses("jest")).toEqual([false, false]);
+        rmSync(deep, { recursive: true });
+        expect(reuses("jest")).toEqual([true, true]);
+        // A runtime installed there is the one the runners get, and is not read.
+        install("node", "node/bin/node", null);
+        expect(reuses("jest")).toEqual([false, false]);
+      });
+    });
+
     test("a change of what the command starts changes the scope", () => {
       const base = commit({ test: "suite-program" });
       const same = commit({ test: "suite-program", other: "echo" });

@@ -118,6 +118,7 @@ class SuiteReader {
     private readonly projectDir: string,
     private readonly commits: readonly string[],
     searchPath: string,
+    private readonly shared: readonly string[],
     private readonly snapshot: (file: string) => void,
     private readonly record: (value: unknown) => void,
   ) {
@@ -137,12 +138,18 @@ class SuiteReader {
   }
 
   private start(program: string, args: readonly string[], commit: string | null): void {
-    const file = this.resolve(program, commit !== null);
+    const installed = commit === null ? null : this.installed(program);
+    const file = installed ?? this.resolve(program, commit !== null);
     const target = realpathSync(file);
     const real = path.basename(target);
     const names = [path.basename(program), real];
     if (names.some((name) => PACKAGE_DISPATCHERS.has(name)) || target.includes("/corepack/")) throw new Error("opaque package dispatcher");
     const tools = new Set(names.flatMap((name) => TOOL_NAME.exec(name)?.[1] ?? []));
+    if (installed !== null) {
+      if (tools.size > 0) throw new Error("an installed runtime or package manager");
+      this.tool(installed, program, true);
+      return;
+    }
     const [tool] = tools;
     const first = unquoted(args[0]);
     if (tool === undefined || (tools.size === 1 && (tool === "bun" || tool === "deno") && first === "test")) {
@@ -228,6 +235,18 @@ class SuiteReader {
     return object;
   }
 
+  /**
+   * The project's own node_modules/.bin entry that a package script's `program` starts, null when there is none to read.
+   * Only a shared node_modules counts, and only a file inside it: the caller's snapshot of the shared folders holds those.
+   */
+  private installed(program: string): string | null {
+    const modules = path.resolve(this.projectDir, "node_modules");
+    if (program.includes("/") || !this.shared.some((name) => path.resolve(this.projectDir, name) === modules)) return null;
+    const file = Bun.which(program, { PATH: path.join(modules, ".bin") });
+    if (file !== null && !realpathSync(file).startsWith(`${realpathSync(modules)}${path.sep}`)) throw new Error("a program outside node_modules");
+    return file;
+  }
+
   /** The file `program` starts. A package script finds the programs of the packages above it first, which this does not read. */
   private resolve(program: string, inScript: boolean): string {
     if (path.isAbsolute(program)) return program;
@@ -241,7 +260,7 @@ class SuiteReader {
     return file;
   }
 
-  /** Counts a runtime, or a package manager: a binary, or a script with the runtime its first line names. */
+  /** Counts a runtime, a package manager or an installed program: a binary, or a script with the runtime its first line names. */
   private tool(file: string, tool: string, inScript: boolean): void {
     const shebang = RUNTIMES.has(tool) ? null : /^#!\s*(\/usr\/bin\/env[ \t]+)?(\S+)[ \t]*\r?\n/.exec(headOf(file).toString("latin1"));
     if (shebang === null) {
@@ -286,9 +305,10 @@ function headOf(file: string): Buffer {
 
 /**
  * Names every program `suite` starts at `commits`, the tip and the base, in the repo at `projectDir`: `snapshot` gets each
- * one's file, and `record` the text of each package script read. Throws when it cannot name them all.
+ * one's file, and `record` the text of each package script read. `shared` are the project's shared folders, whose every file
+ * the caller has in its snapshot already. Throws when it cannot name them all.
  */
-export function readSuitePrograms(suite: TestSuite, projectDir: string, commits: readonly string[], searchPath: string | undefined, snapshot: (file: string) => void, record: (value: unknown) => void): void {
+export function readSuitePrograms(suite: TestSuite, projectDir: string, commits: readonly string[], searchPath: string | undefined, shared: readonly string[], snapshot: (file: string) => void, record: (value: unknown) => void): void {
   if (process.platform === "win32" || searchPath === undefined) throw new Error("unknown shell or search path");
-  new SuiteReader(projectDir, commits, searchPath, snapshot, record).read(suite);
+  new SuiteReader(projectDir, commits, searchPath, shared, snapshot, record).read(suite);
 }

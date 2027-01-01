@@ -314,7 +314,7 @@ export function prTestRunContexts(folder: string, projectDir: string, shared: re
         entries = dependencyEntries;
         const runnerHash = createHmac("sha256", key).update(common);
         const record = (value: unknown) => void runnerHash.update(JSON.stringify(value)).update("\0");
-        readSuitePrograms(suite, projectDir, commits, env.PATH, (file) => snapshot(file, 0, record), record);
+        readSuitePrograms(suite, projectDir, commits, env.PATH, shared, (file) => snapshot(file, 0, record), record);
         return { scope: `${project}:${runnerHash.digest("hex")}`, reuse: true };
       } catch {
         return unverified();
