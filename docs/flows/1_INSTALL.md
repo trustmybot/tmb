@@ -331,7 +331,13 @@ The line then says that the host may still show the old definition, that a call 
 
 **A running `tmb dashboard` moves to the installed build within seconds of an install, and the user does nothing.** It looks at the installed file every three seconds. When another build is there, it asks that build whether it takes a running dashboard over. On a yes, the dashboard's process is replaced by the installed build: the port, the project, the process id and the terminal stay the same, Ctrl+C still stops it, and the terminal prints one line with the version it moved to. It first finishes each change a page asked for, and each code graph build or update it started. The update mode changes nothing here: the dashboard follows whatever was installed.
 
-An open page reloads itself once after the move. It waits while a dialog or a menu is open, or while a field holds text the reader has not saved.
+An open page reloads itself once after the move. It waits while the reader has something open or unsaved:
+
+- a dialog or a menu is open;
+- a field holds text that is not saved;
+- rows are being selected, or changes chosen for rows wait for Apply;
+- an edit of the labels or the types is not saved;
+- choices made in the New issue form are not saved.
 
 **A dashboard that cannot move serves on and says so.** The terminal prints one line, and the page shows a notice at its top. Both name the version that runs, the installed version where it is known, and the reason. To change to the installed build, press Ctrl+C where the dashboard runs and start it again. `tmb doctor` names each running dashboard on an older build, with its project, address and build.
 
@@ -340,7 +346,7 @@ An open page reloads itself once after the move. It waits while a dialog or a me
 | Windows, where a running process cannot be replaced | It stays until the user starts it again |
 | The installed build does not say that it takes a dashboard over, or is too old to read the record, as after a move back to an older build | It stays until the user starts it again or a newer build is installed |
 | Replacing the process failed | The old build serves again on the same port; that installed file is not tried again, a newer one is |
-| The installed build does not say its version, as while it still lacks [its code-graph](#the-code-graph-command) | It is asked again at each look. After 30 seconds the dashboard says that it stays, and asks every 30 seconds from then on. It moves once the build answers |
+| The installed build does not say its version, as while it still lacks [its code-graph](#the-code-graph-command), or does not say which record it can read | It is asked again at each look. After 30 seconds the dashboard says that it stays, and asks every 30 seconds from then on. It moves once the build answers |
 
 - **Example.** `tmb dashboard --port 7615` has been open since the morning, and a session installs an update. Seconds later the terminal prints `tmb dashboard moved to tmb`, the new version and the same address, and the open page reloads on the new build.
 - **Edge case 1.** The reader is writing a comment when the update lands. The dashboard moves and the page stays as it is. It reloads once the comment is saved or its text is removed.
@@ -458,6 +464,6 @@ flowchart TD
 | Session start says the push gate is off in a repo | The repo's pre-push hook is another tool's, or the record names none of the folder's repos | `tmb init --add-push-gate`, or a yes to [setup's question](2_ONBOARD.md#the-push-hooks-question); or `tmb init` again in the project folder |
 | Host files are still an older version's | No session has started in the project since the update | The next session start refreshes them |
 | A session stays on an old build | It has not made its next tool call yet, or the move failed | `tmb update` says which and why; if the move failed, restart the host (in Claude Code: restart Claude) |
-| The dashboard says that it runs an older tmb, or still looks as it did before an update | It could not move to the installed build, or a build that cannot move yet started it | Press Ctrl+C where it runs, then run `tmb dashboard` again; `tmb doctor` says why a dashboard stays |
+| The dashboard says that it runs an older tmb, or still looks as it did before an update | It could not move to the installed build, or a build that cannot move yet started it | Press Ctrl+C where it runs, then run `tmb dashboard` again, with `--port <n>` when it was not on the default port; `tmb doctor` says why a dashboard stays |
 | A Homebrew install on macOS does not run | The build is not notarized | Use the installer script |
 | A tmb check fails by itself | It looks like tmb's own bug | `tmb feedback` drafts a report |

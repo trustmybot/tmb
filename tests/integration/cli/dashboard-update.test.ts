@@ -46,11 +46,19 @@ afterEach(async () => {
 
 /** Puts a stand-in build in the installed file's place, by a rename as an update does; `first` is shell run before it. */
 function install(version: string, first = ""): void {
-  const next = `${installed}.next`;
+  renameSync(download(version, first), installed);
+}
+
+/** Writes a stand-in build beside the installed file; returns its path. */
+function download(version: string, first = ""): string {
+  const next = `${installed}.${version}`;
   writeFileSync(next, `#!/bin/sh\necho "$*" >> '${scratch}/calls-${version}'\n${first}\nexec '${process.execPath}' '${PROGRAM}' ${version} "$@"\n`);
   chmodSync(next, 0o755);
-  renameSync(next, installed);
+  return next;
 }
+
+/** Shell for a build's `first`: as its dashboard's process starts, the downloaded build at `next` is put in the installed file's place. */
+const replacedAtStart = (next: string) => `case "$1 $2" in "dashboard --port") mv '${next}' '${installed}';; esac`;
 
 const calls = (version: string) => {
   const file = path.join(scratch, `calls-${version}`);
@@ -118,14 +126,30 @@ describe.skipIf(process.platform === "win32")("an update installed while a dashb
     expect(entries()).toEqual([]);
   });
 
-  test("the same version put in place again changes nothing", async () => {
+  test("a build installed while the dashboard starts, or while it starts again after a move, is moved to", async () => {
+    const newest = download("3.0.0");
+    const next = download(NEW, replacedAtStart(newest));
+    install(OLD, replacedAtStart(next));
+    const url = await start();
+    await servedBy(url, "3.0.0");
+    expect(calls(NEW).at(-1)).toEndWith("--take-over");
+    expect(said).not.toContain("stays on");
+  });
+
+  test("the same version, found at the start or put in place again, is asked once and changes nothing", async () => {
     install(OLD);
     const url = await start();
-    install(OLD, "# built again");
-    await until("it is asked", () => calls(OLD).includes("--version"));
+    const versionCalls = () => calls(OLD).filter((call) => call === "--version").length;
+    await until("the file found at the start is asked", () => versionCalls() === 1);
     await Bun.sleep(ANOTHER_LOOK_MS);
-    expect(calls(OLD).filter((call) => call === "--version")).toHaveLength(1);
+    expect(versionCalls()).toBe(1);
+    install(OLD, "# built again");
+    await until("the file put in place is asked", () => versionCalls() === 2);
+    await Bun.sleep(ANOTHER_LOOK_MS);
+    expect(calls(OLD)).toEqual([expect.stringContaining("dashboard --port 0"), "--version", "--version"]);
     expect(await versionAt(url)).toMatchObject({ build: OLD, stays: null });
+    expect(entries()).toMatchObject([{ build: OLD, stays: null }]);
+    expect(said).not.toContain("stays on");
   });
 
   test("a build that does not say yes is asked once; the dashboard stays and says why, until a newer one takes it over", async () => {
@@ -162,11 +186,29 @@ describe.skipIf(process.platform === "win32")("an update installed while a dashb
     expect(said).not.toContain("stays on");
   });
 
-  test("a build that goes on giving no version leaves the dashboard as it is, with the reason", async () => {
+  test.each([
+    ["fails", "exit 1"],
+    ["gives no number", "echo soon; exit 0"],
+    ["is empty", "exit 0"],
+  ])("a build whose schema answer %s at first is asked again, and moved to once it gives a number", async (_, answer) => {
     install(OLD);
     const url = await start();
-    install(NEW, "exit 1");
-    expect(await staying(url)).toMatchObject({ installed: null, reason: expect.stringContaining("does not say its version") });
+    install(NEW, `case "$*" in *--schema-version*) [ -e '${scratch}/ready' ] || { ${answer}; };; esac`);
+    await until("it is asked twice", () => calls(NEW).filter((call) => call === "mcp --schema-version").length >= 2);
+    expect(await versionAt(url)).toMatchObject({ build: OLD, stays: null });
+    writeFileSync(path.join(scratch, "ready"), "");
+    await servedBy(url, NEW);
+    expect(said).not.toContain("stays on");
+  });
+
+  test.each([
+    ["version", "exit 1", null, "does not say its version"],
+    ["schema version", `case "$*" in *--schema-version*) exit 1;; esac`, NEW, "does not say which record it can read"],
+  ])("a build that goes on giving no %s leaves the dashboard as it is, with the reason", async (_, first, version, reason) => {
+    install(OLD);
+    const url = await start();
+    install(NEW, first);
+    expect(await staying(url)).toMatchObject({ installed: version, reason: expect.stringContaining(reason) });
   }, 60_000);
 
   test("a replacement that fails serves on, on the same port, and is not tried again", async () => {

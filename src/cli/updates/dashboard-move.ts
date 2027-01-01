@@ -12,7 +12,7 @@ import { stampOf } from "./updater-options.ts";
 export const DASHBOARD_TAKE_OVER_FORMAT = 1;
 /** How long between two looks at the installed file. */
 const LOOK_MS = 3_000;
-/** How long an installed build may give no version before the dashboard says that it stays: it is often still getting its code-graph. It is asked at each look until then, and once in this time after that. */
+/** How long an installed build may leave a question unanswered before the dashboard says that it stays: it is often still getting its code-graph. It is asked at each look until then, and once in this time after that. */
 const READY_MS = 30_000;
 
 /** Why a dashboard stays on its build, and the installed version where it is known. */
@@ -44,36 +44,33 @@ export type ServedDashboard = {
   execve?: Execve | null;
 };
 
-/** What the installed file came to: whether its build takes the dashboard over, or why the dashboard stays. */
-type Judgement = { takesOver: boolean; stays: DashboardStays | null };
+/** What the installed file came to: whether its build takes the dashboard over, or why the dashboard stays. One that is not settled is asked again. */
+type Judgement = { takesOver: boolean; stays: DashboardStays | null; isSettled: boolean };
 
-const staysFor = (installed: string | null, reason: string): Judgement => ({ takesOver: false, stays: { installed, reason } });
+const staysFor = (installed: string, reason: string): Judgement => ({ takesOver: false, stays: { installed, reason }, isSettled: true });
 
-/** Follows the installed file from the moment it is made. */
+/** Follows the installed file. The one found first is asked as any other: it may have replaced this build's own while the dashboard started. */
 class InstalledBuild {
   stays: DashboardStays | null = null;
-  private judged: { stamp: string | null; takesOver: boolean; since: number; askAgainAt: number };
+  private judged: { stamp: string | null; takesOver: boolean; since: number; askAgainAt: number } = { stamp: null, takesOver: false, since: 0, askAgainAt: Infinity };
 
   constructor(
     private readonly file: string,
     private readonly version: string,
     private readonly execve: Execve | null,
-  ) {
-    this.judged = { stamp: stampOf(file), takesOver: false, since: Date.now(), askAgainAt: Infinity };
-  }
+  ) {}
 
-  /** Whether the file now installed takes the dashboard over. Each file is asked once; one that gave no version, again later. */
+  /** Whether the file now installed takes the dashboard over. Each file is asked once; one that left a question unanswered, again later. */
   async takesOver(signal: AbortSignal, onStays: (stays: DashboardStays) => void): Promise<boolean> {
     const stamp = stampOf(this.file);
     if (stamp === null) return false;
     const isNew = stamp !== this.judged.stamp;
     if (!isNew && Date.now() < this.judged.askAgainAt) return this.judged.takesOver;
     const since = isNew ? Date.now() : this.judged.since;
-    const installed = await this.installedVersion(signal);
-    const { takesOver, stays } = installed === null ? this.unready(since) : await this.judge(installed, signal);
+    const { takesOver, stays, isSettled } = await this.judge(since, signal);
     // Replaced while it was asked: the next look asks the newer one.
     if (signal.aborted || stampOf(this.file) !== stamp) return false;
-    this.judged = { stamp, takesOver, since, askAgainAt: installed !== null ? Infinity : stays === null ? 0 : Date.now() + READY_MS };
+    this.judged = { stamp, takesOver, since, askAgainAt: isSettled ? Infinity : stays === null ? 0 : Date.now() + READY_MS };
     const isSaid = !isNew && stays?.reason === this.stays?.reason;
     this.stays = stays;
     if (stays !== null && !isSaid) onStays(stays);
@@ -96,19 +93,23 @@ class InstalledBuild {
     return (await ask(this.file, ["--version"], signal))?.trim().split(/\s+/)[1] ?? null;
   }
 
-  /** For a build that has given no version since `since`. */
-  private unready(since: number): Judgement {
-    if (Date.now() - since < READY_MS) return { takesOver: false, stays: null };
-    return staysFor(null, `the installed build does not say its version, as while it still lacks its code-graph; it is asked again every ${READY_MS / 1000} seconds`);
+  /** For a build that has not answered a question since `since`; `silence` says which. */
+  private unready(since: number, installed: string | null, silence: string): Judgement {
+    const isLate = Date.now() - since >= READY_MS;
+    return { takesOver: false, stays: isLate ? { installed, reason: `the installed build ${silence}; it is asked again every ${READY_MS / 1000} seconds` } : null, isSettled: false };
   }
 
-  private async judge(installed: string, signal: AbortSignal): Promise<Judgement> {
-    if (installed === this.version) return { takesOver: false, stays: null };
+  private async judge(since: number, signal: AbortSignal): Promise<Judgement> {
+    const installed = await this.installedVersion(signal);
+    if (installed === null) return this.unready(since, null, "does not say its version, as while it still lacks its code-graph");
+    if (installed === this.version) return { takesOver: false, stays: null, isSettled: true };
     if (this.execve === null) return staysFor(installed, CANNOT_REPLACE);
     if ((await askTakesOver(this.file, "dashboard", DASHBOARD_TAKE_OVER_FORMAT, signal)) === null) return staysFor(installed, "the installed build did not say that it can take a running dashboard over");
     // Once replaced, this process cannot come back, so a build that would refuse the record is found out first.
-    if (Number(await ask(this.file, ["mcp", "--schema-version"], signal)) < SCHEMA_VERSION) return staysFor(installed, "the installed build is too old to read this project's record");
-    return { takesOver: true, stays: null };
+    const schema = (await ask(this.file, ["mcp", "--schema-version"], signal))?.trim() ?? "";
+    if (!/^\d+$/.test(schema)) return this.unready(since, installed, "does not say which record it can read");
+    if (Number(schema) < SCHEMA_VERSION) return staysFor(installed, "the installed build is too old to read this project's record");
+    return { takesOver: true, stays: null, isSettled: true };
   }
 }
 
