@@ -458,17 +458,17 @@ worker = { model = "m2" }
     writeFileSync(path.join(store.folder, "config.toml"), FILE);
   });
 
-  test("are read, and stay beside another setting that is written", () => {
+  test("are read; a write of another setting drops the pair and keeps the host", () => {
     const read = () => (({ role_hosts, role_models }) => ({ role_hosts, role_models }))(readSettings(store));
     const stored = { role_hosts: { curator: "host-a", worker: "host-a" }, role_models: MODELS };
     expect(read()).toEqual(stored);
     expect(writeSetting(store, HUMAN, "base_branch", "main")).toBe(true);
-    expect(read()).toEqual(stored);
+    expect(read()).toEqual({ ...stored, role_models: { "host-a": { worker: { model: "m2" } } } });
   });
 
   test("go with the next write of their own setting, which carries them as a merge does", () => {
-    expect(writeSetting(store, HUMAN, "role_hosts", { curator: "host-a", worker: "host-a", reviewer: "host-a" })).toBe(true);
     expect(writeSetting(store, HUMAN, "role_models", { "host-a": { ...MODELS["host-a"], worker: { model: "m3" } } })).toBe(true);
+    expect(writeSetting(store, HUMAN, "role_hosts", { curator: "host-a", worker: "host-a", reviewer: "host-a" })).toBe(true);
     expect(readSettings(store)).toMatchObject({ role_hosts: { reviewer: "host-a", worker: "host-a" }, role_models: { "host-a": { worker: { model: "m3" } } } });
     expect(configFileText(store.folder)).not.toContain("curator");
   });
@@ -1271,6 +1271,18 @@ describe("graph resolution while code-graph is not loaded", () => {
     expect(readWithoutCodeGraph("graph_resolution = 1\n")).toEqual(refused(1));
     expect(readWithoutCodeGraph("[repo_defaults]\ngraph_resolution = 1\n")).toEqual(refused(2));
     expect(readWithoutCodeGraph('[repos.web]\nbase_branch = "main"\ngraph_resolution = 1\n')).toEqual(refused(3));
+  });
+});
+
+describe("a curator pair in the record, a role tmb no longer has", () => {
+  const PAIRS = { "host-a": { curator: { model: "opus" }, worker: { model: "sonnet" } } };
+
+  test.each([[false, { "host-a": { worker: { model: "sonnet" } } }], [true, PAIRS]])("with the role created by the project: %p, the first file tmb writes holds its pair or not", (created, kept) => {
+    store.recordSettingChange(HUMAN, { key: "role_models", oldValue: null, newValue: JSON.stringify(PAIRS) });
+    if (created) store.createRole(HUMAN, { name: "curator", purpose: "Keeps the graph.", prompt: "Keep it." });
+    writeSetting(store, HUMAN, "base_branch", "main");
+    expect(readSettings(store).role_models).toEqual(kept);
+    expect(store.listSettingChanges("role_models")).toHaveLength(1);
   });
 });
 

@@ -3,7 +3,6 @@
 // takes (CONFIG.md, "Project settings live in a config file").
 import { DEFAULT_RESOLUTION_STRATEGY, RESOLUTION_STRATEGIES } from "../graph/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
-import type { IgnoredLines } from "./retired-keys.ts";
 import { DEFAULT_ATTRIBUTION, DEFAULT_BOTOB, DEFAULT_PR_MERGER, DEFAULT_TMB_FILES, FROM_REMOTE, HOST_ROLES, PR_MERGERS, PR_TESTS_PARTS, type PrTests, type PrTestsPart, type TestSuite, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type RepoPolicy, type SettingName, type Settings, type SettingValues, SYNC_DEFAULTS, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncSettings, TMB_FILES_VALUES } from "./setting-types.ts";
 import { presetCovers, presetValues, syncPresetOf } from "./sync-preset.ts";
 import { type TomlTable, type TomlValue, tomlComments, tomlInlineTableBlock, tomlLines, tomlTableBlock } from "./toml.ts";
@@ -258,9 +257,9 @@ function roleModelBlocks(settings: Partial<Settings>): string[][] {
 }
 
 /** One repo's policy as a table: its fields in a fixed order, each with its comment, `sync` last, as its parts have headings no other key belongs under. */
-function repoBlock(name: string, policy: Record<string, unknown>, ignored: readonly string[] = []): string[] {
+function repoBlock(name: string, policy: Record<string, unknown>): string[] {
   const fields = REPO_POLICY_FIELDS.flatMap((field) => (field === "sync" || !isSet(policy[field]) ? [] : keyLines(field, policy[field])));
-  return [...tomlTableBlock(["repos", name], {}), ...fields, ...ignored, ...(isSet(policy.sync) ? syncLines(policy.sync as SyncSettings, false) : [])];
+  return [...tomlTableBlock(["repos", name], {}), ...fields, ...(isSet(policy.sync) ? syncLines(policy.sync as SyncSettings, false) : [])];
 }
 
 /** The `[dashboard]` table: each Theme setting, with its values. */
@@ -273,13 +272,10 @@ function dashboardBlock(dashboard: NonNullable<Settings["dashboard"]>): string[]
  * tables (one `[role_models.<host>]` per host) after its keys, then the `[dashboard]` table, the
  * `[botob]` table, the `[repo_defaults]` table and one `[repos.<name>]` table per repo in name order.
  * An unset setting is shown as WHEN_UNSET says; a repo's table holds only what the repo sets.
- * `ignored` is the old file's carried keys, each written back in its table.
  */
-export function configFileContents(settings: Partial<Settings>, ignored: IgnoredLines = { top: [], defaults: [], repos: {} }): string {
+export function configFileContents(settings: Partial<Settings>): string {
   const shown = withWrittenDefaults(settings);
   const sections: string[][] = [[CONFIG_FILE_HEADER, ...CONFIG_FILE_POINTERS]];
-  // Before any table header, so they stay top-level keys.
-  if (ignored.top.length > 0) sections.push(ignored.top);
   for (const group of GROUPS) {
     const block = settingBlock(shown, group.names);
     const tables = group.names.includes("role_models") ? roleModelBlocks(shown) : [];
@@ -289,10 +285,10 @@ export function configFileContents(settings: Partial<Settings>, ignored: Ignored
   }
   sections.push(["# Dashboard: its Theme settings", ...dashboardBlock(shown.dashboard!)]);
   sections.push(["# BoToB: a local messenger planner sessions may join", ...(isSet(shown.botob) ? ["[botob]", ...botobKeyLines(shown.botob!)] : unsetLines("botob"))]);
-  sections.push(["# Repo defaults: what a repo follows when it sets none", `[${REPO_DEFAULTS_KEY}]`, ...settingBlock(shown, REPO_DEFAULT_NAMES), ...ignored.defaults]);
+  sections.push(["# Repo defaults: what a repo follows when it sets none", `[${REPO_DEFAULTS_KEY}]`, ...settingBlock(shown, REPO_DEFAULT_NAMES)]);
   const repos = (shown.repos ?? {}) as Record<string, Record<string, unknown>>;
   const names = Object.keys(repos).sort();
-  const tables = names.flatMap((name, at) => [...(at === 0 ? [] : [""]), ...repoBlock(name, repos[name]!, ignored.repos[name])]);
+  const tables = names.flatMap((name, at) => [...(at === 0 ? [] : [""]), ...repoBlock(name, repos[name]!)]);
   sections.push(["# Repos", ...(!isSet(shown.repos) ? unsetLines("repos") : names.length === 0 ? ["[repos]"] : tables)]);
   return `${sections.map((section) => section.join("\n")).join("\n\n")}\n`;
 }

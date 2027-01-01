@@ -1,129 +1,146 @@
-// The config keys tmb no longer writes: each with the key that replaces it and why it went.
-// The loader still tolerates each one, `tmb doctor` warns about it, and `tmb doctor --fix`
-// removes it from the file (CONFIG.md, "Retired keys"). The ignored keys are retired too, but
-// a string value of some stays in the file.
-import { ISSUE_SYNC_BEFORE_TABLE, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
-import { DEFAULT_HOST_ROLE, REPO_DEFAULTS_KEY, SETTING_NAMES } from "./setting-types.ts";
+// The one list of the settings tmb removed from the config file, and what finds and removes them.
+// The loader still tolerates each one; `tmb doctor` warns about it, and `tmb doctor --fix`,
+// `tmb init` and every write of the file take it out (CONFIG.md, "Retired keys").
+import { withoutKeys } from "../platform/index.ts";
+import type { Store } from "../record/index.ts";
+import { ISSUE_SYNC_BEFORE_TABLE, isRolePair, issueSyncBeforeTable, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, resolutionRenamed } from "./setting-renames.ts";
+import { DEFAULT_HOST_ROLE, type HostRoleModels, REPO_DEFAULTS_KEY, SETTING_NAMES } from "./setting-types.ts";
 import { keyShapeRefusal } from "./setting-validation.ts";
-import { tomlKey, tomlKeyLines, tomlLines } from "./toml.ts";
+import { tomlAt, tomlKey, tomlKeyLines, type TomlTable, withoutTomlKey } from "./toml.ts";
+
+/** Where a retired key may sit: at the top of the file, or in the repo defaults, each repo's table or the role models. */
+export type RetiredPlace = "top level" | typeof REPO_DEFAULTS_KEY | "repos" | "role_models";
 
 export type RetiredKey = {
   key: string;
+  places: readonly RetiredPlace[];
   /** The key that took its place, null when nothing did. */
   replacement: string | null;
   why: string;
 };
 
-export const RETIRED_KEYS: readonly RetiredKey[] = [{ key: LEGACY_HOST_KEY, replacement: "host_roles", why: "host_roles names every host set up, where host named one" }];
+const REPO_PLACES: readonly RetiredPlace[] = ["top level", REPO_DEFAULTS_KEY, "repos"];
 
-/** The ignored keys whose string value a write of the file keeps (ignoredLines); a write drops the others. */
-const CARRIED_KEYS: readonly string[] = ["branching_strategy", "review_mode"];
+export const RETIRED_KEYS: readonly RetiredKey[] = [
+  { key: LEGACY_HOST_KEY, places: ["top level"], replacement: "host_roles", why: "host_roles names every host set up, where host named one" },
+  { key: RESOLUTION_KEY_BEFORE_RENAME, places: REPO_PLACES, replacement: "graph_resolution", why: "the setting took the field's own term, and its values did too" },
+  { key: ISSUE_SYNC_BEFORE_TABLE, places: ["top level"], replacement: "sync", why: "sync says what comes in for each kind, where issue_sync covered issues alone" },
+  { key: "branching_strategy", places: REPO_PLACES, replacement: null, why: "the planner groups the tasks into pull requests" },
+  { key: "review_mode", places: REPO_PLACES, replacement: null, why: "every task is reviewed with its feature branch" },
+  { key: "host_billing", places: REPO_PLACES, replacement: null, why: "tmb works out how a run was billed by itself" },
+  { key: "curator", places: ["role_models"], replacement: null, why: "tmb no longer has this role; the pair of a role the project created under this name stays" },
+];
 
-/**
- * Keys of settings tmb no longer has, at the project's level, in the repo defaults or in a repo's
- * entry: each loads with any value, with no error and no warning, and tmb neither uses nor shows
- * it. Text with the shape of a key is refused in them as anywhere in the file.
- */
-export const IGNORED_KEYS: readonly string[] = [...CARRIED_KEYS, "host_billing"];
+/** A retired key found in a config file: its path of keys, and that path as text, with no API key in it. */
+export type RetiredSetting = { retired: RetiredKey; path: readonly string[]; name: string };
 
-/** A repo's stored policy without the ignored keys. */
+/** The roles the project created, by name; null when they cannot be read, and then every role's pair is taken for one of theirs. */
+export type CreatedRoles = ReadonlySet<string> | null;
+
+export function createdRoles(store: Store): ReadonlySet<string> {
+  return new Set(store.listRoles().map(({ name }) => name));
+}
+
+const isTable = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** Whether the loader passes over `key` at `place`: it is retired there, and nothing took its place. */
+export function isIgnoredKey(key: string, place: RetiredPlace): boolean {
+  return RETIRED_KEYS.some((retired) => retired.key === key && retired.replacement === null && retired.places.includes(place));
+}
+
+/** A repo's stored policy without the keys the loader passes over. */
 export function withoutIgnoredKeys<T extends object>(policy: T): T {
-  return Object.fromEntries(Object.entries(policy).filter(([key]) => !IGNORED_KEYS.includes(key))) as T;
+  return Object.fromEntries(Object.entries(policy).filter(([key]) => !isIgnoredKey(key, "repos"))) as T;
 }
 
-/** The carried keys' lines of a config file's text, by the table they sit in. */
-export type IgnoredLines = { top: string[]; defaults: string[]; repos: Record<string, string[]> };
-
-/** The comment behind the value on a line of a config file that parses, from its `#`; "" when there is none. */
-function commentBehind(line: string): string {
-  // The first # the line parses without: one inside a text leaves the text open, which does not parse.
-  for (let at = line.indexOf("#"); at >= 0; at = line.indexOf("#", at + 1)) {
-    try {
-      Bun.TOML.parse(line.slice(0, at));
-      return ` ${line.slice(at).trimEnd()}`;
-    } catch {
-      continue;
-    }
-  }
-  return "";
-}
-
-/**
- * The carried keys of `text` as lines, for a write of the file to carry over, each with the comment
- * behind it. Only a string value is kept: tmb loaded no other value of these keys when it used them,
- * and some, such as a date or a list of numbers, cannot be written back.
- */
-export function ignoredLines(text: string): IgnoredLines {
-  const lineOf = tomlKeyLines(text);
-  const lines = text.split("\n");
-  const linesOf = (table: unknown, path: readonly string[]): string[] => {
-    const entries = Object.entries((table ?? {}) as Record<string, unknown>);
-    return entries
-      .filter((entry): entry is [string, string] => CARRIED_KEYS.includes(entry[0]) && typeof entry[1] === "string")
-      .map(([key, value]) => {
-        const at = lineOf([...path, key]);
-        return `${tomlLines({ [key]: value })[0]}${at === null ? "" : commentBehind(lines[at - 1]!)}`;
-      });
-  };
-  const file = Bun.TOML.parse(text) as Record<string, unknown>;
-  const repos = (file.repos ?? {}) as Record<string, unknown>;
-  return {
-    top: linesOf(file, []),
-    defaults: linesOf(file[REPO_DEFAULTS_KEY], [REPO_DEFAULTS_KEY]),
-    repos: Object.fromEntries(Object.entries(repos).map(([name, policy]) => [name, linesOf(policy, ["repos", name])])),
-  };
-}
-
-/** The top-level keys a file may hold besides the settings: the repo defaults table and the settings' old names, which the loader still reads. */
-const KEYS_BESIDE_SETTINGS: readonly string[] = [REPO_DEFAULTS_KEY, RESOLUTION_KEY_BEFORE_RENAME, ISSUE_SYNC_BEFORE_TABLE, ...IGNORED_KEYS];
-
-/** The retired key named `key`, or null. */
-export function retiredKey(key: string): RetiredKey | null {
-  return RETIRED_KEYS.find((retired) => retired.key === key) ?? null;
-}
-
-/** Whether `key` is a setting, a retired key, the repo defaults table or an old name the loader reads: anything else is unknown. */
+/** Whether `key`, at the top of the file, is a setting, the repo defaults table or a retired key: anything else is unknown. */
 export function isKnownKey(key: string): boolean {
-  return (SETTING_NAMES as readonly string[]).includes(key) || retiredKey(key) !== null || KEYS_BESIDE_SETTINGS.includes(key);
+  return key === REPO_DEFAULTS_KEY || (SETTING_NAMES as readonly string[]).includes(key) || RETIRED_KEYS.some((retired) => retired.key === key && retired.places.includes("top level"));
+}
+
+const isRetiredRole = (role: string, created: CreatedRoles): boolean =>
+  created !== null && !created.has(role) && RETIRED_KEYS.some(({ key, places }) => key === role && places.includes("role_models"));
+
+/** The role models without the pair of each role tmb no longer has. */
+export function withoutRetiredRoles(models: HostRoleModels, created: CreatedRoles): HostRoleModels {
+  return Object.fromEntries(Object.entries(models).map(([host, pairs]) => [host, Object.fromEntries(Object.entries(pairs).filter(([role]) => !isRetiredRole(role, created)))]));
+}
+
+/** The paths `key` may sit at in the file at `place`, there or not. */
+function pathsAt(file: Record<string, unknown>, place: RetiredPlace, key: string, created: CreatedRoles): string[][] {
+  if (place === "top level") return [[key]];
+  if (place === REPO_DEFAULTS_KEY) return [[place, key]];
+  const tables = Object.entries(isTable(file[place]) ? file[place] : {});
+  if (place === "repos") return tables.map(([repo]) => [place, repo, key]);
+  if (!isRetiredRole(key, created)) return [];
+  // An older file maps the roles straight to their pairs.
+  return tables.flatMap(([name, value]) => (!isRolePair(value) ? [[place, name, key]] : name === key ? [[place, key]] : []));
+}
+
+/** The retired keys a config file's text holds, in the list's order. Throws when the text does not parse. */
+export function retiredSettings(text: string, created: CreatedRoles): RetiredSetting[] {
+  const file = Bun.TOML.parse(text) as Record<string, unknown>;
+  return RETIRED_KEYS.flatMap((retired) =>
+    retired.places
+      .flatMap((place) => pathsAt(file, place, retired.key, created))
+      .filter((path) => tomlAt(file, path) !== undefined)
+      .map((path) => ({ retired, path, name: path.map((key) => tomlKey(withoutKeys(key))).join(".") })),
+  );
+}
+
+/** What the value of the replaced key at `path` is under its new name, in the same table; empty when the file sets the new name too, which wins, or when the old value says nothing. */
+function renamedValue(file: Record<string, unknown>, path: readonly string[]): TomlTable {
+  const key = path.at(-1);
+  const value = tomlAt(file, path);
+  if (key === ISSUE_SYNC_BEFORE_TABLE) {
+    const sync = file.sync === undefined ? issueSyncBeforeTable(value) : null;
+    return sync === null ? {} : { sync: sync as TomlTable };
+  }
+  if (key !== RESOLUTION_KEY_BEFORE_RENAME || typeof value !== "string") return {};
+  const winners = path[0] === "repos" ? [[...path.slice(0, -1), "graph_resolution"]] : [["graph_resolution"], [REPO_DEFAULTS_KEY, "graph_resolution"], ...(path.length === 1 ? [[REPO_DEFAULTS_KEY, key]] : [])];
+  return winners.some((winner) => tomlAt(file, winner) !== undefined) ? {} : { graph_resolution: resolutionRenamed(value) as string };
 }
 
 /**
- * The file's text without the retired `host` key, every other line and comment as it was. The
- * host's value is folded into host_roles first, as a host in the planner's role, unless host_roles
- * already names it. Throws Error when the text does not parse, host is not on a line of its own,
- * or host_roles is an inline table the fold cannot add to.
+ * The file's text without the retired `host` key. Its value goes into host_roles, as a host in the
+ * planner's role, unless host_roles names it. Throws Error when host_roles is no table.
  */
 function withoutLegacyHost(text: string): string {
-  const parsed = Bun.TOML.parse(text) as Record<string, unknown>;
-  const lineOf = tomlKeyLines(text);
-  const at = lineOf([LEGACY_HOST_KEY]);
-  const lines: (string | null)[] = text.split("\n");
-  if (at === null || !new RegExp(`^\\s*["']?${LEGACY_HOST_KEY}["']?\\s*=`).test(lines[at - 1] ?? "")) throw new Error(`${LEGACY_HOST_KEY} is not on a line of its own: remove it by hand`);
-  const host = typeof parsed[LEGACY_HOST_KEY] === "string" ? (parsed[LEGACY_HOST_KEY] as string).trim() : "";
-  const roles = parsed.host_roles;
-  lines[at - 1] = null;
-  if (host !== "" && !(typeof roles === "object" && roles !== null && Object.hasOwn(roles, host))) {
-    const role = `${tomlKey(host)} = ${JSON.stringify(DEFAULT_HOST_ROLE)}`;
-    const rolesAt = lineOf(["host_roles"]);
-    if (roles === undefined || rolesAt === null) lines[at - 1] = `host_roles.${role}`;
-    else if (lines[rolesAt - 1]!.trimStart().startsWith("[")) lines.splice(rolesAt, 0, role);
-    else if (/^\s*["']?host_roles["']?\s*\./.test(lines[rolesAt - 1]!)) lines.splice(rolesAt, 0, `host_roles.${role}`);
-    else throw new Error(`host_roles is an inline table: add ${host} to it by hand, then remove ${LEGACY_HOST_KEY}`);
-  }
-  return lines.filter((line): line is string => line !== null).join("\n");
+  const file = Bun.TOML.parse(text) as Record<string, unknown>;
+  const host = typeof file[LEGACY_HOST_KEY] === "string" ? file[LEGACY_HOST_KEY].trim() : "";
+  const roles = file.host_roles;
+  if (host === "" || tomlAt(roles, [host]) !== undefined) return withoutTomlKey(text, [LEGACY_HOST_KEY]);
+  if (roles === undefined) return withoutTomlKey(text, [LEGACY_HOST_KEY], { host_roles: { [host]: DEFAULT_HOST_ROLE } });
+  const removed = withoutTomlKey(text, [LEGACY_HOST_KEY]);
+  const lines = removed.split("\n");
+  const at = tomlKeyLines(removed)(["host_roles"])!;
+  const line = lines[at - 1]!;
+  const role = `${tomlKey(host)} = ${JSON.stringify(DEFAULT_HOST_ROLE)}`;
+  if (line.trimStart().startsWith("[")) lines.splice(at, 0, role);
+  else if (/^\s*["']?host_roles["']?\s*\./.test(line)) lines.splice(at, 0, `host_roles.${role}`);
+  else if (isTable(roles)) lines[at - 1] = line.replace(/\{\s*(\}?)/, (_, empty: string) => `{ ${role}${empty === "" ? ", " : " }"}`);
+  else throw new Error(`host_roles is no table: set ${host} in it by hand, then remove ${LEGACY_HOST_KEY}`);
+  return lines.join("\n");
 }
 
 /**
- * The config file's text with the retired key `key` removed and its value folded into its
- * replacement, every other line and comment kept. Throws Error for a key that is not retired, for a text
- * with the shape of a key, which the fold would write again, or
- * when the result would not parse.
+ * The config file's text with the retired key `key` removed wherever it sits and its value kept
+ * under its replacement, every other line and comment as it was. Throws Error for a key that is not
+ * retired, and for a text with the shape of an API key, which would be written again.
  */
-export function removeRetiredKey(text: string, key: string): string {
-  if (retiredKey(key) === null) throw new Error(`${key} is not a retired key`);
-  const keyed = keyShapeRefusal(Bun.TOML.parse(text));
+export function removeRetiredKey(text: string, key: string, created: CreatedRoles = null): string {
+  if (!RETIRED_KEYS.some((retired) => retired.key === key)) throw new Error(`${key} is not a retired key`);
+  const file = Bun.TOML.parse(text) as Record<string, unknown>;
+  const keyed = keyShapeRefusal(file);
   if (keyed !== null) throw keyed;
-  const removed = withoutLegacyHost(text);
+  const found = retiredSettings(text, created).filter(({ retired }) => retired.key === key);
+  if (found.length === 0) return text;
+  const removed = key === LEGACY_HOST_KEY ? withoutLegacyHost(text) : found.reduce((rest, { path }) => withoutTomlKey(rest, path, renamedValue(file, path)), text);
   Bun.TOML.parse(removed);
   return removed;
+}
+
+/** The config file's text with every retired key removed, as removeRetiredKey removes one. */
+export function withoutRetiredSettings(text: string, created: CreatedRoles): string {
+  return RETIRED_KEYS.reduce((rest, { key }) => removeRetiredKey(rest, key, created), text);
 }

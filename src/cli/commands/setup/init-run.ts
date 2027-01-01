@@ -249,6 +249,8 @@ export class InitRun extends SetupRun {
     // The wiring: the host's registrations, which create the record, then the workspace's repos, then git's push hooks.
     const said = new Set<string>();
     const { wired, failed } = this.wireHosts(chosen, hostsSetUp(stored), said);
+    // Before any write of the settings, which would drop them unnamed.
+    await this.attempt("remove the settings it no longer has", () => this.removeRetiredSettings(), undefined);
     const checked = new Set(wired.map((adapter) => adapter.id));
     await this.attempt("share the project's folders with the hosts' worktrees", () => this.shareFolders(wired, sharedFoldersOf(stored, null)), undefined);
     const repos = workspace && scan !== null ? await this.attempt("register the workspace's repos", () => this.registerRepos(stored.repos, scan), null) : null;
@@ -286,7 +288,7 @@ export class InitRun extends SetupRun {
     const defaults = await this.attempt(
       "store the hosts' default models",
       () => {
-        const { models, hosts: given } = this.withDefaultModels(stored.role_models, options.adapters.filter((adapter) => hostRoles[adapter.id] !== undefined));
+        const { models, hosts: given } = this.withDefaultModels((this.storedSettings() ?? NO_SETTINGS).role_models, options.adapters.filter((adapter) => hostRoles[adapter.id] !== undefined));
         return { given, recorded: given.length === 0 ? 0 : this.storeAnswers({ role_models: models }) };
       },
       { given: [], recorded: 0 },

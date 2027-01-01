@@ -6,8 +6,8 @@ import path from "node:path";
 import { oldRoleModelsHost } from "./host-models.ts";
 import { PROJECT_DIR_NAME, withoutKeys } from "../platform/index.ts";
 import { CONFIG_FILE_NAME } from "./project.ts";
-import { ISSUE_SYNC_BEFORE_TABLE, issueSyncBeforeTable, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, repoPolicyRenamed, resolutionRenamed } from "./setting-renames.ts";
-import { IGNORED_KEYS, ignoredLines, withoutIgnoredKeys } from "./retired-keys.ts";
+import { ISSUE_SYNC_BEFORE_TABLE, isRolePair, issueSyncBeforeTable, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, repoPolicyRenamed, resolutionRenamed } from "./setting-renames.ts";
+import { isIgnoredKey, withoutIgnoredKeys } from "./retired-keys.ts";
 import { CONFIG_FILE_HEADER, configFileContents, lacksUnsetLines } from "./config-layout.ts";
 import { DEFAULT_HOST_ROLE, type HostRoles, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
 import { settledSync } from "./sync-preset.ts";
@@ -43,11 +43,6 @@ function withRepoDefaults(stored: Record<string, unknown>): { flat: Record<strin
   return { flat, inDefaults };
 }
 
-/** Whether `value` is one role's pair as an old file holds it: a table with a text `model`. */
-function isRolePair(value: unknown): boolean {
-  return typeof value === "object" && value !== null && !Array.isArray(value) && typeof (value as Record<string, unknown>).model === "string";
-}
-
 /**
  * The stored role models as a map from a host to its roles: an old file maps roles straight to
  * pairs, which reads as the map of the host that claimed it (host-models.ts), under that host's
@@ -71,7 +66,7 @@ function hostRoleModelsRead(stored: unknown): unknown {
 /**
  * Today's names for values stored under older ones: issue_sync reads as the matching sync tables, and
  * the old keys and values of the resolution strategy read as the new ones, for the workspace and each
- * repo. An account given as one text, a repo's own too, reads as a list of one. A repo's ignored keys are left out.
+ * repo. An account given as one text, a repo's own too, reads as a list of one. A repo's retired keys with no replacement are left out.
  */
 export function normalisedSettings(storedFile: Record<string, unknown>): Settings {
   const stored = withRepoDefaults(storedFile).flat;
@@ -169,7 +164,7 @@ function checkStoredSettings(file: string, text: string, storedFile: Record<stri
   const { flat: stored, inDefaults } = withRepoDefaults(storedFile);
   const allowedInDefaults: readonly string[] = [...REPO_DEFAULT_NAMES, RESOLUTION_KEY_BEFORE_RENAME];
   for (const key of Object.keys(stored)) {
-    if (IGNORED_KEYS.includes(key)) continue;
+    if (isIgnoredKey(key, inDefaults.has(key) ? REPO_DEFAULTS_KEY : "top level")) continue;
     const where = inDefaults.has(key) ? [REPO_DEFAULTS_KEY] : [];
     if (where.length > 0 && !allowedInDefaults.includes(key)) refuse(`${REPO_DEFAULTS_KEY} takes ${REPO_DEFAULT_NAMES.join(", ")}, not ${key}`, [REPO_DEFAULTS_KEY, key]);
     // An old key is read only when the new one is not set; then its value is the new one's.
@@ -227,7 +222,7 @@ export function settingsOfConfigText(folder: string, text: string): Settings {
     const line = parseErrorLine(file);
     throw new SettingError(`${file} does not parse as TOML${line === null ? "" : ` at line ${line}`}: ${parseReason((error as Error).message)}; fix that line, or ask the user to`);
   }
-  // The file as it stands: every key in it, a list's own rule, an old name and an ignored key included.
+  // The file as it stands: every key in it, a list's own rule, a retired key included.
   const keyed = keyShapeRefusal(stored);
   if (keyed !== null) refuserOf(file, text)(keyed.message, keyed.keyPath!);
   const settings = normalisedSettings(stored);
@@ -257,10 +252,9 @@ export function configFileLacksLines(folder: string, settings: Settings): boolea
   return text === null || lacksUnsetLines(text, settings);
 }
 
-/** Writes `settings` as the config file in `folder`, as configFileContents words it, with the old file's carried keys. Atomic: a temp file renamed over the old one. */
+/** Writes `settings` as the config file in `folder`, as configFileContents words it. Atomic: a temp file renamed over the old one. */
 export function writeConfigFile(folder: string, settings: Settings): void {
-  const old = configFileText(folder);
-  writeAtomically(configFilePath(folder), configFileContents(settings, old === null ? undefined : ignoredLines(old)));
+  writeAtomically(configFilePath(folder), configFileContents(settings));
 }
 
 function writeAtomically(file: string, text: string): void {

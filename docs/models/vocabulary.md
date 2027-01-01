@@ -121,6 +121,7 @@ The Human on three pages ([docs/README.md](../README.md), [the architecture's RE
 | term:stop_cause.input_required | `input_required`, waits for an answer |  |
 | term:stop_cause.failed |  |  |
 | term:usage_source | runs.usage_source, host_report, not_measured |  |
+| term:retired-key | retired key, retired keys | ignored key, ignored keys |
 | term:billing | runs.billing, sessions.billing | host_billing |
 | term:review_mark | review mark, review marks, review_marks.kind |  |
 | term:review_verdict | reviews.verdict, reviewer verdict, review verdict |  |

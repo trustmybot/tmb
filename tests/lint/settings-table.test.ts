@@ -4,7 +4,8 @@
 // keys, the repos policy table's fields against REPO_POLICY_FIELDS, the choices each key's Type
 // bullet lists for graph_resolution, pr_merger, host_roles and dashboard against their constants,
 // the sync key table's keys, values and defaults, each key's comment in the file against its Type bullet,
-// each TOML sample in the docs against the file tmb writes for its values, and the defaults of graph_resolution and pr_merger. It reads only a
+// each TOML sample in the docs against the file tmb writes for its values, the retired keys' table
+// against RETIRED_KEYS, every name tmb ever wrote in the file against the settings and that list, and the defaults of graph_resolution and pr_merger. It reads only a
 // key's own section, so prose elsewhere in the file cannot match. A check, not a generator: the Set by
 // and Effect bullets are prose, and only the values named here are compared.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -12,7 +13,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { DEFAULT_RESOLUTION_STRATEGY, RESOLUTION_STRATEGIES } from "../../src/engine/graph/index.ts";
 import { CONFIG_FILE_SETTING_ORDER, configFileContents, PR_TESTS_COMMENTS, VALUE_COMMENTS } from "../../src/engine/workspace/config-layout.ts";
-import { DEFAULT_PR_MERGER, HOST_ROLES, PR_MERGERS, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, SETTING_NAMES, type Settings, SYNC_DEFAULTS, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES } from "../../src/engine/workspace/setting-types.ts";
+import { RETIRED_KEYS, type RetiredPlace } from "../../src/engine/workspace/retired-keys.ts";
+import { SUBAGENT_ROLES } from "../../src/engine/team/index.ts";
+import { DEFAULT_PR_MERGER, HOST_ROLES, PR_MERGERS, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, SETTING_NAMES, type Settings, SYNC_DEFAULTS, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES } from "../../src/engine/workspace/setting-types.ts";
 import { syncPresetOf } from "../../src/engine/workspace/sync-preset.ts";
 import { THEME_SETTINGS } from "../../src/theme-settings.ts";
 import { backticked, section, tablesIn } from "./schema-doc.ts";
@@ -196,5 +199,59 @@ describe("the check names each drift", () => {
 
   test("a heading outside the key headings does not count", () => {
     expect(settingsDrifts(`${markdown}\n\n### The \`review_mode\` note\n`).keys).toEqual([]);
+  });
+});
+
+/**
+ * Every name tmb ever wrote in config.toml, by where it stood. A new name joins here; one taken out
+ * of the code stays here and joins RETIRED_KEYS.
+ */
+const EVER_WRITTEN: Readonly<Record<RetiredPlace, readonly string[]>> = {
+  "top level": [
+    "account", "attribution", "base_branch", "botob", "branching_strategy", "checks", "dashboard", "fields", "graph_links", "graph_resolution", "host", "host_billing", "host_roles",
+    "issue_remote", "issue_sync", "labels", "pr_merger", "pr_tests", "repos", "required", "review_mode", "role_hosts", "role_models", "shared_folders", "sync", "tmb_files", "types", "wake_from",
+  ],
+  repo_defaults: ["branching_strategy", "fields", "graph_resolution", "issue_remote", "labels", "pr_tests", "required", "types"],
+  repos: [
+    "account", "attribution", "base_branch", "branching_strategy", "checks", "exempt", "fields", "git", "graph_links", "graph_resolution", "issue_remote", "labels", "pr_merger", "pr_tests",
+    "required", "review_mode", "shared_folders", "sync", "types",
+  ],
+  role_models: ["curator", "reviewer", "worker"],
+};
+
+const IN_USE: Readonly<Record<RetiredPlace, readonly string[]>> = {
+  "top level": SETTING_NAMES,
+  repo_defaults: REPO_DEFAULT_NAMES,
+  repos: REPO_POLICY_FIELDS,
+  role_models: SUBAGENT_ROLES.map(({ name }) => name),
+};
+
+/** Each name tmb once wrote that is now neither in use nor retired there, and each in use that is not pinned. */
+function unlisted(inUse: typeof IN_USE, retired: readonly Pick<(typeof RETIRED_KEYS)[number], "key" | "places">[]): string[] {
+  return (Object.keys(EVER_WRITTEN) as RetiredPlace[]).flatMap((place) => [
+    ...EVER_WRITTEN[place].filter((name) => !inUse[place].includes(name) && !retired.some(({ key, places }) => key === name && places.includes(place))).map((name) => `${place}: ${name} left the code; add it to RETIRED_KEYS`),
+    ...inUse[place].filter((name) => !EVER_WRITTEN[place].includes(name)).map((name) => `${place}: ${name} is new; add it to EVER_WRITTEN`),
+  ]);
+}
+
+describe("the retired keys", () => {
+  test("every name tmb ever wrote in the file is in use or in RETIRED_KEYS", () => {
+    expect(unlisted(IN_USE, RETIRED_KEYS)).toEqual([]);
+  });
+
+  test("a name that leaves the code without joining the list is named, and so is a new one that is not pinned", () => {
+    expect(unlisted({ ...IN_USE, repos: REPO_POLICY_FIELDS.filter((name) => name !== "checks") }, RETIRED_KEYS)).toEqual(["repos: checks left the code; add it to RETIRED_KEYS"]);
+    expect(unlisted(IN_USE, RETIRED_KEYS.filter(({ key }) => key !== "curator"))).toEqual(["role_models: curator left the code; add it to RETIRED_KEYS"]);
+    expect(unlisted({ ...IN_USE, "top level": [...SETTING_NAMES, "fresh"] }, RETIRED_KEYS)).toEqual(["top level: fresh is new; add it to EVER_WRITTEN"]);
+  });
+
+  test("no retired key is in use where it is retired", () => {
+    for (const { key, places } of RETIRED_KEYS) for (const place of places) expect(IN_USE[place]).not.toContain(key);
+  });
+
+  test("CONFIG.md's table matches the list, row by row", () => {
+    const table = tablesIn(section(readFileSync(path.join(ROOT, DOC), "utf8"), "## Retired keys", DOC)).find(({ header }) => header[0] === "Key")!;
+    const plain = (cell: string): string => cell.replace(/<!--.*?-->/g, "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replaceAll("`", "").trim();
+    expect(table.rows.map((row) => row.map(plain))).toEqual(RETIRED_KEYS.map(({ key, places, replacement, why }) => [key, places.join(", "), replacement ?? "nothing", `${why}.`]));
   });
 });

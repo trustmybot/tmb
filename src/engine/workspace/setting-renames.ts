@@ -14,7 +14,7 @@ export const resolutionRenamed = (value: unknown): unknown => (typeof value === 
 /**
  * The retired `host` setting, the first host set up when a project had one host. A config file or
  * record that still holds it reads its value as a set-up host, in the planner's role when host_roles
- * lacks it; tmb never rewrites the file just to drop it, and the next write for another reason does.
+ * lacks it.
  */
 export const LEGACY_HOST_KEY = "host";
 
@@ -29,6 +29,11 @@ export function issueSyncBeforeTable(value: unknown): SyncSettings | null {
   if (value === "all" || value === "on") return { issues: { state: "all" } };
   if (value === "off") return Object.fromEntries(SYNC_KINDS.filter((kind) => SYNC_DEFAULTS[kind].enabled).map((kind) => [kind, { enabled: false }]));
   return null;
+}
+
+/** Whether `value` is one role's pair, as a file from before one table per host maps a role to it: a table with a text `model`. */
+export function isRolePair(value: unknown): boolean {
+  return typeof value === "object" && value !== null && !Array.isArray(value) && typeof (value as Record<string, unknown>).model === "string";
 }
 
 /** The hint a refusal adds when it names the resolution strategy's old key. */

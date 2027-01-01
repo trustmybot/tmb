@@ -277,6 +277,29 @@ describe("tmb init", () => {
     expect(output).not.toContain(completed);
   });
 
+  test.each([["a file that lacks no line", true], ["a file that lacks lines", false]])("removes the retired keys from %s and names them in one line; the next run leaves the file alone", async (_what, whole) => {
+    await init();
+    const file = path.join(project, ".tmb", "config.toml");
+    const clean = readFileSync(file, "utf8");
+    const old = (text: string) => `issue_sync = "all"\nreview_mode = "agile"\n${text}\n[role_models.a]\ncurator = { model = "old-value" }\n\n[repos.web]\nbase_branch = "main"\nbranching_strategy = "old-value"\n`;
+    writeFileSync(file, old(whole ? clean : 'base_branch = "trunk"\nhost_roles.a = "planner"\n'));
+    const before = settings();
+    const recorded = auditCount();
+    output.length = 0;
+    await init();
+    const line = "Removed from `.tmb/config.toml` what tmb no longer uses: issue_sync, repos.web.branching_strategy, review_mode, role_models.a.curator.";
+    expect(output.filter((said) => said.startsWith("Removed from `.tmb/config.toml`"))).toEqual([line]);
+    expect(output.join("\n")).not.toContain("old-value");
+    const text = readFileSync(file, "utf8");
+    expect(text).not.toMatch(/issue_sync|review_mode|branching_strategy|curator|old-value/);
+    expect(settings()).toEqual({ ...before, ...(whole ? {} : WRITTEN_DEFAULTS), role_models: { a: {} } });
+    expect(auditCount()).toBe(recorded);
+    output.length = 0;
+    await init();
+    expect(readFileSync(file, "utf8")).toBe(text);
+    expect(output.join("\n")).not.toContain("Removed from");
+  });
+
   test("sets the role --role names, and a reviewer host leaves the settings to the planner's", async () => {
     await init({ flags: { role: "reviewer" } });
     expect(settings().host_roles).toEqual({ a: "reviewer" });

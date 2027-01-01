@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Actor, type Store } from "../../../../src/engine/record/index.ts";
-import { completeConfigFile, CONFIG_FILE_HEADER, configFileContents, configFilePath, defaultSettings, DEFAULT_LABEL_LIST, isKnownKey, labelListInForce, openProjectStore, readProjectSettings, readSettings, registerHostModels, retiredKey, SETTING_NAMES, SettingError, type Settings, settingsOf, unsetSetting, writeSetting } from "../../../../src/engine/workspace/index.ts";
+import { completeConfigFile, CONFIG_FILE_HEADER, configFileContents, configFilePath, defaultSettings, DEFAULT_LABEL_LIST, isKnownKey, labelListInForce, openProjectStore, readProjectSettings, readSettings, registerHostModels, removeRetiredSettings, retiredSettings, SETTING_NAMES, SettingError, type Settings, settingsOf, unsetSetting, writeSetting } from "../../../../src/engine/workspace/index.ts";
 import { isSyncList, type RepoPolicies, type RepoPolicy, MENTIONS_FROM, SYNC_PRESETS, SYNC_VALUES, type SyncSettings } from "../../../../src/engine/workspace/setting-types.ts";
 import { writeConfigFile } from "../../../../src/engine/workspace/config-file.ts";
 import { type TomlTable, tomlKeyLines } from "../../../../src/engine/workspace/toml.ts";
@@ -387,7 +387,7 @@ describe("writes go through tmb", () => {
     }
   });
 
-  test("a file with [sync] tables reads as its dotted twin does, and the next write turns the tables into dotted keys and keeps every value and ignored key", () => {
+  test("a file with [sync] tables reads as its dotted twin does, and the next write turns the tables into dotted keys and keeps every value in use", () => {
     const top = ['review_mode = "strict"', 'account = "octo"', 'tmb_files = "private"'];
     const rest = ["[repo_defaults]", 'issue_remote = "upstream"', 'branching_strategy = "trunk"', "[repos.web]", 'base_branch = "main"', 'review_mode = "agile"'];
     const tables = ["[sync.issues]", 'state = "all"', 'filter = ["authored"]', "[sync.labels]", "[sync]", 'preset = "custom"', 'mentions_from = "members"', "enabled = false"];
@@ -409,10 +409,7 @@ describe("writes go through tmb", () => {
     expect(written[0]).not.toContain("[sync");
     expect(setLines(written[0]!)).toContain('sync.issues.filter = ["authored"]');
     expect(setLines(written[0]!)).toContain("sync.labels = {} # its keys: enabled, direction");
-    const parsed = Bun.TOML.parse(written[0]!) as Record<string, any>;
-    expect(parsed.review_mode).toBe("strict");
-    expect(parsed.repo_defaults.branching_strategy).toBe("trunk");
-    expect(parsed.repos.web.review_mode).toBe("agile");
+    expect(written[0]).not.toMatch(/review_mode|branching_strategy/);
   });
 
   test("the dashboard's Theme settings are one table after the hosts' tables, each key with its options, and read back", () => {
@@ -716,15 +713,14 @@ describe("botob, a table the user writes by hand", () => {
 describe("completing the file of an earlier tmb", () => {
   const OLD = `${CONFIG_FILE_HEADER}\nreview_mode = "strict" # mine\n\n# Workflow\nbase_branch = "main" # a branch name\n\n# Remote\nsync.preset = "ignore"\n\n[dashboard]\nfont = "geist"\n\n[repo_defaults]\nbranching_strategy = "trunk"\n\n[repos.web]\nbase_branch = "main"\nreview_mode = "agile"\n`;
 
-  test("adds every line it lacks, changes no value, keeps the ignored keys and records nothing", () => {
+  test("adds every line it lacks, changes no value, drops the retired keys and records nothing", () => {
     writeFileSync(configFilePath(tmbDir), OLD);
     const before = readSettings(store);
     expect(completeConfigFile(store)).toBe(true);
     expect(readSettings(store)).toEqual(readBack(before));
     expect(store.listSettingChanges()).toEqual([]);
-    expect(configText()).toContain('\n\nreview_mode = "strict" # mine\n\n# Workflow\n');
-    expect(Bun.TOML.parse(configText())).toMatchObject({ repo_defaults: { branching_strategy: "trunk" }, repos: { web: { base_branch: "main", review_mode: "agile" } } });
-    expect(configText()).toContain("\n# checks = [] # not set: commands run at each task's close\n");
+    expect(configText()).not.toMatch(/review_mode|branching_strategy|mine/);
+    expect(Bun.TOML.parse(configText())).toMatchObject({ repos: { web: { base_branch: "main" } } });
   });
 
   test("the commented-out enabled = false of an earlier tmb becomes the default in force, while an explicit false stays", () => {
@@ -1163,91 +1159,112 @@ describe("TOML", () => {
   });
 });
 
-describe("the retired branching_strategy and review_mode keys", () => {
-  const FILE = [
-    CONFIG_FILE_HEADER,
-    'branching_strategy = "gitflow" # a comment',
-    "review_mode = [",
-    "  1,",
-    "]",
-    "",
-    "[repo_defaults]",
-    "branching_strategy = 'trunk-based'",
-    'review_mode = "agile"',
-    "",
-    "[repos.app]",
-    'base_branch = "main"',
-    'branching_strategy = "nonsense"',
-    "review_mode = true",
-    "",
-  ].join("\n");
+describe("the retired keys", () => {
+  const SECRET = "made-up-secret";
+  const NONE: ReadonlySet<string> = new Set();
+  const PAIR = '{ model = "opus", effort = "high" }';
+  const namesIn = (text: string, created: ReadonlySet<string> | null = NONE): string[] => retiredSettings(text, created).map(({ name }) => name);
+  const createCurator = () => store.createRole(HUMAN, { name: "curator", purpose: "Keeps the graph.", prompt: "Keep it." });
 
-  test("load without an error, are not settings, and a string value survives a write of another setting in its table", () => {
-    writeFileSync(configFilePath(tmbDir), FILE);
-    const settings = readSettings(store);
-    expect(settings.repos).toEqual({ app: { base_branch: "main" } });
-    expect(Object.keys(settings)).not.toContain("branching_strategy");
+  /** Each form: what the file holds besides `base_branch`, the names found, and the lines left of it. */
+  const FORMS: [string, string, string[], string][] = [
+    ["a text at the top", `branching_strategy = "${SECRET}" # a # note`, ["branching_strategy"], ""],
+    ["a list over several lines", 'review_mode = [\n  1, # "one"\n  "]",\n]\npr_merger = "planner"', ["review_mode"], 'pr_merger = "planner"'],
+    ["dotted keys", `host_billing.claude-code = "${SECRET}"\nhost_billing.codex = "api"`, ["host_billing"], ""],
+    ["a table between others", `[botob]\nenabled = true\n[host_billing] # mine\ncodex = "api"\n# a note\n[host_billing.x]\ny = 1\n[dashboard]\nfont = "geist"`, ["host_billing"], '[botob]\nenabled = true\n# a note\n[dashboard]\nfont = "geist"'],
+    ["an inline table", 'host_billing = { codex = "unknown" }', ["host_billing"], ""],
+    ["a date in a list", "host_billing = [1, 2026-12-01]", ["host_billing"], ""],
+    ["the repo defaults", '[repo_defaults]\nbranching_strategy = "trunk"\nissue_remote = "up"\nreview_mode = true\nhost_billing = 1', ["repo_defaults.branching_strategy", "repo_defaults.review_mode", "repo_defaults.host_billing"], '[repo_defaults]\nissue_remote = "up"'],
+    ["two repos' tables", '[repos.app]\nbase_branch = "main"\nbranching_strategy = "x"\n\n[repos."apps/web"]\nreview_mode = "agile"\nhost_billing = 1\nexempt = true', ["repos.app.branching_strategy", 'repos."apps/web".review_mode', 'repos."apps/web".host_billing'], '[repos.app]\nbase_branch = "main"\n\n[repos."apps/web"]\nexempt = true'],
+    ["a pair as dotted keys at the top", 'role_models.codex.curator.model = "a"\nrole_models.codex.curator.effort = "b"', ["role_models.codex.curator"], "role_models.codex = {}"],
+    ["repos as inline tables", 'repos = { a = { review_mode = "x", base_branch = "main" }, b = { base_branch = "dev", branching_strategy = "y" }, c = { exempt = true, review_mode = "z" } } # mine', ["repos.b.branching_strategy", "repos.a.review_mode", "repos.c.review_mode"], 'repos = { a = { base_branch = "main" }, b = { base_branch = "dev" }, c = { exempt = true } } # mine'],
+    ["a pair alone in an inline table", 'role_models = { codex = { curator = { model = "a" } } }', ["role_models.codex.curator"], "role_models = { codex = {} }"],
+    ["a pair under two hosts", `[role_models.claude-code]\ncurator = ${PAIR}\nworker = ${PAIR}\n[role_models.codex]\ncurator = ${PAIR}`, ["role_models.claude-code.curator", "role_models.codex.curator"], `[role_models.claude-code]\nworker = ${PAIR}\n[role_models.codex]`],
+    ["a pair as its own table", '[role_models.claude-code.curator]\nmodel = "opus"\neffort = "high"', ["role_models.claude-code.curator"], "[role_models.claude-code]"],
+    ["a pair as dotted keys", '[role_models.claude-code]\ncurator.model = "opus"\ncurator.effort = "high"', ["role_models.claude-code.curator"], "[role_models.claude-code]"],
+    ["a pair beside another in an old file", `[role_models]\nworker = ${PAIR}\ncurator = ${PAIR}`, ["role_models.curator"], `[role_models]\nworker = ${PAIR}`],
+    ["graph_links", 'graph_links = "built-in"', ["graph_links"], 'graph_resolution = "name-based"'],
+    ["graph_links in a repo", '[repos.app]\nbase_branch = "main"\ngraph_links = "language-tool"', ["repos.app.graph_links"], '[repos.app]\nbase_branch = "main"\ngraph_resolution = "type-based"'],
+    ["graph_links in an inline repo", 'repos.app = { graph_links = "language-tool", base_branch = "main" }', ["repos.app.graph_links"], 'repos.app = { graph_resolution = "type-based", base_branch = "main" }'],
+    ["graph_links beside the new name", 'graph_links = "built-in"\n[repo_defaults]\ngraph_resolution = "type-based"', ["graph_links"], '[repo_defaults]\ngraph_resolution = "type-based"'],
+    ["graph_links twice", 'graph_links = "built-in"\n[repo_defaults]\ngraph_links = "language-tool"', ["graph_links", "repo_defaults.graph_links"], '[repo_defaults]\ngraph_resolution = "type-based"'],
+    ["issue_sync", 'issue_sync = "on"', ["issue_sync"], 'sync.issues.state = "all"'],
+    ["issue_sync off", 'issue_sync = "off"', ["issue_sync"], "sync.issues.enabled = false\nsync.pull_requests.enabled = false\nsync.labels.enabled = false\nsync.milestones.enabled = false"],
+    ["issue_sync beside sync", 'issue_sync = "off"\nsync.issues.state = "open"', ["issue_sync"], 'sync.issues.state = "open"'],
+    ["host", 'host = "codex"', ["host"], 'host_roles.codex = "planner"'],
+    ["host beside an inline host_roles", 'host = "codex"\nhost_roles = { claude-code = "reviewer" }', ["host"], 'host_roles = { codex = "planner", claude-code = "reviewer" }'],
+    ["host beside an empty host_roles", 'host = "codex"\nhost_roles = {}', ["host"], 'host_roles = { codex = "planner" }'],
+  ];
 
-    writeSetting(store, HUMAN, "base_branch", "develop");
+  beforeEach(() => registerHostModels("claude-code", { readsOldRoleModels: true }));
 
-    const [top, defaultsAndRepo] = configText().split("[repo_defaults]");
-    expect(top).toContain('branching_strategy = "gitflow" # a comment\n');
-    const [defaults, app] = defaultsAndRepo!.split("[repos.app]");
-    expect(defaults).toContain('branching_strategy = "trunk-based"\nreview_mode = "agile"\n');
-    expect(app).toContain('base_branch = "main" # a branch name\nbranching_strategy = "nonsense"\n');
-    expect(readSettings(store).base_branch).toBe("develop");
+  /** `settings` without the curator's pairs, which a read still gives. */
+  const withoutCurator = (settings: Settings): Settings => ({
+    ...settings,
+    role_models: settings.role_models && Object.fromEntries(Object.entries(settings.role_models).map(([host, { curator: _, ...pairs }]) => [host, pairs])),
   });
 
-  test("a comment behind a kept value stays through every write, whatever # the texts and keys around it hold", () => {
-    const top = 'branching_strategy = "a # \\"b\\" \\\\ é" # why: "x" # y';
-    const repo = 'review_mode = "agile" # kept';
-    writeFileSync(configFilePath(tmbDir), `${top}\n[repos."a#b"]\nbase_branch = "main"\n${repo}\n`);
-    writeSetting(store, HUMAN, "pr_merger", "planner");
-    const written = configText();
-    expect(written).toContain(`\n\n${top}\n\n# Workflow\n`);
-    expect(written).toEndWith(`\n${repo}\n`);
-    writeConfigFile(tmbDir, readSettings(store));
-    expect(configText()).toBe(written);
+  test.each(FORMS)("%s: is found by its path, and removed with every other line and value kept", (_form, lines, names, left) => {
+    const text = `# my note\nbase_branch = "main" # mine\n${lines}\n`;
+    writeFileSync(configFilePath(tmbDir), text);
+    const before = readSettings(store);
+    expect(namesIn(text).toSorted()).toEqual(names.toSorted());
+    expect(JSON.stringify([namesIn(text), before])).not.toContain(SECRET);
+
+    expect(removeRetiredSettings(store).toSorted()).toEqual(names.toSorted());
+    expect(configText()).toBe(`# my note\nbase_branch = "main" # mine\n${left}${left === "" ? "" : "\n"}`);
+    expect(readSettings(store)).toEqual(withoutCurator(before));
+    expect(store.listSettingChanges()).toEqual([]);
+
+    const cleaned = configText();
+    expect(removeRetiredSettings(store)).toEqual([]);
+    expect(configText()).toBe(cleaned);
   });
 
-  test("a value that is not a string loads, and a write drops it without failing", () => {
-    writeFileSync(configFilePath(tmbDir), FILE);
+  test.each(FORMS)("%s: a write of another setting leaves it out and keeps every value", (_form, lines) => {
+    writeFileSync(configFilePath(tmbDir), `base_branch = "main"\n${lines}\n`);
+    const before = readSettings(store);
     writeSetting(store, HUMAN, "base_branch", "develop");
-    expect(configText()).not.toContain("review_mode = [");
-    expect(configText()).not.toContain("review_mode = true");
-    expect(readSettings(store).base_branch).toBe("develop");
+    expect(namesIn(configText())).toEqual([]);
+    expect(configText()).not.toContain(SECRET);
+    expect(readSettings(store)).toEqual({ ...readBack(withoutCurator(before)), base_branch: "develop" });
+  });
+
+  test("a role named curator the project created keeps its pair, through the removal and a write", () => {
+    createCurator();
+    const text = `review_mode = "agile"\n[role_models.claude-code]\ncurator = ${PAIR}\n`;
+    writeFileSync(configFilePath(tmbDir), text);
+    expect(removeRetiredSettings(store)).toEqual(["review_mode"]);
+    expect(configText()).toBe(`[role_models.claude-code]\ncurator = ${PAIR}\n`);
+    writeSetting(store, HUMAN, "base_branch", "main");
+    expect(readSettings(store).role_models).toEqual({ "claude-code": { curator: { model: "opus", effort: "high" } } });
+    expect(namesIn(text, null)).toEqual(["review_mode"]);
+  });
+
+  test("a host named curator is no pair of that role", () => {
+    expect(namesIn(`[role_models.curator]\nworker = ${PAIR}\n`)).toEqual([]);
+  });
+
+  test("a key tmb never had is not one of them, and is no known key", () => {
+    expect(namesIn('nope = 1\n[repo_defaults]\ncurator = 1\n[repos.app]\nhost = "x"\nissue_sync = "on"\n')).toEqual([]);
+    expect(["host_billing", "issue_sync", "base_branch", "repo_defaults"].every(isKnownKey)).toBe(true);
+    expect(["curator", "nope"].some(isKnownKey)).toBe(false);
+  });
+
+  test("a removal undone with the transaction around it puts the file back", () => {
+    const text = 'review_mode = "agile"\n';
+    writeFileSync(configFilePath(tmbDir), text);
+    expect(() => store.transaction(() => {
+      removeRetiredSettings(store);
+      throw new Error("undone");
+    })).toThrow("undone");
+    expect(configText()).toBe(text);
   });
 
   test("a setting record that holds them still reads", () => {
     store.recordSettingChange(HUMAN, { key: "branching_strategy", oldValue: null, newValue: '"github-flow"', how: "planner" });
     store.recordSettingChange(HUMAN, { key: "repos", oldValue: null, newValue: '{"app":{"base_branch":"main","review_mode":"truest"}}' });
     expect(readSettings(store).repos).toEqual({ app: { base_branch: "main" } });
-  });
-});
-
-describe("the retired host_billing key", () => {
-  const SECRET = "made-up-secret";
-
-  test.each([
-    ["dotted keys", 'host_billing.claude-code = "subscription"\nhost_billing.codex = "api"'],
-    ["a table", '[host_billing] # mine\ncodex = "api" # a comment'],
-    ["an inline table", 'host_billing = { codex = "unknown" }'],
-    ["a string", `host_billing = "${SECRET}"`],
-    ["a host and a value no version took", `host_billing."${SECRET}" = ["${SECRET}", 7]`],
-    ["a list", "host_billing = [1, 2026-12-01]"],
-    ["a repo default", `[repo_defaults]\nhost_billing = "${SECRET}"`],
-    ["a repo's key", `[repos.app]\nbase_branch = "main"\nhost_billing = "${SECRET}"`],
-  ])("loads as %s, is not a setting, and the next write leaves it out", (_form, lines) => {
-    writeFileSync(configFilePath(tmbDir), `base_branch = "main"\n${lines}\n`);
-    const settings = readSettings(store);
-    expect(JSON.stringify(settings)).not.toMatch(/billing|secret/);
-    writeSetting(store, HUMAN, "base_branch", "develop");
-    expect(configText()).not.toMatch(/host_billing|secret/);
-    expect(readSettings(store)).toEqual({ ...settings, ...WRITTEN_DEFAULTS, base_branch: "develop" });
-  });
-
-  test("is known, so tmb doctor does not report it", () => {
-    expect([isKnownKey("host_billing"), retiredKey("host_billing")]).toEqual([true, null]);
   });
 });
 

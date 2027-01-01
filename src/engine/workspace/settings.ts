@@ -6,6 +6,7 @@ import { DEFAULT_RESOLUTION_STRATEGY, type ResolutionStrategy } from "../graph/i
 import type { Actor, Store } from "../record/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS, type ThemeValues } from "../../theme-settings.ts";
 import { configFileLacksLines, configFileText, defaultSettings, normalisedSettings, restoreConfigFile, settingsOfConfigText, writeConfigFile } from "./config-file.ts";
+import { createdRoles, retiredSettings, withoutRetiredRoles, withoutRetiredSettings } from "./retired-keys.ts";
 import { ISSUE_SYNC_BEFORE_TABLE, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
 import { type Account, DEFAULT_ATTRIBUTION, DEFAULT_BOTOB, DEFAULT_HOST_ROLE, type PrTests, type HostRole, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingName, SYNC_DEFAULTS, SYNC_KINDS, type SyncInForce } from "./setting-types.ts";
 import { presetValues, settledSync, syncOverridden } from "./sync-preset.ts";
@@ -139,10 +140,10 @@ function replaceSettings(store: Store, actor: Actor, settings: Settings, next: S
   replaceConfigFile(store, next);
 }
 
-/** Writes the file with `settings`, put back as it was when the transaction around it rolls back. */
+/** Writes the file with `settings` but no role tmb no longer has, put back as it was when the transaction around it rolls back. */
 function replaceConfigFile(store: Store, settings: Settings): void {
   const before = configFileText(store.folder);
-  writeConfigFile(store.folder, settings);
+  writeConfigFile(store.folder, { ...settings, role_models: settings.role_models === null ? null : withoutRetiredRoles(settings.role_models, createdRoles(store)) });
   store.onRollback(() => restoreConfigFile(store.folder, before));
   store.markConfigFileWritten();
 }
@@ -159,6 +160,23 @@ export function completeConfigFile(store: Store): boolean {
     if (keyed !== null) throw keyed;
     replaceConfigFile(store, settings);
     return true;
+  });
+}
+
+/**
+ * Takes the retired keys out of the config file, every other line as it was. No value in force
+ * changes, so it records nothing. Returns the name of each one it took out.
+ */
+export function removeRetiredSettings(store: Store): string[] {
+  return store.transaction(() => {
+    const before = configFileText(store.folder);
+    if (before === null) return [];
+    const created = createdRoles(store);
+    const found = retiredSettings(before, created);
+    if (found.length === 0) return [];
+    restoreConfigFile(store.folder, withoutRetiredSettings(before, created));
+    store.onRollback(() => restoreConfigFile(store.folder, before));
+    return found.map(({ name }) => name);
   });
 }
 

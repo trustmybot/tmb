@@ -1,7 +1,7 @@
 // What a setup run works with: the project it works on, where it writes, and its way into the
 // project's record.
 import path from "node:path";
-import { addToForeignHook, baseGraphStanding, buildClaimed, cleanMessageOf, completeConfigFile, foreignHooks, GraphUnusable, HandlerError, LeftToNewerReader, notReadSummary, openProjectStore, PROJECT_DIR_NAME, readSettings, type Repo, repoDirOf, type RepoPolicies, type RepoPolicy, runningName, SETTING_NAMES, settingLines, type Settings, type SettingValues, waitForClaim, writeSetting } from "../../../engine/index.ts";
+import { addToForeignHook, baseGraphStanding, buildClaimed, cleanMessageOf, completeConfigFile, foreignHooks, GraphUnusable, HandlerError, LeftToNewerReader, notReadSummary, openProjectStore, PROJECT_DIR_NAME, readSettings, removeRetiredSettings, type Repo, repoDirOf, type RepoPolicies, type RepoPolicy, runningName, SETTING_NAMES, settingLines, type Settings, type SettingValues, waitForClaim, writeSetting } from "../../../engine/index.ts";
 import type { HostAdapter, Leftover } from "../../../adapters/index.ts";
 import { HUMAN, Paint } from "../../program/index.ts";
 import { wiredProgramAt } from "../../updates/index.ts";
@@ -89,6 +89,18 @@ export abstract class SetupRun {
     if (!opened.ok) throw new SetupError(`cannot complete the config file: ${opened.error.message}`);
     try {
       if (completeConfigFile(opened.store)) this.out(`Wrote ${this.code(CONFIG_FILE)} with a line for every setting; no value changed.`);
+    } finally {
+      opened.store.close();
+    }
+  }
+
+  /** Takes the settings tmb no longer has out of the config file, and logs which. */
+  protected removeRetiredSettings(): void {
+    const opened = openProjectStore(this.projectDir, { create: false });
+    if (!opened.ok) throw new SetupError(`cannot clean the config file: ${opened.error.message}`);
+    try {
+      const removed = removeRetiredSettings(opened.store);
+      if (removed.length > 0) this.out(`Removed from ${this.code(CONFIG_FILE)} what tmb no longer uses: ${removed.join(", ")}.`);
     } finally {
       opened.store.close();
     }

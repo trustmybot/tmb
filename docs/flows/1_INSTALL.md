@@ -143,6 +143,7 @@ At a first contact the planner sets the base branch, the checks, the shared fold
 | Its log, and the problems it leaves to the planner | `.tmb/init.log` and `.tmb/init-problems.json` ([2_ONBOARD.md](2_ONBOARD.md#init-shows-little-and-leaves-the-rest-to-the-planner)) |
 | Each host's project files | The project |
 | A default model for the worker and the reviewer on each host, where none is stored | `role_models` in `.tmb/config.toml` ([CONFIG.md](../architecture/CONFIG.md#the-default-models)) |
+| A line for every setting the file lacks, and no [retired key](../architecture/CONFIG.md#retired-keys): init takes each one out and its log says which | `.tmb/config.toml` |
 | The tool server for Claude Code, and the tool server and hooks for Codex | The user's own files of that host ([ADAPTERS.md](../architecture/ADAPTERS.md#where-codex-finds-the-tool-server-and-the-hooks)) |
 | git's pre-push hook | Each repo tmb works in |
 | Lines that keep tmb's files out of git | the repo's `.git/info/exclude`, never `.gitignore`, in a section between two comment lines that name tmb; tmb adds and removes lines only there, so a line of yours that reads the same stays; with `tmb_files = "shared"` in `.tmb/config.toml`, none for the agent and skill files, which git then shows ([CONFIG.md](../architecture/CONFIG.md#tmb_files)) |
@@ -462,11 +463,12 @@ flowchart TD
 
 ## Debugging
 
-**`tmb doctor` checks the machine and the project and names the fix for each finding.** It only reads; `--fix` asks before each change.
+**`tmb doctor` checks the machine and the project and names the fix for each finding.** It only reads; `--fix` asks before each change that loses anything in use.
 
 - **Example 1.** The record is broken. Every check that does not need the record still runs, and the others say why they were skipped.
 - **Example 2.** Leftovers. Doctor lists what tmb left on disk: old builds no session uses, entries of ended sessions, and the worktrees of done and abandoned tasks, with their branches. `--fix` removes each on the user's yes.
-- **Edge case 1.** Doctor never touches a file tmb did not write, and deletes nothing without the user's yes. A worktree holding work nobody committed stays. A tracked repo file is deleted through a task, like any other change.
+- **Example 3.** `.tmb/config.toml` still holds settings tmb no longer has. Doctor names them all in one warning, and `--fix` removes them without asking, as tmb uses none of them ([CONFIG.md](../architecture/CONFIG.md#retired-keys)).
+- **Edge case 1.** Doctor never touches a file tmb did not write, and deletes nothing but [retired keys](../architecture/CONFIG.md#retired-keys) without the user's yes. A worktree holding work nobody committed stays. A tracked repo file is deleted through a task, like any other change.
 - **Edge case 2.** A check that fails by itself looks like tmb's own bug. Its line says so and names the bug report command.
 
 | Symptom | Cause | Fix |
