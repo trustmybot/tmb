@@ -59,6 +59,7 @@ import { type PullRequest, pullRequestById, pullRequestsOfIssue, type UngatedPul
 import { detailsPending, hasDevelopment, type OpenPullRequest, openPullRequests, repoNameById } from "./required-reads.ts";
 import { findRepoIdOfName, recordRepoRoot, renameRepoRow, repoIdOfName, repoRootOfName } from "./repos.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
+import { type RecordFill, recordFill } from "./record-fill.ts";
 import { PendingChangeRepository } from "./pending-changes.ts";
 import { PendingPostRepository } from "./pending-posts.ts";
 import { RemoteEditRepository } from "./remote-edits.ts";
@@ -236,6 +237,11 @@ export class Store {
   /** The folder that holds the record's file, where the project's config file sits beside it. */
   get folder(): string {
     return path.dirname(this.db.filename);
+  }
+
+  /** What fills the record's file. It scans the file; `dbstat` false estimates from the data's length, as where SQLite has no dbstat. */
+  filledBy(dbstat?: boolean): RecordFill {
+    return recordFill(this.db, dbstat);
   }
 
   /** The id of the newest event up to which outside changes and those that wait for the remote were routed; null before the first routing. */

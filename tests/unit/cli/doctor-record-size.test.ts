@@ -1,0 +1,78 @@
+// `tmb doctor` gives the record's size, and past a size says what fills it.
+import { Database } from "bun:sqlite";
+import { expect, setDefaultTimeout, test } from "bun:test";
+import { statSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { runChecks } from "../../../src/cli/commands/doctor/index.ts";
+import { LARGE_RECORD_BYTES, recordSizeCheck } from "../../../src/cli/commands/doctor/record-size-check.ts";
+import type { TestRecord } from "../../lib/record.ts";
+import { env, HUMAN, newRecord, setUpEachTest } from "./doctor-use-fixtures.ts";
+
+setDefaultTimeout(30_000);
+setUpEachTest();
+
+const KB = 1024;
+const SMALL = { limit: 100 * KB };
+
+/** A record whose log is mostly issues: each body is in the log, the issues table and the search. */
+function filledRecord(): TestRecord {
+  const made = newRecord();
+  for (let n = 0; n < 20; n++) made.store.createIssue(HUMAN, { title: `issue ${n}`, body: `word${n} `.repeat(3_000) });
+  return made;
+}
+const check = (made: TestRecord, options: Parameters<typeof recordSizeCheck>[2] = SMALL) => recordSizeCheck(made.dir, made.store, options);
+/** The record's store, failing the test when it is asked what fills the file. */
+const unscanned = (made: TestRecord) => new Proxy(made.store, { get: (store, key) => (key === "filledBy" ? () => { throw new Error("the file was scanned"); } : Reflect.get(store, key)) });
+
+test("below the size the check passes with the size of the file and its -wal file, and scans nothing", () => {
+  const made = filledRecord();
+  const size = statSync(made.path).size + statSync(`${made.path}-wal`).size;
+  const at = recordSizeCheck(made.dir, unscanned(made), { limit: size });
+  expect(at).toMatchObject({ check: "record size", scope: "project", status: "ok" });
+  expect(at.summary).toMatch(/^the record takes [\d.]+ [KM]B$/);
+  expect(at.details).toBeUndefined();
+  expect(() => recordSizeCheck(made.dir, unscanned(made), { limit: size - 1 })).toThrow("the file was scanned");
+});
+
+test("doctor runs the check, with 500 MB as the size", () => {
+  const made = filledRecord();
+  expect(LARGE_RECORD_BYTES).toBe(500 * KB * KB);
+  expect(runChecks(env(made.dir)).filter((finding) => finding.check === "record size")).toEqual([check(made, {})]);
+});
+
+test("past the size it warns with the three largest groups and the kinds that fill the log", () => {
+  const found = check(filledRecord());
+  expect(found.status).toBe("warn");
+  expect(found.summary).toMatch(/^the record takes [\d.]+ [KM]B, more than 100 KB$/);
+  const groups = found.details!.filter((line) => /\(\d+%\)/.test(line));
+  expect(groups).toHaveLength(3);
+  expect(groups.map((line) => line.split(":")[0]).sort()).toEqual(["issues", "the change log", "the full-text search"]);
+  expect(groups.find((line) => line.startsWith("the change log"))).toMatch(/the kinds of entry that take most of it: issue \d+%/);
+  expect(found.fix).toEqual({ say: "shown only: the record works at this size, and nothing in it may be deleted" });
+  expect(found.details!.join("\n")).not.toMatch(/free space|copies/);
+});
+
+test("without dbstat the sizes are an estimate, and say so", () => {
+  const { details } = check(filledRecord(), { ...SMALL, dbstat: false });
+  expect(details![0]).toContain("estimate");
+  expect(details!.slice(1).map((line) => line.split(":")[0]).sort()).toEqual(["issues", "the change log", "the full-text search"]);
+  for (const line of details!.slice(1)) expect(line).toMatch(/: about [\d.]+ [KM]B \(\d+%\)/);
+});
+
+test("the copies an upgrade or a repair left are named with their size, and no other file", () => {
+  const made = filledRecord();
+  const folder = path.dirname(made.path);
+  for (const name of ["trajectory.before-upgrade.db", "trajectory.db.broken-20270101T000000Z", "trajectory.db.recovered-20270101T000000Z", "trajectory.mine.db"]) writeFileSync(path.join(folder, name), "x".repeat(2 * KB));
+  const copies = check(made).details!.at(-1)!;
+  expect(copies).toBe("beside it, not counted: 6.0 KB of copies a past upgrade or repair left, which are the user's to delete: trajectory.before-upgrade.db (2.0 KB), trajectory.db.broken-20270101T000000Z (2.0 KB), trajectory.db.recovered-20270101T000000Z (2.0 KB)");
+});
+
+test("free space is named when it is a large share of the file", () => {
+  const made = filledRecord();
+  const db = new Database(made.path);
+  db.run("CREATE TABLE filler (data BLOB)");
+  db.run("INSERT INTO filler VALUES (zeroblob(4000000))");
+  db.run("DROP TABLE filler");
+  db.close();
+  expect(check(made).details!.find((line) => line.startsWith("free space"))).toMatch(/^free space in the file: 3\.8 MB \(\d+%\), which new entries fill first$/);
+});

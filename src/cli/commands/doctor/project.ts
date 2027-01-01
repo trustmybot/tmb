@@ -12,6 +12,7 @@ import { openEditsCheck, pendingChangesCheck, pendingPostsCheck } from "./pendin
 import { projectScopeCheck } from "./project-scope-check.ts";
 import { retiredKeysCheck } from "./retired-keys-check.ts";
 import { finding, holdsRecord, oneLine, recordCheck, type RecordState } from "./record-check.ts";
+import { RECORD_SIZE_CHECK, recordSizeCheck } from "./record-size-check.ts";
 import { checkoutChecks, graphChecks, reviewWorktreeChecks, openTasksCheck, remoteSyncCheck, settingsCheck, unfinishedCheck } from "./state-checks.ts";
 import { ACCOUNT_CHECK, ACCOUNT_TEAMS_CHECK, BOTOB_ENROLLMENT_CHECK, type Check, COMMENT_WAKES_CHECK, type DoctorEnv, type Finding, OPEN_EDITS_CHECK, PENDING_CHANGES_CHECK, PENDING_POSTS_CHECK, PROJECT_SCOPE_CHECK, type ProjectPlace, type RecordContext } from "./types.ts";
 import { skippedGateCheck, workAroundCheck } from "./use.ts";
@@ -69,6 +70,7 @@ const RECORD_CHECKS: readonly Check<RecordContext>[] = [
   { name: "host costs", run: ({ env, store }) => hostCostCheck(store, env.now()) },
   { name: "prices", run: ({ env, store }) => pricesCheck(env, store) },
   { name: "task repos", run: ({ env, store, settings }) => repoOfTasksCheck(env, store, settings) },
+  { name: RECORD_SIZE_CHECK, run: ({ projectDir, store }) => recordSizeCheck(projectDir, store) },
   { name: "unwired sessions", run: ({ env, projectDir, store, settings }) => unwiredWorktreesCheck(env, projectDir, store, settings, wiredCommand(env, projectDir, settings)) },
 ];
 
