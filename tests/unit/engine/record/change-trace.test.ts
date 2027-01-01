@@ -2,8 +2,8 @@
 // task, a pull request or a decision, whichever session and host did the work, and nothing for work that only shares
 // a session, an area or a milestone. Who decided is said only where the record holds it.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { type ChangeTraceAnswer, changeTraceRead, DECISIONS_NOTE, UNTRUSTED_COMMENTS_NOTE } from "../../../../src/engine/tools/handlers/index.ts";
+import type { Actor, DecisionLinkKind, Store } from "../../../../src/engine/record/index.ts";
+import { type ChangeTraceAnswer, changeTraceRead, UNTRUSTED_COMMENTS_NOTE } from "../../../../src/engine/tools/handlers/index.ts";
 import { mirrorRow } from "../../../lib/mirrored-rows.ts";
 import { openRecord, type TestRecord } from "../../../lib/record.ts";
 
@@ -97,18 +97,17 @@ describe("the start", () => {
 });
 
 describe("decisions", () => {
-  test("each names its issue and who decided, oldest first, and one with no author recorded says so", () => {
+  test("each names its issue and who decided, newest first, and one with no author recorded says so", () => {
     const { goal, issue, above, decision } = change();
     const old = store.appendComment(HUMAN, { issueId: issue, kind: "decision", body: "The user agreed: keep it", attribution: null });
     const answer = trace(issue);
     expect(answer.decisions).toEqual([
-      { id: above, issueId: goal, at: expect.any(String), decidedBy: "user", text: "Aim here" },
-      { id: decision, issueId: issue, at: expect.any(String), decidedBy: "planner", text: "Do it this way" },
-      { id: old, issueId: issue, at: expect.any(String), decidedBy: "not recorded", text: "The user agreed: keep it" },
+      { id: old, kind: "decision", issueId: issue, at: expect.any(String), decidedBy: "not recorded", status: "no later link recorded", text: "The user agreed: keep it" },
+      { id: decision, kind: "decision", issueId: issue, at: expect.any(String), decidedBy: "planner", status: "no later link recorded", text: "Do it this way" },
+      { id: above, kind: "decision", issueId: goal, at: expect.any(String), decidedBy: "user", status: "no later link recorded", text: "Aim here" },
     ]);
     expect(answer.noRecordedRationale).toEqual([]);
-    expect(answer.decisionsNote).toBe(DECISIONS_NOTE);
-    expect(DECISIONS_NOTE).toContain("still applies is not recorded");
+    expect(answer.linkedEntries).toEqual([]);
   });
 
   test("an issue with a task and no decision of its own has no recorded rationale; one with no task is not named", () => {
@@ -120,6 +119,82 @@ describe("decisions", () => {
     const answer = trace(worked);
     expect(answer.noRecordedRationale).toEqual([worked]);
     expect(answer.decisions.map(({ issueId }) => issueId)).toEqual([goal]);
+  });
+});
+
+describe("a decision's status", () => {
+  let issue: string;
+  beforeEach(() => void (issue = store.createIssue(HUMAN, { title: "The change" })));
+  const write = (kind: "decision" | "note", body: string, on = issue) => store.appendComment(HUMAN, { issueId: on, kind, body });
+  const decide = (body: string, on = issue) => write("decision", body, on);
+  const link = (entry: string, kind: DecisionLinkKind, targetId: string) => store.decisionLinks.add(HUMAN, entry, { kind, targetId, reason: `why ${kind}` });
+  /** The status of each entry and what gives it, by id. */
+  const statuses = (of = issue): Record<string, (string | string[])[]> => Object.fromEntries(trace(of).decisions.map(({ id, status, because = [] }) => [id, [status, ...because.map((each) => [each.status, each.otherId, each.reason])]]));
+  const UNLINKED = ["no later link recorded"];
+
+  test("a replaced one names which replaced it and why, and a newer decision no link joins leaves it untouched", () => {
+    const [first, second, unrelated] = [decide("Auto"), decide("Dark"), decide("Fonts")];
+    expect(statuses()).toEqual({ [first]: UNLINKED, [second]: UNLINKED, [unrelated]: UNLINKED });
+    link(second, "replaces", first);
+    expect(statuses()).toEqual({ [first]: ["replaced", ["replaced", second, "why replaces"]], [second]: UNLINKED, [unrelated]: UNLINKED });
+    store.decisionLinks.remove(HUMAN, second, "replaces", first);
+    expect(statuses()[first]).toEqual(UNLINKED);
+  });
+
+  test("two in conflict both show it until one is replaced", () => {
+    const [a, b] = [decide("A"), decide("B")];
+    link(b, "conflicts_with", a);
+    expect(statuses()).toEqual({ [a]: ["in conflict", ["in conflict", b, "why conflicts_with"]], [b]: ["in conflict", ["in conflict", a, "why conflicts_with"]] });
+    const c = decide("C");
+    link(c, "replaces", a);
+    expect(statuses()).toEqual({ [a]: ["replaced", ["replaced", c, "why replaces"]], [b]: UNLINKED, [c]: UNLINKED });
+  });
+
+  test("an assumption waits on an open issue and is due another look once it closes; a note with no link is left out", () => {
+    const blocker = store.createIssue(HUMAN, { title: "Blocker" });
+    const assumption = write("note", "We assume it is fast");
+    write("note", "Only a note");
+    link(assumption, "waits_on", blocker);
+    expect(trace(issue).decisions).toMatchObject([{ id: assumption, kind: "note", status: "waiting", because: [{ otherId: blocker }] }]);
+    store.updateIssue(HUMAN, blocker, { state: "closed" });
+    expect(statuses()).toEqual({ [assumption]: ["due another look", ["due another look", blocker, "why waits_on"]] });
+    expect(trace(issue).noRecordedRationale).toEqual([]);
+  });
+
+  test("a replaced entry's own links no longer count, but what it replaced stays replaced", () => {
+    const [oldest, wide, middle, newest] = [decide("1"), decide("2"), decide("3"), decide("4")];
+    link(middle, "replaces", oldest);
+    link(middle, "narrows", wide);
+    link(middle, "applies_to", issue);
+    expect(statuses()[wide]).toEqual(["narrowed", ["narrowed", middle, "why narrows"]]);
+    expect(trace(issue).decisions.find(({ id }) => id === middle)!.appliesTo).toEqual([{ kind: "issue", id: issue, reason: "why applies_to" }]);
+    link(newest, "replaces", middle);
+    expect(statuses()).toMatchObject({ [oldest]: ["replaced", ["replaced", middle, "why replaces"]], [wide]: UNLINKED, [middle]: ["replaced", ["replaced", newest, "why replaces"]] });
+    expect(trace(issue).decisions.find(({ id }) => id === middle)!.appliesTo).toBeUndefined();
+  });
+
+  test("the status that matters most comes first and the others stay beside it", () => {
+    const blocker = store.createIssue(HUMAN, { title: "Blocker" });
+    const [a, b] = [decide("A"), decide("B")];
+    link(b, "narrows", a);
+    link(a, "waits_on", blocker);
+    link(a, "conflicts_with", b);
+    expect(trace(issue).decisions.find(({ id }) => id === a)).toMatchObject({ status: "in conflict", because: [{ status: "in conflict" }, { status: "waiting" }, { status: "narrowed" }] });
+  });
+
+  test("an entry elsewhere that a link joins to the trace is named with its issue and the link, unless it was replaced", () => {
+    const other = store.createIssue(HUMAN, { title: "Elsewhere" });
+    const task = store.appendTask(HUMAN, { issueId: issue, title: "t", state: "in_progress" });
+    const here = decide("Here");
+    const [replacing, applying, unlinked] = [decide("far", other), decide("far too", other), decide("apart", other)];
+    link(replacing, "replaces", here);
+    link(applying, "applies_to", task);
+    const named = () => trace(issue).linkedEntries.map(({ id, kind, issue: on, link }) => [id, kind, on!.title, link.kind, link.targetId]);
+    expect(named()).toEqual([[replacing, "decision", "Elsewhere", "replaces", here], [applying, "decision", "Elsewhere", "applies_to", task]]);
+    expect(JSON.stringify(trace(issue))).not.toContain(unlinked);
+    expect(trace(other).linkedEntries).toMatchObject([{ id: here, issue: { title: "The change" }, link: { kind: "replaces", entryId: replacing } }]);
+    link(unlinked, "replaces", applying);
+    expect(named()).toEqual([[replacing, "decision", "Elsewhere", "replaces", here]]);
   });
 });
 
@@ -195,6 +270,18 @@ describe("text written on the remote", () => {
     expect(answer.linked.map(({ other }) => other)).toMatchObject([withheld, withheld]);
     expect(answer.work.pullRequests).toMatchObject([{ url: PULL_REQUEST, remoteAuthor: "mallory", textWithheld: expect.any(String) }]);
     expect(answer.waiting.issues[0]!.outcomes).toEqual([{ status: "blocked", evidence: "" }]);
+    expect(answer.untrusted).toBe(UNTRUSTED_COMMENTS_NOTE);
+  });
+
+  test("a linked entry on a stranger's issue is named without the issue's title", () => {
+    const theirs = post("mallory", "NONE");
+    const issue = store.createIssue(HUMAN, { title: "Ours" });
+    const here = store.appendComment(HUMAN, { issueId: issue, kind: "decision", body: "Here" });
+    const there = store.appendComment(HUMAN, { issueId: theirs, kind: "decision", body: "There" });
+    store.decisionLinks.add(HUMAN, there, { kind: "narrows", targetId: here, reason: "why" });
+    const answer = trace(issue);
+    expect(answer.linkedEntries).toMatchObject([{ id: there, issue: { id: theirs, title: "", remoteAuthor: "mallory", textWithheld: expect.any(String) } }]);
+    expect(JSON.stringify(answer)).not.toContain("quokka");
     expect(answer.untrusted).toBe(UNTRUSTED_COMMENTS_NOTE);
   });
 

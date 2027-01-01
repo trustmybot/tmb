@@ -58,6 +58,7 @@ A vocabulary is owned in one of three places:
 | `question` | `questions` |
 | `pending_post` | `pending_posts` |
 | `remote_edit` | `remote_edits` |
+| `decision_link` | `decision_links` |
 
 The engine checks it. Before schema version 32 a comment was a `discussion`, in the `discussions` table, and a gate decision a `guard_decision`, in `guard_decisions`; an older event keeps its kind as written and reads as the new one.
 
@@ -161,6 +162,44 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it (trustmy
 | `integration` | tmb | The target blocks merging the issue's work |
 
 Owned by the code (`src/engine/record/values.ts`). The store checks it, and refuses it on a link that is not blocked_by. NULL, on a link the syncer mirrors and on every link from before version 38, reads as uncertain, which never permits a merge (IP-13).
+
+### `decision_links.kind` — how a decision links to what it concerns
+
+| Value | Source | Meaning |
+|---|---|---|
+| `replaces` | tmb | The target, a decision or a note, no longer applies |
+| `narrows` | tmb | The target, a decision or a note, applies to less than it says |
+| `conflicts_with` | tmb | The two entries cannot both hold; read from both ends |
+| `waits_on` | tmb | The entry is to be looked at again once the target, an issue, closes |
+| `applies_to` | tmb | The entry is about the target: an issue, a task or a pull request |
+
+Owned by the code (`src/engine/record/values.ts`). The engine checks it, and the store checks the target's type ([TRAJECTORY.md](../architecture/TRAJECTORY.md#a-decision-links-to-what-it-concerns)).
+
+### `decision_links.target_kind` — what a decision link points at
+
+| Value | Source | Meaning |
+|---|---|---|
+| `comment` | tmb | A decision or a note |
+| `issue` | tmb | An issue |
+| `task` | tmb | A task |
+| `pull_request` | tmb | A pull request |
+
+The record kinds a link may point at. Owned by the code (`src/engine/record/values.ts`). The engine checks it.
+
+### A decision's status
+
+Worked out by `change_trace` on each read from the live links; there is no column. TRAJECTORY.md holds [the rule for each](../architecture/TRAJECTORY.md#a-decision-links-to-what-it-concerns).
+
+| Value | Meaning |
+|---|---|
+| `replaced` | Another entry replaces it |
+| `in conflict` | It conflicts with another entry, and neither is replaced |
+| `waiting` | An issue it waits on is open |
+| `due another look` | An issue it waited on is closed |
+| `narrowed` | Another entry narrows it |
+| `no later link recorded` | None of these, which is no proof that it still applies |
+
+Owned by the code (`DECISION_STATUSES` in `src/engine/record/values.ts`).
 
 ### `comments.kind` — narrative kind in issue comments
 

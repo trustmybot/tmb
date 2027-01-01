@@ -1,6 +1,7 @@
 // One change followed through the record, whichever session handled it: from the issues it belongs to, to the
 // goal above them, their decisions, tasks, sessions, agents and pull requests, and what still waits. It follows
 // only links the record holds as rows; a shared session, area, label or milestone is never one. Reads only.
+import { type DecisionLink, type StatusLink, statusLinks, statusOf } from "./decision-links.ts";
 import { type IssueProgress, issueProgress } from "./issue-progress.ts";
 import { taskWorkDelivered } from "./issue-work.ts";
 import type { Comment, Issue, IssueLink, IssueMilestone } from "./issues.ts";
@@ -9,6 +10,7 @@ import type { PullRequest } from "./pull-requests.ts";
 import type { TaskAgent, TaskSession } from "./session-work.ts";
 import type { Store } from "./store.ts";
 import type { Task } from "./tasks.ts";
+import { type DecisionStatus, OPEN } from "./values.ts";
 
 /** What a trace starts from, by its record id. */
 export type TraceStart = { kind: "issue" | "task" | "pull_request" | "decision"; id: string };
@@ -16,10 +18,15 @@ export type TraceStart = { kind: "issue" | "task" | "pull_request" | "decision";
 export type TracedTask = { task: Task; featureBranch: string | null; merged: boolean; sessions: TaskSession[]; agents: TaskAgent[]; pullRequestIds: string[] };
 /** One of the issues, with its goal: the issues above it, nearest first, and its milestone. */
 export type TracedIssue = { issue: Issue; parents: Issue[]; milestone: IssueMilestone | null; progress: IssueProgress };
+/** A decision or a note with its status, the links that give it, and its own links to the work it applies to. */
+export type TracedEntry = { entry: Comment; status: DecisionStatus; because: StatusLink[]; appliesTo: DecisionLink[] };
+/** An entry outside the traced issues that a link joins to them or to something of theirs. */
+export type LinkedEntry = { link: DecisionLink; other: Comment; issue: Issue | null };
 export type ChangeTrace = {
   issues: TracedIssue[];
-  /** Every decision on the issues and those above them, oldest first. */
-  decisions: Comment[];
+  /** Every decision on the issues and those above them, and each note there with a live link, newest first. */
+  decisions: TracedEntry[];
+  linkedEntries: LinkedEntry[];
   /** The ids of the issues that have a task and no decision of their own. */
   withoutRationale: string[];
   tasks: TracedTask[];
@@ -53,6 +60,34 @@ function byTask<T extends { taskId: string | null }>(items: readonly T[]): Map<s
   return found;
 }
 
+/** The decisions and the linked notes among `entries`, each with its status, and the entries elsewhere that a link joins to them or to the records `others`. */
+function decisionsOf(store: Store, entries: readonly Comment[], others: readonly string[]): Pick<ChangeTrace, "decisions" | "linkedEntries"> {
+  const here = new Set(entries.map(({ id }) => id));
+  const scope = [...here, ...others];
+  const linked = new Set(store.decisionLinks.touching(scope).flatMap(({ entryId, targetId }) => [entryId, targetId]));
+  const counting = store.decisionLinks.counting(scope);
+  const isOpen = (issueId: string): boolean => store.getIssue(issueId)!.state === OPEN;
+  const decisions = entries
+    .filter(({ id, kind }) => kind === "decision" || linked.has(id))
+    .sort((a, b) => (a.createdAt === b.createdAt ? (a.id < b.id ? 1 : -1) : a.createdAt < b.createdAt ? 1 : -1))
+    .map((entry): TracedEntry => {
+      const because = statusLinks(entry.id, counting, isOpen);
+      return { entry, status: statusOf(because), because, appliesTo: counting.filter(({ kind, entryId }) => kind === "applies_to" && entryId === entry.id) };
+    });
+  const elsewhere = counting.flatMap((link) => {
+    const otherId = !here.has(link.entryId) ? link.entryId : link.targetKind === "comment" && !here.has(link.targetId) ? link.targetId : null;
+    return otherId === null ? [] : [{ link, otherId }];
+  });
+  const named = new Map(store.issues.commentsById(elsewhere.map(({ otherId }) => otherId)).map((entry) => [entry.id, entry]));
+  return {
+    decisions,
+    linkedEntries: elsewhere.map(({ link, otherId }) => {
+      const other = named.get(otherId)!;
+      return { link, other, issue: other.issueId === null ? null : store.getIssue(other.issueId) };
+    }),
+  };
+}
+
 /** The change `start` is part of, with the issues above it followed at most `parentDepth` levels. `start` names a record that exists. */
 export function changeTrace(store: Store, start: TraceStart, parentDepth: number): ChangeTrace {
   const issueIds = issuesOf(store, start);
@@ -68,10 +103,7 @@ export function changeTrace(store: Store, start: TraceStart, parentDepth: number
     milestone: store.milestoneOf(id),
     progress: issueProgress(once, id)!,
   }));
-  const decisions = [...new Set(issues.flatMap(({ issue, parents }) => [issue.id, ...parents.map(({ id }) => id)]))]
-    .flatMap((id) => store.listComments(id))
-    .filter(({ kind }) => kind === "decision")
-    .sort((a, b) => (a.createdAt === b.createdAt ? (a.id < b.id ? -1 : 1) : a.createdAt < b.createdAt ? -1 : 1));
+  const familyIds = [...new Set(issues.flatMap(({ issue, parents }) => [issue.id, ...parents.map(({ id }) => id)]))];
 
   const featureNames = store.sessionWork.featureNames(featureIds);
   const sessions = byTask(store.sessionWork.sessionsOfTasks(taskIds));
@@ -80,11 +112,15 @@ export function changeTrace(store: Store, start: TraceStart, parentDepth: number
   const pullRequestsByTask = byTask(pullRequestLinks);
   const pullRequestIds = new Set([...(start.kind === "pull_request" ? [start.id] : []), ...pullRequestLinks.map(({ pullRequestId }) => pullRequestId)]);
 
+  const entries = familyIds.flatMap((id) => store.listComments(id)).filter(({ kind }) => kind === "decision" || kind === "note");
+  const { decisions, linkedEntries } = decisionsOf(store, entries, [...familyIds, ...taskIds, ...pullRequestIds]);
+
   const links = new Map(issues.flatMap(({ issue }) => issue.links.map((link) => [link.id, { link, otherId: link.issueId === issue.id ? link.targetId : link.issueId }])));
   return {
     issues,
     decisions,
-    withoutRationale: issueIds.filter((id) => tasks.some(({ issueId }) => issueId === id) && !decisions.some(({ issueId }) => issueId === id)),
+    linkedEntries,
+    withoutRationale: issueIds.filter((id) => tasks.some(({ issueId }) => issueId === id) && !entries.some(({ issueId, kind }) => kind === "decision" && issueId === id)),
     tasks: tasks.map((task) => ({
       task,
       featureBranch: task.featureId === null ? null : (featureNames.get(task.featureId) ?? null),

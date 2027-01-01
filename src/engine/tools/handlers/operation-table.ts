@@ -9,6 +9,7 @@ import * as changeClaims from "./change-claim.ts";
 import * as changeTraces from "./change-trace.ts";
 import * as commandPlans from "./command-plans.ts";
 import * as codeSearch from "./code-search.ts";
+import * as decisionLinks from "./decision-link.ts";
 import * as docs from "./docs.ts";
 import * as feature from "./features.ts";
 import * as featureInputs from "./feature-inputs.ts";
@@ -143,6 +144,15 @@ const DEFINITIONS = {
     run: op.discussionAppend,
     annotations: { readOnlyHint: false, openWorldHint: true },
     alwaysLoad: true,
+  },
+  decision_link: {
+    title: "Link a decision to what it concerns",
+    permission: "issue.note",
+    description:
+      "Add or remove a link on a decision or note already recorded, so change_trace can say which decisions still apply. Use it when a later decision replaces, narrows or contradicts an earlier one, or one waits on an issue; issue_note links a new entry as it records it. Only the user's decision replaces or narrows the user's. Links stay in tmb's record.",
+    inputSchema: decisionLinks.decisionLinkSchema,
+    run: decisionLinks.decisionLink,
+    annotations: { readOnlyHint: false, openWorldHint: true },
   },
   issue_answer_edits: {
     title: "Pass on the user's answer to edits of their texts",
@@ -341,7 +351,7 @@ const DEFINITIONS = {
     title: "Trace a change through the record",
     permission: "record.read",
     description:
-      "Follow one change from an issue, task, pull request or decision: its goal, decisions and who made each, tasks with their sessions, agents and pull requests, what still waits, and linked issues. Use it when you take up work other sessions did, or the user asks why or by whom a change was made.",
+      "Follow one change from an issue, task, pull request or decision: its goal, decisions with who made each and whether a later one replaced it, tasks with their sessions, agents and pull requests, what still waits, and linked issues. Use it when you take up work other sessions did, or the user asks why or by whom a change was made.",
     inputSchema: changeTraces.changeTraceSchema,
     run: changeTraces.changeTraceRead,
     annotations: { readOnlyHint: true, openWorldHint: false },

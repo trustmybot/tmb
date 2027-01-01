@@ -235,6 +235,7 @@ describe("the issue tools only gain fields (trustmybot/tmb#402)", () => {
     const names = Object.keys(OPERATIONS);
     expect(names).toContain("issue_get");
     expect(names).toContain("issue_list");
-    expect(names.some((name) => /link|publish/.test(name))).toBe(false);
+    // decision_link is on a decision or a note, never on an issue.
+    expect(names.filter((name) => /link|publish/.test(name))).toEqual(["decision_link"]);
   });
 });

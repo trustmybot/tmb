@@ -39,6 +39,7 @@ const OPEN_WORLD: Record<string, string> = {
   issue_search: "the server waits for a poll of the remote's issues first",
   issue_update: "looks up an owner/repo#N the record lacks on its remote",
   issue_note: "looks up an owner/repo#N the record lacks on its remote",
+  decision_link: "looks up an owner/repo#N the record lacks on its remote",
   issue_confirm_ticks: "closes a mirrored issue that only the confirmed ticks held open",
   issue_answer_edits: "closes a mirrored issue whose last outcome the text it takes settles",
   issue_history: "looks up an owner/repo#N the record lacks on its remote",

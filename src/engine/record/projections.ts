@@ -3,7 +3,7 @@
 import { type Database, type SQLQueryBindings, SQLiteError } from "bun:sqlite";
 import type { Actor } from "./actor.ts";
 import type { ProjectionTable } from "./schema.ts";
-import { ACCOUNT_ROLES, ANSWERED_BY, BILLINGS, COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, FAILED_CHECK_PLACES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, ISSUE_STATUSES, MARK_KINDS, MARK_STATES, MESSAGE_KINDS, MESSAGE_STATES, MILESTONE_STATES, PENDING_CHANGE_STATES, PENDING_POST_STATES, PULL_REQUEST_LINK_SOURCES, PULL_REQUEST_STATES, REMOTE_EDIT_STATES, REVIEW_STRATEGIES, ROLE_CHANGE_KINDS, ROLE_STATES, SESSION_NAME_SOURCES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_VALUES, USAGE_SOURCES, EFFORT_SOURCES, ValueError, assertOneOf } from "./values.ts";
+import { ACCOUNT_ROLES, ANSWERED_BY, BILLINGS, COMMENT_KINDS, DECISION_LINK_KINDS, DECISION_LINK_TARGETS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, FAILED_CHECK_PLACES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, ISSUE_STATUSES, MARK_KINDS, MARK_STATES, MESSAGE_KINDS, MESSAGE_STATES, MILESTONE_STATES, PENDING_CHANGE_STATES, PENDING_POST_STATES, PULL_REQUEST_LINK_SOURCES, PULL_REQUEST_STATES, REMOTE_EDIT_STATES, REVIEW_STRATEGIES, ROLE_CHANGE_KINDS, ROLE_STATES, SESSION_NAME_SOURCES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_VALUES, USAGE_SOURCES, EFFORT_SOURCES, ValueError, assertOneOf } from "./values.ts";
 
 export const RECORD_KINDS = [
   "issue",
@@ -42,6 +42,7 @@ export const RECORD_KINDS = [
   "question",
   "pending_post",
   "remote_edit",
+  "decision_link",
 ] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
@@ -168,6 +169,15 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     hasUpdatedAt: false,
     searchable: false,
     lists: { kind: ISSUE_LINK_KINDS },
+  },
+  // A link from a decision or a note: removing it sets removed_at, and adding it again clears it. The store checks its target.
+  decision_link: {
+    table: "decision_links",
+    columns: ["comment_id", "kind", "target_kind", "target_id", "reason"],
+    updatable: ["removed_at", "reason"],
+    hasUpdatedAt: false,
+    searchable: false,
+    lists: { kind: DECISION_LINK_KINDS, target_kind: DECISION_LINK_TARGETS },
   },
   comment: {
     table: "comments",

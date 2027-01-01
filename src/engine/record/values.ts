@@ -113,6 +113,17 @@ export const ISSUE_LINK_STAGES = ["implementation", "validation", "integration"]
 export type IssueLinkStage = (typeof ISSUE_LINK_STAGES)[number];
 /** How a blocked_by link with no stage set reads. */
 export const UNCERTAIN_STAGE = "uncertain";
+/** How a decision or a note links to what it concerns: it replaces, narrows or contradicts another entry, waits on an issue, or applies to a piece of work. */
+export const DECISION_LINK_KINDS = ["replaces", "narrows", "conflicts_with", "waits_on", "applies_to"] as const;
+export type DecisionLinkKind = (typeof DECISION_LINK_KINDS)[number];
+/** What a decision link points at, by its record kind; a `comment` is a decision or a note. */
+export const DECISION_LINK_TARGETS = ["comment", "issue", "task", "pull_request"] as const;
+export type DecisionLinkTarget = (typeof DECISION_LINK_TARGETS)[number];
+/** What a decision with no status from a link reads: a missing link is no proof that it still applies. */
+export const NO_LATER_LINK = "no later link recorded";
+/** What the live links say of a decision, the one that matters most first; worked out when it is read and never stored. */
+export const DECISION_STATUSES = ["replaced", "in conflict", "waiting", "due another look", "narrowed", NO_LATER_LINK] as const;
+export type DecisionStatus = (typeof DECISION_STATUSES)[number];
 /** A design document is current, or retired and kept (trustmybot/tmb#302). */
 export const DOC_STATES = ["current", "retired"] as const;
 export type DocState = (typeof DOC_STATES)[number];

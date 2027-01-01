@@ -782,6 +782,12 @@ export class IssueRepository {
     return rows.map(toComment);
   }
 
+  /** The comments, notes and decisions of these ids that the record holds, oldest first. */
+  commentsById(ids: readonly string[]): Comment[] {
+    const rows = this.log.db.query("SELECT * FROM comments WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id").all(JSON.stringify(ids)) as CommentRow[];
+    return rows.map(toComment);
+  }
+
   /** The newest decision on an issue, or null when it has none. */
   newestDecision(issueId: string): Comment | null {
     // Id order is right here: decisions are local, and a note an older tmb published has no `remote_created_at`.

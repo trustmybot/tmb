@@ -1423,36 +1423,66 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 **`change_trace` gives one change whole, whichever sessions and hosts worked on it: its goal, decisions, work, what still waits and the issues linked to it.** It starts from an issue, a task, a pull request or a decision, finds the issues that belongs to, and reads the rest from them. So each of the four gives the same answer where they belong to the same issues.
 
-**Only a row of the record makes a link.** These are an issue's live links, a task's issue, feature branch and the task it replaced, a pull request's task, feature branch, [linked tasks](#a-pull-request-is-linked-to-its-work-by-evidence) and the issues it closes, a decision's issue, a run's task, and the session that wrote an event of a task. Sharing a session, a conversation, an area, a label or a milestone is never a link.
+**Only a row of the record makes a link.** These are an issue's live links, a task's issue, feature branch and the task it replaced, a pull request's task, feature branch, [linked tasks](#a-pull-request-is-linked-to-its-work-by-evidence) and the issues it closes, a decision's issue and [its links](#a-decision-links-to-what-it-concerns), a run's task, and the session that wrote an event of a task. Sharing a session, a conversation, an area, a label or a milestone is never a link.
 
 | Field | What it holds |
 |---|---|
 | `start` | What was asked for, and the issues it belongs to |
 | `goal` | Each issue's parents, nearest first, and its milestone, as `issue_get` gives them |
-| `decisions` | Every decision on those issues and their parents, oldest first, with who decided: `user`, `planner`, or `not recorded` |
+| `decisions` | Every decision on those issues and their parents, and each note there with a link, newest first, so an answer that is too long loses the oldest. Each with its `kind`, who decided (`user`, `planner`, or `not recorded`), its [`status`](#a-decision-links-to-what-it-concerns), in `because` each link that gives it one, and in `appliesTo` the work it is linked to |
+| `linkedEntries` | The decisions and notes elsewhere that a link joins to one of these, or to an issue, a task or a pull request of the trace, each with its issue and the link |
 | `noRecordedRationale` | The issues that have a task and no decision of their own |
 | `work` | Each task with its state, whether its work is merged, its feature branch, sessions, agents and pull requests, and the task it replaced |
 | `waiting` | The open tasks, and each issue's required outcomes that are not ticked |
 | `linked` | The issues joined by `blocked_by`, `parent` or `duplicate_of`, each with that kind |
 
-- **What the record lacks is said, never guessed.** A decision from before the record kept its author is `not recorded`, whatever its text says. Whether a decision still applies is not recorded yet, and the answer says so.
+- **What the record lacks is said, never guessed.** A decision from before the record kept its author is `not recorded`, whatever its text says. A decision no link speaks of reads `no later link recorded`, as a missing link is no proof that it still applies.
 - **Text written on the remote** is left out or marked as in `issue_get` ([ISSUES.md](ISSUES.md)).
 - **Example.** One session decides and starts a task on Claude Code; another finishes the second task on Codex. Asked from either task, the trace shows the decision, both tasks and both sessions.
 - **Edge case.** A pull request delivers the tasks of two issues. Asked from it, the trace holds both issues; asked from one of them, that issue's work alone.
 - **Edge case.** A review of a feature branch is a run of the branch and of no task, so its agent is not among a task's agents.
 
+### A decision links to what it concerns
+
+**A decision or a note, such as an assumption, links to another entry, an issue, a task or a pull request, with one kind and a reason of one line.** Whether an earlier decision still applies is then read from the record, not guessed from its words. `issue_note` writes the links with the entry, all or nothing; `decision_link` adds or removes one on an entry already recorded. Nothing is read from the text of older decisions. Links stay in tmb's record and are never posted.
+
+| Kind | Points at | Says |
+|---|---|---|
+| `replaces` | A decision or a note | The target no longer applies |
+| `narrows` | A decision or a note | The target applies to less than it says |
+| `conflicts_with` | A decision or a note | The two cannot both hold; read from both ends, and one row whichever end names it |
+| `waits_on` | An issue | The entry is to be looked at again once that issue closes |
+| `applies_to` | An issue, a task or a pull request | What the entry is about |
+
+`change_trace` works out a status from the live links on each read and stores none. The first that fits is the `status`; `because` gives each that fits, with its reason.
+
+| Status | When |
+|---|---|
+| `replaced` | Another entry replaces it. Nothing else is said of it |
+| `in conflict` | It conflicts with another entry, and neither is replaced |
+| `waiting` | An issue it waits on is open |
+| `due another look` | An issue it waited on is closed |
+| `narrowed` | Another entry, not replaced itself, narrows it |
+| `no later link recorded` | None of these |
+
+- **A replaced entry's own links no longer count**, but for what it replaced: where C replaces B and B replaced A, A stays `replaced`.
+- **Only the user's entry replaces or narrows the user's.** One signed as the planner's that would is refused. Where the earlier entry has no recorded author, the link is taken and the answer says so in `authorNotRecorded`.
+- **Also refused:** a target the record lacks or of the wrong type for the kind, a link to itself, a `replaces` link that closes a circle, and any link by a [consultant](ROLES.md). A refused link refuses the whole note.
+- **Example.** The user decides "default to dark" and the planner records it with a `replaces` link to "default to Auto", which then reads `replaced`, by which decision and why. A third decision, on fonts, keeps `no later link recorded`.
+- **Edge case.** A decision replaces another by mistake. `decision_link` removes the link, the earlier one reads as before, and the history keeps both steps.
+
 ## Details: schema
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 84` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 85` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
 The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of truth for workflow state. Its tables fall into four groups:
 
 - **Events** — `events`, append-only. Every write to the record is one event; nothing else is the source of truth.
-- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `conversations`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `failed_check_pull_requests`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `messages`, `questions`, `pending_posts`, `remote_edits`, `local_runs`.
+- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `conversations`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `failed_check_pull_requests`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `messages`, `questions`, `pending_posts`, `remote_edits`, `local_runs`, `decision_links`.
 - **Search** — `search`, one full-text index, with `search_entries`, which names each entry. The index keeps no text: [it reads them](#search) from the projections.
 - **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, `message_routes`, the first directed BoToB routes, `botob_bindings`, `botob_wake_routes` and `botob_comment_routes`, verified enrollment and per-recipient BoToB service wakes for messages and for comments, `prices` and `exchange_rates`, copied from the public price file and append-only, `models` and `model_builds`, the models that ran and the exact builds of the local ones, `model_requests`, `usage_groups` and `request_sources`, [the requests models answered](#model_requests), and `pending_gate_calls` and `allowed_gate_calls`, [the gate's calls](#7-a-gate-decision-is-a-refusal-or-an-allow-kept-for-its-reason) not answered yet and the newest allowed one of each kind. A rebuild leaves them alone.
 
@@ -1530,6 +1560,7 @@ erDiagram
     issues ||--o{ remote_guards : "guarded by"
     issues |o--o{ pending_posts : "posted by"
     comments |o--o{ pending_posts : "posted by"
+    comments ||--o{ decision_links : "linked by"
     issues |o--o{ remote_edits : "edited in"
     comments |o--o{ remote_edits : "edited in"
     pull_requests |o--o{ comments : "has"
@@ -1590,7 +1621,7 @@ In each table an empty last cell means built. In a Planned column, "Goes" marks 
 | Column | Type | Null | Holds and constraints | Planned |
 |---|---|---|---|---|
 | `id` | TEXT | PK | A ULID |  |
-| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, `failed_check`, `pull_request_review`, `label`, `release`, `passed_check`, `account`, `pending_change`, `message`, `question`, `pending_post`, `remote_edit`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
+| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, `failed_check`, `pull_request_review`, `label`, `release`, `passed_check`, `account`, `pending_change`, `message`, `question`, `pending_post`, `remote_edit`, `decision_link`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
 | `record_id` | TEXT | NOT NULL |  |  |
 | `type` | TEXT | NOT NULL | `created`, `updated` or `accounts_named` |  |
 | `data` | TEXT | NOT NULL | The entry's values, a JSON object. A packed value reads `"(packed)"` here. CHECK `json_valid(data)` |  |
@@ -1686,6 +1717,24 @@ One row per link between two issues (trustmybot/tmb#402). Record kind `issue_lin
 
 - **Example.** Issue B is blocked by issue A. While A is open, the planner is shown B as blocked.
 - **Edge case.** An issue links to itself, links to an issue the record does not hold, or two issues block each other by live links. The engine refuses the write.
+
+#### `decision_links`
+
+One row per link from a decision or a note to [what it concerns](#a-decision-links-to-what-it-concerns). Record kind `decision_link`. Removing a link writes an `updated` event that sets `removed_at`; adding it again clears it and takes the new reason, so an entry has at most one row of each kind for one target. Empty on a record upgraded to version 85.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `id` | TEXT | PK |  |
+| `comment_id` | TEXT | NOT NULL | FK → `comments.id`. The decision or note the link is on; the engine refuses a mirrored comment |
+| `kind` | TEXT | NOT NULL | `replaces`, `narrows`, `conflicts_with`, `waits_on` or `applies_to` |
+| `target_kind` | TEXT | NOT NULL | `comment`, `issue`, `task` or `pull_request`: the record kind of the target, which the engine checks against `kind` |
+| `target_id` | TEXT | NOT NULL | The target's id in the table of `target_kind`, so no FK; the engine checks that it exists. UNIQUE with `comment_id` and `kind`. CHECK `comment_id <> target_id` |
+| `reason` | TEXT | NOT NULL | Why, in one line |
+| `removed_at` | TEXT | nullable | A removed link keeps its row |
+| `created_by`, `created_at` | TEXT | NOT NULL | Who recorded it first, and when |
+
+- **Example.** A decision replaces an earlier one: one row of kind `replaces`, its `comment_id` the newer one.
+- **Edge case.** B conflicts with A, and someone links A as in conflict with B. It is the same row, and it takes the newer reason.
 
 #### `pending_changes`
 
@@ -2915,6 +2964,7 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 | `idx_issues_state` | `issues` | `state, id` | no |
 | `idx_issues_repo` | `issues` | `repo_id, id` | no |
 | `idx_issue_links_target` | `issue_links` | `target_id, id` | no |
+| `idx_decision_links_target` | `decision_links` | `target_id, id` | no |
 | `idx_pending_changes_live` | `pending_changes` | `issue_id, field` | no |
 | `idx_pending_changes_issue` | `pending_changes` | `issue_id, id` | no |
 | `idx_conversations_name` | `conversations` | `name` | yes |

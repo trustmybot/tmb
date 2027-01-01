@@ -41,6 +41,7 @@ export * from "./review-inputs.ts";
 export * from "./roles.ts";
 export * from "./change-claim.ts";
 export * from "./change-trace.ts";
+export { decisionLink, decisionLinkSchema, type LinkedEntryAnswer } from "./decision-link.ts";
 export * from "./settings.ts";
 export { PANEL_REVIEW, REVIEW_STRATEGIES } from "./common.ts";
 export { beginHostStart, DEFAULT_MAX_USD, type HostStart, type HostStartPlan, hostStartPlan, hostStartToRun, requireStartsRoles, type RoleStartRequest } from "./role-start.ts";
