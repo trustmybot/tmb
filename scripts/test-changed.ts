@@ -1,6 +1,6 @@
 // The tests of the modules a change touches, for a review, a merge queue group and a lane:
 //
-//   bun run test:changed <base ref>
+//   bun run test:changed <base ref> [--cli]
 //   bun run test:changed <base> <tip> [--deep [--after-merge]] [--report <path>]
 //
 // Takes the files changed since the merge base with <base ref>, committed or not, and runs
@@ -21,8 +21,9 @@
 // selected, and the path of a file at the repo's top, a bare name, selects none.
 // The three tests that try every order of kept and sent changes (ORDER_TESTS) take minutes: they run only when
 // src/syncer, one of them or a helper only they use changed, and a line names those left out.
-// Without --deep it never runs tests/integration or tests/workflow. TMB_TEST_PARALLEL lowers bun's
-// number of workers on a busy machine.
+// With one base ref and --cli, it also runs CLI integration tests when the combined diff reaches
+// them, with the merge queue's timeout and retry. TMB_TEST_PARALLEL lowers the number of workers
+// for the regular runs on a busy machine.
 //
 // With both commits, for tmb's comparison of a branch's tip with its base (pr_tests), it picks the
 // tests that the change from the merge base to <tip> reaches from <tip>'s own files, whatever is checked
@@ -50,11 +51,11 @@
 // --deep, which takes both commits, runs integration and workflow tests, and the unit tests that the run without it
 // would add if the engine were one module: those of its other parts that the change reaches. A line says how many
 // files that adds. Integration and workflow tests start the
-// whole program, so no import narrows them: tests/integration/<module> runs when src/<module> or a file of
-// its own changed, and DEEP_ALWAYS and the test files directly under tests/integration always run. A line
-// names the folders left out. All run when every unit test would, and for a changed file under scripts/ that
-// one of them uses. A deep review runs the command without --deep first, then this one, so the two share
-// no test file.
+// whole program: tests/integration/<module> runs when src/<module> or a file of its own changed,
+// and the CLI folder uses the same dependency check as --cli. The workflow tests and the test files
+// directly under tests/integration always run. All run when every unit test would. A script used by a
+// non-CLI deep test adds the non-CLI integration folders. A deep review runs the command without
+// --deep first, then this one, so the two share no test file.
 //
 // --after-merge, with --deep, runs the deep layers and the wide unit pick for the push, plus the unit
 // tests of the engine's other parts and the tests that import a changed file through any files. A queue
@@ -76,10 +77,14 @@ const DASHBOARD = `${UNIT}/dashboard`;
 /** The folders of src/ whose own folders are each a module, tested by the folder of the same name under tests/unit. */
 const SPLIT_MODULES = ["engine"];
 const INTEGRATION = "tests/integration";
-/** Run only with --deep. */
-const DEEP_LAYERS = [INTEGRATION, "tests/workflow"];
-/** The folders of DEEP_LAYERS that every --deep run holds: the user's own flows through the command line. */
-const DEEP_ALWAYS = [`${INTEGRATION}/cli`, "tests/workflow"];
+const CLI = `${INTEGRATION}/cli`;
+const WORKFLOW = "tests/workflow";
+/** Inputs also loaded by path, through hooks, adapters, build tools or CLI test fixtures. */
+const CLI_RUNTIME_PATHS = [
+  CLI, "src/cli", "src/adapters", "src/engine", "src/dashboard/web",
+  "prompts/roles", "prompts/rules", "prompts/skills",
+  "native/botob-enrollment", "tests/lib/host-runs",
+];
 const TEST_FILE = /\.test\.tsx?$/;
 /** Every unit test can depend on these: all of them run. */
 const REACHES_EVERY_TEST = /^(package\.json|bun\.lock|bunfig\.toml|(src\/.*\/)?tsconfig[^/]*\.json)$/;
@@ -507,11 +512,11 @@ function select(changes: Change[], root: string, orders: Orders, split: string[]
 }
 
 /** Whether `test` is one of the changed files or imports one, through any files: what `bun test --changed` asks. */
-function reachesChange(test: string, changed: ReadonlySet<string>): boolean {
+function reachesChange(test: string, changed: ReadonlySet<string>, read = importsOf): boolean {
   const reached = new Set([test]);
   for (const file of reached) {
     if (changed.has(file)) return true;
-    for (const used of importsOf(file)) reached.add(used);
+    for (const used of read(file)) reached.add(used);
   }
   return false;
 }
@@ -639,10 +644,38 @@ function testsAdded(changes: Change[], tree: string, direct: boolean, afterMerge
   return [...wideUnits, ...ofParts, ...importers];
 }
 
-/** Why every test of the deep layers must run, or undefined when the changed folders say which do. `tests` are all of them. */
-function reasonForAllDeep(changes: Change[], tests: string[], tree: string): string | undefined {
-  const reason = reasonForAll(changes, tree);
-  if (reason) return reason;
+/** The same CLI selection for deep reviews, after a merge, and the required queue check. */
+function reasonForCli(changes: Change[], tests: string[], tree: string, shared?: string): string | undefined {
+  if (tests.length === 0) return undefined;
+  if (shared) return shared;
+  const runtime = changes.find(({ file }) => inside(file, CLI_RUNTIME_PATHS) || (inside(file, [`${UNIT}/cli`]) && !TEST_FILE.test(file)));
+  if (runtime) return `${runtime.file} is a CLI input`;
+
+  const changed = new Set<string>();
+  for (const { file, deleted } of changes) {
+    const full = path.join(tree, file);
+    changed.add(full);
+    if (deleted && CODE.test(file)) {
+      changed.add(full.replace(CODE, ""));
+      if (/^index\.tsx?$/.test(path.basename(file))) changed.add(path.dirname(full));
+    }
+  }
+  const entry = path.join(tree, "src/cli/index.ts");
+  if (reachesChange(entry, changed)) return "the CLI entry point imports a changed file";
+
+  const helpers = helpersIn(changes);
+  const read = once((file) => helpers.length > 0 && inside(path.relative(tree, file), ["tests"]) ? usesOf(file, tree, helpers) : importsOf(file));
+  const importer = tests.find((test) => reachesChange(path.join(tree, test), changed, read));
+  if (importer) return `${importer} uses a changed file`;
+  const paths = changes.map(({ file }) => file).filter((file) => file.includes("/"));
+  if (paths.length === 0) return undefined;
+  const named = namePattern(paths);
+  const reader = testsWhoseCode((code) => named.test(code), tests, tree)[0];
+  return reader ? `${reader} names a changed file` : undefined;
+}
+
+/** Why script changes select all non-CLI deep tests. */
+function reasonForDeepScripts(changes: Change[], tests: string[], tree: string): string | undefined {
   const scripts = changes.map(({ file }) => file).filter((file) => file.startsWith("scripts/"));
   if (scripts.length === 0) return undefined;
   const changed = new Set(scripts.map((file) => path.join(tree, file)));
@@ -651,22 +684,29 @@ function reasonForAllDeep(changes: Change[], tests: string[], tree: string): str
   return user && `${user} uses a changed file under scripts/`;
 }
 
-/**
- * The deep tests that `changes` select, by folder, and a line that names the folders left out. A changed helper outside a
- * module's folder adds none: its users in the changed modules and in the folders that always run are in already.
- */
+/** The deep tests that `changes` select, by folder, and a line that names the folders left out. */
 function deepTests(changes: Change[], tree: string): string[] {
-  const tests = DEEP_LAYERS.flatMap((folder) => testFiles(folder, tree));
-  const reason = reasonForAllDeep(changes, tests, tree);
-  if (reason) {
-    say(`running all of ${DEEP_LAYERS.join(" and ")}: ${reason}.`);
-    return tests;
+  const integration = testFiles(INTEGRATION, tree);
+  const workflow = testFiles(WORKFLOW, tree);
+  const shared = reasonForAll(changes, tree);
+  if (shared) {
+    say(`running all of ${INTEGRATION} and ${WORKFLOW}: ${shared}.`);
+    return [...integration, ...workflow];
   }
+  const cli = integration.filter((test) => inside(test, [CLI]));
+  const other = integration.filter((test) => !inside(test, [CLI]));
+  const reason = reasonForDeepScripts(changes, [...other, ...workflow], tree);
   const modules = changes.flatMap(({ file }) => /^(?:src|tests\/integration)\/([^/]+)\//.exec(file)?.[1] ?? []);
-  const folders = [...DEEP_ALWAYS, ...modules.map((name) => `${INTEGRATION}/${name}`)];
-  const run = tests.filter((test) => path.posix.dirname(test) === INTEGRATION || inside(test, folders));
-  const leftOut = new Set(tests.filter((test) => !run.includes(test)).map((test) => test.split("/").slice(0, 3).join("/")));
-  if (leftOut.size > 0) say(`left out ${[...leftOut].sort().join(", ")}: no file of theirs or of the modules they test changed. They run at a version tag.`);
+  const folders = modules.map((name) => `${INTEGRATION}/${name}`);
+  const run = [...workflow, ...other.filter((test) => reason || path.posix.dirname(test) === INTEGRATION || inside(test, folders))];
+  if (reason) say(`running the non-CLI deep tests: ${reason}.`);
+  const cliReason = reasonForCli(changes, cli, tree);
+  if (cliReason) {
+    say(`running ${CLI}: ${cliReason}.`);
+    run.push(...cli);
+  }
+  const leftOut = new Set(integration.filter((test) => !run.includes(test)).map((test) => test.split("/").slice(0, 3).join("/")));
+  if (leftOut.size > 0) say(`left out ${[...leftOut].sort().join(", ")}: no file of theirs or of the modules they test changed. They run at the rc tag.`);
   return run;
 }
 
@@ -692,14 +732,13 @@ function testsBetween(base: string, tip: string, root: string, { deep, afterMerg
 }
 
 /** The arguments that run `args` beside each other. */
-function parallel(args: string[]): string[] {
-  const workers = process.env.TMB_TEST_PARALLEL;
+function parallel(args: string[], workers = process.env.TMB_TEST_PARALLEL): string[] {
   return ["test", workers ? `--parallel=${workers}` : "--parallel", ...args];
 }
 
 /** Runs `bun test` and returns its exit code, null when a signal ended it. */
-function bunTest(args: string[], root: string): number | null {
-  const command = parallel(args);
+function bunTest(args: string[], root: string, workers?: string): number | null {
+  const command = parallel(args, workers);
   console.log(`$ bun ${command.join(" ")}`);
   return spawnSync(process.execPath, command, { cwd: root, stdio: "inherit" }).status;
 }
@@ -862,10 +901,10 @@ function tryAgainAlone(target: string, root: string): boolean {
   return passed.length === files.length && !tests?.some(({ file, failed }) => failed && !file);
 }
 
-function options(): { commits: string[]; report?: string; deep: boolean; afterMerge: boolean } {
+function options(): { commits: string[]; report?: string; deep: boolean; afterMerge: boolean; cli: boolean } {
   try {
-    const { values, positionals } = parseArgs({ args: process.argv.slice(2), options: { report: { type: "string" }, deep: { type: "boolean", default: false }, "after-merge": { type: "boolean", default: false } }, allowPositionals: true });
-    return { commits: positionals, report: values.report, deep: values.deep, afterMerge: values["after-merge"] };
+    const { values, positionals } = parseArgs({ args: process.argv.slice(2), options: { report: { type: "string" }, deep: { type: "boolean", default: false }, cli: { type: "boolean", default: false }, "after-merge": { type: "boolean", default: false } }, allowPositionals: true });
+    return { commits: positionals, report: values.report, deep: values.deep, cli: values.cli, afterMerge: values["after-merge"] };
   } catch (error) {
     return fail((error as Error).message);
   }
@@ -876,13 +915,14 @@ function requireCommit(ref: string, what: string, root: string): void {
   if (resolved.status !== 0) fail(`the ${what} ref '${ref}' does not resolve to a commit; fetch it, or name one that exists`);
 }
 
-const { commits, report, deep, afterMerge } = options();
+const { commits, report, deep, afterMerge, cli } = options();
 const [base, tip] = commits;
 if (!base) fail("name the base ref, such as: bun run test:changed origin/dev");
 if (commits.length > 2) fail("name at most two commits, the base and the tip");
 if (report !== undefined && (!tip || !report)) fail("--report takes both commits and a path, such as: bun run test:changed <base> <tip> --report .tmb-pr-tests.xml");
 if (deep && !tip) fail("--deep takes both commits, such as: bun run test:changed <base> <tip> --deep");
 if (afterMerge && !deep) fail("--after-merge goes with --deep, such as: bun run test:changed <base> <tip> --deep --after-merge");
+if (cli && tip) fail("--cli takes one base ref and compares with the working tree");
 const root = git(["rev-parse", "--show-toplevel"], process.cwd()).trim();
 requireCommit(base, "base", root);
 if (tip) {
@@ -935,4 +975,13 @@ if (reason) {
   if (whole.length > 0) runs.push([...leaveOut, ...whole.map((target) => `./${target}`)]);
   if (runs.length === 1) console.log(`test:changed: with what changed since ${base}, no unit test is selected.`);
 }
-process.exit(runs.every((args) => bunTest(args, root) === 0) ? 0 : 1);
+if (!runs.every((args) => bunTest(args, root) === 0)) process.exit(1);
+if (cli) {
+  const why = reasonForCli(changes, testFiles(CLI, root), root, reason);
+  if (why) {
+    say(`running ${CLI}: ${why}.`);
+    process.exit(bunTest(["--timeout", "60000", "--retry=1", `./${CLI}`], root, "4") === 0 ? 0 : 1);
+  }
+  say(`left out ${CLI}: no CLI dependency changed.`);
+}
+process.exit(0);
