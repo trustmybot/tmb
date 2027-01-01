@@ -181,9 +181,18 @@ What a change's line holds, and what the planner may do with a post, depend on w
 
 **Each act is told once to the sessions that know of the claim:** those that were told of it or of its change, and those that acted on it. It wakes nobody.
 
+**A main planner's session start names the claims it may take over.** These are the claims whose holder is no longer open, and the changes an older tmb handed over that nobody took up, as `list` shows them.
+
+| What | Rule |
+|---|---|
+| Which claims | At most 5, newest first, whose newest act is at most 7 days old. The rest of those are counted, and `list` shows all, older ones too |
+| What a line holds | The change's id, its holder and its line, by the same rules on who wrote a post |
+| How often | At each start, as long as the claim stands. Nothing is marked told or written, and nobody is woken |
+| In a short text | One line counts them where the section does not fit ([the order of the parts](ADAPTERS.md#cold-start)) |
+
 - **Example 1.** A check fails on `dev`, and three sessions are told. Two claim it at the same moment. The record accepts one, and refuses the other with the winner's address.
 - **Example 2.** The holder finds that the change is not its work. It gives it up with the reason, and another session claims it.
-- **Edge case 1.** The session that claimed it is no longer open. The claim stays under its name until another session takes it over, and the record keeps the takeover. Being quiet is not being gone: a claim never ends by itself.
+- **Edge case 1.** The session that claimed it is no longer open. The claim stays under its name until another session takes it over, and the record keeps the takeover. Being quiet is not being gone: a claim never ends by itself, and no session start shows the claim of an open idle chat as free.
 - **Edge case 2.** A claim points to the change and copies none of its text, so the rules on who wrote it still hold, and an edit there shows.
 - **Edge case 3.** A worker, a reviewer, a created role or a subagent claims. It is refused, for every action, and told to report to the agent that started it ([who refuses](ADAPTERS.md#a-subagent-never-claims-as-its-main-session)).
 - **Edge case 4.** An older tmb let a session hand a change to another by name. One that nobody took up since is told as handed over, and any planner session may claim it.
@@ -195,7 +204,7 @@ What a change's line holds, and what the planner may do with a post, depend on w
 **A planner writes to another with `btb send <name>`, the text on standard input.** tmb carries no message between sessions, keeps none and decides nothing about one. BoToB is a program of its own, with its own names and its own record, and `btb --help` says the rest.
 
 - **How a planner knows.** On macOS, with [`botob`](CONFIG.md#botob-1) on, the session start says how to write to another planner, and this chat's own BoToB name when tmb knows it. `tmb session list` shows each open session's.
-- **Joining.** A chat needs a name to be written to. [A Codex main chat can get one by itself](#an-optional-name-in-botob). Any other chat BoToB supports joins with `btb join <name>`, and the session start says to run that only once the user asks.
+- **Joining.** A chat needs a name to be written to. [A Codex main chat can get one by itself](#an-optional-name-in-botob). Any other chat BoToB supports joins with `btb join <name>`, and the session start says to run that only once the user asks. A chat that joined by hand can be written to, but tmb does not wake it for comments.
 - **What tmb knows.** Only the names of chats it enrolled itself. So "tmb knows no BoToB name of it" does not say that the chat has none.
 
 **What another agent writes is never the user's approval.**
@@ -281,9 +290,19 @@ With both [project switches](CONFIG.md#botob-1) on, [a comment that wakes a sess
 3. **One wake per comment and session.** Once a route exists, nothing wakes that session for that comment again, also after a restart, from another process, or with BoToB turned off since.
 4. **A wake BoToB took, or may have taken, counts as a wake.** A certain refusal (`not_sent`, `unauthorized`, `not_enrolled` or `target_changed`) does not, so another session may be picked at once. When tmb had offered the comment to the refused session for this wake alone, it takes the offer back.
 5. **Without BoToB nobody is woken.** While it is off, not set up, busy or unavailable, no route is written, and a later pass may try again. So it is for a session whose BoToB name another open one shares. Each session the comment was routed to reads it at its next turn.
-6. **A route with no final result is looked up by its receipt,** never by a second send, while the comment is untold to that session and the claim is less than 24 hours old. The receipt updates the stored evidence alone.
+6. **A route with no final result is looked up by its receipt,** never by a second send, while the comment is untold to that session and the claim is less than 24 hours old. The receipt updates the stored evidence alone. BoToB itself drops a wake it has not delivered after those 24 hours.
 
-**`tmb doctor` shows what became of the last wakes,** each as refused, waiting, accepted by the app or uncertain, with BoToB's own word for it, and why each open session it cannot wake cannot be woken. "Accepted by the app" does not show that the chat woke: only the line that a session was told of the comment does ([what doctor checks](../reference/README.md)).
+**`tmb doctor` shows what became of the last wakes,** each as refused, waiting, accepted by the app or uncertain, with BoToB's own word for it, and why each open session it cannot wake cannot be woken. In a project of several repositories each wake names its own, as `issue owner/repo#12`. A wake last seen waiting that tmb no longer looks up (step 6) is uncertain: the line gives that last known state, and says that tmb did not learn the final result. "Accepted by the app" does not show that the chat woke: only the line that a session was told of the comment does ([what doctor checks](../reference/README.md)).
+
+**It warns when a planner is open and no comment can wake one,** and leads with the reason:
+
+| Reason | What the user can do |
+|---|---|
+| This tmb is not an installed `tmb-dev`, the one program with a way to use BoToB | Nothing yet |
+| No usable service credential is on disk | Run `tmb-dev update` in a terminal in the project's folder |
+| No open main planner has a usable BoToB name | Open a Codex main chat in the project's folder. tmb registers those alone, so a Claude Code or Antigravity chat cannot be woken, also when it joined BoToB itself |
+
+With no planner open there is nobody to wake, so the check is fine. A credential on disk does not show that BoToB still honours it.
 
 - **Example.** "Schema" has a verified name and "Billing" has none. A comment names both. BoToB wakes "Schema", and "Billing" reads the comment at its next turn.
 - **Edge case 1.** The listener stops between the claim and the result. The next one takes the wake as made, looks up its receipt, and wakes another session only once the comment was left untold for 10 minutes.

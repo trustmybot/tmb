@@ -44,8 +44,9 @@ export class ChangeClaims {
 
   list(): ClaimList {
     return this.store.transaction(() => {
-      const isOpen = this.openNow();
-      const open = this.store.messages.openClaims().filter((claim) => claim.heldBy === this.me || mayClaim(claim, isOpen));
+      const standing = this.store.messages.openClaims();
+      const free = new Set(claimsToTake(this.store, this.me, this.signs, standing));
+      const open = standing.filter((claim) => claim.heldBy === this.me || free.has(claim));
       const claims = this.shown(open).map((claim, at) => ({ yours: open[at]!.heldBy === this.me ? ("holds" as const) : ("may_take_over" as const), ...claim }));
       const changes = this.takeChanges();
       return { ...(claims.length === 0 ? {} : { note: POST_RULES }), ...(changes === "" ? {} : { changes }), claims };
@@ -67,7 +68,7 @@ export class ChangeClaims {
       addressOf(this.store, this.me);
       const held = this.claimOf(change);
       if (held?.state === "working" && held.heldBy === this.me) return this.answer(held.id);
-      if (held !== null && !mayClaim(held, this.openNow())) throw refused(this.whyNotMine(held, change));
+      if (held !== null && claimsToTake(this.store, this.me, this.signs, [held]).length === 0) throw refused(this.whyNotMine(held, change));
       if (held !== null) this.store.messages.update(this.actor, held.id, { state: "working", heldBy: this.me });
       const { id } = held ?? this.store.messages.claimChange(this.actor, { aboutEvent: change }, this.me).request;
       const claim = this.store.messages.get(id)!;
@@ -135,13 +136,7 @@ export class ChangeClaims {
   }
 
   private shown(claims: readonly Message[]): ShownClaim[] {
-    const lines = changeLines(this.store, claims);
-    return claims.map(({ id, aboutEvent, heldBy }) => ({ change: aboutEvent!, line: lines.get(id) ?? "", held_by: heldBy === null ? null : this.name(heldBy) }));
-  }
-
-  private openNow(): (session: string) => boolean {
-    const open = new Set(plannerSessionsNow(this.store, this.me, this.signs).open.map(({ id }) => id));
-    return (session) => open.has(session);
+    return shownClaims(this.store, claims, (session) => this.name(session));
   }
 
   private botobNames(): ReadonlyMap<string, string> {
@@ -164,6 +159,20 @@ export class ChangeClaims {
 
 /** Whether another session may take the claim: its holder is gone, or an older tmb handed the change over and nobody took it up. */
 const mayClaim = ({ state, heldBy }: Message, isOpen: (session: string) => boolean): boolean => state === "submitted" || (state === "working" && !isOpen(heldBy!));
+
+/** Those of the claims that the session `me` may take over from others, in their order. */
+export function claimsToTake(store: Store, me: string, signs: SessionSigns, claims: readonly Message[]): Message[] {
+  // Which sessions are open is read only here, as it is the slow part.
+  if (claims.length === 0) return [];
+  const open = new Set(plannerSessionsNow(store, me, signs).open.map(({ id }) => id));
+  return claims.filter((claim) => mayClaim(claim, (session) => open.has(session)));
+}
+
+/** The claims as a session reads them, each with its change's line; `nameOf` gives the holder's address. */
+export function shownClaims(store: Store, claims: readonly Message[], nameOf: (session: string) => string): ShownClaim[] {
+  const lines = changeLines(store, claims);
+  return claims.map(({ id, aboutEvent, heldBy }) => ({ change: aboutEvent!, line: lines.get(id) ?? "", held_by: heldBy === null ? null : nameOf(heldBy) }));
+}
 
 /** The sessions that know of the claim: those told of it or of its change, and those that acted on it. */
 function knowingOf(store: Store, claim: Message): string[] {

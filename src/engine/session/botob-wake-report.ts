@@ -1,12 +1,14 @@
 // The comment wakes of late as the record holds them, for `tmb doctor`. Reads only, and asks BoToB nothing.
 import { createIdFactory } from "../platform/index.ts";
 import type { Store, StoredEvent } from "../record/index.ts";
-import { loginsByRepo, readSettings } from "../workspace/index.ts";
+import { loginsByRepo, readSettings, workspaceRepos } from "../workspace/index.ts";
+import { heldAddress } from "./addresses.ts";
+import { isLookedUp } from "./botob-comment-wakes.ts";
 import { type WakeResult, wakeMeaning } from "./botob-wake-states.ts";
 import { mayEverWake } from "./outside-changes.ts";
 
 export type CommentWakeShown = {
-  /** The issue or pull request the comment is on, such as `issue #12`. */
+  /** The issue or pull request the comment is on, such as `issue #12`, or `issue owner/repo#12` in a project of several repositories. */
   on: string;
   /** The address of the session it was sent to. */
   to: string;
@@ -19,16 +21,13 @@ export type CommentWakeShown = {
   told: "session" | "other" | "nobody";
 };
 
-/** The session's address as the record holds it, else its id; makes none, unlike `addressOf`. */
-export const heldAddress = (store: Store, sessionId: string): string => store.conversations.ofSession(sessionId)?.name ?? sessionId;
-
-/** Where a comment is, by the number in its address on the remote. */
-function placeOf(store: Store, eventId: string): string {
+/** Where a comment is, by its address on the remote; with its repository when `namesRepo` says so. */
+function placeOf(store: Store, eventId: string, namesRepo: boolean): string {
   const event = store.eventsById([eventId])[0];
   const url = event === undefined ? undefined : store.mirror.rowOf("comment", event.recordId)?.url;
-  const [, kind, number] = /\/(issues|pull)\/(\d+)/.exec(String(url ?? "")) ?? [];
+  const [, repo, kind, number] = /([^/]+\/[^/]+)\/(issues|pull)\/(\d+)/.exec(String(url ?? "")) ?? [];
   if (number === undefined) return "an issue or pull request with no number in the record";
-  return `${kind === "pull" ? "pull request" : "issue"} #${number}`;
+  return `${kind === "pull" ? "pull request" : "issue"} ${namesRepo ? repo : ""}#${number}`;
 }
 
 function toldSince(store: Store, { eventId, sessionId, claimedAt }: { eventId: string; sessionId: string; claimedAt: string }): CommentWakeShown["told"] {
@@ -38,12 +37,13 @@ function toldSince(store: Store, { eventId, sessionId, claimedAt }: { eventId: s
 }
 
 /** The newest `max` wakes sent since `since`, newest first. */
-export function recentCommentWakes(store: Store, since: Date, max: number): CommentWakeShown[] {
+export function recentCommentWakes(store: Store, since: Date, max: number, now: Date): CommentWakeShown[] {
+  const namesRepo = Object.keys(workspaceRepos(store) ?? {}).length > 1;
   return store.botobDelivery.comments.claimedSince(since.toISOString(), max).map((route) => ({
-    on: placeOf(store, route.eventId),
+    on: placeOf(store, route.eventId, namesRepo),
     to: heldAddress(store, route.sessionId),
     at: route.claimedAt,
-    ...wakeMeaning(route),
+    ...wakeMeaning(route, isLookedUp(store, route, now)),
     told: toldSince(store, route),
   }));
 }

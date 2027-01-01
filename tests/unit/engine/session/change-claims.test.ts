@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore, projectDbPath, registerNewsAtStartOnly, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { changeClaims, markClaimNewsTold, readClaimNews, routeOutsideChanges, type SessionNames, takeClaimNews, takeOutsideChanges } from "../../../../src/engine/session/index.ts";
+import { changeClaims, markClaimNewsTold, readClaimNews, readFreeClaims, routeOutsideChanges, type SessionNames, takeClaimNews, takeOutsideChanges } from "../../../../src/engine/session/index.ts";
 import { CLAIMS_HEADING } from "../../../../src/engine/session/claim-news.ts";
 import { WHY_MAX } from "../../../../src/engine/session/change-claims.ts";
 import { POST_RULES } from "../../../../src/engine/session/outside-changes.ts";
@@ -224,6 +224,19 @@ describe("a claim", () => {
     expect(claimsOf(a).done(unit)).toEqual({ change: lint, state: "completed" });
     expect(() => claimsOf(b).claim(lint)).toThrow("is done, by alpha");
   });
+});
+
+test("the session start names the claims that the list says may be taken over, and no other", () => {
+  const changes = ["one", "two", "three"].map((body) => outsideChange(body));
+  for (const id of [a, b, c]) ask(id);
+  for (const [at, id] of [a, b, c].entries()) claimsOf(id).claim(changes[at]!);
+  const named = () => lines(readFreeClaims(store, c, signs, new Date()).full).map((line) => /change (\w{26})/.exec(line)![1]!);
+  const listed = () => claimsOf(c).list().claims.filter(({ yours }) => yours === "may_take_over").map(({ change }) => change);
+  for (const [open, free] of [[["a", "b", "c"], []], [["b", "c"], [changes[0]!]], [["c"], changes.slice(0, 2)]] as const) {
+    connected = [...open];
+    expect(listed()).toEqual([...free]);
+    expect(named().toSorted()).toEqual([...free].toSorted());
+  }
 });
 
 describe("the news of claims", () => {

@@ -13,7 +13,7 @@ setUpEachTest(shared);
 const HOST = "host-a";
 const CHAT = "chat-1";
 const HOW = "Use BoToB: `btb send <name>` with the text on standard input; `tmb session list` shows the names tmb knows, and `btb --help` the rest.";
-const UNKNOWN = `${BOTOB_HEADING}\n\n${HOW} tmb knows no BoToB name of this chat. If it has not joined, run \`btb join <name>\` only once the user asks for it.`;
+const UNKNOWN = `${BOTOB_HEADING}\n\n${HOW} tmb knows no BoToB name of this chat. If it has not joined, run \`btb join <name>\` only once the user asks for it. A chat that joined by hand gets messages, but tmb does not wake it for comments.`;
 
 beforeEach(() => withStore(onboarded));
 
@@ -27,7 +27,7 @@ function bind(name: string, scope = realpathSync(shared.project)): void {
   });
 }
 
-test("a planner with no binding in the record is told how to write, that tmb knows no name of it, and to join only once the user asks", () => {
+test("a planner with no binding in the record is told how to write, that tmb knows no name of it, to join only once the user asks, and that one joined by hand gets messages and no wakes", () => {
   const told = start();
   expect(told).toContain(`\n\n${UNKNOWN}\n\n`);
   expect(told.indexOf(ATTRIBUTION_HEADING)).toBeLessThan(told.indexOf(BOTOB_HEADING));

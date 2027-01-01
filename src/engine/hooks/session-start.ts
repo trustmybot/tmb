@@ -12,7 +12,7 @@ import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownS
 import { DOCTOR_NOT_RUN_LINE, DOCTOR_SHORT_LINE, graphShortLine, notComparedShortLine, onboardingShortLine, type OpenPoints } from "./short-lines.ts";
 import { briefToReview } from "./spawn-candidates.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { type ActivityProbe, askedReads, backfillsSection, botobNameOf, continueCleared, cutNote, fitted, frozenLine, goOnInHostConversation, groupPastSessions, hasWithheldTitle, isOpenMainPlanner, joined, keepHostName, type ListSizes, listSizes, listsReads, markClaimNewsTold, markOutsideChangesTold, mayStartBesideAnother, memoisedTipOf, type ClaimNewsPlan, missingRequiredSection, oneLineText, OPEN_WORK_MAX, openWorkAt, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapAt, readClaimNews, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, syncUnset, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
+import { type ActivityProbe, askedReads, backfillsSection, botobNameOf, continueCleared, cutNote, fitted, frozenLine, goOnInHostConversation, groupPastSessions, hasWithheldTitle, isOpenMainPlanner, joined, keepHostName, type ListSizes, listSizes, listsReads, markClaimNewsTold, markOutsideChangesTold, mayStartBesideAnother, memoisedTipOf, type ClaimNewsPlan, type FreeClaims, missingRequiredSection, oneLineText, OPEN_WORK_MAX, openWorkAt, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapAt, readClaimNews, readFreeClaims, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, syncUnset, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
 import { attributionOn, billingOf, botobOnIn, DEFAULT_SYNC_PRESET, hostNameOf, hostRole, loginsByRepo, NAMED_PRESETS, readSettings, reposByValue, type Settings } from "../workspace/index.ts";
@@ -211,7 +211,7 @@ function botobSection(store: Store, projectDir: string, sessionId: string | null
   if (platform !== "darwin" || session === null || !isOpenMainPlanner(store, session) || !botobOnIn(store)) return "";
   const name = botobNameOf(store, projectDir, session);
   const own = name === null
-    ? "tmb knows no BoToB name of this chat. If it has not joined, run `btb join <name>` only once the user asks for it."
+    ? "tmb knows no BoToB name of this chat. If it has not joined, run `btb join <name>` only once the user asks for it. A chat that joined by hand gets messages, but tmb does not wake it for comments."
     : `This chat's BoToB name is ${name}.`;
   return `${BOTOB_HEADING}\n\n${namingProgram("Use BoToB: `btb send <name>` with the text on standard input; `tmb session list` shows the names tmb knows, and `btb --help` the rest.")} ${own}`;
 }
@@ -461,6 +461,8 @@ type RecordStates = {
     outside: OutsideChangesPlan;
     pendingFull: { text: string; told: readonly string[] };
     outsideFull: { text: string; told: readonly string[] };
+    /** The claims another session may take over. */
+    freeClaims: FreeClaims;
     frozen: string;
     attribution: string;
     /** How to write to another planner with BoToB; empty where it does not apply. */
@@ -524,7 +526,7 @@ class SessionStart {
    * the normal order; when not even the shortest fits, what is left from the setup comes before what can wait: the
    * host's note, what init and the host left, the freeze line, the attribution lines, how to write with BoToB where it fits whole, the refreshed files, doctor, the
    * unset settings on the remote, the attention notices and stalled runs that fit whole, then the claims, pending news and outside changes that fit
-   * whole, and the shortest version's other lists take what is left (without repeating those lines in the settings
+   * whole, then the claims free to take, whole or by their short line, and the shortest version's other lists take what is left (without repeating those lines in the settings
    * section). Doctor's findings, the settings not set, the incomplete code graph and the base commits
    * not compared each keep a short line where their full text does not fit. Of what init and the host left, it names as much as leaves the freeze line, the
    * attribution lines and those short lines whole, and its first item always. Each step with an effect runs once, and
@@ -589,7 +591,7 @@ class SessionStart {
     const size = (text: string) => textSize(text, unit);
     /** What a text takes with the blank line that parts it from the next; nothing when empty. */
     const cost = (text: string) => (text === "" ? 0 : size(text) + 2);
-    const { frozen, attribution, botob, unsetRemote, open, gaps, unsetSettings, map } = news;
+    const { freeClaims, frozen, attribution, botob, unsetRemote, open, gaps, unsetSettings, map } = news;
     const shortLines = ({ remote: whole, ...rest }: WholeSections & { remote: boolean }) =>
       [onboardingShortLine({ unset: rest.settings ? [] : open.unset, remote: whole ? [] : open.remote }), rest.gaps || gaps === "" ? "" : graphShortLine(), rest.map ? "" : map.short].filter((line) => line !== "").join("\n");
 
@@ -643,6 +645,9 @@ class SessionStart {
       add(fittedNews.text);
       return fittedNews.told;
     });
+    // Whole only where the sections that a short line stands for still fit whole beside it.
+    if (cost(freeClaims.full) <= room() - cost(gaps) - cost(unsetSettings)) add(freeClaims.full);
+    else if (cost(freeClaims.short) <= room()) add(freeClaims.short);
 
     const texts = WHOLE_SECTIONS.map((whole) => {
       const short = shortLines({ ...whole, remote: remoteWhole });
@@ -734,7 +739,9 @@ class SessionStart {
       const missingData = backfillsSection(opened.store, projectDir);
       const backfills = missingData === "" ? "" : `\n\n${namingProgram(missingData)}`;
       // Read without marking told yet: only what fits whole in the sent text is marked told.
-      this.route(opened.store, signsOf(projectDir, { activity, connections }));
+      const signs = signsOf(projectDir, { activity, connections });
+      this.route(opened.store, signs);
+      const freeClaims = this.freeClaims(opened.store, signs);
       const claims = readClaimNews(opened.store, session);
       const claimsFull = claims.fit();
       const outside = readOutsideChanges(opened.store, session);
@@ -768,7 +775,7 @@ class SessionStart {
       const maxLists = texts.budget === undefined
         ? Infinity
         : listSize(workAt(0), missingAt(0), map.section(0)) + OPTIONAL_STARTUP_LIST_BUDGET;
-      const rendered = [];
+      const rendered: { stalledMax: number; work: string; workWithoutStalled: string; withheld: boolean; map: string }[] = [];
       // Only formats: what a size needs of the record, git and the graph is read above, once for them all.
       for (const size of sizes) {
         const issues = workAt(size.work);
@@ -779,12 +786,17 @@ class SessionStart {
         const work = `${issues}${stalled(size.stalled)}${afterStalled}`;
         // Before the titles it speaks of, where a cut at the budget never reaches it.
         const withheld = hasWithheldTitle(work);
-        rendered.push({ work, workWithoutStalled: `${issues}${afterStalled}`, withheld, map: directories });
+        rendered.push({ stalledMax: size.stalled, work, workWithoutStalled: `${issues}${afterStalled}`, withheld, map: directories });
       }
-      const states = rendered.map(({ work, withheld, map }) => {
+      const stateWith = (free: string) => ({ work, withheld, map }: (typeof rendered)[number]): string => {
         const titleNote = attentionWithholdsTitle || withheld ? `${TITLES_WITHHELD_LINE}\n\n` : "";
-        return `${head}${titleNote}${attentionSection}${work}${settings}${fromRemote}${backfills}${map}${told}`;
-      });
+        return `${head}${titleNote}${attentionSection}${work}${settings}${fromRemote}${backfills}${map}${told}${free === "" ? "" : `\n\n${free}`}`;
+      };
+      // The claims free to take are given whole only beside every stalled run, as those hold work back; after that, by their short line.
+      const states = [
+        ...(freeClaims.full === "" ? [] : rendered.filter(({ stalledMax }) => stalledMax === STALLED_RUNS_MAX).map(stateWith(freeClaims.full))),
+        ...rendered.map(stateWith(freeClaims.short)),
+      ];
       const shortest = rendered.at(-1)!;
       const shortestRest = (whole: WholeSections, withTitleNote: boolean) => {
         const titleNote = withTitleNote && shortest.withheld ? `${TITLES_WITHHELD_LINE}\n\n` : "";
@@ -796,13 +808,19 @@ class SessionStart {
       };
       return {
         states,
-        news: { claims, claimsFull, pending, outside, pendingFull, outsideFull, frozen, attribution, botob, unsetRemote, open, gaps, unsetSettings, map: { section: shortest.map, short: notComparedShortLine(map.notCompared) }, doctorHasRun, attention: attentionWithTitleNote, stalled, shortestRest },
+        news: { claims, claimsFull, pending, outside, pendingFull, outsideFull, freeClaims, frozen, attribution, botob, unsetRemote, open, gaps, unsetSettings, map: { section: shortest.map, short: notComparedShortLine(map.notCompared) }, doctorHasRun, attention: attentionWithTitleNote, stalled, shortestRest },
       };
     } catch (error) {
       return { states: [`tmb could not read the record: ${oneLine(error)}`] };
     } finally {
       opened.store.close();
     }
+  }
+
+  /** The claims that an open main planner's session may take over from others; none for any other session. */
+  private freeClaims(store: Store, signs: SessionSigns): FreeClaims {
+    const session = this.openedSession === null ? null : store.getSession(this.openedSession);
+    return session === null || !isOpenMainPlanner(store, session) ? { full: "", short: "" } : readFreeClaims(store, store.sessions.newestOf(session.id), signs, new Date());
   }
 
   /** Routes the changes made outside the chat to the sessions they concern. Never throws: a failure leaves them to the next session that asks. */

@@ -35,5 +35,5 @@ flowchart TD
 - **Edge case 3.** The session is open when the change comes and closes before its next turn. When another session next asks for its news, the change is offered to each open one, once.
 - **Edge case 4.** The user clears the conversation of the session that should hear, or edits an earlier message in it. The session that goes on is told, under the same address.
 - **Edge case 5.** The session that should hear is on Antigravity, which raises no event for a prompt. It hears before its next model call, [by a hook not yet tried live](../architecture/COMMUNICATION.md#7-news-waits-for-a-turn-and-a-comment-may-wake).
-- **Edge case 6.** The session that claimed the change closed halfway. Another session sees that its holder is gone and [takes the claim over](../architecture/COMMUNICATION.md#5-one-session-claims-a-change).
+- **Edge case 6.** The session that claimed the change closed halfway. The next session start of a main planner names the claim as free, and that session [takes it over](../architecture/COMMUNICATION.md#5-one-session-claims-a-change).
 - **Edge case 7.** Two computers sync one GitHub account. Each picks a session of its own, so both may act. Give each computer an [account](../architecture/CONFIG.md#account) of its own.

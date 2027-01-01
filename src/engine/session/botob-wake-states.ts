@@ -37,8 +37,16 @@ const DELIVERY_MEANINGS: Readonly<Record<BotobDeliveryState, Meaning>> = {
 /** Whether the result of an enqueue says for certain that BoToB took no wake. */
 export const isRefusedAtEnqueue = (enqueue: BotobEnqueueState): boolean => ENQUEUE_MEANINGS[enqueue].result === "refused";
 
-/** What became of a claimed wake by the newest evidence the record holds; a claim with no result is uncertain. */
-export function wakeMeaning({ enqueue, delivery }: Pick<BotobCommentRoute, "enqueue" | "delivery">): Meaning & { state: string } {
+/**
+ * What became of a claimed wake by the newest evidence the record holds; a claim with no result is uncertain, and so is one
+ * last seen waiting whose receipt tmb no longer looks up, as `isLookedUp` says.
+ */
+export function wakeMeaning(route: Pick<BotobCommentRoute, "enqueue" | "delivery">, isLookedUp: boolean): Meaning & { state: string } {
+  const last = lastMeaning(route);
+  return last.result !== "waiting" || isLookedUp ? last : { ...last, result: "uncertain", means: `last known: ${last.means}; tmb did not learn the final result` };
+}
+
+function lastMeaning({ enqueue, delivery }: Pick<BotobCommentRoute, "enqueue" | "delivery">): Meaning & { state: string } {
   if (delivery !== null) return { state: delivery, ...DELIVERY_MEANINGS[delivery] };
   if (enqueue !== null) return { state: enqueue, ...ENQUEUE_MEANINGS[enqueue] };
   return { state: "no result", result: "uncertain", means: `tmb kept no answer of BoToB; ${NOT_AGAIN}` };

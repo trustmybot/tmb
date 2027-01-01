@@ -3,7 +3,7 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import { activityProbeOf } from "../../../adapters/index.ts";
-import { botobOn, botobWakesPlanners, type CommentWakeShown, configFilePath, countSkippedComments, DAY_MS, heldAddress, ownLogins, plannerSessionsNow, recentCommentWakes, type Settings, signsOf, type Store, type WakeObstacle, wakeObstacles } from "../../../engine/index.ts";
+import { botobOn, botobWakesPlanners, type CommentWakeShown, configFilePath, countSkippedComments, DAY_MS, heldAddress, isOpenMainPlanner, ownLogins, plannerSessionsNow, recentCommentWakes, type Session, type Settings, signsOf, type Store, type WakeObstacle, wakeObstacles } from "../../../engine/index.ts";
 import { LISTENED_COMMENT_LISTS, LISTENER_ROW, listenerRuns } from "../../../syncer/index.ts";
 import { credentialOnDisk } from "../../program/index.ts";
 import { connectionsOf } from "../connections.ts";
@@ -32,7 +32,7 @@ const wakeLine = ({ on, to, at, result, state, means, told }: CommentWakeShown):
 /** The last wakes, and how many comments of the same time were sent to nobody. */
 function historyLines(store: Store, now: Date): string[] {
   const since = new Date(now.getTime() - WAKES_WITHIN_DAYS * DAY_MS);
-  const wakes = recentCommentWakes(store, since, WAKES_MAX).map(wakeLine);
+  const wakes = recentCommentWakes(store, since, WAKES_MAX, now).map(wakeLine);
   const skipped = countSkippedComments(store, since);
   return [
     ...(wakes.length === 0 ? [] : [`the last comment wakes of the last ${WAKES_WITHIN_DAYS} days, at most ${WAKES_MAX}:`, ...wakes]),
@@ -41,9 +41,29 @@ function historyLines(store: Store, now: Date): string[] {
 }
 
 /** Whether the service credential is on disk, which does not show that BoToB still honours it. */
-function credentialText(env: DoctorEnv, projectDir: string): string {
-  const found = credentialOnDisk({ stateDir: env.stateDir, env: env.codeGraph?.env ?? process.env }, realpathSync(projectDir));
-  return found === undefined ? "no usable BoToB service credential is on disk, so tmb can send no wake" : "the BoToB service credential is on disk";
+const hasCredential = (env: DoctorEnv, projectDir: string): boolean =>
+  credentialOnDisk({ stateDir: env.stateDir, env: env.codeGraph?.env ?? process.env }, realpathSync(projectDir)) !== undefined;
+
+/** Why no wake can go out, and what the user can do about it. */
+type Lack = { why: string; fix: string };
+
+/** What this install lacks to send any wake, whoever is open. Only an installed tmb-dev's listener is given a BoToB provider (`managedBotobProvider`). */
+function installLack({ installed, program }: DoctorEnv, hasCredentialOnDisk: boolean): Lack | null {
+  if (installed === null || program.channel !== "dev") {
+    return { why: "this tmb has no way to use BoToB, which only an installed tmb-dev has", fix: "nothing can be done with this tmb yet; empty wake_from if you need no wakes from it" };
+  }
+  if (hasCredentialOnDisk) return null;
+  return { why: "no usable BoToB service credential is on disk, so tmb can send no wake", fix: `run \`${program.name} update\` in a terminal in the project's folder, which asks you to let tmb wake its sessions` };
+}
+
+/** Only a host whose adapter reads its hook's evidence for BoToB has its main chats registered. */
+function nameLack({ adapters }: DoctorEnv, planners: readonly Session[], obstacles: Iterable<WakeObstacle>): Lack {
+  const namesOf = (isRegistered: boolean): string => adapters.filter(({ botobHookEvidence }) => (botobHookEvidence !== undefined) === isRegistered).map(({ name }) => name).join(" or ");
+  const shared = [...obstacles].includes("shared_name") ? "; of open sessions that share a BoToB name, close all but one" : "";
+  return {
+    why: planners.length === 1 ? "the one open planner session has no usable BoToB name" : `none of the ${planners.length} open planner sessions has a usable BoToB name`,
+    fix: `open a ${namesOf(true)} main chat in the project's folder, as tmb registers those alone${shared}. A ${namesOf(false)} chat cannot be woken, also when it joined BoToB itself: with those alone, nothing can be done yet`,
+  };
 }
 
 /** What can wake a session now, the sessions it cannot wake with why, and the last wakes; none with nobody listed. A wake that failed is no failure of the check. */
@@ -71,15 +91,30 @@ export function wakeCheck(env: DoctorEnv, projectDir: string, store: Store, sett
   const { open } = plannerSessionsNow(store, null, signs);
   const obstacles = wakeObstacles(store, projectDir, open);
   const canWake = obstacles === null ? 0 : open.length - obstacles.size;
+  const planners = open.filter((session) => isOpenMainPlanner(store, session));
+  const isCredentialed = hasCredential(env, projectDir);
+  const ofInstall = installLack(env, isCredentialed);
+  const ofNames = planners.length > 0 && canWake === 0 ? nameLack(env, planners, obstacles?.values() ?? []) : null;
+  const lacks = [ofInstall, ofNames].filter((lack) => lack !== null);
+  // With no planner open there is nobody to wake, whatever else is missing.
+  const needsLook = planners.length > 0 && lacks.length > 0;
   const own = ownLogins(settings);
   const ofProject = listed.filter((login) => own.has(login.toLowerCase()));
   const facts = [
     `the session listener ${runs ? "runs" : "does not run"}`,
     `comments were ${read === undefined ? "never read" : `last read ${read}`}`,
-    credentialText(env, projectDir),
-    `${canWake} of ${open.length} open session${open.length === 1 ? "" : "s"} ${canWake === 1 ? "has" : "have"} a usable BoToB name`,
+    ...(needsLook || ofInstall === null ? [] : [ofInstall.why]),
+    ...(isCredentialed ? ["the BoToB service credential is on disk"] : []),
+    ...(ofNames === null ? [`${canWake} of ${open.length} open session${open.length === 1 ? "" : "s"} ${canWake === 1 ? "has" : "have"} a usable BoToB name`] : []),
     ...(ofProject.length === 0 ? [] : [`${ofProject.join(", ")} of the list ${ofProject.length === 1 ? "is" : "are"} the project's own account, whose comments wake nobody`]),
   ];
   const unreachable = [...(obstacles ?? [])].map(([id, why]) => `${heldAddress(store, id)} cannot be woken: ${OBSTACLES[why]}`);
-  return [finding(COMMENT_WAKES_CHECK, { status: "ok", summary: `${names}: ${facts.join("; ")}`, ...details([...unreachable, ...history]) })];
+  const shown = details([...unreachable, ...history]);
+  if (!needsLook) return [finding(COMMENT_WAKES_CHECK, { status: "ok", summary: `${names}: ${facts.join("; ")}`, ...shown })];
+  return [finding(COMMENT_WAKES_CHECK, {
+    status: "warn",
+    summary: `${names}, but no comment can wake a session: ${[...lacks.map(({ why }) => why), ...facts].join("; ")}`,
+    ...shown,
+    fix: { say: lacks.map(({ fix }) => fix).join(". Then ") },
+  })];
 }

@@ -23,13 +23,14 @@ export { commentMayWake, markOutsideChangesTold, OUTSIDE_CHANGES_HEADING, OUTSID
 export { type ConnectionReader, type Connections, type LiveSignal, openRuns, type ProjectConnections, type RunSigns, runSigns, sessionLiveness, type SessionRun } from "./liveness.ts";
 export { routeOutsideChanges } from "./routing.ts";
 export { plannerSessionsNow, type SessionSigns, signsOf } from "./open-sessions.ts";
-export { ADDRESS_MAX, continueCleared, keepHostName, type ListedSession, listSessions, oneWordName, readHostNames, renameSession, type SessionNames } from "./addresses.ts";
+export { ADDRESS_MAX, continueCleared, heldAddress, keepHostName, type ListedSession, listSessions, oneWordName, readHostNames, renameSession, type SessionNames } from "./addresses.ts";
 export { goOnInHostConversation, groupPastSessions, type HostConversations, joinHostConversation, joinSubagentConversation, mayStartBesideAnother, registerHostConversations, unjoinedHostConversation } from "./host-conversations.ts";
 export { changeClaims, type ClaimAnswer, type ClaimEnd, type ClaimList, WHY_MAX } from "./change-claims.ts";
 export { type ClaimNewsPlan, CLAIMS_HEADING, markClaimNewsTold, readClaimNews, takeClaimNews } from "./claim-news.ts";
+export { FREE_CLAIMS_HEADING, FREE_CLAIMS_MAX, FREE_CLAIMS_WITHIN_DAYS, type FreeClaims, readFreeClaims } from "./free-claims.ts";
 export { PENDING_NEWS_HEADING, PENDING_NEWS_MAX, type PendingNewsPlan, readPendingNews, takePendingNews } from "./pending-news.ts";
 export { wakeForComments, type WokenFor } from "./wake.ts";
-export { countSkippedComments, type CommentWakeShown, heldAddress, recentCommentWakes } from "./botob-wake-report.ts";
+export { countSkippedComments, type CommentWakeShown, recentCommentWakes } from "./botob-wake-report.ts";
 export { botobNameOf, isOpenMainPlanner, type BotobStanding, type WakeObstacle, wakeObstacles, withBotob } from "./botob.ts";
 export { type BotobEnqueueResult, type BotobReceiptResult, type BotobService, type BotobServiceDelivery, type BotobServiceProvider, type BotobServiceTarget, type BotobServiceUnavailable } from "./botob-service.ts";
 export { plannerTurnOn, reviewsHere } from "./turn-context.ts";
