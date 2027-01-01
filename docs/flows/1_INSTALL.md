@@ -303,7 +303,7 @@ A front that stays passes messages on as before: the session has the new build's
 
 A fresh tool list returns the new engine's definitions. Hosts that retain an earlier list may keep showing old definitions or omit newly added tools, even after a list-changed notification. A front that already runs an older build checks for updates on a tool call. It starts refreshing on discovery once the front itself updates or a new connection starts on the installed build.
 
-**A moved session is told which tools changed.** At every move the front compares the two engines' lists and queues any differences for the next tool result that can carry text.
+**A moved session is told which tools changed.** At every move the front compares the previous and current tool lists and queues any differences for the next tool result that can carry text.
 
 | What differs | What the line names |
 |---|---|
