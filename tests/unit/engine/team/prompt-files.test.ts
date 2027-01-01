@@ -145,10 +145,9 @@ describe("a role's and a rule's folder", () => {
   const ROLE = `---\nname: fixture\ndescription: Does the fixture's work.\n${HEADER_FIELDS}---\n\n# You are the fixture\n`;
   const HEADER: RoleHeader = { tools: ["read-files", "run-commands"], skills: [], model: "opus", effort: "medium", maxTurns: 150, cacheTtl: "1h" };
 
-  test("a role is parsed from its ROLE.md and carries the reference files beside it", () => {
-    const folder = parseRoleFolder("fixture", ROLE, { subagent: true }, { "table.md": "| a |\n" });
-    expect(folder).toEqual({ name: "fixture", description: "Does the fixture's work.", body: "# You are the fixture\n", header: HEADER, references: [{ path: "table.md", text: "| a |\n" }] });
-    expect(parseRoleFolder("fixture", ROLE, { subagent: true }).references).toEqual([]);
+  test("a role is parsed from its ROLE.md, with no reference files", () => {
+    const folder = parseRoleFolder("fixture", ROLE, { subagent: true });
+    expect(folder).toEqual({ name: "fixture", description: "Does the fixture's work.", body: "# You are the fixture\n", header: HEADER, references: [] });
     expect(() => parseRoleFolder("fixture", ROLE, { subagent: false })).toThrow("prompts/roles/fixture/ROLE.md: header field");
     expect(() => parseRoleFolder("fixture", "---\nname: fixture\ndescription: Does it.\n---\n\nBody\n", { subagent: false })).toThrow("prompts/roles/fixture/ROLE.md: header has a description");
   });
@@ -178,10 +177,20 @@ describe("a role's and a rule's folder", () => {
     expect(parse).toThrow(why);
   });
 
-  test("a rule is its RULE.md's body and carries the reference files beside it", () => {
-    expect(parseRuleFolder("a", "One rule.\n", { "more/why.md": "Why.\n" })).toEqual({ name: "a", body: "One rule.", references: [{ path: "more/why.md", text: "Why.\n" }] });
+  test("a rule is its RULE.md's body, with no reference files", () => {
+    expect(parseRuleFolder("a", "One rule.\n")).toEqual({ name: "a", body: "One rule.", references: [] });
     expect(() => parseRuleFolder("a", "---\nname: a\n---\n\nOne rule.\n")).toThrow('prompts/rules/a/RULE.md: header field "name" is not one tmb reads (roles)');
     expect(() => parseRuleFolder("../a", "One rule.\n")).toThrow("prompts/rules/../a: ");
+  });
+
+  const NESTED = { "references/why.md": "Why.\n" };
+
+  test.each([
+    ["a subagent role", "prompts/roles/fixture", "ROLE.md", () => parseRoleFolder("fixture", ROLE, { subagent: true }, NESTED)],
+    ["the planner", "prompts/roles/planner", "ROLE.md", () => parseRoleFolder("planner", "---\nname: planner\n---\n\n# You plan\n", { subagent: false }, NESTED)],
+    ["a rule", "prompts/rules/fixture", "RULE.md", () => parseRuleFolder("fixture", "One rule.\n", NESTED)],
+  ])("%s with a reference file fails, naming the file and where its text goes", (_case, folder, main, parse) => {
+    expect(parse).toThrow(`${folder}/references/why.md: only a skill can ship reference files; put the text in ${main} or in a skill`);
   });
 
   test.each([
