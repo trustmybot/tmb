@@ -338,7 +338,11 @@ describe("a key in any setting", () => {
     [`graph_links = "${KEY}"`, 1, "graph_links"],
     [`issue_sync = "${KEY}"`, 1, "issue_sync"],
     [`review_mode = "${KEY}"`, 1, "review_mode"],
-    [`host_billing.codex = "${KEY}"`, 1, "host_billing.codex"],
+    [`host_billing.codex = "${KEY}"`, 1, "host_billing"],
+    [`host_billing.made-up-host = "${KEY}"`, 1, "host_billing"],
+    [`host_billing."${KEY}" = "api"`, 1, "a name in host_billing"],
+    [`[repo_defaults]\nhost_billing.made-up-host = "${KEY}"`, 2, "repo_defaults.host_billing"],
+    [`[repos.web]\nhost_billing.made-up-host = "${KEY}"`, 2, "repos.web.host_billing"],
     [`[repos.web]\nbase_branch = "main"\nbranching_strategy = "${KEY}"`, 3, "repos.web.branching_strategy"],
     [`[role_models]\nworker = { model = "${KEY}" }`, 2, "the role worker's model"],
     [`"${KEY}" = 1`, 1, "a setting's name"],
@@ -346,6 +350,7 @@ describe("a key in any setting", () => {
     writeFileSync(configFilePath(store.folder), `${text}\n`);
     const message = thrownBy(() => readSettings(store));
     expect(message).toStartWith(`${configFilePath(store.folder)}:${line}: `);
+    expect(message).not.toContain("made-up-host");
     expectKeyRefused(message, place);
   });
 

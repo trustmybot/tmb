@@ -87,6 +87,9 @@ export function tomlKeyLines(text: string): (path: readonly string[]) => number 
   return (path) => found.get(JSON.stringify(path)) ?? null;
 }
 
+/** The line end a text uses: that of its first line. */
+export const lineEndOf = (text: string): string => (/\r?\n/.exec(text)?.[0] ?? "\n");
+
 const startsWith = (path: readonly string[], start: readonly string[]): boolean => start.every((key, at) => path[at] === key);
 
 /** The value at a path of keys, undefined where there is none. */
@@ -119,7 +122,7 @@ export function withoutTomlKey(text: string, path: readonly string[], instead: T
     const nextHeader = entries.findIndex((other, index) => index > at && other.kind === "header");
     const gone = entry.kind === "header" ? entries.slice(at, nextHeader === -1 ? undefined : nextHeader).filter(({ kind }) => kind !== "inline") : [entry];
     const kept = gone.reduceRight((rest, { from, to }) => rest.slice(0, from) + rest.slice(to), text);
-    return kept.slice(0, entry.from) + by.map((line) => `${line}\n`).join("") + kept.slice(entry.from);
+    return kept.slice(0, entry.from) + by.map((line) => `${line}${lineEndOf(text)}`).join("") + kept.slice(entry.from);
   };
   const plain = replaced(entry.kind === "header" ? [] : inPlace(tomlLines(instead)));
   const parentGone = tomlAt(Bun.TOML.parse(plain), parent) === undefined;

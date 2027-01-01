@@ -1228,6 +1228,21 @@ describe("the retired keys", () => {
     expect(readSettings(store)).toEqual({ ...readBack(withoutCurator(before)), base_branch: "develop" });
   });
 
+  test.each(FORMS)("%s: a file with CRLF line ends keeps them on every line, a replaced key's too", (_form, lines, _names, left) => {
+    const crlf = (text: string): string => text.replaceAll("\n", "\r\n");
+    writeFileSync(configFilePath(tmbDir), crlf(`base_branch = "main"\n${lines}\n`));
+    removeRetiredSettings(store);
+    expect(configText()).toBe(crlf(`base_branch = "main"\n${left}${left === "" ? "" : "\n"}`));
+  });
+
+  test("a host folded in after a last line with no line end goes on a line of its own", () => {
+    for (const end of ["\n", "\r\n"]) {
+      writeFileSync(configFilePath(tmbDir), `host = "codex"${end}host_roles.claude-code = "reviewer"`);
+      removeRetiredSettings(store);
+      expect(configText()).toBe(`host_roles.claude-code = "reviewer"${end}host_roles.codex = "planner"`);
+    }
+  });
+
   test("a role named curator the project created keeps its pair and its host, through the removal and a write", () => {
     createCurator();
     const kept = `role_hosts.curator = "codex"\n[role_models.claude-code]\ncurator = ${PAIR}\n`;

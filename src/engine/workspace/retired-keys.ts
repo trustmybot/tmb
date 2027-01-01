@@ -3,10 +3,10 @@
 // `tmb init` and every write of the file take it out (CONFIG.md, "Retired keys").
 import { withoutKeys } from "../platform/index.ts";
 import type { Store } from "../record/index.ts";
-import { ISSUE_SYNC_BEFORE_TABLE, isRolePair, issueSyncBeforeTable, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, resolutionRenamed } from "./setting-renames.ts";
+import { HOST_BILLING_KEY, ISSUE_SYNC_BEFORE_TABLE, isRolePair, issueSyncBeforeTable, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, resolutionRenamed } from "./setting-renames.ts";
 import { DEFAULT_HOST_ROLE, REPO_DEFAULTS_KEY, SETTING_NAMES, type Settings } from "./setting-types.ts";
 import { keyShapeRefusal } from "./setting-validation.ts";
-import { tomlAt, tomlKey, tomlKeyLines, type TomlTable, withoutTomlKey } from "./toml.ts";
+import { lineEndOf, tomlAt, tomlKey, tomlKeyLines, type TomlTable, withoutTomlKey } from "./toml.ts";
 
 /** Where a retired key may sit: at the top of the file, or in the repo defaults, each repo's table, the role models or the role hosts. */
 export type RetiredPlace = "top level" | typeof REPO_DEFAULTS_KEY | "repos" | "role_models" | "role_hosts";
@@ -27,7 +27,7 @@ export const RETIRED_KEYS: readonly RetiredKey[] = [
   { key: ISSUE_SYNC_BEFORE_TABLE, places: ["top level"], replacement: "sync", why: "sync says what comes in for each kind, where issue_sync covered issues alone" },
   { key: "branching_strategy", places: REPO_PLACES, replacement: null, why: "the planner groups the tasks into pull requests" },
   { key: "review_mode", places: REPO_PLACES, replacement: null, why: "every task is reviewed with its feature branch" },
-  { key: "host_billing", places: REPO_PLACES, replacement: null, why: "tmb works out how a run was billed by itself" },
+  { key: HOST_BILLING_KEY, places: REPO_PLACES, replacement: null, why: "tmb works out how a run was billed by itself" },
   { key: "botob", places: ["top level"], replacement: null, why: "BoToB is a required part of tmb, so it has no switch" },
   { key: "curator", places: ["role_models", "role_hosts"], replacement: null, why: "tmb no longer has this role; what a role the project created under this name has stays" },
 ];
@@ -123,9 +123,11 @@ function withoutLegacyHost(text: string): string {
   const lines = removed.split("\n");
   const at = tomlKeyLines(removed)(["host_roles"])!;
   const line = lines[at - 1]!;
+  const bare = line.replace(/\r$/, "");
+  const withNext = (next: string): string => `${bare}${lineEndOf(text)}${next}${line.slice(bare.length)}`;
   const role = `${tomlKey(host)} = ${JSON.stringify(DEFAULT_HOST_ROLE)}`;
-  if (line.trimStart().startsWith("[")) lines.splice(at, 0, role);
-  else if (/^\s*["']?host_roles["']?\s*\./.test(line)) lines.splice(at, 0, `host_roles.${role}`);
+  if (line.trimStart().startsWith("[")) lines[at - 1] = withNext(role);
+  else if (/^\s*["']?host_roles["']?\s*\./.test(line)) lines[at - 1] = withNext(`host_roles.${role}`);
   else if (isTable(roles)) lines[at - 1] = line.replace(/\{\s*(\}?)/, (_, empty: string) => `{ ${role}${empty === "" ? ", " : " }"}`);
   else throw new Error(`host_roles is no table: set ${host} in it by hand, then remove ${LEGACY_HOST_KEY}`);
   return lines.join("\n");

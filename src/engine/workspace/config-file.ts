@@ -11,7 +11,7 @@ import { isIgnoredKey, withoutIgnoredKeys } from "./retired-keys.ts";
 import { CONFIG_FILE_HEADER, configFileContents, lacksUnsetLines } from "./config-layout.ts";
 import { DEFAULT_HOST_ROLE, type HostRoles, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
 import { settledSync } from "./sync-preset.ts";
-import { keyShapeRefusal, SettingError, validateLegacyHost, validateRepoPolicies, validateRepoSyncs, validateSetting, validateSyncAccount } from "./setting-validation.ts";
+import { keyShapeRefusal, SettingError, shownKeyPath, validateLegacyHost, validateRepoPolicies, validateRepoSyncs, validateSetting, validateSyncAccount } from "./setting-validation.ts";
 import { tomlKeyLines } from "./toml.ts";
 
 export { CONFIG_FILE_HEADER, configFileContents };
@@ -146,7 +146,7 @@ type Refuse = (message: string, keyPath: readonly string[]) => never;
 function refuserOf(file: string, text: string): Refuse {
   return (message, keyPath) => {
     const line = keyLine(tomlKeyLines(text), keyPath);
-    const shown = keyPath.map(withoutKeys);
+    const shown = shownKeyPath(keyPath).map(withoutKeys);
     throw new SettingError(line === null ? `${file}: ${shown.join(".")}: ${message}` : `${file}:${line}: ${message}`, shown);
   };
 }

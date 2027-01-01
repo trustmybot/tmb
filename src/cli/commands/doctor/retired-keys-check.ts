@@ -2,21 +2,15 @@
 // `tmb doctor --fix` removes them; a key tmb does not know at all is
 // reported apart and never removed (CONFIG.md, "Retired keys"). A comment that holds an API key is named by its line.
 import path from "node:path";
-import { configFilePath, configFileText, type CreatedRoles, createdRoles, isKnownKey, keyCommentLines, openProjectStore, PROJECT_DIR_NAME, restoreConfigFile, type RetiredSetting, retiredSettings, withoutRetiredSettings } from "../../../engine/index.ts";
-import { finding, oneLine } from "./record-check.ts";
+import { configFilePath, configFileText, type CreatedRoles, createdRoles, isKnownKey, keyCommentLines, PROJECT_DIR_NAME, restoreConfigFile, type RetiredSetting, retiredSettings, withoutRetiredSettings } from "../../../engine/index.ts";
+import { finding, fromRecord, holdsRecord, oneLine } from "./record-check.ts";
 import type { Finding } from "./types.ts";
 
 const CHECK = "config keys";
 
-/** The roles the project created; none without a record, and null when the record cannot be read. */
+/** The roles the project created; none without a record, and null when the record cannot be read at this shape. */
 function rolesOf(projectDir: string): CreatedRoles {
-  const opened = openProjectStore(projectDir, { create: false });
-  if (!opened.ok) return opened.error.failure === "missing" ? new Set() : null;
-  try {
-    return createdRoles(opened.store);
-  } finally {
-    opened.store.close();
-  }
+  return holdsRecord(projectDir) ? fromRecord<CreatedRoles>(projectDir, null, createdRoles) : new Set();
 }
 
 /** The settings of the config file's `text` that need a look: the retired ones, and the names of those tmb does not know, each on one line with no API key in it. Throws when the text does not parse. */

@@ -18,6 +18,9 @@ export const resolutionRenamed = (value: unknown): unknown => (typeof value === 
  */
 export const LEGACY_HOST_KEY = "host";
 
+/** The retired setting that mapped each host to how it was billed. */
+export const HOST_BILLING_KEY = "host_billing";
+
 /**
  * The setting `sync` replaced, which said which issues to copy in. A config file or record that
  * still holds it, and no `sync`, reads it as the matching `sync` tables, and the next write of the

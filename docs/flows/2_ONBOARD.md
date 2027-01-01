@@ -150,7 +150,7 @@ The ranking:
 | Workspace | 2 | Which commands must pass before work is accepted? | The commands the project's files name | Broken work passes as done |
 | Workspace | 3 | Which folders should each copy of the code share? | None: the planner names them from the install step | Each piece of work installs its dependencies again |
 
-The models and how a host is billed are never listed. [The models are asked about when the user wants others](#models-on-request).
+The models are never listed. [The models are asked about when the user wants others](#models-on-request).
 
 **`settings_questions` takes two calls.** Called plain, it lays out no card: it gives `recommended`, the values to apply with `settings_set`, and `may_ask`, each question with no stored answer, by group and in rank order, with its id, what tmb sets and what it found. Called with `ask`, the ids the planner picked, it lays those questions out for the host. An id that is neither in `may_ask` nor [a model's](#models-on-request) is refused.
 
@@ -348,7 +348,7 @@ flowchart TD
 
 **The planner asks through the host's question UI, and only for what has no good default. A person who has never used tmb must be able to answer from the card alone.**
 
-- **Example 1.** With several logins known, the account gets a card. The models, the billing and the areas get none.
+- **Example 1.** With several logins known, the account gets a card. The models and the areas get none.
 - **Edge case 1.** A card that asks for consent, or which of several known logins is the user's, recommends nothing.
 
 **tmb writes the card, not the planner.** Onboarding's questions are one set: `settings_questions` lays out those the planner picks of what [setup may ask](#what-setup-may-ask), and `settings_answer` stores the answers ([the reference](../reference/README.md#onboarding-by-itself)). Beside the questions it gives the values tmb recommends for the unset settings; the planner applies and shows them ([The planner onboards by itself](#the-planner-onboards-by-itself)).
@@ -371,7 +371,7 @@ Every card follows these rules (trustmybot/tmb#441, shortened by the user's deci
 - **A key pasted into an answer** is refused and never repeated.
 - **Picks and a typed text that cannot be told apart** are refused, never guessed ([how they are read](../architecture/ADAPTERS.md#questions-reach-the-user-the-hosts-way)).
 - **Edge case 1.** No answer can be stored. The call is an error, and nothing changed.
-- **Edge case 2.** Nobody can answer in the run. An account, a host's billing or the push hook's question is then refused with the whole call.
+- **Edge case 2.** Nobody can answer in the run. An account or the push hook's question is then refused with the whole call.
 
 **Claude Code, Antigravity and Codex have a question UI that tmb lays the cards out for ([ADAPTERS.md](../architecture/ADAPTERS.md#questions-reach-the-user-the-hosts-way)). On a host with none, the same questions come as one text the engine words, with each option numbered.** So does a group with a question that the host's tool cannot take, such as one to pick several of on Codex, and a call of `settings_questions` with `as_text`, for a session whose question tool is missing, refused, cancelled or not answered. The planner shows the text as it is, and the user answers with a number, a label or typed text.
 

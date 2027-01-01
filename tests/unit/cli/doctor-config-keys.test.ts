@@ -1,9 +1,11 @@
 // `tmb doctor` and the config file's retired and unknown keys: one warning names every retired key, and
 // --fix removes them with every other line kept; an unknown key is reported and kept.
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { runChecks, runDoctorCommand } from "../../../src/cli/commands/doctor/index.ts";
+import { makeOlderRecord } from "../../lib/older-record.ts";
 import { answering, env, HUMAN, io, of, project, record, setUpEachTest, withStore } from "./doctor-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -165,6 +167,45 @@ describe("retired and unknown config keys", () => {
     record.store.close();
     writeFileSync(path.join(project, ".tmb", "trajectory.db"), "not a database");
     expect(keysFindings().map((finding) => finding.status)).toEqual(["ok"]);
+  });
+
+  describe("on a record of an older shape", () => {
+    /** The config file's retired keys, and the curator's pair, which only a readable record tells from a created role's. */
+    const TEXT = `review_mode = "agile"\nhost_billing.codex = "api"\n[role_models.claude-code]\ncurator = ${PAIR}\n`;
+    let older: { path: string; version: number };
+
+    beforeEach(() => {
+      record.store.close();
+      for (const suffix of ["", "-wal", "-shm"]) rmSync(path.join(project, ".tmb", `trajectory.db${suffix}`), { force: true });
+      older = makeOlderRecord(project);
+      writeFileSync(file(), TEXT);
+    });
+
+    const shape = (): number => {
+      const db = new Database(older.path, { readonly: true });
+      try {
+        return (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
+      } finally {
+        db.close();
+      }
+    };
+
+    test.each([[[]], [["--json"]], [["--quick"]], [["--fix", "--plan"]]])("doctor %j leaves the record as it was and names the retired keys but the curator's", async (args) => {
+      const before = readFileSync(older.path);
+      const run = io(null);
+      await runDoctorCommand(args, env(), run.io);
+      expect(shape()).toBe(older.version);
+      expect(readFileSync(older.path).equals(before)).toBe(true);
+      const said = run.out.join("\n");
+      expect(said).toContain("review_mode, host_billing");
+      expect(said).not.toContain("curator");
+    });
+
+    test("doctor --fix removes the retired keys but the curator's, and does not upgrade the record", async () => {
+      await runDoctorCommand(["--fix", "--apply", "none"], env(), io(null).io);
+      expect(readFileSync(file(), "utf8")).toBe(TEXT.split("\n").slice(2).join("\n"));
+      expect(shape()).toBe(older.version);
+    });
   });
 
   test("a file that does not parse gives no finding here", () => {

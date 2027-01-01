@@ -3,10 +3,10 @@
 import { RESOLUTION_STRATEGIES, type ResolutionStrategy } from "../graph/index.ts";
 import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/index.ts";
 import { hasKeyShape, withoutKeys } from "../platform/index.ts";
-import { renamedHint } from "./setting-renames.ts";
+import { HOST_BILLING_KEY, renamedHint } from "./setting-renames.ts";
 import { hostTakesApiKey, hostTakesServer, knownModelsOf } from "./host-models.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
-import { type Account, ACCOUNT_PATTERN, API_BILLING, type DashboardSettings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, PR_TESTS_PARTS, FILES_IN_RETRY, type TestSuite, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type Settings, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
+import { type Account, ACCOUNT_PATTERN, API_BILLING, type DashboardSettings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, PR_TESTS_PARTS, FILES_IN_RETRY, type TestSuite, type LabelGroup, type LabelList, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type Settings, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
 import { settledSync, syncOverridden } from "./sync-preset.ts";
 import { tomlComments } from "./toml.ts";
 
@@ -40,12 +40,18 @@ export class SettingError extends Error {
 /** The fields a role's pair takes in role_models. */
 const ROLE_MODEL_FIELDS = ["model", "effort", "server", "billing", "max_usd"] as const satisfies readonly (keyof RoleModel)[];
 
+/** `keyPath` as a refusal shows it: a host's name under host_billing may be a key of no known shape, so it is left out. */
+export function shownKeyPath(keyPath: readonly string[]): readonly string[] {
+  const at = keyPath[0] === "repos" ? 2 : keyPath[0] === REPO_DEFAULTS_KEY ? 1 : 0;
+  return keyPath[at] === HOST_BILLING_KEY ? keyPath.slice(0, at + 1) : keyPath;
+}
+
 /** What sits at `keyPath`, in a refusal's words. */
 function placeOf(keyPath: readonly string[]): string {
   const field = keyPath.at(-1);
   // role_models.<host>.<role>.model, or role_models.<role>.model in an old file.
   if (keyPath[0] === "role_models" && keyPath.length > 2 && ROLE_MODEL_FIELDS.some((each) => each === field)) return `the role ${keyPath.at(-2)}'s ${field}`;
-  return keyPath.join(".");
+  return shownKeyPath(keyPath).join(".");
 }
 
 /**
