@@ -1450,11 +1450,11 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 **A finished task's work is merged when the record shows it on the base branch in any of three ways:** the task's close says so, its feature branch's history does, or a merged pull request holds the task. A pull request holds its own task, the tasks of its feature branch and its [linked tasks](#a-pull-request-is-linked-to-its-work-by-evidence). `work`, `waiting` and `affected` all read this one answer. Many tasks from before feature branches have only the pull request.
 
-- **Work done after the merge is not in it.** A task taken up again after the merge is open work, once finished too, until a later merge holds it. The same goes for one folded into the feature branch, or started on it, after the merge, and for one whose commit the record names as left out of the merge.
+- **Work done after the merge is not in it.** A task taken up again after the merge is open work, once finished too, until a later merge holds it. The same goes for one whose work reached the feature branch, or that was started on it, after the merge, and for one whose commit the record names as left out of the merge.
 - **A time the record learned late proves nothing.** The merge counts from the time the remote gives. A task whose close was only recorded after it stays merged.
 - **Closing an issue takes stricter proof.** tmb closes an issue, and orders feature branches, by the first two ways alone ([ISSUES.md](ISSUES.md)).
 - **Example.** A task was finished in November, and its pull request #29 merged three minutes later. The task has no feature branch and its close names no merge, so its pull request alone makes it merged.
-- **Edge case.** A pull request merges at an older commit than the feature branch's tip. The tasks folded in up to that commit are merged, and the task folded in after it is not.
+- **Edge case.** A pull request merges at an older commit than the feature branch's tip. The tasks up to that commit are merged, and the task that came after it is not.
 
 ### A decision links to what it concerns
 
