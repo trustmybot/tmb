@@ -72,7 +72,7 @@ describe("onboarding's questions", () => {
     const ignore = sync.options.find((text) => text.includes("Ignore"))!;
     await called("settings_answer", { answers: { [sync.question]: ignore, [worker.question]: high, [reviewer.question]: "gemini-helium-high" } });
     expect(readSettings(store).sync).toMatchObject({ preset: "ignore" });
-    expect(readSettings(store).role_models?.antigravity).toMatchObject({ worker: { model: "gemini-4-neon-high" }, reviewer: { model: "gemini-helium-high" } });
+    expect(readSettings(store).role_models?.antigravity).toMatchObject({ worker: { model: "neon", effort: "high" }, reviewer: { model: "gemini-helium-high" } });
     expect(about(olderCards(), "for the worker?").options).toContain(`(stored now) ${high}`);
   });
 

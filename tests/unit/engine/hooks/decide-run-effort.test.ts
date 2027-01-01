@@ -3,11 +3,13 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { configFilePath, decide, registerHostModels, SESSION_MODEL, writeSetting } from "../../../../src/engine/index.ts";
+import { configFilePath, decide, registerFamilyOrder, registerHostModels, SESSION_MODEL, type TmbEvent, writeSetting } from "../../../../src/engine/index.ts";
 import type { Run } from "../../../../src/engine/record/index.ts";
+import { setHostModelRulesForTest } from "../../../lib/host-model-rules.ts";
 import { createRecord, event, project, useDecideProject, withStore } from "./decide-fixtures.ts";
 
 setDefaultTimeout(30_000);
+registerFamilyOrder(["allowed"]);
 
 useDecideProject();
 
@@ -77,6 +79,235 @@ describe("the effort a start asks for", () => {
     writeFileSync(configFilePath(withStore((store) => store.folder)), "not = [toml");
     expect(start(task).decision).toBe("allow");
     expect(runOf(task)).toMatchObject({ effort: null, effortSource: null });
+  });
+
+  test.each([
+    { fromLocalSession: true },
+    { billing: "api" },
+  ] satisfies Partial<TmbEvent>[])("refuses a constrained native start with unreadable settings (%j)", (context) => {
+    const task = openTask();
+    writeFileSync(configFilePath(withStore((store) => store.folder)), "not = [toml");
+    expect(decide(event({ type: "before-agent-start", role: "worker", action: `task_id=${task}`, ...context }))).toMatchObject({
+      decision: "deny",
+      reason: expect.stringContaining("does not parse as TOML"),
+    });
+    expect(runOf(task)).toBeUndefined();
+  });
+
+  test.each([
+    ["literal", "'''", "cat <<TOML"],
+    ["basic", '"""', String.raw`cat <<TOML # \"""`],
+  ].flatMap(([style, quote, command]) => [
+    [style, "on its own line", quote, command, ""],
+    [style, "following a nested array", quote, command, '["x"], '],
+  ]))("allows an ordinary native start with a role model example in a multiline %s string %s", (_style, _placement, quote, command, precedingItem) => {
+    const task = openTask();
+    const checks = [
+      "checks = [",
+      precedingItem + quote,
+      command,
+      "[role_models.host-a.worker]",
+      'model = "example"',
+      "TOML",
+      `${quote}]`,
+      '# role_models = {} "',
+    ].join("\n");
+    expect(Bun.TOML.parse(checks)).toHaveProperty("checks");
+    writeFileSync(configFilePath(withStore((store) => store.folder)), checks + '\nbase_branch = "unterminated\n');
+
+    expect(start(task).decision).toBe("allow");
+    expect(runOf(task)).toMatchObject({ effort: null, effortSource: null });
+  });
+
+  test.each([
+    ["basic string", '"role_models",'],
+    ["literal string", "'role_models'"],
+    ["basic string containing an assignment", '"role_models = {}",'],
+    ["literal string containing a header", "'[role_models.host-a.worker]',"],
+    ["inline table", '{ role_models = { model = "example" } },'],
+    ["array with multiple values", '["role_models", "example"],'],
+    ["table-like array with a trailing comma", '["role_models"], # example'],
+    ["table-like array without a trailing comma", '["role_models"]'],
+    ["array-of-tables-like value", '[["role_models"]]'],
+    ["multiline inline table", '{\nrole_models = { model = "example" }\n}'],
+  ])("allows an ordinary native start with a value after a syntax error (%s)", (_kind, item) => {
+    const task = openTask();
+    const checks = ["[repos.app]", "checks = [", item, "]", "# role_models = {}"].join("\n");
+    expect(Bun.TOML.parse(checks)).toHaveProperty("repos.app.checks");
+    writeFileSync(configFilePath(withStore((store) => store.folder)), 'base_branch = "unterminated\n' + checks);
+
+    expect(start(task).decision).toBe("allow");
+    expect(runOf(task)).toMatchObject({ effort: null, effortSource: null });
+  });
+
+  test("allows explicit array values even when the outer array is incomplete", () => {
+    const task = openTask();
+    writeFileSync(configFilePath(withStore((store) => store.folder)), [
+      'base_branch = "unterminated',
+      "checks = [",
+      '["role_models"],',
+      '[["role_models"]],',
+    ].join("\n"));
+
+    expect(start(task).decision).toBe("allow");
+    expect(runOf(task)).toMatchObject({ effort: null, effortSource: null });
+  });
+
+  test("refuses a native start when the supplied role model configuration is invalid", () => {
+    const task = openTask();
+    writeFileSync(configFilePath(withStore((store) => store.folder)), '[role_models.host-a.worker]\nmodel = 1\n');
+    expect(start(task)).toMatchObject({ decision: "deny", reason: expect.stringContaining("model") });
+    expect(runOf(task)).toBeUndefined();
+  });
+});
+
+describe("a native start and the role's range", () => {
+  const ADVISER = "adviser";
+  const startAs = (role: string, task: string, over: Partial<TmbEvent> = {}) => decide(event({ type: "before-agent-start", role, action: `task_id=${task}`, ...over }));
+  const latestRun = (role: string) => withStore((store) => store.pageRuns({ role, limit: 1, offset: 0 }).runs[0]);
+
+  test.each(["worker", "reviewer", ADVISER])("bounds the %s, a created role included", (role) => {
+    const task = openTask();
+    if (role === ADVISER) withStore((store) => store.createRole(PLANNER, { name: ADVISER, purpose: "advise", prompt: "You advise." }));
+    const pair = { model: "allowed", effort: "high" };
+    setModels({ "host-a": { [role]: { ...pair, range: [pair, pair] } } });
+    for (const [over, why] of [[{ requestedModel: "wrong", effort: "high" }, "does not know where the model \"wrong\" stands"], [{ requestedModel: "allowed", effort: "low" }, "outside its range"]] as const) {
+      expect(startAs(role, task, over)).toMatchObject({ decision: "deny", reason: expect.stringContaining(why) });
+    }
+    expect(latestRun(role)).toBeUndefined();
+    expect(startAs(role, task, { requestedModel: "allowed", effort: "high" }).decision).toBe("allow");
+    expect(latestRun(role)).toMatchObject({ requestedModel: "allowed", effort: "high" });
+  });
+
+  test.each([
+    ["missing", undefined],
+    ["edited", { model: "another", effort: "low" }],
+  ])("a role with no range starts with its agent file %s, whatever its catalog lists", (_state, file) => {
+    setHostModelRulesForTest("host-a", { nativeModelPair: () => file, modelCatalog: () => ({ provider: "maker", models: [], origin: "configured" }), needsCommandForModel: () => true });
+    const task = openTask();
+    setModels({ "host-a": { worker: { model: "x", effort: "high" } } });
+    expect(startAs("worker", task).decision).toBe("allow");
+    expect(runOf(task)).toMatchObject({ requestedModel: null, effort: "high", effortSource: "asked" });
+    expect(startAs("worker", task, { requestedModel: "y" }).decision).toBe("allow");
+  });
+});
+
+describe("native role model bounds when another setting is invalid", () => {
+  const startRole = (role: "worker" | "reviewer", task: string, model: string, effort: string) =>
+    decide(event({ type: "before-agent-start", role, action: `task_id=${task}`, requestedModel: model, effort }));
+
+  test.each(["worker", "reviewer"] as const)("applies the %s's configured model and effort", (role) => {
+    const task = openTask();
+    writeFileSync(configFilePath(withStore((store) => store.folder)), [
+      "base_branch = 17",
+      `[role_models.host-a.${role}]`,
+      'model = "allowed"',
+      'effort = "high"',
+      'range = [{ model = "allowed", effort = "high" }, { model = "allowed", effort = "high" }]',
+    ].join("\n"));
+
+    for (const [model, effort, why] of [["wrong", "high", "does not know where the model \"wrong\" stands"], ["allowed", "low", "outside its range"]] as const) {
+      expect(startRole(role, task, model, effort)).toMatchObject({
+        decision: "deny",
+        reason: expect.stringContaining(why),
+      });
+    }
+    expect(runOf(task)).toBeUndefined();
+    expect(startRole(role, task, "allowed", "high").decision).toBe("allow");
+    expect(runOf(task)).toMatchObject({ role, requestedModel: "allowed", effort: "high" });
+  });
+
+  const malformedPrefixes = [
+    ["open array", "bad = [toml"],
+    ["open array with a nested array", 'bad = [\n["x"],'],
+    ["closed nested array", 'bad = [\n["x"]\n]'],
+    ["apparent table header", "[unrelated]"],
+  ] as const;
+  const modelDeclarations = [
+    ["table", '[role_models.host-a.worker]\nmodel = "allowed"'],
+    ["dotted key", 'role_models.host-a.worker.model = "allowed"'],
+    ["quoted dotted key", '"role_models".host-a.worker = { model = "allowed" }'],
+    ["inline table", 'role_models = { host-a = { worker = { model = "allowed" } } }'],
+    ["inline repo defaults", 'repo_defaults = { "role_models" = {} }'],
+    ["quoted table", "['role_models'.host-a.worker] # configured model"],
+    ["ambiguous quoted table", '["role_models"]'],
+    ["unterminated table", "[role_models.host-a.worker"],
+    ["unterminated model value", 'role_models.host-a.worker.model = "unterminated'],
+    ["unterminated quoted model value", '"role_models".host-a.worker.model = "unterminated'],
+  ] as const;
+
+  test.each(malformedPrefixes.flatMap(([prefixName, prefix]) =>
+    modelDeclarations.map(([declarationName, declaration]) => [prefixName, declarationName, prefix, declaration] as const),
+  ))("refuses a start when %s precedes the role model %s", (_prefixName, _declarationName, prefix, declaration) => {
+    const task = openTask();
+    writeFileSync(configFilePath(withStore((store) => store.folder)), [prefix, "# [unrelated-comment]", declaration, 'base_branch = "unterminated'].join("\n"));
+
+    expect(startRole("worker", task, "wrong", "high")).toMatchObject({
+      decision: "deny",
+      reason: expect.stringContaining("does not parse as TOML"),
+    });
+    expect(runOf(task)).toBeUndefined();
+  });
+
+  test.each([
+    ["literal", "'''"],
+    ["basic", '"""'],
+  ].flatMap(([style, quote]) =>
+    ["before", "after"].map((order) => [order, style, quote]),
+  ))("refuses real model declarations %s a complete multiline %s string", (order, _style, quote) => {
+    const task = openTask();
+    const checks = ["checks = [", quote, "[role_models.example.worker]", quote, "]"].join("\n");
+    const declaration = '"role_models".host-a.worker = { model = "allowed" }';
+    const settings = order === "before" ? [declaration, checks] : [checks, declaration];
+    writeFileSync(configFilePath(withStore((store) => store.folder)), [...settings, 'base_branch = "unterminated'].join("\n"));
+
+    expect(startRole("worker", task, "wrong", "high")).toMatchObject({
+      decision: "deny",
+      reason: expect.stringContaining("does not parse as TOML"),
+    });
+    expect(runOf(task)).toBeUndefined();
+  });
+
+  test.each([
+    'bad = "unterminated\\',
+    'bad = """unterminated',
+    "bad = '''unterminated",
+  ])("refuses a start when an unclosed value could hide role models (%s)", (badValue) => {
+    const task = openTask();
+    writeFileSync(configFilePath(withStore((store) => store.folder)), [badValue, "[repo_defaults]", 'role_models.host-a.worker.model = "allowed"'].join("\n"));
+
+    expect(startRole("worker", task, "wrong", "high")).toMatchObject({
+      decision: "deny",
+      reason: expect.stringContaining("does not parse as TOML"),
+    });
+    expect(runOf(task)).toBeUndefined();
+  });
+
+  test("recovers past a multiline basic string with an invalid escape", () => {
+    const task = openTask();
+    writeFileSync(configFilePath(withStore((store) => store.folder)), [
+      String.raw`checks = ["""\q`,
+      "[role_models.host-a.worker]",
+      'model = "allowed"',
+      '"""]',
+    ].join("\n"));
+
+    expect(startRole("worker", task, "wrong", "high")).toMatchObject({
+      decision: "deny",
+      reason: expect.stringContaining("does not parse as TOML"),
+    });
+    expect(runOf(task)).toBeUndefined();
+  });
+
+  test.each(["worker", "reviewer"] as const)("refuses an invalid %s role model", (role) => {
+    const task = openTask();
+    writeFileSync(configFilePath(withStore((store) => store.folder)), `base_branch = 17\n[role_models.host-a.${role}]\nmodel = 1\n`);
+
+    expect(startRole(role, task, "wrong", "high")).toMatchObject({
+      decision: "deny",
+      reason: expect.stringContaining(`the role ${role}'s model`),
+    });
+    expect(runOf(task)).toBeUndefined();
   });
 });
 

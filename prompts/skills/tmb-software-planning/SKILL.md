@@ -54,7 +54,7 @@ Inspect the top-level `sharedFiles` and `areaWarnings` for overlap. Check both d
 - `notLinked` lists shared folders absent from the main folder. Resolve missing setup when those dependencies are needed.
 - `notLinkedStale` means a lockfile differs. Tell the Worker which dependencies require an install inside the worktree.
 
-Launch from the brief returned by `task_start`. Read the full `task_brief` when launch fields are missing or stale. Use `startOn` in its folder if supplied, else follow the host's Worker instructions. Begin with the brief's `task_id=<id>` line, then the title and work. Follow `spawnNameHelp` when present. For alternate routing or a failed launch, see [host or model launch](references/planning-details.md#launch-on-a-host-or-model).
+Launch from the brief returned by `task_start`. Read the full `task_brief` when launch fields are missing or stale. Use `startOn` in its folder if supplied, else follow the host's Worker instructions. Begin with the brief's `task_id=<id>` line, then the title and work. Follow `spawnNameHelp` when present. For alternate routing or a failed launch, or to choose a model, see [host or model launch](references/planning-details.md#launch-on-a-host-or-model).
 
 ## While it runs
 

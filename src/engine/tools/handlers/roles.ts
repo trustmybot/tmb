@@ -45,7 +45,9 @@ export function roleList(store: Store, actor: Actor, input: unknown, context?: O
   const changes = changesInForce(store);
   const created = store.listRoles().map(({ name }): RoleView => {
     const start = context === undefined ? null : hostStartOf(store, actor, name, context.tmbCommand, context.localSession);
-    return { ...viewOf(store, name, changes), ...(start === null ? {} : { startOn: { ...start(agentStartLine(name), context!.projectDir), instructions: AGENT_INSTRUCTIONS } }) };
+    if (start === null) return viewOf(store, name, changes);
+    const startOn = start(agentStartLine(name), context!.projectDir);
+    return { ...viewOf(store, name, changes), startOn: { ...startOn, instructions: startOn.instructions === undefined ? AGENT_INSTRUCTIONS : `${startOn.instructions} ${AGENT_INSTRUCTIONS}` } };
   });
   return [...Object.keys(DEFAULT_ROLES).map((role) => viewOf(store, role, changes)), ...created];
 }

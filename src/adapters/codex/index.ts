@@ -3,7 +3,7 @@
 // Codex folder, once for all projects, and writes tmb's subagent roles to the project's .codex/agents and its skills to .agents/skills.
 import { existsSync, readdirSync, rmdirSync } from "node:fs";
 import path from "node:path";
-import { type ActivityTarget, type ModelAdvice, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostConversations, registerHostModels, registerSkillFile, releaseFromGit, type SessionReading, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
+import { type ActivityTarget, type ModelAdvice, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostConversations, registerHostModels, registerSkillFile, releaseFromGit, type SessionReading, SKILLS, type SubagentRole, type TeamFilesHost, configuredRoleModel, SESSION_MODEL } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, modelAdviceOf, ONE_SESSION_CONVERSATIONS, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
 import type { ApiKeyRule, AskHuman, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, HostStart, Leftover, MachineWiring, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
 import { lastActivityOf, rolloutOf } from "./activity.ts";
@@ -14,18 +14,18 @@ import { clearCreated, forgetWiringFiles, readCreated, recordCreated } from "./c
 import { CODEX_EVENTS, CodexHookTranslator, isSubagentMeta, sessionIdOfMeta, sessionStartInputOf } from "./hook.ts";
 import { CodexHooksFile, type HookName } from "./hooks-json.ts";
 import { tmbHookStates } from "./hooks-trust.ts";
-import { API_KEY, API_RUN, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOOK_TEXT_CAP_BYTES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, KEY_REFUSED, MODEL_FAMILY, MODEL_OFFERS, LISTENER_LEASE_MS, MARKERS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET_BYTES, spawnNameOf, START_NOTES, startWaysOf, trustHooks, turnOnHooks, USER_FOLDER } from "./host.ts";
+import { API_KEY, API_RUN, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOOK_TEXT_CAP_BYTES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, KEY_REFUSED, MODEL_FAMILY, MODEL_OFFERS, LISTENER_LEASE_MS, MARKERS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET_BYTES, spawnNameOf, START_NOTES, startWaysOf, trustHooks, turnOnHooks, USER_FOLDER, codexModelFamily } from "./host.ts";
+import { codexModelCatalog } from "./model-catalog.ts";
 import { appFolders, codexProgram, typedCommand } from "./program.ts";
 import { projectHooksAct } from "./project-hooks.ts";
-import { CodexRoleFiles, commandPair, interactiveCommand, roleCommand } from "./role-files.ts";
+import { CodexRoleFiles, commandPair, interactiveCommand, nativeModelPair, roleCommand } from "./role-files.ts";
 import { CodexRunReader } from "./run-stream.ts";
 import { sessionReadingOf, watchThread } from "./rollout.ts";
 import { codexLeftovers } from "./sandbox.ts";
 import { sessionNames } from "./session-names.ts";
 import { hooksNamed, UserWideWiring } from "./user-wide.ts";
 
-// A role's model on this host is one Codex knows, unless a local server serves it: a pair naming another without a server is refused where it is read or written.
-registerHostModels(HOST_ID, { knownModels: CODEX_MODELS, takesServer: true, takesApiKey: true });
+registerHostModels(HOST_ID, { knownModels: CODEX_MODELS, modelCatalog: codexModelCatalog, nativeModelPair, needsCommandForModel: ({ model }) => model !== SESSION_MODEL && !CODEX_MODELS.includes(model), takesServer: true, takesApiKey: true });
 registerCommandPair(HOST_ID, commandPair);
 registerHostConversations(HOST_ID, ONE_SESSION_CONVERSATIONS);
 // Codex looks for skills from the folder it runs in up to its git root, which for a worktree is the worktree itself.
@@ -100,7 +100,13 @@ export class CodexAdapter implements HostAdapter {
 
   /** No variable that Codex sets for the commands it runs is known, so no command knows that it runs in a session. */
   readonly askHuman: AskHuman = { ...requestUserInput, inSession: () => false };
-  readonly recommendModels: ModelAdvice = modelAdviceOf(MODEL_OFFERS);
+  readonly recommendModels: ModelAdvice = modelAdviceOf(MODEL_OFFERS.map((offer) => ({ ...offer, model: codexModelFamily(offer.model) ?? offer.model, fullId: offer.model })));
+
+  defaultRoleModel(): ReturnType<typeof configuredRoleModel> {
+    const { model, model_reasoning_effort } = this.parts.userWide.config.settings();
+    return configuredRoleModel(model, model_reasoning_effort);
+  }
+
   readonly roleCommand = roleCommand;
   readonly apiKey: ApiKeyRule = {
     ...API_KEY,

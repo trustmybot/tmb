@@ -8,9 +8,8 @@
 import { adoptWorktree, agentNameInPrompt, agentStartLine, currentSpawn, featureNameInPrompt, reviewLine, type SpawnCandidate, type SpawnNameKind, type SpawnNamer, takesReview, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
 import { frozenRefusal } from "../gates/index.ts";
 import { deliverInterruptedRun, joinSubagentConversation, unjoinedHostConversation } from "../session/index.ts";
-import { openProjectStore } from "../workspace/index.ts";
-import { billingOf, hostRole } from "../workspace/index.ts";
-import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun, subagentRolesOf } from "../team/index.ts";
+import { API_BILLING, openProjectStore, billingOf, hostRole, readNativeRoleModels, readSettings, modelNameOf, modelRulesOf } from "../workspace/index.ts";
+import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun, subagentRolesOf, startPair, startsByCommand } from "../team/index.ts";
 import { type Actor, type Billing, IN_PROGRESS, LOCAL_PROVIDER, MAIN_AGENT, mainModelOf, OPEN, OPEN_FEATURE_STATES, type ModelUsage, PLANNER_ROLE, ROLES, UNNAMED_AGENT, type RoleName, type OpenResult, type Question, type Run, type RunUsage, type StartOptions, type StopCause, stopDetailOf, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
 import { spawnParentEnded, spawnWaitsForReply, waitsForReview } from "./spawn-candidates.ts";
 import { openTaskHolding } from "./task-folder.ts";
@@ -45,7 +44,10 @@ export type EndedAgentReader = (hostAgentId: string) => NonNullable<TmbEvent["re
 /** A host-neutral event: the same fields whatever host raised it. */
 export type TmbEvent = {
   type: TmbEventType;
+  fromLocalSession?: true;
   projectDir: string;
+  /** The folder the host reports as its project when it differs from the tmb project or current folder. */
+  hostProjectDir?: string;
   /** The host's id, as its adapter names it. */
   host: string;
   /** The host's own id for the session the event came from, when the host gives one (trustmybot/tmb#63). */
@@ -70,6 +72,10 @@ export type TmbEvent = {
   detectedBilling?: Billing;
   /** For an agent starting, or a prompt of the main agent: the model its host was asked to run it on, when the event names one (trustmybot/tmb#834). */
   requestedModel?: string;
+  /** For an agent starting on no model its call names: the model its agent file names, recorded as the one asked for. */
+  agentFileModel?: string;
+  /** Model the host reports for the session invoking a subagent. */
+  sessionModel?: string;
   /**
    * For an agent starting: the name of the configured agent the host starts, when it names one (trustmybot/tmb#411).
    * For any event of the main agent: the configured agent its host says the session was started as.
@@ -287,7 +293,7 @@ export function takesDetectedBilling(store: Store, session: string | null): bool
 function runStart(store: Store, event: TmbEvent, session: string | null): RunStart {
   const command: RunStart = event.type === "main-agent-prompt" ? askedByCommand(store, event) : {};
   const effort = event.effort !== undefined ? (event.effort ?? undefined) : (command.effort ?? askedEffort(store, event));
-  const requestedModel = event.requestedModel ?? command.requestedModel;
+  const requestedModel = event.requestedModel ?? event.agentFileModel ?? command.requestedModel;
   const runner = event.runner ?? command.runner;
   const billing = event.billing ?? ownBillingOf(store, session);
   return {
@@ -315,7 +321,7 @@ function keepsRuns(store: Store, role: string): boolean {
   return role === WORKER || role === REVIEWER || isCreatedRole(store, role);
 }
 
-/** True for a role the project created and has not deleted (trustmybot/tmb#437): its start line names it alone, and its start is ungated. */
+/** True for a role the project created and has not deleted (trustmybot/tmb#437): its start line names it alone, and only a freeze and its own range gate its start. */
 function isCreatedRole(store: Store, role: string): boolean {
   return store.listRoles().some((created) => created.name === role);
 }
@@ -489,8 +495,13 @@ class EventRules {
     }
     if (event.type === "main-agent-prompt") return this.claim();
     if (event.endedProcess !== undefined) return this.endWithProcess(event.endedProcess.runId);
-    if (event.role === WORKER && event.type === "before-agent-start") return this.workerStart();
-    if (event.role === REVIEWER && event.type === "before-agent-start") return this.reviewerStart();
+    const created = isCreatedRole(this.store, event.role);
+    if ((event.role === WORKER || event.role === REVIEWER || created) && event.type === "before-agent-start") {
+      const checked = this.nativeStart();
+      if ("decision" in checked) return checked;
+      if (created) return this.createdStart(event.role, checked);
+      return event.role === WORKER ? this.workerStart(checked) : this.reviewerStart(checked);
+    }
     if ((event.role === WORKER || event.role === REVIEWER) && event.type === "after-agent-stop") return this.runStop(event.role);
     if ((event.role === WORKER || event.role === REVIEWER) && event.type === "agent-start-failed") return this.startFailed(event.role);
     if (event.type === "agent-tool-call") return this.reopen() ?? this.bind() ?? { decision: "allow", reason: "no run of this subagent to reopen" };
@@ -499,8 +510,7 @@ class EventRules {
       const answer = this.workerInFolder();
       return reopened === null ? answer : { ...answer, reason: `${reopened.reason}; ${answer.reason ?? NO_RULE_DENIES}` };
     }
-    if (isCreatedRole(this.store, event.role)) {
-      if (event.type === "before-agent-start") return this.createdStart(event.role);
+    if (created) {
       if (event.type === "after-agent-stop") return this.runStop(event.role);
       if (event.type === "agent-start-failed") return this.startFailed(event.role);
     }
@@ -547,15 +557,15 @@ class EventRules {
   }
 
   /**
-   * A created role's agent may start on anything: no role rule gates it (trustmybot/tmb#437), but a freeze
-   * denies it like any agent start. Its start is recorded as a run of that role, naming the task of its
+   * A created role's agent may start on any work (trustmybot/tmb#437): only a freeze denies it here, like any
+   * agent start, and the role's `range`, when it has one, before this. Its start is recorded as a run of that role, naming the task of its
    * prompt's task_id= line when that task is open.
    */
-  private createdStart(role: RoleName): Decision {
+  private createdStart(role: RoleName, event = this.event): Decision {
     const frozen = this.frozen(`a ${role}'s start`);
     if (frozen !== null) return frozen;
     const openTask = this.createdRunTask(this.event.action);
-    const runId = this.store.appendRun(this.actor, { role, ...(openTask === undefined ? {} : { taskId: openTask }), billing: billingOf(this.store, this.event.host), ...runStart(this.store, this.event, this.session) });
+    const runId = this.store.appendRun(this.actor, { role, ...(openTask === undefined ? {} : { taskId: openTask }), billing: billingOf(this.store, event.host), ...runStart(this.store, event, this.session) });
     this.run = runId;
     return { decision: "allow", reason: `${role} run ${runId} started${openTask === undefined ? "" : ` on open task ${openTask}`}` };
   }
@@ -572,21 +582,54 @@ class EventRules {
     return taskId === null ? null : this.store.getTask(taskId);
   }
 
+  /** The start as its host makes it, with the pair it was judged on when the role's `range` bounds it; a role with none is the host's to judge. */
+  private nativeStart(): TmbEvent | Decision {
+    const event = this.event;
+    const { host, role, projectDir, folder, hostProjectDir, requestedModel, effort, sessionModel } = event;
+    const requiresSettings = event.fromLocalSession || (event.billing ?? ownBillingOf(this.store, this.session)) === API_BILLING;
+    const models = requiresSettings ? readSettings(this.store).role_models : readNativeRoleModels(this.store);
+    const preference = models?.[host]?.[role];
+    if (preference?.range === undefined) return event;
+    const command = `Use the brief's startOn command or \`tmb role start ${role} --host ${host}\` with its start line and a pair within the role's range.`;
+    const deny = (reason: string): Decision => ({ decision: "deny", reason: `${reason} ${command}` });
+    if (startsByCommand(preference) || event.fromLocalSession) return deny(`The configured ${role} must start in its own host session to keep its model, effort, server and billing.`);
+    const source = { projectDir, folder, hostProjectDir, sessionModel };
+    const file = modelRulesOf(host).nativeModelPair?.(source, role);
+    const model = requestedModel ?? file?.model;
+    const level = effort === null ? undefined : effort ?? file?.effort;
+    if (model === undefined || (requestedModel !== undefined && file === undefined && effort === undefined)) {
+      return deny(`The ${role}'s native start does not establish its model and effort.`);
+    }
+    const actual = startPair(host, role, preference, { model, ...(level === undefined ? {} : { effort: level }) }, source);
+    if ("error" in actual) return deny(actual.error);
+    if (actual.pair.model !== model && modelRulesOf(host).modelAlias?.(modelNameOf(model).name, source, level) === undefined) {
+      return deny(`The native start must name the resolved model "${actual.pair.model}".`);
+    }
+    if (requestedModel === undefined) {
+      const preferred = startPair(host, role, preference, preference, source);
+      if ("error" in preferred) return deny(preferred.error);
+      if (preferred.pair.model !== actual.pair.model || (effort === undefined && preferred.pair.effort !== actual.pair.effort)) {
+        return deny(`The loaded ${role} agent file does not supply its current preferred pair.`);
+      }
+    }
+    return { ...event, requestedModel: actual.pair.model, effort: actual.pair.effort ?? null };
+  }
+
   /** A worker starts only when its start prompt names a task in progress whose worktree is ready; the start is recorded as a run. */
-  private workerStart(): Decision {
+  private workerStart(event = this.event): Decision {
     const frozen = this.frozen("a worker's start");
     if (frozen !== null) return frozen;
     const deny = (why: string): Decision => ({
       decision: "deny",
       reason: `A worker starts only on a task in progress whose worktree is ready, named in its start prompt as ${taskStartLine("<id>")}. ${why} ${howToStart()}`,
     });
-    const taskId = taskIdInPrompt(this.event.action);
+    const taskId = taskIdInPrompt(event.action);
     if (taskId === null) return deny("This start prompt names no task.");
     const task = this.store.getTask(taskId);
     if (!task) return deny("No matching task is in the record.");
     if (task.state !== IN_PROGRESS) return deny(`“${task.title}” is ${task.state}.`);
     if (!worktreeReady(task)) return deny(`The worktree for “${task.title}” is missing.`);
-    const runId = startTaskRun(this.store, this.actor, taskId, WORKER, runStart(this.store, this.event, this.session));
+    const runId = startTaskRun(this.store, this.actor, taskId, WORKER, runStart(this.store, event, this.session));
     this.run = runId;
     return { decision: "allow", reason: `Worker started on “${task.title}”.` };
   }
@@ -703,15 +746,15 @@ class EventRules {
    * A start that names something first stops this host's earlier open reviewer runs on it, as a
    * worker's does on its task: their agents are gone, and while two are open no stop there ends either.
    */
-  private reviewerStart(): Decision {
+  private reviewerStart(event = this.event): Decision {
     const frozen = this.frozen("a reviewer's start");
     if (frozen !== null) return frozen;
     const target = this.reviewTarget();
-    const { host } = this.event;
+    const { host } = event;
     const sameTarget = (run: Run) =>
       target.featureId !== undefined ? run.featureId === target.featureId : target.taskId !== undefined && run.featureId === null && run.taskId === target.taskId;
     const earlier = (run: Run) => run.createdBy.kind === "agent" && run.createdBy.host === host && sameTarget(run);
-    const runId = startRunAfter(this.store, this.actor, { role: REVIEWER, ...target, ...runStart(this.store, this.event, this.session) }, earlier);
+    const runId = startRunAfter(this.store, this.actor, { role: REVIEWER, ...target, ...runStart(this.store, event, this.session) }, earlier);
     this.run = runId;
     const title = target.featureId !== undefined ? this.store.getFeature(target.featureId)?.name
       : target.taskId !== undefined ? this.store.getTask(target.taskId)?.title : undefined;

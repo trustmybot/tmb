@@ -123,6 +123,21 @@ describe.skipIf(process.platform === "win32")("a role on the user's own API key"
     expect(withStore((store) => hostReportOf(store, lastRun(task).id))).toMatchObject({ apiKeySource: HOST_VARIABLE });
   });
 
+  test("a different family in the range keeps the API source and configured spending cap", () => {
+    const task = openTask();
+    const range = [{ model: "haiku" }, { model: "opus", effort: "high" }] as const;
+    const worker = { model: "sonnet", effort: "medium", range, billing: "api" as const, max_usd: 2.5 };
+    settings({ role_models: { "claude-code": { worker } } });
+    const flags = ["worker", `task_id=${task}`, "--host", "claude-code", "--model", "opus", "--effort", "high"];
+    const stub = { session: "paid-range", lines: runLines(HOST_VARIABLE) };
+    expect(start(flags, stub)).toEqual({ status: 0, stdout: "<final answer>\n", stderr: "" });
+    expect(seen().args.join(" ")).toContain("--model opus --effort high --max-budget-usd 2.5");
+    expect(seen().env[HOST_VARIABLE]).toBe(MADE_UP);
+    expect(lastRun(task)).toMatchObject({ requestedModel: "opus", effort: "high", billing: "api" });
+    expect(withStore((store) => readSettings(store).role_models?.["claude-code"]?.worker)).toEqual(worker);
+    expect(start([...flags, "--max-usd", "3"], stub)).toMatchObject({ status: 1, stderr: expect.stringContaining("cannot raise the role's spending limit") });
+  });
+
   test("started with --billing api runs so for that start alone, up to $5, and writes no setting; the next start of the role is as before", () => {
     const task = openTask();
     settings();
@@ -139,6 +154,18 @@ describe.skipIf(process.platform === "win32")("a role on the user's own API key"
     expect(env).not.toHaveProperty(VARIABLE);
     expect(lastRun(task)).toMatchObject({ billing: "subscription" });
     expect(sessionOf("plain").billing).toBe("subscription");
+  });
+
+  test("whose stored pair names a local server runs on the role header's pair with --billing api", () => {
+    const task = openTask();
+    const server = "http://127.0.0.1:4444";
+    const flags = ["worker", `task_id=${task}`, "--host", "claude-code", "--billing", "api"];
+    const stub = { session: "paid-header", lines: runLines(HOST_VARIABLE) };
+    settings({ role_models: { "claude-code": { worker: { model: "qwen3:8b", effort: "high", server } } } });
+    expect(start(flags, stub)).toEqual({ status: 0, stdout: "<final answer>\n", stderr: "" });
+    expect(seen().args.join(" ")).toContain("--model opus --effort medium ");
+    expect(JSON.stringify(seen())).not.toContain("qwen3:8b");
+    expect(lastRun(task)).toMatchObject({ requestedModel: "opus", effort: "medium", billing: "api" });
   });
 
   test("names the planner's session it was started from as its session's parent on any host and billing, does not hand that session's id on, and has none from a terminal or a session the record does not hold", () => {

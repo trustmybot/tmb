@@ -1,7 +1,7 @@
 // Everything Codex-specific that tmb names: the host, its files and keys, tmb's marker.
 // One place, so no other file spells a Codex path or key of its own.
 import path from "node:path";
-import { type ModelChoice, PROJECT_DIR_NAME, type SpawnCandidate, type SpawnNameKind, type Store } from "../../engine/index.ts";
+import { type ModelChoice, PROJECT_DIR_NAME, registerFamilyOrder, registerRoleModelFamily, type SpawnCandidate, type SpawnNameKind, type Store } from "../../engine/index.ts";
 import { SERVER_KEY } from "../common/index.ts";
 import type { StartWay } from "../host-adapter.ts";
 
@@ -146,7 +146,23 @@ export const posixPath = (relative: string): string => relative.split(path.sep).
  */
 export const CODEX_MODELS: readonly string[] = ["gpt-6.2-sol", "gpt-6-luna"];
 
-/** The pairs onboarding offers for the worker and the reviewer, the recommended one first, which init writes. */
+const GPT_ID = /^gpt-\d+(?:\.\d+)*(?:-([a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)*?))?(?:-\d{8}|-\d{4}-\d{2}-\d{2})?$/u;
+/** The family in a GPT model's ID, `gpt` for one with a number alone. */
+const familyOfId = (model: string): string | undefined => {
+  const matched = GPT_ID.exec(model);
+  return matched === null ? undefined : (matched[1] ?? "gpt");
+};
+const KNOWN_FAMILIES: readonly (string | undefined)[] = ["gpt", ...CODEX_MODELS.map(familyOfId)];
+/** The family of a model Codex names by its ID, or the word itself for a family of the models tmb knows. */
+export const codexModelFamily = (model: string): string | undefined => (KNOWN_FAMILIES.includes(model) ? model : familyOfId(model));
+
+registerRoleModelFamily(codexModelFamily);
+
+/** OpenAI's model families from the least to the most capable, by its own tiers (trustmybot/tmb#1388). A new version needs no change, a new family does. */
+const FAMILY_ORDER = ["luna", "sol", "astra"] as const;
+registerFamilyOrder(FAMILY_ORDER);
+
+/** The pairs onboarding offers for the worker and reviewer, the fallback recommendation first. */
 export const MODEL_OFFERS: readonly ModelChoice[] = [
   {
     model: "gpt-6.2-sol",

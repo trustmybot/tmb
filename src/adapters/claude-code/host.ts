@@ -1,7 +1,7 @@
 // Everything Claude Code-specific that tmb names: the host, its files, tmb's marker, its caps.
 // One place, so no other file spells a Claude Code path or number of its own.
 import path from "node:path";
-import { PROJECT_DIR_NAME } from "../../engine/index.ts";
+import { PROJECT_DIR_NAME, registerFamilyOrder, registerRoleModelFamily } from "../../engine/index.ts";
 import { MARKERS as SHARED_MARKERS, SERVER_KEY } from "../common/index.ts";
 import type { StartWay } from "../host-adapter.ts";
 
@@ -9,6 +9,28 @@ export { SERVER_KEY };
 export { CHECKSUM_LINE_PREFIX } from "../common/index.ts";
 
 export const HOST_ID = "claude-code";
+
+const withoutContextSize = (model: string): string => model.replace(/\[\d+[km]\]$/u, "");
+
+/** `default` clears a session's model choice and names no model an agent file takes; Claude Code resolves its other words, such as `opusplan` and `best`, itself (2.1.328). */
+export const isSettingWord = (model: string): boolean => withoutContextSize(model.trim().toLowerCase()) === "default";
+
+/** The family of a model Claude Code names: an alias, or an ID in Anthropic's form or a cloud provider's, such as `us.anthropic.claude-opus-5-6-v1:0`. */
+export function claudeModelFamily(model: string): string | undefined {
+  const name = withoutContextSize(model)
+    .replace(/^(?:[a-z-]+\.)?anthropic\./u, "")
+    .replace(/@\d{8}$/u, "")
+    .replace(/-v\d+(?::\d+)?$/u, "");
+  if (MODELS.aliases.some((alias) => alias === name)) return name;
+  return /^claude-([a-z]+)-\d+(?:[.-]\d+)*$/u.exec(name)?.[1] ?? /^claude-\d+(?:[.-]\d+)*-([a-z]+)(?:-\d+)*$/u.exec(name)?.[1];
+}
+
+registerRoleModelFamily(claudeModelFamily);
+
+/** Anthropic's model families from the least to the most capable, by its own tiers (trustmybot/tmb#1388). A new version needs no change, a new family does. */
+const FAMILY_ORDER = ["haiku", "sonnet", "opus", "fable"] as const;
+registerFamilyOrder(FAMILY_ORDER);
+
 /** The model family the planner's attribution line names when the session start names no model. */
 export const MODEL_FAMILY = "Claude";
 export const HOST_NAME = "Claude Code";
@@ -104,6 +126,8 @@ export const MODELS = {
   startEffort: "effort",
   /** The agent file's model that runs the subagent on the main conversation's model. */
   inherit: "inherit",
+  /** The environment variables that put another effort or model in place of the one a start names. */
+  overridingEnv: ["CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"],
 } as const;
 
 /** What opens a full model id Claude Code reports a run's model as; an alias, or a cloud provider's own name for a model, opens with something else. */
@@ -233,6 +257,9 @@ export const API_KEY = {
 
 const PROVIDER_MANAGED_VAR = "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST";
 
+/** Where Anthropic's own API answers. */
+export const ANTHROPIC_API_ORIGIN = "https://api.anthropic.com";
+
 /**
  * Claude Code's environment for a role the user's own API key pays for. Every other sign-in and provider is cleared as a
  * local run clears it (LOCAL_RUN); the key itself goes into the process's environment alone, never into the inline
@@ -266,7 +293,7 @@ export const CACHE_TTLS: readonly string[] = ["5m", "1h"];
 export type ModelOffer = { model: string; effort: string; label: string; detail: string; reason?: string };
 
 /**
- * The pairs onboarding offers for the worker and the reviewer, the recommended one first, which init writes. Each
+ * The pairs onboarding offers for the worker and reviewer, the fallback recommendation first. Each
  * card question holds at most four options (ASK_TOOL), and the engine adds "same as the session".
  */
 export const MODEL_OFFERS: readonly ModelOffer[] = [

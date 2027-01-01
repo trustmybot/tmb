@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import "../../../src/adapters/index.ts";
-import { type ModelUsage, writeSetting } from "../../../src/engine/index.ts";
+import { localSessionEnvironment, type ModelUsage, writeSetting } from "../../../src/engine/index.ts";
 import { OPERATIONS, taskStart } from "../../../src/engine/tools/handlers/index.ts";
 import { allDone } from "../../lib/checklist.ts";
 import { hostReportOf } from "../../lib/record-rows.ts";
@@ -106,14 +106,14 @@ process.exit(0);
   return path.join(project, "bin");
 }
 
-function startBeside(args: string[], turn: Turn) {
+function startBeside(args: string[], turn: Turn, extraEnv?: NodeJS.ProcessEnv) {
   rmSync(seenFile(), { force: true });
-  const env = withParentClimb({ ...process.env, HOME: project, CODEX_HOME: codexHome(), PATH: `${standIn(turn)}${path.delimiter}${process.env.PATH ?? ""}` }) as Record<string, string>;
+  const env = withParentClimb({ ...process.env, HOME: project, CODEX_HOME: codexHome(), PATH: `${standIn(turn)}${path.delimiter}${process.env.PATH ?? ""}`, ...extraEnv }) as Record<string, string>;
   return Bun.spawn([process.execPath, CLI_ENTRY, "role", "start", ...args], { cwd: project, env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
 }
 
-async function start(args: string[], turn: Turn) {
-  const child = startBeside(args, turn);
+async function start(args: string[], turn: Turn, extraEnv?: NodeJS.ProcessEnv) {
+  const child = startBeside(args, turn, extraEnv);
   const [status, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
   return { status, stdout, stderr };
 }
@@ -210,6 +210,28 @@ describe.skipIf(process.platform === "win32")("a role on Codex that asks a quest
     expect(refused).toMatchObject({ status: 1, stdout: "" });
     expect(refused.stderr).toContain(`role start worker task_id=${task} --host codex --model ${MODEL} --effort low\` and put the answer in it`);
     expect(existsSync(seenFile())).toBe(false);
+  }, SEVERAL_STARTS_MS);
+
+  test("a bounded hosted Codex worker launched and resumed by a local planner keeps its subscription, model and effort", async () => {
+    const preferred = { model: "luna", effort: "low" };
+    writeSetting(store, HUMAN, "host_billing", { codex: "subscription" });
+    writeSetting(store, HUMAN, "role_hosts", { worker: "codex" });
+    writeSetting(store, HUMAN, "role_models", { codex: { worker: { ...preferred, range: [preferred, preferred] } } });
+    writeFileSync(path.join(codexHome(), "models_cache.json"), JSON.stringify({
+      models: [{ slug: MODEL, supported_reasoning_levels: [{ effort: "low" }] }],
+    }));
+    const env = localSessionEnvironment({ server: serverUrl(), model: LOCAL_MODEL, effort: "high" });
+
+    const asked = await start(["worker", `task_id=${task}`], { calls: [ask], tokens: 100 }, env);
+    expect(asked).toMatchObject({ status: 0, stderr: "" });
+    const first = seen();
+    expect(first.args.join(" ")).toContain(`-m ${MODEL} -c model_reasoning_effort=low`);
+    expect(first.args.some((arg) => arg.startsWith("model_provider="))).toBe(false);
+    expect(lastRun()).toMatchObject({ requestedModel: MODEL, effort: "low", billing: "subscription", provider: "openai" });
+
+    expect(await start(await answeredResume(), { tokens: 7 }, env)).toMatchObject({ status: 0, stderr: "" });
+    expect(seen().args).toEqual([...first.args.slice(0, -1), "resume", THREAD, "-"]);
+    expect(lastRun()).toMatchObject({ requestedModel: MODEL, effort: "low", billing: "subscription", provider: "openai" });
   }, SEVERAL_STARTS_MS);
 
   test("on a local server, is given question_ask, and its next turn carries the answer without the local instruction, on the thread's own provider", async () => {

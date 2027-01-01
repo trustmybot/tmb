@@ -10,7 +10,6 @@ import path from "node:path";
 import { applyTmbFiles, CONFLICT_LOG_SHOWN, type HostAdapter, type HostFileConflict, INIT_LOG_SHOWN, type Leftover, readConflictLog, readInitProblems, roleFilesNotWritten, SUPPORTED_HOST_IDS, writeConflictLog, writeInitProblems, writeRoleFiles } from "../../../adapters/index.ts";
 import {
   DEFAULT_HOST_ROLE,
-  defaultRoleModel,
   baseGraphStanding,
   cleanMessageOf,
   detectBaseBranch,
@@ -54,6 +53,9 @@ import {
   type Scan,
   scanWorkspace,
   type Store,
+  roleModelText,
+  type SetupRoleModel,
+  setupRoleModel,
   SUBAGENT_ROLES,
   tieProgram,
   tiedProgram,
@@ -378,18 +380,28 @@ export class InitRun extends SetupRun {
   }
 
   /**
-   * `current` with each of `adapters`' default pair for each subagent role tmb ships where that host has none stored,
-   * and the hosts that got one. A stored pair stays, whatever it is.
+   * `current` with a pair not known to fail for each subagent role tmb ships where a host has none stored, and the hosts that
+   * got one. A stored pair stays, whatever it is. Logs a line for each host whose pair is not the user's own default, with why.
    */
   private withDefaultModels(current: HostRoleModels | null, adapters: readonly HostAdapter[]): { models: HostRoleModels; hosts: HostAdapter[] } {
     let models = current ?? {};
     const hosts: HostAdapter[] = [];
     for (const adapter of adapters) {
       const unset = SUBAGENT_ROLES.filter(({ name }) => models[adapter.id]?.[name] === undefined);
-      const added = unset.flatMap(({ name }) => {
-        const pair = defaultRoleModel(adapter.recommendModels, name);
-        return pair === undefined ? [] : [[name, pair] as const];
+      if (unset.length === 0) continue;
+      const configured = adapter.defaultRoleModel?.();
+      // Asking a host for its models can take seconds, so roles with the same recommendations are settled once.
+      const settled = new Map<string, SetupRoleModel>();
+      const chosen = unset.map(({ name }) => {
+        const recommended = adapter.recommendModels?.choices(name) ?? [];
+        const key = JSON.stringify(recommended);
+        const result = settled.get(key) ?? setupRoleModel(adapter.id, name, configured, recommended, { projectDir: this.projectDir });
+        settled.set(key, result);
+        return { name, ...result };
       });
+      const said = Map.groupBy(chosen.filter(({ why }) => why !== undefined), ({ pair, why }) => `${pair === undefined ? "no stored model" : roleModelText(pair)}, as ${why}`);
+      for (const [text, roles] of said) this.out(`${adapter.name} runs the ${roles.map(({ name }) => name).join(" and the ")} on ${text}.`);
+      const added = chosen.flatMap(({ name, pair }) => (pair === undefined ? [] : [[name, pair] as const]));
       if (added.length === 0) continue;
       models = mergedRoleModels(models, adapter.id, Object.fromEntries(added));
       hosts.push(adapter);

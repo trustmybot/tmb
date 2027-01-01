@@ -76,7 +76,13 @@ export const antigravityHarness: HostHarness = {
     const folder = path.join(dir, "fake-agy");
     mkdirSync(folder, { recursive: true });
     const program = path.join(folder, "agy");
-    writeFileSync(program, `#!/bin/sh\n[ "$1" = "--version" ] || exit 9\necho 'agy 1.6.1'\n`);
+    writeFileSync(program, `#!/bin/sh
+case "$1" in
+  --version) echo 'agy 1.6.1' ;;
+  models) printf '%s\\n' gemini-4-neon-low gemini-4-neon-medium gemini-helium-low ;;
+  *) exit 9 ;;
+esac
+`);
     chmodSync(program, 0o755);
     return folder;
   },
@@ -97,7 +103,7 @@ export const antigravityHarness: HostHarness = {
       case "main-agent-stop":
         return { command: wiredCommand(project, "Stop"), input: input(project, "Stop", ROOT_CONVERSATION, { continuationActive: false, error: "", executionNum: 0, fullyIdle: true, terminationReason: "NO_TOOL_CALL", workspacePaths: [event.folder] }, event.folder), env: { TMB_TEST: "" } };
       case "before-agent-start":
-        return { command: wiredCommand(project, "PreToolUse"), input: input(project, "PreToolUse", ROOT_CONVERSATION, { stepIdx: 2, toolCall: spawnCall(event.role, event.prompt) }) };
+        return { command: wiredCommand(project, "PreToolUse"), input: input(project, "PreToolUse", ROOT_CONVERSATION, { stepIdx: 2, toolCall: spawnCall(event.role, event.prompt), ...(event.sessionModel === undefined ? {} : { modelName: event.sessionModel }) }) };
       case "after-agent-stop": {
         const stop = input(project, "Stop", SUBAGENT_CONVERSATION, { continuationActive: false, error: "", executionNum: 0, fullyIdle: true, terminationReason: "NO_TOOL_CALL" });
         return afterStart(project, event.role, SUBAGENT_CONVERSATION, { command: wiredCommand(project, "Stop"), input: stop });
