@@ -4,7 +4,7 @@ import { beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import type { NewBuildReport } from "./new-build-render.ts";
 
-setDefaultTimeout(30_000);
+setDefaultTimeout(60_000);
 
 let report: NewBuildReport;
 
@@ -20,7 +20,7 @@ test("the page reloads once when another build serves it, and never for the same
   expect(report["another build"]).toMatchObject({ reloads: 1, notice: null });
 });
 
-for (const step of ["a dialog open", "a menu open", "unsaved text", "text typed into a search"]) {
+for (const step of ["a dialog open", "a menu open", "unsaved text", "text typed into a search", "rows being selected", "a list change chosen", "a list change chosen and then applied", "a labels draft", "a labels draft that is then saved", "a choice in the New issue form", "a comment in preview"]) {
   test(`with ${step} the page waits, and reloads once it ended`, () => {
     expect(report[step]).toMatchObject({ reloads: 0 });
     expect(report[`${step}, ended`]).toMatchObject({ reloads: 1 });
@@ -30,7 +30,8 @@ for (const step of ["a dialog open", "a menu open", "unsaved text", "text typed 
 test("a dashboard that stays says so with both versions, the reason and how to start it again", () => {
   const { notice, reloads } = report["a dashboard that stays"]!;
   expect(reloads).toBe(0);
-  expect(notice).toBe("This dashboard runs an older tmbIt runs 1.0.0, and 2.0.0 is installed. It did not move by itself: this system cannot replace a running process.Press Ctrl+C where it runs, then start it again with tmb-dev dashboard.");
+  expect(notice).toBe("This dashboard runs an older tmbIt runs 1.0.0, and 2.0.0 is installed. It did not move by itself: this system cannot replace a running process.Press Ctrl+C where it runs, then start it again with tmb-dev dashboard --port 7615.");
   expect(report["with no installed version known"]!.notice).toContain("It runs 1.0.0, and another version is installed.");
+  expect(report["with no installed version known"]!.notice).toEndWith("start it again with tmb dashboard.");
   expect(report["one that stays no more"]!.notice).toBeNull();
 });

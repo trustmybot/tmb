@@ -34,7 +34,7 @@ export { NAMED_ROWS_PARAM, namedRowsValue, useNamedRows } from './namedRows.tsx'
 export { lastTrajectoryPage, rememberTrajectoryPage, TRAJECTORY_NAME, TRAJECTORY_PAGES, TRAJECTORY_TAB, TrajectoryArea, trajectoryPageOf } from './TrajectoryArea.tsx';
 export { Loading } from './Loading.tsx';
 export { OlderBuildNotice } from './OlderBuildNotice.tsx';
-export { useReloadOnNewBuild } from './newBuild.ts';
+export { useReloadOnNewBuild, useUnsavedWork } from './newBuild.ts';
 export { OnceReposRead } from './OnceReposRead.tsx';
 export { branchPlace, ChangeOnGitHub, checksStatus, endingStatus, endingWord, MayComeFrom, PullRequestLink, pullRequestName, pullRequestStatus, RanOn, RemoteLink, shownEnding, TaskLinks } from './remoteChecks.tsx';
 export { chosenRepo, hrefChoosing, inRepo, repoRead, type RepoChoice, showsRepoMenu, useChosenRepo, useRepoFilter, useRepoRead } from './repo.ts';

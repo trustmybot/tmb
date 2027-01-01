@@ -70,10 +70,14 @@ export class DashboardCommand extends ParsedCommand<DashboardOptions> {
     });
     const { version } = this.runtime;
     const { name } = updater.program;
-    const olderBuild = (stays: DashboardStays | null) => stays && { ...stays, program: name };
+    const olderBuild = (stays: DashboardStays | null, onPort: number) => stays && { ...stays, command: dashboardCommand(name, onPort) };
     await serveFollowing({
       file: updater.options.target, stateDir: updater.options.stateDir, version, projectDir, pid: this.runtime.ports.pid, env: this.runtime.env, port,
-      start: (onPort, stays) => startDashboard({ projectDir, port: onPort, subscriptionVendors: subscriptionVendorsOf(HOST_ADAPTERS), remoteIssues: remoteIssueWriter(projectDir), activity: activityProbeOf(HOST_ADAPTERS), connections: () => connections(projectDir), sessionWakers: sessionWakersOf(HOST_ADAPTERS), onRecordRead: syncTrigger(), botobService, serving: () => ({ build: version, stays: olderBuild(stays()) }) }),
+      start: (onPort, stays) => {
+        // Port 0 asks for a free one, so the command names the port that is served.
+        const served = startDashboard({ projectDir, port: onPort, subscriptionVendors: subscriptionVendorsOf(HOST_ADAPTERS), remoteIssues: remoteIssueWriter(projectDir), activity: activityProbeOf(HOST_ADAPTERS), connections: () => connections(projectDir), sessionWakers: sessionWakersOf(HOST_ADAPTERS), onRecordRead: syncTrigger(), botobService, serving: () => ({ build: version, stays: olderBuild(stays(), served.port) }) });
+        return served;
+      },
       onServing: (url) => this.runtime.out(tookOver ? `tmb dashboard moved to ${name} ${version}: ${url}` : `tmb dashboard for ${projectDir}: ${url}\nPress Ctrl+C to stop.`),
       untilStopped: () => this.runtime.untilStopped(),
       onStays: ({ installed, reason }, onPort) => this.runtime.out(`This dashboard stays on ${name} ${version}${installed === null ? "" : `, while ${installed} is installed`}: ${reason}. To change to the installed build, press Ctrl+C and run \`${dashboardCommand(name, onPort)}\` again.`),

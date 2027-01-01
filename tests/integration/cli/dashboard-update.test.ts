@@ -18,7 +18,7 @@ const NEW = "2.0.0";
 /** Longer than the time between two looks at the installed file. */
 const ANOTHER_LOOK_MS = 4_500;
 
-type Version = { data_version: number; build: string; stays: { installed: string | null; reason: string; program: string } | null };
+type Version = { data_version: number; build: string; stays: { installed: string | null; reason: string; command: string } | null };
 
 let record: TestRecord;
 let scratch: string;
@@ -132,7 +132,7 @@ describe.skipIf(process.platform === "win32")("an update installed while a dashb
     install(OLD);
     const url = await start();
     install(NEW, `case "$*" in *--takes-over*) echo "Unknown option" >&2; exit 2;; esac`);
-    expect(await staying(url)).toEqual({ installed: NEW, reason: "the installed build did not say that it can take a running dashboard over", program: "tmb-dev" });
+    expect(await staying(url)).toEqual({ installed: NEW, reason: "the installed build did not say that it can take a running dashboard over", command: `tmb-dev dashboard --port ${new URL(url).port}` });
     await Bun.sleep(ANOTHER_LOOK_MS);
     expect(calls(NEW).filter((call) => call.includes("--takes-over"))).toEqual(["dashboard --takes-over 1"]);
     expect(said.match(/stays on/g)).toHaveLength(1);

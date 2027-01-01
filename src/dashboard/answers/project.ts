@@ -1,7 +1,7 @@
 // The project's own lists and settings: its labels, its issue types, what it sends to GitHub and whose it is; and what the page needs to follow and change the record.
 
-/** Why a dashboard stays on its build although another is installed: that one's version where it is known, and the program's name to start it again by. */
-export type OlderBuild = { installed: string | null; reason: string; program: string };
+/** Why a dashboard stays on its build although another is installed: that one's version where it is known, and the command that starts it again on its port. */
+export type OlderBuild = { installed: string | null; reason: string; command: string };
 
 /** The build that serves the dashboard, and `stays` when it is not the installed one and will not move to it. */
 export type ServingBuild = { build: string; stays: OlderBuild | null };

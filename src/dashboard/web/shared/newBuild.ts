@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 
 /** How often a page that waits to reload looks whether the reader is done. */
@@ -12,9 +12,22 @@ const TEXT_FIELD = 'textarea, input:not([type]), input[type="text"], input[type=
 /** Fields that only narrow what the page shows: their text is no work to lose once the reader left them. */
 const NARROWS = '[type="search"], [data-number-filter] *';
 
+/** What useUnsavedWork holds at the moment, one entry for each component. */
+const unsavedWork = new Set<symbol>();
+
+/** Keeps the page from reloading itself while `isUnsaved` and the component is drawn: for work no text field or open dialog shows. */
+export function useUnsavedWork(isUnsaved: boolean): void {
+  useLayoutEffect(() => {
+    if (!isUnsaved) return;
+    const work = Symbol();
+    unsavedWork.add(work);
+    return () => void unsavedWork.delete(work);
+  }, [isUnsaved]);
+}
+
 /** Whether a reload now would close what the reader has open or drop what they wrote. */
 function isInUse(): boolean {
-  if (document.querySelector(OPEN) !== null) return true;
+  if (unsavedWork.size > 0 || document.querySelector(OPEN) !== null) return true;
   const fields = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(TEXT_FIELD)];
   return fields.some((field) => field.value !== '' && (!field.matches(NARROWS) || field === document.activeElement));
 }
