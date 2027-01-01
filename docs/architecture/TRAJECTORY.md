@@ -2740,7 +2740,7 @@ Where a request's id is unique: at its host, or in one transcript of a host whos
 
 #### `request_reports`
 
-**One row per request that the provider itself reported on after it was answered.** A host's transcript gives a request's tokens; the provider says which company served it, at what real cost and how it went. OpenRouter is the one provider built (`src/engine/team/openrouter-reports.ts`). Like `model_requests` it is not folded from events: writing a report makes no event, and a rebuild leaves it alone. Version 85 adds the table empty.
+**One row per request that the provider itself reported on after it was answered.** A host's transcript gives a request's tokens; the provider says which company served it, at what real cost and how it went. OpenRouter is the one provider built (`src/engine/team/openrouter-reports.ts`). Like `model_requests` it is not folded from events: writing a report makes no event, and a rebuild leaves it alone. The table came with schema version 85, and an upgraded record starts with no row in it.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
