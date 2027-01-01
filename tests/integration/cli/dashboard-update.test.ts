@@ -31,6 +31,8 @@ let record: TestRecord;
 let scratch: string;
 let installed: string;
 let running: ChildProcess | null = null;
+/** The exit code of `running`, once what it said is read to the end: `exit` comes before that, `close` after it. */
+let closed: Promise<number | null>;
 let said = "";
 let waitsEndAt = 0;
 
@@ -43,10 +45,12 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  if (running !== null && running.exitCode === null && running.signalCode === null) {
-    const ended = new Promise((resolve) => running!.once("exit", resolve));
+  if (running !== null) {
     running.kill("SIGKILL");
-    await ended;
+    // Nothing reads the output from here on: with the pipes dropped, `close` comes even while another process holds one.
+    running.stdout!.destroy();
+    running.stderr!.destroy();
+    await closed;
   }
   running = null;
   record.close();
@@ -100,6 +104,7 @@ async function start(env: Record<string, string> = {}): Promise<string> {
     env: { ...process.env, TMB_STATE_DIR: path.join(scratch, "state"), TMB_UPDATE_FILE: installed, TMB_NO_UPDATE: "1", STAND_IN_LOOK_MS: String(LOOK_MS), STAND_IN_READY_MS: String(READY_MS), ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  closed = new Promise((resolve) => running!.once("close", resolve));
   for (const stream of [running.stdout!, running.stderr!]) stream.on("data", (chunk) => (said += String(chunk)));
   return until("the dashboard serves", () => /: (http:\/\/127\.0\.0\.1:\d+)\/$/m.exec(said)?.[1]);
 }
@@ -124,11 +129,13 @@ function endedEntry(pid: number, name = pid): string {
   return dashboards;
 }
 
-/** Stops the dashboard as Ctrl+C does; resolves to its exit code. */
+/**
+ * Stops the dashboard as Ctrl+C does; resolves to its exit code once what it said is read to the end. No
+ * process a dashboard starts inherits its pipes; if one did and outlived it, this wait would fail at the waits' limit.
+ */
 function stop(): Promise<number | null> {
-  const ended = new Promise<number | null>((resolve) => running!.once("exit", resolve));
   running!.kill("SIGINT");
-  return within("the dashboard ends", ended);
+  return within("the dashboard ends and its output is read to the end", closed);
 }
 
 describe.skipIf(process.platform === "win32")("an update installed while a dashboard runs", () => {
