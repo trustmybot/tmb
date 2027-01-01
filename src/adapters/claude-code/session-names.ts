@@ -16,6 +16,8 @@ export function listedSessions(env: NodeJS.ProcessEnv, timeout: number, binary: 
     const result = spawnSync(call.file, call.args, {
       encoding: "utf8",
       timeout,
+      // A program that ignores SIGTERM would hold the caller past the timeout.
+      killSignal: "SIGKILL",
       env: withoutHandOverVariables(env),
       stdio: ["ignore", "pipe", "ignore"],
       ...(call.verbatim ? { windowsVerbatimArguments: true } : {}),

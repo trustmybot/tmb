@@ -51,8 +51,34 @@ function lineage(pid: number, processes: readonly HostProcess[]): HostProcess[] 
 const isClaudeCode = ({ program }: HostProcess): boolean => path.basename(program) === HOST_COMMAND || /\/claude\/versions\/[^/]+$/.test(program);
 const isDesktopApp = ({ program }: HostProcess): boolean => /\/Claude[^/]*\.app\/Contents\//.test(program);
 
-/** The options of a headless or background run, and of a session started as a configured agent. Claude Code's desktop app hides its own. */
-const NOT_A_MAIN_CHAT = /(?:^|\s)(?:-[a-zA-Z]*p|--print|--agent|--bg|--background|--input-format|--output-format)(?=[\s=]|$)/;
+/**
+ * The options of an interactive chat the user opens, from code.claude.com/docs/en/cli-reference. Any other refuses, also one a later
+ * Claude Code adds: `--settings` and `--setting-sources` can name an agent, and the rest are of print mode, background and cloud runs, agents,
+ * teams, remote control, or replace what Claude Code says to the model.
+ */
+const INTERACTIVE_OPTIONS: ReadonlySet<string> = new Set([
+  "-c", "--continue", "-r", "--resume", "--fork-session", "--session-id", "--from-pr", "-n", "--name",
+  "--model", "--fallback-model", "--effort", "--autocompact",
+  "--permission-mode", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions",
+  "--allowedTools", "--allowed-tools", "--disallowedTools", "--disallowed-tools", "--tools", "--disable-slash-commands",
+  "--add-dir", "--mcp-config", "--strict-mcp-config", "--plugin-dir",
+  "-w", "--worktree", "--tmux", "--ide", "--chrome", "--no-chrome", "--ax-screen-reader",
+  "--verbose", "-d", "--debug", "--debug-file",
+]);
+/** All that the desktop app lets `ps` show of its chat's options; the others are in a variable of that process. */
+const HIDDEN_OPTIONS = "--args-from-env";
+
+/** The options in a word of the command line: none in a value or a prompt, each letter of a bundle such as `-rc`. */
+function optionsIn(word: string): string[] {
+  if (!word.startsWith("-")) return [];
+  return /^-[a-zA-Z]+$/.test(word) ? [...word.slice(1)].map((letter) => `-${letter}`) : [word.startsWith("--") ? word.split("=", 1)[0]! : word];
+}
+
+/** Whether each option is known to be an interactive chat's. `ps` gives one line without quoting, so a dash before a word of the first prompt refuses too. */
+function isInteractive(args: string, { program }: HostProcess, entry: string): boolean {
+  const options = args === program || args.startsWith(`${program} `) ? args.slice(program.length) : args;
+  return options.split(/\s+/).flatMap(optionsIn).every((option) => INTERACTIVE_OPTIONS.has(option) || (entry === DESKTOP && option === HIDDEN_OPTIONS));
+}
 
 /** Whether the settings start every session here as a configured agent, which the processes do not show. */
 function startsAsAgent({ projectDir, env }: BotobChat): boolean {
@@ -74,7 +100,7 @@ export function isUserChat(chat: BotobChat, timeoutMs: number, { processes = run
     if (claude === undefined || above.some(isClaudeCode)) return false;
     if (entry === DESKTOP ? !above.some(isDesktopApp) : claude.terminal === null) return false;
     const args = argumentsOf(parentPid, left());
-    if (args === null || NOT_A_MAIN_CHAT.test(args)) return false;
+    if (args === null || !isInteractive(args.trim(), claude, entry)) return false;
 
     const binary = Bun.which(HOST_COMMAND, { PATH: env.PATH ?? "" }) ?? env.CLAUDE_CODE_EXECPATH ?? null;
     const listed = sessions(env, left(), binary).filter(({ sessionId }) => sessionId === hostSessionId);

@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type ChatPorts, type HostProcess, isUserChat } from "../../../../src/adapters/claude-code/botob-chat.ts";
+import { executableIn } from "../../../lib/stand-in-process.ts";
 
 setDefaultTimeout(30_000);
 
@@ -14,8 +15,10 @@ let folder: string;
 beforeEach(() => void (folder = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-botob-chat-")))));
 afterEach(() => rmSync(folder, { recursive: true, force: true }));
 
+const DESKTOP_PROGRAM = "/Users/me/Library/Application Support/Claude/claude-code-fixed/a/claude.app/Contents/MacOS/claude";
+const DESKTOP_ARGS = `${DESKTOP_PROGRAM} --args-from-env`;
 const DESKTOP: HostProcess[] = [
-  { pid: CLAUDE, parent: 30, terminal: null, program: "/Users/me/Library/Application Support/Claude/claude-code/2/claude.app/Contents/MacOS/claude" },
+  { pid: CLAUDE, parent: 30, terminal: null, program: DESKTOP_PROGRAM },
   { pid: 30, parent: 20, terminal: null, program: "/Applications/Claude.app/Contents/Helpers/disclaimer" },
   { pid: 20, parent: 1, terminal: null, program: "/Applications/Claude.app/Contents/MacOS/Claude" },
 ];
@@ -27,7 +30,7 @@ const TERMINAL: HostProcess[] = [
 
 type Case = { entry?: string; env?: NodeJS.ProcessEnv; processes?: HostProcess[]; args?: string | null; listed?: object[]; slowMs?: number };
 
-function proves({ entry = "claude-desktop", env = {}, processes = entry === "cli" ? TERMINAL : DESKTOP, args = entry === "cli" ? "claude --resume" : "claude --args-from-env", listed = [{ sessionId: ID, pid: CLAUDE, kind: "interactive" }], slowMs = 0 }: Case = {}): boolean {
+function proves({ entry = "claude-desktop", env = {}, processes = entry === "cli" ? TERMINAL : DESKTOP, args = entry === "cli" ? "claude --resume" : DESKTOP_ARGS, listed = [{ sessionId: ID, pid: CLAUDE, kind: "interactive" }], slowMs = 0 }: Case = {}): boolean {
   let now = 0;
   const ports = { processes: () => processes, argumentsOf: () => args, sessions: () => ((now += slowMs), listed), now: () => now } as ChatPorts;
   const project = path.join(folder, "project");
@@ -58,12 +61,44 @@ test.each<[string, Case]>([
   ["an answer past the time there is", { slowMs: 1_000 }],
 ])("%s is not proven", (_name, given) => expect(proves(given)).toBe(false));
 
-test.each(["-p", "--print", "-cp hi", "--agent worker", "--agent=worker", "--bg", "--output-format json", "--input-format=stream-json"])("a Claude Code started with %s is not proven", (option) => {
-  expect(proves({ entry: "cli", args: `claude ${option}` })).toBe(false);
+const inTerminal = (args: string, program = "claude"): boolean =>
+  proves({ entry: "cli", args: `${program}${args === "" ? "" : ` ${args}`}`, processes: [{ ...TERMINAL[0]!, program }, ...TERMINAL.slice(1)] });
+
+test.each([
+  "-p", "--print", "-cp hi", "-pc hi", "--agent worker", "--agent=worker", "--agents {}", '--settings {"agent":"reviewer"}', "--settings=a.json", "--setting-sources user",
+  "--agent-id r@t --agent-name r --team-name t", "--bg", "--background", "--remote-control", "--output-format json", "--input-format=stream-json", "--args-from-env",
+  "--some-new-option", "--model-x", "-x", "-cx", "-c=hi", "--", "-", "--model opus -p", "a prompt that names --print", "constructor --constructor",
+])("a Claude Code started with %s is not proven", (options) => expect(inTerminal(options)).toBe(false));
+
+test.each([
+  "", "-c", "--continue", `-r ${ID}`, `--resume ${ID}`, `--resume=${ID}`, "-rc", "--model x", "--model x a first prompt", "--permission-mode plan", "--resume my-p",
+  "-c --fork-session --dangerously-skip-permissions", "--allowedTools Bash(git:*) Edit --add-dir ../lib", "-w --tmux=classic", "-n desk-a -d",
+])("one started in a terminal with '%s' is", (options) => expect(inTerminal(options)).toBe(true));
+
+test("the program's own path is never read as options, and options after it are", () => {
+  for (const program of ["/Users/me/.local/share/claude/versions/2.1.358", "/Users/me/my -p folder/claude"]) {
+    expect([inTerminal("", program), inTerminal("-c", program), inTerminal("-p", program)]).toEqual([true, true, false]);
+  }
 });
 
-test.each(["--permission-mode plan", "--resume my-p", "--agents {}"])("one started with %s is", (option) => {
-  expect(proves({ entry: "cli", args: `claude ${option}` })).toBe(true);
+test("the desktop app's chat shows only that its options are hidden, which passes there alone, below the app", () => {
+  expect(proves({ args: DESKTOP_ARGS })).toBe(true);
+  expect(proves({ args: DESKTOP_PROGRAM })).toBe(true);
+  expect(proves({ args: `${DESKTOP_ARGS} --print` })).toBe(false);
+  expect(proves({ args: DESKTOP_ARGS, processes: [DESKTOP[0]!, { pid: 30, parent: 1, terminal: null, program: "/bin/zsh" }] })).toBe(false);
+  expect(proves({ entry: "cli", args: DESKTOP_ARGS, processes: [{ ...DESKTOP[0]!, terminal: "ttys001" }, ...DESKTOP.slice(1)] })).toBe(false);
+});
+
+test.skipIf(process.platform === "win32").each([
+  ["ignores SIGTERM", "trap '' TERM\nexec sleep 5"],
+  ["leaves a child that keeps its output open", "sleep 5 &\necho '[]'"],
+])("a claude that %s holds the check no longer than its time", (_name, script) => {
+  const bin = path.join(folder, "bin");
+  executableIn(bin, "claude", `#!/bin/sh\n${script}\n`);
+  const chat = { hostSessionId: ID, projectDir: folder, parentPid: CLAUDE, env: { PATH: `${bin}:/usr/bin:/bin`, CLAUDE_CONFIG_DIR: folder, CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_PID: String(CLAUDE) } };
+  const began = performance.now();
+  expect(isUserChat(chat, 500, { processes: () => TERMINAL, argumentsOf: () => "claude" })).toBe(false);
+  expect(performance.now() - began).toBeLessThan(2_000);
 });
 
 test.each([["settings.json"], [path.join("project", ".claude", "settings.json")], [path.join("project", ".claude", "settings.local.json")]])("a chat that %s starts as a configured agent is not proven, and neither is one whose settings cannot be read", (name) => {
