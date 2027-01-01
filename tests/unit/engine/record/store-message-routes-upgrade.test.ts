@@ -5,7 +5,7 @@ import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, SCHEMA_VERSION, runStep } from "../../../../src/engine/record/schema.ts";
 import { openedStore } from "../../../lib/record.ts";
-import { besidesConversations, besidesUsage, dbPath, EVENTS_SQL, peek, PLANNER, snapshot, useStoreFixture } from "../../../lib/store-fixtures.ts";
+import { besidesConversations, besidesUsage, dbPath, EVENTS_SQL, peek, PLANNER, snapshot, takeTodaysSessions, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -22,6 +22,7 @@ const rowsOf = (db: Database) => besidesConversations(snapshot(db));
 test("a held request has no route after the upgrade, and a route kept later outlives a rebuild", () => {
   const db = new Database(dbPath, { create: true });
   for (const step of SCHEMA_STEPS.slice(0, 76)) runStep(db, step);
+  takeTodaysSessions(db);
   db.run("PRAGMA user_version = 76");
   const log = new EventLog(db);
   const session = (id: string) => log.create(PLANNER, "session", { host: "host-a", host_session_id: id, role: "planner", started_at: AT, tmb_version: "2.0.0" });

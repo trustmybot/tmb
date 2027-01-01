@@ -8,7 +8,6 @@ import "../../../src/adapters/index.ts";
 import { OPERATIONS, taskStart } from "../../../src/engine/tools/handlers/index.ts";
 import { writeSetting } from "../../../src/engine/index.ts";
 import { allDone } from "../../lib/checklist.ts";
-import { hostReportOf } from "../../lib/record-rows.ts";
 import { CLI_ENTRY, REPO_ROOT } from "../../lib/paths.ts";
 import { executableIn, killed, until } from "../../lib/stand-in-process.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
@@ -145,7 +144,6 @@ describe.skipIf(process.platform === "win32")("a role that asks a question midwa
     expect(before).toEqual(run!);
     expect(after).toMatchObject({ resumedFrom: run!.id, sessionId: run!.sessionId, outcome: "finished", stopCause: null, billing: "api", requestedModel: "claude-haiku-5-5", effort: "low", cost: [{ inputTokens: 7, outputTokens: 1 }] });
     expect([before, after].map((each) => each!.vendorReportedCost)).toMatchObject([{ amount: 0.5 }, { amount: 0.25 }]);
-    expect(hostReportOf(store, after!.id)).toMatchObject({ tokens: [{ inputTokens: 7, costUSD: 0.25 }], turns: 1 });
     expect(store.getSession(run!.sessionId!)?.endedAt).toEqual(expect.any(String));
   }, SEVERAL_STARTS_MS);
 

@@ -1486,7 +1486,6 @@ erDiagram
     repos ||--o{ accounts : "names"
     remotes ||--o{ releases : "mirrors"
     remotes ||--o{ sync_state : "polled as"
-    extensions |o--o{ runs : "ran"
     issues ||--o{ issue_links : "from"
     issues ||--o{ issue_links : "to"
     issues ||--o{ pending_changes : "changed by"
@@ -1787,10 +1786,10 @@ One row per milestone. The syncer makes and changes the mirrored ones. A local o
 
 **One row per thing a project adds to its team: a created agent, a project skill or a published extension** ([4_EXTENDING.md](../flows/4_EXTENDING.md)). Record kind `extension`.
 
-- **Example 1.** The planner creates an agent with `team_role_create`. Its row is made by the planner, with no approval asked, and each run of that agent names the row ([Created agents](../flows/4_EXTENDING.md#created-agents)).
+- **Example 1.** The planner creates an agent with `team_role_create`. Its row is made by the planner, with no approval asked, and each run of that agent names it in `runner` ([Created agents](../flows/4_EXTENDING.md#created-agents)).
 - **Example 2.** The user approves a project skill or a published extension on a terminal. Its row is made by the user ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-users-approval)).
 - **Edge case 1.** An install lands but its wiring fails. The row's state is `broken`, and the next session start reports it.
-- **Edge case 2.** An uninstall keeps the row, as `removed`, because its runs still point at it.
+- **Edge case 2.** An uninstall keeps the row, as `removed`, since its runs still name it in `runner`.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -2148,7 +2147,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `provider` | TEXT | nullable | As [`runs.provider`](#runs), for the session's own model |
 | `conversation_id` | TEXT | nullable | FK → `conversations.id`, checked when its transaction ends. The conversation the session is a transcript file of. Written with the row of a planner's session, and changed when it joins another one, when it is split off as [in use on its own](COMMUNICATION.md#3-every-session-has-a-name), and to NULL when it claims a run. NULL for a session that is no planner's |
 | `apart` | INTEGER | nullable | 1 while the session is [in use on its own](COMMUNICATION.md#3-every-session-has-a-name), apart from the conversation its host may list it in. 0 once its host named it as the current session. NULL when neither was said since it was last started or resumed, and on a session from before version 79. When it was last resumed is the time of its last event that cleared `ended_at`. CHECK `apart IN (0, 1)` |
-| `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
+| `created_at` | TEXT | NOT NULL | Who made the row, and when it last changed, are in its events |
 
 - **Example.** One session plans and a second session reviews. That is two rows with two roles, in one record.
 - **Example.** In a workspace with a repo `shop`, a planner launched at the workspace folder has `launch_folder` `.`, and one launched in the repo has `shop`, or `shop/src` from a folder of it. The dashboard's Live page shows the folder of a conversation's current session on the conversation's card, as "Whole workspace" or "Folder shop/src"; in a project of one repo it says nothing for `.`. A worker or reviewer with its own session has a card of its own.
@@ -2172,7 +2171,6 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `host` | TEXT | nullable | The host that ran the agent, the event's host when the run opens. It can differ from the host of the session that started it. NULL on a run from before version 25 |  |
 | `model`, `runner` | TEXT | nullable | The model that ran, and the name of the configured agent that ran it. Which agent serves which role is a setting; which one ran is a fact of the run. `runner` is set when the run opens; on Claude Code it is the Agent call's `subagent_type`. `model` holds only what the host reported the run ran on, exactly as reported: no list of models is consulted and no id is rewritten. It is NULL when the run opens, whatever the start asked for, and set at the run's stop to the model its transcript shows did most of the work: the one with the most output tokens, the first by name on a tie. A stop with no transcript evidence (no usage, a usage source other than `transcript`, or no models) sets nothing, so a run that ended without a transcript keeps it NULL, unless its `host_report` names one; a later stop of a reopened run applies the same rule. A message Claude Code marks `<synthetic>` names no model. Before this rule a start wrote the name it asked for here. The upgrade to version 48 corrected each ended run that held `opus`, `sonnet`, `haiku` or `fable`: `model` became the one its `cost` shows did most of the work, by the same rule whatever its usage source, or NULL when the cost names no exact model. A run still open then was left for its own stop. Both NULL on a run from before version 28 |  |
 | `requested_model` | TEXT | nullable | The model the run's start asked for, such as the Agent call's `model`, often an alias such as `sonnet`. Set when the run opens and never changed; until `model` is set it alone says which model was meant, and the dashboard shows it alone, as "sonnet". Once `model` is set the dashboard shows that, and names both only when they are clearly different models, as "claude-sonnet-5-6, opus requested". NULL where the start named none, and on a run from before version 41, unless the upgrade to version 48 moved the short name its `model` held here, by an `updated` event |  |
-| `extension_id` | TEXT | nullable | FK → `extensions.id`. The created agent that ran: the `installed` agent extension whose name is the run's `runner` when it opens. NULL for a shipped role, and on a run from before version 29 |  |
 | `effort` | TEXT | nullable | The effort it ran at. Set when the run opens to the one its start asked for: the start call's own, such as the Agent call's `effort`, else the one its role runs at on that host, the project's `role_models` pair over the role's header. The stop's transcript replaces it when it names one ([how each host's is read](ADAPTERS.md#where-a-runs-model-effort-and-usage-come-from)). NULL when nothing says: a role on the session's model, a pair with no effort, or a subagent on a host whose agent files take none, when its transcript names none either |  |
 | `effort_source` | TEXT | nullable | Where `effort` came from: `asked`, `transcript` or `backfilled`, checked by the engine. NULL exactly when `effort` is. The upgrade to version 46 marked each effort already there `transcript`, and gave each ended run with none its host and role's effort in the newest `role_models` change made at or before its start, else `medium`, as `backfilled`. A run then open kept NULL |  |
 | `started_at` | TEXT | NOT NULL |  |  |
@@ -2183,7 +2181,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `usage_source` | TEXT | nullable | Where the token count came from: `transcript`, `host_report` or `not_measured`, checked by the engine. Set by the stop, or later for [a Codex run whose subagent was interrupted](ADAPTERS.md#where-a-runs-model-effort-and-usage-come-from); NULL on any other run that ended with no stop, or before version 25 |  |
 | `tool_calls` | INTEGER | nullable | Its number of tool calls, counted from the run's transcript, else from its host's output |  |
 | `tools` | TEXT | nullable | JSON `{name: {calls, resultChars}}`: per tool, the calls and the characters of their results. CHECK `tools IS NULL OR json_valid(tools)` |  |
-| `host_report` | TEXT | nullable | JSON: what the host reported of the run on its own output, when [`tmb role start`](ADAPTERS.md#a-worker-or-reviewer-on-another-host) started that host; set once its process ended. NULL on every other run, and on one from before version 61. See below. CHECK `host_report IS NULL OR json_valid(host_report)` |  |
+| `host_report` | TEXT | nullable | JSON `{vendorReportedCost: {amount, currency}}`: the cost the host itself reports for this run alone, when [`tmb role start`](ADAPTERS.md#a-worker-or-reviewer-on-another-host) started that host; set once its process ended, and never tmb's `amount`. A run gives it with its [source](#an-amount-is-at-list-prices-not-the-bill), `vendor_reported`. NULL when the host names no cost, and on every other run. Until version 81 it held the whole report, which the events keep. CHECK `host_report IS NULL OR json_valid(host_report)` |  |
 | `missing_requests` | TEXT | nullable | JSON `{cause: count}`: how many agents may have been started inside the run whose [requests](#model_requests) its last reading did not give, per [cause](ADAPTERS.md#each-model-request), `starter_unknown` or `unreadable`. An agent with a run of its own is not counted. NULL when none is known to be missing, also on a run whose host gives no requests. CHECK `missing_requests IS NULL OR json_valid(missing_requests)` |  |
 | `billing` | TEXT | nullable | How the run was billed: `subscription` or `api`, checked by the engine. Written with the row from the user's answer in [`host_billing`](CONFIG.md#host_billing), or as `api` when tmb started it [on the user's API key](ADAPTERS.md#a-role-on-the-users-own-api-key), which nothing changes. Else set again once the host's session file says it ([which host does](ADAPTERS.md#how-a-run-was-billed)), and a later reading that does not say keeps it. NULL is unknown: the host did not say and the user gave no answer or "Not sure", or a row from before version 65 whose host said nothing since |  |
 | `provider` | TEXT | nullable | Who served the model, in the host's own word, word for word ([which host gives one](ADAPTERS.md#who-served-the-model)). Set once the host names it, and a later reading that names none keeps it. One host may have two words for the same provider, as Claude Code has `anthropic` and `firstParty`. NULL is unknown: the host named none, or the row is from before version 65 |  |
@@ -2191,21 +2189,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
 
-`host_report` holds, each null when the host does not say:
-
-| Key | Holds |
-|---|---|
-| `hostSessionId` | The host's own id for the session |
-| `models` | Every model that answered, as the host names it |
-| `tokens` | Per model, the tokens in every class the host names, under the host's own names; `model` is null when the host names none. Only this run's own: a continued run leaves out what the conversation's earlier runs used, and is empty [when the host does not tell them apart](ADAPTERS.md#a-worker-or-reviewer-on-another-host) |
-| `vendorReportedCost` | `{amount, currency}`: the cost the host itself reports for this run alone, as for `tokens`, never tmb's `amount`. A run gives it with its [source](#an-amount-is-at-list-prices-not-the-bill), `vendor_reported` |
-| `turns`, `durationMs`, `timeToFirstTokenMs` | As the host counted and measured them, over all the turns of the run's process |
-| `stopReason`, `status`, `isError`, `error`, `serviceTier` | How the run ended, in the host's words, and the tier that served it |
-| `apiKeySource` | Where the host says its API key came from, in its own word; left out when its output says nothing of it |
-| `events` | Per kind of event of the output, `{count, kept}`: how many came, and up to 20 as read, less the fields above that hold the conversation. Prompts, answers, commands and tool results are left out, and a text over 1,000 characters is cut |
-| `exitCode`, `signal`, `wallMs` | The host's process: its exit code, the signal that ended it, and its time from start to end |
-
-The report also fills `model`, `provider`, the run's [requests](#model_requests) as a total, `tool_calls` and `tools` where the host's transcript left them NULL, `usage_source` then being `host_report`, and gives a stopped run with no `stop_cause` one: `max_budget` when it reached its limit, `failed` when its host failed, else `stuck` when its work is still open. Calls made inside another tool's call, which no transcript counts, are added to `tool_calls` and `tools`.
+What the host reported on its own output also fills `model`, `provider`, the run's [requests](#model_requests) as a total, `tool_calls` and `tools` where the host's transcript left them NULL, `usage_source` then being `host_report`, and gives a stopped run with no `stop_cause` one: `max_budget` when it reached its limit, `failed` when its host failed, else `stuck` when its work is still open. Calls made inside another tool's call, which no transcript counts, are added to `tool_calls` and `tools`.
 
 ##### How a run was billed and by whom its model was served
 
@@ -2852,7 +2836,6 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 | `idx_tasks_doc` | `tasks` | `doc_id, id` | no |
 | `idx_questions_run` | `questions` | `run_id, id` | no |
 | `idx_questions_open` | `questions` | `run_id` | yes |
-| `idx_runs_extension` | `runs` | `extension_id, id` | no |
 | `idx_extensions_identity` | `extensions` | `kind`, `name` and `COALESCE(source, '')`, so a NULL source is one value | yes |
 | `idx_check_runs_task` | `check_runs` | `task_id, id` | no |
 | `idx_reviews_feature`, `idx_reviews_task` | `reviews` | the column, then `id` | no |

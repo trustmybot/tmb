@@ -130,7 +130,8 @@ const PRICED_MODELS_SQL = `SELECT DISTINCT g.provider, g.model FROM usage_groups
 const OWNERS_SQL = `SELECT DISTINCT g.run_id, g.session_id FROM model_requests r JOIN usage_groups g ON g.id = r.group_id
   WHERE coalesce(r.first_at, r.last_at) < ? AND coalesce(r.last_at, r.first_at) >= ? ORDER BY g.run_id, g.session_id`;
 
-type PriceReader = (models: readonly string[], provider: string | null) => readonly PriceRow[];
+/** The rows that may price what a provider served in the sums a reader was made for. */
+type PriceReader = (provider: string | null) => readonly PriceRow[];
 
 /**
  * What these sums come to at the prices held now, each day's at the price in force then; null for none. What names no day is priced
@@ -139,13 +140,12 @@ type PriceReader = (models: readonly string[], provider: string | null) => reado
 function amountOfSums(sums: readonly SumRow[], pricesOf: PriceReader, cost = usageOf(sums.map(toSummed))): Amount | null {
   const [first] = sums;
   if (cost !== null && first !== undefined && sums.every(({ provider, is_unsplit }) => provider === first.provider && is_unsplit === first.is_unsplit)) {
-    return amountOf(cost, pricesOf(cost.map(({ model }) => model), first.provider), first.provider);
+    return amountOf(cost, pricesOf(first.provider), first.provider);
   }
   const served = Map.groupBy(sums, ({ provider, is_unsplit }) => JSON.stringify([provider, is_unsplit]));
   return amountOfAll([...served.values()].map((rows) => {
     const { provider } = rows[0]!;
-    const cost = usageOf(rows.map(toSummed))!;
-    return { cost, provider, rows: pricesOf(cost.map(({ model }) => model), provider) };
+    return { cost: usageOf(rows.map(toSummed)), provider, rows: pricesOf(provider) };
   }));
 }
 
@@ -456,8 +456,9 @@ export class ModelRequestRepository {
 
   /** What each owner's requests come to at the prices held now, by the owner's id; one with no request is left out. Throws when the prices cannot be read. */
   amountsOf(owners: readonly UsageOwner[]): Map<string, Amount> {
-    const pricesOf = this.priceReader();
-    return new Map([...this.sumsOf(owners)].map(([id, sums]) => [id, amountOfSums(sums, pricesOf)!]));
+    const held = this.sumsOf(owners);
+    const pricesOf = this.priceReader(held);
+    return new Map([...held].map(([id, sums]) => [id, amountOfSums(sums, pricesOf)!]));
   }
 
   /** The usage and the amount of each owner, by its id; one with no request is left out. */
@@ -495,8 +496,9 @@ export class ModelRequestRepository {
   }
 
   private readMeasures(owners: readonly UsageOwner[], isPriced: boolean): Map<string, HeldMeasure> {
-    const amountOf = isPriced ? this.amountReader() : null;
-    return new Map([...this.sumsOf(owners)].map(([id, sums]) => {
+    const held = this.sumsOf(owners);
+    const amountOf = isPriced ? this.amountReader(held) : null;
+    return new Map([...held].map(([id, sums]) => {
       const cost = usageOf(sums.map(toSummed))!;
       return [id, amountOf === null ? { cost } : { cost, amount: amountOf(sums, cost) }];
     }));
@@ -506,7 +508,7 @@ export class ModelRequestRepository {
   placedMeasuresOf(owners: readonly UsageOwner[], { unit, tzOffset, from, to, recordStart }: Places): Map<string, PlacedMeasure[]> {
     const [offset, length] = [tzOffset * MINUTE_MS, unit === "hour" ? 60 * MINUTE_MS : DAY_MS];
     const sums = this.sumsOf(owners, [offset, length, msOf("the start of a time range", from)!, msOf("the end of a time range", to)!, msOf("the record's start", recordStart)!]);
-    const amountOf = this.amountReader();
+    const amountOf = this.amountReader(sums);
     return new Map([...sums].map(([id, rows]) => [
       id,
       [...Map.groupBy(rows, ({ place }) => place)]
@@ -530,20 +532,24 @@ export class ModelRequestRepository {
     return [...Map.groupBy(rows, ({ provider }) => provider)].map(([provider, held]) => ({ provider, models: held.map(({ model }) => model) }));
   }
 
-  /** Reads each list of models' prices once. */
-  private priceReader(): PriceReader {
-    const read = new Map<string, readonly PriceRow[]>();
-    return (models, provider) => {
-      const key = JSON.stringify([provider, models]);
-      const rows = read.get(key) ?? this.prices.pricesOf(models, provider);
-      read.set(key, rows);
+  /** Reads the prices of all the models a provider served in these sums at once, so that many owners take no more reads than one. */
+  private priceReader(held: ReadonlyMap<string, readonly SumRow[]>): PriceReader {
+    const read = new Map<string | null, readonly PriceRow[]>();
+    let models: Map<string | null, Set<string>> | undefined;
+    return (provider) => {
+      if (models === undefined) {
+        models = new Map();
+        for (const row of [...held.values()].flat()) models.set(row.provider, (models.get(row.provider) ?? new Set()).add(row.model));
+      }
+      const rows = read.get(provider) ?? this.prices.pricesOf([...(models.get(provider) ?? [])].sort(), provider);
+      read.set(provider, rows);
       return rows;
     };
   }
 
   /** Prices sums; null when the prices cannot be read, as a missing amount must never fail a stop, a prompt or a page. */
-  private amountReader(): (sums: readonly SumRow[], cost: ModelUsage[]) => Amount | null {
-    const pricesOf = this.priceReader();
+  private amountReader(held: ReadonlyMap<string, readonly SumRow[]>): (sums: readonly SumRow[], cost: ModelUsage[]) => Amount | null {
+    const pricesOf = this.priceReader(held);
     return (sums, cost) => {
       try {
         return amountOfSums(sums, pricesOf, cost);

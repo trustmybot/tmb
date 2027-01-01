@@ -5,7 +5,6 @@ import { Database } from "bun:sqlite";
 import { type HostProcess, type HostRunReading, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { expectEveryRequestAsCost } from "../../../lib/model-requests.ts";
 import { besidesUsage, dbPath, downgradeRunHostReportToV60, openTestStore, peek, PLANNER, snapshot, useStoreFixture } from "../../../lib/store-fixtures.ts";
-import { hostReportOf } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -17,25 +16,16 @@ useStoreFixture(() => {
 });
 
 const TMB = { kind: "tmb", source: "lifecycle" } as const;
-const ENDED: HostProcess = { exitCode: 0, signal: null, wallMs: 1200 };
+const ENDED: HostProcess = { exitCode: 0, signal: null };
 const TOKENS = { inputTokens: 10, outputTokens: 5, cacheReadTokens: 3, cacheWriteTokens: 2 };
 
 function reading(over: Partial<HostRunReading> = {}, report: Partial<HostRunReading["report"]> = {}): HostRunReading {
   return {
     report: {
       hostSessionId: "s-1",
-      models: ["model-a"],
-      tokens: [{ model: "model-a", in: 15, thinking: 1 }],
       vendorReportedCost: { amount: 0.5, currency: "USD" },
-      turns: 2,
-      durationMs: 1000,
-      timeToFirstTokenMs: 90,
-      stopReason: "end_turn",
-      status: "success",
       isError: false,
       error: null,
-      serviceTier: "standard",
-      events: { init: { count: 1, kept: [{ new_field: 1 }] } },
       ...report,
     },
     answer: "done",
@@ -55,16 +45,31 @@ const endedRun = (s: Store, end: Partial<Parameters<Store["endRun"]>[2]> = {}) =
 };
 
 describe("what a host reported of a run", () => {
-  test("fills the columns its hooks left empty, and is kept whole with the process's end", () => {
+  test("fills the columns its hooks left empty, and only the cost it names is kept, also of a report an older tmb wrote whole", () => {
     const s = (store = openTestStore());
     const id = endedRun(s);
     s.setHostReport(TMB, id, reading(), ENDED);
     expect(s.getRun(id)).toMatchObject({ model: "model-a", cost: [{ model: "model-a", ...TOKENS }], usageSource: "host_report", toolCalls: 1, tools: { shell: { calls: 1, resultChars: 4 } }, stopCause: null });
     expect(s.getRun(id)!.amount).not.toBeNull();
-    expect(hostReportOf(s, id)).toEqual({ ...reading().report, ...ENDED });
+    const held = () => peek((db) => (db.query("SELECT host_report FROM runs WHERE id = ?").get(id) as { host_report: string | null }).host_report);
+    expect(held()).toBe('{"vendorReportedCost":{"amount":0.5,"currency":"USD"}}');
     const before = peek(snapshot);
     s.rebuildProjections();
     expect(peek(snapshot)).toEqual(before);
+    const whole = { ...reading().report, exitCode: 0, turns: 2 };
+    s["log"].update(TMB, "run", id, { host_report: { ...whole, vendorReportedCost: null } });
+    expect(held()).toBeNull();
+    s["log"].update(TMB, "run", id, { host_report: whole });
+    expect(held()).toBe('{"vendorReportedCost":{"amount":0.5,"currency":"USD"}}');
+  });
+
+  test("a report that says nothing new and names no cost writes nothing", () => {
+    const s = (store = openTestStore());
+    const id = endedRun(s, { outcome: "finished" });
+    const events = () => peek((db) => db.query("SELECT count(*) AS n FROM events").get());
+    const before = events();
+    s.setHostReport(TMB, id, reading({ model: null, usage: null, tools: null }, { vendorReportedCost: null }), ENDED);
+    expect(events()).toEqual(before);
   });
 
   test("leaves what the transcript gave, and adds only the calls made inside another tool's call", () => {
@@ -77,7 +82,7 @@ describe("what a host reported of a run", () => {
 
   test("tokens of a host that names no model go to the model the run ran on, and to none while that is not known", () => {
     const s = (store = openTestStore());
-    const unnamed = reading({ model: null, usage: [{ model: null, ...TOKENS }] }, { models: [] });
+    const unnamed = reading({ model: null, usage: [{ model: null, ...TOKENS }] });
     const known = endedRun(s, { model: "model-c" });
     s.setHostReport(TMB, known, unnamed, ENDED);
     expect(s.getRun(known)).toMatchObject({ model: "model-c", cost: [{ model: "model-c", ...TOKENS }], usageSource: "host_report" });
@@ -167,5 +172,5 @@ test("a v60 record keeps its runs and events, with no host report, and takes one
     expect(events(now)).toEqual(before.events);
   });
   store.setHostReport(TMB, id, reading(), ENDED);
-  expect(hostReportOf(store, id)?.exitCode).toBe(0);
+  expect(store.getRun(id)!.vendorReportedCost).toMatchObject({ amount: 0.5 });
 });

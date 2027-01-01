@@ -159,7 +159,7 @@ describe("the provider of a run tmb started itself", () => {
     if (host !== antigravity) raise(host, "user-prompt-submit", "UserPromptSubmit", { ...fields, prompt: `task_id=${task}` });
     const reader = host.runReader();
     for (const line of lines) reader.read(line);
-    recordHostRun({ projectDir: project, host: host.id, startId: "none" }, reader.end(), { exitCode: 0, signal: null, wallMs: 1 });
+    recordHostRun({ projectDir: project, host: host.id, startId: "none" }, reader.end(), { exitCode: 0, signal: null });
     return { run: runOf(task).provider, session: sessionOf(host, id).provider };
   }
 

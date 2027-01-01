@@ -24,7 +24,7 @@ const usedAt = (lastUsedAt: string): ModelUsage[] => [
   { model: "model-b", inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, firstUsedAt: USED_EARLIER, lastUsedAt },
 ];
 const reading = (usage: ModelUsage[]): HostRunReading => ({
-  report: { hostSessionId: "s-1", models: ["model-a"], tokens: [], vendorReportedCost: null, turns: 1, durationMs: 1, timeToFirstTokenMs: 1, stopReason: "end_turn", status: "success", isError: false, error: null, serviceTier: null, events: {} },
+  report: { hostSessionId: "s-1", vendorReportedCost: null, isError: false, error: null },
   answer: "done",
   model: "model-a",
   provider: null,
@@ -69,7 +69,7 @@ describe("a run's end and the last usage it holds", () => {
     const s = (store = openTestStore());
     const id = s.appendRun(PLANNER, { role: "worker", startedAt: STARTED_AT });
     s.endRun(PLANNER, id, { endedAt: ENDED_AT, outcome: "stopped" });
-    s.setHostReport(TMB, id, reading(usedAt(USED_LATER)), { exitCode: 0, signal: null, wallMs: 1200 });
+    s.setHostReport(TMB, id, reading(usedAt(USED_LATER)), { exitCode: 0, signal: null });
     expect(endedAt(s, id)).toBe(USED_LATER);
   });
 
@@ -145,7 +145,7 @@ describe("a run's start and the usage it holds", () => {
     s.endRun(PLANNER, id, { endedAt: RUN_ENDED, outcome: "stopped" });
     s.setHostReport(TMB, id, reading([
       { model: "model-a", inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, firstUsedAt: BEFORE_START, lastUsedAt: BEFORE_START },
-    ]), { exitCode: 0, signal: null, wallMs: 1000 });
+    ]), { exitCode: 0, signal: null });
 
     const run = s.getRun(id)!;
     expect(run.startedAt).toBe(RUN_STARTED);

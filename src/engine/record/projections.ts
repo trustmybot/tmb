@@ -80,6 +80,8 @@ type RecordShape = {
    * did, and the schema step that made the column NOT NULL wrote the event that sets its value.
    */
   emptyAs?: Record<string, SQLQueryBindings>;
+  /** False for a table that names nobody who made a row: its created event does. */
+  hasCreatedBy?: false;
   hasUpdatedAt: boolean;
   searchable: boolean;
   /** Columns that take a value from a fixed list, checked on each write (trustmybot/tmb#404). */
@@ -183,17 +185,17 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   },
   run: {
     table: "runs",
-    // The configured agent that ran it (trustmybot/tmb#411), and the model its start asked for; an older run's start event set `model` too (trustmybot/tmb#834);
-    // the installed agent extension that agent is, when it is one (trustmybot/tmb#468).
-    columns: ["task_id", "role", "started_at", "ended_at", "outcome", "feature_id", "session_id", "tmb_version", "resumed_from", "host", "effort", "effort_source", "model", "requested_model", "runner", "extension_id", "billing"],
+    // The configured agent that ran it (trustmybot/tmb#411), and the model its start asked for; an older run's start event set `model` too (trustmybot/tmb#834).
+    columns: ["task_id", "role", "started_at", "ended_at", "outcome", "feature_id", "session_id", "tmb_version", "resumed_from", "host", "effort", "effort_source", "model", "requested_model", "runner", "billing"],
     // A stop's cause and its usage are set when the run ends, or when a late stop brings its usage (trustmybot/tmb#256);
     // the model it ran on is read from the stop's transcript (trustmybot/tmb#834), and so is its effort, which replaces the one the start asked for.
     // The model asked for and the runner are set at the start; later only by the upgrade to version 48, on runs that held the model in
     // `model`, and by the claim of a run its reviewer host had opened at the session's start.
     // The billing at the start is the user's answer or tmb's own start's; what the host then says of it replaces it, and the provider is set once the host names one (trustmybot/tmb#838).
-    // The host's own report is set once its process ends, by the tmb that started it (trustmybot/tmb#802).
+    // The cost the host itself names is set once its process ends, by the tmb that started it (trustmybot/tmb#802).
     updatable: ["ended_at", "outcome", "feature_id", "stop_cause", "stop_detail", "usage_source", "tool_calls", "tools", "model", "requested_model", "runner", "effort", "effort_source", "host_report", "provider", "billing", "missing_requests"],
-    retired: RETIRED_USAGE,
+    // Before version 81 a start named the installed agent extension its runner was, which nothing read.
+    retired: ["extension_id", ...RETIRED_USAGE],
     // What is known of a run a local server served, in `local_runs`.
     ownTable: ["local_run"],
     hasUpdatedAt: false,
@@ -373,7 +375,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     updatable: ["ended_at", "role", "provider", "billing", "conversation_id", "apart"],
     // Before version 79 a session held them itself; the upgrade's events make its conversation.
     retired: ["areas", "name", "name_source", "host_name", "continues_id", ...RETIRED_USAGE],
-    hasUpdatedAt: true,
+    hasCreatedBy: false,
+    hasUpdatedAt: false,
     searchable: false,
     lists: { billing: BILLINGS },
   },
@@ -518,9 +521,9 @@ function applyCreated(db: Database, shape: RecordShape, event: StoredEvent): voi
   const row: Record<string, SQLQueryBindings> = {
     id: event.recordId,
     ...shape.initial,
-    created_by: JSON.stringify(event.actor),
     created_at: event.at,
   };
+  if (shape.hasCreatedBy !== false) row.created_by = JSON.stringify(event.actor);
   if (shape.hasUpdatedAt) row.updated_at = event.at;
   for (const column of shape.columns) {
     if (column in event.data) row[column] = toColumnValue(event.data[column]);
@@ -590,6 +593,14 @@ function withPlace(db: Database, event: StoredEvent): StoredEvent {
   if (typeof pullRequestId !== "string") return event;
   const pullRequest = db.query("SELECT repo_id FROM pull_requests WHERE id = ?").get(pullRequestId) as { repo_id: string } | null;
   return { ...event, data: { ...event.data, ran_on: "pull_request", repo_id: pullRequest?.repo_id } };
+}
+
+/** A run's event with the only part of its host's report the record keeps, the cost: one written before version 81 holds the whole report. */
+function withVendorCostAlone(event: StoredEvent): StoredEvent {
+  const report = event.data.host_report as { vendorReportedCost?: unknown } | null | undefined;
+  if (report === undefined || report === null) return event;
+  const { vendorReportedCost = null } = report;
+  return { ...event, data: { ...event.data, host_report: vendorReportedCost === null ? null : { vendorReportedCost } } };
 }
 
 /** Keeps the full-text index in step with the issue, comment, task, doc or pull request review the event changed. */
@@ -672,7 +683,7 @@ export function applyEvent(db: Database, event: StoredEvent): void {
   const shape = RECORDS[event.recordKind];
   if (!shape) throw new Error(`unknown record kind ${JSON.stringify(event.recordKind)}`);
   if (event.type === "accounts_named") return;
-  const folded = event.recordKind === "failed_check" ? withPlace(db, event) : event;
+  const folded = event.recordKind === "failed_check" ? withPlace(db, event) : event.recordKind === "run" ? withVendorCostAlone(event) : event;
   if (event.type === "created") applyCreated(db, shape, folded);
   else if (event.type === "updated" && shape.updatable.length > 0) applyUpdated(db, shape, folded);
   else throw new Error(`a ${event.recordKind} has no ${JSON.stringify(event.type)} event`);

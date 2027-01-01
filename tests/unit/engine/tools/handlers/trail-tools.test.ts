@@ -177,8 +177,8 @@ describe("run_list", () => {
       prices: [{ vendor: "v", model: "model-x", kind: "input", cacheTtl: null, tier: "standard", promptOver: null, promptUpTo: null, region: null, amount: 3, currency: "USD", validFrom: "2026-12-01T00:00:00Z", validFromBasis: "published", fetchedAt: DAY, source: "https://example.test/prices" }],
       days: [],
     }, store.modelRequests.modelsByProvider());
-    const report = { hostSessionId: null, models: [], tokens: [], vendorReportedCost: { amount: 0.5, currency: "USD" }, turns: null, durationMs: null, timeToFirstTokenMs: null, stopReason: null, status: null, isError: null, error: null, serviceTier: null, events: {} };
-    for (const id of [runs[1]!, runs[3]!]) store.setHostReport(HUMAN, id, { report, answer: null, model: null, provider: null, usage: null, tools: null, nestedTools: null }, { exitCode: 0, signal: null, wallMs: 1 });
+    const report = { hostSessionId: null, vendorReportedCost: { amount: 0.5, currency: "USD" }, isError: null, error: null };
+    for (const id of [runs[1]!, runs[3]!]) store.setHostReport(HUMAN, id, { report, answer: null, model: null, provider: null, usage: null, tools: null, nestedTools: null }, { exitCode: 0, signal: null });
 
     const amount = { lines: [{ model: "model-x", day: "2026-12-21", currency: "USD", low: 3, high: 3 }], missing: [{ model: "model-y", day: "2026-12-21", why: "no_price" as const }] };
     const vendorReportedCost = { source: "vendor_reported" as const, amount: 0.5, currency: "USD" };

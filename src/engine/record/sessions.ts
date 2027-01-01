@@ -67,9 +67,7 @@ export type Session = {
   hostName: string | null;
   /** The labels of the areas the Human gave its conversation; empty when it owns none. */
   areas: string[];
-  createdBy: Actor;
   createdAt: string;
-  updatedAt: string;
 };
 
 type SessionRow = {
@@ -89,9 +87,7 @@ type SessionRow = {
   name_source: SessionNameSource | null;
   host_name: string | null;
   conversation_id: string | null;
-  created_by: string;
   created_at: string;
-  updated_at: string;
 };
 
 function toSession(row: SessionRow, measure: Measure | undefined): Session {
@@ -116,9 +112,7 @@ function toSession(row: SessionRow, measure: Measure | undefined): Session {
     nameSource: row.name_source,
     hostName: row.host_name,
     areas: areasOf(row.areas),
-    createdBy: actorOf(row.created_by),
     createdAt: row.created_at,
-    updatedAt: row.updated_at,
   };
 }
 

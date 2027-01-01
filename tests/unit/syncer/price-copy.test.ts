@@ -227,8 +227,8 @@ describe("startPriceCopy", () => {
   /** Stores a host's report that names the run's provider, or that a local server served it as `localModel`. */
   const report = (run: string, { provider = null, localModel }: { provider?: string | null; localModel?: string }): void =>
     withStore((store) => {
-      const none = { hostSessionId: null, models: [], tokens: [], vendorReportedCost: null, turns: null, durationMs: null, timeToFirstTokenMs: null, stopReason: null, status: null, isError: false, error: null, serviceTier: null, events: {} };
-      store.runs.setHostReport(TMB, run, { report: none, answer: null, model: null, provider, usage: null, tools: null, nestedTools: null }, { exitCode: 0, signal: null, wallMs: 1 }, false, localModel);
+      const none = { hostSessionId: null, vendorReportedCost: null, isError: false, error: null };
+      store.runs.setHostReport(TMB, run, { report: none, answer: null, model: null, provider, usage: null, tools: null, nestedTools: null }, { exitCode: 0, signal: null }, false, localModel);
     });
 
   /** The provider a run holds at its stop, at each start, what its host's report then says, and how many copies all the starts make. */

@@ -74,7 +74,7 @@ describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
     peek((db) => {
       expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(columnsOf(db, "sessions").map((column) => column.name)).toEqual([
-        "id", "host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "tmb_version", "created_by", "created_at", "updated_at",
+        "id", "host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "tmb_version", "created_at",
         "launch_folder", "billing", "provider", "conversation_id", "apart",
       ]);
       expect(sessionRows(db)).toEqual([]);
@@ -84,7 +84,7 @@ describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
       // Version 39 gives the task that named no repo the project folder's.
       const folder = (db.query("SELECT id FROM repos WHERE path = '.'").get() as { id: string }).id;
       expect(db.query("SELECT * FROM tasks").all()).toEqual(oldTasks.map((row) => ({ ...atV31("task", row), repo_id: folder, session_id: null, doc_id: null })));
-      expect(db.query("SELECT * FROM runs").all()).toEqual(oldRuns.map((row) => ({ ...besidesUsage(row), session_id: null, tmb_version: null, ...RUN_MEASURES_V25, model: null, runner: null, extension_id: null, requested_model: null, host_report: null, missing_requests: null, billing: null, provider: null, effort_source: null })));
+      expect(db.query("SELECT * FROM runs").all()).toEqual(oldRuns.map((row) => ({ ...besidesUsage(row), session_id: null, tmb_version: null, ...RUN_MEASURES_V25, model: null, runner: null, requested_model: null, host_report: null, missing_requests: null, billing: null, provider: null, effort_source: null })));
       // The freeze that named no session row is cleared; the other is kept as it was.
       expect(db.query("SELECT * FROM freezes ORDER BY id").all()).toEqual(oldFreezes.map((row) => ({ ...row, session_id: null })));
       const events = db.query(EVENTS_SQL).all() as Record<string, unknown>[];
@@ -112,7 +112,6 @@ describe("openSession, endSession and sessionOf (trustmybot/tmb#63)", () => {
     const other = s.openSession({ host: "host-b", hostSessionId: "abc", role: "reviewer" });
     expect(other).not.toBe(id);
     expect(s.sessionOf("host-a", "abc")).toMatchObject({ id, host: "host-a", hostSessionId: "abc", role: "planner", parentId: null, endedAt: null, tmbVersion: version });
-    expect(s.sessionOf("host-a", "abc")!.createdBy).toEqual({ kind: "agent", role: "planner", host: "host-a", session: id });
     expect(s.sessionOf("host-a", "nope")).toBeNull();
     peek((db) => {
       expect(sessionRows(db)).toHaveLength(2);

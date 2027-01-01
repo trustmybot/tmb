@@ -11,7 +11,6 @@ import { hostRunLines } from "../../lib/host-runs/index.ts";
 import { CLI_ENTRY } from "../../lib/paths.ts";
 import { gitRepo, OWN_IDENTITY } from "../../lib/project.ts";
 import { withRecordAt } from "../../lib/record.ts";
-import { hostReportOf } from "../../lib/record-rows.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
 import { askToolServer } from "../../lib/tool-server.ts";
 import { appendOpenTask } from "../../lib/task-fixtures.ts";
@@ -120,7 +119,6 @@ describe.skipIf(process.platform === "win32")("a role on the user's own API key"
     expect(lastRun(task)).toMatchObject({ role: "worker", billing: "api", requestedModel: PAIR.model, effort: PAIR.effort });
     expect(sessionOf("paid").billing).toBe("api");
     expect(sessionOf("planner").billing).toBe("subscription");
-    expect(withStore((store) => hostReportOf(store, lastRun(task).id))).toMatchObject({ apiKeySource: HOST_VARIABLE });
   });
 
   test("started with --billing api runs so for that start alone, up to $5, and writes no setting; the next start of the role is as before", () => {
@@ -229,7 +227,6 @@ describe.skipIf(process.platform === "win32")("a role on the user's own API key"
     expect(ended.stderr).toContain('Claude Code signed in with "none" and not with the key');
     const run = lastRun(task);
     expect(run).toMatchObject({ outcome: "stopped", stopCause: "failed", stopDetail: expect.stringContaining('signed in with "none"'), endedAt: expect.any(String) });
-    expect(withStore((store) => hostReportOf(store, run.id))).toMatchObject({ apiKeySource: "none" });
   });
 
   test("that ends well and never says how it signed in is taken as failed", () => {

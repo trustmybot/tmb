@@ -107,7 +107,6 @@ export {
   type Run,
   type RunEnd,
   type RunUsage,
-  type HostEvents,
   type HostProcess,
   type HostReport,
   type HostRunReading,

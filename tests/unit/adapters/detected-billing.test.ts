@@ -218,7 +218,7 @@ describe("a detected value", () => {
     recordHostRun(
       { projectDir: project, host: "codex", startId: start.id, readSession: () => ({ cost: null, billing: "subscription" }) },
       { ...reading, report: { ...reading.report, hostSessionId: SESSION } },
-      { exitCode: 0, signal: null, wallMs: 1 },
+      { exitCode: 0, signal: null },
     );
     expect([runOf(task).billing, sessionOf(codex).billing]).toEqual(["subscription", "subscription"]);
   });

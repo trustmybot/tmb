@@ -6,7 +6,6 @@ import { sessionsOfPlanner } from "./conversations.ts";
 import { type ProcessMark, version } from "../platform/index.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 import { type UsualDuration, usualDurationOf, windowStart } from "./run-durations.ts";
-import { installedAgentOf } from "./extensions.ts";
 import { HOST_AGENT_ID } from "./run-agents.ts";
 import type { MissingCounts, RequestReading, UsageRecorder } from "./usage-recorder.ts";
 import { type HostProcess, type HostReport, type HostRunReading, type HostToolCounts, type SourcedVendorCost, vendorReportedCostOf } from "./host-report.ts";
@@ -84,8 +83,6 @@ export type Run = {
   requestedModel: string | null;
   /** The name of the configured agent that ran it, as its host named it at its start; null when the host gave none (trustmybot/tmb#411). */
   runner: string | null;
-  /** The installed agent extension its runner names, when it opened; null for a shipped role (trustmybot/tmb#468). */
-  extensionId: string | null;
   /** How it was billed: as its host's own session file says, else as tmb's own start or the Human's answer said when it started; null for unknown (trustmybot/tmb#838). */
   billing: Billing | null;
   /** The provider that served its model, in its host's own word; null when the host names none (trustmybot/tmb#838). */
@@ -207,7 +204,6 @@ type RunRow = {
   model: string | null;
   requested_model: string | null;
   runner: string | null;
-  extension_id: string | null;
   billing: Billing | null;
   provider: string | null;
   host_report: string | null;
@@ -263,7 +259,6 @@ function toRun(row: RunRow, measure: Measure | undefined): Run {
     model: row.model,
     requestedModel: row.requested_model ?? null,
     runner: row.runner,
-    extensionId: row.extension_id,
     billing: row.billing,
     provider: row.provider,
     missingRequests: row.missing_requests === null ? null : (JSON.parse(row.missing_requests) as MissingCounts),
@@ -412,16 +407,13 @@ export class RunRepository {
   /**
    * Opens a run; it names the session its starter acted in, when there is one (trustmybot/tmb#63), the
    * tmb that serves it (trustmybot/tmb#406), its host and effort, the stopped run it resumes (trustmybot/tmb#256),
-   * the configured agent its host named (trustmybot/tmb#411) and the model it was asked for (trustmybot/tmb#834), with the installed agent
-   * extension that agent is (trustmybot/tmb#468).
+   * the configured agent its host named (trustmybot/tmb#411) and the model it was asked for (trustmybot/tmb#834).
    */
   appendRun(actor: Actor, run: NewRun): string {
     this.assertRunRole(run.role);
     assertName("requested model", run.requestedModel);
     assertName("runner", run.runner);
     const session = sessionOfActor(actor);
-    // A created agent's host agent name is its extension's name; a shipped role's runner names none (trustmybot/tmb#468).
-    const extensionId = installedAgentOf(this.log, run.runner);
     const host = run.host ?? (actor.kind === "agent" ? actor.host : null);
     const resumedFrom = run.resumedFrom === undefined ? this.stoppedRunBefore(run.role, run.taskId ?? null, run.featureId ?? null) : run.resumedFrom;
     const startedAt = run.startedAt ?? nowIso();
@@ -433,7 +425,6 @@ export class RunRepository {
         ...(run.requestedModel === undefined || run.requestedModel === null ? {} : { requested_model: run.requestedModel }),
         ...(run.runner === undefined || run.runner === null ? {} : { runner: run.runner }),
         ...(run.spawnName === undefined ? {} : { [SPAWN_NAME]: run.spawnName }),
-        ...(extensionId === null ? {} : { extension_id: extensionId }),
         ...(run.billing == null ? {} : { billing: run.billing }),
         ...(resumedFrom === null ? {} : { resumed_from: resumedFrom }),
         ...(session === null ? {} : { session_id: session }),
@@ -687,15 +678,15 @@ export class RunRepository {
   }
 
   /**
-   * Stores what the host reported of the run it ran, once its process ended (trustmybot/tmb#802): the whole
-   * report, and in each of the run's own columns only what the host's hooks and transcript left NULL. Calls
+   * Stores what the host reported of the run it ran, once its process ended (trustmybot/tmb#802): the cost it
+   * names, and in each of the run's own columns only what the host's hooks and transcript left NULL. Calls
    * made inside another tool's call are added to the counted ones, as no transcript counts them. A stopped run
    * with no cause yet gets one: the reading's own, else `failed` when the host failed, else `stuck` when its work is
    * still open (`workOpen`). A run on no task and no feature branch counts as finished when its agent stops, so the
    * reading's own cause makes it a stopped one.
    * When `localModel` is given (a run served by a local server), every usage entry and the run's model are
-   * stored under `localModel`, its provider is `local` whatever the host called it, and `vendorReportedCost`
-   * is stripped from the stored report.
+   * stored under `localModel`, its provider is `local` whatever the host called it, and the cost it names is
+   * not kept.
    */
   setHostReport(actor: Actor, id: string, reading: HostRunReading, process: HostProcess, workOpen = false, localModel?: string): void {
     this.log.transaction(() => {
@@ -708,18 +699,19 @@ export class RunRepository {
       const provider = isLocal ? LOCAL_PROVIDER : (run.provider ?? reading.provider);
       const tools = run.tools === null ? reading.tools : reading.nestedTools === null ? null : addedTools({ toolCalls: run.toolCalls ?? 0, tools: run.tools }, reading.nestedTools);
       const failure = hostFailureOf(reading.report, process);
-      const report: HostReport & HostProcess = { ...process, ...reading.report, ...(isLocal ? { vendorReportedCost: null } : {}) };
+      const { vendorReportedCost } = reading.report;
       const cutShort = reading.stop !== undefined && run.taskId === null && run.featureId === null;
       const stop = reading.stop !== undefined ? { stop_cause: reading.stop.cause, stop_detail: reading.stop.detail } : failure !== null ? { stop_cause: "failed", stop_detail: failure } : workOpen ? { stop_cause: "stuck", stop_detail: unfinishedDetail(reading.answer) } : {};
-      this.log.update(actor, "run", id, {
-        host_report: report,
+      const changes = {
+        ...(isLocal || vendorReportedCost === null ? {} : { host_report: { vendorReportedCost } }),
         ...(isLocal || run.model === null ? modelData(model) : {}),
         ...(provider === run.provider ? {} : { provider }),
         ...(reported === null ? {} : { usage_source: "host_report" }),
         ...(tools === null ? {} : { tool_calls: tools.toolCalls, tools: tools.tools }),
         ...(cutShort ? { outcome: STOPPED_OUTCOME } : {}),
         ...((cutShort || run.outcome === STOPPED_OUTCOME) && run.stopCause === null ? stop : {}),
-      });
+      };
+      if (Object.keys(changes).length > 0) this.log.update(actor, "run", id, changes);
       const owner = { of: "run", id } as const;
       if (isLocal) this.usage.setConditions(owner, { provider: LOCAL_PROVIDER, model: localModel });
       else if (run.provider === null && reading.provider !== null) this.usage.setConditions(owner, { provider: reading.provider });

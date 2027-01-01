@@ -8,7 +8,7 @@ import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { randomFrom } from "../../../lib/random.ts";
 import { expectEveryRequestAsCost, expectRequestsAsCost, workIn } from "../../../lib/model-requests.ts";
 import { openedStore } from "../../../lib/record.ts";
-import { besidesConversations, besidesUsage, dbPath, EVENTS_SQL, HUMAN, openTestStore, peek, PLANNER, raw, snapshot, useStoreFixture, WORKER } from "../../../lib/store-fixtures.ts";
+import { besidesConversations, besidesUsage, dbPath, EVENTS_SQL, HUMAN, openTestStore, peek, PLANNER, raw, snapshot, takeTodaysSessions, useStoreFixture, WORKER } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -317,6 +317,7 @@ test("a request takes about 100 bytes with its indexes", () => {
 test("a version 80 record keeps every row and event, gets the empty tables, and takes requests", () => {
   const db = new Database(dbPath, { create: true });
   for (const step of SCHEMA_STEPS.slice(0, 79)) runStep(db, step);
+  takeTodaysSessions(db);
   db.run("PRAGMA user_version = 80");
   const id = new EventLog(db).create(PLANNER, "session", { host: "claude-code", host_session_id: "s", role: "planner", started_at: `${DAY}T00:00:00.000Z`, tmb_version: "2.0.0" });
   db.close();
@@ -447,9 +448,9 @@ describe("a usage that came with no requests is held as totals", () => {
     const s = (store = openTestStore());
     const id = s.appendRun(WORKER, { role: "worker", startedAt: `${DAY}T09:00:00.000Z` });
     s.endRun(WORKER, id, { outcome: "stopped", endedAt: `${DAY}T12:00:00.000Z` });
-    const report = { hostSessionId: null, models: [], tokens: [], vendorReportedCost: null, turns: null, durationMs: null, timeToFirstTokenMs: null, stopReason: null, status: null, isError: null, error: null, serviceTier: null, events: {} };
+    const report = { hostSessionId: null, vendorReportedCost: null, isError: null, error: null };
     const usage = [{ model: "a", inputTokens: 20, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0 }];
-    s.setHostReport(WORKER, id, { report, answer: null, model: "a", provider: null, usage, tools: null, nestedTools: null }, { exitCode: 0, signal: null, wallMs: 1 });
+    s.setHostReport(WORKER, id, { report, answer: null, model: "a", provider: null, usage, tools: null, nestedTools: null }, { exitCode: 0, signal: null });
     s.setRunCost(WORKER, id, usageOf(transcript)!, undefined, undefined, undefined, undefined, { requests: [...transcript] });
     const owner = { of: "run", id } as const;
     expect(totalsOf(s, owner)).toEqual([...held]);

@@ -17,6 +17,8 @@
 // for each part a model's usage was split in, else one for the model. Then the four columns that held tokens and amounts go, as both are
 // sums of the requests from here on; the events keep what they held, and the fold skips it. How much the sessions with no tmb work used
 // is noted in `meta`.
+// Columns nothing read go too: `runs.extension_id`, `created_by` and `updated_at` of `sessions`, and all of `runs.host_report` but the
+// cost the vendor named. The events keep what they held of each.
 // Nothing here reads today's projection or usage code, so a later change to either never changes this step. The one rule it shares is
 // which sessions have tmb work (tmb-work.ts).
 import type { Database } from "bun:sqlite";
@@ -193,9 +195,19 @@ function carryTotals(db: Database): void {
 
 const DROP_COLUMNS_SQL = ["runs", "sessions"].flatMap((table) => ["cost", "amount"].map((column) => `ALTER TABLE ${table} DROP COLUMN ${column};`)).join("\n");
 
-/** Adds `request_sources`, `usage_groups`, `model_requests` and `runs.missing_requests`, with the usage held so far as totals, and drops the `cost` and `amount` of runs and sessions. */
+const DROP_UNREAD_SQL = `
+DROP INDEX idx_runs_extension;
+ALTER TABLE runs DROP COLUMN extension_id;
+ALTER TABLE sessions DROP COLUMN created_by;
+ALTER TABLE sessions DROP COLUMN updated_at;
+UPDATE runs SET host_report = CASE WHEN json_extract(host_report, '$.vendorReportedCost') IS NOT NULL
+  THEN json_object('vendorReportedCost', json_extract(host_report, '$.vendorReportedCost')) END WHERE host_report IS NOT NULL;
+`;
+
+/** Adds `request_sources`, `usage_groups`, `model_requests` and `runs.missing_requests`, with the usage held so far as totals, and drops the `cost` and `amount` of runs and sessions and what nothing read of them. */
 export function upgradeModelRequests(db: Database): void {
   db.run(MODEL_REQUESTS_SQL);
   carryTotals(db);
   db.run(DROP_COLUMNS_SQL);
+  db.run(DROP_UNREAD_SQL);
 }

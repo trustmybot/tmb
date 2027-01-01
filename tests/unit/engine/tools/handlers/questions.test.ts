@@ -408,7 +408,7 @@ describe("a session that was to go on with an answer", () => {
     expect(ownSessionStart(session, { cost: null })).toContain("recorded no run for it");
     const before = store.getRun(run);
     const reading = { report: { hostSessionId: "s1", error: null }, answer: "x", model: null, provider: null } as unknown as Parameters<typeof recordHostRun>[1];
-    expect(recordHostRun({ projectDir: project, host: HOST, startId: "second", resumes: true }, reading, { exitCode: 0, signal: null, wallMs: 1 })).toBeNull();
+    expect(recordHostRun({ projectDir: project, host: HOST, startId: "second", resumes: true }, reading, { exitCode: 0, signal: null })).toBeNull();
     expect(store.getRun(run)).toEqual(before);
   });
 });

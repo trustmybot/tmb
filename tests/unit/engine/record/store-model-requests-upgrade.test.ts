@@ -311,3 +311,25 @@ describe("a later reading of an owner with a total", () => {
     }
   });
 });
+
+test("the upgrade leaves the cost alone of a host's report and drops the columns nothing read, and a rebuild agrees", () => {
+  const s = (store = openTestStore());
+  const report = { hostSessionId: "h", models: ["a"], turns: 2, events: { init: { count: 1, kept: [{}] } }, exitCode: 0 };
+  const cost = { vendorReportedCost: { amount: 0.5, currency: "USD" } };
+  const [costed, costless, none] = [run(s, null), run(s, null), run(s, null)];
+  // The events of an older tmb hold the whole report; the rows below hold it too until the upgrade.
+  const reports: [UsageOwner, object][] = [[costed, { ...report, ...cost }], [costless, { ...report, vendorReportedCost: null }]];
+  for (const [{ id }, held] of reports) {
+    s["log"].update(WORKER, "run", id, { host_report: held });
+    raw(`UPDATE runs SET host_report = '${JSON.stringify(held)}' WHERE id = '${id}'`);
+  }
+  const after = upgraded();
+  const held = () => peek((db) => db.query("SELECT id, host_report FROM runs").all() as { id: string; host_report: string | null }[]).map(({ id, host_report }) => [id, host_report]);
+  const expected = [[costed.id, JSON.stringify(cost)], [costless.id, null], [none.id, null]];
+  expect(Object.fromEntries(held())).toEqual(Object.fromEntries(expected));
+  const columns = (table: string) => peek((db) => (db.query("SELECT name FROM pragma_table_info(?)").all(table) as { name: string }[]).map(({ name }) => name));
+  expect(columns("runs")).not.toContain("extension_id");
+  for (const column of ["created_by", "updated_at"]) expect(columns("sessions")).not.toContain(column);
+  after.rebuildProjections();
+  expect(Object.fromEntries(held())).toEqual(Object.fromEntries(expected));
+});

@@ -3,7 +3,6 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type Amount, type Billing, type HostRunReading, type ModelUsage, type PublishedPrice, type Store, type UsagePart } from "../../../../src/engine/record/index.ts";
 import { expectEveryRequestAsCost } from "../../../lib/model-requests.ts";
 import { WORKER, openTestStore, peek, raw, useStoreFixture } from "../../../lib/store-fixtures.ts";
-import { hostReportOf } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -44,8 +43,8 @@ function openSession(s: Store, name = "s", billing: Billing | null = null): stri
 }
 /** Stores what a host reported of a run: this cost of its own, and no tokens. */
 function reportCost(s: Store, run: string, vendorReportedCost: HostRunReading["report"]["vendorReportedCost"]): void {
-  const report = { hostSessionId: null, models: [], tokens: [], vendorReportedCost, turns: null, durationMs: null, timeToFirstTokenMs: null, stopReason: null, status: null, isError: null, error: null, serviceTier: null, events: {} };
-  s.setHostReport({ kind: "tmb", source: "lifecycle" }, run, { report, answer: null, model: null, provider: null, usage: null, tools: null, nestedTools: null }, { exitCode: 0, signal: null, wallMs: 1 });
+  const report = { hostSessionId: null, vendorReportedCost, isError: null, error: null };
+  s.setHostReport({ kind: "tmb", source: "lifecycle" }, run, { report, answer: null, model: null, provider: null, usage: null, tools: null, nestedTools: null }, { exitCode: 0, signal: null });
 }
 /** Gives the record these prices, first using their models so that the copy takes them. */
 function withPrices(s: Store, ...prices: PublishedPrice[]): void {
@@ -234,7 +233,6 @@ describe("an amount names its source", () => {
     expect(s.getRun(both)).toMatchObject({ amount: whole(line(3, [1])), amountSource: "estimate", vendorReportedCost });
     expect(s.getRun(alone)).toMatchObject({ amount: null, amountSource: null, vendorReportedCost });
     expect(s.getRun(neither)!.vendorReportedCost).toBeNull();
-    expect(hostReportOf(s, both)!.vendorReportedCost).toEqual({ amount: 0.5, currency: "USD" });
   });
 });
 
@@ -244,7 +242,7 @@ describe("the provider decides whose prices make the amount", () => {
   const NONE: Amount = { lines: [], missing: [{ model: "a", day: "2026-12-21", why: "no_price" }] };
   const EXPECTED: [string, Amount][] = [["anthropic", whole(line(3, [1]))], ["firstParty", whole(line(3, [1]))], ["openrouter", whole(line(5, [3]))], ["bedrock", NONE]];
   const reading = (over: Partial<HostRunReading>): HostRunReading => ({
-    report: { hostSessionId: null, models: [], tokens: [], vendorReportedCost: null, turns: null, durationMs: null, timeToFirstTokenMs: null, stopReason: null, status: null, isError: null, error: null, serviceTier: null, events: {} },
+    report: { hostSessionId: null, vendorReportedCost: null, isError: null, error: null },
     answer: null, model: null, provider: null, usage: null, tools: null, nestedTools: null, ...over,
   });
   /** Holds PRICES, with the amounts that rebuilt records must give again. */
@@ -274,9 +272,9 @@ describe("the provider decides whose prices make the amount", () => {
       s.setRunProvider(WORKER, costAgain, provider);
       s.setRunCost(WORKER, costAgain, COST);
       const together = s.appendRun(WORKER, { role: "worker", startedAt: DAY_1 });
-      s.setHostReport({ kind: "tmb", source: "lifecycle" }, together, reading({ provider, usage: COST }), { exitCode: 0, signal: null, wallMs: 1 });
+      s.setHostReport({ kind: "tmb", source: "lifecycle" }, together, reading({ provider, usage: COST }), { exitCode: 0, signal: null });
       const reportLast = endedRun(s, COST);
-      s.setHostReport({ kind: "tmb", source: "lifecycle" }, reportLast, reading({ provider }), { exitCode: 0, signal: null, wallMs: 1 });
+      s.setHostReport({ kind: "tmb", source: "lifecycle" }, reportLast, reading({ provider }), { exitCode: 0, signal: null });
       for (const id of [costFirst, providerFirst, costAgain, together, reportLast]) expect(s.getRun(id)).toMatchObject({ provider, amount });
     }
     expectSameAfterRebuild(s);

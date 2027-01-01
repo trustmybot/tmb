@@ -219,7 +219,7 @@ describe("a main session's claim of a created role", () => {
     expect(told).toContain("You draw screens.");
     expect(session().role).toBe("designer");
     expect(runs()).toHaveLength(1);
-    expect(runs()[0]).toMatchObject({ host: HOST, sessionId: session().id, runner: "designer", extensionId: store.findExtension("agent", "designer", null)!.id, taskId: null, endedAt: null });
+    expect(runs()[0]).toMatchObject({ host: HOST, sessionId: session().id, runner: "designer", taskId: null, endedAt: null });
     expect(await call("team_role_create", { name: "x", purpose: "x", prompt: "x", permissions: [] })).toMatchObject({ isError: true, text: expect.stringContaining("designer") });
     stop(usage(10));
     end(usage(30));
@@ -471,11 +471,11 @@ describe("the role a session started as a role writes in", () => {
     handleEvent({ type: "planner-turn", prompt: "Go.", ...session });
     return store.sessionOf(HOST, hostSessionId)!;
   };
-  const writers = (row: { id: string; role: string; createdBy: Actor }, run: { createdBy: Actor; role: string; sessionId: string | null }) => ({
-    session: { role: row.role, createdBy: row.createdBy.kind === "agent" ? row.createdBy.role : null },
+  const writers = (row: { id: string; role: string }, run: { createdBy: Actor; role: string; sessionId: string | null }) => ({
+    session: { role: row.role },
     run: { role: run.role, createdBy: run.createdBy.kind === "agent" ? run.createdBy.role : null, ownSession: run.sessionId === row.id },
   });
-  const written = (role: string) => ({ session: { role, createdBy: role }, run: { role, createdBy: role, ownSession: true } });
+  const written = (role: string) => ({ session: { role }, run: { role, createdBy: role, ownSession: true } });
 
   test("is the worker's on its session row and its run, in a task's worktree", () => {
     const task = startTask();
@@ -504,7 +504,7 @@ describe("the role a session started as a role writes in", () => {
     prompt("agent=designer", project);
     const [run] = store.pageRuns({ role: "designer", limit: 10, offset: 0 }).runs;
     expect(run!.createdBy).toMatchObject({ role: "designer" });
-    expect(session()).toMatchObject({ role: "designer", createdBy: { role: "planner" } });
+    expect(session()).toMatchObject({ role: "designer" });
   });
 
   test("stays the planner's for a subagent that is not a tmb role", () => {

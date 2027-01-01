@@ -4,7 +4,7 @@ import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { type BotobBinding, type Message, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, SCHEMA_VERSION, runStep } from "../../../../src/engine/record/schema.ts";
 import { openedStore } from "../../../lib/record.ts";
-import { EVENTS_SQL, PLANNER, dbPath, downgradeBotobCommentRoutesToV79, downgradeBotobDeliveryToV77, downgradeMessageRoutesToV76, openTestStore, peek, useStoreFixture } from "../../../lib/store-fixtures.ts";
+import { EVENTS_SQL, PLANNER, dbPath, downgradeBotobCommentRoutesToV79, downgradeBotobDeliveryToV77, downgradeMessageRoutesToV76, openTestStore, peek, takeTodaysSessions, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -55,6 +55,7 @@ test("the schema upgrade preserves existing routes and events", () => {
   const db = new Database(dbPath, { create: true });
   try {
     for (const step of SCHEMA_STEPS.slice(0, 77)) runStep(db, step);
+    takeTodaysSessions(db);
     db.run("PRAGMA user_version = 77");
     const log = new EventLog(db);
     const sender = log.create(PLANNER, "session", hostSession("sender"));

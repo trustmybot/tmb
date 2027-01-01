@@ -207,7 +207,7 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
       const [row, subagentRow] = [rowOf(task!), rowOf(other!)];
       expect(filled(subagentRow).filter((column) => row[column] === null)).toEqual([]);
       for (const column of ["session_id", "host", "role", "task_id", "model", "effort", "cost", "amount", "usage_source", "tool_calls", "tools", "started_at", "ended_at", "outcome"]) expect({ column, set: row[column] !== null }).toEqual({ column, set: true });
-      expect(row).toMatchObject({ runner: subagentRow.runner, extension_id: subagentRow.extension_id, requested_model: host.asked, model: host.model, usage_source: "transcript", outcome: "stopped", cost: subagentRow.cost, tools: subagentRow.tools, tool_calls: subagentRow.tool_calls });
+      expect(row).toMatchObject({ runner: subagentRow.runner, requested_model: host.asked, model: host.model, usage_source: "transcript", outcome: "stopped", cost: subagentRow.cost, tools: subagentRow.tools, tool_calls: subagentRow.tool_calls });
       expect(withStore((store) => store.sessionOf(host.adapter.id, claimed))).toMatchObject({ id: row.session_id, role: "worker", cost: null });
     });
 
@@ -220,7 +220,7 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
       const row = rowOf(task);
       const session = withStore((store) => store.sessionOf(host.adapter.id, SESSION))!;
       expect(JSON.parse(String(row.created_by))).toMatchObject({ kind: "agent", role: "worker", host: host.adapter.id, session: session.id });
-      expect(session).toMatchObject({ role: "worker", createdBy: { kind: "agent", role: "worker", host: host.adapter.id }, endedAt: expect.any(String) });
+      expect(session).toMatchObject({ role: "worker", endedAt: expect.any(String) });
       const used = (row.cost as ModelUsage[]).map((usage) => Date.parse(usage.lastUsedAt ?? AT));
       expect(Date.parse(String(row.ended_at))).toBeGreaterThanOrEqual(Math.max(...used));
     });
@@ -231,20 +231,19 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
       expect(rowOf(task)).toMatchObject({ requested_model: host.commanded, effort: "medium", effort_source: "asked", runner: "worker" });
     });
 
-    test("of a role the project created leaves none of the model asked for, effort, runner and extension null, from the main folder", () => {
+    test("of a role the project created leaves none of the model asked for, effort and runner null, from the main folder", () => {
       const file = transcript();
-      const { task, extensionId } = withStore((store) => {
+      const task = withStore((store) => {
         store.createRole(PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." });
-        const extensionId = store.recordExtensionInstall({ kind: "agent", name: "designer", source: null }, HUMAN).id;
         writeSettings(project, { role_models: { [host.adapter.id]: { designer: { model: host.pair, effort: "low" } } } });
-        return { task: appendOpenTask(store, project, PLANNER), extensionId };
+        return appendOpenTask(store, project, PLANNER);
       });
       const inProject = (hooks: Hook[]) => JSON.parse(JSON.stringify(hooks).replaceAll(worktree(), project).replaceAll('"agent_type":"worker"', '"agent_type":"designer"')) as Hook[];
       const claim = unnamed(inProject(host.claim(`agent=designer\ntask_id=${task}\nDraw it.`, file)));
       const told = String(raise(host, claim).at(-1));
       expect(told).toContain("You draw screens.");
       expect(told).not.toContain("You are bro");
-      const asked = { role: "designer", host: host.adapter.id, runner: "designer", extension_id: extensionId, requested_model: host.pair };
+      const asked = { role: "designer", host: host.adapter.id, runner: "designer", requested_model: host.pair };
       expect(rowOf(task)).toMatchObject({ ...asked, effort: "low", effort_source: "asked", ended_at: null });
       raise(host, inProject(host.stop(file)));
       expect(rowOf(task)).toMatchObject({ ...asked, model: host.model, effort: expect.any(String), effort_source: "transcript", usage_source: "transcript", ended_at: expect.any(String) });
@@ -323,7 +322,7 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
       expect(raise(host, elsewhere, { ...ATTENDED, start: { line: "task_id=01MAB0000000000000000000AB", id: "start-2" } }).join("")).toContain("You are bro");
     });
 
-    test("has every column a subagent's run fills, and the host's report, once its process ends", () => {
+    test("has every column a subagent's run fills, and the cost its host names, once its process ends", () => {
       const file = transcript();
       const [task, other] = withStore((store) => [appendOpenTask(store, project, PLANNER), appendOpenTask(store, project, PLANNER)]);
       raise(host, host.subagent(other!, transcriptOf(host, "subagent")));
@@ -333,7 +332,7 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
       raise(host, asSession(host.stop(file), claimed));
       const before = rowOf(task!);
       const reading = recordedReading(host);
-      expect(recordHostRun({ ...REPORTED, projectDir: project }, reading, { exitCode: 0, signal: null, wallMs: 5 })).toBe(before.id as string);
+      expect(recordHostRun({ ...REPORTED, projectDir: project }, reading, { exitCode: 0, signal: null })).toBe(before.id as string);
 
       withStore((store) => addPrices(store, host.model));
       const [row, subagentRow] = [rowOf(task!), rowOf(other!)];
@@ -341,14 +340,15 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
       // The transcript's own reading stands; only calls it does not count are added.
       const nested = reading.nestedTools?.toolCalls ?? 0;
       expect(row).toMatchObject({ model: before.model, cost: before.cost, usage_source: "transcript", tool_calls: (before.tool_calls as number) + nested });
-      expect(JSON.parse(row.host_report as string)).toEqual({ exitCode: 0, signal: null, wallMs: 5, ...reading.report });
+      const { vendorReportedCost } = reading.report;
+      expect(row.host_report).toEqual(vendorReportedCost === null ? null : JSON.stringify({ vendorReportedCost }));
     });
 
     test("whose host raised no stop and left no transcript has its run and session ended, with what the output says", () => {
       const task = withStore((store) => appendOpenTask(store, project, PLANNER));
       raise(host, host.claim(PROMPT, path.join(project, "none.jsonl")), started(`task_id=${task}`));
       const reading = recordedReading(host);
-      recordHostRun({ ...REPORTED, projectDir: project }, reading, { exitCode: 2, signal: null, wallMs: 5 });
+      recordHostRun({ ...REPORTED, projectDir: project }, reading, { exitCode: 2, signal: null });
       expect(rowOf(task)).toMatchObject({ ended_at: expect.any(String), outcome: "stopped", stop_cause: "failed", stop_detail: "the host exited with code 2", tool_calls: reading.tools!.toolCalls, tools: JSON.stringify(reading.tools!.tools) });
       if (reading.model !== null) expect(rowOf(task)).toMatchObject({ model: reading.model, usage_source: "host_report" });
       expect(withStore((store) => store.sessionOf(host.adapter.id, SESSION))?.endedAt).not.toBeNull();
@@ -450,7 +450,7 @@ describe("the skills of a role in a worktree", () => {
 });
 
 describe("a run tmb's own start ends", () => {
-  const ENDED = { exitCode: 0, signal: null, wallMs: 5 };
+  const ENDED = { exitCode: 0, signal: null };
 
   /** Runs `use` with `lines` as the rollout Codex keeps for the session. */
   function withRollout(lines: readonly unknown[], use: () => void): void {
@@ -547,7 +547,7 @@ describe("a run tmb's own start ends", () => {
     const file = path.join(project, "transcript.jsonl");
     writeFileSync(file, AGY_USAGE);
     const row = await endedAgyRun(file);
-    expect(row).toMatchObject({ model: ANTIGRAVITY.model, usage_source: "transcript", host_report: expect.any(String) });
+    expect(row).toMatchObject({ model: ANTIGRAVITY.model, usage_source: "transcript" });
     expect(parts(row)).toEqual([[100]]);
   });
 

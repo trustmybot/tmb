@@ -116,9 +116,9 @@ describe("a session that its host lists beside an older one", () => {
     say(chat("chat-1", "a", "b"));
     expect(turn("b", 7)).toContain(request);
     expectGoesOn(held);
-    const updatedAt = [conversationOf("b").updatedAt, sessionOf("a").updatedAt];
+    const { updatedAt } = conversationOf("b");
     expect(turn("b", 8)).not.toContain(request);
-    expect([conversationOf("b").updatedAt, sessionOf("a").updatedAt]).toEqual(updatedAt);
+    expect(conversationOf("b").updatedAt).toBe(updatedAt);
   });
 
   test("at the old session's end: the new one's next turn tells what was untold", () => {

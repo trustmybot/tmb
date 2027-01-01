@@ -83,7 +83,7 @@ describe("a run agy refused an action in", () => {
     store.endRun(reviewer, id, { outcome: "stopped", cost: null });
     const reader = adapter.runReader();
     reader.read(JSON.stringify({ event: "result", result: { status: "SUCCESS", response: "", denied_actions: [DENIED] } }));
-    store.setHostReport(reviewer, id, reader.end(), { exitCode: 0, signal: null, wallMs: 1 }, true);
+    store.setHostReport(reviewer, id, reader.end(), { exitCode: 0, signal: null }, true);
     expect(store.getRun(id)!.stopDetail).toContain('agy denied {"action":"command"');
   });
 

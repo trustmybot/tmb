@@ -1,6 +1,6 @@
 // Rows of the record that tests write or read and no product code does: a gate decision made at once, an
-// import, every gate decision, the passed checks of a commit and a host's report of a run.
-import type { Actor, GateAnswer, GateDecision, HostProcess, HostReport, NewPassedCheck, Store } from "../../src/engine/record/index.ts";
+// import, every gate decision and the passed checks of a commit.
+import type { Actor, GateAnswer, GateDecision, NewPassedCheck, Store } from "../../src/engine/record/index.ts";
 
 /** A gate decision asked and answered as the gate does it; returns its id. */
 export function writeGateDecision(store: Store, actor: Actor, given: { event: string; decision: GateAnswer; reason: string; runId?: string | null }): string {
@@ -33,10 +33,4 @@ export function passedChecksOf(store: Store, commit: string): (NewPassedCheck & 
        FROM passed_checks WHERE head_commit = ? ORDER BY ended_at, id`,
     )
     .all(commit) as (NewPassedCheck & { id: string })[];
-}
-
-/** What the host of a run reported, with its process's end; null on a run tmb did not start the host of. */
-export function hostReportOf(store: Store, runId: string): (HostReport & HostProcess) | null {
-  const { host_report: report } = store["log"].db.query("SELECT host_report FROM runs WHERE id = ?").get(runId) as { host_report: string | null };
-  return report === null ? null : (JSON.parse(report) as HostReport & HostProcess);
 }

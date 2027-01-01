@@ -3,7 +3,7 @@
 // output holds the thinking, and it names no cost. It gives the tokens as totals, with the size of no one prompt, so
 // their split comes from the run's transcript alone.
 import type { HostRunReading, ModelRequest, ModelUsage, RequestReading } from "../../engine/index.ts";
-import { isObject, type JsonObject, type KnownFields, StreamCalls, streamCount, StreamEvents, streamEventOf, streamNumber, streamText, toolCountsOf } from "../common/index.ts";
+import { isObject, type JsonObject, StreamCalls, streamCount, streamEventOf, streamText, toolCountsOf } from "../common/index.ts";
 import { toolNameOf } from "./transcript.ts";
 
 const SUCCEEDED = "SUCCESS";
@@ -12,15 +12,6 @@ const COUNTERS = ["input_tokens", "output_tokens", "thinking_tokens", "cache_rea
 /** The record's classes of the tokens agy reports. */
 const tokensOf = (tokens: JsonObject) => ({ inputTokens: streamCount(tokens.input_tokens), outputTokens: streamCount(tokens.output_tokens), cacheReadTokens: streamCount(tokens.cache_read_tokens), cacheWriteTokens: 0 });
 const TOKENS = ["inputTokens", "outputTokens", "cacheReadTokens"] as const;
-
-/** The fields left out of the report for each event this reader knows; any other event is kept as read. */
-const KNOWN: Readonly<Record<string, KnownFields>> = {
-  step_update: {
-    event: true,
-    step_update: { conversation_id: true, step_index: true, state: true, step_type: true, tool_name: true, tool_info: true, text_delta: true, duration_seconds: true, usage: true },
-  },
-  result: { result: { response: true } },
-};
 
 /**
  * The actions agy refused in a run that then gave no answer, in agy's own words; null when it answered or refused none.
@@ -34,7 +25,6 @@ function deniedWithNoAnswer(result: JsonObject): string | null {
 }
 
 export class AntigravityRunReader {
-  private readonly events = new StreamEvents();
   private readonly calls = new StreamCalls();
   private readonly stepUsage = new Map<unknown, JsonObject>();
   private conversationId: string | null = null;
@@ -53,7 +43,6 @@ export class AntigravityRunReader {
     this.last = this.now().toISOString();
     this.first ??= this.last;
     const kind = streamText(event.event) ?? "unnamed";
-    this.events.add(kind, event, KNOWN[kind]);
     const body = isObject(event[kind]) ? event[kind] : {};
     this.conversationId = streamText(event.conversation_id) ?? streamText(body.conversation_id) ?? this.conversationId;
     if (kind === "init") this.model = streamText(body.model);
@@ -106,7 +95,6 @@ export class AntigravityRunReader {
     const result = this.result ?? {};
     const tokens = this.tokens();
     const status = streamText(result.status);
-    const seconds = streamNumber(result.duration_seconds);
     const denied = deniedWithNoAnswer(result);
     const usage = tokens === null ? null : { model, ...tokensOf(tokens), firstUsedAt: this.first!, lastUsedAt: this.last! };
     const requests = usage === null || model === null ? null : this.requests({ ...usage, model });
@@ -114,18 +102,9 @@ export class AntigravityRunReader {
     return {
       report: {
         hostSessionId: this.conversationId,
-        models: model === null ? [] : [model],
-        tokens: tokens === null ? [] : [{ ...tokens, model }],
         vendorReportedCost: null,
-        turns: streamNumber(result.num_turns),
-        durationMs: seconds === null ? null : Math.round(seconds * 1000),
-        timeToFirstTokenMs: null,
-        stopReason: streamText(result.stop_reason),
-        status,
         isError,
         error: isError === true ? ([streamText(result.error), denied].filter((part) => part !== null).join("; ") || streamText(result.response)) : null,
-        serviceTier: null,
-        events: this.events.report(),
       },
       answer: streamText(result.response) ?? streamText(this.answer),
       model,

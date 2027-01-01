@@ -5,7 +5,7 @@ import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, SCHEMA_VERSION, runStep } from "../../../../src/engine/record/schema.ts";
 import { openedStore } from "../../../lib/record.ts";
-import { besidesConversations, besidesUsage, dbPath, EVENTS_SQL, peek, PLANNER, snapshot, useStoreFixture, WORKER, storeUsageOfEvents } from "../../../lib/store-fixtures.ts";
+import { besidesConversations, besidesUsage, dbPath, EVENTS_SQL, peek, PLANNER, snapshot, takeTodaysSessions, useStoreFixture, WORKER, storeUsageOfEvents } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -23,6 +23,7 @@ function recordAtV75(write: (log: EventLog) => void): void {
   const db = new Database(dbPath, { create: true });
   try {
     for (const step of SCHEMA_STEPS.slice(0, 75)) runStep(db, step);
+    takeTodaysSessions(db);
     db.run("PRAGMA user_version = 75");
     write(new EventLog(db));
     storeUsageOfEvents(db);
