@@ -4,12 +4,12 @@
 import { withoutKeys } from "../platform/index.ts";
 import type { Store } from "../record/index.ts";
 import { ISSUE_SYNC_BEFORE_TABLE, isRolePair, issueSyncBeforeTable, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, resolutionRenamed } from "./setting-renames.ts";
-import { DEFAULT_HOST_ROLE, type HostRoleModels, REPO_DEFAULTS_KEY, SETTING_NAMES } from "./setting-types.ts";
+import { DEFAULT_HOST_ROLE, REPO_DEFAULTS_KEY, SETTING_NAMES, type Settings } from "./setting-types.ts";
 import { keyShapeRefusal } from "./setting-validation.ts";
 import { tomlAt, tomlKey, tomlKeyLines, type TomlTable, withoutTomlKey } from "./toml.ts";
 
-/** Where a retired key may sit: at the top of the file, or in the repo defaults, each repo's table or the role models. */
-export type RetiredPlace = "top level" | typeof REPO_DEFAULTS_KEY | "repos" | "role_models";
+/** Where a retired key may sit: at the top of the file, or in the repo defaults, each repo's table, the role models or the role hosts. */
+export type RetiredPlace = "top level" | typeof REPO_DEFAULTS_KEY | "repos" | "role_models" | "role_hosts";
 
 export type RetiredKey = {
   key: string;
@@ -28,13 +28,13 @@ export const RETIRED_KEYS: readonly RetiredKey[] = [
   { key: "branching_strategy", places: REPO_PLACES, replacement: null, why: "the planner groups the tasks into pull requests" },
   { key: "review_mode", places: REPO_PLACES, replacement: null, why: "every task is reviewed with its feature branch" },
   { key: "host_billing", places: REPO_PLACES, replacement: null, why: "tmb works out how a run was billed by itself" },
-  { key: "curator", places: ["role_models"], replacement: null, why: "tmb no longer has this role; the pair of a role the project created under this name stays" },
+  { key: "curator", places: ["role_models", "role_hosts"], replacement: null, why: "tmb no longer has this role; what a role the project created under this name has stays" },
 ];
 
 /** A retired key found in a config file: its path of keys, and that path as text, with no API key in it. */
 export type RetiredSetting = { retired: RetiredKey; path: readonly string[]; name: string };
 
-/** The roles the project created, by name; null when they cannot be read, and then every role's pair is taken for one of theirs. */
+/** The roles the project created, by name; null when they cannot be read, and then every role is taken for one of theirs. */
 export type CreatedRoles = ReadonlySet<string> | null;
 
 export function createdRoles(store: Store): ReadonlySet<string> {
@@ -58,21 +58,28 @@ export function isKnownKey(key: string): boolean {
   return key === REPO_DEFAULTS_KEY || (SETTING_NAMES as readonly string[]).includes(key) || RETIRED_KEYS.some((retired) => retired.key === key && retired.places.includes("top level"));
 }
 
-const isRetiredRole = (role: string, created: CreatedRoles): boolean =>
-  created !== null && !created.has(role) && RETIRED_KEYS.some(({ key, places }) => key === role && places.includes("role_models"));
+const isRetiredRole = (role: string, place: "role_models" | "role_hosts", created: CreatedRoles): boolean =>
+  created !== null && !created.has(role) && RETIRED_KEYS.some(({ key, places }) => key === role && places.includes(place));
 
-/** The role models without the pair of each role tmb no longer has. */
-export function withoutRetiredRoles(models: HostRoleModels, created: CreatedRoles): HostRoleModels {
-  return Object.fromEntries(Object.entries(models).map(([host, pairs]) => [host, Object.fromEntries(Object.entries(pairs).filter(([role]) => !isRetiredRole(role, created)))]));
+/** The settings without the pair and the host of each role tmb no longer has. */
+export function withoutRetiredRoles(settings: Settings, created: CreatedRoles): Settings {
+  const kept = <T>(roles: Record<string, T>, place: "role_models" | "role_hosts"): Record<string, T> => Object.fromEntries(Object.entries(roles).filter(([role]) => !isRetiredRole(role, place, created)));
+  const { role_models: models, role_hosts: hosts } = settings;
+  return {
+    ...settings,
+    role_models: models && Object.fromEntries(Object.entries(models).map(([host, pairs]) => [host, kept(pairs, "role_models")])),
+    role_hosts: hosts && kept(hosts, "role_hosts"),
+  };
 }
 
 /** The paths `key` may sit at in the file at `place`, there or not. */
 function pathsAt(file: Record<string, unknown>, place: RetiredPlace, key: string, created: CreatedRoles): string[][] {
   if (place === "top level") return [[key]];
   if (place === REPO_DEFAULTS_KEY) return [[place, key]];
+  if (place === "role_hosts") return isRetiredRole(key, place, created) ? [[place, key]] : [];
   const tables = Object.entries(isTable(file[place]) ? file[place] : {});
   if (place === "repos") return tables.map(([repo]) => [place, repo, key]);
-  if (!isRetiredRole(key, created)) return [];
+  if (!isRetiredRole(key, place, created)) return [];
   // An older file maps the roles straight to their pairs.
   return tables.flatMap(([name, value]) => (!isRolePair(value) ? [[place, name, key]] : name === key ? [[place, key]] : []));
 }

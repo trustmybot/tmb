@@ -16,6 +16,14 @@ export function refusedCodeGraphLine(env: DoctorEnv): string | null {
   return codeGraphStanding(installOf(env), env.codeGraph).refused[0] ?? null;
 }
 
+const refusedFix = (env: DoctorEnv) => ({ say: `a newer tmb or code-graph; \`${env.program.name} update\` brings both` });
+
+/** That refusal as a finding, for the quick checks, which leave the check of the command out. */
+export function refusedCodeGraphFinding(env: DoctorEnv): Finding[] {
+  const line = refusedCodeGraphLine(env);
+  return line === null ? [] : [finding(CODE_GRAPH_COMMAND_CHECK, { status: "warn", summary: line, fix: refusedFix(env) })];
+}
+
 export function codeGraphCommandCheck(env: DoctorEnv): Finding {
   const install = installOf(env);
   const found = codeGraphState(install, env.codeGraph);
@@ -26,7 +34,7 @@ export function codeGraphCommandCheck(env: DoctorEnv): Finding {
   if (found.state === "not-installed-by-this-tmb" || found.state === "whole" || found.state === "another-tmbs" || found.state === "users") {
     const summary = found.state === "not-installed-by-this-tmb" ? found.reason : inPlace(found);
     if (standing.refused.length === 0) return finding(CODE_GRAPH_COMMAND_CHECK, { status: "ok", summary, ...details });
-    return finding(CODE_GRAPH_COMMAND_CHECK, { status: "warn", summary, ...details, fix: { say: `a newer tmb or code-graph; \`${env.program.name} update\` brings both` } });
+    return finding(CODE_GRAPH_COMMAND_CHECK, { status: "warn", summary, ...details, fix: refusedFix(env) });
   }
   return finding(CODE_GRAPH_COMMAND_CHECK, {
     status: "warn",

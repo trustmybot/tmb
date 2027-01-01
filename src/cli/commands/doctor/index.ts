@@ -2,6 +2,7 @@
 // with `--fix` runs non-destructive fixes without asking and asks at most once for the rest
 // (trustmybot/tmb#160, trustmybot/tmb#849). Doctor itself only reads, but for the count of findings it keeps for the next session start.
 import { applyPlan, cleanMessageOf, commandPlan, keepLastError, runningName } from "../../../engine/index.ts";
+import { QUICK_FLAG } from "../../updates/index.ts";
 import { asksHelp, type Command, listed, parseWithJson, type Runtime, UsageError } from "../../program/index.ts";
 export { otherCommandLines } from "./code-graph-command-check.ts";
 import { FIXES_QUESTION, fixableOf, NO_FIX, outcomeText, plannedDoctor } from "./fix-plan.ts";
@@ -12,10 +13,10 @@ import type { DoableFix, DoctorEnv, Finding, Status } from "./types.ts";
 export { type DoctorEnv, type Finding, SLOW_CHECKS } from "./types.ts";
 export { runChecks } from "./run-checks.ts";
 export { plannedDoctor } from "./fix-plan.ts";
-export { sessionStartLine } from "./start-line.ts";
+export { keepStartChecks, sessionStartLine } from "./start-line.ts";
 export { AfterStartCommand, startAfterStart } from "./after-start.ts";
 
-export const DOCTOR_USAGE = `  tmb doctor [--json] [--fix [--plan | --apply <fix>... [--fingerprint <value>]]]
+export const DOCTOR_USAGE = `  tmb doctor [--json | --quick] [--fix [--plan | --apply <fix>... [--fingerprint <value>]]]
                             Check this machine and this project: the program and its old
                             builds, its update, the code-graph command, the state folder, the
                             record, the host files,
@@ -29,7 +30,11 @@ export const DOCTOR_USAGE = `  tmb doctor [--json] [--fix [--plan | --apply <fix
                             changes nothing and prints, as JSON, the fixes and the question on
                             them. --fix --apply <fix>, once per fix, applies those with no
                             question, and --apply none only the ones that need no yes; with the
-                            plan's --fingerprint, nothing is applied once the state moved`;
+                            plan's --fingerprint, nothing is applied once the state moved.
+                            --quick, alone, runs only the quick checks, which ask no remote,
+                            and prints one line per warning and failure with its fix, nothing
+                            when there is none; it exits 0 whatever they find. tmb init and
+                            tmb update run the same`;
 
 /** 1 when a check failed; a warning alone leaves 0. */
 export function exitCode(findings: readonly Finding[]): number {
@@ -64,6 +69,15 @@ export function formatFindings(findings: readonly Finding[], program: string = r
   return lines.join("\n");
 }
 
+/** What the quick checks found, one line each with its fix, under a heading; none when they found nothing. */
+export function quickLines(findings: readonly Finding[]): string[] {
+  if (findings.length === 0) return [];
+  return [
+    `${findings.length === 1 ? "1 thing needs" : `${findings.length} things need`} a look:`,
+    ...findings.map(({ status, check, summary, fix }) => `  ${MARKS[status]} ${check}: ${summary}${fix === undefined ? "" : `. Fix: ${fix.say}`}`),
+  ];
+}
+
 function count(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? "" : "s"}`;
 }
@@ -71,7 +85,7 @@ function count(n: number, noun: string): string {
 /** The findings as data: everything but the fix's function. */
 export function findingsJson(findings: readonly Finding[]): string {
   return JSON.stringify(
-    findings.map(({ fix, ...rest }) => ({ ...rest, ...(fix === undefined ? {} : { fix: fix.say, fixable: fix.apply !== undefined }) })),
+    findings.map(({ fix, saidAtStart: _, ...rest }) => ({ ...rest, ...(fix === undefined ? {} : { fix: fix.say, fixable: fix.apply !== undefined }) })),
     null,
     2,
   );
@@ -140,18 +154,19 @@ export type DoctorIo = {
   keepBug?: (finding: Finding) => void;
 };
 
-type DoctorOptions = { json: boolean; fix: boolean; plan: boolean; apply: string[] | undefined; fingerprint: string | undefined };
+type DoctorOptions = { json: boolean; quick: boolean; fix: boolean; plan: boolean; apply: string[] | undefined; fingerprint: string | undefined };
 
 function doctorOptions(args: readonly string[]): DoctorOptions {
-  const { values, positionals } = parseWithJson(args, { fix: { type: "boolean" }, plan: { type: "boolean" }, apply: { type: "string", multiple: true }, fingerprint: { type: "string" } });
+  const { values, positionals } = parseWithJson(args, { [QUICK_FLAG]: { type: "boolean" }, fix: { type: "boolean" }, plan: { type: "boolean" }, apply: { type: "string", multiple: true }, fingerprint: { type: "string" } });
   if (positionals.length > 0) throw new UsageError(`doctor takes no arguments, got ${positionals.join(" ")}`);
-  const { json = false, fix = false, plan = false, apply, fingerprint } = values;
+  const { json = false, quick = false, fix = false, plan = false, apply, fingerprint } = values;
+  if (quick && Object.keys(values).length > 1) throw new UsageError(`--${QUICK_FLAG} takes no other option`);
   const beside = (["plan", "apply", "fingerprint"] as const).find((flag) => values[flag] !== undefined);
   if (!fix && beside !== undefined) throw new UsageError(`--${beside} goes with --fix`);
   if (plan && json) throw new UsageError("--plan prints JSON already, so it takes no --json");
   if (plan && (apply !== undefined || fingerprint !== undefined)) throw new UsageError("--plan applies nothing, so it takes no --apply and no --fingerprint");
   if (fingerprint !== undefined && apply === undefined) throw new UsageError(`--fingerprint goes with --apply; --apply ${NO_FIX} applies only what needs no yes`);
-  return { json, fix, plan, apply, fingerprint };
+  return { json, quick, fix, plan, apply, fingerprint };
 }
 
 function keepBugs(findings: readonly Finding[], io: DoctorIo): void {
@@ -188,6 +203,10 @@ export async function runDoctorCommand(args: string[], env: DoctorEnv, io: Docto
   const options = doctorOptions(args);
   if (options.plan) {
     io.out(JSON.stringify(commandPlan(plannedDoctor(env)), null, 2));
+    return 0;
+  }
+  if (options.quick) {
+    for (const line of quickLines(keepStartChecks(env))) io.out(line);
     return 0;
   }
   const code = await checkAndFix(options, env, io);

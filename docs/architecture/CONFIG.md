@@ -5,7 +5,7 @@ tmb's settings: where each one lives, who may set it and what it does. The user'
 ```mermaid
 flowchart LR
     subgraph P["Per project, in the workspace"]
-        S["The twenty-three keys"]
+        S["The twenty-two keys"]
     end
     subgraph M["Per machine, in the home folder"]
         F["The feedback program"]
@@ -20,14 +20,14 @@ flowchart LR
 
 **A setting lives where its owner is: the project, the person's machine, or one run.**
 
-- **Project settings** are the twenty-three [keys](#keys). They belong to the workspace and are the same for every session in it.
+- **Project settings** are the twenty-two [keys](#keys). They belong to the workspace and are the same for every session in it.
 - **Machine settings** belong to the person, not the project ([Kept per machine](#kept-per-machine-not-in-the-record)).
 - **Environment variables** hold for one run ([Environment variables](#environment-variables)).
 - **A session's areas** are no key of the file: they live in the record, on the row of the session's conversation ([`conversations`](TRAJECTORY.md#conversations)), though `settings_set` takes them as `session_areas`.
 
 ## Project settings live in a config file
 
-**The twenty-three project keys live in one TOML file, `.tmb/config.toml`, in the workspace, beside the record. tmb reads a setting from that file and never from the record. The record holds only the history of the work.**
+**The twenty-two project keys live in one TOML file, `.tmb/config.toml`, in the workspace, beside the record. tmb reads a setting from that file and never from the record. The record holds only the history of the work.**
 
 ```mermaid
 flowchart LR
@@ -760,16 +760,18 @@ sync.issues.direction = "pull" # pull | bidirectional
 | `branching_strategy` | top level, `repo_defaults`, `repos` | nothing | the planner groups the tasks into pull requests. <!-- doc-review-ignore: retired_name --> |
 | `review_mode` | top level, `repo_defaults`, `repos` | nothing | every task is reviewed with its feature branch. |
 | `host_billing` | top level, `repo_defaults`, `repos` | nothing | tmb works out [how a run was billed](TRAJECTORY.md#how-a-run-was-billed-and-by-whom-its-model-was-served) by itself. <!-- doc-review-ignore: retired_name --> |
-| `curator` | `role_models` | nothing | tmb no longer has this role; the pair of a role the project created under this name stays. |
+| `curator` | `role_models`, `role_hosts` | nothing | tmb no longer has this role; what a role the project created under this name has stays. |
 
 What removes them keeps the value of a replaced key under its new name, and records no setting change, as no value in force changes:
 
 - **`tmb doctor`** names them all in one warning, each with its path, such as `repos.web.review_mode`, and never with its value. `tmb doctor --fix` removes them without asking. Every other line and comment stays; a comment on a removed line goes with it.
-- **`tmb init`** removes them the same way, and its log says which.
+- **`tmb init`** removes them the same way, and its screen and its log say which.
 - **Every other write of the file** leaves them out.
 
+An update by itself changes no config file. A planner's session start names each retired and each unknown key in one line, with the command, until it is fixed ([1_INSTALL.md](../flows/1_INSTALL.md#session-start)).
+
 - **Edge case 1.** A key tmb never had is reported apart, as unknown, and is never removed: it may be a typo the user wants to fix.
-- **Edge case 2.** The record cannot be read, so tmb cannot tell whether the project created a role named `curator`. Doctor leaves that pair alone and does not name it.
+- **Edge case 2.** The record cannot be read, so tmb cannot tell whether the project created a role named `curator`. Doctor leaves that role's pair and host alone and does not name them.
 
 ## Unset means not set
 

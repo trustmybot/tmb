@@ -6,10 +6,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { SetupError, type SetupFlags } from "../../../src/cli/commands/setup.ts";
 import { InitCommand } from "../../../src/cli/commands/init.ts";
-import type { Runtime } from "../../../src/cli/program/index.ts";
+import type { DoctorEnv, Runtime } from "../../../src/cli/program/index.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { fakeEnv } from "../../lib/feedback.ts";
 import { git } from "../../lib/git.ts";
+import { existingRecord } from "../../lib/record.ts";
 import { TEST_AUTHOR, WRITTEN_DEFAULTS } from "../../lib/values.ts";
 import { A, auditCount, B, fakeHost, init, MISSING, output, project, screen, settings, setUpEachTest, setUpWith, withoutGitIdentity } from "./setup-fixtures.ts";
 
@@ -289,15 +290,17 @@ describe("tmb init", () => {
     await init();
     const line = "Removed from `.tmb/config.toml` what tmb no longer uses: issue_sync, repos.web.branching_strategy, review_mode, role_models.a.curator.";
     expect(output.filter((said) => said.startsWith("Removed from `.tmb/config.toml`"))).toEqual([line]);
-    expect(output.join("\n")).not.toContain("old-value");
+    expect(screen.filter((said) => said.startsWith("Removed from"))).toEqual([line]);
+    expect([...output, ...screen].join("\n")).not.toContain("old-value");
     const text = readFileSync(file, "utf8");
     expect(text).not.toMatch(/issue_sync|review_mode|branching_strategy|curator|old-value/);
     expect(settings()).toEqual({ ...before, ...(whole ? {} : WRITTEN_DEFAULTS), role_models: { a: {} } });
     expect(auditCount()).toBe(recorded);
     output.length = 0;
+    screen.length = 0;
     await init();
     expect(readFileSync(file, "utf8")).toBe(text);
-    expect(output.join("\n")).not.toContain("Removed from");
+    expect([...output, ...screen].join("\n")).not.toContain("Removed from");
   });
 
   test("sets the role --role names, and a reviewer host leaves the settings to the planner's", async () => {
@@ -408,6 +411,58 @@ describe("tmb init --add-push-gate (trustmybot/tmb#184)", () => {
     const off = output.find((said) => said.startsWith("The push gate is off in"));
     expect(off).toContain("`tmb init --add-push-gate`");
     expect(output.join("\n")).not.toContain("onboard");
+  });
+});
+
+describe("doctor's quick checks at the end of init", () => {
+  const AT = "2026-11-20T10:00:00.000Z";
+  const doctor = (overrides: Partial<DoctorEnv> = {}): DoctorEnv => ({
+    program: { name: "tmb", channel: "stable" },
+    version: "1.2.0",
+    installed: null,
+    stateDir: path.join(project, ".state"),
+    tmbCommand: ["tmb"],
+    adapters: [A],
+    copiesPrices: false,
+    cwd: project,
+    path: "",
+    platform: process.platform,
+    isRunning: () => false,
+    versionOf: () => null,
+    gh: () => ({ installed: true, signedIn: true }),
+    now: () => new Date(AT),
+    ...overrides,
+  });
+  const kept = () => {
+    const opened = existingRecord(project);
+    try {
+      return opened.store.startChecks.state().found;
+    } finally {
+      opened.close();
+    }
+  };
+  const findings = () => screen.filter((line) => /^ {2}[!✗] /.test(line));
+
+  test("shows each warning and error in one line with its fix, and keeps the count", async () => {
+    await init({ doctor: doctor() });
+    const shown = findings();
+    expect(shown).toContain(`  ! settings: not set yet: base branch, checks. Fix: ask the planner to set it, or edit ${path.join(project, ".tmb", "config.toml")}`);
+    expect(screen).toContain(`${shown.length} things need a look:`);
+    expect(kept()).toEqual({ at: AT, things: shown.length });
+  });
+
+  test("a check that throws is one of the lines, and quick checks that cannot run show none; neither fails init", async () => {
+    await init();
+    screen.length = 0;
+    const throwing = { ...A, wiringGaps: () => { throw new Error("boom"); } };
+    expect(await init({ doctor: doctor({ adapters: [throwing] }) })).toEqual({ conflicts: [] });
+    expect(findings().some((line) => line.includes("the check itself failed: boom"))).toBe(true);
+    screen.length = 0;
+    const unreadable = doctor();
+    Object.defineProperty(unreadable, "cwd", { get: () => { throw new Error("boom"); } });
+    expect(await init({ doctor: unreadable })).toEqual({ conflicts: [] });
+    expect(findings()).toEqual([]);
+    expect(screen.at(-1)).toStartWith("Log: ");
   });
 });
 

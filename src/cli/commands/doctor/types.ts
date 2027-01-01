@@ -50,6 +50,8 @@ export type Finding = {
   /** More lines, one per item, when the check found several. */
   details?: string[];
   fix?: Fix;
+  /** The session start says it in words by itself, so the count kept for it leaves it out. */
+  saidAtStart?: true;
   /** The check itself failed: likely tmb's own bug, which `tmb feedback` reports. */
   bug?: boolean;
 };

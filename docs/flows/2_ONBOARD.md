@@ -65,9 +65,9 @@ Any of these values the user can also set by editing `.tmb/config.toml`, or by a
 
 ## Init shows little and leaves the rest to the planner
 
-**The least a successful init gives is that a planner can read its prompt. The screen shows only the steps to that; the planner settles everything else.**
+**The least a successful init gives is that a planner can read its prompt. The screen shows the steps to that and, in one line each, what needs a look; the planner settles everything else.**
 
-The screen, on a terminal or not, holds which hosts tmb is set up for, the numbered [first-session steps](../architecture/ADAPTERS.md#what-a-host-needs-before-its-first-session) of each host set up in the project, one line when some things are left, one line that says that the feedback program is on and how to turn it off, and the log's path. That line comes at each run while the program is on, and with it off init says nothing of it. The first run of a program on a terminal adds one more line, on [what a report holds](1_INSTALL.md#bug-reports). Every detail and each problem is in `.tmb/init.log`, written anew at each run with the time and tmb's version at the top, and with no key in it.
+The screen, on a terminal or not, holds which hosts tmb is set up for, the numbered [first-session steps](../architecture/ADAPTERS.md#what-a-host-needs-before-its-first-session) of each host set up in the project, one line that names the [retired keys](../architecture/CONFIG.md#retired-keys) it removed, one line when some things are left, one line for each finding of [doctor's quick checks](1_INSTALL.md#debugging), one line that says that the feedback program is on and how to turn it off, and the log's path. That line comes at each run while the program is on, and with it off init says nothing of it. The first run of a program on a terminal adds one more line, on [what a report holds](1_INSTALL.md#bug-reports). Every detail and each problem is in `.tmb/init.log`, written anew at each run with the time and tmb's version at the top, and with no key in it.
 
 | What goes wrong | What init does |
 |---|---|

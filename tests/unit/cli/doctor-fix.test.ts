@@ -1,6 +1,6 @@
 // trustmybot/tmb#160: `tmb doctor --fix` does each fix the Human says yes to; also the planner's session start line, a folder of repos and the hosts' wiring gaps.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { findingsJson, runChecks, runDoctorCommand, sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
 import type { Finding } from "../../../src/cli/commands/doctor/types.ts";
@@ -161,6 +161,66 @@ describe("the planner's session start", () => {
     expect(lineAfterChecks(env(), { startingSession: next })).toStartWith("1 thing needs a look");
     // Unless it too started after the start that the checks follow.
     expect(lineAfterChecks(env(), { startingSession: next, startedAt: "2020-01-01T00:00:00.000Z" })).toBeNull();
+  });
+
+  describe("the config file's keys", () => {
+    const config = () => path.join(project, ".tmb", "config.toml");
+    const withKeys = (lines: string) => writeFileSync(config(), `${lines}\n${readFileSync(config(), "utf8")}`);
+    const OLD = 'host_billing.codex = "old-value"\nreview_mode = "old-value"';
+    const SAID = `${path.join(".tmb", "config.toml")} sets review_mode, host_billing, which tmb no longer uses (\`tmb doctor --fix\`)`;
+    const UNKNOWN = "sets nope, which tmb does not know (`tmb doctor`)";
+
+    test("are named with no check before, by path and with the fix, never by value, until they are fixed", async () => {
+      withKeys(`${OLD}\nnope = "old-value"`);
+      expect(sessionStartLine(env())).toBe(`${SAID} and ${UNKNOWN}`);
+      await runDoctorCommand(["--fix"], env(), io(null).io);
+      expect(sessionStartLine(env())).toStartWith(`${path.join(".tmb", "config.toml")} ${UNKNOWN}`);
+      writeFileSync(config(), readFileSync(config(), "utf8").replace(/^nope.*\n/m, ""));
+      await runDoctorCommand([], env(), io(null).io);
+      expect(sessionStartLine(env())).toBeNull();
+    });
+
+    test("are left out of the count beside them, which keeps every other finding", () => {
+      withKeys(OLD);
+      expect(lineAfterChecks(env())).toBe(SAID);
+      withStore(project, (store) => store.appendRun(PLANNER, { role: "worker", startedAt: "2026-11-20T08:00:00.000Z" }));
+      expect(lineAfterChecks(env())).toBe(`${SAID}; 1 thing needs a look: \`tmb doctor\` (checked 2026-11-20T10:00:00.000Z)`);
+    });
+
+    test("an unknown name stays on the one line, with no API key in it", () => {
+      const key = ["sk", "ant", "Ab1c".repeat(10)].join("-");
+      withKeys(`"${key}" = 1\n"a\\nb" = 1`);
+      const line = sessionStartLine(env())!;
+      expect(line).toContain("sets <removed>, a b, which tmb does not know");
+      expect(line).not.toContain("\n");
+    });
+
+    test("a file that does not parse fails nothing and hides nothing else", () => {
+      withStore(project, (store) => store.startChecks.setState({ found: { at: "2025-01-02T03:04:05.000Z", things: 2 } }));
+      writeFileSync(config(), "base_branch = = 1\n");
+      expect(() => sessionStartLine(env())).not.toThrow();
+      rmSync(config());
+      expect(sessionStartLine(env())).toBe("2 things need a look: `tmb doctor` (checked 2025-01-02T03:04:05.000Z)");
+    });
+  });
+
+  test("--quick prints one line per finding with its fix, keeps the count, and takes no other option", async () => {
+    const quick = async () => {
+      const { io: streams, out } = io(null);
+      expect(await runDoctorCommand(["--quick"], env(), streams)).toBe(0);
+      return out;
+    };
+    expect(await quick()).toEqual([]);
+    const config = path.join(project, ".tmb", "config.toml");
+    writeFileSync(config, `review_mode = "old-value"\n${readFileSync(config, "utf8")}`);
+    mkdirSync(path.join(stateDir, "sessions"));
+    writeFileSync(path.join(stateDir, "sessions", "999999.json"), JSON.stringify({ pid: 999999, project }));
+    const lines = await quick();
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toBe("2 things need a look:");
+    expect(lines[2]).toBe(`  ! config keys: ${config} still sets the retired key review_mode. Fix: \`tmb doctor --fix\` removes what tmb no longer uses, and keeps the value of a replaced key under its new name`);
+    expect(sessionStartLine(env())).toEndWith("; 1 thing needs a look: `tmb doctor` (checked 2026-11-20T10:00:00.000Z)");
+    await expect(runDoctorCommand(["--quick", "--fix"], env(), io(null).io)).rejects.toThrow("--quick takes no other option");
   });
 
   test("says nothing when doctor finds nothing", () => {

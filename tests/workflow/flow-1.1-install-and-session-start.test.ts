@@ -45,6 +45,8 @@ describe("flow 1.1: install and session start", () => {
       "  2. Trust the folder, if it asks.",
       "  3. Send `@bro`.",
       "",
+      "1 thing needs a look:",
+      `  ! settings: not set yet: base branch, checks. Fix: ask the planner to set it, or edit ${path.join(project, ".tmb", "config.toml")}`,
       "Log: .tmb/init.log",
     ]);
     expect(initLogLines(project).at(-1)).toBe("The settings are still empty: base branch and checks; bro applies the ones it recommends. To set them yourself, ask the planner, or edit `.tmb/config.toml`.");

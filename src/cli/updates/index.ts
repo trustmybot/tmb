@@ -8,6 +8,7 @@ export { lastBotobUpdate, PLACE_BOTOB_VARIABLE, updateBotob } from "./botob-upda
 export { BOTOB_MAX_EXPANDED_BYTES, BOTOB_MAX_JSON_BYTES, type BotobMacArchitecture, botobSha256, hasBotobArchitecture, hasBotobReleaseMetadata, isBotobVersion } from "./botob-validation.ts";
 export { isStateFolderEntry, STATE_FOLDER_ENTRIES, unknownStateEntries } from "./state-entries.ts";
 export { applyUpdate, codeGraphError, installOutcome, PLACE_CODE_GRAPH, PLACE_TIMEOUT_MS, type PlacedCodeGraph, startAlone, startPlacing, startPlacingAlone } from "./installed-code-graph.ts";
+export { installedQuickChecks, QUICK_FLAG } from "./installed-checks.ts";
 export { ancestorsOf } from "./process-tree.ts";
 export { refreshProject } from "./refresh.ts";
 export { type HandOver, readHandOver, replacementBy, TAKE_OVER_FLAG, TAKES_OVER_FLAG, takesOverAnswer } from "./hand-over.ts";

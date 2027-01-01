@@ -64,6 +64,7 @@ import {
   worktreeProjectOf,
 } from "../../../engine/index.ts";
 import { HUMAN } from "../../program/index.ts";
+import { keepStartChecks, quickLines } from "../doctor/index.ts";
 import { graphLanguages, warnedLanguages } from "../code-languages.ts";
 import { CONFIG_FILE, howEmptySettingsFill, listed, noCommitYetLine, supportedHosts } from "./lines.ts";
 import { DEFAULT_PROGRAM_NAME, FALLBACK_BASE_BRANCH, SetupError, type SetupOptions, validatedFlags } from "./options.ts";
@@ -109,6 +110,9 @@ export class InitRun extends SetupRun {
   private readonly details: string[];
   /** Whether something is left that the planner's session start finds by itself, such as a repo with no commit. */
   private somethingLeft = false;
+
+  /** The line naming the retired settings this run took out of the config file. */
+  private removedLine: string | null = null;
 
   constructor(options: SetupOptions) {
     const details: string[] = [];
@@ -164,9 +168,10 @@ export class InitRun extends SetupRun {
     const { host } = this.flags;
     if (host !== undefined) this.problems.push(...readInitProblems(this.projectDir).filter((problem) => problem.host !== undefined && problem.host !== host && problem.agentFiles !== true));
     await this.attempt("keep what is left for the planner", () => writeInitProblems(this.projectDir, this.problems), undefined);
+    const found = this.options.doctor === undefined ? [] : quickLines(keepStartChecks(this.options.doctor));
     const log = this.writeLog();
     const anyLeft = this.somethingLeft || this.problems.length > 0 || init.conflicts.length > 0 || [...left.values()].some((leftovers) => leftovers.length > 0);
-    for (const line of [...readyLines(ready, this.colour), "", ...(anyLeft ? [leftLine(init.conflicts.length > 0)] : []), ...program, log]) this.screen(line);
+    for (const line of [...readyLines(ready, this.colour), "", ...(this.removedLine === null ? [] : [this.removedLine]), ...(anyLeft ? [leftLine(init.conflicts.length > 0)] : []), ...found, ...program, log]) this.screen(line);
     return { conflicts: init.conflicts };
   }
 
@@ -250,7 +255,7 @@ export class InitRun extends SetupRun {
     const said = new Set<string>();
     const { wired, failed } = this.wireHosts(chosen, hostsSetUp(stored), said);
     // Before any write of the settings, which would drop them unnamed.
-    await this.attempt("remove the settings it no longer has", () => this.removeRetiredSettings(), undefined);
+    this.removedLine = await this.attempt("remove the settings it no longer has", () => this.removeRetiredSettings(), null);
     const checked = new Set(wired.map((adapter) => adapter.id));
     await this.attempt("share the project's folders with the hosts' worktrees", () => this.shareFolders(wired, sharedFoldersOf(stored, null)), undefined);
     const repos = workspace && scan !== null ? await this.attempt("register the workspace's repos", () => this.registerRepos(stored.repos, scan), null) : null;

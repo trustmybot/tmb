@@ -1183,6 +1183,8 @@ describe("the retired keys", () => {
     ["a pair as its own table", '[role_models.claude-code.curator]\nmodel = "opus"\neffort = "high"', ["role_models.claude-code.curator"], "[role_models.claude-code]"],
     ["a pair as dotted keys", '[role_models.claude-code]\ncurator.model = "opus"\ncurator.effort = "high"', ["role_models.claude-code.curator"], "[role_models.claude-code]"],
     ["a pair beside another in an old file", `[role_models]\nworker = ${PAIR}\ncurator = ${PAIR}`, ["role_models.curator"], `[role_models]\nworker = ${PAIR}`],
+    ["a host of the curator", '[role_hosts]\nworker = "codex"\ncurator = "codex" # old', ["role_hosts.curator"], '[role_hosts]\nworker = "codex"'],
+    ["a host of the curator as a dotted key", 'role_hosts.curator = "codex"', ["role_hosts.curator"], "role_hosts = {}"],
     ["graph_links", 'graph_links = "built-in"', ["graph_links"], 'graph_resolution = "name-based"'],
     ["graph_links in a repo", '[repos.app]\nbase_branch = "main"\ngraph_links = "language-tool"', ["repos.app.graph_links"], '[repos.app]\nbase_branch = "main"\ngraph_resolution = "type-based"'],
     ["graph_links in an inline repo", 'repos.app = { graph_links = "language-tool", base_branch = "main" }', ["repos.app.graph_links"], 'repos.app = { graph_resolution = "type-based", base_branch = "main" }'],
@@ -1198,10 +1200,11 @@ describe("the retired keys", () => {
 
   beforeEach(() => registerHostModels("claude-code", { readsOldRoleModels: true }));
 
-  /** `settings` without the curator's pairs, which a read still gives. */
+  /** `settings` without the curator's pairs and host, which a read still gives. */
   const withoutCurator = (settings: Settings): Settings => ({
     ...settings,
     role_models: settings.role_models && Object.fromEntries(Object.entries(settings.role_models).map(([host, { curator: _, ...pairs }]) => [host, pairs])),
+    role_hosts: settings.role_hosts && Object.fromEntries(Object.entries(settings.role_hosts).filter(([role]) => role !== "curator")),
   });
 
   test.each(FORMS)("%s: is found by its path, and removed with every other line and value kept", (_form, lines, names, left) => {
@@ -1230,14 +1233,16 @@ describe("the retired keys", () => {
     expect(readSettings(store)).toEqual({ ...readBack(withoutCurator(before)), base_branch: "develop" });
   });
 
-  test("a role named curator the project created keeps its pair, through the removal and a write", () => {
+  test("a role named curator the project created keeps its pair and its host, through the removal and a write", () => {
     createCurator();
-    const text = `review_mode = "agile"\n[role_models.claude-code]\ncurator = ${PAIR}\n`;
+    const kept = `role_hosts.curator = "codex"\n[role_models.claude-code]\ncurator = ${PAIR}\n`;
+    const text = `review_mode = "agile"\n${kept}`;
     writeFileSync(configFilePath(tmbDir), text);
     expect(removeRetiredSettings(store)).toEqual(["review_mode"]);
-    expect(configText()).toBe(`[role_models.claude-code]\ncurator = ${PAIR}\n`);
+    expect(configText()).toBe(kept);
     writeSetting(store, HUMAN, "base_branch", "main");
     expect(readSettings(store).role_models).toEqual({ "claude-code": { curator: { model: "opus", effort: "high" } } });
+    expect(readSettings(store).role_hosts).toEqual({ curator: "codex" });
     expect(namesIn(text, null)).toEqual(["review_mode"]);
   });
 

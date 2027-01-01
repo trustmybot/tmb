@@ -143,7 +143,7 @@ function replaceSettings(store: Store, actor: Actor, settings: Settings, next: S
 /** Writes the file with `settings` but no role tmb no longer has, put back as it was when the transaction around it rolls back. */
 function replaceConfigFile(store: Store, settings: Settings): void {
   const before = configFileText(store.folder);
-  writeConfigFile(store.folder, { ...settings, role_models: settings.role_models === null ? null : withoutRetiredRoles(settings.role_models, createdRoles(store)) });
+  writeConfigFile(store.folder, withoutRetiredRoles(settings, createdRoles(store)));
   store.onRollback(() => restoreConfigFile(store.folder, before));
   store.markConfigFileWritten();
 }

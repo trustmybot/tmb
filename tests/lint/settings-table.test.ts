@@ -217,6 +217,7 @@ const EVER_WRITTEN: Readonly<Record<RetiredPlace, readonly string[]>> = {
     "required", "review_mode", "shared_folders", "sync", "types",
   ],
   role_models: ["curator", "reviewer", "worker"],
+  role_hosts: ["curator", "reviewer", "worker"],
 };
 
 const IN_USE: Readonly<Record<RetiredPlace, readonly string[]>> = {
@@ -224,6 +225,7 @@ const IN_USE: Readonly<Record<RetiredPlace, readonly string[]>> = {
   repo_defaults: REPO_DEFAULT_NAMES,
   repos: REPO_POLICY_FIELDS,
   role_models: SUBAGENT_ROLES.map(({ name }) => name),
+  role_hosts: SUBAGENT_ROLES.map(({ name }) => name),
 };
 
 /** Each name tmb once wrote that is now neither in use nor retired there, and each in use that is not pinned. */
@@ -241,7 +243,7 @@ describe("the retired keys", () => {
 
   test("a name that leaves the code without joining the list is named, and so is a new one that is not pinned", () => {
     expect(unlisted({ ...IN_USE, repos: REPO_POLICY_FIELDS.filter((name) => name !== "checks") }, RETIRED_KEYS)).toEqual(["repos: checks left the code; add it to RETIRED_KEYS"]);
-    expect(unlisted(IN_USE, RETIRED_KEYS.filter(({ key }) => key !== "curator"))).toEqual(["role_models: curator left the code; add it to RETIRED_KEYS"]);
+    expect(unlisted(IN_USE, RETIRED_KEYS.filter(({ key }) => key !== "curator"))).toEqual(["role_models: curator left the code; add it to RETIRED_KEYS", "role_hosts: curator left the code; add it to RETIRED_KEYS"]);
     expect(unlisted({ ...IN_USE, "top level": [...SETTING_NAMES, "fresh"] }, RETIRED_KEYS)).toEqual(["top level: fresh is new; add it to EVER_WRITTEN"]);
   });
 

@@ -94,13 +94,16 @@ export abstract class SetupRun {
     }
   }
 
-  /** Takes the settings tmb no longer has out of the config file, and logs which. */
-  protected removeRetiredSettings(): void {
+  /** Takes the settings tmb no longer has out of the config file, and logs which; returns the line it logged, null when there was none. */
+  protected removeRetiredSettings(): string | null {
     const opened = openProjectStore(this.projectDir, { create: false });
     if (!opened.ok) throw new SetupError(`cannot clean the config file: ${opened.error.message}`);
     try {
       const removed = removeRetiredSettings(opened.store);
-      if (removed.length > 0) this.out(`Removed from ${this.code(CONFIG_FILE)} what tmb no longer uses: ${removed.join(", ")}.`);
+      if (removed.length === 0) return null;
+      const line = `Removed from ${this.code(CONFIG_FILE)} what tmb no longer uses: ${removed.join(", ")}.`;
+      this.out(line);
+      return line;
     } finally {
       opened.store.close();
     }

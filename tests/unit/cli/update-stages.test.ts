@@ -11,10 +11,12 @@ import { UpdateCommand } from "../../../src/cli/commands/update.ts";
 import type { CodeGraphPorts } from "../../../src/cli/code-graph-command/index.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import { assetName, type UpdateProgress } from "../../../src/cli/updates/release-channel.ts";
+import { installedQuickChecks } from "../../../src/cli/updates/installed-checks.ts";
 import { Updater } from "../../../src/cli/updates/updater.ts";
 import { updateLeftovers } from "../../../src/cli/commands/doctor/update-checks.ts";
 import type { DoctorEnv } from "../../../src/cli/commands/doctor/types.ts";
 import { CodeGraphReleases } from "../../lib/code-graph-release.ts";
+import { openRecord } from "../../lib/record.ts";
 import { partFiles } from "./update-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -371,6 +373,42 @@ describe.skipIf(process.platform === "win32")("an update and the code-graph comm
     const run = await runUpdate("tmb", [], { tty: false, seen });
     expect(run.status).toBe(0);
     expect(run.stderr).toMatch(/tmb update: the code-graph command was not put in place: could not write .+ Run `tmb update` to try again\.\n$/);
+  });
+});
+
+describe.skipIf(process.platform === "win32")("an update inside a project", () => {
+  const log = () => path.join(scratch, "calls.log");
+  const FOUND = "1 thing needs a look:\\n  ! config keys: made up";
+  /** A build that logs each call with its folder, and answers doctor as `answer` says. */
+  const build = (answer: string) => new TextEncoder().encode(`#!/bin/sh\necho "$* $PWD \${TMB_HANDED_OVER:-own}" >>"${log()}"\n[ "$1" = doctor ] || exit 0\n${answer}\n`);
+  const update = async (answer: string, project = true) => {
+    if (project) openRecord({}, scratch).close();
+    return runUpdate("tmb-dev", [], { tty: false, seen: serveRelease({ version: NEXT.dev, build: build(answer) }) });
+  };
+  const UPDATED = `Updated tmb-dev from ${version} to ${NEXT.dev}.\n`;
+
+  test("prints what the quick checks of the new build find there", async () => {
+    const run = await update(`printf '${FOUND}\\n'`);
+    expect(run).toMatchObject({ status: 0, stdout: `${UPDATED}1 thing needs a look:\n  ! config keys: made up\n` });
+    expect(readFileSync(log(), "utf8")).toEndWith(`doctor --quick ${scratch} own\n`);
+  });
+
+  test.each([["finds nothing", "exit 0"], ["does not know them", "echo usage; echo unknown option >&2; exit 2"], ["fails", "echo half; exit 1"]])("says nothing of a build that %s", async (_, answer) => {
+    const run = await update(answer);
+    expect(run).toMatchObject({ status: 0, stdout: UPDATED });
+    expect(run.stderr).toEndWith("Installing…\n");
+  });
+
+  test("outside a project runs none", async () => {
+    expect(await update("echo found", false)).toMatchObject({ status: 0, stdout: UPDATED });
+    expect(readFileSync(log(), "utf8")).not.toContain("doctor");
+  });
+
+  test("a build that does not end in time, or cannot start, answers nothing", () => {
+    const file = path.join(scratch, "slow");
+    writeFileSync(file, "#!/bin/sh\necho half\nexec sleep 20\n", { mode: 0o755 });
+    expect(installedQuickChecks(file, scratch, process.env, 200)).toBeNull();
+    expect(installedQuickChecks(path.join(scratch, "gone"), scratch, process.env)).toBeNull();
   });
 });
 

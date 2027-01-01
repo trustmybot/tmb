@@ -458,18 +458,21 @@ worker = { model = "m2" }
     writeFileSync(path.join(store.folder, "config.toml"), FILE);
   });
 
-  test("are read; a write of another setting drops the pair and keeps the host", () => {
+  test("are read; a write of another setting drops the pair and the host", () => {
     const read = () => (({ role_hosts, role_models }) => ({ role_hosts, role_models }))(readSettings(store));
     const stored = { role_hosts: { curator: "host-a", worker: "host-a" }, role_models: MODELS };
     expect(read()).toEqual(stored);
     expect(writeSetting(store, HUMAN, "base_branch", "main")).toBe(true);
-    expect(read()).toEqual({ ...stored, role_models: { "host-a": { worker: { model: "m2" } } } });
+    expect(read()).toEqual({ role_hosts: { worker: "host-a" }, role_models: { "host-a": { worker: { model: "m2" } } } });
   });
 
   test("go with the next write of their own setting, which carries them as a merge does", () => {
     expect(writeSetting(store, HUMAN, "role_models", { "host-a": { ...MODELS["host-a"], worker: { model: "m3" } } })).toBe(true);
+    expect(readSettings(store)).toMatchObject({ role_models: { "host-a": { worker: { model: "m3" } } } });
+    expect(configFileText(store.folder)).not.toContain("curator");
+    writeFileSync(path.join(store.folder, "config.toml"), FILE);
     expect(writeSetting(store, HUMAN, "role_hosts", { curator: "host-a", worker: "host-a", reviewer: "host-a" })).toBe(true);
-    expect(readSettings(store)).toMatchObject({ role_hosts: { reviewer: "host-a", worker: "host-a" }, role_models: { "host-a": { worker: { model: "m3" } } } });
+    expect(readSettings(store)).toMatchObject({ role_hosts: { reviewer: "host-a", worker: "host-a" } });
     expect(configFileText(store.folder)).not.toContain("curator");
   });
 
