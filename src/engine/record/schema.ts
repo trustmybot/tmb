@@ -264,7 +264,7 @@ export type ProjectionTable = (typeof PROJECTION_TABLES)[number];
 // run or the session that made them, and a `request_sources` table where their ids are unique, not folded from events. An upgraded
 // record holds the cost of its runs, and of its sessions with tmb work, there as totals (trustmybot/tmb#1436), and
 // `cost` and `amount` of runs and sessions are gone, as is what nothing read of them; upgrade-model-requests.ts.
-// Version 82: a gate decision is a refusal, or a call allowed without judging it. A `pending_gate_calls` table holds each call of the gate not answered yet and an
+// Version 82: a gate decision is a refusal, a call allowed without judging it, or an allow that turned down the claim of a start line. A `pending_gate_calls` table holds each call of the gate not answered yet and an
 // `allowed_gate_calls` table the newest allowed call of each kind, not folded from events and empty on an upgraded record, which keeps
 // every gate decision it held; upgrade-gate-calls.ts.
 

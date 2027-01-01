@@ -69,7 +69,7 @@ export function workerRanFor(world: World, checks: Checks, task: TaskRow): void 
 
 /** Pushes tmb made for an agent are that agent's, not the user's (trustmybot/tmb#134): as the gate was told, and as it recorded them. */
 export function pushesAreAgents(world: World, checks: Checks, at: string, repo: RepoName, needed = true): void {
-  const pushes = pushNotes(world).filter((note) => note.at >= at && note.repo === repo && note.answer === "allow");
+  const pushes = pushNotes(world).filter((note) => note.at >= at && note.repo === repo && note.answer !== "deny");
   const what = needed ? "tmb pushed for the agents in this step, and the gate names" : "the gate names";
   checks.ok(`${repo}: ${what} an agent for each push in this step, not the user (trustmybot/tmb#134)`, (pushes.length > 0 || !needed) && pushes.every(isAgentPush), show(pushes));
 }

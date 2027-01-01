@@ -225,7 +225,7 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   gate_decision: {
     table: "gate_decisions",
     columns: ["event", "decision", "reason", "session_id", "run_id"],
-    // A refusal, or a call allowed without judging it, written whole. Before schema version 82 each call was written `pending` and then answered once, allowed ones too
+    // A refusal, a call allowed without judging it, or an allow that turned down the claim of a start line, written whole. Before schema version 82 each call was written `pending` and then answered once, allowed ones too
     // (trustmybot/tmb#445, trustmybot/tmb#406): a rebuild reads those, and one still `pending` can be answered.
     updatable: ["event", "decision", "reason", "run_id"],
     hasUpdatedAt: true,

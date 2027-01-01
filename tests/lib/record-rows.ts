@@ -2,7 +2,7 @@
 // import, every gate decision and the passed checks of a commit.
 import { type Actor, type GateAnswer, type GateDecision, type NewPassedCheck, type Store, sessionOfActor } from "../../src/engine/record/index.ts";
 
-/** A call of the gate asked and answered as the gate does it when it judged the call; returns its id, which only a refusal keeps. */
+/** A call of the gate asked and answered as the gate does it; returns its id, which a gate decision in the log keeps: a refusal, or an allow kept for its reason. */
 export function writeGateDecision(store: Store, actor: Actor, given: { event: string; decision: GateAnswer; reason: string; runId?: string | null }): string {
   const id = store.askGateDecision(actor, given.event);
   store.answerGateDecision(actor, id, given.decision, given.reason, given.runId ?? null);

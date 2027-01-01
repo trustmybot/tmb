@@ -193,7 +193,7 @@ export function judgePush(projectDir: string, remote: string, stdin: string, pus
     } catch (error) {
       decision = denied(remote, `tmb could not judge or record the push: ${error instanceof Error ? error.message : String(error)}`);
     }
-    store.answerGateDecision(pusher, asked, decision.decision, decision.reason ?? "no rule denies it", runOfPusher(store, pusher), undefined, decision.decision === "allow" && decision.notJudged);
+    store.answerGateDecision(pusher, asked, decision.decision, decision.reason ?? "no rule denies it", runOfPusher(store, pusher), undefined, decision.decision === "allow" && decision.keepReason);
     const marks = decision.decision === "allow" ? waitingMarks(store, refs, repo, pushDir) : null;
     return marks === null ? decision : { ...decision, marks };
   } catch (error) {
@@ -225,8 +225,8 @@ function runOfPusher(store: Store, pusher: Actor): string | null {
 function judgeRefs(store: Store, remote: string, refs: ReturnType<typeof parsePushRefs>, repo: ReturnType<typeof repoOf>): Decision {
   const base = repo?.baseBranch ?? null;
   if (refs === null) return denied(remote, "git passed the hook a line that is not `<local-ref> <local-sha> <remote-ref> <remote-sha>`");
-  if (repo === null) return { decision: "allow", reason: "the push is from a repo this workspace does not register, or registers as exempt, so tmb has no policy for it", notJudged: true };
-  if (base === null) return { decision: "allow", reason: "no base branch is set, so no push is judged", notJudged: true };
+  if (repo === null) return { decision: "allow", reason: "the push is from a repo this workspace does not register, or registers as exempt, so tmb has no policy for it", keepReason: true };
+  if (base === null) return { decision: "allow", reason: "no base branch is set, so no push is judged", keepReason: true };
   const judge = new PushJudge(store, repo.name, repo.dir, remote, base);
   const why = refs.map((ref) => judge.judge(ref)).find((reason) => reason !== null);
   return why === undefined ? { decision: "allow", reason: `no ref of the push brings unreviewed commits onto ${base}` } : denied(remote, why);

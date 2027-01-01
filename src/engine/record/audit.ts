@@ -1,6 +1,6 @@
 // What the audit trail held, each in its own table (trustmybot/tmb#408): setting changes,
-// freezes, feedback reports, imports and gate decisions. A gate decision is a refusal, or a call allowed without
-// judging it: a call not answered yet and the newest allowed call of each kind are rows of their own outside the log, and a tmb
+// freezes, feedback reports, imports and gate decisions. A gate decision is a refusal, a call allowed without
+// judging it, or an allow that turned down the claim of a start line: a call not answered yet and the newest allowed call of each kind are rows of their own outside the log, and a tmb
 // before schema version 82 wrote both as gate decisions.
 import { newId } from "../platform/index.ts";
 import { type Actor, assertWriter, sessionOfActor } from "./actor.ts";
@@ -31,7 +31,7 @@ export type FeedbackReport = { id: string; route: string; url: string | null; is
 export type ImportEntry = { id: string; source: string; repo: string | null; detail: unknown; createdBy: Actor; createdAt: string };
 /** The gate's answer to one event. */
 export type GateAnswer = "allow" | "deny";
-/** A refusal of the gate; or a call it allowed without applying its rules, with why; or a call it has not answered yet, `pending` and with no reason (trustmybot/tmb#445); or one a tmb before schema version 82 allowed. */
+/** A refusal of the gate; or a call it allowed without applying its rules, or while turning down the claim of a start line, with why; or a call it has not answered yet, `pending` and with no reason (trustmybot/tmb#445); or one a tmb before schema version 82 allowed. */
 export type GateDecision = {
   id: string;
   event: string;
@@ -257,18 +257,18 @@ export class AuditRepository {
 
   /**
    * Answers a call of the gate, once, naming the run the event started or was about when one is known. A refusal
-   * becomes a gate decision, and so does a call allowed with `notJudged`, to which the gate did not apply its rules. An allowed
-   * call, judged or not, moves the time of the newest one of its kind. A named start can
+   * becomes a gate decision, and so does a call allowed with `keepReason`: one the gate did not judge, or whose start line's claim it turned down. Every
+   * allowed call moves the time of the newest one of its kind. A named start can
    * supply its resolved event when answered. A call already answered, or never asked, is refused.
    */
-  answerGateDecision(actor: Actor, id: string, decision: GateAnswer, reason: string, runId: string | null = null, event?: string, notJudged = false): void {
+  answerGateDecision(actor: Actor, id: string, decision: GateAnswer, reason: string, runId: string | null = null, event?: string, keepReason = false): void {
     assertAnswer(decision);
     assertWriter(actor);
     this.log.transaction(() => {
       const call = this.log.db.query("DELETE FROM pending_gate_calls WHERE id = ? RETURNING *").get(id) as PendingGateCallRow | null;
       if (call === null) return this.answerOlderDecision(actor, id, { decision, reason, ...(runId === null ? {} : { run_id: runId }), ...(event === undefined ? {} : { event }) });
       const answered = event ?? call.event;
-      if (decision === "deny" || notJudged) this.log.create(actor, "gate_decision", { event: answered, decision, reason, session_id: call.session_id, run_id: runId }, id);
+      if (decision === "deny" || keepReason) this.log.create(actor, "gate_decision", { event: answered, decision, reason, session_id: call.session_id, run_id: runId }, id);
       if (decision === "deny") return;
       const { type, role, taskId, hostAgentId } = gateCallKindOf(actor, answered);
       this.log.db.query(ALLOWED_CALL_SQL).run(call.session_id, type, runId, role, taskId, hostAgentId, call.created_at);

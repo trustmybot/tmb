@@ -1,5 +1,6 @@
 // Every call the gate answered in a test, in order, with what it was asked and answered. As a gate decision the record holds only a
-// refusal or a call allowed without judging it; of the allowed calls, judged or not, it keeps the newest of each kind, without a reason.
+// refusal, a call allowed without judging it, or an allow that turned down the claim of a start line; of every kind of allowed call it keeps
+// the newest outside the log, without a reason.
 import { afterEach, beforeEach, spyOn } from "bun:test";
 import type { Actor, GateAnswer } from "../../src/engine/record/index.ts";
 import { Store } from "../../src/engine/record/store.ts";

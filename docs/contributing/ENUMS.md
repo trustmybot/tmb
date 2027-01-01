@@ -653,10 +653,10 @@ Owned by the code (`src/engine/gates/checks.ts`). Each entry of `check_runs.comm
 | Value | Meaning |
 |---|---|
 | `pending` | Only from before schema version 82: the gate had not answered the event; `reason` is empty (trustmybot/tmb#445) |
-| `allow` | The event went through without the gate applying its rules; `reason` says why. From before schema version 82, any event that went through |
+| `allow` | The event went through without the gate judging it, or with the claim of its start line turned down; `reason` says why. From before schema version 82, any event that went through |
 | `deny` | The event is refused; `reason` says why |
 
-Since schema version 82 a gate decision is a refusal, or [a call allowed without judging it](../architecture/TRAJECTORY.md#7-a-gate-decision-is-a-refusal-or-a-call-not-judged). A call not answered yet is a row of [`pending_gate_calls`](../architecture/TRAJECTORY.md#pending_gate_calls), and the newest allowed call of each kind one of [`allowed_gate_calls`](../architecture/TRAJECTORY.md#allowed_gate_calls). A call not answered ten minutes after it was asked, or an older decision still `pending`, is a finding of `tmb doctor`: its hook hung or crashed. Before schema version 33 a pending decision was stored as `asked`; an older event keeps it as written and reads as `pending`.
+Since schema version 82 [a gate decision](../architecture/TRAJECTORY.md#7-a-gate-decision-is-a-refusal-or-an-allow-kept-for-its-reason) is a refusal, a call allowed without judging it, or an allow that turned down the claim of a start line. A call not answered yet is a row of [`pending_gate_calls`](../architecture/TRAJECTORY.md#pending_gate_calls), and the newest allowed call of each kind one of [`allowed_gate_calls`](../architecture/TRAJECTORY.md#allowed_gate_calls). A call not answered ten minutes after it was asked, or an older decision still `pending`, is a finding of `tmb doctor`: its hook hung or crashed. Before schema version 33 a pending decision was stored as `asked`; an older event keeps it as written and reads as `pending`.
 
 The engine checks it.
 

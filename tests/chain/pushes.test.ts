@@ -15,7 +15,6 @@ import { World } from "./world.ts";
 
 setDefaultTimeout(30_000);
 
-const ALWAYS = "2000-01-01T00:00:00.000Z";
 const WORKER = pushActorEnv({ kind: "agent", role: "worker", host: "claude-code" });
 const made: string[] = [];
 let printed: Mock<typeof console.log>;
@@ -102,13 +101,33 @@ test("a push whose hook is gone, or ends well without asking the gate, is a hole
   expect(holesOf(world)).toEqual([hole("feat/a", unasked), hole("feat/a", unhooked)]);
 });
 
+test.each(["the user", "an agent of the same role in another session"])("a hook that never asks the gate while another pusher's push is allowed is a hole: %s", (who) => {
+  const world = gatedWorld();
+  const session = usingStore(openProjectStore(world.project, { create: false }), (store) => store.openSession({ host: "claude-code", hostSessionId: "s1", role: "worker" }));
+  const outer = who === "the user" ? {} : pushActorEnv({ kind: "agent", role: "worker", host: "claude-code", session });
+  const hook = path.join(world.repo("api"), ".git", "hooks", "pre-push");
+  const gate = `${hook}.gate`;
+  writeFileSync(gate, readFileSync(hook, "utf8"), { mode: 0o755 });
+  // While the outer push's hook runs, a worker pushes another branch through the gate; the outer push never asks. git puts its own
+  // folder first on a hook's PATH, so the chain's git is named.
+  const [[name, worker]] = Object.entries(WORKER) as [[string, string]];
+  writeFileSync(hook, `#!/bin/sh\nif [ -n "$INNER" ]; then exec '${gate}' "$@"; fi\nINNER=1 ${name}='${worker}' '${path.join(world.bin, "git")}' push -q origin HEAD:refs/heads/feat/inner || exit 1\nexit 0\n`);
+  const sha = commit(world, "unasked");
+  const pushed = push(world, ["push", "-q", "origin", "HEAD:refs/heads/feat/a"], outer);
+  expect({ status: pushed.status, stderr: pushed.stderr }).toEqual({ status: 0, stderr: "" });
+  expect(pushNotes(world).slice(-2)).toMatchObject([{ answer: "allow", recordedAs: ["worker"] }, { answer: "none", recordedAs: ["worker"] }]);
+  expect(holesOf(world)).toEqual([hole("feat/a", sha)]);
+});
+
 test("a push from a task's worktree is its repo's, and only one the gate took as an agent's passes as such", () => {
   const world = gatedWorld();
   const worktree = path.join(world.project, ".tmb", "worktrees", "t1");
   world.git(world.repo("api"), "worktree", "add", "-q", "-b", "feat/a", worktree);
+  // The push that set up the repo, before it had the gate, is not the step's.
+  const at = new Date().toISOString();
   const failures = () => {
     const checks = new Checks("step");
-    pushesAreAgents(world, checks, ALWAYS, "api");
+    pushesAreAgents(world, checks, at, "api");
     return checks.failures;
   };
   // No push yet: the step needs one.
@@ -117,7 +136,7 @@ test("a push from a task's worktree is its repo's, and only one the gate took as
   expect(pushNotes(world).at(-1)).toMatchObject({ repo: "api", answer: "allow", recordedAs: ["worker"] });
   expect(failures()).toBe(0);
   const checks = new Checks("step");
-  pushesAreAgents(world, checks, ALWAYS, "tools");
+  pushesAreAgents(world, checks, at, "tools");
   expect(checks.failures).toBe(1);
 
   // An agent's push that the gate records as the user's: its hook loses the name.
@@ -125,7 +144,7 @@ test("a push from a task's worktree is its repo's, and only one the gate took as
   writeFileSync(hook, readFileSync(hook, "utf8").replace("\nexec ", `\nunset ${Object.keys(WORKER)[0]}\nexec `));
   commit(world, "nameless");
   expect(push(world, ["push", "-q", "origin", "HEAD:refs/heads/feat/b"], WORKER).status).toBe(0);
-  expect(pushNotes(world).at(-1)).toMatchObject({ answer: "allow", recordedAs: [null] });
+  expect(pushNotes(world).at(-1)).toMatchObject({ answer: "none", recordedAs: [null] });
   expect(failures()).toBe(1);
 });
 

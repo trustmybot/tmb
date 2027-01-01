@@ -517,7 +517,7 @@ export class Store {
   listFeedbackReports(): FeedbackReport[] { return this.audit.listFeedbackReports(); }
   listImports(source: string): ImportEntry[] { return this.audit.listImports(source); }
   askGateDecision(actor: Actor, event: string): string { return this.audit.askGateDecision(actor, event); }
-  answerGateDecision(actor: Actor, id: string, decision: GateAnswer, reason: string, runId: string | null = null, event?: string, notJudged?: boolean): void { this.audit.answerGateDecision(actor, id, decision, reason, runId, event, notJudged); }
+  answerGateDecision(actor: Actor, id: string, decision: GateAnswer, reason: string, runId: string | null = null, event?: string, keepReason?: boolean): void { this.audit.answerGateDecision(actor, id, decision, reason, runId, event, keepReason); }
   unansweredGateDecisions(askedBefore: string): GateDecision[] { return this.audit.unansweredGateDecisions(askedBefore); }
   hasSessionDecision(sessionId: string, type: string): boolean { return this.audit.hasSessionDecision(sessionId, type); }
   gateDenialsNaming(taskId: string): GateDecision[] { return this.audit.gateDenialsNaming(taskId); }

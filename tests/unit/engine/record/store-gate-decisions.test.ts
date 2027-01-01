@@ -1,6 +1,6 @@
 // A call of the gate is kept as not answered before the gate's work and committed, then answered once, so a hook that hangs or crashes
-// leaves a trace (trustmybot/tmb#445). Only a refusal, or an allow given without judging the call, becomes a gate
-// decision in the log.
+// leaves a trace (trustmybot/tmb#445). Only a refusal, an allow given without judging the call, or one that
+// turned down the claim of a start line, becomes a gate decision in the log.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -296,7 +296,7 @@ describe("the gate asks before its rules run (trustmybot/tmb#445)", () => {
       expect(allowedTypes()).toEqual(["before-agent-start", "before-agent-start"]);
     }));
 
-  test("a start line in a session the record could not open a row for is not judged, and a gate decision says so", () =>
+  test("a start line in a session the record could not open a row for opens no run, and a gate decision says so", () =>
     withProject(() => {
       const fails = () => {
         throw new Error("no row");
@@ -305,6 +305,23 @@ describe("the gate asks before its rules run (trustmybot/tmb#445)", () => {
       const answer = decide(prompt, openWith({ openSession: fails }));
       expect(answer).toMatchObject({ decision: "allow", reason: "no run opened: tmb has no row for the session" });
       expect(readGuards()).toMatchObject([{ decision: "allow", reason: answer.reason }]);
+    }));
+
+  const firstPrompt = (action: string): TmbEvent => ({ type: "main-agent-prompt", projectDir: project, host: "host-a", hostSessionId: "s1", role: "main-agent", action, folder: project });
+
+  test("a start line whose claim the rules turn down leaves one allowed gate decision with its reason", () =>
+    withProject(() => {
+      const answer = decide(firstPrompt(`task_id=${newId()}`));
+      expect(answer).toMatchObject({ decision: "allow", reason: expect.stringContaining("is not the worktree of a task") });
+      expect(readGuards()).toMatchObject([{ decision: "allow", reason: answer.reason }]);
+      expect(allowedTypes()).toEqual(["main-agent-prompt"]);
+    }));
+
+  test("a first prompt with no start line leaves no gate decision", () =>
+    withProject(() => {
+      expect(decide(firstPrompt("fix the login page"))).toMatchObject({ decision: "allow", reason: expect.stringContaining("no start line") });
+      expect(readGuards()).toEqual([]);
+      expect(allowedTypes()).toEqual(["main-agent-prompt"]);
     }));
 
   test("rules that throw leave a deny whose reason names the error", () =>

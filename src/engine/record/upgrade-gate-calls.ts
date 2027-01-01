@@ -1,4 +1,4 @@
-// Schema version 82: a gate decision in the log is a refusal or a call allowed without judging it, and what else is known of the gate's calls is kept outside it. A
+// Schema version 82: a gate decision in the log is a refusal, a call allowed without judging it or an allow that turned down the claim of a start line, and what else is known of the gate's calls is kept outside it. A
 // `pending_gate_calls` table holds each call the gate has not answered yet, and an `allowed_gate_calls` table the newest allowed call of
 // each kind, both empty on an upgraded record. Every decision recorded before, allowed ones and pending ones too, stays as it is, so no
 // event is written. The links to a session and a run are checked when their transaction ends, as a rebuild empties `sessions` and `runs`

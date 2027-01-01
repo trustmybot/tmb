@@ -144,7 +144,7 @@ export type PullRequestLinkSource = (typeof PULL_REQUEST_LINK_SOURCES)[number];
 export const PULL_REQUEST_TASK_LINK_SOURCES = ["tmb", "commit"] as const satisfies readonly PullRequestLinkSource[];
 export type PullRequestTaskLinkSource = (typeof PULL_REQUEST_TASK_LINK_SOURCES)[number];
 /**
- * A gate decision is written with its answer: `deny`, or `allow` for a call the gate did not judge. One that a tmb before schema version 82
+ * A gate decision is written with its answer: `deny`, or `allow` for a call the gate did not judge or whose start line's claim it turned down. One that a tmb before schema version 82
  * wrote may be any `allow`, or `pending` until it is answered once (trustmybot/tmb#445).
  */
 export const GATE_DECISIONS = ["pending", "allow", "deny"] as const;

@@ -25,7 +25,7 @@ export type PushNote = {
   refs: string;
   /** The pusher named in the environment, as the gate was told; null when none was, as for the user. */
   pusher: string | null;
-  /** `none`: the hook let the push go, and the gate did not answer. */
+  /** `none`: the hook let the push go, and the gate allowed no push of this pusher meanwhile. */
   answer: "allow" | "deny" | "none";
   /** The role of each pusher whose push the gate allowed meanwhile, as it recorded them; null for the user. */
   recordedAs: (string | null)[];
@@ -82,5 +82,5 @@ export function pushNotes(world: World): PushNote[] {
 /** The refs of a noted push. */
 export const refsOf = (note: PushNote): PushRef[] => parsePushRefs(note.refs) ?? [];
 
-/** Whether the gate was told that an agent pushes, and recorded no push of the user's meanwhile. */
-export const isAgentPush = (note: PushNote): boolean => pushActorFrom({ [PUSH_ACTOR_ENV]: note.pusher ?? undefined }).kind === "agent" && note.recordedAs.every((role) => role !== null);
+/** Whether the gate was told that an agent pushes, and allowed the push as that agent's. */
+export const isAgentPush = (note: PushNote): boolean => pushActorFrom({ [PUSH_ACTOR_ENV]: note.pusher ?? undefined }).kind === "agent" && note.answer === "allow";

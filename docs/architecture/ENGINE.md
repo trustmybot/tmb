@@ -190,7 +190,7 @@ flowchart TD
 | Case | Result |
 |---|---|
 | **A record tmb cannot read** | Closed. A record that is damaged, empty, reshaped by a newer tmb, or not writable where opening it needs a write, denies every agent start and push. The deny names the cause and the way out. |
-| **A call tmb cannot write down**, before its work or with its answer | Closed: it denies. Only a refusal, or an allow given without judging the call, becomes a [gate decision](TRAJECTORY.md#7-a-gate-decision-is-a-refusal-or-a-call-not-judged). |
+| **A call tmb cannot write down**, before its work or with its answer | Closed: it denies. Only a refusal, an allow given without judging the call, or one that turned down the claim of a start line, becomes a [gate decision](TRAJECTORY.md#7-a-gate-decision-is-a-refusal-or-an-allow-kept-for-its-reason). |
 | **A push hook that fails** | Closed: it refuses the push. |
 | **No record** | Open: it allows, and nothing is recorded. A project tmb was never set up in is not tmb's to gate. A push hook left in such a repo lets the push go and says so in one line. |
 | **A host event tmb itself cannot answer**, such as input it cannot parse | Open: the host goes on and tmb writes a note. A tmb fault must never break the user's session. The close and the push still check everything. |
