@@ -38,7 +38,7 @@ export type ServedDashboard = {
   /** Resolves when the user stops the dashboard. */
   untilStopped: () => Promise<void>;
   onStays: (stays: DashboardStays, port: number) => void;
-  /** Told why `tmb doctor` cannot see this dashboard, when its entry cannot be written. */
+  /** Told why `tmb doctor` cannot see this dashboard, when its entry cannot be written or removed. */
   onNoEntry: (problem: string) => void;
   /** The process's own unless given; null when it has none. */
   execve?: Execve | null;
@@ -135,13 +135,14 @@ export async function serveFollowing(options: ServedDashboard): Promise<void> {
   const stopping = new AbortController();
   void options.untilStopped().then(() => stopping.abort());
   const { signal } = stopping;
-  const keepEntry = () => {
+  const changeEntry = (change: () => void) => {
     try {
-      writeDashboardEntry(stateDir, { pid, project: projectDir, port: dashboard.port, startedAt, build: version, stays: build.stays?.reason ?? null });
+      change();
     } catch (error) {
       options.onNoEntry(cleanMessageOf(error));
     }
   };
+  const keepEntry = () => changeEntry(() => writeDashboardEntry(stateDir, { pid, project: projectDir, port: dashboard.port, startedAt, build: version, stays: build.stays?.reason ?? null }));
   const onStays = (stays: DashboardStays) => options.onStays(stays, dashboard.port);
   try {
     clearEndedDashboards(stateDir);
@@ -165,6 +166,6 @@ export async function serveFollowing(options: ServedDashboard): Promise<void> {
     }
     await dashboard.stop();
   } finally {
-    removeDashboardEntry(stateDir, pid);
+    changeEntry(() => removeDashboardEntry(stateDir, pid));
   }
 }
