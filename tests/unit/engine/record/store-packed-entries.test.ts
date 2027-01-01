@@ -6,6 +6,7 @@ import path from "node:path";
 import { inflateSync } from "node:zlib";
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { PACKED_FIELDS, PACKED_MARK, PACKED_OVER, entryColumns, entryData } from "../../../../src/engine/record/packed-entries.ts";
+import { entryReadsIn } from "../../../lib/entry-reads.ts";
 import { SRC } from "../../../lib/paths.ts";
 import { randomFrom } from "../../../lib/random.ts";
 import { filesHoldingText, recordTexts } from "../../../lib/record-texts.ts";
@@ -123,9 +124,19 @@ describe("the source", () => {
   const sources = readdirSync(SRC, { recursive: true, encoding: "utf8" })
     .filter((file) => file.endsWith(".ts") && !/record\/(upgrade-|schema-v)/.test(file))
     .map((file) => ({ file: file.split(path.sep).join("/"), text: readFileSync(path.join(SRC, file), "utf8") }));
-  const DATA = String.raw`(?:\w+\.)?data`;
-  /** A JSON function of SQL on an entry's `data`, with its path when it takes one. */
-  const JSON_READ = new RegExp(String.raw`json_\w+\(\s*${DATA}\s*(?:,\s*'\$\.([^']+)'\s*)?\)|${DATA}\s*->>?\s*'(?:\$\.)?([^']+)'`, "g");
+  /** The only reads in another form than a field's: each a piece of SQL, with a harmless one that takes its place while the rest is scanned. */
+  const ALLOWED: { file: string; read: string; as: string; unpacks?: true }[] = [
+    { file: "engine/record/event-log.ts", read: "* FROM events", as: "1 FROM events", unpacks: true },
+    { file: "engine/record/reviews.ts", read: "e.data AS data, e.packed AS packed", as: "1", unpacks: true },
+    // Which fields an entry set, by their names, which stay in data.
+    { file: "engine/record/mirror.ts", read: "json_each(events.data) WHERE key IN", as: "json_each('[]') WHERE key IN" },
+    // The length of each column, never its value.
+    { file: "engine/record/record-fill.ts", read: 'sum(${rowLength(db, "events")})', as: "1" },
+    // A read of `cause`, which the scan sees where it is written.
+    { file: "dashboard/record/insight-queries.ts", read: "${cause} AS cause", as: "1" },
+    // Rows of failed_checks.
+    { file: "engine/record/failed-checks.ts", read: "SELECT * ${matching}", as: "SELECT 1 ${matching}" },
+  ];
 
   /** The fields a path names: itself, or the values of the constant it is built from. */
   function fieldsOf(name: string): string[] {
@@ -136,23 +147,56 @@ describe("the source", () => {
     return values;
   }
 
-  test("reads no listed field from an entry's data in SQL", () => {
-    const reads = sources.flatMap(({ file, text }) => [...text.matchAll(JSON_READ)].map((match) => ({ file, name: match[1] ?? match[2] })));
-    const fields = new Set(reads.flatMap(({ name }) => (name === undefined ? [] : fieldsOf(name))));
+  test("reads an entry's data in SQL only by a field that is never packed, and a whole entry only where it unpacks it", () => {
+    const reads = sources.flatMap(({ file, text }) => {
+      const allowed = ALLOWED.filter((each) => each.file === file);
+      for (const { read, unpacks } of allowed) {
+        expect(text).toContain(read);
+        if (unpacks) expect(text).toContain("entryData(");
+      }
+      return entryReadsIn(allowed.reduce((rest, { read, as }) => rest.replaceAll(read, as), text)).map((read) => ({ file, ...read }));
+    });
+    expect(reads.filter(({ form }) => form !== "field")).toEqual([]);
+    const fields = new Set(reads.flatMap((read) => (read.form === "field" ? fieldsOf(read.field) : [])));
     expect([...fields]).toContain("state");
     expect([...fields]).toContain("host_agent_id");
     expect([...fields].filter((field) => PACKED_FIELDS.includes(field))).toEqual([]);
-    // It asks which fields an entry set, by their names, which stay in data.
-    expect(reads.filter(({ name }) => name === undefined).map(({ file }) => file)).toEqual(["engine/record/mirror.ts"]);
   });
 
-  test("takes whole entries from the log only where it unpacks them", () => {
-    const whole = (text: string): boolean => {
-      const sql = text.replace(JSON_READ, "");
-      return /SELECT \* FROM events\b/.test(sql) || /\b(?:e|events)\.data\b/.test(sql) || /SELECT [^;`"(]*\bdata\b[^;`"]*FROM events\b/.test(sql);
-    };
-    const readers = sources.filter(({ text }) => whole(text));
-    expect(readers.map(({ file }) => file).toSorted()).toEqual(["engine/record/event-log.ts", "engine/record/reviews.ts"]);
-    for (const { text } of readers) expect(text).toContain("entryData(");
+  /** The forms of the reads in a source file that holds this SQL in a template. */
+  const formsIn = (sql: string): string[] => entryReadsIn(`db.query(\`${sql}\`)`).map((read) => (read.form === "field" ? read.field : read.form));
+
+  test.each([
+    ["a bound path", "SELECT json_extract(data, ?) FROM events", "data"],
+    ["a path put together in SQL", "SELECT json_extract(data, '$.' || ?) FROM events", "data"],
+    ["a path from a variable alone", "SELECT json_extract(e.data, ${PATH}) FROM events e", "data"],
+    ["a quoted key", `SELECT json_extract(data, '$."body"') FROM events`, "data"],
+    ["a second path in one call", "SELECT json_extract(data, '$.state', '$.body') FROM events", "data"],
+    ["an arrow with a bound key", "SELECT data ->> ? FROM events", "data"],
+    ["every field of an entry", "SELECT value FROM events, json_each(events.data)", "data"],
+    ["a comparison of data", "SELECT id FROM events WHERE data LIKE ?", "data"],
+    ["a comparison in a part of a query", "data LIKE '%' || ? || '%'", "data"],
+    ["data under another name", "SELECT x.data AS held FROM events x", "data"],
+    ["data among the columns", "SELECT id, data FROM events", "data"],
+    ["every column of an alias", "SELECT e.* FROM events e", "whole"],
+    ["every column of an alias of any name", "SELECT log.* FROM tasks JOIN events AS log ON log.record_id = tasks.id", "whole"],
+    ["every column of the table by its name", "SELECT events.* FROM events", "whole"],
+    ["every distinct row", "SELECT DISTINCT * FROM events", "whole"],
+    ["every column with a line break before FROM", "SELECT *\n  FROM events", "whole"],
+    ["every column after another", "SELECT 1 AS one, * FROM events", "whole"],
+    ["every column of a join", "SELECT * FROM tasks JOIN events ON events.record_id = tasks.id", "whole"],
+    ["every column of a table in a variable", "SELECT * FROM ${table}", "whole"],
+    ["every column in a query cut before its table", "SELECT * ", "whole"],
+    ["columns in a variable", "SELECT id, ${columns} FROM events", "whole"],
+  ])("would not pass with %s", (_, sql, form) => {
+    expect(formsIn(sql)).toContain(form);
+  });
+
+  test("may read a field by its name, and whole rows of other tables", () => {
+    expect(formsIn("SELECT json_extract(e.data, '$.body') FROM events e")).toEqual(["body"]);
+    expect(formsIn("SELECT data ->> '$.spec' FROM events WHERE json_type(data, '$.cost.usd') = 'null'")).toEqual(["spec", "cost"]);
+    expect(formsIn("SELECT json_extract(data, '$.${START_ID}') FROM events")).toEqual(["${START_ID}"]);
+    expect(formsIn("SELECT * FROM tasks WHERE id IN (SELECT record_id FROM events)")).toEqual([]);
+    expect(formsIn("SELECT count(*) FROM events")).toEqual([]);
   });
 });

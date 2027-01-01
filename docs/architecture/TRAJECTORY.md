@@ -1601,7 +1601,7 @@ Table constraint: a `human` actor has no role and no host; an `agent` actor has 
 - **The format.** `packed` is one JSON object of an entry's packed fields, compressed with zlib (RFC 1950), which the standard library of most languages opens. Each of them keeps its place in `data` with `"(packed)"` as its value. The format never changes, as every later tmb must read it.
 - **What SQL reads stays plain.** SQL sees `data` alone, so a field that any query reads, such as `state` or `title`, is never in the list, and a test holds that. A query may ask whether an entry set a field, as the names stay.
 - **Reading.** Each read of whole entries in tmb's code gives the full values, in the order they were written. An entry whose `packed` cannot be read fails with an error that names the entry. It never shows the mark as if it were the value.
-- **Older entries.** The upgrade to version 83 packed them, after [the copy every upgrade makes](../flows/1_INSTALL.md#the-record-follows-the-program). It is the one time that stored events were rewritten: it changed `data` and `packed` alone, read each rewritten entry back, and would have failed as a whole at the first difference. An entry whose JSON tmb writes in another form, such as `1.0` for `1`, stays plain.
+- **Older entries.** The upgrade to version 83 packed them, after [the copy every upgrade makes](../flows/1_INSTALL.md#the-record-follows-the-program). It is the one time that stored events were rewritten: it changed `data` and `packed` alone, read each rewritten entry back, and would have failed as a whole at the first difference. It compared the decoded text: bytes that are not valid UTF-8, which tmb never writes, would read as they did before, and not stay byte for byte the same. An entry whose JSON tmb writes in another form, such as `1.0` for `1`, stays plain.
 - **Example.** A task starts with a spec of 4,000 characters. Its event holds `"spec":"(packed)"` beside the plain title and state, and the spec in `packed`. `task_history` gives the whole spec.
 - **Edge case.** An issue's body is the text `(packed)`. It is short, so it is not in `packed`, and it is read as the text it is.
 - **Measured.** On a copy of one real record (2027-01-01, 70,001 entries), the log's data went from 61.1 MB to 28.3 MB and the file from 155.5 MB to 119.3 MB. Every record's history and every table of a rebuild were the same before and after.
@@ -2388,7 +2388,7 @@ One row per call of the gate not answered yet, committed before the gate's work.
 
 - **Example 1.** The user waives a branch's review. The gate finds one `waivers` row for that branch and commit; it parses no text.
 - **Example 2.** A setting changes. One `setting_changes` row says who changed it, from what and to what.
-- **Edge case 1.** A record made before these tables kept every such entry in one catch-all table. The upgrade writes each old entry again as an event of its new kind, made by tmb. The old events are never rewritten, and no entry is lost.
+- **Edge case 1.** A record made before these tables kept every such entry in one catch-all table. The upgrade writes each old entry again as an event of its new kind, made by tmb. That upgrade rewrites none of the old events, and no entry is lost.
 - **Edge case 2.** An old entry on how a review mode was chosen has no setting change beside it. It becomes its own row for the key `review_mode`, with no values.
 - **Edge case 3.** tmb moved to a new program. Its row is history. The tie in force is the project's wiring itself, which tmb never reads from the record.
 - **Edge case 4.** An old review mark names a commit that no review and no waiver covers, so its parent cannot be found. It gets no row; its old event stays in `events`.
@@ -2974,8 +2974,9 @@ The record's schema is a list of steps, one per version; step *i* takes a databa
 - **Example.** A step removes a column. It moves the column's values to their new place in the same step, so no fact is lost.
 - **Edge case.** A step changes a projection only. The projection is rebuilt from `events`, which the step never rewrites. Only the step to version 83 rewrote events, and no value of any ([how an entry is stored](#how-an-entry-is-stored)).
 - **The space an upgrade frees goes back to the disk.** After the upgrade, the next open that may compact the file does so (SQLite's `VACUUM`), once at least 8 MB and a tenth of the file are free. With less to give, such an open only reads the sizes and goes on.
-  - **Which opens.** The tool server's first, the dashboard's start and the syncer's poll. A hook's never does, as its host waits for it with a time limit. A hook that writes while another process compacts waits for that write, as for any other: half a second for a record of 155 MB.
-  - **Edge case.** Another process writes to the record, or the disk has no room for the second copy that SQLite makes. The open goes on with the record as it is, and a later one tries again.
+  - **Which opens.** The tool server's first, the dashboard's start and a sync, which the syncer's poll and `tmb sync` both run. A hook's never does, as its host waits for it with a time limit. A hook that writes while another process compacts waits for that write, as for any other: half a second for a record of 155 MB.
+  - **Edge case 1.** Another process writes to the record. The open goes on with the record as it is, and a later one tries again.
+  - **Edge case 2.** The disk has less free room than twice the record's size, which SQLite's second copy and the `-wal` file can take. The open does not try, and a later one with room does. Where the free room cannot be read, it tries.
 
 ```mermaid
 flowchart TD

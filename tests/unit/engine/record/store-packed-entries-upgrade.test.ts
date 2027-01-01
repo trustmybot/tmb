@@ -44,7 +44,7 @@ function recordAtV82(entries: { kind: string; data: string }[]): string[] {
 
 const hugeEntries = () => Array.from({ length: 200 }, (_, n) => ({ kind: "issue", data: JSON.stringify({ body: `${n} ${HUGE}` }) }));
 
-function open(options: { compacts?: boolean } = {}): void {
+function open(options: Omit<Parameters<typeof openStore>[1], "create"> = {}): void {
   store?.close();
   const opened = openStore(dbPath, { create: false, ...options });
   if (!opened.ok) throw opened.error;
@@ -124,7 +124,36 @@ test("a hook's open upgrades and leaves the space to a later open", () => {
   expect(freePages()).toBe(0);
 });
 
-test("only the tool server, the dashboard and the syncer's poll may compact", () => {
+test("an open on a disk with no room for a compaction does not try one, and a later one with room does it", () => {
+  recordAtV82(hugeEntries());
+  open();
+  const free = freePages();
+  const needed = fileBytes() * 2;
+  const asked: string[] = [];
+  const openWith = (room: number | null): void =>
+    open({
+      compacts: true,
+      freeRoom: (folder) => {
+        asked.push(folder);
+        return room;
+      },
+    });
+  openWith(needed - 1);
+  expect(asked).toEqual([dir]);
+  expect(freePages()).toBe(free);
+  expect(store!.history("r")).toHaveLength(200);
+  openWith(needed);
+  expect(freePages()).toBe(0);
+  expect(store!.history("r")).toHaveLength(200);
+});
+
+test("an open compacts where the free room cannot be read", () => {
+  recordAtV82(hugeEntries());
+  open({ compacts: true, freeRoom: () => null });
+  expect(freePages()).toBe(0);
+});
+
+test("only the tool server, the dashboard and a sync may compact", () => {
   const files = readdirSync(SRC, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".ts") && readFileSync(path.join(SRC, file), "utf8").includes("compacts: true"));
   expect(files.map((file) => file.split(path.sep).join("/")).toSorted()).toEqual(["dashboard/index.ts", "engine/tools/server.ts", "syncer/sync.ts"]);
 });
