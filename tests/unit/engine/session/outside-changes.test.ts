@@ -7,7 +7,7 @@ import path from "node:path";
 import { handleEvent, OUTSIDE_ANY_TEST, OUTSIDE_CHANGES_HEADING, plannerRole, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, emptySyncRow, type Store } from "../../../../src/engine/record/index.ts";
 import { textSize, type TextUnit } from "../../../../src/engine/session/fit.ts";
-import { holdsWakingComment, markOutsideChangesTold, readOutsideChanges } from "../../../../src/engine/session/outside-changes.ts";
+import { markOutsideChangesTold, readOutsideChanges, wakeRule } from "../../../../src/engine/session/outside-changes.ts";
 import { PLANNER_SESSION, plannerSession, routed, takeOutsideChanges } from "../../../lib/outside-changes.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
@@ -1296,7 +1296,7 @@ describe("remote text is untrusted (the Human: \"Be aware of prompt injection\")
       remote: REMOTE, remote_id: "C2", url, mentioned: waking, remote_created_at: at, remote_updated_at: at,
     });
     const session = routed(store);
-    expect(holdsWakingComment(store, session)).toBe(waking);
+    expect(wakeRule(store)(store.history(comment)[0]!)).toBe(waking);
     const plan = readOutsideChanges(store, session);
     const { text: full } = plan.fit();
     const budget = textSize(full, "bytes") - 30;
@@ -1805,14 +1805,14 @@ describe("who wrote a post decides what the planner is told of it (issue 978)", 
       writeSetting(store, HUMAN, "wake_from", ["mia"]);
       const issue = store.createIssue(HUMAN, { title: "Local follow-up" });
       const at = new Date().toISOString();
-      store.mirror.createMirrored(SYNCER, "comment", {
+      const comment = store.mirror.createMirrored(SYNCER, "comment", {
         pull_request_id: pr, kind: "comment", body: "@carol look", mentioned: true,
         url: `${url}#c1`, remote: REMOTE, remote_id: "C1", ...by(MEMBER, "remote_author"),
         remote_created_at: at, remote_updated_at: at,
       });
 
       const session = routed(store);
-      expect(holdsWakingComment(store, session)).toBe(true);
+      expect(wakeRule(store)(store.history(comment)[0]!)).toBe(true);
       const plan = readOutsideChanges(store, session);
       const full = plan.fit();
       const budget = textSize(full.text.split("\n- ").at(0)!, "bytes") + 180;

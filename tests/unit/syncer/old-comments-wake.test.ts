@@ -2,6 +2,8 @@
 // (trustmybot/tmb#1198). Someone who is not in wake_from can cause that, so no such comment may wake a session. A made-up remote
 // that answers as GitHub does; no network, no `gh`.
 import { afterEach, beforeEach, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
+import { realpathSync } from "node:fs";
+import type { Store } from "../../../src/engine/index.ts";
 import type { SyncSettings } from "../../../src/engine/workspace/index.ts";
 import { type Answer, type Request, type SyncOptions, syncProject } from "../../../src/syncer/index.ts";
 import { routeOutsideChanges, runTool, takeOutsideChanges, takePendingNews, wakeForComments } from "../../lib/record.ts";
@@ -68,6 +70,23 @@ async function poll({ issues, pulls = [], comments, review = [] }: World, { down
 }
 
 const signs = { connections: () => ({ sessions: [{ host: "stub", hostSessionId: "a" }], unnamed: false, namingHosts: ["stub"] }) };
+/** Opens the one planner session, bound to BoToB, with the news so far routed. */
+function openBound(store: Store): string {
+  const id = store.openSession({ host: "stub", hostSessionId: "a", role: "planner" });
+  store.sessions.setName({ kind: "agent", role: "planner", host: "stub" }, id, "schema", "user");
+  store.botobDelivery.saveBinding({ sessionId: id, hostSessionId: "a", name: "a", bindingRef: "reference", scope: realpathSync(dir), verifiedAt: ago(DAY) });
+  routeOutsideChanges(store, id, signs);
+  return id;
+}
+/** Whom a pass over the comments wakes now, through a stand-in for BoToB. */
+function wokenNow(): string[] {
+  const woken: string[] = [];
+  withStore((store) => wakeForComments(store, dir, new Map(), new Date(), signs, () => ({
+    notify: (_key, targets) => targets.map(({ name }) => (woken.push(name), { recipient: name, status: "queued", delivery: "queued" })),
+    receipt: () => [],
+  })));
+  return woken;
+}
 const isHeld = (id: number): boolean => withStore((store) => store.mirror.findMirrored("comment", `C_${id}`) !== null);
 
 const mine = issue(1, { assignees: ["zax"] });
@@ -106,21 +125,15 @@ for (const [way, sync, worlds] of WAYS) {
     test(`${way} brings in a listed login's comment ${age}, which wakes ${wakes ? "the session" : "nobody"}`, async () => {
       set("account", "zax");
       set("wake_from", ["octo"]);
+      set("botob", { deliver_requests: true });
       set("sync", sync);
       const { before, after } = worlds(written);
       await poll(before);
-      const session = withStore((store) => {
-        const id = store.openSession({ host: "stub", hostSessionId: "a", role: "planner" });
-        store.sessions.setName({ kind: "agent", role: "planner", host: "stub" }, id, "schema", "user");
-        routeOutsideChanges(store, id, signs);
-        return id;
-      });
+      const session = withStore(openBound);
       expect(isHeld(5)).toBe(false);
       await poll(after);
       expect(isHeld(5)).toBe(true);
-      const woken: string[] = [];
-      withStore((store) => wakeForComments(store, dir, new Map(), new Date(), signs, () => (id) => void woken.push(id)));
-      expect(woken).toEqual(wakes ? ["a"] : []);
+      expect(wokenNow()).toEqual(wakes ? ["a"] : []);
       // It is news all the same.
       const comments = withStore((store) => store.eventsById(store.deliveries.untold(session).map(({ eventId }) => eventId)).filter(({ recordKind, data }) => recordKind === "comment" && data.body === "bro:schema please redo it"));
       expect(comments).toHaveLength(1);
@@ -140,6 +153,7 @@ for (const [way, mentions, down, listenerDown] of [
   test(`an issue queued for a counted mention still comes in after the listener asks for it: ${way}`, async () => {
     set("account", "zax");
     set("wake_from", ["octo"]);
+    set("botob", { deliver_requests: true });
     set("sync", { issues: { filter: ["mentioned"] } });
     const world: World = { issues: [{ ...mine, body: "@zax" }], comments: [later] };
     await poll(world);
@@ -166,22 +180,13 @@ test("a listed login's edit of the user's texts wakes nobody and is told as a qu
   const later = () => void setSystemTime(new Date((clock += 3 * 60_000)));
   set("account", "zax");
   set("wake_from", ["octo"]);
+  set("botob", { deliver_requests: true });
   set("sync", { issues: { state: "all", direction: "bidirectional", push: [] } });
   const github = new IssuesStandIn("zax");
   const issue = github.open({ title: "Mine", body: "Mine" });
   const mine = github.comment(1, "Mine");
   await github.sync();
-  const session = withStore((store) => {
-    const id = store.openSession({ host: "stub", hostSessionId: "a", role: "planner" });
-    store.sessions.setName({ kind: "agent", role: "planner", host: "stub" }, id, "schema", "user");
-    routeOutsideChanges(store, id, signs);
-    return id;
-  });
-  const wokenNow = (): string[] => {
-    const woken: string[] = [];
-    withStore((store) => wakeForComments(store, dir, new Map(), new Date(), signs, () => (id) => void woken.push(id)));
-    return woken;
-  };
+  const session = withStore(openBound);
   const untoldKinds = () => withStore((store) => store.eventsById(store.deliveries.untold(session).map(({ eventId }) => eventId)).map(({ recordKind }) => recordKind));
 
   later();

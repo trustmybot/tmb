@@ -26,7 +26,6 @@ import {
 import { ConversationRepository } from "./conversations.ts";
 import { DeliveryRepository } from "./deliveries.ts";
 import { BotobDeliveryRepository } from "./botob-delivery.ts";
-import { MessageRouteRepository } from "./message-routes.ts";
 import { type Doc, type DocChanges, DocRepository, type NewDoc } from "./docs.ts";
 import { type EntryDetail, EventLog } from "./event-log.ts";
 import { type Extension, type ExtensionFilter, ExtensionRepository, type NewExtensionInstall } from "./extensions.ts";
@@ -165,12 +164,11 @@ export class Store {
   readonly conversations: ConversationRepository;
   /** Which sessions work on an issue or a pull request, or did before (trustmybot/tmb#1146). */
   readonly sessionWork: SessionWorkRepository;
-  /** The messages between planner sessions (trustmybot/tmb#1146). */
+  /** The claims of outside changes, and the messages an older tmb sent between planner sessions (trustmybot/tmb#1146). */
   readonly messages: MessageRepository;
   /** What each planner session is to be told of, and whether it was. */
   readonly deliveries: DeliveryRepository;
-  /** The requests whose wake goes through another program than tmb, and how each send ended. */
-  readonly messageRoutes: MessageRouteRepository;
+  /** The sessions' verified BoToB bindings, and the wakes for comments sent by them. */
   readonly botobDelivery: BotobDeliveryRepository;
   /** A repo's design documents (trustmybot/tmb#302). */
   readonly docs: DocRepository;
@@ -218,7 +216,6 @@ export class Store {
     this.sessionWork = new SessionWorkRepository(this.log);
     this.messages = new MessageRepository(this.log);
     this.deliveries = new DeliveryRepository(this.log);
-    this.messageRoutes = new MessageRouteRepository(this.log);
     this.botobDelivery = new BotobDeliveryRepository(this.log, this.sessions);
     this.docs = new DocRepository(this.log);
     this.extensions = new ExtensionRepository(this.log);

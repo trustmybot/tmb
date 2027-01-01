@@ -20,7 +20,7 @@ import {
   hooksOf,
   writeJsonObject,
 } from "../common/index.ts";
-import { type OperationName, WAKE_FILE } from "../../engine/index.ts";
+import type { OperationName } from "../../engine/index.ts";
 import { ENABLED_SERVERS_KEY, FILES, SERVER_KEY } from "./host.ts";
 
 /** A tmb tool as Claude Code names it. */
@@ -38,14 +38,14 @@ export const TASK_NAMING_TOOLS = TASK_NAMING_TOOL_NAMES.map(toolName);
  */
 export const RUN_TOOLS = RUN_TOOL_NAMES.map(toolName);
 
-/** tmb's session_message as Claude Code names it, which its hook denies to a subagent: the call itself does not say who made it. */
-export const SESSION_MESSAGE_TOOL = toolName("session_message" satisfies OperationName);
+/** tmb's change_claim as Claude Code names it, which its hook denies to a subagent: the call itself does not say who made it. */
+export const CHANGE_CLAIM_TOOL = toolName("change_claim" satisfies OperationName);
 
 /**
  * The tools whose calls the hook reads: subagent starts, a worker naming its task, a subagent's call
- * that needs its run open, session_message, or tool_call, which may run one of these. tmb reads no shell command.
+ * that needs its run open, change_claim, or tool_call, which may run one of these. tmb reads no shell command.
  */
-export const GUARDED_TOOLS = ["Agent", "Task", ...TASK_NAMING_TOOLS, ...RUN_TOOLS, SESSION_MESSAGE_TOOL, TOOL_CALL_TOOL] as const;
+export const GUARDED_TOOLS = ["Agent", "Task", ...TASK_NAMING_TOOLS, ...RUN_TOOLS, CHANGE_CLAIM_TOOL, TOOL_CALL_TOOL] as const;
 
 /**
  * The seconds tmb's SessionEnd hook may take. Without a timeout in the settings, Claude Code cancels all
@@ -67,10 +67,6 @@ export const TMB_HOOKS = [
   // Before the main agent's turn: what changed outside its chat, such as the Human's issue changes on the dashboard.
   { hookEvent: "UserPromptSubmit", name: "user-prompt-submit" },
   { hookEvent: "SessionEnd", name: "session-end", options: { timeout: SESSION_END_TIMEOUT_SECONDS } },
-  // A message or a comment for the session wrote its wake file, which the session start named to watch: exit code 2 starts a turn in an idle session.
-  { hookEvent: "FileChanged", name: "wake", matcher: WAKE_FILE, options: { asyncRewake: true } },
-  // Claude Code drops the files a hook named to watch when the session's folder changes, so this names the wake file again.
-  { hookEvent: "CwdChanged", name: "cwd-changed" },
   // The end of the main agent's turn, which ends the run its session claimed. Last, where a refresh of a project wired without it adds it.
   { hookEvent: "Stop", name: "stop" },
 ] as const;
@@ -80,9 +76,9 @@ export type HookName = TmbHook["name"];
 
 /**
  * The hooks an earlier version wired and this one no longer does. tmb still knows them as its own,
- * so init and remove take them out; a hook that moves to another event needs no entry here.
+ * so init, the session-start refresh and remove take them out, and a chat opened before that gets no answer from them; a hook that moves to another event needs no entry here.
  */
-export const RETIRED_HOOK_NAMES: readonly string[] = [];
+export const RETIRED_HOOK_NAMES: readonly string[] = ["wake", "cwd-changed"];
 
 /** The `tmb hook` name a command runs when it is one of tmb's hooks, else null. */
 const tmbHookName = tmbHookNameReader([...TMB_HOOKS.map((hook) => hook.name), ...RETIRED_HOOK_NAMES]);

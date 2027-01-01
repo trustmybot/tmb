@@ -2,7 +2,7 @@
 export { ANY_VALUE, applyFilters, chosenTab, chosenValues, facetOptions, type FilterChoice, type FilterField, type FilterWheels, type ListField, listValues, matchesSearch, NO_VALUE, paramValues, occurringOptions, readChoice, type TabField, tabCounts, textValues, valueName } from './facets.ts';
 export { AUTHOR_FIELD } from './authors.ts';
 export { BILLING_FIELD } from './billing.ts';
-export { CHIP, CHIP_CLEAR, CLEAR_ALL, FilterBar, FilteredEmpty } from './FilterBar.tsx';
+export { CHIP, CHIP_CLEAR, CLEAR_ALL, FilteredEmpty } from './FilteredEmpty.tsx';
 export { type ChangeChoice, type ChangeHeld, ChangeMenu } from './ChangeMenu.tsx';
 export { FilterMenu } from './FilterMenu.tsx';
 export { BAR_BUTTON, BAR_GAP, BAR_GROUP, BAR_ICON_SIZE } from './IconMenu.tsx';

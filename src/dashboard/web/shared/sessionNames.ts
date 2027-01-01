@@ -4,10 +4,7 @@ import { clockTime, clockTimeWithSeconds, dayAndClock } from './dayAndClock.ts';
 import { hostWords } from './hosts.ts';
 import { capitalized } from './taskState.ts';
 
-/** The user, where a page says who acted. */
-export const YOU = 'You';
-
-/** The Cyrillic and Greek letters, in lower case, that look like each letter of `YOU`. */
+/** The Cyrillic and Greek letters, in lower case, that look like each letter of `you`. */
 const LOOK_ALIKES = { y: 'уүұυγ', o: 'оο', u: 'υ' } as const;
 const READS_AS_YOU = new RegExp(`^${Object.entries(LOOK_ALIKES).map(([letter, alike]) => `[${letter}${alike}]`).join('')}$`, 'u');
 const NOT_A_SHOWN_LETTER = /[\P{L}\p{Lm}\p{Default_Ignorable_Code_Point}]/gu;
@@ -17,7 +14,6 @@ const broName = (name: string): string => (READS_AS_YOU.test(name.normalize('NFK
 
 /** An address in the form of a shown name: "Code Graph" for `code-graph`. */
 const addressWords = (address: string): string => address.split('-').map(capitalized).join(' ');
-export const addressName = (address: string): string => broName(addressWords(address));
 
 const wordsIn = (name: string): string[] => name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 

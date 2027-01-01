@@ -6,7 +6,7 @@ import { similarNames, typingDistance } from "../platform/index.ts";
 import { PLANNER_ROLE, type Store } from "../record/index.ts";
 import { localRoleTools, TOOL_CALL } from "../team/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
-import { currentToolName } from "./former-names.ts";
+import { currentToolName, removedToolRefusal } from "./former-names.ts";
 import { changesInForce, codeGraphListingOf, codeGraphTools, HandlerError, type InputSchema, isToolName, NO_GRAPH_LISTING, OPERATIONS, toolsOutOfReach } from "./handlers/index.ts";
 import { NOT_BLANK, validateInput } from "./input.ts";
 
@@ -52,6 +52,8 @@ function nearestNames(typed: string, names: readonly string[]): string[] {
 export function readToolCall(given: unknown, listed: readonly Tool[]): ToolCallRequest {
   const { name: named, input } = validateInput<{ name: string; input?: Record<string, unknown> }>(TOOL_CALL, INPUT_SCHEMA, given);
   if (named === TOOL_CALL) throw new HandlerError("invalid_input", `${TOOL_CALL} cannot call itself; name the tool you need`);
+  const removed = removedToolRefusal(named);
+  if (removed !== null) throw new HandlerError("refused", removed);
   const name = currentToolName(named);
   const reachable = listed.filter((tool) => tool.name !== TOOL_CALL);
   if (!isToolName(name)) {

@@ -1,6 +1,6 @@
 // The Trajectory pages: one bottom navigation entry for Issues, Pull Requests, Tasks and Runs & Gates,
 // a side navigation that lists the four on each of them, and the entry's memory of the page last used.
-import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
@@ -42,6 +42,7 @@ const withStorage = (stored: Record<string, string>, refuses = false) => {
   };
 };
 afterEach(() => {
+  setSystemTime();
   delete globals.window;
 });
 
@@ -50,15 +51,20 @@ describe("the bottom navigation", () => {
     const entries = TABS.map(([key, label]: readonly [string, string]) => [key, label]);
     expect(entries).toContainEqual([TRAJECTORY_TAB, "Trajectory"]);
     expect(entries.filter(([key, label]: string[]) => PAGES.includes(key!) || NAMES.includes(label!))).toEqual([]);
-    expect(entries.map(([key]: string[]) => key)).toEqual(["overview", "live", "messages", "insights", TRAJECTORY_TAB, "code"]);
+    expect(entries.map(([key]: string[]) => key)).toEqual(["overview", "live", "insights", TRAJECTORY_TAB, "code"]);
   });
 
-  test.each(["#/messages", "#/messages/01M"])("lights Messages at %s and draws no Trajectory navigation there", (hash) => {
+  test.each(["#/messages", "#/messages/01M"])("opens at %s what an unknown address opens, with Overview lit and no Trajectory navigation", (hash) => {
     withStorage({ "tmb-trajectory-page": "messages" });
-    (globals.window as { location: { hash: string } }).location.hash = hash;
-    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(App)));
+    setSystemTime(new Date("2026-12-31T12:00:00Z"));
+    const drawnAt = (at: string): string => {
+      (globals.window as { location: { hash: string } }).location.hash = at;
+      return renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(App)));
+    };
+    const html = drawnAt(hash);
+    expect(html).toBe(drawnAt(hash.replace("messages", "no-such-page")));
     const entries = links(/<nav aria-label="Pages".*?<\/nav>/s.exec(html)![0]);
-    expect(entries.filter(({ current }) => current).map(({ href, name }) => [href, name])).toEqual([["#/messages", "Messages"]]);
+    expect(entries.filter(({ current }) => current).map(({ href, name }) => [href, name])).toEqual([["#/overview", "Overview"]]);
     expect(entries.find(({ name }) => name === "Trajectory")!.href).toBe("#/issues");
     expect(html).not.toContain("Trajectory pages");
   });
@@ -69,7 +75,7 @@ describe("the bottom navigation", () => {
 
   test("counts the Issues sub-pages as Issues, and no other page as a Trajectory page", () => {
     expect(["milestones", "labels", "types", "sync"].map(trajectoryPageOf)).toEqual(["issues", "issues", "issues", "issues"]);
-    expect(["overview", "live", "messages", "insights", "code", "trajectory", "toString", ""].map(trajectoryPageOf)).toEqual(Array(8).fill(undefined));
+    expect(["overview", "live", "insights", "code", "trajectory", "toString", ""].map(trajectoryPageOf)).toEqual(Array(7).fill(undefined));
   });
 });
 

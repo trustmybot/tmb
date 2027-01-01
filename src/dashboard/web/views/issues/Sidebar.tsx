@@ -5,7 +5,6 @@ import { ChoiceField } from './ChoiceField.tsx';
 import { Development } from './Development.tsx';
 import { capitalized, PRIORITIES } from './issueWords.ts';
 import { LeadingCircle, Relationships } from './Relationships.tsx';
-import { IssueMessages } from './IssueMessages.tsx';
 import { participantsOf } from './participants.ts';
 import { MirroredFrom, SyncStatus } from './remote.tsx';
 import { milestoneChoices } from './repoChoices.ts';
@@ -71,7 +70,6 @@ export function Sidebar({ detail, onRefused }: { detail: IssueDetail; onRefused:
       )}
       <Relationships issue={issue} repo={repo} relationships={detail.relationships} />
       <Development pullRequests={detail.pull_requests} closing={closing} branches={listValues('linked_branches')(issue)} />
-      <IssueMessages issueId={String(issue['id'])} />
       <Section title="Planner" heading={<PlannerTerm />}>
         <PlannerFact row={issue} />
       </Section>

@@ -1,11 +1,11 @@
 // Whether a host is set up as the reviewer, and what a planner's session is told before its next turn: its own work that stopped, the other
-// sessions' messages, the user's changes that wait for GitHub, and what changed outside its chat, since it was last told.
+// sessions' claims, the user's changes that wait for GitHub, and what changed outside its chat, since it was last told.
 import { isReviewerHost } from "../team/index.ts";
 import { textSize, type TextUnit } from "./fit.ts";
 import { takeInterruptedWork } from "./interrupted-work.ts";
-import { takeMessages } from "./message-news.ts";
+import { takeClaimNews } from "./claim-news.ts";
 import type { SessionSigns } from "./open-sessions.ts";
-import { holdsWakingComment, OUTSIDE_CHANGES_MAX, takeOutsideChanges } from "./outside-changes.ts";
+import { OUTSIDE_CHANGES_MAX, takeOutsideChanges } from "./outside-changes.ts";
 import { takePendingNews } from "./pending-news.ts";
 import { routeOutsideChanges } from "./routing.ts";
 import { openProjectStore } from "../workspace/index.ts";
@@ -27,7 +27,7 @@ export function reviewsHere(projectDir: string, host: string | undefined): boole
 
 /**
  * What a planner's session is told before its next turn, on a record that is open already and stays open:
- * which of its subagents' work stopped with the host's process, the messages of other planner sessions, what became of the user's changes GitHub did not take at once, and what changed outside its chat and concerns it, since it was last told, or nothing.
+ * which of its subagents' work stopped with the host's process, the claims other planner sessions made of outside changes, what became of the user's changes GitHub did not take at once, and what changed outside its chat and concerns it, since it was last told, or nothing.
  * `session` is its id in the record; null hears of nothing, as nothing can be delivered to it. Empty on a host set up as the reviewer. With `budget`, cuts only between items so what does not fit stays untold for the turn after. Never throws.
  */
 export function plannerTurnOn(store: Store, { host, session, signs }: { host?: string; session: string | null; signs?: SessionSigns }, budget?: number, unit: TextUnit = "characters"): string {
@@ -46,7 +46,7 @@ export function plannerTurnOn(store: Store, { host, session, signs }: { host?: s
   let remaining = budget;
   for (const take of [
     (limit: number | undefined, shorten: boolean) => takeInterruptedWork(store, session, limit, unit, shorten),
-    (limit: number | undefined, shorten: boolean) => takeMessages(store, session, limit, unit, shorten),
+    (limit: number | undefined) => takeClaimNews(store, session, limit, unit),
     (limit: number | undefined, shorten: boolean) => takePendingNews(store, session, false, limit, unit, shorten),
     (limit: number | undefined, shorten: boolean) => takeOutsideChanges(store, session, OUTSIDE_CHANGES_MAX, limit, unit, shorten),
   ]) {
@@ -58,18 +58,6 @@ export function plannerTurnOn(store: Store, { host, session, signs }: { host?: s
     if (remaining !== undefined) remaining = Math.max(0, partBudget! - textSize(text, unit));
   }
   return parts.join("\n\n");
-}
-
-/**
- * What a woken planner's session is told: its untold messages, then, only while a comment that may wake it is among them, the changes outside its
- * chat, that comment first. Any other news waits for the next turn. Never throws.
- */
-export function wokenTurnOn(store: Store, session: string, budget?: number, unit: TextUnit = "characters"): string {
-  const messages = orNothing(() => takeMessages(store, session, budget, unit));
-  const left = budget === undefined || messages === "" ? budget : budget - textSize(messages, unit) - 2;
-  if (left !== undefined && left <= 0) return messages;
-  const changes = orNothing(() => (holdsWakingComment(store, session) ? takeOutsideChanges(store, session, OUTSIDE_CHANGES_MAX, left, unit, messages === "") : ""));
-  return [messages, changes].filter((text) => text !== "").join("\n\n");
 }
 
 /** What `take` says; nothing when it fails, so one failure hides no other news. */
