@@ -301,12 +301,18 @@ export interface HostAdapter {
    */
   hooksNotRun?(projectDir: string): Promise<string | null>;
   /**
-   * What keeps tmb's hooks in the project from running, one entry for each cause: those the user has not trusted as they are now, and the
+   * What keeps tmb's wired hooks in the project from running, one entry for each cause: those the user has not trusted as they are now, and the
    * hook of the group posts when it is trusted and turned off. None when nothing does, when the host is not wired here or not on this
    * machine, or when it does not say in time. It asks the host itself, so it takes a few seconds at most. Never throws. Absent when the
    * host needs no such trust.
    */
   skippedHooks?(projectDir: string): Promise<SkippedHooks[]>;
+  /**
+   * The line of `wiringGaps`'s kind that names the hooks file acting in the project when it lacks the hook for group posts, as one an earlier
+   * tmb wrote; null when the hook is there, the host is not wired here or the file cannot be read. Reads only. Never throws. Absent when
+   * `wiringGaps` tells of every such file.
+   */
+  groupPostsGap?(projectDir: string): string | null;
   /** The stdin the host's session start hook would have had for the session of the tool call whose `params._meta` is `meta`, in `folder`. */
   sessionStartInput?(meta: unknown, folder: string): string;
   /**

@@ -61,8 +61,11 @@ const BOTOB_ENROLL_TIMEOUT_SECONDS = 5;
 /** The hooks in which BoToB's shared program takes tmb's place to register the chat: at a session start, and at a prompt when that one came to nothing. */
 export const BOTOB_ENROLL_HOOKS = { start: "botob-enroll", prompt: "botob-enroll-prompt" } as const;
 
-/** The seconds the hook of the group posts may take: 2 for tmb's own part and 9 for the shared program that takes its place, with one to spare. */
-const BOTOB_POSTS_TIMEOUT_SECONDS = 12;
+/**
+ * The seconds the hook of the group posts may take: 2 for tmb's own part and 9 for the shared program that takes its place. Both count from
+ * the start of their own code, and a newly installed tmb took up to 2.1 before that, so the rest is for slow starts. No prompt waits longer for it.
+ */
+const BOTOB_POSTS_TIMEOUT_SECONDS = 20;
 
 /** The hook in which BoToB's shared program takes tmb's place to give the chat the unread posts of its groups. */
 export const BOTOB_POSTS_HOOK = "botob-posts";

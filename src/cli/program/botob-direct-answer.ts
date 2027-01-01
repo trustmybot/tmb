@@ -1,12 +1,11 @@
 // The answer of a shared program that took the place of tmb's hook: a private file of one attempt, which the program writes as its
 // standard output and a process of tmb's own reads afterwards, so none of it reaches the chat.
-import { Database } from "bun:sqlite";
 import { closeSync, lstatSync, openSync } from "node:fs";
 import path from "node:path";
 import type { HostAdapter } from "../../adapters/index.ts";
-import { openProjectStore, projectDbPath, SCHEMA_VERSION, Store } from "../../engine/index.ts";
+import { openProjectStore, type Store } from "../../engine/index.ts";
 import { enrollmentResultsDirectory, isBotobEnrollmentNonce, isBotobEnrollmentSession, readPrivateResult, removeFile } from "./botob-enrollment-helper.ts";
-import { eligibleSession, type EnrollmentContext } from "./botob-lifecycle.ts";
+import { eligibleSession, type EnrollmentContext, openRecordReadOnly } from "./botob-lifecycle.ts";
 import { type RefusalReason, refusalReasonOf, registrationOf } from "./botob-refusals.ts";
 import { isBotobName } from "./botob-service.ts";
 
@@ -68,17 +67,16 @@ const eligibleDirectSession = (store: Store, context: EnrollmentContext, host: s
 
 /** The chat as the record holds it now, read only, so a record that is busy or of another shape is no wait and no upgrade; null when it holds no eligible session. */
 export function readDirectChat(context: EnrollmentContext, host: string, managedDir: string): ReturnType<typeof registrationOf> | null {
-  let db: Database | undefined;
+  let store: Store | null = null;
   try {
-    db = new Database(projectDbPath(context.projectDir), { readonly: true });
-    if ((db.query("PRAGMA user_version").get() as { user_version: number }).user_version !== SCHEMA_VERSION) return null;
-    const store = new Store(db);
+    store = openRecordReadOnly(context.projectDir);
+    if (store === null) return null;
     const session = eligibleDirectSession(store, context, host);
     return session === null ? null : registrationOf(store, session, context.projectDir, managedDir);
   } catch {
     return null;
   } finally {
-    db?.close();
+    store?.close();
   }
 }
 

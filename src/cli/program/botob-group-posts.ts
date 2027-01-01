@@ -15,7 +15,7 @@ import type { Runtime } from "./runtime.ts";
 
 /** What BoToB makes in its data folder before the first group exists. */
 const GROUPS_MARK = "groups-in-use";
-const CAPABILITY = "group_unread";
+export const GROUP_POSTS_CAPABILITY = "group_unread";
 
 /** Whether BoToB's data folder says that there are groups; false when it cannot be read. */
 export function hasBotobGroups(botobHome: string): boolean {
@@ -26,7 +26,7 @@ export function hasBotobGroups(botobHome: string): boolean {
   }
 }
 const canGivePosts = (selected: BotobRuntime): selected is Extract<BotobRuntime, { status: "ready" }> =>
-  selected.status === "ready" && selected.capabilities.includes(CAPABILITY);
+  selected.status === "ready" && selected.capabilities.includes(GROUP_POSTS_CAPABILITY);
 
 type PostsPorts = { inspect?: typeof inspectBotobRuntime; now?: () => number };
 
@@ -104,7 +104,7 @@ export function prepareCodexGroupPosts(
         sessionId: hostSessionId, occurredMs, rollout: hook.rollout, maxBytes: botobGroupPosts.maxBytes,
       });
       return next && { file: next.helper, args: next.args, env: helperEnv, abandon: () => removeFile(next.file) };
-    }, { trustedParent, mayAct });
+    }, { trustedParent, mayAct, readOnly: true });
   } catch {
     return null;
   }

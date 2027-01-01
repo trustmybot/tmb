@@ -61,7 +61,7 @@ export const tmbHooks = (tmbCommand: readonly string[]) => ({
   UserPromptSubmit: [
     { hooks: [{ type: "command", command: hookCommand(tmbCommand, "user-prompt-submit") }] },
     { hooks: [{ type: "command", command: hookCommand(tmbCommand, "botob-enroll-prompt"), timeout: 5 }] },
-    { hooks: [{ type: "command", command: hookCommand(tmbCommand, "botob-posts"), timeout: 12 }] },
+    { hooks: [{ type: "command", command: hookCommand(tmbCommand, "botob-posts"), timeout: 20 }] },
   ],
   SessionEnd: [{ hooks: [{ type: "command", command: hookCommand(tmbCommand, "session-end"), timeout: 10 }] }],
   Stop: [{ hooks: [{ type: "command", command: hookCommand(tmbCommand, "stop") }] }],

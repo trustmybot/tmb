@@ -25,7 +25,7 @@ afterEach(() => {
 const file = () => path.join(project, ".codex", "hooks.json");
 const read = () => JSON.parse(readFileSync(file(), "utf8")) as { hooks: Record<string, { hooks: { type: string; command: string }[] }[]> } & Record<string, unknown>;
 
-const postsGroup = (command: readonly string[], shared = false) => ({ hooks: [{ type: "command", command: hookCommand(command, CODEX_POSTS_HOOK, shared), timeout: 12 }] });
+const postsGroup = (command: readonly string[], shared = false) => ({ hooks: [{ type: "command", command: hookCommand(command, CODEX_POSTS_HOOK, shared), timeout: 20 }] });
 
 /** tmb's hooks as setup writes them with `command`, one group for each. */
 function tmbHooks(command: readonly string[]) {
@@ -122,15 +122,16 @@ describe("setup", () => {
       const earlier = { hooks: { ...tmbHooks(COMMAND), UserPromptSubmit: tmbHooks(COMMAND).UserPromptSubmit.slice(0, 1) } };
       writeHuman(JSON.parse(JSON.stringify(earlier).replaceAll("--host codex ", shared ? "--host codex --shared " : "--host codex ")));
       expect(hooks.missing()).toEqual(["UserPromptSubmit"]);
+      expect(hooks.missingNames()).toEqual([CODEX_POSTS_HOOK]);
       expect(hooks.put(COMMAND).hooksAdded).toEqual(["UserPromptSubmit"]);
       expect(hooks.missing()).toEqual([]);
       expect(read().hooks.UserPromptSubmit).toEqual([{ hooks: [{ type: "command", command: hookCommand(COMMAND, "user-prompt-submit", shared) }] }, postsGroup(COMMAND, shared)]);
     }
   });
 
-  test("the hook of the group posts is put right when its timeout is another, and is at no other event", () => {
+  test.each([12, 600])("the hook of the group posts is put right when its timeout is another, such as %i, and is at no other event", (timeout) => {
     hooksFile.install(project, COMMAND);
-    writeFileSync(file(), readFileSync(file(), "utf8").replace('"timeout": 12', '"timeout": 600'));
+    writeFileSync(file(), readFileSync(file(), "utf8").replace('"timeout": 20', `"timeout": ${timeout}`));
     expect(hooksFile.install(project, COMMAND).hooksAdded).toEqual(["UserPromptSubmit"]);
     expect(read()).toEqual({ hooks: tmbHooks(COMMAND) });
     expect(readFileSync(file(), "utf8").split(CODEX_POSTS_HOOK)).toHaveLength(2);

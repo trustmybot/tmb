@@ -45,7 +45,7 @@ The words host, engine, host adapter and gate are in [the glossary](README.md#gl
 | Detect | Finds the host's program on the machine. |
 | Set up | Registers tmb's tool server with the host, writes the roles and the skills in the host's format, and wires the host's events to the engine. When the user runs init in a project; [Codex's tool server and events](#where-codex-finds-the-tool-server-and-the-hooks) are one entry for all projects. |
 | Share folders | Hands the host the project's shared folders, so every worktree the host makes links them from the main folder ([CONFIG.md](CONFIG.md#shared-folders-are-linked-not-installed)). Claude Code takes them as its own worktree-link setting, beside the user's own entries. The engine gives only the list and names no host key. |
-| Say when hooks do not run | Tells the tool server that the host does not run tmb's session start hook, what the user does about it, and what that hook would have been given; only Codex, whose app skips a hook unsaid ([Where Codex does not run tmb's hooks](#where-codex-does-not-run-tmbs-hooks)). Tells `tmb doctor` the events of the hooks the user has not trusted, and whether the user turned off the one for group posts, which it asks for only once BoToB has a group. |
+| Say when hooks do not run | Tells the tool server that the host does not run tmb's session start hook, what the user does about it, and what that hook would have been given; only Codex, whose app skips a hook unsaid ([Where Codex does not run tmb's hooks](#where-codex-does-not-run-tmbs-hooks)). Tells `tmb doctor` the events of the hooks the user has not trusted, and whether the user turned off the one for group posts, which it asks for only once BoToB has a group. Then it also names a hooks file that lacks that hook. |
 | Name what is left | Lists the steps only the user can take, such as trusting the project, and any wiring that is missing. |
 | Translate events | Turns a host event into the engine's neutral question, and the engine's allow or deny into the host's answer. |
 | Ask the user | Shows the questions of a command's [plan](COMMAND_PLAN.md) with the host's own question UI and hands back the answers: a question tool that the planner calls, on each of the three ([Questions reach the user the host's way](#questions-reach-the-user-the-hosts-way)). |
@@ -134,8 +134,8 @@ Then it runs as `btb group-unread --hook --max-bytes 9000`, with the variables o
 
 - **No shell in between.** BoToB proves the chat by its standard output and standard error, so it gets both as Claude Code opened them, and the event unread on standard input. A registration needs a shell, to send the answer to a file.
 - **No writer lock.** A registration may hold it at the same prompt, and BoToB makes the two safe side by side. So tmb does not take it, wait for it or look at it.
-- **Nothing is kept.** A failure leaves the posts unread, so the next prompt asks again, with no wait between tries.
-- **Time.** tmb's own part ends within 2 seconds of the hook's start and BoToB's within 9, so the hook's timeout is 12 seconds.
+- **Nothing is kept.** tmb records no try, so the next prompt asks again with no wait. Which posts are then still unread is in [COMMUNICATION.md](COMMUNICATION.md#group-posts-come-with-the-next-prompt).
+- **Time.** tmb's own part ends within 2 seconds and BoToB's within 9. Each counts from the start of its own code, and a newly installed `tmb-dev` took up to 2.1 seconds before that on a fast Mac. So the hook's timeout is 20 seconds, and no prompt waits longer for it.
 - **Never at `SessionStart`.** BoToB would count posts as read there that the desktop app then drops.
 
 ##### Group posts on Codex
@@ -150,6 +150,8 @@ Then the helper takes the hook's place. It checks the handoff, the parent, the r
 
 - **The streams.** The program reads the same JSON as at a registration. It writes to the standard output that Codex gave the hook, so the helper never holds or cuts the answer. Its standard error is dropped.
 - **Two kinds of handoff.** One for posts carries its purpose and the number of bytes, and one for a registration has neither. The helper refuses each in the place of the other. tmb removes a handoff that nobody took when it writes the next one, after a minute.
+- **What the approval is bound to.** The project's folder and the real path of the helper, not the helper's contents. So a new version of the helper at that path needs no new approval, and whoever can write that path can use the approval.
+- **The record** is opened read-only, as on Claude Code, so another process's write lock holds no prompt. Right after an update that changes the record's shape a prompt brings no posts, until something else has upgraded the record.
 - **Time.** The limits are those of Claude Code. The 2 seconds include the helper's checks, which count from the hook's start too. After that the helper waits for the program as long as it runs.
 - **The writer lock, what is kept and `SessionStart`** are as on Claude Code.
 - **Where a project's own file wires tmb's hooks too,** [the shared hook stays silent](#until-a-project-is-moved-its-own-hooks-act).

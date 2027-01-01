@@ -145,11 +145,11 @@ describe("settings: setup", () => {
     expect(readJson(settingsFile.path(project))).toEqual({ hooks: { FileChanged: [mine] } });
   });
 
-  test("only the SessionEnd hook, of 10 seconds, and the BoToB hooks, of 5 and of 12, carry a timeout", () => {
+  test("only the SessionEnd hook, of 10 seconds, and the BoToB hooks, of 5 and of 20, carry a timeout", () => {
     settingsFile.install(project, BINARY);
     const { hooks } = readJson(settingsFile.path(project)) as { hooks: Record<string, { hooks: { timeout?: number }[] }[]> };
     const timeouts = Object.entries(hooks).flatMap(([event, groups]) => groups.flatMap((group) => group.hooks.filter((hook) => "timeout" in hook).map((hook) => [event, hook.timeout])));
-    expect(timeouts).toEqual([["SessionStart", 5], ["UserPromptSubmit", 5], ["UserPromptSubmit", 12], ["SessionEnd", 10]]);
+    expect(timeouts).toEqual([["SessionStart", 5], ["UserPromptSubmit", 5], ["UserPromptSubmit", 20], ["SessionEnd", 10]]);
   });
 
   test.each([["SessionStart", 2, "botob-enroll"], ["UserPromptSubmit", 1, "botob-enroll-prompt"], ["UserPromptSubmit", 2, "botob-posts"]] as const)("a %s without its BoToB hook at %i, %s, is a gap that init closes, as a session start's refresh does", (event, at, name) => {
@@ -160,6 +160,15 @@ describe("settings: setup", () => {
     expect(settingsFile.gaps(project, BINARY)).toEqual([`.claude/settings.local.json lacks tmb's current ${event} hook`]);
     expect(settingsFile.install(project, BINARY).hooksAdded).toEqual([event]);
     expect(readJson(settingsFile.path(project))).toEqual({ ...tmbSettings, hooks: { ...old, [event]: [...old[event].toSpliced(at, 1), old[event][at]!] } });
+  });
+
+  test("the hook of the group posts that an earlier tmb wired with 12 seconds is a gap that init closes", () => {
+    settingsFile.install(project, BINARY);
+    const file = settingsFile.path(project);
+    writeFileSync(file, readFileSync(file, "utf8").replace('"timeout": 20', '"timeout": 12'));
+    expect(settingsFile.gaps(project, BINARY)).toEqual([".claude/settings.local.json lacks tmb's current UserPromptSubmit hook"]);
+    expect(settingsFile.install(project, BINARY).hooksAdded).toEqual(["UserPromptSubmit"]);
+    expect(readJson(file)).toEqual(tmbSettings);
   });
 
   test.each([undefined, 5])("a SessionEnd hook wired with timeout %p is a gap that init closes, and another program's hook there stays", (timeout) => {

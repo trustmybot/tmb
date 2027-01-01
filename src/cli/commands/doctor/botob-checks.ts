@@ -4,16 +4,17 @@ import { realpathSync } from "node:fs";
 import { activityProbeOf } from "../../../adapters/index.ts";
 import { heldAddress, isOpenMainPlanner, plannerSessionsNow, type Session, type Settings, signsOf, type Store, wakeFromNamesSomebody } from "../../../engine/index.ts";
 import { connectionsOf } from "../connections.ts";
-import { askingCommand, botobFileProblem, botobInstallCommand, botobOnPath, botobProgramIdentity, botobRepair, botobWriterLockedSince, botobWriterLockPath, ChatRefusal, comesWithBotob, earlierApproval, enrollmentApproval, type FailedBotobUpdate, inspectBotobRuntime, isSameBotobCause, type KeptRefusal, refusalText, registrationOf, resolveBotobHome, type RuntimePorts, waitsUntil, writerLockRemedy } from "../../program/index.ts";
+import { askingCommand, botobFileProblem, botobInstallCommand, botobOnPath, botobProgramIdentity, botobRepair, botobWriterLockedSince, botobWriterLockPath, ChatRefusal, comesWithBotob, earlierApproval, enrollmentApproval, type FailedBotobUpdate, GROUP_POSTS_CAPABILITY, hasBotobGroups, inspectBotobRuntime, isSameBotobCause, type KeptRefusal, refusalText, registrationOf, resolveBotobHome, type RuntimePorts, waitsUntil, writerLockRemedy } from "../../program/index.ts";
 import { botobStateRoot, type LastSharedBotobOutcome, lastSharedBotobOutcome, readUpdateMode } from "../../updates/index.ts";
 import { finding } from "./program-checks.ts";
 import { finding as projectFinding } from "./record-check.ts";
-import { BOTOB_CHECK, BOTOB_ENROLLMENT_CHECK, type DoctorEnv, type Finding } from "./types.ts";
+import { BOTOB_CHECK, BOTOB_ENROLLMENT_CHECK, BOTOB_POSTS_CHECK, type DoctorEnv, type Finding } from "./types.ts";
 
-type Blocked = Pick<Extract<ReturnType<typeof inspectBotobRuntime>, { status: "blocked" }>, "code" | "reason">;
+type Report = ReturnType<typeof inspectBotobRuntime> | null;
+type Blocked = Pick<Extract<Report, { status: "blocked" }>, "code" | "reason">;
 
 /** What the shared program answers about itself; null when it cannot be asked. It runs the program. */
-function inspectShared(env: DoctorEnv, ports: RuntimePorts): ReturnType<typeof inspectBotobRuntime> | null {
+function inspectShared(env: DoctorEnv, ports: RuntimePorts): Report {
   const variables = env.codeGraph?.env;
   // Without the variables of the run it would ask the program of whoever runs this process.
   if (variables === undefined) return null;
@@ -22,14 +23,36 @@ function inspectShared(env: DoctorEnv, ports: RuntimePorts): ReturnType<typeof i
   return inspectBotobRuntime({ enabled: true, home: variables.HOME ?? "", botobHome: folder.botobHome }, { platform: env.platform, ...ports });
 }
 
-/** Why the shared program cannot be used now; null when it can, or when it cannot be asked. It runs the program. */
-function blockedState(env: DoctorEnv, ports: RuntimePorts): Blocked | null {
+/** Why the shared program cannot be used now, by what it answered; null when it can, or when it cannot be asked. */
+function blockedState(env: DoctorEnv, report: Report): Blocked | null {
   const variables = env.codeGraph?.env;
   if (variables === undefined) return null;
   // The check of the BoToB folder says why that one may not be used, so the program is looked at and not run.
   if ("reason" in resolveBotobHome(variables, env.stateDir)) return botobFileProblem(variables.HOME ?? "");
-  const report = inspectShared(env, ports);
   return report?.status === "blocked" ? report : null;
+}
+
+/** The version of a usable shared program that lacks a capability in `needed`; null when it has them all or is not known to be usable. */
+const versionWithout = (report: Report, needed: readonly string[]): string | null =>
+  (report?.status === "ready" || report?.status === "empty") && !needed.every((name) => report.capabilities.includes(name)) ? report.version : null;
+
+/** Whether BoToB's data folder says that there are groups; false when it cannot be told. */
+export function hasGroups({ codeGraph, stateDir }: DoctorEnv): boolean {
+  const variables = codeGraph?.env;
+  if (variables === undefined) return false;
+  const folder = resolveBotobHome(variables, stateDir);
+  return !("reason" in folder) && hasBotobGroups(folder.botobHome);
+}
+
+/** Names a usable shared program that gives no chat its group posts, once there are groups. */
+function withoutPostsFindings(env: DoctorEnv, report: Report): Finding[] {
+  const old = versionWithout(report, [GROUP_POSTS_CAPABILITY]);
+  if (old === null || !hasGroups(env)) return [];
+  return [finding(BOTOB_POSTS_CHECK, {
+    status: "warn",
+    summary: `BoToB ${old} lacks \`${GROUP_POSTS_CAPABILITY}\`, so no chat gets the unread posts of its BoToB groups until tmb has updated BoToB`,
+    fix: { say: `\`${env.program.name} update\`, which updates BoToB too` },
+  })];
 }
 
 const failureText = (failed: FailedBotobUpdate): string => `the last install or update of BoToB, at ${failed.at}, failed: ${failed.reason}`;
@@ -107,8 +130,9 @@ export function botobCheck(env: DoctorEnv, ports: RuntimePorts = {}): Finding[] 
   if (!comesWithBotob(env)) return [];
   if (env.platform !== "darwin") return [finding(BOTOB_CHECK, { status: "ok", summary: "messaging between planners through BoToB is not available on this system yet" })];
   const last = lastOutcome(env);
-  const blocked = blockedState(env, ports);
-  return [...(blocked === null ? lastOutcomeFindings(env, last) : [blockedFinding(env, blocked, last)]), ...leftLockFindings(env), ...onPathFindings(env)];
+  const report = inspectShared(env, ports);
+  const blocked = blockedState(env, report);
+  return [...(blocked === null ? lastOutcomeFindings(env, last) : [blockedFinding(env, blocked, last)]), ...withoutPostsFindings(env, report), ...leftLockFindings(env), ...onPathFindings(env)];
 }
 
 /** What a failed last install or update of BoToB says, for the quick checks and the count of a session start, which runs no btb. */
@@ -147,10 +171,10 @@ export function botobEnrollmentCheck(env: DoctorEnv, projectDir: string, setting
   }
 }
 
-/** The version of a shared program that is usable and lacks a capability in `needed`; null when it has them all or cannot be asked. It runs the program. */
-function versionLacking(env: DoctorEnv, needed: readonly string[], ports: RuntimePorts): string | null {
-  const report = inspectShared(env, ports);
-  return (report?.status === "ready" || report?.status === "empty") && !needed.every((name) => report.capabilities.includes(name)) ? report.version : null;
+/** The open main chats of the project, on any host. */
+export function openMainChats({ adapters, connections }: DoctorEnv, projectDir: string, store: Store): Session[] {
+  const signs = signsOf(projectDir, { activity: activityProbeOf(adapters), ...(connections === undefined ? {} : { connections: connectionsOf({ connections }, adapters) }) });
+  return plannerSessionsNow(store, null, signs).open.filter((session) => isOpenMainPlanner(store, session));
 }
 
 /** The last try to register `session` that did not succeed, and until when tmb makes no other at a prompt; null without one. */
@@ -163,17 +187,15 @@ function lastRefusal({ codeGraph, stateDir, now }: DoctorEnv, session: Session, 
 
 /** Names the open main chats of a host whose chats tmb registers in BoToB by itself, while the record holds no registration of them since they last started. */
 export function unregisteredChatsCheck(env: DoctorEnv, projectDir: string, store: Store, ports: RuntimePorts = {}): Finding[] {
-  const { adapters, connections, program } = env;
+  const { adapters, program } = env;
   const capabilityOf = new Map(adapters.flatMap(({ id, botobEnrollment }) => (botobEnrollment === undefined ? [] : [[id, botobEnrollment.capability] as const])));
   if (!comesWithBotob(env) || env.platform !== "darwin" || capabilityOf.size === 0) return [];
   const scope = realpathSync(projectDir);
-  const signs = signsOf(projectDir, { activity: activityProbeOf(adapters), ...(connections === undefined ? {} : { connections: connectionsOf({ connections }, adapters) }) });
   const registration = (session: Session) => registrationOf(store, session, scope, botobStateRoot(env.stateDir));
-  const missing = plannerSessionsNow(store, null, signs).open
-    .filter((session) => isOpenMainPlanner(store, session) && capabilityOf.has(session.host) && !registration(session).isConfirmed);
+  const missing = openMainChats(env, projectDir, store).filter((session) => capabilityOf.has(session.host) && !registration(session).isConfirmed);
   if (missing.length === 0) return [];
   const needed = [...new Set(missing.map(({ host }) => capabilityOf.get(host)!))];
-  const old = versionLacking(env, needed, ports);
+  const old = versionWithout(inspectShared(env, ports), needed);
   const byHand = "joins BoToB by hand, with `~/.local/bin/btb join <name>` run in the chat";
   const retried = old === null ? "registers at its next prompt" : `registers at the first prompt after tmb's next update of BoToB, which \`${program.name} update\` does now`;
   const isOwn = ({ launchFolder }: Session) => launchFolder === ".";

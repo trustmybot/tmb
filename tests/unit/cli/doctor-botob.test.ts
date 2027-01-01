@@ -6,14 +6,15 @@ import path from "node:path";
 import { botobCheck, botobEnrollmentCheck, failedBotobUpdateFinding, unregisteredChatsCheck } from "../../../src/cli/commands/doctor/botob-checks.ts";
 import { oldBotobCheck } from "../../../src/cli/commands/doctor/update-checks.ts";
 import { groupPostsCheck } from "../../../src/cli/commands/doctor/group-posts-check.ts";
+import { hostFilesChecks } from "../../../src/cli/commands/doctor/wiring-checks.ts";
 import { formatFindings, runDoctorCommand } from "../../../src/cli/commands/doctor/index.ts";
 import { type DoctorEnv, SLOW_CHECKS } from "../../../src/cli/commands/doctor/types.ts";
 import { botobAtStart, botobProgramIdentity, ChatRefusal, earlierApproval, type RuntimePorts } from "../../../src/cli/program/index.ts";
 import { botobServiceIdentity, botobServiceName } from "../../../src/cli/program/botob-runtime.ts";
 import { setUpdateMode, type SharedBotobOutcome, updateSharedBotob, writeJson } from "../../../src/cli/updates/index.ts";
 import type { Settings } from "../../../src/engine/index.ts";
-import { openRecord, type TestRecord } from "../../lib/record.ts";
-import { BTB_CAPABILITIES, BTB_CAPABILITIES_V2, BTB_VERSION, capabilitiesAnswer, machHeader, runtimeAnswer } from "../../lib/shared-btb.ts";
+import { openRecord, readSettings, type TestRecord } from "../../lib/record.ts";
+import { BTB_CAPABILITIES, BTB_CAPABILITIES_GROUPS, BTB_CAPABILITIES_V2, BTB_VERSION, capabilitiesAnswer, machHeader, runtimeAnswer } from "../../lib/shared-btb.ts";
 
 setDefaultTimeout(30_000);
 
@@ -412,6 +413,100 @@ describe("doctor on hooks that a host skips", () => {
     mkdirSync(path.join(home, ".btb", "groups-in-use"));
     expect(await groupPostsCheck(there([untrusted]))).toEqual([]);
     expect(asked).toEqual([]);
+  });
+
+  describe("on chats opened in another folder", () => {
+    const direct = { id: "loud", name: "Loud", botobEnrollment: { capability: "claude_enrollment_v2" }, toolCallSessionId: () => null };
+    const plain = { id: "quiet", name: "Quiet", toolCallSessionId: () => null };
+    const open = (hostSessionId: string, over: object = {}) => record.store.openSession({ host: "loud", hostSessionId, role: "planner", launchFolder: "src", ...over });
+    const look = (ids: readonly string[], over: object = {}) => {
+      const sessions = ids.flatMap((id) => [direct, plain].map(({ id: host }) => ({ host, id })));
+      return groupPostsCheck(env({ cwd: record.dir, adapters: [direct, plain], connections: () => ({ sessions, unnamed: false }), ...over }));
+    };
+    const fix = () => ({ say: `open a new chat in the project's own folder, \`${record.dir}\`; resuming one there does not help, as it counts where the chat was first opened` });
+
+    test("names an open one once, also when it joined BoToB by hand, and what the user does", async () => {
+      const id = open("a");
+      const expected = [{
+        check: "BoToB group posts", scope: "project", status: "warn",
+        summary: `this open main chat was opened in another folder than the project's own, so it gets no unread posts of BoToB groups, also after joining BoToB by hand: ${id}`,
+        fix: fix(),
+      }];
+      expect(await look(["a"])).toEqual(expected as never);
+      record.store.botobDelivery.saveBinding({ sessionId: id, hostSessionId: "a", name: "by-hand", bindingRef: "r", scope: realpathSync(record.dir), verifiedAt: new Date().toISOString() });
+      const [told, ...rest] = await look(["a"]);
+      expect(rest).toEqual([]);
+      expect(told).toMatchObject({ summary: expect.stringContaining("gets no unread posts"), fix: fix() });
+    });
+
+    test("names several in one finding", async () => {
+      open("a");
+      open("b", { launchFolder: ".worktrees/x" });
+      const found = await look(["a", "b"]);
+      expect(found).toHaveLength(1);
+      expect(found[0]!.summary).toStartWith("these open main chats were opened in another folder than the project's own, so they get no unread posts");
+    });
+
+    test("names none opened in the project's own folder or an unknown one, closed, of a role or of another host, and none without groups", async () => {
+      open("own", { launchFolder: "." });
+      open("unknown", { launchFolder: null });
+      open("worker", { role: "worker" });
+      open("other", { host: "quiet" });
+      open("closed");
+      record.store.sessions.endSession("loud", "closed");
+      expect(await look(["own", "unknown", "worker", "other"])).toEqual([]);
+      open("a");
+      expect(await look(["a"])).toHaveLength(1);
+      rmSync(path.join(home, ".btb", "groups-in-use"));
+      expect(await look(["a"])).toEqual([]);
+    });
+  });
+
+  describe("on a shared program that is too old for posts", () => {
+    const look = (capabilities: readonly string[]) => botobCheck(env(), answering((command) => (command === "runtime" ? runtimeAnswer() : capabilitiesAnswer(capabilities))));
+
+    test("says that no chat gets posts until tmb has updated it, and asks the program no more often than without groups", () => {
+      expect(look(BTB_CAPABILITIES_V2)).toEqual([{
+        check: "BoToB group posts", scope: "machine", status: "warn",
+        summary: `BoToB ${BTB_VERSION} lacks \`group_unread\`, so no chat gets the unread posts of its BoToB groups until tmb has updated BoToB`,
+        fix: { say: "`tmb-dev update`, which updates BoToB too" },
+      }]);
+      const withGroups = probes;
+      expect(look(BTB_CAPABILITIES_GROUPS)).toEqual([]);
+      rmSync(path.join(home, ".btb", "groups-in-use"));
+      probes = 0;
+      expect(look(BTB_CAPABILITIES_V2)).toEqual([]);
+      expect(probes).toBe(withGroups);
+    });
+
+    test("says only that it cannot be used when it cannot", () => {
+      expect(botobCheck(env(), silent).map(({ check }) => check)).toEqual(["BoToB"]);
+    });
+  });
+
+  describe("on a hooks file without the hook for group posts", () => {
+    const GAP = "/there/hooks.json does not wire the UserPromptSubmit hook of tmb's";
+    const look = (gaps: string[], over: object = {}) => {
+      const adapters = [{ id: "loud", name: "Loud", wiringGaps: () => gaps, groupPostsGap: () => GAP }];
+      return hostFilesChecks(env({ cwd: record.dir, adapters, tmbCommand: ["tmb-dev"], ...over }), record.dir, { store: record.store, settings: { ...readSettings(record.store), host_roles: { loud: "planner" } } as Settings })
+        .filter(({ summary }) => summary.startsWith("Loud"));
+    };
+    const TOLD = {
+      check: "host files", scope: "project", status: "warn", summary: "Loud's files differ from what this tmb wires",
+      details: [`${GAP}, so no Loud chat of this project gets the unread posts of its BoToB groups`],
+      fix: { say: "`tmb-dev init --host loud`" },
+    };
+
+    test.each([["the shared one, which is a gap anyway", [GAP]], ["the project's own, which is none", []]])("says once of %s that no posts arrive, and what adds the hook", (_, gaps) => {
+      expect(look(gaps)).toEqual([TOLD as never]);
+    });
+
+    test("keeps the other gaps, and without groups says nothing of posts", () => {
+      expect(look(["another gap", GAP])[0]!.details).toEqual(["another gap", ...TOLD.details]);
+      rmSync(path.join(home, ".btb", "groups-in-use"));
+      expect(look([GAP])[0]!.details).toEqual([GAP]);
+      expect(look([])).toMatchObject([{ status: "ok" }]);
+    });
   });
 
   test("is printed by the command", async () => {

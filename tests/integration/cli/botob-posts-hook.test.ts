@@ -1,6 +1,7 @@
 // `tmb hook botob-posts`: whether BoToB's shared program takes the hook's place to give a Claude Code chat its unread group posts, and
 // whether tmb's native helper does to give them to a Codex chat.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -502,6 +503,31 @@ describe("on Codex", () => {
         expect([f.handoffs, readdirSync(f.results)]).toEqual([[], []]);
       }
       expect(fixture().prepare()).not.toBeNull();
+    });
+
+    test("another process's write lock on the record holds no prompt, also while the record still has an older shape", () => {
+      openCodex();
+      useGroups();
+      const f = fixture();
+      const record = path.join(project, ".tmb", "trajectory.db");
+      const holder = new Database(record, { readwrite: true, create: false });
+      const { user_version: shape } = holder.query("PRAGMA user_version").get() as { user_version: number };
+      const timed = () => {
+        const from = performance.now();
+        const given = f.prepare();
+        return { isGiven: given !== null, isInTime: performance.now() - from < 2_000 };
+      };
+      try {
+        holder.run("BEGIN IMMEDIATE");
+        expect(timed()).toEqual({ isGiven: true, isInTime: true });
+        holder.run("ROLLBACK");
+        holder.run(`PRAGMA user_version = ${shape - 1}`);
+        holder.run("BEGIN IMMEDIATE");
+        expect(timed()).toEqual({ isGiven: false, isInTime: true });
+        expect(holder.query("PRAGMA user_version").get()).toEqual({ user_version: shape - 1 });
+      } finally {
+        holder.close();
+      }
     });
 
     test("no handoff gives nothing", () => {

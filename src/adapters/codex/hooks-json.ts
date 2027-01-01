@@ -11,8 +11,11 @@ import { FILES, HOST_ID } from "./host.ts";
 
 /** The hook in which BoToB gives the chat the unread posts of its groups. */
 export const CODEX_POSTS_HOOK = "botob-posts";
-/** The seconds that hook may take: 2 for tmb's own part, the native helper's proofs included, and 9 for BoToB, with one to spare. */
-const POSTS_HOOK_TIMEOUT_SECONDS = 12;
+/**
+ * The seconds that hook may take: 2 for tmb's own part, the native helper's proofs included, and 9 for BoToB. Both count from the start of
+ * their own code, and a newly installed tmb took up to 2.1 before that, so the rest is for slow starts. No prompt waits longer for it.
+ */
+const POSTS_HOOK_TIMEOUT_SECONDS = 20;
 
 /**
  * Each Codex hook tmb wires: the hook event, the `tmb hook` name it runs, and its options. Codex runs a hook on
@@ -180,10 +183,19 @@ export class HooksJson {
     return [...new Set(commands.map((command) => programOfCommand([QUOTED_PROGRAM.exec(command as string)![1]!])))];
   }
 
+  private missingHooks(): TmbHook[] {
+    const { hooks } = this.read();
+    return TMB_HOOKS.filter((hook) => !groupsOf(hooks, hook.hookEvent).some((group) => hooksOf(group).some(isTmbHookOf(hook.name))));
+  }
+
   /** The hook events for which the file lacks a hook of tmb's, each once. Throws when the file cannot be read. */
   missing(): string[] {
-    const { hooks } = this.read();
-    return [...new Set(TMB_HOOKS.filter((hook) => !groupsOf(hooks, hook.hookEvent).some((group) => hooksOf(group).some(isTmbHookOf(hook.name)))).map((hook) => hook.hookEvent))];
+    return [...new Set(this.missingHooks().map((hook) => hook.hookEvent))];
+  }
+
+  /** The names of tmb's hooks that the file lacks. Throws when the file cannot be read. */
+  missingNames(): HookName[] {
+    return this.missingHooks().map((hook) => hook.name);
   }
 
   /** Wires each of tmb's hooks once, running `tmbCommand`; `newMode` is for a file not there yet. */
@@ -231,7 +243,7 @@ export class CodexHooksFile {
     return path.join(projectDir, FILES.hooks);
   }
 
-  private hooks(projectDir: string): HooksJson {
+  hooks(projectDir: string): HooksJson {
     return new HooksJson(this.path(projectDir));
   }
 

@@ -1,7 +1,7 @@
 // Whether Codex trusts and runs tmb's hooks, as the adapter learns it from a stand-in codex, and what it then has the user do; and where it finds
 // Codex's program (ADAPTERS.md "Where Codex does not run tmb's hooks").
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { isSubagentMeta, sessionStartInputOf } from "../../../../src/adapters/codex/hook.ts";
@@ -181,6 +181,49 @@ describe.skipIf(process.platform === "win32")("the hooks Codex skips", () => {
     const { starts } = writeCodex(path.join(dir, "bin", "codex"), server);
     expect(await wire().skippedHooks(dir)).toEqual(expected as never);
     expect(starts()).toHaveLength(1);
+  });
+
+  describe("in a hooks file an earlier tmb wrote without the one for group posts", () => {
+    /** Takes the hook for group posts out of `file`. */
+    const age = (file: string) => {
+      const content = JSON.parse(readFileSync(file, "utf8")) as { hooks: Record<string, { hooks: { command: string }[] }[]> };
+      content.hooks.UserPromptSubmit = content.hooks.UserPromptSubmit!.filter(({ hooks }) => !isTmbHookCommand(hooks[0]!.command, CODEX_POSTS_HOOK));
+      writeFileSync(file, JSON.stringify(content));
+      return `${file} does not wire the UserPromptSubmit hook of tmb's`;
+    };
+    const listed = (shared: boolean, trustStatus = "trusted") => tmbHooks(trustStatus).filter(({ command }) => !isTmbHookCommand(command, CODEX_POSTS_HOOK))
+      .map((hook) => (shared ? hook : { ...hook, command: hook.command.replace("--shared ", "") }));
+
+    test("the shared one: the hook that is not there is a gap and not one to trust, and another untrusted one still is", async () => {
+      const adapter = wire();
+      expect(adapter.groupPostsGap(dir)).toBeNull();
+      const gap = age(adapter.parts.userWide.hooks.file);
+      expect(adapter.groupPostsGap(dir)).toBe(gap);
+      expect(adapter.wiringGaps(dir)).toContain(gap);
+      writeCodex(path.join(dir, "bin", "codex"), listed(true));
+      expect(await adapter.skippedHooks(dir)).toEqual([]);
+      writeCodex(path.join(dir, "bin", "codex"), listed(true, "untrusted"));
+      expect(await adapter.skippedHooks(dir)).toMatchObject([{ why: "untrusted", events: expect.arrayContaining(["UserPromptSubmit", "Stop"]) }]);
+    });
+
+    test("the project's own, for which the trusted shared one stays silent", async () => {
+      const adapter = wire();
+      const gap = age(adapter.parts.hooksFile.install(dir, ["/opt/tmb/bin/tmb"]).file);
+      writeCodex(path.join(dir, "bin", "codex"), [...tmbHooks("trusted"), ...listed(false)]);
+      expect(adapter.groupPostsGap(dir)).toBe(gap);
+      expect(await adapter.skippedHooks(dir)).toEqual([]);
+      adapter.parts.hooksFile.install(dir, ["/opt/tmb/bin/tmb"]);
+      expect(adapter.groupPostsGap(dir)).toBeNull();
+    });
+
+    test("is no gap where Codex is not wired, nor when the file cannot be read", () => {
+      const adapter = wire();
+      const file = adapter.parts.userWide.hooks.file;
+      age(file);
+      expect(adapter.groupPostsGap(path.join(dir, "other"))).toBeNull();
+      writeFileSync(file, "{ not json");
+      expect(adapter.groupPostsGap(dir)).toBeNull();
+    });
   });
 
   test("are not told when Codex does not answer, within its limit", async () => {
