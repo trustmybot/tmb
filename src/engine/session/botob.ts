@@ -27,7 +27,7 @@ export function wakeScope(store: Store, projectDir: string): string | null {
 }
 
 /** Why BoToB cannot wake an open session: what the record lacks of it, which does not show what BoToB itself knows. */
-export type WakeObstacle = "not_planner" | "no_binding" | "other_folder" | "shared_name";
+export type WakeObstacle = "not_planner" | "no_binding" | "other_folder";
 
 function bindingOrObstacle(store: Store, session: Session, scope: string): BotobBinding | WakeObstacle {
   if (!isOpenMainPlanner(store, session)) return "not_planner";
@@ -41,20 +41,18 @@ function eligibleBinding(store: Store, session: Session, scope: string): BotobBi
   return typeof found === "string" ? null : found;
 }
 
-/** The bindings in `scope` by which BoToB can wake these sessions, without those that share a name, as the name then tells no one session. */
+/** The bindings in `scope` by which BoToB can wake these sessions. */
 export function wakeableBindings(store: Store, sessions: readonly Session[], scope: string): BotobBinding[] {
-  const bindings = sessions.flatMap((session) => eligibleBinding(store, session, scope) ?? []);
-  return [...Map.groupBy(bindings, ({ name }) => name).values()].flatMap((matches) => (matches.length === 1 ? matches : []));
+  return sessions.flatMap((session) => eligibleBinding(store, session, scope) ?? []);
 }
 
 /** Why BoToB cannot wake each of the open sessions it cannot wake for a comment, by session id; null while `wake_from` names nobody. */
 export function wakeObstacles(store: Store, projectDir: string, open: readonly Session[]): Map<string, WakeObstacle> | null {
   const scope = wakeScope(store, projectDir);
   if (scope === null) return null;
-  const wakeable = new Set(wakeableBindings(store, open, scope).map(({ sessionId }) => sessionId));
-  return new Map(open.filter(({ id }) => !wakeable.has(id)).map((session) => {
+  return new Map(open.flatMap((session) => {
     const found = bindingOrObstacle(store, session, scope);
-    return [session.id, typeof found === "string" ? found : "shared_name"];
+    return typeof found === "string" ? [[session.id, found] as const] : [];
   }));
 }
 
@@ -75,7 +73,7 @@ export function botobNameOf(store: Store, projectDir: string, session: Session):
   return scope === null ? null : (eligibleBinding(store, session, scope)?.name ?? null);
 }
 
-/** The names by which the open sessions can be written to in BoToB, by session id, without those that share one. */
+/** The names by which the open sessions can be written to in BoToB, by session id. */
 export function botobNames(store: Store, open: readonly Session[]): ReadonlyMap<string, string> {
   const scope = projectScope(store, path.dirname(store.folder));
   return new Map(scope === null ? [] : wakeableBindings(store, open, scope).map(({ sessionId, name }) => [sessionId, name]));

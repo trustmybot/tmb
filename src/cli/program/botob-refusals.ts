@@ -25,6 +25,7 @@ const REASONS = {
   out_of_time: "tmb's checks took longer than a hook may hold the chat.",
   no_answer: "tmb got no answer from BoToB, such as when it was stopped.",
   not_recorded: "BoToB registered the chat, but tmb could not write that to its record.",
+  name_moved: "The name that BoToB gave the chat belongs to a newer chat now.",
   refused: "BoToB refused the chat, and gave no reason that tmb knows.",
   invalid_arguments: "BoToB did not understand tmb's request.",
   session_unverified: "BoToB could not verify that this is a main chat the user opened in this folder.",

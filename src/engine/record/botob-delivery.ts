@@ -166,10 +166,7 @@ export class BotobDeliveryRepository {
     const verified = new Date(verifiedAt).toISOString();
     return this.log.write(() => {
       if (!isCurrentPlanner(this.sessions, sessionId, hostSessionId)) return false;
-      const isHeldSince = this.log.db.query(
-        "SELECT 1 FROM botob_bindings WHERE name = ? AND session_id <> ? AND verified_at > ?",
-      ).get(name, sessionId, verified) !== null;
-      if (isHeldSince) return false;
+      if (this.isNameHeldSince(binding)) return false;
       const isSaved = this.log.db.query(`
         INSERT INTO botob_bindings (session_id, host_session_id, name, binding_ref, scope, verified_at)
         VALUES (?, ?, ?, ?, ?, ?)
@@ -181,6 +178,13 @@ export class BotobDeliveryRepository {
       if (isSaved) this.log.db.query("DELETE FROM botob_bindings WHERE name = ? AND session_id <> ?").run(name, sessionId);
       return isSaved;
     });
+  }
+
+  /** Whether another session has the name by evidence newer than this. */
+  isNameHeldSince({ name, sessionId, verifiedAt }: Pick<BotobBinding, "name" | "sessionId" | "verifiedAt">): boolean {
+    return this.log.db.query(
+      "SELECT 1 FROM botob_bindings WHERE name = ? AND session_id <> ? AND verified_at > ?",
+    ).get(name, sessionId, new Date(verifiedAt).toISOString()) !== null;
   }
 
   getBinding(sessionId: string): BotobBinding | null {

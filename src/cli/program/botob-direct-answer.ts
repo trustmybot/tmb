@@ -76,15 +76,18 @@ export function readDirectChat(context: EnrollmentContext, host: string, managed
   }
 }
 
-/** Records the binding for the session while it is still an eligible one; `busy` when the record cannot be written now. */
-export function recordEnrollmentAnswer(projectDir: string, { host, hostSessionId }: EnrollmentAnswer, { name, bindingRef, verifiedAt }: Bound): boolean | "busy" {
+/** Records the binding for the session while it is still an eligible one; `busy` when the record cannot be written now, `name_moved` when a newer chat has the name. */
+export function recordEnrollmentAnswer(projectDir: string, { host, hostSessionId }: EnrollmentAnswer, { name, bindingRef, verifiedAt }: Bound): "saved" | "busy" | "name_moved" | "not_recorded" {
   try {
     const opened = openProjectStore(projectDir, { create: false });
-    if (!opened.ok) return false;
+    if (!opened.ok) return "not_recorded";
     const { store } = opened;
     try {
       const session = eligibleSession(store, { projectDir, hostSessionId }, host.id);
-      return session !== null && store.botobDelivery.saveBinding({ sessionId: session.id, hostSessionId, name, bindingRef, scope: projectDir, verifiedAt });
+      if (session === null) return "not_recorded";
+      const binding = { sessionId: session.id, hostSessionId, name, bindingRef, scope: projectDir, verifiedAt };
+      if (store.botobDelivery.saveBinding(binding)) return "saved";
+      return store.botobDelivery.isNameHeldSince(binding) ? "name_moved" : "not_recorded";
     } finally {
       store.close();
     }

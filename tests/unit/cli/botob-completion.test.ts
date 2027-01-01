@@ -6,7 +6,7 @@ import path from "node:path";
 import { BotobCompletionCommand } from "../../../src/cli/commands/botob-completion.ts";
 import type { Runtime } from "../../../src/cli/program/runtime.ts";
 import { completeBotobEnrollment, startBotobCompletion } from "../../../src/cli/program/botob-completion.ts";
-import { ChatRefusal, type KeptRefusal } from "../../../src/cli/program/botob-refusals.ts";
+import { ChatRefusal, type KeptRefusal, refusalText } from "../../../src/cli/program/botob-refusals.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { claudeEnrollmentAnswer, placeSharedBtb } from "../../lib/shared-btb.ts";
 
@@ -328,6 +328,18 @@ describe("the answer a shared program in place of a Claude Code hook writes", ()
     answer({ result: "error", ...over });
     await completeBotobEnrollment(request(), fastClock());
     expect(refusal.read()).toMatchObject({ count: 2, reason: "no_answer" });
+  });
+
+  test("with a name that a newer chat holds is not recorded, and the kept reason says so", async () => {
+    const other = "00000000-0000-4000-8000-000000000002";
+    const holder = project.store.openSession({ host: "claude-code", hostSessionId: other, role: "planner", launchFolder: "." });
+    const held = { sessionId: holder, hostSessionId: other, name: "desk-a", scope: project.dir, bindingRef: "b".repeat(32), verifiedAt: new Date(occurredMs + 60_000).toISOString() };
+    project.store.botobDelivery.saveBinding(held);
+    answer({ name: "desk-a" });
+    expect(await completeBotobEnrollment(request(), fastClock())).toBe(false);
+    expect([claudeBinding(), project.store.botobDelivery.getBinding(holder)]).toEqual([null, held]);
+    expect(refusal.read()).toMatchObject({ count: 1, reason: "name_moved" });
+    expect(refusalText(refusal.read()!)).toBe("The name that BoToB gave the chat belongs to a newer chat now.");
   });
 
   test("that refuses a chat registered a moment before changes no binding and counts as no failure", async () => {
