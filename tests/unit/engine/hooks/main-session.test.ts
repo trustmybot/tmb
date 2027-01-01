@@ -666,6 +666,64 @@ describe("a local planner session", () => {
   });
 });
 
+describe("Planner guidance on a turn", () => {
+  const current = (budget: number, updateNotice?: () => string) =>
+    handleEvent({ type: "planner-turn", projectDir: project, host: HOST, hostSessionId: SESSION, prompt: "Continue.", plannerGuidance: { hostNote: "Updated host instructions." }, budget, budgetUnit: "bytes", updateNotice }).context;
+  const changeOutside = (title: string) => store.updateIssue(HUMAN, store.createIssue(PLANNER, { title }), { state: "closed" });
+
+  test("a session from before revision tracking keeps its pending news and receives guidance when it fits", () => {
+    const id = store.openSession({ host: HOST, hostSessionId: SESSION, role: "planner" });
+    const tmbVersion = session().tmbVersion;
+    const notice = "A newer build is ready.";
+    expect(current(2_000)).toBe("");
+    changeOutside("Finish what you hold.");
+
+    const small = current(2_000, () => notice);
+    expect(small).toStartWith(notice);
+    expect(small).toContain("Finish what you hold.");
+    expect(small).not.toContain("supersedes earlier tmb Planner guidance");
+    expect(store.sessions.plannerGuidance(id)).toBeNull();
+
+    const roomy = current(10_000);
+    expect(roomy).toContain("supersedes earlier tmb Planner guidance");
+    expect(roomy).toContain("Updated host instructions.");
+    expect(roomy).not.toContain("Finish what you hold.");
+    expect(store.sessions.plannerGuidance(id)?.source).toBe("user-prompt-submit");
+    expect(session().tmbVersion).toBe(tmbVersion);
+    expect(current(10_000)).toBe("");
+  });
+
+  test("refreshed guidance precedes the update notice and pending news once", () => {
+    start(project);
+    const id = session().id;
+    const startup = store.sessions.plannerGuidance(id);
+    expect(startup?.source).toBe("session-start");
+    const notice = "A newer build is ready.";
+    const change = "Finish what you hold.";
+    changeOutside(change);
+
+    const turn = current(10_000, () => notice);
+    expect(turn).toStartWith("Use the following tmb Planner guidance.");
+    expect(turn).toContain(`Updated host instructions.\n\n${notice}\n\n`);
+    expect(turn).toContain(change);
+    expect(turn.indexOf(notice)).toBeLessThan(turn.indexOf(change));
+    const refreshed = store.sessions.plannerGuidance(id);
+    expect(refreshed?.digest).not.toBe(startup?.digest);
+    expect(refreshed?.source).toBe("user-prompt-submit");
+
+    expect(current(10_000)).toBe("");
+    expect(store.sessions.plannerGuidance(id)).toEqual(refreshed);
+  });
+
+  test("a reviewer host never emits or records Planner guidance", () => {
+    start(project);
+    writeSetting(store, HUMAN, "host_roles", { [HOST]: "reviewer" });
+    const before = store.sessions.plannerGuidance(session().id);
+    expect(current(10_000)).toBe("");
+    expect(store.sessions.plannerGuidance(session().id)).toEqual(before);
+  });
+});
+
 describe("planner context after BoToB lifecycle enrollment", () => {
   const asked = (folder: string, extra: { hostSessionId?: string; prompt?: string; runner?: string; budget?: number; updateNotice?: () => string } = {}) =>
     handleEvent({ type: "planner-turn", projectDir: project, host: HOST, hostSessionId: SESSION, folder, prompt: "hi", ...extra }).context;

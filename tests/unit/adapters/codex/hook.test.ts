@@ -73,6 +73,30 @@ const toolCall = (toolName: string, toolInput: Record<string, unknown>, extra: R
     ...extra,
   });
 
+test("refreshes changed Planner host guidance once in the same Codex session", () => {
+  expect(adapter.answerHook("session-start", sessionStart(), RUN)).toContain(ASK_USER_NOTE);
+  const revision = () => withStore((store) => store.sessions.plannerGuidance(store.sessionOf("codex", SESSION)!.id));
+  const startup = revision();
+  expect(startup).toMatchObject({ digest: expect.stringMatching(/^[a-f0-9]{64}$/), at: expect.any(String), source: "session-start" });
+  expect(adapter.answerHook("user-prompt-submit", userPrompt(), RUN)).toBe("");
+
+  const run = { unattended: true };
+  const subagentPrompt = JSON.stringify({ ...JSON.parse(userPrompt()), agent_id: "worker-id", agent_type: "worker" });
+  expect(adapter.answerHook("user-prompt-submit", subagentPrompt, run)).toBe("");
+  expect(revision()).toEqual(startup);
+  const changed = adapter.answerHook("user-prompt-submit", userPrompt(), run) as string;
+  expect(changed).toContain("supersedes earlier tmb Planner guidance");
+  expect(changed).toContain(START_SUBAGENT_NOTE);
+  expect(changed).not.toContain(OPEN_WORK_HEADING);
+  expect(changed).not.toContain(ASK_USER_NOTE);
+  expect(Buffer.byteLength(changed)).toBeLessThanOrEqual(SESSION_TEXT_BUDGET_BYTES);
+  const refreshed = revision();
+  expect(refreshed?.source).toBe("user-prompt-submit");
+  expect(refreshed?.digest).not.toBe(startup?.digest);
+  expect(adapter.answerHook("user-prompt-submit", userPrompt(), run)).toBe("");
+  expect(revision()).toEqual(refreshed);
+});
+
 describe("the session start", () => {
   test("prints the role and the project's state as plain text and opens the record's session under Codex's session_id", () => {
     const text = adapter.answerHook("session-start", sessionStart(), RUN);
@@ -722,6 +746,7 @@ describe("a tool call", () => {
 
 describe("the turn and the end", () => {
   test("a prompt answers with what changed outside the chat as plain text, nothing when nothing did", () => {
+    adapter.answerHook("session-start", sessionStart(), RUN);
     expect(adapter.answerHook("user-prompt-submit", userPrompt(), RUN)).toBe("");
   });
 

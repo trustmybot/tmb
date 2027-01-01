@@ -127,16 +127,16 @@ describe("a poll records the failed checks", () => {
     expect(eventCount()).toBe(before);
   });
 
-  test("a failure on a pull request tmb did not open is kept as not tied to local work, and one that passed and did not change is not asked about again", async () => {
+  test("a failure on a pull request tmb did not open is kept as not tied to local work, and the failures of one that passed and did not change are not asked for again", async () => {
     opened(2);
     const first = remote([pull(2), pull(3)], (request) => failedChecksAnswer([commit("aaa1111", [suite("S1", [{ id: `CR-${request.graphql!.variables.id}` }])])]), "SUCCESS");
     await poll(first.ask);
     expect(first.askedFor().sort()).toEqual(["P2", "P3"]);
     expect(rows(3)).toHaveLength(1);
     expect([linked(2), linked(3)]).toEqual([true, false]);
-    const second = quiet();
+    const second = remote([pull(2), pull(3)], () => failedChecksAnswer([]), "SUCCESS");
     await poll(second.ask);
-    expect(second.asked.some((request) => request.path === "graphql")).toBe(false);
+    expect(second.askedFor()).toEqual([]);
   });
 
   test("a list that goes on is read to its end: commits, a commit's suites and a suite's runs", async () => {
@@ -659,15 +659,15 @@ describe("an open pull request that nothing changed", () => {
     expect(past(rows())).toEqual([true]);
   });
 
-  test("one whose checks passed is not asked, nor are the failures of one with no check on its head", async () => {
+  test("the failures of one whose checks passed are not asked for, nor are those of one with no check on its head", async () => {
     await poll(remote([pull(2)], () => failedChecksAnswer([]), "SUCCESS").ask);
-    const passed = remote([pull(2)], () => failedChecksAnswer([]));
+    const passed = remote([pull(2)], () => failedChecksAnswer([]), "SUCCESS");
     await unchanged(passed);
-    expect(passed.asked).toEqual([]);
+    expect(passed.asked.map((request) => request.graphql!.variables.ids)).toEqual([["P2"]]);
     await poll(remote([pull(3)], () => failedChecksAnswer([])).ask);
     const none = remote([pull(3)], () => failedChecksAnswer([]));
     await unchanged(none);
-    expect(none.asked.map((request) => request.graphql!.variables.ids)).toEqual([["P3"]]);
+    expect(none.askedFor()).toEqual([]);
   });
 
   test("many take turns within the limit of a poll, and one that passed while it waited is still read", async () => {

@@ -27,6 +27,7 @@ const READ_ONLY = [
   "code_graph_area_list",
   "code_graph_database_list",
   "code_graph_database_diagram",
+  "skill_search",
   "skill_eval_report",
 ];
 

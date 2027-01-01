@@ -93,6 +93,7 @@ export const TOOLS = [
   "feedback_send",
   "skill_eval",
   "skill_eval_report",
+  "skill_search",
 ];
 
 export let scratch: string;

@@ -76,9 +76,18 @@ const filesOf = (folder = project) => (existsSync(path.join(folder, ".tmb", "bot
 const list = async (folder = project) => JSON.parse(await tmb(["session", "list", "--json"], folder)) as { address: string; botob?: { state: string; verified_at?: string } }[];
 const standings = async (folder = project) => (await list(folder)).map(({ botob }) => botob?.state).sort();
 
+const plannerGuidance = /^Use the following tmb Planner guidance\. It supersedes earlier tmb Planner guidance\./;
+const claudeGuidance = {
+  hookSpecificOutput: {
+    hookEventName: "UserPromptSubmit",
+    additionalContext: expect.stringMatching(plannerGuidance),
+  },
+};
+
 describe("a source run with the setting unset or off", () => {
-  test.each([["absent", undefined], ["false", false]])("%s: no client call, no file, no text, and the list is as it was", async (name, enabled) => {
+  test.each([["absent", undefined], ["false", false]])("%s: no client call, no file, and only one Planner guidance refresh", async (name, enabled) => {
     const off = newProject(`setting-${name}`, enabled);
+    expect(JSON.parse(await claudePrompt("chat", { folder: off }))).toEqual(claudeGuidance);
     expect(await claudePrompt("chat", { folder: off })).toBe("");
     expect(btb.calls()).toEqual([]);
     expect(filesOf(off)).toEqual([]);
@@ -88,7 +97,8 @@ describe("a source run with the setting unset or off", () => {
 });
 
 describe("ordinary hooks without a managed enrollment helper", () => {
-  test("Claude keeps its prompt behavior with no model-run join or PATH call", async () => {
+  test("Claude refreshes Planner guidance once with no model-run join or PATH call", async () => {
+    expect(JSON.parse(await claudePrompt("chat"))).toEqual(claudeGuidance);
     expect(await claudePrompt("chat")).toBe("");
     expect(await standings()).toEqual([undefined]);
     expect(btb.calls()).toEqual([]);
@@ -98,7 +108,8 @@ describe("ordinary hooks without a managed enrollment helper", () => {
   test.each([
     { originator: "Codex Desktop", source: "vscode" },
     { originator: "codex-tui", source: "cli" },
-  ])("Codex keeps its prompt behavior with no model-run join or PATH call", async meta => {
+  ])("Codex refreshes Planner guidance once with no model-run join or PATH call", async meta => {
+    expect(await codexPrompt("chat", meta)).toMatch(plannerGuidance);
     expect(await codexPrompt("chat", meta)).toBe("");
     expect(await standings()).toEqual([undefined]);
     expect(btb.calls()).toEqual([]);

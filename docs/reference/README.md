@@ -334,6 +334,12 @@ The planner has two tools for this, `feedback_draft` and `feedback_send`. Both a
 - **The setting is yours, not the project's.** It is kept once per machine for each channel's program, beside the feedback program's setting ([CONFIG.md](../architecture/CONFIG.md#kept-per-machine-not-in-the-record)).
 - Any other value exits with code 2 and names the allowed ones.
 
+## Find a skill
+
+`skill_search` uses `record.read`. Pass a skill name or up to 256 characters describing the work in `query`. For example, `{"query":"check documentation against implementation"}` asks for likely matches. An exact name comes first. `limit` defaults to 5 and accepts 1 through 10.
+
+Each entry in `matches` gives the skill's `name`, a short `description` and the absolute `path` to its local `SKILL.md`. Search uses words from the installed name and description. It covers TMB's built-in skills and project skills attached to the calling role on Codex, Claude Code and Antigravity. It skips missing or unreadable copies. An empty result means no match in that scope. Searching runs no skill and grants no permissions.
+
 ## Evaluate a skill
 
 The planner evaluates a skill you or it wrote with two tools, both its alone (`skill.eval`). `skill_eval` checks the skill's folder, a draft's in `.tmb/skills/` included, against the [Agent Skills specification](https://agentskills.io/specification) and starts a run of the cases in its `evals/` folder, each once with the skill and once without it, in a throwaway copy of your base branch with tmb set up; it returns a run id at once. In a workspace the copy holds each repo's base branch and the root's own files: those git tracks there, or, where it tracks none, the text files of at most 1 MB. `skill_eval_report` reads the run: still running, with how many cases there are (`case_count`) and the scores of each case that ended both with and without the skill (`cases`); done, with every case's score in both arms and the difference; or failed, with the error and the cases that did end with scores. `report_path` is a page that links to each case's report. The report stays on your machine under `.tmb/skill-evals/`. Only Claude Code is covered so far; on another host both tools refuse. How it works: [SKILLS_EVAL.md](../prompt-engineering/SKILLS_EVAL.md).
@@ -571,7 +577,7 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 | `code_` | `code_search`, which finds the areas, the concepts and the code about a topic or a question, given in several wordings in `queries` or in one in `query`; `code_graph_find` is for a name or a path you know |
 | `code_graph_` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`, `code_graph_stats`, `code_graph_unresolved`, `code_graph_dead`, `code_graph_duplicates`, `code_graph_impact`, `code_graph_tests_for`, `code_graph_path`, `code_graph_diff`, `code_graph_feedback`, `code_graph_area_list`, `code_graph_area_remove`, `code_graph_area_set`, `code_graph_concept_list`, `code_graph_concept_remove`, `code_graph_concept_set`, `code_graph_database_list`, `code_graph_database_diagram`, `code_graph_database_remove`, `code_graph_database_set` |
 | `change_` | `change_claim`, one tool whose `action` is `claim`, `done`, `give_up` or `list`: how one planner session takes up an outside change that several were told of, and says when it is done or given up. It is the planner's alone |
-| `skill_` | `skill_eval`, `skill_eval_report` |
+| `skill_` | `skill_search`, `skill_eval`, `skill_eval_report` |
 | `feedback_` | `feedback_draft`, `feedback_send` |
 | `tool_call` | `tool_call`, only in a [planner's session on a local model](../architecture/ADAPTERS.md#the-planner-on-a-local-model): the definition of any other tool by its exact name, or its run |
 | `session_start` | `session_start`, only where [Codex does not run tmb's hooks](../architecture/ADAPTERS.md#where-codex-does-not-run-tmbs-hooks): the planner's prompt and the project's state, for the main session alone; it takes no input |
