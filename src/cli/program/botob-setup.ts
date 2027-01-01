@@ -1,12 +1,12 @@
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, fchmodSync, lstatSync, mkdirSync, openSync, realpathSync, type Stats } from "node:fs";
+import { closeSync, fchmodSync, lstatSync, mkdirSync, openSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { HOST_ADAPTERS } from "../../adapters/index.ts";
-import { botobOn, readProjectSettings, UNATTENDED_VARIABLE } from "../../engine/index.ts";
+import { readProjectSettings, UNATTENDED_VARIABLE, wakeFromNamesSomebody } from "../../engine/index.ts";
 import { botobStateRoot, PLACE_BOTOB_VARIABLE, type SharedBotobOutcome, type Updater, updateSharedBotob } from "../updates/index.ts";
 import { cleanUpOldBotob } from "./botob-clean-up.ts";
-import { materializeBotobEnrollmentHelper } from "./botob-enrollment-helper.ts";
+import { enrollmentMarker, isEnrollmentApproval, materializeBotobEnrollmentHelper } from "./botob-enrollment-helper.ts";
 import { rememberBotobHome, resolveBotobHome } from "./botob-home.ts";
 import { hasBotobRoleMarkers } from "./botob-lifecycle.ts";
 import { botobProgramIdentity, botobServiceIdentity, type BotobRuntime, inspectBotobRuntime, type RuntimePorts, withBotobWriterLock } from "./botob-runtime.ts";
@@ -60,11 +60,6 @@ function eligibleUpdate(runtime: SetupRuntime, updater: SetupUpdater, checkOnly:
     && !hasBotobRoleMarkers(env) && !env.CI && !env.CODEX_CI && !env.CODEX_THREAD_ID
     && !HOST_ADAPTERS.some(host => host.askHuman?.inSession(env)
       || (host.sessionIdVariable !== undefined && Boolean(env[host.sessionIdVariable])));
-}
-
-function isEnrollmentApproval(info: Stats): boolean {
-  return info.isFile() && info.uid === process.geteuid?.() && (info.mode & 0o7777) === 0o600
-    && info.nlink === 1 && info.size === 0;
 }
 
 function prepareGrantDirectory(dir: string): void {
@@ -127,7 +122,7 @@ function offerBotobGrants(
   prepareGrantDirectory(path.dirname(identity.credentialFile));
   const stillForeground = () => (ports.foreground ?? inForeground)(runtime.ports.pid);
   const grantOptions = { cwd: scope, env: { HOME: home, BTB_HOME: botobHome, PATH: SYSTEM_PATH } };
-  const marker = identity.credentialFile + ".enrollment";
+  const marker = enrollmentMarker(identity.credentialFile);
   const recorded = lstatSync(marker, { throwIfNoEntry: false });
   if (recorded !== undefined) {
     if (!isEnrollmentApproval(recorded)) {
@@ -136,8 +131,7 @@ function offerBotobGrants(
     }
     runtime.out("TMB previously recorded owner approval for Codex enrollment. BoToB checks whether the authorization still applies during enrollment.");
   } else {
-    const settings = readProjectSettings(scope);
-    if (!stillForeground() || !botobOn(settings)) return;
+    if (!stillForeground()) return;
     if (botobProgramIdentity(home) !== report.identity) {
       runtime.err("BoToB setup paused because the BoToB program changed. Run the update again.");
       return;
@@ -151,8 +145,8 @@ function offerBotobGrants(
     if (!rememberEnrollment(marker, runtime)) return;
   }
 
-  const settings = readProjectSettings(scope);
-  if (!botobOn(settings) || settings.botob?.deliver_requests !== true) return;
+  // Only comment wakes use the service.
+  if (!wakeFromNamesSomebody(readProjectSettings(scope))) return;
   const credential = lstatSync(identity.credentialFile, { throwIfNoEntry: false });
   if (credential !== undefined) {
     if (!botobCredentialAvailable(identity.credentialFile)) runtime.err("BoToB service setup paused because the existing service credential is unsafe.");
@@ -191,7 +185,7 @@ function setupSharedProgram(runtime: SetupRuntime, stateDir: string, scope: stri
   const { botobHome } = folder;
   const input = { enabled: true, home, botobHome };
   const acquired = withBotobWriterLock(botobHome, () => {
-    if (!(ports.foreground ?? inForeground)(runtime.ports.pid) || !botobOn(readProjectSettings(scope))) return true;
+    if (!(ports.foreground ?? inForeground)(runtime.ports.pid)) return true;
     const report = inspectBotobRuntime(input, ports.runtimePorts);
     if (report.status === "disabled") return true;
     sayRuntime(runtime, report);
@@ -315,8 +309,8 @@ export function setupBotobForTerminal(runtime: SetupRuntime, updater: SetupUpdat
     const project = projectAt(realpathSync(runtime.cwd()));
     if (project === null) return;
     const scope = realpathSync(project);
-    const settings = readProjectSettings(scope);
-    if (!botobOn(settings)) return;
+    // Throws on settings tmb cannot read, before BoToB asks for anything.
+    readProjectSettings(scope);
     setupSharedProgram(runtime, updater.options.stateDir, scope, ports);
   } catch {
     runtime.err("TMB could not finish BoToB setup. Check the project settings and private managed state.");

@@ -144,6 +144,14 @@ export function botobProgramIdentity(home: string): string | null {
   return typeof found === "string" ? null : found.identity;
 }
 
+export type BotobFileProblem = { code: "program_missing" | "program_unsafe"; reason: string };
+
+/** What is wrong with the shared program below `home` by a look at the file alone; null when nothing is, which does not show that it answers. */
+export function botobFileProblem(home: string): BotobFileProblem | null {
+  const found = examineProgram(sharedBotobProgram(home));
+  return typeof found === "string" ? { code: found, reason: PROBLEMS[found] } : null;
+}
+
 const runProbe: Probe = (executable, args, options) => {
   const ended = spawnSync(executable, args, { ...options, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"] });
   if (ended.error || ended.status !== 0) throw new Error("Runtime probe failed");

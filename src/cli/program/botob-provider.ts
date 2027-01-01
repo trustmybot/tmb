@@ -1,6 +1,7 @@
 import { lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { botobOn, type BotobService, type BotobServiceProvider, readProjectSettings, UNATTENDED_VARIABLE } from "../../engine/index.ts";
+import { type BotobService, type BotobServiceProvider, readProjectSettings, UNATTENDED_VARIABLE, wakeFromNamesSomebody } from "../../engine/index.ts";
+import { enrollmentMarker, isEnrollmentApproval } from "./botob-enrollment-helper.ts";
 import { resolveBotobHome } from "./botob-home.ts";
 import { consumeBotobEnrollmentResult, hasBotobRoleMarkers } from "./botob-lifecycle.ts";
 import { botobServiceIdentity, inspectBotobRuntime, takeBotobWriterLock, withBotobWriterLock } from "./botob-runtime.ts";
@@ -36,8 +37,11 @@ export type ServiceCredential =
   | { state: "missing" | "unchecked" }
   | { state: "unsafe_file" | "unsafe_folder"; at: string };
 
-/** Looks for the private service credential of the project at `scope`; runs no btb and takes no lock. It does not show that BoToB still grants the service anything. */
-export function serviceCredential({ stateDir, env }: Pick<ProviderOptions, "stateDir" | "env">, scope: string): ServiceCredential {
+type LocalSetup = Pick<ProviderOptions, "stateDir" | "env">;
+type Missing = { state: "missing" | "unchecked" } | { state: "unsafe_folder"; at: string };
+
+/** Where setup keeps the service credential and the enrollment approval of the project at `scope`, or why there is none to look at. */
+function approvalsOf({ stateDir, env }: LocalSetup, scope: string): { state: "found"; service: CredentialedService } | Missing {
   try {
     const folder = resolveBotobHome(env, stateDir);
     if ("reason" in folder) return { state: "unchecked" };
@@ -52,9 +56,38 @@ export function serviceCredential({ stateDir, env }: Pick<ProviderOptions, "stat
     if (!info.isDirectory() || info.uid !== process.geteuid?.() || (info.mode & 0o077) !== 0 || realpathSync(services) !== services) {
       return { state: "unsafe_folder", at: services };
     }
+    return { state: "found", service: { ...identity, botobHome: folder.botobHome } };
+  } catch {
+    return { state: "unchecked" };
+  }
+}
+
+/** Looks for the private service credential of the project at `scope`; runs no btb and takes no lock. It does not show that BoToB still grants the service anything. */
+export function serviceCredential(setup: LocalSetup, scope: string): ServiceCredential {
+  try {
+    const found = approvalsOf(setup, scope);
+    if (found.state !== "found") return found;
+    const { service } = found;
+    const { credentialFile } = service;
     if (lstatSync(credentialFile, { throwIfNoEntry: false }) === undefined) return { state: "missing" };
-    if (!botobCredentialAvailable(credentialFile)) return { state: "unsafe_file", at: credentialFile };
-    return { state: "usable", service: { ...identity, botobHome: folder.botobHome } };
+    return botobCredentialAvailable(credentialFile) ? { state: "usable", service } : { state: "unsafe_file", at: credentialFile };
+  } catch {
+    return { state: "unchecked" };
+  }
+}
+
+/** Whether tmb recorded the owner's approval of enrollment for a project; `at` and `unchecked` as in ServiceCredential. */
+export type EnrollmentApproval = { state: "recorded" | "missing" | "unchecked" } | { state: "unsafe_file" | "unsafe_folder"; at: string };
+
+/** Looks for that record as setup leaves it; runs no btb, so it does not show what BoToB itself holds. */
+export function enrollmentApproval(setup: LocalSetup, scope: string): EnrollmentApproval {
+  try {
+    const found = approvalsOf(setup, scope);
+    if (found.state !== "found") return found;
+    const marker = enrollmentMarker(found.service.credentialFile);
+    const info = lstatSync(marker, { throwIfNoEntry: false });
+    if (info === undefined) return { state: "missing" };
+    return isEnrollmentApproval(info) ? { state: "recorded" } : { state: "unsafe_file", at: marker };
   } catch {
     return { state: "unchecked" };
   }
@@ -78,11 +111,7 @@ export function managedBotobProvider(
     }
   };
 
-  const isDeliveryScope = (scope: string): boolean => {
-    if (!isProviderScope(scope)) return false;
-    const settings = readProjectSettings(scope);
-    return botobOn(settings) && settings.botob?.deliver_requests === true;
-  };
+  const isDeliveryScope = (scope: string): boolean => isProviderScope(scope) && wakeFromNamesSomebody(readProjectSettings(scope));
 
   /** The BoToB folder to use now, asked at each call: a long-lived process must see what the state folder remembers since. */
   const usableHome = (): string | undefined => {

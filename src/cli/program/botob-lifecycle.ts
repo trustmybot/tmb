@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import { HOST_ADAPTERS, type HostAdapter } from "../../adapters/index.ts";
-import { botobOn, botobOnIn, isOpenMainPlanner, LOCAL_SESSION_VARIABLES, openProjectStore, projectDbPath, readProjectSettings, type Store, UNATTENDED_VARIABLE } from "../../engine/index.ts";
+import { isOpenMainPlanner, LOCAL_SESSION_VARIABLES, openProjectStore, projectDbPath, type Store, UNATTENDED_VARIABLE } from "../../engine/index.ts";
 import { botobStateRoot } from "../updates/index.ts";
 import { botobEnrollmentHandoff, isBotobEnrollmentNonce, isBotobEnrollmentSession, type BotobEnrollmentAttempt, isFreshBotobEnrollment, takeBotobEnrollmentResult } from "./botob-enrollment-helper.ts";
 import { rememberBotobHome, resolveBotobHome } from "./botob-home.ts";
@@ -39,7 +39,7 @@ function codexParent(ppid: number): boolean {
 
 function eligibleSession(store: Store, { projectDir, hostSessionId }: EnrollmentContext) {
   if (!isBotobEnrollmentSession(hostSessionId) || !path.isAbsolute(projectDir) || realpathSync(projectDir) !== projectDir ||
-      realpathSync(store.folder) !== path.dirname(projectDbPath(projectDir)) || !botobOnIn(store)) return null;
+      realpathSync(store.folder) !== path.dirname(projectDbPath(projectDir))) return null;
   const session = store.sessionOf("codex", hostSessionId);
   return session !== null && (session.launchFolder === "." || session.launchFolder === null) &&
     isOpenMainPlanner(store, session) ? session : null;
@@ -83,7 +83,6 @@ export function prepareBotobEnrollment(
         realpathSync(hook.cwd) !== projectDir || realpathSync(runtime.cwd()) !== projectDir ||
         (env.CODEX_THREAD_ID !== undefined && env.CODEX_THREAD_ID !== hook.hostSessionId)) return null;
 
-    if (!botobOn(readProjectSettings(projectDir))) return null;
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) return null;
     const { store } = opened;

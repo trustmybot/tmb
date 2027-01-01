@@ -9,7 +9,7 @@ import { startLookWhenDue, unusedBuildsLine, updateNotice, type Updater } from "
 import { connectionsOf } from "./connections.ts";
 import { skillFolderAdvice } from "./skill-advice.ts";
 import { skillReaders } from "./skill-hosts.ts";
-import { HIDDEN, ParsedCommand, prepareBotobEnrollment, type Runtime, startBotobCompletion } from "../program/index.ts";
+import { botobAtStart, HIDDEN, ParsedCommand, prepareBotobEnrollment, type Runtime, startBotobCompletion } from "../program/index.ts";
 import { sessionStartLine, startAfterStart } from "./doctor/index.ts";
 
 /** The one event that may tell the Human about the feedback program, or bring the project's host files to this tmb. */
@@ -114,6 +114,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
               startedSession = startingSession;
               return this.doctorLine(projectDir, adapter);
             },
+            botob: () => botobAtStart(this.runtime.doctorEnvironment(this.runtime.cwd()), this.runtime.env.HOME),
           }
         : { ...this.runtime.hookRun(), ...signs, updateNotice: () => this.updateNotice() };
     const reply = adapter.answerHook(event, stdinText, run);

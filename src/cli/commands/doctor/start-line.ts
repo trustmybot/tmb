@@ -2,6 +2,7 @@
 // the quick checks are run after a start or by `tmb doctor`, never by the start that says the line.
 import { Database } from "bun:sqlite";
 import { openProjectStore, projectDbPath, projectRootOf, readSettings, SCHEMA_VERSION, type StartChecksState, Store, unnamedRepos } from "../../../engine/index.ts";
+import { didBotobUpdateFail } from "./botob-checks.ts";
 import { refusedCodeGraphLine } from "./code-graph-command-check.ts";
 import { UNFINISHED_CHECK } from "./project.ts";
 import { runChecks } from "./run-checks.ts";
@@ -22,7 +23,8 @@ function quickThings(env: DoctorEnv, justStarted: JustStarted): number {
   const unfinished = fromRecord<Finding[]>(env, [], (store) => [unfinishedCheck(env, projectRootOf(env.cwd), store, { ...justStarted, slowRuns: false })]);
   const findings = [...runChecks(quick, new Set([...SLOW_CHECKS, UNFINISHED_CHECK])), ...unfinished].filter((finding) => finding.status !== "ok");
   // The check of the code-graph command is skipped here, as a start puts a missing one back; a refusal stays.
-  return findings.length + (refusedCodeGraphLine(env) === null ? 0 : 1);
+  // BoToB's check is skipped, as it runs the shared program; a failed install or update stays.
+  return findings.length + (refusedCodeGraphLine(env) === null ? 0 : 1) + (didBotobUpdateFail(env) ? 1 : 0);
 }
 
 /**

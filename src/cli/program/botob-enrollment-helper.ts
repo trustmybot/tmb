@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, type Stats, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { sharedBotobProgram } from "../updates/index.ts";
 import { botobProgramIdentity, botobServiceIdentity, withBotobWriterLock } from "./botob-runtime.ts";
@@ -106,13 +106,20 @@ function enrollmentResultsDirectory(managedDir: string): string {
   return results;
 }
 
+/** The empty file by which tmb remembers that the owner approved enrollment, beside the project's service credential. */
+export const enrollmentMarker = (credentialFile: string): string => credentialFile + ".enrollment";
+
+export function isEnrollmentApproval(info: Stats): boolean {
+  return info.isFile() && info.uid === process.geteuid?.() && (info.mode & 0o7777) === 0o600
+    && info.nlink === 1 && info.size === 0;
+}
+
 function enrollmentApproved(managedDir: string, scope: string, botobHome: string): boolean {
   const identity = botobServiceIdentity(managedDir, scope, botobHome);
   if (!identity) return false;
   privateDirectory(path.dirname(identity.credentialFile));
-  const marker = lstatSync(identity.credentialFile + ".enrollment", { throwIfNoEntry: false });
-  return marker !== undefined && marker.isFile() && marker.uid === process.geteuid?.() &&
-    (marker.mode & 0o7777) === 0o600 && marker.nlink === 1 && marker.size === 0;
+  const marker = lstatSync(enrollmentMarker(identity.credentialFile), { throwIfNoEntry: false });
+  return marker !== undefined && isEnrollmentApproval(marker);
 }
 
 function writeEnrollmentHandoff(file: string, data: string): void {

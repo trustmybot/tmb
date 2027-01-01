@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Actor, type Store } from "../../../../src/engine/record/index.ts";
-import { completeConfigFile, CONFIG_FILE_HEADER, configFileContents, configFilePath, defaultSettings, DEFAULT_LABEL_LIST, labelListInForce, openProjectStore, readProjectSettings, readSettings, registerHostModels, registerHostName, SETTING_NAMES, SettingError, type Settings, settingsOf, unsetSetting, writeSetting } from "../../../../src/engine/workspace/index.ts";
+import { completeConfigFile, CONFIG_FILE_HEADER, configFileContents, configFilePath, defaultSettings, DEFAULT_LABEL_LIST, isKnownKey, labelListInForce, openProjectStore, readProjectSettings, readSettings, registerHostModels, registerHostName, SETTING_NAMES, SettingError, type Settings, settingsOf, unsetSetting, writeSetting } from "../../../../src/engine/workspace/index.ts";
 import { isSyncList, type RepoPolicies, type RepoPolicy, MENTIONS_FROM, SYNC_PRESETS, SYNC_VALUES, type SyncSettings } from "../../../../src/engine/workspace/setting-types.ts";
 import { writeConfigFile } from "../../../../src/engine/workspace/config-file.ts";
 import { type TomlTable, tomlKeyLines } from "../../../../src/engine/workspace/toml.ts";
@@ -88,10 +88,10 @@ describe("the file is the value in force", () => {
     expect(readProjectSettings(projectDir).base_branch).toBeNull();
   });
 
-  test("the store-free reader disables BoToB for a project with no file, and leaves it unset for one with a file", () => {
-    expect(readProjectSettings(projectDir).botob).toEqual({ enabled: false });
-    writeSetting(store, HUMAN, "base_branch", "main");
-    expect(readProjectSettings(projectDir).botob).toBeNull();
+  test("the store-free reader gives a project with no file the settings of an empty one", () => {
+    const missing = readProjectSettings(projectDir);
+    writeFileSync(configFilePath(tmbDir), "");
+    expect(readProjectSettings(projectDir)).toEqual(missing);
   });
 });
 
@@ -199,13 +199,6 @@ describe("writes go through tmb", () => {
         'docks = "shown" # hide | shown',
         'identity = "shown" # shown | hidden',
         "",
-        "# BoToB: a local messenger planner sessions may join",
-        "# [botob] # not set",
-        "# enabled = true # not set: true | false",
-        "# Lets the syncer wake this project's planners through BoToB, for GitHub",
-        "# comments that wake_from allows.",
-        "# deliver_requests = false # not set: true | false",
-        "",
         "# Repo defaults: what a repo follows when it sets none",
         "[repo_defaults]",
         'graph_resolution = "type-based" # name-based | type-based',
@@ -235,8 +228,8 @@ describe("writes go through tmb", () => {
   test("every group comes in its order, scalar keys before the tables, each repo as its own table in name order", () => {
     const settings = { ...defaultSettings(), pr_merger: "planner", base_branch: "main", sync: { issues: { state: "open" } }, account: ["octo"], host_roles: { codex: "reviewer" }, role_models: { codex: { worker: { model: "gpt-6-luna", effort: "high" } }, "claude-code": { reviewer: { model: "claude-opus-5-5" } } }, labels: { groups: { area: { labels: {} } } }, graph_resolution: "type-based", issue_remote: "upstream", pr_tests: { command: "bun test", report: "r.xml" }, repos: { web: { base_branch: "main", checks: ["a"] }, api: { exempt: true }, "apps/x": { base_branch: "dev" } } } as Settings;
     const text = configFileContents(settings);
-    const headings = text.split("\n").filter((line) => /^# [A-Z]/.test(line) && !line.startsWith("# Only") && !line.startsWith("# For") && !line.startsWith("# Every") && !line.startsWith("# The preset") && !line.startsWith("# Ends") && !line.startsWith("# RISK") && !line.startsWith("# Change") && !line.startsWith("# Lets"));
-    expect(headings).toEqual(["# Workflow", "# Remote", "# Hosts", "# Dashboard: its Theme settings", "# BoToB: a local messenger planner sessions may join", "# Repo defaults: what a repo follows when it sets none", "# Repos"]);
+    const headings = text.split("\n").filter((line) => /^# [A-Z]/.test(line) && !line.startsWith("# Only") && !line.startsWith("# For") && !line.startsWith("# Every") && !line.startsWith("# The preset") && !line.startsWith("# Ends") && !line.startsWith("# RISK") && !line.startsWith("# Change"));
+    expect(headings).toEqual(["# Workflow", "# Remote", "# Hosts", "# Dashboard: its Theme settings", "# Repo defaults: what a repo follows when it sets none", "# Repos"]);
     expect(text.indexOf("labels.groups")).toBeGreaterThan(text.indexOf("[repo_defaults]"));
     // One table per host, in id order, each role an inline table, after every scalar key of the file's groups.
     expect(text).toContain('[role_models.claude-code]\nreviewer = { model = "claude-opus-5-5" }\n\n[role_models.codex]\nworker = { model = "gpt-6-luna", effort = "high" }\n');
@@ -420,7 +413,7 @@ describe("writes go through tmb", () => {
     const settings = { ...defaultSettings(), base_branch: "main", role_models: { codex: {} }, dashboard: { font: "geist", color_mode: "dark" }, issue_remote: "upstream" } as Settings;
     const text = configFileContents(settings);
     expect(text).toContain(
-      '[role_models.codex]\n\n# Dashboard: its Theme settings\n[dashboard]\ncolor_mode = "dark" # auto | light | dark\nbackground = "static" # static | rain | aurora | stars\nfont = "geist" # jetbrains-mono | geist | system\ndocks = "shown" # hide | shown\nidentity = "shown" # shown | hidden\n\n# BoToB',
+      '[role_models.codex]\n\n# Dashboard: its Theme settings\n[dashboard]\ncolor_mode = "dark" # auto | light | dark\nbackground = "static" # static | rain | aurora | stars\nfont = "geist" # jetbrains-mono | geist | system\ndocks = "shown" # hide | shown\nidentity = "shown" # shown | hidden\n\n# Repo defaults',
     );
     mkdirSync(tmbDir, { recursive: true });
     writeFileSync(configFilePath(tmbDir), text);
@@ -507,7 +500,6 @@ describe("the comment of each key", () => {
       role_hosts: { worker: "codex", reviewer: "claude-code" },
       role_models: { "claude-code": { worker: { model: "m # 1", effort: "high" } }, codex: { worker: { model: "m2" } } },
       dashboard: { color_mode: "dark", background: "rain", font: "geist", docks: "shown", identity: "hidden" },
-      botob: { enabled: true },
       graph_resolution: "name-based",
       issue_remote: "octo/shop",
       pr_tests: { command: text, report: "r.xml", deep: { command: text, report: "d.xml" }, panel: { command: text, report: "p.xml" } },
@@ -653,10 +645,6 @@ describe("a setting left unset", () => {
     expect(read(EMPTY.replace("# [repos.<name>]", '[repos.web]\nbase_branch = "main"')).repos).toEqual({ web: { base_branch: "main" } });
   });
 
-  test("botob, uncommented with its table, is read", () => {
-    expect(read(EMPTY.replace("# [botob]", "[botob]").replace("# enabled = true", "enabled = true"))).toEqual({ ...read(EMPTY), botob: { enabled: true } });
-  });
-
   test("each key of sync, uncommented as it stands, is read with the value in force, unset or set in part", () => {
     for (const settings of [{ account: ["octo"] }, { account: ["octo"], sync: { enabled: true, issues: { state: "all" } } }] as Partial<Settings>[]) {
       const text = configFileContents(settings);
@@ -687,34 +675,55 @@ describe("a setting left unset", () => {
   });
 });
 
-/** The comment that stands above `deliver_requests`. */
-const WHAT_IT_LETS = "# Lets the syncer wake this project's planners through BoToB, for GitHub\n# comments that wake_from allows.\n";
+describe("the dropped table of BoToB's switches", () => {
+  const edit = (text: string): void => writeFileSync(configFilePath(tmbDir), text);
+  const TABLES = [
+    "[botob]\n",
+    "[botob]\nenabled = false\ndeliver_requests = true\n",
+    '[botob]\nenabled = "no"\ndeliver_requests = 3\n',
+    "botob = false\n",
+    'botob = "off"\n',
+  ];
 
-describe("botob, a table the user writes by hand", () => {
-  const block = (): string => configText().split("\n\n").find((section) => section.startsWith("# BoToB"))!;
-
-  test.each([
-    [{ enabled: true }, `enabled = true # true | false\n${WHAT_IT_LETS}# deliver_requests = false # not set: true | false`],
-    [{ enabled: false }, `enabled = false # true | false\n${WHAT_IT_LETS}# deliver_requests = false # not set: true | false`],
-    [{ enabled: true, deliver_requests: true }, `enabled = true # true | false\n${WHAT_IT_LETS}deliver_requests = true # true | false`],
-    [{ deliver_requests: false }, `# enabled = true # not set: true | false\n${WHAT_IT_LETS}deliver_requests = false # true | false`],
-    [{}, `# enabled = true # not set: true | false\n${WHAT_IT_LETS}# deliver_requests = false # not set: true | false`],
-  ])("%j stays its own table with that value through a write, beside the other tables", (botob, line) => {
-    const byHand = `[botob]\n${Object.entries(botob).map(([key, value]) => `${key} = ${value}\n`).join("")}`;
-    writeFileSync(configFilePath(tmbDir), `${byHand}\n[dashboard]\nfont = "geist"\n\n[repo_defaults]\nissue_remote = "upstream"\n\n[repos.web]\nbase_branch = "main"\n`);
-    const before = readSettings(store);
-    expect(before.botob).toEqual(botob);
-    writeSetting(store, HUMAN, "role_models", { codex: { worker: { model: "session" } } });
-    writeSetting(store, HUMAN, "account", ["octo"]);
-    expect(block()).toBe(`# BoToB: a local messenger planner sessions may join\n[botob]\n${line}`);
-    expect((Bun.TOML.parse(configText()) as { botob: object }).botob).toEqual(botob);
-    expect(readSettings(store)).toEqual(readBack({ ...before, role_models: { codex: { worker: { model: "session" } } }, account: ["octo"] }));
+  test.each(TABLES)("%j opens and reads as if it was not there", (table) => {
+    edit("");
+    const without = [readSettings(store), readProjectSettings(projectDir)];
+    edit(table);
+    expect([readSettings(store), readProjectSettings(projectDir)]).toEqual(without);
   });
 
-  test("unset, it still reads as unset after a write", () => {
+  test("doctor does not take it for a key nobody knows", () => {
+    expect([isKnownKey("botob"), isKnownKey("botobs")]).toEqual([true, false]);
+  });
+
+  test.each(TABLES)("%j goes at the next write, and the file then says nothing of it", (table) => {
+    edit(table);
+    writeSetting(store, HUMAN, "base_branch", "main");
+    const written = configText();
+    expect(written.toLowerCase()).not.toContain("botob");
+    rmSync(configFilePath(tmbDir));
+    writeSetting(store, HUMAN, "base_branch", "main");
+    expect(written).toBe(configText());
+  });
+
+  test("any other unknown setting is refused beside it, and so is botob where it never was a setting", () => {
+    for (const [text, named] of [
+      ["[botob]\nenabled = true\n\n[botobs]\nenabled = true\n", "botobs"],
+      ["[repo_defaults.botob]\nenabled = true\n", "botob"],
+      ['[repos.web]\nbase_branch = "main"\nbotob = { enabled = true }\n', "botob"],
+    ] as const) {
+      edit(text);
+      expect(() => readSettings(store)).toThrow(named);
+    }
+  });
+
+  test("a stored value of a record from before the config file is not read, and not moved into the file", () => {
+    store.recordSettingChange(HUMAN, { key: "botob", oldValue: null, newValue: '{"enabled":false}' });
+    store.recordSettingChange(HUMAN, { key: "base_branch", oldValue: null, newValue: '"main"' });
+    expect(readSettings(store)).not.toHaveProperty("botob");
     writeSetting(store, HUMAN, "account", ["octo"]);
-    expect(block()).toBe(`# BoToB: a local messenger planner sessions may join\n# [botob] # not set\n# enabled = true # not set: true | false\n${WHAT_IT_LETS}# deliver_requests = false # not set: true | false`);
-    expect(readSettings(store).botob).toBeNull();
+    expect(configText()).toContain('base_branch = "main"');
+    expect(configText()).not.toContain("botob");
   });
 });
 
@@ -732,20 +741,6 @@ describe("completing the file of an earlier tmb", () => {
     expect(configText()).toContain("\n# checks = [] # not set: commands run at each task's close\n");
   });
 
-  test("the commented-out enabled = false of an earlier tmb becomes the default in force, while an explicit false stays", () => {
-    writeSetting(store, HUMAN, "base_branch", "main");
-    const whole = configText();
-    writeFileSync(configFilePath(tmbDir), whole.replace("# enabled = true # not set", "# enabled = false # not set"));
-    expect(completeConfigFile(store)).toBe(true);
-    expect(configText()).toBe(whole);
-    expect(readSettings(store).botob).toBeNull();
-
-    writeFileSync(configFilePath(tmbDir), "[botob]\nenabled = false\ndeliver_requests = true\n");
-    expect(completeConfigFile(store)).toBe(true);
-    expect(configText()).toContain(`\n[botob]\nenabled = false # true | false\n${WHAT_IT_LETS}deliver_requests = true # true | false\n`);
-    expect(readSettings(store).botob).toEqual({ enabled: false, deliver_requests: true });
-  });
-
   test("writes nothing when no line is missing, whatever else a hand edit changed", () => {
     writeSetting(store, HUMAN, "base_branch", "main");
     const edited = `${configText().replace('base_branch = "main" # a branch name', "base_branch='main'")}# the user's note\n`;
@@ -754,7 +749,7 @@ describe("completing the file of an earlier tmb", () => {
     expect(configText()).toBe(edited);
   });
 
-  test.each(["# checks = [] # not set: commands run at each task's close\n", 'pr_merger = "human" # human | planner\n', 'docks = "shown" # hide | shown\n', "# sync.enabled = true # not set: true | false\n", "# [repos.<name>]\n", "# [botob] # not set\n", "# enabled = true # not set: true | false\n"])("a file that lacks only %j gets it back", (line) => {
+  test.each(["# checks = [] # not set: commands run at each task's close\n", 'pr_merger = "human" # human | planner\n', 'docks = "shown" # hide | shown\n', "# sync.enabled = true # not set: true | false\n", "# [repos.<name>]\n"])("a file that lacks only %j gets it back", (line) => {
     writeSetting(store, HUMAN, "base_branch", "main");
     const whole = configText();
     expect(whole).toContain(line);
@@ -1172,7 +1167,6 @@ describe("TOML", () => {
       fields: { Priority: ["High", "Low"], "Start date": [] },
       required: { assignees: true, fields: ["Priority"] },
       dashboard: { color_mode: "dark", background: "aurora", font: "geist", docks: "shown", identity: "hidden" },
-      botob: { enabled: true },
     };
     const table = settings as unknown as TomlTable;
     expect(roundTrip(table)).toEqual(table);

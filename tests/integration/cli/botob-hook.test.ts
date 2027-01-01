@@ -23,11 +23,10 @@ let scratch: string;
 let btb: StandInBtb;
 let project: string;
 
-/** A project whose record holds the setting as given; none leaves it unset. */
-function newProject(name: string, enabled?: boolean): string {
+function newProject(name: string): string {
   const folder = path.join(scratch, name);
   mkdirSync(folder);
-  const record = openRecord({ host_roles: { "claude-code": "planner", codex: "planner" }, sync: { enabled: false }, ...(enabled === undefined ? {} : { botob: { enabled } }) }, folder);
+  const record = openRecord({ host_roles: { "claude-code": "planner", codex: "planner" }, sync: { enabled: false } }, folder);
   record.close();
   return folder;
 }
@@ -35,7 +34,7 @@ function newProject(name: string, enabled?: boolean): string {
 beforeEach(() => {
   scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-botob-hook-")));
   btb = standInBtb(scratch);
-  project = newProject("project", true);
+  project = newProject("project");
 });
 
 afterEach(() => rmSync(scratch, { recursive: true, force: true }));
@@ -85,16 +84,13 @@ const claudeGuidance = {
   },
 };
 
-describe("a source run with the setting unset or off", () => {
-  test.each([["absent", undefined], ["false", false]])("%s: no client call, no file, and only one Planner guidance refresh", async (name, enabled) => {
-    const off = newProject(`setting-${name}`, enabled);
-    expect(JSON.parse(await claudePrompt("chat", { folder: off }))).toEqual(claudeGuidance);
-    expect(await claudePrompt("chat", { folder: off })).toBe("");
-    expect(btb.calls()).toEqual([]);
-    expect(filesOf(off)).toEqual([]);
-    expect(await list(off)).toEqual([{ address: "claude-code", shown_name: null, host: "claude-code", state: "at_work" }] as never);
-    expect(await tmb(["session", "list"], off)).toBe("claude-code  claude-code  at work\n");
-  });
+test("a source run makes no client call and no file, and lists the session with no word of BoToB", async () => {
+  expect(JSON.parse(await claudePrompt("chat"))).toEqual(claudeGuidance);
+  expect(await claudePrompt("chat")).toBe("");
+  expect(btb.calls()).toEqual([]);
+  expect(filesOf()).toEqual([]);
+  expect(await list()).toEqual([{ address: "claude-code", shown_name: null, host: "claude-code", state: "at_work" }] as never);
+  expect(await tmb(["session", "list"], project)).toBe("claude-code  claude-code  at work\n");
 });
 
 describe("ordinary hooks without a managed enrollment helper", () => {
@@ -221,12 +217,10 @@ describe("managed Codex enrollment", () => {
     const botobHome = path.join(scratch, "home", ".btb");
     const btb = placeSharedBtb(path.join(scratch, "home"));
     btb.answer("enroll", enrollmentAnswer(sessionId, reference));
-    const off = fixture({ event: "SessionStart", dir: newProject("off-with-program", false) });
-    const env = { HOME: off.home, CODEX_HOME: off.codexHome, BTB_HOME: botobHome, CODEX_THREAD_ID: sessionId };
+    const other = fixture({ event: "SessionStart", dir: newProject("other") });
+    const env = { HOME: other.home, CODEX_HOME: other.codexHome, BTB_HOME: botobHome, CODEX_THREAD_ID: sessionId };
     await withHelper(readFileSync(builtEnrollmentHelper()), async () => {
-      expect(off.prepare()).toBeNull();
-      expect(btb.calls()).toEqual([]);
-      const memory = path.join(off.managedDir, "botob-home.json");
+      const memory = path.join(other.managedDir, "botob-home.json");
       expect(existsSync(memory)).toBe(false);
 
       const codex = await startCodex(project, env);
@@ -309,24 +303,13 @@ describe("managed Codex enrollment", () => {
     expect(withRecordAt(project, store => consumeBotobEnrollmentResult(store, { managedDir: f.managedDir, projectDir: project, hostSessionId: sessionId, botobHome: path.join(f.home, ".btb") }))).toBe(false);
   });
 
-  test("a missing config file probes nothing, and one deleted during the probe keeps the pending result", () => {
+  test("a missing config file holds no enrollment back", () => {
     const f = fixture();
     f.writeResult();
-    const file = path.join(project, ".tmb", "config.toml");
-    const kept = readFileSync(file, "utf8");
-    unlinkSync(file);
-    expect(f.outcome()).toBeNull();
-    expect(f.calls).toEqual({ probes: 0, handoffs: [], completions: 0 });
-    writeFileSync(file, kept);
-    expect(f.prepare({
-      inspect: () => {
-        unlinkSync(file);
-        return f.usable;
-      },
-    })).toBeNull();
-    expect(f.calls.completions).toBe(0);
-    expect(f.binding()).toBeNull();
-    expect(existsSync(f.resultFile)).toBe(true);
+    unlinkSync(path.join(project, ".tmb", "config.toml"));
+    expect(f.outcome()).not.toBeNull();
+    expect(f.calls).toMatchObject({ probes: 1, completions: 1 });
+    expect(f.binding()).toMatchObject({ hostSessionId: sessionId });
   });
 
   test("the default Codex folder is under the canonical home", () => {
@@ -412,14 +395,6 @@ describe("managed Codex enrollment", () => {
     expect(f.prepare()).toBeNull();
     expect(readdirSync(f.results)).toEqual([]);
     expect(f.calls.completions).toBe(0);
-  });
-
-  test("an approved home still gets no runtime calls or handoff for a disabled project", () => {
-    const f = handoffFixture({ dir: newProject("off-with-grant", false) });
-    writeFileSync(f.marker, "", { mode: 0o600 });
-    expect(f.prepare()).toBeNull();
-    expect(f.calls).toEqual({ probes: 0, handoffs: [], completions: 0 });
-    expect(readdirSync(f.results)).toEqual([]);
   });
 
   test("the same chat retains its identity across runtime relaunch and compaction", () => {
@@ -571,13 +546,6 @@ describe("managed Codex enrollment", () => {
       expect(f.calls.probes).toBe(0);
       expect(readdirSync(f.codexHome)).toEqual(["sessions"]);
     });
-
-    test("a disabled project makes no runtime or metadata check", () => {
-      const f = fixture({ dir: newProject("paginated-off", false), page, meta: laterPage });
-      mapTo(f, f.rollout);
-      expect(f.outcome()).toBeNull();
-      expect(f.calls).toEqual({ probes: 0, handoffs: [], completions: 0 });
-    });
   });
 
   test.each<[string, NonNullable<Parameters<typeof fixture>[0]>]>([
@@ -621,21 +589,18 @@ describe("managed Codex enrollment", () => {
     expect(f.binding()).toMatchObject({ hostSessionId: sessionId, scope: project });
   });
 
-  test("a project that leaves the setting unset enrolls its eligible session", () => {
-    const f = fixture({ dir: newProject("unset") });
+  test("a project whose file still says enabled = false enrolls its eligible session", () => {
+    const dir = newProject("former-switch");
+    const file = path.join(dir, ".tmb", "config.toml");
+    writeFileSync(file, `${readFileSync(file, "utf8")}\n[botob]\nenabled = false\n`);
+    const f = fixture({ dir });
     f.writeResult();
     expect(f.outcome()).not.toBeNull();
     expect(f.calls).toMatchObject({ probes: 1, completions: 1 });
     expect(f.binding()).toMatchObject({ hostSessionId: sessionId });
   });
 
-  test("disabled, blocked and stale evidence cannot establish a binding", () => {
-    const off = fixture({ dir: newProject("disabled", false) });
-    off.writeResult();
-    expect(off.outcome()).toBeNull();
-    expect(off.calls).toEqual({ probes: 0, handoffs: [], completions: 0 });
-    expect(off.binding()).toBeNull();
-
+  test("blocked and stale evidence cannot establish a binding", () => {
     const blocked = fixture({ ready: false });
     blocked.writeResult();
     expect(blocked.outcome()).toBeNull();
@@ -675,7 +640,7 @@ describe("production BoToB dispatch", () => {
   beforeEach(() => {
     project = path.join(scratch, "delivery-project");
     mkdirSync(project);
-    record = openRecord({ host_roles: { codex: "planner" }, botob: { enabled: true, deliver_requests: true } }, project);
+    record = openRecord({ host_roles: { codex: "planner" }, wake_from: ["octo"] }, project);
   });
 
   afterEach(() => record.close());

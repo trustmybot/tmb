@@ -25,7 +25,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-function fixture(botob: { enabled?: boolean; deliver_requests?: boolean } | null = { enabled: true, deliver_requests: true }) {
+function fixture(wakeFrom = ["octo"]) {
   const root = mkdtempSync(path.join(realpathSync(tmpdir()), "tmb-botob-setup-"));
   roots.push(root);
   const scope = path.join(root, "launch");
@@ -34,7 +34,7 @@ function fixture(botob: { enabled?: boolean; deliver_requests?: boolean } | null
   const managedDir = path.join(root, "botob-releases");
   for (const dir of [scope, unrelated, managedDir]) mkdirSync(dir, { mode: 0o700 });
   symlinkSync(scope, link);
-  const record = openRecord(botob === null ? { base_branch: "main" } : { botob }, scope);
+  const record = openRecord({ wake_from: wakeFrom }, scope);
   const recordFile = record.path;
   record.close();
   const version = "0.1.0-dev.23.gh23";
@@ -122,14 +122,6 @@ test("without the shared program setup names what is missing, asks nothing and r
   f.place();
   f.run();
   expect(callNames(f)).toEqual(["probe", "helper", "grant", "probe", "grant"]);
-  expect(f.errors).toEqual([]);
-});
-
-test.each([["unset", null], ["empty", {}]])("a project whose setting is %s is asked for the enrollment grant alone", (_name, botob) => {
-  const f = fixture(botob);
-  f.run();
-  expect(callNames(f)).toEqual(["probe", "helper", "grant"]);
-  expect(existsSync(f.identity.credentialFile)).toBe(false);
   expect(f.errors).toEqual([]);
 });
 
@@ -350,16 +342,34 @@ test("asks for both grants while a server of another version serves a compatible
   expect(f.errors).toEqual([]);
 });
 
-test("honors the service delivery switch independently of enrollment", () => {
-  const f = fixture({ enabled: true, deliver_requests: false });
+test("with nobody in wake_from it asks for the enrollment alone, and for the service once somebody is named", () => {
+  const f = fixture([]);
   f.run();
-  expect(f.calls.map(call => call[0])).toEqual(["probe", "helper", "grant"]);
+  expect(callNames(f)).toEqual(["probe", "helper", "grant"]);
   expect(f.output.join("\n")).toContain("confirmed the owner's Codex enrollment authorization");
+  expect(existsSync(f.identity.credentialFile)).toBe(false);
+  expect(f.errors).toEqual([]);
+
+  f.calls.length = 0;
+  writeFileSync(path.join(path.dirname(f.recordFile), "config.toml"), 'wake_from = ["octo"]\n');
+  f.run();
+  expect(f.calls.flatMap(([name, , args]) => (name === "grant" ? [(args as string[])[0]] : []))).toEqual(["service-enroll"]);
   expect(f.errors).toEqual([]);
 });
 
-test.each([false, true])("preserves an older TMB record during setup when opt-in is %s", enabled => {
-  const f = fixture({ enabled, deliver_requests: true });
+test.each([
+  "[botob]\nenabled = false\ndeliver_requests = false\n",
+  "[botob]\nenabled = false\n",
+])("the dropped table %j holds neither approval back", (table) => {
+  const f = fixture();
+  writeFileSync(path.join(path.dirname(f.recordFile), "config.toml"), `wake_from = ["octo"]\n\n${table}`);
+  f.run();
+  expect(callNames(f)).toEqual(["probe", "helper", "grant", "probe", "grant"]);
+  expect(f.errors).toEqual([]);
+});
+
+test("preserves an older TMB record during setup", () => {
+  const f = fixture();
   const old = new Database(f.recordFile);
   try {
     old.run("DROP TABLE botob_wake_routes; DROP TABLE botob_bindings; PRAGMA user_version = 77");
@@ -378,13 +388,12 @@ test.each([false, true])("preserves an older TMB record during setup when opt-in
   } finally {
     kept.close();
   }
-  expect(f.calls.map(([action]) => action)).toEqual(enabled ? ["probe", "helper", "grant", "probe", "grant"] : []);
+  expect(f.calls.map(([action]) => action)).toEqual(["probe", "helper", "grant", "probe", "grant"]);
   expect(f.errors).toEqual([]);
 });
 
-test("skips BoToB entirely for an opted-out project or a folder with no project", () => {
-  const f = fixture({ enabled: false, deliver_requests: true });
-  f.run();
+test("skips BoToB entirely for a folder with no project", () => {
+  const f = fixture();
   setupBotobForTerminal({ ...f.runtime, cwd: () => f.unrelated }, f.updater, {}, f.ports);
   expect(f.calls).toEqual([]);
   expect(f.output).toEqual([]);
@@ -394,9 +403,7 @@ test("skips BoToB entirely for an opted-out project or a folder with no project"
 test("requires readable owner configuration before probing BoToB", () => {
   const f = fixture();
   const config = path.join(path.dirname(f.recordFile), "config.toml");
-  rmSync(config);
-  f.run();
-  writeFileSync(config, "[botob", "utf8");
+  writeFileSync(config, "[repos", "utf8");
   f.run();
   expect(f.calls).toEqual([]);
   expect(f.errors).toEqual([expect.stringContaining("Check the project settings")]);

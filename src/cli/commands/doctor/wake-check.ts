@@ -1,9 +1,8 @@
 // Whether a comment on GitHub can wake a session of this project (trustmybot/tmb#1198), while `wake_from` names a login: what must
 // hold for it, as it is now, and what became of the last wakes. Reads the record and files alone: it wakes nobody, sends nothing and runs no btb.
 import { realpathSync } from "node:fs";
-import path from "node:path";
 import { activityProbeOf } from "../../../adapters/index.ts";
-import { botobOn, botobWakesPlanners, type CommentWakeShown, configFilePath, countSkippedComments, DAY_MS, heldAddress, isOpenMainPlanner, ownLogins, plannerSessionsNow, recentCommentWakes, type Session, type Settings, signsOf, type Store, type WakeObstacle, wakeObstacles } from "../../../engine/index.ts";
+import { type CommentWakeShown, countSkippedComments, DAY_MS, heldAddress, isOpenMainPlanner, ownLogins, plannerSessionsNow, recentCommentWakes, type Session, type Settings, signsOf, type Store, type WakeObstacle, wakeObstacles } from "../../../engine/index.ts";
 import { LISTENED_COMMENT_LISTS, LISTENER_ROW, listenerRuns } from "../../../syncer/index.ts";
 import { type ServiceCredential, serviceCredential } from "../../program/index.ts";
 import { connectionsOf } from "../connections.ts";
@@ -96,15 +95,6 @@ export function wakeCheck(env: DoctorEnv, projectDir: string, store: Store, sett
   const { open } = plannerSessionsNow(store, null, signs);
   const history = historyLines(store, projectDir, open, env.now());
   const details = (lines: readonly string[]) => (lines.length === 0 ? {} : { details: [...lines] });
-  if (!botobWakesPlanners(settings)) {
-    const keys = [...(botobOn(settings) ? [] : ["enabled = true"]), "deliver_requests = true"].join(" and ");
-    return [finding(COMMENT_WAKES_CHECK, {
-      status: "warn",
-      summary: `${names}, but no comment can wake a session: ${botobOn(settings) ? "deliver_requests is off" : "BoToB is off"} under [botob]`,
-      ...details(history),
-      fix: { say: `set ${keys} under [botob] in ${path.relative(projectDir, configFilePath(store.folder))} yourself, or empty wake_from` },
-    })];
-  }
   const rows = store.mirror.syncRows();
   const runs = rows.some((row) => row.list === LISTENER_ROW && listenerRuns(row, env.now()));
   const read = rows.flatMap(({ list, syncedAt }) => ((LISTENED_COMMENT_LISTS as readonly string[]).includes(list) && syncedAt !== null ? [syncedAt] : [])).toSorted().at(-1);

@@ -1,7 +1,8 @@
 // What a main planner's session start says of writing to another planner with BoToB, and who is not told.
-import { beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { realpathSync } from "node:fs";
-import { handleEvent, type SessionStartTexts, writeSetting } from "../../../../src/engine/index.ts";
+import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { type BotobAtStart, handleEvent, type SessionStartTexts, writeSetting } from "../../../../src/engine/index.ts";
 import { ATTRIBUTION_HEADING, BOTOB_HEADING } from "../../../../src/engine/hooks/session-start.ts";
 import { HUMAN, onboarded, type Shared, setUpEachTest, withStore } from "./session-start-fixtures.ts";
 
@@ -17,8 +18,8 @@ const UNKNOWN = `${BOTOB_HEADING}\n\n${HOW} tmb knows no BoToB name of this chat
 
 beforeEach(() => withStore(onboarded));
 
-const start = (texts: Partial<SessionStartTexts> = {}, unattended = false): string =>
-  handleEvent({ type: "session-start", projectDir: shared.project, unattended, host: HOST, hostSessionId: CHAT, texts: { withRole: false, hostFamily: "Claude", platform: "darwin", ...texts } }).context;
+const start = (texts: Partial<SessionStartTexts> = {}, unattended = false, botob?: () => BotobAtStart | null): string =>
+  handleEvent({ type: "session-start", projectDir: shared.project, unattended, host: HOST, hostSessionId: CHAT, ...(botob === undefined ? {} : { botob }), texts: { withRole: false, hostFamily: "Claude", platform: "darwin", ...texts } }).context;
 
 function bind(name: string, scope = realpathSync(shared.project)): void {
   withStore((store) => {
@@ -52,11 +53,59 @@ test("an unattended start and another system have no such section", () => {
   for (const platform of ["linux", "win32"] as const) expect(start({ platform })).not.toContain("btb");
 });
 
-test("with BoToB off there is no such section, and delivery off changes nothing", () => {
-  withStore((store) => writeSetting(store, HUMAN, "botob", { enabled: false, deliver_requests: true }));
-  expect(start()).not.toContain("btb");
-  withStore((store) => writeSetting(store, HUMAN, "botob", { deliver_requests: false }));
+test("the dropped switches and an empty wake_from take nothing away", () => {
+  const file = path.join(shared.project, ".tmb", "config.toml");
+  writeFileSync(file, `${readFileSync(file, "utf8")}\n[botob]\nenabled = false\ndeliver_requests = false\n`);
   expect(start()).toContain(UNKNOWN);
+  withStore((store) => writeSetting(store, HUMAN, "wake_from", []));
+  expect(start()).toContain(UNKNOWN);
+});
+
+describe("what the program found of BoToB on this device", () => {
+  const PROBLEM = "Tell the user: The reason. To repair it, run `tmb-dev botob install` in a terminal.";
+
+  test("a program nobody can use is named at each start, in place of how to write", () => {
+    for (let n = 0; n < 2; n += 1) {
+      const told = start({}, false, () => ({ state: "unusable", problem: PROBLEM }));
+      expect(told).toContain(`${BOTOB_HEADING}\n\n${PROBLEM}\n\n`);
+      expect(told).not.toContain("btb send");
+    }
+  });
+
+  test("a failure that leaves the program usable stands before how to write, and is marked as told once it was sent", () => {
+    let marked = 0;
+    const told = start({}, false, () => ({ state: "usable", problem: PROBLEM, markTold: () => void marked++ }));
+    expect(told).toContain(`${BOTOB_HEADING}\n\n${PROBLEM}\n\n${UNKNOWN.slice(BOTOB_HEADING.length + 2)}`);
+    expect(marked).toBe(1);
+    expect(start({}, false, () => null)).toContain(UNKNOWN);
+  });
+
+  test("a start with no room for the line does not mark it as told", () => {
+    let marked = 0;
+    const told = start({ budget: 300 }, false, () => ({ state: "usable", problem: PROBLEM, markTold: () => void marked++ }));
+    expect(told).not.toContain(PROBLEM);
+    expect(marked).toBe(0);
+  });
+
+  test.each(["linux", "win32"] as const)("on %s one sentence says it is not available yet, and names no command", (platform) => {
+    const told = start({ platform }, false, () => ({ state: "unavailable" }));
+    expect(told).toContain(`${BOTOB_HEADING}\n\nMessaging another planner through BoToB is not available on this system yet.\n\n`);
+    expect(told).not.toContain("btb");
+  });
+
+  test("nothing it does can fail the start", () => {
+    expect(start({}, false, () => { throw new Error("no folder"); })).toContain(UNKNOWN);
+    expect(start({}, false, () => ({ state: "usable", problem: PROBLEM, markTold: () => { throw new Error("read-only"); } }))).toContain(PROBLEM);
+  });
+
+  test("an unattended start does not say it", () => {
+    expect(start({}, true, () => ({ state: "unusable", problem: PROBLEM }))).not.toContain(PROBLEM);
+  });
+
+  test("nor does the session of another role", () => {
+    withStore((store) => void store.openSession({ host: HOST, hostSessionId: CHAT, role: "worker" }));
+    expect(start({}, false, () => ({ state: "unusable", problem: PROBLEM }))).not.toContain(PROBLEM);
+  });
 });
 
 test.each(["worker", "reviewer"] as const)("a %s's session has no such section", (role) => {

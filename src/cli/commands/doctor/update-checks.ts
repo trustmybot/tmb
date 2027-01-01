@@ -3,7 +3,7 @@
 // (trustmybot/tmb#160). Each reads only; a fix runs only after the Human's yes.
 import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
-import { botobStateRoot, formatBytes, keptBuilds, type LastLook, lastSharedBotobOutcome, readUpdateMode, sessionEntries, updateModeText } from "../../updates/index.ts";
+import { formatBytes, keptBuilds, type LastLook, readUpdateMode, sessionEntries, updateModeText } from "../../updates/index.ts";
 import { finding, readdirSafe } from "./program-checks.ts";
 import { type DoctorEnv, type Finding, OLD_BOTOB_CHECK } from "./types.ts";
 import { leftOldBotob, resolveBotobHome } from "../../program/index.ts";
@@ -142,31 +142,6 @@ export function howFarBehind(installed: string, newer: string, installedFile: st
   return parts.length === 0 ? null : `${parts.join(" and ")} behind`;
 }
 
-/** What the last install or update of the shared BoToB came to; nothing before the first one. */
-function botobFinding(env: DoctorEnv): Finding[] {
-  const last = lastSharedBotobOutcome(botobStateRoot(env.stateDir));
-  switch (last?.status) {
-    case "installed":
-      return [finding("BoToB", { status: "ok", summary: `BoToB ${last.version} was installed at ${last.at}` })];
-    case "updated":
-      return [finding("BoToB", { status: "ok", summary: `BoToB was updated from ${last.from} to ${last.version} at ${last.at}` })];
-    case "current":
-      return [finding("BoToB", { status: "ok", summary: `BoToB ${last.version} was up to date at ${last.at}` })];
-    case "problem": {
-      const command = `\`${env.program.name} update\``;
-      const { mode } = readUpdateMode(env.stateDir);
-      const retry = mode === "auto" ? `TMB tries again at its next look, and ${command} tries now` : `the update mode is ${mode}, so ${command} tries again`;
-      return [finding("BoToB", {
-        status: "warn",
-        summary: `the last install or update of BoToB, at ${last.at}, failed: ${last.reason}`,
-        fix: { say: last.passes ? `this can pass by itself: ${retry}` : `this does not pass by itself: do what the reason says, then run ${command}` },
-      })];
-    }
-    default:
-      return [];
-  }
-}
-
 /** A BoToB build or pin of tmb's own that an earlier version left. It asks the shared program, so a session start leaves it out. */
 export function oldBotobCheck(env: DoctorEnv): Finding[] {
   const variables = env.codeGraph?.env;
@@ -221,7 +196,6 @@ export function updateCheck(env: DoctorEnv): Finding[] {
   if (env.program.channel === "dev") {
     const folder = resolveBotobHome(env.codeGraph?.env ?? process.env, env.stateDir);
     if (env.platform === "darwin" && "reason" in folder) findings.push(finding("BoToB folder", { status: "warn", summary: folder.reason, fix: { say: folder.fix } }));
-    findings.push(...botobFinding(env));
   }
   const waiting = findings.length === 0 ? "no downloaded update is waiting; " : "";
   findings.push(finding("update", { status: "ok", summary: `${waiting}the update mode is ${updateModeText(env.stateDir)}; ${lastLookText(last)}` }));

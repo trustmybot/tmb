@@ -15,7 +15,6 @@ const bindingRef = "0".repeat(32);
 const credential = "1".repeat(32);
 const refused: BotobRuntime = { status: "blocked", code: "server_unusable", reason: "Server differs" };
 const buildId = "2".repeat(40);
-const settings = { enabled: true, deliver_requests: true };
 
 let scratch: string;
 let project: TestRecord;
@@ -33,7 +32,7 @@ let enqueue: BotobService["notify"];
 
 beforeEach(() => {
   scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-botob-provider-")));
-  project = openRecord({ host_roles: { codex: "planner" }, botob: settings });
+  project = openRecord({ host_roles: { codex: "planner" }, wake_from: ["octo"] });
   managedDir = path.join(scratch, "botob-releases");
   mkdirSync(managedDir, { mode: 0o700 });
   mkdirSync(path.join(managedDir, "services"), { mode: 0o700 });
@@ -178,8 +177,8 @@ test("submits both notifications when the program stays the same, also when it n
   expect(notifications).toEqual([["event", targets]]);
 });
 
-test.each([["off", { enabled: false, deliver_requests: true }], ["unset", {}]])("a project with delivery %s has no service and no probe", (_, botob) => {
-  project.set("botob", botob);
+test("a project whose wake_from names nobody has no service and no probe", () => {
+  project.set("wake_from", []);
   const resolve = provider()!;
   expect(resolve(project.dir)).toBeUndefined();
   expect(resolve.reserveWriter!(project.dir)).toBeUndefined();
@@ -238,7 +237,7 @@ test.each<[string, () => void]>([
   ["without the capability", () => canResume({ resumeDelivery: false })],
   ["with no store yet", () => canResume({ status: "empty", storeSchema: null })],
   ["that is blocked", () => { observed = refused; }],
-  ["of a project with delivery off", () => { canResume(); project.set("botob", { enabled: false, deliver_requests: true }); }],
+  ["of a project whose wake_from names nobody", () => { canResume(); project.set("wake_from", []); }],
 ])("a runtime %s is not asked to resume delivery, and takes no lock", async (_, prepare) => {
   prepare();
   const resolve = provider()!;
@@ -267,9 +266,9 @@ test("a runtime that changes before the writer lock is held is not asked to resu
   expect(existsSync(lock)).toBe(false);
 });
 
-test("turning off project delivery after qualification prevents a notification", () => {
+test("emptying wake_from after qualification prevents a notification", () => {
   const managed = provider()!(project.dir)!;
-  project.set("botob", { enabled: false, deliver_requests: true });
+  project.set("wake_from", []);
   expect(managed.notify("event", [{ name: "first", bindingRef }])).toEqual([{ recipient: "first", status: "not_sent" }]);
   expect(probes).toHaveLength(1);
   expect(launches).toEqual([]);

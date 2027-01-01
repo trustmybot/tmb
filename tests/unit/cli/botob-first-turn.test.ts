@@ -20,7 +20,6 @@ const HOST_SESSIONS = [
   "00000000-0000-4000-8000-000000000003",
 ] as const;
 const [, FIRST, SECOND] = HOST_SESSIONS;
-const settings = { enabled: true, deliver_requests: true };
 const bindingRef = "1".repeat(32);
 let project: TestRecord;
 let scratch: string;
@@ -28,7 +27,7 @@ let managedDir: string;
 let ids: Map<string, string>;
 
 beforeEach(() => {
-  project = openRecord({ host_roles: { codex: "planner" }, botob: settings });
+  project = openRecord({ host_roles: { codex: "planner" }, wake_from: ["octo"] });
   scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-botob-first-turn-")));
   managedDir = path.join(scratch, "botob-releases");
   for (const dir of ["", "enrollment", "enrollment/results", "services"]) {

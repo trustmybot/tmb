@@ -224,6 +224,7 @@ export class CodexHookTranslator {
       feedback: run.feedback,
       refreshed,
       doctor: run.doctor,
+      botob: run.botob,
       activity: run.activity,
       connections: run.connections,
       texts: {

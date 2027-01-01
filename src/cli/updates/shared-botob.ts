@@ -1,7 +1,7 @@
 // The one BoToB program of this device, `~/.local/bin/btb`, which every project shares. BoToB owns
 // that place: tmb gets the first release and has it install itself, and then only asks it to update.
 import { spawn } from "node:child_process";
-import { lstatSync, mkdirSync, realpathSync } from "node:fs";
+import { lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import path from "node:path";
 import { isObject, takeLock } from "../../engine/index.ts";
@@ -20,6 +20,8 @@ export const botobStateRoot = (stateDir: string): string => path.join(stateDir, 
 const SELF_UPDATE = "self_update";
 const LOCK_FILE = "shared-btb.lock";
 const OUTCOME_FILE = "shared-btb.json";
+/** Which problem a session start told the owner of. */
+const TOLD_FILE = "shared-btb-told.json";
 /** One fixed name, so that the next run removes what a killed one left. */
 const DOWNLOAD_FOLDER = ".shared-btb-download";
 
@@ -304,6 +306,8 @@ export async function updateSharedBotob(options: SharedBotobOptions, ports: Shar
     const outcome = await bringUpToDate(context);
     try {
       writeJson(path.join(stateRoot, OUTCOME_FILE), { ...outcome, at: new Date().toISOString() } satisfies LastSharedBotobOutcome);
+      // The same problem after a success is a new one.
+      if (outcome.status !== "problem") rmSync(path.join(stateRoot, TOLD_FILE), { force: true });
     } catch {
       // The outcome stands, and the caller has it: only doctor misses it.
     }
@@ -316,4 +320,17 @@ export async function updateSharedBotob(options: SharedBotobOptions, ports: Shar
 /** The last outcome that was not a check, for doctor. */
 export function lastSharedBotobOutcome(stateRoot: string): LastSharedBotobOutcome | null {
   return readJson<LastSharedBotobOutcome>(path.join(stateRoot, OUTCOME_FILE));
+}
+
+/** A problem is the same one while its code and the release it came up with stay, whenever it was met. */
+type ToldProblem = Pick<SharedBotobProblem, "code" | "version">;
+
+export function wasProblemTold(stateRoot: string, { code, version }: ToldProblem): boolean {
+  const told = readJson<ToldProblem>(path.join(stateRoot, TOLD_FILE));
+  return told !== null && told.code === code && told.version === version;
+}
+
+/** Remembers that the owner was told of this problem, so that a later session start does not say it again. */
+export function rememberToldProblem(stateRoot: string, { code, version }: ToldProblem): void {
+  writeJson(path.join(stateRoot, TOLD_FILE), { code, version } satisfies ToldProblem);
 }

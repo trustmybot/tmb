@@ -7,7 +7,7 @@ import type { Actor, Billing, Store } from "../record/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS, type ThemeValues } from "../../theme-settings.ts";
 import { configFileLacksLines, configFileText, defaultSettings, normalisedSettings, restoreConfigFile, settingsOfConfigText, writeConfigFile } from "./config-file.ts";
 import { ISSUE_SYNC_BEFORE_TABLE, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
-import { type Account, DEFAULT_ATTRIBUTION, DEFAULT_BOTOB, DEFAULT_HOST_ROLE, type PrTests, type HostRole, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingName, SYNC_DEFAULTS, SYNC_KINDS, type SyncInForce } from "./setting-types.ts";
+import { type Account, DEFAULT_ATTRIBUTION, DEFAULT_HOST_ROLE, type PrTests, type HostRole, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingName, SYNC_DEFAULTS, SYNC_KINDS, type SyncInForce } from "./setting-types.ts";
 import { presetValues, settledSync, syncOverridden } from "./sync-preset.ts";
 import { isBranchName } from "./base-branch.ts";
 import { hostBillingsRefusal, keyShapeRefusal, NOT_REPEATED, roleHostsRefusal, roleModelsRefusal, SettingError, validateRepoPolicies, validateRepoSyncs, validateSetting, validateSyncAccount, withoutStaleHosts, withoutStalePairs } from "./setting-validation.ts";
@@ -31,16 +31,11 @@ function settingsFromRows(store: Store): Settings {
  * SettingError when the file does not parse.
  */
 export function readSettings(store: Store): Settings {
-  return readSettingsWithSource(store).settings;
-}
-
-/** The settings as readSettings gives them, and whether the config file was there, from one read of it. */
-export function readSettingsWithSource(store: Store): { settings: Settings; configFileFound: boolean } {
   const text = configFileText(store.folder);
   const written = store.configFileWritten();
-  if (text === null) return { settings: written ? defaultSettings() : settingsFromRows(store), configFileFound: false };
+  if (text === null) return written ? defaultSettings() : settingsFromRows(store);
   if (!written) markConfigFileWrittenIfAble(store);
-  return { settings: settingsOfConfigText(store.folder, text), configFileFound: true };
+  return settingsOfConfigText(store.folder, text);
 }
 
 /**
@@ -293,20 +288,9 @@ export function attributionOn(settings: Settings): boolean {
   return settings.attribution ?? DEFAULT_ATTRIBUTION;
 }
 
-/** Whether BoToB is enabled for the project: the setting, else true. */
-export function botobOn(settings: Settings): boolean {
-  return settings.botob?.enabled ?? DEFAULT_BOTOB.enabled;
-}
-
-/** Whether BoToB is enabled for the store's project. Off while the config file is missing, as it cannot show whether the user had turned BoToB off. */
-export function botobOnIn(store: Store): boolean {
-  const { settings, configFileFound } = readSettingsWithSource(store);
-  return configFileFound && botobOn(settings);
-}
-
-/** Whether the syncer may wake this project's planners through BoToB for GitHub comments that `wake_from` allows. Off unless `deliver_requests = true`, and always off with BoToB disabled. */
-export function botobWakesPlanners(settings: Settings): boolean {
-  return botobOn(settings) && (settings.botob?.deliver_requests ?? DEFAULT_BOTOB.deliver_requests);
+/** Whether `wake_from` names somebody: with nobody named, no comment may wake a session. */
+export function wakeFromNamesSomebody(settings: Settings): boolean {
+  return (settings.wake_from ?? []).length > 0;
 }
 
 /** The dashboard's Theme settings in force: each the project's value, else its default. */

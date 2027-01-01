@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { botobCheck } from "../../../../src/cli/commands/doctor/botob-checks.ts";
 import { oldBotobCheck, updateCheck } from "../../../../src/cli/commands/doctor/update-checks.ts";
 import { SLOW_CHECKS } from "../../../../src/cli/commands/doctor/types.ts";
 import { LookForUpdateCommand } from "../../../../src/cli/commands/look-for-update.ts";
@@ -154,7 +155,7 @@ test.each(["current", "failed"] as const)("a due auto look reports a BoToB failu
   expect(run.out).toEqual([]);
   expect(run.err).toEqual([]);
   expect(readJson(path.join(run.stateDir, "last-check.json"))).toMatchObject({ outcome, codeGraphError: expect.any(String) });
-  const findings = updateCheck(run.runtime.doctorEnvironment(root));
+  const findings = [...updateCheck(run.runtime.doctorEnvironment(root)), ...botobCheck(run.runtime.doctorEnvironment(root))];
   expect(findings).toContainEqual(expect.objectContaining({ check: "BoToB", status: "warn", summary: expect.stringContaining(failure) }));
 });
 
@@ -274,8 +275,9 @@ test.each<[string, (folder: string) => void]>([
   }
 });
 
-test.each(["look", "update"] as const)("%s asks for no grant and remembers no folder, whatever the project's setting", async (command) => {
-  openRecord({ botob: { enabled: false } }, root).close();
+test.each(["look", "update"] as const)("%s asks for no grant and remembers no folder, whatever a project's file still says of BoToB", async (command) => {
+  openRecord({}, root).close();
+  writeFileSync(path.join(root, ".tmb", "config.toml"), "[botob]\nenabled = false\n");
   const run = fixture({ env: { TMB_UNATTENDED: "1" } });
   await run[command]();
   expect(run.calls).toEqual([expect.objectContaining({ botobHome: path.join(root, ".btb"), stateRoot: path.join(run.stateDir, "botob-releases") })]);
@@ -283,32 +285,6 @@ test.each(["look", "update"] as const)("%s asks for no grant and remembers no fo
 });
 
 describe("doctor", () => {
-  const at = "2026-12-31T00:00:00.000Z";
-  const told = (outcome: SharedBotobOutcome, mode?: string) => {
-    const run = fixture();
-    if (mode !== undefined) setUpdateMode(run.stateDir, mode);
-    writeJson(path.join(run.stateDir, "botob-releases", "shared-btb.json"), { ...outcome, at });
-    return updateCheck(run.runtime.doctorEnvironment(root)).filter(({ check }) => check === "BoToB");
-  };
-
-  test.each<[SharedBotobOutcome, string]>([
-    [{ status: "installed", version: botobVersion }, `BoToB ${botobVersion} was installed at ${at}`],
-    [{ status: "updated", version: botobVersion, from: "0.1.0" }, `BoToB was updated from 0.1.0 to ${botobVersion} at ${at}`],
-    [{ status: "current", version: botobVersion }, `BoToB ${botobVersion} was up to date at ${at}`],
-  ])("names the version and the time of the last run: %j", (outcome, summary) => {
-    expect(told(outcome)).toEqual([{ check: "BoToB", scope: "machine", status: "ok", summary }]);
-  });
-
-  test.each([
-    [true, "auto", "TMB tries again at its next look"],
-    [true, "notify", "the update mode is notify, so `tmb-dev update` tries again"],
-    [false, "auto", "does not pass by itself"],
-  ])("says of a problem that passes by itself (%p), in mode %s: %s", (passes, mode, say) => {
-    expect(told({ status: "problem", code: "unavailable", passes, reason: "The reason." }, mode)).toEqual([
-      expect.objectContaining({ status: "warn", summary: `the last install or update of BoToB, at ${at}, failed: The reason.`, fix: { say: expect.stringContaining(say) } }),
-    ]);
-  });
-
   test("names an old pin and build that are left, with what stands in the way", () => {
     const run = fixture();
     const env = () => run.runtime.doctorEnvironment(root);

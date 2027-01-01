@@ -95,7 +95,6 @@ describe("a claim", () => {
   });
 
   describe("with BoToB bindings in the record", () => {
-    beforeEach(() => writeSetting(store, HUMAN, "botob", {}));
 
     const bind = (sessionId: string, hostSessionId: string, name: string): void =>
       void store.botobDelivery.saveBinding({ sessionId, hostSessionId, name, bindingRef: `reference-${hostSessionId}`, scope: realpathSync(project), verifiedAt: "2026-01-02T03:04:05.000Z" });

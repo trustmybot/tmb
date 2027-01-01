@@ -23,7 +23,7 @@ let botobHome: string;
 const nonce = "e".repeat(32);
 
 beforeEach(() => {
-  project = openRecord({ host_roles: { codex: "planner" }, botob: { enabled: true } });
+  project = openRecord({ host_roles: { codex: "planner" } });
   stateDir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-botob-completion-")));
   const managedDir = path.join(stateDir, "botob-releases");
   for (const dir of ["", "enrollment", "enrollment/results"]) mkdirSync(path.join(managedDir, dir), { mode: 0o700 });
@@ -187,7 +187,6 @@ test.each([20_000, 55_000])("stores a result that arrived in time once a writer 
 
 test.each([
   ["the writer is busy for 60 seconds", 60_000, () => undefined, 60_000],
-  ["the project is switched off", 20_000, () => { project.set("botob", { enabled: false }); releaseWriter(); }, 20_000],
   ["another process took the result", 20_000, () => { rmSync(resultFile); releaseWriter(); }, 20_000],
 ])("stops storing an arrived result when %s", async (_name, heldMs, action, endsMs) => {
   writeResult();
@@ -209,10 +208,10 @@ test("stops waiting when the bounded completion window expires", async () => {
   expect(binding()).toBeNull();
 });
 
-test("rechecks project opt-in after a result appears", async () => {
+test("rechecks the session after a result appears", async () => {
   expect(await completeBotobEnrollment(request(), {
     sleep: async () => {
-      project.set("botob", { enabled: false });
+      project.set("host_roles", { codex: "reviewer" });
       writeResult();
     },
   })).toBe(false);

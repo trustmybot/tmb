@@ -125,7 +125,6 @@ for (const [way, sync, worlds] of WAYS) {
     test(`${way} brings in a listed login's comment ${age}, which wakes ${wakes ? "the session" : "nobody"}`, async () => {
       set("account", "zax");
       set("wake_from", ["octo"]);
-      set("botob", { deliver_requests: true });
       set("sync", sync);
       const { before, after } = worlds(written);
       await poll(before);
@@ -153,7 +152,6 @@ for (const [way, mentions, down, listenerDown] of [
   test(`an issue queued for a counted mention still comes in after the listener asks for it: ${way}`, async () => {
     set("account", "zax");
     set("wake_from", ["octo"]);
-    set("botob", { deliver_requests: true });
     set("sync", { issues: { filter: ["mentioned"] } });
     const world: World = { issues: [{ ...mine, body: "@zax" }], comments: [later] };
     await poll(world);
@@ -180,7 +178,6 @@ test("a listed login's edit of the user's texts wakes nobody and is told as a qu
   const later = () => void setSystemTime(new Date((clock += 3 * 60_000)));
   set("account", "zax");
   set("wake_from", ["octo"]);
-  set("botob", { deliver_requests: true });
   set("sync", { issues: { state: "all", direction: "bidirectional", push: [] } });
   const github = new IssuesStandIn("zax");
   const issue = github.open({ title: "Mine", body: "Mine" });

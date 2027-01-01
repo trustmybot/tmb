@@ -2,7 +2,7 @@
 // files' refresh after an update, and the tool server's front that moves a session to a new
 // build. Other cli folders import this folder only through this file.
 export { BUILDS_DIR, buildsDir, formatBytes, isProcessRunning, keptBuilds, lateFront, OLDER_FRONT_STAYS, sessionEntries } from "./builds.ts";
-export { botobFolderState, botobStateRoot, lastSharedBotobOutcome, type LastSharedBotobOutcome, type SharedBotobOptions, type SharedBotobOutcome, type SharedBotobPorts, type SharedBotobProblemCode, sharedBotobProgram, updateSharedBotob } from "./shared-botob.ts";
+export { botobFolderState, botobStateRoot, lastSharedBotobOutcome, type LastSharedBotobOutcome, rememberToldProblem, type SharedBotobOptions, type SharedBotobOutcome, type SharedBotobPorts, type SharedBotobProblemCode, sharedBotobProgram, updateSharedBotob, wasProblemTold } from "./shared-botob.ts";
 export { BOTOB_MAX_JSON_BYTES, type BotobMacArchitecture, botobSha256, hasBotobArchitecture, isBotobVersion } from "./botob-validation.ts";
 export { isStateFolderEntry, STATE_FOLDER_ENTRIES, unknownStateEntries } from "./state-entries.ts";
 export { applyUpdate, codeGraphError, installOutcome, PLACE_BOTOB_VARIABLE, PLACE_CODE_GRAPH, PLACE_TIMEOUT_MS, type PlacedCodeGraph, startAlone, startPlacing, startPlacingAlone } from "./installed-code-graph.ts";
