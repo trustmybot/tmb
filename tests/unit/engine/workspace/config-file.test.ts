@@ -70,6 +70,14 @@ describe("the file is the value in force", () => {
     expect(readSettings(store).work_balancer).toEqual({ enabled: false });
   });
 
+  test("rejects a malformed subscription cap at its line instead of dropping it", () => {
+    const file = configFilePath(tmbDir);
+    writeFileSync(file, "work_balancer.enabled = true\n[work_balancer.limits.codex]\nweekly = 101\n");
+    expect(() => readSettings(store)).toThrow(`${file}:3: work_balancer.limits.codex.weekly`);
+    writeFileSync(file, "work_balancer.enabled = true\nwork_balancer.limits = 2026-01-01\n");
+    expect(() => readSettings(store)).toThrow(`${file}:2: work_balancer.limits must be a table`);
+  });
+
   test("a value in the file is read, though the record holds another", () => {
     writeSetting(store, HUMAN, "base_branch", "main");
     store.recordSettingChange(HUMAN, { key: "base_branch", oldValue: '"main"', newValue: '"develop"' });

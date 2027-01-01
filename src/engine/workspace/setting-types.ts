@@ -236,7 +236,7 @@ export type SettingValues = {
   host_roles: HostRoles;
   /** The host that runs each role; a role left out is the planner's own subagent. */
   role_hosts: RoleHosts;
-  work_balancer: { enabled: boolean };
+  work_balancer: { enabled: boolean; limits?: Record<string, { five_hour?: number; weekly?: number }> };
   base_branch: string;
   checks: string[];
   shared_folders: string[];

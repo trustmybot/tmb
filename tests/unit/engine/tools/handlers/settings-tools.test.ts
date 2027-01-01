@@ -303,6 +303,30 @@ describe("settings_set: per-repo pr_tests", () => {
   });
 });
 
+describe("settings_set work_balancer", () => {
+  test("persists both subscriptions without changing role preferences", () => {
+    expect(settingsGet(store, PLANNER, {}, context()).settings.work_balancer).toBeNull();
+    writeSetting(store, PLANNER, "host_roles", { codex: "planner" });
+    const role_hosts = { worker: "codex" };
+    const role_models = { codex: { worker: { model: "session" } } };
+    settingsSet(store, PLANNER, { role_hosts, role_models }, context());
+    const work_balancer = { enabled: true, limits: { codex: { five_hour: 0, weekly: 100 }, "claude-code": { weekly: 81.5 } } };
+    expect(settingsSet(store, PLANNER, { work_balancer }, context()).changed).toEqual(["work_balancer"]);
+    expect(settingsGet(store, PLANNER, {}, context()).settings).toMatchObject({ work_balancer, role_hosts, role_models });
+    settingsSet(store, PLANNER, { work_balancer: { enabled: false } }, context());
+    expect(readSettings(store).work_balancer).toEqual({ enabled: false });
+  });
+
+  test("a bad replacement leaves the previous cap intact", () => {
+    const work_balancer = { enabled: true, limits: { codex: { weekly: 50 } } };
+    settingsSet(store, PLANNER, { work_balancer }, context());
+    for (const limits of [{ other: { weekly: 10 } }, { codex: { weekly: 90, daily: 10 } }, { codex: { weekly: 101 } }]) {
+      expect(refusal(() => settingsSet(store, PLANNER, { work_balancer: { enabled: true, limits } }, context())).message).toContain("work_balancer.limits");
+      expect(readSettings(store).work_balancer).toEqual(work_balancer);
+    }
+  });
+});
+
 describe("settings_set role_hosts", () => {
   test("sets the map whole, and settings_get lists it", () => {
     writeSetting(store, PLANNER, "host_roles", { "host-a": "planner", "host-b": "planner" });

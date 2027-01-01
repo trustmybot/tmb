@@ -428,6 +428,30 @@ describe("settingLines", () => {
   });
 });
 
+describe("work_balancer", () => {
+  test("accepts optional windows, empty limits and inclusive percentages", () => {
+    for (const limits of [{}, { codex: {} }, { codex: { five_hour: 0, weekly: 100 }, "claude-code": { weekly: 72.5 } }]) {
+      const value = { enabled: true, limits };
+      expect(validateSetting("work_balancer", value)).toEqual(value);
+    }
+    expect(settingLines(readSettings(store)).some((line) => line.startsWith("work balancer"))).toBe(false);
+    writeSetting(store, HUMAN, "work_balancer", { enabled: false, limits: { codex: { weekly: 0 } } });
+    expect(settingLines(readSettings(store))).toContain("work balancer: disabled, codex weekly 0%");
+  });
+
+  test("refuses malformed tables and unknown keys even when disabled", () => {
+    for (const bad of [null, false, [], {}, { enabled: "false" }, { enabled: true, limit: {} }]) {
+      expect(() => validateSetting("work_balancer", bad)).toThrow("work_balancer");
+    }
+    for (const limits of [null, [], "codex", { other: {} }, { codex: null }, { codex: [] }, { codex: { daily: 50 } }]) {
+      expect(() => validateSetting("work_balancer", { enabled: false, limits })).toThrow("work_balancer.limits");
+    }
+    for (const weekly of [-0.1, 100.1, NaN, Infinity, "50", null, false, {}]) {
+      expect(() => validateSetting("work_balancer", { enabled: true, limits: { codex: { weekly } } })).toThrow("work_balancer.limits.codex.weekly must be a used percentage from 0 to 100");
+    }
+  });
+});
+
 describe("role_hosts", () => {
   const setUp = () => writeSetting(store, HUMAN, "host_roles", { "host-a": "planner", "host-b": "planner" });
 

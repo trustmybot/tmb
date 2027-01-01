@@ -634,6 +634,34 @@ function testSuite(fields: Record<string, unknown>, name: string, at: readonly s
   return { command, report, retry };
 }
 
+function workBalancer(value: unknown): SettingValues["work_balancer"] {
+  const checkedTable = (path: string[], input: unknown, keys: string[]) => {
+    const name = path.join(".");
+    const table = atKey(path, () => namedTable(name, input));
+    // TOML dates are objects too, but must never read as an empty set of limits.
+    if (Object.getPrototypeOf(table) !== Object.prototype && Object.getPrototypeOf(table) !== null) throw new SettingError(`${name} must be a table`, path);
+    for (const key of Object.keys(table)) {
+      if (!keys.includes(key)) throw new SettingError(`${name} takes ${listed(keys, "and")}, not ${key}`, [...path, key]);
+    }
+    return table;
+  };
+  const table = checkedTable(["work_balancer"], value, ["enabled", "limits"]);
+  if (typeof table.enabled !== "boolean") throw new SettingError("work_balancer.enabled must be true or false", ["work_balancer", "enabled"]);
+  if (!Object.hasOwn(table, "limits")) return { enabled: table.enabled };
+
+  const limits = checkedTable(["work_balancer", "limits"], table.limits, ["codex", "claude-code"]);
+  for (const [host, input] of Object.entries(limits)) {
+    const path = ["work_balancer", "limits", host];
+    const windows = checkedTable(path, input, ["five_hour", "weekly"]);
+    for (const [window, percent] of Object.entries(windows)) {
+      if (typeof percent !== "number" || !Number.isFinite(percent) || percent < 0 || percent > 100) {
+        throw new SettingError(`${path.join(".")}.${window} must be a used percentage from 0 to 100`, [...path, window]);
+      }
+    }
+  }
+  return { enabled: table.enabled, limits: limits as NonNullable<SettingValues["work_balancer"]["limits"]> };
+}
+
 /** Checks the dashboard's Theme settings: each key one of them, each value one it takes. Throws SettingError. */
 function dashboardSettings(value: unknown): DashboardSettings {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`dashboard must be a table of ${listed(THEME_SETTING_NAMES, "and")}, got ${JSON.stringify(value)}`);
@@ -756,13 +784,8 @@ export function validateShape<N extends SettingName>(name: N, value: unknown): S
   switch (name) {
     case "host_roles":
       return hostRoles(value) as SettingValues[N];
-    case "work_balancer": {
-      const table = namedTable(name, value);
-      const unknown = Object.keys(table).find((key) => key !== "enabled");
-      if (unknown !== undefined) throw new SettingError(`work_balancer takes only enabled, got ${unknown}`, [name, unknown]);
-      if (typeof table.enabled !== "boolean") throw new SettingError("work_balancer.enabled must be true or false", [name, "enabled"]);
-      return { enabled: table.enabled } as SettingValues[N];
-    }
+    case "work_balancer":
+      return workBalancer(value) as SettingValues[N];
     case "role_hosts":
       return roleHosts(value) as SettingValues[N];
     case "base_branch":

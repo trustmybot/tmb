@@ -161,7 +161,9 @@ export function settingLines(settings: Settings, listsOf?: (repo: string | null)
     }
     if (name === "work_balancer") {
       if (settings.work_balancer == null) return null;
-      return `${LABELS[name]}: ${settings.work_balancer.enabled ? "enabled" : "disabled"}`;
+      const { enabled, limits } = settings.work_balancer;
+      const caps = Object.entries(limits ?? {}).flatMap(([host, windows]) => Object.entries(windows).map(([window, percent]) => `${host} ${window} ${percent}%`));
+      return [`${LABELS[name]}: ${enabled ? "enabled" : "disabled"}`, ...caps].join(", ");
     }
     if (name === "role_hosts") {
       const entries = Object.entries((value ?? {}) as RoleHosts);
