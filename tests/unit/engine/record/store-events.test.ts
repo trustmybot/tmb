@@ -2,6 +2,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type Actor, type Store } from "../../../../src/engine/record/index.ts";
+import { newId } from "../../../../src/engine/platform/index.ts";
 import { PROJECTION_TABLES } from "../../../../src/engine/record/schema.ts";
 import { HUMAN, PLANNER, WORKER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "../../../lib/store-fixtures.ts";
 import { writeGateDecision, writeImport } from "../../../lib/record-rows.ts";
@@ -135,6 +136,41 @@ describe("events", () => {
 
     s.rebuildProjections();
     expect(peek(snapshot)).toEqual(before);
+  });
+
+  /** Writes an entry that gives the issue a milestone this record does not hold, as the log of a record split off from another one has. */
+  function nameMissingMilestone(issueId: string): void {
+    const db = new Database(dbPath);
+    const { newest } = db.query("SELECT max(id) AS newest FROM events").get() as { newest: string };
+    db.query(
+      `INSERT INTO events (id, record_kind, record_id, type, data, actor_kind, actor_role, actor_host, actor_source, actor_remote, actor_session, at)
+       SELECT ?, record_kind, record_id, 'updated', ?, actor_kind, actor_role, actor_host, actor_source, actor_remote, actor_session, at FROM events WHERE record_id = ? AND type = 'created'`,
+    ).run(newId(newest), JSON.stringify({ milestone_id: newId() }), issueId);
+    db.close();
+  }
+
+  test("a record whose log names a milestone it does not hold, and later gives the issue another, rebuilds to the same tables", () => {
+    const s = open();
+    const issueId = s.createIssue(HUMAN, { title: "Moved here" });
+    nameMissingMilestone(issueId);
+    s.updateIssue(PLANNER, issueId, { milestone: "Level 1" });
+    const before = peek(snapshot);
+
+    s.rebuildProjections();
+    expect(peek(snapshot)).toEqual(before);
+  });
+
+  test("a rebuild that leaves a broken link fails and keeps every table as it was", () => {
+    const s = open();
+    const issueId = s.createIssue(HUMAN, { title: "Moved here", milestone: "Level 1" });
+    nameMissingMilestone(issueId);
+    const before = peek(snapshot);
+
+    expect(() => s.rebuildProjections()).toThrow("FOREIGN KEY constraint failed");
+    expect(peek(snapshot)).toEqual(before);
+    // The record still takes writes, each with its links checked.
+    s.updateIssue(PLANNER, issueId, { title: "Still writable" });
+    expect(s.getIssue(issueId)!.title).toBe("Still writable");
   });
 
   test("a rebuild from the events gives a mirrored row the remote time kept when only that time moved", () => {

@@ -1450,6 +1450,8 @@ Every table, and every change to one, meets these requirements.
 
 A solid line is a required link and a dashed line an optional one, as mermaid draws them. Every foreign key refuses the delete of a row that another row points at (`ON DELETE NO ACTION`), and the record opens with `foreign_keys = ON`. The links to `remotes` are checked when their transaction ends rather than at each statement: a rebuild replays an event from before version 20 that named the remote by its text, then the upgrade's event that points it at its row. The links to `sessions` are checked the same way: a rebuild replays a freeze from before version 23 that named a session by a text no row matches, then the upgrade's event that clears it. So are a review's link to its task and a gate decision's links to its session and its run. So is every link of `messages`, `deliveries`, `message_routes`, `botob_bindings` and `botob_wake_routes`, and a usage group's link to its run or session. A rebuild replays `runs`, `sessions` and `messages` while retaining the delivery, binding and usage records.
 
+**A rebuild checks every link once, when its transaction commits.** The log of a record split off from another one may give an issue a milestone whose own entry stayed with the other record, and a later entry gives it the right one. So only the finished tables count: a link still broken then fails the rebuild, which changes nothing.
+
 ```mermaid
 erDiagram
     issues ||--o{ tasks : "has"
