@@ -6,7 +6,7 @@ import path from "node:path";
 import { formatBytes, keptBuilds, type LastLook, readUpdateMode, sessionEntries, updateModeText } from "../../updates/index.ts";
 import { finding, readdirSafe } from "./program-checks.ts";
 import { type DoctorEnv, type Finding, OLD_BOTOB_CHECK } from "./types.ts";
-import { leftOldBotob, resolveBotobHome } from "../../program/index.ts";
+import { leftOldBotob, resolveBotobHome, type RuntimePorts } from "../../program/index.ts";
 import { cleanMessageOf, DAY_MS, takeLock } from "../../../engine/index.ts";
 
 const UPDATE_LOCK = "update.lock";
@@ -143,11 +143,11 @@ export function howFarBehind(installed: string, newer: string, installedFile: st
 }
 
 /** A BoToB build or pin of tmb's own that an earlier version left. It asks the shared program, so a session start leaves it out. */
-export function oldBotobCheck(env: DoctorEnv): Finding[] {
+export function oldBotobCheck(env: DoctorEnv, ports: RuntimePorts = {}): Finding[] {
   const variables = env.codeGraph?.env;
   // Without the variables of the run it would ask the program of whoever runs this process.
   if (variables === undefined || env.installed === null || env.program.channel !== "dev" || env.platform !== "darwin") return [];
-  const left = leftOldBotob(variables, env.stateDir);
+  const left = leftOldBotob(variables, env.stateDir, { ...ports, platform: env.platform });
   if (left === null) return [];
   const summary = "an earlier TMB left BoToB files of its own, which this version does not use";
   return [finding(OLD_BOTOB_CHECK, {

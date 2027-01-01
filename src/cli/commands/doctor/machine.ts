@@ -13,7 +13,7 @@ export const MACHINE_CHECKS: readonly Check<DoctorEnv>[] = [
   { name: "old builds", run: oldBuildChecks },
   { name: "update", run: updateCheck },
   { name: BOTOB_CHECK, run: (env) => botobCheck(env) },
-  { name: OLD_BOTOB_CHECK, run: oldBotobCheck },
+  { name: OLD_BOTOB_CHECK, run: (env) => oldBotobCheck(env) },
   { name: "session entries", run: staleSessionsCheck },
   { name: DASHBOARDS_CHECK, run: dashboardsCheck },
   { name: "update leftovers", run: leftoversCheck },
