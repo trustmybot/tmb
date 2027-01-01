@@ -1,14 +1,15 @@
 // The pull request's test gate: a JUnit XML report read per test, as bun, jest, vitest and pytest
 // write it; the regressions from the base to the tip; the base's outcomes kept per base commit and
 // command; and a suite run whose report is missing or unreadable.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { CHECK_TIMEOUT_MS, comparePrTests, JunitParseError, keptCleanResult, keptHistoricalPrTestResult, keptOutcomesAt, missingTests, outcomesOfNames, parseJunit, PR_TESTS_TIMEOUT_MS, prTestRunContext, regressionsText, runChecks, runTestSuite, type SuiteRun, type TestOutcome, type TestOutcomes, type TestReport, testRegressions } from "../../../../src/engine/gates/index.ts";
 import { keepOutcomes, keptOutcomes } from "../../../../src/engine/gates/pr-tests.ts";
 import type { TestSuite } from "../../../../src/engine/workspace/index.ts";
+import { git } from "../../../lib/git.ts";
 
 setDefaultTimeout(30_000);
 
@@ -378,6 +379,370 @@ describe("comparePrTests", () => {
     });
   }
 
+  describe.skipIf(process.platform === "win32")("reads the programs a command starts at the tip and the base", () => {
+    const INSTALL = "([ -e node_modules ] || bun install --frozen-lockfile)";
+    const SCRIPTS = {
+      test: "bun test", "test:changed": "bun scripts/run.ts", nested: "FOO=1 npm run test -- --bail", runs: "suite-program", runtime: "node",
+      loop: "bun run loop", wrapped: "./wrapper.sh", pathed: "PATH=/evil bun test", hooked: "bun test", prehooked: "./wrapper.sh", build: "bun test", own: "packaged",
+    };
+    let repo: string;
+    let bin: string;
+    let originalPath: string | undefined;
+
+    const write = (file: string, text: string) => {
+      mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+      writeFileSync(path.join(repo, file), text);
+    };
+    const commit = (scripts: Record<string, string>, more: Record<string, string> = {}): string => {
+      write("package.json", JSON.stringify({ scripts }));
+      for (const [file, text] of Object.entries(more)) write(file, text);
+      git(repo, "add", "-A");
+      git(repo, "commit", "-q", "--allow-empty", "-m", "scripts");
+      return git(repo, "rev-parse", "HEAD");
+    };
+    const program = (name: string) => {
+      copyFileSync(Bun.which("true")!, path.join(bin, name));
+      chmodSync(path.join(bin, name), 0o755);
+    };
+    const contextOf = (command: string, commits: readonly string[], more: Partial<TestSuite> = {}, shared: readonly string[] = []) => prTestRunContext(folder, repo, shared, 30_000, [], { command, report: "out.xml", ...more }, commits);
+
+    beforeEach(() => {
+      repo = path.join(folder, "repo");
+      bin = path.join(folder, "bin");
+      mkdirSync(repo);
+      mkdirSync(path.join(folder, "lib"));
+      mkdirSync(bin);
+      git(repo, "init", "-q");
+      for (const name of ["bun", "node", "deno", "suite-program", "npx", "bunx", "corepack"]) program(name);
+      for (const [name, file] of [["npm", "npm-cli.js"], ["pnpm", "pnpm.cjs"], ["yarn", "yarn.js"]] as const) {
+        writeFileSync(path.join(folder, "lib", file), "#!/usr/bin/env node\n", { mode: 0o755 });
+        symlinkSync(path.join(folder, "lib", file), path.join(bin, name));
+      }
+      writeFileSync(path.join(folder, "outside.js"), "");
+      originalPath = process.env.PATH;
+      process.env.PATH = [bin, originalPath].join(path.delimiter);
+    });
+    afterEach(() => {
+      if (originalPath === undefined) delete process.env.PATH;
+      else process.env.PATH = originalPath;
+    });
+
+    test("a table of commands: which allow reuse", () => {
+      const at = commit(SCRIPTS, { "scripts/run.ts": "", "scripts/run.sh": "", "wrapper.sh": "" });
+      symlinkSync(path.join(folder, "outside.js"), path.join(repo, "scripts", "link.js"));
+      const commits = [commit(SCRIPTS), at];
+      const table: Record<"true" | "false", string[]> = {
+        true: [
+          `${INSTALL} && TMB_TEST_PARALLEL=4 bun run test:changed {base} {tip} --report .tmb-pr-tests.xml`,
+          `${INSTALL} && TMB_TEST_PARALLEL=4 bun run test:changed {base} {tip} --deep --report .tmb-pr-tests.xml`,
+          `${INSTALL} && bun test --parallel=4 --reporter=junit --reporter-outfile=.tmb-pr-tests.xml`,
+          "npm test", "bun run test", "bun test:changed", "npm run test", "pnpm test", "pnpm run test", "yarn test", "yarn run test", "npm run nested", "bun run runs",
+          "npm ci && npm test", "pnpm install --frozen-lockfile; pnpm test", "yarn install --immutable && yarn test",
+          "bun scripts/run.ts", "bun run ./scripts/run.ts", "node scripts/run.ts a b", "deno run scripts/run.ts", "npm run runtime -- scripts/run.ts", "npm test 2> err.log > out.log",
+          "node OUTSIDE/outside.js", "NODE_ENV=test bun test", "(bun test; (npm test))",
+        ],
+        false: [
+          "PATH=/x bun test", "NODE_OPTIONS=--require=/x.js npm test", "BUN_OPTIONS=x bun test", "LD_PRELOAD=/x bun test", "DYLD_INSERT_LIBRARIES=/x bun test", "ENV=/x bun test", "BASH_ENV=/x bun test", "npm_config_script_shell=/x npm test", "X=$Y bun test", 'X="a b" bun test',
+          "npx vitest", "bunx vitest", "bun x vitest", "corepack pnpm test", "pnpm --filter a test", "pnpm -C a test", "npm --prefix a test", "npm test --workspace a", "npm test $EXTRA", "npm test {a,--prefix=b}", "yarn workspace a test", "bun --cwd a test", "bun run --filter a test", "bun --bun run test",
+          "./wrapper.sh", "bun run wrapped", "npm run wrapped", "bun run pathed", "bun run hooked", "bun run loop", "bun run absent", "npm run absent", "bun build", "bun run own", "unknown-program",
+          "bun install", "npm install", "bun scripts/absent.ts", "bun scripts/run.sh", "node scripts/link.js", "node ../outside.js", "node -e 1", "node $FILE", "node 2>log OUTSIDE/absent.js", "npm run runtime -- OUTSIDE/absent.js", "deno task test", "node --run test",
+          "(bun test", "bun test)", "((bun test))", "() bun test", "bun() { npm test; }", 'echo "$(unknown-program $(echo a))"', "bun test & bun test",
+        ],
+      };
+      const read = (commands: string[]) => commands.map((command) => [command, contextOf(command.replace("OUTSIDE", folder), commits).reuse]);
+      expect(read(table.true)).toEqual(table.true.map((command) => [command, true]));
+      expect(read(table.false)).toEqual(table.false.map((command) => [command, false]));
+      // A retry is read the same way, and a context with no commits reads no script.
+      expect(contextOf("bun test", commits, { retry: "bun run test {files}" }).reuse).toBe(true);
+      expect(contextOf("bun test", commits, { retry: "npx vitest {files}" }).reuse).toBe(false);
+      expect(contextOf("bun run test", []).reuse).toBe(false);
+    });
+
+    test("a script missing at the tip or the base is not reused, whatever the main folder's package.json holds", () => {
+      const without = commit({ other: "bun test" });
+      const held = commit({ test: "bun test" });
+      for (const command of ["bun run test", "npm test"]) {
+        expect(contextOf(command, [held, held]).reuse).toBe(true);
+        expect(contextOf(command, [held, without]).reuse).toBe(false);
+        expect(contextOf(command, [without, held]).reuse).toBe(false);
+      }
+      write("package.json", "not JSON");
+      expect(contextOf("npm test", [held, held]).reuse).toBe(true);
+    });
+
+    describe("a launcher of the program its words name", () => {
+      const LAUNCHERS = ["nohup", "find", "caffeinate", "arch", "sudo", "doas", "setsid", "stdbuf", "script", "make", "gmake", "ninja", "just", "ruby", "perl", "git"];
+      for (const [name, args] of [...LAUNCHERS.map((name) => [name, "suite-program"]), ...["python", "python3", "python3.12"].map((name) => [name, "-m pytest"]), ["python3", "-Im pytest"], ["python3", "-mpytest"], ["python3", '"-m" pytest'], ["python3", "$FLAGS"]] as const) {
+        const command = `${name} ${args}`;
+        test(`\`${command}\` is unverified in a package script, and read in the setting`, () => {
+          program(name);
+          const at = commit({ test: command, nested: `suite-program && ${path.join(bin, name)} ${args}` });
+          expect(contextOf(command, [at]).reuse).toBe(true);
+          for (const run of ["npm test", "bun run test", "npm run nested"]) expect([run, contextOf(run, [at]).reuse]).toEqual([run, false]);
+        });
+      }
+
+      test("a link to one under another name is unverified, and python with a file is read", () => {
+        program("make");
+        program("python3");
+        symlinkSync(path.join(bin, "make"), path.join(bin, "build-tool"));
+        const at = commit({ linked: "build-tool test", file: "python3 run.py" });
+        expect(contextOf("npm run linked", [at]).reuse).toBe(false);
+        expect(contextOf("npm run file", [at]).reuse).toBe(true);
+      });
+    });
+
+    test("an install counts the project's own install scripts", () => {
+      const plain = commit({ postinstall: "suite-program" });
+      const wrapped = commit({ prepare: "./wrapper.sh" });
+      expect(contextOf("bun install --frozen-lockfile && bun test", [plain]).reuse).toBe(true);
+      expect(contextOf("bun install --frozen-lockfile && bun test", [wrapped]).reuse).toBe(false);
+    });
+
+    test("a program a package could put first on a script's path is not read", () => {
+      const at = commit({ test: "suite-program" });
+      expect(contextOf("npm test", [at]).reuse).toBe(true);
+      write("node_modules/.bin/suite-program", "");
+      expect(contextOf("npm test", [at]).reuse).toBe(false);
+      expect(contextOf("suite-program", [at]).reuse).toBe(true);
+    });
+
+    describe("a script's program in the project's own node_modules/.bin", () => {
+      const COMMANDS = ["npm test", "bun run test"];
+      const NODE_SCRIPT = "#!/usr/bin/env node\n";
+      const reuses = (script: string, shared: readonly string[] = ["node_modules"]) => {
+        const at = commit({ test: script });
+        return COMMANDS.map((command) => contextOf(command, [at], {}, shared).reuse);
+      };
+      /** Installs `file` in node_modules, with the link `name` to it in .bin. */
+      const install = (name: string, file: string, text: string | null = NODE_SCRIPT) => {
+        const target = path.join(repo, "node_modules", file);
+        mkdirSync(path.dirname(target), { recursive: true });
+        if (text === null) copyFileSync(Bun.which("true")!, target);
+        else writeFileSync(target, text);
+        chmodSync(target, 0o755);
+        link(name, path.join("..", file));
+      };
+      const link = (name: string, target: string) => {
+        mkdirSync(path.join(repo, "node_modules", ".bin"), { recursive: true });
+        symlinkSync(target, path.join(repo, "node_modules", ".bin", name));
+      };
+
+      beforeEach(() => {
+        writeFileSync(path.join(repo, ".gitignore"), "node_modules\n");
+        install("jest", "jest/bin/jest.js");
+        install("vitest", "vitest/vitest.mjs");
+      });
+
+      for (const script of ["jest", "vitest run"]) {
+        test(`\`${script}\` is reused, and its scope follows the runner, its packages and the runtime`, () => {
+          const at = commit({ test: script });
+          for (const command of COMMANDS) {
+            const scope = () => {
+              const context = contextOf(command, [at], {}, ["node_modules"]);
+              expect(context.reuse).toBe(true);
+              expect(contextOf(command, [at], {}, ["node_modules"])).toEqual(context);
+              return context.scope;
+            };
+            let last = scope();
+            for (const change of [
+              () => write(script === "jest" ? "node_modules/jest/bin/jest.js" : "node_modules/vitest/vitest.mjs", `${NODE_SCRIPT}// ${command}\n`),
+              () => write("node_modules/other/index.js", command),
+              () => program("node"),
+            ]) {
+              change();
+              const next = scope();
+              expect(next).not.toBe(last);
+              last = next;
+            }
+          }
+        });
+      }
+
+      test("a binary and a script of another runtime are reused", () => {
+        install("native", "native/bin/native", null);
+        install("bunned", "bunned/cli.ts", "#!/usr/bin/env bun\n");
+        install("fixed", "fixed/cli.js", `#!${path.join(bin, "node")}\n`);
+        for (const script of ["native", "bunned", "fixed"]) expect([script, ...reuses(script)]).toEqual([script, true, true]);
+      });
+
+      test("only inside a package script, and only from a shared folder", () => {
+        const at = commit({ test: "jest" });
+        expect(contextOf("jest", [at], {}, ["node_modules"]).reuse).toBe(false);
+        write("deps/a", "");
+        for (const shared of [[], ["deps"], ["node_modules/jest"]]) expect(reuses("jest", shared)).toEqual([false, false]);
+        mkdirSync(path.join(folder, "node_modules", ".bin"), { recursive: true });
+        writeFileSync(path.join(folder, "node_modules", ".bin", "above"), NODE_SCRIPT, { mode: 0o755 });
+        expect(reuses("above")).toEqual([false, false]);
+      });
+
+      test("the tools' cache folders do not count, and every other dot folder does", () => {
+        const at = commit({ test: "jest" });
+        const scope = () => {
+          const context = contextOf("npm test", [at], {}, ["node_modules"]);
+          expect(context.reuse).toBe(true);
+          return context.scope;
+        };
+        const before = scope();
+        for (const cache of [".cache", ".vite", ".vite-temp"]) {
+          write(`node_modules/${cache}/a/b`, "");
+          expect([cache, scope()]).toEqual([cache, before]);
+          rmSync(path.join(repo, "node_modules", cache), { recursive: true });
+          expect([cache, scope()]).toEqual([cache, before]);
+        }
+        let last = before;
+        for (const file of [".prisma/client/index.js", ".pnpm/a/index.js", ".package-lock.json", "jest/.cache/a", ".vitest/a"]) {
+          write(`node_modules/${file}`, "");
+          const next = scope();
+          expect([file, next === last]).toEqual([file, false]);
+          last = next;
+        }
+        // A program that lives in a cache has the rest of its package there, uncounted.
+        install("cached", ".cache/cached/cli.js");
+        expect(reuses("cached")).toEqual([false, false]);
+      });
+
+      test("a launcher of other scripts stays unverified, by its own name and by its file's", () => {
+        const launchers = ["run-s", "run-p", "npm-run-all", "npm-run-all2", "nr", "turbo", "nx", "lerna", "wireit", "concurrently"];
+        for (const name of launchers) install(name, `${name}-package/index.js`);
+        install("conc", "concurrently/dist/bin/concurrently.js");
+        install("native-launcher", "turbo-native/turbo", null);
+        for (const script of [...launchers, "conc", "native-launcher"]) expect([script, ...reuses(`${script} a`)]).toEqual([script, false, false]);
+      });
+
+      for (const name of ["cross-env", "cross-env-shell", "dotenv", "dotenv-cli", "env-cmd", "start-server-and-test", "start-test", "server-test"]) {
+        test(`a runner started through \`${name}\` stays unverified`, () => {
+          install(name, `${name}-package/index.js`);
+          expect(reuses(`${name} suite-program`)).toEqual([false, false]);
+        });
+      }
+
+      test("what is no runner of a known runtime inside node_modules stays unverified", () => {
+        const outside = path.join(folder, "outside-runner.js");
+        writeFileSync(outside, NODE_SCRIPT, { mode: 0o755 });
+        link("outside", outside);
+        install("shelled", "shelled/cli", "#!/bin/sh\nexec node cli.js\n");
+        install("bare", "bare/cli", "exec node cli.js\n");
+        install("flagged", "flagged/cli.js", "#!/usr/bin/env -S node --require=/x.js\n");
+        install("unknown", "unknown/cli", "#!/usr/bin/env suite-program\n");
+        install("plain", "plain/cli.js");
+        chmodSync(path.join(repo, "node_modules", "plain", "cli.js"), 0o644);
+        program("plain");
+        install("npx", "npm/bin/npx-cli.js");
+        install("manager", "npm/bin/npm-cli.js");
+        install("yarn", "yarn/bin/yarn.js");
+        install("packed", "corepack/dist/packed.js");
+        for (const script of ["outside", "shelled", "bare", "flagged", "unknown", "plain", "npx jest", "manager test", "yarn jest", "packed"]) {
+          expect([script, ...reuses(script)]).toEqual([script, false, false]);
+        }
+        expect(reuses("jest")).toEqual([true, true]);
+        // A folder too deep for the snapshot refuses whole.
+        const deep = path.join(repo, "node_modules", "deep");
+        mkdirSync(path.join(deep, ...Array<string>(70).fill("d")), { recursive: true });
+        expect(reuses("jest")).toEqual([false, false]);
+        rmSync(deep, { recursive: true });
+        expect(reuses("jest")).toEqual([true, true]);
+        // A runtime installed there is the one the runners get, and is not read.
+        install("node", "node/bin/node", null);
+        expect(reuses("jest")).toEqual([false, false]);
+      });
+    });
+
+    test("only a command that an earlier tmb read is refused on a change during its run", () => {
+      const at = commit(SCRIPTS, { "scripts/run.ts": "" });
+      const allows = (command: string, more: Partial<TestSuite> = {}) => {
+        const { reuse, allowsChange } = contextOf(command, [at], more);
+        expect([command, reuse]).toEqual([command, true]);
+        return allowsChange === true;
+      };
+      for (const command of ["bun test ./tests", 'bun "test" a', "deno test", "suite-program > out.log", "n=1 bun test 2> err.log && echo done", "echo $(suite-program)"]) expect([command, allows(command)]).toEqual([command, false]);
+      for (const command of ["bun run test", "npm test", "node scripts/run.ts", "bun install --frozen-lockfile", "(bun test)", "CI=1 bun test", "n=a bun test", "bun 2> err.log test", "echo $(npm test)"]) expect([command, allows(command)]).toEqual([command, true]);
+      expect(allows("bun test", { retry: "bun test {files}" })).toBe(false);
+      expect(allows("bun test", { retry: "bun run test {files}" })).toBe(true);
+    });
+
+    describe("tmb's own program and its update", () => {
+      /** The context of `bun test` while `target` has `value` at `key`. */
+      const contextWith = (target: object, key: string, value: unknown) => {
+        const before = Object.getOwnPropertyDescriptor(target, key);
+        Object.defineProperty(target, key, { value, configurable: true, enumerable: true, writable: true });
+        try {
+          return contextOf("bun test", []);
+        } finally {
+          if (before === undefined) Reflect.deleteProperty(target, key);
+          else Object.defineProperty(target, key, before);
+        }
+      };
+
+      test("another program file of tmb's leaves the context equal", () => {
+        program("tmb");
+        const before = contextOf("bun test", []);
+        expect(before.reuse).toBe(true);
+        expect(contextWith(process, "execPath", path.join(bin, "tmb"))).toEqual(before);
+      });
+
+      test("other versions bundled with tmb leave the context equal", () => {
+        const before = contextOf("bun test", []);
+        expect(contextWith(process, "versions", { ...process.versions, bun: "0.0.1" })).toEqual(before);
+      });
+
+      test("the version tmb moved from leaves the context equal", () => {
+        const before = process.env.TMB_MOVED_FROM;
+        try {
+          delete process.env.TMB_MOVED_FROM;
+          const unset = contextOf("bun test", []);
+          for (const from of ["1.0.0", "1.0.1"]) {
+            process.env.TMB_MOVED_FROM = from;
+            expect(contextOf("bun test", [])).toEqual(unset);
+          }
+        } finally {
+          if (before === undefined) delete process.env.TMB_MOVED_FROM;
+          else process.env.TMB_MOVED_FROM = before;
+        }
+      });
+
+      test("the bun on PATH counts, also when tmb runs on it", () => {
+        const bun = path.join(bin, "bun");
+        const before = contextWith(process, "execPath", bun);
+        program("bun");
+        const after = contextWith(process, "execPath", bun);
+        expect([before.reuse, after.reuse]).toEqual([true, true]);
+        expect(after.scope).not.toBe(before.scope);
+      });
+    });
+
+    test("a change of what the command starts changes the scope", () => {
+      const base = commit({ test: "suite-program" });
+      const same = commit({ test: "suite-program", other: "echo" });
+      const tip = commit({ test: "suite-program" });
+      const changed = commit({ test: "suite-program --all" });
+      write("deps/a", "before");
+      write("bun.lock", "before");
+      const scope = (commits = [tip, base]) => {
+        const context = contextOf("npm test", commits, {}, ["deps"]);
+        expect(context.reuse).toBe(true);
+        return context.scope;
+      };
+      let last = scope();
+      expect(scope()).toBe(last);
+      expect(scope([same, base])).toBe(last);
+      expect(scope([changed, base])).not.toBe(last);
+      expect(scope([tip, changed])).not.toBe(last);
+      const npm = path.join(folder, "lib", "npm-cli.js");
+      for (const change of [
+        () => program("suite-program"), () => program("node"), () => writeFileSync(npm, "#!/usr/bin/env node\n// newer\n"),
+        () => write("deps/a", "after!"), () => write("bun.lock", "after!"),
+      ]) {
+        change();
+        const next = scope();
+        expect(next).not.toBe(last);
+        last = next;
+      }
+      writeFileSync(npm, "#!/bin/sh\n");
+      expect(contextOf("npm test", [base]).reuse).toBe(false);
+    });
+  });
+
   test.skipIf(process.platform === "win32")("keeps direct package-manager test commands and declines opaque dispatch, including retries", () => {
     for (const name of ["bun", "deno", "node", "npm", "npx", "pnpm", "yarn", "corepack"]) {
       symlinkSync(name === "bun" ? process.execPath : Bun.which("true")!, path.join(folder, name));
@@ -396,6 +761,59 @@ describe("comparePrTests", () => {
     }
     symlinkSync(path.join(folder, "bun"), path.join(folder, "renamed-runner"));
     expect(context("renamed-runner", "run test").reuse).toBe(false);
+  });
+
+  describe("a run whose inputs changed, in a context that allows it", () => {
+    const NAMED: TestSuite = { command: "t {base} {tip}", report: "out.xml" };
+    const context = { scope: "scope", reuse: true, allowsChange: true as const };
+    const clean: SuiteRun = { outcomes: { a: "passed" }, exitedZero: true, finished: true };
+    const failing: SuiteRun = { outcomes: { a: "passed", b: "failed" }, exitedZero: false, finished: true };
+    /** Compares `tip`, each run in turn giving one of `gives`; returns the commits and commands that ran. */
+    const compare = async (tip: string, gives: SuiteRun[], earlier: string[] = []) => {
+      const ran: string[] = [];
+      const found = await comparePrTests(NAMED, tip, "b", folder, async (commit, { command }) => {
+        ran.push(`${commit}: ${command}`);
+        return gives.shift()!;
+      }, undefined, undefined, () => earlier, undefined, context);
+      expect(found).toEqual({ regressions: [], missing: [] });
+      return ran;
+    };
+    const changed = (run: SuiteRun): SuiteRun => ({ ...run, inputsChanged: true });
+
+    test("counts for its call alone, at the tip and at the base, and is not built on", async () => {
+      expect(await compare("t1", [changed(clean)])).toEqual(["t1: t b t1"]);
+      expect(await compare("t1", [changed(failing), failing])).toEqual(["t1: t b t1", "b: t b t1"]);
+      expect(await compare("t1", [failing, changed(failing)])).toEqual(["t1: t b t1", "b: t b t1"]);
+      expect(await compare("t2", [clean], ["t1"])).toEqual(["t2: t b t2"]);
+      expect(await compare("t2", [])).toEqual([]);
+    });
+
+    test("that started from an earlier clean commit runs from the base", async () => {
+      await compare("t1", [clean]);
+      expect(await compare("t2", [changed(clean), clean], ["t1"])).toEqual(["t2: t t1 t2", "t2: t b t2"]);
+      expect(await compare("t2", [clean], ["t1"])).toEqual(["t2: t t1 t2"]);
+    });
+
+    test("gives nothing to a call that waited for it, which runs the suite itself", async () => {
+      const ran: number[] = [];
+      let go = () => {};
+      const going = new Promise<void>((resolve) => (go = resolve));
+      const sleep = Bun.sleep;
+      const sleeping = spyOn(Bun, "sleep").mockImplementation(async (ms) => {
+        go();
+        await sleep(ms);
+      });
+      const call = (id: number) => comparePrTests(NAMED, "t1", "b", folder, async () => {
+        ran.push(id);
+        if (ran.length === 1) await going;
+        return ran.length === 1 ? changed(clean) : clean;
+      }, undefined, undefined, undefined, undefined, context);
+      const found = await Promise.all([call(1), call(2)]).finally(() => sleeping.mockRestore());
+      expect(found).toEqual([{ regressions: [], missing: [] }, { regressions: [], missing: [] }]);
+      expect(ran).toEqual([1, 2]);
+      // Nor is the waiting call's own run kept: it began under inputs its context does not name.
+      expect(await compare("t1", [clean])).toEqual(["t1: t b t1"]);
+    });
   });
 
   test("missing run identity never reuses a tip or a base", async () => {

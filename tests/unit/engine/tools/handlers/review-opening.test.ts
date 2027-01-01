@@ -1,7 +1,7 @@
 // Opening a review: the planner's feature_brief with a review runs the review's tests once, before any reviewer
 // starts, and every brief shows the result. The suite is a stand-in that copies a committed JUnit report and logs each run.
-import { afterAll, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { afterAll, afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { registerRoleCommand, writeSetting } from "../../../../../src/engine/index.ts";
 import type { GhResult, GithubGuardReader } from "../../../../../src/engine/platform/index.ts";
@@ -192,6 +192,134 @@ describe("opening a review", () => {
       if (original === undefined) delete process.env.PATH;
       else process.env.PATH = original;
     }
+  });
+
+  describe.skipIf(process.platform === "win32")("with a package script as the command", () => {
+    const suiteProgram = () => path.join(scratch, "suite-program");
+    let originalPath: string | undefined;
+    /** A branch whose script logs its run and starts a program on PATH, `rest` after it. */
+    async function scripted(rest = ""): Promise<void> {
+      symlinkSync(Bun.which("true")!, suiteProgram());
+      process.env.PATH = [scratch, originalPath].join(path.delimiter);
+      const test = `cp results.xml out.xml; echo run >> "$${LOG}"; suite-program${rest}`;
+      await branch({ greets: "passed" }, { greets: "passed", waves: "passed" }, false, { "package.json": JSON.stringify({ scripts: { test } }) });
+      writeSetting(store, HUMAN, "pr_tests", { command: "bun run test", report: "out.xml", deep: { command: "bun run test", report: "out.xml", retry: "bun run test {files}" } });
+    }
+    beforeEach(() => {
+      originalPath = process.env.PATH;
+    });
+    afterEach(() => {
+      if (originalPath === undefined) delete process.env.PATH;
+      else process.env.PATH = originalPath;
+    });
+
+    test("an opening, a second one and the pass run each suite once, and a changed program behind the script runs them again", async () => {
+      await scripted();
+      const first = await open("deep");
+      expect(first.reviewLine).toBeDefined();
+      expect(runs()).toBe(2);
+      await open("deep");
+      await hand();
+      expect(runs()).toBe(2);
+      rmSync(suiteProgram());
+      // A copy of `true`, as a program of a multi-call binary may fail under another name.
+      copyFileSync(Bun.which("true")!, suiteProgram());
+      expect(Bun.spawnSync([suiteProgram()]).exitCode, "the swapped program must exit 0 under its new name").toBe(0);
+      await open("deep");
+      expect(runs()).toBe(4);
+    });
+
+    test("a second opening while the first one's run goes on waits for it", async () => {
+      const go = path.join(scratch, "go");
+      await scripted(`; while [ ! -e '${go}' ] && [ "$(date +%s)" -lt ${Math.floor(Date.now() / 1000) + 20} ]; do /bin/sleep 0.1; done`);
+      const sleep = Bun.sleep;
+      let waited = false;
+      // A waiting call sleeps between its looks, and nothing else in these calls does.
+      const sleeping = spyOn(Bun, "sleep").mockImplementation(async (ms) => {
+        waited = true;
+        writeFileSync(go, "");
+        await sleep(ms);
+      });
+      const opened = await Promise.all([open("standard"), open("standard")]).finally(() => sleeping.mockRestore());
+      expect(waited).toBe(true);
+      expect(opened.map(({ reviewLine }) => reviewLine !== undefined)).toEqual([true, true]);
+      expect(runs()).toBe(1);
+    });
+  });
+
+  describe.skipIf(process.platform === "win32")("with a runner installed in a shared node_modules", () => {
+    const modules = (...file: string[]) => path.join(project, "node_modules", ...file);
+    const RUN = `fs.copyFileSync("results.xml", "out.xml"); fs.appendFileSync(process.env.${LOG}, \`run \${process.argv.slice(2).join(" ")}\\n\`);`;
+    const CHANGE = 'fs.appendFileSync("node_modules/other/state", "x");';
+    const ran = () => readFileSync(logged(), "utf8").trim().split("\n");
+    /** A branch whose script `test` is the installed `jest`, which logs its run and does `also`; `command` is the suite's. */
+    async function installed(also: string, command = "bun run test", atBase: Outcomes = { greets: "passed" }, atTip = atBase): Promise<void> {
+      await branch(atBase, atTip, false, { "package.json": JSON.stringify({ scripts: { test: "jest" } }) });
+      for (const dir of ["jest", "other", ".bin"]) mkdirSync(modules(dir), { recursive: true });
+      writeFileSync(modules("jest", "jest.js"), `#!${process.execPath}\nconst fs = require("node:fs");\n${RUN}\n${also}\n`, { mode: 0o755 });
+      symlinkSync("../jest/jest.js", modules(".bin", "jest"));
+      writeFileSync(modules("other", "state"), "");
+      writeSetting(store, HUMAN, "shared_folders", ["node_modules"]);
+      writeSetting(store, HUMAN, "pr_tests", { command, report: "out.xml" });
+    }
+
+    for (const cache of [".vite/vitest", ".cache/runner", ".vite-temp"]) {
+      test(`an opening and the pass make one run, which writes to the cache in node_modules/${cache}`, async () => {
+        await installed(`fs.appendFileSync("node_modules/${cache}/results.json", "x");`);
+        // The worktree links each entry the main folder's node_modules has, so only a cache already there is written through it.
+        mkdirSync(modules(cache), { recursive: true });
+        expect((await open("standard")).reviewLine).toBeDefined();
+        expect(readFileSync(modules(cache, "results.json"), "utf8")).toBe("x");
+        expect((await hand()).covered).toBe(true);
+        expect(runs()).toBe(1);
+      });
+    }
+
+    test("a run that changes another file of node_modules opens and passes, and each call runs again", async () => {
+      await installed(CHANGE);
+      expect((await open("standard")).reviewLine).toBeDefined();
+      expect((await open("standard")).reviewLine).toBeDefined();
+      expect((await hand()).covered).toBe(true);
+      expect(runs()).toBe(3);
+    });
+
+    test("a run that changes the folder and needs the base is compared with a run there, and a new failure still refuses", async () => {
+      await installed(CHANGE, "bun run test", { greets: "passed", waves: "failed" });
+      expect((await open("standard")).tests!.results).toMatchObject([{ passed: 1, failingOnBoth: ["suite.test.ts > waves"] }]);
+      await open("standard");
+      expect(runs()).toBe(4);
+      const task = startTask(["results.xml"], { feature: FEATURE });
+      commitFile(task.worktree, "results.xml", report({ greets: "failed", waves: "failed" }));
+      await taskClose(store, WORKER, allDone(store, task.id), context());
+      expect((await asyncRefusal(() => open("standard"))).message).toContain('"suite.test.ts > greets"');
+    });
+
+    test("the result of a changed run is not taken again once the folder reads as before, by a later tip neither", async () => {
+      const target = path.join(scratch, "made-by-the-run");
+      await installed(`fs.writeFileSync(${JSON.stringify(target)}, "");`, "bun run test {base} {tip}");
+      symlinkSync(target, modules("other", "link"));
+      const base = git(project, "rev-parse", "main");
+      const first = tip();
+      for (let count = 1; count <= 2; count++) {
+        expect((await open("standard")).reviewLine).toBeDefined();
+        expect(ran()).toEqual(Array(count).fill(`run ${base} ${first}`));
+        rmSync(target);
+      }
+      const task = startTask(["results.xml"], { feature: FEATURE });
+      commitFile(task.worktree, "results.xml", report({ greets: "passed", waves: "passed" }));
+      await taskClose(store, WORKER, allDone(store, task.id), context());
+      expect((await open("standard")).tests!.results[0]).not.toHaveProperty("buildsOn");
+      expect(ran().at(-1)).toBe(`run ${base} ${tip()}`);
+    });
+
+    test("the same change under `bun test ./tests` is refused", async () => {
+      await installed("", `cp results.xml out.xml; echo run >> "$${LOG}"; echo x >> node_modules/other/state; bun test ./tests || true`);
+      expect((await asyncRefusal(() => open("standard"))).message).toContain("the test environment or shared dependencies changed during the run");
+      expect(runs()).toBe(1);
+      appendFileSync(modules("other", "state"), "y");
+      expect((await asyncRefusal(() => open("standard"))).message).toContain("changed during the run");
+      expect(runs()).toBe(2);
+    });
   });
 
   test("a later tip runs from the last clean one, a test it breaks refuses, and the pass, the waiver and every brief find the result", async () => {
