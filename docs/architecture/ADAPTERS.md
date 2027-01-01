@@ -56,7 +56,7 @@ The words host, engine, host adapter and gate are in [the glossary](README.md#gl
 | Reload tool definitions | Says what loads a tool's full new definition in a running session, for the line of a session's move ([Hot update](../flows/1_INSTALL.md#hot-update)); a host with no such way names a new session. |
 | Name the session | Says where the tool server finds the host's own id for the session that calls it ([The tool server learns its session the host's way](#the-tool-server-learns-its-session-the-hosts-way)). |
 | Name the conversation | Says which conversation of the host a session belongs to, and which sessions that one has ([The conversation a session belongs to](#the-conversation-a-session-belongs-to)). |
-| Check BoToB enrollment eligibility | Require positive evidence of a user-started main session from a [trusted lifecycle event](#an-optional-name-in-botob). |
+| Check BoToB enrollment eligibility | Requires positive evidence of a user-started main session, from a [trusted lifecycle event](#an-optional-name-in-botob) on Codex and from the hook's own process on Claude Code. |
 | Name its subscription's vendor | Says whose subscription the host signs in with. The dashboard takes that vendor as who served a subscription run that names no provider. |
 | Continue a role | Says how the host goes on with a session that ended to wait for an answer; Claude Code and Codex for now ([A role that asks a question](#a-role-that-asks-a-question)). |
 | Last activity | Says when a subagent, or a whole session, last did something, or that it cannot tell ([When an agent last did something](#when-an-agent-last-did-something)). |
@@ -80,7 +80,18 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 
 ### An optional name in BoToB
 
-After [owner setup](../flows/1_INSTALL.md#authorize-botob-for-a-project), an eligible Codex main planner on macOS can enroll at `SessionStart` or `UserPromptSubmit`. TMB checks the original event, parent process, rollout and canonical project directory before it hands a fresh, single-use request to its native helper. That needs the owner's approval. The helper checks the host evidence, the approval and [the shared program](../flows/1_INSTALL.md#botob-one-program-for-every-project) again before enrollment. A simulated session start from a tool call lacks this evidence. A session title or an existing alias cannot prove eligibility.
+**A Claude Code main chat registers by two hooks of its own, and a Codex one through tmb's native helper.** BoToB takes a Claude Code chat only from a program that Claude Code itself started, and reads the event from that program's standard input.
+
+**Claude Code.** `tmb hook botob-enroll` runs at `SessionStart` and `tmb hook botob-enroll-prompt` at `UserPromptSubmit`. Both leave standard input unread. BoToB asks the owner nothing for these chats, so tmb's check is the only gate, and whatever it cannot prove registers nothing:
+
+1. **The process.** An installed `tmb-dev` on macOS, with no role's, unattended run's or other host's session variable.
+2. **The record.** An open main planner session with the hook's session id, launched in the project's own folder, which is also the hook's working folder. At a start tmb waits up to 2 seconds for that row, as the hook that writes it runs at the same time. A prompt does not wait, and ends here when the name was confirmed since the chat last started.
+3. **The chat.** Claude Code says that it runs in the desktop app or a terminal, and the processes agree: the hook's parent is that Claude Code, below the desktop app or on a terminal, below no other Claude Code, and not started headless, in the background or as an agent. `claude agents --json` lists the session as interactive, with that process id.
+4. **The program.** [The shared one](../flows/1_INSTALL.md#botob-one-program-for-every-project) can be used and has `claude_enrollment_v2`.
+
+Then `btb enroll` takes the place of the hook's process, so Claude Code stays its parent. Its output goes to a private file, and another process checks it, records the binding and removes the file. tmb's own part ends within 2 seconds. A refusal by BoToB never stops the session or the prompt: Claude Code shows the user that the hook failed, with BoToB's reason, and the next prompt tries again. A fork or `/clear` gives the chat a new session id, so it gets a new name, and the old name stays with the old session.
+
+**Codex.** After [owner setup](../flows/1_INSTALL.md#authorize-botob-for-a-project), an eligible Codex main planner on macOS can enroll at `SessionStart` or `UserPromptSubmit`. TMB checks the original event, parent process, rollout and canonical project directory before it hands a fresh, single-use request to its native helper. That needs the owner's approval. The helper checks the host evidence, the approval and [the shared program](../flows/1_INSTALL.md#botob-one-program-for-every-project) again before enrollment. A simulated session start from a tool call lacks this evidence. A session title or an existing alias cannot prove eligibility.
 
 **The rollout must be the one Codex writes now.** Codex can split a conversation with `history_mode` `paginated` into pages. A rewind starts a new page, `rollout-<time>-<conversation id>_<page id>.jsonl`, and leaves the old file with the same conversation ID in its header. TMB and the helper therefore each check, on their own:
 

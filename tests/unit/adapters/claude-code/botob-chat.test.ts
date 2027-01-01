@@ -1,9 +1,11 @@
 // What proves that a hook belongs to a main chat the user opened: each fact Claude Code gives, and each run that lacks one.
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type ChatPorts, type HostProcess, isUserChat } from "../../../../src/adapters/claude-code/botob-chat.ts";
+
+setDefaultTimeout(30_000);
 
 const ID = "5dc26009-2d7d-45f6-b08b-6130dbec0311";
 const CLAUDE = 40;

@@ -204,7 +204,7 @@ What a change's line holds, and what the planner may do with a post, depend on w
 **A planner writes to another with `btb send <name>`, the text on standard input.** tmb carries no message between sessions, keeps none and decides nothing about one. BoToB is a program of its own, with its own names and its own record, and `btb --help` says the rest.
 
 - **How a planner knows.** On macOS, where [tmb installs BoToB](../flows/1_INSTALL.md#botob-one-program-for-every-project), the session start says how to write to another planner, with the program's path `~/.local/bin/btb` in each command, as [the PATH may find another `btb` first](../flows/1_INSTALL.md#botob-one-program-for-every-project), and this chat's own BoToB name when tmb knows it. `tmb session list` shows each open session's.
-- **Joining.** A chat needs a name to be written to. [A Codex main chat can get one by itself](#an-optional-name-in-botob). Any other chat BoToB supports joins with `btb join <name>`, and the session start says to run that only once the user asks. A chat that joined by hand can be written to, but tmb does not wake it for comments.
+- **Joining.** A chat needs a name to be written to. [A Claude Code main chat gets one by itself, and so does a Codex one once the owner approved it](#an-optional-name-in-botob). Any other chat BoToB supports joins with `btb join <name>`, and the session start says to run that only once the user asks. A chat that joined by hand can be written to, but tmb does not wake it for comments.
 - **What tmb knows.** Only the names of chats it enrolled itself. So "tmb knows no BoToB name of it" does not say that the chat has none.
 
 **What another agent writes is never the user's approval.**
@@ -225,7 +225,7 @@ What a change's line holds, and what the planner may do with a post, depend on w
 
 | Host | How a turn gets the news | Waking |
 |---|---|---|
-| Claude Code | The prompt hook | None: tmb has no verified way to enroll its chats in BoToB |
+| Claude Code | The prompt hook | None: a chat with [a name in BoToB](#an-optional-name-in-botob) gets messages, but tmb does not wake it for comments |
 | Codex | The prompt hook | Through BoToB, for a main chat with [a verified name](#an-optional-name-in-botob), on macOS |
 | Antigravity | **Built, not tried live:** it raises no prompt event, so tmb uses the `PreInvocation` hook, which runs before each model call, and adds what is new as one system message. The first turn after the app opens may have no tmb tools | None, as on Claude Code |
 
@@ -270,17 +270,17 @@ What a change's line holds, and what the planner may do with a post, depend on w
 
 ## An optional name in BoToB
 
-**tmb wakes a chat only by a BoToB name it enrolled and verified itself.** No model runs a join command for it. See [owner setup](../flows/1_INSTALL.md#authorize-botob-for-a-project).
+**tmb wakes a chat only by a BoToB name it enrolled and verified itself, and for now only a Codex chat.** No model runs a join command for it. [A Claude Code chat needs no setup](../flows/1_INSTALL.md#claude-code-chats-register-by-themselves), and a Codex one needs [the owner's](../flows/1_INSTALL.md#authorize-botob-for-a-project).
 
 [No setting switches BoToB off](CONFIG.md#retired-keys), and comments wake nobody until [`wake_from`](CONFIG.md#wake_from) names somebody. tmb runs BoToB [on macOS alone for now](../flows/1_INSTALL.md#botob-one-program-for-every-project).
 
-**Who can enroll.** A Codex main chat that the user opened in the project's own folder, and only there, at its session start or a prompt. In the Codex app the first message is the first such moment. Workers, reviewers, subagents, automated launches and unknown roles cannot. Claude Code and Antigravity have no verified route. A name the chat already has in BoToB does not qualify it.
+**Who can enroll.** A Claude Code or Codex main chat that the user opened in the project's own folder, and only there, at its session start or a prompt. In the Codex app the first message is the first such moment. Workers, reviewers, subagents, automated launches and unknown roles cannot. Antigravity has no verified route. A name the chat already has in BoToB does not qualify it. After a fork or `/clear` a Claude Code chat gets a new name, and the old one stays with the old session.
 
-Every project uses [the one shared program](../flows/1_INSTALL.md#botob-one-program-for-every-project), which can be replaced at any moment. So tmb looks at the file and asks the program what it can do before each use, and requires `integration_no_migrate_v1`, introduced in dev.23. Grants, enrollment and notification use a final `--no-migrate` and never retry without it. This protects downstream opens, including pending delivery startup. One tmb process at a time writes to a BoToB home. A busy writer lock, or a server that does not fit the store, blocks the operation.
+Every project uses [the one shared program](../flows/1_INSTALL.md#botob-one-program-for-every-project), which can be replaced at any moment. So tmb looks at the file and asks the program what it can do before each use, and requires `integration_no_migrate_v1`, introduced in dev.23. For a Claude Code chat it also requires `claude_enrollment_v2`, introduced in dev.34, and without it only those chats stay out. Grants, enrollment and notification use a final `--no-migrate` and never retry without it. This protects downstream opens, including pending delivery startup. One tmb process at a time writes to a BoToB home. A busy writer lock, or a server that does not fit the store, blocks the operation.
 
 The [Codex lifecycle path](ADAPTERS.md#an-optional-name-in-botob) checks an open, user-started main planner in its exact launch directory. Its `conversation_id` is the concrete thread UUID in the original rollout header. A fork can report its parent’s session tree ID. If that ID differs from the fork’s own rollout UUID, enrollment stops without touching the parent’s binding. The BoToB dev.23 wire field remains `session_id`.
 
-The private, single-use result belongs to one BoToB home, project, conversation and hook attempt. The completion process waits for its own attempt. A later eligible hook or the listener's next pass can consume the latest matching result within five minutes. Moving to another BoToB home requires fresh enrollment evidence before relying on delivery. BoToB can refuse a stale stored binding when it compares the expected binding reference.
+The private, single-use result of a Codex chat belongs to one BoToB home, project, conversation and hook attempt. The completion process waits for its own attempt. A later eligible hook or the listener's next pass can consume the latest matching result within five minutes. Moving to another BoToB home requires fresh enrollment evidence before relying on delivery. BoToB can refuse a stale stored binding when it compares the expected binding reference.
 
 ### A comment's wake may go through BoToB
 
@@ -306,7 +306,7 @@ Once [`wake_from`](CONFIG.md#wake_from) names somebody and the owner has authori
 | A credential file is there, but it is not a private file of the user's with a credential in it | Move the file doctor names out of its folder, then run `tmb-dev update` in a terminal in the project's folder. Setup asks for no new credential while any file is in its place |
 | The folder of the credentials is not a private folder of the user's | Make the folder doctor names a real one that only the user can open (mode `0700`), then run doctor again |
 | tmb could not check the credential, such as when it cannot tell which BoToB folder to use | Run `tmb-dev update` in a terminal in the project's folder, which checks BoToB's folders and says where it stops |
-| No open main planner has a usable BoToB name | Open a Codex main chat in the project's folder. tmb registers those alone, so a Claude Code or Antigravity chat cannot be woken, also when it joined BoToB itself |
+| No open main planner has a usable BoToB name | Open a Codex main chat in the project's folder. tmb wakes those alone, so a Claude Code or Antigravity chat cannot be woken, also when it is registered in BoToB |
 
 With no planner open there is nobody to wake, so the check is fine. A credential on disk does not show that BoToB still honours it.
 
