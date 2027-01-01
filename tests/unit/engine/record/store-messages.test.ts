@@ -9,7 +9,7 @@ import { runStep, SCHEMA_STEPS } from "../../../../src/engine/record/schema.ts";
 import { SessionRepository } from "../../../../src/engine/record/sessions.ts";
 import { UsageRecorder } from "../../../../src/engine/record/usage-recorder.ts";
 import { upgradeUserNotices } from "../../../../src/engine/record/upgrade-user-notices.ts";
-import { besidesConversation, besidesUsage, dbPath, downgradeConversationsToV78, downgradeMessagesToV68, EVENTS_SQL, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, useStoreFixture } from "../../../lib/store-fixtures.ts";
+import { besidesConversation, besidesUsage, dbPath, downgradeConversationsToV78, downgradeMessagesToV68, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, useStoreFixture, storedEvents } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -40,7 +40,7 @@ test("a v68 record upgraded keeps every row and both told-through keys, and has 
   // The upgrade signs the record's shape again; every other row is compared.
   const rows = (db: Database) => ({
     ...Object.fromEntries(["issues", "search"].map((table) => [table, db.query(`SELECT * FROM ${table} ORDER BY 1, 2`).all()])),
-    events: db.query(EVENTS_SQL).all(),
+    events: storedEvents(db),
     sessions: db.query("SELECT * FROM sessions ORDER BY id").all().map(besidesConversation).map(besidesUsage),
     meta: db.query("SELECT * FROM meta WHERE key != ? ORDER BY key").all(SHAPE_WRITER_KEY),
   });
@@ -89,7 +89,7 @@ test("a record from before the user's notices opens with every message, thread a
   const TABLES = ["issues", "sessions", "events", "messages", "deliveries"];
   const rows = (db: Database) => ({
     ...Object.fromEntries(TABLES.map((table) => [table, db.query(`SELECT * FROM ${table} ORDER BY 1, 2`).all()])),
-    events: db.query(EVENTS_SQL).all(),
+    events: storedEvents(db),
     sessions: db.query("SELECT * FROM sessions ORDER BY id").all().map(besidesConversation).map(besidesUsage),
   }) as Record<string, unknown[]>;
   const messagesSchema = (db: Database) => db.query("SELECT type, name, sql FROM sqlite_master WHERE tbl_name IN ('messages', 'deliveries') ORDER BY type, name").all();

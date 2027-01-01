@@ -6,7 +6,7 @@ import { Database } from "bun:sqlite";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
-import { PLANNER, dbPath, peek, snapshot, useStoreFixture, EVENTS_SQL } from "../../../lib/store-fixtures.ts";
+import { PLANNER, dbPath, peek, snapshot, useStoreFixture, storedEvents } from "../../../lib/store-fixtures.ts";
 import { openedStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -86,7 +86,7 @@ describe("an upgrade from v36 moves each issue's milestone title into a mileston
     const linked = issue("Linked", web, "elsewhere", 14);
     event("issue", linked, "updated", { milestone_id: mirrored }, at(15));
     db.query("UPDATE issues SET milestone_id = ?, updated_at = ? WHERE id = ?").run(mirrored, at(15), linked);
-    const oldEvents = db.query(EVENTS_SQL).all();
+    const oldEvents = storedEvents(db);
     const oldUpdatedAt = db.query("SELECT id, updated_at FROM issues ORDER BY id").all();
     db.close();
 
@@ -96,7 +96,7 @@ describe("an upgrade from v36 moves each issue's milestone title into a mileston
       const columns = (d.query("PRAGMA table_info(issues)").all() as { name: string }[]).map((column) => column.name);
       expect(columns).not.toContain("milestone");
       expect(columns).toContain("milestone_id");
-      const events = d.query(EVENTS_SQL).all();
+      const events = storedEvents(d);
       expect(events.slice(0, oldEvents.length)).toEqual(oldEvents);
       expect(d.query("SELECT id, updated_at FROM issues ORDER BY id").all()).toEqual(oldUpdatedAt);
       expect(d.query("PRAGMA foreign_key_check").all()).toEqual([]);
@@ -133,11 +133,11 @@ describe("an upgrade from v36 moves each issue's milestone title into a mileston
     const { db, repo, issue } = version36Database();
     const web = repo("web", 1);
     issue("None", web, null, 2);
-    const oldEvents = db.query(EVENTS_SQL).all();
+    const oldEvents = storedEvents(db);
     db.close();
     upgrade();
     peek((d) => {
-      expect(d.query(EVENTS_SQL).all()).toEqual(oldEvents);
+      expect(storedEvents(d)).toEqual(oldEvents);
       expect(d.query("SELECT count(*) AS n FROM milestones").get()).toEqual({ n: 0 });
     });
   });

@@ -100,8 +100,8 @@ export function projectRootOf(start: string): string {
   return recordAtOrAbove(from) ?? projectOfMainCheckout(from)?.projectDir ?? from;
 }
 
-/** Opens the project's record; with `create`, makes the folder and the database when missing. */
-export function openProjectStore(projectDir: string, options: { create: boolean }): OpenResult {
+/** Opens the project's record; with `create`, makes the folder and the database when missing. `compacts` is openStore's. */
+export function openProjectStore(projectDir: string, options: { create: boolean; compacts?: boolean }): OpenResult {
   const dbPath = projectDbPath(projectDir);
   if (options.create) mkdirSync(path.dirname(dbPath), { recursive: true });
   return openStore(dbPath, options);

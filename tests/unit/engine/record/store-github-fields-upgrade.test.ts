@@ -4,7 +4,7 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { emptySyncRow } from "../../../../src/engine/record/mirror.ts";
-import { dbPath, downgradeGithubFieldsToV51, openTestStore, peek, useStoreFixture } from "../../../lib/store-fixtures.ts";
+import { dbPath, downgradeGithubFieldsToV51, openTestStore, peek, useStoreFixture, allStoredEvents } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -20,7 +20,7 @@ const TABLES = ["issues", "pull_requests", "comments", "milestones"] as const;
 const LISTS = ["comments", "issues", "milestones", "pull_requests", "review_comments"];
 type Row = Record<string, unknown>;
 const tables = (db: Database): Row[][] => TABLES.map((table) => db.query(`SELECT * FROM ${table} ORDER BY id`).all() as Row[]);
-const events = (db: Database) => db.query("SELECT * FROM events ORDER BY id").all();
+const events = (db: Database) => allStoredEvents(db);
 
 test("a v51 record keeps its rows and events, a pull request's title and branches come from its events, and every list is read again", () => {
   const current = openTestStore();

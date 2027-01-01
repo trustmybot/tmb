@@ -9,7 +9,7 @@ import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Actor, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { type RecordKind, applyEvent } from "../../../../src/engine/record/projections.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
-import { dbPath, dir, peek, useStoreFixture, EVENTS_SQL, NOT_STATUS_UPGRADE, expectRebuildEqual } from "../../../lib/store-fixtures.ts";
+import { dbPath, dir, peek, useStoreFixture, NOT_STATUS_UPGRADE, expectRebuildEqual, storedEvents } from "../../../lib/store-fixtures.ts";
 import { openedStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -81,7 +81,7 @@ describe("an upgrade from v38 makes every issue, task and feature branch name it
     feature("feat/api", api);
     const before = Object.fromEntries(TABLES.map((table) => [table, { rows: rowsOf(db, table), indexes: indexesOf(db, table), keys: foreignKeysOf(db, table) }]));
     expect(TABLES.map((table) => repoColumn(db, table)?.notnull)).toEqual([0, 0, 0]);
-    const oldEvents = db.query(EVENTS_SQL).all();
+    const oldEvents = storedEvents(db);
     db.close();
 
     const s = upgrade();
@@ -97,7 +97,7 @@ describe("an upgrade from v38 makes every issue, task and feature branch name it
         expect(indexesOf(d, table)).toEqual(before[table]!.indexes);
         expect(foreignKeysOf(d, table)).toEqual(before[table]!.keys);
       }
-      expect(d.query(EVENTS_SQL).all().slice(0, oldEvents.length)).toEqual(oldEvents);
+      expect(storedEvents(d).slice(0, oldEvents.length)).toEqual(oldEvents);
       return id;
     });
     peek((d) => {

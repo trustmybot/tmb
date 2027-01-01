@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type Actor, SCHEMA_VERSION, type Store, ValueError, featureDependencies, openStore } from "../../../../src/engine/record/index.ts";
-import { HUMAN, PLANNER, dbPath, downgradeIssueLinkStageToV37, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "../../../lib/store-fixtures.ts";
+import { HUMAN, PLANNER, dbPath, downgradeIssueLinkStageToV37, openTestStore, peek, snapshot, useStoreFixture, storedEvents } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -33,7 +33,7 @@ describe("an upgrade from v37 to issue_links.stage", () => {
     } finally {
       db.close();
     }
-    const v37Events = peek((d) => d.query(EVENTS_SQL).all());
+    const v37Events = peek((d) => storedEvents(d));
 
     const result = openStore(dbPath, { create: false });
     if (!result.ok) throw result.error;
@@ -45,7 +45,7 @@ describe("an upgrade from v37 to issue_links.stage", () => {
         { kind: "blocked_by", stage: null },
         { kind: "parent", stage: null },
       ]);
-      expect(d.query(EVENTS_SQL).all()).toEqual(v37Events);
+      expect(storedEvents(d)).toEqual(v37Events);
     });
     expect(stagesOf(s, b)).toEqual([
       ["blocked_by", "uncertain"],
@@ -171,7 +171,7 @@ describe("feature branch dependencies derived from issue links (IP-13)", () => {
     s.linkIssues(downstream, "blocked_by", upstream, HUMAN);
     const a = branch(s, downstream, { name: "feat/a" });
     branch(s, upstream, { name: "feat/b" });
-    const written = () => peek((db) => ({ ...snapshot(db), events: db.query(EVENTS_SQL).all() }));
+    const written = () => peek((db) => ({ ...snapshot(db), events: storedEvents(db) }));
     const before = written();
     expect(depsOf(s, a)).toHaveLength(1);
     expect(written()).toEqual(before);

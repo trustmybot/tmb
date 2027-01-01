@@ -232,7 +232,7 @@ export class ToolSession {
   /** Opens the record on first use, and again after a failure, so a record set up later is found. */
   private openStore(): Store {
     if (this.store) return this.store;
-    const opened = openProjectStore(this.projectDir, { create: false });
+    const opened = openProjectStore(this.projectDir, { create: false, compacts: true });
     if (!opened.ok) {
       if (opened.error.failure === "missing") {
         const elsewhere = projectElsewhereLine(this.projectDir);

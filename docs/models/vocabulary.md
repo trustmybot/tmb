@@ -355,6 +355,7 @@ The Human on three pages ([docs/README.md](../README.md), [the architecture's RE
 | term:gate_decisions | gate_decisions | guard_decisions |
 | term:pending_gate_calls | pending_gate_calls, call not answered yet |  |
 | term:allowed_gate_calls | allowed_gate_calls, newest allowed call |  |
+| term:events.packed | events.packed, packed values, packed value |  |
 | term:table.roles |  |  |
 | term:table.docs |  |  |
 | term:sync_state | sync_state |  |

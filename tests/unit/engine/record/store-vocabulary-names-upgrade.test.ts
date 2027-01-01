@@ -6,7 +6,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { currentEventData } from "../../../../src/engine/record/projections.ts";
-import { PLANNER, WORKER, dbPath, downgradeVocabularyToV32, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "../../../lib/store-fixtures.ts";
+import { PLANNER, WORKER, dbPath, downgradeVocabularyToV32, openTestStore, peek, snapshot, useStoreFixture, storedEvents } from "../../../lib/store-fixtures.ts";
 import { gateDecisionsOf, writeOlderGateDecision } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
@@ -51,7 +51,7 @@ describe("an upgrade from v32 to the adopted gate decision and permission names"
 
     const v32 = peek((db) => ({
       decisions: db.query("SELECT id, decision FROM gate_decisions ORDER BY id").all(),
-      events: db.query(EVENTS_SQL).all(),
+      events: storedEvents(db),
       asked: db.query("SELECT COUNT(*) AS n FROM events WHERE record_kind = 'gate_decision' AND json_extract(data, '$.decision') = 'asked'").get(),
       roleChanges: db.query("SELECT id, role, action, change FROM role_changes ORDER BY id").all(),
       actionEvents: db.query("SELECT COUNT(*) AS n FROM events WHERE record_kind = 'role_change' AND json_extract(data, '$.action') = 'task.drop'").get(),
@@ -74,7 +74,7 @@ describe("an upgrade from v32 to the adopted gate decision and permission names"
     peek((db) => {
       expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(snapshot(db)).toEqual(expected);
-      expect(db.query(EVENTS_SQL).all()).toEqual(v32.events);
+      expect(storedEvents(db)).toEqual(v32.events);
     });
 
     // The readers see the waiting decision as pending, and it can still be answered once.

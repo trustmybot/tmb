@@ -1,10 +1,9 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { type BotobBinding, type Message, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, SCHEMA_VERSION, runStep } from "../../../../src/engine/record/schema.ts";
 import { openedStore } from "../../../lib/record.ts";
-import { EVENTS_SQL, PLANNER, dbPath, downgradeBotobCommentRoutesToV79, downgradeBotobDeliveryToV77, downgradeMessageRoutesToV76, openTestStore, peek, takeTodaysSessions, useStoreFixture } from "../../../lib/store-fixtures.ts";
+import { PLANNER, dbPath, downgradeBotobCommentRoutesToV79, downgradeBotobDeliveryToV77, downgradeMessageRoutesToV76, openTestStore, peek, takeTodaysSessions, useStoreFixture, storedEvents, writeOlderEvents } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -68,22 +67,22 @@ test("the schema upgrade preserves existing routes and events", () => {
     for (const step of SCHEMA_STEPS.slice(0, 77)) runStep(db, step);
     takeTodaysSessions(db);
     db.run("PRAGMA user_version = 77");
-    const log = new EventLog(db);
-    const sender = log.create(PLANNER, "session", hostSession("sender"));
-    const recipient = log.create(PLANNER, "session", hostSession("old-recipient"));
     const request = "01MB4KVWMD7C3WS9QJGCG2KZXA";
-    log.create(PLANNER, "message", {
-      kind: "request", state: "submitted", thread_id: request, from_session: sender, to_session: recipient, body: "old request",
-    }, request);
+    const recipient = writeOlderEvents(db, (log) => {
+      const sender = log.create(PLANNER, "session", hostSession("sender"));
+      const to = log.create(PLANNER, "session", hostSession("old-recipient"));
+      log.create(PLANNER, "message", { kind: "request", state: "submitted", thread_id: request, from_session: sender, to_session: to, body: "old request" }, request);
+      return to;
+    });
     db.query("INSERT INTO message_routes VALUES (?, ?, 'botob', 'accepted', ?, ?)").run(request, recipient, VERIFIED, VERIFIED);
   } finally {
     db.close();
   }
-  const before = peek((db) => db.query(EVENTS_SQL).all());
+  const before = peek((db) => storedEvents(db));
   const previousRoutes = messageRoutes();
   const store = open();
   expect(peek((db) => db.query("PRAGMA user_version").get())).toEqual({ user_version: SCHEMA_VERSION });
-  expect(peek((db) => db.query(EVENTS_SQL).all())).toEqual(before);
+  expect(peek((db) => storedEvents(db))).toEqual(before);
   expect(previousRoutes).toHaveLength(1);
   expect(messageRoutes()).toEqual(previousRoutes);
   expect(store.botobDelivery.comments.pendingReceipts()).toEqual([]);
@@ -103,7 +102,7 @@ test.each([77, 76] as const)("downgraded v%i fixtures reopen with messages and e
   try {
     (version === 77 ? downgradeBotobDeliveryToV77 : downgradeMessageRoutesToV76)(db);
     db.run(`PRAGMA user_version = ${version}`);
-    events = db.query(EVENTS_SQL).all();
+    events = storedEvents(db);
     expect(db.query("SELECT name FROM sqlite_master WHERE tbl_name IN ('botob_bindings', 'botob_wake_routes')").all()).toEqual([]);
     expect(db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'message_routes'").get())
       .toEqual(version === 77 ? { name: "message_routes" } : null);
@@ -113,7 +112,7 @@ test.each([77, 76] as const)("downgraded v%i fixtures reopen with messages and e
 
   const upgraded = open();
   expect(besidesConversationIds(upgraded.messages.get(id)!)).toEqual(message);
-  expect(peek((db) => db.query(EVENTS_SQL).all())).toEqual(events);
+  expect(peek((db) => storedEvents(db))).toEqual(events);
   expect(messageRoutes()).toEqual(version === 77 ? legacyRoutes : []);
   expect(upgraded.botobDelivery.getBinding(first.sessionId)).toBeNull();
   expect(wakeRoutes()).toEqual([]);
@@ -241,12 +240,12 @@ test("version 79 upgrades to an empty table of comment routes, with bindings, me
   } finally {
     db.close();
   }
-  const events = peek((held) => held.query(EVENTS_SQL).all());
+  const events = peek((held) => storedEvents(held));
 
   const upgraded = open();
   expect(peek((held) => held.query("PRAGMA user_version").get())).toEqual({ user_version: SCHEMA_VERSION });
   expect(peek((held) => held.query("SELECT * FROM botob_comment_routes").all())).toEqual([]);
-  expect(peek((held) => held.query(EVENTS_SQL).all())).toEqual(events);
+  expect(peek((held) => storedEvents(held))).toEqual(events);
   expect(upgraded.botobDelivery.getBinding(first.sessionId)).toEqual(first);
   expect([messageRoutes(), wakeRoutes()]).toEqual(kept);
 });

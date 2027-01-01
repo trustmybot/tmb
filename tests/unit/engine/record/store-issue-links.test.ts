@@ -7,7 +7,7 @@ import { type Actor, SCHEMA_VERSION, type Store, ValueError, openStore } from ".
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { OPERATIONS } from "../../../../src/engine/tools/handlers/operation-table.ts";
 import { issueGet, issueGetSchema, issueList, issueListSchema } from "../../../../src/engine/tools/handlers/operations.ts";
-import { atV52, HUMAN, PLANNER, dbPath, openTestStore, peek, useStoreFixture, EVENTS_SQL, expectRebuildEqual, UNREAD_ATTRIBUTION } from "../../../lib/store-fixtures.ts";
+import { atV52, HUMAN, PLANNER, dbPath, openTestStore, peek, useStoreFixture, expectRebuildEqual, UNREAD_ATTRIBUTION, storedEvents } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -44,7 +44,7 @@ describe("an upgrade from v25 (trustmybot/tmb#472)", () => {
       .run(closed, by, at(2), at(3));
     old.query("INSERT INTO search (record_kind, record_id, issue_id, title, body) VALUES ('issue', ?, ?, 'Closed', '')").run(closed, closed);
     const oldIssues = old.query("SELECT * FROM issues ORDER BY id").all() as Record<string, unknown>[];
-    const oldEvents = old.query(EVENTS_SQL).all();
+    const oldEvents = storedEvents(old);
     old.close();
 
     const result = openStore(dbPath, { create: false });
@@ -61,7 +61,7 @@ describe("an upgrade from v25 (trustmybot/tmb#472)", () => {
       expect(db.query("SELECT * FROM issues ORDER BY id").all()).toEqual(upgraded);
       expect(db.query("SELECT * FROM issue_links").all()).toEqual([]);
       // No row changed at version 26, so it wrote no event; version 37's follow the old ones.
-      const events = db.query(EVENTS_SQL).all();
+      const events = storedEvents(db);
       expect(events.slice(0, oldEvents.length)).toEqual(oldEvents);
       expect(events.slice(oldEvents.length)).toMatchObject([
         { record_kind: "repo" },

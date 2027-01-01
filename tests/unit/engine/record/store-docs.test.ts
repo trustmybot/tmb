@@ -7,7 +7,7 @@ import { SCHEMA_VERSION, type Store, ValueError, openStore } from "../../../../s
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { OPERATIONS } from "../../../../src/engine/tools/handlers/operation-table.ts";
 import { search, searchSchema } from "../../../../src/engine/tools/handlers/operations.ts";
-import { HUMAN, PLANNER, atV31, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL, expectRebuildEqual } from "../../../lib/store-fixtures.ts";
+import { HUMAN, PLANNER, atV31, dbPath, openTestStore, peek, snapshot, useStoreFixture, expectRebuildEqual, storedEvents } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -53,7 +53,7 @@ describe("an upgrade from v26 (trustmybot/tmb#472)", () => {
       old.query("INSERT INTO search (record_kind, record_id, issue_id, title, body) VALUES ('task', ?, ?, ?, 'the spec')").run(taskId, issueId, title);
     }
     const oldTasks = old.query("SELECT * FROM tasks ORDER BY id").all() as Record<string, unknown>[];
-    const oldEvents = old.query(EVENTS_SQL).all();
+    const oldEvents = storedEvents(old);
     const oldSearch = old.query("SELECT * FROM search ORDER BY record_id").all();
     old.close();
 
@@ -65,7 +65,7 @@ describe("an upgrade from v26 (trustmybot/tmb#472)", () => {
       expect(db.query("SELECT * FROM tasks ORDER BY id").all()).toEqual(oldTasks.map((row) => ({ ...atV31("task", row), doc_id: null })));
       expect(db.query("SELECT * FROM docs").all()).toEqual([]);
       // No row changed, so no event was written and the search index gained no row; version 30's event naming the issue's repo aside.
-      expect(db.query("SELECT * FROM events WHERE NOT (coalesce(actor_source, '') = 'upgrade' AND record_kind = 'issue') ORDER BY id").all()).toEqual(oldEvents);
+      expect(storedEvents(db, "SELECT * FROM events WHERE NOT (coalesce(actor_source, '') = 'upgrade' AND record_kind = 'issue') ORDER BY id")).toEqual(oldEvents);
       expect(db.query("SELECT * FROM search ORDER BY record_id").all()).toEqual(oldSearch);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
     });

@@ -1,7 +1,7 @@
 // Opens the project's database file, or refuses it with a named cause. The caller passes
 // the path; the store never works out where the file lives.
 import { Database, SQLiteError } from "bun:sqlite";
-import { existsSync, renameSync, rmSync } from "node:fs";
+import { existsSync, renameSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { notWritableParts, runningProgram, unwritableOf, DAMAGED } from "../platform/index.ts";
 import { version as tmbVersion } from "../platform/index.ts";
@@ -156,6 +156,37 @@ function upgrade(db: Database, dbPath: string, writer: ShapeWriter): void {
   }).immediate();
 }
 
+/** Space in the record's file is given back to the disk once it is at least this many bytes and this share of the file. */
+const SPARE_BYTES = 8 * 1024 * 1024;
+const SPARE_SHARE = 0.1;
+
+/**
+ * Gives the space the record no longer uses back to the disk, as after an upgrade that packed the log's entries. It reads three numbers of
+ * the file's header and the file's size, and goes on only for much space. It never waits for another process: when one holds the record, or
+ * the disk has no room for the second copy SQLite writes, the record stays as it is, still good to use, and a later open tries again.
+ */
+function compact(db: Database, dbPath: string): void {
+  const { pages, free, pageSize } = db.query("SELECT (SELECT page_count FROM pragma_page_count) AS pages, (SELECT freelist_count FROM pragma_freelist_count) AS free, (SELECT page_size FROM pragma_page_size) AS pageSize").get() as {
+    pages: number;
+    free: number;
+    pageSize: number;
+  };
+  const fileBytes = statSync(dbPath).size;
+  const isMuch = (bytes: number): boolean => bytes >= SPARE_BYTES && bytes >= fileBytes * SPARE_SHARE;
+  const hasFreePages = isMuch(free * pageSize);
+  // A compaction that a reader kept from reaching the file leaves the file longer than the pages it counts.
+  if (!hasFreePages && !isMuch(fileBytes - pages * pageSize)) return;
+  db.run("PRAGMA busy_timeout = 0");
+  try {
+    if (hasFreePages) db.run("VACUUM");
+    db.run("PRAGMA wal_checkpoint(TRUNCATE)");
+  } catch (error) {
+    if (!(error instanceof SQLiteError)) throw error;
+  } finally {
+    db.run(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+  }
+}
+
 /** Fills the model names this tmb can tell; a record locked or not writable now keeps them for its next open, as nothing else waits for them. */
 function fillModelNames(store: Store): void {
   try {
@@ -170,8 +201,10 @@ function fillModelNames(store: Store): void {
  * given the current schema; a database an older tmb made is copied beside itself, then upgraded. Refuses a missing file without `create`, an empty file without `create`, a file that is not
  * a readable tmb database, one whose open needs a write it may not make, an older one it cannot copy, and a database made by a newer tmb, naming the tmb that wrote it.
  * `writer` signs a shape this open writes; the running tmb unless given.
+ * `compacts` lets this open give space the record no longer uses back to the disk, which takes about a second for 150 MB. Only three opens
+ * do: the tool server's, the dashboard's and the syncer's poll. No hook does, as its host waits for it with a time limit, and neither does any other command: it upgrades a record and leaves the space to the next of the three.
  */
-export function openStore(dbPath: string, options: { create: boolean; writer?: ShapeWriter }): OpenResult {
+export function openStore(dbPath: string, options: { create: boolean; writer?: ShapeWriter; compacts?: boolean }): OpenResult {
   if (!existsSync(dbPath) && !options.create) return failed("missing", `no tmb database at ${dbPath}`);
 
   let db: Database;
@@ -210,6 +243,7 @@ export function openStore(dbPath: string, options: { create: boolean; writer?: S
     // Foreign keys go on after the upgrade: SQLite cannot turn them off inside its transaction.
     if (header.version < SCHEMA_VERSION) upgrade(db, dbPath, options.writer ?? currentWriter());
     db.run("PRAGMA foreign_keys = ON");
+    if (options.compacts === true) compact(db, dbPath);
     const store = new Store(db);
     fillModelNames(store);
     return { ok: true, store };

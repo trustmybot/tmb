@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type CheckPass, type NewBranchFailure, type NewFailedCheck, pageFailedCheckWork, SCHEMA_VERSION, Store, openStore } from "../../../../src/engine/record/index.ts";
 import { endingOf, OUTSIDE_ANY_TEST } from "../../../../src/engine/record/failed-checks.ts";
-import { atV52, NO_COMMITS, NO_LABELS, EVENTS_SQL, HUMAN, PLANNER, dbPath, downgradeFailedCheckPlacesToV74, downgradeFailedChecksToV46, expectRebuildEqual, openTestStore, peek, snapshot, useStoreFixture, UNREAD_ATTRIBUTION } from "../../../lib/store-fixtures.ts";
+import { atV52, NO_COMMITS, NO_LABELS, HUMAN, PLANNER, dbPath, downgradeFailedCheckPlacesToV74, downgradeFailedChecksToV46, expectRebuildEqual, openTestStore, peek, snapshot, useStoreFixture, UNREAD_ATTRIBUTION, storedEvents } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -480,7 +480,7 @@ test("a v74 record that holds failed checks and edits on the remote opens with e
   current.remoteEdits.arrive(SYNCER, { issueId }, { field: "body", inForce: "Mine", theirs: "Theirs", attribution: { decided_by: null, agent_family: null }, address: "https://github.com/o/r/issues/7", remoteUpdatedAt: hour(3) });
   current.close();
   const schema = (db: Database) => db.query("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE tbl_name LIKE 'failed_check%' ORDER BY name").all();
-  const read = (db: Database) => ({ rows: snapshot(db), events: db.query(EVENTS_SQL).all(), schema: schema(db) });
+  const read = (db: Database) => ({ rows: snapshot(db), events: storedEvents(db), schema: schema(db) });
   const fresh = peek(read);
   const db = new Database(dbPath);
   try {
@@ -529,7 +529,7 @@ test("a v46 record opens at the current version with every row and event unchang
   } finally {
     db.close();
   }
-  const read = (each: Database) => ({ rows: snapshot(each), events: each.query(EVENTS_SQL).all() });
+  const read = (each: Database) => ({ rows: snapshot(each), events: storedEvents(each) });
   const before = peek(read);
   expect(before.rows).not.toHaveProperty("failed_checks");
 

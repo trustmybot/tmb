@@ -1,0 +1,146 @@
+// An entry's long values are packed on the disk and read back as they were written, and no SQL reads a field that may be packed.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { inflateSync } from "node:zlib";
+import type { Store } from "../../../../src/engine/record/index.ts";
+import { PACKED_FIELDS, PACKED_MARK, PACKED_OVER, entryColumns, entryData } from "../../../../src/engine/record/packed-entries.ts";
+import { SRC } from "../../../lib/paths.ts";
+import { randomFrom } from "../../../lib/random.ts";
+import { dbPath, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, useStoreFixture } from "../../../lib/store-fixtures.ts";
+
+setDefaultTimeout(30_000);
+
+let store: Store | undefined;
+useStoreFixture(() => {
+  store?.close();
+  store = undefined;
+});
+
+type Row = { id: string; data: string; packed: Uint8Array | null };
+const rowsOf = (id: string): Row[] => peek((db) => db.query("SELECT id, data, packed FROM events WHERE record_id = ? ORDER BY id").all(id) as Row[]);
+
+/** Text whose JSON is `length` characters long. */
+const textOf = (length: number): string => "a".repeat(length - 2);
+const LONG = "Ünïcode, 漢字, 🧵 and a \"quote\"\n".repeat(40);
+
+describe("an entry's long values", () => {
+  test("are one zlib stream on the disk, a mark in the place of each, and every reader gets them as written, in the same order", () => {
+    const s = (store = openTestStore());
+    const id = s.createIssue(HUMAN, { title: "short", body: LONG });
+    s.updateIssue(HUMAN, id, { body: "short now" });
+    const [created, updated] = rowsOf(id);
+    const data = JSON.parse(created!.data) as Record<string, unknown>;
+    expect(data).toMatchObject({ title: "short", body: PACKED_MARK });
+    expect(JSON.parse(inflateSync(created!.packed!).toString("utf8"))).toEqual({ body: LONG });
+    // RFC 1950's first byte for a deflate stream with a 32 KB window.
+    expect(created!.packed![0]).toBe(0x78);
+    expect(updated).toMatchObject({ data: '{"body":"short now"}', packed: null });
+
+    const [event] = s.history(id);
+    expect(event!.data.body).toBe(LONG);
+    expect(Object.keys(event!.data)).toEqual(Object.keys(data));
+    expect(s.eventsById([created!.id])).toEqual([event!]);
+    expect(s.outsideEvents("", ["issue"])[0]).toEqual(event!);
+    expect(s.getIssue(id)!.body).toBe("short now");
+    expectRebuildEqual(s);
+  });
+
+  test("come back from a task's work titles too, and a rebuild folds them", () => {
+    const s = (store = openTestStore());
+    const issueId = s.createIssue(HUMAN, { title: "goal" });
+    const id = s.appendTask(PLANNER, { issueId, title: "work", spec: LONG });
+    expect(rowsOf(id)[0]!.packed).not.toBeNull();
+    expect(s.workTitleEvents().find(({ recordId }) => recordId === id)!.data.spec).toBe(LONG);
+    expectRebuildEqual(s);
+    expect(s.getTask(id)!.spec).toBe(LONG);
+  });
+
+  test("of any kind round trip with their keys in order, and only listed fields are packed", () => {
+    const values = { title: LONG, cost: Array.from({ length: 9 }, (_, n) => ({ model: "m", n, half: n / 2, none: null })), body: LONG, state: "open", spec: null, amount: { z: 1, a: { lines: [LONG] } } };
+    const row = entryColumns(values);
+    expect(JSON.parse(row.data)).toEqual({ ...values, cost: PACKED_MARK, body: PACKED_MARK, amount: PACKED_MARK });
+    expect(JSON.stringify(entryData({ id: "e", ...row }))).toBe(JSON.stringify(values));
+  });
+
+  test("are packed from one character over the limit on", () => {
+    expect(entryColumns({ body: textOf(PACKED_OVER) }).packed).toBeNull();
+    expect(entryColumns({ body: textOf(PACKED_OVER + 1) })).toMatchObject({ data: JSON.stringify({ body: PACKED_MARK }), packed: expect.any(Uint8Array) });
+  });
+
+  test("stay plain when packing makes them no smaller", () => {
+    // Visible characters with no pattern, of which zlib saves less than the mark and its own header take.
+    const random = randomFrom(1);
+    const body = Array.from({ length: PACKED_OVER }, () => String.fromCharCode(0x23 + Math.floor(random() * 57))).join("");
+    expect(entryColumns({ body })).toEqual({ data: JSON.stringify({ body }), packed: null });
+  });
+
+  test("leave a short text that reads as the mark alone", () => {
+    const values = { body: PACKED_MARK, spec: LONG };
+    expect(entryData({ id: "e", ...entryColumns(values) })).toEqual(values);
+    expect(entryData({ id: "e", ...entryColumns({ body: PACKED_MARK }) })).toEqual({ body: PACKED_MARK });
+  });
+});
+
+test("an entry whose packed values cannot be read fails by its name, and never shows the mark", () => {
+  const s = (store = openTestStore());
+  const id = s.createIssue(HUMAN, { title: "t", body: LONG });
+  const [{ id: event, packed }] = rowsOf(id) as [Row];
+  const write = (bytes: Uint8Array): void => {
+    const db = new Database(dbPath);
+    try {
+      const trigger = db.query("SELECT sql FROM sqlite_master WHERE name = 'events_no_update'").get() as { sql: string };
+      db.run("DROP TRIGGER events_no_update");
+      db.query("UPDATE events SET packed = ? WHERE id = ?").run(bytes, event);
+      db.run(trigger.sql);
+    } finally {
+      db.close();
+    }
+  };
+  write(packed!.slice(0, 20));
+  expect(() => s.history(id)).toThrow(`entry ${event} of the record's log cannot be read`);
+  expect(() => s.rebuildProjections()).toThrow(`entry ${event} of the record's log cannot be read`);
+  expect(s.getIssue(id)!.body).toBe(LONG);
+  write(entryColumns({ spec: LONG }).packed!);
+  expect(() => s.history(id)).toThrow(`entry ${event} of the record's log cannot be read`);
+});
+
+describe("the source", () => {
+  /** Every source file but the steps to a version before 83, which ran while every value was plain. */
+  const sources = readdirSync(SRC, { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(".ts") && !/record\/(upgrade-|schema-v)/.test(file))
+    .map((file) => ({ file: file.split(path.sep).join("/"), text: readFileSync(path.join(SRC, file), "utf8") }));
+  const DATA = String.raw`(?:\w+\.)?data`;
+  /** A JSON function of SQL on an entry's `data`, with its path when it takes one. */
+  const JSON_READ = new RegExp(String.raw`json_\w+\(\s*${DATA}\s*(?:,\s*'\$\.([^']+)'\s*)?\)|${DATA}\s*->>?\s*'(?:\$\.)?([^']+)'`, "g");
+
+  /** The fields a path names: itself, or the values of the constant it is built from. */
+  function fieldsOf(name: string): string[] {
+    const constant = /^\$\{(\w+)\}$/.exec(name)?.[1];
+    if (constant === undefined) return [name.split(/[.[]/)[0]!];
+    const values = sources.flatMap(({ text }) => [...text.matchAll(new RegExp(`const ${constant}(?:: \\w+)? = "([^"]+)"`, "g"))].map((match) => match[1]!));
+    if (values.length === 0) throw new Error(`SQL reads an entry's data by \${${constant}}, whose value this test cannot tell`);
+    return values;
+  }
+
+  test("reads no listed field from an entry's data in SQL", () => {
+    const reads = sources.flatMap(({ file, text }) => [...text.matchAll(JSON_READ)].map((match) => ({ file, name: match[1] ?? match[2] })));
+    const fields = new Set(reads.flatMap(({ name }) => (name === undefined ? [] : fieldsOf(name))));
+    expect([...fields]).toContain("state");
+    expect([...fields]).toContain("host_agent_id");
+    expect([...fields].filter((field) => PACKED_FIELDS.includes(field))).toEqual([]);
+    // It asks which fields an entry set, by their names, which stay in data.
+    expect(reads.filter(({ name }) => name === undefined).map(({ file }) => file)).toEqual(["engine/record/mirror.ts"]);
+  });
+
+  test("takes whole entries from the log only where it unpacks them", () => {
+    const whole = (text: string): boolean => {
+      const sql = text.replace(JSON_READ, "");
+      return /SELECT \* FROM events\b/.test(sql) || /\b(?:e|events)\.data\b/.test(sql) || /SELECT [^;`"(]*\bdata\b[^;`"]*FROM events\b/.test(sql);
+    };
+    const readers = sources.filter(({ text }) => whole(text));
+    expect(readers.map(({ file }) => file).toSorted()).toEqual(["engine/record/event-log.ts", "engine/record/reviews.ts"]);
+    for (const { text } of readers) expect(text).toContain("entryData(");
+  });
+});

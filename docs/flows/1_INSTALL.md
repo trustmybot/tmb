@@ -417,7 +417,7 @@ An open page reloads itself once after the move, but never while the reader has 
 
 **A newer tmb that opens a record upgrades it by itself.** It runs every pending step in one transaction, so the record is never left between versions.
 
-**Before the first step it copies the whole record to `.tmb/trajectory.before-upgrade.db`.** The copy holds the record as the upgrade found it. Each upgrade replaces the copy before, so one is kept. A new record, and one that needs no upgrade, gets none.
+**Before the first step it copies the whole record to `.tmb/trajectory.before-upgrade.db`.** The copy holds the record as the upgrade found it. Each upgrade replaces the copy before, so one is kept. A new record, and one that needs no upgrade, gets none. When an upgrade frees much space in the record, [a later open gives it back to the disk](../architecture/TRAJECTORY.md#schema-migration-policy). The copy keeps its size.
 
 - **Example 1.** Two sessions open the same older record at once. One copies and upgrades it; the other waits, then finds it upgraded.
 - **Example 2.** An upgrade went wrong, and the user goes back to the copy. What was written since the upgrade is not in it. Quit every session and `tmb dashboard` of the project, and move `trajectory.db`, `trajectory.db-wal` and `trajectory.db-shm` out of `.tmb/`, all that are there: a `-wal` file left behind would be read into the copy. Then copy `trajectory.before-upgrade.db` to `trajectory.db`. Open it with the older build, or one that corrects the upgrade: the build that ran it would run it again.

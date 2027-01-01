@@ -13,7 +13,7 @@ import { SCHEMA_VERSION, type Store, ValueError, openStore } from "../../../../s
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { featureStart, issueCreate, taskDrop, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
 import { git } from "../../../lib/git.ts";
-import { BACKFILLED_EFFORT, besidesUsage, dbPath, EVENTS_SQL, expectOnlyRepoRequiredEvents, HUMAN, openTestStore, peek, PLANNER, snapshot, useStoreFixture, WORKER } from "../../../lib/store-fixtures.ts";
+import { BACKFILLED_EFFORT, besidesUsage, dbPath, expectOnlyRepoRequiredEvents, HUMAN, openTestStore, peek, PLANNER, snapshot, useStoreFixture, WORKER, storedEvents } from "../../../lib/store-fixtures.ts";
 import { continueCleared, usingStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -74,7 +74,7 @@ describe("an upgrade from v24 (trustmybot/tmb#256)", () => {
     event("run", open, "created", { task_id: task, role: "worker", started_at: at(5), ended_at: null, outcome: null, cost: null, feature_id: null, tmb_version: "0.1.0" }, at(5));
     old.query("INSERT INTO runs (id, task_id, role, started_at, tmb_version, created_by, created_at) VALUES (?, ?, 'worker', ?, '0.1.0', ?, ?)").run(open, task, at(5), by, at(5));
     const oldRuns = old.query("SELECT * FROM runs ORDER BY id").all() as Record<string, unknown>[];
-    const oldEvents = old.query(EVENTS_SQL).all();
+    const oldEvents = storedEvents(old);
     old.close();
 
     const result = openStore(dbPath, { create: false });
