@@ -10,7 +10,7 @@ import { PANEL_REVIEW, type ReviewStrategy } from "./common.ts";
 import { endReplacedRuns, reviewFolderOn } from "./panel-review.ts";
 import { reviewLine, featureNameInPrompt, takesReview } from "./review-brief.ts";
 import { changesInForce } from "./roles.ts";
-import { agentNameInPrompt, agentStartLine, localSessionPair, roleHostOf } from "./start-on.ts";
+import { agentNameInPrompt, agentStartLine, apiModelRefusal, localSessionPair, roleHostOf } from "./start-on.ts";
 import { taskIdInPrompt, taskStartLine } from "./task-brief.ts";
 
 /** A role to start: its name, what it is told, opening with its start line, and for the reviewer the review picked; `host`, when given, names the host for this start in place of `role_hosts`, and is required with a panel's review; `model` and `effort`, when given, are its pair for this start alone, winning over `role_models`: on the local server `server` names, else the host's own; `billing` and `maxUsd`, when given, win over that pair's for this start alone. */
@@ -159,6 +159,10 @@ function hostedRun(host: string, run: RoleRun, request: RoleStartRequest, prefer
   const selection = { model, ...(effort === undefined ? {} : { effort }) };
   const resolved = override === undefined && stored === undefined ? { pair: selection } : startPair(host, run.name, stored, selection, source, effortOverride !== undefined);
   if ("error" in resolved) throw refused(resolved.error);
+  if (source.billing === API_BILLING && (override === undefined || override.toLowerCase() === stored?.model.toLowerCase())) {
+    const refusal = apiModelRefusal(host, run.name, stored, source);
+    if (refusal !== undefined) throw refused(refusal);
+  }
   const { effort: _effort, ...withoutEffort } = run;
   const target: RoleRun = { ...withoutEffort, ...resolved.pair, ...(override === undefined && stored === undefined ? {} : { resolvedModel: true }), ...(stored?.range === undefined ? {} : { inRange: true }) };
   const pair = commandPairOf(host, target, resolved.pair);

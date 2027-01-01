@@ -1,10 +1,11 @@
 // The start of a role on another host: when role_hosts names a host other than the caller's, the
 // briefs, and team_role_list for a role the project created, carry the tmb command that runs the role there, in place of the hints for starting a subagent
 // (ADAPTERS.md, "A worker or reviewer on another host"). role-start.ts says what that command runs.
+import path from "node:path";
 import { runningName } from "../../platform/index.ts";
-import { type LocalSession, roleCommandOf, shellWord, startsByCommand } from "../../team/index.ts";
-import type { Actor, Store } from "../../record/index.ts";
-import { familiesBetween, hostsSetUp, readSettings, roleHostRefusal, type RoleModel, type RoleModelPair, modelRulesOf } from "../../workspace/index.ts";
+import { isSessionModel, type LocalSession, roleCommandOf, shellWord, startPair, startsByCommand } from "../../team/index.ts";
+import { type Actor, PLANNER_ROLE, type Store } from "../../record/index.ts";
+import { API_BILLING, familiesBetween, hostNameOf, hostsSetUp, type ModelSource, readSettings, roleHostRefusal, type RoleModel, type RoleModelPair, modelRulesOf } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 
 /** The line a created role's prompt opens with on another host, which makes that host's main session its agent. */
@@ -47,6 +48,31 @@ export function roleHostOf(store: Store, role: string, host: string, namedBy = "
 }
 
 /**
+ * Why a start of `role` billed by the API may not run on the role's `stored` model; undefined when it may. That model is refused when the
+ * host's ordinary starts use another provider than the API's and the API's catalog does not list it: its name means nothing there.
+ */
+export function apiModelRefusal(host: string, role: string, stored: RoleModel | undefined, source: ModelSource): string | undefined {
+  const { modelProvider, modelCatalog } = modelRulesOf(host);
+  if (modelProvider === undefined || stored === undefined || stored.server !== undefined || isSessionModel(stored)) return undefined;
+  const { billing: _billing, ...ordinary } = source;
+  const onApi: ModelSource = { ...ordinary, billing: API_BILLING };
+  const [provider, apiProvider] = [modelProvider(ordinary), modelProvider(onApi)];
+  if (provider === apiProvider) return undefined;
+  const resolved = startPair(host, role, stored, stored, onApi);
+  if ("error" in resolved || modelCatalog?.(onApi)?.models.some(({ id }) => id === resolved.pair.model)) return undefined;
+  const without = stored.billing === undefined ? "" : ", which role_models stores for the role";
+  return `the ${role}'s model "${stored.model}" is on the provider "${provider}", and ${hostNameOf(host)}'s API billing uses "${apiProvider}", whose catalog does not list it; name another with --model, or start without --billing ${API_BILLING}${without}`;
+}
+
+/** roleHostOf for a start that the planner is offered, which also refuses a stored pair that the API it is billed by does not run. */
+function requireOffered(store: Store, actor: Actor & { kind: "agent" }, role: string, host: string, pair: RoleModel | undefined): void {
+  roleHostOf(store, role, host);
+  if (actor.role !== PLANNER_ROLE || pair?.billing === undefined) return;
+  const refusal = apiModelRefusal(host, role, pair, { projectDir: path.dirname(store.folder) });
+  if (refusal !== undefined) throw new HandlerError("refused", refusal);
+}
+
+/**
  * The local server, model and optional effort `role` runs on in a local planner session on `host`:
  * the role's own `role_models` pair on that host when it names a server, else the session's pair.
  * Shared by `startOn` in briefs and by a typed `tmb role start` with no `--server`.
@@ -73,7 +99,7 @@ export function localSessionPair(
  * names. Every other role gets `startOn` on the caller's own host with `--server`, `--model` and optional `--effort` from its own
  * local `role_models` pair on that host when it has one, else from `localSession`, whatever its hosted pair's billing.
  * Null when the role runs as the caller's own subagent, when the caller is already that role, or when
- * the caller is no agent. Refuses a host that is not set up or has no adapter.
+ * the caller is no agent. Refuses a host that is not set up or has no adapter, and to the planner a pair the API does not run.
  * `tmbCommand` runs this tmb; its name when not given.
  */
 export function hostStartOf(
@@ -89,8 +115,8 @@ export function hostStartOf(
   if (localSession !== undefined) {
     if (actor.role === role) return null;
     const host = named !== undefined && settings.role_models?.[named]?.[role]?.range !== undefined ? named : actor.host;
-    roleHostOf(store, role, host);
     const configured = settings.role_models?.[host]?.[role];
+    requireOffered(store, actor, role, host, configured?.range === undefined ? undefined : configured);
     if (configured?.range !== undefined) {
       return (startLine, folder, review) =>
         startOnOf(host, role, startLine, folder, [...(review === undefined ? [] : ["--review", review]), "--host", host], tmbCommand, configured);
@@ -111,7 +137,7 @@ export function hostStartOf(
   const host = named ?? actor.host;
   const pair = settings.role_models?.[host]?.[role];
   if (host === actor.host && (actor.role === role || pair === undefined || (!startsByCommand(pair) && pair.range === undefined && modelRulesOf(host).needsCommandForModel?.(pair) !== true))) return null;
-  roleHostOf(store, role, host);
+  requireOffered(store, actor, role, host, pair);
   return (startLine, folder, review) =>
     startOnOf(host, role, startLine, folder, [...(review === undefined ? [] : ["--review", review]), ...(named === undefined ? ["--host", host] : [])], tmbCommand, pair);
 

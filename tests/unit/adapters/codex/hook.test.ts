@@ -10,6 +10,7 @@ import { adapter } from "../../../../src/adapters/codex/index.ts";
 import { ASK_USER_NOTE, ASK_WAIT_MS, HOLD_LIMIT, holdReason, HOOK_TEXT_CAP_BYTES, HOST_NOTE_MAX_BYTES, LOCAL_RUN, SESSION_TEXT_BUDGET_BYTES, START_SUBAGENT_NOTE } from "../../../../src/adapters/codex/host.ts";
 import type { ModelUsage, Store } from "../../../../src/engine/index.ts";
 import { isolateCodexHome } from "../../../lib/codex-home.ts";
+import { writeSettings } from "../../../lib/config.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
 import { openRecord, readSettings, subagentRolesOf, withRecordAt } from "../../../lib/record.ts";
@@ -979,6 +980,22 @@ describe("a subagent's start", () => {
     const reply = adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", message: "Do the task." }), RUN);
     expect(reply).toEqual({ stdout: "", stderr: expect.stringContaining("does not identify a current start"), exitCode: 2 });
     expect(lastEvent()).toMatchObject({ type: "before-agent-start", role: "worker", action: "" });
+  });
+
+  test("in a role with a range, a call that names another model than the agent file is refused, and one that agrees runs as the file says", () => {
+    const task = openTask();
+    const luna = { model: "luna", effort: "medium" };
+    writeSettings(project, { role_models: { codex: { worker: { ...luna, range: [luna, luna] } } } });
+    const agentFile = path.join(project, ".codex", "agents", "worker.toml");
+    mkdirSync(path.dirname(agentFile), { recursive: true });
+    const start = (fileModel: string) => {
+      writeFileSync(agentFile, `name = "worker"\nmodel = "${fileModel}"\nmodel_reasoning_effort = "medium"\n`);
+      return adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: taskName(task), model: "gpt-6-luna" }), RUN);
+    };
+    expect(start("gpt-6.2-sol")).toMatchObject({ exitCode: 2, stderr: expect.stringContaining("tmb role start worker --host codex") });
+    expect(withStore((store) => store.listTaskRuns(task))).toEqual([]);
+    expect(start("gpt-6-luna")).toBe("");
+    expect(withStore((store) => store.listTaskRuns(task))).toMatchObject([{ requestedModel: "gpt-6-luna", effort: "medium" }]);
   });
 
   test("under Codex's source name spawn_agent is gated the same way", () => {
