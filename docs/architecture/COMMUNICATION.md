@@ -227,7 +227,7 @@ What a change's line holds, and what the planner may do with a post, depend on w
 - **What does not fit.** BoToB gives a post whole or leaves it unread. What is left comes with a later prompt.
 - **When it does not work.** The prompt goes on and says nothing of it. Posts that the host's hook did not take stay unread for the next one. BoToB may take up to 9 seconds to answer.
 - **Limit: posts can be lost.** BoToB counts posts as read once the host's hook took them. When the user stops the prompt while another hook still runs, or another hook blocks it, the agent may not see them, and they do not come again.
-- **To read posts again,** run `btb group-history <group>` in the chat's own shell. It shows the latest 20 posts, read or not, and `--before <post>` shows older ones.
+- **To read posts again,** run `~/.local/bin/btb group-history <group>` in the chat's own shell. It shows the latest 20 posts, read or not, and `--before <post>` shows older ones.
 - **Without groups** tmb starts nothing of BoToB at a prompt for this.
 - **Example.** Another planner posts twice in a group while this chat is idle. The user's next message brings both posts.
 - **Edge case.** Ten long posts wait, and six fit. The prompt brings those six, and the next one goes on with the rest.

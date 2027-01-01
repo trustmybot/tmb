@@ -423,7 +423,7 @@ describe("doctor on hooks that a host skips", () => {
       const sessions = ids.flatMap((id) => [direct, plain].map(({ id: host }) => ({ host, id })));
       return groupPostsCheck(env({ cwd: record.dir, adapters: [direct, plain], connections: () => ({ sessions, unnamed: false }), ...over }));
     };
-    const fix = () => ({ say: `open a new chat in the project's own folder, \`${record.dir}\`; resuming this one there does not help, as tmb keeps the folder in which it first saw a chat opened` });
+    const fix = (resumed = "this one") => ({ say: `open a new chat in the project's own folder, \`${record.dir}\`; resuming ${resumed} there does not help, as tmb keeps the folder in which it first saw a chat opened` });
 
     test("names an open one once, also when it joined BoToB by hand, and what the user does", async () => {
       const id = open("a");
@@ -454,6 +454,7 @@ describe("doctor on hooks that a host skips", () => {
       const found = await look(["a", "b"]);
       expect(found).toHaveLength(1);
       expect(found[0]!.summary).toStartWith("these open main chats were opened in another folder than the project's own, so they get no unread posts");
+      expect(found[0]!.fix).toEqual(fix("these"));
     });
 
     test("names none opened in the project's own folder or an unknown one, closed, of a role or of another host, and none without groups", async () => {

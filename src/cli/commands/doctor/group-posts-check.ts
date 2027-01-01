@@ -31,11 +31,11 @@ function chatsElsewhere(env: DoctorEnv, projectDir: string): Finding[] {
     .filter(({ host, launchFolder }) => hosts.has(host) && launchFolder !== null && launchFolder !== ".")
     .map(({ id }) => heldAddress(store, id)));
   if (chats.length === 0) return [];
-  const [these, they, were] = chats.length === 1 ? ["this open main chat", "it", "was"] : ["these open main chats", "they", "were"];
+  const [these, they, were, resumed] = chats.length === 1 ? ["this open main chat", "it", "was", "this one"] : ["these open main chats", "they", "were", "these"];
   return [finding(BOTOB_POSTS_CHECK, {
     status: "warn",
     summary: `${these} ${were} opened in another folder than the project's own, so ${they} ${chats.length === 1 ? "gets" : "get"} no unread posts of BoToB groups, also after joining BoToB by hand: ${chats.join(", ")}`,
-    fix: { say: `open a new chat in the project's own folder, \`${projectDir}\`; resuming this one there does not help, as tmb keeps the folder in which it first saw a chat opened` },
+    fix: { say: `open a new chat in the project's own folder, \`${projectDir}\`; resuming ${resumed} there does not help, as tmb keeps the folder in which it first saw a chat opened` },
   })];
 }
 

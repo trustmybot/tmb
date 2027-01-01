@@ -32,7 +32,7 @@ export const TMB_HOOKS = [
   { hookEvent: "SessionEnd", name: "session-end" },
   // The end of the main agent's turn, which ends the run its session claimed. Last, where a refresh of a project wired without it adds it.
   { hookEvent: "Stop", name: "stop" },
-  // A hook of its own, as BoToB writes its answer. Never at a session start: posts come with the user's prompt alone.
+  // A hook of its own, as BoToB writes its answer.
   { hookEvent: "UserPromptSubmit", name: CODEX_POSTS_HOOK, options: { timeout: POSTS_HOOK_TIMEOUT_SECONDS } },
 ] as const;
 
