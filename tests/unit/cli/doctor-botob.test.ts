@@ -7,7 +7,7 @@ import { botobCheck, botobEnrollmentCheck, didBotobUpdateFail } from "../../../s
 import { type DoctorEnv, SLOW_CHECKS } from "../../../src/cli/commands/doctor/types.ts";
 import { botobAtStart, type RuntimePorts } from "../../../src/cli/program/index.ts";
 import { botobServiceIdentity } from "../../../src/cli/program/botob-runtime.ts";
-import { setUpdateMode, type SharedBotobOutcome, writeJson } from "../../../src/cli/updates/index.ts";
+import { setUpdateMode, type SharedBotobOutcome, updateSharedBotob, writeJson } from "../../../src/cli/updates/index.ts";
 import type { Settings } from "../../../src/engine/index.ts";
 import { BTB_CAPABILITIES, capabilitiesAnswer, machHeader, runtimeAnswer } from "../../lib/shared-btb.ts";
 
@@ -176,6 +176,22 @@ describe("a planner's session start", () => {
     ended(failure({ version: "0.3.0", code: "checksum_mismatch", reason: "The file differs." }));
     expect(tell()).toMatchObject({ problem: expect.stringContaining("The file differs.") });
     expect(tell()).toBeNull();
+  });
+
+  test("and doctor both say of a program without a readable answer to move it away and then install", async () => {
+    const outcome = await updateSharedBotob(
+      { stateRoot: path.join(stateDir, "botob-releases"), channel: "dev", platform: "darwin", arch: "arm64", env: { HOME: home }, botobHome: path.join(home, ".btb") },
+      { client: async () => ({ stdout: "", exitCode: 1, timedOut: false }), release: () => { throw new Error("looked for a release"); } },
+    );
+    expect(outcome).toMatchObject({ code: "answer_unreadable" });
+    const inOrder = /try again, and if it still gives none, move `~\/\.local\/bin\/btb` away .*run `tmb-dev botob install` in a terminal/;
+    expect(start()).toMatchObject({ state: "usable", problem: expect.stringMatching(inOrder) });
+    expect(botobCheck(env(), silent)).toMatchObject([{
+      summary: "tmb cannot use BoToB: The BoToB at `~/.local/bin/btb` gave no runtime diagnostics that TMB can read.",
+      fix: { say: `${INSTALL}. If it still gives no answer, move \`~/.local/bin/btb\` away and run that again` },
+    }]);
+    const [answersAgain] = botobCheck(env(), answering());
+    expect(`${answersAgain!.summary} ${answersAgain!.fix!.say}`).toMatch(inOrder);
   });
 
   test("leaves a problem that passes by itself to doctor", () => {

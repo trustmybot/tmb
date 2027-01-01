@@ -289,7 +289,7 @@ function runAlone(command: readonly string[], env: NodeJS.ProcessEnv): Promise<{
 
 /**
  * `updateManagedBotob` in a process of its own, for a caller with a time limit: the program that installed this one
- * may stop it after 10 minutes, and BoToB's own install may wait that long for running sends.
+ * may stop it after 10 minutes, which is also tmb's limit for BoToB's install or update alone.
  */
 export async function updateBotobAlone(updater: Updater, runtime: Runtime, { run = runAlone }: BotobUpdatePorts = {}): Promise<void> {
   if (whyNoBotobUpdate(updater, runtime) !== null) return;

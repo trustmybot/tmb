@@ -169,9 +169,27 @@ test("nothing is removed through a link that stands for the state folder", () =>
   mkdirSync(real);
   for (const name of OLD) write(name.endsWith(".json") ? path.join(real, name) : path.join(real, name, "btb"));
   rmSync(managed, { recursive: true });
+  write(path.join(real, "last-activation.json"), JSON.stringify({ status: "activated", botobHome }));
+  write(path.join(real, "botob-home.json"), JSON.stringify({ botobHome }));
   symlinkSync(real, managed);
-  expect(cleanUp()).toEqual(OLD.map(name => at(name)));
-  expect(readdirSync(real).sort()).toEqual([...OLD].sort());
+  const stuck = [...OLD, "last-activation.json"].map(name => at(name));
+  expect(cleanUp()).toEqual(stuck);
+  expect(existsSync(pin)).toBe(false);
+  expect(readdirSync(real).sort()).toEqual([...OLD, "botob-home.json", "last-activation.json"].sort());
+  const found = left()!;
+  expect(found.files).toEqual(stuck);
+  for (const file of stuck) expect(found.obstacle).toContain(JSON.stringify(file));
+});
+
+test("a last activation alone behind a link that stands for the state folder stays and is told", () => {
+  const real = path.join(root, "real");
+  write(path.join(real, "last-activation.json"), JSON.stringify({ status: "activated", botobHome }));
+  write(path.join(real, "botob-home.json"), JSON.stringify({ botobHome }));
+  rmSync(managed, { recursive: true });
+  symlinkSync(real, managed);
+  expect(cleanUp()).toEqual([at("last-activation.json")]);
+  expect(readdirSync(real).sort()).toEqual(["botob-home.json", "last-activation.json"]);
+  expect(left()!.files).toEqual([at("last-activation.json")]);
 });
 
 test.skipIf(process.getuid?.() === 0)("a run that stopped halfway has taken the pin, says what is left, and the next one goes on", () => {

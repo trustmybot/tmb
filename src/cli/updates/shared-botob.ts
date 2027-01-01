@@ -25,7 +25,7 @@ const TOLD_FILE = "shared-btb-told.json";
 /** One fixed name, so that the next run removes what a killed one left. */
 const DOWNLOAD_FOLDER = ".shared-btb-download";
 
-/** An install or update may wait for running sends before it upgrades BoToB's data. */
+/** tmb's own limits. `change` is for a whole install or update, in which BoToB may wait a shorter time for running sends before it upgrades its data. */
 const LIMITS = { change: 10 * 60_000, check: 60_000, question: 5_000 };
 /** The longest a whole install or update takes: beside the change itself, the questions, the download and the checks. */
 export const SHARED_BOTOB_LIMIT_MS = LIMITS.change + 3 * 60_000;
@@ -61,7 +61,7 @@ const BOTOB_PROBLEMS = {
 const OWN_PROBLEMS = {
   timeout: { passes: true, reason: "BoToB did not finish in time and was stopped, so try again later." },
   unknown_code: { passes: false, reason: "BoToB reported a problem that this tmb does not know, so update tmb and then try again." },
-  answer_unreadable: { passes: false, reason: "The BoToB at `~/.local/bin/btb` gave no answer that tmb can read, so check `~/.local/bin/btb runtime --json`." },
+  answer_unreadable: { passes: false, reason: "The BoToB at `~/.local/bin/btb` gave no answer that tmb can read, so try again, and if it still gives none, move `~/.local/bin/btb` away to let tmb install the newest release." },
   state_unwritable: { passes: false, reason: "tmb could not write its BoToB state folder, so check the folder's permissions and then try again." },
 } satisfies Record<string, Problem>;
 

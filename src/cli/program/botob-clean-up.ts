@@ -46,18 +46,21 @@ function namesIn(folder: string): string[] {
   }
 }
 
-/** What is left, in the order it goes; the pin only when the data folder is known. */
+/** What is left, in the order it goes; the pin only when the data folder is known, and the last activation only once that folder is remembered for good. */
 function oldCopies(stateDir: string, botobHome: string | null): OldCopy[] {
   const pin = botobHome === null ? null : `${botobHome}.tmb-active.json`;
   const root = botobStateRoot(stateDir);
   const names = namesIn(root);
   const isOwnRoot = isOwn(root, true);
+  const activation = lastActivationFile(stateDir);
+  const isActivationDone = botobHome !== null && statOf(activation) !== undefined && isActivationRemembered(stateDir, botobHome);
   return [
     ...(pin === null || statOf(pin) === undefined ? [] : [{ file: pin, removable: isOwn(pin, false) }]),
     ...OLD_NAMES.flatMap(({ matches, isFolder }) => names.filter(matches).map((name) => {
       const file = path.join(root, name);
       return { file, removable: isOwnRoot && isOwn(file, isFolder) };
     })),
+    ...(isActivationDone ? [{ file: activation, removable: isOwnRoot && isOwn(activation, false) }] : []),
   ];
 }
 
@@ -76,16 +79,13 @@ function remove(file: string): boolean {
  * a writer is at work it removes nothing, and the next run tries again. Returns what it found and may not or could not remove. Never throws.
  */
 export function cleanUpOldBotob({ stateDir, home, botobHome }: Place, ports: RuntimePorts = {}): string[] {
-  const activation = lastActivationFile(stateDir);
-  const isActivationDone = () => isOwn(activation, false) && isActivationRemembered(stateDir, botobHome);
   const isUsable = () => ["ready", "empty"].includes(inspectBotobRuntime({ enabled: true, home, botobHome }, ports).status);
   const stuck: string[] = [];
   const removeAll = () => {
     for (const { file, removable } of oldCopies(stateDir, botobHome)) if (!removable || !remove(file)) stuck.push(file);
-    if (isActivationDone() && !remove(activation)) stuck.push(activation);
   };
   try {
-    if ((oldCopies(stateDir, botobHome).length === 0 && !isActivationDone()) || !isUsable()) return [];
+    if (oldCopies(stateDir, botobHome).length === 0 || !isUsable()) return [];
     const unlock = takeLock(selectionLock(stateDir));
     if (unlock === null) return [];
     try {

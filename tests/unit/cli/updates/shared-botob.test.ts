@@ -359,7 +359,10 @@ describe("problems of an update", () => {
     placeProgram(`echo '{"version":1,"result":"capabilities","status":"problem","reason":"${OUTPUT}"}'`);
     const release = published();
     const outcome = await updateSharedBotob(options, { release: release.run });
-    expect(outcome).toMatchObject({ status: "problem", code: "answer_unreadable", passes: false });
+    expect(outcome).toMatchObject({
+      status: "problem", code: "answer_unreadable", passes: false,
+      reason: "The BoToB at `~/.local/bin/btb` gave no answer that tmb can read, so try again, and if it still gives none, move `~/.local/bin/btb` away to let tmb install the newest release.",
+    });
     expect(JSON.stringify(outcome)).not.toContain(OUTPUT);
     expect(release.calls).toHaveLength(0);
   });
