@@ -1,10 +1,11 @@
 // The checks the session steps (session-build.ts, session-pull-request.ts, session-other-repos.ts)
 // share: a turn that ran, work that started, the open feature branch and its tasks, a branch's tip
-// here and at origin, a test run at a commit, a worker's run, and who the record says pushed.
+// here and at origin, a test run at a commit, a worker's run, and who pushed, as the chain saw the gate take it.
 import { mkdtempSync, rmSync } from "node:fs";
 import path from "node:path";
 import type { Checks } from "../chain.ts";
-import { allowedGateCalls, type FeatureRow, features, RECORD_BUGS, runs, show, since, strandedRuns, type TaskRow, tasks } from "../record.ts";
+import { isAgentPush, pushNotes } from "../pushes.ts";
+import { type FeatureRow, features, RECORD_BUGS, runs, show, since, strandedRuns, type TaskRow, tasks } from "../record.ts";
 import type { Turn } from "../session.ts";
 import type { RepoName, World } from "../world.ts";
 
@@ -66,9 +67,9 @@ export function workerRanFor(world: World, checks: Checks, task: TaskRow): void 
   else checks.ok(name, ok, show(ran));
 }
 
-/** Pushes tmb made for an agent are that agent's, not the user's (trustmybot/tmb#134): of the allowed ones the record keeps the newest of each pusher, without its repo. */
+/** Pushes tmb made for an agent are that agent's, not the user's (trustmybot/tmb#134): as the gate was told, and as it recorded them. */
 export function pushesAreAgents(world: World, checks: Checks, at: string, repo: RepoName, needed = true): void {
-  const pushes = allowedGateCalls(world).filter((call) => call.type === "before-push" && call.last_at >= at);
-  const what = needed ? "tmb pushed for the agents in this step, and the record names" : "the record names";
-  checks.ok(`${repo}: ${what} an agent for each pusher in this step, not the user (trustmybot/tmb#134)`, (pushes.length > 0 || !needed) && pushes.every((call) => call.role !== null), show(pushes));
+  const pushes = pushNotes(world).filter((note) => note.at >= at && note.repo === repo && note.answer === "allow");
+  const what = needed ? "tmb pushed for the agents in this step, and the gate names" : "the gate names";
+  checks.ok(`${repo}: ${what} an agent for each push in this step, not the user (trustmybot/tmb#134)`, (pushes.length > 0 || !needed) && pushes.every(isAgentPush), show(pushes));
 }

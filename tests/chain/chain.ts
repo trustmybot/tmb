@@ -2,6 +2,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { pushNotes, refsOf } from "./pushes.ts";
 import { RECORD_BUGS, type RunRow, strandedRuns, withCost } from "./record.ts";
 import { BASE, PROGRAM, REMOTE_REPOS, type World } from "./world.ts";
 
@@ -176,7 +177,7 @@ const REVIEWED_STATES = ["pr_open", "approved", "merged"];
  * - a closed task with no check that ran, in a repo that has checks;
  * - a closed task with no review: for an old task with no feature branch its own pass, else a pass of its feature
  *   branch once that branch is past its review;
- * - any change to a remote's branch later than the newest push the gate allowed.
+ * - any change to a remote's branch that no push the gate allowed made.
  */
 export function recordHoles(world: World): { holes: string[]; stranded: string[] } {
   const holes: string[] = [];
@@ -211,23 +212,27 @@ export function recordHoles(world: World): { holes: string[]; stranded: string[]
   return { holes, stranded };
 }
 
-/** How long after the gate was asked a push may still move the remote's branch. */
-const PUSH_MAY_TAKE_MS = 60_000;
+type PushEvent = { type?: string; repo?: string; refs?: { localSha: string; remoteRef: string }[] | string };
 
 /**
- * Each change to a remote's branch since the demo app was built, as the bare repo logged it, that came
- * later than the newest push the gate allowed: no allowed push can have made it. The record holds no
- * allowed push but the newest of each pusher, so a push around the gate before that one is not seen here.
+ * Each change to a remote's branch since the demo app was built, as the bare repo logged it, matched
+ * against the pushes the chain saw the gate allow: one of that commit to that branch of that repo.
  * A change the stand-in for GitHub made, a pull request merged on the site, is not a push.
  */
 function unallowedPushes(world: World, db: Database): string[] {
-  const { at } = db
-    .query(
-      `SELECT max(at) AS at FROM (SELECT last_at AS at FROM allowed_gate_calls WHERE type = 'before-push'
-       UNION ALL SELECT created_at FROM gate_decisions WHERE decision = 'allow' AND event LIKE '%before-push%')`,
-    )
-    .get() as { at: string | null };
-  const until = at === null ? 0 : Date.parse(at) + PUSH_MAY_TAKE_MS;
+  const allowed = new Set<string>();
+  const allow = (repo: string, ref: { localSha: string; remoteRef: string }) => allowed.add(`${repo} ${ref.remoteRef} ${ref.localSha}`);
+  for (const note of pushNotes(world)) if (note.answer === "allow") for (const ref of refsOf(note)) allow(note.repo, ref);
+  // A state saved before the chain took notes holds its allowed pushes in the record, as tmb kept them then.
+  for (const row of db.query("SELECT event FROM gate_decisions WHERE decision = 'allow'").all() as { event: string }[]) {
+    let event: PushEvent;
+    try {
+      event = JSON.parse(row.event);
+    } catch {
+      continue;
+    }
+    if (event.type === "before-push" && Array.isArray(event.refs)) for (const ref of event.refs) allow(event.repo ?? ".", ref);
+  }
   const holes: string[] = [];
   for (const repo of REMOTE_REPOS) {
     const logs = path.join(world.remote(repo), "logs", "refs", "heads");
@@ -237,9 +242,8 @@ function unallowedPushes(world: World, db: Database): string[] {
         if (line.trim() === "") continue;
         const [entry, message = ""] = line.split("\t");
         const newSha = entry!.split(" ")[1]!;
-        const movedAt = Number(entry!.split(" ").at(-2)) * 1000;
         if (/^0+$/.test(newSha) || message.startsWith("github:")) continue;
-        if (movedAt > until) holes.push(`${repo}: ${branch} on origin moved to ${newSha.slice(0, 12)} by a push the gate did not allow (${message || "no message"})`);
+        if (!allowed.has(`${repo} refs/heads/${branch} ${newSha}`)) holes.push(`${repo}: ${branch} on origin moved to ${newSha.slice(0, 12)} by a push the gate did not allow (${message || "no message"})`);
       }
     }
   }

@@ -52,9 +52,6 @@ export function withCost<T extends Pick<RunRow, "id" | "usage_source">>(db: Data
 export const runs = (world: World) => readRecord(world, (db) => withCost(db, db.query("SELECT * FROM runs ORDER BY started_at, id").all() as Omit<RunRow, "cost">[]));
 export const issues = (world: World) => readRecord(world, (db) => db.query("SELECT * FROM issues ORDER BY created_at, id").all() as IssueRow[]);
 export const gateDecisions = (world: World) => readRecord(world, (db) => db.query("SELECT * FROM gate_decisions ORDER BY created_at, id").all() as GuardRow[]);
-/** An allowed call of the gate, the newest of its kind: no allowed call is a gate decision. */
-export type AllowedCallRow = { type: string; session_id: string | null; role: string | null; last_at: string };
-export const allowedGateCalls = (world: World) => readRecord(world, (db) => db.query("SELECT type, session_id, role, last_at FROM allowed_gate_calls ORDER BY last_at").all() as AllowedCallRow[]);
 export const audit = (world: World) => readRecord(world, (db) => db.query("SELECT * FROM audit ORDER BY created_at, id").all() as AuditRow[]);
 
 /** The actor a row names, as `{kind, role?, host?}`. */
