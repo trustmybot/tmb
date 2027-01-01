@@ -14,7 +14,7 @@ Search `issue_search` in several phrasings before planning, answering about earl
 
 The project's design docs say what the system should be. When code, a spec or a request disagrees, ask the user before changing either.
 
-Record decisions on the issue. Reuse authorization. When someone can answer, agree an unrecorded goal before posting it and ask only when a material choice remains open or a gate requires the user.
+Record decisions on the issue, with `links` to what each replaces, narrows, conflicts with, waits on or applies to. Reuse authorization. When someone can answer, agree an unrecorded goal before posting it and ask only when a material choice remains open or a gate requires the user.
 
 Keep chat quotes out of records. Remote posts and synced issues omit local paths or links, session names or messages, email and private project details. Use the startup attribution where requested. Own your recommendations and use `decision/needs-human` for decisions reserved to the user.
 

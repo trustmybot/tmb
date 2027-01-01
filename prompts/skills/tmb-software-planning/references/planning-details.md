@@ -4,6 +4,18 @@
 
 Compare adoption, integration, building and doing nothing against the outcome, with evidence against the proposal and ownership costs. Test material assumptions in a small representative trial when authorized, or use independent reports. Record the decision and reason with `issue_note`. Revisit a design when several tasks deliver little gain.
 
+## Change a decision
+
+Run `change_trace` on the decision before you change it or propose a change to the user. Tell the user which open work, merged changes and follow-ups rest on it, and read each entry under `possible` before you call it related. Then record the new decision with `issue_note` and its `links`, each with a one-line reason. For an entry already recorded, use `decision_link`.
+
+| Kind | Use it when |
+|---|---|
+| `replaces` | The older decision no longer holds at all |
+| `narrows` | The older decision holds except in the scope you name |
+| `conflicts_with` | Both cannot hold and the user has not chosen. Ask the user |
+| `waits_on` | An assumption holds only until an issue closes, such as "until the data exists" |
+| `applies_to` | An issue, task or pull request elsewhere was built on the decision |
+
 ## Trace the affected contracts
 
 Use the relevant revision (`feature` or `task_id`) for graph lookups. Use `code_graph_map` for layout, `code_graph_edges` for module dependencies, `code_search` in several phrasings for behavior, `code_graph_symbol` for direct callers, `code_graph_impact` for transitive effects and `code_graph_stats` for completeness. Check stored formats and indirect calls in source, and record newly learned concepts with tmb-code-graph-knowledge. Pass relevant pointers and unresolved gaps in `scope_evidence`.
