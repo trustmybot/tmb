@@ -154,12 +154,32 @@ describe("the question on a drafted report", () => {
     const env = feedback.fakeEnv({ github: feedback.fakeGithub(true) });
     await feedback.withStore(async () => {});
     const session = toolSession(feedback.project, { feedback: env });
-    const { draft_id, ask, next } = await called<{ draft_id: string; ask: AskUserLayout; next: string }>(session, "feedback_draft", { ...feedback.DRAFT_INPUT, command: "task_close", error: "Error: boom" });
-    expect(next).toStartWith("Show the user the whole report first, word for word");
-    const [{ title, options }] = ask.questions as [AskUserLayout["questions"][number]];
-    expect(env.github.issues).toHaveLength(0);
-    await called(session, "feedback_send", { draft_id, answer: { [title]: options!.find((text) => text.includes("Send a new report")) } });
+    const { draft_id, report, ask, next, search_skipped } = await called<{
+      draft_id: string; report: string; ask: AskUserLayout; next: string; search_skipped: string[];
+    }>(session, "feedback_draft", { ...feedback.DRAFT_INPUT, command: "task_close", error: "Error: boom" });
+    expect(search_skipped).toContainEqual(expect.stringContaining("a GitHub search was not requested"));
+    expect(env.github.searches).toEqual([]);
+    expect(next).toMatch(/draft only, show it and stop/i);
+    expect(next).toMatch(/show the user the whole report first, word for word.*then ask the question.*pass the user's answer to feedback_send/i);
+    expect(report).toContain(feedback.DRAFT_INPUT.what_happened);
+    expect(report).toContain("Error: boom");
+
+    expect(ask.tool).toBe("request_user_input_async");
+    expect(ask.questions).toHaveLength(1);
+    const { title, options } = ask.questions[0]!;
+    expect(title).toContain("read it whole");
+    expect(title).toContain("What should tmb do with this report?");
+    expect(ask.ids).toEqual({ [title]: "send" });
+    expect(options).toEqual([expect.stringContaining("Send a new report"), expect.stringContaining("Send nothing")]);
+    expect(env.github.issues).toEqual([]);
+    expect(env.github.comments).toEqual([]);
+
+    expect(await called(session, "feedback_send", { draft_id, answer: { [title]: options![0] } })).toMatchObject({ route: "issue" });
     expect(env.github.issues).toHaveLength(1);
+    const [issue] = env.github.issues;
+    expect(report).toBe(`Title: ${issue!.title}
+
+${issue!.body.trimEnd()}`);
   });
 });
 

@@ -16,12 +16,20 @@ type Price = Pick<Key, "model" | "kind" | "prompt_over" | "prompt_up_to"> & { am
 /** Percent, so the products are exact: 80 for 20% off. `models`: null for every model of the table. */
 type Multiplier = { percent: number; models: readonly string[] | null };
 
-/** The id and the prompt sizes of "grok-4.7 (< 200k prompt tokens)". A range leaves out its lower bound and holds its upper one, so 200k itself is over 199,999. */
+/** The id and the prompt sizes of "grok-4.7 (< 200k prompt tokens)" or "grok-5-beta (Beta) (< 256k prompt tokens)". A range leaves out its lower bound and holds its upper one, so 200k itself is over 199,999. */
 function readModel(text: string): Pick<Key, "model" | "prompt_over" | "prompt_up_to"> {
-  const m = /^([a-z0-9][a-z0-9._-]*)(?: \(([<≥]) (\d+)k prompt tokens\))?$/.exec(text);
+  const m = /^([a-z0-9][a-z0-9._-]*)(?: \(Beta\))?(?: \(([<≥]) (\d+)k prompt tokens\))?$/.exec(text);
   if (!m) throw new Error(`cannot read a model id from "${text}"`);
   const below = m[3] === undefined ? null : Number(m[3]) * 1000 - 1;
   return { model: m[1]!, prompt_over: m[2] === "≥" ? below : null, prompt_up_to: m[2] === "<" ? below : null };
+}
+
+/** A price cell. A promotional price is left out: the page gives the list price beside it, "$1.00 (list price $2.00)". */
+function readPrice(text: string, what: string): number {
+  const promotion = /^(\$\S+) \(list price (\$\S+)\)$/.exec(text);
+  if (!promotion) return parseDollars(text, what);
+  parseDollars(promotion[1]!, what);
+  return parseDollars(promotion[2]!, what);
 }
 
 function textPrices(text: string): Price[] {
@@ -30,7 +38,7 @@ function textPrices(text: string): Price[] {
   if (table.rows.length === 0) throw new Error(`no model under "${HEADING}"`);
   return table.rows.flatMap((row) => {
     const key = readModel(cellText(row[at.model!]!));
-    return Object.entries(PRICE_COLUMNS).map(([column, kind]) => ({ ...key, kind, amount: parseDollars(cellText(row[at[column]!]!), `${key.model} ${column}`) }));
+    return Object.entries(PRICE_COLUMNS).map(([column, kind]) => ({ ...key, kind, amount: readPrice(cellText(row[at[column]!]!), `${key.model} ${column}`) }));
   });
 }
 
