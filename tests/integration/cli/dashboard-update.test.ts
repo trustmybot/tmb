@@ -10,10 +10,9 @@ import { type DashboardStays, serveFollowing } from "../../../src/cli/updates/in
 import { git } from "../../lib/git.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 
-const TEST_LIMIT_MS = 30_000;
-/** How long a test's waits may take together: short of its limit, so that the one that runs out says what it waited for. */
-const WAITS_LIMIT_MS = TEST_LIMIT_MS - 5_000;
-setDefaultTimeout(TEST_LIMIT_MS);
+setDefaultTimeout(30_000);
+/** How long a test's waits may take together: short of the limit above, so that the one that runs out says what it waited for. */
+const WAITS_LIMIT_MS = 25_000;
 
 const PROGRAM = path.join(import.meta.dir, "dashboard-program.ts");
 const OLD = "1.0.0";
