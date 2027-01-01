@@ -10,6 +10,7 @@ import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY } from "@modelcontextprotocol/server";
 import { runFront } from "../../../../src/cli/updates/tool-front.ts";
+import { until } from "./front-helpers.ts";
 
 setDefaultTimeout(30_000);
 
@@ -24,7 +25,7 @@ const UNKNOWN = "The tool definitions may have changed: the tools before and aft
 
 const tool = (name: string, properties: Record<string, unknown> = {}, description = "Does it.") => ({ name, description, inputSchema: { type: "object", properties } });
 
-type Answer = { id?: unknown; method?: string; result?: { content?: { text: string }[]; tools?: unknown[]; nextCursor?: string } };
+type Answer = { id?: unknown; method?: string; result?: { content?: { text: string }[]; tools?: unknown[]; nextCursor?: string }; error?: { code: number; message: string } };
 
 let scratch: string;
 let ends: (() => Promise<unknown>)[];
@@ -52,7 +53,7 @@ for (const protocol of ["initialize", "server/discover"] as const) {
     const log = path.join(scratch, "ended.log");
     writeFileSync(log, "");
     let installed = OWN;
-    /** How often the front asked to replace its own process, which fails here. */
+    let successorChecks = 0;
     let replacements = 0;
     const engine = (version: string) => [process.execPath, STAND_IN, version, ...(modern ? [MODERN] : [])];
     const front = runFront({
@@ -67,7 +68,10 @@ for (const protocol of ["initialize", "server/discover"] as const) {
       reloadTools: "a new chat",
       program: "tmb",
       replacement: {
-        successor: async () => ({ version: INSTALLED, current: () => true }),
+        successor: async () => {
+          successorChecks++;
+          return { version: INSTALLED, current: () => true };
+        },
         replace: () => {
           replacements++;
           throw new Error("no other process in a test");
@@ -79,8 +83,10 @@ for (const protocol of ["initialize", "server/discover"] as const) {
     });
     ends.push(() => (input.end(), front));
     const send = (message: Record<string, unknown>) => void input.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
-    const ask = async (id: number, method: string, params: Record<string, unknown>) => {
+    const request = (id: number, method: string, params: Record<string, unknown>) =>
       send({ id, method, params: modern ? { ...params, _meta: META } : params });
+    const ask = async (id: number, method: string, params: Record<string, unknown>) => {
+      request(id, method, params);
       for (;;) {
         const answer = seen.find((message) => message.id === id && message.method === undefined);
         if (answer !== undefined) return answer;
@@ -92,25 +98,68 @@ for (const protocol of ["initialize", "server/discover"] as const) {
     const list = async (id: number, cursor?: string) => (await ask(id, "tools/list", cursor === undefined ? {} : { cursor })).result;
     await ask(1, protocol, modern ? {} : { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
     const cancel = (id: number) => send({ method: "notifications/cancelled", params: { requestId: id } });
-    return { call, list, cancel, failures, replacements: () => replacements, install: () => void (installed = INSTALLED), ended: () => readFileSync(log, "utf8").split("\n").filter(Boolean) };
+    return { request, ask, call, list, cancel, failures, successorChecks: () => successorChecks, replacements: () => replacements, install: () => void (installed = INSTALLED), ended: () => readFileSync(log, "utf8").split("\n").filter(Boolean) };
   }
 
   describe(`the line of a move (${protocol})`, () => {
-    test("lists added tools and drops removed tools before any tool call on the installed build", async () => {
+    test("overlaps old and fresh tool lists across a move", async () => {
       const kept = tool("kept");
       const added = tool("new");
       const gone = tool("gone");
-      const host = await session([[gone], [kept, tool("old_page")]], [[added], [kept]]);
-      expect(await host.list(2)).toEqual({ tools: [gone], nextCursor: "1" });
+      const oldPage = tool("old_page");
+      const host = await session([[gone], [oldPage], [kept]], [[added], [kept]]);
+      const old = await host.list(2);
+      expect(old).toEqual({ tools: [gone], nextCursor: expect.any(String) });
+
       host.install();
-      expect(await host.list(3, "1")).toEqual({ tools: [kept, tool("old_page")] });
-      expect(await host.list(4)).toEqual({ tools: [added], nextCursor: "1" });
-      expect(await host.list(5, "1")).toEqual({ tools: [kept] });
-      expect(await host.call(6, "new")).toEqual([
+      const fresh = await host.list(3);
+      expect(fresh).toEqual({ tools: [added], nextCursor: expect.any(String) });
+      const oldNext = await host.list(4, old!.nextCursor!);
+      expect(oldNext).toEqual({ tools: [oldPage], nextCursor: expect.any(String) });
+      expect(fresh?.nextCursor).not.toBe(old?.nextCursor);
+      expect(await host.list(5, fresh!.nextCursor!)).toEqual({ tools: [kept] });
+      expect(host.ended()).not.toContain(OWN);
+      expect(await host.list(6, oldNext!.nextCursor!)).toEqual({ tools: [kept] });
+      await until("the old engine retires after its final page", () => host.ended().includes(OWN));
+      expect((await host.ask(7, "tools/list", { cursor: old!.nextCursor! })).error?.code).toBe(-32602);
+      expect(await host.call(8, "new")).toEqual([
         INSTALLED,
         [`${MOVED} The tool definitions changed:`, "- New tools: new", "- Tools that are gone: gone, old_page", CLOSING].join("\n"),
       ]);
-      expect(await host.call(7, "new")).toEqual([INSTALLED]);
+      expect(await host.call(9, "new")).toEqual([INSTALLED]);
+    });
+
+    test("retires the old engine when its abandoned cursor is evicted", async () => {
+      const host = await session([[tool("old")], []], [[tool("new")], []]);
+      const abandoned = await host.list(2);
+      host.install();
+      for (let id = 3; id < 67; id++) expect((await host.list(id))?.nextCursor).toBeString();
+      await until("the old engine retires after cursor eviction", () => host.ended().includes(OWN));
+      expect((await host.ask(67, "tools/list", { cursor: abandoned!.nextCursor! })).error?.code).toBe(-32602);
+    });
+
+    test("retires the old engine when its queued continuation is cancelled", async () => {
+      const host = await session([[tool("old")], []], [[tool("new")]]);
+      const old = await host.list(2);
+      host.install();
+      expect(await host.list(3)).toEqual({ tools: [tool("new")] });
+      expect(host.ended()).not.toContain(OWN);
+      host.request(4, "tools/list", { cursor: old!.nextCursor! });
+      host.cancel(4);
+      await until("the old engine retires after continuation cancellation", () => host.ended().includes(OWN));
+      expect((await host.ask(5, "tools/list", { cursor: old!.nextCursor! })).error?.code).toBe(-32602);
+    });
+
+    test("waits to look for a successor until a tool result carries the discovery notice", async () => {
+      const host = await session([[]], [[tool("new")]]);
+      host.install();
+      expect(await host.list(2)).toEqual({ tools: [tool("new")] });
+      await until("the old engine retires after listing tools", () => host.ended().includes(OWN));
+      expect(await host.list(3)).toEqual({ tools: [tool("new")] });
+      expect(host.successorChecks()).toBe(0);
+      expect(await host.call(4, "new")).toEqual([INSTALLED, expect.stringContaining(MOVED)]);
+      await until("the front attempts replacement", () => host.replacements() > 0);
+      expect(await host.call(5, "new")).toEqual([INSTALLED]);
     });
 
     test("names what changed, from every page of both lists, once, and the old engine still ends", async () => {

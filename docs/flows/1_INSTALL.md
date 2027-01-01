@@ -290,18 +290,18 @@ flowchart TD
 
 ### Hot update
 
-**After an install, a running session moves to the installed build when its host next lists or calls tools. Every command typed runs it at once. Open tasks and their runs never hold a build.**
+**After an install, a running session moves to the installed build when its host next starts a tool list or calls a tool. Every command typed runs it at once. Open tasks and their runs never hold a build.**
 
 Every tmb call there runs the installed build from the moment it is installed: Host events, git's push hook, `tmb dashboard`, a command the user types. Only a session's tool server started before the install, and it has two parts. The engine serves the tools. The front holds the host's connection and passes each message to the engine. Both move while the host runs, and the conversation is kept:
 
 | Part | When it moves | What still needs a restart of the host |
 |---|---|---|
 | Engine | At the next `tools/list` without a cursor or `tools/call`. The next tool result reports the move. | A move that failed |
-| Front | Once the session has moved its engine and no call is running: its process is replaced by the installed build, on the same connection | Windows, where a running process cannot be replaced; a front from a build that could not yet replace itself |
+| Front | Once the move notice reaches the host in a tool result and outstanding requests and tool lists finish, its process may be replaced on the same connection | Windows, where a running process cannot be replaced; a front from a build that could not yet replace itself |
 
-A front that stays passes messages on as before: the session has the new build's tools, and gets what changed in the front when its host is next restarted. A call that is still running when the update lands ends on the engine it started on, and the calls after it run on the new one. The old engine ends with its last call. The record's schema moves forward with the newest build. tmb never closes or drops a task, nor ends a run, because of an update.
+A front that stays passes messages on as before: the session has the new build's tools, and gets what changed in the front when its host is next restarted. In-flight calls and continuations of open tool lists stay on the engine that started them. Fresh lists and subsequent calls use the new engine. The old engine ends after its remaining requests and cursors are gone. The record's schema moves forward with the newest build. tmb never closes or drops a task, nor ends a run, because of an update.
 
-A fresh tool list returns the new engine's definitions. Hosts that retain an earlier list may keep showing old definitions or omit newly added tools, even after a list-changed notification. A front that already runs an older build checks for updates on a tool call. It starts refreshing on discovery once the front itself updates or a new connection starts on the installed build.
+A cursor is valid for one continuation and expires after a minute. Each connection keeps up to 64 pending cursors and discards the oldest when it issues another. To recover from an invalid or expired cursor, start a fresh tool list. A front from before discovery refresh checks for updates on a tool call. It gains discovery refresh after the front itself updates or a new connection starts on the installed build.
 
 **A moved session is told which tools changed.** At every move the front compares the previous and current tool lists and queues any differences for the next tool result that can carry text.
 
@@ -311,7 +311,7 @@ A fresh tool list returns the new engine's definitions. Hosts that retain an ear
 | A tool's description alone | The tool, as one whose description changed |
 | The tools themselves | Each tool only the new engine has, and each only the old one had |
 
-The line names the inputs the new engine accepts. A long list is shortened to tool names and a count. Tool list responses carry only the engine's list result. If the tool call that triggered the move returns a JSON-RPC error or is cancelled, a later tool result carries the line once.
+The line names the inputs the new engine accepts. A long list is shortened to tool names and a count. Tool list responses carry only the list result. If the discovery request triggered the move, or the triggering tool call returns a JSON-RPC error or is cancelled, a later tool result carries the line once. Until that result reaches the host, the old front keeps serving the connection through the new engine. Hosts that retain an earlier list may keep showing old definitions or omit newly added tools, even after a list-changed notification.
 
 - **Codex.** Open a new Codex session if the conversation still omits a tool. If you know the name of a project skill and `skill_search` is missing, read `.agents/skills/<name>/SKILL.md` directly. [Codex skill locations](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills)
 - **Claude Code.** Try `/compact` or a subagent started after the move if the conversation has already loaded the old definitions. For a known project skill, read `.claude/skills/<name>/SKILL.md` directly. Host behavior can vary by version. [Claude Code skill locations](https://code.claude.com/docs/en/skills#choose-where-skills-load) [Reported Claude Code tool cache behavior](https://github.com/anthropics/claude-code/issues/97369)
