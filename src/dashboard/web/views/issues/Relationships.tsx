@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { XIcon } from '@primer/octicons-react';
 import { useApi, useIssueLinkWrite, type IssueDetail, type IssueLinkKind, type LinkedIssue, type Row } from '../../api/index.ts';
-import { ENTITY_LINK, FIELD, hrefFor, matchesSearch, repoRead } from '../../shared/index.ts';
+import { ENTITY_LINK, FIELD, hrefFor, matchesSearch, repoRead, useUnsavedWork } from '../../shared/index.ts';
 import { Button, ChoiceMenu, HoverHighlight, ProgressBar } from '../../ui/index.ts';
 import { IssueStatusCircle } from './IssueStatusCircle.tsx';
 import { Group, None, Section } from './Section.tsx';
@@ -75,6 +75,7 @@ function AddLink({ issue, repo, onDone }: { issue: Row; repo: string | null; onD
   const [kind, setKind] = useState<Relation>('parent');
   const [stage, setStage] = useState('');
   const [search, setSearch] = useState('');
+  useUnsavedWork(kind !== 'parent' || stage !== '');
   const issues = useApi<Row[]>(repoRead('issues', repo));
   const write = useIssueLinkWrite(String(issue['id']));
   const needle = search.trim().toLowerCase();

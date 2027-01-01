@@ -1,8 +1,9 @@
 // The machine's checks in the order they print: the program, its kept builds, its update, its
-// sessions, the code-graph command and its state folder (trustmybot/tmb#160). The checks themselves live beside this file.
+// sessions, its dashboards, the code-graph command and its state folder (trustmybot/tmb#160). The checks themselves live beside this file.
 import { codeGraphCommandCheck } from "./code-graph-command-check.ts";
+import { dashboardsCheck } from "./dashboards-check.ts";
 import { otherProgramsCheck, programCheck, stateFolderCheck } from "./program-checks.ts";
-import { type Check, CODE_GRAPH_COMMAND_CHECK, type DoctorEnv } from "./types.ts";
+import { type Check, CODE_GRAPH_COMMAND_CHECK, DASHBOARDS_CHECK, type DoctorEnv } from "./types.ts";
 import { leftoversCheck, oldBuildChecks, staleSessionsCheck, updateCheck } from "./update-checks.ts";
 
 /** The machine's checks, in the order they print. */
@@ -11,6 +12,7 @@ export const MACHINE_CHECKS: readonly Check<DoctorEnv>[] = [
   { name: "old builds", run: oldBuildChecks },
   { name: "update", run: updateCheck },
   { name: "session entries", run: staleSessionsCheck },
+  { name: DASHBOARDS_CHECK, run: dashboardsCheck },
   { name: "update leftovers", run: leftoversCheck },
   { name: "other programs", run: otherProgramsCheck },
   { name: CODE_GRAPH_COMMAND_CHECK, run: codeGraphCommandCheck },

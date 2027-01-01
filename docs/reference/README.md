@@ -257,6 +257,7 @@ For more information, try 'tmb --help'.
 | Old builds kept on disk, each with its version, its size and the sessions that use it | Deletes each one no running session uses, on your yes. One a session uses is never offered |
 | The update mode, and the last look for an update with its outcome, reason and time; a downloaded update that has not applied, and why, with how far behind the installed build is, in builds and in days. Failures are a warning once they last a day | `tmb update` |
 | Entries of sessions whose process ended | Removes them, on your yes |
+| Running dashboards on another build than the installed one, each with its project, address and build: about to move, or [why it stays](../flows/1_INSTALL.md#a-running-dashboard-moves-by-itself), which is a warning | Shown only: the line gives the command that starts it again on its port |
 | Files an update left when it stopped half-way | Removes them, on your yes |
 | Other channels' programs installed side by side, each with its version | Shown only |
 | The [`code-graph` command](../flows/1_INSTALL.md#the-code-graph-command) tmb brings: in place, missing or damaged, or another tmb program's or your own; whether its version was chosen by name; a newer one this tmb refused, with the reason; and a different one your PATH finds first, with its version when its path names one | Puts back a missing or damaged one. Another program's or your own is shown only |

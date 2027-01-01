@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { IssueClosedIcon, IssueReopenedIcon } from '@primer/octicons-react';
 import { type PendingChange, type Row, useIssueWrite } from '../../api/index.ts';
 import { Markdown, Button, HoverHighlight } from '../../ui/index.ts';
-import { FIELD } from '../../shared/index.ts';
+import { FIELD, useUnsavedWork } from '../../shared/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { KeptEdit } from './WaitingChanges.tsx';
 import { WriteError } from './WriteError.tsx';
@@ -49,6 +49,8 @@ export function Composer({ id, open, issue, kept, onRefused }: ComposerProps) {
   const [text, setText] = useState('');
   const [tab, setTab] = useState<Tab>('write');
   const [kind, setKind] = useState<Kind>('note');
+  // The preview draws no text field.
+  useUnsavedWork(text.trim() !== '');
   const comment = useIssueWrite(id, 'comment');
   const close = useIssueWrite(id, 'close', onRefused);
   const reopen = useIssueWrite(id, 'reopen', onRefused);

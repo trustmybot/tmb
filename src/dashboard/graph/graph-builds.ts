@@ -126,6 +126,11 @@ export class GraphBuilds {
     private readonly now: () => number = Date.now,
   ) {}
 
+  /** Whether a build runs; one that waits starts as soon as it ends. */
+  get isBuilding(): boolean {
+    return this.building;
+  }
+
   /** The last build of the repo under `key`, or undefined when the dashboard started none. */
   of(key: string): GraphBuild | undefined {
     return this.builds.get(key);

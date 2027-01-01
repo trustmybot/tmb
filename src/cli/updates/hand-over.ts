@@ -53,30 +53,52 @@ export type FrontReplacement = {
   onStays: (reason: string | null) => void;
 };
 
-/** The answer to a front that asks, with the format of its hand-over, whether this build takes it over. */
-export function takesOverAnswer(format: string, version: string): string {
-  return format === String(HAND_OVER_FORMAT) ? `yes ${version}` : "no";
+/** The answer to a running program that asks, with the `format` of what it hands over, whether this build takes it over; `own` is the format this build reads. */
+export function takesOverAnswer(format: string, version: string, own: number = HAND_OVER_FORMAT): string {
+  return format === String(own) ? `yes ${version}` : "no";
 }
 
-/** Asks the tmb at `file` whether it takes a front over; resolves to its version, or null without a clear yes. */
-function askTakesOver(file: string): Promise<string | null> {
+/** Runs the tmb at `file` with `args`; resolves to what it printed, or null when it fails, takes too long or `signal` ends the wait. */
+export function ask(file: string, args: readonly string[], signal?: AbortSignal): Promise<string | null> {
   return new Promise((resolve) => {
     // Asked as a handed-over call, as for its version, so the installed tmb answers for itself.
-    const child = spawn(file, ["mcp", `--${TAKES_OVER_FLAG}`, String(HAND_OVER_FORMAT)], {
+    const child = spawn(file, args, {
       env: { ...withoutHandOverVariables(process.env), [HANDED_OVER_VARIABLE]: "1", [INSTALLED_FILE_VARIABLE]: file },
       stdio: ["ignore", "pipe", "ignore"],
       timeout: ASK_TIMEOUT_MS,
       killSignal: "SIGKILL",
+      signal,
     });
     let said = "";
     child.stdout.on("data", (chunk: Buffer) => (said += chunk.toString()));
     child.once("error", () => resolve(null));
-    child.once("close", (code) => resolve(code === 0 ? (/^yes (\S+)\s*$/.exec(said)?.[1] ?? null) : null));
+    child.once("close", (code) => resolve(code === 0 ? said : null));
   });
+}
+
+/** Asks the tmb at `file` whether its `command` takes over a running one that hands over in `format`; resolves to its version, or null without a clear yes. */
+export async function askTakesOver(file: string, command: "mcp" | "dashboard", format: number, signal?: AbortSignal): Promise<string | null> {
+  const said = await ask(file, [command, `--${TAKES_OVER_FLAG}`, String(format)], signal);
+  return /^yes (\S+)\s*$/.exec(said ?? "")?.[1] ?? null;
 }
 
 /** Replaces the running program, as Node's `process.execve`; a platform or runtime may have none. */
 export type Execve = (file: string, args: string[], env: Record<string, string>) => void;
+
+/** Why a program stays where there is no `process.execve`. */
+export const CANNOT_REPLACE = "this system cannot replace a running process";
+
+export function ownExecve(): Execve | null {
+  return typeof process.execve === "function" ? (process.execve.bind(process) as Execve) : null;
+}
+
+/** Replaces this process by the tmb at `file`, started with `args`; it returns only by throwing. */
+export function replaceProcess(execve: Execve, file: string, args: readonly string[], env: NodeJS.ProcessEnv): never {
+  // The new program runs the installed file itself, so it is not one serving a handed-over call.
+  const own = Object.fromEntries(Object.entries(withoutHandOverVariables(env)).filter((entry): entry is [string, string] => entry[1] !== undefined));
+  execve(file, [file, ...args], own);
+  throw new Error("the process was not replaced");
+}
 
 /**
  * The replacement of this front by the tmb installed at `file`, started with `args`. `handOverFile` is
@@ -92,25 +114,21 @@ export function replacementBy(options: {
   execve?: Execve | null;
 }): FrontReplacement {
   const { file, handOverFile } = options;
-  const own = typeof process.execve === "function" ? (process.execve.bind(process) as Execve) : null;
-  const execve = options.execve === undefined ? own : options.execve;
+  const execve = options.execve === undefined ? ownExecve() : options.execve;
   let asked: { stamp: string | null; version: string | null } | null = null;
   return {
     onStays: options.onStays,
     successor: async () => {
-      if (execve === null) return "this system cannot replace a running process";
+      if (execve === null) return CANNOT_REPLACE;
       const stamp = stampOf(file);
-      if (asked === null || asked.stamp !== stamp) asked = { stamp, version: stamp === null ? null : await askTakesOver(file) };
+      if (asked === null || asked.stamp !== stamp) asked = { stamp, version: stamp === null ? null : await askTakesOver(file, "mcp", HAND_OVER_FORMAT) };
       if (asked.version === null) return "the installed build did not say that it can take a running front over";
       return { version: asked.version, current: () => stampOf(file) === stamp };
     },
     replace: (handOver) => {
       writeHandOver(handOverFile, handOver);
       try {
-        // The new front runs the installed file itself, so it is not one serving a handed-over call.
-        const env = Object.fromEntries(Object.entries(options.env).filter((entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== HANDED_OVER_VARIABLE && entry[0] !== INSTALLED_FILE_VARIABLE));
-        execve!(file, [file, ...options.args, `--${TAKE_OVER_FLAG}`, handOverFile], env);
-        throw new Error("the process was not replaced");
+        return replaceProcess(execve!, file, [...options.args, `--${TAKE_OVER_FLAG}`, handOverFile], options.env);
       } catch (error) {
         rmSync(handOverFile, { force: true });
         throw error;

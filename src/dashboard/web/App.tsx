@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CodeIcon, GraphIcon, HomeIcon, PulseIcon, WorkflowIcon } from '@primer/octicons-react';
 import { useLiveRefresh } from './api/index.ts';
-import { ACCOUNT_PARAM, helpKey, lastTrajectoryPage, PAGE_NAME, PageHelp, pageHref, ProjectIdentity, rememberTrajectoryPage, REPO_PARAM, RepoFilter, TRAJECTORY_NAME, TRAJECTORY_TAB, TrajectoryArea, trajectoryPageOf, tourAt, useHashParam, useUserNameRead } from './shared/index.ts';
+import { ACCOUNT_PARAM, helpKey, lastTrajectoryPage, OlderBuildNotice, PAGE_NAME, PageHelp, pageHref, ProjectIdentity, rememberTrajectoryPage, REPO_PARAM, RepoFilter, TRAJECTORY_NAME, TRAJECTORY_TAB, TrajectoryArea, trajectoryPageOf, tourAt, useHashParam, useReloadOnNewBuild, useUserNameRead } from './shared/index.ts';
 import { APP_NAME, AppHeader, Backdrop, BladeCursor, PageNav, ScrollspyNav, type NavTab } from './ui/index.ts';
 import { CodeView, InsightsView, IssuesView, IssueView, LiveView, ManageDrawer, managedPageOf, MilestoneView, OverviewView, PullRequestsView, PullRequestView, RunsView, TasksView, TaskView } from './views/index.ts';
 
@@ -36,7 +36,8 @@ function useHashRoute(): string[] {
 }
 
 export function App() {
-  useLiveRefresh();
+  const serving = useLiveRefresh();
+  useReloadOnNewBuild(serving?.build);
   const [tab = 'overview', id] = useHashRoute();
   const help = helpKey(tab, id);
   const tour = tourAt(tab, id);
@@ -60,6 +61,7 @@ export function App() {
       <div className="tmb-column">
         <AppHeader home={pageHref('overview')} help={tour && <PageHelp key={help} steps={tour} />} filter={<RepoFilter />} live={<ProjectIdentity />} />
         <main ref={main} className="tmb-pane min-w-0 space-y-4">
+          <OlderBuildNotice serving={serving} />
           {!isUserNameRead ? null : tab === 'issues' && id ? (
             <IssueView id={id} />
           ) : tab === 'tasks' && id ? (
