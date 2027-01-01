@@ -81,19 +81,58 @@ describe("a refused link writes nothing", () => {
     add(c, "replaces", b);
     refused(() => add(a, "replaces", c), "already");
     remove(b, "replaces", a);
-    add(a, "replaces", c);
+    add(c, "replaces", a);
   });
 
-  test.each(["replaces", "narrows"] as const)("the planner's entry never %s the user's; any other author may, and the planner's may conflict with it", (kind) => {
-    const [users, planners] = [entry("user"), entry("planner")];
+  test("an entry never replaces one recorded after it; narrowing goes either way", () => {
+    const [older, newer] = [entry(), entry()];
+    refused(() => add(older, "replaces", newer), "was recorded after");
+    add(older, "narrows", newer);
+    add(newer, "narrows", older);
+    add(newer, "replaces", older);
+  });
+
+  test.each(["replaces", "narrows"] as const)("only the user's entry %s the user's; the planner's and one with no recorded author are refused, and may conflict with it", (kind) => {
+    const [users, earlier, unsigned] = [entry("user"), entry("planner"), entry("nobody")];
+    const [planners, nobodys] = [entry("planner"), entry("nobody")];
     refused(() => add(planners, kind, users), "only the user");
+    refused(() => add(nobodys, kind, users), "no recorded author");
+    refused(() => add(nobodys, kind, users), "record it again with the user's line");
+    for (const by of ["user", "planner", "nobody"] as const) for (const target of [earlier, unsigned]) add(entry(by), kind, target);
     add(entry("user"), kind, users);
-    add(entry("planner"), kind, entry("planner"));
-    add(entry("user"), kind, entry("planner"));
-    add(entry("planner"), "conflicts_with", users);
-    const unsigned = entry("nobody");
-    add(entry("planner"), kind, unsigned);
+    for (const by of ["planner", "nobody"] as const) add(entry(by), "conflicts_with", users);
     expect([users, unsigned].map((id) => store.decisionLinks.lacksAuthor(id))).toEqual([false, true]);
+  });
+});
+
+describe("a link the rule on authors would refuse now", () => {
+  const SYNCER: Actor = { kind: "tmb", source: "syncer" };
+  let posts = 0;
+  /** A decision posted on the remote, whose text the user may edit there. */
+  const posted = (by: "planner" | "nobody"): string => mirrorRow(store, REMOTE, "comment", `D${++posts}`, { issue_id: issue, kind: "decision", body: "An entry", ...(by === "planner" ? { decided_by: "planner", agent_family: "Claude" } : {}) });
+  const sign = (id: string) => store.mirror.takeEditedText(SYNCER, "comment", id, { body: "Signed", decided_by: "human", agent_family: null }, null);
+
+  test.each([["replaces", "planner"], ["replaces", "nobody"], ["narrows", "planner"], ["narrows", "nobody"]] as const)("one that %s, from an entry by %s, reads as a conflict once the user signs its target, and as written once they sign both", (kind, by) => {
+    const [target, from] = [posted("planner"), posted(by)];
+    const id = add(from, kind, target);
+    expect(store.decisionLinks.counting([target])).toMatchObject([{ id, kind }]);
+    expect(store.decisionLinks.touching([target])[0]).not.toHaveProperty("readsAs");
+    sign(target);
+    for (const end of [target, from]) expect(store.decisionLinks.counting([end])).toMatchObject([{ id, kind: "conflicts_with", entryId: from, targetId: target, reason: "because" }]);
+    expect(store.decisionLinks.touching([target])).toMatchObject([{ id, kind, readsAs: "conflicts_with" }]);
+    sign(from);
+    expect(store.decisionLinks.counting([target])).toMatchObject([{ id, kind }]);
+  });
+
+  test("leaves its target's own links counting, and stops once the user's own entry replaces either end", () => {
+    const [target, from] = [posted("planner"), posted("planner")];
+    add(target, "waits_on", issue);
+    add(from, "replaces", target);
+    expect(store.decisionLinks.counting([target]).map(({ kind }) => kind)).toEqual(["replaces"]);
+    sign(target);
+    expect(store.decisionLinks.counting([target]).map(({ kind }) => kind)).toEqual(["waits_on", "conflicts_with"]);
+    add(entry("user"), "replaces", from);
+    expect(store.decisionLinks.counting([target]).map(({ kind }) => kind)).toEqual(["waits_on"]);
   });
 });
 
@@ -148,6 +187,7 @@ test("the upgrade from version 84 keeps every row and event, and starts with no 
   const after: Record<string, unknown[]> = peek((now) => ({ ...snapshot(now), events: allStoredEvents(now) }));
   expect(after).toEqual({ ...before, decision_links: [] });
   expectRebuildEqual(store);
-  add(entry("user"), "replaces", entry("user"), "because", HUMAN);
+  const earlier = entry("user");
+  add(entry("user"), "replaces", earlier, "because", HUMAN);
   expect(rows()).toHaveLength(1);
 });

@@ -103,6 +103,34 @@ describe("the page from a decision", () => {
     expect(Object.entries(found).filter(([, words]) => words.includes("Only mentions it")).map(([title]) => title)).toEqual(["Possible Connections"]);
   });
 
+  test("shows an abandoned task and a closed pull request the decision applies to, each with its state", () => {
+    const [main, served] = [issue(12, "The change"), issue(15, "Given up")];
+    const decision = decide(main, "This way", USER);
+    const task = store.appendTask(PLANNER, { issueId: served, title: "Dropped", state: "abandoned" });
+    const pullRequest = mirrorRow(store, REMOTE, "pull_request", "P40", { url: `https://${REMOTE}/pull/40`, title: "Never merged", state: "closed", task_id: task, link_source: "tmb" });
+    for (const targetId of [task, pullRequest]) store.decisionLinks.add(PLANNER, decision, { kind: "applies_to", targetId, reason: "it was tried" });
+    const groups = () => parts(page("decision", decision))["What Rests on This"]!.split("Merged, Worth Another Look") as [string, string];
+    const inGroup = (words: string) => {
+      expect(words).toContain("Task Dropped abandoned on Given up #40 closed This decision applies to it: it was tried");
+      expect(words).toContain("Pull request Never merged closed This decision applies to it: it was tried");
+    };
+    inGroup(groups()[0]);
+    store.updateIssue(HUMAN, served, { state: "closed" });
+    inGroup(groups()[1]);
+  });
+
+  test("shows the planner's link on a decision the user signed since as a conflict, never as replaced", () => {
+    const main = issue(12, "The change");
+    const first = mirrorRow(store, REMOTE, "comment", "D1", { issue_id: main, kind: "decision", body: "The first", decided_by: "planner", agent_family: "Claude" });
+    const second = decide(main, "The second", BY_PLANNER);
+    for (const kind of ["replaces", "narrows"] as const) store.decisionLinks.add(PLANNER, second, { kind, targetId: first, reason: `it ${kind}` });
+    store.mirror.takeEditedText({ kind: "tmb", source: "syncer" }, "comment", first, { body: "The first", decided_by: "human", agent_family: null }, null);
+    const found = parts(page("decision", first));
+    expect(found["Decisions"]).toMatch(/The second Decision in conflict decided by the planner .* In conflict with The first: it replaces .* The first Decision in conflict decided by the user .* In conflict with The second: it replaces In conflict with The second: it narrows/);
+    expect(found["Decisions"]).not.toMatch(/Replaced by|Narrowed by/);
+    for (const reason of ["it replaces", "it narrows"]) expect(found["What Rests on This"]).toContain(`It conflicts with this decision: ${reason}`);
+  });
+
   test("says in one line where each group is empty", () => {
     const found = parts(page("decision", decide(issue(30, "Alone"), "Stands alone", BY_PLANNER)));
     expect(found).toEqual({

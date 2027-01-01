@@ -8,7 +8,7 @@ import { TextWithholder } from "./withhold.ts";
 
 export const changeTraceSchema: InputSchema = {
   type: "object",
-  properties: { id: { type: "string", description: "An issue's, task's, pull request's or decision's id, a linked note's, or owner/repo#N.", pattern: ISSUE_REF } },
+  properties: { id: { type: "string", description: "An issue's, task's or pull request's id, that of an issue's decision or linked note, or owner/repo#N.", pattern: ISSUE_REF } },
   required: ["id"],
   additionalProperties: false,
 };
@@ -85,6 +85,7 @@ function resolveTraceStart(store: Store, named: string): TraceStart {
     if (comment !== null) {
       if (comment.kind === "decision" && comment.issue_id !== null) return { kind: "decision", id };
       if (comment.kind === "note" && comment.issue_id !== null && store.decisionLinks.touching([id]).length > 0) return { kind: "note", id };
+      if (comment.kind !== "comment" && comment.issue_id === null) throw new HandlerError("invalid_input", `${id} is a ${String(comment.kind)} of a pull request, not of an issue: trace that pull request, ${String(comment.pull_request_id)}.`);
       throw new HandlerError("invalid_input", `${id} is a comment, or a note with no link, not a decision: give the id of the issue or the pull request it is on, ${String(comment.issue_id ?? comment.pull_request_id)}.`);
     }
   }

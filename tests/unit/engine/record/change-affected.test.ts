@@ -178,6 +178,62 @@ describe("what stands for an issue the decision applies to, and what waits on it
   });
 });
 
+describe("no applies_to link ends in nothing", () => {
+  const abandon = (task: string): void => store.updateTask(HUMAN, task, { state: "abandoned", move: { cause: "abandoned", causeRef: null, note: "not needed" } });
+  const pullRequest = (data: Record<string, unknown>): string => mirrorRow(store, REMOTE, "pull_request", "P8", { url: `https://${REMOTE}/pull/8`, state: "open", closes: [], assignees: [], ...data });
+  /** The three ways a task is tied to a pull request. */
+  const TIES: Record<string, (task: string, feature: string) => Record<string, unknown>> = {
+    "its own task": (task) => ({ task_id: task }),
+    "its feature branch's task": (_, feature) => ({ feature_id: feature }),
+    "a task linked one by one": () => ({}),
+  };
+  const tied = (tie: string, state: string) => {
+    const work = openIssue("The work");
+    const feature = store.createFeature(HUMAN, { name: "feat/x", baseBranch: "main", baseCommit: "b0" });
+    const task = startTask(work, tie === "its feature branch's task" ? { featureId: feature } : {});
+    const id = pullRequest({ state, ...TIES[tie]!(task, feature) });
+    if (tie === "a task linked one by one") store.pullRequestTasks.recordTasks(SYNCER, id, [{ task, linkSource: "commit" }]);
+    const decision = decide(openIssue());
+    link(decision, "applies_to", id);
+    return { work, task, id, decision };
+  };
+
+  test.each(Object.keys(TIES))("a pull request stands for itself once %s is abandoned, by its state and, closed without a merge, by its issue's", (tie) => {
+    const { work, task, id, decision } = tied(tie, "open");
+    expect(listed(decision)).toEqual({ ...NOTHING, openWork: [task] });
+    abandon(task);
+    expect(affected(decision)).toMatchObject({ openWork: [{ kind: "pull_request", id, state: "open", because: [{ relation: "applies_to", to: id }] }], merged: [] });
+    store.mirror.updateMirrored(SYNCER, "pull_request", id, { state: "closed" });
+    expect(affected(decision)).toMatchObject({ openWork: [{ kind: "pull_request", id, state: "closed" }], merged: [] });
+    close(work);
+    expect(affected(decision)).toMatchObject({ openWork: [], merged: [{ kind: "pull_request", id, state: "closed" }] });
+    store.mirror.updateMirrored(SYNCER, "pull_request", id, { state: "merged" });
+    expect(affected(decision)).toMatchObject({ openWork: [], merged: [{ id, state: "merged" }] });
+  });
+
+  test("a pull request closed without a merge and with no task goes by the issue it closes, and with no issue stands under merged", () => {
+    const work = onRemote(7);
+    const id = pullRequest({ state: "closed", closes: [7] });
+    const loose = mirrorRow(store, REMOTE, "pull_request", "P9", { url: `https://${REMOTE}/pull/9`, state: "closed", closes: [], assignees: [] });
+    const decision = decide(openIssue());
+    for (const target of [id, loose]) link(decision, "applies_to", target);
+    expect(listed(decision)).toEqual({ ...NOTHING, openWork: [id], merged: [loose] });
+    store.mirror.updateMirrored(SYNCER, "issue", work, { state: "closed" });
+    expect(listed(decision)).toEqual({ ...NOTHING, merged: [loose, id] });
+  });
+
+  test("an abandoned task the decision applies to is listed with its state, by whether its issue is open", () => {
+    const work = openIssue("The work");
+    const task = startTask(work);
+    abandon(task);
+    const decision = decide(openIssue());
+    link(decision, "applies_to", task);
+    expect(affected(decision)).toMatchObject({ openWork: [{ kind: "task", id: task, state: "abandoned", issue: { id: work }, because: [{ relation: "applies_to", to: task }] }], merged: [] });
+    close(work);
+    expect(affected(decision)).toMatchObject({ openWork: [], merged: [{ kind: "task", id: task, state: "abandoned" }] });
+  });
+});
+
 describe("a mention in text", () => {
   test("is a possible connection with the field, the line and the words, and no list confirms it", () => {
     const decision = decide(openIssue());

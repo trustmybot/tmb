@@ -1421,7 +1421,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 ### One change is followed by its recorded links
 
-**`change_trace` gives one change whole, whichever sessions and hosts worked on it: its goal, decisions, work, what still waits and the issues linked to it.** It starts from an issue, a task, a pull request, a decision or a note with a link, finds the issues that belongs to, and reads the rest from them. So each of the four gives the same answer where they belong to the same issues.
+**`change_trace` gives one change whole, whichever sessions and hosts worked on it: its goal, decisions, work, what still waits and the issues linked to it.** It starts from an issue, a task, a pull request, a decision or a note with a link, finds the issues that belongs to, and reads the rest from them. A decision or a note of a pull request is refused, naming that pull request to trace. So each of the four gives the same answer where they belong to the same issues.
 
 **The dashboard's Trace page shows the same read**, at `#/trace/<kind>/<id>`, where the kind is `issue`, `task`, `pull_request`, `decision` or `note`. It works out no link, status or reason of its own. As on the issue's page, text written on the remote is shown there, and only the tool leaves a stranger's out.
 
@@ -1469,7 +1469,9 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 | `no later link recorded` | None of these |
 
 - **A replaced entry's own links no longer count**, but for what it replaced: where C replaces B and B replaced A, A stays `replaced`.
-- **Only the user's entry replaces or narrows the user's.** One signed as the planner's that would is refused. Where the earlier entry has no recorded author, the link is taken and the answer says so in `authorNotRecorded`.
+- **Only the user's entry replaces or narrows the user's.** One signed as the planner's, or with no recorded author, that would is refused. When the user made the decision that has no recorded author, the planner records it again with the user's line and links the new entry. Where the target has no recorded author, the link is taken and the answer says so in `authorNotRecorded`.
+- **The rule holds on each read too.** An entry can become the user's after the link was written, as when the user edits it on GitHub. A link the rule would refuse now no longer replaces or narrows: both entries read `in conflict`, with the link's reason, until the user settles it. The row keeps its kind, and a tool that gives the link itself, such as `issue_get`, adds `"readsAs": "conflicts_with"`.
+- **An entry never replaces one recorded after it.** That link is refused. Narrowing goes either way.
 - **Also refused:** a target the record lacks or of the wrong type for the kind, a link to itself, a `replaces` link that closes a circle, and any link by a [consultant](ROLES.md). A refused link refuses the whole note.
 - **Example.** The user decides "default to dark" and the planner records it with a `replaces` link to "default to Auto", which then reads `replaced`, by which decision and why. A third decision, on fonts, keeps `no later link recorded`.
 - **Edge case.** A decision replaces another by mistake. `decision_link` removes the link, the earlier one reads as before, and the history keeps both steps.
@@ -1480,8 +1482,8 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 | List | What it holds |
 |---|---|
-| `openWork` | Open issues, and tasks whose work is not on the base branch yet, a done one included |
-| `merged` | Tasks whose work is merged, with their pull requests: changes worth another look |
+| `openWork` | Open issues, tasks whose work is not on the base branch yet, a done one included, and open pull requests that no task stands for |
+| `merged` | Tasks whose work is merged, with their pull requests, and merged pull requests that no task stands for: changes worth another look. Also what the decision applies to that was closed or given up, as below |
 | `followUps` | The decisions and notes that narrow it, conflict with it or replace it, those it narrows or replaces, those that wait on the listed work, and the open issues blocked by an issue whose work is listed |
 | `possible` | What only mentions it in text, written or changed after it. What names the decision itself comes before what names only its issue |
 
@@ -1489,7 +1491,7 @@ Only a row of the record confirms an entry of the first three, and `because` nam
 
 | `relation` | Confirms |
 |---|---|
-| `applies_to` | The issue it applies to with each of its tasks: an open one under `openWork`, a closed one only where it has no task, under `merged` with its pull requests; the task; or the pull request's tasks, and the pull request itself where it has none |
+| `applies_to` | The issue it applies to with each of its tasks: an open one under `openWork`, a closed one only where it has no task, under `merged` with its pull requests; the task; or the pull request's tasks, and the pull request itself where it has none or only abandoned ones |
 | `own_issue` | A task of the decision's own issue, started after the decision was recorded |
 | `parent` | A sub-issue of that issue, at any depth: itself, when it is open and was opened after the decision, and its tasks started after it |
 | `narrows`, `conflicts_with`, `replaces` | The entry at the link's other end, as [`change_trace` counts links](#a-decision-links-to-what-it-concerns) |
@@ -1498,7 +1500,8 @@ Only a row of the record confirms an entry of the first three, and `because` nam
 
 - **A mention is a possible connection, never a link.** It is the decision's record id, or its issue's address or `owner/repo#N`, in an issue's title or body, a note, a decision or a task's spec, code fences included. A bare `#N` counts only in a text of the same repo. `where` gives which of the two it `names`, the field, its line and the words found. tmb looks for mentions at each read and stores none.
 - **A possible connection is later than the decision.** What was written before it cannot rest on it, so an older text counts only where the record shows that it changed since. Entries on the decision's own issue are left out, as the trace shows that issue.
-- **Listed once.** Work that a row confirms is not repeated under `possible`. Abandoned tasks are in no list, and neither is work that only shares a session, a conversation, an area, a label or a milestone.
+- **Listed once.** Work that a row confirms is not repeated under `possible`. An abandoned task is in no list unless the decision applies to that task itself, and neither is work that only shares a session, a conversation, an area, a label or a milestone.
+- **Each `applies_to` link ends in an entry.** An abandoned task stands for no other record. A pull request closed without a merge, and an abandoned task the decision applies to itself, are listed with their state: under `openWork` while an issue of theirs is open, else under `merged`, as a closed issue is.
 - **After the decision is replaced**, what it applies to stays listed: that is the work the change concerns.
 - **Example.** One issue settles what vendor means. A filter by vendor is built and merged under a second issue, whose note assumes a vendor until a third issue records it: the note has a `waits_on` link to the third. The filter's spec names the decision, so from the decision its task is under `possible`. Once an `applies_to` link joins the decision to the filter's issue, the task is under `merged`, with that link as its reason, and the note is a follow-up, with its `waits_on` link. When the third issue closes, a trace from it shows the note in `linkedEntries` as `due another look`, with the filter's issue.
 - **Edge case.** A task of the decision's issue started before the decision is not confirmed, and it is not under `possible` either: `work` shows it.

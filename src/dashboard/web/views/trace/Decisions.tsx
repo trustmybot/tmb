@@ -44,7 +44,7 @@ function Entry({ decision: { entry, text, at, decided_by: decidedBy, status, bec
       below={
         <>
           {because.map(({ status: each, other, reason }) => (
-            <p key={`${each} ${other.id}`} className={LINE}>
+            <p key={`${each} ${other.id} ${reason}`} className={LINE}>
               {CAUSE_WORDS[each][0]}
               <RecordLink record={other} short className="tmb-link" />
               {`${CAUSE_WORDS[each][1]}: ${reason}`}
@@ -88,7 +88,7 @@ export function Decisions({ detail: { start, decisions, linked_entries: linked, 
               items={linked}
               rowOf={({ entry, status, link }, isFollowed) => (
                 <EntryRow
-                  key={`${entry.id} ${link.relation} ${link.from.id} ${link.to.id}`}
+                  key={`${entry.id} ${link.relation} ${link.from.id} ${link.to.id} ${link.reason}`}
                   rail={isFollowed}
                   marker={<MarkerTile icon={ICON[entry.kind]} />}
                   summary={<><RecordLine record={entry} /><Badge value={status} /></>}

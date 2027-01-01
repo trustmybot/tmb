@@ -14,7 +14,7 @@ type Because = { because: AffectedReason[] };
 type AffectedTask = { kind: "task"; task: Task; issue: Issue; pullRequests: PullRequest[] };
 /** `pullRequests` only for a closed issue that stands for its own work, as it has no task. */
 type AffectedIssue = { kind: "issue"; issue: Issue; pullRequests?: PullRequest[] };
-/** A pull request the decision applies to that belongs to no task. */
+/** A pull request the decision applies to that no task stands for: it has none, or only abandoned ones. */
 type AffectedPullRequest = { kind: "pull_request"; pullRequest: PullRequest };
 type LinkedComment = { kind: "entry"; entry: Comment; issue: Issue | null };
 export type AffectedWork = (AffectedTask | AffectedIssue | AffectedPullRequest) & Because;
@@ -37,7 +37,7 @@ class Reasons {
 
   add(id: string, reason: AffectedReason): void {
     const held = this.byId.get(id) ?? [];
-    if (!held.some(({ relation, from, to }) => relation === reason.relation && from === reason.from && to === reason.to)) held.push(reason);
+    if (!held.some(({ relation, from, to, reason: text }) => relation === reason.relation && from === reason.from && to === reason.to && text === reason.reason)) held.push(reason);
     this.byId.set(id, held);
   }
 }
@@ -92,6 +92,7 @@ export function affectedBy(store: Store, entry: Comment, tasks: readonly Task[],
   const tasksOf = new Map<string, Task[]>();
   for (const task of tasks) if (task.state !== ABANDONED) tasksOf.set(task.issueId, [...(tasksOf.get(task.issueId) ?? []), task]);
   const taskById = new Map([...tasksOf.values()].flat().map((task) => [task.id, task]));
+  const everyTask = new Map(tasks.map((task) => [task.id, task]));
   /** The tasks of an issue started after the entry was recorded. An id holds the time its record was made, which a later post of it does not move. */
   const addLaterTasks = (issueId: string, reason: AffectedReason): void => {
     for (const { id } of tasksOf.get(issueId) ?? []) if (id > entry.id) taskReasons.add(id, reason);
@@ -106,7 +107,7 @@ export function affectedBy(store: Store, entry: Comment, tasks: readonly Task[],
       issueReasons.add(link.targetId, reason);
       for (const { id } of tasksOf.get(link.targetId) ?? []) taskReasons.add(id, reason);
     } else {
-      const delivered = store.sessionWork.tasksOfPullRequest(link.targetId);
+      const delivered = store.sessionWork.tasksOfPullRequest(link.targetId).filter((id) => taskById.has(id));
       if (delivered.length === 0) pullRequestReasons.add(link.targetId, reason);
       for (const id of delivered) taskReasons.add(id, reason);
     }
@@ -127,7 +128,8 @@ export function affectedBy(store: Store, entry: Comment, tasks: readonly Task[],
     else if (link.kind === "waits_on" && link.targetId === ownIssueId && link.entryId !== entry.id) entryReasons.add(link.entryId, reasonOf(link));
   }
 
-  const listedTasks = [...taskReasons.byId].flatMap(([id, because]) => (taskById.has(id) ? [{ task: taskById.get(id)!, because }] : []));
+  // An abandoned task is among them only where the entry applies to that task itself.
+  const listedTasks = [...taskReasons.byId].map(([id, because]) => ({ task: everyTask.get(id)!, because }));
   const workIssueIds = [...new Set([...listedTasks.map(({ task }) => task.issueId), ...issueReasons.byId.keys()])];
   const workIssues = store.issues.issuesById(workIssueIds);
   for (const { id, links } of workIssues) {
@@ -196,11 +198,18 @@ export function affectedBy(store: Store, entry: Comment, tasks: readonly Task[],
   const held = new Map([...new Set([...[...pullRequestIds.values()].flat(), ...pullRequestReasons.byId.keys()])].map((id) => [id, store.getPullRequest(id)!]));
   const once = readTasksOnce(listedTasks.map(({ task }) => task.id), [...new Set(listedTasks.flatMap(({ task }) => (task.featureId === null ? [] : [task.featureId])))]);
 
+  /** Whether an issue the pull request belongs to is open, one it is tied to only by an abandoned task included. */
+  const hasOpenIssue = (pullRequestId: string): boolean => {
+    const ofTasks = store.sessionWork.tasksOfPullRequest(pullRequestId).map((id) => everyTask.get(id)!.issueId);
+    return store.issues.issuesById([...new Set([...ofTasks, ...store.sessionWork.issuesOfPullRequest(pullRequestId)])]).some(({ state }) => state === OPEN);
+  };
+
   const openWork: [string, AffectedWork][] = [];
   const merged: [string, AffectedWork][] = [];
   for (const { task, because } of listedTasks) {
-    const pullRequests = pullRequestsOf(task.id);
-    (taskWorkDelivered(once, task) ? merged : openWork).push([task.id, { kind: "task", task, issue: named.get(task.issueId)!, pullRequests, because }]);
+    const issue = named.get(task.issueId)!;
+    const isOpenWork = task.state === ABANDONED ? issue.state === OPEN : !taskWorkDelivered(once, task);
+    (isOpenWork ? openWork : merged).push([task.id, { kind: "task", task, issue, pullRequests: pullRequestsOf(task.id), because }]);
   }
   for (const [id, because] of issueReasons.byId) {
     const issue = named.get(id)!;
@@ -209,7 +218,8 @@ export function affectedBy(store: Store, entry: Comment, tasks: readonly Task[],
   for (const id of closedAlone) merged.push([id, { kind: "issue", issue: named.get(id)!, pullRequests: pullRequestsOf(id), because: issueReasons.byId.get(id)! }]);
   for (const [id, because] of pullRequestReasons.byId) {
     const pullRequest = held.get(id)!;
-    if (pullRequest.state === MERGED || pullRequest.state === OPEN) (pullRequest.state === MERGED ? merged : openWork).push([id, { kind: "pull_request", pullRequest, because }]);
+    const isOpenWork = pullRequest.state === OPEN || (pullRequest.state !== MERGED && hasOpenIssue(id));
+    (isOpenWork ? openWork : merged).push([id, { kind: "pull_request", pullRequest, because }]);
   }
   const followUps = linkedEntries.map((linked): [string, FollowUp] => [linked.id, { kind: "entry", entry: linked, issue: issueOf(linked), because: entryReasons.byId.get(linked.id)! }]);
   for (const [id, because] of blockedReasons.byId) {

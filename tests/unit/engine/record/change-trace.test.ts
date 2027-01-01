@@ -112,6 +112,14 @@ describe("the start", () => {
   });
 });
 
+test("a decision or a note of a pull request is refused as one, with the pull request to trace", () => {
+  const pullRequest = mirrorRow(store, REMOTE, "pull_request", "P8", { url: PULL_REQUEST, state: "open", closes: [], assignees: [] });
+  for (const kind of ["decision", "note"] as const) {
+    const id = store.appendComment(HUMAN, { pullRequestId: pullRequest, kind, body: "On it" });
+    expect(() => trace(id)).toThrow(`${id} is a ${kind} of a pull request, not of an issue: trace that pull request, ${pullRequest}.`);
+  }
+});
+
 describe("decisions", () => {
   test("each names its issue and who decided, newest first, and one with no author recorded says so", () => {
     const { goal, issue, above, decision } = change();
@@ -164,6 +172,22 @@ describe("a decision's status", () => {
     const c = decide("C");
     link(c, "replaces", a);
     expect(statuses()).toEqual({ [a]: ["replaced", ["replaced", c, "why replaces"]], [b]: UNLINKED, [c]: UNLINKED });
+  });
+
+  test("one that became the user's after the planner's link reads in conflict at both ends, not replaced or narrowed", () => {
+    let posts = 0;
+    const planners = (on = issue) => mirrorRow(store, REMOTE, "comment", `D${++posts}`, { issue_id: on, kind: "decision", body: "Ours", decided_by: "planner", agent_family: "Claude" });
+    const other = store.createIssue(HUMAN, { title: "Elsewhere" });
+    const [first, second] = [planners(), planners()];
+    const [replacing, narrowing] = [planners(other), planners(other)];
+    link(replacing, "replaces", first);
+    link(narrowing, "narrows", second);
+    expect(Object.values(statuses()).map(([status]) => status)).toEqual(["narrowed", "replaced"]);
+    for (const id of [first, second]) store.mirror.takeEditedText(SYNCER, "comment", id, { body: "Mine", decided_by: "human", agent_family: null }, null);
+    expect(statuses()).toEqual({ [first]: ["in conflict", ["in conflict", replacing, "why replaces"]], [second]: ["in conflict", ["in conflict", narrowing, "why narrows"]] });
+    expect(statuses(other)).toEqual({ [replacing]: ["in conflict", ["in conflict", first, "why replaces"]], [narrowing]: ["in conflict", ["in conflict", second, "why narrows"]] });
+    expect(trace(issue).linkedEntries).toMatchObject([replacing, narrowing].map((id) => ({ id, status: "in conflict", link: { kind: "conflicts_with" } })));
+    expect(trace(first).affected!.followUps).toMatchObject([{ id: replacing, because: [{ relation: "conflicts_with", reason: "why replaces" }] }]);
   });
 
   test("an assumption waits on an open issue and is due another look once it closes; a note with no link is left out", () => {

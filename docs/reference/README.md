@@ -569,7 +569,7 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 | Prefix | Tools |
 |---|---|
 | `issue_` | `issue_create`, `issue_form_list`, `issue_get`, `issue_list`, `issue_update`, `issue_note`, `issue_answer_edits`, `issue_confirm_ticks`, `issue_search`, `issue_history` |
-| `decision_` | `decision_link`, which adds or removes one [link from a decision or a note](../architecture/TRAJECTORY.md#a-decision-links-to-what-it-concerns) already recorded; `issue_note` takes the links of a new one in `links` |
+| `decision_` | `decision_link`, which adds or removes one [link from a decision or a note](../architecture/TRAJECTORY.md#a-decision-links-to-what-it-concerns) already recorded; `issue_note` takes the links of a new one in `links`. Only the user's entry replaces or narrows the user's, and none replaces a later one |
 | `feature_` | `feature_start`, `feature_list`, `feature_brief`, `feature_abandon`, `feature_review`, `feature_waive` |
 | `task_` | `task_start`, `task_brief`, `task_list`, `task_close`, `task_abandon`, `task_history` |
 | `run_` | `run_list` |

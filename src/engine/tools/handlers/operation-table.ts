@@ -149,7 +149,7 @@ const DEFINITIONS = {
     title: "Link a decision to what it concerns",
     permission: "issue.note",
     description:
-      "Add or remove a link on a decision or note already recorded, so change_trace can say which decisions still apply. Use it when a later decision replaces, narrows or contradicts an earlier one, or one waits on an issue; issue_note links a new entry as it records it. Only the user's decision replaces or narrows the user's. Links stay in tmb's record.",
+      "Add or remove a link on a decision or note already recorded, so change_trace can say which decisions still apply. Use it when a later decision replaces, narrows or contradicts an earlier one, or one waits on an issue; issue_note links a new entry as it records it. Only the user's entry replaces or narrows the user's, and none replaces a later one. Links stay in tmb's record.",
     inputSchema: decisionLinks.decisionLinkSchema,
     run: decisionLinks.decisionLink,
     annotations: { readOnlyHint: false, openWorldHint: true },

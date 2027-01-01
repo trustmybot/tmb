@@ -1,12 +1,15 @@
 // The links from a decision or a note to what it concerns, and what they say of a decision today. A status is worked out from the live
 // links each time it is read and never stored, and nothing is read out of a decision's text.
 import type { Actor } from "./actor.ts";
-import { attributionOf } from "./attribution.ts";
+import { attributionOf, type DecidedBy } from "./attribution.ts";
 import { actorOf, type EventLog } from "./event-log.ts";
 import { assertOneOf, DECISION_LINK_KINDS, type DecisionLinkKind, type DecisionLinkTarget, type DecisionStatus, NO_LATER_LINK, ValueError } from "./values.ts";
 
-/** A live link: `entryId` is the decision or the note it is on. A conflicts_with link reads the same from both ends. */
-export type DecisionLink = { id: string; kind: DecisionLinkKind; entryId: string; targetKind: DecisionLinkTarget; targetId: string; reason: string; createdBy: Actor; createdAt: string };
+/**
+ * A live link: `entryId` is the decision or the note it is on. A conflicts_with link reads the same from both ends. `readsAs` is there only
+ * where the link may no longer do what its kind says, as its target became the user's after it was written.
+ */
+export type DecisionLink = { id: string; kind: DecisionLinkKind; readsAs?: "conflicts_with"; entryId: string; targetKind: DecisionLinkTarget; targetId: string; reason: string; createdBy: Actor; createdAt: string };
 export type NewDecisionLink = { kind: DecisionLinkKind; targetId: string; reason: string };
 /** One link that gives an entry a status, with the record at its other end. */
 export type StatusLink = { status: DecisionStatus; otherId: string; link: DecisionLink };
@@ -21,13 +24,17 @@ const TARGETS: Readonly<Record<DecisionLinkKind, readonly DecisionLinkTarget[]>>
 };
 const TARGET_NAMES: Readonly<Record<DecisionLinkTarget, string>> = { comment: "a decision or a note", issue: "an issue", task: "a task", pull_request: "a pull request" };
 
-type LinkRow = { id: string; comment_id: string; kind: DecisionLinkKind; target_kind: DecisionLinkTarget; target_id: string; reason: string; created_by: string; created_at: string };
+type LinkRow = { id: string; comment_id: string; kind: DecisionLinkKind; target_kind: DecisionLinkTarget; target_id: string; reason: string; created_by: string; created_at: string; entry_by: DecidedBy | null; target_by: DecidedBy | null };
 type EntryRow = { kind: string; decided_by: string | null; agent_family: string | null };
 type HeldLink = { id: string; reason: string; removed_at: string | null };
+
+/** Whether an entry by `by` may have a link of this kind to one by `targetBy`: only the user's replaces or narrows the user's. Null is no recorded author. */
+const mayLink = (kind: DecisionLinkKind, by: DecidedBy | null, targetBy: DecidedBy | null): boolean => !(kind === "replaces" || kind === "narrows") || targetBy !== "human" || by === "human";
 
 const toLink = (row: LinkRow): DecisionLink => ({
   id: row.id,
   kind: row.kind,
+  ...(mayLink(row.kind, row.entry_by, row.target_by) ? {} : { readsAs: "conflicts_with" }),
   entryId: row.comment_id,
   targetKind: row.target_kind,
   targetId: row.target_id,
@@ -35,9 +42,6 @@ const toLink = (row: LinkRow): DecisionLink => ({
   createdBy: actorOf(row.created_by),
   createdAt: row.created_at,
 });
-
-/** Whether the link changes what its target says, which only the user may do to a decision of theirs. */
-const changesTarget = (kind: DecisionLinkKind): boolean => kind === "replaces" || kind === "narrows";
 
 export class DecisionLinkRepository {
   constructor(private readonly log: EventLog) {}
@@ -50,9 +54,13 @@ export class DecisionLinkRepository {
       const entry = this.requireEntry(entryId);
       if (entryId === targetId) throw new ValueError(`a decision cannot link to itself: ${entryId}`);
       const targetKind = this.targetKindOf(kind, targetId);
-      if (changesTarget(kind)) this.assertMayChange(entryId, entry, kind, targetId);
+      if (targetKind === "comment") this.assertMayLink(entryId, entry, kind, targetId);
       if (kind === "replaces" && this.isReplacedBy(entryId, targetId)) {
         throw new ValueError(`${targetId} replaces ${entryId} already, itself or through others, so ${entryId} cannot replace it: two decisions never replace each other`);
+      }
+      // An id holds the time its record was made, which a later post of it does not move.
+      if (kind === "replaces" && targetId > entryId) {
+        throw new ValueError(`${targetId} was recorded after ${entryId}, so ${entryId} cannot replace it: only a later entry replaces an earlier one. When ${entryId} holds after all, record it again and link the new entry`);
       }
       const held = this.held(entryId, kind, targetId);
       if (held === null) return this.log.create(actor, "decision_link", { comment_id: entryId, kind, target_kind: targetKind, target_id: targetId, reason });
@@ -77,18 +85,23 @@ export class DecisionLinkRepository {
   touching(ids: readonly string[]): DecisionLink[] {
     const rows = this.log.db
       .query(
-        `SELECT id, comment_id, kind, target_kind, target_id, reason, created_by, created_at FROM decision_links
-          WHERE removed_at IS NULL AND (comment_id IN (SELECT value FROM json_each(?1)) OR target_id IN (SELECT value FROM json_each(?1))) ORDER BY id`,
+        `SELECT l.id, l.comment_id, l.kind, l.target_kind, l.target_id, l.reason, l.created_by, l.created_at, entry.decided_by AS entry_by, target.decided_by AS target_by
+           FROM decision_links l JOIN comments entry ON entry.id = l.comment_id LEFT JOIN comments target ON target.id = l.target_id
+          WHERE l.removed_at IS NULL AND (l.comment_id IN (SELECT value FROM json_each(?1)) OR l.target_id IN (SELECT value FROM json_each(?1))) ORDER BY l.id`,
       )
       .all(JSON.stringify(ids)) as LinkRow[];
     return rows.map(toLink);
   }
 
-  /** As `touching`, without the links that no longer count: those of a replaced entry, but for the ones that say what it replaced, and a conflict with one. */
+  /**
+   * As `touching`, each link with the kind it reads as, and without those that no longer count: those of a replaced entry, but for the ones
+   * that say what it replaced, and a conflict with one.
+   */
   counting(ids: readonly string[]): DecisionLink[] {
-    const links = this.touching(ids);
+    const read = (ends: readonly string[]): DecisionLink[] => this.touching(ends).map(({ readsAs, ...link }) => (readsAs === undefined ? link : { ...link, kind: readsAs }));
+    const links = read(ids);
     const ends = links.flatMap(({ entryId, targetId }) => [entryId, targetId]);
-    const replaced = new Set(this.touching(ends).flatMap(({ kind, targetId }) => (kind === "replaces" ? [targetId] : [])));
+    const replaced = new Set(read(ends).flatMap(({ kind, targetId }) => (kind === "replaces" ? [targetId] : [])));
     return links.filter(({ kind, entryId, targetId }) => kind === "replaces" || !(replaced.has(entryId) || (kind === "conflicts_with" && replaced.has(targetId))));
   }
 
@@ -117,10 +130,15 @@ export class DecisionLinkRepository {
     return found;
   }
 
-  /** Refuses the planner's entry that would replace or narrow the user's. */
-  private assertMayChange(entryId: string, entry: EntryRow, kind: DecisionLinkKind, targetId: string): void {
-    if (attributionOf(entry)?.decidedBy !== "planner" || attributionOf(this.requireEntry(targetId))?.decidedBy !== "human") return;
-    throw new ValueError(`${entryId} is the planner's and ${targetId} is the user's, so it cannot be a ${kind} link: only the user changes a decision of theirs. Ask the user, and record their answer as a decision that ends with their attribution line`);
+  /** Refuses an entry that is not the user's and would replace or narrow the user's. */
+  private assertMayLink(entryId: string, entry: EntryRow, kind: DecisionLinkKind, targetId: string): void {
+    const by = attributionOf(entry)?.decidedBy ?? null;
+    if (mayLink(kind, by, attributionOf(this.requireEntry(targetId))?.decidedBy ?? null)) return;
+    const [whose, next] =
+      by === null
+        ? ["has no recorded author", "When the user made that decision, record it again with the user's line and link the new entry"]
+        : ["is the planner's", "Ask the user, and record their answer as a decision that ends with their attribution line"];
+    throw new ValueError(`${entryId} ${whose} and ${targetId} is the user's, so it cannot be a ${kind} link: only the user changes a decision of theirs. ${next}`);
   }
 
   /** Whether a live chain of replaces links leads from `by` to `id`. */

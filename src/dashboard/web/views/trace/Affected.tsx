@@ -33,7 +33,7 @@ function Group({ title, none, entries, start }: { title: string; none: string; e
                     <PullRequests pullRequests={pullRequests} />
                   </p>
                   {because.map((link) => (
-                    <LinkWords key={`${link.relation} ${link.from.id} ${link.to.id}`} link={link} itself={record.id} start={start} />
+                    <LinkWords key={`${link.relation} ${link.from.id} ${link.to.id} ${link.reason}`} link={link} itself={record.id} start={start} />
                   ))}
                 </>
               }

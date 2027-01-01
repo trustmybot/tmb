@@ -96,12 +96,12 @@ export class SessionWorkRepository {
       .all(JSON.stringify(featureIds)) as BranchAgent[];
   }
 
-  /** The tasks a pull request delivers, by the links pullRequestsOfIssues follows. */
+  /** The tasks tied to a pull request, abandoned ones included, by the links pullRequestsOfIssues follows. */
   tasksOfPullRequest(pullRequestId: string): string[] {
     const rows = this.log.db
       .query(
         `SELECT task_id AS id FROM pull_requests WHERE id = ?1 AND task_id IS NOT NULL
-         UNION SELECT t.id FROM pull_requests p JOIN tasks t ON t.feature_id = p.feature_id WHERE p.id = ?1 AND t.state <> '${ABANDONED}'
+         UNION SELECT t.id FROM pull_requests p JOIN tasks t ON t.feature_id = p.feature_id WHERE p.id = ?1
          UNION SELECT task_id FROM pull_request_tasks WHERE pull_request_id = ?1`,
       )
       .all(pullRequestId) as { id: string }[];

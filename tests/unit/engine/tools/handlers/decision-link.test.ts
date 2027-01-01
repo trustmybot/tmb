@@ -92,6 +92,24 @@ describe("decision_link", () => {
     expect((await link({ action: "add", id: planners.id, kind: "narrows", target: old, reason: "r" })).authorNotRecorded).toContain(old);
   });
 
+  test("refuses an entry with no recorded author over the user's, says what to do, and writes nothing", async () => {
+    const old = store.appendComment(HUMAN, { issueId: issue, kind: "decision", body: "Old", attribution: null });
+    const users = await note(`Mine${USERS_LINE}`);
+    for (const kind of ["replaces", "narrows"]) {
+      await expect(link({ action: "add", id: old, kind, target: users.id, reason: "r" })).rejects.toThrow(/no recorded author.*record it again with the user's line and link the new entry/);
+    }
+    expect(store.decisionLinks.touching([old, users.id])).toEqual([]);
+  });
+
+  test("shows a link the user's signature overtook as written, with what it reads as", async () => {
+    const a = mirrorRow(store, REMOTE, "comment", "D1", { issue_id: issue, kind: "decision", body: "A", decided_by: "planner", agent_family: "Claude" });
+    const b = await note("B");
+    await link({ action: "add", id: b.id, kind: "replaces", target: a, reason: "r" });
+    store.mirror.takeEditedText({ kind: "tmb", source: "syncer" }, "comment", a, { body: "Mine", decided_by: "human", agent_family: null }, null);
+    expect(issueGet(store, PLANNER, { id: issue }).comments.map(({ links }) => links)).toMatchObject([[{ kind: "replaces", readsAs: "conflicts_with" }], [{ kind: "replaces", readsAs: "conflicts_with" }]]);
+    expect((await link({ action: "remove", id: b.id, kind: "replaces", target: a })).links).toEqual([]);
+  });
+
   test("takes owner/repo#N for an issue and a pull request", async () => {
     const mirrored = mirrorRow(store, REMOTE, "issue", "I7", { title: "Theirs", body: "", state: "open", remote_url: `https://${REMOTE}/issues/7` });
     const pullRequest = mirrorRow(store, REMOTE, "pull_request", "P8", { url: `https://${REMOTE}/pull/8`, state: "open", closes: [], assignees: [] });
