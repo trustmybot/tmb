@@ -9,12 +9,13 @@
 // runs the failed tests' files again first: when every failed test passes then, the tip is clean, and whatever that cannot settle
 // takes the base's whole run. Calls that overlap share a run (suite-runs.ts).
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, opendirSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, opendirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { FAILURE_NAME_CHARS_MAX } from "../record/index.ts";
 import { FILES_IN_RETRY, LOCKFILES, type TestSuite } from "../workspace/index.ts";
 import { checkEnvironment, runCheck } from "./checks.ts";
+import { readSuitePrograms, TOOL_CACHE_FOLDERS } from "./suite-programs.ts";
 import { markCompared, runOnce, uncomparedRun, writeWhole } from "./suite-runs.ts";
 
 /** One test's outcome in a report: an error counts as failed. */
@@ -192,8 +193,11 @@ export const PR_TESTS_TIMEOUT_MS = 30 * 60 * 1000;
  */
 const OWN_EXIT_CODE_MAX = 128;
 
-/** A suite's run: each test's outcome, or why tmb cannot compare it, with the command's output tail. */
-export type SuiteRun = TestReport | { problem: string };
+/**
+ * A suite's run: each test's outcome, or why tmb cannot compare it, with the command's output tail. `inputsChanged` when the
+ * inputs its context names were not the same from the call's start to the run's end, so the result counts for that call alone.
+ */
+export type SuiteRun = (TestReport & { inputsChanged?: true }) | { problem: string };
 
 /**
  * Runs the pr_tests command in `folder` and reads its report there. A command that exits non-zero
@@ -240,86 +244,19 @@ function runContextKey(folder: string): Buffer {
   return key;
 }
 
-export type PrTestRunContext = { scope: string; reuse: boolean };
+/**
+ * `reuse` when `scope` names every known input. `allowsChange` for a command that only became readable with package scripts:
+ * tmb never looked at a change of its inputs during the run, so one still refuses nothing and only keeps the result from reuse.
+ */
+export type PrTestRunContext = { scope: string; reuse: boolean; allowsChange?: true };
 
 const prTestProjectScope = (projectDir: string): string => createHash("sha256").update(path.resolve(projectDir)).digest("hex");
 
-const SHELL_BUILTINS = new Set(["[", "done", "echo", "exit", "false", "fi", "printf", "test", "true"]);
-const SHELL_PREFIXES = new Set(["do", "elif", "else", "if", "then", "until", "while"]);
-const SHELL_ASSIGNMENT = /^[a-z][a-z0-9_]*=[0-9]+$/;
-const SHELL_WRAPPERS = new Set([".", "alias", "bash", "builtin", "cd", "command", "dash", "enable", "env", "eval", "exec", "export", "fish", "hash", "ksh", "local", "nice", "read", "readonly", "set", "sh", "source", "time", "timeout", "trap", "typeset", "unalias", "unset", "xargs", "zsh"]);
-const PACKAGE_DISPATCHERS = new Set(["bunx", "corepack", "npm", "npm-cli.js", "npx", "npx-cli.js", "node", "pnpm", "pnpm.cjs", "pnpx", "yarn", "yarn.js", "yarnpkg"]);
-const MACH_O_MAGIC = new Set(["feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe", "bebafeca", "cafebabf", "bfbafeca"]);
-const SHELL_TOKEN = /"(?:[^"`\\]|\\.)*"|'[^']*'|&&|\|\||>>?|<|;|\||[^\s"';&|<>()`\\]+/gy;
-
-type SuiteProgram = { program: string; directTest: boolean };
-
-function suitePrograms(command: string): SuiteProgram[] {
-  const programs: SuiteProgram[] = [];
-  // A literal command substitution has its own runner. More complex expansions fall outside this grammar.
-  const text = command.replace(/\$\(\([a-z][a-z0-9_]*[+-][0-9]+\)\)/g, "0").replace(/\$\(([^()]+)\)/g, (_, nested: string) => {
-    programs.push(...suitePrograms(nested));
-    return "$SUBSTITUTION";
-  }).trim();
-  let atCommand = true;
-  for (let offset = 0; offset < text.length;) {
-    SHELL_TOKEN.lastIndex = offset;
-    const word = SHELL_TOKEN.exec(text)?.[0];
-    if (word === undefined) throw new Error("unknown shell syntax");
-    offset = SHELL_TOKEN.lastIndex;
-    const prefix: boolean = atCommand && (SHELL_PREFIXES.has(word) || SHELL_ASSIGNMENT.test(word));
-    if (atCommand) {
-      if (offset < text.length && !/^[ \t;&|<>]$/.test(text[offset]!)) throw new Error("compound runner word");
-      if (!prefix && !SHELL_BUILTINS.has(word)) {
-        const literal = word.replace(/^(['"])(.*)\1$/, "$2");
-        if (!/^(?:\/)?[\w.+/-]+$/.test(literal) || SHELL_WRAPPERS.has(path.basename(literal))) throw new Error("unknown suite runner");
-        const directTest = /^[ \t]+(?:test|"test"|'test')(?=[ \t;&|<>]|$)/.test(text.slice(offset));
-        programs.push({ program: literal, directTest });
-      }
-    }
-    atCommand = prefix || [";", "&&", "||", "|"].includes(word);
-    while (/^[ \t]$/.test(text[offset] ?? "")) offset++;
-  }
-  if (atCommand) throw new Error("missing suite runner");
-  return programs;
-}
-
-function snapshotSuiteRunners(suite: TestSuite, searchPath: string | undefined, snapshot: (file: string) => void): void {
-  if (process.platform === "win32" || searchPath === undefined) throw new Error("unknown shell or search path");
-  const search = searchPath.split(path.delimiter);
-  const relative = search.findIndex((dir) => !path.isAbsolute(dir));
-  const where = (relative < 0 ? search : search.slice(0, relative)).join(path.delimiter);
-  const runners = new Set<string>();
-  const runner = (program: string, directTest = false): void => {
-    const file = path.isAbsolute(program) ? program : program.includes("/") || where === "" ? null : Bun.which(program, { PATH: where });
-    if (file === null) throw new Error("unknown suite runner");
-    const names = [path.basename(program), path.basename(realpathSync(file))];
-    if (names.some((name) => PACKAGE_DISPATCHERS.has(name) || (!directTest && (name === "bun" || name === "deno")))) {
-      throw new Error("opaque package script runner");
-    }
-    if (runners.has(file)) return;
-    if (runners.size >= DEPENDENCY_DEPTH_MAX || !statSync(file).isFile()) throw new Error("unsupported suite runner");
-    const descriptor = openSync(file, "r");
-    try {
-      const header = Buffer.alloc(4);
-      const size = readSync(descriptor, header);
-      const magic = header.toString("hex");
-      if (size !== header.length || (magic !== "7f454c46" && !(process.platform === "darwin" && MACH_O_MAGIC.has(magic)))) {
-        throw new Error("opaque suite runner");
-      }
-    } finally {
-      closeSync(descriptor);
-    }
-    runners.add(file);
-    snapshot(file);
-  };
-  runner("/bin/sh");
-  for (const command of [suite.command, suite.retry].filter((command) => command !== undefined))
-    for (const { program, directTest } of suitePrograms(command)) runner(program, directTest);
-}
-
-/** Private identities for the suites' known local inputs, with one snapshot of their shared dependencies. */
-export function prTestRunContexts(folder: string, projectDir: string, shared: readonly string[], limitMs: number, hostVariables: readonly string[], suites: readonly (TestSuite | undefined)[]): PrTestRunContext[] {
+/**
+ * Private identities for the suites' known local inputs, with one snapshot of their shared dependencies. `commits` are those
+ * the suites may run at, the tip and the base: a command that starts a package script or a file of the repo is read there.
+ */
+export function prTestRunContexts(folder: string, projectDir: string, shared: readonly string[], limitMs: number, hostVariables: readonly string[], suites: readonly (TestSuite | undefined)[], commits: readonly string[] = []): PrTestRunContext[] {
   const project = prTestProjectScope(projectDir);
   const unverified = (): PrTestRunContext => ({ scope: `${project}:unverified:${randomUUID()}`, reuse: false });
   if (suites.length === 0) return [];
@@ -328,7 +265,9 @@ export function prTestRunContexts(folder: string, projectDir: string, shared: re
     const hash = createHmac("sha256", key);
     const add = (value: unknown) => hash.update(JSON.stringify(value)).update("\0");
     const env = checkEnvironment(hostVariables);
-    add(["v2", realpathSync(projectDir), process.platform, process.arch, process.versions, limitMs, Object.keys(env).sort().map((name) => [name, env[name]])]);
+    // "v3" is the version of this gate's own logic: a change to what counts raises it. tmb's program and its bundled versions
+    // stay out, as the suite uses neither, so an update of tmb keeps the results.
+    add(["v3", realpathSync(projectDir), process.platform, process.arch, limitMs, Object.keys(env).sort().map((name) => [name, env[name]])]);
     const seen = new Set<string>();
     let entries = 0;
     const snapshot = (file: string, depth: number, record: (value: unknown) => void): void => {
@@ -349,7 +288,10 @@ export function prTestRunContexts(folder: string, projectDir: string, shared: re
         }
       }
       const inode = `${stat.dev}:${stat.ino}`;
-      record([file, inode, String(stat.mode), String(stat.size), String(stat.mtimeNs), String(stat.ctimeNs)]);
+      // A cache made in node_modules changes the folder's own size and times. Its other entries are each recorded below.
+      const holdsCaches = depth === 0 && stat.isDirectory() && path.basename(file) === "node_modules";
+      if (holdsCaches) record([file, inode, String(stat.mode)]);
+      else record([file, inode, String(stat.mode), String(stat.size), String(stat.mtimeNs), String(stat.ctimeNs)]);
       if (stat.isFile()) return;
       if (!stat.isDirectory()) throw new Error("unsupported dependency entry");
       if (seen.has(inode)) return;
@@ -359,14 +301,13 @@ export function prTestRunContexts(folder: string, projectDir: string, shared: re
       try {
         for (let entry = directory.readSync(); entry !== null; entry = directory.readSync()) {
           if (entries + names.length >= DEPENDENCY_ENTRIES_MAX) throw new Error("dependency snapshot limit");
-          names.push(entry.name);
+          if (!holdsCaches || !TOOL_CACHE_FOLDERS.has(entry.name)) names.push(entry.name);
         }
       } finally {
         directory.closeSync();
       }
       for (const name of names.sort()) snapshot(path.join(file, name), depth + 1, record);
     };
-    snapshot(process.execPath, 0, add);
     for (const name of [...new Set(shared)].sort()) snapshot(path.join(projectDir, name), 0, add);
     if (shared.length > 0) {
       for (const name of LOCKFILES) {
@@ -383,8 +324,9 @@ export function prTestRunContexts(folder: string, projectDir: string, shared: re
       try {
         entries = dependencyEntries;
         const runnerHash = createHmac("sha256", key).update(common);
-        snapshotSuiteRunners(suite, env.PATH, (file) => snapshot(file, 0, (value) => runnerHash.update(JSON.stringify(value)).update("\0")));
-        return { scope: `${project}:${runnerHash.digest("hex")}`, reuse: true };
+        const record = (value: unknown) => void runnerHash.update(JSON.stringify(value)).update("\0");
+        const allowsChange = readSuitePrograms(suite, projectDir, commits, env.PATH, shared, (file) => snapshot(file, 0, record), record);
+        return { scope: `${project}:${runnerHash.digest("hex")}`, reuse: true, ...(allowsChange && { allowsChange }) };
       } catch {
         return unverified();
       }
@@ -395,8 +337,8 @@ export function prTestRunContexts(folder: string, projectDir: string, shared: re
 }
 
 /** An unverified context can be displayed after a fresh run. */
-export function prTestRunContext(folder: string, projectDir: string, shared: readonly string[], limitMs: number, hostVariables: readonly string[], suite?: TestSuite): PrTestRunContext {
-  return prTestRunContexts(folder, projectDir, shared, limitMs, hostVariables, [suite])[0]!;
+export function prTestRunContext(folder: string, projectDir: string, shared: readonly string[], limitMs: number, hostVariables: readonly string[], suite?: TestSuite, commits: readonly string[] = []): PrTestRunContext {
+  return prTestRunContexts(folder, projectDir, shared, limitMs, hostVariables, [suite], commits)[0]!;
 }
 
 const retryKey = (suite: TestSuite): string | null => suite.retry === undefined ? null : createHash("sha256").update(suite.retry).digest("hex");
@@ -546,6 +488,9 @@ function isCleanAlone({ outcomes, exitedZero }: TestReport, buildsOn: BuildsOn |
   const each = Object.values(outcomes);
   return exitedZero === true && (each.includes("passed") || (buildsOn !== null && each.length === 0)) && !each.includes("failed");
 }
+
+/** What a run leaves for the calls that waited for it when its inputs changed: each then runs the suite itself. */
+const INPUTS_CHANGED = "the inputs changed during the run, so its result counts for the call that ran it alone";
 
 const passedIn = (outcomes: TestOutcomes): number => Object.values(outcomes).filter((outcome) => outcome === "passed").length;
 
@@ -724,6 +669,7 @@ async function regressedAlone(atTip: TestReport, existsAt: { tip: (file: string)
  * decides. For a suite with a `retry`, the failed tests' files alone run again at the tip, as retryAtTip says. With none
  * failing any more the tip is clean. Else, unless the base's outcomes are kept already, they run at the base too, where one
  * that passes or is absent refuses. Everything else is compared with the base's whole run. A run that another call has going is waited for, `limitMs` at most, the limit of one run.
+ * From a run whose inputs changed on, the call shares and keeps nothing under its context, as with a command tmb cannot read.
  */
 export async function comparePrTests(
   suite: TestSuite,
@@ -738,16 +684,32 @@ export async function comparePrTests(
   context?: PrTestRunContext,
   accept?: (result: CleanResult) => void,
 ): Promise<PrTestsComparison> {
-  const runContext = context?.scope;
-  const reuse = context?.reuse ?? true;
+  const shares = context?.reuse ?? true;
+  let runContext = context?.scope;
+  let reuse = shares;
+  const leaveContext = () => {
+    if (reuse) runContext = `${runContext ?? ""}:changed:${randomUUID()}`;
+    reuse = false;
+  };
   const runToCompletion = async (commit: string, named: TestSuite): Promise<SuiteRun> => {
     const result = await runAt(commit, named);
+    if (!("problem" in result) && result.inputsChanged) leaveContext();
     return context !== undefined && !("problem" in result) && result.finished === false
       ? { problem: result.interruption ?? `\`${named.command}\` stopped before it finished` }
       : result;
   };
-  const runScoped = (file: string, keepUncompared: boolean, kept: () => TestReport | null, run: () => Promise<SuiteRun>) =>
-    reuse ? runOnce<TestReport>(file, limitMs, keepUncompared, kept, run) : run();
+  const runScoped = async (file: string, keepUncompared: boolean, kept: () => TestReport | null, run: () => Promise<SuiteRun>): Promise<SuiteRun> => {
+    if (!reuse) return run();
+    let own: SuiteRun | undefined;
+    const shared = await runOnce<TestReport>(file, limitMs, keepUncompared, kept, async () => {
+      own = await run();
+      return reuse ? own : { problem: INPUTS_CHANGED };
+    });
+    if (own !== undefined) return own;
+    if (!("problem" in shared) || shared.problem !== INPUTS_CHANGED) return shared;
+    leaveContext();
+    return run();
+  };
   const keptClean = () => reuse ? keptCleanResult(suite, tip, base, folder, fileExistsAtTip, runContext) : null;
   const acceptKept = () => {
     const clean = keptClean();
@@ -779,16 +741,21 @@ export async function comparePrTests(
     const canRetry = retry !== undefined && process.platform !== "win32" && fileExistsAtTip !== undefined && fileExistsAtBase !== undefined;
     const retried = canRetry ? await retryAtTip(first, fileExistsAtTip, runFiles) : null;
     const atTip = retried?.atTip ?? first;
+    // The earlier result this run started from is of the inputs before the change, so only the run from the base decides.
+    if (shares && !reuse && buildsOn !== null) {
+      markCompared(tipFile);
+      return compareFrom(null);
+    }
     if (isCleanAlone(atTip, buildsOn)) {
       keepClean(atTip, retried?.flaky, null);
-      if (reuse) markCompared(tipFile);
+      if (shares) markCompared(tipFile);
       return { regressions: [], missing: [] };
     }
     const keptAtBase = () => !reuse ? null : keptOutcomes(folder, base, prTests, runContext);
     if (canRetry && retried !== null && keptAtBase() === null) {
       const regressions = await regressedAlone(atTip, { tip: fileExistsAtTip, base: fileExistsAtBase }, runFiles);
       if (regressions.length > 0) {
-        if (reuse) markCompared(tipFile);
+        if (shares) markCompared(tipFile);
         return { regressions, missing: [], retried: true };
       }
     }
@@ -800,7 +767,7 @@ export async function comparePrTests(
     if ("problem" in atBase) {
       // The shorter run's files may not all be at the base, so the run from there decides.
       const decided = retry !== undefined && buildsOn !== null ? await compareFrom(null) : { problem: atBase.problem, commit: base };
-      if (reuse) markCompared(tipFile);
+      if (shares) markCompared(tipFile);
       return decided;
     }
     // Another call may have run this commit as its own tip, which keeps nothing before it compared.
@@ -810,7 +777,7 @@ export async function comparePrTests(
     // until the run from the base ends, for a later call should this one die.
     const decided = isClean(compared) && buildsOn !== null ? await compareFrom(null) : retried !== null && compared.regressions.length > 0 ? { ...compared, retried: true as const } : compared;
     if (isClean(compared) && buildsOn === null) keepClean(atTip, retried?.flaky, atBase);
-    if (reuse) markCompared(tipFile);
+    if (shares) markCompared(tipFile);
     return decided;
   };
   return compareFrom(reuse ? newestClean(suite, folder, earlier, runContext, base) : null);

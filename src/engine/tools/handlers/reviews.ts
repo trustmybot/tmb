@@ -129,7 +129,7 @@ export class FeatureReviewService {
     const strategy = stricterReview(review, reviewPicksOf(store, now.feature).value);
     const base = mergeBaseOf(store, now.dir, now.feature, now.tip, reading);
     const suites = suitesOfReview(store, now.dir, now.feature, strategy, now.tip, reading);
-    const contexts = this.prTestContexts(now.feature, now.dir, suites);
+    const contexts = this.prTestContexts(now.feature, now.dir, suites, [now.tip, base]);
     const verified: CleanResult[] = [];
     for (const [index, suite] of suites.entries()) {
       const firstContext = contexts[index]!;
@@ -464,8 +464,8 @@ export class FeatureReviewService {
     return suites.length > 0;
   }
 
-  private prTestContexts(feature: Feature, dir: string, suites: readonly TestSuite[], shared: readonly string[] = sharedFoldersOf(readSettings(this.store), feature.repo)) {
-    return prTestRunContexts(this.store.folder, dir, shared, this.context.prTestsTimeoutMs ?? PR_TESTS_TIMEOUT_MS, this.context.hostCheckVariables ?? [], suites);
+  private prTestContexts(feature: Feature, dir: string, suites: readonly TestSuite[], commits: readonly string[], shared: readonly string[] = sharedFoldersOf(readSettings(this.store), feature.repo)) {
+    return prTestRunContexts(this.store.folder, dir, shared, this.context.prTestsTimeoutMs ?? PR_TESTS_TIMEOUT_MS, this.context.hostCheckVariables ?? [], suites, commits);
   }
 
   private acceptSuite(suite: ReviewSuite, feature: Feature, tip: string, base: string, result: CleanResult): void {
@@ -481,7 +481,7 @@ export class FeatureReviewService {
     const which = suite.strategy === LOWEST_REVIEW ? "" : ` (${setting}, which a ${suite.strategy} review adds)`;
     const shared = sharedFoldersOf(readSettings(this.store), feature.repo);
     const limitMs = this.context.prTestsTimeoutMs ?? PR_TESTS_TIMEOUT_MS;
-    const context = checkedContext ?? this.prTestContexts(feature, dir, [suite], shared)[0]!;
+    const context = checkedContext ?? this.prTestContexts(feature, dir, [suite], [tip, base], shared)[0]!;
     if (context.reuse && checkedContext === undefined) {
       const clean = keptCleanResult(suite, tip, base, this.store.folder, pathsAt(dir, tip), context.scope);
       if (clean !== null) {
@@ -489,7 +489,9 @@ export class FeatureReviewService {
         return;
       }
     }
-    const inputsChanged = () => context.reuse && this.prTestContexts(feature, dir, [suite])[0]!.scope !== context.scope;
+    let changedBefore = false;
+    /** Whether the inputs are, or were at an earlier look in this call, others than the context names. */
+    const inputsChanged = () => context.reuse && (changedBefore ||= this.prTestContexts(feature, dir, [suite], [tip, base])[0]!.scope !== context.scope);
     const changed = "the test environment or shared dependencies changed during the run";
     const runAt = async (commit: string, named: TestSuite): Promise<SuiteRun> => {
       const worktree = path.join(this.context.projectDir, PROJECT_DIR_NAME, WORKTREES_DIR, `pr-tests-${shortTaskId(newId())}`);
@@ -508,7 +510,7 @@ export class FeatureReviewService {
         const missing = stillMissing(added, setting);
         const result = missing !== null
           ? { problem: "problem" in ran ? `${missing}. Also, ${ran.problem}` : missing }
-          : inputsChanged() ? { problem: changed } : ran;
+          : !inputsChanged() ? ran : !context.allowsChange ? { problem: changed } : "problem" in ran ? ran : { ...ran, inputsChanged: true as const };
         ended("problem" in result ? result.problem : null);
         return result;
       } finally {
@@ -517,7 +519,7 @@ export class FeatureReviewService {
     };
     const evidence: { clean?: CleanResult } = {};
     const compared = await comparePrTests(suite, tip, base, this.store.folder, runAt, pathsAt(dir, tip), limitMs, () => commitsBefore(dir, tip, base), pathsAt(dir, base), context, (clean) => { evidence.clean = clean; });
-    if (!("problem" in compared) && inputsChanged()) {
+    if (!context.allowsChange && !("problem" in compared) && inputsChanged()) {
       throw new HandlerError("refused", `${refusal.notDone}: ${changed}. Run the review tests again.`);
     }
     if ("problem" in compared) {
