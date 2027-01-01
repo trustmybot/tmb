@@ -63,7 +63,7 @@ export function FailingChecksCard({ scope }: { scope: InsightScope }) {
 export function ExpensiveTasksCard({ scope }: { scope: InsightScope }) {
   const q = useInsight<InsightQuality>('quality', scope);
   return (
-    <InsightCard title="Most expensive tasks" subtitle="What each task's agent runs cost" q={q} scope={scope} model={expensiveTasks} footer={(m) => <><More words={m.more} /><Remarks remarks={m.remarks} /></>}>
+    <InsightCard title="Most expensive tasks" subtitle="The amount of each task's agent runs" q={q} scope={scope} model={expensiveTasks} footer={(m) => <><More words={m.more} /><Remarks remarks={m.remarks} /></>}>
       {(m) => <BarList label={m.label} items={m.items} series={{ key: m.view.key, label: m.view.noun }} format={m.view.format} tipFormat={m.view.exact} />}
     </InsightCard>
   );

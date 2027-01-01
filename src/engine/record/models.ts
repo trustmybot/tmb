@@ -1,11 +1,11 @@
-// The models the runs and sessions name, and the exact builds of the local ones. Both are reference rows outside the events, so a
-// rebuild leaves them alone; upgrade-models.ts says why.
+// The models the runs, the sessions and their requests name, and the exact builds of the local ones. Both are reference rows outside the
+// events, so a rebuild keeps them; upgrade-models.ts says why.
 import type { Database } from "bun:sqlite";
 import { newId } from "../platform/index.ts";
 import type { EventLog } from "./event-log.ts";
 import { type ModelParts, modelPartsOf } from "./model-names.ts";
 import type { StoredEvent } from "./projections.ts";
-import { SYNTHETIC_MODEL } from "./usage.ts";
+import { SYNTHETIC_MODEL, UNKNOWN_MODEL } from "./usage.ts";
 import { ValueError } from "./values.ts";
 
 /** One model ID, spelled as runs and sessions name it; a part tmb could not tell is null. */
@@ -26,25 +26,20 @@ export type ModelBuildDetails = {
 export type ModelBuild = { id: string; modelId: string } & ModelBuildDetails;
 export type NewModelBuild = { modelId: string } & Partial<ModelBuildDetails>;
 
-const isModelId = (value: unknown): value is string => typeof value === "string" && value.trim() !== "" && value !== SYNTHETIC_MODEL;
+const isModelId = (value: unknown): value is string => typeof value === "string" && value.trim() !== "" && value !== SYNTHETIC_MODEL && value !== UNKNOWN_MODEL;
 
-/** The model IDs an event's data names: its model, and each entry of its cost, a list or the one flat object of the plugin migration. */
-function modelIdsIn({ model, cost }: Record<string, unknown>): string[] {
-  const usages = (Array.isArray(cost) ? cost : [cost]) as ({ model?: unknown } | null | undefined)[];
-  return [...new Set([model, ...usages.map((usage) => usage?.model)].filter(isModelId))];
-}
-
-function addModels(db: Database, ids: readonly string[]): void {
+/** Adds a row for each of `ids` that is a model ID and has none. */
+export function addModels(db: Database, ids: readonly string[]): void {
   const add = db.query("INSERT INTO models (id, family, model, version) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING");
-  for (const id of ids) {
+  for (const id of ids.filter(isModelId)) {
     const { family, model, version } = modelPartsOf(id);
     add.run(id, family, model, version);
   }
 }
 
-/** Adds a row for each model ID a run's or a session's event names first, in the event's own transaction. */
+/** Adds a row for the model ID a run's event names first, in the event's own transaction. */
 export function addModelsNamedBy(db: Database, event: StoredEvent): void {
-  if (event.recordKind === "run" || event.recordKind === "session") addModels(db, modelIdsIn(event.data));
+  if (event.recordKind === "run" && isModelId(event.data.model)) addModels(db, [event.data.model]);
 }
 
 const BUILD_COLUMNS: Record<string, keyof ModelBuildDetails> = {
@@ -87,6 +82,11 @@ export class ModelRepository {
       const fill = this.log.db.query("UPDATE models SET family = coalesce(family, ?), model = coalesce(model, ?), version = coalesce(version, ?) WHERE id = ?");
       for (const { id, family, model, version } of told) fill.run(family, model, version, id);
     });
+  }
+
+  /** Adds the rows the held requests need: a rebuild, which writes no request, finds the models again by it. */
+  addModelsOfRequests(): void {
+    this.log.write(() => addModels(this.log.db, (this.log.db.query("SELECT DISTINCT model FROM usage_groups ORDER BY model").all() as { model: string }[]).map(({ model }) => model)));
   }
 
   /**

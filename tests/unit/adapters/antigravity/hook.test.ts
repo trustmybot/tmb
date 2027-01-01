@@ -2,11 +2,12 @@
 // start of a subagent gated, bound by its PostToolUse and ended by its Stop, a subagent's edits and tmb
 // tool calls under the role its start named, and the session a tool call's _meta names. The inputs are
 // real agy 1.6.1 payloads (fixtures/agy-1.6.1-hooks.json), trimmed and with their paths made generic.
+import { expectRequestsAsCostAt, workIn } from "../../../lib/model-requests.ts";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { startedConversationId } from "../../../../src/adapters/antigravity/hook.ts";
+import { startedConversationId } from "../../../../src/adapters/antigravity/transcript.ts";
 import { adapter } from "../../../../src/adapters/antigravity/index.ts";
 import { adapterById } from "../../../../src/adapters/index.ts";
 import type { HookRun } from "../../../../src/adapters/host-adapter.ts";
@@ -46,6 +47,7 @@ beforeEach(() => {
 
 afterEach(() => {
   setSystemTime();
+  expectRequestsAsCostAt(project);
   rmSync(project, { recursive: true, force: true });
 });
 
@@ -268,10 +270,12 @@ describe("a subagent's start", () => {
     boundWorker();
     const session = () => withStore((store) => store.sessionOf("antigravity", ROOT)!);
     const events = () => withStore((store) => store.history(session().id).length);
+    withStore((store) => workIn(store, "antigravity", ROOT));
     const unmeasured = events();
     expect(adapter.answerHook("stop", payload("stopMain", { fullyIdle: false, transcriptPath: TRANSCRIPT }), RUN)).toBe("{}");
     expect(session()).toMatchObject({ endedAt: null, cost: TRANSCRIPT_USAGE, provider: null });
-    expect(events()).toBe(unmeasured + 1);
+    // A reading alone is no event.
+    expect(events()).toBe(unmeasured);
 
     for (const transcriptPath of [TRANSCRIPT, path.join(import.meta.dir, "absent.jsonl")]) {
       expect(adapter.answerHook("stop", payload("stopMain", { fullyIdle: true, transcriptPath }), RUN)).toBe("{}");
@@ -284,6 +288,7 @@ describe("a subagent's start", () => {
   test("the main agent's Stop with nothing left running ends its session's row, as the last one of an `agy --print` run must", () => {
     adapter.answerHook("session-start", payload("sessionStartMain"), RUN);
     const session = () => withStore((store) => store.sessionOf("antigravity", ROOT)!);
+    withStore((store) => workIn(store, "antigravity", ROOT));
     adapter.answerHook("stop", payload("stopMain", { fullyIdle: false, transcriptPath: TRANSCRIPT }), RUN);
     expect(session().endedAt).toBeNull();
     for (const idle of [{ fullyIdle: true }, { fullyIdle: undefined }]) {
@@ -342,6 +347,68 @@ describe("a subagent's start", () => {
     breakRecord();
     const answer = JSON.parse(adapter.answerHook("pre-tool-use", spawn("reviewer", "Review it."), RUN)) as Record<string, string>;
     expect(answer).toMatchObject({ decision: "deny", reason: expect.stringContaining("cannot read the project's record") });
+  });
+});
+
+describe("a subagent whose transcript opens with its starter's lines", () => {
+  const INNER = "03a43331-c922-4d29-a1fb-68fbcec0c83c";
+  const conversation = (id: string) => path.join(project, "brain", id, ".system_generated", "logs", "transcript_full.jsonl");
+  const write = (id: string, ...lines: Record<string, unknown>[]) => {
+    mkdirSync(path.dirname(conversation(id)), { recursive: true });
+    writeFileSync(conversation(id), lines.map((line, step_index) => JSON.stringify({ step_index, created_at: `2026-12-01T00:00:0${step_index}.000Z`, ...line })).join("\n"));
+  };
+  const response = (input_tokens: number, more: Record<string, unknown> = {}) => ({ type: "PLANNER_RESPONSE", model: "gemini-helium-low", input_tokens, cache_read_tokens: 0, output_tokens: 1, ...more });
+  const startResult = (id: string) => `Created the following subagent:\n${JSON.stringify({ conversationId: id })}`;
+  const starts = (id: string) => [response(7, { tool_calls: [{ name: "invoke_subagent", args: {} }] }), { type: "GENERIC", content: startResult(id) }];
+  const stopMain = () => adapter.answerHook("stop", payload("stopMain", { transcriptPath: conversation(ROOT) }), RUN);
+  const stopAgent = (id: string) => {
+    if (withStore((store) => store.agentRuns("reviewer", "antigravity", id)).length === 0) {
+      adapter.answerHook("pre-tool-use", spawn("reviewer", "Review it."), RUN);
+      adapter.answerHook("post-tool-use", started("reviewer", { result: startResult(id) }), RUN);
+    }
+    adapter.answerHook("stop", subagentStop({ conversationId: id, transcriptPath: conversation(id) }), RUN);
+  };
+  const inputOf = (cost: readonly { inputTokens: number }[] | null) => (cost ?? []).reduce((sum, { inputTokens }) => sum + inputTokens, 0);
+  const held = (...agents: string[]) => withStore((store) => [inputOf(store.sessionOf("antigravity", ROOT)!.cost), ...agents.map((id) => inputOf(store.agentRuns("reviewer", "antigravity", id)[0]!.cost))]);
+
+  beforeEach(() => {
+    startBeforeTranscript();
+    adapter.answerHook("session-start", payload("sessionStartMain"), RUN);
+    withStore((store) => workIn(store, "antigravity", ROOT));
+  });
+
+  for (const [name, hooks] of [["the session's reading first", [stopMain, () => stopAgent(SUBAGENT)]], ["its stop first", [() => stopAgent(SUBAGENT), stopMain]]] as const) {
+    test.each([["a response id", { response_id: "r-1" }], ["no response id", {}]])(`has its own requests alone, ${name}, by %s`, (_, more) => {
+      const copy = [response(3000, more), ...starts(SUBAGENT)];
+      write(ROOT, ...copy);
+      write(SUBAGENT, ...copy, response(50));
+      for (const hook of [...hooks, ...hooks]) hook();
+      expect(held(SUBAGENT)).toEqual([3007, 50]);
+    });
+  }
+
+  test("leaves a starter that is a subagent its requests too", () => {
+    const main = [response(3000), ...starts(SUBAGENT)];
+    const outer = [...main, response(50), ...starts(INNER)];
+    write(ROOT, ...main);
+    write(SUBAGENT, ...outer);
+    write(INNER, ...outer, response(2));
+    stopAgent(INNER);
+    stopAgent(SUBAGENT);
+    stopMain();
+    expect(held(SUBAGENT, INNER)).toEqual([3007, 57, 2]);
+    expect(withStore((store) => [SUBAGENT, INNER].map((id) => store.agentRuns("reviewer", "antigravity", id)[0]!.missingRequests))).toEqual([null, null]);
+  });
+
+  test("has the own requests alone of an agent inside it that has no run", () => {
+    const main = [response(3000), ...starts(SUBAGENT)];
+    const outer = [...main, response(50), ...starts(INNER)];
+    write(ROOT, ...main);
+    write(SUBAGENT, ...outer);
+    write(INNER, ...outer, response(2));
+    stopMain();
+    stopAgent(SUBAGENT);
+    expect(held(SUBAGENT)).toEqual([3007, 59]);
   });
 });
 

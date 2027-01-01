@@ -74,13 +74,13 @@ describe.each(ROLES)("a %s's run started before the conversation went on under a
 
     expect(start(role, LATER).reason).toBe(`${role} run ${id} bound to the subagent ${AGENT} that started for it`);
     expect(stop(role, LATER, { hostAgentId: AGENT }).reason).toBe(`${role} run ${id} ended, stopped`);
-    expect(onlyRun(role).cost).toEqual(COST);
+    expect(onlyRun(role).cost).toMatchObject(COST);
     expect(call(role, LATER).reason).toContain(`${role} run ${id} reopened`);
     expect(onlyRun(role).endedAt).toBeNull();
     const whole = [{ ...COST[0]!, inputTokens: 20 }];
     stop(role, LATER, { hostAgentId: AGENT, cost: whole });
     expect(onlyRun(role).endedAt).not.toBeNull();
-    expect(onlyRun(role).cost).toEqual(whole);
+    expect(onlyRun(role).cost).toMatchObject(whole);
     expect(onlyRun(role).sessionId).toBe(sessionId(EARLIER));
   });
 
@@ -91,7 +91,7 @@ describe.each(ROLES)("a %s's run started before the conversation went on under a
     goOn();
     stop(role, LATER, { hostAgentId: AGENT });
     expect(onlyRun(role).endedAt).not.toBeNull();
-    expect(onlyRun(role).cost).toEqual(COST);
+    expect(onlyRun(role).cost).toMatchObject(COST);
   });
 
   test.each([["naming its work", {}], ["naming nothing", { prompt: undefined }]])("with no agent id, is ended by a stop %s", (_what, fields) => {
@@ -100,7 +100,7 @@ describe.each(ROLES)("a %s's run started before the conversation went on under a
     goOn();
     stop(role, LATER, fields);
     expect(onlyRun(role).endedAt).not.toBeNull();
-    expect(onlyRun(role).cost).toEqual(COST);
+    expect(onlyRun(role).cost).toMatchObject(COST);
   });
 
   test("still takes the events of the earlier one", () => {
@@ -109,7 +109,7 @@ describe.each(ROLES)("a %s's run started before the conversation went on under a
     goOn();
     start(role, EARLIER);
     stop(role, EARLIER, { hostAgentId: AGENT });
-    expect(onlyRun(role).cost).toEqual(COST);
+    expect(onlyRun(role).cost).toMatchObject(COST);
   });
 
   test.each(STRANGERS)("is not bound or ended by an event of %s", (_whose, stranger) => {
@@ -152,7 +152,7 @@ test("the late cost of a run that ended with its task is written under the later
   stop("worker", OTHER);
   expect(onlyRun("worker").cost).toBeNull();
   stop("worker", LATER);
-  expect(onlyRun("worker").cost).toEqual(COST);
+  expect(onlyRun("worker").cost).toMatchObject(COST);
 });
 
 test("a session of the conversation that claims a run leaves the planner's unbound reviewer run alone", () => {

@@ -103,7 +103,7 @@ const figureColumns = (unmeasuredHiddenBelow: Column['hideBelow']): readonly Col
 ];
 
 const AMOUNT_COLUMN: ReturnType<typeof amountColumn> = amountColumn({
-  title: "What the same tokens as under Tokens cost at the vendors' list prices, per currency",
+  title: "What the same tokens as under Tokens come to at the vendors' list prices, per currency",
   cell: (r) => (
     // A long table keeps the widths of its first rows, so without a width of its own the column could cut the start of a later amount or its note off.
     <span className="flex min-w-40 flex-col items-end">

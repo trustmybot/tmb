@@ -46,7 +46,9 @@ const trajectoryStep = (page: TrajectoryPage): HelpStep => ({
   )}. When it is hidden, move the pointer to the left edge of the window to bring it out.`,
 });
 
-const TASK_USE = 'the work on a task and every review that covered it. A review covering several tasks is counted in each of them, so their totals add up to more than was used.';
+const TASK_USE = 'the agent runs on a task and every review that covered it; what the planner used is not in them. A review covering several tasks is counted in each of them, so their totals add up to more than was used.';
+/** Why no figure of a task, a pull request or an issue holds the planner's own use, and where that is. */
+export const PLANNING_APART = `What the planner used is not in them: it stands with its conversation, under Conversations on ${TRAJECTORY_PAGE_NAME.runs}, as the record cannot split a conversation over its tasks.`;
 
 /** The pages with no product tour of their own: the cards the Manage drawer shows over the Issues page, and one milestone's page. */
 type UntouredPage = 'milestones' | 'labels' | 'types' | 'sync';
@@ -79,7 +81,7 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
     { target: 'section-Comments', title: 'What was said', text: 'Press a line under [Comments] to open it. [Expand all] opens every one.' },
     { target: 'record-as', title: 'Note or decision', text: 'Pick [Decision] for something the work must follow, or [Note] for anything else. The planner reads both the next time it looks at this issue.' },
     { target: 'earlier-decision', title: 'Earlier decisions', text: 'An [Earlier decision] still counts unless a later one says it replaces it.' },
-    { target: 'section-Tasks', title: 'What was done', text: `A line under [Tasks] says what a task took and which pull request it is in; open it to see its [${TRAJECTORY_PAGE_NAME.runs}]. The total beside the heading counts a review of several tasks once.` },
+    { target: 'section-Tasks', title: 'What was done', text: `A line under [Tasks] says what a task took and which pull request it is in; open it to see its [${TRAJECTORY_PAGE_NAME.runs}]. The total beside the heading counts a review of several tasks once, and what the planner used is not in it.` },
     { target: 'changed-on-remote', title: 'Changed on GitHub', text: 'This icon after a name means that it is changed on GitHub, where the issue comes from. Press the icon to change it there.' },
   ],
   pulls: [
@@ -88,7 +90,7 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
     trajectoryStep('pulls'),
   ],
   pull: [
-    { target: 'section-Tasks', title: 'The work in it', text: `A line under [Tasks] says what a task took and which issue it is for; open it to see its [${TRAJECTORY_PAGE_NAME.runs}]. [Expand all] opens every one.` },
+    { target: 'section-Tasks', title: 'The work in it', text: `A line under [Tasks] says what a task took and which issue it is for; open it, or press [Expand all], to see its [${TRAJECTORY_PAGE_NAME.runs}]. The figures are those of the agent runs: what the planner used stays with its conversation, as the record cannot split that over tasks.` },
     { target: 'section-Failed Checks', title: 'What failed on GitHub', text: '[Failed Checks] lists every check that failed on this pull request, with the commit it ran on and the tasks it may come from.' },
     { target: 'section-Issues', title: 'The issues it is for', text: '[Closes] lists the issues this pull request closes, and says where the rest of their tasks ship.' },
   ],
@@ -134,7 +136,7 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
     {
       target: 'menu-Model',
       title: 'Models, tokens and money',
-      text: 'The Model menu, which says [All models], filters the charts by vendor, family, model, model ID or effort. On Summary, while you compare periods, the Measure menu beside it switches the charts between [Tokens] and [Amount], the cost in money.',
+      text: 'The Model menu, which says [All models], filters the charts by vendor, family, model, model ID or effort. On Summary, while you compare periods, the Measure menu beside it switches the charts between [Tokens] and [Amount], what the tokens come to at list prices, not what was paid.',
     },
   ],
   code: [

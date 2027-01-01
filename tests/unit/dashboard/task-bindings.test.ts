@@ -337,11 +337,7 @@ describe("what an issue's and a pull request's tasks used together", () => {
   const REVIEWER: Actor = { kind: "agent", role: "reviewer", host: "h" };
   const WORKER: Actor = { kind: "agent", role: "worker", host: "h" };
   const runOf = (by: Actor, tokens: number, fields: { taskId?: string; role: string }) => {
-    const id = store.appendRun(by, { ...fields, startedAt: now() });
-    const writable = new Database(record.path);
-    writable.query("UPDATE runs SET cost = ? WHERE id = ?").run(JSON.stringify([{ model: "opus", inputTokens: tokens, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }]), id);
-    writable.close();
-    return id;
+    return store.appendRun(by, { ...fields, startedAt: now(), cost: [{ model: "opus", inputTokens: tokens, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }] });
   };
 
   test("counts a review of several tasks once, though each task's own total holds it", () => {

@@ -1,7 +1,7 @@
 import type { FeedbackEnv } from "./feedback/index.ts";
 import type { Billing, ModelUsage } from "./record/index.ts";
 import type { LocalSession } from "./team/index.ts";
-import { type BotobAtStart, type EndedAgentReader, mainAgentStop, mainAgentTurn, mainSessionEnd, type PlannerGuidanceOptions, recordTurnUsage, type RoleStart, sessionInUse, type SessionReader, type SessionReading, type SessionStartTexts, sessionRole, sessionStartContext } from "./hooks/index.ts";
+import { type BotobAtStart, type EndedAgentReader, mainAgentStop, mainAgentTurn, mainSessionEnd, type PlannerGuidanceOptions, recordTurnUsage, type RequestReading, type RoleStart, sessionInUse, type SessionReader, type SessionReading, type SessionStartTexts, sessionRole, sessionStartContext } from "./hooks/index.ts";
 export { postRow, repoOfPost } from "./session/index.ts";
 export { commitsLeft, type ComparedCommits, holdsBaseCommit, type IndexLine, type IndexOutcome, namedCommits, oneLineText, type OutdatedEntries, outdatedEntries, type OutdatedEntry, rememberCompared, storeStart } from "./session/index.ts";
 import type { ActivityProbe, ProjectConnections, TextUnit } from "./session/index.ts";
@@ -31,13 +31,14 @@ import type { ActivityProbe, ProjectConnections, TextUnit } from "./session/inde
  * process down, and lists the subagents that ran in the sessions it is asked for: their open runs end with it.
  * `endedAgents`, given with the main agent's turn, its end or the session's, reads the subagents of the ended runs whose usage no stop
  * told; it is called only when the planner started such a run.
+ * A `cost` comes with the `requests` it is the sum of.
  */
 export type EngineEvent =
   | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string, startingSession: string | null) => string | null; botob?: () => BotobAtStart | null; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; texts?: SessionStartTexts; hostSessionId?: string; folder?: string; folderIsFallback?: boolean; prompt?: string; requestedModel?: string; start?: RoleStart; localSession?: LocalSession; cleared?: boolean }
   | { type: "session-role"; projectDir: string; host?: string; hostSessionId?: string; folder?: string; start?: RoleStart }
-  | { type: "planner-turn"; projectDir: string; host?: string; hostSessionId?: string; cost?: ModelUsage[] | null; folder?: string; prompt?: string; requestedModel?: string; runner?: string; provider?: string | null; billing?: Billing | null; start?: RoleStart; localSession?: LocalSession; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; plannerGuidance?: PlannerGuidanceOptions; updateNotice?: () => string | null; budget?: number; budgetUnit?: TextUnit; endedAgents?: EndedAgentReader }
+  | ({ type: "planner-turn"; projectDir: string; host?: string; hostSessionId?: string; cost?: ModelUsage[] | null; folder?: string; prompt?: string; requestedModel?: string; runner?: string; provider?: string | null; billing?: Billing | null; start?: RoleStart; localSession?: LocalSession; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; plannerGuidance?: PlannerGuidanceOptions; updateNotice?: () => string | null; budget?: number; budgetUnit?: TextUnit; endedAgents?: EndedAgentReader } & RequestReading)
   | { type: "main-agent-stop"; projectDir: string; host: string; hostSessionId?: string; read: SessionReader; endedAgents?: EndedAgentReader }
-  | { type: "session-usage"; projectDir: string; host: string; hostSessionId?: string; cost: ModelUsage[] | null; idle?: boolean; localSession?: LocalSession }
+  | ({ type: "session-usage"; projectDir: string; host: string; hostSessionId?: string; cost: ModelUsage[] | null; idle?: boolean; localSession?: LocalSession } & RequestReading)
   | { type: "session-in-use"; projectDir: string; host: string; hostSessionId?: string }
   | ({ type: "session-end"; projectDir: string; host: string; hostSessionId?: string; start?: RoleStart; localSession?: LocalSession; cleared?: boolean; read?: SessionReader; subagents?: SubagentsReader; endedAgents?: EndedAgentReader } & Partial<SessionReading>);
 
@@ -60,7 +61,7 @@ export function handleEvent(event: EngineEvent): EngineAnswer {
       mainAgentStop(event, event.read, event.endedAgents);
       return { context: "" };
     case "session-usage":
-      recordTurnUsage(event, event.cost, event.idle === true);
+      recordTurnUsage(event, event, event.idle === true);
       return { context: "" };
     case "session-in-use":
       sessionInUse(event);
@@ -115,13 +116,14 @@ export { DURATION_WINDOW_DAYS, windowStart } from "./record/index.ts";
 export { type ExceptionCause, EXCEPTION_CAUSES, type FeatureTipOf, memoisedTipOf, type PendingException, pendingExceptions } from "./session/index.ts";
 export { featureTipReader } from "./tools/handlers/index.ts";
 export { NO_VERDICT } from "./team/index.ts";
+export { type MissingRequests, type RequestReading, requestsUnderModel, type RunRequest } from "./hooks/index.ts";
 export { type BotobEnqueueResult, type BotobReceiptResult, type BotobService, type BotobServiceDelivery, type BotobServiceProvider, type BotobServiceTarget, type BotobServiceUnavailable } from "./session/index.ts";
 export { type CommentWakeShown, countSkippedComments, heldAddress, isOpenMainPlanner, recentCommentWakes, type BotobStanding, type WakeObstacle, wakeObstacles, withBotob } from "./session/index.ts";
 export { wakeForComments, type WokenFor } from "./session/index.ts";
 export type { HostConversation } from "./record/index.ts";
 export { type HostConversations, registerHostConversations } from "./session/index.ts";
 export { commentMayWake, type ListedSession, listSessions, oneWordName, ownLogins, plannerSessionsNow, readHostNames, renameSession, type SessionNames, type SessionSigns, signsOf } from "./session/index.ts";
-export { BOTOB_DELIVERY_STATES, BOTOB_EVENT_KEY, type Message, type MessageState, type Session } from "./record/index.ts";
+export { BOTOB_DELIVERY_STATES, BOTOB_EVENT_KEY, type Message, type MessageState, type Session, type SessionFacts } from "./record/index.ts";
 export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, routeOutsideChanges, takeOutsideChanges } from "./session/index.ts";
 export { type ConnectionReader, type Connections, type LiveSignal, type ProjectConnections, type RunSigns, runSigns, sessionLiveness } from "./session/index.ts";
 export { PENDING_NEWS_HEADING, PENDING_NEWS_MAX, takePendingNews } from "./session/index.ts";
@@ -198,7 +200,9 @@ export { inGitWorkTree, isManaged, type Repo, repoDirOf, repoOf, repoOfRow, type
 export { type IssueFields, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, type RequiredKey, type RequiredMetadata, type PrTests, type RepoPolicies, type RepoPolicy } from "./workspace/index.ts";
 export { repoPolicyLine } from "./workspace/index.ts";
 export { validateRepoName } from "./workspace/index.ts";
-export { type Actor, pricesModel, spentOf, type ClaimRefusal, type Comment, type PullRequest, type PullRequestReview, emptySyncRow, type CheckPass, type FailedCheck, type FailedCheckEnding, type FailedCheckPlace, type NewBranchFailure, type RedStretch, type RemoteBranch, FAILURE_NAME_CHARS_MAX, FAILURE_NAMES_MAX, OUTSIDE_ANY_TEST, type NewFailedCheck, type NewPassedCheck, type RemoteLabel, type SeenAccount, type RemoteReview, type ReleaseLists, type RemoteRelease, type RemoteTag, type PassesAround, type FailedCheckWork, type FailedCheckWorkWithoutRepeats, failedChecksOfTask, pageFailedCheckWork, tasksOfBranchReviews, type Feature, type Issue, type IssueProgress, type IssueSummary, changeField, changeLabel, type FieldValue, type PendingChange, isUnderWay, accessRefused, heldBackBy, isAccessRefused, type PendingPost, SENDING_MS, SYNCER, type StateWithStatus, PRIORITY_FIELD, priorityIn, ISSUE_STATUSES, CATEGORY_OF_STATUS, OPEN_ISSUE_STATUSES, CLOSED_ISSUE_STATUSES, type IssueStatus, type MirrorKind, type MirroredRow, type HeldPullRequest, type EvidenceMatch, type LinkedTask, type PullRequestLinkSource, type LinkEvidence, type ExchangeDay, type ModelUsage, type PriceCopyState, type LookedForModels, type UsedModels, newModels, withLookedFor, type PriceRow, type PricesAdded, type PublishedPrice, type PublishedPrices, type SplitReader, type EndedUsage, type HostEvents, type HostProcess, type HostReport, type HostRunReading, type Role, hasTokens, mainModelOf, runCostOf, type ToolUse, type UsagePart, type UsageSource, NewerRecordError, SCHEMA_VERSION, type SearchHit, SHAPE_WRITER_KEY, Store, type StoredEvent, type SyncRow, type Task, unwritableRecord, isDay, ValueError, type Amount, type AmountLine, type MissingAmount, storedAmountOf, amountSourceOf, type Billing, type ListPriceSource, vendorReportedCostOf, type StartChecksState } from "./record/index.ts";
+export { type ModelRequest, type RequestUsage, usageOf, usageParts } from "./record/index.ts";
+export type { HeldRequest, NewModelRequest, RequestConditions, UsageOwner } from "./record/index.ts";
+export { type Actor, costOfRun, NOT_MEASURED, pricesModel, spentOf, type ClaimRefusal, type Comment, type PullRequest, type PullRequestReview, emptySyncRow, type CheckPass, type FailedCheck, type FailedCheckEnding, type FailedCheckPlace, type NewBranchFailure, type RedStretch, type RemoteBranch, FAILURE_NAME_CHARS_MAX, FAILURE_NAMES_MAX, OUTSIDE_ANY_TEST, type NewFailedCheck, type NewPassedCheck, type RemoteLabel, type SeenAccount, type RemoteReview, type ReleaseLists, type RemoteRelease, type RemoteTag, type PassesAround, type FailedCheckWork, type FailedCheckWorkWithoutRepeats, failedChecksOfTask, pageFailedCheckWork, tasksOfBranchReviews, type Feature, type Issue, type IssueProgress, type IssueSummary, changeField, changeLabel, type FieldValue, type PendingChange, isUnderWay, accessRefused, heldBackBy, isAccessRefused, type PendingPost, SENDING_MS, SYNCER, type StateWithStatus, PRIORITY_FIELD, priorityIn, ISSUE_STATUSES, CATEGORY_OF_STATUS, OPEN_ISSUE_STATUSES, CLOSED_ISSUE_STATUSES, type IssueStatus, type MirrorKind, type MirroredRow, type HeldPullRequest, type EvidenceMatch, type LinkedTask, type PullRequestLinkSource, type LinkEvidence, type ExchangeDay, type ModelUsage, type PriceCopyState, type LookedForModels, type UsedModels, newModels, withLookedFor, type PriceRow, type PricesAdded, type PublishedPrice, type PublishedPrices, type HostProcess, type HostReport, type HostRunReading, type Role, type Run, hasTokens, mainModelOf, type ToolUse, type UsagePart, type UsageSource, NewerRecordError, SCHEMA_VERSION, type SearchHit, SHAPE_WRITER_KEY, Store, type StoredEvent, type SyncRow, type Task, unwritableRecord, isDay, ValueError, type Amount, type AmountLine, type MissingAmount, amountSourceOf, type Billing, type ListPriceSource, vendorReportedCostOf, type StartChecksState } from "./record/index.ts";
 export { giveTasksTheirRepos, PLUGIN_IMPORT, tasksWithNoRepo } from "./workspace/index.ts";
 export { DONE, RENAMED_STATES, STOP_CAUSES, type StopCause } from "./record/index.ts";
 export { FINISHED, STOPPED } from "./team/index.ts";

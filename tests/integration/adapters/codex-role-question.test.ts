@@ -7,7 +7,6 @@ import "../../../src/adapters/index.ts";
 import { localSessionEnvironment, type ModelUsage, writeSetting } from "../../../src/engine/index.ts";
 import { OPERATIONS, taskStart } from "../../../src/engine/tools/handlers/index.ts";
 import { allDone } from "../../lib/checklist.ts";
-import { hostReportOf } from "../../lib/record-rows.ts";
 import { CLI_ENTRY, REPO_ROOT } from "../../lib/paths.ts";
 import { executableIn, killed, until } from "../../lib/stand-in-process.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
@@ -187,7 +186,6 @@ describe.skipIf(process.platform === "win32")("a role on Codex that asks a quest
     const [before, after] = runs();
     expect(before).toEqual(run!);
     expect(after).toMatchObject({ resumedFrom: run!.id, sessionId: run!.sessionId, outcome: "finished", stopCause: null, requestedModel: MODEL, model: MODEL, effort: "low", usageSource: "transcript", cost: [{ ...own(7), parts: [own(7)] }], toolCalls: 1, tools: { mcp__tmb__task_close: { calls: 1 } } });
-    expect(hostReportOf(store, after!.id)).toMatchObject({ hostSessionId: THREAD, turns: 1, tokens: [{ input_tokens: 27, cached_input_tokens: 20, output_tokens: 3, reasoning_output_tokens: 1 }] });
     expectToAddUp();
   }, SEVERAL_STARTS_MS);
 

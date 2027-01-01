@@ -6,7 +6,7 @@ import { endOf, fixTasks, passesBefore, pullRequestsOf, SharedReads } from "./ci
 import { endingOf, type FailedCheck, type FailedCheckFilter, type RepeatedFailure } from "./failed-checks.ts";
 import type { MirroredRow } from "./mirror.ts";
 import type { Review } from "./reviews.ts";
-import type { Run } from "./runs.ts";
+import type { RunRef } from "./runs.ts";
 import type { Store } from "./store.ts";
 import type { Task } from "./tasks.ts";
 import { DONE, type FailedCheckEnding, MERGED } from "./values.ts";
@@ -15,9 +15,9 @@ import { WORKER } from "./actor.ts";
 /** The remote's word for checks that all passed. */
 export const CHECKS_PASSED = "success";
 
-export type CandidateTask = { task: Task; workerRuns: Run[] };
+export type CandidateTask = { task: Task; workerRuns: RunRef[] };
 /** A passing review of the failing commit, or of the head commit of a pull request tied to the failure; `run` is the reviewer's, through the review a rebase carried, or null when the record names none. */
-export type PassedReview = { id: string; at: string; pullRequestId: string; commit: string; run: Run | null };
+export type PassedReview = { id: string; at: string; pullRequestId: string; commit: string; run: RunRef | null };
 /** A pull request a failed check is of; `author` is the remote account that opened it, `headCommit` the commit the failure is judged by (pullRequestsOf), each null when the record names none. */
 export type PullRequestOfCheck = { id: string; url: string; author: string | null; headCommit: string | null };
 
@@ -147,7 +147,10 @@ export function tasksOfBranchReviews(store: Store): BranchReviewTasks[] {
   });
 }
 
-function passedReviewsOf(reads: SharedReads, check: FailedCheck): PassedReview[] {
+/** FailedCheckWork before its runs are read: a page reads those of all its checks at once. */
+type WorkWithoutRuns = Omit<FailedCheckWorkWithoutRepeats, "mayComeFrom" | "passedReviews" | "fixedBy"> & { mayComeFrom: Task[]; passedReviews: (Omit<PassedReview, "run"> & { runId: string | null })[]; fixedBy: Task[] };
+
+function passedReviewsOf(reads: SharedReads, check: FailedCheck): WorkWithoutRuns["passedReviews"] {
   return passesBefore(reads, check).map(({ pullRequestId, review }) => {
     let judged = review;
     while (judged.runId === null && judged.carriedFrom !== null) {
@@ -155,7 +158,7 @@ function passedReviewsOf(reads: SharedReads, check: FailedCheck): PassedReview[]
       if (from === null) break;
       judged = from;
     }
-    return { id: review.id, at: review.createdAt, pullRequestId, commit: review.commitSha, run: judged.runId === null ? null : reads.run(judged.runId) };
+    return { id: review.id, at: review.createdAt, pullRequestId, commit: review.commitSha, runId: judged.runId };
   });
 }
 
@@ -171,11 +174,24 @@ class WorkReader {
     this.repeatsOf = store.failedChecks.repeatsReader();
   }
 
-  private withRuns(task: Task): CandidateTask {
-    return { task, workerRuns: this.reads.taskRuns(task.id).filter((run) => run.role === WORKER) };
+  worksOf(checks: readonly FailedCheck[]): FailedCheckWorkWithoutRepeats[] {
+    const works = checks.map((check) => this.workOf(check));
+    const runs = this.store.runs.runRefs({
+      taskIds: works.flatMap((work) => [...work.mayComeFrom, ...work.fixedBy].map((task) => task.id)),
+      ids: works.flatMap((work) => work.passedReviews.flatMap(({ runId }) => runId ?? [])),
+    });
+    const workerRuns = Map.groupBy(runs.filter((run) => run.role === WORKER), (run) => run.taskId);
+    const byId = new Map(runs.map((run) => [run.id, run]));
+    const withRuns = (task: Task): CandidateTask => ({ task, workerRuns: workerRuns.get(task.id) ?? [] });
+    return works.map((work) => ({
+      ...work,
+      mayComeFrom: work.mayComeFrom.map(withRuns),
+      passedReviews: work.passedReviews.map(({ runId, ...review }) => ({ ...review, run: (runId === null ? undefined : byId.get(runId)) ?? null })),
+      fixedBy: work.fixedBy.map(withRuns),
+    }));
   }
 
-  workOf(check: FailedCheck): FailedCheckWorkWithoutRepeats {
+  private workOf(check: FailedCheck): WorkWithoutRuns {
     const { reads } = this;
     this.fixes ??= fixTasks(this.store);
     const held = pullRequestsOf(reads, check).map(({ id, commit }) => ({ commit, row: reads.pullRequest(id) }));
@@ -191,10 +207,10 @@ class WorkReader {
       pullRequests: held.map(({ row, commit }) => ({ id: row.id, url: String(row.url), author: typeof row.author === "string" ? row.author : null, headCommit: commit })),
       ending: endingOf(check, held.map(({ row }) => row.state)),
       linked,
-      mayComeFrom: tasks.map((task) => this.withRuns(task)),
+      mayComeFrom: tasks,
       passedAt,
       passedReviews: linked ? passedReviewsOf(reads, check) : [],
-      fixedBy: (this.fixes.get(check.id) ?? []).map((task) => this.withRuns(task)),
+      fixedBy: this.fixes.get(check.id) ?? [],
     };
   }
 
@@ -271,5 +287,6 @@ function pageOf(store: Store, { escapedReview = false, ...filter }: WorkFilter, 
     total = escaped.length;
   }
   const reader = new WorkReader(store, reads);
-  return { checks: checks.map((check) => (repeats ? { ...reader.workOf(check), repeats: reader.repeatsOf(check) } : reader.workOf(check))), total };
+  const works = reader.worksOf(checks);
+  return { checks: repeats ? works.map((work) => ({ ...work, repeats: reader.repeatsOf(work.check) })) : works, total };
 }

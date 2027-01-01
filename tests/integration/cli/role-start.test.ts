@@ -16,10 +16,10 @@ import { hostRunFile, hostRunSession } from "../../lib/host-runs/index.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { CLI_ENTRY } from "../../lib/paths.ts";
 import { gitRepo, OWN_IDENTITY } from "../../lib/project.ts";
+import { workIn } from "../../lib/model-requests.ts";
 import { withRecordAt } from "../../lib/record.ts";
 import { type Replay, type ReplayedStart, withReplayingHost } from "./replaying-host.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
-import { hostReportOf } from "../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -96,7 +96,6 @@ for (const host of HOSTS) {
         // The recorded Codex run names no model, and with no transcript nothing says which one its tokens are of.
         if (host.model !== null) expect(run).toMatchObject({ usageSource: "host_report", cost: [{ model: host.model }] });
         expect(run!.toolCalls).toBeGreaterThan(0);
-        expect(hostReportOf(store, run!.id)).toMatchObject({ hostSessionId: hostRunSession(host.id), exitCode: 0, isError: false, turns: expect.any(Number), tokens: [{ model: host.model }] });
         expect(store.sessionOf(host.id, hostRunSession(host.id))).toMatchObject({ role: "worker", endedAt: expect.any(String) });
       });
     });
@@ -111,7 +110,6 @@ for (const host of HOSTS) {
       withStore((store) => {
         const [run] = store.listTaskRuns(task);
         expect(run).toMatchObject({ outcome: "stopped", stopCause: "failed", stopDetail: "the host exited with code 7", endedAt: expect.any(String) });
-        expect(hostReportOf(store, run!.id)).toMatchObject({ exitCode: 7, status: null });
       });
     });
   });
@@ -370,7 +368,6 @@ describe.skipIf(!POSIX)("a host named with --host for one start", () => {
       expect(others).toEqual([]);
       expect(run).toMatchObject({ role: "worker", host: host.id, model: host.model, usageSource: "host_report", cost: [{ model: host.model }], endedAt: expect.any(String) });
       expect(run!.toolCalls).toBeGreaterThan(0);
-      expect(hostReportOf(store, run!.id)).toMatchObject({ hostSessionId: hostRunSession(host.id), exitCode: 0, isError: false, turns: expect.any(Number), tokens: [{ model: host.model }] });
       expect(store.sessionOf(host.id, hostRunSession(host.id))).toMatchObject({ role: "worker", endedAt: expect.any(String) });
     });
   });
@@ -420,7 +417,6 @@ describe.skipIf(!POSIX)("a host named with --host for one start", () => {
       const [run] = store.pageRuns({ role: "reviewer", limit: 10, offset: 0 }).runs;
       expect(run).toMatchObject({ role: "reviewer", host: host.id, model: host.model, endedAt: expect.any(String) });
       if (host.id === "codex") expect(run).toMatchObject({ requestedModel: "gpt-6.3-astra", effort: "medium" });
-      expect(hostReportOf(store, run!.id)).toMatchObject({ hostSessionId: hostRunSession(host.id), exitCode: 0, isError: false });
     });
   });
 
@@ -435,7 +431,6 @@ describe.skipIf(!POSIX)("a host named with --host for one start", () => {
       expect(readSettings(store).role_hosts).toEqual({});
       const [run] = store.pageRuns({ role: "designer", limit: 10, offset: 0 }).runs;
       expect(run).toMatchObject({ role: "designer", host: host.id, model: host.model, endedAt: expect.any(String) });
-      expect(hostReportOf(store, run!.id)).toMatchObject({ hostSessionId: hostRunSession(host.id), exitCode: 0, isError: false });
     });
   });
 
@@ -493,7 +488,6 @@ describe.skipIf(!POSIX)("a hosted model named for one start", () => {
         expect(run).toMatchObject({ requestedModel: model, effort, model: host.model, host: host.id });
         expect(run!.provider).not.toBe("local");
         expect(store.sessionOf(host.id, hostRunSession(host.id))!.provider).not.toBe("local");
-        expect(hostReportOf(store, run!.id)).toMatchObject({ tokens: [{ model: host.model }] });
       });
       expect(workerOn(host, task, []).seen.args.join("\n")).toContain(stored.join("\n"));
     });
@@ -715,6 +709,22 @@ describe("a role on a local model server through RoleStarter", () => {
 
   const serverUrl = () => `http://127.0.0.1:${server!.port}`;
 
+  /** Expects a local planner's session to hold no usage while it did no tmb work, then gives it work and raises its end again, as the host does after a resume. */
+  function endWithWork(host: string, session: string, transcriptFile: string): void {
+    withStore((store) => {
+      const { id, cost, amount } = store.sessionOf(host, session)!;
+      expect([cost, amount, store.modelRequests.requestsOf({ of: "session", id })]).toEqual([null, null, []]);
+      workIn(store, host, session);
+    });
+    const ended = spawnSync(process.execPath, [CLI_ENTRY, "hook", "session-end", "--host", host], {
+      cwd: project,
+      env: withParentClimb({ ...process.env, ...localSessionEnvironment({ server: serverUrl(), model: "qwen3:8b", effort: "medium" }) }),
+      input: JSON.stringify({ session_id: session, cwd: project, hook_event_name: "SessionEnd", transcript_path: transcriptFile }),
+      encoding: "utf8",
+    });
+    expect(ended.status).toBe(0);
+  }
+
   function standInAdapter(id: string, buildCommand: (role: RoleRun, prompt: string, folder: string) => HostCommand, reading: HostRunReading): HostAdapter {
     registerRoleCommand(id, (role, prompt, folder) => buildCommand(role, prompt, folder));
     const reader = (): HostRunReader => ({ read: (line) => line.startsWith("EVENT:"), end: () => reading });
@@ -731,18 +741,9 @@ describe("a role on a local model server through RoleStarter", () => {
     return {
       report: {
         hostSessionId,
-        models: ["claude-sonnet-5-5"],
-        tokens: [{ model: "claude-sonnet-5-5", input_tokens: 120, output_tokens: 45 }],
         vendorReportedCost: { amount: 0.42, currency: "USD" },
-        turns: 2,
-        durationMs: 500,
-        timeToFirstTokenMs: 100,
-        stopReason: "end_turn",
-        status: "completed",
         isError: false,
         error: null,
-        serviceTier: null,
-        events: {},
       },
       answer: "Done locally.",
       model: "claude-sonnet-5-5",
@@ -840,7 +841,7 @@ describe("a role on a local model server through RoleStarter", () => {
           },
         ],
         days: [],
-      });
+      }, store.modelRequests.modelsByProvider());
       return appendOpenTask(store, project, PLANNER);
     });
 
@@ -1025,7 +1026,7 @@ describe("a role on a local model server through RoleStarter", () => {
       }),
     });
 
-    recordHostRun({ projectDir: project, host: LOCAL_HOST, startId: "start-local-2", localModel: "qwen3:latest" }, localReading(hostSessionId, usedAt), { exitCode: 0, signal: null, wallMs: 400 });
+    recordHostRun({ projectDir: project, host: LOCAL_HOST, startId: "start-local-2", localModel: "qwen3:latest" }, localReading(hostSessionId, usedAt), { exitCode: 0, signal: null });
 
     withStore((store) => {
       const [run] = store.listTaskRuns(task);
@@ -1407,6 +1408,7 @@ process.exit(42);
     expect(args[args.indexOf("--tools") + 1]).toBe("Read,Edit,Write,Bash,Skill");
     expect(args[args.indexOf("--append-system-prompt") + 1]).toContain('pass role "planner"');
 
+    endWithWork("claude-code", session, transcriptFile);
     // Record holds the planner's session with the server's model, provider local and no price, and no claimed run.
     withStore((store) => {
       const row = store.sessionOf("claude-code", session);
@@ -1592,6 +1594,7 @@ process.exit(37);
       "medium",
     ]);
 
+    endWithWork("codex", session, rolloutFile);
     // Record holds the Codex planner's session with the server's model, provider local and no price, and no claimed run.
     withStore((store) => {
       const row = store.sessionOf("codex", session);

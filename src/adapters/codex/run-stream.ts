@@ -4,7 +4,7 @@
 // Codex's own tools there, such as the command the script runs, is that `exec` call seen again, and is not counted.
 // The usage of `turn.completed` is the whole conversation's, so a resumed one's earlier use is taken off it by the rollout.
 import type { HostRunReading } from "../../engine/index.ts";
-import { isObject, type JsonObject, type KnownFields, StreamCalls, streamCount, StreamEvents, streamEventOf, streamText, toolCountsOf, usageOfTotals } from "../common/index.ts";
+import { isObject, type JsonObject, StreamCalls, streamCount, streamEventOf, streamText, toolCountsOf, usageOfTotals } from "../common/index.ts";
 import { rolloutOf } from "./activity.ts";
 import { totalBefore } from "./rollout.ts";
 
@@ -12,19 +12,6 @@ import { totalBefore } from "./rollout.ts";
 const SCRIPT_TOOL = "exec";
 /** The items that are a call of one of Codex's own tools, which name none. */
 const CALL_ITEMS: readonly string[] = ["command_execution", "file_change", "web_search"];
-
-const CALL: KnownFields = { id: true, type: true, status: true };
-/** The fields of each item this reader knows that the report leaves out; any other item is kept as read. */
-const KNOWN_ITEMS: Readonly<Record<string, KnownFields>> = {
-  tool_call: { ...CALL, tool: true },
-  command_execution: { ...CALL, command: true, aggregated_output: true, exit_code: true },
-  mcp_tool_call: { ...CALL, server: true, tool: true, arguments: true, result: true },
-  file_change: { ...CALL, changes: true },
-  web_search: { ...CALL, query: true, action: true },
-  agent_message: { ...CALL, text: true, phase: true },
-  reasoning: { ...CALL, text: true },
-  todo_list: { ...CALL, items: true },
-};
 
 /** The name a call counts under; null for an item that is no call. */
 function callName(item: JsonObject, type: string): string | null {
@@ -37,14 +24,12 @@ function callName(item: JsonObject, type: string): string | null {
 const messageOf = (value: unknown): string | null => (isObject(value) ? streamText(value.message) : streamText(value));
 
 export class CodexRunReader {
-  private readonly events = new StreamEvents();
   private readonly calls = new StreamCalls();
   private readonly nested = new Set<unknown>();
   private readonly openScripts = new Set<unknown>();
   /** The items that are a script's `exec` call seen again. */
   private readonly seenAgain = new Set<unknown>();
   private threadId: string | null = null;
-  private turns = 0;
   private usage: JsonObject | null = null;
   private status: string | null = null;
   private error: string | null = null;
@@ -65,15 +50,10 @@ export class CodexRunReader {
     this.first ??= this.last;
     const type = streamText(event.type) ?? "unnamed";
     if (isObject(event.item)) {
-      const item = streamText(event.item.type) ?? "unnamed";
-      const known = KNOWN_ITEMS[item];
-      this.events.add(`${type}/${item}`, event, known === undefined ? {} : { type: true, item: known });
-      this.item(type, item, event.item);
+      this.item(type, streamText(event.item.type) ?? "unnamed", event.item);
       return true;
     }
-    this.events.add(type, event);
     if (type === "thread.started") this.threadId = streamText(event.thread_id);
-    if (type === "turn.started") this.turns += 1;
     if (type === "turn.completed") this.ended("completed", event);
     if (type === "turn.failed") this.ended("failed", event);
     // Codex also reports a retry as an error, so only a turn that failed, or never ended, makes one the run's.
@@ -114,18 +94,9 @@ export class CodexRunReader {
     return {
       report: {
         hostSessionId: this.threadId,
-        models: [],
-        tokens: usage === null ? [] : [{ ...usage, model: null }],
         vendorReportedCost: null,
-        turns: this.first === null ? null : this.turns,
-        durationMs: null,
-        timeToFirstTokenMs: null,
-        stopReason: null,
-        status: this.status,
         isError: this.status === null && this.error === null ? null : !completed,
         error: completed ? null : this.error,
-        serviceTier: null,
-        events: this.events.report(),
       },
       answer: this.answer,
       model: null,

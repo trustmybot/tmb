@@ -10,7 +10,7 @@ const stateRank = (r: Row) => {
 };
 
 const RUNS_COUNTED =
-  "the task's own agent runs and every review that covered it. A review covering several tasks is counted in each of them, so their totals add up to more than was used.";
+  "the task's own agent runs and every review that covered it. A review covering several tasks is counted in each of them, so their totals add up to more than was used. What the planner used is in no task: it stands with its conversation.";
 
 /** The titles of these two say what the figures on a row count. */
 export const TOKENS_COLUMN: Column = {
@@ -20,7 +20,7 @@ export const TOKENS_COLUMN: Column = {
   sortValue: (r) => (hasRuns(r['tokens']) ? r['tokens'].total : null),
   emptyLast: true,
 };
-export const AMOUNT_COLUMN: Column = amountColumn({ title: `What the tokens of the same runs as under Tokens cost at the vendors' list prices, per currency: ${RUNS_COUNTED}` });
+export const AMOUNT_COLUMN: Column = amountColumn({ title: `What the tokens of the same runs as under Tokens come to at the vendors' list prices, per currency: ${RUNS_COUNTED}` });
 
 /** A task that holds nothing for a sort stands last in both directions. */
 export const TASK_COLUMNS: Column[] = [

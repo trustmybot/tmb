@@ -1,12 +1,14 @@
 // A run's usage times never precede its start, and a run never ends before the last usage it holds.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { HostRunReading, ModelUsage, Store } from "../../../../src/engine/record/index.ts";
+import { expectEveryRequestAsCost } from "../../../lib/model-requests.ts";
 import { PLANNER, openTestStore, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
 let store: Store | undefined;
 useStoreFixture(() => {
+  if (store !== undefined) expectEveryRequestAsCost(store);
   store?.close();
   store = undefined;
 });
@@ -22,7 +24,7 @@ const usedAt = (lastUsedAt: string): ModelUsage[] => [
   { model: "model-b", inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, firstUsedAt: USED_EARLIER, lastUsedAt },
 ];
 const reading = (usage: ModelUsage[]): HostRunReading => ({
-  report: { hostSessionId: "s-1", models: ["model-a"], tokens: [], vendorReportedCost: null, turns: 1, durationMs: 1, timeToFirstTokenMs: 1, stopReason: "end_turn", status: "success", isError: false, error: null, serviceTier: null, events: {} },
+  report: { hostSessionId: "s-1", vendorReportedCost: null, isError: false, error: null },
   answer: "done",
   model: "model-a",
   provider: null,
@@ -67,7 +69,7 @@ describe("a run's end and the last usage it holds", () => {
     const s = (store = openTestStore());
     const id = s.appendRun(PLANNER, { role: "worker", startedAt: STARTED_AT });
     s.endRun(PLANNER, id, { endedAt: ENDED_AT, outcome: "stopped" });
-    s.setHostReport(TMB, id, reading(usedAt(USED_LATER)), { exitCode: 0, signal: null, wallMs: 1200 });
+    s.setHostReport(TMB, id, reading(usedAt(USED_LATER)), { exitCode: 0, signal: null });
     expect(endedAt(s, id)).toBe(USED_LATER);
   });
 
@@ -143,7 +145,7 @@ describe("a run's start and the usage it holds", () => {
     s.endRun(PLANNER, id, { endedAt: RUN_ENDED, outcome: "stopped" });
     s.setHostReport(TMB, id, reading([
       { model: "model-a", inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, firstUsedAt: BEFORE_START, lastUsedAt: BEFORE_START },
-    ]), { exitCode: 0, signal: null, wallMs: 1000 });
+    ]), { exitCode: 0, signal: null });
 
     const run = s.getRun(id)!;
     expect(run.startedAt).toBe(RUN_STARTED);
@@ -152,7 +154,7 @@ describe("a run's start and the usage it holds", () => {
     ]);
   });
 
-  test("times at or after started_at, an entry with no times and a non-array cost are stored as given", () => {
+  test("times at or after started_at, are stored as given, and an entry with no times says the end of its run", () => {
     const s = (store = openTestStore());
     const id = s.appendRun(PLANNER, { role: "worker", startedAt: RUN_STARTED });
     const entries: ModelUsage[] = [
@@ -164,19 +166,7 @@ describe("a run's start and the usage it holds", () => {
 
     const run = s.getRun(id)!;
     expect(run.startedAt).toBe(RUN_STARTED);
-    expect(run.cost).toEqual(entries);
-    expect("firstUsedAt" in run.cost![2]!).toBe(false);
-    expect("lastUsedAt" in run.cost![2]!).toBe(false);
-
-    const flat = { tokens_in: 12, tokens_out: 3, model: "legacy" };
-    const endedFlat = s.appendRun(PLANNER, { role: "worker", startedAt: RUN_STARTED });
-    s.endRun(WORKER, endedFlat, { endedAt: RUN_ENDED, outcome: "finished", cost: flat as unknown as ModelUsage[] });
-    expect(s.history(endedFlat).at(-1)!.data.cost).toEqual(flat);
-
-    const setFlat = s.appendRun(PLANNER, { role: "worker", startedAt: RUN_STARTED });
-    s.endRun(PLANNER, setFlat, { endedAt: RUN_ENDED, outcome: "finished" });
-    s.setRunCost(WORKER, setFlat, flat as unknown as ModelUsage[]);
-    expect(s.history(setFlat).at(-1)!.data.cost).toEqual(flat);
+    expect(run.cost).toEqual([entries[1]!, entries[0]!, { ...entries[2]!, lastUsedAt: RUN_ENDED }]);
   });
 
   test("appendRun stores firstUsedAt and lastUsedAt earlier than the run's start as the start without moving it", () => {
@@ -210,7 +200,7 @@ describe("a run's start and the usage it holds", () => {
     ]);
   });
 
-  test("appendRun keeps usage times at or after its start, no cost, and non-array cost as given", () => {
+  test("appendRun keeps usage times at or after its start, and no cost as none", () => {
     const s = (store = openTestStore());
     const entries: ModelUsage[] = [
       { model: "at-start", inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, firstUsedAt: RUN_STARTED, lastUsedAt: RUN_STARTED },
@@ -220,18 +210,12 @@ describe("a run's start and the usage it holds", () => {
     const withCost = s.appendRun(PLANNER, { role: "worker", startedAt: RUN_STARTED, cost: entries });
     const runWithCost = s.getRun(withCost)!;
     expect(runWithCost.startedAt).toBe(RUN_STARTED);
-    expect(runWithCost.cost).toEqual(entries);
-    expect("firstUsedAt" in runWithCost.cost![2]!).toBe(false);
-    expect("lastUsedAt" in runWithCost.cost![2]!).toBe(false);
+    expect(runWithCost.cost).toEqual([entries[1]!, entries[0]!, { ...entries[2]!, lastUsedAt: expect.any(String) }]);
 
     const noCost = s.appendRun(PLANNER, { role: "worker", startedAt: RUN_STARTED });
     expect(s.getRun(noCost)).toMatchObject({ startedAt: RUN_STARTED, cost: null });
 
     const nullCost = s.appendRun(PLANNER, { role: "worker", startedAt: RUN_STARTED, cost: null });
     expect(s.getRun(nullCost)).toMatchObject({ startedAt: RUN_STARTED, cost: null });
-
-    const flat = { tokens_in: 12, tokens_out: 3, model: "legacy" };
-    const flatRun = s.appendRun(PLANNER, { role: "worker", startedAt: RUN_STARTED, cost: flat });
-    expect(s.history(flatRun).at(-1)!.data.cost).toEqual(flat);
   });
 });

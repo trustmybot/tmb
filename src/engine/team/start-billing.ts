@@ -10,7 +10,7 @@ function claimedOptions(store: Store, session: string): StartOptions | null {
 }
 
 function isOnLocalModel(store: Store, session: string): boolean {
-  return claimedOptions(store, session)?.server !== undefined || store.getSession(session)?.provider === LOCAL_PROVIDER;
+  return claimedOptions(store, session)?.server !== undefined || store.sessions.getFacts(session)?.provider === LOCAL_PROVIDER;
 }
 
 /** How `session` is billed when tmb started its host with a billing of its own, which pays for the subagents in it too; undefined for any other session. */
@@ -30,7 +30,7 @@ export function takesDetectedBilling(store: Store, session: string | null): bool
  */
 export function startBilling(store: Store, host: string, { own, session }: { own?: Billing | null; session?: string | null } = {}): Billing | null {
   if (own != null) return own;
-  const opener = session == null ? null : store.getSession(session);
+  const opener = session == null ? null : store.sessions.getFacts(session);
   const inherited = opener === null || opener.host !== host || isOnLocalModel(store, opener.id) ? null : opener.billing;
   return inherited ?? billedAs(host);
 }

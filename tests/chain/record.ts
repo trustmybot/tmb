@@ -2,6 +2,7 @@
 // chain never writes the record itself.
 import { Database } from "bun:sqlite";
 import path from "node:path";
+import { costOfRun, type ModelUsage, Store, type UsageSource } from "../../src/engine/index.ts";
 import type { World } from "./world.ts";
 
 export type FeatureRow = { id: string; name: string; repo: string | null; state: string; base_commit: string; pr_url: string | null; abandon_reason: string | null; created_at: string };
@@ -23,7 +24,7 @@ export type TaskRow = {
   created_at: string;
 };
 export type ReviewRow = { id: string; task_id: string | null; verdict: string; feature_id: string | null; commit_sha: string | null; run_id: string | null; created_by: string; created_at: string };
-export type RunRow = { id: string; task_id: string | null; feature_id: string | null; role: string; started_at: string; ended_at: string | null; outcome: string | null; cost: string | null; created_by: string };
+export type RunRow = { id: string; task_id: string | null; feature_id: string | null; role: string; started_at: string; ended_at: string | null; outcome: string | null; usage_source: UsageSource | null; tool_calls: number | null; cost: ModelUsage[] | null; created_by: string };
 export type IssueRow = { id: string; title: string; state: string; created_by: string; created_at: string };
 export type GuardRow = { event: string; decision: string; reason: string; created_by: string; created_at: string };
 export type AuditRow = { what: string; detail: string; created_by: string; created_at: string };
@@ -43,7 +44,12 @@ const withRepo = (table: "features" | "tasks") =>
 export const features = (world: World) => readRecord(world, (db) => db.query(withRepo("features")).all() as FeatureRow[]);
 export const tasks = (world: World) => readRecord(world, (db) => db.query(withRepo("tasks")).all() as TaskRow[]);
 export const reviews = (world: World) => readRecord(world, (db) => db.query("SELECT * FROM reviews ORDER BY created_at, id").all() as ReviewRow[]);
-export const runs = (world: World) => readRecord(world, (db) => db.query("SELECT * FROM runs ORDER BY started_at, id").all() as RunRow[]);
+/** The runs given, each with its tokens per model as the record's requests add up to; null for one that was not measured. */
+export function withCost<T extends Pick<RunRow, "id" | "usage_source">>(db: Database, rows: readonly T[]): (T & Pick<RunRow, "cost">)[] {
+  const usages = new Store(db).modelRequests.usagesOf(rows.map(({ id }) => ({ of: "run", id })));
+  return rows.map((row) => ({ ...row, cost: costOfRun(usages.get(row.id), row.usage_source) }));
+}
+export const runs = (world: World) => readRecord(world, (db) => withCost(db, db.query("SELECT * FROM runs ORDER BY started_at, id").all() as Omit<RunRow, "cost">[]));
 export const issues = (world: World) => readRecord(world, (db) => db.query("SELECT * FROM issues ORDER BY created_at, id").all() as IssueRow[]);
 export const gateDecisions = (world: World) => readRecord(world, (db) => db.query("SELECT * FROM gate_decisions ORDER BY created_at, id").all() as GuardRow[]);
 export const audit = (world: World) => readRecord(world, (db) => db.query("SELECT * FROM audit ORDER BY created_at, id").all() as AuditRow[]);

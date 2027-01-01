@@ -1,12 +1,13 @@
 // A host's main session as a task's worker or a branch's reviewer (trustmybot/tmb#802): the first prompt that
 // claims the run, what the session is told and may do, and the end of the run with the session's own usage.
+import { expectEveryRequestAsCost, expectRequestsAsCost, workIn } from "../../../lib/model-requests.ts";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { decide, decideClaimed, handleEvent, MAIN_AGENT, OPEN_WORK_HEADING, writeSetting } from "../../../../src/engine/index.ts";
 import { OUTSIDE_CHANGES_HEADING } from "../../../../src/engine/session/index.ts";
-import type { Actor, ModelUsage, Store } from "../../../../src/engine/record/index.ts";
+import { type Actor, type ModelUsage, type Store, usageOf } from "../../../../src/engine/record/index.ts";
 import { featureStart, issueCreate, OPERATIONS, roleCreate, roleDelete, taskClose, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { git } from "../../../lib/git.ts";
@@ -43,6 +44,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  expectEveryRequestAsCost(store);
   store.close();
   rmSync(scratch, { recursive: true, force: true });
 });
@@ -217,7 +219,7 @@ describe("a main session's claim of a created role", () => {
     expect(told).toContain("You draw screens.");
     expect(session().role).toBe("designer");
     expect(runs()).toHaveLength(1);
-    expect(runs()[0]).toMatchObject({ host: HOST, sessionId: session().id, runner: "designer", extensionId: store.findExtension("agent", "designer", null)!.id, taskId: null, endedAt: null });
+    expect(runs()[0]).toMatchObject({ host: HOST, sessionId: session().id, runner: "designer", taskId: null, endedAt: null });
     expect(await call("team_role_create", { name: "x", purpose: "x", prompt: "x", permissions: [] })).toMatchObject({ isError: true, text: expect.stringContaining("designer") });
     stop(usage(10));
     end(usage(30));
@@ -469,11 +471,11 @@ describe("the role a session started as a role writes in", () => {
     handleEvent({ type: "planner-turn", prompt: "Go.", ...session });
     return store.sessionOf(HOST, hostSessionId)!;
   };
-  const writers = (row: { id: string; role: string; createdBy: Actor }, run: { createdBy: Actor; role: string; sessionId: string | null }) => ({
-    session: { role: row.role, createdBy: row.createdBy.kind === "agent" ? row.createdBy.role : null },
+  const writers = (row: { id: string; role: string }, run: { createdBy: Actor; role: string; sessionId: string | null }) => ({
+    session: { role: row.role },
     run: { role: run.role, createdBy: run.createdBy.kind === "agent" ? run.createdBy.role : null, ownSession: run.sessionId === row.id },
   });
-  const written = (role: string) => ({ session: { role, createdBy: role }, run: { role, createdBy: role, ownSession: true } });
+  const written = (role: string) => ({ session: { role }, run: { role, createdBy: role, ownSession: true } });
 
   test("is the worker's on its session row and its run, in a task's worktree", () => {
     const task = startTask();
@@ -502,7 +504,7 @@ describe("the role a session started as a role writes in", () => {
     prompt("agent=designer", project);
     const [run] = store.pageRuns({ role: "designer", limit: 10, offset: 0 }).runs;
     expect(run!.createdBy).toMatchObject({ role: "designer" });
-    expect(session()).toMatchObject({ role: "designer", createdBy: { role: "planner" } });
+    expect(session()).toMatchObject({ role: "designer" });
   });
 
   test("stays the planner's for a subagent that is not a tmb role", () => {
@@ -598,6 +600,7 @@ describe("the end of a turn on a host with no session end event", () => {
 
   test("ends the session's row with its usage when nothing is left running, and not while something is", () => {
     start(project);
+    workIn(store, HOST, SESSION);
     turnEnd(usage(10), false);
     expect(session()).toMatchObject({ endedAt: null, cost: usage(10) });
     turnEnd(usage(20), true);
@@ -607,6 +610,7 @@ describe("the end of a turn on a host with no session end event", () => {
 
   test("of a later turn moves the end and keeps the later usage, and a sign of use makes the row active again", () => {
     start(project);
+    workIn(store, HOST, SESSION);
     turnEnd(usage(10), true);
     const first = session().endedAt!;
     inUse();
@@ -616,7 +620,7 @@ describe("the end of a turn on a host with no session end event", () => {
     expect(store.history(session().id)).toHaveLength(events);
     turnEnd(usage(30), true);
     turnEnd(usage(40), true);
-    expect(session().cost).toEqual(usage(40));
+    expect(session().cost).toMatchObject(usage(40));
     expect(Date.parse(session().endedAt!)).toBeGreaterThanOrEqual(Date.parse(first));
   });
 
@@ -650,6 +654,7 @@ describe("a local planner session", () => {
     ];
     handleEvent({ type: "session-start", projectDir: project, unattended: false, host: HOST, hostSessionId: SESSION, folder: project, localSession });
     expect(session()).toMatchObject({ role: "planner", provider: "local" });
+    workIn(store, HOST, SESSION);
 
     handleEvent({ type: "planner-turn", projectDir: project, host: HOST, hostSessionId: SESSION, folder: project, prompt: "hi", cost, provider: "anthropic", localSession });
     expect(session()).toMatchObject({ role: "planner", provider: "local", amountSource: null });
@@ -748,4 +753,81 @@ describe("planner context after BoToB lifecycle enrollment", () => {
     roleCreate(store, PLANNER, { name: "tester", purpose: "Tests.", prompt: "You test.", permissions: [] });
     expect(asked(project, { hostSessionId: "tester", runner: "tester" })).not.toContain("btb");
   });
+});
+
+describe("a session with no tmb work", () => {
+  const request = (id: string, minute: number) => ({
+    id, model: "model-x", last: `2026-12-01T10:0${minute}:30.000Z`,
+    request: { firstUsedAt: `2026-12-01T10:0${minute}:00.000Z`, tier: "standard", region: null, promptOver: null, promptUpTo: null, inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 },
+  });
+  const reading = (...requests: ReturnType<typeof request>[]) => ({ cost: usageOf(requests), requests });
+  const base = () => ({ projectDir: project, host: HOST, hostSessionId: SESSION, folder: project });
+  const turn = (...requests: ReturnType<typeof request>[]) => handleEvent({ type: "planner-turn", ...base(), prompt: "go on", ...reading(...requests) });
+  const held = () => store.modelRequests.requestsOf({ of: "session", id: session().id }).map(({ id }) => id);
+  const [first, second, third] = [request("m1", 1), request("m2", 2), request("m3", 3)];
+  /** What the record's rows and events say of its tokens. */
+  const written = () => [session().cost, session().amount, held(), store.history(session().id).filter(({ data }) => data.cost != null || "usage_delta" in data || data.amount != null)];
+
+  test("writes no token of it at a prompt, a turn's end or its end, and ends all the same", () => {
+    start(project);
+    turn(first);
+    handleEvent({ type: "session-usage", ...base(), ...reading(first, second), idle: false });
+    handleEvent({ type: "session-usage", ...base(), ...reading(first, second), idle: true });
+    handleEvent({ type: "session-end", ...base(), ...reading(first, second, third) });
+    expect(session().endedAt).not.toBeNull();
+    expect(written()).toEqual([null, null, [], []]);
+    expect(store["log"].db.query("SELECT count(*) AS n FROM model_requests").get()).toEqual({ n: 0 });
+  });
+
+  test("has every request of its transcript recorded at the first reading after it starts a task", () => {
+    start(project);
+    turn(first);
+    turn(first, second);
+    expect(written()).toEqual([null, null, [], []]);
+    const issue = issueCreate(store, HUMAN, { title: "The goal" }).id;
+    store.appendTask({ ...PLANNER, host: HOST, session: session().id }, { issueId: issue, title: "Work" });
+    turn(first, second, third);
+    expect(held()).toEqual(["m1", "m2", "m3"]);
+    expect(session().cost).toEqual(usageOf([first, second, third]));
+    expect(expectRequestsAsCost(store, { of: "session", id: session().id })).toEqual([]);
+  });
+});
+
+test("a prompt, a turn's end, a session's end and a run's end record their tokens and write none of them, nor an amount, into an event", async () => {
+  const task = startTask();
+  start(task.worktree);
+  prompt(`task_id=${task.id}`, task.worktree);
+  stop(usage(100));
+  const [run] = runsOf(task.id);
+  expect(run).toMatchObject({ outcome: "stopped", usageSource: "transcript", cost: usage(100) });
+
+  const planner = () => store.sessionOf(HOST, "planner")!;
+  const base = { projectDir: project, host: HOST, hostSessionId: "planner", folder: project };
+  start(project, "planner");
+  workIn(store, HOST, "planner");
+  handleEvent({ type: "planner-turn", ...base, prompt: "go on", cost: usage(10) });
+  expect(planner().cost).toMatchObject(usage(10));
+  handleEvent({ type: "session-usage", ...base, cost: usage(20), idle: false });
+  expect(planner().cost).toMatchObject(usage(20));
+  handleEvent({ type: "session-end", ...base, cost: usage(30) });
+  expect(planner()).toMatchObject({ endedAt: expect.any(String), cost: usage(30) });
+
+  const events = [...store.history(run!.id), ...store.history(planner().id)];
+  expect(events.length).toBeGreaterThan(3);
+  expect(events.filter(({ data }) => /tokens|amount|usage_delta|"cost"/i.test(JSON.stringify(data)))).toEqual([]);
+});
+
+test("a run's cost counts the requests of an agent started inside it, and its model stays the one its own requests used most", () => {
+  const task = startTask();
+  start(task.worktree);
+  prompt(`task_id=${task.id}`, task.worktree);
+  const request = (id: string, model: string, outputTokens: number, agentId?: string) => ({
+    id, model, last: null, ...(agentId !== undefined && { agentId }),
+    request: { firstUsedAt: new Date().toISOString(), tier: "standard", region: null, promptOver: null, promptUpTo: null, inputTokens: 0, outputTokens, cacheReadTokens: 0, cacheWriteTokens: 0 },
+  });
+  const own = request("own", "model-x", 5);
+  handleEvent({ type: "main-agent-stop", projectDir: project, host: HOST, hostSessionId: SESSION, read: () => ({ cost: usageOf([own]), requests: [own, request("inner", "model-y", 900, "helper")], effort: "high", toolCalls: 0, tools: {} }) });
+  const [run] = runsOf(task.id);
+  expect(run!.cost!.map(({ model, outputTokens }) => [model, outputTokens]).sort()).toEqual([["model-x", 5], ["model-y", 900]]);
+  expect(run!.model).toBe("model-x");
 });

@@ -4,6 +4,7 @@ import { isProcessGone, type ProcessMark } from "../platform/index.ts";
 import { claimedRunOf, resumeOf, STOPPED, withoutLocalSessionVariables } from "../team/index.ts";
 import { API_BILLING, openProjectStore } from "../workspace/index.ts";
 import { costUnderModel, type HostProcess, type HostRunReading, LOCAL_PROVIDER, REVIEWER, type Run, type StartOptions, type Store, WORKER } from "../record/index.ts";
+import { requestsUnderModel } from "./model-request.ts";
 import { mainSessionEnd, type RoleStart, type SessionReading } from "./main-session.ts";
 import { UNATTENDED_VARIABLE } from "./session-start.ts";
 
@@ -137,7 +138,7 @@ export function endLostStart(projectDir: string, questionId: string, readerOf: (
     const { server, model } = store.runs.startOptions(run!.id) ?? {};
     mainSessionEnd({ projectDir, host: session.host, hostSessionId: session.hostSessionId }, (since) => {
       const reading = readerOf(session.host)?.(session.hostSessionId, since) ?? { cost: null };
-      return server === undefined ? reading : { ...reading, cost: reading.cost === null ? null : costUnderModel(reading.cost, model!), provider: LOCAL_PROVIDER };
+      return server === undefined ? reading : { ...reading, cost: reading.cost === null ? null : costUnderModel(reading.cost, model!), ...(reading.requests === undefined ? {} : { requests: requestsUnderModel(reading.requests, model!) }), provider: LOCAL_PROVIDER };
     });
   } finally {
     store.close();
@@ -170,7 +171,7 @@ export function recordHostRun(
     const run = runStarted(store, host, startId, reading.report.hostSessionId, resumes);
     if (run === null) return null;
     const session = run.sessionId === null ? null : store.getSession(run.sessionId);
-    const unread = run.cost === null && readSession !== undefined;
+    const unread = !store.runs.isMeasured(run.id) && readSession !== undefined;
     if (session !== null && (run.endedAt === null || session.endedAt === null || unread)) mainSessionEnd({ projectDir, host, hostSessionId: session.hostSessionId }, (since) => readSession?.(session.hostSessionId, since) ?? { cost: null });
     store.runs.setHostReport({ kind: "tmb", source: "lifecycle" }, run.id, reading, process, leftOpen(store, run.id), localModel);
     if (session !== null) {

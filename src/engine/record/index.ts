@@ -42,8 +42,6 @@ export {
   type PricesAdded,
   type PublishedPrice,
   type PublishedPrices,
-  type SplitReader,
-  type EndedUsage,
   emptySyncRow,
   type CheckRunEnd,
   type Doc,
@@ -106,10 +104,10 @@ export {
   type NewTask,
   type NewSession,
   type Session,
+  type SessionFacts,
   type Run,
   type RunEnd,
   type RunUsage,
-  type HostEvents,
   type HostProcess,
   type HostReport,
   type HostRunReading,
@@ -137,11 +135,14 @@ export { type ProgramTie, recordProgramMove, tiedProgram, tieProgram } from "./p
 export { isPinKind, isPinList, type Pin, PIN_KINDS, PIN_LISTS, type PinKind, type PinList, type PinTarget, pinKey, pinRow, pinsByRepo, pinsIn, PINS_PER_LIST, type RepoPins, unpinRow } from "./pins.ts";
 export { isConsultant } from "./extensions.ts";
 export { DURATION_WINDOW_DAYS, type UsualDuration, windowStart } from "./run-durations.ts";
-export { hasTokens, mainModelOf, runCostOf, type UsagePart } from "./usage.ts";
+export { hasTokens, mainModelOf, type UsagePart } from "./usage.ts";
+export { type ModelRequest, type RequestUsage, usageOf, usageParts } from "./usage-parts.ts";
+export type { HeldRequest, NewModelRequest, RequestConditions, PlacedMeasure, RequestTotal, UsageOwner } from "./model-requests.ts";
+export type { MissingCounts, MissingRequests, RequestReading } from "./usage-recorder.ts";
 export { pricesModel, type Spent, spentOf } from "./spending.ts";
 export type { ComparedRange, RepoCompared } from "./compared-commits.ts";
 export type { StartChecksState } from "./start-checks.ts";
-export { type Amount, type AmountLine, amountOf, amountSourceOf, type ListPriceSource, type MissingAmount, type PriceRow, storedAmountOf, vendorOf } from "./amounts.ts";
+export { type Amount, type AmountLine, amountOf, amountSourceOf, type ListPriceSource, type MissingAmount, type PriceRow, vendorOf } from "./amounts.ts";
 export { vendorReportedCostOf } from "./host-report.ts";
 export { isAfterMerge, issueWorkDone, reopenedBy, tasksMergedAt } from "./issue-work.ts";
 export { metOutcomes, newlyMet, type OutcomeState, outcomeState, type RequiredOutcomes, requiredOutcomes, unticked } from "./required-outcomes.ts";
@@ -157,7 +158,7 @@ export { accessRefused, heldBackBy, isAccessRefused, type PendingPost, type Pend
 export type { RemoteGuard } from "./remote-guards.ts";
 export { editedBy, editorName, isMetByChange, mainEditor, openEdits, ownNewestNote, placeOfEdit, type TickedOutcome, tickedBy, ticksHoldingClose, type UnconfirmedTick, unconfirmedTicks } from "./open-edits.ts";
 export { isBlankComment, isOpenEdit, isPutBackUnderWay, isSameText, isTicksAlone, keptEditors, type RemoteEdit, type RemoteEditAnswer, type RemoteEditJudgment, type TextEditor, type TextField, textKey, type TextOwner, textToken, unattributed, UNTITLED, valueToken } from "./remote-edits.ts";
-export { type StartOptions, stopDetailOf } from "./runs.ts";
+export { costOfRun, NOT_MEASURED, type StartOptions, stopDetailOf } from "./runs.ts";
 export type { Question, QuestionOver } from "./questions.ts";
 export type { LocalRun, LocalRunDetails } from "./local-runs.ts";
 export { type LocalResult, localResults } from "./local-results.ts";

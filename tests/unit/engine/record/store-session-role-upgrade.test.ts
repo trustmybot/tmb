@@ -4,7 +4,7 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { upgradeHostReport } from "../../../../src/engine/record/upgrade-host-report.ts";
-import { PLANNER, dbPath, downgradeAttributionToV50, downgradeLabelsToV54, downgradeLaunchFolderToV62, downgradeMentionsToV58, downgradeRunHostReportToV60, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL, besidesConversation } from "../../../lib/store-fixtures.ts";
+import { besidesConversation, besidesUsage, dbPath, downgradeAttributionToV50, downgradeLabelsToV54, downgradeLaunchFolderToV62, downgradeMentionsToV58, downgradeRunHostReportToV60, EVENTS_SQL, openTestStore, peek, PLANNER, snapshot, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -40,7 +40,7 @@ test("a v59 record keeps its sessions and events and ends with a fresh record's 
   peek((now) => {
     expect(now.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
     expect(columns(now)).toEqual(fresh);
-    expect({ sessions: sessions(now), events: events(now) }).toEqual(old);
+    expect({ sessions: sessions(now), events: events(now) }).toEqual({ ...old, sessions: old.sessions.map(besidesUsage) });
   });
   store.setSessionRole(PLANNER, id, "worker");
   store.setSessionRole(PLANNER, id, "worker");
@@ -69,7 +69,7 @@ test("a v62 record keeps its sessions and events, with no launch folder, and a n
   store = result.store;
   peek((now) => {
     expect(now.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
-    expect({ sessions: sessions(now), events: events(now) }).toEqual({ sessions: old.sessions.map((row) => ({ ...row, launch_folder: null, billing: null, provider: null })), events: old.events });
+    expect({ sessions: sessions(now), events: events(now) }).toEqual({ sessions: old.sessions.map((row) => ({ ...besidesUsage(row), launch_folder: null, billing: null, provider: null })), events: old.events });
   });
   expect(store.getSession(id)!.launchFolder).toBeNull();
   store.openSession({ host: "host-a", hostSessionId: "s-2", role: "planner", launchFolder: "." });

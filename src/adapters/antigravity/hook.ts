@@ -9,8 +9,9 @@ import { isObject, type JsonObject, leftoversTexts, RUN_TOOL_NAMES, TASK_CLOSE_T
 import type { AntigravityAgentRoles } from "./agent-roles.ts";
 import type { HookName } from "./hooks-json.ts";
 import { agyLeftovers } from "./leftovers.ts";
-import { readTranscript, sessionReadingOf } from "./transcript.ts";
-import { CALL_TOOLS_NOTE, connectingNote, DEFINE_AGENT_DENY_REASON, DEFINE_AGENT_TOOL, EDIT_TOOLS, HOST_ID, MODEL_FAMILY, MCP_FIELDS, MCP_TOOL, ROOT_CONVERSATION_META_KEY, SERVER_KEY, SPAWN_DENY_NOTE, SPAWN_FIELDS, SPAWN_RESULT_PREFIX, SPAWN_TOOL, START_SUBAGENT_NOTE } from "./host.ts";
+import { runRequestsOf, subagentRequestsOf } from "./conversations.ts";
+import { readTranscript, sessionReadingOf, startedConversationId } from "./transcript.ts";
+import { CALL_TOOLS_NOTE, connectingNote, DEFINE_AGENT_DENY_REASON, DEFINE_AGENT_TOOL, EDIT_TOOLS, HOST_ID, MODEL_FAMILY, MCP_FIELDS, MCP_TOOL, ROOT_CONVERSATION_META_KEY, SERVER_KEY, SPAWN_DENY_NOTE, SPAWN_FIELDS, SPAWN_TOOL, START_SUBAGENT_NOTE } from "./host.ts";
 
 /**
  * The tmb events agy's hooks raise: the session start, a subagent's start and stop, and the calls of tmb's
@@ -75,24 +76,6 @@ function editRefusal(projectDir: string, role: string): string | null {
   const subagent = projectSubagentRoles(projectDir, HOST_ID).find((each) => each.name === role);
   if (subagent === undefined || subagent.capabilities.includes("edit-files")) return null;
   return `The ${role} role may not edit files: its tools are ${subagent.capabilities.join(", ") || "none"}, with no edit-files. Report the change instead of making it.`;
-}
-
-/** The new subagent's conversationId from a start's result: the JSON object after SPAWN_RESULT_PREFIX. Undefined when the result names none. */
-export function startedConversationId(result: string): string | undefined {
-  const at = result.indexOf(SPAWN_RESULT_PREFIX);
-  if (at < 0) return undefined;
-  const open = result.indexOf("{", at + SPAWN_RESULT_PREFIX.length);
-  if (open < 0) return undefined;
-  for (let close = result.indexOf("}", open); close >= 0; close = result.indexOf("}", close + 1)) {
-    let named: unknown;
-    try {
-      named = JSON.parse(result.slice(open, close + 1));
-    } catch {
-      continue;
-    }
-    return isObject(named) ? stringField(named, "conversationId") : undefined;
-  }
-  return undefined;
 }
 
 /** A tool server call's own arguments: an object, or JSON text holding one; none otherwise. */
@@ -319,10 +302,14 @@ export class AntigravityHookTranslator {
     if (subagentIdOf(input) === undefined) return this.mainAgentStop(input);
     const subagent = this.subagentOf(input);
     if (subagent === null || input.fullyIdle === false) return NOTHING;
-    const { usage: cost, effort, tools } = readTranscript(stringField(input, "transcriptPath"));
+    const file = stringField(input, "transcriptPath");
+    const transcript = readTranscript(file);
+    const { effort, tools } = transcript;
+    const { cost, ...requests } = subagentRequestsOf(file, transcript, subagent.id, hostSessionIdOf(input)!);
     decide({
       ...this.eventOf(input, "after-agent-stop", subagent.role, subagent.role, subagent.id),
       cost,
+      ...requests,
       ...(cost === null ? {} : { usageSource: "transcript" as const }),
       ...(effort === null ? {} : { effort }),
       ...(tools ?? {}),
@@ -331,10 +318,12 @@ export class AntigravityHookTranslator {
   }
 
   private mainAgentStop(input: JsonObject): string {
-    const reading = sessionReadingOf(stringField(input, "transcriptPath"));
+    const file = stringField(input, "transcriptPath");
+    const transcript = readTranscript(file);
+    const reading = sessionReadingOf(transcript);
     const session = { projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input) };
-    handleEvent({ type: "main-agent-stop", ...session, read: () => reading });
-    handleEvent({ type: "session-usage", ...session, cost: reading.cost, idle: input.fullyIdle !== false });
+    handleEvent({ type: "main-agent-stop", ...session, read: () => ({ ...reading, ...runRequestsOf(file, transcript) }) });
+    handleEvent({ type: "session-usage", ...session, cost: reading.cost, requests: reading.requests, idle: input.fullyIdle !== false });
     return NOTHING;
   }
 

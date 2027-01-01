@@ -8,6 +8,7 @@ import * as activity from "../../../../src/adapters/codex/activity.ts";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
 import type { Store } from "../../../../src/engine/index.ts";
 import { isolateCodexHome } from "../../../lib/codex-home.ts";
+import { expectRequestsAsCostAt } from "../../../lib/model-requests.ts";
 import { openRecord, withRecordAt } from "../../../lib/record.ts";
 import { appendOpenTask, codexWorkerName } from "../../../lib/task-fixtures.ts";
 
@@ -38,6 +39,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   setSystemTime();
+  expectRequestsAsCostAt(project);
   rmSync(project, { recursive: true, force: true });
 });
 

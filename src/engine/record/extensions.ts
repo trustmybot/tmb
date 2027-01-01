@@ -168,13 +168,6 @@ export class ExtensionRepository {
   }
 }
 
-/** The installed agent extension a run's runner names, by its name; null for a shipped role or a name no installed agent has. */
-export function installedAgentOf(log: EventLog, runner: string | null | undefined): string | null {
-  if (runner === undefined || runner === null || isShippedRole(runner)) return null;
-  const row = log.db.query("SELECT id FROM extensions WHERE kind = 'agent' AND state = 'installed' AND name = ? ORDER BY id LIMIT 1").get(runner) as { id: string } | null;
-  return row?.id ?? null;
-}
-
 /**
  * True when `role` is a consultant: its agent row, still in force, carries the mark tmb wrote at
  * team_role_create (`attachments: [{role, consultant: true}]`). Only that row counts, never a

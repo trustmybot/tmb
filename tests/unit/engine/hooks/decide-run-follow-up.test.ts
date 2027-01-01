@@ -41,6 +41,7 @@ function reading(since = "", until = "9999") {
     detectedBilling: undefined,
     toolCalls: held.length,
     tools: {},
+    requests: held.map(([time, outputTokens]) => ({ id: `m-${time}`, model: "m-1", last: at(time), request: { firstUsedAt: null, tier: null, region: null, promptOver: null, promptUpTo: null, inputTokens: 0, outputTokens, cacheReadTokens: 0, cacheWriteTokens: 0 } })),
   };
 }
 

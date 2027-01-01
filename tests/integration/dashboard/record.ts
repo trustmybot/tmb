@@ -45,7 +45,7 @@ export const SEED = {
   workerRunner: "tmb-worker",
   workerToolCalls: 7,
   // No cache_creation_tokens: a missing count reads as 0.
-  flatCost: { tokens_in: 400, tokens_out: 40, cache_read_tokens: 4, model: "sonnet", tool_uses: 3, duration_ms: 600000 },
+  flatCost: { model: "sonnet", inputTokens: 400, outputTokens: 40, cacheReadTokens: 4, cacheWriteTokens: 0 },
   // 23:30 UTC: the next day an hour or more east of UTC.
   reviewerStarted: "2026-01-01T23:30:00.000Z",
   reviewerEnded: "2026-01-01T23:40:00.000Z",
@@ -93,7 +93,7 @@ export function seedRecord(projectDir: string): SeededIds {
     });
     store.appendRun(PLANNER, { role: "planner", startedAt: "2026-01-01T09:00:00.000Z" });
     const reviewer: Actor = { kind: "agent", role: "reviewer", host: "claude-code", session: sessionId };
-    const reviewerRunId = store.appendRun(reviewer, { role: "reviewer", startedAt: SEED.reviewerStarted, endedAt: SEED.reviewerEnded, outcome: "passed", cost: { ...SEED.flatCost } });
+    const reviewerRunId = store.appendRun(reviewer, { role: "reviewer", startedAt: SEED.reviewerStarted, endedAt: SEED.reviewerEnded, outcome: "passed", cost: [{ ...SEED.flatCost }] });
     // The reviewer's run names no feature branch itself: only the review it wrote does.
     store.appendReview(reviewer, { verdict: "pass", findings: [], featureId, commitSha: SEED.commit, runId: reviewerRunId });
     store.endSession("claude-code", SEED.hostSessionId, SEED.sessionCost.map((usage) => ({ ...usage })));

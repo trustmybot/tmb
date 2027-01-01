@@ -1,10 +1,8 @@
 // The record's copy of the published price file (docs/contributing/PRICE_LIST.md): price rows and
 // exchange days, only ever added. They copy a public file, so they are not events and a rebuild
 // leaves them alone.
-import type { Actor } from "./actor.ts";
-import { type Amount, amountOf, NO_VENDOR, type PriceRow, rowsServing, vendorOf } from "./amounts.ts";
+import { NO_VENDOR, type PriceRow, rowsServing, vendorOf } from "./amounts.ts";
 import type { EventLog } from "./event-log.ts";
-import { lacksSplit, type ModelUsage, runCostOf, withParts } from "./usage.ts";
 
 /** A row of the file; its place in the list is its place in the file. */
 export type PublishedPrice = Omit<PriceRow, "id"> & { validFromBasis: string; fetchedAt: string; source: string };
@@ -14,36 +12,12 @@ export type PublishedPrices = { prices: PublishedPrice[]; days: ExchangeDay[] };
 
 /** How many price rows and exchange days a copy added. */
 export type PricesAdded = { rows: number; days: number };
-/** When the price file was last read whole and last tried, and what failed in the last try, null when nothing did. With `readAt` equal to `triedAt` the prices were copied, and only the search for older usage's split failed. `lookedFor` is every model whose prices a good copy looked for, and `dueFor` the used ones that made the copy last started due: a host's report may change a run's provider or rename its model before that copy ends. `wanted` is the models a start needs prices of though nothing used them yet; each stays until its prices are held. */
+/** When the price file was last read whole and last tried, and what failed in the last try, null when nothing did. With `readAt` equal to `triedAt` the prices were copied. `lookedFor` is every model whose prices a good copy looked for, and `dueFor` the used ones that made the copy last started due: a host's report may change a run's provider or rename its model before that copy ends. `wanted` is the models a start needs prices of though nothing used them yet; each stays until its prices are held. */
 export type PriceCopyState = { readAt: string | null; triedAt: string | null; failure: string | null; lookedFor: LookedForModels[]; dueFor: UsedModels[]; wanted?: UsedModels[] };
 /** The exact ids of the models one provider served, null for a provider not named: it decides whose rows price them. */
 export type UsedModels = { provider: string | null; models: string[] };
 /** The exact ids of the models a good copy looked for as one vendor served them, as `vendorOf` gives it: a host's word for a provider may change within one run, or be a new one at each. */
 export type LookedForModels = { vendor: string | null; models: string[] };
-
-/** An ended run or session and its cost. `host` and `hostSessionId` are null on a run that names none. */
-export type EndedUsage = { of: "run" | "session"; id: string; host: string | null; hostSessionId: string | null; startedAt: string; endedAt: string; cost: ModelUsage[] };
-/**
- * Finds the split usage of the runs and sessions in `waiting` in what their hosts keep, by id; one it
- * finds none for is left out. `split` holds those split already, whose usage no other may take.
- */
-export type SplitReader = (waiting: readonly EndedUsage[], split: readonly EndedUsage[]) => ReadonlyMap<string, ModelUsage[]>;
-
-/** The number of the search for splits. Raise it when a host's reader can find more: each record then searches once more for what is still not split. */
-const SPLIT_SEARCH = 2;
-/** The key under which `meta` keeps the number of the last search made. */
-const SPLIT_SEARCH_KEY = "split_search";
-
-const ENDED_SQL = {
-  run: `SELECT runs.id, coalesce(runs.host, sessions.host) AS host, sessions.host_session_id, runs.started_at, runs.ended_at, runs.cost, runs.amount
-    FROM runs LEFT JOIN sessions ON sessions.id = runs.session_id WHERE runs.ended_at IS NOT NULL AND runs.cost IS NOT NULL`,
-  session: "SELECT id, host, host_session_id, started_at, ended_at, cost, amount FROM sessions WHERE ended_at IS NOT NULL AND cost IS NOT NULL",
-} as const;
-
-/** An amount computed again, or a split found later, is written by tmb on its own, after the copy that added the price. */
-const REPRICER: Actor = { kind: "tmb", source: "lifecycle" };
-/** The record kinds that hold a cost and its amount, with their tables. */
-const COSTED = { run: "runs", session: "sessions" } as const;
 
 /** The key under which `meta` keeps the PriceCopyState. */
 const PRICE_COPY_KEY = "price_copy";
@@ -133,10 +107,22 @@ export function newModels(held: readonly LookedForModels[], used: readonly UsedM
 }
 
 export class PriceRepository {
+  /** What pricesOf read while `last` was the newest row: rows are only ever added, so until one is they stay right. */
+  private held: { last: number; read: Map<string, PriceRow[]> } = { last: 0, read: new Map() };
+
   constructor(private readonly log: EventLog) {}
 
   /** The price rows that may price these models as `provider` served them, by id: the published file's order for each model. */
-  pricesOf(models: readonly string[], provider: string | null = null): PriceRow[] {
+  pricesOf(models: readonly string[], provider: string | null = null): readonly PriceRow[] {
+    const { last } = this.log.db.query("SELECT coalesce(max(id), 0) AS last FROM prices").get() as { last: number };
+    if (last !== this.held.last) this.held = { last, read: new Map() };
+    const key = JSON.stringify([provider, models]);
+    const rows = this.held.read.get(key) ?? this.readPricesOf(models, provider);
+    this.held.read.set(key, rows);
+    return rows;
+  }
+
+  private readPricesOf(models: readonly string[], provider: string | null): PriceRow[] {
     const listed = this.log.db.query("SELECT DISTINCT vendor, model FROM prices").all() as { vendor: string; model: string }[];
     const serving = models.flatMap((model) => rowsServing(listed, model, provider));
     const rows = this.log.db
@@ -151,145 +137,20 @@ export class PriceRepository {
   }
 
   /**
-   * What a cost comes to at its provider's prices held now, to write beside it; null when it is not measured.
-   * Null too when the prices cannot be read: a missing amount must never fail a stop or a prompt.
-   */
-  amountFor(cost: unknown, provider: string | null): Amount | null {
-    try {
-      return this.priced(runCostOf(cost), provider);
-    } catch {
-      return null;
-    }
-  }
-
-  /**
-   * The event data a provider sets on a run or session that holds `cost`: the amount goes with it, computed
-   * again, as the cost was priced without this provider. Usage with no split has no price at any vendor.
-   */
-  providerData(provider: string, cost: ModelUsage[] | null): { provider: string; amount?: Amount | null } {
-    return { provider, ...(cost?.some((usage) => usage.parts !== undefined) ? { amount: this.amountFor(cost, provider) } : {}) };
-  }
-
-  /** What a cost comes to at its provider's prices held now; null when it is not measured. Throws when the prices cannot be read. */
-  private priced(cost: ModelUsage[] | null, provider: string | null): Amount | null {
-    return amountOf(cost, this.pricesOf((cost ?? []).map((usage) => usage.model), provider), provider);
-  }
-
-  /** Computes again the amount of every run and session with split usage of a model whose id `added` names or that it serves, and writes those that changed. */
-  private repriceUsesOf(added: readonly PublishedPrice[]): void {
-    const isTouched = ({ model }: ModelUsage, provider: string | null) => added.some((row) => row.model === model) || rowsServing(added, model, provider).length > 0;
-    for (const [kind, table] of Object.entries(COSTED) as [keyof typeof COSTED, string][]) {
-      const held = this.log.db.query(`SELECT id, cost, amount, provider FROM ${table} WHERE instr(cost, '"parts"') > 0 ORDER BY id`).all() as { id: string; cost: string; amount: string | null; provider: string | null }[];
-      for (const { id, cost, amount: before, provider } of held) {
-        const usage = runCostOf(cost) ?? [];
-        if (!usage.some((each) => each.parts !== undefined && isTouched(each, provider))) continue;
-        const amount = this.priced(usage, provider);
-        if (JSON.stringify(amount) !== before) this.log.update(REPRICER, kind, id, { amount });
-      }
-    }
-  }
-
-  private endedUsages(where: string): EndedUsage[] {
-    type Row = { id: string; host: string | null; host_session_id: string | null; started_at: string; ended_at: string; cost: string };
-    return (["run", "session"] as const).flatMap((of) =>
-      (this.log.db.query(`SELECT * FROM (${ENDED_SQL[of]}) WHERE ${where} ORDER BY id`).all() as Row[]).map((row) => ({
-        of, id: row.id, host: row.host, hostSessionId: row.host_session_id, startedAt: row.started_at, endedAt: row.ended_at, cost: runCostOf(row.cost) ?? [],
-      })),
-    );
-  }
-
-  /**
-   * The ended runs and sessions that wait for a search for their split: those with no amount yet, since a
-   * search writes one whatever it finds, and those not split still when this build's search is a newer one.
-   */
-  unsplitUsages(): EndedUsage[] {
-    const again = this.splitSearch() < SPLIT_SEARCH ? ` OR instr(amount, '"not_split"') > 0` : "";
-    return this.endedUsages(`amount IS NULL${again}`).filter(({ cost }) => lacksSplit(cost));
-  }
-
-  /** The ended runs and sessions whose usage is split. */
-  splitUsages(): EndedUsage[] {
-    return this.endedUsages(`instr(cost, '"parts"') > 0`).filter(({ cost }) => !lacksSplit(cost));
-  }
-
-  /** The number of the last search made; 0 before the first. */
-  private splitSearch(): number {
-    const row = this.log.db.query("SELECT value FROM meta WHERE key = ?").get(SPLIT_SEARCH_KEY) as { value: string } | null;
-    return row === null ? 0 : Number(JSON.parse(row.value));
-  }
-
-  /** Notes that this build's search was made, unless a newer one was. Not an event: a meta row. */
-  noteSplitSearch(): void {
-    this.log.write(() => {
-      if (this.splitSearch() < SPLIT_SEARCH) this.log.db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(SPLIT_SEARCH_KEY, JSON.stringify(SPLIT_SEARCH));
-    });
-  }
-
-  /**
-   * Writes what a search found for these runs and sessions, and returns how many got their split. One
-   * gets its parts and its amount in one event. One with no split found, or whose parts do not add up to
-   * its totals, keeps its cost and gets the amount that says `not_split`, with no event when it has it. One
-   * whose cost was written since it was read is left alone.
-   */
-  settleSplits(waiting: readonly EndedUsage[], found: ReadonlyMap<string, ModelUsage[]>): number {
-    return this.log.write(() => {
-      let split = 0;
-      for (const { of, id, cost: searched } of waiting) {
-        const held = this.log.db.query(`SELECT cost, amount, provider FROM ${COSTED[of]} WHERE id = ? AND ended_at IS NOT NULL AND cost IS NOT NULL`).get(id) as { cost: string; amount: string | null; provider: string | null } | null;
-        if (held === null || JSON.stringify(runCostOf(held.cost)) !== JSON.stringify(searched)) continue;
-        const cost = withParts(held.cost, found.get(id) ?? []);
-        if (cost !== null) {
-          this.log.update(REPRICER, of, id, { cost, amount: this.priced(runCostOf(cost), held.provider) });
-          split += 1;
-          continue;
-        }
-        const amount = this.priced(searched, held.provider);
-        if (JSON.stringify(amount) !== held.amount) this.log.update(REPRICER, of, id, { amount });
-      }
-      return split;
-    });
-  }
-
-  /** The exact ids of the models each provider served, null for one not named, to the runs and sessions with their usage split into parts: only that can be priced. */
-  modelsByProvider(): UsedModels[] {
-    const rows = this.log.db
-      .query(`SELECT cost, provider FROM runs WHERE instr(cost, '"parts"') > 0 UNION SELECT cost, provider FROM sessions WHERE instr(cost, '"parts"') > 0`)
-      .all() as { cost: string; provider: string | null }[];
-    const used = new Map<string | null, Set<string>>();
-    for (const { cost, provider } of rows) {
-      for (const usage of runCostOf(cost) ?? []) {
-        if (usage.parts !== undefined) used.set(provider, (used.get(provider) ?? new Set()).add(usage.model));
-      }
-    }
-    return [...used].map(([provider, models]) => ({ provider, models: [...models].sort() }));
-  }
-
-  /** The exact model ids the runs and sessions used with their usage split into parts. */
-  usedModels(): string[] {
-    return [...new Set(this.modelsByProvider().flatMap(({ models }) => models))].sort();
-  }
-
-  /**
    * Adds, in the file's order, each price of a used model, under its exact id at any vendor and under the
-   * id rowsServing finds for it, and each exchange day the record does not hold. A model first used since the last copy gets its whole history. The amounts that used a model
-   * with a new row are computed again, still at the prices in force when its tokens were used. A caller that notes
-   * which models were looked for passes its own reading of them, made in the same transaction.
+   * id rowsServing finds for it, and each exchange day the record does not hold. A model first used since the last copy gets its whole history.
    */
-  addPrices(file: PublishedPrices, read?: readonly UsedModels[]): PricesAdded {
+  addPrices(file: PublishedPrices, usedModels: readonly UsedModels[]): PricesAdded {
     return this.log.write(() => {
-      const usedModels = read ?? this.modelsByProvider();
       const used = new Set(usedModels.flatMap(({ models }) => models));
       const serving = new Set(usedModels.flatMap(({ provider, models }) => models.flatMap((model) => rowsServing(file.prices, model, provider))));
       const addPrice = this.log.db.query(ADD_PRICE_SQL);
       const addDay = this.log.db.query("INSERT INTO exchange_rates (date, base, rates, fetched_at) VALUES (?, ?, ?, ?) ON CONFLICT (date) DO NOTHING");
       const added: PricesAdded = { rows: 0, days: 0 };
-      const newRows: PublishedPrice[] = [];
       for (const price of file.prices) {
         if ((!used.has(price.model) && !serving.has(price)) || addPrice.run(...COLUMN_NAMES.map((column) => price[PRICE_COLUMNS[column]!])).changes === 0) continue;
         added.rows += 1;
-        newRows.push(price);
       }
-      if (newRows.length > 0) this.repriceUsesOf(newRows);
       for (const day of file.days) added.days += addDay.run(day.date, day.base, JSON.stringify(day.rates), day.fetchedAt).changes;
       return added;
     });

@@ -1,5 +1,6 @@
 // How a run and a session were billed as each host's own session file says (trustmybot/tmb#1274): which words count,
 // what wins over them, and that nothing else of the account is kept. Every line here is made up.
+import { workIn } from "../../lib/model-requests.ts";
 import { beforeEach, describe, expect, mock, setDefaultTimeout, test } from "bun:test";
 import * as fs from "node:fs";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -188,12 +189,13 @@ describe("a detected value", () => {
 
   test("is stored at a session's end, and the source of its amount follows", () => {
     raise(claudeCode, "session-start");
+    withStore((store) => workIn(store, claudeCode.id, sessionOf(claudeCode).hostSessionId));
     raise(claudeCode, "session-end", { transcript_path: sessionFile(route("key"), reply) });
     expect(sessionOf(claudeCode).billing).toBe("api");
     const task = openTask();
     startWorker(claudeCode, task);
-    stopWorker(claudeCode, sessionFile(reply), sessionFile(route("login")), "one-agent");
-    withStore((store) => store.prices.addPrices({ prices: [PRICE, { ...PRICE, kind: "output" }], days: [] }));
+    stopWorker(claudeCode, sessionFile({ ...reply, message: { ...reply.message, id: "m2" } }), sessionFile(route("login")), "one-agent");
+    withStore((store) => store.prices.addPrices({ prices: [PRICE, { ...PRICE, kind: "output" }], days: [] }, store.modelRequests.modelsByProvider()));
     expect([runOf(task).amount?.missing, runOf(task).amountSource, sessionOf(claudeCode).amountSource]).toEqual([[], "estimate", "computed"]);
     stopWorker(claudeCode, sessionFile(reply), sessionFile(route("key")), "one-agent");
     expect(runOf(task).amountSource).toBe("computed");
@@ -218,7 +220,7 @@ describe("a detected value", () => {
     recordHostRun(
       { projectDir: project, host: "codex", startId: start.id, readSession: () => ({ cost: null, billing: "subscription" }) },
       { ...reading, report: { ...reading.report, hostSessionId: SESSION } },
-      { exitCode: 0, signal: null, wallMs: 1 },
+      { exitCode: 0, signal: null },
     );
     expect([runOf(task).billing, sessionOf(codex).billing]).toEqual(["subscription", "subscription"]);
   });

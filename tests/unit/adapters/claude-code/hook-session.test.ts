@@ -1,4 +1,5 @@
 // Claude Code's session hooks: start and end as the reviewer, the planner's session start, and UserPromptSubmit.
+import { workIn } from "../../../lib/model-requests.ts";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -18,7 +19,7 @@ const UNATTENDED_SECTION = "## Unattended run\n\nNo one can answer in this run."
 
 setDefaultTimeout(30_000);
 
-useTempProject();
+useTempProject({ checkRequests: true });
 
 describe("Claude Code set up as the reviewer", () => {
   function setUpAsReviewer(): void {
@@ -159,6 +160,7 @@ test("a main prompt records transcript usage before end", () => {
   adapter.answerHook("user-prompt-submit", JSON.stringify({ ...input, transcript_path, agent_type: "worker", agent_id: "agent-1" }), ATTENDED);
   const opened = openRecord({}, project);
   try {
+    workIn(opened.store, "claude-code", session_id);
     expect(opened.store.sessionOf("claude-code", session_id)!.cost).toBeNull();
     adapter.answerHook("user-prompt-submit", JSON.stringify({ ...input, transcript_path }), ATTENDED);
     expect(opened.store.sessionOf("claude-code", session_id)).toMatchObject({ endedAt: null, cost: [{ model: "m", inputTokens: 100, outputTokens: 5, cacheReadTokens: 8, cacheWriteTokens: 2 }] });
@@ -283,6 +285,7 @@ test.each([false, true])("a session's end and its reason are in the record befor
   adapter.answerHook("session-start", JSON.stringify({ ...input, source: "startup" }), ATTENDED);
   const { store } = openRecord({}, project);
   const session = () => store.sessionOf("claude-code", input.session_id)!;
+  workIn(store, "claude-code", input.session_id);
   const atRead: unknown[] = [];
   const hooks = new HookTranslator(
     new SettingsFile(),

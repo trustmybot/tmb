@@ -57,7 +57,7 @@ describe("events", () => {
     const taskId = s.appendTask(PLANNER, { issueId, title: "Build the store", spec: "## Goal", branch: "tmb/x", featureId, kind: "code" });
     s.updateTask(WORKER, taskId, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: "def5678", reviewMode: "agile", pushResult: "skipped", pushDetail: "no origin" });
     const session = s.openSession({ host: "host-b", hostSessionId: "host-session-1", role: "planner" });
-    s.appendRun({ kind: "agent", role: "worker", host: "host-b", session }, { taskId, role: "worker", outcome: "completed", cost: { tokens: 1200 } });
+    s.appendRun({ kind: "agent", role: "worker", host: "host-b", session }, { taskId, role: "worker", outcome: "completed", cost: [{ model: "a", inputTokens: 1200, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }] });
     s.endSession("host-b", "host-session-1");
     s.appendCheckRun(WORKER, { taskId, commitSha: "abc1234", result: "pass", endedAt: "2026-11-18T00:00:00.000Z" });
     s.appendReview({ kind: "agent", role: "reviewer", host: "host-c" }, {

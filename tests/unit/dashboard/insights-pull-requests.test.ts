@@ -6,6 +6,7 @@ import path from "node:path";
 import { type InsightScope, NO_FILTERS } from "../../../src/dashboard/record/insights.ts";
 import { parsePivot, RecordQueries } from "../../../src/dashboard/record/index.ts";
 import type { Actor, Store } from "../../../src/engine/index.ts";
+import { giveAmount } from "../../lib/priced-usage.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -128,7 +129,7 @@ describe.each([["by the commits each holds", true], ["by time, with no commit li
 
   test("the cost and the pivot take the same pull requests", () => {
     const priced = new Database(record.path);
-    priced.run("UPDATE runs SET amount = ? WHERE task_id IS NOT NULL", [JSON.stringify({ lines: [{ model: "opus", day: DAY, currency: "USD", low: 1, high: 1, prices: [1] }], missing: [] })]);
+    for (const { id } of priced.query("SELECT id FROM runs WHERE task_id IS NOT NULL").all() as { id: string }[]) giveAmount(priced, { of: "run", id }, { lines: [{ model: "opus", day: DAY, currency: "USD", low: 1, high: 1, prices: [] }], missing: [] });
     priced.close();
     const cost = queries.insights.insightCost(SCOPE);
     expect(cost.pullRequests.pullRequests.map(({ id, tasks, amount }) => [id, tasks, amount.totals[0]!.low])).toEqual([[second, 3, 3], [first, 2, 2]]);
@@ -156,7 +157,7 @@ describe("the work goes to the pull request that delivered it", () => {
     expect(queries.tasks(undefined, ["merged"])).toHaveLength(2);
     expect(queries.tasks(undefined, ["closed"])).toEqual([]);
     const priced = new Database(record.path);
-    priced.run("UPDATE runs SET amount = ?", [JSON.stringify({ lines: [{ model: "opus", day: DAY, currency: "USD", low: 1, high: 1, prices: [1] }], missing: [] })]);
+    for (const { id } of priced.query("SELECT id FROM runs").all() as { id: string }[]) giveAmount(priced, { of: "run", id }, { lines: [{ model: "opus", day: DAY, currency: "USD", low: 1, high: 1, prices: [] }], missing: [] });
     priced.close();
     expect(queries.insights.insightCost(SCOPE).pullRequests.pullRequests.map(({ id, tasks }) => [id, tasks])).toEqual([[delivered, 2]]);
     expect(queries.insights.insightFlow(record.dir, SCOPE).leadTime.pullRequests.rows.map(({ id, leadMs }) => [id, leadMs])).toEqual([[delivered, 5 * HOUR]]);
@@ -227,10 +228,11 @@ test("the reads take a fixed number of queries, whatever the number of tasks, re
       }),
     );
   readCommits(longBranch());
-  // The first read of the flow also fills the cache of branch tips.
+  // The first reads also fill the caches of branch tips and prices; what runs used is read again after each change of the record.
   reads.flow!();
-  const few = counts();
+  reads.quality!();
   const goal = issue("More", "engine");
+  const few = counts();
   for (let n = 0; n < 12; n++) {
     task(goal, `Late ${n}`, 18.5, 19, `late${n}`);
     review(`late${n}`, n % 2 === 0 ? "fail" : "pass", 19.5);

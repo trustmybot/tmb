@@ -392,7 +392,6 @@ export class RoleStarter {
    * ends it at once. With `paid`, the host alone is given the key, and nothing it writes shows it.
    */
   private async run({ argv, stdin, folder, env: commandEnv, unsetEnvPrefixes }: HostStartPlan, variables: Record<string, string>, began: (pid: number) => void, follow: RunFollower, paid?: PaidStart): Promise<HostProcess | { problem: string }> {
-    const startedAt = Date.now();
     // A started role gets its own TMB_START_* alone and never the local planner's TMB_LOCAL_* variables.
     const env = this.childEnv(withoutRoleStartVariables(withoutLocalSessionVariables(withoutHandOverVariables(this.ports.env))), variables, commandEnv, unsetEnvPrefixes);
     if (paid !== undefined) env[paid.rule.hostVariable] = paid.key;
@@ -418,12 +417,11 @@ export class RoleStarter {
     const watch = follow.tick === undefined ? undefined : setInterval(() => follow.tick!(endHost), WATCH_EVERY_MS);
     await child.exited;
     clearInterval(watch);
-    const wallMs = Date.now() - startedAt;
     let late: Timer | undefined;
     await Promise.race([Promise.all(outputs.map(({ ended }) => ended)), new Promise<void>((over) => (late = setTimeout(over, DRAIN_MS)))]);
     clearTimeout(late);
     clearTimeout(killing);
     for (const { letGo } of outputs) letGo();
-    return { exitCode: exitCodeOf(child.exitCode, child.signalCode), signal: child.signalCode === null ? null : String(child.signalCode), wallMs };
+    return { exitCode: exitCodeOf(child.exitCode, child.signalCode), signal: child.signalCode === null ? null : String(child.signalCode) };
   }
 }

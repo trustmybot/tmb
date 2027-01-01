@@ -11,6 +11,7 @@ import { deliverInterruptedRun, joinSubagentConversation, unjoinedHostConversati
 import { API_BILLING, openProjectStore, hostRole, readNativeRoleModels, readSettings, modelNameOf, modelRulesOf } from "../workspace/index.ts";
 import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, ownBillingOf, type RunStart, STOPPED, roleEffort, startBilling, startRunAfter, startTaskRun, subagentRolesOf, takesDetectedBilling, startPair, startsByCommand } from "../team/index.ts";
 import { type Actor, type Billing, IN_PROGRESS, LOCAL_PROVIDER, MAIN_AGENT, mainModelOf, OPEN, OPEN_FEATURE_STATES, type ModelUsage, PLANNER_ROLE, ROLES, UNNAMED_AGENT, type RoleName, type OpenResult, type Question, type Run, type RunUsage, type StartOptions, type StopCause, stopDetailOf, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
+import type { MissingRequests, RequestReading, RunRequest } from "./model-request.ts";
 import { spawnParentEnded, spawnWaitsForReply, waitsForReview } from "./spawn-candidates.ts";
 import { openTaskHolding } from "./task-folder.ts";
 
@@ -29,7 +30,7 @@ export type TmbEventType = (typeof TMB_EVENT_TYPES)[number];
 
 
 /** What a stop says of its subagent's usage, model and billing, each undefined when its host's file does not say. */
-type StopReading = { [Field in "cost" | "usageSource" | "effort" | "provider" | "detectedBilling" | "toolCalls" | "tools"]-?: TmbEvent[Field] | undefined };
+type StopReading = { [Field in "cost" | "usageSource" | "effort" | "provider" | "detectedBilling" | "toolCalls" | "tools"]-?: TmbEvent[Field] | undefined } & RequestReading;
 
 /**
  * A subagent that ran in a host's process, as the host's files tell of it, each part null when they do not say: its role, the
@@ -59,6 +60,10 @@ export type TmbEvent = {
   task?: string;
   /** For an agent stopping: the tokens it used, per model, when its host gives them (trustmybot/tmb#133). For a prompt of the main agent: those its session used before it. */
   cost?: ModelUsage[] | null;
+  /** The model requests `cost` is the sum of, and those of the agents started inside the run, each naming its agent. */
+  requests?: RunRequest[];
+  /** The requests that may be the run's and that its host's files do not give. */
+  missingRequests?: MissingRequests[];
   /** For an agent stopping: where its cost came from; a cost with none named is the host's own report (trustmybot/tmb#256). */
   usageSource?: UsageSource;
   /** For an agent stopping: its tool calls in all, and per tool with the characters of their results, when its host's transcript gave them. */
@@ -179,7 +184,7 @@ function actorOf(event: TmbEvent, session: string | null, main: boolean): Actor 
 export function eventSession(store: Store, host: string, hostSessionId: string | undefined, start: { role?: RoleName; billing?: Billing; parentId?: string } = {}): string | null {
   if (hostSessionId === undefined || hostSessionId.trim() === "") return null;
   try {
-    return store.sessionOf(host, hostSessionId)?.id ?? store.openSession({ host, hostSessionId, role: start.role ?? hostRole(store, host), parentId: start.parentId, billing: startBilling(store, host, { own: start.billing }) });
+    return store.sessions.factsOf(host, hostSessionId)?.id ?? store.openSession({ host, hostSessionId, role: start.role ?? hostRole(store, host), parentId: start.parentId, billing: startBilling(store, host, { own: start.billing }) });
   } catch {
     return null;
   }
@@ -192,7 +197,7 @@ const sessionIdOf = (event: TmbEvent): string | undefined => event.parentHostSes
 function existingSession(store: Store, event: TmbEvent): string | null {
   const hostSessionId = sessionIdOf(event);
   if (hostSessionId === undefined || hostSessionId.trim() === "") return null;
-  return store.sessionOf(event.host, hostSessionId)?.id ?? null;
+  return store.sessions.factsOf(event.host, hostSessionId)?.id ?? null;
 }
 
 function recordedEvent(event: TmbEvent): string {
@@ -222,7 +227,16 @@ function usageOfStop({ cost, usageSource, toolCalls, tools }: Partial<StopReadin
   return { usageSource: cost ? (usageSource ?? "host_report") : "not_measured", ...(toolCalls === undefined ? {} : { toolCalls }), ...(tools === undefined ? {} : { tools }) };
 }
 
-/** Stores who served the model of a stopped agent's run and how the run was billed, each as far as its host says it; `session` is the one asked about for a run that names none. */
+/** The requests of a stop's reading, for the write of its cost. */
+const requestsIn = ({ requests, missingRequests }: Partial<StopReading>): RequestReading => ({ ...(requests === undefined ? {} : { requests }), ...(missingRequests === undefined ? {} : { missingRequests }) });
+
+/** Whether two costs hold the same tokens of each kind. */
+function sameTokens(a: readonly ModelUsage[], b: readonly ModelUsage[]): boolean {
+  const sum = (cost: readonly ModelUsage[], key: "inputTokens" | "outputTokens" | "cacheReadTokens" | "cacheWriteTokens") => cost.reduce((tokens, usage) => tokens + usage[key], 0);
+  return (["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const).every((key) => sum(a, key) === sum(b, key));
+}
+
+/** Stores who served the model of a stopped agent's run and how the run was billed, each as far as its host says it; `session` is the one asked about for a run that names none. Called before the stop's cost is written, whose requests take both from the run. */
 function saveServedBy(store: Store, actor: Actor, runId: string, { provider, detectedBilling }: Partial<StopReading>, session: string | null): void {
   store.setRunProvider(actor, runId, provider);
   const run = store.getRun(runId);
@@ -814,11 +828,15 @@ class EventRules {
       this.readOwnPart(run);
       if (run.endedAt === null) return this.endStoppedRun(role, run);
       const { cost, effort } = this.event;
-      if (cost !== null && cost !== undefined && known.stopCause !== "not_started" && (known.cost === null || this.readsMore(cost, known.cost))) {
-        this.store.setRunCost(this.actor, known.id, cost, usageOfStop(this.event), transcriptModel(this.event), event.hostAgentId, effort);
-        this.run = known.id;
-      }
       if (known.stopCause !== "not_started") saveServedBy(this.store, this.actor, known.id, this.event, this.session);
+      // A reading's cost is the agent's own, so it is held against the run's own requests.
+      const held = this.store.runs.isMeasured(known.id) ? (this.store.modelRequests.ownUsageOf({ of: "run", id: known.id }) ?? []) : null;
+      if (cost !== null && cost !== undefined && known.stopCause !== "not_started" && (held === null || this.readsMore(cost, held))) {
+        this.store.setRunCost(this.actor, known.id, cost, usageOfStop(this.event), transcriptModel(this.event), event.hostAgentId, effort, requestsIn(this.event));
+        this.run = known.id;
+      } else if (cost != null && known.stopCause !== "not_started" && held !== null && sameTokens(cost, held)) {
+        this.store.runs.setRunRequests(this.actor, known.id, requestsIn(this.event));
+      }
       return { decision: "allow", reason: `the stop belongs to ended ${role} run ${known.id}` };
     }
     if (event.spawn !== undefined) {
@@ -895,7 +913,8 @@ class EventRules {
     const { event } = this;
     const until = event.turn?.endedAt;
     if (event.readPart === undefined || (since === undefined && until === undefined)) return;
-    this.event = { ...event, ...event.readPart(since, until) };
+    // What the whole file may miss says nothing of the part.
+    this.event = { ...event, missingRequests: undefined, ...event.readPart(since, until) };
   }
 
   /** Narrows the stop to `run`'s part of a file that holds all the subagent's turns (ownPartStart). */
@@ -943,6 +962,7 @@ class EventRules {
     // The stop's transcript names the model the run ran on; with no transcript evidence the model stays as it was,
     // empty unless an earlier stop reported one (trustmybot/tmb#834). Its effort goes the same way.
     // The stop names its subagent on the run, so a resume of it reopens the run (trustmybot/tmb#736).
+    saveServedBy(this.store, this.actor, run.id, event, this.session);
     this.store.endRun(this.actor, run.id, {
       outcome,
       ...(endedAt === undefined || Date.parse(endedAt) < Date.parse(run.startedAt) ? {} : { endedAt }),
@@ -952,8 +972,8 @@ class EventRules {
       model: transcriptModel(event),
       ...(event.effort === undefined ? {} : { effort: event.effort }),
       ...(event.hostAgentId === undefined ? {} : { hostAgentId: event.hostAgentId }),
+      ...requestsIn(event),
     });
-    saveServedBy(this.store, this.actor, run.id, this.event, this.session);
     this.run = run.id;
     return { decision: "allow", reason: `${role} run ${run.id} ended, ${outcome}` };
   }
@@ -983,15 +1003,15 @@ class EventRules {
       .filter((run) => target.taskId === undefined || run.taskId === target.taskId)
       .filter((run) => target.featureId === undefined || run.featureId === target.featureId)
       .filter((run) => this.store.boundAgentId(run.id) === null)
-      .filter((run) => run.cost === null && run.stopCause !== "not_started" && run.taskId !== null && this.store.getTask(run.taskId)?.state !== IN_PROGRESS);
+      .filter((run) => !this.store.runs.isMeasured(run.id) && run.stopCause !== "not_started" && run.taskId !== null && this.store.getTask(run.taskId)?.state !== IN_PROGRESS);
     if (candidates.length === 0) return { decision: "allow", reason: none };
     if (candidates.length > 1) {
       const ids = candidates.map((run) => run.id).join(", ");
       return { decision: "allow", reason: `${none}, and ${role} runs ${ids} each ended with their task without a cost, so the stop's cost was written to none of them` };
     }
     const run = candidates[0]!;
-    this.store.setRunCost(this.actor, run.id, event.cost, usageOfStop(this.event), transcriptModel(event), event.hostAgentId, event.effort);
     saveServedBy(this.store, this.actor, run.id, this.event, this.session);
+    this.store.setRunCost(this.actor, run.id, event.cost, usageOfStop(this.event), transcriptModel(event), event.hostAgentId, event.effort, requestsIn(event));
     this.run = run.id;
     return { decision: "allow", reason: `${role} run ${run.id} had ended with its task, so the stop's cost was written to it` };
   }
@@ -1004,7 +1024,7 @@ class EventRules {
    */
   private stopCostOn(run: Run): { cost: ModelUsage[] | null; usage: RunUsage } {
     const usage = usageOfStop(this.event);
-    const keepsEarlier = usage.usageSource === "not_measured" && run.cost !== null && run.usageSource !== null;
+    const keepsEarlier = usage.usageSource === "not_measured" && run.usageSource !== null && this.store.runs.isMeasured(run.id);
     return { cost: this.event.cost ?? null, usage: keepsEarlier ? { ...usage, usageSource: run.usageSource! } : usage };
   }
 
@@ -1191,9 +1211,9 @@ export function measureEndedRuns(store: Store, host: string, session: string, re
     store.transaction(() => {
       const held = store.getRun(run.id);
       // Another hook may have measured or reopened it since the list was read.
-      if (held === null || held.endedAt === null || held.cost !== null || held.usageSource !== null) return;
-      store.setRunCost(actor, run.id, cost, usageOfStop(reading), transcriptModel(reading), hostAgentId, effort);
+      if (held === null || held.endedAt === null || held.usageSource !== null || store.runs.isMeasured(run.id)) return;
       saveServedBy(store, actor, run.id, reading, session);
+      store.setRunCost(actor, run.id, cost, usageOfStop(reading), transcriptModel(reading), hostAgentId, effort, requestsIn(reading));
     });
   }
 }

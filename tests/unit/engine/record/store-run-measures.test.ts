@@ -1,18 +1,19 @@
 // Schema version 25 (trustmybot/tmb#256, trustmybot/tmb#254): a run names its host, the stopped run it
 // resumes, why it stopped and where its usage came from, with its tool calls; a session's end writes its
 // own tokens.
+import { workIn } from "../../../lib/model-requests.ts";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { decide, handleEvent, openProjectStore, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
+import { decide, handleEvent, openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { SCHEMA_VERSION, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { featureStart, issueCreate, taskDrop, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
 import { git } from "../../../lib/git.ts";
-import { BACKFILLED_EFFORT, HUMAN, PLANNER, WORKER, dbPath, expectOnlyRepoRequiredEvents, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "../../../lib/store-fixtures.ts";
+import { BACKFILLED_EFFORT, besidesUsage, dbPath, EVENTS_SQL, expectOnlyRepoRequiredEvents, HUMAN, openTestStore, peek, PLANNER, snapshot, useStoreFixture, WORKER } from "../../../lib/store-fixtures.ts";
 import { continueCleared, usingStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -82,7 +83,7 @@ describe("an upgrade from v24 (trustmybot/tmb#256)", () => {
     peek((db) => {
       expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       const nulls = Object.fromEntries(MEASURES.map((column) => [column, null]));
-      expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, ...nulls, model: null, runner: null, extension_id: null, requested_model: null, amount: null, host_report: null, billing: null, provider: null, effort_source: null, ...(row.ended_at === null ? {} : BACKFILLED_EFFORT) })));
+      expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...besidesUsage(row), ...nulls, model: null, runner: null, requested_model: null, host_report: null, missing_requests: null, billing: null, provider: null, effort_source: null, ...(row.ended_at === null ? {} : BACKFILLED_EFFORT) })));
       // No row changed, so no event was written before version 39.
       expectOnlyRepoRequiredEvents(db, oldEvents);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
@@ -233,10 +234,11 @@ describe("what a stop measured (trustmybot/tmb#256)", () => {
 });
 
 describe("a session's own tokens (trustmybot/tmb#254)", () => {
-  test("its end writes the main agent's tokens to sessions.cost, once; a session with no end keeps none", () => {
+  test("its end keeps the main agent's tokens, and writes none of them into its events; a session with no end has none", () => {
     withProject((s) => {
       s.openSession({ host: HOST_ID, hostSessionId: "cc-1", role: "planner" });
       s.openSession({ host: HOST_ID, hostSessionId: "cc-2", role: "planner" });
+      workIn(s, HOST_ID, "cc-1");
     }, true);
     const end = () => handleEvent({ type: "session-end", projectDir: project, host: HOST_ID, hostSessionId: "cc-1", cost: USED });
     end();
@@ -244,32 +246,26 @@ describe("a session's own tokens (trustmybot/tmb#254)", () => {
     withProject((s) => {
       const ended = s.sessionOf(HOST_ID, "cc-1")!;
       expect(ended.endedAt).not.toBeNull();
-      expect(ended.cost).toEqual(USED);
+      expect(ended.cost).toMatchObject(USED);
       expect(s.sessionOf(HOST_ID, "cc-2")!.cost).toBeNull();
-      const db = new Database(projectDbPath(project), { readonly: true });
-      try {
-        const costEvents = db.query("SELECT data FROM events WHERE record_kind = 'session' AND record_id = ? AND json_extract(data, '$.cost') IS NOT NULL").all(ended.id);
-        expect(costEvents).toHaveLength(1);
-      } finally {
-        db.close();
-      }
+      expect(s.history(ended.id).filter(({ data }) => ["cost", "amount", "usage_delta"].some((key) => key in data))).toEqual([]);
     });
   });
 });
 
-test("run and session reads preserve arbitrary models and optional usage times, including legacy costs", () => {
+test("run and session reads preserve arbitrary models and optional usage times", () => {
   withProject((s) => {
     const old = { model: "vendor/new-model", inputTokens: 1, outputTokens: 2, cacheReadTokens: 3, cacheWriteTokens: 4 };
     const timed = { ...old, model: "vendor/timed-model", firstUsedAt: "2026-01-01T00:00:00.000Z", lastUsedAt: "2026-01-02T00:00:00.000Z" };
     const run = s.appendRun(WORKER, { role: "worker", startedAt: "2026-01-01T00:00:00.000Z", cost: [old, timed] });
-    expect(s.getRun(run)?.cost).toEqual([old, timed]);
-    const legacy = s.appendRun(WORKER, { role: "worker", cost: { model: "legacy", tokens_in: 7 } });
-    expect(s.getRun(legacy)?.cost).toEqual([{ model: "legacy", inputTokens: 7, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }]);
+    // One with no time says the time its reading was given.
+    const oldAt = { ...old, lastUsedAt: expect.any(String) };
+    expect(s.getRun(run)?.cost).toEqual([oldAt, timed]);
     s.openSession({ host: HOST_ID, hostSessionId: "times", role: "planner" });
     s.endSession(HOST_ID, "times", [timed, old]);
-    expect(s.sessionOf(HOST_ID, "times")?.cost).toEqual([old, timed]);
-    expect(s.sessions.recordUsage(HOST_ID, "times", [timed, old], true)).toBe(false);
-    expect(s.sessionOf(HOST_ID, "times")?.cost).toEqual([old, timed]);
+    expect(s.sessionOf(HOST_ID, "times")?.cost).toEqual([oldAt, timed]);
+    s.sessions.recordUsage(HOST_ID, "times", [timed, old], true);
+    expect(s.sessionOf(HOST_ID, "times")?.cost).toEqual([oldAt, timed]);
   }, true);
 });
 

@@ -16,7 +16,7 @@ import { checkoutChecks, graphChecks, reviewWorktreeChecks, openTasksCheck, remo
 import { ACCOUNT_CHECK, ACCOUNT_TEAMS_CHECK, BOTOB_ENROLLMENT_CHECK, type Check, COMMENT_WAKES_CHECK, type DoctorEnv, type Finding, OPEN_EDITS_CHECK, PENDING_CHANGES_CHECK, PENDING_POSTS_CHECK, PROJECT_SCOPE_CHECK, type ProjectPlace, type RecordContext } from "./types.ts";
 import { skippedGateCheck, workAroundCheck } from "./use.ts";
 import { unwiredWorktreesCheck } from "./unwired-check.ts";
-import { costCheck, pricesCheck, repoOfTasksCheck } from "./whole-record-checks.ts";
+import { costCheck, hostCostCheck, pricesCheck, repoOfTasksCheck } from "./whole-record-checks.ts";
 import { wakeCheck } from "./wake-check.ts";
 import { hostFilesChecks, programTieCheck, wiredCommand } from "./wiring-checks.ts";
 
@@ -66,6 +66,7 @@ const RECORD_CHECKS: readonly Check<RecordContext>[] = [
   // A merged pull request whose head no review passed and no waiver names (trustmybot/tmb#70).
   { name: "skipped review gate", run: ({ projectDir, store, settings }) => skippedGateCheck(projectDir, store, settings) },
   { name: "run costs", run: ({ env, store }) => costCheck(store, env.now()) },
+  { name: "host costs", run: ({ env, store }) => hostCostCheck(store, env.now()) },
   { name: "prices", run: ({ env, store }) => pricesCheck(env, store) },
   { name: "task repos", run: ({ env, store, settings }) => repoOfTasksCheck(env, store, settings) },
   { name: "unwired sessions", run: ({ env, projectDir, store, settings }) => unwiredWorktreesCheck(env, projectDir, store, settings, wiredCommand(env, projectDir, settings)) },

@@ -1,5 +1,6 @@
 // A run's model from its host's own hooks, start to stop: empty while only a model was asked for, then the
 // transcript's id exactly as written, whatever it is. A message Claude Code marks <synthetic> names no model.
+import { workIn } from "../../lib/model-requests.ts";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -111,6 +112,7 @@ describe("a message Claude Code marks <synthetic>", () => {
   function sessionReading(file: string): Session {
     withStore(() => undefined);
     claudeCode.answerHook("session-start", hook("SessionStart", {}), ATTENDED);
+    withStore((store) => workIn(store, "claude-code", SESSION));
     claudeCode.answerHook("user-prompt-submit", hook("UserPromptSubmit", { transcript_path: file }), ATTENDED);
     claudeCode.answerHook("session-end", hook("SessionEnd", { transcript_path: file }), ATTENDED);
     return withStore((store) => store.sessionOf("claude-code", SESSION)!);

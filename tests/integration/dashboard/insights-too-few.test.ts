@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { INSIGHT_SECTIONS } from "../../../src/dashboard/web/views/insights/sections.ts";
 import { type Actor, openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
+import { giveAmount } from "../../lib/priced-usage.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { writeGateDecision } from "../../lib/record-rows.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
@@ -80,7 +81,7 @@ beforeAll(async () => {
     store.close();
   }
   const db = new Database(projectDbPath(scratch));
-  db.run("UPDATE runs SET amount = ?", [JSON.stringify({ lines: [{ model: "claude-opus-5", day: hoursAgo(79).slice(0, 10), currency: "USD", low: 1, high: 1, prices: [1] }], missing: [] })]);
+  for (const { id } of db.query("SELECT id FROM runs").all() as { id: string }[]) giveAmount(db, { of: "run", id }, { lines: [{ model: "claude-opus-5", day: hoursAgo(79).slice(0, 10), currency: "USD", low: 1, high: 1, prices: [] }], missing: [] });
   db.close();
   dashboard = await spawnDashboard(scratch);
 }, 60_000);

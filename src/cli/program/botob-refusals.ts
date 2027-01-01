@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { lstatSync, lutimesSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { Session, Store } from "../../engine/index.ts";
+import type { SessionFacts, Store } from "../../engine/index.ts";
 import { enrollmentRefusalsDirectory, isBotobEnrollmentSession, readPrivateResult, removeFile } from "./botob-enrollment-helper.ts";
 import { BOTOB_PROBLEMS } from "./botob-runtime.ts";
 
@@ -46,7 +46,7 @@ export const refusalText = ({ reason }: KeptRefusal): string => REASONS[reason];
 export const refusalReasonOf = (code: unknown): RefusalReason => (isReason(code) ? code : "refused");
 
 /** When the session last started by the record: its newest event that made it open. A start of one still open there, as after a crash, leaves none. */
-function recordedStartOf(store: Store, { id, startedAt }: Session): string {
+function recordedStartOf(store: Store, { id, startedAt }: SessionFacts): string {
   return store.history(id).filter(({ data }) => data.ended_at === null).map(({ at }) => at).toSorted().at(-1) ?? startedAt;
 }
 
@@ -54,7 +54,7 @@ function recordedStartOf(store: Store, { id, startedAt }: Session): string {
  * When the chat last started, by the record or by what its start hook kept, and whether the record holds a registration of it for the
  * project at `scope` made since. The prompt hook, the completion and doctor all go by this.
  */
-export function registrationOf(store: Store, session: Session, scope: string, managedDir: string): { startedAt: string; isConfirmed: boolean } {
+export function registrationOf(store: Store, session: SessionFacts, scope: string, managedDir: string): { startedAt: string; isConfirmed: boolean } {
   const recorded = recordedStartOf(store, session);
   const kept = new ChatRefusal(managedDir, session.host, session.hostSessionId).latestStart() ?? recorded;
   const startedAt = kept > recorded ? kept : recorded;

@@ -28,8 +28,8 @@ export class NamedSessions {
   private readonly known = new Map<string, NamedSession | null>();
   private readonly claimed = new Map<string, RanOn>();
   private readonly held = new Map<string, Session | null>();
-  private readonly starts = new Map<string, string>();
   private readonly plannersOver = new Map<string, string | null>();
+  private starts: ReadonlyMap<string, string> | null = null;
   private current: { byConversation: ReadonlyMap<string, Session>; byName: ReadonlyMap<string, readonly Session[]> } | null = null;
   private sessionsNow: { open: ReadonlyMap<string, Session>; lastEventAt: (session: Session) => string } | null = null;
 
@@ -124,15 +124,11 @@ export class NamedSessions {
     return one.name === null && other.name === null && minuteOf(this.firstStartOf(one)) === minuteOf(this.firstStartOf(other));
   }
 
-  /** When the first session of the session's conversation started, looked up only for a conversation that is shown or told apart by it; its own start for a session of none. */
-  private firstStartOf({ id, conversationId, startedAt }: Session): string {
+  /** When the first session of the session's conversation started, every conversation's read at once; its own start for a session of none. */
+  private firstStartOf({ conversationId, startedAt }: Session): string {
     if (conversationId === null) return startedAt;
-    const held = this.starts.get(conversationId);
-    if (held !== undefined) return held;
-    const [first] = this.store.conversations.get(conversationId)!.sessionIds;
-    const start = first === id ? startedAt : this.sessionOf(first!)!.startedAt;
-    this.starts.set(conversationId, start);
-    return start;
+    this.starts ??= this.store.conversations.startsOfAll();
+    return this.starts.get(conversationId)!;
   }
 
   /**

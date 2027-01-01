@@ -199,7 +199,7 @@ describe("the other records", () => {
     const s = open();
     const issueId = s.createIssue(HUMAN, { title: "parent" });
     const taskId = s.appendTask(PLANNER, { issueId, title: "a task" });
-    const runId = s.appendRun(WORKER, { taskId, role: "worker", cost: { usd: 0.5 } });
+    const runId = s.appendRun(WORKER, { taskId, role: "worker", cost: [] });
     const plannerRun = s.appendRun(PLANNER, { role: "planner" });
     const checkId = s.appendCheckRun(WORKER, { taskId, commitSha: "deadbeef" });
     const reviewId = s.appendReview(PLANNER, { taskId, commitSha: "deadbeef", verdict: "fail", findings: [] });
@@ -219,7 +219,7 @@ describe("the other records", () => {
         state: "pending",
         created_by: JSON.stringify(PLANNER),
       });
-      expect(db.query("SELECT task_id, cost FROM runs WHERE id = ?").get(runId)).toEqual({ task_id: taskId, cost: '{"usd":0.5}' });
+      expect(db.query("SELECT task_id FROM runs WHERE id = ?").get(runId)).toEqual({ task_id: taskId });
       expect(db.query("SELECT task_id FROM runs WHERE id = ?").get(plannerRun)).toEqual({ task_id: null });
       expect(db.query("SELECT commit_sha, ended_at FROM check_runs").get()).toEqual({ commit_sha: "deadbeef", ended_at: null });
       expect(db.query("SELECT task_id, feature_id, commit_sha, verdict, findings FROM reviews").get()).toEqual({

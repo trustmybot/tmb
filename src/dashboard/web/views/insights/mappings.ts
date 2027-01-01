@@ -221,7 +221,7 @@ export function expensiveTasks(read: InsightQuality): ListedModel & Viewed & { r
     remarks: priceRemark === undefined ? [] : [priceRemark],
     empty: top === undefined,
     subtitle: inTokens ? "Output tokens of each task's agent runs" : "Amount of each task's priced agent runs",
-    label: top === undefined ? 'No task has a measured run' : inTokens ? `${top.title} used the most output tokens, ${shortCount(top.outputTokens)} over ${plural(top.runs, 'run')}.` : `${top.title} cost the most, ${view.format(view.valueOf(top)!)}, ${coverageWords(top.amount)}.`,
+    label: top === undefined ? 'No task has a measured run' : inTokens ? `${top.title} used the most output tokens, ${shortCount(top.outputTokens)} over ${plural(top.runs, 'run')}.` : `${top.title} has the highest amount, ${view.format(view.valueOf(top)!)}, ${coverageWords(top.amount)}.`,
     table: { columns: ['Task', 'Output tokens', 'Runs', 'Runs not measured', ...AMOUNT_COLUMNS], rows: tasks.rows.map((t) => [t.title, t.outputTokens, t.runs, t.notMeasured, ...amountCells(t.amount)]) },
     basis: measuredWords(measuredTasks, MEASURED_TASKS, read.minSample),
     view,

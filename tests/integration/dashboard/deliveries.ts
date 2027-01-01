@@ -2,6 +2,7 @@
 // request and merged, for the tests of Summary's signals.
 import { Database } from "bun:sqlite";
 import { type Actor, openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
+import { giveAmount } from "../../lib/priced-usage.ts";
 import { gitRepo } from "../../lib/project.ts";
 
 const HUMAN: Actor = { kind: "human" };
@@ -71,7 +72,7 @@ export function writeDeliveries(root: string, now: number, deliveries: readonly 
   }
   const db = new Database(projectDbPath(root));
   db.transaction(() => {
-    for (const [id, day, low] of amounts) db.run("UPDATE runs SET amount = ? WHERE id = ?", [JSON.stringify({ lines: [{ model: "opus", day, currency: "USD", low, high: low, prices: [1] }], missing: [] }), id]);
+    for (const [id, day, low] of amounts) giveAmount(db, { of: "run", id }, { lines: [{ model: "opus", day, currency: "USD", low, high: low, prices: [] }], missing: [] });
   })();
   db.close();
 }
