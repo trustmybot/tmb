@@ -179,6 +179,7 @@ The job keeps the known held prices in `held.json`, beside `prices.json` on the 
 - DeepSeek's old model names, when its page does not say in the known form which model's prices they have.
 - xAI's prices for two conditions at once, such as priority in the US: its page gives a multiplier for each alone.
 - xAI's Grok 4.7 Fast, which its public API does not serve.
+- xAI's promotional prices, such as those of `grok-5-beta`: the row holds the list price beside them.
 - A Z.ai model whose name in lower case is not an id in the API reference. These are 12 older ones, such as GLM-4.5-Air and GLM-4.6V: four have their id only on a page each that Z.ai's index of its documentation no longer lists, and the others on none.
 - Alibaba's regions and scopes other than the Singapore tab's International and the Virginia tab's own, which it calls United States or Virginia.
 - An Alibaba model whose output price depends on the thinking mode, such as `qwen-plus`, or whose prices depend on the kind of input, such as `qwen3.5-omni-plus`.
