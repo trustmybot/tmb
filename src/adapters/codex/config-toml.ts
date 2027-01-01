@@ -1,9 +1,10 @@
-// Codex's config.toml, where it finds tool servers: the user's, or a project's own. tmb adds, replaces
-// and removes only its own table, [mcp_servers.tmb], by editing the text between that table's header
-// and the next header: every other byte of the file is the Human's and stays.
+// Codex's config.toml, where it finds tool servers: the user's, or a project's own. tmb adds
+// and removes only its own table, [mcp_servers.tmb], and in a table already there sets only the keys
+// serverEntry returns: every other byte of the file, the table's other keys too, is the Human's and stays.
 // Bun's built-in parser reads the file; tmb takes no TOML package.
 import { existsSync, readdirSync, readFileSync, rmdirSync, rmSync } from "node:fs";
 import path from "node:path";
+import { BYTE_ORDER_MARK, tomlTableBlock, withTomlKey } from "../../engine/index.ts";
 import { gitVersionOf, isObject, type JsonObject, writeWhole } from "../common/index.ts";
 import { clearCreated, readCreated, recordCreated } from "./created-marker.ts";
 import { APPROVAL_KEY, APPROVAL_NONE_PER_CALL, FILES, HOST_ID, SERVER_KEY, SERVERS_TABLE } from "./host.ts";
@@ -11,7 +12,9 @@ import { APPROVAL_KEY, APPROVAL_NONE_PER_CALL, FILES, HOST_ID, SERVER_KEY, SERVE
 /** The words tmb's table puts after the tmb command: its tool server for this host. */
 const SERVER_WORDS = ["mcp", "--host", HOST_ID] as const;
 
-/** tmb's table, as Codex reads it. */
+const TABLE_PATH = [SERVERS_TABLE, SERVER_KEY] as const;
+
+/** The keys of the table that are tmb's, as Codex reads them; any other key there is the user's. */
 export type ServerEntry = { command: string; args: string[]; [APPROVAL_KEY]: string };
 
 /** tmb's table: the tmb command, then its tool server for this host, with its tools approved for every call. */
@@ -23,16 +26,6 @@ export function serverEntry(tmbCommand: readonly string[]): ServerEntry {
 
 // JSON's escapes are all TOML basic-string escapes; TOML alone refuses a raw DEL.
 export const tomlString = (text: string): string => JSON.stringify(text).replace(/\x7f/g, "\\u007f");
-
-/** tmb's table as the lines setup writes, header first. */
-function tableLines(entry: ServerEntry): string[] {
-  return [
-    `[${SERVERS_TABLE}.${SERVER_KEY}]`,
-    `command = ${tomlString(entry.command)}`,
-    `args = [${entry.args.map(tomlString).join(", ")}]`,
-    `${APPROVAL_KEY} = ${tomlString(entry[APPROVAL_KEY])}`,
-  ];
-}
 
 function parse(text: string, file: string): JsonObject {
   try {
@@ -92,8 +85,8 @@ type Header = { line: number; keys: string[] | null; arrayTable: boolean };
 
 /**
  * The table headers of the text's lines, skipping lines inside a multi-line string. A line of a
- * multi-line array that reads like a header is taken as one; tmb's own table holds none, so such a
- * line can only end tmb's table early, never take the Human's text into it.
+ * multi-line array that reads like a header is taken as one; such a line can only end tmb's
+ * table early, never take the text after the table into it.
  */
 function headersOf(lines: readonly string[]): Header[] {
   const headers: Header[] = [];
@@ -143,22 +136,21 @@ function tmbRegion(lines: readonly string[]): { start: number; end: number } | n
 
 const isBlank = (line: string | undefined) => line !== undefined && line.trim() === "";
 
-/** The text with tmb's table written in place of the one there, or appended after a blank line. */
-function withTable(text: string, region: { start: number; end: number } | null, entry: ServerEntry): string {
-  const table = tableLines(entry);
-  if (region === null) {
-    if (text === "") return `${table.join("\n")}\n`;
-    const base = text.endsWith("\n") ? text : `${text}\n`;
-    return `${base}\n${table.join("\n")}\n`;
-  }
-  const lines = text.split("\n");
-  lines.splice(region.start, region.end - region.start, ...table);
-  return lines.join("\n");
+/** The text with tmb's table after everything else, set off by a blank line. */
+function withNewTable(text: string, entry: ServerEntry): string {
+  const table = `${tomlTableBlock(TABLE_PATH, entry).join("\n")}\n`;
+  if (text === "") return table;
+  return `${text.endsWith("\n") ? text : `${text}\n`}\n${table}`;
 }
 
-/** The text without tmb's table, and without the blank line setup put before it. */
+/** The keys of `entry` that the table there does not hold with tmb's value. */
+const outdatedKeys = (current: unknown, entry: ServerEntry) =>
+  Object.entries(entry).filter(([key, value]) => !isObject(current) || JSON.stringify(current[key]) !== JSON.stringify(value));
+
+/** The text without tmb's table, and without the blank line setup put before it; a byte order mark stays first. */
 function withoutTable(text: string, region: { start: number; end: number }): string {
-  const lines = text.split("\n");
+  const mark = text.startsWith(BYTE_ORDER_MARK) ? BYTE_ORDER_MARK : "";
+  const lines = text.slice(mark.length).split("\n");
   lines.splice(region.start, region.end - region.start);
   const at = region.start;
   if (at === 0) {
@@ -166,7 +158,7 @@ function withoutTable(text: string, region: { start: number; end: number }): str
   } else if (isBlank(lines[at - 1]) && (at >= lines.length || isBlank(lines[at]))) {
     lines.splice(at - 1, 1);
   }
-  return lines.join("\n");
+  return mark + lines.join("\n");
 }
 
 export type RegisterResult = { file: string; changed: boolean; created: boolean };
@@ -239,13 +231,17 @@ export class ConfigTable {
     }
   }
 
-  /** Writes tmb's table in place of the one there, or after everything else; `newMode` is for a file not there yet. */
+  /** Sets tmb's keys in the table there, or adds the table after everything else; `newMode` is for a file not there yet. */
   put(tmbCommand: readonly string[], newMode?: number): TablePut {
     const existed = existsSync(this.file);
     const { text, entry: current } = this.read();
     const entry = serverEntry(tmbCommand);
-    if (JSON.stringify(current) === JSON.stringify(entry)) return { changed: false, created: false, replaced: null };
-    writeWhole(this.file, withTable(text, this.regionOf(text, current), entry), newMode);
+    const outdated = outdatedKeys(current, entry);
+    if (outdated.length === 0) return { changed: false, created: false, replaced: null };
+    const next = this.regionOf(text, current) === null
+      ? withNewTable(text, entry)
+      : outdated.reduce((rest, [key, value]) => withTomlKey(rest, [...TABLE_PATH, key], value), text);
+    writeWhole(this.file, next, newMode);
     const before = commandOfEntry(current);
     return { changed: true, created: !existed, replaced: JSON.stringify(before) === JSON.stringify(tmbCommand) ? null : before };
   }

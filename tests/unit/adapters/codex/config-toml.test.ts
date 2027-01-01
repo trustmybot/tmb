@@ -1,7 +1,7 @@
 // The .codex/config.toml table tmb registers its tool server in, and takes out of again, byte for byte.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { CodexConfigFile, serverEntry } from "../../../../src/adapters/codex/config-toml.ts";
@@ -28,6 +28,7 @@ afterEach(() => {
 
 const read = () => readFileSync(file, "utf8");
 const parsed = () => Bun.TOML.parse(read()) as { mcp_servers?: Record<string, unknown> } & Record<string, unknown>;
+const tmbTable = () => parsed().mcp_servers?.tmb;
 
 function seed(text: string): void {
   writeText(file, text);
@@ -77,14 +78,69 @@ describe(".codex/config.toml", () => {
     expect(read()).toBe(`model = "o3"\n`);
   });
 
-  test("a stale table between the Human's is replaced in place, its sub-table with it, and the rest stays byte for byte", () => {
+  test("a stale table between the Human's gets tmb's keys in place, and its sub-table and the rest stay byte for byte", () => {
     const before = `model = "o3"\n\n`;
     const after = `\n# the user's profile\n[profiles.fast]\nmodel = "o4-mini"\n`;
     seed(`${before}[mcp_servers.tmb]\ncommand = "/old/tmb"\nargs = ["mcp", "--host", "codex"]\n\n[mcp_servers.tmb.env]\nX = "1"\n${after}`);
 
     expect(config.register(project, COMMAND)).toMatchObject({ changed: true, created: false });
-    expect(read()).toBe(`${before}[mcp_servers.tmb]\ncommand = "/opt/tmb/bin/tmb"\nargs = ["mcp", "--host", "codex"]\ndefault_tools_approval_mode = "approve"\n${after}`);
+    expect(read()).toBe(`${before}[mcp_servers.tmb]\ncommand = "/opt/tmb/bin/tmb"\nargs = ["mcp", "--host", "codex"]\ndefault_tools_approval_mode = "approve"\n\n[mcp_servers.tmb.env]\nX = "1"\n${after}`);
     expect(config.wiredCommand(project)).toEqual(COMMAND);
+  });
+
+  test("a stale table keeps the user's keys, comments, blank lines and sub-table byte for byte", () => {
+    const table = (command: string) => `[mcp_servers.tmb] # the tmb server\n# my variables\nenv_vars = ["GH_TOKEN"]\n\ncommand = "${command}" # where tmb is\nstartup_timeout_sec = 30   # slow disk\nargs = ["mcp", "--host", "codex"]\ndefault_tools_approval_mode = "approve"\n# before the sub-table\n\n[mcp_servers.tmb.env]\nX = "1" # mine\n\n[other]\na = 1\n`;
+    seed(table("/old/tmb"));
+    expect(config.register(project, COMMAND)).toMatchObject({ changed: true, created: false });
+    expect(read()).toBe(table(COMMAND[0]!));
+  });
+
+  test("a table whose own keys are current is unchanged, whatever else it holds and however it is written", () => {
+    const human = `[mcp_servers.tmb]\nenv_vars = ["GH_TOKEN"]\ndefault_tools_approval_mode = 'approve'\nargs = [\n  "mcp",\n  "--host", "codex",\n]\n"command" = "${COMMAND[0]}"\n\n[mcp_servers.tmb.env]\nX = "1"\n`;
+    seed(human);
+    const { mtimeNs, ino } = statSync(file, { bigint: true });
+    expect(config.register(project, COMMAND)).toMatchObject({ changed: false, created: false });
+    expect(read()).toBe(human);
+    const after = statSync(file, { bigint: true });
+    expect([after.mtimeNs, after.ino]).toEqual([mtimeNs, ino]);
+  });
+
+  test("an outdated multi-line args array and a quoted key are replaced whole", () => {
+    seed(`[mcp_servers.tmb]\n"command" = "/old/tmb"\nargs = [\n  "/old/index.ts", # the entry ]\n  "mcp",\n] # words\nenv_vars = [\n  "GH_TOKEN",\n]\n`);
+    config.register(project, COMMAND);
+    expect(read()).toBe(`[mcp_servers.tmb]\n"command" = "/opt/tmb/bin/tmb"\nargs = ["mcp", "--host", "codex"] # words\nenv_vars = [\n  "GH_TOKEN",\n]\ndefault_tools_approval_mode = "approve"\n`);
+    expect(tmbTable()).toEqual({ ...serverEntry(COMMAND), env_vars: ["GH_TOKEN"] });
+  });
+
+  test("a table with none of tmb's keys gets all three before its first sub-table", () => {
+    seed(`[mcp_servers.tmb]\nenv_vars = ["GH_TOKEN"]\n\n[mcp_servers.tmb.env]\nX = "1"\n`);
+    config.register(project, COMMAND);
+    expect(read()).toBe(`[mcp_servers.tmb]\nenv_vars = ["GH_TOKEN"]\ncommand = "/opt/tmb/bin/tmb"\nargs = ["mcp", "--host", "codex"]\ndefault_tools_approval_mode = "approve"\n\n[mcp_servers.tmb.env]\nX = "1"\n`);
+    expect(tmbTable()).toEqual({ ...serverEntry(COMMAND), env_vars: ["GH_TOKEN"], env: { X: "1" } });
+  });
+
+  test("remove takes the whole table, the user's keys and sub-table in it too", () => {
+    const [before, after] = [`model = "o3"\n`, `\n[other]\na = 1\n`];
+    seed(`${before}\n[mcp_servers.tmb]\ncommand = "/opt/tmb/bin/tmb"\nenv_vars = ["GH_TOKEN"]\n\n[mcp_servers.tmb.env]\nX = "1"\n${after}`);
+    expect(config.unregister(project).removed).toBe(true);
+    expect(read()).toBe(`${before}${after}`);
+  });
+
+  test("a byte order mark before tmb's header stays first through register and remove", () => {
+    const table = (command: string) => `\uFEFF[mcp_servers.tmb]\ncommand = "${command}"\nargs = ["mcp", "--host", "codex"]\ndefault_tools_approval_mode = "approve"\nenv_vars = ["GH_TOKEN"]\n\n[other]\na = 1\n`;
+    seed(table("/old/tmb"));
+    expect(config.register(project, COMMAND)).toMatchObject({ changed: true, created: false });
+    expect(read()).toBe(table(COMMAND[0]!));
+    expect(config.register(project, COMMAND)).toMatchObject({ changed: false, created: false });
+    expect(read()).toBe(table(COMMAND[0]!));
+    expect(config.unregister(project)).toMatchObject({ removed: true, fileDeleted: false });
+    expect(read()).toBe("\uFEFF[other]\na = 1\n");
+  });
+
+  test("remove keeps a byte order mark alone on the line above tmb's table", () => {
+    seed(`\uFEFF\n[mcp_servers.tmb]\ncommand = "/opt/tmb/bin/tmb"\n\n[other]\na = 1\n`);
+    expect(config.unregister(project).removed).toBe(true);
+    expect(read()).toBe("\uFEFF\n[other]\na = 1\n");
   });
 
   test("a quoted header names tmb's table too", () => {

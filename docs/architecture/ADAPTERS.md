@@ -142,7 +142,7 @@ A subagent can share its main session's identifier. The conditional service path
 
 | File in the Codex folder | What is tmb's |
 |---|---|
-| `config.toml` | The table `[mcp_servers.tmb]`. It names no `cwd`, as Codex starts the server in the session's folder |
+| `config.toml` | The table `[mcp_servers.tmb]`, and in it the keys `command`, `args` and `default_tools_approval_mode`. Any other key or sub-table there, such as `env_vars` or `[mcp_servers.tmb.env]`, is the user's and stays until the table is removed. The table names no `cwd`, as Codex starts the server in the session's folder |
 | `hooks.json` | The hooks that run `tmb hook --host codex --shared <event>`. The word `--shared` tells them from the hooks in a project's own file |
 | `tmb-projects.json` | The whole file: the list of the projects that use the entry, by resolved path |
 
