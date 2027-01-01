@@ -1,41 +1,35 @@
 import { parseArgs } from "node:util";
-import { listed, ParsedCommand, type Runtime, updateManagedBotob, UsageError } from "../program/index.ts";
-import { botobVersionOf, stageBotobRelease } from "../updates/index.ts";
+import { type BotobUpdatePorts, listed, ParsedCommand, type Runtime, updateManagedBotob, UsageError } from "../program/index.ts";
 
-export class BotobCommand extends ParsedCommand<string | null> {
+export class BotobCommand extends ParsedCommand<void> {
   readonly name = "botob";
-  readonly summary = "Stage a managed BoToB release";
+  readonly summary = "Install or update BoToB";
   readonly listing = listed("Program");
   override readonly actions = ["install"] as const;
 
   constructor(
     private readonly runtime: Runtime,
-    private readonly stage: typeof stageBotobRelease = stageBotobRelease,
+    /** What differs in a test. */
+    private readonly botob: BotobUpdatePorts = {},
   ) {
     super();
   }
 
   usage(): string {
-    return `  tmb-dev botob install [<version>]
-                            Verify and stage a published BoToB release, then select it
-                            for managed updates. With no version, select the latest.
-                            Available on macOS. TMB activates it
-                            automatically in projects with BoToB enabled.`;
+    return `  tmb-dev botob install     Install the newest BoToB release at ~/.local/bin/btb, or have
+                            the one there update itself. Every project on this Mac uses
+                            that one. Available on macOS`;
   }
 
-  protected parse(args: readonly string[]): string | null {
+  protected parse(args: readonly string[]): void {
     const { positionals } = parseArgs({ args: [...args], allowPositionals: true, strict: true });
-    const [action, named, ...more] = positionals;
+    const [action, ...more] = positionals;
     if (action === undefined) throw new UsageError("botob needs an action: install");
     if (action !== this.actions[0]) throw this.actionError(action);
-    if (more.length > 0) throw new UsageError(`botob install takes one version, got ${positionals.length - 1}`);
-    if (named === undefined) return null;
-    const version = botobVersionOf(named);
-    if (version === null) throw new UsageError("Name a published BoToB version such as 0.1.0-dev.22.gh22");
-    return version;
+    if (more.length > 0) throw new UsageError(`botob install takes no version, as BoToB always moves to its newest release; got ${more.join(" ")}`);
   }
 
-  protected execute(version: string | null): Promise<number> {
-    return updateManagedBotob(this.runtime.updater(), this.runtime, { install: { version } }, this.stage);
+  protected execute(): Promise<number> {
+    return updateManagedBotob(this.runtime.updater(), this.runtime, { asked: true }, this.botob);
   }
 }

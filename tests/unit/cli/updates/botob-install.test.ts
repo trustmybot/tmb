@@ -1,204 +1,98 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { BotobCommand } from "../../../../src/cli/commands/botob.ts";
-import { updateCheck } from "../../../../src/cli/commands/doctor/update-checks.ts";
 import { type ProcessPorts, Runtime } from "../../../../src/cli/program/runtime.ts";
-import { BOTOB_RELEASES_DIR, type BotobReleaseOptions, type BotobReleaseResult, compareVersions, readBotobSelection, type stageBotobRelease, updateBotob, Updater, type UpdaterOptions } from "../../../../src/cli/updates/index.ts";
+import { type SharedBotobOptions, type SharedBotobOutcome, Updater, type UpdaterOptions } from "../../../../src/cli/updates/index.ts";
 
 setDefaultTimeout(30_000);
 
-const earlier = "0.1.0-dev.21.gh21";
-const latest = "0.1.0-dev.22.gh22";
-const next = "0.1.0";
+const OLD = "0.1.0-dev.21.gh21";
+const NEW = "0.1.0-dev.22.gh22";
 let root: string;
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(tmpdir(), "tmb-botob-install-"));
+  root = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-botob-install-")));
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-function stagedFiles(managedRoot: string, version: string) {
-  const arch = process.arch;
-  const directory = path.join(managedRoot, `${version}-${arch}`);
-  const executable = path.join(directory, "btb");
-  const metadata = path.join(directory, "release.json");
-  const bytes = Buffer.alloc(32);
-  bytes.writeUInt32LE(0xfeedfacf, 0);
-  bytes.writeUInt32LE(arch === "arm64" ? 0x0100000c : 0x01000007, 4);
-  bytes.writeUInt32LE(2, 12);
-  mkdirSync(directory, { recursive: true });
-  writeFileSync(executable, bytes, { mode: 0o700 });
-  writeFileSync(metadata, JSON.stringify({
-    version, arch, commit: "a".repeat(40), archiveId: 22, checksumId: 21,
-    archiveDigest: null, checksumDigest: null,
-    executableSha256: createHash("sha256").update(bytes).digest("hex"),
-  }));
-  return { executable, metadata };
-}
-
-function fixture({
-  env = {},
-  reported = latest,
-  beforeStage,
-}: {
-  env?: NodeJS.ProcessEnv;
-  reported?: string;
-  beforeStage?: () => Promise<void>;
+function fixture({ env = {}, outcome = { status: "installed", version: NEW }, compiled = true, platform = "darwin", channel = "dev" }: {
+  env?: NodeJS.ProcessEnv; outcome?: SharedBotobOutcome; compiled?: boolean; platform?: NodeJS.Platform; channel?: "dev" | "rc";
 } = {}) {
   const stateDir = path.join(root, "state");
-  const managedRoot = path.join(stateDir, BOTOB_RELEASES_DIR);
-  const target = path.join(root, "tmb-dev");
   const out: string[] = [];
   const err: string[] = [];
-  const requests: BotobReleaseOptions[] = [];
-  const ports = {
-    env: { HOME: root, ...env },
-    stdout: { write: (value: string) => out.push(value) },
-    stderr: { write: (value: string) => err.push(value) },
-    execPath: target,
-    cwd: () => root,
-    platform: "darwin",
-    main: "/$bunfs/root/tmb",
-  } as unknown as ProcessPorts;
+  const requests: SharedBotobOptions[] = [];
   const install: UpdaterOptions = {
-    version: "1.0.0-dev.1", target, stateDir, releasesUrl: "https://unused.example",
-    releasesApi: "https://unused.example", enabled: true, program: { name: "tmb-dev", channel: "dev" },
+    version: "1.0.0-dev.1", target: path.join(root, "tmb-dev"), stateDir, releasesUrl: "https://unused.example",
+    releasesApi: "https://unused.example", enabled: true, program: { name: "tmb-dev", channel },
   };
   class FixtureRuntime extends Runtime {
     override updaterOptions() { return install; }
     override updater() { return new Updater(install); }
   }
-  const runtime = new FixtureRuntime(ports);
-  const stage: typeof stageBotobRelease = async (request): Promise<BotobReleaseResult> => {
-    requests.push(request);
-    await beforeStage?.();
-    const version = request.version ?? reported;
-    if (request.version !== undefined && ![earlier, latest, reported].includes(version)) {
-      return { status: "problem", version, reason: "Missing fixture release" };
-    }
-    if (request.namedSelection && compareVersions(version, request.namedSelection.newestWhenChosen) <= 0) {
-      return { status: "held", version };
-    }
-    if (request.checkOnly) return { status: "available", version };
-    const { executable } = stagedFiles(request.stateRoot, version);
-    return {
-      status: "staged", version, executable,
-      ...(request.version === undefined ? {} : { newestWhenChosen: reported }),
-    };
-  };
-  return {
-    out, err, requests, managedRoot,
-    run: (...args: string[]) => new BotobCommand(runtime, stage).run(args),
-    update: (checkOnly = false) => updateBotob(runtime.updater(), runtime, { checkOnly }, stage),
-    selection: () => readBotobSelection(managedRoot),
-    doctor: () => updateCheck(runtime.doctorEnvironment(root)),
-  };
+  const runtime = new FixtureRuntime({
+    env: { HOME: root, ...env },
+    stdout: { write: (value: string) => out.push(value) },
+    stderr: { write: (value: string) => err.push(value) },
+    execPath: install.target, cwd: () => root, platform, main: compiled ? "/$bunfs/root/tmb" : "/src/main.ts",
+  } as unknown as ProcessPorts);
+  const command = new BotobCommand(runtime, { update: async (request) => (requests.push(request), outcome) });
+  return { stateDir, requests, command, run: (...args: string[]) => command.run(args), said: () => ({ out: out.join(""), err: err.join("") }) };
 }
 
-test("a named install accepts a v-prefixed version and holds it across update processes", async () => {
+test.each<[SharedBotobOutcome, string]>([
+  [{ status: "installed", version: NEW }, `Installed BoToB ${NEW} at ~/.local/bin/btb.\n`],
+  [{ status: "installed", version: NEW, from: OLD }, `Installed BoToB ${NEW} at ~/.local/bin/btb, in place of ${OLD}.\n`],
+  [{ status: "updated", version: NEW, from: OLD }, `Updated BoToB from ${OLD} to ${NEW}.\n`],
+  [{ status: "current", version: NEW }, `BoToB ${NEW} is up to date.\n`],
+])("installs or updates the shared program and says so in one line: %j", async (outcome, line) => {
+  const install = fixture({ outcome });
+  expect(await install.run("install")).toBe(0);
+  expect(install.said()).toEqual({ out: line, err: "" });
+  expect(install.requests).toEqual([expect.objectContaining({
+    stateRoot: path.join(install.stateDir, "botob-releases"), botobHome: path.join(root, ".btb"), channel: "dev", platform: "darwin", checkOnly: false,
+  })]);
+});
+
+test("fails with the reason of a BoToB problem", async () => {
+  const install = fixture({ outcome: { status: "problem", code: "gh_signed_out", passes: true, reason: "Run `gh auth login`." } });
+  expect(await install.run("install")).toBe(1);
+  expect(install.said()).toEqual({ out: "", err: "Could not install or update BoToB: Run `gh auth login`.\n" });
+});
+
+test.each<[string, Parameters<typeof fixture>[0], string]>([
+  ["updates turned off", { env: { TMB_NO_UPDATE: "1" } }, "TMB_NO_UPDATE"],
+  ["BoToB turned off", { env: { TMB_NO_BOTOB_INSTALL: "1" } }, "TMB_NO_BOTOB_INSTALL"],
+  ["a role's own process", { env: { TMB_START_ID: "role" } }, "role"],
+  ["a run from source", { compiled: false }, "installed, updatable tmb-dev"],
+  ["another system", { platform: "linux" }, "macOS"],
+  ["another channel", { channel: "rc" }, "tmb-dev"],
+])("with %s it says why and changes nothing", async (_, options, why) => {
+  const install = fixture(options);
+  expect(await install.run("install")).toBe(1);
+  expect(install.said()).toEqual({ out: "", err: expect.stringContaining(why) });
+  expect(install.requests).toEqual([]);
+  expect(existsSync(install.stateDir)).toBe(false);
+});
+
+test("a data folder of another setup is refused with its fix, before anything runs", async () => {
   const install = fixture();
-  expect(await install.run("install", "v" + earlier)).toBe(0);
-  expect(install.requests[0]?.version).toBe(earlier);
-  expect(install.selection()).toEqual({ version: earlier, newestWhenChosen: latest });
-  const restarted = fixture();
-  expect(await restarted.update(true)).toBe(0);
-  expect(restarted.requests[0]).toMatchObject({ checkOnly: true, namedSelection: { version: earlier, newestWhenChosen: latest } });
-  expect(restarted.out.join("")).toContain(`BoToB ${earlier} was chosen by name`);
-  expect(restarted.out.join("")).toContain(`BoToB ${latest} is the latest published`);
-  expect(await restarted.update()).toBe(0);
-  expect(restarted.selection()).toEqual({ version: earlier, newestWhenChosen: latest });
-  expect(restarted.doctor()).toContainEqual(expect.objectContaining({
-    summary: expect.stringContaining(`BoToB ${earlier} was chosen by name`),
-  }));
+  const other = path.join(root, "other");
+  mkdirSync(path.join(install.stateDir, "botob-releases"), { recursive: true, mode: 0o700 });
+  writeFileSync(path.join(install.stateDir, "botob-releases", "botob-home.json"), JSON.stringify({ botobHome: other }), { mode: 0o600 });
+  expect(await install.run("install")).toBe(1);
+  const { err } = install.said();
+  expect(err).toContain(`set BTB_HOME to ${JSON.stringify(other)}`);
+  expect(install.requests).toEqual([]);
 });
 
-test.each(["missing executable", "damaged executable", "invalid metadata"])("doctor warns about a named selection with %s", async fault => {
+test("a version is not taken, as BoToB always moves to its newest release", async () => {
   const install = fixture();
-  expect(await install.run("install", earlier)).toBe(0);
-  const { executable, metadata } = stagedFiles(install.managedRoot, earlier);
-  if (fault === "missing executable") rmSync(executable);
-  if (fault === "damaged executable") writeFileSync(executable, "damaged");
-  if (fault === "invalid metadata") writeFileSync(metadata, "{}");
-
-  const findings = install.doctor();
-  expect(findings).toContainEqual(expect.objectContaining({
-    status: "warn", summary: expect.stringContaining(earlier),
-    fix: expect.objectContaining({
-      say: expect.stringContaining("move only the affected version-and-architecture directory outside managed BoToB state"),
-    }),
-  }));
-  expect(findings.filter(finding => finding.status === "ok").map(finding => finding.summary).join("\n")).not.toContain(earlier);
-  expect(install.selection()).toEqual({ version: earlier, newestWhenChosen: latest });
-});
-
-test("a newer release is reported before it replaces the named selection", async () => {
-  expect(await fixture().run("install", earlier)).toBe(0);
-  const update = fixture({ reported: next });
-  expect(await update.update(true)).toBe(0);
-  expect(update.out.join("")).toContain(`BoToB ${next} is available`);
-  expect(update.selection()).toEqual({ version: earlier, newestWhenChosen: latest });
-  expect(await update.update()).toBe(0);
-  expect(update.selection()).toEqual({ version: next });
-});
-
-test("naming the selected version records a new threshold and unversioned install returns to latest", async () => {
-  expect(await fixture().run("install", earlier)).toBe(0);
-  const manage = fixture({ reported: next });
-  expect(await manage.run("install", earlier)).toBe(0);
-  expect(manage.selection()).toEqual({ version: earlier, newestWhenChosen: next });
-  expect(await manage.run("install")).toBe(0);
-  expect(manage.requests.at(-1)?.namedSelection).toBeUndefined();
-  expect(manage.selection()).toEqual({ version: next });
-});
-
-test("a failed or busy install preserves the prior selection", async () => {
-  expect(await fixture().run("install", earlier)).toBe(0);
-  const missing = fixture();
-  expect(await missing.run("install", "0.0.1")).toBe(1);
-  expect(missing.err.join("")).toContain("Missing fixture release");
-  expect(missing.selection()).toEqual({ version: earlier, newestWhenChosen: latest });
-
-  const stageGate = Promise.withResolvers<void>();
-  const entered = Promise.withResolvers<void>();
-  const automatic = fixture({
-    reported: next,
-    beforeStage: async () => {
-      entered.resolve();
-      await stageGate.promise;
-    },
-  });
-  const pending = automatic.update();
-  await entered.promise;
-  try {
-    const concurrent = fixture();
-    expect(await concurrent.run("install", earlier)).toBe(1);
-    expect(concurrent.err.join("")).toContain("Another process");
-    expect(concurrent.requests).toHaveLength(0);
-    expect(concurrent.selection()).toEqual({ version: earlier, newestWhenChosen: latest });
-  } finally {
-    stageGate.resolve();
-    await pending;
+  for (const args of [[OLD], ["v" + OLD], [OLD, NEW]]) {
+    await expect(install.run("install", ...args)).rejects.toMatchObject({ name: "UsageError", message: expect.stringContaining("newest release") });
   }
-  expect(automatic.selection()).toEqual({ version: next });
-});
-
-test.each(["TMB_NO_BOTOB_INSTALL", "TMB_NO_UPDATE"])("named commands respect %s", async key => {
-  const disabled = fixture({ env: { [key]: "1" } });
-  expect(await disabled.run("install", earlier)).toBe(1);
-  expect(await disabled.run("install")).toBe(1);
-  expect(disabled.requests).toHaveLength(0);
-  expect(existsSync(disabled.managedRoot)).toBe(false);
-});
-
-test("invalid versions and extra arguments fail before staging", async () => {
-  const invalid = fixture();
-  for (const version of ["../../btb", "0.1.0-dev.021", "00.1.0", "vv0.1.0", "0.1.0\n"]) {
-    await expect(invalid.run("install", version)).rejects.toThrow("Name a published BoToB version");
-  }
-  await expect(invalid.run("install", earlier, latest)).rejects.toThrow("takes one version");
-  expect(invalid.requests).toHaveLength(0);
-  expect(existsSync(invalid.managedRoot)).toBe(false);
+  expect(install.requests).toEqual([]);
+  expect(install.command.usage()).not.toContain("version>");
 });

@@ -14,7 +14,7 @@ export type BotobHome = { botobHome: string } | BotobHomeRefusal;
 /** What an earlier build, which kept a BoToB of its own, wrote when it made one active for a folder. */
 type LastActivation = { status: "activated" | "waiting"; botobHome: string };
 
-const lastActivationFile = (stateDir: string) => path.join(botobStateRoot(stateDir), "last-activation.json");
+export const lastActivationFile = (stateDir: string) => path.join(botobStateRoot(stateDir), "last-activation.json");
 const rememberedFile = (stateDir: string) => path.join(botobStateRoot(stateDir), "botob-home.json");
 
 const isMissing = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === "ENOENT";
@@ -95,6 +95,18 @@ function namesAnotherFolder(folder: string, botobHome: string): boolean {
     return realFolder(folder) !== botobHome;
   } catch {
     return true;
+  }
+}
+
+/** Whether the last activation has nothing left to tell: the folder it names is the one remembered for good. */
+export function isActivationRemembered(stateDir: string, botobHome: string): boolean {
+  try {
+    const remembered = rememberedRecord(stateDir)?.folder ?? null;
+    const activated = activatedRecord(stateDir)?.folder ?? null;
+    return remembered !== null && !namesAnotherFolder(remembered, botobHome)
+      && (activated === null || !namesAnotherFolder(activated, botobHome));
+  } catch {
+    return false;
   }
 }
 

@@ -1,20 +1,22 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { closeSync, fchmodSync, lstatSync, mkdirSync, openSync, realpathSync, type Stats } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { HOST_ADAPTERS } from "../../adapters/index.ts";
 import { botobOn, readProjectSettings, UNATTENDED_VARIABLE } from "../../engine/index.ts";
-import { botobStateRoot, updateBotob, type Updater } from "../updates/index.ts";
+import { botobStateRoot, PLACE_BOTOB_VARIABLE, type SharedBotobOutcome, type Updater, updateSharedBotob } from "../updates/index.ts";
+import { cleanUpOldBotob } from "./botob-clean-up.ts";
 import { materializeBotobEnrollmentHelper } from "./botob-enrollment-helper.ts";
 import { rememberBotobHome, resolveBotobHome } from "./botob-home.ts";
 import { hasBotobRoleMarkers } from "./botob-lifecycle.ts";
-import { botobProgramIdentity, botobServiceIdentity, type BotobRuntime, inspectBotobRuntime, withBotobWriterLock } from "./botob-runtime.ts";
+import { botobProgramIdentity, botobServiceIdentity, type BotobRuntime, inspectBotobRuntime, type RuntimePorts, withBotobWriterLock } from "./botob-runtime.ts";
 import { botobCredentialAvailable } from "./botob-service.ts";
 import { projectAt } from "./project-home.ts";
 import type { Runtime } from "./runtime.ts";
 
 const SYSTEM_PATH = "/usr/bin:/bin";
 const GRANT_TIMEOUT_MS = 125_000;
+const BOTOB_INSTALL = ["botob", "install"];
 
 type SetupRuntime = Pick<Runtime, "env" | "cwd" | "compiled" | "installed" | "attended" | "out" | "err"> & {
   ports: Pick<Runtime["ports"], "platform" | "pid">;
@@ -28,7 +30,7 @@ type GrantOptions = { cwd: string; env: NodeJS.ProcessEnv };
 type Grant = (file: string, args: readonly string[], options: GrantOptions) => boolean;
 type SetupPorts = {
   foreground?: (pid: number) => boolean;
-  runtimePorts?: Parameters<typeof inspectBotobRuntime>[1];
+  runtimePorts?: RuntimePorts;
   helper?: typeof materializeBotobEnrollmentHelper;
   grant?: Grant;
 };
@@ -205,11 +207,105 @@ function setupSharedProgram(runtime: SetupRuntime, stateDir: string, scope: stri
   if (acquired === undefined) runtime.err("BoToB setup paused because a writer holds the shared-home lock.");
 }
 
-/** Updates the managed selection. The shared program that tmb runs is another one and stays as it is. */
+type UpdateOptions = {
+  checkOnly?: boolean;
+  quiet?: boolean;
+  /** For `botob install`, which says why this tmb may not. */
+  asked?: boolean;
+};
+
+/** What differs in a test. */
+export type BotobUpdatePorts = {
+  update?: typeof updateSharedBotob;
+  runtimePorts?: RuntimePorts;
+  /** Runs this program with `args` for `updateBotobAlone`. */
+  run?: typeof runAlone;
+};
+
+/** Why this tmb leaves BoToB alone; null when it may install and update it. */
+function whyNoBotobUpdate(updater: Updater, { env, compiled, ports }: Runtime): string | null {
+  if (env.TMB_NO_UPDATE === "1" || env.TMB_NO_BOTOB_INSTALL === "1") return "BoToB updates are disabled by TMB_NO_UPDATE=1 or TMB_NO_BOTOB_INSTALL=1.";
+  if (!compiled || !updater.active || updater.channel !== "dev" || ports.platform !== "darwin"
+      || (process.arch !== "arm64" && process.arch !== "x64")) {
+    return "BoToB comes with an installed, updatable tmb-dev on macOS arm64 or x64.";
+  }
+  return hasBotobRoleMarkers(env) ? "A role's own process does not install or update BoToB. Run it in your own terminal." : null;
+}
+
+function outcomeLine(outcome: Exclude<SharedBotobOutcome, { status: "problem" }>, name: string): string {
+  const { version } = outcome;
+  switch (outcome.status) {
+    case "installed":
+      return `Installed BoToB ${version} at ~/.local/bin/btb${outcome.from === undefined ? "" : `, in place of ${outcome.from}`}.`;
+    case "updated":
+      return `Updated BoToB from ${outcome.from} to ${version}.`;
+    case "current":
+      return `BoToB ${version} is up to date.`;
+    case "available": {
+      if (outcome.from === version) return `BoToB ${version} is installed, and its data is still to be upgraded; \`${name} update\` finishes it.`;
+      return `BoToB ${version} is available${outcome.from === undefined ? "" : `; this is ${outcome.from}`}; \`${name} update\` installs it.`;
+    }
+  }
+}
+
+/**
+ * Installs the shared BoToB or has it update itself, then removes what an earlier tmb kept of its own. The exit code is
+ * 1 when that failed or this tmb may not; only `botob install` passes it on.
+ */
 export async function updateManagedBotob(
-  updater: Updater, runtime: Runtime, options: NonNullable<Parameters<typeof updateBotob>[2]> = {}, stage?: Parameters<typeof updateBotob>[3],
+  updater: Updater, runtime: Runtime, { checkOnly = false, quiet = false, asked = false }: UpdateOptions = {},
+  { update = updateSharedBotob, runtimePorts }: BotobUpdatePorts = {},
 ): Promise<number> {
-  return updateBotob(updater, runtime, options, stage);
+  const { env } = runtime;
+  const say = quiet ? () => {} : runtime.out;
+  const fail = (reason: string): number => {
+    if (!quiet) runtime.err(reason);
+    return 1;
+  };
+  const why = whyNoBotobUpdate(updater, runtime);
+  if (why !== null) return asked ? fail(why) : 1;
+
+  const { stateDir } = updater.options;
+  const folder = resolveBotobHome(env, stateDir);
+  if ("reason" in folder) return fail(`${folder.reason} ${folder.fix}`);
+  const { botobHome } = folder;
+  const outcome = await update({ stateRoot: botobStateRoot(stateDir), channel: updater.channel, platform: runtime.ports.platform, env, botobHome, checkOnly });
+  const left = checkOnly ? [] : cleanUpOldBotob({ stateDir, home: env.HOME ?? "", botobHome }, runtimePorts);
+
+  if (left.length > 0) fail(`TMB could not remove what an earlier version kept of BoToB: ${left.map(file => JSON.stringify(file)).join(", ")}. \`${updater.program.name} doctor\` says why.`);
+  if (outcome.status === "skipped") return fail(outcome.reason);
+  if (outcome.status === "problem") return fail(`Could not ${checkOnly ? "check for a newer" : "install or update"} BoToB: ${outcome.reason}`);
+  say(outcomeLine(outcome, updater.program.name));
+  return 0;
+}
+
+/** Runs a command in a process group of its own and waits for its end, which it reaches also when this process is stopped. */
+function runAlone(command: readonly string[], env: NodeJS.ProcessEnv): Promise<{ out: string; err: string }> {
+  return new Promise((resolve, reject) => {
+    const [file, ...args] = command;
+    const child = spawn(file!, args, { detached: true, stdio: ["ignore", "pipe", "pipe"], env });
+    let out = "";
+    let err = "";
+    child.stdout.setEncoding("utf8").on("data", (text: string) => (out += text));
+    child.stderr.setEncoding("utf8").on("data", (text: string) => (err += text));
+    child.once("error", reject);
+    child.once("close", () => resolve({ out: out.trimEnd(), err: err.trimEnd() }));
+  });
+}
+
+/**
+ * `updateManagedBotob` in a process of its own, for a caller with a time limit: the program that installed this one
+ * may stop it after 10 minutes, and BoToB's own install may wait that long for running sends.
+ */
+export async function updateBotobAlone(updater: Updater, runtime: Runtime, { run = runAlone }: BotobUpdatePorts = {}): Promise<void> {
+  if (whyNoBotobUpdate(updater, runtime) !== null) return;
+  try {
+    const { out, err } = await run([...runtime.ownCommand(), ...BOTOB_INSTALL], { ...runtime.env, [PLACE_BOTOB_VARIABLE]: undefined });
+    if (out !== "") runtime.out(out);
+    if (err !== "") runtime.err(err);
+  } catch {
+    runtime.err(`Could not start the install of BoToB. Run \`${[updater.program.name, ...BOTOB_INSTALL].join(" ")}\`.`);
+  }
 }
 
 export function setupBotobForTerminal(runtime: SetupRuntime, updater: SetupUpdater, options: SetupOptions = {}, ports: SetupPorts = {}): void {

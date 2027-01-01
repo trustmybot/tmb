@@ -3,7 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, rmdirSync } from "node:fs";
 import path from "node:path";
-import { BOTOB_MAX_JSON_BYTES, type BotobMacArchitecture, botobSha256, hasBotobArchitecture, isBotobVersion, sharedBotobProgram } from "../updates/index.ts";
+import { BOTOB_MAX_JSON_BYTES, botobFolderState, type BotobMacArchitecture, botobSha256, hasBotobArchitecture, isBotobVersion, sharedBotobProgram } from "../updates/index.ts";
 
 const RUNTIME_PROBE_TIMEOUT_MS = 5_000;
 const BINDING_SCHEMA = 14;
@@ -25,7 +25,7 @@ type Operation = "capabilities" | "runtime";
 type RuntimeInputs = { enabled: boolean; home: string; botobHome: string };
 type ProbeOptions = { cwd: string; env: NodeJS.ProcessEnv; timeout: number; maxBuffer: number };
 type Probe = (executable: string, args: readonly [Operation, "--json"], options: ProbeOptions) => Buffer;
-type RuntimePorts = { platform?: NodeJS.Platform; arch?: string; user?: number; probe?: Probe };
+export type RuntimePorts = { platform?: NodeJS.Platform; arch?: string; user?: number; probe?: Probe };
 
 type ActiveServer = { state: "active"; pid: number; version: string; buildId: string | null; schema: number };
 type Server = { state: "absent" } | ActiveServer;
@@ -120,10 +120,10 @@ type ProgramFile = { identity: string; header: Buffer };
 
 /** The program as it stands now, or what is wrong with it. The folders above it may be links, the program itself may not. */
 function examineProgram(program: string, user = process.geteuid?.()): ProgramFile | "program_missing" | "program_unsafe" {
+  const folder = botobFolderState(program, user);
+  if (folder !== "usable") return folder === "absent" ? "program_missing" : "program_unsafe";
   let fd: number | undefined;
   try {
-    const folder = lstatSync(realpathSync(path.dirname(program)));
-    if (!folder.isDirectory() || folder.uid !== user || (folder.mode & 0o022) !== 0) return "program_unsafe";
     fd = openSync(program, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const info = fstatSync(fd, { bigint: true });
     const mode = Number(info.mode);
@@ -257,9 +257,11 @@ function hasSafeBotobHome(botobHome: string): boolean {
   }
 }
 
+export const botobWriterLockPath = (botobHome: string): string => botobHome + ".tmb-writer.lock";
+
 export function takeBotobWriterLock(botobHome: string): (() => void) | undefined {
   if (!isSafeBotobHome(botobHome)) return undefined;
-  const lock = botobHome + ".tmb-writer.lock";
+  const lock = botobWriterLockPath(botobHome);
   try {
     mkdirSync(lock, { mode: 0o700 });
   } catch (error) {

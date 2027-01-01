@@ -5,7 +5,7 @@ import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, rea
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { resolveBotobHome } from "../../../src/cli/program/botob-home.ts";
-import { setupBotobForTerminal } from "../../../src/cli/program/botob-setup.ts";
+import { setupBotobForTerminal, updateManagedBotob } from "../../../src/cli/program/botob-setup.ts";
 import { botobServiceIdentity } from "../../../src/cli/program/botob-runtime.ts";
 import { openRecord } from "../../lib/record.ts";
 import { BTB_CAPABILITIES, capabilitiesAnswer, machHeader } from "../../lib/shared-btb.ts";
@@ -646,5 +646,86 @@ describe("the BoToB folder a state folder was set up with", () => {
     expect(callNames(f)).toEqual(["probe"]);
     expect(f.errors).toEqual([expect.stringContaining(other)]);
     expect(JSON.parse(readFileSync(f.memory, "utf8"))).toEqual({ botobHome: other });
+  });
+});
+
+describe("an install or update of the shared BoToB", () => {
+  type Outcome = Awaited<ReturnType<NonNullable<NonNullable<Parameters<typeof updateManagedBotob>[3]>["update"]>>>;
+  const current: Outcome = { status: "current", version: "0.1.0" };
+
+  /** A fixture with what an earlier tmb left, and `update` as the commands call it. */
+  function updating(outcome: Outcome = current) {
+    const f = fixture();
+    const requests: object[] = [];
+    const pin = `${f.botobHome}.tmb-active.json`;
+    const build = path.join(f.managedDir, "0.1.0-arm64");
+    writeFileSync(pin, "{}");
+    mkdirSync(build);
+    const updater = { ...f.updater, channel: "dev", program: { name: "tmb-dev", channel: "dev" } } as unknown as Parameters<typeof updateManagedBotob>[0];
+    const update = (options: Parameters<typeof updateManagedBotob>[2] = {}) => updateManagedBotob(updater, f.runtime as unknown as Parameters<typeof updateManagedBotob>[1], options, {
+      update: async (request) => (requests.push(request), outcome), runtimePorts: f.ports.runtimePorts!,
+    });
+    return { ...f, requests, build, update, old: () => [pin, build].filter(existsSync) };
+  }
+
+  const problem: Outcome = { status: "problem", code: "unavailable", passes: false, reason: "The reason." };
+
+  test.each<[string, Outcome, boolean, string[], string[]]>([
+    ["a first install", { status: "installed", version: "0.2.0" }, false, ["Installed BoToB 0.2.0 at ~/.local/bin/btb."], []],
+    ["an update", { status: "updated", version: "0.2.0", from: "0.1.0" }, false, ["Updated BoToB from 0.1.0 to 0.2.0."], []],
+    ["nothing newer", current, false, ["BoToB 0.1.0 is up to date."], []],
+    ["a problem", problem, false, [], ["Could not install or update BoToB: The reason."]],
+    ["a check without a program", { status: "available", version: "0.2.0" }, true, ["BoToB 0.2.0 is available; `tmb-dev update` installs it."], []],
+    ["a check with an older one", { status: "available", version: "0.2.0", from: "0.1.0" }, true, ["BoToB 0.2.0 is available; this is 0.1.0; `tmb-dev update` installs it."], []],
+    ["a check with data to upgrade", { status: "available", version: "0.2.0", from: "0.2.0" }, true, ["BoToB 0.2.0 is installed, and its data is still to be upgraded; `tmb-dev update` finishes it."], []],
+    ["a failed check", problem, true, [], ["Could not check for a newer BoToB: The reason."]],
+  ])("says %s in one line; a quiet run says nothing", async (_, outcome, checkOnly, out, err) => {
+    const f = updating(outcome);
+    const exitCode = outcome.status === "problem" ? 1 : 0;
+    expect(await f.update({ checkOnly })).toBe(exitCode);
+    expect([f.output, f.errors]).toEqual([out, err]);
+    expect(await f.update({ checkOnly, quiet: true })).toBe(exitCode);
+    expect([f.output, f.errors]).toEqual([out, err]);
+    expect(f.requests).toEqual(Array(2).fill(expect.objectContaining({ checkOnly, botobHome: f.botobHome, stateRoot: f.managedDir })));
+  });
+
+  test("removes the old pin and builds also after a problem, and never in a check", async () => {
+    const f = updating(problem);
+    await f.update({ checkOnly: true });
+    expect(f.old()).toHaveLength(2);
+    await f.update({ quiet: true });
+    expect(f.old()).toEqual([]);
+  });
+
+  test("names what it could not remove", async () => {
+    const f = updating();
+    rmSync(f.build, { recursive: true });
+    symlinkSync(f.unrelated, f.build);
+    expect(await f.update()).toBe(0);
+    expect(f.errors).toEqual([expect.stringContaining(JSON.stringify(f.build))]);
+    expect(f.old()).toEqual([f.build]);
+  });
+
+  test.each(["TMB_NO_UPDATE", "TMB_NO_BOTOB_INSTALL", "TMB_START_ID"])("with %s it changes nothing, and only who asked for BoToB hears why", async (name) => {
+    const f = updating();
+    f.runtime.env[name] = "1";
+    await f.update();
+    expect(f.errors).toEqual([]);
+    expect(await f.update({ asked: true })).toBe(1);
+    expect(f.errors).toHaveLength(1);
+    expect(f.output).toEqual([]);
+    expect(f.requests).toEqual([]);
+    expect(f.old()).toHaveLength(2);
+  });
+
+  test("a refused data folder stops it before anything runs, with the reason and the fix unless it is quiet", async () => {
+    const f = updating();
+    f.runtime.env.BTB_HOME = "relative";
+    await f.update({ quiet: true });
+    expect(f.errors).toEqual([]);
+    await f.update();
+    expect(f.errors).toEqual([expect.stringMatching(/"relative".*Set BTB_HOME/)]);
+    expect(f.requests).toEqual([]);
+    expect(f.old()).toHaveLength(2);
   });
 });

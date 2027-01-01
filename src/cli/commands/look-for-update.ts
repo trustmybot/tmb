@@ -3,8 +3,8 @@
 import { parseArgs } from "node:util";
 import { type CodeGraphPorts, placeCodeGraph } from "../code-graph-command/index.ts";
 import { cleanMessageOf } from "../../engine/index.ts";
-import { applyUpdate, codeGraphError, installOutcome, LOOK_FOR_UPDATE, type LookOutcome, readUpdateMode, stageBotobRelease, type Updater } from "../updates/index.ts";
-import { HIDDEN, ParsedCommand, type Runtime, updateManagedBotob } from "../program/index.ts";
+import { applyUpdate, codeGraphError, installOutcome, LOOK_FOR_UPDATE, type LookOutcome, readUpdateMode, type Updater } from "../updates/index.ts";
+import { type BotobUpdatePorts, HIDDEN, ParsedCommand, type Runtime, updateManagedBotob } from "../program/index.ts";
 
 export class LookForUpdateCommand extends ParsedCommand<void> {
   readonly name = LOOK_FOR_UPDATE;
@@ -15,7 +15,7 @@ export class LookForUpdateCommand extends ParsedCommand<void> {
     private readonly runtime: Runtime,
     /** What differs in a test of the code-graph command. */
     private readonly codeGraph: CodeGraphPorts = {},
-    private readonly stageBotob: typeof stageBotobRelease = stageBotobRelease,
+    private readonly botob: BotobUpdatePorts = {},
   ) {
     super();
   }
@@ -55,11 +55,11 @@ export class LookForUpdateCommand extends ParsedCommand<void> {
       // The program just installed brings its own components.
       const applied = applyUpdate(updater, { trustVerified: true }, this.runtime.env);
       if (applied.outcome !== "applied" && !applied.byAnother) {
-        await updateManagedBotob(updater, this.runtime, { quiet: true }, this.stageBotob);
+        await updateManagedBotob(updater, this.runtime, { quiet: true }, this.botob);
       }
       return installOutcome(applied);
     }
-    await updateManagedBotob(updater, this.runtime, { quiet: true }, this.stageBotob);
+    await updateManagedBotob(updater, this.runtime, { quiet: true }, this.botob);
     try {
       const { problem } = await placeCodeGraph(updater.options, { ...this.runtime.codeGraphPorts(), ...this.codeGraph }, { newest: true });
       return { ...checked, ...codeGraphError(problem) };

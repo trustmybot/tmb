@@ -1,8 +1,8 @@
 // `tmb update`: look for a newer build on this program's channel now, and apply it when it may.
 import { parseArgs } from "node:util";
 import { type CodeGraphPorts, newerCodeGraph, placeCodeGraph, standingLines } from "../code-graph-command/index.ts";
-import { applyUpdate, formatBytes, installOutcome, type OnUpdateProgress, setUpdateMode, stageBotobRelease, UPDATE_MODES, updateModeText, type UpdateProgress, unusedBuildsLine, type Updater } from "../updates/index.ts";
-import { listed, ParsedCommand, type Runtime, setupBotobForTerminal, updateManagedBotob, UsageError } from "../program/index.ts";
+import { applyUpdate, formatBytes, installOutcome, type OnUpdateProgress, setUpdateMode, UPDATE_MODES, updateModeText, type UpdateProgress, unusedBuildsLine, type Updater } from "../updates/index.ts";
+import { type BotobUpdatePorts, listed, ParsedCommand, type Runtime, setupBotobForTerminal, updateManagedBotob, UsageError } from "../program/index.ts";
 
 /** Whether the call only reports, or also applies a newer build; or the update mode to set, null to show it. */
 type UpdateOptions = { readonly checkOnly: boolean } | { readonly mode: string | null };
@@ -16,7 +16,7 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
     private readonly runtime: Runtime,
     /** What differs in a test of the code-graph command. */
     private readonly codeGraph: CodeGraphPorts = {},
-    private readonly stageBotob: typeof stageBotobRelease = stageBotobRelease,
+    private readonly botob: BotobUpdatePorts = {},
   ) {
     super();
   }
@@ -24,8 +24,8 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
   usage(): string {
     return `  tmb update [--check]      Look for a newer build on this program's channel now and install
                             it, with the newest code-graph it takes; a running session moves
-                            to it at its next tool call. On macOS, dev also checks for
-                            managed BoToB. With --check, report component availability.
+                            to it at its next tool call. On macOS, dev also installs
+                            or updates BoToB. With --check, only say what is newer.
                             tmb follows stable, tmb-rc rc and tmb-dev dev; tmb-<version>
                             never updates
   tmb update mode [auto|notify|off]
@@ -64,7 +64,7 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
     stages.end();
     if (checked.outcome !== "staged" || checkOnly) updater.keepOutcome(checked);
     const staged = checked.outcome === "staged" ? updater.staged() : null;
-    if (staged === null || checkOnly) await updateManagedBotob(updater, this.runtime, { checkOnly }, this.stageBotob);
+    if (staged === null || checkOnly) await updateManagedBotob(updater, this.runtime, { checkOnly }, this.botob);
     if (checked.outcome === "failed") {
       err(`${name} update: could not reach the ${updater.channel} channel: ${checked.error}`);
       // Its releases are elsewhere, so they may be reached all the same.
@@ -95,7 +95,7 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
       setupBotobForTerminal(this.runtime, updater, { checkOnly });
       return 0;
     }
-    if (!applied.byAnother) await updateManagedBotob(updater, this.runtime, {}, this.stageBotob);
+    if (!applied.byAnother) await updateManagedBotob(updater, this.runtime, {}, this.botob);
     if (applied.outcome === "waiting") {
       out(`${name} ${applied.version} is ready but not installed yet: ${applied.reason}. Run \`${name} update\` again.`);
       this.sayStanding(updater);

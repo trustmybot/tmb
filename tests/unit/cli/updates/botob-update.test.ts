@@ -1,15 +1,17 @@
-import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { updateCheck } from "../../../../src/cli/commands/doctor/update-checks.ts";
+import { oldBotobCheck, updateCheck } from "../../../../src/cli/commands/doctor/update-checks.ts";
+import { SLOW_CHECKS } from "../../../../src/cli/commands/doctor/types.ts";
 import { LookForUpdateCommand } from "../../../../src/cli/commands/look-for-update.ts";
 import { PlaceCodeGraphCommand } from "../../../../src/cli/commands/place-code-graph.ts";
 import { UpdateCommand } from "../../../../src/cli/commands/update.ts";
+import type { BotobUpdatePorts } from "../../../../src/cli/program/index.ts";
 import { type ProcessPorts, Runtime } from "../../../../src/cli/program/runtime.ts";
 import { openRecord } from "../../../lib/record.ts";
-import { type BotobReleaseOptions, type BotobReleaseResult, isStateFolderEntry, lastBotobUpdate, type LookOutcome, PLACE_BOTOB_VARIABLE, readJson, setUpdateMode, Updater, type UpdaterOptions } from "../../../../src/cli/updates/index.ts";
+import { isProcessRunning, isStateFolderEntry, type LookOutcome, PLACE_BOTOB_VARIABLE, readJson, setUpdateMode, type SharedBotobOptions, type SharedBotobOutcome, Updater, type UpdaterOptions, writeJson } from "../../../../src/cli/updates/index.ts";
 
 setDefaultTimeout(30_000);
 
@@ -31,7 +33,7 @@ function fixture(options: {
   channel?: "dev" | "rc" | null;
   compiled?: boolean;
   platform?: NodeJS.Platform;
-  botobProblem?: string;
+  botob?: SharedBotobOutcome;
 } = {}) {
   const name = options.name ?? "tmb-dev";
   const target = path.join(root, name);
@@ -45,7 +47,8 @@ function fixture(options: {
   };
   const out: string[] = [];
   const err: string[] = [];
-  const calls: BotobReleaseOptions[] = [];
+  const calls: SharedBotobOptions[] = [];
+  const started: (readonly string[])[] = [];
   const ports = {
     env,
     stdin: { isTTY: false },
@@ -78,32 +81,34 @@ function fixture(options: {
   }
   const runtime = new FixtureRuntime(ports);
   const graph = { env, check: async () => null };
-  const stage = async (request: BotobReleaseOptions): Promise<BotobReleaseResult> => {
-    calls.push(request);
-    if (options.botobProblem) return { status: "problem", version: botobVersion, reason: options.botobProblem };
-    if (request.checkOnly) return { status: "available", version: botobVersion };
-    const executable = path.join(request.stateRoot, botobVersion, "btb");
-    mkdirSync(path.dirname(executable), { recursive: true });
-    writeFileSync(executable, "staged candidate", { mode: 0o700 });
-    return { status: "staged", version: botobVersion, executable };
+  const botob: BotobUpdatePorts = {
+    update: async (request) => {
+      calls.push(request);
+      const outcome = options.botob ?? { status: request.checkOnly ? "available" : "installed", version: botobVersion };
+      if (!request.checkOnly) writeJson(path.join(request.stateRoot, "shared-btb.json"), { ...outcome, at: "2026-12-31T00:00:00.000Z" });
+      return outcome;
+    },
+    run: async (command) => {
+      started.push(command);
+      return { out: "BoToB's own line", err: "" };
+    },
   };
   return {
-    calls, out, err, runtime, target, stateDir,
-    update: (args: string[] = []) => new UpdateCommand(runtime, graph, stage).run(args),
-    look: () => new LookForUpdateCommand(runtime, graph, stage).run([]),
-    place: (args: string[] = []) => new PlaceCodeGraphCommand(runtime, graph, stage).run(args),
+    calls, started, out, err, runtime, target, stateDir,
+    update: (args: string[] = []) => new UpdateCommand(runtime, graph, botob).run(args),
+    look: () => new LookForUpdateCommand(runtime, graph, botob).run([]),
+    place: (args: string[] = []) => new PlaceCodeGraphCommand(runtime, graph, botob).run(args),
   };
 }
 
-test.each(["current", "failed"] as const)("manual updates check BoToB when the TMB channel is %s", async (outcome) => {
+test.each(["current", "failed"] as const)("manual updates bring BoToB when the TMB channel is %s", async (outcome) => {
   const run = fixture({ outcome: outcome === "failed" ? { outcome, error: "channel unreachable" } : { outcome, version } });
   expect(await run.update()).toBe(outcome === "failed" ? 1 : 0);
   expect(run.calls).toHaveLength(1);
-  expect(run.out.join("")).toContain(`BoToB ${botobVersion} is verified and staged`);
-  expect(lastBotobUpdate(run.stateDir)).toMatchObject({ status: "staged", version: botobVersion });
+  expect(run.out.join("")).toContain(`Installed BoToB ${botobVersion}`);
 });
 
-test("manual discovery reports BoToB without downloading, probing or writing component state", async () => {
+test("--check tells that BoToB is newer and writes nothing", async () => {
   const run = fixture();
   expect(await run.update(["--check"])).toBe(0);
   expect(run.calls).toHaveLength(1);
@@ -119,13 +124,17 @@ test.each<[string, NonNullable<Parameters<typeof fixture>[0]>]>([
   ["pinned program", { channel: null }],
   ["RC", { channel: "rc" }],
   ["source with custom URLs", { compiled: false }],
+  ["role's own process", { env: { TMB_START_ID: "role" } }],
   ["unsupported platform", { platform: "linux" }],
 ])("%s skips managed discovery and installation", async (_, options) => {
   const run = fixture({ ...options, env: { ...options.env, [PLACE_BOTOB_VARIABLE]: "1" } });
   await run.update(["--check"]);
   await run.place();
   await run.look();
+  await run.update();
   expect(run.calls).toHaveLength(0);
+  expect(run.started).toHaveLength(0);
+  expect([...run.out, ...run.err].join("")).not.toContain("BoToB");
   expect(existsSync(path.join(run.stateDir, "botob-releases"))).toBe(false);
 });
 
@@ -138,7 +147,7 @@ test.each(["off", "notify"] as const)("background %s mode leaves BoToB alone", a
 
 test.each(["current", "failed"] as const)("a due auto look reports a BoToB failure separately when the TMB channel is %s", async (outcome) => {
   const failure = "Sign in to GitHub CLI with release access.";
-  const run = fixture({ botobProblem: failure, outcome: outcome === "failed" ? { outcome, error: "channel unreachable" } : { outcome, version } });
+  const run = fixture({ botob: { status: "problem", code: "gh_signed_out", passes: true, reason: failure }, outcome: outcome === "failed" ? { outcome, error: "channel unreachable" } : { outcome, version } });
   expect(await run.look()).toBe(0);
   expect(await run.look()).toBe(0);
   expect(run.calls).toHaveLength(1);
@@ -146,13 +155,13 @@ test.each(["current", "failed"] as const)("a due auto look reports a BoToB failu
   expect(run.err).toEqual([]);
   expect(readJson(path.join(run.stateDir, "last-check.json"))).toMatchObject({ outcome, codeGraphError: expect.any(String) });
   const findings = updateCheck(run.runtime.doctorEnvironment(root));
-  expect(findings).toContainEqual(expect.objectContaining({ summary: expect.stringContaining(failure) }));
+  expect(findings).toContainEqual(expect.objectContaining({ check: "BoToB", status: "warn", summary: expect.stringContaining(failure) }));
 });
 
 test("a foreground BoToB failure leaves a successful update successful", async () => {
-  const run = fixture({ botobProblem: "No GitHub release access." });
+  const run = fixture({ botob: { status: "problem", code: "release_unavailable", passes: true, reason: "No GitHub release access." } });
   expect(await run.update()).toBe(0);
-  expect(run.err.join("")).toContain("Could not stage managed BoToB");
+  expect(run.err.join("")).toContain("Could not install or update BoToB");
   expect(run.err.join("")).toContain("No GitHub release access.");
 });
 
@@ -160,32 +169,45 @@ test("ordinary graph repairs skip BoToB", async () => {
   const run = fixture();
   await run.place();
   await run.place(["--newest"]);
-  expect(run.calls).toHaveLength(0);
+  expect(run.started).toHaveLength(0);
 });
 
 test("the graph sample check skips BoToB even during a component handoff", async () => {
   const run = fixture({ env: { [PLACE_BOTOB_VARIABLE]: "1" } });
   await run.place(["--check", path.join(root, "missing-graph"), root]);
-  expect(run.calls).toHaveLength(0);
+  expect(run.started).toHaveLength(0);
 });
 
-test.each([false, true])("installation stages independently with project integration set to %s", async (enabled) => {
-  mkdirSync(path.join(root, ".tmb"));
-  writeFileSync(path.join(root, ".tmb", "config.toml"), `[botob]\nenabled = ${enabled}\n`);
-  const live = path.join(root, "standalone");
-  mkdirSync(live);
-  writeFileSync(path.join(live, "btb"), "standalone");
-  writeFileSync(path.join(live, "btb.sqlite3"), "live store");
-  const run = fixture({ env: { [PLACE_BOTOB_VARIABLE]: "1", BTB_HOME: live, PATH: live } });
-  expect(await run.place()).toBe(1);
-  expect(run.calls).toHaveLength(1);
-  expect(run.calls[0]?.stateRoot).toBe(path.join(run.stateDir, "botob-releases"));
+test("the step of an installer or an update runs `botob install` of this program and passes its words on", async () => {
+  const run = fixture({ env: { [PLACE_BOTOB_VARIABLE]: "1" } });
+  await run.place();
+  expect(run.started).toEqual([[run.target, "botob", "install"]]);
+  expect(run.out.join("")).toContain("BoToB's own line\n");
+  expect(run.calls).toHaveLength(0);
   expect(isStateFolderEntry("botob-releases")).toBe(true);
-  expect(isStateFolderEntry(".btb")).toBe(false);
-  expect(readFileSync(path.join(live, "btb"), "utf8")).toBe("standalone");
-  expect(readFileSync(path.join(live, "btb.sqlite3"), "utf8")).toBe("live store");
-  expect(lastBotobUpdate(run.stateDir)).toMatchObject({ status: "staged", version: botobVersion });
-  expect(run.out.join("")).toContain("TMB activates it automatically");
+});
+
+test.skipIf(process.platform === "win32")("that step ends also when the process that waits for it is stopped", async () => {
+  const pid = path.join(root, "pid");
+  const done = path.join(root, "done");
+  const target = path.join(root, "tmb-dev");
+  writeFileSync(target, `#!/bin/sh\necho $$ > '${pid}.next'; mv '${pid}.next' '${pid}'\nwhile [ ! -e '${root}/go' ]; do sleep 0.05; done\necho "$* $TMB_PLACE_BOTOB" > '${done}'\n`, { mode: 0o755 });
+  const program = path.resolve(import.meta.dir, "../../../../src/cli");
+  const waiting = path.join(root, "waiting.ts");
+  writeFileSync(waiting, `
+    import { updateBotobAlone } from ${JSON.stringify(path.join(program, "program/index.ts"))};
+    const runtime = { env: process.env, compiled: true, ports: { platform: "darwin" }, ownCommand: () => [${JSON.stringify(target)}], out() {}, err() {} };
+    await updateBotobAlone({ active: true, channel: "dev", program: { name: "tmb-dev" } } as never, runtime as never);
+  `);
+  const caller = Bun.spawn([process.execPath, waiting], { env: { HOME: root, TMB_STATE_DIR: path.join(root, "state"), PATH: "/usr/bin:/bin", [PLACE_BOTOB_VARIABLE]: "1" }, detached: true });
+  while (!existsSync(pid)) await Bun.sleep(10);
+  process.kill(-caller.pid, "SIGTERM");
+  await caller.exited;
+  const step = Number(readFileSync(pid, "utf8"));
+  expect(isProcessRunning(step)).toBe(true);
+  writeFileSync(path.join(root, "go"), "");
+  while (!existsSync(done) || readFileSync(done, "utf8") === "") await Bun.sleep(10);
+  expect(readFileSync(done, "utf8")).toBe("botob install \n");
 });
 
 test.skipIf(process.platform === "win32")("self-replacement hands off the check once to the newly installed program", async () => {
@@ -204,8 +226,8 @@ test.skipIf(process.platform === "win32")("self-replacement hands off the check 
   expect(readFileSync(run.target, "utf8")).toBe(executable);
 });
 
-test.skipIf(process.platform === "win32")("the installer requests managed staging without failing on a BoToB problem", async () => {
-  const executable = '#!/bin/sh\ncase "$1" in\n  --version) echo "tmb-dev 1.0.0-dev.1";;\n  place-code-graph) [ "$TMB_PLACE_BOTOB" = 1 ] && echo "Could not stage managed BoToB" >&2; exit 0;;\nesac\n';
+test.skipIf(process.platform === "win32")("the installer asks for BoToB without failing on a BoToB problem", async () => {
+  const executable = '#!/bin/sh\ncase "$1" in\n  --version) echo "tmb-dev 1.0.0-dev.1";;\n  place-code-graph) [ "$TMB_PLACE_BOTOB" = 1 ] && echo "Could not install or update BoToB" >&2; exit 0;;\nesac\n';
   const sha = createHash("sha256").update(executable).digest("hex");
   const downloads = path.join(root, "fixtures");
   mkdirSync(downloads);
@@ -223,7 +245,7 @@ test.skipIf(process.platform === "win32")("the installer requests managed stagin
   });
   const [out, err, status] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
   expect(status).toBe(0);
-  expect(out).toContain("Could not stage managed BoToB");
+  expect(out).toContain("Could not install or update BoToB");
   expect(err).toBe("");
   expect(existsSync(path.join(root, ".local", "bin", "tmb-dev"))).toBe(true);
 });
@@ -252,17 +274,55 @@ test.each<[string, (folder: string) => void]>([
   }
 });
 
-test.each(["look", "update", "place"] as const)("%s only stages: it runs no BoToB, asks for no grant and remembers no folder", async (command) => {
-  openRecord({ botob: { enabled: true } }, root).close();
-  const shared = path.join(root, ".local", "bin", "btb");
-  mkdirSync(path.dirname(shared), { recursive: true });
-  writeFileSync(shared, `#!/bin/sh\ntouch '${root}/ran'\n`, { mode: 0o755 });
-  const run = fixture({ env: { [PLACE_BOTOB_VARIABLE]: "1", TMB_UNATTENDED: "1" } });
+test.each(["look", "update"] as const)("%s asks for no grant and remembers no folder, whatever the project's setting", async (command) => {
+  openRecord({ botob: { enabled: false } }, root).close();
+  const run = fixture({ env: { TMB_UNATTENDED: "1" } });
   await run[command]();
-  expect(lastBotobUpdate(run.stateDir)).toMatchObject({ status: "staged", version: botobVersion });
-  expect(existsSync(path.join(root, "ran"))).toBe(false);
-  expect(existsSync(path.join(root, ".btb.tmb-active.json"))).toBe(false);
+  expect(run.calls).toEqual([expect.objectContaining({ botobHome: path.join(root, ".btb"), stateRoot: path.join(run.stateDir, "botob-releases") })]);
   for (const name of ["services", "botob-home.json", "last-activation.json"]) expect(existsSync(path.join(run.stateDir, "botob-releases", name))).toBe(false);
+});
+
+describe("doctor", () => {
+  const at = "2026-12-31T00:00:00.000Z";
+  const told = (outcome: SharedBotobOutcome, mode?: string) => {
+    const run = fixture();
+    if (mode !== undefined) setUpdateMode(run.stateDir, mode);
+    writeJson(path.join(run.stateDir, "botob-releases", "shared-btb.json"), { ...outcome, at });
+    return updateCheck(run.runtime.doctorEnvironment(root)).filter(({ check }) => check === "BoToB");
+  };
+
+  test.each<[SharedBotobOutcome, string]>([
+    [{ status: "installed", version: botobVersion }, `BoToB ${botobVersion} was installed at ${at}`],
+    [{ status: "updated", version: botobVersion, from: "0.1.0" }, `BoToB was updated from 0.1.0 to ${botobVersion} at ${at}`],
+    [{ status: "current", version: botobVersion }, `BoToB ${botobVersion} was up to date at ${at}`],
+  ])("names the version and the time of the last run: %j", (outcome, summary) => {
+    expect(told(outcome)).toEqual([{ check: "BoToB", scope: "machine", status: "ok", summary }]);
+  });
+
+  test.each([
+    [true, "auto", "TMB tries again at its next look"],
+    [true, "notify", "the update mode is notify, so `tmb-dev update` tries again"],
+    [false, "auto", "does not pass by itself"],
+  ])("says of a problem that passes by itself (%p), in mode %s: %s", (passes, mode, say) => {
+    expect(told({ status: "problem", code: "unavailable", passes, reason: "The reason." }, mode)).toEqual([
+      expect.objectContaining({ status: "warn", summary: `the last install or update of BoToB, at ${at}, failed: The reason.`, fix: { say: expect.stringContaining(say) } }),
+    ]);
+  });
+
+  test("names an old pin and build that are left, with what stands in the way", () => {
+    const run = fixture();
+    const env = () => run.runtime.doctorEnvironment(root);
+    expect(oldBotobCheck(env())).toEqual([]);
+    const pin = path.join(root, ".btb.tmb-active.json");
+    const build = path.join(run.stateDir, "botob-releases", `${botobVersion}-arm64`);
+    mkdirSync(build, { recursive: true, mode: 0o700 });
+    writeFileSync(pin, "{}");
+    expect(oldBotobCheck(env())).toEqual([expect.objectContaining({
+      status: "warn", details: [pin, build], summary: expect.stringContaining("~/.local/bin/btb"), fix: { say: expect.stringContaining("`tmb-dev update` removes them") },
+    })]);
+    expect(oldBotobCheck({ ...env(), platform: "linux" })).toEqual([]);
+    expect(SLOW_CHECKS.has(oldBotobCheck(env())[0]!.check)).toBe(true);
+  });
 });
 
 test.each(["botob-home.json", "last-activation.json"])("doctor names both BoToB folders and the way to move when %s names another one", (record) => {

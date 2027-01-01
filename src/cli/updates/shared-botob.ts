@@ -1,16 +1,21 @@
 // The one BoToB program of this device, `~/.local/bin/btb`, which every project shares. BoToB owns
 // that place: tmb gets the first release and has it install itself, and then only asks it to update.
 import { spawn } from "node:child_process";
-import { lstatSync, mkdirSync } from "node:fs";
+import { lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import path from "node:path";
 import { isObject, takeLock } from "../../engine/index.ts";
 import {
-  type BotobReleaseOptions, botobTarget, compareReleaseVersions, findBotobRelease, type FoundBotobRelease, ReleaseProblem, type RunCommand,
+  botobTarget, type BotobTargetOptions, compareReleaseVersions, findBotobRelease, type FoundBotobRelease, ReleaseProblem, type RunCommand,
   runCommand, withVerifiedBotob,
 } from "./botob-release.ts";
 import { BOTOB_MAX_JSON_BYTES, type BotobMacArchitecture, isBotobVersion } from "./botob-validation.ts";
 import { readJson, writeJson } from "./update-state.ts";
+
+export const BOTOB_RELEASES_DIR = "botob-releases";
+
+/** Where tmb keeps what it knows of BoToB. */
+export const botobStateRoot = (stateDir: string): string => path.join(stateDir, BOTOB_RELEASES_DIR);
 
 const SELF_UPDATE = "self_update";
 const LOCK_FILE = "shared-btb.lock";
@@ -20,6 +25,8 @@ const DOWNLOAD_FOLDER = ".shared-btb-download";
 
 /** An install or update may wait for running sends before it upgrades BoToB's data. */
 const LIMITS = { change: 10 * 60_000, check: 60_000, question: 5_000 };
+/** The longest a whole install or update takes: beside the change itself, the questions, the download and the checks. */
+export const SHARED_BOTOB_LIMIT_MS = LIMITS.change + 3 * 60_000;
 
 /** What `gh` reads for its sign-in and its network. */
 const GH_VARIABLES = [
@@ -39,7 +46,7 @@ const BOTOB_PROBLEMS = {
   gh_missing: { passes: true, reason: "BoToB comes through GitHub CLI, which was not found, so install `gh` from https://cli.github.com and run `gh auth login`." },
   gh_signed_out: { passes: true, reason: "GitHub CLI is not signed in to github.com, so run `gh auth login`." },
   release_unavailable: { passes: true, reason: "No BoToB release for this Mac could be reached, so check the network and that your GitHub account may read trustmybot/botob-core." },
-  place_unusable: { passes: false, reason: "`~/.local/bin/btb` must be a regular file of yours that you can run and nobody else can write, so move what is there away or correct its permissions, then try again." },
+  place_unusable: { passes: false, reason: "`~/.local/bin/btb` must be a regular file of yours that you can run, in a folder of yours, and nobody else may write either, so move what is there away or correct the permissions, then try again." },
   source_build: { passes: false, reason: "The BoToB at `~/.local/bin/btb` was built from source and cannot update itself, so move it away to let tmb install the newest release." },
   checksum_mismatch: { passes: false, reason: "The BoToB download does not match its published checksum and was not installed, so try again, and report it to BoToB if it happens again." },
   program_unusable: { passes: false, reason: "The newest BoToB release does not run correctly on this Mac, so wait for a newer release and then try again." },
@@ -73,7 +80,10 @@ export type SharedBotobOutcome =
 
 export type LastSharedBotobOutcome = SharedBotobOutcome & { at: string };
 
-export type SharedBotobOptions = Pick<BotobReleaseOptions, "stateRoot" | "channel" | "env" | "disabled" | "checkOnly" | "platform" | "arch"> & {
+export type SharedBotobOptions = BotobTargetOptions & {
+  /** tmb's BoToB state folder. */
+  stateRoot: string;
+  checkOnly?: boolean;
   /** BoToB's data folder. */
   botobHome: string;
 };
@@ -163,8 +173,22 @@ async function ask(context: Context, operation: "capabilities" | "runtime"): Pro
   return answer?.result === operation ? { answer } : problem("answer_unreadable");
 }
 
-/** What stands at the shared place. It is never changed from here, whatever it is. */
-function placeState({ program, user }: Context): "absent" | "usable" | "unusable" {
+type Place = "absent" | "usable" | "unusable";
+
+/** The folder that holds the shared program: a real one of `user`'s that nobody else can write. The folders above it may be links. */
+export function botobFolderState(program: string, user = process.geteuid?.()): Place {
+  try {
+    const folder = lstatSync(realpathSync(path.dirname(program)));
+    return folder.isDirectory() && folder.uid === user && (folder.mode & 0o022) === 0 ? "usable" : "unusable";
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? "absent" : "unusable";
+  }
+}
+
+/** What stands at the shared place. It is never changed from here, whatever it is; BoToB makes a missing folder. */
+function placeState({ program, user }: Context): Place {
+  const folder = botobFolderState(program, user);
+  if (folder !== "usable") return folder;
   try {
     const file = lstatSync(program);
     return file.isFile() && file.uid === user && (file.mode & 0o100) !== 0 && (file.mode & 0o022) === 0 ? "usable" : "unusable";
@@ -213,7 +237,7 @@ async function install(context: Context, found: FoundBotobRelease, from?: string
     if (placeState(context) === "unusable") return problem("place_unusable", version);
     if (end.exitCode !== 0) return problem("unavailable", version);
   } catch (error) {
-    return problem(error instanceof ReleaseProblem && error.code ? error.code : "state_unwritable", version);
+    return problem(error instanceof ReleaseProblem ? error.code : "state_unwritable", version);
   } finally {
     await rm(folder, { recursive: true, force: true }).catch(() => {});
   }

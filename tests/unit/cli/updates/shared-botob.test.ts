@@ -266,7 +266,7 @@ describe("with a program at the shared place", () => {
     expect(installs).toHaveLength(0);
   });
 
-  test.each(["link", "folder", "writable by the group", "writable by others", "not executable", "another user's"])(
+  test.each(["link", "folder", "writable by the group", "writable by others", "not executable", "another user's", "in a folder that the group can write", "in a folder that others can write"])(
     "what is %s is refused and left as it is", async kind => {
       placeUpdating("{}");
       let user: number | undefined;
@@ -283,18 +283,33 @@ describe("with a program at the shared place", () => {
       if (kind === "writable by the group") chmodSync(program, 0o775);
       if (kind === "writable by others") chmodSync(program, 0o757);
       if (kind === "not executable") chmodSync(program, 0o644);
+      if (kind === "in a folder that the group can write") chmodSync(path.dirname(program), 0o775);
+      if (kind === "in a folder that others can write") chmodSync(path.dirname(program), 0o757);
       if (kind === "another user's") user = process.getuid!() + 1;
       const before = treeOf(home);
       const release = published();
       for (const checkOnly of [true, false]) {
         expect(await updateSharedBotob({ ...options, checkOnly }, { release: release.run, ...(user === undefined ? {} : { user }) }))
-          .toMatchObject({ status: "problem", code: "place_unusable", passes: false });
+          .toMatchObject({ status: "problem", code: "place_unusable", passes: false, reason: expect.stringContaining("in a folder of yours") });
       }
       expect(treeOf(home)).toEqual(before);
       expect(calls()).toEqual([]);
       expect(release.calls).toHaveLength(0);
     },
   );
+});
+
+test("an empty folder that others can write gets no program, and one behind a link is judged itself", async () => {
+  const elsewhere = path.join(root, "elsewhere");
+  mkdirSync(elsewhere);
+  mkdirSync(path.join(home, ".local"));
+  symlinkSync(elsewhere, path.dirname(program));
+  chmodSync(elsewhere, 0o777);
+  const { client, installs } = installer();
+  expect(await updateSharedBotob(options, { release: published().run, client })).toMatchObject({ status: "problem", code: "place_unusable" });
+  expect(installs).toHaveLength(0);
+  chmodSync(elsewhere, 0o755);
+  expect(await updateSharedBotob(options, { release: published().run, client })).toEqual({ status: "installed", version: NEW });
 });
 
 describe("problems of an update", () => {

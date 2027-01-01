@@ -3,6 +3,7 @@
 // through this file.
 export { count, isParseArgsError, noArguments, only, parseWithJson, words } from "./arguments.ts";
 export { type Approved, type Command, GROUP_HEADINGS, HIDDEN, REMOVED, HIDDEN_HEADING, listed, type Output, ParsedCommand, UsageError } from "./command.ts";
+export { leftOldBotob } from "./botob-clean-up.ts";
 export { BOTOB_COMPLETION_COMMAND, completeBotobEnrollment, startBotobCompletion } from "./botob-completion.ts";
 export { resolveBotobHome } from "./botob-home.ts";
 export { consumeBotobEnrollmentResult, hasBotobRoleMarkers, prepareBotobEnrollment } from "./botob-lifecycle.ts";
@@ -14,4 +15,4 @@ export { type ProcessPorts, Runtime, STOP_SIGNALS } from "./runtime.ts";
 export type { Ask } from "./terminal.ts";
 export { writeUsageError } from "./usage-error.ts";
 export { HUMAN } from "../../engine/index.ts";
-export { setupBotobForTerminal, updateManagedBotob } from "./botob-setup.ts";
+export { type BotobUpdatePorts, setupBotobForTerminal, updateBotobAlone, updateManagedBotob } from "./botob-setup.ts";

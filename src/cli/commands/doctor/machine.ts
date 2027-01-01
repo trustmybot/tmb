@@ -3,14 +3,15 @@
 import { codeGraphCommandCheck } from "./code-graph-command-check.ts";
 import { dashboardsCheck } from "./dashboards-check.ts";
 import { otherProgramsCheck, programCheck, stateFolderCheck } from "./program-checks.ts";
-import { type Check, CODE_GRAPH_COMMAND_CHECK, DASHBOARDS_CHECK, type DoctorEnv } from "./types.ts";
-import { leftoversCheck, oldBuildChecks, staleSessionsCheck, updateCheck } from "./update-checks.ts";
+import { type Check, CODE_GRAPH_COMMAND_CHECK, DASHBOARDS_CHECK, type DoctorEnv, OLD_BOTOB_CHECK } from "./types.ts";
+import { leftoversCheck, oldBotobCheck, oldBuildChecks, staleSessionsCheck, updateCheck } from "./update-checks.ts";
 
 /** The machine's checks, in the order they print. */
 export const MACHINE_CHECKS: readonly Check<DoctorEnv>[] = [
   { name: "program", run: programCheck },
   { name: "old builds", run: oldBuildChecks },
   { name: "update", run: updateCheck },
+  { name: OLD_BOTOB_CHECK, run: oldBotobCheck },
   { name: "session entries", run: staleSessionsCheck },
   { name: DASHBOARDS_CHECK, run: dashboardsCheck },
   { name: "update leftovers", run: leftoversCheck },
