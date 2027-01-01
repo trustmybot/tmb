@@ -27,20 +27,35 @@ type ProviderPorts = {
   receiptLookup?: typeof botobReceiptLookup;
 };
 
-/** The service of the project at `scope` with its private credential on disk; runs no btb and takes no lock. It does not show that BoToB still grants the service anything. */
-export function credentialOnDisk({ stateDir, env }: Pick<ProviderOptions, "stateDir" | "env">, scope: string): { service: string; credentialFile: string; botobHome: string } | undefined {
+type CredentialedService = { service: string; credentialFile: string; botobHome: string };
+
+/** How a project's service credential stands on disk: `at` is the path that is there and not safe to use, and `unchecked` says that tmb could not look. */
+export type ServiceCredential =
+  | { state: "usable"; service: CredentialedService }
+  | { state: "missing" | "unchecked" }
+  | { state: "unsafe_file" | "unsafe_folder"; at: string };
+
+/** Looks for the private service credential of the project at `scope`; runs no btb and takes no lock. It does not show that BoToB still grants the service anything. */
+export function serviceCredential({ stateDir, env }: Pick<ProviderOptions, "stateDir" | "env">, scope: string): ServiceCredential {
   try {
     const folder = resolveBotobHome(env, stateDir);
-    if ("reason" in folder) return undefined;
-    const identity = botobServiceIdentity(path.join(stateDir, MANAGED_FOLDER), scope, folder.botobHome);
-    if (identity === null) return undefined;
-    const services = path.dirname(identity.credentialFile);
-    const info = lstatSync(services);
-    if (!info.isDirectory() || info.uid !== process.geteuid?.() || (info.mode & 0o077) !== 0
-        || realpathSync(services) !== services || !botobCredentialAvailable(identity.credentialFile)) return undefined;
-    return { ...identity, botobHome: folder.botobHome };
+    if ("reason" in folder) return { state: "unchecked" };
+    const managedDir = path.join(stateDir, MANAGED_FOLDER);
+    if (lstatSync(managedDir, { throwIfNoEntry: false }) === undefined) return { state: "missing" };
+    const identity = botobServiceIdentity(managedDir, scope, folder.botobHome);
+    if (identity === null) return { state: "unchecked" };
+    const { credentialFile } = identity;
+    const services = path.dirname(credentialFile);
+    const info = lstatSync(services, { throwIfNoEntry: false });
+    if (info === undefined) return { state: "missing" };
+    if (!info.isDirectory() || info.uid !== process.geteuid?.() || (info.mode & 0o077) !== 0 || realpathSync(services) !== services) {
+      return { state: "unsafe_folder", at: services };
+    }
+    if (lstatSync(credentialFile, { throwIfNoEntry: false }) === undefined) return { state: "missing" };
+    if (!botobCredentialAvailable(credentialFile)) return { state: "unsafe_file", at: credentialFile };
+    return { state: "usable", service: { ...identity, botobHome: folder.botobHome } };
   } catch {
-    return undefined;
+    return { state: "unchecked" };
   }
 }
 
@@ -76,7 +91,8 @@ export function managedBotobProvider(
 
   const credentialedService = (scope: string) => {
     try {
-      return isDeliveryScope(scope) ? credentialOnDisk({ stateDir, env }, scope) : undefined;
+      const credential = isDeliveryScope(scope) ? serviceCredential({ stateDir, env }, scope) : undefined;
+      return credential?.state === "usable" ? credential.service : undefined;
     } catch {
       return undefined;
     }

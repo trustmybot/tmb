@@ -125,18 +125,24 @@ export function commentWaker(store: Store, projectDir: string, open: readonly Se
 /** How long BoToB keeps a wake it has not delivered; after it, a receipt says nothing new. */
 const RECEIPT_WITHIN_MS = DAY_MS;
 
-/** Whether the receipt of a claimed wake with no final result is still looked up: while BoToB may hold the wake, and its session was not told of the comment. */
-export const isLookedUp = (store: Store, { claimedAt, sessionId, eventId }: { claimedAt: string; sessionId: string; eventId: string }, now: Date): boolean =>
-  now.getTime() - Date.parse(claimedAt) < RECEIPT_WITHIN_MS && isUntold(store, sessionId, eventId);
+/**
+ * Tells which claimed wakes with no final result still have their receipt looked up: while `scope`, as `wakeScope` gives it, lets
+ * wakes go out, the session is open with the binding the wake was sent by and was not told of the comment, and BoToB may hold the wake.
+ */
+export function receiptLookupRule(store: Store, scope: string | null, open: readonly Session[], now: Date): (route: BotobCommentRoute) => boolean {
+  if (scope === null) return () => false;
+  const byId = new Map(open.map((session) => [session.id, session]));
+  return (route) =>
+    route.claimedAt !== null && now.getTime() - Date.parse(route.claimedAt) < RECEIPT_WITHIN_MS
+    && bindingMatches(store, route, scope, byId) && isUntold(store, route.sessionId, route.eventId);
+}
 
 /** Looks up what became of the claimed wakes with no final result, while their comment is untold. Never sends, and never throws: a lookup that fails is made again at the next pass. */
 export function reconcileCommentWakes(store: Store, projectDir: string, open: readonly Session[], now: Date, provider: BotobServiceProvider | undefined): void {
   try {
     const scope = provider === undefined ? null : wakeScope(store, projectDir);
     if (provider === undefined || scope === null) return;
-    const byId = new Map(open.map((session) => [session.id, session]));
-    const pending = store.botobDelivery.comments.pendingReceipts().filter((route) =>
-      bindingMatches(store, route, scope, byId) && isLookedUp(store, { ...route, claimedAt: route.claimedAt! }, now));
+    const pending = store.botobDelivery.comments.pendingReceipts().filter(receiptLookupRule(store, scope, open, now));
     const receipts = pending.length === 0 ? undefined : receiptsAt(provider, scope);
     if (receipts === undefined) return;
     for (const [eventKey, routes] of Map.groupBy(pending, (route) => route.eventKey)) {

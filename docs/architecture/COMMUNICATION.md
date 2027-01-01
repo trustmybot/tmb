@@ -290,16 +290,19 @@ With both [project switches](CONFIG.md#botob-1) on, [a comment that wakes a sess
 3. **One wake per comment and session.** Once a route exists, nothing wakes that session for that comment again, also after a restart, from another process, or with BoToB turned off since.
 4. **A wake BoToB took, or may have taken, counts as a wake.** A certain refusal (`not_sent`, `unauthorized`, `not_enrolled` or `target_changed`) does not, so another session may be picked at once. When tmb had offered the comment to the refused session for this wake alone, it takes the offer back.
 5. **Without BoToB nobody is woken.** While it is off, not set up, busy or unavailable, no route is written, and a later pass may try again. So it is for a session whose BoToB name another open one shares. Each session the comment was routed to reads it at its next turn.
-6. **A route with no final result is looked up by its receipt,** never by a second send, while the comment is untold to that session and the claim is less than 24 hours old. The receipt updates the stored evidence alone. BoToB itself drops a wake it has not delivered after those 24 hours.
+6. **A route with no final result is looked up by its receipt,** never by a second send, while all of these hold: both project switches are on, the session is open with the same scope, name and binding reference as the route, the comment is untold to it, and the claim is less than 24 hours old. The receipt updates the stored evidence alone. BoToB itself drops a wake it has not delivered after those 24 hours.
 
-**`tmb doctor` shows what became of the last wakes,** each as refused, waiting, accepted by the app or uncertain, with BoToB's own word for it, and why each open session it cannot wake cannot be woken. In a project of several repositories each wake names its own, as `issue owner/repo#12`. A wake last seen waiting that tmb no longer looks up (step 6) is uncertain: the line gives that last known state, and says that tmb did not learn the final result. "Accepted by the app" does not show that the chat woke: only the line that a session was told of the comment does ([what doctor checks](../reference/README.md)).
+**`tmb doctor` shows what became of the last wakes,** each as refused, waiting, accepted by the app or uncertain, with BoToB's own word for it, and why each open session it cannot wake cannot be woken. In a project of several repositories each wake names its own, as `issue owner/repo#12`. A wake last seen waiting that tmb no longer looks up, by the rule of step 6, is uncertain, such as one whose session closed: the line gives that last known state, and says that tmb did not learn the final result. "Accepted by the app" does not show that the chat woke: only the line that a session was told of the comment does ([what doctor checks](../reference/README.md)).
 
-**It warns when a planner is open and no comment can wake one,** and leads with the reason:
+**It warns when a planner is open and the tmb that runs it can wake none,** and leads with the reason:
 
 | Reason | What the user can do |
 |---|---|
-| This tmb is not an installed `tmb-dev`, the one program with a way to use BoToB | Nothing yet |
-| No usable service credential is on disk | Run `tmb-dev update` in a terminal in the project's folder |
+| This tmb is not an installed `tmb-dev`, the one program that can use BoToB. An installed `tmb-dev` that serves the project may still wake sessions | Run `tmb-dev doctor` in the project's folder if it is installed. With this tmb, nothing |
+| No service credential is on disk | Run `tmb-dev update` in a terminal in the project's folder |
+| A credential file is there, but it is not a private file of the user's with a credential in it | Move the file doctor names out of its folder, then run `tmb-dev update` in a terminal in the project's folder. Setup asks for no new credential while any file is in its place |
+| The folder of the credentials is not a private folder of the user's | Make the folder doctor names a real one that only the user can open (mode `0700`), then run doctor again |
+| tmb could not check the credential, such as when it cannot tell which BoToB folder to use | Run `tmb-dev update` in a terminal in the project's folder, which checks BoToB's folders and says where it stops |
 | No open main planner has a usable BoToB name | Open a Codex main chat in the project's folder. tmb registers those alone, so a Claude Code or Antigravity chat cannot be woken, also when it joined BoToB itself |
 
 With no planner open there is nobody to wake, so the check is fine. A credential on disk does not show that BoToB still honours it.

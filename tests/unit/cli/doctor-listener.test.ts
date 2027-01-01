@@ -1,6 +1,6 @@
 // trustmybot/tmb#70: tmb doctor reads the session listener's sync_state row as the listener's, not as a
 // poll: its error is its own `session listener` finding, and its synced_at (when it started) is no sync.
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -189,7 +189,7 @@ test("with wake_from naming someone, one line says whether the listener runs, wh
 
 test("with no listener, no read and no open session, the line says each", () => {
   put(LISTENER_ROW, { syncedAt: STARTED });
-  expect(waking({ wake_from: ["ann"], account: ["zax"] }, { credential: false })[0]!.summary).toBe("wake_from names ann: the session listener does not run; comments were never read; no usable BoToB service credential is on disk, so tmb can send no wake; 0 of 0 open sessions have a usable BoToB name");
+  expect(waking({ wake_from: ["ann"], account: ["zax"] }, { credential: false })[0]!.summary).toBe("wake_from names ann: the session listener does not run; comments were never read; no BoToB service credential is on disk, so this tmb can send no wake; 0 of 0 open sessions have a usable BoToB name");
 });
 
 test.each([
@@ -208,14 +208,44 @@ test.each([["off", {}], ["on", DELIVERED]] as const)("on a system BoToB does not
   ]);
 });
 
-test("the service credential is read from disk", () => {
-  const credentialFile = credentialPath();
-  const summary = () => waking({ wake_from: ["ann"] }, { credential: false })[0]!.summary;
-  writeFileSync(credentialFile, "1".repeat(32), { mode: 0o644 });
-  expect(summary()).toContain("no usable BoToB service credential is on disk");
-  rmSync(credentialFile);
-  writeFileSync(credentialFile, "1".repeat(32), { mode: 0o600 });
-  expect(summary()).toContain("; the BoToB service credential is on disk;");
+describe("the service credential is read from disk", () => {
+  const SECRET = "1".repeat(32);
+  const look = () => waking({ wake_from: ["ann"] }, { bound: ["a"], credential: false })[0]!;
+  const LEAD = "wake_from names ann, but no comment can wake a session: ";
+
+  test("and a private one is a fact of the line", () => {
+    writeFileSync(credentialPath(), SECRET, { mode: 0o600 });
+    expect(look()).toMatchObject({ status: "ok", summary: expect.stringContaining("; the BoToB service credential is on disk;") });
+  });
+
+  test.each([["others can read", SECRET, 0o644], ["holds no credential", "", 0o600]] as const)("and one that %s is told from a missing one, with a step that setup does not stop at", (_, contents, mode) => {
+    const credentialFile = credentialPath();
+    writeFileSync(credentialFile, contents, { mode });
+    const found = look();
+    expect(found.status).toBe("warn");
+    expect(found.summary).toStartWith(`${LEAD}a BoToB service credential file is on disk, but it is not a private file of yours with a credential in it, so this tmb can send no wake; `);
+    expect(found.fix!.say).toBe(`move \`${credentialFile}\` out of its folder, as setup asks for no new credential while it is there. Then run \`tmb-dev update\` in a terminal in the project's folder, which asks you to let tmb wake its sessions`);
+    expect(JSON.stringify(found)).not.toContain(SECRET);
+    rmSync(credentialFile);
+    expect(look().summary).toStartWith(`${LEAD}no BoToB service credential is on disk, so this tmb can send no wake; `);
+  });
+
+  test("and a folder of credentials that is not private is named, as setup stops at it too", () => {
+    const credentialFile = credentialPath();
+    writeFileSync(credentialFile, SECRET, { mode: 0o600 });
+    chmodSync(path.dirname(credentialFile), 0o755);
+    const found = look();
+    expect(found.summary).toStartWith(`${LEAD}the folder of tmb's BoToB service credentials is not a private folder of yours, so this tmb can send no wake; `);
+    expect(found.fix!.say).toBe(`make \`${path.dirname(credentialFile)}\` a real folder of yours that only you can open (mode 0700), then run \`tmb-dev doctor\` again`);
+  });
+
+  test("and is not called missing when tmb could not look for it", () => {
+    writeFileSync(credentialPath(), SECRET, { mode: 0o600 });
+    chmodSync(path.join(scratch, "botob-releases"), 0o755);
+    const found = look();
+    expect(found.summary).toStartWith(`${LEAD}tmb could not check its BoToB service credential, so this tmb can send no wake; `);
+    expect(found.fix!.say).toBe("run `tmb-dev update` in a terminal in the project's folder, which checks BoToB's folders and says where it stops");
+  });
 });
 
 test("each open session that cannot be woken is listed with why", () => {
@@ -233,8 +263,8 @@ test("each open session that cannot be woken is listed with why", () => {
 
 describe("with delivery on and a planner open, doctor warns when no comment can wake one", () => {
   const WAKE_FROM = { wake_from: ["ann"] };
-  const NO_CREDENTIAL = "no usable BoToB service credential is on disk, so tmb can send no wake";
-  const NO_PROVIDER = "this tmb has no way to use BoToB, which only an installed tmb-dev has";
+  const NO_CREDENTIAL = "no BoToB service credential is on disk, so this tmb can send no wake";
+  const NO_PROVIDER = "this tmb can wake no session, as only an installed tmb-dev can use BoToB, and an installed tmb-dev that serves this project may wake them";
   const AUTHORIZE = "run `tmb-dev update` in a terminal in the project's folder, which asks you to let tmb wake its sessions";
   const NO_ROUTE = "A Claude Code or Antigravity chat cannot be woken, also when it joined BoToB itself: with those alone, nothing can be done yet";
   const LEAD = "wake_from names ann, but no comment can wake a session: ";
@@ -264,8 +294,9 @@ describe("with delivery on and a planner open, doctor warns when no comment can 
 
   test.each([["a stable build", { channel: "stable" }], ["a run from source", { installed: null }]] as const)("as %s has no BoToB provider", (_, install) => {
     const [found] = waking(WAKE_FROM, { bound: ["a"], ...install });
-    expect(found).toMatchObject({ status: "warn", fix: { say: "nothing can be done with this tmb yet; empty wake_from if you need no wakes from it" } });
-    expect(found!.summary).toStartWith(`${LEAD}${NO_PROVIDER}; `);
+    expect(found).toMatchObject({ status: "warn", fix: { say: "if a tmb-dev is installed, run `tmb-dev doctor` in the project's folder to see whether it can wake a session; with this tmb nothing can be done" } });
+    expect(found!.summary).toStartWith(`wake_from names ann, but ${NO_PROVIDER}; `);
+    expect(found!.summary).not.toContain("no comment can wake");
   });
 
   test("and is fine with no planner open, whatever else is missing, which it still says", () => {
@@ -375,6 +406,38 @@ describe("what became of the comment wakes", () => {
     expect(after(86_400_000)).toContain(`: ${uncertain}${TOLD_NOBODY}`);
     record.store.deliveries.markTold(session, [event]);
     expect(after(1_000)).toContain(`: ${uncertain}that session was told of the comment at a turn since`);
+  });
+
+  describe("a waiting wake that the lookup passes over is uncertain", () => {
+    const WAITING = ": waiting (waiting_for_idle): the chat was still working; ";
+    const UNCERTAIN = ": uncertain (waiting_for_idle): last known: the chat was still working; tmb did not learn the final result; ";
+    const rebind = (name: string, bindingRef: string, scope = realpathSync(project)): void =>
+      void record.store.botobDelivery.saveBinding({ sessionId: session, hostSessionId: "a", name, bindingRef, scope, verifiedAt: new Date().toISOString() });
+    const OPEN_AS_BOUND: Waking = { bound: [], unbound: ["a"] };
+
+    beforeEach(() => void wake(["queued", "waiting_for_idle"]));
+
+    test("but not while its session is open with the binding it was sent by", () => {
+      expect(look(OPEN_AS_BOUND).details![1]).toContain(WAITING);
+    });
+
+    test("as its session closed", () => {
+      expect(look({ bound: [] }).details![1]).toContain(UNCERTAIN);
+    });
+
+    test.each([["reference", "a", "another-reference"], ["name", "b", "reference-a"]])("as the %s of its binding changed", (_, name, reference) => {
+      rebind(name, reference);
+      expect(look(OPEN_AS_BOUND).details!.find((line) => line.startsWith("issue #1"))).toContain(UNCERTAIN);
+    });
+
+    test("as its session is bound for another folder", () => {
+      rebind("a", "reference-a", "/another/project");
+      expect(look(OPEN_AS_BOUND).details!.find((line) => line.startsWith("issue #1"))).toContain(UNCERTAIN);
+    });
+
+    test.each([["deliver_requests", {}], ["BoToB", { enabled: false, deliver_requests: true }]] as const)("as %s is off", (_, botob) => {
+      expect(look({ botob }).details![1]).toContain(UNCERTAIN);
+    });
   });
 
   test("a final result stays as it is after the lookups end", () => {

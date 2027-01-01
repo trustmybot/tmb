@@ -39,7 +39,7 @@ export const isRefusedAtEnqueue = (enqueue: BotobEnqueueState): boolean => ENQUE
 
 /**
  * What became of a claimed wake by the newest evidence the record holds; a claim with no result is uncertain, and so is one
- * last seen waiting whose receipt tmb no longer looks up, as `isLookedUp` says.
+ * last seen waiting whose receipt tmb no longer looks up, as `receiptLookupRule` says.
  */
 export function wakeMeaning(route: Pick<BotobCommentRoute, "enqueue" | "delivery">, isLookedUp: boolean): Meaning & { state: string } {
   const last = lastMeaning(route);
