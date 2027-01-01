@@ -229,7 +229,7 @@ const DEFINITIONS = {
     title: "Read a feature's brief",
     permission: "record.read",
     description:
-      "Read a feature's base, tip, task commits and answers, review and waiver status, test results and checklist. Use it when you start reviewing a feature. Read it before judging the diff. With review, the planner opens a review and tmb runs its pr_tests. New failures block opening. If the call times out, retry to continue or reuse a clean run. Panel needs user approval, a reviewer per host and the planner's ruling. With spawn_alias, the planner supplies a display title when the brief has no readable launch name.",
+      "Read a feature's base, tip, task commits and answers, review and waiver status, test results and checklist. Use it when you start reviewing a feature. Read it before judging the diff. With review, the planner opens a review and tmb runs its pr_tests. New failures block opening. If the call times out, first read the brief without review: tests.refused names the failures; with none and no accepted result, call again to join. Panel needs user approval, a reviewer per host and the planner's ruling. With spawn_alias, the planner supplies a display title when the brief has no readable launch name.",
     inputSchema: reviewInputs.featureBriefSchema,
     run: review.featureBriefOnGraph,
     // It opens a review, running its tests, and ends a panel.

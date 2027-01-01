@@ -683,6 +683,77 @@ describe("a project that names no suite", () => {
   });
 });
 
+describe("why the tests refused a review, in the next brief", () => {
+  /** The brief without a review, as another call's own store reads it. */
+  const readFresh = async (): Promise<FeatureBrief> => {
+    const made = openCopiedProjectStore(project);
+    if (!made.ok) throw made.error;
+    try {
+      return (await featureBriefOnGraph(made.store, PLANNER, { feature: FEATURE }, context())) as FeatureBrief;
+    } finally {
+      made.store.close();
+    }
+  };
+  const TIME = expect.stringMatching(/^\d{4}-\d\d-\d\dT/);
+  const passing = () => `${logged()}.passing`;
+  /** The suite gives the tip's report, or the one at passing() once a test wrote it. */
+  const flaky = () => `cp results.xml out.xml; if [ -f "$${LOG}.passing" ]; then cp "$${LOG}.passing" out.xml; fi; echo run >> "$${LOG}"`;
+
+  test("failed tests are named, a second opening runs them again with no reason beside it, and a pass removes the reason", async () => {
+    await branch({ greets: "passed" }, { greets: "failed" });
+    const suite = { command: `${flaky()}; while [ -f "$${LOG}.hold" ]; do sleep 0.05; done`, report: "out.xml" };
+    writeSetting(store, HUMAN, "pr_tests", suite);
+    await asyncRefusal(() => open("standard"));
+    const refused = await readFresh();
+    expect(refused.reviewLine).toBeUndefined();
+    expect(refused.tests!.refused).toEqual([{ strategy: "standard", at: TIME, failed: ["suite.test.ts > greets"] }]);
+    expect(refused.tests!.means).toContain("Those in refused stopped the last opening at this tip");
+
+    const before = runs();
+    writeFileSync(passing(), report({ greets: "passed" }));
+    writeFileSync(`${logged()}.hold`, "");
+    const again = open("standard");
+    try {
+      while (runs() === before) await Bun.sleep(20);
+      expect((await readFresh()).tests).not.toHaveProperty("refused");
+    } finally {
+      rmSync(`${logged()}.hold`);
+    }
+    expect((await again).tests!.results).toMatchObject([{ strategy: "standard", passed: 1 }]);
+    expect(runs()).toBe(before + 1);
+    const { tests } = await readFresh();
+    expect(tests).not.toHaveProperty("refused");
+    expect(tests!.means).not.toContain("refused");
+  });
+
+  test("tests missing from the tip's report are named", async () => {
+    // suite.test.ts reports no test at the tip, and the command exits non-zero, as when a file crashes on load.
+    await branch({ greets: "passed" }, `${report({ other: "passed" }, "other.test.ts")}\n`);
+    writeSetting(store, HUMAN, "pr_tests", { command: `${command()}; exit 1`, report: "out.xml" });
+    await asyncRefusal(() => open("standard"));
+    expect((await readFresh()).tests!.refused).toEqual([{ strategy: "standard", at: TIME, missing: ["suite.test.ts > greets"] }]);
+  });
+
+  test("a run stopped by its time limit gives that problem", async () => {
+    await branch({ greets: "passed" }, { greets: "passed" });
+    writeSetting(store, HUMAN, "pr_tests", { command: "sleep 10 && cp results.xml out.xml", report: "out.xml" });
+    await asyncRefusal(() => featureBriefOnGraph(store, PLANNER, asked("standard"), { ...context(), prTestsTimeoutMs: 1000 }));
+    expect((await readFresh()).tests!.refused).toEqual([{ strategy: "standard", at: TIME, problem: expect.stringContaining("stopped after the 1 s time limit") }]);
+  });
+
+  test("a reason that cannot be written hides no refusal", async () => {
+    await branch({ greets: "passed" }, { greets: "failed" });
+    const folder = path.join(project, ".tmb", "pr-tests", "refused");
+    mkdirSync(path.dirname(folder), { recursive: true });
+    writeFileSync(folder, "");
+    expect((await asyncRefusal(() => open("standard"))).message).toContain('"suite.test.ts > greets"');
+    expect((await readFresh()).tests).not.toHaveProperty("refused");
+    rmSync(folder);
+    await asyncRefusal(() => open("standard"));
+    expect((await readFresh()).tests!.refused).toMatchObject([{ failed: ["suite.test.ts > greets"] }]);
+  });
+});
+
 describe("tests of each strategy's own", () => {
   type Part = (typeof REVIEWS)[number];
   const suite = (part: Part) => ({ command: `cp ${part}.xml out.xml; echo ${part} >> "$${LOG}"`, report: "out.xml" });

@@ -1,13 +1,13 @@
 // The tests of a feature branch's review: which ones each review strategy runs, and the result the brief shows. tmb
 // runs them once, when the planner opens the review; everything here reads the outcomes kept then and runs nothing.
 import { runGit } from "../../platform/index.ts";
-import { acceptedPrTestFile, acceptedPrTestResult, type CleanResult, keptHistoricalPrTestResult, REGRESSIONS_NAMED } from "../../gates/index.ts";
+import { acceptedPrTestFile, acceptedPrTestResult, type CleanResult, keptHistoricalPrTestResult, keptPrTestRefusal, type PrTestRefusal, refusedPrTestFile, REGRESSIONS_NAMED } from "../../gates/index.ts";
 import type { Feature, Store } from "../../record/index.ts";
 import { prTestsOf, readSettings, type TestSuite } from "../../workspace/index.ts";
 import { ASKED_REVIEWS, type AskedReview, REVIEW_STRATEGIES } from "./common.ts";
 import { BranchReading, TREE_OUTPUT_BYTES } from "./feature-branches.ts";
 import { docsOnlyAt } from "./review-brief.ts";
-import type { ReviewTests, SuiteResult } from "./review-inputs.ts";
+import type { RefusedSuite, ReviewTests, SuiteResult } from "./review-inputs.ts";
 
 /** A suite of the project's `pr_tests`, with the strategy that adds it. */
 export type ReviewSuite = TestSuite & { strategy: AskedReview };
@@ -40,6 +40,7 @@ const NO_SUITE = "The project names no full suite (its setting pr_tests), so non
 const DOCS_ONLY = "This branch changes only docs, prompts, skills or images, so no tests ran for its review.";
 const NONE_FOR_THIS = "The project names no tests for this review in its setting pr_tests, so none ran for it.";
 const NO_CLEAN_RESULT = " Those in noCleanResult have no accepted test result at this tip.";
+const REFUSED = " Those in refused stopped the last opening at this tip: fix them in a task, or open the review again to try a flaky one.";
 const SKIPPED_ON_BASE = " Those in failingSkippedOnBase fail at the tip and were skipped on the base, so the comparison cannot say whether the branch broke them.";
 const FLAKY = " Those in flaky failed at the tip and passed when tmb ran their files again there, so they count as passed.";
 const NOT_OPENED =
@@ -65,6 +66,21 @@ function capped(names: readonly string[], most: number = FAILING_NAMED): { named
   return { named, leftOut: names.length - named.length };
 }
 
+/** Why the suite of `strategy` was refused, as the brief shows it: each kind of test named up to a cap, then counted. */
+function refusedSuite(strategy: AskedReview, { at, failed = [], missing = [], problem }: PrTestRefusal): RefusedSuite {
+  const failing = capped(failed, REGRESSIONS_NAMED);
+  const absent = capped(missing, REGRESSIONS_NAMED);
+  return {
+    strategy,
+    at,
+    ...(failing.named.length > 0 ? { failed: failing.named } : {}),
+    ...(failing.leftOut > 0 ? { failedLeftOut: failing.leftOut } : {}),
+    ...(absent.named.length > 0 ? { missing: absent.named } : {}),
+    ...(absent.leftOut > 0 ? { missingLeftOut: absent.leftOut } : {}),
+    ...(problem === undefined ? {} : { problem }),
+  };
+}
+
 /**
  * The review's tests as the brief shows them at `tip`, against `base`, the commit of the base branch the tip holds: every
  * suite with a clean summary there. `open` requires an accepted result for each suite of that review.
@@ -76,11 +92,16 @@ export function reviewTestsAt(store: Store, dir: string, feature: Feature, strat
   if (suites.length === 0) return { open: true, tests: { results: [], noCleanResult: [], noTestsSet, means: NO_SUITE } };
   const results: SuiteResult[] = [];
   const noCleanResult: AskedReview[] = [];
+  const refused: RefusedSuite[] = [];
   const historical: AskedReview[] = [];
   const unknownRetry: AskedReview[] = [];
   for (const suite of suites) {
     const accepted = readResult(acceptedPrTestFile(store.folder, feature.id, tip, base, suite.strategy, suite), suite);
-    if (accepted === null) noCleanResult.push(suite.strategy);
+    if (accepted === null) {
+      noCleanResult.push(suite.strategy);
+      const refusal = keptPrTestRefusal(refusedPrTestFile(store.folder, feature.id, tip, base, suite.strategy, suite));
+      if (refusal !== null) refused.push(refusedSuite(suite.strategy, refusal));
+    }
     const previous = accepted === null ? keptHistoricalPrTestResult(suite, tip, base, store.folder, reading.isInTip) : null;
     const clean = accepted ?? previous?.result;
     if (clean === undefined) continue;
@@ -120,7 +141,8 @@ export function reviewTestsAt(store: Store, dir: string, feature: Feature, strat
     emptyNote(strategiesOf((result) => result.noTest === true && !noneReached(result))),
     baseNotRunNote(strategiesOf((result) => result.baseNotRun === true && !noneReached(result))),
     noCleanResult.length === 0 ? "" : NO_CLEAN_RESULT,
+    refused.length === 0 ? "" : REFUSED,
     noTestsSetNote(noTestsSet),
   ].join("");
-  return { open, tests: { results, noCleanResult, noTestsSet, means } };
+  return { open, tests: { results, noCleanResult, ...(refused.length > 0 ? { refused } : {}), noTestsSet, means } };
 }
