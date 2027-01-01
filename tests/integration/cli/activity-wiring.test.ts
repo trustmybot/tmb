@@ -45,7 +45,7 @@ beforeAll(() => {
   const commitFolders = ["objects", "refs", "logs", "worktrees"].map((folder) => path.join(project, ".git", folder));
   writeFileSync(path.join(env.CODEX_HOME, "config.toml"), `[sandbox_workspace_write]\nwritable_roots = ${JSON.stringify(commitFolders)}\n`);
   writeBaseBranch(project);
-  writeSettings(project, { checks: ["true"], sync: { enabled: false }, host_billing: { "claude-code": "subscription", codex: "subscription", antigravity: "subscription" } });
+  writeSettings(project, { checks: ["true"], sync: { enabled: false } });
   const opened = openProjectStore(project, { create: false });
   if (!opened.ok) throw opened.error;
   const { store } = opened;

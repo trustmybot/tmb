@@ -4,7 +4,7 @@ import { labelListInForce, type LabelListInForce } from "./label-list.ts";
 import type { ListsInForce } from "./lists-in-force.ts";
 import { CONFIG_FILE_NAME } from "./project.ts";
 import { roleModelText } from "./role-model-text.ts";
-import { type Account, type DashboardSettings, DEFAULT_ATTRIBUTION, DEFAULT_PR_MERGER, FROM_REMOTE, type FromRemote, DEFAULT_TMB_FILES, type HostBillings, type HostRoles, type RoleHosts, type IssueFields, type IssueTypes, type LabelList, PR_TESTS_PARTS, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, SETTING_NAMES, type SettingName, type Settings, SYNC_KINDS, type SyncSettings } from "./setting-types.ts";
+import { type Account, type DashboardSettings, DEFAULT_ATTRIBUTION, DEFAULT_PR_MERGER, FROM_REMOTE, type FromRemote, DEFAULT_TMB_FILES, type HostRoles, type RoleHosts, type IssueFields, type IssueTypes, type LabelList, PR_TESTS_PARTS, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, SETTING_NAMES, type SettingName, type Settings, SYNC_KINDS, type SyncSettings } from "./setting-types.ts";
 import { botobWakesPlanners, botobOn, syncOf } from "./settings.ts";
 
 const LABELS: Record<SettingName, string> = {
@@ -29,7 +29,6 @@ const LABELS: Record<SettingName, string> = {
   fields: "issue fields",
   required: "required on issues and pull requests",
   dashboard: "dashboard",
-  host_billing: "host billing",
   botob: "botob",
 };
 
@@ -154,10 +153,6 @@ export function settingLines(settings: Settings, listsOf?: (repo: string | null)
     if (name === "host_roles" && value !== null) {
       const entries = Object.entries(value as HostRoles);
       return `${LABELS[name]}: ${entries.length === 0 ? "(none)" : entries.map(([host, role]) => `${host} ${role}`).join(", ")}`;
-    }
-    if (name === "host_billing") {
-      const entries = Object.entries((value ?? {}) as HostBillings);
-      return `${LABELS[name]}: ${entries.length === 0 ? "unknown for each host" : entries.map(([host, billing]) => `${host} ${billing}`).join(", ")}${value === null ? " (not set)" : ""}`;
     }
     if (name === "role_hosts") {
       const entries = Object.entries((value ?? {}) as RoleHosts);

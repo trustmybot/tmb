@@ -1,7 +1,7 @@
 // The config keys tmb no longer writes: each with the key that replaces it and why it went.
 // The loader still tolerates each one, `tmb doctor` warns about it, and `tmb doctor --fix`
-// removes it from the file (CONFIG.md, "Retired keys"). The ignored keys are retired too, but a
-// string one stays in the file.
+// removes it from the file (CONFIG.md, "Retired keys"). The ignored keys are retired too, but
+// a string value of some stays in the file.
 import { ISSUE_SYNC_BEFORE_TABLE, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
 import { DEFAULT_HOST_ROLE, REPO_DEFAULTS_KEY, SETTING_NAMES } from "./setting-types.ts";
 import { keyShapeRefusal } from "./setting-validation.ts";
@@ -16,19 +16,22 @@ export type RetiredKey = {
 
 export const RETIRED_KEYS: readonly RetiredKey[] = [{ key: LEGACY_HOST_KEY, replacement: "host_roles", why: "host_roles names every host set up, where host named one" }];
 
+/** The ignored keys whose string value a write of the file keeps (ignoredLines); a write drops the others. */
+const CARRIED_KEYS: readonly string[] = ["branching_strategy", "review_mode"];
+
 /**
  * Keys of settings tmb no longer has, at the project's level, in the repo defaults or in a repo's
  * entry: each loads with any value, with no error and no warning, and tmb neither uses nor shows
- * it; a write of the file keeps a string value (ignoredLines).
+ * it. Text with the shape of a key is refused in them as anywhere in the file.
  */
-export const IGNORED_KEYS: readonly string[] = ["branching_strategy", "review_mode"];
+export const IGNORED_KEYS: readonly string[] = [...CARRIED_KEYS, "host_billing"];
 
 /** A repo's stored policy without the ignored keys. */
 export function withoutIgnoredKeys<T extends object>(policy: T): T {
   return Object.fromEntries(Object.entries(policy).filter(([key]) => !IGNORED_KEYS.includes(key))) as T;
 }
 
-/** The ignored keys' lines of a config file's text, by the table they sit in. */
+/** The carried keys' lines of a config file's text, by the table they sit in. */
 export type IgnoredLines = { top: string[]; defaults: string[]; repos: Record<string, string[]> };
 
 /** The comment behind the value on a line of a config file that parses, from its `#`; "" when there is none. */
@@ -46,7 +49,7 @@ function commentBehind(line: string): string {
 }
 
 /**
- * The ignored keys of `text` as lines, for a write of the file to carry over, each with the comment
+ * The carried keys of `text` as lines, for a write of the file to carry over, each with the comment
  * behind it. Only a string value is kept: tmb loaded no other value of these keys when it used them,
  * and some, such as a date or a list of numbers, cannot be written back.
  */
@@ -56,7 +59,7 @@ export function ignoredLines(text: string): IgnoredLines {
   const linesOf = (table: unknown, path: readonly string[]): string[] => {
     const entries = Object.entries((table ?? {}) as Record<string, unknown>);
     return entries
-      .filter((entry): entry is [string, string] => IGNORED_KEYS.includes(entry[0]) && typeof entry[1] === "string")
+      .filter((entry): entry is [string, string] => CARRIED_KEYS.includes(entry[0]) && typeof entry[1] === "string")
       .map(([key, value]) => {
         const at = lineOf([...path, key]);
         return `${tomlLines({ [key]: value })[0]}${at === null ? "" : commentBehind(lines[at - 1]!)}`;

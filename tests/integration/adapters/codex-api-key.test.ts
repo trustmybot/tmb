@@ -128,7 +128,6 @@ let task: string;
 let worktree: string;
 beforeEach(() => {
   writeSetting(store, HUMAN, "host_roles", { codex: "planner" });
-  writeSetting(store, HUMAN, "host_billing", { codex: "subscription" });
   ({ id: task, worktree } = taskStart(store, PLANNER, spec(), context()));
   holdPrices(MODEL);
 });

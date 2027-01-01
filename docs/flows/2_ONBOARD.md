@@ -48,7 +48,7 @@ Each step, who takes it and what it leaves in the record.
 | Whose mentions count | [Set only under participating](#whose-mentions-count): anyone's or members'. Anyone's while unset. | the planner | `mentions_from` in the [`sync`](../architecture/CONFIG.md#sync) setting |
 | The issue lists | [The project's own lists on the remote where it has them](#the-issue-lists-follow-the-project), else tmb's: labels, issue types and issue fields. | the planner | each repo's `labels`, `types` and `fields` |
 | The models | A model and an effort for the worker and the reviewer. Init stores [each host's default](../architecture/CONFIG.md#the-default-models), which stands ([Models at setup](#models-at-setup)). | init | each role's model and effort |
-| The billing | Nothing. A run's billing is [what the host's own session file says](../architecture/ADAPTERS.md#how-a-run-was-billed), else a [`host_billing`](../architecture/CONFIG.md#host_billing) the user set, else unknown. | nobody | nothing |
+| The billing | Nothing: it is no setting. tmb works out [how a run was billed](../architecture/TRAJECTORY.md#how-a-run-was-billed-and-by-whom-its-model-was-served) by itself. | nobody | nothing |
 
 Any of these values the user can also set by editing `.tmb/config.toml`, or by asking the planner.
 
@@ -301,7 +301,7 @@ How the syncer reads the setting is in [TRAJECTORY.md](../architecture/TRAJECTOR
 
 ### How a model's answer is stored
 
-**A session from an older tmb may still show its cards. `settings_answer` takes an answer under each of their ids**: `account`, `issue_sync`, `mentions_from`, `lists`, `role_model:<role>` and `host_billing:<host>`, beside `base_branch`, `checks` and `shared_folders`, each with `:<repo>` in a workspace. A model's answer stores this for the role, under the session's host:
+**A session from an older tmb may still show its cards. `settings_answer` takes an answer under each of their ids**: `account`, `issue_sync`, `mentions_from`, `lists` and `role_model:<role>`, beside `base_branch`, `checks` and `shared_folders`, each with `:<repo>` in a workspace. An answer to its card on how a host is billed is refused as an unknown id. A model's answer stores this for the role, under the session's host:
 
 | Answer | What is stored |
 |---|---|

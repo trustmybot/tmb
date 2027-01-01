@@ -4,7 +4,7 @@
 import { DEFAULT_RESOLUTION_STRATEGY, RESOLUTION_STRATEGIES } from "../graph/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
 import type { IgnoredLines } from "./retired-keys.ts";
-import { DEFAULT_ATTRIBUTION, DEFAULT_BOTOB, DEFAULT_PR_MERGER, DEFAULT_TMB_FILES, FROM_REMOTE, HOST_BILLINGS, HOST_ROLES, PR_MERGERS, PR_TESTS_PARTS, type PrTests, type PrTestsPart, type TestSuite, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type RepoPolicy, type SettingName, type Settings, type SettingValues, SYNC_DEFAULTS, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncSettings, TMB_FILES_VALUES } from "./setting-types.ts";
+import { DEFAULT_ATTRIBUTION, DEFAULT_BOTOB, DEFAULT_PR_MERGER, DEFAULT_TMB_FILES, FROM_REMOTE, HOST_ROLES, PR_MERGERS, PR_TESTS_PARTS, type PrTests, type PrTestsPart, type TestSuite, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type RepoPolicy, type SettingName, type Settings, type SettingValues, SYNC_DEFAULTS, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncSettings, TMB_FILES_VALUES } from "./setting-types.ts";
 import { presetCovers, presetValues, syncPresetOf } from "./sync-preset.ts";
 import { type TomlTable, type TomlValue, tomlComments, tomlInlineTableBlock, tomlLines, tomlTableBlock } from "./toml.ts";
 
@@ -41,7 +41,6 @@ export const VALUE_COMMENTS: Readonly<Record<Exclude<SettingName | keyof RepoPol
   attribution: ON_OR_OFF,
   tmb_files: oneOf(TMB_FILES_VALUES),
   host_roles: `each host: ${oneOf(HOST_ROLES)}`,
-  host_billing: `each host: ${oneOf(HOST_BILLINGS)}`,
   role_hosts: "each role: the id of the host that runs it",
   role_models: "each role: a model, and an effort, server or billing if any",
   // Read when a line is written, not as this module loads: the list is undefined when code-graph did not
@@ -131,7 +130,7 @@ function notSetLines(comment: string | null, line: string): string[] {
 const GROUPS: readonly { heading: string; names: readonly SettingName[] }[] = [
   { heading: "Workflow", names: ["pr_merger", "base_branch", "checks", "shared_folders"] },
   { heading: "Remote", names: ["account", "wake_from", "attribution", "sync"] },
-  { heading: "Hosts", names: ["tmb_files", "host_roles", "host_billing", "role_hosts", "role_models"] },
+  { heading: "Hosts", names: ["tmb_files", "host_roles", "role_hosts", "role_models"] },
 ];
 
 /** The settings a group writes as tables after its scalar keys, so no key after them lands inside one. */
@@ -206,7 +205,6 @@ const WHEN_UNSET: { readonly [N in SettingName]: { readonly written: () => Setti
   sync: { notSet: () => syncLines(null, true) },
   tmb_files: { written: () => DEFAULT_TMB_FILES },
   host_roles: notSetAs("host_roles", {}),
-  host_billing: notSetAs("host_billing", {}),
   role_hosts: { written: () => ({}) },
   role_models: notSetAs("role_models", {}),
   dashboard: { written: () => Object.fromEntries(THEME_SETTING_NAMES.map((name) => [name, THEME_SETTINGS[name].fallback])) },
@@ -275,7 +273,7 @@ function dashboardBlock(dashboard: NonNullable<Settings["dashboard"]>): string[]
  * tables (one `[role_models.<host>]` per host) after its keys, then the `[dashboard]` table, the
  * `[botob]` table, the `[repo_defaults]` table and one `[repos.<name>]` table per repo in name order.
  * An unset setting is shown as WHEN_UNSET says; a repo's table holds only what the repo sets.
- * `ignored` is the old file's ignored keys, each written back in its table.
+ * `ignored` is the old file's carried keys, each written back in its table.
  */
 export function configFileContents(settings: Partial<Settings>, ignored: IgnoredLines = { top: [], defaults: [], repos: {} }): string {
   const shown = withWrittenDefaults(settings);

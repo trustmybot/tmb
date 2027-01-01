@@ -7,7 +7,7 @@ import type { ListsAnswer } from "./onboard-lists.ts";
 import { onboardQuestionId, onboardQuestionOf } from "./onboard-question-ids.ts";
 import { NO_ACCOUNT } from "./onboard-mode-questions.ts";
 import { HOST_DEFAULT_MODEL, LOCAL_MODEL_CHOICE } from "./onboard-model-questions.ts";
-import { type HostBilling, type HostBillings, keyShapeRefusal, type MentionsFrom, parseRoleModel, type RoleModel, roleModelText, SettingError, type SyncPreset, validateSetting } from "../workspace/index.ts";
+import { keyShapeRefusal, type MentionsFrom, parseRoleModel, type RoleModel, roleModelText, SettingError, type SyncPreset, validateSetting } from "../workspace/index.ts";
 
 /** Why an account answer is refused, before the question. */
 const NO_LOGIN = "what was given is not a GitHub login (letters, digits and hyphens, up to 39, not starting with a hyphen), nor several with commas, so it does not answer";
@@ -67,8 +67,6 @@ export type OnboardAnswers = {
   role_models: Record<string, RoleModel | null>;
   /** The roles to run on a local model that no answer names yet. */
   localToName: string[];
-  /** How each answered host is billed, by its id. */
-  host_billing: HostBillings;
   /** In a workspace: each repo's answers, by the repo's name. */
   repos: Record<string, RepoAnswers>;
   /** The Human's yes to tmb's line in the pre-push hooks the question named. */
@@ -77,7 +75,7 @@ export type OnboardAnswers = {
 
 /** Sorts checked answers, by question id, into the settings they are for. */
 export function onboardAnswers(answers: Answers): OnboardAnswers {
-  const sorted: OnboardAnswers = { role_models: {}, localToName: [], host_billing: {}, repos: {}, pushGate: false };
+  const sorted: OnboardAnswers = { role_models: {}, localToName: [], repos: {}, pushGate: false };
   for (const [id, answer] of Object.entries(answers)) {
     const named = onboardQuestionOf(id);
     if (named === null) throw new AnswerError("an answer is under an id that is not one of onboard's questions");
@@ -92,10 +90,6 @@ export function onboardAnswers(answers: Answers): OnboardAnswers {
     }
     if (kind === "role_model" || kind === "local_model") {
       if (about !== null) sorted.role_models[about] = answer === HOST_DEFAULT_MODEL ? null : parseRoleModel(answer as string);
-      continue;
-    }
-    if (kind === "host_billing") {
-      if (about !== null) sorted.host_billing[about] = answer as HostBilling;
       continue;
     }
     const into: Record<string, unknown> = about === null ? sorted : (sorted.repos[about] ??= {});

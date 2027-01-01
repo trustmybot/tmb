@@ -11,7 +11,7 @@ import { IGNORED_KEYS, ignoredLines, withoutIgnoredKeys } from "./retired-keys.t
 import { CONFIG_FILE_HEADER, configFileContents, lacksUnsetLines } from "./config-layout.ts";
 import { DEFAULT_HOST_ROLE, type HostRoles, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
 import { settledSync } from "./sync-preset.ts";
-import { keyShapeRefusal, SettingError, validateBilledHosts, validateLegacyHost, validateRepoPolicies, validateRepoSyncs, validateSetting, validateSyncAccount } from "./setting-validation.ts";
+import { keyShapeRefusal, SettingError, validateLegacyHost, validateRepoPolicies, validateRepoSyncs, validateSetting, validateSyncAccount } from "./setting-validation.ts";
 import { tomlKeyLines } from "./toml.ts";
 
 export { CONFIG_FILE_HEADER, configFileContents };
@@ -151,8 +151,7 @@ type Refuse = (message: string, keyPath: readonly string[]) => never;
 function refuserOf(file: string, text: string): Refuse {
   return (message, keyPath) => {
     const line = keyLine(tomlKeyLines(text), keyPath);
-    // A host's name under host_billing may be a key pasted by mistake, so only its line says where it is.
-    const shown = (keyPath[0] === "host_billing" ? keyPath.slice(0, 1) : keyPath).map(withoutKeys);
+    const shown = keyPath.map(withoutKeys);
     throw new SettingError(line === null ? `${file}: ${shown.join(".")}: ${message}` : `${file}:${line}: ${message}`, shown);
   };
 }
@@ -202,7 +201,6 @@ function checkStoredSettings(file: string, text: string, storedFile: Record<stri
   try {
     if (settings.sync !== null) validateSyncAccount(settings.sync, settings.account);
     validateRepoSyncs(settings);
-    if (settings.host_billing !== null) validateBilledHosts(settings.host_billing, Object.keys(settings.host_roles ?? {}));
   } catch (error) {
     if (!(error instanceof SettingError)) throw error;
     refuse(error.message, error.keyPath!);
@@ -259,7 +257,7 @@ export function configFileLacksLines(folder: string, settings: Settings): boolea
   return text === null || lacksUnsetLines(text, settings);
 }
 
-/** Writes `settings` as the config file in `folder`, as configFileContents words it, with the old file's ignored keys. Atomic: a temp file renamed over the old one. */
+/** Writes `settings` as the config file in `folder`, as configFileContents words it, with the old file's carried keys. Atomic: a temp file renamed over the old one. */
 export function writeConfigFile(folder: string, settings: Settings): void {
   const old = configFileText(folder);
   writeAtomically(configFilePath(folder), configFileContents(settings, old === null ? undefined : ignoredLines(old)));

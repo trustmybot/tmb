@@ -565,80 +565,24 @@ describe("a repo's own sync, account, attribution and pr_merger (trustmybot/tmb#
   });
 });
 
-describe("settings_set host_billing (trustmybot/tmb#838)", () => {
-  const twoHosts = () => writeSetting(store, PLANNER, "host_roles", { "host-a": "planner", "host-b": "planner" });
+describe("settings_set with the retired host_billing", () => {
   const PASTED = "sk-pasted-0123456789";
 
-  test("sets the hosts it names and leaves the others' answers, and settings_get lists them", () => {
-    twoHosts();
-    settingsSet(store, PLANNER, { host_billing: { "host-a": "subscription" } }, context());
-    expect(settingsSet(store, PLANNER, { host_billing: { "host-b": "api" } }, context()).changed).toEqual(["host_billing"]);
-    expect(settingsGet(store, PLANNER, {}, context()).settings.host_billing).toEqual({ "host-a": "subscription", "host-b": "api" });
-  });
-
-  test("refuses a host that is not set up and a value that is no answer, and repeats neither value nor name that may be a key", () => {
-    twoHosts();
-    for (const host_billing of [{ "host-a": PASTED }, { [PASTED]: "api" }, { "host-a": { key: PASTED } }, PASTED, [PASTED], [{ "host-a": PASTED }], [[PASTED]]]) {
-      const error = refusal(() => settingsSet(store, PLANNER, { host_billing }, context()));
-      expect(error.code).toBe("invalid_input");
-      expect(error.message).not.toContain(PASTED);
-    }
-    expect(readSettings(store).host_billing).toBeNull();
-    expect(JSON.stringify(store.listSettingChanges())).not.toContain(PASTED);
-  });
-
-  test("a value that is no object is refused with the shape it takes", () => {
-    for (const host_billing of [["api"], "api", 7, true, null]) {
-      expect(refusal(() => settingsSet(store, PLANNER, { host_billing }, context())).message).toBe(
-        "host_billing must be an object of each host's billing, {<host id>: subscription | api | unknown}; what was given is not repeated here, as it may be a key pasted by mistake, and tmb takes no key",
-      );
-    }
-  });
-
-  test("beside sync or repos, a refusal of either side stores nothing of the call and repeats no billing given (trustmybot/tmb#1048)", () => {
-    twoHosts();
-    writeSetting(store, PLANNER, "repos", { web: { base_branch: "main" }, api: { base_branch: "main" } });
-    settingsSet(store, PLANNER, { host_billing: { "host-a": "subscription" } }, context());
-    const file = path.join(project, ".tmb", "config.toml");
-    const state = () => ({ settings: readSettings(store), text: readFileSync(file, "utf8"), changes: store.listSettingChanges() });
-    const before = state();
-    const sync = { issues: { direction: "bidirectional" } };
-    const repos = { web: { base_branch: "main", sync: { issues: { push: ["fields"] } } } };
-    const refused: [Record<string, unknown>, string][] = [
-      [{ host_billing: { "host-b": PASTED }, sync }, "how a host is billed must be"],
-      [{ host_billing: { [PASTED]: "api" }, repos, sync }, "host billing is set for a host set up in the project: host-a or host-b"],
-      [{ host_billing: { "host-b": PASTED }, repos }, "how a host is billed must be"],
-      [{ host_billing: PASTED, sync, repos }, "host_billing must be an object"],
-      [{ host_billing: { "host-b": "api" }, repos }, "in the repo web, sync.issues.push needs"],
-      [{ host_billing: { [PASTED]: "api" }, sync: { preset: "participating" } }, ""],
-    ];
-    for (const [input, why] of refused) {
-      const error = refusal(() => settingsSet(store, PLANNER, input, context()));
-      expect(error.code).toBe("invalid_input");
-      expect(error.message).toContain(why);
-      expect(error.message).not.toContain(PASTED);
-      expect(state()).toEqual(before);
-    }
-    expect(settingsSet(store, PLANNER, { host_billing: { "host-b": "api" }, repos, sync }, context()).changed).toEqual(["sync", "repos", "host_billing"]);
-    expect(readSettings(store).host_billing).toEqual({ "host-a": "subscription", "host-b": "api" });
-  });
-
-  test("under a repo is refused, as it is about a host, without its value (trustmybot/tmb#1048)", () => {
-    twoHosts();
-    writeSetting(store, PLANNER, "repos", { web: { base_branch: "main" } });
-    const before = readSettings(store);
+  test("refuses the name as unknown, storing nothing of the call and repeating no value", () => {
     for (const host_billing of [{ "host-a": "api" }, { "host-a": PASTED }, { [PASTED]: "api" }, PASTED]) {
-      const error = refusal(() => settingsSet(store, PLANNER, { repos: { web: { base_branch: "main", host_billing } } }, context()));
+      const error = refusal(() => settingsSet(store, PLANNER, { host_billing, base_branch: "main" }, context()));
       expect(error.code).toBe("invalid_input");
-      expect(error.message).toMatch(/^the repo web's policy takes .*, not host_billing$/);
+      expect(error.message).toContain("host_billing");
+      expect(error.message).not.toContain(PASTED);
     }
-    expect(readSettings(store)).toEqual(before);
+    expect(readSettings(store).base_branch).toBeNull();
+    expect(store.listSettingChanges()).toEqual([]);
   });
 
-  test("in an unattended run is refused, as only the Human knows it", () => {
-    twoHosts();
-    expect(refusal(() => settingsSet(store, PLANNER, { host_billing: { "host-a": "api" } }, { ...context(), unattended: true })).code).toBe("refused");
-    expect(readSettings(store).host_billing).toBeNull();
+  test("refuses it in a repo's policy", () => {
+    writeSetting(store, PLANNER, "repos", { web: { base_branch: "main" } });
+    const error = refusal(() => settingsSet(store, PLANNER, { repos: { web: { base_branch: "main", host_billing: { "host-a": PASTED } } } }, context()));
+    expect(error.message).toMatch(/^the repo web's policy takes .*, not host_billing$/);
   });
 });
 

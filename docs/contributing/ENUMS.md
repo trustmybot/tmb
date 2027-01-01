@@ -510,7 +510,7 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it. A Codex
 | `subscription` | The host is signed in with a plan |
 | `api` | The host is billed by use, through an API key |
 
-Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL is unknown: [the host's own session file did not say](../architecture/ADAPTERS.md#how-a-run-was-billed), and the user gave no answer, or answered `unknown`, in the setting [`host_billing`](../architecture/CONFIG.md#host_billing). So is a row from before version 65 whose host said nothing since (trustmybot/tmb#838).
+Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL is unknown: [the host's own session file did not say](../architecture/ADAPTERS.md#how-a-run-was-billed), and [nothing was known at the start](../architecture/TRAJECTORY.md#how-a-run-was-billed-and-by-whom-its-model-was-served). So is a row from before version 65 whose host said nothing since (trustmybot/tmb#838).
 
 ### `conversations.name_source` — where a conversation's name came from
 

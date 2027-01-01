@@ -304,9 +304,9 @@ describe("settings_answer", () => {
   });
 
   test("a question settings_questions does not ask is asked again in a message", () => {
-    writeSetting(store, HUMAN, "host_roles", { "host-a": "planner" });
-    const { next } = onboardAnswer(store, PLANNER, { answers: { "host_billing:host-a": "monthly", issue_sync: "ignore" } }, context({ ui: false }));
-    expect(next).toContain("pass each answer under its id: host_billing:host-a.");
+    writeSetting(store, HUMAN, "sync", { preset: "ignore" });
+    const { next } = onboardAnswer(store, PLANNER, { answers: { issue_sync: "monthly", base_branch: "main" } }, context({ ui: false }));
+    expect(next).toContain("pass each answer under its id: issue_sync.");
     expect(next).not.toContain("settings_questions");
   });
 
@@ -499,23 +499,22 @@ describe("in a workspace", () => {
   });
 });
 
-describe("how each host is billed, which only an older session's card asks (trustmybot/tmb#1275)", () => {
+describe("how each host is billed, which only an older session's card asks", () => {
   const setUp = (...hosts: string[]) => writeSetting(store, HUMAN, "host_roles", Object.fromEntries(hosts.map((host) => [host, "planner"])));
   const answer = (answers: Record<string, string>, more: { unattended?: boolean } = {}) => onboardAnswer(store, PLANNER, { answers }, context({ ui: false, ...more }));
 
-  test("is asked of no host, and an answer to an older card is stored beside the other hosts", async () => {
-    setUp("host-a", "host-b");
-    expect(JSON.stringify(await onboardQuestions(store, PLANNER, {}, context({ ui: "as-given" })))).not.toMatch(/billing|billed/);
-    expect(answer({ "host_billing:host-a": "Not sure" }).stored).toEqual(["Billing"]);
-    answer({ "host_billing:host-b": "api" });
-    expect(readSettings(store).host_billing).toEqual({ "host-a": "unknown", "host-b": "api" });
-  });
-
-  test("an unattended run asks nothing and stores no answer", async () => {
+  test("is asked of no host, and an answer to an older card is refused as an unknown id, without its value", async () => {
     setUp("host-a");
-    expect((await onboardQuestions(store, PLANNER, {}, context({ unattended: true }))).may_ask).toEqual([]);
-    expect(refusal(() => answer({ "host_billing:host-a": "api", issue_sync: "ignore" }, { unattended: true })).code).toBe("refused");
-    expect(readSettings(store)).toMatchObject({ host_billing: null, sync: null });
+    expect(JSON.stringify(await onboardQuestions(store, PLANNER, {}, context({ ui: "as-given" })))).not.toMatch(/billing|billed/);
+    for (const unattended of [false, true]) {
+      for (const given of ["api", "sk-pasted-0123456789"]) {
+        const error = refusal(() => answer({ "host_billing:host-a": given }, { unattended }));
+        expect(error.code).toBe("invalid_input");
+        expect(error.message).toContain("an answer is under an id that is not one of the questions");
+        expect(error.message).not.toMatch(/host_billing|sk-pasted/);
+      }
+    }
+    expect(store.listSettingChanges("host_billing")).toEqual([]);
   });
 
   test("a model the host does not know is refused with the question, its answers and the models it knows, not what was typed", () => {
@@ -531,14 +530,6 @@ describe("how each host is billed, which only an older session's card asks (trus
     expect(store.listSettingChanges()).toEqual([]);
   });
 
-  test("a key pasted in place of an answer is refused, not repeated and not stored", () => {
-    setUp("host-a");
-    const error = refusal(() => answer({ "host_billing:host-a": "sk-pasted-0123456789" }));
-    expect(error.code).toBe("invalid_input");
-    expect(error.message).toContain("tmb takes no key");
-    expect(error.message).not.toContain("sk-pasted");
-    expect(readSettings(store).host_billing).toBeNull();
-  });
 });
 
 describe("the account", () => {

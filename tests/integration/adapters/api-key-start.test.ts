@@ -48,7 +48,7 @@ const seenFile = () => path.join(project, "seen.json");
 const seen = () => JSON.parse(readFileSync(seenFile(), "utf8")) as Seen;
 const openTask = () => withStore((store) => appendOpenTask(store, project, PLANNER));
 const settings = (more: Parameters<typeof writeSettings>[1] = {}) =>
-  writeSettings(project, { host_roles: { "claude-code": "planner", codex: "planner" }, host_billing: { "claude-code": "subscription" }, ...more });
+  writeSettings(project, { host_roles: { "claude-code": "planner", codex: "planner" }, ...more });
 
 /** The recorded run's lines, its first event naming `source` for the key, or left out when null, and its end replaced by `result` when given. */
 function runLines(source: string | null, result?: Record<string, unknown>): string[] {
@@ -107,6 +107,7 @@ describe.skipIf(process.platform === "win32")("a role on the user's own API key"
     const task = openTask();
     settings({ role_models: { "claude-code": { worker: { ...PAIR, billing: "api", max_usd: 2.5 } } } });
     spawnSync(process.execPath, [CLI_ENTRY, "hook", "session-start", "--host", "claude-code"], { cwd: project, env: userEnv(), encoding: "utf8", input: JSON.stringify({ session_id: "planner", cwd: project, hook_event_name: "SessionStart", source: "startup" }) });
+    withStore((store) => store.setSessionBilling("claude-code", "planner", "subscription"));
 
     const ended = start(["worker", `task_id=${task}`, "--host", "claude-code"], { session: "paid", lines: runLines(HOST_VARIABLE) });
     expect(ended).toEqual({ status: 0, stdout: "<final answer>\n", stderr: "" });
@@ -137,8 +138,8 @@ describe.skipIf(process.platform === "win32")("a role on the user's own API key"
     // The user's own environment is theirs, but tmb's variable goes nowhere.
     expect(env).toMatchObject(OTHER_SIGN_INS);
     expect(env).not.toHaveProperty(VARIABLE);
-    expect(lastRun(task)).toMatchObject({ billing: "subscription" });
-    expect(sessionOf("plain").billing).toBe("subscription");
+    expect(lastRun(task)).toMatchObject({ billing: null });
+    expect(sessionOf("plain").billing).toBeNull();
   });
 
   test("names the planner's session it was started from as its session's parent on any host and billing, does not hand that session's id on, and has none from a terminal or a session the record does not hold", () => {

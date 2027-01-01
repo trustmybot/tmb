@@ -37,7 +37,8 @@ import { plainPair, sessionReadingOf } from "./transcript.ts";
 
 // A role's model on this host is one agy knows: a pair naming another is refused where it is read or written.
 // An agent file has no key for an effort, so a start never asks agy for one.
-registerHostModels(HOST_ID, { knownModels: ANTIGRAVITY_MODELS, takesNoEffort: true, isFullModelId: (model) => !MODEL_ALIASES.has(model) });
+// None of agy's files says how it is billed, so its runs are recorded as on a subscription, a user's own API key included.
+registerHostModels(HOST_ID, { knownModels: ANTIGRAVITY_MODELS, takesNoEffort: true, isFullModelId: (model) => !MODEL_ALIASES.has(model), billedAs: "subscription" });
 registerCommandPair(HOST_ID, commandPair);
 registerHostConversations(HOST_ID, ONE_SESSION_CONVERSATIONS);
 

@@ -3,14 +3,14 @@
 // exception: they are in no config file, and their newest setting change holds them in force
 // (CONFIG.md, "Project settings live in a config file"; TRAJECTORY.md; trustmybot/tmb#305).
 import { DEFAULT_RESOLUTION_STRATEGY, type ResolutionStrategy } from "../graph/index.ts";
-import type { Actor, Billing, Store } from "../record/index.ts";
+import type { Actor, Store } from "../record/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS, type ThemeValues } from "../../theme-settings.ts";
 import { configFileLacksLines, configFileText, defaultSettings, normalisedSettings, restoreConfigFile, settingsOfConfigText, writeConfigFile } from "./config-file.ts";
 import { ISSUE_SYNC_BEFORE_TABLE, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
 import { type Account, DEFAULT_ATTRIBUTION, DEFAULT_BOTOB, DEFAULT_HOST_ROLE, type PrTests, type HostRole, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingName, SYNC_DEFAULTS, SYNC_KINDS, type SyncInForce } from "./setting-types.ts";
 import { presetValues, settledSync, syncOverridden } from "./sync-preset.ts";
 import { isBranchName } from "./base-branch.ts";
-import { hostBillingsRefusal, keyShapeRefusal, NOT_REPEATED, roleHostsRefusal, roleModelsRefusal, SettingError, validateRepoPolicies, validateRepoSyncs, validateSetting, validateSyncAccount, withoutStaleHosts, withoutStalePairs } from "./setting-validation.ts";
+import { keyShapeRefusal, NOT_REPEATED, roleHostsRefusal, roleModelsRefusal, SettingError, validateRepoPolicies, validateRepoSyncs, validateSetting, validateSyncAccount, withoutStaleHosts, withoutStalePairs } from "./setting-validation.ts";
 
 /** Each setting's value in its newest row, as the record held them before the config file. */
 function settingsFromRows(store: Store): Settings {
@@ -103,10 +103,6 @@ export function writeSettings(store: Store, actor: Actor, values: Partial<Record
     if (names.includes("role_hosts")) {
       next.role_hosts = withoutStaleHosts(store, settings.role_hosts, next.role_hosts!);
       const refusal = roleHostsRefusal(store, next.role_hosts, hostsSetUp(next));
-      if (refusal !== null) throw new SettingError(refusal);
-    }
-    if (names.includes("host_billing")) {
-      const refusal = hostBillingsRefusal(next.host_billing!, settings.host_billing, hostsSetUp(next));
       if (refusal !== null) throw new SettingError(refusal);
     }
     if (names.includes("sync")) {
@@ -327,23 +323,4 @@ export function hostRole(store: Store, host: string): HostRole {
  */
 export function hostsSetUp(settings: Settings): string[] {
   return Object.keys(settings.host_roles ?? {});
-}
-
-/** The hosts set up in the project that the Human was not asked about yet: how each is billed has no answer, and Not sure is one (trustmybot/tmb#838). */
-export function hostsWithNoBilling(settings: Settings): string[] {
-  return hostsSetUp(settings).filter((host) => settings.host_billing?.[host] === undefined);
-}
-
-/**
- * How a run or a session that starts on `host` now is billed, as the Human answered; null for unknown. What the
- * host's own session file says later replaces it. It asks nothing else, such as a login or the environment (trustmybot/tmb#838). Settings tmb cannot read give null, as they must not stop a start.
- */
-export function billingOf(store: Store, host: string): Billing | null {
-  try {
-    const billings = readSettings(store).host_billing ?? {};
-    const billing = Object.hasOwn(billings, host) ? billings[host]! : "unknown";
-    return billing === "unknown" ? null : billing;
-  } catch {
-    return null;
-  }
 }

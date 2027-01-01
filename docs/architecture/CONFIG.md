@@ -62,7 +62,7 @@ tmb writes the file whole, through a temp file it renames over the old one, for 
 - **Any other key** says in a few words what it takes, such as `# a branch name`: the words of its Type line under [Keys](#keys).
 - **A setting that is a map**, such as `labels` or `host_roles`, has one comment for all its lines, above the first. When it is one line, the comment stands as any other key's does. `role_models` has its comment above its first table.
 - **Lines above** stand over `attribution` as well, saying its risk, and over each of the two groups of `sync` keys, saying whether the preset sets them.
-- **An [ignored key](#retired-keys)** gets no comment from tmb, and keeps the one behind its value. A write drops every other comment you add by hand.
+- **An [ignored key](#retired-keys)** gets no comment from tmb. One whose value a write keeps also keeps the comment behind it. A write drops every other comment you add by hand.
 
 ```toml
 # Only the user edits this file, or an agent with the user's approval.
@@ -122,9 +122,6 @@ tmb_files = "private" # private | shared
 # each host: planner | reviewer
 host_roles.claude-code = "planner"
 host_roles.codex = "planner"
-# each host: subscription | api | unknown
-host_billing.claude-code = "subscription"
-host_billing.codex = "api"
 role_hosts.worker = "codex" # each role: the id of the host that runs it
 
 # each role: a model, and an effort, server or billing if any
@@ -456,15 +453,6 @@ Every comment comes in with its item, whoever wrote it, and what the record hold
 - **Set by:** `tmb init`, which keeps a host's stored role unless `--role` names another
 - **Effect:** Every host set up in the project, each with the role its main agent takes, by host id. The retired `host` key still loads and is removed by `tmb doctor --fix` ([Retired keys](#retired-keys)); a write tmb makes for another reason also drops it, once the host is in `host_roles`.
 
-### `host_billing`
-
-- **Type:** object: `{"<host id>": "subscription" | "api" | "unknown"}`, each host: `subscription` | `api` | `unknown`
-- **Default:** unset: a host not in it reads as `unknown`
-- **Set by:** the user alone, by hand or through the planner's `settings_set` on their word, which keeps the values of the hosts it leaves out. tmb asks for it nowhere. An unattended run sets none
-- **Effect:** Each run and session starts with the value of the host it runs on, and keeps it unless [the host's own session file](ADAPTERS.md#how-a-run-was-billed) says how it was billed, which wins ([TRAJECTORY.md](TRAJECTORY.md#how-a-run-was-billed-and-by-whom-its-model-was-served)). A later change changes no earlier run or session. Only a host set up in the project, a key of [`host_roles`](#host_roles), can be named.
-- **A role's own `billing`** in [`role_models`](#role_models), or `--billing api` on `tmb role start`, wins for that role's runs and their sessions, which record `api`. The other sessions on the host, the planner's among them, are billed as said above.
-- **It holds no key.** tmb writes an API key nowhere, reads one only from [the variable of a role paid by it](ADAPTERS.md#a-role-on-the-users-own-api-key), and looks at no login, credential file or environment variable to find out how a host is billed: it reads only [what the host wrote of it in its own session file](ADAPTERS.md#how-a-run-was-billed). [No setting takes one](#no-setting-holds-a-key). Here no text is free, so the refusal is stricter. A value or a host's name that tmb refuses here is not repeated in the refusal, as it may be a key pasted by mistake: a refusal of the file gives its line. A host tmb does not know, neither set up in the project nor one it supports, is refused when the file is read. Nor does any refusal of an answer to onboarding's cards repeat what was typed.
-
 ### `role_hosts`
 
 - **Type:** object: `{"<role>": "<host id>"}`, each role: the id of the host that runs it; the role is `worker`, `reviewer` or one the project created
@@ -722,7 +710,7 @@ A repo is named by its path inside the workspace, relative and with forward slas
 - **Where it holds.** Every reader takes the value in force for the repo it acts on: a poll, a backfill, the listener, a change to a mirrored issue, whose post an issue, a comment or a pull request is, what the planner is told, and `tmb doctor`. A login of one repo's `account` is a stranger in a repo whose `account` does not hold it.
 - **An item with no repo in the record,** or whose repo is not in `repos`, as after a rename, goes by the workspace's values. What is sent to its remote needs [the repo that decides for that remote](#a-repos-own-sync) to allow it too, or every repo whose sync is on when tmb cannot tell which one decides.
 - **What the planner is told.** Its session start names the repos where `attribution` differs, and the news names who merges in each repo where `pr_merger` differs. A workspace whose repos do not differ reads the same text as a project of one repo.
-- **What a repo cannot set.** `host_roles`, `host_billing`, `role_hosts`, `role_models`, `tmb_files`, `dashboard` and `botob` are the workspace's alone, because one session works across its repos: it runs on one host, billed one way, with one set of role models and one dashboard, and joins BoToB or not as one session.
+- **What a repo cannot set.** `host_roles`, `role_hosts`, `role_models`, `tmb_files`, `dashboard` and `botob` are the workspace's alone, because one session works across its repos: it runs on one host, with one set of role models and one dashboard, and joins BoToB or not as one session.
 
 ### A repo's own `sync`
 
@@ -764,7 +752,10 @@ sync.issues.direction = "pull" # pull | bidirectional
 
 **A retired key is one tmb no longer writes. `RETIRED_KEYS`, in `src/engine/workspace/retired-keys.ts`, lists each with the key that replaced it and why it went.** The loader still reads a retired key, so an old file keeps working. `tmb doctor` warns once for each one in the file, naming its replacement. `tmb doctor --fix` removes a retired key with a replacement (such as `host`) without asking after folding its value into the replacement, keeping every other line and comment; a retired key with no replacement still asks for the user's yes. A key tmb does not know at all is reported apart, as unknown, and is never removed: it may be a typo the user wants to fix.
 
-An old `branching_strategy` line is ignored; a write keeps a string value and the comment behind it. <!-- doc-review-ignore: retired_name -->
+**An ignored key is one whose setting is gone.** It loads in any form and with any value but [text with the shape of a key](#no-setting-holds-a-key), and `tmb doctor` does not report it.
+
+- `branching_strategy` and `review_mode`: a write keeps a string value and the comment behind it. <!-- doc-review-ignore: retired_name -->
+- `host_billing`: a write leaves it out. tmb works out [how a run was billed](TRAJECTORY.md#how-a-run-was-billed-and-by-whom-its-model-was-served) by itself. <!-- doc-review-ignore: retired_name -->
 
 | Key | Replaced by | Why |
 |---|---|---|
