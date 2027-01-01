@@ -2973,7 +2973,7 @@ The record's schema is a list of steps, one per version; step *i* takes a databa
 
 - **Example.** A step removes a column. It moves the column's values to their new place in the same step, so no fact is lost.
 - **Edge case.** A step changes a projection only. The projection is rebuilt from `events`, which the step never rewrites. Only the step to version 83 rewrote events, and no value of any ([how an entry is stored](#how-an-entry-is-stored)).
-- **The space an upgrade frees goes back to the disk.** After the upgrade, the next open that may compact the file does so (SQLite's `VACUUM`), once at least 8 MB and a tenth of the file are free. Any other open of these reads three numbers and goes on.
+- **The space an upgrade frees goes back to the disk.** After the upgrade, the next open that may compact the file does so (SQLite's `VACUUM`), once at least 8 MB and a tenth of the file are free. With less to give, such an open only reads the sizes and goes on.
   - **Which opens.** The tool server's first, the dashboard's start and the syncer's poll. A hook's never does, as its host waits for it with a time limit. A hook that writes while another process compacts waits for that write, as for any other: half a second for a record of 155 MB.
   - **Edge case.** Another process writes to the record, or the disk has no room for the second copy that SQLite makes. The open goes on with the record as it is, and a later one tries again.
 
