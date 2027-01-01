@@ -123,6 +123,10 @@ export function placeSharedBtb(home: string) {
     },
     /** Has the program write `text` to its standard error when it enrolls, as it does for a refusal. */
     complainOnEnroll: (text: string) => writeFileSync(path.join(control, "enroll.sh"), `printf '%s' '${text}' >&2\n`),
+    /** Has the program refuse to enroll as the real one does: an error code on standard output, a word on standard error, exit status 1. */
+    refuseEnroll: (error: string, text: string) => writeFileSync(path.join(control, "enroll.sh"), `printf '%s' '${JSON.stringify({ version: 2, result: "error", error })}'\nprintf '%s' '${text}' >&2\nexit 1\n`),
+    /** Lets it enroll again. */
+    allowEnroll: () => rmSync(path.join(control, "enroll.sh"), { force: true }),
     /** Takes an answer back, so the program fails that command. */
     refuse: (command: string) => rmSync(path.join(control, `${command}.json`), { force: true }),
     /** Replaces the program while it answers `command`, each time it is asked. */

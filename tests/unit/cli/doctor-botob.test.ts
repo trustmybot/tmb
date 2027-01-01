@@ -6,7 +6,7 @@ import path from "node:path";
 import { botobCheck, botobEnrollmentCheck, didBotobUpdateFail, unregisteredChatsCheck } from "../../../src/cli/commands/doctor/botob-checks.ts";
 import { oldBotobCheck } from "../../../src/cli/commands/doctor/update-checks.ts";
 import { type DoctorEnv, SLOW_CHECKS } from "../../../src/cli/commands/doctor/types.ts";
-import { botobAtStart, earlierApproval, type RuntimePorts } from "../../../src/cli/program/index.ts";
+import { botobAtStart, botobProgramIdentity, ChatRefusal, earlierApproval, type RuntimePorts } from "../../../src/cli/program/index.ts";
 import { botobServiceIdentity, botobServiceName } from "../../../src/cli/program/botob-runtime.ts";
 import { setUpdateMode, type SharedBotobOutcome, updateSharedBotob, writeJson } from "../../../src/cli/updates/index.ts";
 import type { Settings } from "../../../src/engine/index.ts";
@@ -273,6 +273,30 @@ describe("doctor on main chats that tmb registers by itself", () => {
       fix: { say: `a chat opened in the project's own folder registers at the first prompt after tmb's next update of BoToB, which \`tmb-dev update\` does now, or ${BY_HAND}` },
     }]);
     expect(botobCheck(env(), answering())).toEqual([]);
+  });
+
+  test("gives the reason of the last try that did not succeed, and when tmb tries again", () => {
+    const chat = "5dc26009-2d7d-45f6-b08b-6130dbec0311";
+    const id = open(chat);
+    const at = Date.now();
+    const refusal = new ChatRefusal(path.join(stateDir, "botob-releases"), "loud", chat);
+    const keep = (over: object = {}) => refusal.keep({ count: 2, at, reason: "binding_conflict", program: botobProgramIdentity(home), ...over });
+    const told = (over: object = {}, capabilities = BTB_CAPABILITIES_V2) => { const [found] = look([chat], over, capabilities); return [found!.summary, found!.fix!.say]; };
+    const NEXT = `a chat opened in the project's own folder registers at its next prompt, or ${BY_HAND}`;
+    const summary = `tmb has not registered this open main chat in BoToB: ${id}. The last try for ${id}, at ${new Date(at).toISOString()}, failed: The chat's BoToB name is bound to another place, such as an earlier process of the same chat.`;
+
+    keep({ count: 1 });
+    expect(told()).toEqual([summary, NEXT]);
+    keep();
+    expect(told()).toEqual([summary, `tmb tries ${id} again at its first prompt after ${new Date(at + 60 * 60_000).toISOString()}, or sooner once the chat is resumed or BoToB is updated, or it ${BY_HAND}`]);
+    expect(told({ now: () => new Date(at + 60 * 60_000) })).toEqual([summary, NEXT]);
+    keep({ program: "another" });
+    expect(told()).toEqual([summary, NEXT]);
+
+    keep({ reason: "capability_missing" });
+    const [cause, say] = told({}, BTB_CAPABILITIES);
+    expect(cause).toEndWith("which tmb's next update of BoToB brings");
+    expect(say).toContain("registers at the first prompt after tmb's next update of BoToB");
   });
 
   test("tells a chat of another folder, which only joins by hand", () => {

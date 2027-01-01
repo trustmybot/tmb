@@ -35,7 +35,8 @@ type ObservedServer = Server | { state: "legacy"; pid: number; schema: number | 
 type Client = { executable: string; identity: string; version: string; buildId: string | null };
 type Diagnostics = { supportedSchema: number; storeSchema: number | null; server: ObservedServer };
 
-const PROBLEMS = {
+/** Each state in which the shared program cannot be used, in plain words. */
+export const BOTOB_PROBLEMS = {
   platform_unsupported: "BoToB requires macOS arm64 or x64.",
   folders_unsafe: "BoToB requires an absolute home path and a private data folder in a folder that only you can write.",
   program_missing: "There is no BoToB program at `~/.local/bin/btb`.",
@@ -48,7 +49,7 @@ const PROBLEMS = {
   server_unusable: "The BoToB server could not be verified as one that uses the same store.",
 } satisfies Record<string, string>;
 
-export type BotobProblemCode = keyof typeof PROBLEMS;
+export type BotobProblemCode = keyof typeof BOTOB_PROBLEMS;
 
 export type BotobRuntime =
   | { status: "disabled" }
@@ -57,7 +58,7 @@ export type BotobRuntime =
   | (Client & { status: "empty"; resumeDelivery: boolean; capabilities: readonly string[]; supportedSchema: number; storeSchema: null; server: { state: "absent" } });
 
 const blocked = (code: BotobProblemCode, known: Partial<Client & Diagnostics> = {}): Extract<BotobRuntime, { status: "blocked" }> =>
-  ({ ...known, status: "blocked", code, reason: PROBLEMS[code] });
+  ({ ...known, status: "blocked", code, reason: BOTOB_PROBLEMS[code] });
 
 function jsonObject(value: unknown): JsonObject {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected a JSON object");
@@ -150,7 +151,7 @@ export type BotobFileProblem = { code: "program_missing" | "program_unsafe"; rea
 /** What is wrong with the shared program below `home` by a look at the file alone; null when nothing is, which does not show that it answers. */
 export function botobFileProblem(home: string): BotobFileProblem | null {
   const found = examineProgram(sharedBotobProgram(home));
-  return typeof found === "string" ? { code: found, reason: PROBLEMS[found] } : null;
+  return typeof found === "string" ? { code: found, reason: BOTOB_PROBLEMS[found] } : null;
 }
 
 const runProbe: Probe = (executable, args, options) => {

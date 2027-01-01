@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapterById } from "../../../src/adapters/index.ts";
@@ -702,21 +702,57 @@ describe("Claude Code enrollment", () => {
       for (const event of ["botob-enroll", "botob-enroll-prompt"]) expect(f.run({ event })).toMatchObject({ out: "", err: "", status: 0 });
       expect(f.shared.calls().map(({ args }) => args)).toEqual(["capabilities --json", "runtime --json", "capabilities --json", "runtime --json"]);
       expect(f.answers()).toEqual([]);
+      const lists = f.claude.lists();
+      expect(f.run()).toMatchObject({ out: "", err: "", status: 0 });
+      expect([f.shared.calls().length, f.claude.lists()]).toEqual([4, lists]);
     });
 
-    test("a refusal leaves the chat its exit code and standard error alone, binds nothing, and the next prompt tries again", async () => {
+    test("a refusal leaves the chat its exit code and standard error alone, after the second one a prompt starts no process, and another btb or a resume tries at once", async () => {
       open();
       const f = fixture();
-      f.shared.refuse("enroll");
-      f.shared.complainOnEnroll("not now");
-      expect(f.run()).toMatchObject({ out: "", err: "not now", status: 1 });
-      f.shared.answer("enroll", { version: 2, result: "error" });
-      f.run();
+      const refusals = path.join(f.env.TMB_STATE_DIR, "botob-releases", "enrollment", "refusals");
+      const kept = () => JSON.parse(readFileSync(path.join(refusals, `${chat}.claude-code.json`), "utf8"));
+      f.shared.refuseEnroll("session_unverified", "not now");
+      for (const count of [1, 2]) {
+        expect(f.run()).toMatchObject({ out: "", err: "not now", status: 1 });
+        await until(() => kept().reason === "session_unverified");
+        expect(kept()).toMatchObject({ sessionId: chat, count });
+        expect(JSON.stringify(kept())).not.toContain("not now");
+      }
       expect(bindingOf()).toBeNull();
-      f.shared.answer("enroll", claudeEnrollmentAnswer(chat, reference));
-      f.run();
+
+      const before = [f.shared.calls().length, f.claude.lists()];
+      expect(f.run()).toMatchObject({ out: "", err: "", status: 0 });
+      expect([f.shared.calls().length, f.claude.lists()]).toEqual(before);
+
+      f.shared.replace();
+      expect(f.run()).toMatchObject({ err: "not now", status: 1 });
+      expect(f.run()).toMatchObject({ err: "not now", status: 1 });
+      expect(f.run()).toMatchObject({ err: "", status: 0 });
+      expect(f.enrollments()).toHaveLength(4);
+
+      withRecordAt(project, (store) => store.sessions.endSession("claude-code", chat));
+      open();
+      f.shared.allowEnroll();
+      expect(f.run()).toMatchObject({ out: "", err: "", status: 0 });
       await until(() => bindingOf() !== null);
-      expect(f.enrollments()).toHaveLength(3);
+      await until(() => readdirSync(refusals).length === 0);
+      expect(f.enrollments()).toHaveLength(5);
+    });
+
+    test("a fork still listed under its old id at its start runs no btb and counts no failure, and its first prompt registers it", async () => {
+      const fork = "00000000-0000-4000-8000-000000000003";
+      open();
+      open({ hostSessionId: fork });
+      const f = fixture();
+      f.shared.answer("enroll", claudeEnrollmentAnswer(fork, reference));
+      const started = f.run({ event: "botob-enroll", sessionId: fork, listedId: chat, input: { session_id: fork, cwd: project, hook_event_name: "SessionStart", source: "fork" } });
+      expect(started).toMatchObject({ out: "", err: "", status: 0 });
+      expect([f.shared.calls(), f.claude.lists()]).toEqual([[], 1]);
+      expect(readdirSync(f.home, { recursive: true }).filter((name) => String(name).includes(fork))).toEqual([]);
+      expect(f.run({ sessionId: fork, input: { ...f.input, session_id: fork } })).toMatchObject({ out: "", err: "", status: 0 });
+      await until(() => bindingOf(fork) !== null);
+      expect([bindingOf(fork)?.name, bindingOf()]).toEqual([`cc-${fork}`, null]);
     });
 
     test.each<[string, (f: ReturnType<typeof fixture>) => Partial<ClaudeHook>]>([
@@ -751,8 +787,8 @@ describe("Claude Code enrollment", () => {
   describe("before it hands over", () => {
     const adapter = adapterById("claude-code");
 
-    function fixture({ cwd = project, env = {}, isUserChat = true, compiled = true, channel = "dev", platform = "darwin", event = "botob-enroll-prompt", id = chat, status = "ready", capabilities = BTB_CAPABILITIES_V2, slowMs = 0, starts = true }: {
-      cwd?: string; env?: Env; isUserChat?: boolean; compiled?: boolean; channel?: string; platform?: string; event?: string; id?: string; status?: string; capabilities?: readonly string[]; slowMs?: number; starts?: boolean;
+    function fixture({ cwd = project, env = {}, isUserChat = true, compiled = true, channel = "dev", platform = "darwin", event = "botob-enroll-prompt", id = chat, status = "ready", capabilities = BTB_CAPABILITIES_V2, slowMs = 0, starts = true, laterMs = 0, code }: {
+      cwd?: string; env?: Env; isUserChat?: boolean; compiled?: boolean; channel?: string; platform?: string; event?: string; id?: string; status?: string; capabilities?: readonly string[]; slowMs?: number; starts?: boolean; laterMs?: number; code?: string;
     } = {}) {
       const home = path.join(scratch, "home");
       const stateDir = path.join(home, "state");
@@ -760,7 +796,7 @@ describe("Claude Code enrollment", () => {
       mkdirSync(path.dirname(program), { recursive: true, mode: 0o700 });
       mkdirSync(stateDir, { recursive: true, mode: 0o700 });
       if (!existsSync(program)) writeFileSync(program, "", { mode: 0o700 });
-      const clock = { ms: Date.now(), slept: 0 };
+      const clock = { ms: Date.now() + laterMs, slept: 0 };
       const asked = { chats: 0, programs: 0, completions: [] as object[] };
       const runtime = {
         env: { HOME: home, CLAUDE_CODE_SESSION_ID: id, ...env }, compiled, installed: compiled ? "/bin/tmb-dev" : null,
@@ -770,13 +806,16 @@ describe("Claude Code enrollment", () => {
         botobEnrollment: { ...adapter.botobEnrollment!, isUserChat: () => (asked.chats++, clock.ms += slowMs, isUserChat) } } as unknown as typeof adapter;
       const started = clock.ms;
       const prepare = (onSleep = () => {}) => prepareDirectBotobEnrollment(runtime, host, event, started, {
-        inspect: () => (asked.programs++, { status, capabilities, executable: program } as unknown as BotobRuntime),
+        inspect: () => (asked.programs++, { status, code, capabilities, executable: program } as unknown as BotobRuntime),
         complete: (_file, completion) => (asked.completions.push(completion), starts),
         now: () => clock.ms,
         sleep: async (ms) => { clock.ms += ms; clock.slept += ms; onSleep(); },
       });
       const results = path.join(stateDir, "botob-releases", "enrollment", "results");
-      return { prepare, asked, clock, home, stateDir, program, files: () => (existsSync(results) ? readdirSync(results) : []), results };
+      const refusals = path.join(stateDir, "botob-releases", "enrollment", "refusals");
+      const keptFile = path.join(refusals, `${id}.claude-code.json`);
+      const kept = () => (existsSync(keptFile) ? JSON.parse(readFileSync(keptFile, "utf8")) : null);
+      return { prepare, asked, clock, home, stateDir, program, files: () => (existsSync(results) ? readdirSync(results) : []), results, refusals, keptFile, kept };
     }
 
     test("hands over the shared program with its folders and one private answer file", async () => {
@@ -855,6 +894,119 @@ describe("Claude Code enrollment", () => {
       expect(await fixture().prepare()).not.toBeNull();
     });
 
+    describe("after tries that did not succeed", () => {
+      const HOUR = 60 * 60_000;
+      const nothing = { chats: 0, programs: 0, completions: [] };
+      type Given = Parameters<typeof fixture>[0];
+      const tries = async (times: number, given: Given = {}) => {
+        for (let time = 0; time < times; time++) await fixture(given).prepare();
+      };
+      const isTried = async (given: Given = {}) => {
+        const f = fixture(given);
+        const isHandedOver = await f.prepare() !== null;
+        if (!isHandedOver) expect(f.asked).toEqual(nothing);
+        return isHandedOver;
+      };
+
+      test("whose answers never came, two in a row make a prompt wait, and then one is made an hour", async () => {
+        open();
+        expect([await isTried(), await isTried(), await isTried()]).toEqual([true, true, false]);
+        expect(fixture().kept()).toEqual({ sessionId: chat, count: 2, at: expect.any(Number), reason: "no_answer", program: expect.any(String) });
+        expect([await isTried({ laterMs: HOUR - 30_000 }), await isTried({ laterMs: HOUR }), await isTried({ laterMs: HOUR + 60_000 }), await isTried({ laterMs: 2 * HOUR + 1_000 })]).toEqual([false, true, false, true]);
+      });
+
+      test.each<[string, string, Given, object]>([
+        ["a program without the capability", "capability_missing", { capabilities: BTB_CAPABILITIES }, { chats: 1, programs: 1 }],
+        ["a program that is blocked", "store_unusable", { status: "blocked", code: "store_unusable" }, { chats: 1, programs: 1 }],
+        ["a store that is not made yet", "store_missing", { status: "empty" }, { chats: 1, programs: 1 }],
+        ["checks that took too long", "out_of_time", { slowMs: 2_000 }, { chats: 1 }],
+        ["a chat that is not proven", "chat_unproven", { isUserChat: false }, { chats: 1, programs: 0 }],
+      ])("%s costs two prompts a try, later ones nothing, and the reason is kept", async (_name, reason, given, asked) => {
+        open();
+        for (const count of [1, 2]) {
+          const f = fixture(given);
+          expect(await f.prepare()).toBeNull();
+          expect(f.asked).toMatchObject(asked);
+          expect(f.kept()).toMatchObject({ count, reason });
+        }
+        expect(await isTried(given)).toBe(false);
+      });
+
+      test.each<[string, string, (program: string) => void]>([
+        ["missing", "program_missing", (program) => rmSync(program)],
+        ["unsafe", "program_unsafe", (program) => chmodSync(program, 0o777)],
+      ])("a %s program starts no process, its reason is kept, and a usable one is tried at once", async (_name, reason, spoil) => {
+        open();
+        for (const count of [1, 2, 2]) {
+          const f = fixture();
+          spoil(f.program);
+          expect(await f.prepare()).toBeNull();
+          expect(f.asked).toEqual(nothing);
+          expect(f.kept()).toMatchObject({ count, reason });
+          rmSync(f.program, { force: true });
+        }
+        expect(await isTried()).toBe(true);
+      });
+
+      test("another program and a start of the chat each allow a try at once and begin the count again", async () => {
+        open();
+        await tries(2);
+        writeFileSync(fixture().program, "another");
+        expect([await isTried(), await isTried(), await isTried()]).toEqual([true, true, false]);
+        expect(await isTried({ event: "botob-enroll" })).toBe(true);
+        expect([await isTried(), await isTried()]).toEqual([true, false]);
+        await Bun.sleep(2);
+        withRecordAt(project, (store) => store.sessions.endSession("claude-code", chat));
+        open();
+        expect([await isTried(), await isTried(), await isTried()]).toEqual([true, true, false]);
+      });
+
+      test("a start at which the host does not list the chat yet counts nothing, and lets the next prompts try", async () => {
+        open();
+        await tries(2);
+        const start = fixture({ event: "botob-enroll", isUserChat: false });
+        expect(await start.prepare()).toBeNull();
+        expect([start.asked.programs, start.clock.slept, start.kept()]).toEqual([0, 0, null]);
+        expect([await isTried(), await isTried(), await isTried()]).toEqual([true, true, false]);
+      });
+
+      test.each<[string, (file: string) => void]>([
+        ["is no JSON", (file) => writeFileSync(file, "{")],
+        ["has no time", (file) => writeFileSync(file, readFileSync(file, "utf8").replace('"at"', '"then"'))],
+        ["has a reason tmb does not know", (file) => writeFileSync(file, readFileSync(file, "utf8").replace("no_answer", "a sentence"))],
+        ["is of another chat", (file) => writeFileSync(file, readFileSync(file, "utf8").replace(chat, "00000000-0000-4000-8000-000000000002"))],
+        ["others can read", (file) => chmodSync(file, 0o644)],
+        ["is a folder", (file) => { rmSync(file); mkdirSync(file); }],
+        ["lies in a folder others can open", (file) => chmodSync(path.dirname(file), 0o755)],
+      ])("a kept state that %s holds no try back", async (_name, damage) => {
+        open();
+        await tries(2);
+        const { refusals, keptFile } = fixture();
+        damage(keptFile);
+        try {
+          expect(await isTried()).toBe(true);
+        } finally {
+          chmodSync(refusals, 0o700);
+        }
+      });
+
+      test("a clock that went back holds no try back, and entries of chats long ended are removed", async () => {
+        open();
+        await tries(2, { laterMs: HOUR });
+        expect(await isTried()).toBe(true);
+        const { refusals } = fixture();
+        const entries = [[2, 8], [3, 6]].map(([chatNumber, days]) => {
+          const file = path.join(refusals, `00000000-0000-4000-8000-00000000000${chatNumber}.claude-code.json`);
+          writeFileSync(file, "{}", { mode: 0o600 });
+          const at = new Date(Date.now() - days! * 24 * HOUR);
+          utimesSync(file, at, at);
+          return file;
+        });
+        await tries(1);
+        expect(entries.map((file) => existsSync(file))).toEqual([false, true]);
+      });
+    });
+
     test("a start waits for the row at most 2 seconds, and a prompt does not wait", async () => {
       const late = fixture({ event: "botob-enroll" });
       expect(await late.prepare()).toBeNull();
@@ -874,7 +1026,9 @@ describe("Claude Code enrollment", () => {
       const held = fixture();
       expect(await held.prepare()).toBeNull();
       expect(held.asked).toEqual({ chats: 0, programs: 0, completions: [] });
-      expect(await fixture({ event: "botob-enroll" }).prepare()).not.toBeNull();
+      const started = fixture({ event: "botob-enroll" });
+      expect(await started.prepare()).not.toBeNull();
+      expect(started.kept()).toBeNull();
       await Bun.sleep(2);
       withRecordAt(project, (store) => store.sessions.endSession("claude-code", chat));
       await Bun.sleep(2);

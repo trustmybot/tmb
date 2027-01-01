@@ -1,19 +1,19 @@
 // Registers a main chat of a host that must itself be the parent of BoToB's shared program: after tmb's checks the program takes the
 // place of the hook's process, with the host's event still unread on its standard input. tmb's checks are the only gate of such a
-// chat, so whatever they leave unproven registers nothing, and a later prompt tries again.
-import { Database } from "bun:sqlite";
+// chat, so whatever they leave unproven registers nothing. A later prompt tries again, spaced out once two tries in a row did not succeed.
 import { randomBytes } from "node:crypto";
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import type { HostAdapter } from "../../adapters/index.ts";
-import { projectDbPath, SCHEMA_VERSION, type Session, Store, withoutHandOverVariables } from "../../engine/index.ts";
+import { withoutHandOverVariables } from "../../engine/index.ts";
 import { botobStateRoot } from "../updates/index.ts";
 import { startBotobCompletion } from "./botob-completion.ts";
-import { EnrollmentAnswer } from "./botob-direct-answer.ts";
+import { EnrollmentAnswer, readDirectChat } from "./botob-direct-answer.ts";
 import { enrollmentResultsDirectory, isBotobEnrollmentSession } from "./botob-enrollment-helper.ts";
 import { rememberBotobHome, resolveBotobHome } from "./botob-home.ts";
-import { eligibleSession, type EnrollmentContext, enrollingStateDir } from "./botob-lifecycle.ts";
-import { botobFileProblem, botobWriterLockedSince, inspectBotobRuntime } from "./botob-runtime.ts";
+import { enrollingStateDir } from "./botob-lifecycle.ts";
+import { ChatRefusal, failuresWithThis, type RefusalReason, waitsUntil } from "./botob-refusals.ts";
+import { botobFileProblem, botobProgramIdentity, botobWriterLockedSince, inspectBotobRuntime } from "./botob-runtime.ts";
 import type { Runtime } from "./runtime.ts";
 
 /** How long the hook may hold the chat before the program takes its place, the wait for the record included. */
@@ -34,32 +34,6 @@ type DirectPorts = {
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
 };
-type Recorded = { session: Session; isConfirmed: boolean };
-
-/** When the session last started: its newest event that made it open. */
-function lastStartOf(store: Store, { id, startedAt }: Session): string {
-  return store.history(id).filter(({ data }) => data.ended_at === null).map(({ at }) => at).toSorted().at(-1) ?? startedAt;
-}
-
-/** The chat as the record holds it now, read only, so a record that is busy or of another shape is no wait and no upgrade; null when it holds no eligible session. */
-function readRecorded(context: EnrollmentContext, host: string): Recorded | null {
-  let db: Database | undefined;
-  try {
-    db = new Database(projectDbPath(context.projectDir), { readonly: true });
-    if ((db.query("PRAGMA user_version").get() as { user_version: number }).user_version !== SCHEMA_VERSION) return null;
-    const store = new Store(db);
-    const session = eligibleSession(store, context, host);
-    if (session === null) return null;
-    const binding = store.botobDelivery.getBinding(session.id);
-    const isConfirmed = binding !== null && binding.hostSessionId === context.hostSessionId && binding.scope === context.projectDir && binding.verifiedAt >= lastStartOf(store, session);
-    return { session, isConfirmed };
-  } catch {
-    return null;
-  } finally {
-    db?.close();
-  }
-}
-
 /** The project whose own folder the chat works in, by its real path; null for a subfolder, a worktree or no project. */
 function ownProject(runtime: Runtime, adapter: HostAdapter): string | null {
   const folder = realpathSync(runtime.cwd());
@@ -89,34 +63,62 @@ export async function prepareDirectBotobEnrollment(
     const context = { projectDir, hostSessionId };
 
     const isStart = event === botobEnrollment.hooks.start;
-    let recorded = readRecorded(context, adapter.id);
+    let recorded = readDirectChat(context, adapter.id);
     // The host runs its start hooks side by side, so the one that records the chat may not be done.
     while (isStart && recorded === null && now() < deadline) {
       await sleep(Math.min(RECORD_POLL_MS, Math.max(1, deadline - now())));
-      recorded = readRecorded(context, adapter.id);
+      recorded = readDirectChat(context, adapter.id);
     }
     if (recorded === null || (!isStart && recorded.isConfirmed)) return null;
 
     const home = realpathSync(env.HOME);
+    const managedDir = botobStateRoot(stateDir);
+    const refusal = new ChatRefusal(managedDir, adapter.id, hostSessionId);
+    const kept = isStart ? null : refusal.read();
+    const program = botobProgramIdentity(home);
+    const standing = { program, startedAt: recorded.startedAt, now: now() };
+    if (waitsUntil(kept, standing) !== null) return null;
+    const count = failuresWithThis(kept, standing);
+    const { isConfirmed } = recorded;
+    const failed = (reason: RefusalReason, at = now()): null => {
+      if (!isConfirmed) refusal.keep({ count, at, reason, program });
+      return null;
+    };
+
     const folder = resolveBotobHome(env, stateDir);
-    if ("reason" in folder || botobFileProblem(home) !== null) return null;
+    if ("reason" in folder) return null;
+    const problem = botobFileProblem(home);
+    if (problem !== null) return failed(problem.code);
     const { botobHome } = folder;
     if (botobWriterLockedSince(botobHome) !== undefined) return null;
-    if (now() >= deadline || !botobEnrollment.isUserChat({ hostSessionId, projectDir, env, parentPid: runtime.ports.ppid }, deadline - now())) return null;
-
+    const occurredMs = now();
+    if (occurredMs >= deadline) return null;
+    // From here processes start, so the try of a prompt counts as one without an answer, whatever stops it, until something says better.
+    if (!isStart) failed("no_answer", occurredMs);
+    const isProven = botobEnrollment.isUserChat({ hostSessionId, projectDir, env, parentPid: runtime.ports.ppid }, deadline - occurredMs);
+    if (!isProven && isStart) {
+      // At a fork, or a resume in a running process, the host lists the session under its old id until this hook ends: the first prompt registers it.
+      refusal.clear();
+      return null;
+    }
+    if (!isProven) return failed(now() >= deadline ? "out_of_time" : "chat_unproven", occurredMs);
+    if (isStart) failed("no_answer", occurredMs);
     const selected = inspect({ enabled: true, home, botobHome }, { deadline });
-    if (selected.status === "disabled" || selected.status === "blocked" || now() >= deadline || !selected.capabilities.includes(botobEnrollment.capability)) return null;
-    const managedDir = botobStateRoot(stateDir);
+    if (selected.status === "disabled") return null;
+    if (now() >= deadline) return failed("out_of_time", occurredMs);
+    if (selected.status === "blocked") return failed(selected.code, occurredMs);
+    if (!selected.capabilities.includes(botobEnrollment.capability)) return failed("capability_missing", occurredMs);
     enrollmentResultsDirectory(managedDir, true);
-    if ("reason" in rememberBotobHome(stateDir, botobHome) || selected.status === "empty") return null;
-    if (readRecorded(context, adapter.id) === null) return null;
+    if ("reason" in rememberBotobHome(stateDir, botobHome)) return null;
+    if (selected.status === "empty") return failed("store_missing", occurredMs);
+    if (readDirectChat(context, adapter.id) === null) return null;
 
     const nonce = randomBytes(16).toString("hex");
     answer = new EnrollmentAnswer(managedDir, { id: adapter.id, botobEnrollment }, hostSessionId, nonce);
     answer.create();
     const { file } = answer;
     const abandon = () => answer!.remove();
-    if (!complete(runtime.installed, { stateDir, projectDir, hostSessionId, home, botobHome, nonce, occurredMs: now() })) {
+    if (!complete(runtime.installed, { stateDir, projectDir, hostSessionId, home, botobHome, nonce, occurredMs })) {
       abandon();
       return null;
     }

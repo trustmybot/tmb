@@ -2,9 +2,9 @@
 // check: the first runs the shared program, to ask, and the start says by itself what it must of it.
 import { realpathSync } from "node:fs";
 import { activityProbeOf } from "../../../adapters/index.ts";
-import { heldAddress, isOpenMainPlanner, plannerSessionsNow, type Settings, signsOf, type Store, wakeFromNamesSomebody } from "../../../engine/index.ts";
+import { heldAddress, isOpenMainPlanner, plannerSessionsNow, type Session, type Settings, signsOf, type Store, wakeFromNamesSomebody } from "../../../engine/index.ts";
 import { connectionsOf } from "../connections.ts";
-import { askingCommand, botobFileProblem, botobInstallCommand, botobOnPath, botobRepair, botobWriterLockedSince, botobWriterLockPath, comesWithBotob, earlierApproval, enrollmentApproval, type FailedBotobUpdate, inspectBotobRuntime, isSameBotobCause, resolveBotobHome, type RuntimePorts, writerLockRemedy } from "../../program/index.ts";
+import { askingCommand, botobFileProblem, botobInstallCommand, botobOnPath, botobProgramIdentity, botobRepair, botobWriterLockedSince, botobWriterLockPath, ChatRefusal, comesWithBotob, earlierApproval, enrollmentApproval, type FailedBotobUpdate, inspectBotobRuntime, isSameBotobCause, type KeptRefusal, lastStartOf, refusalText, resolveBotobHome, type RuntimePorts, waitsUntil, writerLockRemedy } from "../../program/index.ts";
 import { botobStateRoot, type LastSharedBotobOutcome, lastSharedBotobOutcome, readUpdateMode } from "../../updates/index.ts";
 import { finding } from "./program-checks.ts";
 import { finding as projectFinding } from "./record-check.ts";
@@ -150,6 +150,14 @@ function versionLacking(env: DoctorEnv, needed: readonly string[], ports: Runtim
   return (report?.status === "ready" || report?.status === "empty") && !needed.every((name) => report.capabilities.includes(name)) ? report.version : null;
 }
 
+/** The last try to register `session` that did not succeed, and until when tmb makes no other at a prompt; null without one. */
+function lastRefusal({ codeGraph, stateDir, now }: DoctorEnv, store: Store, session: Session): { kept: KeptRefusal; until: number | null } | null {
+  const kept = new ChatRefusal(botobStateRoot(stateDir), session.host, session.hostSessionId).read();
+  if (kept === null) return null;
+  const program = botobProgramIdentity(codeGraph?.env?.HOME ?? "");
+  return { kept, until: waitsUntil(kept, { program, startedAt: lastStartOf(store, session), now: now().getTime() }) };
+}
+
 /** Names the open main chats of a host whose chats tmb registers in BoToB by itself, while the record holds no registration of them. */
 export function unregisteredChatsCheck(env: DoctorEnv, projectDir: string, store: Store, ports: RuntimePorts = {}): Finding[] {
   const { adapters, connections, program } = env;
@@ -167,12 +175,22 @@ export function unregisteredChatsCheck(env: DoctorEnv, projectDir: string, store
   const old = versionLacking(env, needed, ports);
   const byHand = "joins BoToB by hand, with `~/.local/bin/btb join <name>` run in the chat";
   const retried = old === null ? "registers at its next prompt" : `registers at the first prompt after tmb's next update of BoToB, which \`${program.name} update\` does now`;
-  const own = missing.some(({ launchFolder }) => launchFolder === ".") ? [`a chat opened in the project's own folder ${retried}, or ${byHand}`] : [];
+  const ownChats = missing.filter(({ launchFolder }) => launchFolder === ".");
+  const refusals = ownChats.flatMap((session) => {
+    const last = lastRefusal(env, store, session);
+    return last === null ? [] : [{ ...last, address: heldAddress(store, session.id) }];
+  });
+  const isWaiting = ({ until }: (typeof refusals)[number]) => until !== null && old === null;
+  const waiting = refusals.filter(isWaiting).map(({ address, until }) =>
+    `tmb tries ${address} again at its first prompt after ${new Date(until!).toISOString()}, or sooner once the chat is resumed or BoToB is updated, or it ${byHand}`);
+  const own = [...waiting, ...(ownChats.length > waiting.length ? [`a chat opened in the project's own folder ${retried}, or ${byHand}`] : [])];
+  const reasons = refusals.filter(({ kept }) => old === null || kept.reason !== "capability_missing")
+    .map(({ address, kept }) => ` The last try for ${address}, at ${new Date(kept.at).toISOString()}, failed: ${refusalText(kept)}`).join("");
   const elsewhere = missing.some(({ launchFolder }) => launchFolder !== ".") ? [`one opened in another folder ${own.length === 0 ? byHand : "only joins by hand"}`] : [];
   const cause = old === null ? "" : `, as BoToB ${old} lacks ${needed.map((name) => `\`${name}\``).join(" or ")}, which tmb's next update of BoToB brings`;
   return [projectFinding(BOTOB_ENROLLMENT_CHECK, {
     status: "ok",
-    summary: `tmb has not registered ${missing.length === 1 ? "this open main chat" : "these open main chats"} in BoToB: ${missing.map(({ id }) => heldAddress(store, id)).join(", ")}${cause}`,
+    summary: `tmb has not registered ${missing.length === 1 ? "this open main chat" : "these open main chats"} in BoToB: ${missing.map(({ id }) => heldAddress(store, id)).join(", ")}${cause}${reasons === "" ? "" : `.${reasons}`}`,
     fix: { say: [...own, ...elsewhere].join("; ") },
   })];
 }

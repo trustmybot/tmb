@@ -67,7 +67,7 @@ int main(int argc, char **argv) {
 }
 `;
 
-export type ClaudeHook = { event: string; sessionId: string; cwd: string; input: object; env: Record<string, string>; kind?: string; terminal?: boolean; options?: string[]; nested?: boolean };
+export type ClaudeHook = { event: string; sessionId: string; cwd: string; input: object; env: Record<string, string>; kind?: string; terminal?: boolean; options?: string[]; nested?: boolean; listedId?: string };
 
 /** Places the app, its Claude Code, the `claude` that lists the sessions and an installed `tmb-dev` below `folder`. */
 export function standInClaude(folder: string) {
@@ -86,10 +86,10 @@ export function standInClaude(folder: string) {
     tmb,
     /** How often the sessions were listed. */
     lists: () => (existsSync(lists) ? readFileSync(lists, "utf8").trim().split("\n").length : 0),
-    /** Runs the hook to its end: Claude Code's own process id, and what reached it. */
-    run({ event, sessionId, cwd, input, env, kind = "interactive", terminal = false, options = [], nested = false }: ClaudeHook) {
+    /** Runs the hook to its end, with the session listed under `listedId`, as Claude Code lists a fork under its old id at first: Claude Code's own process id, and what reached it. */
+    run({ event, sessionId, cwd, input, env, kind = "interactive", terminal = false, options = [], nested = false, listedId = sessionId }: ClaudeHook) {
       for (const name of ["pid", "out", "err", "status"]) rmSync(path.join(folder, name), { force: true });
-      const call = [claude, folder, sessionId, kind, `"${tmb}" hook ${event}`, JSON.stringify(input), ...options];
+      const call = [claude, folder, listedId, kind, `"${tmb}" hook ${event}`, JSON.stringify(input), ...options];
       const claudeCode = nested ? [claude, "app", ...call] : call;
       const command = terminal ? ["/usr/bin/script", "-q", "/dev/null", ...claudeCode] : [app, "app", ...claudeCode];
       const began = performance.now();

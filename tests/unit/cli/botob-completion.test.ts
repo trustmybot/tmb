@@ -6,6 +6,7 @@ import path from "node:path";
 import { BotobCompletionCommand } from "../../../src/cli/commands/botob-completion.ts";
 import type { Runtime } from "../../../src/cli/program/runtime.ts";
 import { completeBotobEnrollment, startBotobCompletion } from "../../../src/cli/program/botob-completion.ts";
+import { ChatRefusal, type KeptRefusal } from "../../../src/cli/program/botob-refusals.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { claudeEnrollmentAnswer, placeSharedBtb } from "../../lib/shared-btb.ts";
 
@@ -276,12 +277,15 @@ test("the hidden command persists a valid result and ignores an unknown role mar
 
 describe("the answer a shared program in place of a Claude Code hook writes", () => {
   let answerFile: string;
+  let refusal: ChatRefusal;
   const claudeBinding = () => project.store.botobDelivery.getBinding(project.store.sessionOf("claude-code", hostSessionId)!.id);
   const answer = (over: object = {}) => writeFileSync(answerFile, JSON.stringify({ ...claudeEnrollmentAnswer(hostSessionId, reference), ...over }));
 
   beforeEach(() => {
     project.set("host_roles", { codex: "planner", "claude-code": "planner" });
     project.store.openSession({ host: "claude-code", hostSessionId, role: "planner", launchFolder: "." });
+    refusal = new ChatRefusal(path.join(stateDir, "botob-releases"), "claude-code", hostSessionId);
+    refusal.keep({ count: 1, at: occurredMs, reason: "no_answer", program: "p" });
     answerFile = path.join(path.dirname(resultFile), `claude-code-${hostSessionId}-${nonce}.json`);
     writeFileSync(answerFile, "", { mode: 0o600 });
   });
@@ -301,6 +305,33 @@ describe("the answer a shared program in place of a Claude Code hook writes", ()
     expect(claudeBinding()).toMatchObject({ hostSessionId, name: `cc-${hostSessionId}`, bindingRef: reference, scope: project.dir, verifiedAt: writtenAt });
     expect(binding()).toBeNull();
     expect(existsSync(answerFile)).toBe(false);
+    expect(refusal.read()).toBeNull();
+  });
+
+  test.each<[string, object, KeptRefusal["reason"]]>([
+    ["a code of BoToB", { error: "binding_conflict" }, "binding_conflict"],
+    ["words of its own", { error: "no, /Users/somebody" }, "refused"],
+    ["no code", {}, "refused"],
+  ])("with %s, a refusal is kept by its reason code alone, for the try that got it", async (_name, over, reason) => {
+    answer({ result: "error", ...over });
+    await completeBotobEnrollment(request(), fastClock());
+    expect(refusal.read()).toEqual({ sessionId: hostSessionId, count: 1, at: occurredMs, reason, program: "p" });
+
+    refusal.keep({ count: 2, at: occurredMs + 1, reason: "no_answer", program: "p" });
+    writeFileSync(answerFile, "", { mode: 0o600 });
+    answer({ result: "error", ...over });
+    await completeBotobEnrollment(request(), fastClock());
+    expect(refusal.read()).toMatchObject({ count: 2, reason: "no_answer" });
+  });
+
+  test("that refuses a chat registered a moment before changes no binding and counts as no failure", async () => {
+    const session = project.store.sessionOf("claude-code", hostSessionId)!;
+    project.store.botobDelivery.saveBinding({ sessionId: session.id, hostSessionId, name: `cc-${hostSessionId}`, scope: project.dir, bindingRef: reference, verifiedAt: new Date().toISOString() });
+    const saved = claudeBinding();
+    answer({ result: "error", error: "session_unverified" });
+    expect(await completeBotobEnrollment(request(), fastClock())).toBe(false);
+    expect(claudeBinding()).toEqual(saved);
+    expect(refusal.read()).toBeNull();
   });
 
   test.each<[string, object]>([
@@ -329,11 +360,13 @@ describe("the answer a shared program in place of a Claude Code hook writes", ()
     const clock = fastClock();
     expect(await completeBotobEnrollment(request(), clock)).toBe(false);
     expect([existsSync(answerFile), clock.now()]).toEqual([false, occurredMs + 15_000]);
+    expect(refusal.read()).toMatchObject({ count: 1, reason: "no_answer" });
 
     writeFileSync(answerFile, "", { mode: 0o600 });
     answer();
     project.set("host_roles", { codex: "planner", "claude-code": "reviewer" });
     expect(await completeBotobEnrollment(request(), fastClock())).toBe(false);
     expect([claudeBinding(), existsSync(answerFile)]).toEqual([null, false]);
+    expect(refusal.read()).toMatchObject({ count: 1, reason: "not_recorded" });
   });
 });

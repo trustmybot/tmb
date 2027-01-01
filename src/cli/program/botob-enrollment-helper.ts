@@ -97,14 +97,19 @@ export function materializeBotobEnrollmentHelper(managedDir: string): string | n
   }
 }
 
-export function enrollmentResultsDirectory(managedDir: string, create = false): string {
+function enrollmentDirectory(managedDir: string, name: string, create: boolean): string {
   privateDirectory(managedDir, create);
   const authority = path.join(managedDir, "enrollment");
   privateDirectory(authority, create);
-  const results = path.join(authority, "results");
-  privateDirectory(results, create);
-  return results;
+  const folder = path.join(authority, name);
+  privateDirectory(folder, create);
+  return folder;
 }
+
+export const enrollmentResultsDirectory = (managedDir: string, create = false): string => enrollmentDirectory(managedDir, "results", create);
+
+/** Where tmb keeps the registrations that did not succeed, one file a chat. */
+export const enrollmentRefusalsDirectory = (managedDir: string, create = false): string => enrollmentDirectory(managedDir, "refusals", create);
 
 /** The empty file by which tmb remembers that the owner approved enrollment, beside the project's service credential. */
 export const enrollmentMarker = (credentialFile: string): string => credentialFile + ".enrollment";
