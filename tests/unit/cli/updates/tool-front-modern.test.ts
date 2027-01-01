@@ -1,4 +1,4 @@
-// A session whose host speaks MCP 2026-07-28 moves to the installed build at its next tool call
+// A session whose host speaks MCP 2026-07-28 moves to the installed build at its next tool call or fresh tool list
 // (docs/flows/1_INSTALL.md, "Hot update"). The engines are quick stand-ins (stall-engine.ts), as only
 // the front is judged; tests/integration/cli/hot-update-front.test.ts moves a session between two of
 // tmb's own.
@@ -163,9 +163,10 @@ describe("a session opened with server/discover", () => {
     const acknowledged = await listen(1, { toolsListChanged: true });
     expect(acknowledged.params!.notifications).toEqual({ toolsListChanged: true });
     install();
-    expect(text(await call(2, "after the move"))).toContain("moved this session");
-    // A later call reaches the host after everything the new engine said about the subscription.
-    await call(3, "one more");
+    expect((await ask(2, "tools/list")).result).toEqual({ tools: [] });
+    expect((await ask(3, "tools/list")).result).toEqual({ tools: [] });
+    expect(text(await call(4, "after the move"))).toContain("moved this session");
+    expect(text(await call(5, "one more"))).toBe(INSTALLED);
     expect(methods(seen, "notifications/subscriptions/acknowledged")).toHaveLength(1);
     const changed = methods(seen, "notifications/tools/list_changed");
     expect(changed).toHaveLength(1);
@@ -214,16 +215,21 @@ describe("a session the front cannot move", () => {
     ["offers another protocol version", [STALL_ENGINE, INSTALLED, "2030-01-01"], "server/discover does not offer protocol version 2026-07-28"],
   ] as const) {
     test(`an installed engine that ${what} leaves the session, with the reason and how to restart the host`, async () => {
-      const { ask, call, end, install, failures } = standInSession([process.execPath, ...engine]);
+      const { ask, call, end, install, failures, seen, versions } = standInSession([process.execPath, ...engine]);
       await ask(0, "server/discover");
       install();
-      const kept = await call(2, "after the failed move");
+      expect((await ask(2, "tools/list")).result).toEqual({ tools: [] });
+      expect((await ask(3, "tools/list")).result).toEqual({ tools: [] });
+      const kept = await call(4, "after the failed move");
       expect(kept.result!.isError).toBeFalsy();
       expect(kept.result!.content![0]!.text).toBe(OWN);
       expect(text(kept)).toContain(`this session stays on ${OWN}`);
       expect(failures).toHaveLength(1);
       expect(failures[0]).toContain(why);
       expect(failures[0]).toEndWith("; to move it, restart it");
+      expect(text(await call(5, "one more"))).toBe(OWN);
+      expect(versions).toEqual([OWN]);
+      expect(methods(seen, "notifications/tools/list_changed")).toEqual([]);
       expect(await end()).toBe(0);
     });
   }

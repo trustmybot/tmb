@@ -350,6 +350,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
         onHostMessage,
         restartHost: adapter?.restartHost ?? RESTART_HOST_FALLBACK,
         reloadTools: adapter?.reloadTools ?? RELOAD_TOOLS_FALLBACK,
+        directSkillPath: adapter?.projectSkills && path.relative(projectDir, adapter.projectSkills.skillFile(projectDir, "<name>")),
         program: updater.program.name,
         takeOver,
         replacement: replacementBy({

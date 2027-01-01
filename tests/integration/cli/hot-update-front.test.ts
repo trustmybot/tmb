@@ -20,11 +20,13 @@ const INSTALLED = "2.0.0";
 const MODERN = "2026-07-28";
 const META = { [PROTOCOL_VERSION_META_KEY]: MODERN, [CLIENT_INFO_META_KEY]: { name: "test", version: "1" }, [CLIENT_CAPABILITIES_META_KEY]: {} };
 
+type ListedTool = { name: string; inputSchema: { properties: Record<string, unknown> } };
+
 type Message = {
   id?: unknown;
   method?: string;
   params?: { notifications?: Record<string, unknown>; _meta?: Record<string, unknown> };
-  result?: { isError?: boolean; capabilities?: { tools?: { listChanged?: boolean } }; content?: { text: string }[]; _meta?: Record<string, unknown> };
+  result?: { isError?: boolean; capabilities?: { tools?: { listChanged?: boolean } }; content?: { text: string }[]; tools?: ListedTool[]; _meta?: Record<string, unknown> };
   error?: unknown;
 };
 
@@ -140,7 +142,7 @@ describe("the front with tmb's own tool server", () => {
   for (const protocol of ["initialize", "server/discover"] as const) {
     const modern = protocol === "server/discover";
 
-    test(`a move between builds that differ in one tool's input tells the call that made it (${protocol})`, async () => {
+    test(`a fresh list moves the engine and the next tool call reports the change (${protocol})`, async () => {
       let installed = OWN;
       const host = front(engine(OWN), [...engine(INSTALLED), "new-input"], () => installed);
       const ask = (id: number, method: string, params: Record<string, unknown>) => host.ask(id, method, modern ? { ...params, _meta: META } : params);
@@ -150,16 +152,26 @@ describe("the front with tmb's own tool server", () => {
         host.send({ method: "notifications/initialized" });
       }
       const call = (id: number, more: Record<string, unknown> = {}) => ask(id, "tools/call", { name: "issue_create", arguments: { title: `call ${id}`, ...more } });
-      expect(texts(await call(2))).toHaveLength(1);
+      const listedInputs = async (id: number) => {
+        const list = await ask(id, "tools/list", {});
+        expect(list.error).toBeUndefined();
+        expect(list.result?.content).toBeUndefined();
+        return list.result!.tools!.find(({ name }) => name === "issue_create")!.inputSchema.properties;
+      };
+      expect((await listedInputs(2)).urgency).toBeUndefined();
       installed = INSTALLED;
-      expect(texts(await call(3))[1]).toBe(
+      expect((await listedInputs(3)).urgency).toEqual({ type: "integer", description: "How soon it is needed, in days." });
+      const denied = await call(4, { urgency: 2, role: "reviewer" });
+      expect(denied.result?.isError).toBe(true);
+      expect(texts(denied)[0]).toContain("issue.create");
+      expect(texts(denied)[1]).toBe(
         `${movedLine(OWN, INSTALLED)} The tool definitions changed:
 - issue_create:
   - new input urgency (integer, optional): How soon it is needed, in days.
 The host may still show the old definition of a tool this conversation already loaded; a call may use the inputs named here all the same. a new chat loads the full new definitions.`,
       );
       // The input the line names is taken, and the change is told once.
-      const after = await call(4, { urgency: 2 });
+      const after = await call(5, { urgency: 2 });
       expect(after.result?.isError).toBeFalsy();
       expect(texts(after)).toHaveLength(1);
       expect(host.failures).toEqual([]);

@@ -9,7 +9,8 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY } from "@modelcontextprotocol/server";
-import { runFront } from "../../../../src/cli/updates/tool-front.ts";
+import { HOST_ADAPTERS } from "../../../../src/adapters/index.ts";
+import { type FrontOptions, runFront } from "../../../../src/cli/updates/tool-front.ts";
 
 setDefaultTimeout(30_000);
 
@@ -24,7 +25,7 @@ const UNKNOWN = "The tool definitions may have changed: the tools before and aft
 
 const tool = (name: string, properties: Record<string, unknown> = {}, description = "Does it.") => ({ name, description, inputSchema: { type: "object", properties } });
 
-type Answer = { id?: unknown; method?: string; result?: { content?: { text: string }[] } };
+type Answer = { id?: unknown; method?: string; result?: { content?: { text: string }[]; tools?: unknown[]; nextCursor?: string } };
 
 let scratch: string;
 let ends: (() => Promise<unknown>)[];
@@ -41,7 +42,7 @@ for (const protocol of ["initialize", "server/discover"] as const) {
   const modern = protocol === "server/discover";
 
   /** An open session on build OWN; each build lists the pages of tools, or stays silent, as `before` and `after` say. */
-  async function session(before: unknown[][] | "silent", after: unknown[][] | "silent") {
+  async function session(before: unknown[][] | "silent", after: unknown[][] | "silent", guidance: Pick<FrontOptions, "reloadTools" | "directSkillPath"> = { reloadTools: "a new chat" }) {
     const tools = path.join(scratch, "tools.json");
     writeFileSync(tools, JSON.stringify({ [OWN]: before, [INSTALLED]: after }));
     const input = new PassThrough();
@@ -64,7 +65,7 @@ for (const protocol of ["initialize", "server/discover"] as const) {
       onWait: () => {},
       onMoveFailed: (reason) => failures.push(reason),
       restartHost: "restart it",
-      reloadTools: "a new chat",
+      ...guidance,
       program: "tmb",
       replacement: {
         successor: async () => ({ version: INSTALLED, current: () => true }),
@@ -83,17 +84,36 @@ for (const protocol of ["initialize", "server/discover"] as const) {
       send({ id, method, params: modern ? { ...params, _meta: META } : params });
       for (;;) {
         const answer = seen.find((message) => message.id === id && message.method === undefined);
-        if (answer !== undefined) return (answer.result?.content ?? []).map((part) => part.text);
+        if (answer !== undefined) return answer;
         await Bun.sleep(5);
       }
     };
-    const call = (id: number, name = "echo", args: Record<string, unknown> = {}) => ask(id, "tools/call", { name, arguments: args });
+    const call = async (id: number, name = "echo", args: Record<string, unknown> = {}) =>
+      ((await ask(id, "tools/call", { name, arguments: args })).result?.content ?? []).map((part) => part.text);
+    const list = async (id: number, cursor?: string) => (await ask(id, "tools/list", cursor === undefined ? {} : { cursor })).result;
     await ask(1, protocol, modern ? {} : { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
     const cancel = (id: number) => send({ method: "notifications/cancelled", params: { requestId: id } });
-    return { call, cancel, failures, replacements: () => replacements, install: () => void (installed = INSTALLED), ended: () => readFileSync(log, "utf8").split("\n").filter(Boolean) };
+    return { call, list, cancel, failures, replacements: () => replacements, install: () => void (installed = INSTALLED), ended: () => readFileSync(log, "utf8").split("\n").filter(Boolean) };
   }
 
   describe(`the line of a move (${protocol})`, () => {
+    test("lists added tools and drops removed tools before any tool call on the installed build", async () => {
+      const kept = tool("kept");
+      const added = tool("new");
+      const gone = tool("gone");
+      const host = await session([[gone], [kept, tool("old_page")]], [[added], [kept]]);
+      expect(await host.list(2)).toEqual({ tools: [gone], nextCursor: "1" });
+      host.install();
+      expect(await host.list(3, "1")).toEqual({ tools: [kept, tool("old_page")] });
+      expect(await host.list(4)).toEqual({ tools: [added], nextCursor: "1" });
+      expect(await host.list(5, "1")).toEqual({ tools: [kept] });
+      expect(await host.call(6, "new")).toEqual([
+        INSTALLED,
+        [`${MOVED} The tool definitions changed:`, "- New tools: new", "- Tools that are gone: gone, old_page", CLOSING].join("\n"),
+      ]);
+      expect(await host.call(7, "new")).toEqual([INSTALLED]);
+    });
+
     test("names what changed, from every page of both lists, once, and the old engine still ends", async () => {
       const host = await session(
         [[tool("a"), tool("b")], [tool("old")]],
@@ -108,11 +128,54 @@ for (const protocol of ["initialize", "server/discover"] as const) {
       while (!host.ended().includes(OWN)) await Bun.sleep(5);
     });
 
-    test("stays as it is when the lists are the same", async () => {
-      const host = await session([[tool("a"), tool("b")]], [[tool("a")], [tool("b")]]);
+    test("lists without a note on an unchanged build and reports only the move when its lists match", async () => {
+      const listed = [tool("a"), tool("b")];
+      const host = await session([listed], [listed]);
+      expect(await host.list(2)).toEqual({ tools: listed });
+      expect(await host.call(3)).toEqual([OWN]);
       host.install();
-      expect(await host.call(2)).toEqual([INSTALLED, MOVED]);
+      expect(await host.list(4)).toEqual({ tools: listed });
+      expect(await host.list(5)).toEqual({ tools: listed });
+      expect(await host.call(6)).toEqual([INSTALLED, MOVED]);
+      expect(await host.call(7)).toEqual([INSTALLED]);
     });
+
+    test("a discovery move lets an in-flight call finish on its original engine", async () => {
+      const host = await session([[]], [[tool("new")]]);
+      const gate = path.join(scratch, "gate");
+      const running = host.call(2, "slow", { gate });
+      try {
+        await host.list(3);
+        host.install();
+        expect(await host.list(4)).toEqual({ tools: [tool("new")] });
+        expect(host.ended()).not.toContain(OWN);
+        expect(await host.call(5, "new")).toEqual([INSTALLED, expect.stringContaining(MOVED)]);
+      } finally {
+        writeFileSync(gate, "");
+      }
+      expect(await running).toEqual([OWN]);
+      while (!host.ended().includes(OWN)) await Bun.sleep(5);
+    });
+
+    for (const [id, skillPath, reload] of [
+      ["codex", ".agents/skills/<name>/SKILL.md", "A new Codex session"],
+      ["claude-code", ".claude/skills/<name>/SKILL.md", "`/compact`, or a subagent started now,"],
+    ] as const) {
+      test(`gives ${id} its own recovery guidance once when skill_search is missing`, async () => {
+        const adapter = HOST_ADAPTERS.find((candidate) => candidate.id === id)!;
+        const directSkillPath = path.relative(scratch, adapter.projectSkills!.skillFile(scratch, "<name>"));
+        expect(directSkillPath).toBe(skillPath);
+        const host = await session([[]], [[tool("skill_search")]], { reloadTools: adapter.reloadTools, directSkillPath });
+        host.install();
+        expect(await host.list(2)).toEqual({ tools: [tool("skill_search")] });
+        const [version, note] = await host.call(3);
+        expect(version).toBe(INSTALLED);
+        expect(note).toContain("- New tools: skill_search");
+        expect(note).toContain(`If skill_search is missing and you know the skill name, read \`${skillPath}\` directly.`);
+        expect(note).toEndWith(`${reload} loads the full new definitions.`);
+        expect(await host.call(4)).toEqual([INSTALLED]);
+      });
+    }
 
     for (const [which, before, after] of [["left", "silent", [[]]], ["opened", [[]], "silent"]] as const) {
       test(`says the tools may have changed when the engine it ${which} does not list them, and the session moves`, async () => {

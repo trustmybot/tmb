@@ -1,7 +1,7 @@
 // The tool server in two parts (trustmybot/tmb#159). The front holds the host's connection for
 // the whole session and passes every message through to the engine, a child tmb that serves the
 // tools. When a newer build is installed, or the installed one uses another code-graph than the engine
-// loaded, the session's next tool call has the front start the installed build's engine and open it as
+// loaded, the session's next tool call or first-page tool list starts the installed build's engine as
 // the host opened the old one, whatever tasks are open (docs/flows/1_INSTALL.md, "Hot update"), so the
 // host sees no break. The old engine drains: it answers the requests it already holds, then ends. A
 // call it refuses because the record is newer runs once more on the installed build, and the host gets
@@ -21,7 +21,7 @@ import { describeToolChanges } from "./tool-changes.ts";
 
 /**
  * A line for the answer of a tool call: added to any answer, or only to a refusal (`isError`).
- * `toolChanges` follows it when the call moved the session to an engine with other tools.
+ * `toolChanges` follows it when the request moved the session to an engine with other tools.
  */
 type Note = { text: string; onlyOnError: boolean; toolChanges?: string };
 
@@ -96,6 +96,8 @@ export type FrontOptions = {
   restartHost: string;
   /** What loads the full new tool definitions into a conversation of this host, in the host's words: the subject of "... loads the full new definitions". */
   reloadTools: string;
+  /** Where the host keeps a named project skill, for sessions that cannot see skill_search. */
+  directSkillPath?: string;
   /** The program's name, for the lines the session reads. */
   program: string;
   /** How this front replaces its own process with the installed build; it never does unless given. */
@@ -313,15 +315,15 @@ export async function runFront(options: FrontOptions): Promise<number> {
   };
 
   /**
-   * What moves have still to tell the session, oldest first, each with the call that moved it. A call
-   * answered with a JSON-RPC error, or cancelled, carries no line, so the next answered call does.
+   * What moves have still to tell the session, oldest first, each with the request that moved it.
+   * A discovery request, JSON-RPC error or cancellation leaves the line for an answered tool call.
    */
-  let owed: { text: string; call: HostRequest }[] = [];
+  let owed: { text: string; request: HostRequest }[] = [];
 
-  /** Keeps the note of a move owed until an answer carries it; returns the note for `call`'s answer alone, if it is one. */
-  const owe = (call: HostRequest, note: Note | null): Note | null => {
-    if (note === null || note.onlyOnError) return note;
-    owed.push({ text: note.toolChanges ? `${note.text} ${note.toolChanges}` : note.text, call });
+  /** Keeps the note of a move owed until a tool result carries it, or returns a tool call's own refusal note. */
+  const owe = (request: HostRequest, note: Note | null): Note | null => {
+    if (note === null || note.onlyOnError) return request.message.method === "tools/call" ? note : null;
+    owed.push({ text: note.toolChanges ? `${note.text} ${note.toolChanges}` : note.text, request });
     return null;
   };
 
@@ -332,18 +334,18 @@ export async function runFront(options: FrontOptions): Promise<number> {
     const { note } = request;
     const texts: string[] = [];
     if (asksForInput(message)) {
-      if (note !== null && !note.onlyOnError) owed.unshift({ text: note.text, call: request });
+      if (note !== null && !note.onlyOnError) owed.unshift({ text: note.text, request });
     } else if (message.result) {
       let own = note !== null && (!note.onlyOnError || message.result.isError === true) ? note.text : null;
       if (request.message.method === "tools/call") {
-        // What is owed for a call the host still waits for goes out on that call's answer.
-        for (const { text, call } of owed) {
-          if (awaited(call)) continue;
+        // A pending request keeps its note until the host gets its answer or cancels it.
+        for (const { text, request: source } of owed) {
+          if (awaited(source)) continue;
           // What its own move owes follows this call's own line, in one text.
-          texts.push(call === request && own !== null ? `${own} ${text}` : text);
-          if (call === request) own = null;
+          texts.push(source === request && own !== null ? `${own} ${text}` : text);
+          if (source === request) own = null;
         }
-        owed = owed.filter(({ call }) => awaited(call));
+        owed = owed.filter(({ request }) => awaited(request));
       }
       if (own !== null) texts.unshift(own);
     }
@@ -525,19 +527,19 @@ export async function runFront(options: FrontOptions): Promise<number> {
     const [before, after] = await Promise.all([toolsOf(old, envelope), toolsOf(next, envelope)]);
     listing = null;
     try {
-      return describeToolChanges(before, after, options.reloadTools);
+      return describeToolChanges(before, after, options.reloadTools, options.directSkillPath);
     } catch {
       // A schema the comparison cannot take, such as one nested too deep.
-      return describeToolChanges(null, null, options.reloadTools);
+      return describeToolChanges(null, null, options.reloadTools, options.directSkillPath);
     }
   };
 
-  /** Moves the session to the installed build when that is another than its own, or uses another code-graph; the engine it leaves drains. Returns the line for this call's answer, or null. */
-  const maybeMove = async (call: Message): Promise<Note | null> => {
+  /** Moves the session to the installed build when that is another than its own, or uses another code-graph; the engine it leaves drains. Returns the line for a tool result, or null. */
+  const maybeMove = async (message: Message): Promise<Note | null> => {
     if (options.installedEngine === null || over) return null;
     // A refusal in a session that stays for good says how to move it, whatever the refusal advises.
     const stays: Note = { text: `${options.program} cannot move this session to another build by itself. To move it, ${options.restartHost}.`, onlyOnError: true };
-    const envelope = envelopeOf(call);
+    const envelope = envelopeOf(message);
     // A host whose opening told no version, as with a refused `server/discover`: the front asks the engine itself.
     if (engineVersion === null && envelope !== null) {
       const answer = await engine.request("server/discover", { _meta: envelope }, MOVE_TIMEOUT_MS).catch(() => null);
@@ -617,7 +619,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
       return;
     }
     // Its own line replaces the move's; the tool changes are owed as any move's.
-    if (note?.toolChanges) owed.push({ text: note.toolChanges, call: request });
+    if (note?.toolChanges) owed.push({ text: note.toolChanges, request });
     if (!awaited(request)) return;
     request.note = {
       text: `${options.program} ran this call twice: an update landed while it ran, and the build it started on could not write the updated record. This is the answer of the second run, on ${engineVersion}; what the first run had already done stays.`,
@@ -665,7 +667,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
     try {
       const next = await replacement!.successor();
       if (typeof next === "string") stays(next);
-      // A build installed, or a code-graph put in use, since the move is moved to at the next tool call, and then asked.
+      // A build installed, or a code-graph put in use, since the move is picked up at the next tool call or first-page tool list.
       else if (next.version === engineVersion && next.current() && !isOtherCodeGraph(options.codeGraphInUse?.(engineVersion) ?? null) && isQuiet()) await replaceBy(next);
     } finally {
       replacing = false;
@@ -805,7 +807,9 @@ export async function runFront(options: FrontOptions): Promise<number> {
     inTurn(async () => {
       if (!awaited(request)) return;
       if (message.method === "initialize") initialize = message;
-      if (message.method === "tools/call") request.note = owe(request, await maybeMove(message));
+      // A continuation may carry an opaque cursor from the current engine.
+      const startsToolList = message.method === "tools/list" && message.params?.cursor === undefined;
+      if (message.method === "tools/call" || startsToolList) request.note = owe(request, await maybeMove(message));
       if (awaited(request)) sendOn(request);
     });
   };

@@ -135,16 +135,18 @@ const countOf = ({ inputs, described, added, gone }: Changes) => inputs.length +
  * cannot be read, makes it say that the definitions may have changed. `reloadTools` is what loads the
  * full new definitions in this host, in the host's words.
  */
-export function describeToolChanges(before: readonly unknown[] | null, after: readonly unknown[] | null, reloadTools: string): string {
+export function describeToolChanges(before: readonly unknown[] | null, after: readonly unknown[] | null, reloadTools: string, directSkillPath?: string): string {
   const stale = "The host may still show the old definition of a tool this conversation already loaded";
   const reload = `${reloadTools} loads the full new definitions.`;
+  const directSkill = directSkillPath === undefined ? "" : `If skill_search is missing and you know the skill name, read \`${directSkillPath}\` directly. `;
   const was = before && readTools(before);
   const now = after && readTools(after);
-  if (was === null || now === null) return `The tool definitions may have changed: the tools before and after the move could not be compared. ${stale}. ${reload}`;
+  if (was === null || now === null) return `The tool definitions may have changed: the tools before and after the move could not be compared. ${stale}. ${directSkill}${reload}`;
   const changes = compare(was, now);
   const count = countOf(changes);
   if (count === 0) return "";
-  const text = (lines: string[]) => ["The tool definitions changed:", ...lines, `${stale}; a call may use the inputs named here all the same. ${reload}`].join("\n");
+  const recovery = changes.added.includes("skill_search") ? directSkill + reload : reload;
+  const text = (lines: string[]) => ["The tool definitions changed:", ...lines, `${stale}; a call may use the inputs named here all the same. ${recovery}`].join("\n");
   for (const described of [true, false]) {
     const whole = text([...changes.inputs.flatMap((tool) => inputLines(tool, described)), ...toolLines(changes)]);
     if (whole.length <= MAX_TOOL_CHANGES_LENGTH) return whole;
