@@ -124,7 +124,7 @@ export const settingsSetSchema: InputSchema = {
     },
     work_balancer: {
       type: "object",
-      description: "Only on the user's word. Replaces subscription launch limits. Supply enabled (boolean) and optional limits keyed by codex or claude-code, each with optional five_hour and weekly percentages used from 0 to 100.",
+      description: "Only on the user's word. Replaces subscription launch limits. Supply enabled (boolean) and optional limits keyed by subscription host ID, each with optional five_hour and weekly percentages used from 0 to 100.",
       additionalProperties: { type: ["boolean", "object"], additionalProperties: { type: "object", additionalProperties: { type: "number", minimum: 0, maximum: 100 } } },
     },
     role_hosts: {
