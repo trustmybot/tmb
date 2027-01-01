@@ -21,7 +21,7 @@ export { followsRemote, keepRemoteLists, type KeptLists, keptListsOf, keptRemote
 export { labelsInForce, listsInForce, type ListsInForce, unreadLists } from "./lists-in-force.ts";
 export { type RemoteLists, type RemoteListsReader, type RemoteSettings, type RepoKind, settingsFromRemoteLists } from "./remote-lists.ts";
 export { labelListText, repoPolicyLine, settingLines } from "./setting-lines.ts";
-export { EFFORT_ORDER, effortInRange, familiesBetween, inRange, isRoleModelFamily, knownFamilyOf, rangeText, readFamily, registerFamilyOrder, registerRoleModelFamily, ROLE_MODEL_FAMILY_PATTERN, roleModelFamilyOf, sameRoleModelPair, unknownFamilyRefusal, withOwnEffort } from "./role-model-preferences.ts";
+export { EFFORT_ORDER, effortInRange, familiesBetween, familyOrderOf, inRange, isRoleModelFamily, knownFamilyOf, rangeText, readFamily, registerFamilyOrder, registerRoleModelFamily, ROLE_MODEL_FAMILY_PATTERN, roleModelFamilyOf, sameRoleModelPair, unknownFamilyRefusal, withOwnEffort } from "./role-model-preferences.ts";
 export { LOCAL_MODEL_FORM, parseRoleModel, roleModelText } from "./role-model-text.ts";
 export { billedAs, type CatalogModel, effortsOf, hearsAtTurns, type HostModelRules, modelNameOf, modelRulesOf, type ModelCatalog, type ModelSource, hostNameOf, hostTakesApiKey, hostTakesEffort, hostTakesServer, isAnotherModel, knownModelsOf, registerHostModels, registerHostName, registerNewsAtStartOnly, RELEASE_DATE, variantEffortOf } from "./host-models.ts";
 export { renamedHint } from "./setting-renames.ts";

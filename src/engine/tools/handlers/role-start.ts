@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { effectivePermissions, mayTake } from "../../gates/index.ts";
 import { type CommandPair, commandPairOf, type HostCommand, interactiveCommandOf, isReviewerHost, type LocalSession, roleCommandOf, type RoleRun, SESSION_MODEL, startPair, subagentRolesOf } from "../../team/index.ts";
 import { IN_PROGRESS, isConsultant, PLANNER_ROLE, REVIEWER, type RoleName, type StartOptions, type Store, WORKER } from "../../record/index.ts";
-import { API_BILLING, effortInRange, effortsOf, hostNameOf, hostTakesApiKey, hostTakesServer, knownFamilyOf, readSettings, type RoleModel, SettingError, validateServerUrl, type ModelSource, modelRulesOf, variantEffortOf, withOwnEffort } from "../../workspace/index.ts";
+import { API_BILLING, effortInRange, effortsOf, familyOrderOf, hostNameOf, hostTakesApiKey, hostTakesServer, knownFamilyOf, readSettings, type RoleModel, SettingError, validateServerUrl, type ModelSource, modelRulesOf, variantEffortOf, withOwnEffort } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { PANEL_REVIEW, type ReviewStrategy } from "./common.ts";
 import { endReplacedRuns, reviewFolderOn } from "./panel-review.ts";
@@ -135,14 +135,17 @@ function refuseLocalModel(role: string, host: string, { model }: RoleStartReques
 
 /**
  * Refuses a start the API bills on `model`, the role's `stored` one, when the host's ordinary starts use another provider, the API's
- * catalog leaves it out and its name is of no family tmb knows. A known family's model may be newer than what tmb reads, so the API answers for it.
+ * catalog leaves it out and its family is not one of the host's own vendor. A model of the vendor's may be newer than what tmb reads, so the API answers for it.
  */
 function refuseOffApi(host: string, role: string, stored: RoleModel, model: string, source: ModelSource): void {
-  const { modelProvider, modelCatalog } = modelRulesOf(host);
+  const { knownModels, modelProvider, modelCatalog } = modelRulesOf(host);
   const { billing: _billing, ...ordinary } = source;
   const provider = modelProvider?.(ordinary);
   const apiProvider = modelProvider?.(source);
-  if (provider === apiProvider || knownFamilyOf(model) !== undefined || modelCatalog?.(source)?.models.some(({ id }) => id === model)) return;
+  const vendorFamiliesOf = (id: string) => familyOrderOf(knownFamilyOf(id) ?? "");
+  const families = vendorFamiliesOf(model);
+  const isOwnVendors = families !== undefined && knownModels?.some((known) => vendorFamiliesOf(known) === families);
+  if (provider === apiProvider || isOwnVendors || modelCatalog?.(source)?.models.some(({ id }) => id === model)) return;
   const step = stored.billing === undefined ? `leave out --billing ${API_BILLING}` : "change the role's model or billing in role_models";
   throw refused(`the ${role}'s model "${stored.model}" is on the provider "${provider}", and as far as tmb can tell "${apiProvider}", which ${hostNameOf(host)}'s API billing uses, does not serve it; name another model with --model, or ${step}`);
 }

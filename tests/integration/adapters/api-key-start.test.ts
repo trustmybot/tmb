@@ -303,8 +303,9 @@ describe.skipIf(process.platform === "win32")("a role on the user's own API key"
   test("on Codex never takes another provider's stored model to OpenAI, and starts on an OpenAI model named for the start", () => {
     const task = openTask();
     const stored = (worker: { model: string; billing?: "api" }) => settings({ role_models: { codex: { worker } } });
-    // With a price for both, nothing but the provider stops a start.
-    const priced = ["gpt-oss:20b", "gpt-6-luna", "gpt-6.3-astra"];
+    const resold = "anthropic/claude-opus-4.7";
+    // With a price for each, nothing but the provider stops a start.
+    const priced = ["gpt-oss:20b", "gpt-6-luna", "gpt-6.3-astra", resold];
     withStore((store) => store.prices.addPrices({ prices: priced.flatMap((model) => [openAiPrice(model, "input"), openAiPrice(model, "output")]), days: [] }, [{ provider: "openai", models: priced }]));
     const home = path.join(project, "codex-home");
     mkdirSync(home);
@@ -314,17 +315,21 @@ describe.skipIf(process.platform === "win32")("a role on the user's own API key"
       return start(["worker", `task_id=${task}`, "--host", "codex", ...more], { session: "codex-paid", lines: [] }, { CODEX_HOME: home, TMB_OPENAI_API_KEY: MADE_UP }, "codex");
     };
     const onOllama = 'model = "gpt-oss:20b"\nmodel_provider = "ollama"\n';
-    const refusedWith = (step: string, ...more: string[]) => {
-      const ended = startWith(onOllama, ...more);
+    const refusedOn = (codexSettings: string, names: string[], step: string, ...more: string[]) => {
+      const ended = startWith(codexSettings, ...more);
       expect(ended).toMatchObject({ status: 1, stdout: "" });
-      for (const part of ['"gpt-oss:20b"', '"ollama"', "as far as tmb can tell", `name another model with --model, or ${step}`]) expect(ended.stderr).toContain(part);
+      for (const part of [...names.map((name) => `"${name}"`), "as far as tmb can tell", `name another model with --model, or ${step}`]) expect(ended.stderr).toContain(part);
       expect(existsSync(seenFile())).toBe(false);
       expect(withStore((store) => store.listTaskRuns(task))).toEqual([]);
     };
+    const refusedWith = (step: string, ...more: string[]) => refusedOn(onOllama, ["gpt-oss:20b", "ollama"], step, ...more);
     const catalog = path.join(home, "models_cache.json");
     for (const listed of [true, false]) {
       if (listed) writeFileSync(catalog, JSON.stringify({ models: [{ slug: "gpt-6-luna" }] }));
       else rmSync(catalog);
+      // A family tmb knows, of another vendor than the API's.
+      stored({ model: resold });
+      refusedOn('model_provider = "openrouter"\n', [resold, "openrouter"], "leave out --billing api", "--billing", "api");
       stored({ model: "gpt-oss:20b", billing: "api" });
       for (const asked of [[], ["--billing", "api"]]) refusedWith("change the role's model or billing in role_models", ...asked);
       stored({ model: "gpt-oss:20b" });
@@ -336,7 +341,7 @@ describe.skipIf(process.platform === "win32")("a role on the user's own API key"
     expect(seen().args.join(" ")).toContain('model_provider="tmb_openai_');
     startWith(onOllama);
     expect(modelStarted()).toBe("gpt-oss:20b");
-    // A model of a family tmb knows may be newer than the catalog, or than tmb's own list when none was read.
+    // A model of one of OpenAI's families may be newer than the catalog, or than tmb's own list when none was read.
     stored({ model: "gpt-6.3-astra" });
     for (const listed of [false, true]) {
       if (listed) writeFileSync(catalog, JSON.stringify({ models: [{ slug: "gpt-6-luna" }] }));
