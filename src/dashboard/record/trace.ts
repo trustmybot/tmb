@@ -1,6 +1,6 @@
 // One change as the Trace page shows it: what the engine's trace answers, with every record it names read once for its title and its link.
-import { type AffectedReason, changeTrace, type Comment, deciderOf, type DecisionLink, INTENT_PARENT_DEPTH, isAssumption, type PullRequest, type Store, type TraceStart, waitingOf } from "../../engine/index.ts";
-import type { TitledState, TraceDetail, TracedAgent, TraceEntry, TraceKind, TraceLink, TracePullRequest, TraceRecord } from "../answers/index.ts";
+import { type AffectedReason, changeTrace, type Comment, deciderOf, type DecisionLink, INTENT_PARENT_DEPTH, isAssumption, PLANNER_ROLE, type PullRequest, type Store, type TraceStart, waitingOf } from "../../engine/index.ts";
+import type { TitledState, TraceDetail, TracedAgent, TracedConversation, TraceEntry, TraceKind, TraceLink, TracePullRequest, TraceRecord } from "../answers/index.ts";
 import { runRanOn } from "./ran-on.ts";
 import type { RecordReader } from "./record-reader.ts";
 
@@ -88,6 +88,23 @@ export function traceDetail(reader: RecordReader, kind: string, id: string): Tra
     const { maker, ran_another_model } = runRanOn({ billing: null, provider: null, model, requested_model: requestedModel });
     return { role, host, maker, model, requested_model: requestedModel, ran_another_model, runs, of_branch: ofBranch };
   };
+  const currentIds = new Map<string, string>();
+  const currentOf = (sessionId: string): string => {
+    const current = currentIds.get(sessionId) ?? store.sessions.newestOf(sessionId);
+    currentIds.set(sessionId, current);
+    return current;
+  };
+  const conversationsOf = (sessions: (typeof trace.tasks)[number]["sessions"]): TracedConversation[] => {
+    const held = new Map<string, TracedConversation>();
+    for (const { id, host, role } of sessions) {
+      const planner = names.plannerOver(id);
+      const current = currentOf(planner ?? id);
+      const found = held.get(current) ?? { id: current, role: planner === null ? role : PLANNER_ROLE, session: names.find(current), ran_as: [] };
+      if (!found.ran_as.some((ran) => ran.role === role && ran.host === host)) found.ran_as.push({ role, host });
+      held.set(current, found);
+    }
+    return [...held.values()];
+  };
   return {
     start: record(id),
     goal: trace.issues.map(({ issue, parents, milestone }) => ({
@@ -117,7 +134,7 @@ export function traceDetail(reader: RecordReader, kind: string, id: string): Tra
       merged,
       pull_requests: pullRequestIds.map((each) => pullRequests.get(each)!),
       agents: [...agents.map(agentOf(false)), ...branchAgents.map(agentOf(true))],
-      sessions: sessions.map(({ id, host, role }) => ({ id, host, role, session: names.find(id) })),
+      conversations: conversationsOf(sessions),
     })),
     other_pull_requests: [...pullRequests.values()].filter((held) => !ofTasks.has(held.id)),
     waiting: {

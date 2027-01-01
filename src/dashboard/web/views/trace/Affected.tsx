@@ -2,7 +2,7 @@
 import type { TraceDetail, TraceRecord } from '../../api/index.ts';
 import { EntryRow, MarkerTile } from '../../shared/index.ts';
 import { Muted, Section } from '../tasks/index.ts';
-import { FoldedList, Part } from './FoldedList.tsx';
+import { LongList, Part } from './LongList.tsx';
 import { ICON, kindWords, LinkWords, OnIssue, PullRequests, RecordLine, RecordLink, RecordState } from './records.tsx';
 
 /** A field of a task's spec is named by its path, such as `spec.intent`. */
@@ -17,7 +17,7 @@ function Group({ title, none, entries, start }: { title: string; none: string; e
       {entries.length === 0 ? (
         <Muted>{none}</Muted>
       ) : (
-        <FoldedList
+        <LongList
           name={title}
           items={entries}
           rowOf={({ record, pull_requests: pullRequests, because }, isFollowed) => (
@@ -55,7 +55,7 @@ function PossibleConnections({ possible, start }: { possible: Affected['possible
         ) : (
           <>
             <p>{`These only mention this ${startWords} or its issue in text. No link is recorded, and they may not be related.`}</p>
-            <FoldedList
+            <LongList
               name="Possible Connections"
               className="space-y-3"
               items={possible}

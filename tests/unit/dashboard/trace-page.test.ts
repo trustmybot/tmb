@@ -185,6 +185,27 @@ describe("the page from any other record", () => {
     expect(parts(page("task", task))["Waiting"]).toContain("Open Tasks Task The work in progress");
   });
 
+  test("lists each conversation once under a task, with every role and host its sessions ran as", () => {
+    const main = issue(35, "Handed on");
+    const opened = (hostSessionId: string, role = "planner", parentId?: string) => ({ kind: "agent", role, host: "claude-code", session: store.openSession({ host: "claude-code", hostSessionId, role, ...(parentId === undefined ? {} : { parentId }) }) }) as const;
+    const [before, other] = [opened("before"), opened("other")];
+    const after = opened("after");
+    store.conversations.joinListed(HUMAN, "claude-code", { id: "talk", hostSessionIds: ["before", "after"], currentHostSessionId: "after" }, { isCurrentInUse: true });
+    const worker = opened("worker", "worker", before.session);
+    store.sessions.setHostName(HUMAN, after.session, "The long talk");
+    store.sessions.setHostName(HUMAN, other.session, "Another talk");
+    const task = store.appendTask(before, { issueId: main, title: "The work", state: "in_progress" });
+    for (const by of [after, worker, other]) store.updateTask(by, task, { title: `The work of ${by.session}` });
+    const [{ conversations }] = detailOf("task", task).tasks as [TraceDetail["tasks"][number]];
+    expect(conversations.map(({ session, ran_as }) => [session?.name, ran_as])).toEqual([
+      ["The long talk", [{ role: "planner", host: "claude-code" }, { role: "worker", host: "claude-code" }]],
+      ["Another talk", [{ role: "planner", host: "claude-code" }]],
+    ]);
+    const { Work: words } = parts(page("task", task));
+    expect(words!.match(/The long talk/g)).toHaveLength(1);
+    expect(words).toContain("The long talk · Planner on Claude Code · Worker on Claude Code");
+  });
+
   test("says what an open outcome waits for, and how each issue is linked", () => {
     const { main, missing } = change();
     store.linkIssues(missing, "blocked_by", main, HUMAN);
@@ -200,14 +221,19 @@ describe("the page from any other record", () => {
     expect(found["Work"]).toContain("Pull Requests With No Task #50 open");
   });
 
-  test("folds a long list after its first ten", () => {
+  test("shows a long list's first rows in a box of its own that scrolls, and loads the next as its end comes near", () => {
     const main = issue(33, "Long");
-    for (let n = 1; n <= 12; n += 1) store.appendTask(PLANNER, { issueId: main, title: `Step ${n}`, state: "in_progress" });
-    const { Work: words } = parts(page("issue", main));
-    expect(words).toContain("Step 12");
+    for (let n = 1; n <= 18; n += 1) store.appendTask(PLANNER, { issueId: main, title: `Step ${n}`, state: "in_progress" });
+    const html = page("issue", main);
+    const { Work: words } = parts(html);
+    expect(words).toContain("Step 18");
     expect(words).toContain("Step 3 ");
     expect(words).not.toContain("Step 2 ");
-    expect(words).toEndWith("Show all 12");
+    expect(html).not.toContain("Show all");
+    const [box] = html.match(/<div data-list-box="Work"[^>]*>.*?<\/ol><div data-load-more=""/s) ?? [];
+    expect(box).toMatch(/^<div data-list-box="Work"[^>]*class="max-h-[^"]*overflow-y-auto/);
+    expect(box!.match(/data-traced-task=/g)).toHaveLength(16);
+    expect(page("task", store.appendTask(PLANNER, { issueId: issue(36, "Short"), title: "Alone", state: "in_progress" }))).not.toContain("data-load-more");
   });
 });
 
@@ -245,6 +271,14 @@ describe("the ways in", () => {
     expect(shown(issuePage(plain))).not.toContain("no later link recorded");
     expect(draw(createElement(TaskPage, { detail: queries.taskDetail(open) }))).toContain(linkTo("task", open));
     expect(draw(createElement(PullRequestPage, { detail: queries.pullRequestDetail(pullRequest) }))).toContain(linkTo("pull_request", pullRequest));
+  });
+
+  test("are buttons in the dashboard's style that are still links", () => {
+    const { open } = change();
+    const [link] = draw(createElement(TaskPage, { detail: queries.taskDetail(open) })).match(new RegExp(`<a [^>]*${linkTo("task", open)}[^>]*>`)) ?? [];
+    expect(link).toContain("rounded-control border");
+    expect(link).toContain("no-underline");
+    expect(link).not.toContain("tmb-link");
   });
 
   test("lead to a page named Trace with no tour, which says what to do where the address names no record", () => {

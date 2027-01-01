@@ -106,7 +106,7 @@ describe("the read", () => {
     const { goal, tasks, waiting, linked_issues, affected, other_pull_requests } = await trace("issue", ids.issue);
     expect(goal).toMatchObject([{ issue: { id: ids.issue }, parents: [{ id: ids.goal, title: "The goal" }], milestone: { title: MILESTONE, id: expect.any(String) } }]);
     expect(tasks.map(({ task, merged, pull_requests }) => [task.id, merged, pull_requests.map(({ id }) => id)])).toEqual([[ids.open, false, [ids.pullRequest]], [ids.done, true, [ids.pullRequest]]]);
-    expect(tasks.flatMap(({ sessions }) => sessions.map(({ host, session }) => [host, session?.name]))).toEqual([["host-b", "talk on host-b"], ["host-a", "talk on host-a"]]);
+    expect(tasks.flatMap(({ conversations }) => conversations.map(({ ran_as, session }) => [session?.name, ran_as]))).toEqual([["talk on host-b", [{ role: "planner", host: "host-b" }]], ["talk on host-a", [{ role: "planner", host: "host-a" }]]]);
     expect(tasks[1]!.agents).toMatchObject([
       { role: "worker", host: "host-a", model: "gpt-6-codex", requested_model: "opus", ran_another_model: true, maker: "OpenAI", runs: 1, of_branch: false },
       { role: "reviewer", host: "host-b", model: null, of_branch: true },

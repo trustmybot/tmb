@@ -2,7 +2,7 @@
 import type { TraceDetail, TracedAgent, TracedTask } from '../../api/index.ts';
 import { agentAuthor, AuthorLine, capitalized, EntryRow, exactCount, Facts, hostWords, MarkerTile, NOT_IN_PULL_REQUEST, runModelText } from '../../shared/index.ts';
 import { Muted, Section } from '../tasks/index.ts';
-import { FoldedList, Part } from './FoldedList.tsx';
+import { LongList, Part } from './LongList.tsx';
 import { ICON, OnIssue, PullRequests, RecordLine } from './records.tsx';
 
 const Agent = ({ agent: { role, host, maker, model, requested_model, ran_another_model, runs, of_branch: ofBranch } }: { agent: TracedAgent }) => (
@@ -11,17 +11,17 @@ const Agent = ({ agent: { role, host, maker, model, requested_model, ran_another
   </li>
 );
 
-const Session = ({ session: { role, host, session } }: { session: TracedTask['sessions'][number] }) => (
+const Conversation = ({ conversation: { role, ran_as: ranAs, session } }: { conversation: TracedTask['conversations'][number] }) => (
   <li>
-    <Facts facts={[<AuthorLine author={agentAuthor({ role, host, session, ranOn: null, words: capitalized(role) })} />, `${capitalized(role)} session`, hostWords(host)]} />
+    <Facts facts={[<AuthorLine author={agentAuthor({ role, host: ranAs[0]!.host, session, ranOn: null, words: capitalized(role) })} />, ...ranAs.map((ran) => `${capitalized(ran.role)} on ${hostWords(ran.host)}`)]} />
   </li>
 );
 
-function WhoWorked({ task: { agents, sessions } }: { task: TracedTask }) {
-  if (agents.length + sessions.length === 0) return <p className="text-xs text-fg-muted">No agent or session is recorded.</p>;
+function WhoWorked({ task: { agents, conversations } }: { task: TracedTask }) {
+  if (agents.length + conversations.length === 0) return <p className="text-xs text-fg-muted">No agent or session is recorded.</p>;
   return (
     <ul aria-label="Who worked on it" className="space-y-1 text-xs text-fg-muted">
-      {sessions.map((session) => <Session key={session.id} session={session} />)}
+      {conversations.map((conversation) => <Conversation key={conversation.id} conversation={conversation} />)}
       {agents.map((agent, i) => <Agent key={i} agent={agent} />)}
     </ul>
   );
@@ -35,7 +35,7 @@ export function Work({ tasks, others }: { tasks: readonly TracedTask[]; others: 
         {tasks.length === 0 ? (
           <Muted>No task is recorded for this change.</Muted>
         ) : (
-          <FoldedList
+          <LongList
             name="Work"
             items={tasks}
             rowOf={(task, isFollowed) => (

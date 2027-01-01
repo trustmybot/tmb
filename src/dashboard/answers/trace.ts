@@ -50,12 +50,15 @@ export type TracedDecision = {
 /** `of_branch` marks one that ran on the task's feature branch for no task, such as a reviewer. */
 export type TracedAgent = { role: string; host: string | null; maker: string | null; model: string | null; requested_model: string | null; ran_another_model: boolean; runs: number; of_branch: boolean };
 
+/** The sessions of one conversation that worked on a task, an agent's own among those of the planner's that started it; one of no conversation stands alone. `role` is whose it is. */
+export type TracedConversation = { id: string; role: string; session: NamedSession | null; ran_as: { role: string; host: string }[] };
+
 export type TracedTask = {
   task: TraceRecord;
   merged: boolean;
   pull_requests: TracePullRequest[];
   agents: TracedAgent[];
-  sessions: { id: string; host: string; role: string; session: NamedSession | null }[];
+  conversations: TracedConversation[];
 };
 
 /** GET /api/trace/:kind/:id. */

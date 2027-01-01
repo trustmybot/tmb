@@ -3,7 +3,7 @@ import type { TraceDetail, TraceLink, TraceRecord } from '../../api/index.ts';
 import { EntryKind } from '../../shared/index.ts';
 import { Markdown } from '../../ui/index.ts';
 import { Muted, Section } from '../tasks/index.ts';
-import { FoldedList, Part } from './FoldedList.tsx';
+import { LongList, Part } from './LongList.tsx';
 import { LinkWords, RecordLine, RecordLink } from './records.tsx';
 
 const ROWS = 'space-y-2 text-sm';
@@ -15,13 +15,13 @@ export function Waiting({ waiting: { tasks, issues } }: { waiting: TraceDetail['
     <Section title="Waiting">
       <div className="space-y-5">
         <Part title="Open Tasks">
-          {tasks.length === 0 ? <Muted>No task is open.</Muted> : <FoldedList name="Open Tasks" className={ROWS} items={tasks} rowOf={(task) => <li key={task.id}><RecordLine record={task} /></li>} />}
+          {tasks.length === 0 ? <Muted>No task is open.</Muted> : <LongList name="Open Tasks" className={ROWS} items={tasks} rowOf={(task) => <li key={task.id}><RecordLine record={task} /></li>} />}
         </Part>
         <Part title="Outcomes Not Ticked">
           {outcomes.length === 0 ? (
             <Muted>No required outcome waits to be ticked.</Muted>
           ) : (
-            <FoldedList
+            <LongList
               name="Outcomes Not Ticked"
               className={ROWS}
               items={outcomes.map((outcome, place) => ({ ...outcome, place }))}
@@ -45,7 +45,7 @@ export function Waiting({ waiting: { tasks, issues } }: { waiting: TraceDetail['
 export function LinkedIssues({ links, start }: { links: readonly TraceLink[]; start: TraceRecord }) {
   return (
     <Section title="Linked Issues">
-      {links.length === 0 ? <Muted>No other issue is linked.</Muted> : <FoldedList name="Linked Issues" className={ROWS} items={links} rowOf={(link) => <li key={`${link.relation} ${link.from.id} ${link.to.id}`}><LinkWords link={link} start={start} /></li>} />}
+      {links.length === 0 ? <Muted>No other issue is linked.</Muted> : <LongList name="Linked Issues" className={ROWS} items={links} rowOf={(link) => <li key={`${link.relation} ${link.from.id} ${link.to.id}`}><LinkWords link={link} start={start} /></li>} />}
     </Section>
   );
 }

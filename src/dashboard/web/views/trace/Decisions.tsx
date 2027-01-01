@@ -3,7 +3,7 @@ import type { DecisionStatus, TraceDetail, TracedDecision, TraceRecord } from '.
 import { Badge, EntryKind, EntryRow, exactCount, Facts, MarkerTile, TraceLink } from '../../shared/index.ts';
 import { Markdown, RelativeTime } from '../../ui/index.ts';
 import { Muted, Section } from '../tasks/index.ts';
-import { FoldedList, Part } from './FoldedList.tsx';
+import { LongList, Part } from './LongList.tsx';
 import { ICON, kindWords, LinkWords, OnIssue, RecordLine, RecordLink, recordName } from './records.tsx';
 
 const DECIDED_BY: Readonly<Record<TracedDecision['decided_by'], string>> = { user: 'decided by the user', planner: 'decided by the planner', 'not recorded': 'who decided is not recorded' };
@@ -74,16 +74,16 @@ export function Decisions({ detail: { start, decisions, linked_entries: linked, 
   return (
     <Section title="Decisions" total={decisions.length === 0 ? null : `${exactCount(decisions.length)}, newest first`}>
       <div className="space-y-5">
-        {decisions.length === 0 ? <Muted>No decision is recorded for this change.</Muted> : <FoldedList name="Decisions" items={decisions} rowOf={(decision, isFollowed) => <Entry key={decision.entry.id} decision={decision} isStart={decision.entry.id === start.id} rail={isFollowed} />} />}
+        {decisions.length === 0 ? <Muted>No decision is recorded for this change.</Muted> : <LongList name="Decisions" items={decisions} rowOf={(decision, isFollowed) => <Entry key={decision.entry.id} decision={decision} isStart={decision.entry.id === start.id} rail={isFollowed} />} />}
         {without.length > 0 ? (
           <Part title="No Recorded Reason">
             <Muted>These issues have work and no decision.</Muted>
-            <FoldedList name="No Recorded Reason" className="space-y-1.5 text-sm" items={without} rowOf={(issue: TraceRecord) => <li key={issue.id}><RecordLine record={issue} /></li>} />
+            <LongList name="No Recorded Reason" className="space-y-1.5 text-sm" items={without} rowOf={(issue: TraceRecord) => <li key={issue.id}><RecordLine record={issue} /></li>} />
           </Part>
         ) : null}
         {linked.length > 0 ? (
           <Part title="Linked From Other Issues">
-            <FoldedList
+            <LongList
               name="Linked From Other Issues"
               items={linked}
               rowOf={({ entry, status, link }, isFollowed) => (
