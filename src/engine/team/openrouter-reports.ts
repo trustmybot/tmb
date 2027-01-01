@@ -2,11 +2,12 @@
 // stands in no answer, as it is taken out of the text of each one and a failure is told in tmb's own words.
 import { isObject, REMOVED } from "../platform/index.ts";
 import type { NewRequestReport } from "../record/index.ts";
+import { OPENROUTER } from "../workspace/index.ts";
 import { timeLimit } from "./local-details.ts";
 import type { LocalServerFetch } from "./local-server.ts";
 
 /** The provider these reports are recorded under. */
-export const OPENROUTER = "openrouter";
+export { OPENROUTER };
 /** How long one request to OpenRouter may take. */
 export const OPENROUTER_REQUEST_MS = 5_000;
 /** The quantization of a request that was looked up and could not be told. */
