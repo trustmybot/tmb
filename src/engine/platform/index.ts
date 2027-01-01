@@ -1,7 +1,7 @@
 // The entry point to git, GitHub and the tmb program itself. Other engine folders import this folder only through this file.
 export { cleanMessageOf, DAMAGED, HandlerError, type HandlerErrorCode, messageOf, stackOf } from "./errors.ts";
 export { addExcludeLine, excludeFileOf, ExcludeError, excludeLineOf, type GitTarget, keepOutOfGit, readRepoPrefix, trackedTargets, releaseFromGit, removeExcludeLine } from "./git-exclude.ts";
-export { baseCommit, type Git, gitFailure, HAND_OVER_VARIABLES, HANDED_OVER_VARIABLE, hasNoCommit, INSTALLED_FILE_VARIABLE, keepFromChildren, mergeFile, resolveCommit, rootCommit, runGit, SYSTEM_GIT, withoutHandOverVariables } from "./git.ts";
+export { baseCommit, type Git, gitFailure, HAND_OVER_VARIABLES, HANDED_OVER_VARIABLE, hasNoCommit, INSTALLED_FILE_VARIABLE, keepFromChildren, mergeFile, MOVED_FROM_VARIABLE, resolveCommit, rootCommit, runGit, SYSTEM_GIT, withoutHandOverVariables } from "./git.ts";
 export { ancestry, type AncestryAsk, mergesChangeNothing, type MergeAsk, RepoRefs } from "./git-batch.ts";
 export { fetchedRefs, ghApi, type GhResult, type GithubRepo, githubRepoOf, issueRepoOf, parseRemoteUrl, setCommitStatus, upstreamRemotesOf } from "./github.ts";
 export { hasKeyShape, REMOVED, withoutCredentials, withoutKeys } from "./key-shapes.ts";

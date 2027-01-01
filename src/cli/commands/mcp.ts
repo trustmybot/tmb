@@ -5,7 +5,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { activityProbeOf, applyTmbFiles, HOST_ADAPTERS, type HostAdapter, roleFilesFailures, sessionNamesOf, sessionWakersOf, writeRoleFiles } from "../../adapters/index.ts";
 import { readListsThroughGh, remoteIssueReader, remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
-import { bringGraphTools, codeGraphInUse, findLocalModels, type GraphToolsOptions, hasProject, loadedCodeGraph, localSessionOf, openProjectStore, projectRootOf, recordProgramMove, roleStartOf, runningProgram, SCHEMA_VERSION, serveNoTools, serveTools, type Store, withoutHandOverVariables } from "../../engine/index.ts";
+import { bringGraphTools, codeGraphInUse, findLocalModels, type GraphToolsOptions, hasProject, loadedCodeGraph, localSessionOf, MOVED_FROM_VARIABLE, openProjectStore, projectRootOf, recordProgramMove, roleStartOf, runningProgram, SCHEMA_VERSION, serveNoTools, serveTools, type Store, withoutHandOverVariables } from "../../engine/index.ts";
 import { type CodeGraphPorts, codeGraphState } from "../code-graph-command/index.ts";
 import { connectionsOf } from "./connections.ts";
 import { acceptsCodexBotobCall, HIDDEN, HUMAN, managedBotobProvider, ParsedCommand, Runtime } from "../program/index.ts";
@@ -13,8 +13,6 @@ import { plannedDoctor } from "./doctor/index.ts";
 import { HookCommand } from "./hook.ts";
 import { followUpdates, type HandOver, HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedVersionOf, readHandOver, readUpdateMode, replacementBy, runFront, startPlacing, startPlacingAlone, TAKE_OVER_FLAG, TAKES_OVER_FLAG, takesOverAnswer, type Updater, wiredProgramAt } from "../updates/index.ts";
 
-/** Set by a front for the engine it starts in place of an older build's: the version it moved from. */
-const MOVED_FROM_VARIABLE = "TMB_MOVED_FROM";
 /**
  * Set by a front for each engine it starts, and for the build that replaces it: what the host's adapter said of tmb's hooks
  * at the session's start, empty when they run. A session keeps it over a move to another build, and no engine asks again.
