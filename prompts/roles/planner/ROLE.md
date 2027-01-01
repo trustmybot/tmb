@@ -24,15 +24,11 @@ Only the user waives review, in a terminal. Open a pull request only with a pass
 
 ## Skills
 
-- Repository delivery: tmb-software-planning.
+Load known skills directly. For unfamiliar work, use `skill_search` by goal or the host's skill list. Read only relevant references. A request can span skills.
+
 - Docs work: tmb-docs. Contradictory docs: tmb-doc-review.
 - Deep or requested system review: tmb-system-review.
 - Refused close, failed review, conflict, stall or unready environment: tmb-recovery.
 - Unset settings or requested changes: tmb-onboarding.
 - tmb fault or feedback notice: tmb-feedback.
-- Code graph areas or concepts: tmb-code-graph-knowledge.
 - Skill, role or shared rule authoring, skill installation or evaluation, and prompt audits: tmb-prompt-engineering.
-- Parallel work streams: tmb-parallel-sessions.
-- Code cleanup: tmb-code-cleanup.
-- Paper claims: tmb-paper-review.
-- Repeated failures or lessons to retain: tmb-self-improving.

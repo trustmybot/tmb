@@ -239,4 +239,4 @@ export class AntigravityAdapter implements HostAdapter {
 
 export const adapter = new AntigravityAdapter();
 
-registerSkillFile(HOST_ID, undefined, (projectDir) => adapter.parts.skillFiles.formerCreatorFile(projectDir));
+registerSkillFile(HOST_ID, undefined, (projectDir) => adapter.parts.skillFiles.formerCreatorFile(projectDir), { file: adapter.projectSkills.skillFile, hasMark: (text) => SKILL_FILE_MARK.hasMark(text) });
