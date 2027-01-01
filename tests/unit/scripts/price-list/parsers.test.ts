@@ -468,8 +468,8 @@ describe("xai", () => {
     expect(amount(parsed, { model: "grok-4.7", kind: "input", tier: "standard", prompt_up_to: 199_999 })).toBe(2);
     expect(amount(parsed, { model: "grok-4.7", kind: "input", tier: "standard", prompt_over: 199_999 })).toBe(4);
     expect(amount(parsed, { model: "grok-4.20-0309-reasoning", kind: "cache_read", tier: "standard", prompt_over: 199_999 })).toBe(0.4);
-    expect(modelsOf(parsed)).toEqual(["grok-4.7", "grok-4.20-0309-reasoning"]);
-    expect(parsed.listed.filter((l) => l.key.tier === "standard" && l.key.region === null)).toHaveLength(12);
+    expect(modelsOf(parsed)).toEqual(["grok-4.7", "grok-4.20-0309-reasoning", "grok-5-beta"]);
+    expect(parsed.listed.filter((l) => l.key.tier === "standard" && l.key.region === null)).toHaveLength(18);
   });
 
   const under = { prompt_up_to: 199_999 };
@@ -488,7 +488,7 @@ describe("xai", () => {
     const having = (tier: Key["tier"], region: Key["region"]) => [...new Set(parsed.listed.filter((l) => l.key.tier === tier && l.key.region === region).map((l) => l.key.model))];
     expect(having("batch", null)).toEqual(["grok-4.7"]);
     expect(having("standard", "us")).toEqual(["grok-4.7"]);
-    expect(having("priority", null)).toEqual(["grok-4.7", "grok-4.20-0309-reasoning"]);
+    expect(having("priority", null)).toEqual(["grok-4.7", "grok-4.20-0309-reasoning", "grok-5-beta"]);
     expect([...having("batch", "us"), ...having("priority", "us")]).toEqual([]);
   });
 
@@ -531,6 +531,36 @@ describe("xai", () => {
   test("a model without a prompt size has no limit", () => {
     const flat = parseXai(XAI_PRICING.replace(" (< 200k prompt tokens)", "").replace(/\| grok-4\.7 \(≥.*\n/, ""));
     expect(amount(flat, { model: "grok-4.7", kind: "output", tier: "standard" })).toBe(6);
+  });
+
+  const betaPrices = (page: ParsedVendor, tier: Key["tier"], size: Partial<Key>) =>
+    (["input", "cache_read", "output"] as const).map((kind) => amount(page, { model: "grok-5-beta", kind, tier, ...size }));
+
+  test("a beta model is listed by its id, at the list prices beside the promotional ones", () => {
+    expect(betaPrices(parsed, "standard", { prompt_up_to: 255_999 })).toEqual([2, 0.2, 6]);
+    expect(betaPrices(parsed, "standard", { prompt_over: 255_999 })).toEqual([4, 0.4, 12]);
+    expect(betaPrices(parsed, "priority", { prompt_up_to: 255_999 })).toEqual([4, 0.4, 12]);
+  });
+
+  test("a beta model without a prompt size has no limit, and leaves the other models' prices as they are", () => {
+    const flat = parseXai(XAI_PRICING.replace(" (< 256k prompt tokens)", "").replace(/\| grok-5-beta \(Beta\) \(≥.*\n/, ""));
+    expect(betaPrices(flat, "standard", { prompt_over: null, prompt_up_to: null })).toEqual([2, 0.2, 6]);
+    const others = (page: ParsedVendor) => page.listed.filter((l) => l.key.model !== "grok-5-beta");
+    expect(others(flat)).toEqual(others(parsed));
+  });
+
+  test("another label, or a promotional price worded another way, throws", () => {
+    for (const [from, to, why] of [
+      ["(Beta)", "(Preview)", /cannot read a model id/],
+      ["(Beta) (< 256k prompt tokens)", "(< 256k prompt tokens) (Beta)", /cannot read a model id/],
+      ["$1.00 (list price $2.00)", "$1.00 (was $2.00)", /cannot read a price/],
+      ["$1.00 (list price $2.00)", "$1.00 (list price $2.00) until May", /cannot read a price/],
+      ["$1.00 (list price $2.00)", "$1.00 (list price $two)", /cannot read a price/],
+      ["$1.00 (list price $2.00)", "$one (list price $2.00)", /cannot read a price/],
+    ] as const) {
+      expect(XAI_PRICING).toContain(from);
+      expect(() => parseXai(XAI_PRICING.replace(from, () => to))).toThrow(why);
+    }
   });
 
   test("a changed table throws", () => {
