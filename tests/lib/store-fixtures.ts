@@ -7,6 +7,7 @@ import path from "node:path";
 import { EventLog } from "../../src/engine/record/event-log.ts";
 import { type Actor, type Store, openStore } from "../../src/engine/record/index.ts";
 import { entryData } from "../../src/engine/record/packed-entries.ts";
+import { type StoredEvent, applyEvent } from "../../src/engine/record/projections.ts";
 import { PROJECTION_TABLES } from "../../src/engine/record/schema.ts";
 import { copyEmptyRecord } from "./record.ts";
 
@@ -183,7 +184,45 @@ export function takeTodaysSessions(db: Database): void {
   addOldSessionColumns(db);
 }
 
-/** Turns a current database back into what version 82 stored: an event holds all its values in `data`. The caller sets the user_version. */
+/** Turns a current database back into what version 83 stored: the full-text index holds its own copy of each text. The caller sets the user_version. */
+export function downgradeSearchIndexToV83(db: Database): void {
+  db.run("CREATE TEMP TABLE held AS SELECT entry, record_kind, record_id, issue_id, title, body FROM search_texts");
+  db.run(`
+DROP TABLE search;
+DROP VIEW search_texts;
+DROP TABLE search_entries;
+CREATE VIRTUAL TABLE search USING fts5(
+  record_kind UNINDEXED,
+  record_id UNINDEXED,
+  issue_id UNINDEXED,
+  title,
+  body,
+  tokenize = 'porter unicode61 remove_diacritics 2'
+);
+INSERT INTO search (rowid, record_kind, record_id, issue_id, title, body) SELECT entry, record_kind, record_id, issue_id, title, body FROM held ORDER BY entry;
+DROP TABLE held;
+`);
+}
+
+/**
+ * Folds an event with today's fold into a record older schema steps built, whose full-text index holds the texts itself: tables of this
+ * connection alone take what the fold writes of today's index, and the record's own index gets the entry of an issue or a task as its tmb wrote it.
+ */
+export function applyOlderEvent(db: Database, event: StoredEvent): void {
+  db.run(`
+CREATE TEMP TABLE search (search, title, body);
+CREATE TEMP TABLE search_entries (entry INTEGER PRIMARY KEY, record_kind, record_id, issue_id, UNIQUE (record_kind, record_id));
+CREATE TEMP VIEW search_texts AS SELECT entry, record_kind, record_id, '' AS title, '' AS body FROM search_entries;
+`);
+  applyEvent(db, event);
+  db.run("DROP VIEW temp.search_texts; DROP TABLE temp.search_entries; DROP TABLE temp.search;");
+  const texts = { issue: "'issue', id, id, title, body FROM issues", task: "'task', id, issue_id, title, spec FROM tasks" }[event.recordKind as string];
+  if (texts === undefined) return;
+  db.query("DELETE FROM search WHERE record_id = ?").run(event.recordId);
+  db.query(`INSERT INTO search (record_kind, record_id, issue_id, title, body) SELECT ${texts} WHERE id = ?`).run(event.recordId);
+}
+
+/** Turns a current database, already turned back by `downgradeSearchIndexToV83`, into what version 82 stored: an event holds all its values in `data`. The caller sets the user_version. */
 export function downgradePackedEntriesToV82(db: Database): void {
   const packed = db.query("SELECT id, data, packed FROM events WHERE packed IS NOT NULL").all() as Parameters<typeof entryData>[0][];
   rewritingEvents(db, () => {
@@ -202,6 +241,7 @@ export function writeOlderEvents<T>(db: Database, write: (log: EventLog) => T): 
 
 /** Turns a current database back into what version 81 stored: no call of the gate beside its decisions. The caller sets the user_version. */
 export function downgradeGateCallsToV81(db: Database): void {
+  downgradeSearchIndexToV83(db);
   downgradePackedEntriesToV82(db);
   for (const table of ["allowed_gate_calls", "pending_gate_calls"]) db.run(`DROP TABLE ${table}`);
 }

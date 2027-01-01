@@ -126,9 +126,9 @@ function recordTables(): Table[] {
   }
 }
 
-/** The columns that name the scratch folder, such as a task's worktree. */
+/** The columns that name the scratch folder, such as a task's worktree; the full-text index reads its texts from the others. */
 function columnsNamingScratch(): { table: string; column: string }[] {
-  return recordTables().flatMap(({ name, rows }) => {
+  return recordTables().filter(({ name }) => name !== "search").flatMap(({ name, rows }) => {
     const columns = new Set(rows.flatMap((row) => Object.keys(row).filter((column) => String(row[column]).includes(scratch))));
     return [...columns].map((column) => ({ table: name, column }));
   });
@@ -157,6 +157,7 @@ function nameThisScratch({ scratch: from, files, columns }: Naming): void {
         db.query("UPDATE events SET data = ?, packed = ? WHERE id = ?").run(data, again, row.id);
       }
       for (const { sql } of triggers) db.run(sql);
+      db.run("INSERT INTO search (search) VALUES ('rebuild')");
     })();
   } finally {
     db.close();

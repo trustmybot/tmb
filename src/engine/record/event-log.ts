@@ -233,7 +233,9 @@ export class EventLog {
         // SQLite turns it off again when the transaction ends.
         this.db.run("PRAGMA defer_foreign_keys = ON");
         for (const table of PROJECTION_TABLES) this.db.run(`DELETE FROM ${table}`);
-        this.db.run("DELETE FROM search");
+        // The index is emptied whole: the texts of its entries went with the rows.
+        this.db.run("INSERT INTO search (search) VALUES ('delete-all')");
+        this.db.run("DELETE FROM search_entries");
         for (const row of this.db.query("SELECT * FROM events ORDER BY id").iterate() as IterableIterator<EventRow>) {
           applyEvent(this.db, toEvent(row));
         }
