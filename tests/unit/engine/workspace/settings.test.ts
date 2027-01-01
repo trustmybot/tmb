@@ -8,7 +8,7 @@ import { issueRemoteOf, settingsOf, loginsOf, syncOf, prTestsOf, syncerRuns, syn
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { registerFamilyOrder, registerRoleModelFamily, configFilePath, configFileText, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_PRESETS, syncAnswered, syncPresetOf, type SyncSettings, changedSync } from "../../../../src/engine/workspace/index.ts";
-import type { PrTests, TestSuite } from "../../../../src/engine/workspace/setting-types.ts";
+import type { PrTests, SettingValues, TestSuite } from "../../../../src/engine/workspace/setting-types.ts";
 import { setHostModelRulesForTest } from "../../../lib/host-model-rules.ts";
 import { copyEmptyRecord } from "../../../lib/record.ts";
 import { WRITTEN_DEFAULTS } from "../../../lib/values.ts";
@@ -430,7 +430,8 @@ describe("settingLines", () => {
 
 describe("work_balancer", () => {
   test("accepts optional windows, empty limits and inclusive percentages", () => {
-    for (const limits of [{}, { codex: {} }, { codex: { five_hour: 0, weekly: 100 }, "claude-code": { weekly: 72.5 } }]) {
+    const cases: NonNullable<SettingValues["work_balancer"]["limits"]>[] = [{}, { codex: {} }, { codex: { five_hour: 0, weekly: 100 }, "claude-code": { weekly: 72.5 } }];
+    for (const limits of cases) {
       const value = { enabled: true, limits };
       expect(validateSetting("work_balancer", value)).toEqual(value);
     }
