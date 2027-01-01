@@ -469,3 +469,18 @@ export interface HostAdapter {
    */
   lastActivity?(target: ActivityTarget): Date | null;
 }
+
+export type QuotaWindow = { used: number; resetAt: number };
+export type SubscriptionQuota = { source: string; observedAt: number; five_hour?: QuotaWindow; weekly?: QuotaWindow };
+
+/** Native tools report percentages and Unix seconds. A reset outside its window cannot describe current usage. */
+export function quotaWindow(used: unknown, seconds: unknown, minutes: number, now: number): QuotaWindow {
+  if (typeof used !== "number" || !Number.isFinite(used) || used < 0 || used > 100 ||
+      typeof seconds !== "number" || !Number.isSafeInteger(seconds) || seconds * 1000 <= now ||
+      seconds * 1000 > now + minutes * 60_000) throw new Error("Invalid or expired quota window");
+  return { used, resetAt: seconds * 1000 };
+}
+
+/** A single JSON document on successful exit, or a conversation with a line-oriented server. */
+export type QuotaProbe = (program: string, args: string[], env: NodeJS.ProcessEnv,
+  start?: (send: (message: object) => void) => (message: unknown) => object | undefined) => Promise<unknown>;

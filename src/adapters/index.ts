@@ -61,3 +61,4 @@ export { isKeptGap, keptFile, LISTENER_LEASE_MS } from "./common/index.ts";
 export { applyTmbFiles, refreshTmbFiles } from "./git-files.ts";
 export { roleFilesFailures, roleFilesNotWritten, type RoleFilesWrite, writeRoleFiles } from "./role-files.ts";
 export { HostRegistry } from "./registry.ts";
+export { readSubscriptionQuota, recordClaudeQuota } from "./subscription.ts";

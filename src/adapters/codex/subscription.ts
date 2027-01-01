@@ -1,0 +1,59 @@
+import { version } from "../../engine/index.ts";
+import { isObject } from "../common/index.ts";
+import { type QuotaProbe, quotaWindow, type SubscriptionQuota } from "../host-adapter.ts";
+import { API_KEY, HOST_ID } from "./host.ts";
+import { appFolders, codexProgram } from "./program.ts";
+
+export { HOST_ID };
+
+const plans = new Set(["plus", "pro", "prolite", "go", "team", "business", "enterprise", "edu"]);
+
+export async function readServerQuota(env: NodeJS.ProcessEnv, probe: QuotaProbe): Promise<SubscriptionQuota> {
+  const overrides = [API_KEY.variable, API_KEY.vendorVariable, "CODEX_API_KEY", "OPENAI_BASE_URL",
+    "OPENAI_API_BASE", "OPENAI_API_TYPE", "OPENAI_AUTH_TOKEN", "AZURE_OPENAI_API_KEY", "AZURE_OPENAI_ENDPOINT",
+    "CODEX_MODEL_PROVIDER", "CODEX_PROVIDER", "CODEX_BASE_URL", "CODEX_OSS_PROVIDER", "CODEX_ACCESS_TOKEN", "OPENAI_API_BASE_URL", "OPENAI_API_KEY_FILE", "CODEX_API_BASE_URL", "OPENAI_CUSTOM_HEADERS"];
+  if (overrides.some((name) => env[name])) throw new Error("Provider override");
+  const program = codexProgram(env.PATH ?? "", appFolders(env));
+  if (!program) throw new Error("Codex unavailable");
+
+  let plan: string | undefined;
+  const reply = await probe(program, ["app-server"], env, (send) => {
+    let expected = 1;
+    send({ id: expected, method: "initialize", params: { clientInfo: { name: "tmb", version } } });
+    return (message) => {
+      if (!isObject(message) || message.method === "account/updated") throw new Error("Account uncertain");
+      if (message.id === undefined && typeof message.method === "string") return;
+      const { result } = message;
+      if (message.id !== expected || message.error != null || !isObject(result)) throw new Error("Invalid response");
+      if (expected === 1) {
+        send({ method: "initialized" });
+        send({ id: ++expected, method: "account/read", params: { refreshToken: false } });
+      } else if (expected === 2) {
+        const account = result.account;
+        if (!isObject(account) || account.type !== "chatgpt" || typeof account.email !== "string" || !account.email.trim() ||
+            typeof account.planType !== "string" || !plans.has(account.planType)) throw new Error("Unverified subscription");
+        plan = account.planType;
+        send({ id: ++expected, method: "account/rateLimits/read" });
+      } else {
+        return result;
+      }
+    };
+  });
+  if (!isObject(reply)) throw new Error("Missing limits");
+  const limits = reply.rateLimitsByLimitId == null ? reply.rateLimits :
+    isObject(reply.rateLimitsByLimitId) ? reply.rateLimitsByLimitId.codex : null;
+  if (!isObject(limits) || (limits.limitId != null && limits.limitId !== HOST_ID) ||
+      (limits.planType != null && limits.planType !== plan)) throw new Error("Unverified limits");
+  const quota: SubscriptionQuota = { source: "codex app-server", observedAt: Date.now() };
+  for (const window of [limits.primary, limits.secondary]) {
+    if (window == null) continue;
+    if (!isObject(window)) throw new Error("Invalid window");
+    const minutes = window.windowDurationMins;
+    if (minutes !== 300 && minutes !== 10080) throw new Error("Unexpected duration");
+    const key = minutes === 300 ? "five_hour" : "weekly";
+    if (quota[key]) throw new Error("Unexpected window");
+    quota[key] = quotaWindow(window.usedPercent, window.resetsAt, minutes, quota.observedAt);
+  }
+  if (!quota.five_hour && !quota.weekly) throw new Error("No limits");
+  return quota;
+}
