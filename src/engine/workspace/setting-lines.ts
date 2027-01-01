@@ -10,6 +10,7 @@ import { syncOf } from "./settings.ts";
 const LABELS: Record<SettingName, string> = {
   host_roles: "host roles",
   role_hosts: "role hosts",
+  work_balancer: "work balancer",
   base_branch: "base branch",
   checks: "checks",
   shared_folders: "shared folders",
@@ -157,6 +158,10 @@ export function settingLines(settings: Settings, listsOf?: (repo: string | null)
     if (name === "host_roles" && value !== null) {
       const entries = Object.entries(value as HostRoles);
       return `${LABELS[name]}: ${entries.length === 0 ? "(none)" : entries.map(([host, role]) => `${host} ${role}`).join(", ")}`;
+    }
+    if (name === "work_balancer") {
+      if (settings.work_balancer == null) return null;
+      return `${LABELS[name]}: ${settings.work_balancer.enabled ? "enabled" : "disabled"}`;
     }
     if (name === "role_hosts") {
       const entries = Object.entries((value ?? {}) as RoleHosts);

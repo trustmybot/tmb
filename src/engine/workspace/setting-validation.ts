@@ -756,6 +756,13 @@ export function validateShape<N extends SettingName>(name: N, value: unknown): S
   switch (name) {
     case "host_roles":
       return hostRoles(value) as SettingValues[N];
+    case "work_balancer": {
+      const table = namedTable(name, value);
+      const unknown = Object.keys(table).find((key) => key !== "enabled");
+      if (unknown !== undefined) throw new SettingError(`work_balancer takes only enabled, got ${unknown}`, [name, unknown]);
+      if (typeof table.enabled !== "boolean") throw new SettingError("work_balancer.enabled must be true or false", [name, "enabled"]);
+      return { enabled: table.enabled } as SettingValues[N];
+    }
     case "role_hosts":
       return roleHosts(value) as SettingValues[N];
     case "base_branch":
