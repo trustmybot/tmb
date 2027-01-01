@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { botobReceiptLookup, botobResumeDelivery, botobService, type BotobServiceOptions } from "../../../src/cli/program/botob-service.ts";
+import { botobReceiptLookup, botobResumeDelivery, botobService, type BotobServiceOptions, RECEIPT_TIMEOUT_MS, SEND_TIMEOUT_MS } from "../../../src/cli/program/botob-service.ts";
 
 setDefaultTimeout(30_000);
 
@@ -246,6 +246,23 @@ test.each([
   expect(botobResumeDelivery(options, 1_000)).toBeUndefined();
   expect(performance.now() - start).toBeLessThan(10_000);
   expect(existsSync(path.join(root, "resumed"))).toBe(true);
+});
+
+test("a send outlives BoToB's longest wait before not_submitted, where a receipt lookup ends after 5 seconds", () => {
+  const botobWaitsMs = 35_000;
+  expect(SEND_TIMEOUT_MS).toBeGreaterThan(botobWaitsMs);
+  expect(RECEIPT_TIMEOUT_MS).toBe(5_000);
+  writeFileSync(options.executable, `#!/bin/sh
+/bin/sleep 1
+case "$1" in
+  service-notify) echo '{"version":2,"error":"not_submitted"}' ;;
+  *) echo '{"version":1,"error":"unauthorized"}' ;;
+esac
+`, { mode: 0o700 });
+  const scale = 10;
+  const client = botobService(options, SEND_TIMEOUT_MS / scale, RECEIPT_TIMEOUT_MS / scale);
+  expect(client.notify(eventKey, [alice])).toEqual([{ recipient: "alice", status: "not_submitted" }]);
+  expect(client.receipt(eventKey, ["alice"])).toEqual([{ recipient: "alice", status: "unknown" }]);
 });
 
 test.each([

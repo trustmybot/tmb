@@ -8,11 +8,11 @@ import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
 import { wakeRule } from "./outside-changes.ts";
 import { offerTo, routeUnasked } from "./routing.ts";
 
-/**
- * By the id of each session a comment woke: the comments it was woken for, by their events, the last one last; when that was; and the newest
- * comment there was then. The caller keeps it for as long as it runs.
- */
-export type WokenFor = Map<string, { comments: readonly string[]; at: number; newest: string }>;
+/** One wake: the comment it was for, by its event; when its route was claimed, which tells it from a later wake for the same comment; when it was; and the newest comment there was then. */
+type Wake = { comment: string; claimedAt: string; at: number; newest: string };
+
+/** By the id of each session a comment woke, its wakes, the last one last. The caller keeps it for as long as it runs, and the record decides at each pass which of them there were. */
+export type WokenFor = Map<string, readonly Wake[]>;
 
 /** How long a woken session may leave the comment untold before the comment wakes another one, and before a later comment may wake that session again. */
 export const WAKE_NEXT_AFTER_MS = 10 * 60_000;
@@ -26,7 +26,7 @@ export const WAKE_NEXT_AFTER_MS = 10 * 60_000;
  * So however many comments come, one session more is woken at a time.
  * Only a session with a verified binding of this project is woken, through `botob`, while the project lets it and BoToB is available. Once a
  * comment has a route to a session, that session is never woken for it again. A wake BoToB certainly refused counts as none, and
- * one it did not record leaves no route.
+ * one it did not record leaves no route, so each listener tries it again, also one that read the claim before it was withdrawn.
  * With no session to wake, nothing is offered, and each session the comment was routed to is told of it at its next turn.
  * Nothing of a comment reaches the wake. Does nothing while `wake_from` is empty. Throws when the record cannot be read.
  */
@@ -44,25 +44,26 @@ function wakePicked(store: Store, projectDir: string, woken: WokenFor, now: Date
   if (comments.length === 0) return;
   const { open, lastEventAt } = plannerSessionsNow(store, null, signs);
   reconcileCommentWakes(store, projectDir, open, now, botob);
-  recallRoutes(store, woken, open, comments);
+  reconcileWoken(store, woken, open, comments);
   const service = commentWaker(store, projectDir, open, now, signs, botob);
   const isUntold = ({ id }: Session, comment: string): boolean => untold.get(id)?.has(comment) === true;
   const mayWake = new Set(comments.map(({ id }) => id));
   const isHolding = (session: Session): boolean => {
-    const last = woken.get(session.id)?.comments.at(-1);
-    return last !== undefined && mayWake.has(last) && isUntold(session, last);
+    const last = woken.get(session.id)?.at(-1);
+    return last !== undefined && mayWake.has(last.comment) && isUntold(session, last.comment);
   };
-  const isWokenOfLate = (session: Session): boolean => isHolding(session) && now.getTime() - woken.get(session.id)!.at < WAKE_NEXT_AFTER_MS;
+  const isWokenOfLate = (session: Session): boolean => isHolding(session) && now.getTime() - woken.get(session.id)!.at(-1)!.at < WAKE_NEXT_AFTER_MS;
   const mayBeWoken = (session: Session, comment: string): boolean => {
-    const last = woken.get(session.id);
-    if (last !== undefined && (last.comments.includes(comment) || isWokenOfLate(session) || (isHolding(session) && comment <= last.newest))) return false;
+    const wakes = woken.get(session.id) ?? [];
+    if (wakes.some((each) => each.comment === comment) || isWokenOfLate(session) || (isHolding(session) && comment <= wakes.at(-1)!.newest)) return false;
     return !hasRoute(store, session, comment) && service.reaches(session);
   };
   /** Whether the comment needs no other session now: this one was woken, or the comment is settled meanwhile. */
   const wake = (session: Session, comment: string): boolean => {
     const came = service.wake(session, comment);
     if (came === "woken") {
-      woken.set(session.id, { comments: [...(woken.get(session.id)?.comments ?? []), comment], at: now.getTime(), newest: comments.at(-1)!.id });
+      const claimedAt = store.botobDelivery.comments.getRoute(comment, session.id)?.claimedAt;
+      if (claimedAt) woken.set(session.id, [...(woken.get(session.id) ?? []), { comment, claimedAt, at: now.getTime(), newest: comments.at(-1)!.id }]);
       untold.get(session.id)!.add(comment);
     }
     return came === "woken" || came === "settled";
@@ -90,20 +91,20 @@ function wakePicked(store: Store, projectDir: string, woken: WokenFor, now: Date
 
 const hasRoute = (store: Store, { id }: Session, comment: string): boolean => store.botobDelivery.comments.getRoute(comment, id) !== null;
 
-/** Adds to `woken` the wakes through BoToB that the record holds and it does not, as after a restart of its keeper or from another process. */
-function recallRoutes(store: Store, woken: WokenFor, open: readonly Session[], comments: readonly StoredEvent[]): void {
-  for (const { id } of open) {
-    const routes = store.botobDelivery.comments.routesForSession(id).filter(countsAsWake).toSorted((a, b) => a.claimedAt!.localeCompare(b.claimedAt!));
-    for (const { eventId, claimedAt } of routes) {
-      const known = woken.get(id);
-      if (known?.comments.includes(eventId)) continue;
-      const at = Date.parse(claimedAt!);
-      if (known !== undefined && known.at > at) {
-        woken.set(id, { ...known, comments: [eventId, ...known.comments] });
-        continue;
-      }
+/**
+ * Makes `woken` hold the wakes the record holds, and no others. It drops each one whose route is gone, as when BoToB did not record the wake,
+ * and adds those it does not know, as after a restart of its keeper or from another process. What it knows of the rest stays.
+ */
+function reconcileWoken(store: Store, woken: WokenFor, open: readonly Session[], comments: readonly StoredEvent[]): void {
+  for (const id of new Set([...woken.keys(), ...open.map((session) => session.id)])) {
+    const known = woken.get(id) ?? [];
+    const wakes = store.botobDelivery.comments.routesForSession(id).filter(countsAsWake).map(({ eventId, claimedAt }): Wake => {
+      const kept = known.find((wake) => wake.comment === eventId && wake.claimedAt === claimedAt);
+      if (kept !== undefined) return kept;
       const newest = comments.findLast((comment) => comment.at <= claimedAt!)?.id ?? eventId;
-      woken.set(id, { comments: [...(known?.comments ?? []), eventId], at, newest: newest > eventId ? newest : eventId });
-    }
+      return { comment: eventId, claimedAt: claimedAt!, at: Date.parse(claimedAt!), newest: newest > eventId ? newest : eventId };
+    });
+    if (wakes.length === 0) woken.delete(id);
+    else woken.set(id, wakes.toSorted((a, b) => a.at - b.at));
   }
 }

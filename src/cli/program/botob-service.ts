@@ -6,7 +6,12 @@ import { BOTOB_DELIVERY_STATES, BOTOB_EVENT_KEY, type BotobEnqueueResult, type B
 const REQUEST_BYTES = 16 * 1024;
 const MAX_RECIPIENTS = 64;
 const OUTPUT_BYTES = 64 * 1024;
-const TIMEOUT_MS = 5_000;
+export const RECEIPT_TIMEOUT_MS = 5_000;
+/**
+ * Longer than BoToB's own waits before it says that it recorded nothing: 10 s for a server it cannot verify, 5 s for its setup lock, 5 s each
+ * to open the store and to write in it, and 10 s to start its server before it answers. A send cut off earlier stays uncertain for ever.
+ */
+export const SEND_TIMEOUT_MS = 40_000;
 const RESUME_TIMEOUT_MS = 5_000;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const REFERENCE = /^[0-9a-f]{32}$/;
@@ -185,7 +190,7 @@ function botobServiceRunner(options: BotobServiceOptions, timeout: number) {
   return run;
 }
 
-export function botobReceiptLookup(options: BotobServiceOptions, timeout = TIMEOUT_MS): Pick<BotobService, "receipt"> {
+export function botobReceiptLookup(options: BotobServiceOptions, timeout = RECEIPT_TIMEOUT_MS): Pick<BotobService, "receipt"> {
   const run = botobServiceRunner(options, timeout);
   return { receipt: (eventKey, names) => run("service-receipt", 1, eventKey, names, RECEIPT_ANSWER) };
 }
@@ -201,12 +206,12 @@ export function botobResumeDelivery(options: BotobServiceOptions, timeout = RESU
 }
 
 /** The caller supplies a verified executable, compatible runtime and an owner-approved grant for this scope. */
-export function botobService(options: BotobServiceOptions, timeout = TIMEOUT_MS): BotobService {
-  const run = botobServiceRunner(options, timeout);
+export function botobService(options: BotobServiceOptions, sendTimeout = SEND_TIMEOUT_MS, receiptTimeout = RECEIPT_TIMEOUT_MS): BotobService {
+  const run = botobServiceRunner(options, sendTimeout);
   return {
     notify: (eventKey, targets) => options.integrationNoMigrate === true
       ? run("service-notify", 2, eventKey, targets.map(({ name, bindingRef }) => ({ name, expected_binding_ref: bindingRef })), ENQUEUE_ANSWER)
       : unavailable(targets.map(({ name }) => name), "not_sent"),
-    ...botobReceiptLookup(options, timeout),
+    ...botobReceiptLookup(options, receiptTimeout),
   };
 }

@@ -490,6 +490,67 @@ test("a second process that wrote the route while this one reserved the writer k
   expect(sends).toEqual([sendTo(event, "second")]);
 });
 
+/** One pass whose send BoToB answers with `not_submitted`, while another listener, with `memory` of its own, checks before the claim is withdrawn. */
+function withdrawWhileRead(memory: WokenFor, now = new Date()): void {
+  const submit = notify;
+  receipt = (_key, names) => names.map((recipient) => ({ recipient, status: "unknown" }));
+  notify = (...args) => {
+    const other = reopen();
+    try {
+      check({ on: other, memory, now, provider: providerOf({ reserveWriter: () => undefined }) });
+    } finally {
+      other.close();
+    }
+    return refuseToSubmit(...args);
+  };
+  check({ memory: new Map(), now });
+  notify = submit;
+}
+
+test.each([[["second"]], [["first", "second"]]])("a claim withdrawn after another listener read it is tried again by that listener at its next pass, with %j open", (open) => {
+  connected = open;
+  const memory: WokenFor = new Map();
+  const event = comment();
+  withdrawWhileRead(memory);
+  expect(sends).toEqual([sendTo(event, "second")]);
+  expect(memory.has(ids.second)).toBe(true);
+  expect(routesOf(event)).toEqual([]);
+  sends = [];
+  check({ memory });
+  check({ memory });
+  expect(sends).toEqual([sendTo(event, "second")]);
+  expect(routesOf(event)).toMatchObject([{ sessionId: ids.second, enqueue: "queued" }]);
+});
+
+test("a withdrawn claim leaves the wake before it as it was: its 10 minutes, its newest comment, and no second send", () => {
+  connected = ["second"];
+  const memory: WokenFor = new Map();
+  const [event] = [comment(), comment()];
+  check({ memory });
+  expect(sends).toEqual([sendTo(event, "second")]);
+  const next = comment();
+  withdrawWhileRead(memory, later(WAKE_NEXT_AFTER_MS + 1000));
+  sends = [];
+  check({ memory, now: later(WAKE_NEXT_AFTER_MS - 5000) });
+  expect(sends).toEqual([]);
+  check({ memory, now: later(WAKE_NEXT_AFTER_MS + 1000) });
+  expect(sends).toEqual([sendTo(next, "second")]);
+});
+
+test("a claim made again after it was withdrawn is a wake of its own to a listener that read the first one", () => {
+  connected = ["second"];
+  const memory: WokenFor = new Map();
+  const event = comment();
+  withdrawWhileRead(memory);
+  comment();
+  Bun.sleepSync(2);
+  check();
+  sends = [];
+  check({ memory, now: later(WAKE_NEXT_AFTER_MS + 1000) });
+  expect(routesOf(event)).toHaveLength(1);
+  expect(sends).toEqual([]);
+});
+
 test("a claim of the comment by a session leaves nobody to wake", () => {
   const event = comment();
   routeOutsideChanges(store, ids.unbound, signs);
