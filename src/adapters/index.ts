@@ -6,6 +6,7 @@ import { adapter as codex } from "./codex/index.ts";
 import { registerHostName, registerInteractiveCommand, registerNewsAtStartOnly, registerResume, registerRoleCommand } from "../engine/index.ts";
 import type { ActivityProbe, SessionNames } from "../engine/index.ts";
 import type { HostAdapter } from "./host-adapter.ts";
+import { recordStatusLine } from "./subscription.ts";
 import { HostRegistry } from "./registry.ts";
 
 /**
@@ -61,4 +62,8 @@ export { isKeptGap, keptFile, LISTENER_LEASE_MS } from "./common/index.ts";
 export { applyTmbFiles, refreshTmbFiles } from "./git-files.ts";
 export { roleFilesFailures, roleFilesNotWritten, type RoleFilesWrite, writeRoleFiles } from "./role-files.ts";
 export { HostRegistry } from "./registry.ts";
-export { readSubscriptionQuota, recordClaudeQuota } from "./subscription.ts";
+export { readSubscriptionQuota } from "./subscription.ts";
+
+export function recordClaudeQuota(stdin: string, env: NodeJS.ProcessEnv): Promise<void> {
+  return recordStatusLine(claudeCode.id, stdin, env);
+}

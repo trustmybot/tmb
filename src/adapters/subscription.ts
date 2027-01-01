@@ -1,8 +1,7 @@
 import { spawn } from "node:child_process";
 import { withoutHandOverVariables } from "../engine/index.ts";
 import { programCall } from "./common/index.ts";
-import type { QuotaProbe, SubscriptionQuota } from "./host-adapter.ts";
-import { HOST_ID as statusHost, readSnapshot, recordSnapshot } from "./claude-code/subscription.ts";
+import { type QuotaProbe, statusLineOf, type SubscriptionQuota } from "./host-adapter.ts";
 import { HOST_ID as serverHost, readServerQuota } from "./codex/subscription.ts";
 
 // Bound the whole conversation, including startup. Never forward diagnostics or parse errors.
@@ -69,7 +68,8 @@ const probe: QuotaProbe = (program, args, env, start) => new Promise((resolve, r
 
 export async function readSubscriptionQuota(host: string, env: NodeJS.ProcessEnv): Promise<SubscriptionQuota | { reason: string }> {
   try {
-    if (host === statusHost) return await readSnapshot(env, probe);
+    const source = statusLineOf(host);
+    if (source) return await source.readSnapshot(env, probe);
     if (host === serverHost) return await readServerQuota(env, probe);
     return { reason: "Host has no subscription quota source" };
   } catch {
@@ -77,9 +77,11 @@ export async function readSubscriptionQuota(host: string, env: NodeJS.ProcessEnv
   }
 }
 
-export async function recordClaudeQuota(stdin: string, env: NodeJS.ProcessEnv): Promise<void> {
+export async function recordStatusLine(host: string, stdin: string, env: NodeJS.ProcessEnv): Promise<void> {
   try {
-    await recordSnapshot(stdin, env, probe);
+    const source = statusLineOf(host);
+    if (!source) throw new Error("No status line");
+    await source.recordSnapshot(stdin, env, probe);
   } catch {
     throw new Error("Cannot record subscription quota. Check sign-in, status line input and snapshot permissions.");
   }
