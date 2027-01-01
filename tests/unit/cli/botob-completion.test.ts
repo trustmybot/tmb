@@ -6,7 +6,7 @@ import path from "node:path";
 import { BotobCompletionCommand } from "../../../src/cli/commands/botob-completion.ts";
 import type { Runtime } from "../../../src/cli/program/runtime.ts";
 import { completeBotobEnrollment, startBotobCompletion } from "../../../src/cli/program/botob-completion.ts";
-import { ChatRefusal, type KeptRefusal } from "../../../src/cli/program/botob-refusals.ts";
+import { ChatRefusal, type KeptRefusal, refusalText } from "../../../src/cli/program/botob-refusals.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { claudeEnrollmentAnswer, placeSharedBtb } from "../../lib/shared-btb.ts";
 
@@ -308,6 +308,20 @@ describe("the answer a shared program in place of a Claude Code hook writes", ()
     expect(refusal.read()).toBeNull();
   });
 
+  test.each([["a name somebody chose", "Desk_1.a"], ["a name made from another chat's id", "cc-00000000-0000-4000-8000-000000000002"]])("is recorded with %s as BoToB gives it", async (_name, given) => {
+    answer({ name: given });
+    expect(await completeBotobEnrollment(request(), fastClock())).toBe(true);
+    expect(claudeBinding()).toMatchObject({ hostSessionId, name: given, bindingRef: reference });
+  });
+
+  test.each([["is recorded for a session with no launch folder, as a prompt recorded it first", null, true], ["is not recorded for a session with a subfolder as its launch folder", "src", false]])("%s", async (_name, launchFolder, isRecorded) => {
+    const other = "00000000-0000-4000-8000-000000000003";
+    const session = project.store.openSession({ host: "claude-code", hostSessionId: other, role: "planner", launchFolder });
+    writeFileSync(path.join(path.dirname(answerFile), `claude-code-${other}-${nonce}.json`), JSON.stringify(claudeEnrollmentAnswer(other, reference)), { mode: 0o600 });
+    expect(await completeBotobEnrollment({ ...request(), hostSessionId: other }, fastClock())).toBe(isRecorded);
+    expect(project.store.botobDelivery.getBinding(session)?.name).toBe(isRecorded ? `cc-${other}` : undefined);
+  });
+
   test.each<[string, object, KeptRefusal["reason"]]>([
     ["a code of BoToB", { error: "binding_conflict" }, "binding_conflict"],
     ["words of its own", { error: "no, /Users/somebody" }, "refused"],
@@ -322,6 +336,18 @@ describe("the answer a shared program in place of a Claude Code hook writes", ()
     answer({ result: "error", ...over });
     await completeBotobEnrollment(request(), fastClock());
     expect(refusal.read()).toMatchObject({ count: 2, reason: "no_answer" });
+  });
+
+  test("with a name that a newer chat holds is not recorded, and the kept reason says so", async () => {
+    const other = "00000000-0000-4000-8000-000000000002";
+    const holder = project.store.openSession({ host: "claude-code", hostSessionId: other, role: "planner", launchFolder: "." });
+    const held = { sessionId: holder, hostSessionId: other, name: "desk-a", scope: project.dir, bindingRef: "b".repeat(32), verifiedAt: new Date(occurredMs + 60_000).toISOString() };
+    project.store.botobDelivery.saveBinding(held);
+    answer({ name: "desk-a" });
+    expect(await completeBotobEnrollment(request(), fastClock())).toBe(false);
+    expect([claudeBinding(), project.store.botobDelivery.getBinding(holder)]).toEqual([null, held]);
+    expect(refusal.read()).toMatchObject({ count: 1, reason: "name_moved" });
+    expect(refusalText(refusal.read()!)).toBe("The name that BoToB gave the chat belongs to a newer chat now.");
   });
 
   test("that refuses a chat registered a moment before changes no binding and counts as no failure", async () => {
@@ -339,7 +365,10 @@ describe("the answer a shared program in place of a Claude Code hook writes", ()
     ["a refusal", { result: "error" }],
     ["another host", { host_app: "codex" }],
     ["another session", { session_id: "00000000-0000-4000-8000-000000000002" }],
-    ["another name", { name: "desk-a" }],
+    ["a name with a space", { name: "desk a" }],
+    ["a name that is too long", { name: "a".repeat(65) }],
+    ["the name of BoToB itself", { name: "BTB" }],
+    ["no name", { name: undefined }],
     ["no binding", { bound: false }],
     ["no reference", { binding_ref: undefined }],
     ["a reference of another shape", { binding_ref: "B".repeat(32) }],

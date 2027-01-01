@@ -109,7 +109,7 @@ describe("a claim", () => {
       expect(note(second)).toStartWith("You lead this change, which went to alpha (BoToB name desk-a), gamma (BoToB name desk-c) too: tell each of them whose part the work touches with BoToB (~/.local/bin/btb send <BoToB name>). GitHub");
     });
 
-    test("a refusal names the holder's BoToB name, and none that another open session shares", () => {
+    test("a refusal names the holder's BoToB name, and none once another open session has it", () => {
       bind(b, "b", "desk-b");
       const change = knownChange();
       claimsOf(b).claim(change);

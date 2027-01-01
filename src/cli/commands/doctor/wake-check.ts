@@ -16,7 +16,6 @@ const OBSTACLES: Readonly<Record<WakeObstacle, string>> = {
   not_planner: "it is not an open main planner session here",
   no_binding: "tmb knows no BoToB name of it",
   other_folder: "its BoToB name was verified for another folder",
-  shared_name: "another open session has the same BoToB name",
 };
 
 const TOLD = {
@@ -76,12 +75,11 @@ function credentialLack({ program, stateDir, codeGraph }: DoctorEnv, scope: stri
 }
 
 /** Only a host whose adapter reads its hook's evidence for BoToB has main chats that tmb wakes. */
-function nameLack({ adapters }: DoctorEnv, planners: readonly SessionFacts[], obstacles: Iterable<WakeObstacle>): Lack {
+function nameLack({ adapters }: DoctorEnv, planners: readonly SessionFacts[]): Lack {
   const namesOf = (isWoken: boolean): string => adapters.filter(({ botobHookEvidence }) => (botobHookEvidence !== undefined) === isWoken).map(({ name }) => name).join(" or ");
-  const shared = [...obstacles].includes("shared_name") ? "; of open sessions that share a BoToB name, close all but one" : "";
   return {
     why: planners.length === 1 ? "the one open planner session has no usable BoToB name" : `none of the ${planners.length} open planner sessions has a usable BoToB name`,
-    fix: `open a ${namesOf(true)} main chat in the project's folder, as tmb wakes those alone${shared}. A ${namesOf(false)} chat cannot be woken, also when it is registered in BoToB: with those alone, nothing can be done yet`,
+    fix: `open a ${namesOf(true)} main chat in the project's folder, as tmb wakes those alone. A ${namesOf(false)} chat cannot be woken, also when it is registered in BoToB: with those alone, nothing can be done yet`,
   };
 }
 
@@ -109,7 +107,7 @@ export function wakeCheck(env: DoctorEnv, projectDir: string, store: Store, sett
   const credential = serviceCredential({ stateDir: env.stateDir, env: env.codeGraph?.env ?? process.env }, scope);
   const ofProvider = providerLack(env);
   const ofInstall = ofProvider ?? credentialLack(env, scope, credential);
-  const ofNames = planners.length > 0 && canWake === 0 ? nameLack(env, planners, obstacles?.values() ?? []) : null;
+  const ofNames = planners.length > 0 && canWake === 0 ? nameLack(env, planners) : null;
   const lacks = [ofInstall, ofNames].filter((lack) => lack !== null);
   // With no planner open there is nobody to wake, whatever else is missing.
   const needsLook = planners.length > 0 && lacks.length > 0;

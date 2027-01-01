@@ -8,7 +8,7 @@ import { executableIn } from "./stand-in-process.ts";
 /**
  * `away` starts the rest of its arguments and ends, so that no process of the test run, which may itself be below a real Claude Code,
  * is above them. `app` runs them and waits. As Claude Code, it writes `<folder>/agents.json`, the sessions it lists, runs the
- * hook command and leaves `<folder>/{pid,out,err,status}`.
+ * hook command and leaves `<folder>/{pid,out,err,status}`. It reads more slowly than a program writes, so a long answer has to wait for it.
  */
 const CLAUDE_SOURCE = String.raw`
 #include <fcntl.h>
@@ -27,7 +27,7 @@ static void drain(const char *folder, const char *name, int from) {
   char part[4096];
   ssize_t size;
   FILE *to = fopen(in(folder, name), "w");
-  while (to && (size = read(from, part, sizeof part)) > 0) fwrite(part, 1, size, to);
+  for (; to && (size = read(from, part, sizeof part)) > 0; usleep(1000)) fwrite(part, 1, size, to);
   if (to) fclose(to);
 }
 int main(int argc, char **argv) {

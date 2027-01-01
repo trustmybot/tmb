@@ -215,11 +215,16 @@ test("the enrollment is consumed before the binding is judged", () => {
   expect(sends).toEqual([sendTo(event, "second")]);
 });
 
-test.each([
-  ["another project's scope", () => bind("second", { scope: "/another/project", verifiedAt: "2026-12-30T11:00:00.000Z" })],
-  ["the name of another bound session", () => bind("second", { name: nameOf("first"), verifiedAt: "2026-12-30T11:00:00.000Z" })],
-])("a binding with %s gets no send", (_, change) => {
-  change();
+test("a session that took the name of another one is woken by it, and the other is not", () => {
+  bind("second", { name: nameOf("first"), verifiedAt: "2026-12-30T11:00:00.000Z" });
+  const event = comment();
+  check();
+  expect(sends).toEqual([[event, [{ name: nameOf("first"), bindingRef: refOf("second") }]]]);
+  expect(routesOf(event).map(({ sessionId }) => sessionId)).toEqual([ids.second]);
+});
+
+test("a binding with another project's scope gets no send", () => {
+  bind("second", { scope: "/another/project", verifiedAt: "2026-12-30T11:00:00.000Z" });
   const event = comment();
   check();
   expect(sends.flatMap(([, targets]) => targets.map(({ bindingRef }) => bindingRef))).not.toContain(refOf("second"));

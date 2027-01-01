@@ -6,12 +6,16 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildEnrollmentHelper, enrollmentHelperDefine, verifyEnrollmentHelper } from "../../../scripts/botob-enrollment-helper.ts";
 import { compileOptions } from "../../../scripts/build.ts";
-import { materializeBotobEnrollmentHelper, takeBotobEnrollmentResult } from "../../../src/cli/program/botob-enrollment-helper.ts";
+import { botobEnrollmentHandoff, botobGroupPostsHandoff, materializeBotobEnrollmentHelper, takeBotobEnrollmentResult } from "../../../src/cli/program/botob-enrollment-helper.ts";
+import { isBotobName } from "../../../src/cli/program/botob-service.ts";
 import { BTB_CAPABILITIES, builtEnrollmentHelper, capabilitiesAnswer, enrollmentAnswer, machHeader, placeSharedBtb, runtimeAnswer, startCodex } from "../../lib/shared-btb.ts";
 
 setDefaultTimeout(30_000);
 
 const sessionId = "5dc26009-2d7d-45f6-b08b-6130dbec0311";
+const otherSessionId = sessionId.replace(/^5/, "6");
+const NAMES = ["desk-a", "Desk_1.a", "7", "a".repeat(64), "btb-2", `codex-${otherSessionId}`];
+const WRONG_NAMES = ["", "-desk", ".desk", "_desk", "desk a", "desk/a", "desk\n", "désk", "a".repeat(65), "btb", "BtB"];
 const directories: string[] = [];
 
 function temporaryDir(): string {
@@ -51,6 +55,12 @@ test("only the intended session and scope consume a result and only once", () =>
   expect(takeBotobEnrollmentResult(address)).toBeNull();
 });
 
+test.each(NAMES)("a result with the name %s is taken as it is", name => {
+  const { address, file, record } = resultFixture();
+  writeFileSync(file, JSON.stringify({ ...record, name }), { mode: 0o600 });
+  expect(takeBotobEnrollmentResult(address)).toEqual({ ...record, name });
+});
+
 test("malformed, stale, public and linked results are refused", () => {
   const { address, file, record } = resultFixture();
   for (const [value, mode] of [
@@ -58,6 +68,7 @@ test("malformed, stale, public and linked results are refused", () => {
     [{ ...record, occurredMs: Date.now() - 600_000 }, 0o600],
     [{ ...record, bindingRef: "wrong" }, 0o600],
     [{ ...record, nonce: "wrong" }, 0o600],
+    ...[...WRONG_NAMES, 7, undefined].map(name => [{ ...record, name }, 0o600] as const),
     [{ ...record, botobHome: address.scope }, 0o600],
     [record, 0o644],
   ] as const) {
@@ -215,16 +226,18 @@ function nativeGuardFixture() {
                 NSString *identity = sharedProgram(root, candidate);
                 passed = identity != nil;
                 if (passed) puts(identity.UTF8String);
+            } else if ([operation isEqual:@"name"]) {
+                passed = botobName(candidate);
             } else if ([operation isEqual:@"publish"]) {
                 long long time = nowMs() - 1000 + candidate.longLongValue;
                 withWriterLock(home, ^{
                     passed = publishEnrollmentResult(root, @"${sessionId}", scope, home, @"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-                        time, @"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+                        time, @"desk-a", @"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
                 });
-            } else if ([operation isEqual:@"older-result"]) {
+            } else if ([operation isEqual:@"publish-at"]) {
                 withWriterLock(home, ^{
                     passed = publishEnrollmentResult(root, @"${sessionId}", scope, home, @"ffffffffffffffffffffffffffffffff",
-                        1, @"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+                        candidate.longLongValue, @"desk-b", @"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
                 });
             } else if ([operation isEqual:@"marker"]) {
                 passed = approvedEnrollment(root, scope, home);
@@ -312,6 +325,13 @@ test.skipIf(process.platform !== "darwin")("native verification takes only the s
   expect(run("legacy")).toBe(2);
 });
 
+test.skipIf(process.platform !== "darwin")("the native helper and the reader of its result take the same names", () => {
+  const { root, run } = nativeGuardFixture();
+  for (const [names, isTaken] of [[NAMES, true], [WRONG_NAMES, false]] as const) {
+    for (const name of names) expect([name, isBotobName(name), run("name", root, name) === 0]).toEqual([name, isTaken, isTaken]);
+  }
+});
+
 describe.skipIf(process.platform !== "darwin")("the built helper with a stand-in at the shared place", () => {
   const ENROLL = "enroll --json --host codex --binding-ref --no-migrate";
 
@@ -335,8 +355,8 @@ describe.skipIf(process.platform !== "darwin")("the built helper with a stand-in
     btb.answer("enroll", enrollmentAnswer(sessionId, "a".repeat(32)));
     const env = { HOME: home, BTB_HOME: botobHome };
 
-    /** One hook's enrollment, and the binding reference it left. */
-    async function enroll({ executable = btb.program, age = 0, trusted = true } = {}): Promise<string | undefined> {
+    /** One hook's enrollment, and the result it left. */
+    async function resultOf({ executable = btb.program, age = 0, trusted = true } = {}) {
       const codex = trusted ? await startCodex(scope, env) : null;
       const occurredMs = Date.now() - age;
       const nonce = randomBytes(16).toString("hex");
@@ -344,10 +364,25 @@ describe.skipIf(process.platform !== "darwin")("the built helper with a stand-in
       const args = [helper, "SessionStart", sessionId, scope, executable, String(occurredMs), nonce];
       if (codex) await codex.run(args);
       else expect(Bun.spawnSync(args, { cwd: scope, env }).exitCode).toBe(0);
-      return takeBotobEnrollmentResult({ managedDir, sessionId, scope, botobHome }, { nonce, occurredMs })?.bindingRef;
+      return takeBotobEnrollmentResult({ managedDir, sessionId, scope, botobHome }, { nonce, occurredMs });
     }
+    /** What the helper passed on when it was started for group posts, or as `change` makes its arguments and its handoff. */
+    async function posts({ executable = btb.program, age = 0, trusted = true, change = (_args: string[], _handoff: Record<string, unknown>) => {} } = {}) {
+      const codex = trusted ? await startCodex(scope, env) : null;
+      const occurredMs = Date.now() - age;
+      const nonce = randomBytes(16).toString("hex");
+      const args = [helper, "UserPromptSubmit", sessionId, scope, executable, String(occurredMs), nonce, "group-posts", "9000"];
+      const handoff = { event: "UserPromptSubmit", sessionId, scope, executable, occurredMs, botobHome, rollout, purpose: "group-posts", maxBytes: 9000 };
+      change(args, handoff);
+      writeFileSync(path.join(results, `${nonce}.handoff`), JSON.stringify(handoff), { mode: 0o600 });
+      if (codex) return await codex.run(args);
+      const { exitCode, stdout, stderr } = Bun.spawnSync(args, { cwd: scope, env });
+      expect(exitCode).toBe(0);
+      return { pid: 0, out: stdout.toString(), err: stderr.toString() };
+    }
+    const enroll = async (hook?: Parameters<typeof resultOf>[0]) => (await resultOf(hook))?.bindingRef;
     const enrolled = () => btb.calls().some(({ args }) => args === ENROLL);
-    return { home, botobHome, marker, btb, enroll, enrolled };
+    return { home, scope, managedDir, results, helper, rollout, env, botobHome, marker, btb, resultOf, posts, enroll, enrolled };
   }
 
   test("enrolls through it under the writer lock, whatever earlier builds left and whichever version the server has", async () => {
@@ -364,6 +399,26 @@ describe.skipIf(process.platform !== "darwin")("the built helper with a stand-in
       expect.objectContaining({ args: ENROLL, botobHome: f.botobHome, locked: true }),
     ]);
     expect(existsSync(f.botobHome + ".tmb-writer.lock")).toBe(false);
+  });
+
+  test.each(["Desk_1.a", `codex-${otherSessionId}`])("leaves the name %s as BoToB gives it", async name => {
+    const f = enrollment();
+    f.btb.answer("enroll", enrollmentAnswer(sessionId, "a".repeat(32), name));
+    expect(await f.resultOf()).toMatchObject({ sessionId, name, bindingRef: "a".repeat(32) });
+  });
+
+  test.each<[string, object]>([
+    ["another session", { session_id: otherSessionId }],
+    ["another session under this chat's name", { ...enrollmentAnswer(otherSessionId, "a".repeat(32)), name: `codex-${sessionId}` }],
+    ["another host app", { host_app: "claude-code" }],
+    ["a name of a wrong form", { name: "desk a" }],
+    ["the name of BoToB itself", { name: "btb" }],
+    ["a name that is no text", { name: 7 }],
+  ])("leaves no result of an answer for %s", async (_name, over) => {
+    const f = enrollment();
+    f.btb.answer("enroll", { ...enrollmentAnswer(sessionId, "a".repeat(32)), ...over });
+    expect(await f.resultOf()).toBeNull();
+    expect(f.enrolled()).toBe(true);
   });
 
   test.each(["runtime", "capabilities"])("does not enroll when the program is replaced during %s, and the next hook enrolls with the new one", async command => {
@@ -407,6 +462,100 @@ describe.skipIf(process.platform !== "darwin")("the built helper with a stand-in
     expect(await f.enroll()).toBeUndefined();
     expect(f.btb.calls()).not.toEqual([]);
     expect(f.enrolled()).toBe(false);
+  });
+
+  describe("for group posts", () => {
+    const POSTS = "group-unread --hook --host codex --max-bytes 9000";
+    const answer = (text = "a post") => ({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: text } });
+
+    test("starts BoToB as its child, with the event, the project's folder and Codex's own standard output, and runs nothing else", async () => {
+      const f = enrollment();
+      f.btb.answer("group-unread", answer());
+      f.btb.complainOnPosts("a word on standard error");
+      const before = Date.now();
+      const { pid, out, err } = await f.posts();
+      expect({ out, err }).toEqual({ out: JSON.stringify(answer()), err: "" });
+      const [call, ...others] = f.btb.calls();
+      expect(others).toEqual([]);
+      expect(call).toMatchObject({ args: POSTS, botobHome: f.botobHome, locked: false });
+      const { occurred_ms, ...event } = JSON.parse(call!.input);
+      expect(event).toEqual({ version: 1, event: "UserPromptSubmit", session_id: sessionId, role: "main", cwd: f.scope });
+      expect(occurred_ms).toBeGreaterThanOrEqual(before);
+      expect(f.btb.askedForPostsWith()).toMatchObject({ parent: pid, cwd: f.scope, streams: ["other blocking", "other blocking", "other blocking"] });
+      expect(readdirSync(f.results)).toEqual([]);
+    });
+
+    test("an answer longer than a registration's and later than its 2 seconds arrives whole", async () => {
+      const f = enrollment();
+      const long = answer("é".repeat(100_000));
+      f.btb.answer("group-unread", long);
+      f.btb.delay("group-unread", 3);
+      expect((await f.posts()).out).toBe(JSON.stringify(long));
+    });
+
+    test.each(["exit 1", "kill -KILL $PPID"])("ends well and silently when the program breaks off by %s", async how => {
+      const f = enrollment();
+      f.btb.answer("group-unread", answer());
+      f.btb.breakOff("group-unread", how);
+      expect(await f.posts()).toMatchObject({ out: "", err: "" });
+      expect(f.btb.calls()).toHaveLength(1);
+    });
+
+    test("a held writer lock changes nothing, and is left as it is", async () => {
+      const f = enrollment();
+      f.btb.answer("group-unread", answer());
+      mkdirSync(f.botobHome + ".tmb-writer.lock", { mode: 0o700 });
+      expect((await f.posts()).out).toBe(JSON.stringify(answer()));
+      expect(f.btb.calls()).toMatchObject([{ args: POSTS, locked: true }]);
+      expect(existsSync(f.botobHome + ".tmb-writer.lock")).toBe(true);
+    });
+
+    test.each<[string, (f: Enrollment) => Parameters<Enrollment["posts"]>[0] | void]>([
+      ["a linked program", f => { renameSync(f.btb.program, f.btb.program + ".real"); symlinkSync(f.btb.program + ".real", f.btb.program); }],
+      ["a program its group can write", f => chmodSync(f.btb.program, 0o775)],
+      ["no program", f => rmSync(f.btb.program)],
+      ["no owner approval", f => rmSync(f.marker)],
+      ["a rollout that is not the chat's", f => writeFileSync(f.rollout, JSON.stringify({ type: "session_meta", payload: { id: otherSessionId } }) + "\n")],
+      ["a hook that took its 2 seconds", () => ({ age: 2_000 })],
+      ["a parent that is not Codex", () => ({ trusted: false })],
+      ["a session start", () => ({ change: (args, handoff) => { args[1] = handoff.event = "SessionStart"; } })],
+      ["another number of bytes than its handoff", () => ({ change: args => { args[8] = "9001"; } })],
+      ["a number of bytes that is none", () => ({ change: (args, handoff) => { args[8] = "-1"; handoff.maxBytes = -1; } })],
+      ["another purpose", () => ({ change: (args, handoff) => { args[7] = "other"; handoff.purpose = "other"; } })],
+      ["a registration's handoff", () => ({ change: (_args, handoff) => { delete handoff.purpose; delete handoff.maxBytes; } })],
+    ])("runs nothing with %s", async (_name, spoil) => {
+      const f = enrollment();
+      f.btb.answer("group-unread", answer());
+      expect(await f.posts(spoil(f) ?? {})).toMatchObject({ out: "", err: "" });
+      expect(f.btb.calls()).toEqual([]);
+    });
+
+    test("its handoff registers nothing", async () => {
+      const f = enrollment();
+      expect(await f.posts({ change: args => { args.splice(7); } })).toMatchObject({ out: "", err: "" });
+      expect(f.btb.calls()).toEqual([]);
+      expect(readdirSync(f.results)).toEqual([]);
+    });
+
+    test("takes what tmb writes for each of the two, and tmb clears away the handoffs that nobody took", async () => {
+      const f = enrollment();
+      f.btb.answer("group-unread", answer());
+      const input = () => ({ managedDir: f.managedDir, home: f.home, executable: f.btb.program, scope: f.scope, botobHome: f.botobHome, sessionId, occurredMs: Date.now(), rollout: f.rollout });
+      const abandoned = ["1", "2"].map((digit, at) => path.join(f.results, `${digit.repeat(32)}.handoff${at === 0 ? "" : ".claimed"}`));
+      const fresh = path.join(f.results, `${"3".repeat(32)}.handoff`);
+      const result = path.join(f.results, `${sessionId}.json`);
+      for (const file of [...abandoned, fresh, result]) writeFileSync(file, "{}", { mode: 0o600 });
+      for (const file of [...abandoned, result]) utimesSync(file, Date.now() / 1000 - 120, Date.now() / 1000 - 120);
+
+      const first = await startCodex(f.scope, f.env);
+      const posts = botobGroupPostsHandoff({ ...input(), maxBytes: 9000 }, () => f.helper)!;
+      expect(readdirSync(f.results).sort()).toEqual([fresh, result, posts.file].map(file => path.basename(file)).sort());
+      expect((await first.run(posts.args)).out).toBe(JSON.stringify(answer()));
+
+      const second = await startCodex(f.scope, f.env);
+      expect((await second.run(botobEnrollmentHandoff({ ...input(), event: "UserPromptSubmit" }, () => f.helper)!.args)).out).toBe("");
+      expect(f.btb.calls().map(({ args }) => args)).toEqual([POSTS, "runtime --json", "capabilities --json", ENROLL]);
+    });
   });
 });
 
@@ -666,8 +815,19 @@ test.skipIf(process.platform !== "darwin")("native publishes scoped results with
   const secondHome = path.join(path.dirname(address.scope), "other-store");
   expect(run("publish", results, "0", address.scope, address.botobHome)).toBe(0);
   expect(run("publish", results, "0", address.scope, secondHome)).toBe(0);
-  expect(run("older-result", results, "0", address.scope, address.botobHome)).toBe(2);
+  expect(run("publish-at", results, "1", address.scope, address.botobHome)).toBe(2);
   expect(takeBotobEnrollmentResult(address)).toMatchObject({ botobHome: address.botobHome, nonce: "e".repeat(32), bindingRef: "a".repeat(32) });
   expect(takeBotobEnrollmentResult(address)).toBeNull();
   expect(takeBotobEnrollmentResult({ ...address, botobHome: secondHome })).toMatchObject({ botobHome: secondHome });
+});
+
+test.skipIf(process.platform !== "darwin").each(["desk-a", `codex-${sessionId}`])("native keeps an earlier result named %s over one of an earlier or the same time with another name", name => {
+  const { run } = nativeGuardFixture();
+  const { address, file, record } = resultFixture();
+  writeFileSync(file, JSON.stringify({ ...record, name }), { mode: 0o600 });
+  const publishAt = (time: number) => run("publish-at", path.dirname(file), String(time), address.scope, address.botobHome);
+  expect([publishAt(record.occurredMs - 1), publishAt(record.occurredMs)]).toEqual([2, 2]);
+  expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ ...record, name });
+  expect(publishAt(record.occurredMs + 1)).toBe(0);
+  expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ name: "desk-b", occurredMs: record.occurredMs + 1 });
 });

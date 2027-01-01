@@ -96,6 +96,11 @@ export const DENY_EXIT_CODE = 2;
  */
 export const HOOK_TEXT_CAP_BYTES = 10_000;
 /**
+ * The most UTF-8 bytes of group posts BoToB may give one prompt: below the cap, as Codex would cut the middle out of posts that BoToB
+ * counts as read. BoToB gives a post whole or leaves it unread.
+ */
+export const CODEX_POSTS_MAX_BYTES = 9_000;
+/**
  * The most Codex's session-start text may have, in UTF-8 bytes: below the cap, so Codex never cuts
  * it, and with enough room below the cap to hold the cut line when the text before the state leaves
  * less room than that line needs.

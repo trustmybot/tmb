@@ -1,5 +1,5 @@
 // Parses what prompt-files.ts reads from prompts/roles/, prompts/skills/ and prompts/rules/: a prompt
-// file's header and its fields, a role's header, a skill's and a rule's folder, and a folder's reference
+// file's header and its fields, a role's header, a skill's and a rule's folder, and a skill's reference
 // files. It reads no file itself; prompt-files.ts imports each as text and hands it here.
 import { CAPABILITIES, type Capability, type PromptFile, type ReferenceFile, type RoleHeader, RULE_ROLES, type RuleFile, type RuleRole, type SkillFile } from "./prompt-types.ts";
 
@@ -151,13 +151,19 @@ export function roleHeaderOf(fields: Map<string, string>, fail: Fail, skills: re
   return { tools: tools as Capability[], skills: named, model, effort, maxTurns: Number(turns), cacheTtl };
 }
 
-/** The reference files of a prompt's folder, sorted by path; throws naming a path that is not a plain path inside the folder, or is its main file. */
+/**
+ * The reference files of a prompt's folder, sorted by path. Throws naming a path that is not a plain path
+ * inside the folder, or is its main file, and any reference file of a role or a rule: only a skill's reach a host.
+ */
 export function referencesOf(folder: PromptFolder, name: string, references: Readonly<Record<string, string>>): ReferenceFile[] {
   return Object.entries(references)
     .map(([ref, text]) => {
       const parts = ref.split("/");
       if (ref === MAIN_FILE[folder] || parts.some((part) => part === "" || part === "." || part === "..")) {
         throw new Error(`${folderOf(folder, name)}/${ref}: a reference file's path must be a plain path inside the folder, other than ${MAIN_FILE[folder]}`);
+      }
+      if (folder !== "skills") {
+        throw new Error(`${folderOf(folder, name)}/${ref}: only a skill can ship reference files; put the text in ${MAIN_FILE[folder]} or in a skill`);
       }
       return { path: ref, text };
     })
@@ -213,7 +219,7 @@ export function parseRuleFile(file: string, text: string): { roles?: readonly Ru
   return { roles: roles as RuleRole[], body: body.trim() };
 }
 
-/** A rule from its folder: RULE.md's body and the roles its header names, and the reference files beside it. */
+/** A rule from its folder: RULE.md's body and the roles its header names. Throws on a reference file, which only a skill can ship. */
 export function parseRuleFolder(name: string, main: string, references: Readonly<Record<string, string>> = {}): RuleFile {
   if (!NAME.test(name)) throw new Error(`${folderOf("rules", name)}: a rule's folder name must be lowercase letters, digits and hyphens`);
   const { roles, body } = parseRuleFile(mainFileOf("rules", name), main);

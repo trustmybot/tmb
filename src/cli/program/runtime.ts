@@ -48,7 +48,13 @@ export class Runtime {
 
   constructor(readonly ports: ProcessPorts) {
     this.compiled = isCompiledEntry(ports.main);
-    this.output = { out: this.out, err: this.err, colour: colourOn(ports.stderr, ports.env) };
+    this.output = {
+      out: this.out,
+      err: this.err,
+      get colour() {
+        return colourOn(ports.stderr, ports.env);
+      },
+    };
   }
 
   readonly out = (text: string): void => {

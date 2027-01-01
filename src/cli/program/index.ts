@@ -6,6 +6,7 @@ export { type Approved, type Command, GROUP_HEADINGS, HIDDEN, REMOVED, HIDDEN_HE
 export { leftOldBotob } from "./botob-clean-up.ts";
 export { BOTOB_COMPLETION_COMMAND, completeBotobEnrollment, startBotobCompletion } from "./botob-completion.ts";
 export { prepareDirectBotobEnrollment } from "./botob-direct-enrollment.ts";
+export { GROUP_POSTS_CAPABILITY, hasBotobGroups, prepareBotobGroupPosts, prepareCodexGroupPosts } from "./botob-group-posts.ts";
 export { ChatRefusal, type KeptRefusal, refusalText, registrationOf, waitsUntil } from "./botob-refusals.ts";
 export { resolveBotobHome } from "./botob-home.ts";
 export { botobOnPath } from "./botob-on-path.ts";

@@ -28,7 +28,7 @@ flowchart TD
 | `prompts/skills/` | Its description is available for discovery, and the body loads when selected or preloaded | A role with access to the skill | One situational procedure |
 | `prompts/rules/` | When a role's session or subagent starts, if the rule applies to that role | The roles its header names; every role when it has no header | A short standing instruction that more than one role needs and that is no procedure |
 
-Every prompt in the three folders is a folder named for it, holding its main file and any reference files beside it: `prompts/roles/<name>/ROLE.md`, `prompts/skills/<name>/SKILL.md`, `prompts/rules/<name>/RULE.md`. A folder holds only its main file until a reference file is needed. A skill's folder may also hold `evals/`, its evaluation fixtures ([SKILLS_EVAL.md](SKILLS_EVAL.md#the-cases)). The shipped prompt loader excludes those fixtures.
+Every prompt in the three folders is a folder named for it, holding its main file: `prompts/roles/<name>/ROLE.md`, `prompts/skills/<name>/SKILL.md`, `prompts/rules/<name>/RULE.md`. Only a skill ships reference files, beside its `SKILL.md`. The loader refuses one in a role's or a rule's folder, since it would reach no host: put the text in `ROLE.md` or `RULE.md`, or in a skill. A skill's folder may also hold `evals/`, its evaluation fixtures ([SKILLS_EVAL.md](SKILLS_EVAL.md#the-cases)). The shipped prompt loader excludes those fixtures.
 
 A rule may start with a header that names the roles it applies to, such as `roles: worker, reviewer`, among `planner`, `worker` and `reviewer`; with no header it applies to every role. Each role's prompt ends with only the rules that apply to it, so a line two roles share is one rule, not a copy in each role. A header naming any other role is refused when the prompts load.
 
@@ -78,4 +78,4 @@ For a full audit, reconcile the source files and references above with the loade
 
 ## Sources
 
-Keys point to [References](PROMPT_RESEARCH.md#references). The folder layout of roles, skills and rules follows Anthropic's skills repository, https://github.com/anthropics/skills: each prompt is a folder with its main file and optional files beside it.
+Keys point to [References](PROMPT_RESEARCH.md#references). The folder layout of roles, skills and rules follows Anthropic's skills repository, https://github.com/anthropics/skills: each prompt is a folder with its main file, and only a skill's has optional reference files beside it.

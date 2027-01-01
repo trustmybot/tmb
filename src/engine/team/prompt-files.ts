@@ -1,6 +1,6 @@
 // The one place that reads prompts/roles/, prompts/skills/ and prompts/rules/. Each prompt is a folder
 // named for it, holding its main file (prompts/roles/<name>/ROLE.md, prompts/skills/<name>/SKILL.md,
-// prompts/rules/<name>/RULE.md) and any reference files beside it. Each file is imported as text, so the
+// prompts/rules/<name>/RULE.md) and, for a skill only, any reference files. Each file is imported as text, so the
 // compiled binary carries it, and is parsed by prompt-headers.ts (a role's folder here, since it checks the
 // skills this module loads). This module gives the rest of the engine the parsed roles and skills and the
 // rules each role gets at its start. Everything else asks this module.
@@ -55,7 +55,7 @@ export const RULES_HEADING = "## Rules for every role";
 export const ROLE_RULES_HEADING = "## Rules for this role";
 
 /**
- * A role from its folder: ROLE.md, parsed, and the reference files beside it. A subagent role's header has
+ * A role from its folder: ROLE.md, parsed. Throws on a reference file, which only a skill can ship. A subagent role's header has
  * a description and the role header's fields, its skills among `skills` (tmb's own unless given); the
  * planner's has its name alone, since it runs as the host's main session, which the Human starts.
  */
@@ -78,7 +78,7 @@ function rulesSection(rules: readonly RuleFile[]): string {
   return `${heading}\n\n${rules.map((rule) => rule.body).join("\n\n")}\n`;
 }
 
-/** A prompt's folder as imported: its name, its main file's text and its reference files by their paths inside the folder. */
+/** A prompt's folder as imported: its name, its main file's text and its reference files, which only a skill may have, by their paths inside the folder. */
 type FolderSource = { readonly name: string; readonly main: string; readonly references: Readonly<Record<string, string>> };
 
 /** Each role's folder. */

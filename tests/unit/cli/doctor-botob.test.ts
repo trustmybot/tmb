@@ -5,13 +5,16 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { botobCheck, botobEnrollmentCheck, failedBotobUpdateFinding, unregisteredChatsCheck } from "../../../src/cli/commands/doctor/botob-checks.ts";
 import { oldBotobCheck } from "../../../src/cli/commands/doctor/update-checks.ts";
+import { groupPostsCheck } from "../../../src/cli/commands/doctor/group-posts-check.ts";
+import { hostFilesChecks } from "../../../src/cli/commands/doctor/wiring-checks.ts";
+import { formatFindings, runDoctorCommand } from "../../../src/cli/commands/doctor/index.ts";
 import { type DoctorEnv, LEFT_OUT_OF_QUICK_CHECKS } from "../../../src/cli/commands/doctor/types.ts";
 import { botobAtStart, botobProgramIdentity, ChatRefusal, earlierApproval, type RuntimePorts } from "../../../src/cli/program/index.ts";
 import { botobServiceIdentity, botobServiceName } from "../../../src/cli/program/botob-runtime.ts";
 import { setUpdateMode, type SharedBotobOutcome, updateSharedBotob, writeJson } from "../../../src/cli/updates/index.ts";
 import type { Settings } from "../../../src/engine/index.ts";
-import { openRecord, type TestRecord } from "../../lib/record.ts";
-import { BTB_CAPABILITIES, BTB_CAPABILITIES_V2, BTB_VERSION, capabilitiesAnswer, machHeader, runtimeAnswer } from "../../lib/shared-btb.ts";
+import { HOST_ADAPTERS, openRecord, readSettings, type TestRecord } from "../../lib/record.ts";
+import { BTB_CAPABILITIES, BTB_CAPABILITIES_GROUPS, BTB_CAPABILITIES_V2, BTB_VERSION, capabilitiesAnswer, machHeader, runtimeAnswer } from "../../lib/shared-btb.ts";
 
 setDefaultTimeout(30_000);
 
@@ -258,7 +261,7 @@ describe("doctor on main chats that tmb registers by itself", () => {
     expect(look(["a", "other", "worker"])).toEqual([{
       check: "BoToB enrollment", scope: "project", status: "ok",
       summary: `tmb has not registered this open main chat in BoToB since it last started: ${id}`,
-      fix: { say: `a chat opened in the project's own folder registers at its next prompt, or ${BY_HAND}` },
+      details: [`a chat opened in the project's own folder registers at its next prompt, or ${BY_HAND}`],
     }]);
     for (const over of [{ platform: "linux" }, { installed: null }, { program: { name: "tmb", channel: "stable" } }]) expect(look(["a"], over)).toEqual([]);
     record.store.botobDelivery.saveBinding({ sessionId: id, hostSessionId: "a", name: "cc-a", bindingRef: "r", scope: realpathSync(record.dir), verifiedAt: new Date().toISOString() });
@@ -270,7 +273,7 @@ describe("doctor on main chats that tmb registers by itself", () => {
     expect(look(["a"], {}, BTB_CAPABILITIES)).toMatchObject([{
       status: "ok",
       summary: `tmb has not registered this open main chat in BoToB since it last started: ${id}, as BoToB ${BTB_VERSION} lacks \`claude_enrollment_v2\`, which tmb's next update of BoToB brings`,
-      fix: { say: `a chat opened in the project's own folder registers at the first prompt after tmb's next update of BoToB, which \`tmb-dev update\` does now, or ${BY_HAND}` },
+      details: [`a chat opened in the project's own folder registers at the first prompt after tmb's next update of BoToB, which \`tmb-dev update\` does now, or ${BY_HAND}`],
     }]);
     expect(botobCheck(env(), answering())).toEqual([]);
   });
@@ -281,7 +284,7 @@ describe("doctor on main chats that tmb registers by itself", () => {
     const at = Date.now();
     const refusal = new ChatRefusal(path.join(stateDir, "botob-releases"), "loud", chat);
     const keep = (over: object = {}) => refusal.keep({ count: 2, at, reason: "binding_conflict", program: botobProgramIdentity(home), ...over });
-    const told = (over: object = {}, capabilities = BTB_CAPABILITIES_V2) => { const [found] = look([chat], over, capabilities); return [found!.summary, found!.fix!.say]; };
+    const told = (over: object = {}, capabilities = BTB_CAPABILITIES_V2) => { const [found] = look([chat], over, capabilities); return [found!.summary, found!.details!.join("\n")]; };
     const NEXT = `a chat opened in the project's own folder registers at its next prompt, or ${BY_HAND}`;
     const summary = `tmb has not registered this open main chat in BoToB since it last started: ${id}. The last try for ${id}, at ${new Date(at).toISOString()}, failed: The chat's BoToB name is bound to another place, such as an earlier process of the same chat.`;
 
@@ -313,11 +316,216 @@ describe("doctor on main chats that tmb registers by itself", () => {
     expect(look([chat])).toEqual([]);
   });
 
+  const IF_OWN = `a chat whose launch folder tmb does not know: if that is the project's own folder, it registers at its next prompt, else it ${BY_HAND}`;
+
+  test("tells a chat without a launch folder that it registers if it was opened in the project's own", () => {
+    const id = open("c", { launchFolder: null });
+    expect(look(["c"])).toMatchObject([{ summary: `tmb has not registered this open main chat in BoToB since it last started: ${id}`, details: [IF_OWN] }]);
+    open("a");
+    open("b", { launchFolder: "src" });
+    expect(look(["a", "b", "c"])[0]!.details).toEqual([`a chat opened in the project's own folder registers at its next prompt, or ${BY_HAND}`, IF_OWN, "one opened in another folder only joins by hand"]);
+  });
+
+  test("gives the reason of the last try of a chat without a launch folder, which blames no folder, and its wait", () => {
+    const chat = "5dc26009-2d7d-45f6-b08b-6130dbec0311";
+    const id = open(chat, { launchFolder: null });
+    const at = Date.now();
+    const keep = (count: number, reason: "session_unverified" | "enrollment_disabled") =>
+      new ChatRefusal(path.join(stateDir, "botob-releases"), "loud", chat).keep({ count, at, reason, program: botobProgramIdentity(home) });
+    const failed = `. The last try for ${id}, at ${new Date(at).toISOString()}, failed: `;
+    keep(1, "session_unverified");
+    const [first] = look([chat]);
+    expect(first!.summary).toEndWith(`${failed}BoToB could not verify the chat as a main chat the user opened. Some versions of BoToB also say so of one whose agent works in a subfolder.`);
+    expect(first!.details).toEqual([IF_OWN]);
+    keep(2, "enrollment_disabled");
+    const [second] = look([chat]);
+    expect(second!.summary).toEndWith(`${failed}BoToB does not take chats of the folder that the agent worked in, which may be another than the one the chat was opened in.`);
+    expect(second!.details).toEqual([`tmb tries ${id} again at its first prompt after ${new Date(at + 60 * 60_000).toISOString()}, or sooner once the chat is resumed or BoToB is updated, or it ${BY_HAND}`]);
+  });
+
+  test("prints that advice in plain output too", () => {
+    open("a");
+    open("c", { launchFolder: null });
+    const plain = formatFindings(look(["a", "c"]));
+    expect(plain).toContain(`\n      a chat opened in the project's own folder registers at its next prompt, or ${BY_HAND}\n      ${IF_OWN}\n`);
+  });
+
   test("tells a chat of another folder, which only joins by hand", () => {
     open("b", { launchFolder: "src" });
-    expect(look(["b"])[0]!.fix!.say).toBe(`one opened in another folder ${BY_HAND}`);
+    expect(look(["b"])[0]!.details).toEqual([`one opened in another folder ${BY_HAND}`]);
     open("a");
-    expect(look(["a", "b"])[0]).toMatchObject({ summary: expect.stringContaining("these open main chats"), fix: { say: expect.stringMatching(/next prompt.*; one opened in another folder only joins by hand$/) } });
+    expect(look(["a", "b"])[0]).toMatchObject({ summary: expect.stringContaining("these open main chats"), details: [expect.stringContaining("next prompt"), "one opened in another folder only joins by hand"] });
+  });
+});
+
+describe("doctor on hooks that a host skips", () => {
+  let record: TestRecord;
+  let asked: string[];
+  const untrusted = { why: "untrusted", events: ["UserPromptSubmit", "Stop"], fix: "trust them." };
+  beforeEach(() => {
+    record = openRecord();
+    asked = [];
+    mkdirSync(path.join(home, ".btb"), { mode: 0o700 });
+    writeFileSync(path.join(home, ".btb", "groups-in-use"), "");
+  });
+  afterEach(() => record.close());
+
+  const host = (...answer: object[]) => ({ id: "loud", name: "Loud", skippedHooks: async (folder: string) => (asked.push(folder), answer) });
+  const there = (answer: object[], over: object = {}) => env({ cwd: record.dir, adapters: [host(...answer), { id: "quiet", name: "Quiet" }], ...over });
+  const WARNING = {
+    check: "BoToB group posts", scope: "project", status: "warn",
+    summary: "Loud says that these hooks of tmb's are not trusted, so it does not run them: UserPromptSubmit, Stop. A chat there gets the unread posts of its BoToB groups only from a trusted hook",
+    fix: { say: "trust them." },
+  };
+
+  test("names their events and what the user does once there are groups, and nothing when the host names none", async () => {
+    expect(await groupPostsCheck(there([untrusted]))).toEqual([WARNING as never]);
+    expect(asked).toHaveLength(1);
+    expect(await groupPostsCheck(there([]))).toEqual([]);
+  });
+
+  test("tells a turned-off hook for group posts apart, and how to turn it on", async () => {
+    const off = { why: "turned_off", events: ["UserPromptSubmit"], fix: "turn it on." };
+    expect(await groupPostsCheck(there([off]))).toEqual([{
+      check: "BoToB group posts", scope: "project", status: "warn",
+      summary: "Loud says that tmb's hook for the posts of BoToB groups is turned off, so a chat there gets no unread posts of its groups: UserPromptSubmit",
+      fix: { say: "turn it on." },
+    }]);
+    expect(await groupPostsCheck(there([untrusted, off]))).toHaveLength(2);
+  });
+
+  test("asks no host when BoToB's folder cannot be read", async () => {
+    chmodSync(path.join(home, ".btb"), 0);
+    try {
+      expect(await groupPostsCheck(there([untrusted]))).toEqual([]);
+    } finally {
+      chmodSync(path.join(home, ".btb"), 0o700);
+    }
+    expect(asked).toEqual([]);
+  });
+
+  test("asks no host without groups, where no BoToB comes with tmb or outside a project", async () => {
+    for (const over of [{ platform: "linux" }, { installed: null }, { program: { name: "tmb", channel: "stable" } }, { cwd: home }, { codeGraph: { env: { HOME: home, BTB_HOME: "relative" } } }]) {
+      expect(await groupPostsCheck(there([untrusted], over))).toEqual([]);
+    }
+    rmSync(path.join(home, ".btb", "groups-in-use"));
+    expect(await groupPostsCheck(there([untrusted]))).toEqual([]);
+    mkdirSync(path.join(home, ".btb", "groups-in-use"));
+    expect(await groupPostsCheck(there([untrusted]))).toEqual([]);
+    expect(asked).toEqual([]);
+  });
+
+  describe("on chats opened in another folder", () => {
+    const direct = { id: "loud", name: "Loud", botobEnrollment: { capability: "claude_enrollment_v2" }, botobGroupPosts: { hook: "botob-posts", maxBytes: 9_000 }, toolCallSessionId: () => null };
+    const plain = { id: "quiet", name: "Quiet", toolCallSessionId: () => null };
+    const open = (hostSessionId: string, over: object = {}) => record.store.openSession({ host: "loud", hostSessionId, role: "planner", launchFolder: "src", ...over });
+    const look = (ids: readonly string[], over: object = {}) => {
+      const sessions = ids.flatMap((id) => [direct, plain].map(({ id: host }) => ({ host, id })));
+      return groupPostsCheck(env({ cwd: record.dir, adapters: [direct, plain], connections: () => ({ sessions, unnamed: false }), ...over }));
+    };
+    const fix = (resumed = "this one") => ({ say: `open a new chat in the project's own folder, \`${record.dir}\`; resuming ${resumed} there does not help, as tmb keeps the folder in which it first saw a chat opened` });
+
+    test("names an open one once, also when it joined BoToB by hand, and what the user does", async () => {
+      const id = open("a");
+      const expected = [{
+        check: "BoToB group posts", scope: "project", status: "warn",
+        summary: `this open main chat was opened in another folder than the project's own, so it gets no unread posts of BoToB groups, also after joining BoToB by hand: ${id}`,
+        fix: fix(),
+      }];
+      expect(await look(["a"])).toEqual(expected as never);
+      record.store.botobDelivery.saveBinding({ sessionId: id, hostSessionId: "a", name: "by-hand", bindingRef: "r", scope: realpathSync(record.dir), verifiedAt: new Date().toISOString() });
+      const [told, ...rest] = await look(["a"]);
+      expect(rest).toEqual([]);
+      expect(told).toMatchObject({ summary: expect.stringContaining("gets no unread posts"), fix: fix() });
+    });
+
+    test.each(["claude-code", "codex"])("names one of %s", async (host) => {
+      const real = HOST_ADAPTERS.find(({ id }) => id === host)!;
+      const id = open("a", { host });
+      const adapter = { id: host, name: real.name, botobGroupPosts: real.botobGroupPosts, toolCallSessionId: () => null };
+      const found = await look(["a"], { adapters: [adapter], connections: () => ({ sessions: [{ host, id: "a" }], unnamed: false }) });
+      expect(found).toHaveLength(1);
+      expect(found[0]!.summary).toContain("so it gets no unread posts of BoToB groups");
+      expect(found[0]!.summary).toEndWith(`: ${id}`);
+      expect(found[0]!.fix).toEqual(fix());
+    });
+
+    test("names several in one finding", async () => {
+      open("a");
+      open("b", { launchFolder: ".worktrees/x" });
+      const found = await look(["a", "b"]);
+      expect(found).toHaveLength(1);
+      expect(found[0]!.summary).toStartWith("these open main chats were opened in another folder than the project's own, so they get no unread posts");
+      expect(found[0]!.fix).toEqual(fix("these"));
+    });
+
+    test("names none opened in the project's own folder or an unknown one, closed, of a role or of another host, and none without groups", async () => {
+      open("own", { launchFolder: "." });
+      open("unknown", { launchFolder: null });
+      open("worker", { role: "worker" });
+      open("other", { host: "quiet" });
+      open("closed");
+      record.store.sessions.endSession("loud", "closed");
+      expect(await look(["own", "unknown", "worker", "other"])).toEqual([]);
+      open("a");
+      expect(await look(["a"])).toHaveLength(1);
+      rmSync(path.join(home, ".btb", "groups-in-use"));
+      expect(await look(["a"])).toEqual([]);
+    });
+  });
+
+  describe("on a shared program that is too old for posts", () => {
+    const look = (capabilities: readonly string[]) => botobCheck(env(), answering((command) => (command === "runtime" ? runtimeAnswer() : capabilitiesAnswer(capabilities))));
+
+    test("says that no chat gets posts until tmb has updated it, and asks the program no more often than without groups", () => {
+      expect(look(BTB_CAPABILITIES_V2)).toEqual([{
+        check: "BoToB group posts", scope: "machine", status: "warn",
+        summary: `BoToB ${BTB_VERSION} lacks \`group_unread\`, so no chat gets the unread posts of its BoToB groups until tmb has updated BoToB`,
+        fix: { say: "`tmb-dev update`, which updates BoToB too" },
+      }]);
+      const withGroups = probes;
+      expect(look(BTB_CAPABILITIES_GROUPS)).toEqual([]);
+      rmSync(path.join(home, ".btb", "groups-in-use"));
+      probes = 0;
+      expect(look(BTB_CAPABILITIES_V2)).toEqual([]);
+      expect(probes).toBe(withGroups);
+    });
+
+    test("says only that it cannot be used when it cannot", () => {
+      expect(botobCheck(env(), silent).map(({ check }) => check)).toEqual(["BoToB"]);
+    });
+  });
+
+  describe("on a hooks file without the hook for group posts", () => {
+    const GAP = "/there/hooks.json does not wire the UserPromptSubmit hook of tmb's";
+    const look = (gaps: string[], over: object = {}) => {
+      const adapters = [{ id: "loud", name: "Loud", wiringGaps: () => gaps, groupPostsGap: () => GAP }];
+      return hostFilesChecks(env({ cwd: record.dir, adapters, tmbCommand: ["tmb-dev"], ...over }), record.dir, { store: record.store, settings: { ...readSettings(record.store), host_roles: { loud: "planner" } } as Settings })
+        .filter(({ summary }) => summary.startsWith("Loud"));
+    };
+    const TOLD = {
+      check: "host files", scope: "project", status: "warn", summary: "Loud's files differ from what this tmb wires",
+      details: [`${GAP}, so no Loud chat of this project gets the unread posts of its BoToB groups`],
+      fix: { say: "`tmb-dev init --host loud`" },
+    };
+
+    test.each([["the shared one, which is a gap anyway", [GAP]], ["the project's own, which is none", []]])("says once of %s that no posts arrive, and what adds the hook", (_, gaps) => {
+      expect(look(gaps)).toEqual([TOLD as never]);
+    });
+
+    test("keeps the other gaps, and without groups says nothing of posts", () => {
+      expect(look(["another gap", GAP])[0]!.details).toEqual(["another gap", ...TOLD.details]);
+      rmSync(path.join(home, ".btb", "groups-in-use"));
+      expect(look([GAP])[0]!.details).toEqual([GAP]);
+      expect(look([])).toMatchObject([{ status: "ok" }]);
+    });
+  });
+
+  test("is printed by the command", async () => {
+    const out: string[] = [];
+    rmSync(executable);
+    await runDoctorCommand([], there([untrusted], { version: "1.2.0", tmbCommand: ["tmb-dev"], copiesPrices: false, isRunning: () => false, versionOf: () => null, gh: () => ({ installed: true, signedIn: true }) }), { out: (text) => out.push(text), err: () => {}, ask: null });
+    expect(out.join("\n")).toContain(`! BoToB group posts: ${WARNING.summary}\n      fix: trust them.`);
   });
 });
 

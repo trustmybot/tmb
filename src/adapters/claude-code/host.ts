@@ -90,6 +90,11 @@ export const WRITE_MARKERS: readonly string[] = [".claude/.cc-writes"];
  * the first 2,000 characters only; the cap is per text, and cannot be raised.
  */
 export const HOOK_TEXT_CAP = 10_000;
+/**
+ * The most UTF-8 bytes of group posts BoToB may give one prompt. It counts the bytes of the framed text, never fewer than its
+ * characters, and gives a post whole or leaves it unread, so below the cap Claude Code never cuts a post that BoToB counts as read.
+ */
+export const GROUP_POSTS_MAX_BYTES = 9_000;
 /** The most each session-start text may have: below the cap, so a text tmb fits is never cut by Claude Code. */
 export const SESSION_TEXT_BUDGET = 8_000;
 

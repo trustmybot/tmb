@@ -26,10 +26,10 @@ export type RoleHeader = {
   readonly cacheTtl: string;
 };
 
-/** A file beside a prompt folder's main file, by its path inside the folder. */
+/** A file beside a skill's SKILL.md, by its path inside the folder. */
 export type ReferenceFile = { readonly path: string; readonly text: string };
 
-/** A role's folder: its ROLE.md, parsed, and the reference files beside it. A subagent role's has its header; the planner's has none. */
+/** A role's folder: its ROLE.md, parsed. A subagent role's has its header; the planner's has none. `references` is always empty: only a skill ships reference files. */
 export type RoleFile = PromptFile & { readonly header?: RoleHeader; readonly references: readonly ReferenceFile[] };
 
 /**
@@ -46,6 +46,5 @@ export type SkillHeader = {
 
 export type SkillFile = PromptFile & SkillHeader & { readonly description: string; readonly references: readonly ReferenceFile[] };
 
-/** A rule's folder: its RULE.md's body and the reference files beside it. */
-/** A rule: its body, the roles its header names (absent, every role) and the reference files beside it. */
+/** A rule: its body, the roles its header names (absent, every role). `references` is always empty: only a skill ships reference files. */
 export type RuleFile = { readonly name: string; readonly roles?: readonly RuleRole[]; readonly body: string; readonly references: readonly ReferenceFile[] };
