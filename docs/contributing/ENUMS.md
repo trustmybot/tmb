@@ -526,9 +526,9 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL on
 
 | Value | Meaning |
 |---|---|
-| `notice` | Tells every session something, until its sender lifts it |
-| `request` | Asks for work, which one session claims |
-| `answer` | Replies to one session in a thread |
+| `notice` | In an older build: told every session something, until its sender lifted it |
+| `request` | A claim of an outside change; in an older build also a session's ask for work |
+| `answer` | In an older build: replied to one session in a thread |
 
 Owned by the code (`src/engine/record/values.ts`). The engine checks it.
 
@@ -545,7 +545,7 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it.
 | `failed` | `request` | The session that claimed it could not do it |
 | `rejected` | `request` | The session it was for declined |
 
-Owned by the code (`src/engine/record/values.ts`). The engine checks the value, and a `CHECK` that it fits the kind. An answer has none, so it is NULL. The states of a request are [A2A's](../architecture/COMMUNICATION.md#8-sessions-speak-a2a-and-the-record-keeps-the-messages). After `canceled`, `failed` or `rejected` the outside change a request was about can be claimed again.
+Owned by the code (`src/engine/record/values.ts`). The engine checks the value, and a `CHECK` that it fits the kind. An answer has none, so it is NULL. tmb writes only requests now, each a [claim](../architecture/COMMUNICATION.md#5-one-session-claims-a-change), as `working`, `completed` or `failed`; the other values are on rows of older builds. After `canceled`, `failed` or `rejected` the outside change a request was about can be claimed again.
 
 ### `deliveries.rule` — why news was delivered to a session
 
@@ -559,11 +559,11 @@ A session that several rules fit has the first of them in the order of the table
 | `worked` | It worked on that issue before |
 | `label` | The issue carries a label the user gave to it |
 | `all` | No other rule picked a session, so each open one is told |
-| `handed_over` | Another session handed it over |
+| `handed_over` | Another session handed it over, in an older build |
 | `waits_for_other` | The sessions picked for the change are closed or were not told of it, and this open one is told so |
 | `counted` | One of many old items, told as one line that counts them |
 
-Owned by the code (`src/engine/record/values.ts`), which checks it when a row is written. NULL on the delivery of a message. The rules are in [COMMUNICATION.md](../architecture/COMMUNICATION.md#4-every-open-session-a-change-concerns-hears-of-it).
+Owned by the code (`src/engine/record/values.ts`), which checks it when a row is written. NULL on the delivery of a claim. The rules are in [COMMUNICATION.md](../architecture/COMMUNICATION.md#4-every-open-session-a-change-concerns-hears-of-it).
 
 ### `message_routes.transport` — what a request's wake goes through
 
@@ -571,7 +571,7 @@ Owned by the code (`src/engine/record/values.ts`), which checks it when a row is
 |---|---|
 | `botob` | BoToB, the separate local messenger |
 
-Owned by the code (`src/engine/record/values.ts`). A request whose wake is tmb's own has no row.
+Owned by the code (`src/engine/record/values.ts`). Only older builds wrote a row.
 
 ### `message_routes.outcome` — how the send of a request's wake stands
 

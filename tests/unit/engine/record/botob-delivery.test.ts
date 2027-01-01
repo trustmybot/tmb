@@ -35,18 +35,29 @@ function setup() {
   const sender = binding(store, "sender");
   const first = binding(store, "first");
   const second = binding(store, "second");
-  const routes = store.botobDelivery;
-  for (const recipient of [first, second]) expect(routes.saveBinding(recipient)).toBe(true);
-  const request = (recipients: BotobBinding[], eventKey = "event-abc") => store.transaction(() => {
-    const { id } = store.messages.create(PLANNER, {
-      kind: "request", fromSession: sender.sessionId, body: "TMB keeps this content",
-      toSession: recipients.length === 1 ? recipients[0]!.sessionId : undefined,
-    });
-    for (const recipient of recipients) expect(routes.addRoute(id, eventKey, recipient)).toBe(true);
-    return id;
-  });
-  return { store, sender, first, second, routes, request };
+  const bindings = store.botobDelivery;
+  for (const recipient of [first, second]) expect(bindings.saveBinding(recipient)).toBe(true);
+  const issueId = store.createIssue(PLANNER, { title: "Import" });
+  const comment = store.appendComment(PLANNER, { issueId, kind: "note", body: "TMB keeps this comment" });
+  return { store, sender, first, second, bindings, routes: bindings.comments, eventId: store.history(comment)[0]!.id };
 }
+
+/** A request with the rows that an earlier build kept of its wake, which no build writes any more. */
+function requestWithRoutes(store: Store, from: BotobBinding, to: BotobBinding): string {
+  const { id } = store.messages.create(PLANNER, { kind: "request", fromSession: from.sessionId, toSession: to.sessionId, body: "TMB keeps this content" });
+  const db = new Database(dbPath);
+  try {
+    db.query("INSERT INTO message_routes VALUES (?, ?, 'botob', 'unknown', ?, ?)").run(id, to.sessionId, VERIFIED, VERIFIED);
+    db.query("INSERT INTO botob_wake_routes VALUES (?, ?, ?, ?, ?, 'event-abc', ?, 'queued', 'waiting_for_idle', ?, ?)")
+      .run(id, to.sessionId, to.name, to.bindingRef, to.scope, VERIFIED, VERIFIED, VERIFIED);
+  } finally {
+    db.close();
+  }
+  return id;
+}
+
+const messageRoutes = () => peek((db) => db.query("SELECT * FROM message_routes").all());
+const wakeRoutes = () => peek((db) => db.query("SELECT * FROM botob_wake_routes").all());
 
 /** A message without its conversations, which an upgrade makes anew. */
 const besidesConversationIds = ({ fromConversationId: _, toConversationId: __, heldByConversationId: ___, ...message }: Message) => message;
@@ -69,20 +80,20 @@ test("the schema upgrade preserves existing routes and events", () => {
     db.close();
   }
   const before = peek((db) => db.query(EVENTS_SQL).all());
-  const previousRoutes = peek((db) => db.query("SELECT * FROM message_routes").all());
+  const previousRoutes = messageRoutes();
   const store = open();
   expect(peek((db) => db.query("PRAGMA user_version").get())).toEqual({ user_version: SCHEMA_VERSION });
   expect(peek((db) => db.query(EVENTS_SQL).all())).toEqual(before);
-  expect(peek((db) => db.query("SELECT * FROM message_routes").all())).toEqual(previousRoutes);
-  expect(store.botobDelivery.pendingReceipts()).toEqual([]);
+  expect(previousRoutes).toHaveLength(1);
+  expect(messageRoutes()).toEqual(previousRoutes);
+  expect(store.botobDelivery.comments.pendingReceipts()).toEqual([]);
 });
 
 test.each([77, 76] as const)("downgraded v%i fixtures reopen with messages and events intact", (version) => {
-  const { store, first, request } = setup();
-  const id = request([first]);
-  store.messageRoutes.add(id, first.sessionId, "botob");
-  const legacyRoute = store.messageRoutes.get(id);
-  expect(legacyRoute).not.toBeNull();
+  const { store, sender, first } = setup();
+  const id = requestWithRoutes(store, sender, first);
+  const legacyRoutes = messageRoutes();
+  expect(legacyRoutes).toHaveLength(1);
   const message = besidesConversationIds(store.messages.get(id)!);
   store.close();
   stores.delete(store);
@@ -103,34 +114,33 @@ test.each([77, 76] as const)("downgraded v%i fixtures reopen with messages and e
   const upgraded = open();
   expect(besidesConversationIds(upgraded.messages.get(id)!)).toEqual(message);
   expect(peek((db) => db.query(EVENTS_SQL).all())).toEqual(events);
-  expect(upgraded.messageRoutes.get(id)).toEqual(version === 77 ? legacyRoute : null);
+  expect(messageRoutes()).toEqual(version === 77 ? legacyRoutes : []);
   expect(upgraded.botobDelivery.getBinding(first.sessionId)).toBeNull();
-  expect(upgraded.botobDelivery.routesForMessage(id)).toEqual([]);
+  expect(wakeRoutes()).toEqual([]);
 });
 
 test("new binding evidence for the same name does not change a chosen route", () => {
-  const { store, routes, first, request } = setup();
-  const id = request([first]);
+  const { bindings, routes, first, eventId } = setup();
+  expect(routes.addRoute(eventId, eventId, first)).toBe(true);
   const accepted = { ...first, bindingRef: "replacement", verifiedAt: VERIFIED_LATER };
-  expect(routes.saveBinding(accepted)).toBe(true);
-  expect(routes.saveBinding(first)).toBe(false);
-  expect(routes.saveBinding({ ...accepted, hostSessionId: "another-host", verifiedAt: "2026-12-31T00:00:00.000Z" })).toBe(false);
-  expect(routes.removeBinding(first.sessionId, first.bindingRef)).toBe(false);
-  expect(routes.getBinding(first.sessionId)).toEqual(accepted);
-  expect(routes.routesForSession(first.sessionId)).toEqual(routes.routesForMessage(id));
-  expect(routes.routesForMessage(id)).toEqual([{
-    messageId: id, sessionId: first.sessionId, name: first.name, bindingRef: first.bindingRef,
-    scope: first.scope, eventKey: "event-abc", claimedAt: null, enqueue: null, delivery: null,
+  expect(bindings.saveBinding(accepted)).toBe(true);
+  expect(bindings.saveBinding(first)).toBe(false);
+  expect(bindings.saveBinding({ ...accepted, hostSessionId: "another-host", verifiedAt: "2026-12-31T00:00:00.000Z" })).toBe(false);
+  expect(bindings.removeBinding(first.sessionId, first.bindingRef)).toBe(false);
+  expect(bindings.getBinding(first.sessionId)).toEqual(accepted);
+  expect(routes.routesForSession(first.sessionId)).toEqual(routes.routesFor(eventId));
+  expect(routes.routesFor(eventId)).toEqual([{
+    eventId, sessionId: first.sessionId, name: first.name, bindingRef: first.bindingRef,
+    scope: first.scope, eventKey: eventId, claimedAt: null, enqueue: null, delivery: null,
     createdAt: expect.any(String), updatedAt: expect.any(String),
   }]);
-  expect(routes.removeBinding(first.sessionId, accepted.bindingRef)).toBe(true);
-  expect(routes.getBinding(first.sessionId)).toBeNull();
-  expect(routes.routesForMessage(id)[0]?.bindingRef).toBe(first.bindingRef);
-  expect(store.messages.get(id)?.body).toBe("TMB keeps this content");
+  expect(bindings.removeBinding(first.sessionId, accepted.bindingRef)).toBe(true);
+  expect(bindings.getBinding(first.sessionId)).toBeNull();
+  expect(routes.routesFor(eventId)[0]?.bindingRef).toBe(first.bindingRef);
 });
 
 test("worktree planners, child sessions and conflicting event keys cannot add routes", () => {
-  const { store, routes, sender, first, second, request } = setup();
+  const { store, bindings, routes, sender, first, second, eventId } = setup();
   const roleSessions = [
     { hostSessionId: "worker", role: "worker" },
     { hostSessionId: "child", role: "planner", parentId: sender.sessionId },
@@ -138,96 +148,71 @@ test("worktree planners, child sessions and conflicting event keys cannot add ro
   ];
   for (const session of roleSessions) {
     const sessionId = store.sessions.openSession({ host: "host-a", ...session });
-    expect(routes.saveBinding({ ...first, sessionId, hostSessionId: session.hostSessionId })).toBe(false);
-    expect(routes.getBinding(sessionId)).toBeNull();
+    expect(bindings.saveBinding({ ...first, sessionId, hostSessionId: session.hostSessionId })).toBe(false);
+    expect(bindings.getBinding(sessionId)).toBeNull();
   }
 
-  const id = request([first]);
-  expect(routes.addRoute(id, "different-event", second)).toBe(false);
-  expect(routes.routesForMessage(id)).toHaveLength(1);
+  expect(routes.addRoute(eventId, eventId, first)).toBe(true);
+  expect(routes.addRoute(eventId, "different-event", second)).toBe(false);
+  expect(routes.routesFor(eventId)).toHaveLength(1);
 });
 
-test("a rollback drops both the request and selected recipient row", () => {
-  const { store, routes, sender, first } = setup();
-  let id = "";
+test("a rollback drops the comment and its route", () => {
+  const { store, routes, first } = setup();
+  const issueId = store.createIssue(PLANNER, { title: "Export" });
+  let eventId = "";
   expect(() => store.transaction(() => {
-    id = store.messages.create(PLANNER, { kind: "request", fromSession: sender.sessionId, body: "cancelled" }).id;
-    expect(routes.addRoute(id, "rolled-back", first)).toBe(true);
+    eventId = store.history(store.appendComment(PLANNER, { issueId, kind: "note", body: "cancelled" }))[0]!.id;
+    expect(routes.addRoute(eventId, eventId, first)).toBe(true);
     throw new Error("no route committed");
   })).toThrow("no route committed");
-  expect(store.messages.get(id)).toBeNull();
-  expect(routes.routesForMessage(id)).toEqual([]);
+  expect(store.eventsById([eventId])).toEqual([]);
+  expect(routes.routesFor(eventId)).toEqual([]);
 });
 
-test("a Broadcast gives each recipient one dispatch claim across connections and restart", () => {
-  const { store, routes, first, second, request } = setup();
-  const id = request([first, second]);
+test("a claim, its result and its receipt hold across connections and a restart", () => {
+  const { store, routes, first, second, eventId } = setup();
+  for (const recipient of [first, second]) expect(routes.addRoute(eventId, eventId, recipient)).toBe(true);
   const another = open();
-  expect(routes.addRoute(id, "another-key", first)).toBe(false);
   expect(routes.pendingReceipts()).toEqual([]);
-  expect(another.botobDelivery.claimDispatch(id, first.sessionId)).toMatchObject({ claimedAt: expect.any(String), enqueue: null });
-  expect(routes.claimDispatch(id, first.sessionId)).toBeNull();
-  expect(routes.claimDispatch(id, second.sessionId)).toMatchObject({ eventKey: "event-abc" });
-  expect(routes.settleEnqueue(id, second.sessionId, "target_changed")).toBe(true);
+  expect(another.botobDelivery.comments.claimDispatch(eventId, first.sessionId)).toMatchObject({ claimedAt: expect.any(String), enqueue: null });
+  expect(routes.claimDispatch(eventId, first.sessionId)).toBeNull();
+  expect(routes.claimDispatch(eventId, second.sessionId)).toMatchObject({ eventKey: eventId });
+  expect(routes.settleEnqueue(eventId, second.sessionId, "target_changed")).toBe(true);
   for (const connection of [store, another]) { connection.close(); stores.delete(connection); }
 
-  const reopened = open();
-  expect(reopened.botobDelivery.claimDispatch(id, first.sessionId)).toBeNull();
-  expect(reopened.botobDelivery.pendingReceipts()).toEqual([
-    expect.objectContaining({ messageId: id, sessionId: first.sessionId, eventKey: "event-abc", enqueue: null }),
-  ]);
-  expect(reopened.botobDelivery.recordReceipt(id, first.sessionId, "host_written")).toBe(true);
-  expect(reopened.botobDelivery.recordReceipt(id, second.sessionId, "host_accepted")).toBe(false);
-  expect(reopened.botobDelivery.pendingReceipts()).toEqual([]);
-  expect(reopened.botobDelivery.routesForMessage(id)).toEqual([
-    expect.objectContaining({ sessionId: first.sessionId, enqueue: null, delivery: "host_written" }),
-    expect.objectContaining({ sessionId: second.sessionId, enqueue: "target_changed", delivery: null }),
-  ]);
+  const reopened = open().botobDelivery.comments;
+  expect(reopened.claimDispatch(eventId, first.sessionId)).toBeNull();
+  expect(reopened.pendingReceipts()).toEqual([expect.objectContaining({ eventId, sessionId: first.sessionId, enqueue: null })]);
+  expect(reopened.recordReceipt(eventId, first.sessionId, "host_written")).toBe(true);
+  expect(reopened.recordReceipt(eventId, second.sessionId, "host_accepted")).toBe(false);
+  expect(reopened.pendingReceipts()).toEqual([]);
+  expect(reopened.getRoute(eventId, first.sessionId)).toMatchObject({ enqueue: null, delivery: "host_written" });
+  expect(reopened.getRoute(eventId, second.sessionId)).toMatchObject({ enqueue: "target_changed", delivery: null });
 });
 
 test("delayed replies and receipts cannot undo newer dispatch or terminal evidence", () => {
-  const { routes, first, request } = setup();
-  const id = request([first]);
-  expect(routes.recordReceipt(id, first.sessionId, "host_accepted")).toBe(false);
-  expect(routes.settleEnqueue(id, first.sessionId, "not_sent")).toBe(false);
-  expect(routes.claimDispatch(id, first.sessionId)).not.toBeNull();
-  expect(routes.recordReceipt(id, first.sessionId, "dispatching")).toBe(true);
-  expect(routes.settleEnqueue(id, first.sessionId, "queued", "waiting_for_host")).toBe(true);
-  expect(routes.recordReceipt(id, first.sessionId, "queued")).toBe(false);
-  expect(routes.routesForMessage(id)[0]).toMatchObject({ enqueue: "queued", delivery: "dispatching" });
-  expect(routes.recordReceipt(id, first.sessionId, "host_accepted")).toBe(true);
-  expect(routes.settleEnqueue(id, first.sessionId, "duplicate", "host_written")).toBe(false);
-  expect(routes.recordReceipt(id, first.sessionId, "ambiguous")).toBe(false);
-  expect(routes.routesForMessage(id)[0]).toMatchObject({ enqueue: "queued", delivery: "host_accepted" });
+  const { routes, first, eventId } = setup();
+  expect(routes.addRoute(eventId, eventId, first)).toBe(true);
+  expect(routes.recordReceipt(eventId, first.sessionId, "host_accepted")).toBe(false);
+  expect(routes.settleEnqueue(eventId, first.sessionId, "not_sent")).toBe(false);
+  expect(routes.claimDispatch(eventId, first.sessionId)).not.toBeNull();
+  expect(routes.recordReceipt(eventId, first.sessionId, "dispatching")).toBe(true);
+  expect(routes.settleEnqueue(eventId, first.sessionId, "queued", "waiting_for_host")).toBe(true);
+  expect(routes.recordReceipt(eventId, first.sessionId, "queued")).toBe(false);
+  expect(routes.routesFor(eventId)[0]).toMatchObject({ enqueue: "queued", delivery: "dispatching" });
+  expect(routes.recordReceipt(eventId, first.sessionId, "host_accepted")).toBe(true);
+  expect(routes.settleEnqueue(eventId, first.sessionId, "duplicate", "host_written")).toBe(false);
+  expect(routes.recordReceipt(eventId, first.sessionId, "ambiguous")).toBe(false);
+  expect(routes.routesFor(eventId)[0]).toMatchObject({ enqueue: "queued", delivery: "host_accepted" });
   expect(routes.pendingReceipts()).toEqual([]);
 });
 
-test("a rebuild keeps verified binding and route evidence while replaying the request", () => {
-  const { store, routes, first, request } = setup();
-  const id = request([first]);
-  routes.claimDispatch(id, first.sessionId);
-  routes.settleEnqueue(id, first.sessionId, "unknown");
-  const evidence = routes.routesForMessage(id);
-  store.rebuildProjections();
-  expect(routes.getBinding(first.sessionId)).toEqual(first);
-  expect(routes.routesForMessage(id)).toEqual(evidence);
-  expect(routes.pendingReceipts()).toEqual(evidence);
-  expect(store.messages.get(id)?.body).toBe("TMB keeps this content");
-});
-
-/** The event of a new comment, and the routes for comments with both recipients bound. */
-function commentSetup() {
-  const { store, first, second } = setup();
-  const issueId = store.createIssue(PLANNER, { title: "Import" });
-  const comment = store.appendComment(PLANNER, { issueId, kind: "note", body: "TMB keeps this comment" });
-  return { store, first, second, eventId: store.history(comment)[0]!.id, routes: store.botobDelivery.comments };
-}
-
 test("version 79 upgrades to an empty table of comment routes, with bindings, message routes and events as they were", () => {
-  const { store, first, request } = setup();
-  const id = request([first]);
-  store.botobDelivery.claimDispatch(id, first.sessionId);
-  const kept = store.botobDelivery.routesForMessage(id);
+  const { store, sender, first } = setup();
+  requestWithRoutes(store, sender, first);
+  const kept = [messageRoutes(), wakeRoutes()];
+  expect(kept.flat()).toHaveLength(2);
   store.close();
   stores.delete(store);
   const db = new Database(dbPath);
@@ -244,11 +229,11 @@ test("version 79 upgrades to an empty table of comment routes, with bindings, me
   expect(peek((held) => held.query("SELECT * FROM botob_comment_routes").all())).toEqual([]);
   expect(peek((held) => held.query(EVENTS_SQL).all())).toEqual(events);
   expect(upgraded.botobDelivery.getBinding(first.sessionId)).toEqual(first);
-  expect(upgraded.botobDelivery.routesForMessage(id)).toEqual(kept);
+  expect([messageRoutes(), wakeRoutes()]).toEqual(kept);
 });
 
 test("a comment and a session have one route and one claim across connections, and a later recipient shares the event key", () => {
-  const { store, first, second, eventId, routes } = commentSetup();
+  const { first, second, eventId, routes } = setup();
   const another = open().botobDelivery.comments;
   expect(routes.addRoute(eventId, eventId, first)).toBe(true);
   expect(another.addRoute(eventId, eventId, first)).toBe(false);
@@ -257,19 +242,20 @@ test("a comment and a session have one route and one claim across connections, a
   expect(routes.claimDispatch(eventId, first.sessionId)).toBeNull();
   expect(routes.addRoute(eventId, eventId, second)).toBe(true);
   expect(routes.routesFor(eventId).map(({ sessionId }) => sessionId)).toEqual([first.sessionId, second.sessionId].sort());
-  expect(store.botobDelivery.pendingReceipts()).toEqual([]);
 });
 
-test("a rebuild keeps the comment routes and what became of them", () => {
-  const { store, first, second, eventId, routes } = commentSetup();
+test("a rebuild keeps the bindings, the comment routes and what became of them, and the message routes of an earlier build", () => {
+  const { store, sender, bindings, first, second, eventId, routes } = setup();
   for (const recipient of [first, second]) {
     routes.addRoute(eventId, eventId, recipient);
     routes.claimDispatch(eventId, recipient.sessionId);
   }
   routes.settleEnqueue(eventId, first.sessionId, "queued", "waiting_for_idle");
-  const kept = routes.routesFor(eventId);
+  requestWithRoutes(store, sender, first);
+  const kept = [routes.routesFor(eventId), messageRoutes(), wakeRoutes()];
   store.rebuildProjections();
-  expect(routes.routesFor(eventId)).toEqual(kept);
+  expect([routes.routesFor(eventId), messageRoutes(), wakeRoutes()]).toEqual(kept);
+  expect(bindings.getBinding(first.sessionId)).toEqual(first);
   expect(routes.pendingReceipts()).toHaveLength(2);
   expect(peek((held) => held.query("PRAGMA foreign_key_check").all())).toEqual([]);
 });

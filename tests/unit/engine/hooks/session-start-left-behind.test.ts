@@ -1,6 +1,9 @@
 // trustmybot/tmb#438: every session start names, from the record alone, each closed issue and each
 // merged feature branch that still has a task open, in review, ready or failed, with the way out.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { CLOSED_ISSUE_TASKS_HEADING, MERGED_FEATURE_TASKS_HEADING } from "../../../../src/engine/hooks/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { context, setUpEachTest, withStore, linesUnder } from "./session-start-fixtures.ts";
@@ -107,5 +110,46 @@ describe("merged feature branches with tasks not finished", () => {
     expect(lines[0]).toContain("Carry each one's work into a task on a new feature branch");
     expect(lines[0]).not.toContain("Fold");
     expect(lines[0]).toContain("abandon it with task_abandon");
+  });
+});
+
+describe("the .tmb/wake folder of an earlier tmb", () => {
+  const wakeFolder = (): string => path.join(project, ".tmb", "wake");
+
+  test("a session start removes it with what it holds, and nothing else of .tmb", () => {
+    withStore(() => {});
+    mkdirSync(path.join(wakeFolder(), "s1"), { recursive: true });
+    writeFileSync(path.join(wakeFolder(), "s1", "tmb-wake"), "");
+    const others = readdirSync(path.join(project, ".tmb")).filter((name) => name !== "wake");
+    context();
+    expect(existsSync(wakeFolder())).toBe(false);
+    expect(readdirSync(path.join(project, ".tmb"))).toEqual(expect.arrayContaining(others));
+  });
+
+  test.skipIf(process.platform === "win32")("a link in its place is not followed, and the start goes on", () => {
+    const outside = mkdtempSync(path.join(tmpdir(), "tmb-outside-"));
+    try {
+      writeFileSync(path.join(outside, "mine.txt"), "mine");
+      withStore((store) => void store.createIssue(PLANNER, { title: "Login page" }));
+      symlinkSync(outside, wakeFolder());
+      expect(context()).toContain("Login page");
+      expect(readdirSync(outside)).toEqual(["mine.txt"]);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("one that cannot be removed does not stop the start", () => {
+    withStore((store) => void store.createIssue(PLANNER, { title: "Login page" }));
+    const held = path.join(wakeFolder(), "s1");
+    mkdirSync(held, { recursive: true });
+    writeFileSync(path.join(held, "tmb-wake"), "");
+    chmodSync(held, 0o500);
+    try {
+      expect(context()).toContain("Login page");
+      expect(existsSync(held)).toBe(true);
+    } finally {
+      chmodSync(held, 0o700);
+    }
   });
 });

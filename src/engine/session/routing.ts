@@ -62,7 +62,7 @@ class Router {
   private readonly closed: readonly Session[];
   private readonly lastEventAt: (session: Session) => string;
   private readonly countedLabels: ReturnType<typeof labelReader>;
-  /** The item each claimed request is about, with its holder. */
+  /** The item each claimed change is about, with its holder. */
   private readonly held: readonly (SessionWork & { item: WorkItem })[];
 
   constructor(
@@ -75,9 +75,9 @@ class Router {
   ) {
     ({ open: this.open, closed: this.closed, lastEventAt: this.lastEventAt } = plannerSessionsNow(store, asking, signs));
     this.countedLabels = labelReader(store, settings);
-    this.held = store.messages.held().flatMap(({ id, heldBy, issueId, aboutEvent }) => {
-      const about = aboutEvent === null ? undefined : store.eventsById([aboutEvent])[0];
-      const items = [...(issueId === null ? [] : [{ issueIds: [issueId], pullRequestId: null }]), ...(about === undefined ? [] : itemsOf(store, about, { ...store.history(about.recordId)[0]?.data, ...about.data }))];
+    this.held = store.messages.openClaims().flatMap(({ id, heldBy, aboutEvent }) => {
+      const [about] = store.eventsById([aboutEvent!]);
+      const items = heldBy === null || about === undefined ? [] : itemsOf(store, about, { ...store.history(about.recordId)[0]?.data, ...about.data });
       return items.map((item) => ({ sessionId: heldBy!, eventId: id, item }));
     });
   }

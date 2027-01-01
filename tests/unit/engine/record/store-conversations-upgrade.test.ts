@@ -104,7 +104,8 @@ test("each chain of planner sessions gets one conversation with what its newest 
   expect(["worker", "reviewer", "inTask", "inReview"].map(of)).toEqual([null, null, null, null]);
   expect(conversations()).toHaveLength(3);
   expect([...s.sessions.namesEverUsed()].toSorted()).toEqual(["billing", "helper", "release"]);
-  expect(s.messages.activeNotices()).toMatchObject([{ fromSession: ids.third!, fromConversationId: of("first")!.id }]);
+  const [notice] = s.deliveries.untold(ids.single!);
+  expect(s.messages.get(notice!.messageId!)).toMatchObject({ fromSession: ids.third!, fromConversationId: of("first")!.id });
   expect(s.deliveries.untold(ids.single!)).toHaveLength(1);
   expect(s.getSession(ids.first!)!.cost).toMatchObject([{ model: "claude-opus-5-6", inputTokens: 10 }]);
   expectRebuildEqual(s);

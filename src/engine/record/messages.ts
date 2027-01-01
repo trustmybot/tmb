@@ -1,6 +1,6 @@
-// The messages to planner sessions, from each other or from the user (trustmybot/tmb#1146): a notice to every session, a request that one session claims, and an
-// answer to one session. A request may be about an outside change in place of a text of its own: that is how a session claims the change.
-// Which sessions may claim, hand over or lift is the caller's to decide; this file keeps that of two claims one is refused.
+// The claims of outside changes by planner sessions (trustmybot/tmb#1146), each a request about the change's event. The table also holds
+// what sessions and the user sent each other through an older tmb: notices, requests with a text of their own, and answers.
+// Which sessions may claim is the caller's to decide; this file keeps that of two claims one is refused.
 import { newId } from "../platform/index.ts";
 import type { Actor } from "./actor.ts";
 import { conversationIdOf, newestInChain } from "./conversations.ts";
@@ -44,9 +44,6 @@ export type NewMessage = { threadId?: string; issueId?: string } & (
 
 /** What changes on a message; a field left out stays as it is. */
 export type MessageChanges = Partial<Pick<Message, "state" | "heldBy" | "toSession">>;
-
-/** Whether the user sent it. The record's columns alone say so, never the text or a session's address: the schema refuses one from no session that the user did not make. */
-export const isFromUser = ({ fromSession }: Pick<Message, "fromSession">): boolean => fromSession === null;
 
 /** What a claim came to: the request as it is now, whose `heldBy` names the holder, also when the claim is refused. */
 export type RequestClaim = { claimed: boolean; request: Message };
@@ -132,34 +129,14 @@ export class MessageRepository {
     return row === null ? null : this.toMessage(row);
   }
 
-  /** The thread's messages, oldest first. */
-  thread(threadId: string): Message[] {
-    return this.list("thread_id = ?", threadId);
-  }
-
-  /** The notices not lifted yet, oldest first. */
-  activeNotices(): Message[] {
-    return this.list("kind = 'notice' AND state = 'active'");
-  }
-
-  /** The requests to every session that none has claimed, oldest first. */
-  unclaimedToAll(): Message[] {
-    return this.list("kind = 'request' AND state = 'submitted' AND to_session IS NULL");
-  }
-
-  /** The requests that did not end, claimed or not, oldest first. */
-  openRequests(): Message[] {
-    return this.list("kind = 'request' AND state IN ('submitted', 'working')");
+  /** The open requests about an outside change, claimed or handed to a session and not taken up, oldest first. */
+  openClaims(): Message[] {
+    return this.list("kind = 'request' AND about_event IS NOT NULL AND state IN ('submitted', 'working')");
   }
 
   /** The request that stands for an outside change: one still open, or whose work was done; null when the change can be claimed. */
   ofChange(aboutEvent: string): Message | null {
     return this.list("about_event = ? AND state NOT IN ('canceled', 'rejected', 'failed')", aboutEvent)[0] ?? null;
-  }
-
-  /** The requests a session claimed and did not end yet, oldest first. */
-  held(): Message[] {
-    return this.list("kind = 'request' AND state = 'working'");
   }
 
   private list(where: string, ...values: string[]): Message[] {

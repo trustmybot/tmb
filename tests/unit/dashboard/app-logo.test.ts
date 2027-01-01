@@ -120,6 +120,35 @@ describe("a session", () => {
     });
   }
 
+  test("that shares its name is told by its app, and by its address too where the apps are the same", () => {
+    const record = openRecord();
+    try {
+      const open = (host: string, address: string) => {
+        const id = record.store.openSession({ host, hostSessionId: address, role: "planner" });
+        record.store.sessions.setHostName({ kind: "human" }, id, "Dashboard");
+        record.store.sessions.setName({ kind: "human" }, id, address, "tmb");
+        return id;
+      };
+      const toldBy = (ids: readonly string[]) => ids.map((id) => new NamedSessions(record.store, {}).now(id).told_by);
+      const one = open("claude-code", "dashboard");
+      expect(toldBy([one])).toEqual(["name"]);
+      const two = open("codex", "dashboard-2");
+      expect(toldBy([one, two])).toEqual(["app", "app"]);
+      const three = open("codex", "dashboard-3");
+      expect(toldBy([one, two, three])).toEqual(["app", "app_and_address", "app_and_address"]);
+    } finally {
+      record.close();
+    }
+  });
+
+  test.each(["You", "you", "YOU", " Y o u ", "Y\u00F3u", "You!", "Y\u200Bou", "You\u3164", "\uFF39\uFF4F\uFF55", "\u0423\u043E\u0075", "\u03A5\u03BF\u03C5", "\u04AEOU"])("whose name reads as the user's word is marked as a bro's: %j", (name) => {
+    expect([sessionWords, sessionText].map((words) => words(session({ name })))).toEqual([`bro “${name}”`, `bro “${name}”`]);
+  });
+
+  test.each(["Youth", "Your Planner", "Yo", "Bayou", "\u042E\u043B\u0438\u044F"])("whose name only looks close to the user's word keeps it: %j", (name) => {
+    expect(sessionWords(session({ name }))).toBe(name);
+  });
+
   test("on a host with no logo has the host's name before its own, said once", () => {
     expect(inLine({ host: "host-quiet", name: "Schema" })).toBe("Host Quiet · Schema");
     expect(inLine({ host: "host-quiet" })).toBe("Host Quiet");

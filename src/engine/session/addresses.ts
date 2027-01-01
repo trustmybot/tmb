@@ -38,6 +38,9 @@ export function addressOf(store: Store, id: string): string | null {
   });
 }
 
+/** The session's address as the record holds it, else its id; makes none, unlike `addressOf`. */
+export const heldAddress = (store: Store, sessionId: string): string => store.conversations.ofSession(sessionId)?.name ?? sessionId;
+
 /** How long after a clear ended a session the one that the same clear started may come. */
 export const CLEAR_WITHIN_MS = MINUTE_MS;
 

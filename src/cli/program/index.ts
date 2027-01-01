@@ -7,7 +7,7 @@ export { homeOfActiveSelection } from "./botob-activation.ts";
 export { BOTOB_COMPLETION_COMMAND, completeBotobEnrollment, startBotobCompletion } from "./botob-completion.ts";
 export { lastBotobActivation, resolveBotobHome } from "./botob-home.ts";
 export { consumeBotobEnrollmentResult, hasBotobRoleMarkers, prepareBotobEnrollment } from "./botob-lifecycle.ts";
-export { acceptsCodexBotobCall, managedBotobProvider } from "./botob-provider.ts";
+export { managedBotobProvider, type ServiceCredential, serviceCredential } from "./botob-provider.ts";
 export type { DoctorEnv } from "./doctor-env.ts";
 export { actionUsage, asksHelp, colourOn, detailHelpText, type HelpGroup, OTHER_NAMES, Paint, shortHelpText, unknownCommandText } from "./help.ts";
 export { isFolderName, projectAt, projectHome } from "./project-home.ts";

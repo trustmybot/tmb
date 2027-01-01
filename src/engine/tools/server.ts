@@ -3,12 +3,12 @@
 import { type CallToolResult, ProtocolError, ProtocolErrorCode, Server, type Tool } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { runningName } from "../platform/index.ts";
-import type { ActivityProbe, BotobServiceProvider, CommandPlans, ProjectConnections, QuestionUi, SessionNames, SessionWakers } from "../session/index.ts";
+import type { ActivityProbe, CommandPlans, ProjectConnections, QuestionUi, SessionNames } from "../session/index.ts";
 import { type LocalModelsFinder, type LocalSession, localRoleTools, type ModelAdvice, resumeOf, SUBAGENT_ROLES, TOOL_CALL } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
-import { type CodeGraphListing, codeGraphListingOf, codeGraphTools, HandlerError, inputFieldsOf, isToolName, type LocalRoleStart, NO_GRAPH_LISTING, OPERATIONS, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, SESSION_MESSAGE_TOOL, type ShownQuestions, type SkillEvaluator, type SpawnNamer, subagentMessageRefusal } from "./handlers/index.ts";
-import { currentInput, currentToolName } from "./former-names.ts";
+import { CHANGE_CLAIM_TOOL, type CodeGraphListing, codeGraphListingOf, codeGraphTools, HandlerError, inputFieldsOf, isToolName, type LocalRoleStart, NO_GRAPH_LISTING, OPERATIONS, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type ShownQuestions, type SkillEvaluator, type SpawnNamer, subagentClaimRefusal } from "./handlers/index.ts";
+import { currentInput, currentToolName, removedToolRefusal } from "./former-names.ts";
 import { namesByToolCall, readToolCall, toolCallDefinition, type ToolCallRequest } from "./tool-call.ts";
 import { checkSessionStartInput, NOT_THE_MAIN_SESSION, SESSION_START_TOOL, sessionStartAnswer, sessionStartDefinition, type UnrunHooks, unrunHooksInstructions } from "./session-start.ts";
 import { TOOL_GROUP_KEY } from "../graph/index.ts";
@@ -217,17 +217,12 @@ export class ToolSession {
     private readonly sessionNames?: SessionNames,
     /** The plans of the commands that ask: the command line hands it doctor's. */
     private readonly commandPlans?: CommandPlans,
-    /** The commands that wake a host's idle session: the command line hands it the adapters'. */
-    private readonly sessionWakers?: SessionWakers,
     /** Whether tool_call's description names the tools it reaches, for a host whose planner instruction has no room for them. */
     private readonly namesInToolCall = false,
     /** What stands in for the session start hook, on a host that does not run tmb's hooks; absent when it does. */
     private readonly unrunHooks?: UnrunHooks,
     /** The program the project's wiring calls: the command line hands it the wiring's reader. */
     private readonly wiredProgram?: () => string | null,
-    /** What a request's wake goes through BoToB with: the command line hands it the installed client. */
-    private readonly botobService?: BotobServiceProvider,
-    private readonly botobServiceCaller?: (meta: unknown, hostSessionId: string) => boolean,
     /** Whether the host shows, in one tools/call's `params._meta`, that a subagent made it: the command line hands it the adapter's. Absent when the host's calls never tell. */
     private readonly isSubagentCall?: (meta: unknown) => boolean,
   ) {
@@ -291,18 +286,20 @@ export class ToolSession {
   /**
    * Answers one tools/call. A refusal of a known tool is an isError result the agent reads; a name no
    * tool has is a protocol error, JSON-RPC -32602, as MCP asks (modelcontextprotocol.io, Tools, Error Handling).
-   * A former name of a tool or an input is read as the name now, before the permission check and all else.
+   * A former name of a tool or an input is read as the name now, before the permission check and all else; a tool that is gone is refused with what took its place.
    */
   async call(named: string, args: Record<string, unknown> | undefined, meta?: unknown): Promise<CallToolResult> {
     if (named === TOOL_CALL && this.localSession !== undefined) return this.callByName(args, meta);
     if (named === SESSION_START_TOOL && this.unrunHooks !== undefined) return this.startSession(this.unrunHooks, args, meta);
+    const removed = removedToolRefusal(named);
+    if (removed !== null) return textResult(removed, true);
     const name = currentToolName(named);
     if (!isToolName(name)) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown tool: ${name}`);
     const { role, ...given } = args ?? {};
     if (role !== undefined && (typeof role !== "string" || !isRoleName(role) || role === HUMAN_ROLE)) {
       return textResult(`role must be ${ROLES.join(", ")} or a role the project created, got ${JSON.stringify(role)}`, true);
     }
-    const refusal = name === SESSION_MESSAGE_TOOL ? subagentMessageRefusal({ isFromSubagent: this.isSubagentCall?.(meta) === true, role }) : null;
+    const refusal = name === CHANGE_CLAIM_TOOL ? subagentClaimRefusal({ isFromSubagent: this.isSubagentCall?.(meta) === true, role }) : null;
     if (refusal !== null) return textResult(refusal, true);
     const settled = RECORD_READ_TOOLS.includes(name) ? await this.recordRead() : true;
     let ran = false;
@@ -316,11 +313,6 @@ export class ToolSession {
       const modelsBefore = storesSettings ? roleSettings(store) : null;
       const foldersBefore = storesSettings ? sharedFolders(store) : null;
       ran = true;
-      const canUseBotob = name === SESSION_MESSAGE_TOOL && this.botobService !== undefined && agent.role === PLANNER_ROLE
-        && !this.unattended && this.localSession === undefined && this.localRoleStart === undefined;
-      const botobSession = canUseBotob && session !== null ? store.getSession(session) : null;
-      const botobService = botobSession && this.botobServiceCaller?.(meta, botobSession.hostSessionId)
-        ? this.botobService : undefined;
       const result = await runTool(name, store, actor, input, {
         remoteLists: this.remoteLists,
         localModels: this.localModels,
@@ -346,8 +338,6 @@ export class ToolSession {
         activity: this.activity,
         connections: this.connections,
         sessionNames: this.sessionNames,
-        sessionWakers: this.sessionWakers,
-        botobService,
         onPostQueued: () => void this.recordRead(),
       });
       if (foldersBefore !== null && foldersBefore !== sharedFolders(store)) {
@@ -585,8 +575,6 @@ export async function serveTools(options: {
   connections?: ProjectConnections;
   /** The names a host's sessions show, which the adapters read; none when not given. */
   sessionNames?: SessionNames;
-  /** The commands that wake a host's idle session, which the adapters give; none when not given. */
-  sessionWakers?: SessionWakers;
   /** Puts tmb's files in git's view as tmb_files says, for every host set up; none when not given. */
   onTmbFiles?: TmbFilesListener;
   /** Whether a local planner's tool_call names the tools it reaches in its description, as its host's instruction has no room for them. */
@@ -595,10 +583,6 @@ export async function serveTools(options: {
   unrunHooks?: UnrunHooks;
   /** The program the project's wiring calls, by name, which the adapters' files tell; the running one when not given. */
   wiredProgram?: () => string | null;
-  /** What a request's wake goes through BoToB with; tmb's own wake alone when not given. */
-  botobService?: BotobServiceProvider;
-  /** Confirms that a message tool call came from the bound main thread. */
-  botobServiceCaller?: (meta: unknown, hostSessionId: string) => boolean;
   /** Whether a tool call's `_meta` shows that a subagent made it, which its adapter tells; no call shows it when not given. */
   isSubagentCall?: (meta: unknown) => boolean;
 }): Promise<void> {
@@ -631,12 +615,9 @@ export async function serveTools(options: {
     options.connections,
     options.sessionNames,
     options.commandPlans,
-    options.sessionWakers,
     options.namesInToolCall,
     options.unrunHooks,
     options.wiredProgram,
-    options.botobService,
-    options.botobServiceCaller,
     options.isSubagentCall,
   );
   // Every server built for the connection answers from the one session.

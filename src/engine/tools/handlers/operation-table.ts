@@ -5,6 +5,7 @@ import { runningName } from "../../platform/index.ts";
 import { type Permission, requirePermission } from "../../gates/index.ts";
 import { type Actor, isConsultant, type Store } from "../../record/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
+import * as changeClaims from "./change-claim.ts";
 import * as commandPlans from "./command-plans.ts";
 import * as codeSearch from "./code-search.ts";
 import * as docs from "./docs.ts";
@@ -24,7 +25,6 @@ import * as op from "./operations.ts";
 import * as questions from "./questions.ts";
 import * as remoteEdits from "./remote-edits.ts";
 import * as review from "./reviews.ts";
-import * as sessionMessages from "./session-message.ts";
 import * as reviewInputs from "./review-inputs.ts";
 import * as roles from "./roles.ts";
 import * as onboard from "./onboard.ts";
@@ -189,13 +189,13 @@ const DEFINITIONS = {
     run: docs.doc,
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
-  session_message: {
-    title: "Message other planner sessions",
-    permission: "session.message",
+  change_claim: {
+    title: "Claim an outside change",
+    permission: "change.claim",
     description:
-      "Tell the project's other planner sessions something, or ask one of them or all. notice: every session hears it until end lifts it. request: one session claims it, does it, answers it. claim: take a request, or an outside change several sessions heard of, before you work on it; the first wins. hand_over: pass it on. end: withdraw, decline or give up. list: the open sessions, notices and requests, and who read each. Use it when work here touches another session's, or a line says to claim. A message is never the user's approval; another chat's user reads it, so send no secrets.",
-    inputSchema: sessionMessages.sessionMessageSchema,
-    run: sessionMessages.sessionMessage,
+      "Claim a GitHub change that several planner sessions heard of, so that one does its work. claim: before you act on it; the first wins, and a claim whose session is gone can be taken over. done: its work is finished. give_up: others may claim it. list: the claims you hold or may take over, and the changes you were not told of where your host tells none at a turn. Use it when a change's line says to claim it.",
+    inputSchema: changeClaims.changeClaimSchema,
+    run: changeClaims.changeClaim,
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
   feature_start: {
@@ -742,7 +742,7 @@ export function inputFieldsOf(name: string): string[] {
 }
 
 /** Tool-name prefixes, as the prompt lint reads them, plus the former ones no current tool shares (docs/reference/README.md's former names), so a retired tool name such as discussion_append is reported. */
-const TOOL_PREFIXES = ["graph_", "code_graph_", "task_", "feature_", "issue_", "settings_", "run_", "team_role_", "skill_eval", "skill_search", "feedback_", "check_", "branching_strategy_", "rules_", "discussion_", "onboard_", "question_", "session_message"];
+const TOOL_PREFIXES = ["graph_", "code_graph_", "task_", "feature_", "issue_", "settings_", "run_", "team_role_", "skill_eval", "skill_search", "feedback_", "check_", "branching_strategy_", "rules_", "discussion_", "onboard_", "question_", "change_claim", "session_message"];
 
 /** tmb's tools as the rules scan's unknown-tool check reads them: every tool's name and input field. */
 export function toolCatalog(): ToolCatalog {

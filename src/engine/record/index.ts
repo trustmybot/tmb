@@ -166,12 +166,10 @@ export type { Model, ModelBuild, ModelBuildDetails, NewModelBuild } from "./mode
 export { ANSWERED_BY, type AnsweredBy } from "./values.ts";
 export type { Conversation, HostConversation } from "./conversations.ts";
 export type { Delivery, NewDelivery } from "./deliveries.ts";
-export type { MessageRoute } from "./message-routes.ts";
-export { BOTOB_DELIVERY_STATES, BOTOB_EVENT_KEY, type BotobDeliveryState, type BotobEnqueueState, type MessageRouteOutcome } from "./values.ts";
-export type { BotobBinding, BotobCommentRoute, BotobRoute, BotobWakeRoute } from "./botob-delivery.ts";
+export { BOTOB_DELIVERY_STATES, BOTOB_EVENT_KEY, type BotobDeliveryState, type BotobEnqueueState } from "./values.ts";
+export type { BotobBinding, BotobCommentRoute } from "./botob-delivery.ts";
 export type { SessionWork, WorkItem } from "./session-work.ts";
 export type { Message, MessageChanges, NewMessage, RequestClaim } from "./messages.ts";
-export { isFromUser } from "./messages.ts";
 export { DELIVERY_RULES, type DeliveryRule, MESSAGE_KINDS, MESSAGE_STATES, type MessageKind, type MessageState, SESSION_NAME_SOURCES, type SessionNameSource } from "./values.ts";
 export { LIVE_PENDING_CHANGE_STATES, PENDING_CHANGE_STATES, type PendingChangeState, type PendingPostState, type RemoteEditState } from "./values.ts";
 export type { PullRequestReview } from "./pull-request-reviews.ts";

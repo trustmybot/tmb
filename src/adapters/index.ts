@@ -4,7 +4,7 @@ import { adapter as antigravity } from "./antigravity/index.ts";
 import { adapter as claudeCode } from "./claude-code/index.ts";
 import { adapter as codex } from "./codex/index.ts";
 import { registerHostName, registerInteractiveCommand, registerNewsAtStartOnly, registerResume, registerRoleCommand } from "../engine/index.ts";
-import type { ActivityProbe, SessionNames, SessionWakers } from "../engine/index.ts";
+import type { ActivityProbe, SessionNames } from "../engine/index.ts";
 import type { HostAdapter } from "./host-adapter.ts";
 import { HostRegistry } from "./registry.ts";
 
@@ -48,14 +48,6 @@ export function sessionNamesOf(adapters: readonly HostAdapter[]): SessionNames {
 /** The vendor whose subscription each host signs in with, by host id; a host whose adapter states none is left out. */
 export function subscriptionVendorsOf(adapters: readonly HostAdapter[]): ReadonlyMap<string, string> {
   return new Map(adapters.flatMap(({ id, subscriptionVendor }) => (subscriptionVendor === undefined ? [] : [[id, subscriptionVendor] as const])));
-}
-
-/** The command each host has to wake an idle session, from that host's adapter; undefined for a host with none. */
-export function sessionWakersOf(adapters: readonly HostAdapter[]): SessionWakers {
-  return (host) => {
-    const adapter = adapters.find(({ id }) => id === host);
-    return adapter?.wakeSession === undefined ? undefined : (hostSessionId) => adapter.wakeSession!(hostSessionId);
-  };
 }
 
 export { type ApiKeys, takeApiKeys, withoutApiKey } from "./api-keys.ts";

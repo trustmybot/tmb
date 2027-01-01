@@ -1,15 +1,14 @@
 // `tmb sync` polls every repo's remote now, on recorded answers: it passes the floor, never a live
 // claim, prints one line per repo and exits 1 only when a remote could not be read. No network.
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { realpathSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { SyncCommand, type SyncCommandOptions } from "../../../src/cli/commands/sync.ts";
 import { Updater } from "../../../src/cli/updates/updater.ts";
 import { updaterOptions } from "../../../src/cli/updates/updater-options.ts";
 import { UnknownActionError, UsageError } from "../../../src/cli/program/command.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
-import type { Actor } from "../../../src/engine/index.ts";
 import type { Ask, GhListen } from "../../../src/syncer/index.ts";
 import { openSplitSession, price, priceFetch } from "../../lib/prices.ts";
 import { dir, emptySyncRow, everyList, graphqlStandIn, issueNode, nothingChanged, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
@@ -270,6 +269,7 @@ describe("tmb sync listen", () => {
     const host = "claude-code";
     const connect = (id: string): void => updater.startSession(dir, process.pid, { hostSession: { host, id } });
     set("wake_from", ["octo"]);
+    set("botob", { deliver_requests: true });
     withStore((store) => store.openSession({ host, hostSessionId: "idle-one", role: "planner" }));
     connect("idle-one");
     const LEASE_MS = 10 * 60_000;
@@ -292,43 +292,6 @@ describe("tmb sync listen", () => {
     const { lines } = await sync({ listener: { gh: noGh, id: "1@test", every: twoChecks, now: () => now, readComments: async () => [] } }, ["listen"], env);
     expect(renewed).toBe("2026-12-06T10:20:00.000Z");
     expect(lines.at(-1)).toBe("listener ended (lease): its lease ran out at 2026-12-06T10:20:00.000Z");
-  });
-
-  test.skipIf(process.platform === "win32")("hands the listener the hosts' own commands that wake a session, with no word of the comment", async () => {
-    const [bin, out] = [join(dir, "bin"), join(dir, "arguments")];
-    mkdirSync(bin);
-    writeFileSync(join(bin, "codex"), `#!/bin/sh\nprintf '%s\\n' "$@" > '${out}.part'\n/bin/mv '${out}.part' '${out}'\n`);
-    chmodSync(join(bin, "codex"), 0o755);
-    set("account", "zax");
-    set("wake_from", ["octo"]);
-    const syncer: Actor = { kind: "tmb", source: "syncer" };
-    const at = new Date().toISOString();
-    withStore((store) => {
-      const issueId = store.createIssue({ kind: "human" }, { title: "Export" });
-      routeOutsideChanges(store, store.openSession({ host: "codex", hostSessionId: "thread-1", role: "planner" }));
-      store.mirror.createMirrored(syncer, "comment", { issue_id: issueId, kind: "comment", body: "@zax the secret", mentioned: true, remote: REMOTE, remote_id: "C1", remote_author: "octo", author_association: "MEMBER", remote_created_at: at, remote_updated_at: at });
-      store.mirror.putSyncRow({ ...emptySyncRow(REMOTE, "listener"), claimedBy: "1@test", claimUntil: "2999-01-01T00:00:00.000Z" });
-    });
-    const oneCheck = (_ms: number, tick: () => void): (() => void) => {
-      queueMicrotask(() => {
-        tick();
-        withStore((store) => store.mirror.putSyncRow(emptySyncRow(REMOTE, "listener")));
-        tick();
-      });
-      return () => undefined;
-    };
-    const before = process.env.PATH;
-    // The stand-in comes first on the search path, so the real program is out of reach.
-    process.env.PATH = `${bin}${delimiter}${before}`;
-    try {
-      await sync({ listener: { gh: noGh, id: "1@test", every: oneCheck, signs: {}, readComments: async () => [] } }, ["listen"]);
-    } finally {
-      process.env.PATH = before;
-    }
-    for (const end = Date.now() + 10_000; !existsSync(out) && Date.now() < end; ) await Bun.sleep(20);
-    const given = readFileSync(out, "utf8");
-    expect(given).toStartWith("queue\n--thread\nthread-1\n--message\nSent by tmb, not typed by the user");
-    expect(given).not.toContain("secret");
   });
 
   test("hands the listener the BoToB provider of the project, made as the tool server's is", async () => {
@@ -363,7 +326,7 @@ describe("tmb sync listen", () => {
         receipt: () => [],
       });
     };
-    await sync({ botobProvider, listener: { gh: noGh, id: "1@test", every: oneCheck, signs: {}, wakers: () => undefined, readComments: async () => [] } }, ["listen"], env);
+    await sync({ botobProvider, listener: { gh: noGh, id: "1@test", every: oneCheck, signs: {}, readComments: async () => [] } }, ["listen"], env);
     // A run from source is no installed dev build, so the real one gives no provider.
     expect(asked).toEqual([{ projectDir: expect.any(String), stateDir: join(dir, "state"), env, installedDev: false }]);
     expect(sent).toEqual([[{ name: "bound", bindingRef: "reference" }]]);

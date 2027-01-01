@@ -21,7 +21,6 @@ const { MANAGE_LABEL, MANAGED_PAGES } = await load("views", "issues", "ManageMen
 const { ISSUE_TABS } = await load("views", "issues", "IssueList.tsx");
 const { RUN_TABS } = await load("views", "runs", "RunsView.tsx");
 const { PULL_REQUEST_FILTERS } = await load("views", "pulls", "PullRequestsView.tsx");
-const { MESSAGE_FILTERS } = await load("views", "messages", "index.ts");
 const { PRESET_GROUPS } = await load("ui", "rangePicking.ts");
 const { MAX_PERIODS } = await load("views", "insights", "period.ts");
 const { modelSummary } = await load("shared", "filters", "modelFilters.ts");
@@ -47,7 +46,6 @@ const PAGES: Record<string, { source: string[]; composed?: string[] }> = {
   tasks: { source: ["views/tasks/TasksView.tsx", "views/tasks/taskRow.tsx", "shared/rows", SIDE_NAV, ...LIST], composed: TRAJECTORY_NAMES },
   task: { source: ["views/tasks/TaskPage.tsx", "views/tasks/TaskSidebar.tsx", "views/tasks/TimelineSection.tsx", "views/tasks/sections.tsx", CONTAINER], composed: [TRAJECTORY_PAGE_NAME.runs] },
   runs: { source: ["views/runs", "shared/rows", SIDE_NAV, ...LIST], composed: [...TRAJECTORY_NAMES, MODEL_BUTTON, ...valueNames(RUN_TABS)] },
-  messages: { source: ["views/messages", ...LIST], composed: [...valueNames(MESSAGE_FILTERS.find((f: { key: string }) => f.key === "state"))] },
   insights: { source: ["ui/ThemeMenu.tsx", "ui/Dock.tsx", "ui/SideNav.tsx", "ui/SettingsMenu.tsx", "views/insights", "ui/RangeCalendar.tsx", "ui/charts/ChartCard.tsx", "shared/filters"], composed: [MODEL_BUTTON, ...PRESET_GROUPS] },
   code: { source: ["views/code", "ui/ExpandingSearch.tsx"] },
 };

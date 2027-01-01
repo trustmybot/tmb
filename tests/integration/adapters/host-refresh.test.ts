@@ -81,14 +81,15 @@ function wire(dir: string, version: string, program = "tmb"): void {
   });
 }
 
-/** Makes the project's files look as an earlier version wrote them: a changed role, a role since dropped, a hook since moved, one not wired yet. */
+/** Makes the project's files look as an earlier version wrote them: a changed role, a role since dropped, a hook since moved, two since retired. */
 function ageFiles(dir: string): void {
   const worker = SUBAGENT_ROLES[0]!;
   writeFileSync(roleFiles.filePath(dir, worker.name), roleFileText({ ...worker, prompt: "An older prompt." }));
   writeFileSync(roleFiles.filePath(dir, "dropped-role"), roleFileText({ ...worker, name: "dropped-role" }));
   const settings = JSON.parse(readFileSync(settingsFile.path(dir), "utf8"));
   settings.hooks.Stop = [{ hooks: [{ type: "command", command: hookCommand(COMMAND, "session-end") }] }];
-  delete settings.hooks.CwdChanged;
+  settings.hooks.FileChanged = [{ matcher: "tmb-wake", hooks: [{ type: "command", command: `"${COMMAND[0]}" hook wake`, asyncRewake: true }] }];
+  settings.hooks.CwdChanged = [{ hooks: [{ type: "command", command: `"${COMMAND[0]}" hook cwd-changed` }] }];
   writeFileSync(settingsFile.path(dir), JSON.stringify(settings, null, 2));
 }
 
@@ -117,7 +118,7 @@ describe("refreshing a project's host files after an update", () => {
     expect(line).toContain(`tmb refreshed this project's host files from tmb ${A} to ${B}`);
     expect(line).toContain("takes effect from the next session");
     expect(wiredFiles(old)).toEqual(wiredFiles(fresh));
-    expect(settingsFile.wiresHook(old, "cwd-changed")).toBe(true);
+    expect(readFileSync(settingsFile.path(old), "utf8")).not.toMatch(/FileChanged|CwdChanged/);
     expect(existsSync(roleFiles.filePath(old, "dropped-role"))).toBe(false);
 
     const entries = refreshes(old);

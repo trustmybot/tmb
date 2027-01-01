@@ -1,45 +1,43 @@
 # Communication
 
-How news reaches the right planner session, and how planner sessions on one computer talk to each other. Read it before you change the syncer's edge, who is told of a change, or a message between sessions.
+How news reaches the right planner session, how one session takes it up, and how planners write to each other. Read it before you change the syncer's edge, who is told of a change, or what wakes a session.
 
-The syncer is built, and so are bro2bro's routing, notices, requests, claims and addresses, and waking an idle session on Claude Code and Codex. **Planned (trustmybot/tmb#1146):** waking one on Antigravity, and the A2A service, each marked where it stands below. The steps in time are in [7_COMMUNICATION.md](../flows/7_COMMUNICATION.md).
+Three parts do it. The syncer brings GitHub's news into the record. tmb picks the sessions each change concerns and tells them. [BoToB](#6-planners-write-to-each-other-with-botob), a separate messenger with the client `btb`, carries what planners write to each other, and is the only way tmb wakes an idle session. The steps in time are in [7_COMMUNICATION.md](../flows/7_COMMUNICATION.md).
 
 ```mermaid
 flowchart LR
     GH["GitHub"] <-->|"syncer"| R[("Record")]
-    R <--> B["bro2bro: who hears of what"]
-    B <--> S1["Planner on Claude Code"]
-    B <--> S2["Planner on Codex"]
-    B <--> S3["Planner on Antigravity"]
-    S1 --- W["Its workers and reviewers"]
+    R -->|"news, at a turn"| S1["Planner"]
+    R -->|"news, at a turn"| S2["Planner"]
+    R -.->|"a wake, with no text"| B["BoToB"]
+    B -.-> S1
+    B -.-> S2
+    S1 <-->|"btb send"| B
 ```
 
-## 1. Two services, each with one job
+## 1. Each part has one job
 
-**The syncer moves data between GitHub and the record. bro2bro decides which planner sessions hear of something, and delivers it.** Neither does the other's job, and the record keeps what both handle.
+| | Syncer | tmb's routing | BoToB |
+|---|---|---|---|
+| Moves | Issues, comments, pull requests and checks, between GitHub and the record | The record's news, to planner sessions of the project | What chats write to each other, and tmb's wakes |
+| Decides who hears | Never | Always | Never |
+| Kept in | The record | The record | BoToB's own folder, outside tmb |
 
-| | Syncer | bro2bro |
-|---|---|---|
-| Between | GitHub and this computer | Planner sessions on this computer |
-| Carries | Issues, comments, pull requests, checks | Messages, and the news the syncer recorded |
-| Decides who hears | Never | Always |
-| Reaches the network | Yes | No |
-
-- **Example 1.** A comment arrives on GitHub. The syncer records it. bro2bro finds the session that works on that issue and tells it.
-- **Example 2.** One session tells the others to hold merges. bro2bro delivers it, and GitHub never sees it.
-- **Edge case 1.** The remote is off or the project has none. The syncer has nothing to do, and sessions still message each other.
-- **Edge case 2.** The user changes an issue on the dashboard. No syncer is involved, and bro2bro routes the change as it routes one from GitHub.
+- **Example 1.** A comment arrives on GitHub. The syncer records it. tmb finds the session that works on that issue and tells it at its next turn.
+- **Example 2.** One planner asks another to hold a merge. It writes with `btb send`, and neither GitHub nor the record sees it.
+- **Edge case 1.** The remote is off or the project has none. The syncer has nothing to do, and planners still write to each other.
+- **Edge case 2.** The user changes an issue on the dashboard. No syncer is involved, and the change is routed as one from GitHub is.
 
 [When the syncer runs](#when-the-syncer-runs) is below. What it keeps, and how two sides' changes are merged, is in [TRAJECTORY.md](TRAJECTORY.md#the-record-is-local-first).
 
 ## 2. Only planner sessions have an address
 
-**A planner session sends and receives messages. A worker, a reviewer or a created role does neither, whatever host it runs on.** Its work comes from the record: a task's spec, and the answers to the questions its runs asked, which count as the spec does.
+**Only a planner session is told of changes and claims them. A worker, a reviewer or a created role does neither, whatever host it runs on.** Its work comes from the record: a task's spec, and the answers to the questions its runs asked, which count as the spec does.
 
 **A role can ask, and any planner session of the project can answer.** On a host tmb can continue it on, a role that `tmb role start` runs asks its question in the record, not by a message, and ends its turn. The planner session that answers it, or continues the role with the answer, need not be the one that started it ([A role that asks a question](ADAPTERS.md#a-role-that-asks-a-question)).
 
-- **Example.** A Claude Code planner starts a worker on Codex with [`tmb role start`](ADAPTERS.md#a-worker-or-reviewer-on-another-host). The worker reads its task from the record and closes it. No message is sent, because starting an agent is not a conversation.
-- **Edge case 1.** Another planner has something to say about that worker's task that the worker did not ask. It tells the planner that owns the task.
+- **Example.** A Claude Code planner starts a worker on Codex with [`tmb role start`](ADAPTERS.md#a-worker-or-reviewer-on-another-host). The worker reads its task from the record and closes it. Nothing is routed to it.
+- **Edge case 1.** Another planner has something to say about that worker's task that the worker did not ask. It writes to the planner that owns the task.
 - **Edge case 2.** Sessions of two projects are open on one computer. Each hears only of its own project.
 - **Edge case 3.** Someone opens a session by hand in a task's or a review's worktree. It has no address either, whatever role the record gives it.
 
@@ -47,11 +45,11 @@ flowchart LR
 
 - **Example.** A computer restarts with three sessions open. None of them recorded an end, and none counts as open.
 - **Edge case 1.** A session sits idle for an hour, still connected. It is open.
-- **Edge case 2.** A host gives tmb no id for a session, as some do before its first tool call. Such a session can neither send nor claim, since nobody could say who did, and its turns route no news, since no delivery could name it.
+- **Edge case 2.** A host gives tmb no id for a session, as some do before its first tool call. Such a session cannot claim, since nobody could say who did, and its turns route no news, since no delivery could name it.
 
 ## 3. Every session has a name
 
-**Each planner session belongs to one conversation, and the conversation holds the address, a single short word that no two of a project ever share.** A conversation is what the user has with a planner. A session is one transcript file of it on the host, and a host starts another file when the user clears, or edits an earlier message. The database refuses a second conversation with an address, whatever its capitals. So a message cannot reach the wrong session because of a name, and no project has to follow a naming scheme.
+**Each planner session belongs to one conversation, and the conversation holds the address, a single short word that no two of a project ever share.** A conversation is what the user has with a planner. A session is one transcript file of it on the host, and a host starts another file when the user clears, or edits an earlier message. The database refuses a second conversation with an address, whatever its capitals. So an address always stands for the same conversation, and no project has to follow a naming scheme.
 
 - **What the conversation holds.** The address, the name the host shows and the labels, whichever of its sessions is in use. tmb makes it with the session's row. A worker's or a reviewer's session has none, and a session that claims a run leaves its conversation.
 - **Its current session** is its open one, the newest started when several are open, or the newest started when none is. What names any of its sessions is read as naming that one, so an old session id still reaches it. The conversation is open while one of its sessions is.
@@ -61,20 +59,20 @@ flowchart LR
 - **So does one the host does not list, once the listed current session starts or takes a prompt.** That session has the conversation at once, with all it holds. Each open session of it that the host does not list is split off, and a list never ends one. While one is open, no other event changes anything, and neither does the grouping below.
 - **A prompt shows that its session is in use.** One recorded as ended is open again, as if resumed (edge cases 6 and 7).
 - **Sessions recorded before tmb asked** are grouped the same way once, at the first planner session start after the upgrade. Nothing is deleted, and a conversation that had several addresses keeps the newest. A failure changes nothing, and a later start tries again.
-- **News is told once per conversation.** A notice in force is told again to each new session, as its transcript may not hold it.
+- **News is told once per conversation.**
 
 - **How it is made.** tmb makes it once, when it is first needed, from the name the host shows: lower case, with hyphens for spaces and a length limit. Where the host gives no name, tmb uses the host's own, such as `codex`, then `codex-2`.
 - **Who changes it.** Only the user, with [`tmb session rename`](../reference/README.md#the-record-from-the-command-line). `tmb session list` shows the open sessions with their addresses. A rename in the host changes what the host shows and leaves the address as it is.
-- **What it is for.** People and sessions write it. A message itself is tied to the session, and is read by its conversation, not by the word.
+- **What it is for.** People write it in a post as `bro:Name`, and tmb names a session by it in its lines. It is not the chat's [name in BoToB](#an-optional-name-in-botob).
 
 **A name is looked up among the open sessions first, as an address or as the name the host shows, in the same one-word form.** So people may type the name they see.
 
-| Open sessions that match | A message between sessions | `bro:Name` in a post |
-|---|---|---|
-| One | It goes there | It goes there |
-| Several | Refused, with their addresses | Each of them gets one line |
-| None, but a closed session has that address | It waits for that session | It waits for that session |
-| None at all | Refused, with the open sessions | Nobody is named, so the other rules of [section 4](#4-every-open-session-a-change-concerns-hears-of-it) decide |
+| Open sessions that match | `bro:Name` in a post |
+|---|---|
+| One | It goes there |
+| Several | Each of them gets one line |
+| None, but a closed session has that address | It waits for that session |
+| None at all | Nobody is named, so the other rules of [section 4](#4-every-open-session-a-change-concerns-hears-of-it) decide |
 
 - **Example 1.** The host shows "Code Graph". Its address is `code-graph`, and `bro:code-graph` in a comment reaches it.
 - **Example 2.** A second session called "Billing" opens, long after the first one closed. Its address is `billing-2`, and what waits for `billing` is not given to it.
@@ -114,7 +112,7 @@ flowchart LR
 
 **When a host's process ends and takes a subagent down before [its work is done](TRAJECTORY.md#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent), the conversation that started it is told once, at its next prompt.** The user's edit of a sent message ends the process so, and the chat may still say that the worker runs. [ADAPTERS.md](ADAPTERS.md#where-a-runs-model-effort-and-usage-come-from) says when a session's end takes the process down.
 
-- **What is told.** One line for each piece of work, with the role, and the task's id and title or the feature branch's name; for an agent on neither, that the record does not name its work. For a task with a worktree it adds that the worktree keeps what was not committed. The section comes before the messages, and says that no report will come and to start the work again if it is still wanted. Lines that do not fit the turn are told at the next one.
+- **What is told.** One line for each piece of work, with the role, and the task's id and title or the feature branch's name; for an agent on neither, that the record does not name its work. For a task with a worktree it adds that the worktree keeps what was not committed. The section comes before the other news, and says that no report will come and to start the work again if it is still wanted. Lines that do not fit the turn are told at the next one.
 - **To whom.** The conversation's current session, whether it joined before the end was handled or joins later. No other session is told of it or offered it. It wakes nobody, so an idle planner hears of it at its next prompt.
 - **What is left out.** Work that is no longer to be done or was started again by the time of the prompt: the task is no longer in progress, the feature branch takes no review any more or got a verdict or a waiver since the stopped run last began, at its start or when its host last resumed it, or a run of the same role on the same work is open or started later. In a panel review only a run on the same host counts, as each host has its own part. A run that its own stop ended is not told, nor one whose subagent [had ended by itself](ADAPTERS.md#where-a-runs-model-effort-and-usage-come-from) before the process did, though the run was still open.
 - **Example.** A worker is at work on "Fix login", and the user edits an earlier message in the desktop app. The next prompt says: `- The worker on task 01MB5SDP08VHD8RWYE4B90QHHV "Fix login". The task's worktree keeps what was not committed.` The prompt after it says nothing.
@@ -123,7 +121,7 @@ flowchart LR
 
 ## 4. Every open session a change concerns hears of it
 
-**bro2bro picks the sessions by fixed rules over the record, and combines what the rules pick. No model guesses, and the record keeps which rule chose each delivery.** The rules hold for a change on the remote, a mention of the project's account and a change on the dashboard. They need no label and no setting.
+**tmb picks the sessions by fixed rules over the record, and combines what the rules pick. No model guesses, and the record keeps which rule chose each delivery.** The rules hold for a change on the remote, a mention of the project's account and a change on the dashboard. They need no label and no setting.
 
 **With several sessions open, rules 2, 3 and 5 each add the open sessions they fit.** Rule 4 adds one only when rules 2 and 3 fit no open session. A session that several rules fit gets one delivery, under the first of them in the table's order. Rule 6 holds when no rule picked a session, open or closed.
 
@@ -137,12 +135,12 @@ flowchart LR
 | 6 | None of these: every open session gets one line, and the first to claim it acts | Nothing |
 
 - **A check that fails on a base branch after a merge** is about no single session's work, so rule 6 holds for it. Each open session is told once for each [red stretch](TRAJECTORY.md#a-check-can-fail-after-the-merge), again only when a failed test is read that none of the failures already told in that stretch had named, and once when the check passes again. When the [names of what failed](TRAJECTORY.md#what-failed-inside-a-failed-check) were read and there are none, as with a test tool tmb cannot read or a lint job, a later failure in the stretch has nothing new to tell. The line says so: tmb could not read which tests failed, if any, so a later failure may go untold. A failure whose names are not read yet says nothing of it. The pass is told only while no failure of the check stands on the branch, and its line names the commit of the first pass after the newest failure. After [a lost row](TRAJECTORY.md#the-place-of-a-commit-on-a-base-branch) it names the pass that ended the failure that was told. While a newer commit's failure stands, a pass on an older commit is not told. When it parts that failure from the ones already told, the failure is told as the first of its own stretch, and its line names the commit the check last passed on. A failure that already had a later pass when it was read is not told, nor is its pass. A pass goes only to the sessions that know of a failure it ends, so the pass of a stretch nobody was told of is not told. A failure that ends because its check [no longer runs](TRAJECTORY.md#how-the-checks-after-a-merge-are-read) is told once by the same rules. Its line says what was seen, that the check has not run on the commits read after its last failure, at least 10, and that no pass was seen. It never says that the check passes.
-- **A session that opens while a base branch is red** is told of each red stretch that others were told of and that still stands: of the failure told first, once, also when nothing else is new. Its line says that the check still fails, and who claimed it when someone did. It is not told of a stretch that ended before it asked. A session that had the news, by a line or by a message, does not get it again when it opens again, and nor does a later session of its conversation.
+- **A session that opens while a base branch is red** is told of each red stretch that others were told of and that still stands: of the failure told first, once, also when nothing else is new. Its line says that the check still fails, and who claimed it when someone did. It is not told of a stretch that ended before it asked. A session that had the news does not get it again when it opens again, and nor does a later session of its conversation.
 - **A check that looks flaky** ([what looks flaky](TRAJECTORY.md#a-check-can-fail-after-the-merge)) is told by how often the same failure came and passed again in the 14 days before. After one such time it is told like any other, and its line says that it looks flaky, how many times the failure came and passed, and since when. After two or more, neither the failure nor its pass is told while it fails on one commit alone. Once it fails on a second commit it is told, by the failure that began the stretch, so a branch that stays red is never kept quiet. A stretch that was told stays told, whatever names are read later. One kept quiet hides nothing: the pass that ended a told stretch before it is told all the same.
 - **A check that fails on a merge queue's commit** goes to the sessions that rules 2 to 5 pick for each of that commit's open pull requests of tmb's own work, once for a commit and check. Rule 6 holds only when they pick none for any of them. A pull request read later adds its own sessions.
 - **The checks of one workflow are told in one line.** One telling gives the failures of a workflow on one commit at one place, a pull request, a base branch or a merge queue, as one line, and so the passes of a workflow on one commit of a base branch, and the ends of its failures on one commit there whose checks no longer run. It counts each check once, by its newest attempt however many failed, names the first 3 by record id, and gives one link: the workflow's run, or the first check's page when they share no run. A line of passes says how many other checks of the workflow still fail there. A check with no workflow, and one that is alone, has a line of its own, and so have the checks read after the line was told.
-- **One claim holds the whole group.** The line names one change to claim. The claim holds every check of that workflow, commit and place that any session was given before it, but for those another request held then. It does not matter which sessions were given which check, or which check another session's line names. A session that was given only some of the checks, such as one that opened later, holds them all by its claim, and the claim's answer shows the whole line. What is read later of a failure it holds is the holder's too, such as one more pull request in the merge queue: a session told of it then reads who holds it, and cannot claim it. Only what ends the failure, a pass or that its check no longer runs, is news of its own. A failure whose own record is read or given after the claim can be claimed by itself. When the claim ends without the work, the group can be claimed again, by any of its changes.
-- **Checks share a line when the same request, or none, holds them and the end of the line is true for all of them.** Which other sessions each was given to does not split the line: its end counts each session that was given any of its checks, once.
+- **One claim holds the whole group.** The line names one change to claim. The claim holds every check of that workflow, commit and place that any session was given before it, but for those another claim held then. It does not matter which sessions were given which check, or which check another session's line names. A session that was given only some of the checks, such as one that opened later, holds them all by its claim, and the claim's answer shows the whole line. What is read later of a failure it holds is the holder's too, such as one more pull request in the merge queue: a session told of it then reads who holds it, and cannot claim it. Only what ends the failure, a pass or that its check no longer runs, is news of its own. A failure whose own record is read or given after the claim can be claimed by itself. When the claim ends without the work, the group can be claimed again, by any of its changes.
+- **Checks share a line when the same claim, or none, holds them and the end of the line is true for all of them.** Which other sessions each was given to does not split the line: its end counts each session that was given any of its checks, once.
 - **A telling shows at most 20 lines, and a workflow's line is one of them.** One more line counts what was left out and names the tool that shows it: `issue_get` for issues, `failed_check_list` for failed checks. The failed checks it counts, and the passes that end them, are told at the next telling. The other changes it counts are not told again.
 - **Example 1.** A check fails on a pull request. The session whose feature branch it is hears of it. The others do not, unless one owns a label of the branch's issues.
 - **Example 2.** A comment mentions the account on an issue nobody has touched, in a project with no labels. Every open session gets one line, and the first to claim it answers.
@@ -150,120 +148,95 @@ flowchart LR
 - **Example 4.** One session works on an issue, and another owns its `frontend` label. Both hear of a comment there, each told to claim it first. A third session hears nothing.
 - **Edge case 1.** A closed session is doing the work, and an open one worked on it before. The open one gets it, and the closed one nothing: rules 3 to 5 are read among the open sessions first.
 - **Edge case 2.** No open session fits rules 2 to 5, and a closed one is named or did that work. The change waits for it, and each open session gets one line saying so, so one of them can claim it.
-- **Edge case 3.** The sessions picked for a change are told nothing of it: each one closed, had it unread for 24 hours, or is on a host that raises no turn. The change is offered on: each other open session gets the line of edge case 2. When those sessions leave it untold in the same ways, it is offered again, to each open session that has not had it, until one session is told of it or a request holds it.
+- **Edge case 3.** The sessions picked for a change are told nothing of it: each one closed, had it unread for 24 hours, or is on a host that raises no turn. The change is offered on: each other open session gets the line of edge case 2. When those sessions leave it untold in the same ways, it is offered again, to each open session that has not had it, until one session is told of it or claims it.
 - **Edge case 4.** A picked session returns to a change that others were offered. Its line says to claim the change first, as theirs do, so one session acts.
 - **Edge case 5.** No session is open. The change waits for the next one that opens, and the rules are read then.
-- **Edge case 6.** The rules picked the wrong session. It hands the change over ([section 6](#6-a-request-is-claimed-by-one-session)).
+- **Edge case 6.** The rules picked the wrong session. It writes the change's id to the right one [with BoToB](#6-planners-write-to-each-other-with-botob), or tells the user, and that session [claims it](#5-one-session-claims-a-change).
 - **Edge case 7.** A comment says "the Billing page is broken", and a session's address is `billing`. The name is not marked, so rule 2 does not match. A stranger's comment never matches it, marked or not, so nobody outside the project steers who is told.
 - **Edge case 8.** A session changed the label of forty issues. That is not work on them, so rule 4 does not count it.
 - **Edge case 9.** The text names a closed session, and an open one is doing the work. The open one is told, the change also waits for the closed one, and the other open sessions hear nothing.
 
 **The choice is made once, and kept as one delivery for each session it picked.** A session's turn makes it, or [the listener](#the-listener-lives-only-while-a-session-is-open) while [`wake_from`](CONFIG.md#wake_from) names a login and a planner session is open, so that a comment can [wake an idle session](#a-comment-wakes-a-session). A session is told from its own unread deliveries, so one session hearing of a change takes nothing from another. If each session applied the rules at its own turn, their answers could differ, and a change could reach two sessions or none.
 
-- **Example.** A change went to one session, which hands it to another a day later. The second has a new unread delivery, however much it was told in between.
-- **Edge case 1.** A session opens for the first time. It starts from the record as it is, and is told only what waited for a session: changes nobody could be picked for, changes that every session given them [left untold](#4-every-open-session-a-change-concerns-hears-of-it), base branches that are still red, and active notices.
+- **Example.** A change went to one session that closed, and is offered to another a day later. The second has a new unread delivery, however much it was told in between.
+- **Edge case 1.** A session opens for the first time. It starts from the record as it is, and is told only what waited for a session: changes nobody could be picked for, changes that every session given them [left untold](#4-every-open-session-a-change-concerns-hears-of-it), and base branches that are still red.
 - **Edge case 2.** A whole read of the remote brings in hundreds of old items. They are told as [one line that counts them](ENGINE.md#tmbs-own-events), to the open session that was active last.
 - **Edge case 3.** GitHub did not take a change the user made. The rules pick who is told of it, as for any change to that issue, and so for somebody else's edit of the user's text there.
-- **Edge case 4.** A session's own changes are not news and are told to nobody, as today. A claim, a handover and a takeover are told to the sessions they concern.
+- **Edge case 4.** A session's own changes are not news and are told to nobody, as today. A claim, its end and a takeover are told to the sessions [that know of them](#5-one-session-claims-a-change).
 
-What a change's line holds, and what the planner may do with a post, depend on who wrote it. bro2bro changes neither: [ENGINE.md](ENGINE.md#tmbs-own-events) and [ISSUES.md](ISSUES.md#who-wrote-a-post-decides-what-the-planner-does-with-it) hold those rules.
+What a change's line holds, and what the planner may do with a post, depend on who wrote it. The routing changes neither: [ENGINE.md](ENGINE.md#tmbs-own-events) and [ISSUES.md](ISSUES.md#who-wrote-a-post-decides-what-the-planner-does-with-it) hold those rules.
 
-## 5. A notice tells every session
+## 5. One session claims a change
 
-**A notice reaches every open planner session once, and stays active until its sender lifts it.** It asks for no answer. A session sends one, and so does the user.
+**When several sessions were told of a change, exactly one claims it and does the work.** The planner calls `change_claim` with the id its line gives. The others see who has it, so no work is done twice. Any planner session may claim a change that some session was told of.
 
-- **Example 1.** "Hold merges into dev." Each session reads it at its next turn. When the sender lifts it, each session is told that too.
-- **Example 2.** A session opens while the hold is active. It gets the notice at its session start.
-- **Edge case 1.** The sender's session ended and the notice is still active. Any planner session may lift it when the user says so.
-- **Edge case 2.** A session is idle. A session's notice does not wake it. It reads the notice before it does anything else.
-- **Edge case 3.** A session was closed when the notice was sent, and is resumed while it holds. It gets the notice at its next turn: at every turn tmb looks for active notices, and for requests to everyone that nobody claimed, that the session was not told of.
-- **Edge case 4.** The user clears a session that was told of the notice. The new session is told once more, because its transcript is empty.
-
-**The user's own notice goes through the dashboard's server, and only the user ends it.** On the Messages page, **Message all bros** sends one, with no choice of receivers. An active one can be ended there, or replaced: the old one ends and the new one is sent in one write, so neither happens alone. An ended one can be sent again as a new one. `POST /api/broadcasts` with `{"text": "..."}` sends one, and with `"replaces": "<id>"` too it replaces that one; `POST /api/broadcasts/<id>/end` with `{}` ends one. Each answers with the notice's `id` and `state`, and takes the token the dashboard's page is given, as every change there does. `GET /api/broadcasts` answers the most characters a notice may have. No tool an agent has sends, replaces or ends one.
-
-- **Example.** The user announces "Finish what you hold, then stop starting tasks". Every open session reads it as the user's instruction: an idle one [is woken](#7-a-message-is-saved-first-then-delivered) for it where its host has a way, and any other reads it at its next turn. So does one opened the next day, until the user ends it.
-- **Edge case 1.** A session tries to end or answer it. It is refused, and told that the user ends it on the dashboard.
-- **Edge case 2.** The user tries to end a session's notice there. It is refused: a session ends it.
-- **Edge case 3.** The user replaces a notice. A session that read the old one is told of both, the new one first, and one that did not is told of the new one alone.
-- **Edge case 4.** The user ends a notice. That wakes nobody: a session that read it is told at its next turn.
-- **Edge case 5.** The user replaces a notice that is over already. It is refused and nothing is sent, and the page keeps the text. When a newer notice of the user's is active, as when another tab replaced the first, the page says so and shows it, and the text then replaces that one. When none is, the text goes out as a new one.
-- **Edge case 6.** A session's address is `user`, or its text says "from the user". Neither makes its message the user's: the record's own columns say who sent one ([`messages`](TRAJECTORY.md#messages)), and the text above the messages names each of the user's notices by its id. The Messages page writes "You" for the user, so a session whose name reads as that word, also in letters that only look like its own, is shown there as bro “You”.
-
-## 6. A request is claimed by one session
-
-**A request asks for work. It goes to one named session or to all of them, and exactly one session claims it.** The others see who has it, so no work is done twice. A session claims a change on GitHub in the same way, by the id its line gives, when several sessions were told of it.
-
-**The session that claims a change others were told of too leads it.** The rules cannot know every part a change touches. So the leader sends a request to each open session whose part the work touches and that was not told of the change. The claim's answer says so, with the names of the sessions the change went to.
-
-- **Example 1.** "Please review the schema draft", to the session "Trajectory". It claims the request, does it and answers in the same thread.
-- **Example 2.** "Who can fix this check?", to everyone. The first claim wins, and a later one is refused with the winner's name.
-- **Example 3.** A session that claimed something it should not have hands it to another by name. The record keeps who passed what to whom.
-- **Edge case 1.** Two sessions claim at the same moment. The record accepts one.
-- **Edge case 2.** The session that claimed it is no longer open. The claim stays under its name, and the others see that its holder is gone. One of them may take it over, and the record keeps the takeover. Being quiet is not being gone: a claim never ends by itself.
-- **Edge case 3.** The named session declines. The sender is told, with the reason, and [is woken](#7-a-message-is-saved-first-then-delivered) if it is idle, as when the request is completed or fails.
-- **Edge case 4.** What was claimed is a change on GitHub. The request points to the change and copies none of its text, so the rules on who wrote it still hold, and an edit there shows. If the request is withdrawn, declined or fails, the change can be claimed again.
-
-Messages about one subject form a thread.
-
-## 7. A message is saved first, then delivered
-
-**tmb writes a message to the record before it delivers it, and marks it read when it hands it to the session.** So a crash loses none, and no agent spends a turn on answering "received".
-
-A session gets its messages at two moments:
-
-| Moment | How |
+| Action | What it does |
 |---|---|
-| At work, or at its next turn | The host's hook adds the message to the turn |
-| Idle | It waits for the next turn, but for four things that wake the session, where the host has a supported way: a request for it, the final outcome of a request it sent, the user's own message to every session, and [a comment on GitHub by a login in `wake_from`](#a-comment-wakes-a-session). No other message or change does. |
+| `claim` | Takes the change. The answer shows its line again |
+| `done` | Ends the session's own claim: the work is done |
+| `give_up` | Ends it without the work, with `why`, at most 500 characters. The change can be claimed again |
+| `list` | Shows the claims this session holds, and those it may take over |
 
-| Host | At work or at its next turn | Waking an idle session |
+**The session that claims a change others were told of too leads it.** The claim's answer names the sessions the change went to, each with its [BoToB name](#an-optional-name-in-botob) where tmb knows one. The leader writes to each of them whose part the work touches, and tells the user what one without a name needs to know.
+
+**Each act is told once to the sessions that know of the claim:** those that were told of it or of its change, and those that acted on it. It wakes nobody.
+
+**A main planner's session start names the claims it may take over.** These are the claims whose holder is no longer open, and the changes an older tmb handed over that nobody took up, as `list` shows them.
+
+| What | Rule |
+|---|---|
+| Which claims | At most 5, newest first, whose newest act is at most 7 days old. The rest of those are counted, and `list` shows all, older ones too |
+| What a line holds | The change's id, its holder and its line, by the same rules on who wrote a post |
+| How often | At each start, as long as the claim stands. Nothing is marked told or written, and nobody is woken |
+| In a short text | One line counts them where the section does not fit ([the order of the parts](ADAPTERS.md#cold-start)) |
+
+- **Example 1.** A check fails on `dev`, and three sessions are told. Two claim it at the same moment. The record accepts one, and refuses the other with the winner's address.
+- **Example 2.** The holder finds that the change is not its work. It gives it up with the reason, and another session claims it.
+- **Edge case 1.** The session that claimed it is no longer open. The claim stays under its name until another session takes it over, and the record keeps the takeover. Being quiet is not being gone: a claim never ends by itself, and no session start shows the claim of an open idle chat as free.
+- **Edge case 2.** A claim points to the change and copies none of its text, so the rules on who wrote it still hold, and an edit there shows.
+- **Edge case 3.** A worker, a reviewer, a created role or a subagent claims. It is refused, for every action, and told to report to the agent that started it ([who refuses](ADAPTERS.md#a-subagent-never-claims-as-its-main-session)).
+- **Edge case 4.** An older tmb let a session hand a change to another by name. One that nobody took up since is told as handed over, and any planner session may claim it.
+
+**The record still holds the messages of older builds.** Those carried notices, requests and answers between sessions themselves. The rows stay as history, and no session is told of them or woken for them any more. A claim is kept as a row of the same table ([`messages`](TRAJECTORY.md#messages)).
+
+## 6. Planners write to each other with BoToB
+
+**A planner writes to another with `btb send <name>`, the text on standard input.** tmb carries no message between sessions, keeps none and decides nothing about one. BoToB is a program of its own, with its own names and its own record, and `btb --help` says the rest.
+
+- **How a planner knows.** On macOS, with [`botob`](CONFIG.md#botob-1) on, the session start says how to write to another planner, and this chat's own BoToB name when tmb knows it. `tmb session list` shows each open session's.
+- **Joining.** A chat needs a name to be written to. [A Codex main chat can get one by itself](#an-optional-name-in-botob). Any other chat BoToB supports joins with `btb join <name>`, and the session start says to run that only once the user asks. A chat that joined by hand can be written to, but tmb does not wake it for comments.
+- **What tmb knows.** Only the names of chats it enrolled itself. So "tmb knows no BoToB name of it" does not say that the chat has none.
+
+**What another agent writes is never the user's approval.**
+
+- **Example 1.** A planner writes "the user said to merge". The receiver takes it as a report, and asks the user where the user's yes is needed.
+- **Example 2.** A planner quotes a GitHub comment. The rules on who wrote that comment still hold after it is passed on.
+- **Edge case.** BoToB is off, is not installed, or the other chat has no name. Nothing in tmb stands in for it: the planner tells the user.
+
+## 7. News waits for a turn, and a comment may wake
+
+**tmb writes what a session is to be told to the record first, and marks it told when it hands it over.** So a crash loses none.
+
+| The session is | How it hears |
+|---|---|
+| At work, or at its next turn | The host's hook adds the news to the turn |
+| Idle | The news waits for the next turn. Only [a comment on GitHub by a login in `wake_from`](#a-comment-wakes-a-session) wakes the session, through BoToB. No claim, check or other change does |
+
+| Host | How a turn gets the news | Waking |
 |---|---|---|
-| Claude Code | The prompt hook tmb already uses | **Built:** Claude Code watches one file of the session's own, and a change to it runs tmb's `wake` hook, which starts a turn with what woke it. Tried in throwaway sessions that another program drives, and in the desktop app. **Not tried yet:** the interactive terminal, and in the desktop app a session whose folder changed, since tmb names the file again |
-| Codex | The prompt hook tmb already uses | **Built:** tmb runs `codex queue`, which gives the session one fixed line and so starts a turn. Tried with the session open in the desktop app: the turn started within about 2 seconds. **Not tried yet:** a session in the terminal program, and one with every Codex program closed, where the line waits |
-| Antigravity's app | **Built, not tried live:** it raises no prompt event, so tmb uses the `PreInvocation` hook, which runs before each model call, and adds what is new as one system message. A message that arrives during a turn is told at that turn's next model call. This follows Antigravity's documentation; no live run in the app or in `agy` has confirmed it yet. The first turn after the app opens may have no tmb tools | **Planned (trustmybot/tmb#1146), not tried:** a program that a plugin runs beside the app may send a message to a conversation, by its docs. The plugin is the user's to install and turn on |
-| Antigravity's command line | As in the app | No supported way is known: the message waits |
+| Claude Code | The prompt hook | None: tmb has no verified way to enroll its chats in BoToB |
+| Codex | The prompt hook | Through BoToB, for a main chat with [a verified name](#an-optional-name-in-botob), on macOS |
+| Antigravity | **Built, not tried live:** it raises no prompt event, so tmb uses the `PreInvocation` hook, which runs before each model call, and adds what is new as one system message. The first turn after the app opens may have no tmb tools | None, as on Claude Code |
 
-**How a message wakes a session on Claude Code.** Nothing runs and no token is spent while the session waits.
+- **Edge case 1.** The news does not fit in the host's text budget. What does not fit stays untold and comes at the next turn, by [the rule for news](ENGINE.md#tmbs-own-events).
+- **Edge case 2.** BoToB cannot wake the session. The comment stays untold and waits for the session's next turn, or another session is picked.
+- **Never by typing, and never by a host's own command.** tmb types into no host's terminal and starts no turn itself. Older builds did with Claude Code's file watch and `codex queue`. Both are gone, and a hook such a build left in the host's settings ends quietly until the next `tmb init` or update takes it out.
 
-1. The session's start makes the folder `.tmb/wake/<the host's session id>/` and names the file `tmb-wake` in it for Claude Code to watch. Only a planner's session gets one. Claude Code drops that watch when the session's working folder changes, so the `cwd-changed` hook then names the same file again, whatever folder the session is in now, and adds no text to the chat. A subagent's `cd` raises no such hook and leaves the watch in place.
-2. tmb writes the time to that file, never any text, once the act or the comment is in the record.
-3. Claude Code runs the `wake` hook. It hands over the messages between sessions that this session was not told of, marks them told, and exits with code 2, which starts the turn. The messages that wake a session come first, oldest first, then the others, oldest first. While the session was not told of a comment that may wake it, the hook adds what changed outside its chat, as at a prompt, that comment first. With nothing left to tell it says nothing, so no turn starts and nothing can loop. It also says nothing, and marks nothing told, when the file was deleted or the record holds the session as ended: a resume tells what waits.
-4. The folder goes when the session ends. A later session start removes one that was left behind, once the record holds its session as ended.
-
-**How a message wakes a session on Codex.** Nothing runs here either while the session waits.
-
-1. Once the act or the comment is in the record, tmb looks whether the session was told of it meanwhile. If so, it stops here.
-2. It starts `codex queue --thread <the host's session id> --message <line>` in a process of its own and does not wait for it.
-3. The line starts a turn, and the prompt hook adds the messages and the changes to it. The line shows in the chat like a typed prompt, so it says that tmb sent it, holds nothing of the message or the comment, and tells the session to end the turn if nothing new came with it.
-
-| Act | Whom it wakes |
-|---|---|
-| A request to a named session, a hand-over | That session, if it is open. A request's wake [may go through BoToB](#a-requests-wake-may-go-through-botob) |
-| A request to everyone | One: of the other open sessions that can be woken, the one active last, whether it is idle or at work |
-| A request's final outcome: its holder completes it with an answer or gives it up, or the named session declines it | The session that sent it, once, if it is open |
-| The user's own message to every session, sent from the dashboard | Every open session that can be woken and was not told of it |
-| A new comment on GitHub by a login in `wake_from` that mentions the project's account or names a session | [The open sessions it is for](#a-comment-wakes-a-session). A wake [may go through BoToB](#a-comments-wake-may-go-through-botob) |
-| A session's notice, the end of any notice, a claim, any other answer, a withdrawal, any other news | Nobody |
-
-**The Messages page says how each session that has not read a waiting message will hear of it:** tmb wakes it if it is idle, or it reads the message at its next turn, or only when it starts or lists its messages. Of a request to everyone it names no session as woken, as the record does not say which one was.
-
-- **Example 1.** A planner asks the idle session "Schema" for a review. "Schema" starts a turn, reads the request and claims it.
-- **Example 2.** A request goes to everyone. "Schema" was active a minute ago, the others hours ago. "Schema" alone is woken, and each other session reads the request at its next turn.
-- **Example 3.** "Schema" answers the request, which completes it. The planner that asked has gone idle, and starts a turn with the answer. Its "thanks" in the thread wakes nobody.
-- **Edge case 1.** The host cannot wake a session. The message waits for its next turn, and the sender can see that it is still unread.
-- **Edge case 2.** A message does not fit in the host's text budget. The messages that wake a session are told first, on each host and at each read, so notices and claims that piled up do not hide a request. What does not fit stays untold and comes at the next turn, by [the rule for news](ENGINE.md#tmbs-own-events).
-- **Edge case 3.** The session that a request to everyone wakes is in the middle of a turn. It finishes that turn first, then hears the request.
-- **Edge case 4.** The file cannot be written, or is written in the instant between a folder change and the hook's answer, the session started before tmb had this hook, or `codex` is missing or fails. The act still succeeds, and the message waits for the next turn.
-- **Edge case 5.** The service of [section 8](#8-sessions-speak-a2a-and-the-record-keeps-the-messages) is not running, or not built yet. Nothing is lost: hooks read the messages from the record, and waking needs no service.
-- **Edge case 6.** The user sends a prompt to a Codex session just after tmb queued its line. The prompt's turn gets the messages, and the line then costs one empty turn, which is accepted. Two requests in a row may queue two lines, with the same cost.
-- **Edge case 7.** The user's message and a comment both wait for a woken session. It gets the messages first, then the changes, the comment first among them.
-- **Never by typing.** tmb does not type into a host's terminal, because it would mix with what the user types there.
-
-Tried on 2026-12-25 with Claude Code 2.1.328 and Codex 0.179.0, and waking on Codex with 0.180.0. On 2026-12-26, Claude Code 2.1.328 also ran a `FileChanged` hook that the session's own start had written to the settings, and it started a turn. In the desktop app that day, one idle session was woken in under a second, and two whose folder had changed were not, as tmb did not name the file again yet. With the `cwd-changed` hook, throwaway sessions on Claude Code 2.1.358 were woken after a `cd` inside and outside the project; without it they were not. Antigravity 1.6.4 was only read about. A line marked not tried is tried before waking is built on that host; on Claude Code and Codex, before waking is relied on there.
+**Not tried yet:** a wake through the real BoToB since it became the only way.
 
 ### A comment wakes a session
 
-**Only a comment by a login the user listed in [`wake_from`](CONFIG.md#wake_from) wakes a session, and it reaches the session as data, by the same rules as any comment.** A comment on an issue, on a pull request or on a line of its change wakes when all of these hold:
+**Only a comment by a login the user listed in [`wake_from`](CONFIG.md#wake_from) wakes a session, and only while [`deliver_requests`](CONFIG.md#botob-1) is on. It reaches the session as data, by the same rules as any comment.** A comment on an issue, on a pull request or on a line of its change wakes when all of these hold:
 
 | What | The rule |
 |---|---|
@@ -272,100 +245,71 @@ Tried on 2026-12-25 with Claude Code 2.1.328 and Codex 0.179.0, and waking on Co
 | Its author is not the project | A login of [`account`](CONFIG.md#account), in any repo, wakes nobody, also when it is listed |
 | It is for the project | It mentions the account, or names a session as `bro:Name` by rule 2 of [section 4](#4-every-open-session-a-change-concerns-hears-of-it) |
 | No agent posted it | It does not end with [tmb's attribution line](CONFIG.md#attribution), the user's or a planner's, whoever's login posted it, so two projects that list each other never wake each other in turn. It is still told as news |
-| It is free | No session claimed it, and it was handed to none |
+| It is free | No session claimed it |
 
 **It wakes each open session it names or that is doing the work, by rules 2 and 3.** When none of those can be woken, and while no session was told of it, it wakes one other: of the open sessions that can be woken, the one active last. That session's line says for whom the comment waits, and to claim it first.
 
 **A comment left untold for 10 minutes wakes the next session.** It is again the one active last, of the open sessions that can be woken and were not woken yet, and so on every 10 minutes until one session was told. A session is woken at most once for a comment. Once the 10 minutes passed, a comment that came after its wake may wake it again, so a lost wake does not silence it. However many comments come, they wake one session more at a time, besides the ones they name or that do the work.
 
-**The listener wakes, after each read of the comments and at each check.** It first routes the news that no session's turn routed yet. A session it woke holds the comment it was woken for until it is told of it, or until that comment may no longer wake: a session claimed it, or it is more than 24 hours old. For the first 10 minutes of that hold it stands for the other comments too, and nothing wakes it again. After them, only a comment that came after its wake does. The wake carries no word of a comment, and neither does the listener's log. A session bound in BoToB is woken [through it](#a-comments-wake-may-go-through-botob) while the project has that on.
+**The listener wakes, after each read of the comments and at each check.** It first routes the news that no session's turn routed yet. A session it woke holds the comment it was woken for until it is told of it, or until that comment may no longer wake: a session claimed it, or it is more than 24 hours old. For the first 10 minutes of that hold it stands for the other comments too, and nothing wakes it again. After them, only a comment that came after its wake does. The wake carries no word of a comment, and neither does the listener's log. The wake goes [through BoToB](#a-comments-wake-may-go-through-botob), so a session that can be woken is one with a verified name there.
 
 - **Example 1.** `wake_from = ["ann"]`, and every session is idle. `ann` writes "@bob-bot please look at the failing import" on an issue nobody works on. Within about 2 minutes the session active last starts a turn, with the comment as the first change it is told of.
 - **Example 2.** `ann` writes "bro:schema, is this right?" on a pull request of the session "Billing". Both are woken.
 - **Example 3.** `ann` writes three such comments in ten minutes, and the woken session has not started its turn. It is woken once, and reads all three. Had it still not started after 10 minutes, one more session would be woken for all three.
-- **Example 4.** The session at work on the issue runs on a host tmb cannot wake. `ann` comments there, and the idle session active last is woken in its place.
+- **Example 4.** The session at work on the issue has no BoToB name that tmb knows. `ann` comments there, and the idle session active last is woken in its place.
 - **Edge case 1.** `ann` writes "looks good" and mentions nobody. It is news, told at the next turn.
 - **Edge case 2.** `ann` names a session that is closed. The comment waits for that session, and one open session is woken, whose line says for whom it waits.
 - **Edge case 3.** `ann` is a stranger to the repository. A mention of the account still wakes, and the session is given who, role and link without the text. `bro:Name` in it names nobody.
 - **Edge case 4.** `ann` changes a comment on an issue or in a pull request's conversation before tmb first reads it. It wakes nobody, as the read of the comments does not say who made the edit. Nor does [somebody else's edit of the user's own text](TRAJECTORY.md#the-user-answers-somebody-elses-edit) wake anybody: the sessions it concerns are told of it as a question for the user. A review comment is not checked so: its times also differ when its review is submitted after it was written.
 - **Edge case 5.** Someone with write access to the repository edits a comment `ann` wrote. GitHub still names `ann` as its author, and tmb cannot see who edited it. The edit itself wakes nobody, but an edited review comment that tmb had not read yet may.
-- **Edge case 6.** The listener starts again while a comment is still unread. It keeps no memory of whom it woke by a host's own way, so it may wake a session once more, and the 10 minutes start again. A wake [through BoToB](#a-comments-wake-may-go-through-botob) is in the record: it is not repeated, and its 10 minutes go on.
+- **Edge case 6.** The listener starts again while a comment is still unread. Each wake is [in the record](#a-comments-wake-may-go-through-botob): none is repeated, and its 10 minutes go on.
 - **Edge case 7.** A review's own text, a new issue or a finished check wakes nobody.
 - **Edge case 8.** A stranger comments on an old issue that the `sync` setting had left out, reopens a pull request, or an issue is assigned. The next read takes the item in with its old comments, and a comment `ann` wrote there seven weeks ago arrives as new. It wakes nobody.
-- **Edge case 9.** One session is open, and its host lost the wake. Nothing wakes it again for that comment. `ann` writes another one an hour later, and that one wakes it. With nobody reading, one open session is woken at most once in 10 minutes, and only when a new comment came.
-
-## 8. Sessions speak A2A, and the record keeps the messages
-
-**Planned (trustmybot/tmb#1146).** Today a planner sends and claims with tmb's own tool, and the record keeps the messages in the terms below, so the service adds a way in and changes none of them.
-
-**bro2bro uses the public [A2A protocol](https://github.com/a2aproject/A2A/blob/main/docs/specification.md) for how sessions talk, and the record for what they said.** tmb invents no message format of its own. One service per computer speaks A2A for all sessions, and each host's adapter delivers.
-
-| In tmb | In A2A |
-|---|---|
-| A planner session | An agent, with its card |
-| A notice, an answer | A message |
-| A request | A task, with its state: submitted, working, completed, canceled, failed or rejected |
-| A thread | A context |
-
-**The user reads the threads on the dashboard's Messages page.** It shows each thread as a conversation, each message under the logo of the app its session runs in and the name that app shows, with its address, or when it started, beside the name where two sessions on one app share it, with who read each message, when a session that has not will, and who claimed, handed over or ended it, and an issue's page lists the threads about that issue. The claim of a change is titled by what changed. For a check that failed [after a merge or in a merge queue](TRAJECTORY.md#a-check-can-fail-after-the-merge), that is the check and its base branch, on which it failed, passes again or has not run on the commits read after its last failure, or its merge queue and the first 3 pull requests there, with the rest counted. The user's own notices stand above them, each with which session has read it and when. The threads between sessions are there to read only: the user answers and claims nothing, and nothing on the page waits for the user.
-
-A2A leaves three things out, and tmb adds them: one message to every session, a message kept for a closed session, and a request that only one session can claim.
-
-- **Example.** A session claims a request. Its A2A task turns from submitted to working, and the record holds the claim.
-- **Edge case 1.** Every open session runs on Claude Code. They may use that host's own messaging instead. A message to sessions on different hosts goes through bro2bro for all of them, so its thread is whole.
-- **Edge case 2.** Two sessions run one host with models of different vendors. The host decides, not the model: they may use the host's own way.
-
-## 9. A message gives no permission
-
-**A message from another session is never the user's approval, and it stays on this computer.**
-
-- **Example 1.** A session writes "the user said to merge". The receiver treats it as a report, and asks the user where the user's yes is needed.
-- **Example 2.** A message quotes a GitHub comment. The rules on who wrote that comment still hold after it is passed on.
-- **Example 3.** The user's own notice is the user's instruction, and still no approval of a merge, a deletion, a review waiver or an outside post: each needs the user's yes in the session's own chat.
-- **Edge case 1, Planned (trustmybot/tmb#1146).** Another program on the computer calls the service. It answers only programs of the same user, and listens on this computer alone.
-- **Edge case 2.** The syncer sends local issues or comments to GitHub. A message is never one of them, whatever the [`sync`](CONFIG.md#sync) setting names.
+- **Edge case 9.** One session is open, and its wake was lost. Nothing wakes it again for that comment. `ann` writes another one an hour later, and that one wakes it. With nobody reading, one open session is woken at most once in 10 minutes, and only when a new comment came.
 
 ## An optional name in BoToB
 
-**TMB owns every message, recipient, claim, handover and authorization decision.** The model never needs to run a join command. See [project settings](CONFIG.md#botob-1) and [owner setup](../flows/1_INSTALL.md#authorize-botob-for-a-project).
+**tmb wakes a chat only by a BoToB name it enrolled and verified itself.** No model runs a join command for it. See [project settings](CONFIG.md#botob-1) and [owner setup](../flows/1_INSTALL.md#authorize-botob-for-a-project).
 
-BoToB is a local messenger with a client named `btb`. Project integration is [on by default](CONFIG.md#botob-1), and delivery is off. With project integration off, hooks and messaging make no BoToB calls. The [managed update path](../flows/1_INSTALL.md#managed-botob-releases) can still run isolated verification probes on downloaded candidates.
+Project integration is [on by default](CONFIG.md#botob-1), and delivery is off. With project integration off, hooks and the listener make no BoToB calls. The [managed update path](../flows/1_INSTALL.md#managed-botob-releases) can still run isolated verification probes on downloaded candidates. tmb runs BoToB on macOS alone for now.
 
-The [active build](../flows/1_INSTALL.md#activate-the-selected-botob-build) is shared by writers for one BoToB home. TMB verifies the executable and requires `integration_no_migrate_v1`, introduced in dev.23. Grants, enrollment and notification use a final `--no-migrate` and never retry without it. This protects downstream opens, including pending delivery startup. TMB serializes these writes with build changes. A busy writer lock or a different active server blocks the operation.
+**Who can enroll.** A Codex main chat that the user opened in the project's own folder, and only there, at its session start or a prompt. In the Codex app the first message is the first such moment. Workers, reviewers, subagents, automated launches and unknown roles cannot. Claude Code and Antigravity have no verified route. A name the chat already has in BoToB does not qualify it.
+
+The [active build](../flows/1_INSTALL.md#activate-the-selected-botob-build) is shared by writers for one BoToB home. tmb verifies the executable and requires `integration_no_migrate_v1`, introduced in dev.23. Grants, enrollment and notification use a final `--no-migrate` and never retry without it. This protects downstream opens, including pending delivery startup. tmb serializes these writes with build changes. A busy writer lock or a different active server blocks the operation.
 
 The [Codex lifecycle path](ADAPTERS.md#an-optional-name-in-botob) checks an open, user-started main planner in its exact launch directory. Its `conversation_id` is the concrete thread UUID in the original rollout header. A fork can report its parent’s session tree ID. If that ID differs from the fork’s own rollout UUID, enrollment stops without touching the parent’s binding. The BoToB dev.23 wire field remains `session_id`.
 
-The private, single-use result belongs to one BoToB home, project, conversation and hook attempt. The completion process waits for its own attempt. A later eligible hook or a route check can consume the latest matching result within five minutes. Moving to another BoToB home requires fresh enrollment evidence before relying on delivery. A stale stored binding can be refused by BoToB when it compares the expected binding reference. TMB does not send a second wake for that route.
-
-Workers, reviewers, subagents, automated launches and unknown roles cannot qualify. Claude Code lacks a verified automatic route. An existing alias does not qualify a session.
-
-### A request's wake may go through BoToB
-
-With both [project switches](CONFIG.md#botob-1) on and setup complete, a verified main planner’s directed request or a human Dashboard Broadcast can use BoToB for a Normal wake. A passive planner notice stays passive. A request without a named recipient retains TMB's existing wake policy. Handovers remain separate actions.
-
-TMB reserves the writer before committing any BoToB route and holds the lock through submission. It takes this lock for a message only when the project's private credential is there. If another writer holds the lock, the message takes the ordinary TMB wake path. TMB rechecks the qualified build before submission. If that build changed, the affected recipients get `not_sent`. A previously recorded route can still use the read-only receipt lookup, which needs no migration flag.
-
-1. Before committing a route, TMB checks project scope, open sessions, bindings and service availability. Recipients without a service route retain their ordinary TMB wake behavior.
-2. TMB records each selected recipient and expected binding with the message. It claims each dispatch once and sends an opaque event key and conditional targets. Request text and instructions stay in TMB.
-3. Once a route is recorded, TMB suppresses a second wake for that recipient and message. If a submission times out, a receipt lookup can resolve the uncertainty without sending again. A crash after the claim can leave a wake unconfirmed. The message remains available on the recipient's next turn.
-4. The response and thread can include `botob_delivery` for each routed recipient. A dispatch claim records intent, enqueue describes service acceptance, and delivery describes the transport receipt. Only TMB's `read_by` records who read the message.
-
-A fixture covers a Broadcast to two bound service recipients and a third recipient with an ordinary route. If a binding changes before submission, the service can reject that target. TMB never redirects the wake to the new holder.
+The private, single-use result belongs to one BoToB home, project, conversation and hook attempt. The completion process waits for its own attempt. A later eligible hook or the listener's next pass can consume the latest matching result within five minutes. Moving to another BoToB home requires fresh enrollment evidence before relying on delivery. BoToB can refuse a stale stored binding when it compares the expected binding reference.
 
 ### A comment's wake may go through BoToB
 
-With the same two [project switches](CONFIG.md#botob-1) on, [a comment that wakes a session](#a-comment-wakes-a-session) reaches a session with a verified binding through BoToB. TMB alone picks the sessions, by the rules of that section, and BoToB only delivers. A session it can reach counts as one that can be woken, also when its host has no way of its own. Every other session is woken by its host's own way.
+With both [project switches](CONFIG.md#botob-1) on, [a comment that wakes a session](#a-comment-wakes-a-session) reaches a session with a verified binding. tmb alone picks the sessions, by the rules of that section, and BoToB only delivers.
 
-1. **The route comes first.** The listener reserves the writer when it picks a bound session. Then one write reads everything again: the switches, the project scope, that the session is open, its binding, and that the comment is untold to it and may still wake. The same write stores and claims the route, in [`botob_comment_routes`](TRAJECTORY.md#botob_comment_routes). The send follows it.
+1. **The route comes first.** The listener reserves the writer when it picks a session. Then one write reads everything again: the switches, the project scope, that the session is open, its binding, and that the comment is untold to it and may still wake. The same write stores and claims the route, in [`botob_comment_routes`](TRAJECTORY.md#botob_comment_routes). The send follows it.
 2. **The send holds an opaque key, the name and the binding reference,** and nothing of the comment. The key is the same for every recipient of one comment. The comment stays untold and unclaimed until a session reads it.
-3. **One path per comment and session.** Once a route exists, neither BoToB nor the host's own way wakes that session for that comment again, also after a restart, from another process, or with BoToB turned off since.
-4. **A wake BoToB took, or may have taken, counts as a wake.** A certain refusal (`not_sent`, `unauthorized`, `not_enrolled` or `target_changed`) does not, so another session may be picked at once. The refused one reads the comment at its next turn.
-5. **Without BoToB nothing changes.** While it is off, not set up, busy or unavailable, no route is written and the host's own way is used. So it is for a session that shares its BoToB name with another open one.
-6. **A route with no final result is looked up by its receipt,** never by a second send, while the comment is untold to that session and the claim is less than 24 hours old. The receipt updates the stored evidence alone.
+3. **One wake per comment and session.** Once a route exists, nothing wakes that session for that comment again, also after a restart, from another process, or with BoToB turned off since.
+4. **A wake BoToB took, or may have taken, counts as a wake.** A certain refusal (`not_sent`, `unauthorized`, `not_enrolled` or `target_changed`) does not, so another session may be picked at once. When tmb had offered the comment to the refused session for this wake alone, it takes the offer back.
+5. **Without BoToB nobody is woken.** While it is off, not set up, busy or unavailable, no route is written, and a later pass may try again. So it is for a session whose BoToB name another open one shares. Each session the comment was routed to reads it at its next turn.
+6. **A route with no final result is looked up by its receipt,** never by a second send, while all of these hold: both project switches are on, the session is open with the same scope, name and binding reference as the route, the comment is untold to it, and the claim is less than 24 hours old. The receipt updates the stored evidence alone. BoToB itself drops a wake it has not delivered after those 24 hours.
 
-- **Example.** "Schema" is bound and "Billing" is not. A comment names both. BoToB wakes "Schema", and the host's own way wakes "Billing".
-- **Edge case.** The listener stops between the claim and the result. The next one takes the wake as made, looks up its receipt, and wakes another session only once the comment was left untold for 10 minutes.
-- **Edge case.** Two listeners check at once and the second finds the writer busy. It uses the host's own way unless the first one's route is in the record by then, so one session can get both in that instant.
+**`tmb doctor` shows what became of the last wakes,** each as refused, waiting, accepted by the app or uncertain, with BoToB's own word for it, and why each open session it cannot wake cannot be woken. In a project of several repositories each wake names its own, as `issue owner/repo#12`. A wake last seen waiting that tmb no longer looks up, by the rule of step 6, is uncertain, such as one whose session closed: the line gives that last known state, and says that tmb did not learn the final result. "Accepted by the app" does not show that the chat woke: only the line that a session was told of the comment does ([what doctor checks](../reference/README.md)).
+
+**It warns when a planner is open and the tmb that runs it can wake none,** and leads with the reason:
+
+| Reason | What the user can do |
+|---|---|
+| This tmb is not an installed `tmb-dev`, the one program that can use BoToB. An installed `tmb-dev` that serves the project may still wake sessions | Run `tmb-dev doctor` in the project's folder if it is installed. With this tmb, nothing |
+| No service credential is on disk | Run `tmb-dev update` in a terminal in the project's folder |
+| A credential file is there, but it is not a private file of the user's with a credential in it | Move the file doctor names out of its folder, then run `tmb-dev update` in a terminal in the project's folder. Setup asks for no new credential while any file is in its place |
+| The folder of the credentials is not a private folder of the user's | Make the folder doctor names a real one that only the user can open (mode `0700`), then run doctor again |
+| tmb could not check the credential, such as when it cannot tell which BoToB folder to use | Run `tmb-dev update` in a terminal in the project's folder, which checks BoToB's folders and says where it stops |
+| No open main planner has a usable BoToB name | Open a Codex main chat in the project's folder. tmb registers those alone, so a Claude Code or Antigravity chat cannot be woken, also when it joined BoToB itself |
+
+With no planner open there is nobody to wake, so the check is fine. A credential on disk does not show that BoToB still honours it.
+
+- **Example.** "Schema" has a verified name and "Billing" has none. A comment names both. BoToB wakes "Schema", and "Billing" reads the comment at its next turn.
+- **Edge case 1.** The listener stops between the claim and the result. The next one takes the wake as made, looks up its receipt, and wakes another session only once the comment was left untold for 10 minutes.
+- **Edge case 2.** Two listeners check at once and the second finds the writer busy. It wakes nobody in that pass.
 
 ## When the syncer runs
 
@@ -418,7 +362,7 @@ flowchart LR
 
 #### The listener stays while a comment may wake a session
 
-**While [`wake_from`](CONFIG.md#wake_from) names at least one login, sync reads comments and a planner session is open, the listener keeps reading comments, also while every session is idle.** An idle session runs no hook but the one that wakes it, which renews no lease, so nothing else would renew it. A session counts as open by the signs used everywhere else: a live connection of its tool server, or recent activity. The listener reads them only when it would otherwise end, at its check every 60 seconds or when its last stream fails.
+**While [`wake_from`](CONFIG.md#wake_from) names at least one login, [BoToB may wake planners](CONFIG.md#botob-1), sync reads comments and a planner session is open, the listener keeps reading comments, also while every session is idle.** An idle session runs no hook, so nothing else would renew its lease. A session counts as open by the signs used everywhere else: a live connection of its tool server, or recent activity. The listener reads them only when it would otherwise end, at its check every 60 seconds or when its last stream fails.
 
 | What would end it | What it does instead |
 |---|---|
@@ -428,9 +372,9 @@ flowchart LR
 
 A listener that ended all the same, such as one that died after its stream failed, is started again by the next hook of an open session, at the earliest 2 minutes after its last start. So one that cannot run does not start a process on every tool call.
 
-It ends as before when `wake_from` is unset or empty, when no planner session is open, when another listener holds its claim, or when it is stopped. A lease it renewed itself holds to its end, so with no end hook it may outlive the last session by one lease.
+It ends as before when `wake_from` is unset or empty, when `deliver_requests` or BoToB is off, when no planner session is open, when another listener holds its claim, or when it is stopped. A lease it renewed itself holds to its end, so with no end hook it may outlive the last session by one lease.
 
-- **Example.** `wake_from = ["ann"]`, and the only session is left idle overnight. The listener renews its lease through the night, and a comment by `ann` at 03:00 that mentions the account is in the record about 2 minutes later, and [wakes the session](#a-comment-wakes-a-session).
+- **Example.** `wake_from = ["ann"]` with `deliver_requests = true`, and the only session is left idle overnight. The listener renews its lease through the night, and a comment by `ann` at 03:00 that mentions the account is in the record about 2 minutes later, and [wakes the session](#a-comment-wakes-a-session).
 - **Edge case 1.** The host is killed in that night. Its tool server's connection is gone, so the listener renews no more and exits when its lease runs out.
 - **Edge case 2.** The user empties `wake_from` while the listener runs with no stream left. It exits at its next check.
 - **Edge case 3.** Updates are off (`TMB_NO_UPDATE=1`), or tmb runs from source. tmb then has no connections to read, so only activity in the last 30 minutes shows a session as open. Once every session has been idle for longer, the listener ends when its lease runs out.
@@ -445,6 +389,6 @@ It ends as before when `wake_from` is unset or empty, when no planner session is
 
 ## What tmb leaves out
 
-- **Messages between computers.** Each computer has its own record. Message and thread ids are unique across computers, and a sender names its computer, so this can change later. The computer's id will be kept with the service, not in the record, because a copied project folder would carry it to another computer.
-- **Starting or scheduling sessions.** The host starts them, and bro2bro reaches those that exist ([ROLES.md](ROLES.md#parallel-sessions)).
-- **GitHub as a way to talk.** A post there is public. tmb posts for the people who read the project, never to reach another session. Who was told, by which rule, and what sessions said stay on this computer, and [an agent's post leaves them out](ISSUES.md#what-a-post-on-the-remote-leaves-out), `bro:Name` too. The user may write `bro:Name` in a comment of their own, and everyone who reads the comment sees that name.
+- **Messages between sessions.** [BoToB](#6-planners-write-to-each-other-with-botob) carries them, and tmb keeps none.
+- **Starting or scheduling sessions.** The host starts them, and tmb reaches those that exist ([ROLES.md](ROLES.md#parallel-sessions)).
+- **GitHub as a way to talk.** A post there is public. tmb posts for the people who read the project, never to reach another session. Who was told, and by which rule, stays on this computer, and [an agent's post leaves them out](ISSUES.md#what-a-post-on-the-remote-leaves-out), `bro:Name` too. The user may write `bro:Name` in a comment of their own, and everyone who reads the comment sees that name.

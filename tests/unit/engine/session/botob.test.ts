@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { isOpenMainPlanner, listSessions, signsOf, withBotob } from "../../../../src/engine/session/index.ts";
+import { botobNameOf, isOpenMainPlanner, listSessions, signsOf, withBotob } from "../../../../src/engine/session/index.ts";
+import { botobNames } from "../../../../src/engine/session/botob.ts";
 import { configFilePath } from "../../../../src/engine/workspace/index.ts";
 import { openRecord, type TestRecord } from "../../../lib/record.ts";
 
@@ -27,9 +28,9 @@ const save = () => record.store.botobDelivery.saveBinding({
   scope: record.dir, verifiedAt: VERIFIED_AT,
 });
 
-test("exposes only snapshot state and timestamp for the current planner", () => {
+test("exposes only the name, snapshot state and timestamp for the current planner", () => {
   expect(save()).toBe(true);
-  expect(withStanding()).toEqual([{ ...listed()[0]!, botob: { state: "verified", verified_at: VERIFIED_AT } }]);
+  expect(withStanding()).toEqual([{ ...listed()[0]!, botob: { state: "verified", name: "example", verified_at: VERIFIED_AT } }]);
 });
 
 test("shows the snapshot when enabled is left out, and hides it once disabled", () => {
@@ -62,4 +63,24 @@ test("a current host role change hides the snapshot", () => {
   const session = record.store.getSession(sessionId)!;
   expect(isOpenMainPlanner(record.store, session)).toBe(false);
   expect(withStanding()).toEqual(listed());
+});
+
+test("a session's own name needs its binding of this project with BoToB on, and delivery off does not hide it", () => {
+  const own = (dir = record.dir) => botobNameOf(record.store, dir, record.store.getSession(sessionId)!);
+  expect(own()).toBeNull();
+  expect(save()).toBe(true);
+  record.set("botob", { deliver_requests: false });
+  expect(own()).toBe("example");
+  record.set("botob", { enabled: false });
+  expect(own()).toBeNull();
+});
+
+test("of the names to write to, one that two open sessions share is left out", () => {
+  expect(save()).toBe(true);
+  const other = record.store.openSession({ host: HOST, hostSessionId: "chat-2", role: "planner" });
+  const open = () => [sessionId, other].map((id) => record.store.getSession(id)!);
+  expect([...botobNames(record.store, open())]).toEqual([[sessionId, "example"]]);
+  const binding = { sessionId: other, hostSessionId: "chat-2", name: "example", bindingRef: "other-reference", scope: record.dir, verifiedAt: VERIFIED_AT };
+  expect(record.store.botobDelivery.saveBinding(binding)).toBe(true);
+  expect([...botobNames(record.store, open())]).toEqual([]);
 });

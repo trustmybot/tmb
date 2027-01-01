@@ -1,7 +1,7 @@
 // `tmb sync`: poll every repo's remote now, at the Human's request (trustmybot/tmb#70). The request
 // skips the two-minute floor between polls, never another poll's live claim or the remote's own wait.
 import { parseArgs } from "node:util";
-import { activityProbeOf, HOST_ADAPTERS, sessionWakersOf } from "../../adapters/index.ts";
+import { activityProbeOf, HOST_ADAPTERS } from "../../adapters/index.ts";
 import { counted, openProjectStore, projectRootOf, type PushedMarksOptions, type RemoteIssueWriter, type Store, runningName, sendPushedMarks, withoutKeys } from "../../engine/index.ts";
 import { BACKFILL_KINDS, type BackfillOutcome, type LinkCount, copyPrices, type CopyPricesOptions, declineBackfill, listBackfills, remoteIssueWriter, runBackfill, runListener, type RunListenerOptions, type SyncOptions, type SyncOutcome, syncerActor, syncProject } from "../../syncer/index.ts";
 import { listed, managedBotobProvider, ParsedCommand, parseWithJson, type Runtime, UsageError } from "../program/index.ts";
@@ -198,7 +198,7 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
     const projectDir = projectRootOf(this.runtime.cwd());
     const { stateDir, program } = this.runtime.updaterOptions();
     const botob = (this.options.botobProvider ?? managedBotobProvider)({ projectDir, stateDir, env: this.runtime.env, installedDev: this.runtime.compiled && program?.channel === "dev" });
-    const ended = await runListener(projectDir, { signs, wakers: sessionWakersOf(HOST_ADAPTERS), botob, ...this.options.listener, signal: stop.signal, log: (line) => this.runtime.out(withoutKeys(line)) });
+    const ended = await runListener(projectDir, { signs, botob, ...this.options.listener, signal: stop.signal, log: (line) => this.runtime.out(withoutKeys(line)) });
     return ended.end === "no_record" ? 1 : 0;
   }
 }
