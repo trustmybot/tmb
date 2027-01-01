@@ -18,7 +18,7 @@ setDefaultTimeout(30_000);
 beforeAll(installPinnedTools);
 
 const NO_INPUT_LIMIT_MS = 20_000;
-const EMPTY = { base_branch: null, checks: null, shared_folders: null, graph_resolution: "type-based", sync: null, labels: null, pr_merger: "human", pr_tests: null, dashboard: WRITTEN_DEFAULTS.dashboard, tmb_files: "private", role_hosts: {}, account: null, wake_from: [], issue_remote: null, attribution: true, types: null, fields: null, required: null, botob: null };
+const EMPTY = { base_branch: null, checks: null, shared_folders: null, graph_resolution: "type-based", sync: null, labels: null, pr_merger: "human", pr_tests: null, dashboard: WRITTEN_DEFAULTS.dashboard, tmb_files: "private", role_hosts: {}, account: null, wake_from: [], issue_remote: null, attribution: true, types: null, fields: null, required: null };
 /** The planner's role as its session takes it: prompts/roles/planner/ROLE.md after its header, then the rules. */
 const PLANNER_ROLE = plannerRole;
 const { env, newProject, config, sessionStart, cleanup } = tmbProcesses("tmb-flow-install-");
@@ -45,8 +45,6 @@ describe("flow 1.1: install and session start", () => {
       "  2. Trust the folder, if it asks.",
       "  3. Send `@bro`.",
       "",
-      "1 thing needs a look:",
-      `  ! settings: not set yet: base branch, checks. Fix: ask the planner to set it, or edit ${path.join(project, ".tmb", "config.toml")}`,
       "Log: .tmb/init.log",
     ]);
     expect(initLogLines(project).at(-1)).toBe("The settings are still empty: base branch and checks; bro applies the ones it recommends. To set them yourself, ask the planner, or edit `.tmb/config.toml`.");

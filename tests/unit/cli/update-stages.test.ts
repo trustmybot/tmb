@@ -72,6 +72,8 @@ function serveRelease(release: Release): string[] {
   const sha = createHash("sha256").update(release.build).digest("hex");
   server = Bun.serve({
     port: 0,
+    // Bound to every address, it could share its port with another process's server on 127.0.0.1, which would answer instead.
+    hostname: "127.0.0.1",
     fetch(request) {
       const { pathname } = new URL(request.url);
       seen.push(pathname);

@@ -168,7 +168,7 @@ export class InitRun extends SetupRun {
     const { host } = this.flags;
     if (host !== undefined) this.problems.push(...readInitProblems(this.projectDir).filter((problem) => problem.host !== undefined && problem.host !== host && problem.agentFiles !== true));
     await this.attempt("keep what is left for the planner", () => writeInitProblems(this.projectDir, this.problems), undefined);
-    const found = this.options.doctor === undefined ? [] : quickLines(keepStartChecks(this.options.doctor));
+    const found = this.options.doctor === undefined ? [] : quickLines(keepStartChecks(this.options.doctor).filter(({ expectedAtInit }) => expectedAtInit !== true));
     const log = this.writeLog();
     const anyLeft = this.somethingLeft || this.problems.length > 0 || init.conflicts.length > 0 || [...left.values()].some((leftovers) => leftovers.length > 0);
     for (const line of [...readyLines(ready, this.colour), "", ...(this.removedLine === null ? [] : [this.removedLine]), ...(anyLeft ? [leftLine(init.conflicts.length > 0)] : []), ...found, ...program, log]) this.screen(line);

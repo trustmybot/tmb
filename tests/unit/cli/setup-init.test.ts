@@ -445,10 +445,20 @@ describe("doctor's quick checks at the end of init", () => {
 
   test("shows each warning and error in one line with its fix, and keeps the count", async () => {
     await init({ doctor: doctor() });
-    const shown = findings();
-    expect(shown).toContain(`  ! settings: not set yet: base branch, checks. Fix: ask the planner to set it, or edit ${path.join(project, ".tmb", "config.toml")}`);
-    expect(screen).toContain(`${shown.length} things need a look:`);
-    expect(kept()).toEqual({ at: AT, things: shown.length });
+    expect(findings()).toEqual(["  ! program tie: no tmb program is wired in this project. Fix: `tmb init`"]);
+    expect(screen).toContain("1 thing needs a look:");
+    expect(kept()).toEqual({ at: AT, things: 1 });
+  });
+
+  test("says nothing of settings still empty and counts none of them, and still names an unknown key", async () => {
+    const wired = doctor({ adapters: [{ ...A, wiredCommand: () => ["tmb"] }] });
+    await init({ doctor: wired });
+    expect(settings()).toMatchObject({ base_branch: null, checks: null });
+    expect(screen.join("\n")).not.toMatch(/needs? a look|not set yet/);
+    expect(kept()).toEqual({ at: AT, things: 0 });
+    const config = path.join(project, ".tmb", "config.toml");
+    writeFileSync(config, `nope = 1\n${readFileSync(config, "utf8")}`);
+    await expect(init({ doctor: wired })).rejects.toThrow('unknown setting "nope"');
   });
 
   test("a check that throws is one of the lines, and quick checks that cannot run show none; neither fails init", async () => {

@@ -33,8 +33,8 @@ export const DOCTOR_USAGE = `  tmb doctor [--json | --quick] [--fix [--plan | --
                             plan's --fingerprint, nothing is applied once the state moved.
                             --quick, alone, runs only the quick checks, which ask no remote,
                             and prints one line per warning and failure with its fix, nothing
-                            when there is none; it exits 0 whatever they find. tmb init and
-                            tmb update run the same`;
+                            when there is none; it exits 0 whatever they find. The init
+                            and update commands run the same checks`;
 
 /** 1 when a check failed; a warning alone leaves 0. */
 export function exitCode(findings: readonly Finding[]): number {
@@ -85,7 +85,7 @@ function count(n: number, noun: string): string {
 /** The findings as data: everything but the fix's function. */
 export function findingsJson(findings: readonly Finding[]): string {
   return JSON.stringify(
-    findings.map(({ fix, saidAtStart: _, ...rest }) => ({ ...rest, ...(fix === undefined ? {} : { fix: fix.say, fixable: fix.apply !== undefined }) })),
+    findings.map(({ fix, saidAtStart: _said, expectedAtInit: _expected, ...rest }) => ({ ...rest, ...(fix === undefined ? {} : { fix: fix.say, fixable: fix.apply !== undefined }) })),
     null,
     2,
   );

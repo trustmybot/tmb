@@ -21,7 +21,7 @@ export function settingsCheck(env: DoctorEnv, projectDir: string, store: Store, 
   const findings: Finding[] = [];
   const unnamed = unnamedRepos(projectDir, settings.repos);
   if (unnamed.length > 0) findings.push(finding("settings", { status: "warn", summary: unnamedSummary("the repos are not set", unnamed), details: unnamed, fix: unnamedFix(env) }));
-  if (empty.length > 0) findings.push(finding("settings", { status: "warn", summary: `not set yet: ${empty.map((name) => SETTING_LABELS[name] ?? name).join(", ")}`, fix: setIt }));
+  if (empty.length > 0) findings.push(finding("settings", { status: "warn", saidAtStart: true, expectedAtInit: true, summary: `not set yet: ${empty.map((name) => SETTING_LABELS[name] ?? name).join(", ")}`, fix: setIt }));
   const ownLists = Object.entries(settings.repos ?? {}).filter(([, policy]) => policy.labels !== undefined).map(([repo]) => repo);
   for (const repo of [null, ...ownLists]) {
     const { problem } = labelsInForce(store, settings, repo);

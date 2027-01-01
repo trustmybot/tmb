@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import path from "node:path";
 import { findingsJson, runChecks, runDoctorCommand, sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
 import type { Finding } from "../../../src/cli/commands/doctor/types.ts";
+import { writeSettings } from "../../lib/config.ts";
 import { git } from "../../lib/git.ts";
 import { wireProject } from "../../lib/wired-project.ts";
 import { answering, env, host, io, lineAfterChecks, newRecord, notOk, of, PLANNER, project, root, setUpEachTest, stateDir, VERSION, withStore } from "./doctor-fixtures.ts";
@@ -221,6 +222,19 @@ describe("the planner's session start", () => {
     expect(lines[2]).toBe(`  ! config keys: ${config} still sets the retired key review_mode. Fix: \`tmb doctor --fix\` removes what tmb no longer uses, and keeps the value of a replaced key under its new name`);
     expect(sessionStartLine(env())).toEndWith("; 1 thing needs a look: `tmb doctor` (checked 2026-11-20T10:00:00.000Z)");
     await expect(runDoctorCommand(["--quick", "--fix"], env(), io(null).io)).rejects.toThrow("--quick takes no other option");
+  });
+
+  test("settings still empty are shown by doctor and --quick, and left out of the count, which keeps every other finding", async () => {
+    writeSettings(project, { base_branch: null, checks: null });
+    const EMPTY = "! settings: not set yet: base branch, checks";
+    for (const args of [[], ["--quick"]]) {
+      const { io: streams, out } = io(null);
+      await runDoctorCommand(args, env(), streams);
+      expect(out.join("\n")).toContain(EMPTY);
+      expect(sessionStartLine(env())).toBeNull();
+    }
+    withStore(project, (store) => store.appendRun(PLANNER, { role: "worker", startedAt: "2026-11-20T08:00:00.000Z" }));
+    expect(lineAfterChecks(env())).toStartWith("1 thing needs a look");
   });
 
   test("says nothing when doctor finds nothing", () => {
