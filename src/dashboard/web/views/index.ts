@@ -11,4 +11,5 @@ export { PullRequestsView, PullRequestView } from './pulls/index.ts';
 export { RunsView } from './runs/index.ts';
 export { SyncView } from './sync/index.ts';
 export { TasksView, TaskView } from './tasks/index.ts';
+export { TraceView } from './trace/index.ts';
 export { TypesView } from './types/index.ts';

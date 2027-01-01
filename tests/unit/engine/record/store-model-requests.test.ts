@@ -405,7 +405,7 @@ test("a version 80 record keeps every row and event, gets the empty tables, and 
 
   const s = (store = openedStore(openStore(dbPath, { create: false })));
   const [rows, events] = before as [Record<string, unknown[]>, unknown[]];
-  expect(held()).toEqual([{ ...rows, sessions: rows.sessions!.map(besidesUsage) }, events]);
+  expect(held()).toEqual([{ ...rows, sessions: rows.sessions!.map(besidesUsage), decision_links: [] }, events]);
   expect(rowsOf()).toEqual([[], [], []]);
   expect(peek((each) => each.query("PRAGMA user_version").get())).toEqual({ user_version: SCHEMA_VERSION });
   s.modelRequests.record({ of: "session", id }, CLAUDE, [request("m")]);

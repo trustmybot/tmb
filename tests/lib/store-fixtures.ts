@@ -184,8 +184,14 @@ export function takeTodaysSessions(db: Database): void {
   addOldSessionColumns(db);
 }
 
+/** Turns a current database, whose decisions have no link, back into what version 84 stored. The caller sets the user_version. */
+export function downgradeDecisionLinksToV84(db: Database): void {
+  db.run("DROP TABLE decision_links");
+}
+
 /** Turns a current database back into what version 83 stored: the full-text index holds its own copy of each text. The caller sets the user_version. */
 export function downgradeSearchIndexToV83(db: Database): void {
+  downgradeDecisionLinksToV84(db);
   db.run("CREATE TEMP TABLE held AS SELECT entry, record_kind, record_id, issue_id, title, body FROM search_texts");
   db.run(`
 DROP TABLE search;
@@ -405,8 +411,8 @@ const V52_COLUMNS = {
 };
 const V52_FROM_EVENTS = ["title", "base_branch", "head_branch"];
 
-/** What the upgrades to versions 54, 56, 57, 58, 67, 69, 71, 73, 74, 75 and 79 add to a record of a version before that names no login and holds no session: no commit of a pull request read, none linked to a task, no release, no passed check, no account, no change that waits, no message, no question, no post, no edit on the remote, no pull request tied to a failed check and no conversation. */
-export const NO_COMMITS = { pull_request_commits: [], pull_request_tasks: [], releases: [], passed_checks: [], accounts: [], pending_changes: [], messages: [], questions: [], pending_posts: [], remote_edits: [], failed_check_pull_requests: [], local_runs: [], conversations: [] };
+/** What the upgrades to versions 54, 56, 57, 58, 67, 69, 71, 73, 74, 75, 79 and 85 add to a record of a version before that names no login and holds no session: no commit of a pull request read, none linked to a task, no release, no passed check, no account, no change that waits, no message, no question, no post, no edit on the remote, no pull request tied to a failed check, no conversation and no link of a decision. */
+export const NO_COMMITS = { pull_request_commits: [], pull_request_tasks: [], releases: [], passed_checks: [], accounts: [], pending_changes: [], messages: [], questions: [], pending_posts: [], remote_edits: [], failed_check_pull_requests: [], local_runs: [], conversations: [], decision_links: [] };
 
 /** What the upgrade to version 55 adds to a record of the version before: no label read. */
 export const NO_LABELS = { labels: [] };

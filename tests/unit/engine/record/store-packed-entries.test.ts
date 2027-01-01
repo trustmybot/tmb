@@ -147,7 +147,7 @@ describe("the source", () => {
     return values;
   }
 
-  test("reads an entry's data in SQL only by a field that is never packed, and a whole entry only where it unpacks it", () => {
+  test("reads an entry's data in SQL only by a field that is never packed or by whether it has the field, and a whole entry only where it unpacks it", () => {
     const reads = sources.flatMap(({ file, text }) => {
       const allowed = ALLOWED.filter((each) => each.file === file);
       for (const { read, unpacks } of allowed) {
@@ -156,7 +156,7 @@ describe("the source", () => {
       }
       return entryReadsIn(allowed.reduce((rest, { read, as }) => rest.replaceAll(read, as), text)).map((read) => ({ file, ...read }));
     });
-    expect(reads.filter(({ form }) => form !== "field")).toEqual([]);
+    expect(reads.filter(({ form }) => form !== "field" && form !== "presence")).toEqual([]);
     const fields = new Set(reads.flatMap((read) => (read.form === "field" ? fieldsOf(read.field) : [])));
     expect([...fields]).toContain("state");
     expect([...fields]).toContain("host_agent_id");
@@ -164,7 +164,27 @@ describe("the source", () => {
   });
 
   /** The forms of the reads in a source file that holds this SQL in a template. */
-  const formsIn = (sql: string): string[] => entryReadsIn(`db.query(\`${sql}\`)`).map((read) => (read.form === "field" ? read.field : read.form));
+  const formsIn = (sql: string): string[] => entryReadsIn(`db.query(\`${sql}\`)`).map((read) => (read.form === "field" ? read.field : read.form === "presence" ? `has ${read.field}` : read.form));
+
+  test.each([
+    ["IS NOT NULL", "SELECT id FROM events WHERE json_type(data, '$.body') IS NOT NULL", ["has body"]],
+    ["IS NULL", "SELECT id FROM events e WHERE json_type(e.data, '$.spec') IS NULL", ["has spec"]],
+    ["two of them", "SELECT id FROM events WHERE (json_type(data, '$.spec') IS NOT NULL OR json_type(data, '$.body') IS NOT NULL)", ["has spec", "has body"]],
+  ])("may ask only whether an entry has a packed field: %s", (_, sql, forms) => {
+    expect(formsIn(sql)).toEqual(forms);
+  });
+
+  test.each([
+    ["its type alone", "SELECT json_type(data, '$.body') FROM events"],
+    ["its type compared with a type", "SELECT id FROM events WHERE json_type(data, '$.body') = 'text'"],
+    ["its type compared by IS with a type", "SELECT id FROM events WHERE json_type(data, '$.body') IS NOT 'null'"],
+    ["its value compared with NULL", "SELECT id FROM events WHERE json_extract(data, '$.body') IS NOT NULL"],
+    ["its value by an arrow compared with NULL", "SELECT id FROM events WHERE data ->> '$.body' IS NULL"],
+    ["a path into it compared with NULL", "SELECT id FROM events WHERE json_type(data, '$.body.part') IS NOT NULL"],
+    ["its value beside a presence read", "SELECT json_extract(data, '$.body') FROM events WHERE json_type(data, '$.body') IS NOT NULL"],
+  ])("still reads a packed field with %s", (_, sql) => {
+    expect(formsIn(sql)).toContain("body");
+  });
 
   test.each([
     ["a bound path", "SELECT json_extract(data, ?) FROM events", "data"],

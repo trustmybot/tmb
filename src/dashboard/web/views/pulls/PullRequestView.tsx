@@ -29,6 +29,7 @@ import {
   shareLine,
   taskCount,
   time,
+  TraceLink,
 } from '../../shared/index.ts';
 import { DescriptionList, firstLine, Label, Markdown, RelativeTime } from '../../ui/index.ts';
 import { IssueStatusCircle, SidebarGroup, SidebarSection, useRemoteEdits } from '../issues/index.ts';
@@ -269,6 +270,7 @@ export function PullRequestPage({ detail }: { detail: PullRequestDetail }) {
           {typeof commitCount === 'number' ? <RemoteLink href={`${url}/commits`}>{`${exactCount(commitCount)} ${commitCount === 1 ? 'commit' : 'commits'}`}</RemoteLink> : null}
           <span aria-hidden="true">·</span>
           <RemoteLink href={url}>View on GitHub</RemoteLink>
+          <TraceLink kind="pull_request" id={String(pull['id'])} />
         </div>
         <p className="text-sm text-fg-muted">This page mirrors the pull request. To change it, open it on GitHub.</p>
       </div>

@@ -1,6 +1,6 @@
 import { IssueOpenedIcon } from '@primer/octicons-react';
 import type { TaskAmountTotal, TaskDetail } from '../../api/index.ts';
-import { AgentRunsOnly, Badge, hasRuns, hrefFor, TaskAmount, TaskTokens } from '../../shared/index.ts';
+import { AgentRunsOnly, Badge, hasRuns, hrefFor, TaskAmount, TaskTokens, TraceLink } from '../../shared/index.ts';
 import { TaskSidebar } from './TaskSidebar.tsx';
 import { FixesRemoteChecks } from './RemoteChecks.tsx';
 import { SpecSection } from './sections.tsx';
@@ -19,6 +19,7 @@ export function TaskPage({ detail }: { detail: TaskDetail }) {
             <IssueOpenedIcon size={16} aria-hidden="true" />
             <span className="break-words">{String(task['issue_title'] ?? issueId)}</span>
           </a>
+          <TraceLink kind="task" id={String(task['id'])} />
           {hasRuns(task['tokens']) ? (
             <span className="inline-flex items-baseline gap-1.5" data-tour="task-tokens" data-task-tokens>
               <TaskTokens tokens={task['tokens']} named />

@@ -14,6 +14,7 @@ The Human on three pages ([docs/README.md](../README.md), [the architecture's RE
 | tool:issue_get | read the issue, show an issue |  |
 | tool:issue_update | retitles a mirrored issue |  |
 | tool:issue_note | adds a note, add a note | discussion_append |
+| tool:decision_link | links a decision, link a decision |  |
 | tool:issue_search | search issues, searches issues |  |
 | tool:issue_history |  |  |
 | tool:doc | design doc, design docs, doc.manage action |  |
@@ -32,6 +33,7 @@ The Human on three pages ([docs/README.md](../README.md), [the architecture's RE
 | tool:failed_check_list | list the failed checks |  |
 | tool:failed_review_list | list the failed reviews |  |
 | tool:task_history | a task's whole trail |  |
+| tool:change_trace | trace a change, traces a change |  |
 | tool:check_dry_run | dry-run the checks, dry run of the checks |  |
 | tool:settings_get | read the settings |  |
 | tool:settings_set |  | branching_strategy_scan |
@@ -155,6 +157,8 @@ The Human on three pages ([docs/README.md](../README.md), [the architecture's RE
 | term:priority_urgent |  |  |
 | term:priority_high |  |  |
 | term:issue_link | issue_links.kind, issue links |  |
+| term:decision_link | decision_links.kind, decision links |  |
+| term:possible_connection | possible connection, possible connections |  |
 | term:link_parent |  |  |
 | term:link_blocked_by | `blocked_by`, issue reads as blocked |  |
 | term:link_duplicate_of | `duplicate_of`, duplicates the target |  |
@@ -339,6 +343,7 @@ The Human on three pages ([docs/README.md](../README.md), [the architecture's RE
 | term:events |  |  |
 | term:table.issues |  |  |
 | term:issue_links | issue_links |  |
+| term:decision_links | decision_links |  |
 | term:table.milestones |  |  |
 | term:table.repos |  |  |
 | term:table.remotes |  |  |

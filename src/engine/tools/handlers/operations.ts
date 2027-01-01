@@ -13,6 +13,7 @@ import {
   attributionOf,
   authorName,
   type Comment,
+  type DecisionLink,
   type Issue,
   type IssueChanges,
   ISSUE_LINK_KINDS,
@@ -83,6 +84,7 @@ import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID, SEARCH_PHRASINGS_MAX
 import { issueFormAtBase } from "./issue-forms.ts";
 import { BIDIRECTIONAL_FIELDS, fieldsNotSent } from "./fields-sent.ts";
 import { type EntryContext, readEntry, UNSIGNED_BODY, unsignedDecision } from "./decided-by.ts";
+import { addEntryLinks, authorsNotRecorded, ENTRY_LINK_ITEM, ENTRY_LINK_TARGET, type EntryLinkInput, requireMayLink, withEntryLinks } from "./entry-links.ts";
 import { closeBlockingTasks, closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { mergeTyped, notTaken, recordAnswer, sentBody, shownText } from "./mirrored-issue.ts";
 import { MERGED_FIELDS } from "./value-merge.ts";
@@ -331,6 +333,7 @@ export const discussionAppendSchema: InputSchema = {
     issue_id: { type: "string", description: ISSUE_NAMED, pattern: ISSUE_REF },
     body: { type: "string", description: "The note or decision, in full; its last line an attribution line, else it is stored as yours.", pattern: NOT_BLANK },
     kind: { type: "string", description: "decision: what was settled.", enum: COMMENT_KINDS },
+    links: { type: "array", description: `What it concerns, each with a one-line reason. ${ENTRY_LINK_TARGET}`, items: ENTRY_LINK_ITEM },
   },
   required: ["issue_id", "body", "kind"],
   additionalProperties: false,
@@ -429,7 +432,14 @@ export function resolveReadTarget(store: Store, named: string): ReadTarget {
   }
 }
 
-function intentMilestone(milestone: IssueMilestone | null): IssueIntent["milestone"] {
+/** The record id a decision link's target names: an issue's or a pull request's for a reference, else the id given, which the record checks. */
+export function resolveLinkTarget(store: Store, named: string): string {
+  if (!REFERENCE.test(named)) return named.toUpperCase();
+  const target = resolveReadTarget(store, named);
+  return "issue" in target ? target.issue : target.pullRequest;
+}
+
+export function intentMilestone(milestone: IssueMilestone | null): IssueIntent["milestone"] {
   return milestone === null ? null : { title: milestone.title, description: milestone.description === "" ? null : milestone.description };
 }
 
@@ -438,12 +448,29 @@ function labelRefusals(list: LabelList, labels: readonly string[], fromRemote: r
   return checkIssueLabels(list, { labels, hasType: true, hasPriority: true, fromRemote }).refusals;
 }
 
+/** A decision or a note with its live links, when it has any. */
+type WithLinks<T> = T & { links?: DecisionLink[] };
 /** A parent issue above the one asked for, with who wrote it when someone but the project's account did on the remote: its body and every decision on it, oldest first: an earlier decision holds until a later one says it replaces it, so the newest alone is not the decision in force. */
-export type IssueIntentParent = { id: string; ref: string | null; title: string; state: IssueState; body: string; author?: string; remoteUrl?: string | null; remoteAuthor?: string | null; authorAssociation?: string | null; textWithheld?: string; decisions: Comment[]; newestDecision: Comment | null };
+export type IssueIntentParent = ParentView & { decisions: WithLinks<Comment>[]; newestDecision: WithLinks<Comment> | null };
+type ParentView = { id: string; ref: string | null; title: string; state: IssueState; body: string; author?: string; remoteUrl?: string | null; remoteAuthor?: string | null; authorAssociation?: string | null; textWithheld?: string };
+/** An issue above another as an answer shows it: whole, marked when someone but the project's account wrote it, and without a stranger's words. */
+export function parentView(held: Issue, withholder: TextWithholder): ParentView {
+  const parent = withholder.issue(withRole(held));
+  return {
+    id: parent.id,
+    ref: parent.ref,
+    title: parent.title,
+    state: parent.state,
+    body: parent.body,
+    ...(parent.author === undefined ? {} : { author: parent.author }),
+    ...(withholder.isOthersIssue(held.id) ? { remoteUrl: parent.remoteUrl, remoteAuthor: parent.remoteAuthor ?? null, authorAssociation: parent.authorAssociation ?? "unknown" } : {}),
+    ...(parent.textWithheld === undefined ? {} : { textWithheld: parent.textWithheld }),
+  };
+}
 /** The goal above an issue: its milestone, and its parent issues nearest first (IP-1, IP-2). */
 export type IssueIntent = { milestone: { title: string; description: string | null } | null; parents: IssueIntentParent[] };
 /** `progress` keeps the issue's delivery apart from its required outcomes (IP-4, IP-14). */
-export type IssueDetail = { issue: ShownIssue; lacks?: string[]; pending?: ShownPendingChange[]; posting?: Posting; remote_edits?: ShownRemoteEdit[]; ticks_to_confirm?: ShownTicks[]; comments: (Shown<Comment> & { posting?: Posting })[]; newestDecision: Comment | null; intent: IssueIntent; progress: IssueProgress; untrusted?: string } & IssuePullRequests;
+export type IssueDetail = { issue: ShownIssue; lacks?: string[]; pending?: ShownPendingChange[]; posting?: Posting; remote_edits?: ShownRemoteEdit[]; ticks_to_confirm?: ShownTicks[]; comments: (WithLinks<Shown<Comment>> & { posting?: Posting })[]; newestDecision: WithLinks<Comment> | null; intent: IssueIntent; progress: IssueProgress; untrusted?: string } & IssuePullRequests;
 /** A pull request read by itself, as one tied to no issue is: with its commits, and what was written on it, the newest first; each list is left out when empty. */
 export type PullRequestDetail = { pullRequest: Shown<PullRequest>; remote_edits?: ShownRemoteEdit[]; untrusted?: string } & Omit<IssuePullRequests, "pullRequests">;
 /** Whether issue_get's answer is a pull request's, not an issue's. */
@@ -464,16 +491,16 @@ function untrustedEntry(edits: ShownRemoteEdit[], hasRemoteText: boolean): { rem
 const ticksEntry = (ticks: ShownTicks[]): { ticks_to_confirm?: ShownTicks[] } => (ticks.length === 0 ? {} : { ticks_to_confirm: ticks });
 /** Who wrote a text on the remote, and that account's role there. */
 type RemoteText = { remoteAuthor?: string | null; authorAssociation?: string | null };
-const isRemoteText = ({ remoteAuthor }: RemoteText): boolean => remoteAuthor !== null && remoteAuthor !== undefined;
+export const isRemoteText = ({ remoteAuthor }: RemoteText): boolean => remoteAuthor !== null && remoteAuthor !== undefined;
 /** The text with its author's role beside the author, `unknown` when the record holds none. */
-const withRole = <T extends RemoteText>(text: T): T => (isRemoteText(text) ? { ...text, authorAssociation: text.authorAssociation ?? "unknown" } : text);
+export const withRole = <T extends RemoteText>(text: T): T => (isRemoteText(text) ? { ...text, authorAssociation: text.authorAssociation ?? "unknown" } : text);
 /** As `withRole`, for a pull request, whose remoteAuthor is null, not left out, when the remote did not name the account that wrote it. */
-const isRemotePullRequest = ({ remoteAuthor }: PullRequest): boolean => remoteAuthor !== undefined;
-const pullRequestWithRole = (pullRequest: PullRequest): PullRequest => (isRemotePullRequest(pullRequest) ? { ...pullRequest, authorAssociation: pullRequest.authorAssociation ?? "unknown" } : pullRequest);
+export const isRemotePullRequest = ({ remoteAuthor }: PullRequest): boolean => remoteAuthor !== undefined;
+export const pullRequestWithRole = (pullRequest: PullRequest): PullRequest => (isRemotePullRequest(pullRequest) ? { ...pullRequest, authorAssociation: pullRequest.authorAssociation ?? "unknown" } : pullRequest);
 /** How many parent levels issue_get follows above an issue. */
 export const INTENT_PARENT_DEPTH = 10;
 /** A note or a decision as issue_note answers; `unsigned` says how an agent's decision with no attribution line is stored, and `posting` that it is queued for GitHub. */
-export type RecordedComment = Comment & { unsigned?: string; posting?: Posting; notPosted?: string };
+export type RecordedComment = WithLinks<Comment> & { authorNotRecorded?: string; unsigned?: string; posting?: Posting; notPosted?: string };
 /** An issue as issue_create answers: with what it lacks of what its repo requires, when it lacks something, and `posting` when it is queued for GitHub. */
 export type CreatedIssue = Issue & { lacks?: string[]; posting?: Posting };
 /**
@@ -657,7 +684,7 @@ export class IssueService {
     const issue = this.requireIssue(id);
     const withholder = new TextWithholder(this.store);
     const postings = commentPostings(this.store, id);
-    const comments = this.store.listComments(id).map((comment) => {
+    const comments = withEntryLinks(this.store, this.store.listComments(id)).map((comment) => {
       const posting = postings.get(comment.id);
       return { ...withholder.comment(withRole(comment)), ...(posting === undefined ? {} : { posting }) };
     });
@@ -665,7 +692,7 @@ export class IssueService {
     const intent = this.intentAbove(issue, withholder);
     const { pullRequests = [], pullRequestReviews = [], pullRequestComments = [] } = delivered;
     const remote = [id, ...intent.parents.map((parent) => parent.id)].some((each) => withholder.isOthersIssue(each)) || pullRequestReviews.length > 0 || pullRequests.some(isRemotePullRequest) || [...comments, ...pullRequestComments].some(isRemoteText);
-    return { issue: withholder.issue(withRole(issue)), ...lacksEntry(issueLacks(this.store, id)), ...this.pendingEntry(id, withholder), ...postingEntry(this.store, { issueId: id }), ...untrustedEntry(remoteEditsOfIssue(this.store, id), remote), ...ticksEntry(ticksToConfirm(this.store, id)), comments, newestDecision: this.store.newestDecision(id), intent, progress: withholder.progress(id, issueProgress(this.store, id)!), ...delivered };
+    return { issue: withholder.issue(withRole(issue)), ...lacksEntry(issueLacks(this.store, id)), ...this.pendingEntry(id, withholder), ...postingEntry(this.store, { issueId: id }), ...untrustedEntry(remoteEditsOfIssue(this.store, id), remote), ...ticksEntry(ticksToConfirm(this.store, id)), comments, newestDecision: this.newestDecision(id), intent, progress: withholder.progress(id, issueProgress(this.store, id)!), ...delivered };
   }
 
   /** One pull request with its commits, reviews and comments, under the notice an issue's answer gives for text written on the remote. */
@@ -694,20 +721,17 @@ export class IssueService {
   private intentAbove(issue: Issue, withholder: TextWithholder): IssueIntent {
     const parents = this.store
       .parentsOf(issue.id, INTENT_PARENT_DEPTH)
-      .map((held) => ({ others: withholder.isOthersIssue(held.id), parent: withholder.issue(withRole(held)) }))
-      .map(({ others, parent }): IssueIntentParent => ({
-        id: parent.id,
-        ref: parent.ref,
-        title: parent.title,
-        state: parent.state,
-        body: parent.body,
-        ...(parent.author === undefined ? {} : { author: parent.author }),
-        ...(others ? { remoteUrl: parent.remoteUrl, remoteAuthor: parent.remoteAuthor ?? null, authorAssociation: parent.authorAssociation ?? "unknown" } : {}),
-        ...(parent.textWithheld === undefined ? {} : { textWithheld: parent.textWithheld }),
-        decisions: this.store.listComments(parent.id).filter((comment) => comment.kind === "decision"),
-        newestDecision: this.store.newestDecision(parent.id),
+      .map((parent): IssueIntentParent => ({
+        ...parentView(parent, withholder),
+        decisions: withEntryLinks(this.store, this.store.listComments(parent.id).filter((comment) => comment.kind === "decision")),
+        newestDecision: this.newestDecision(parent.id),
       }));
     return { milestone: intentMilestone(this.store.milestoneOf(issue.id)), parents };
+  }
+
+  private newestDecision(issueId: string): WithLinks<Comment> | null {
+    const newest = this.store.newestDecision(issueId);
+    return newest === null ? null : withEntryLinks(this.store, [newest])[0]!;
   }
 
   async update(input: unknown): Promise<IssueUpdateResult> {
@@ -1291,18 +1315,24 @@ export class IssueService {
   }
 
   appendComment(input: unknown): RecordedComment {
-    const { issue_id: named, body: written, kind } = validateInput<{ issue_id: string; body: string; kind: (typeof COMMENT_KINDS)[number] }>("issue_note", discussionAppendSchema, input);
+    const { issue_id: named, body: written, kind, links: namedLinks = [] } = validateInput<{ issue_id: string; body: string; kind: (typeof COMMENT_KINDS)[number]; links?: EntryLinkInput[] }>("issue_note", discussionAppendSchema, input);
     if (kind === "decision" && this.actor.kind === "agent" && isConsultant(this.store, this.actor.role)) {
       throw new HandlerError("refused", `the ${this.actor.role} is a consultant, so it records no decision: it writes its analysis as a note (kind note), and the planner decides`);
     }
+    if (namedLinks.length > 0) requireMayLink(this.store, this.actor);
     const issueId = resolveIssueRef(this.store, named);
     this.requireIssue(issueId);
+    const links = namedLinks.map(({ target, ...link }) => ({ ...link, targetId: resolveLinkTarget(this.store, target) }));
     const { text: body, attribution, signed } = readEntry(this.store, this.actor, kind, written, this.entryContext);
-    const { id, asked } = this.store.transaction(() => {
-      const id = this.store.appendComment(this.actor, { issueId, kind, body, attribution });
-      return { id, asked: queueComment(this.store, this.actor, issueId, id, kind) };
-    });
-    const comment: RecordedComment = { ...this.store.listComments(issueId).find((each) => each.id === id)!, ...this.askedPost(asked, { commentId: id }) };
+    const { id, asked } = recordWrite(() =>
+      this.store.transaction(() => {
+        const id = this.store.appendComment(this.actor, { issueId, kind, body, attribution });
+        addEntryLinks(this.store, this.actor, id, links);
+        return { id, asked: queueComment(this.store, this.actor, issueId, id, kind) };
+      }),
+    );
+    const [recorded] = withEntryLinks(this.store, this.store.issues.commentsById([id]));
+    const comment: RecordedComment = { ...recorded!, ...authorsNotRecorded(this.store, links), ...this.askedPost(asked, { commentId: id }) };
     return kind === "decision" && !signed && this.actor.kind === "agent" ? { ...comment, unsigned: unsignedDecision(id) } : comment;
   }
 
@@ -1341,7 +1371,7 @@ function formAnswers(fields: Record<string, unknown>): FormAnswers {
 }
 
 /** Runs a write, turning a value the record refuses into a refusal of the call that says why. */
-function recordWrite<T>(write: () => T): T {
+export function recordWrite<T>(write: () => T): T {
   try {
     return write();
   } catch (error) {

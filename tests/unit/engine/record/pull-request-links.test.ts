@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { Database } from "bun:sqlite";
 import { failedChecksOfTask, type LinkedTask, pageFailedCheckWork, type Store } from "../../../../src/engine/record/index.ts";
 import type { LinkCandidate, TaskLinkCandidate } from "../../../../src/engine/record/pull-request-links.ts";
+import { basesBySettings, canDeliver, type LinkToWork } from "../../../../src/engine/record/work-base.ts";
 import { dbPath, openTestStore, PLANNER, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -235,5 +236,30 @@ describe("the tasks a pull request is linked to", () => {
     expect(workOf(none)).toMatchObject({ linked: false, mayComeFrom: [] });
     const caused = (id: string) => failedChecksOfTask(store, store.getTask(id)!).mayHaveCaused.map(({ check }) => check.pullRequestId);
     expect([caused(a), caused(c)]).toEqual([[both], []]);
+  });
+});
+
+describe("the base branch of the work", () => {
+  const can = (link: Partial<LinkToWork>, baseOfRepo = (_: string): string | null => "dev") => canDeliver({ link_source: "commit", base_branch: "dev", feature_base: null, repo: ".", ...link }, baseOfRepo);
+
+  test("a pull request can deliver work tmb linked it to, and by any other link only work whose own base it goes into", () => {
+    expect(can({ link_source: "tmb", base_branch: null })).toBe(true);
+    for (const link_source of ["commit", "branch_name", null] as const) {
+      expect([can({ link_source }), can({ link_source, base_branch: "release" }), can({ link_source, feature_base: "feat/below" }), can({ link_source, base_branch: "feat/below", feature_base: "feat/below" })]).toEqual([true, false, false, true]);
+    }
+  });
+
+  test("an unknown base on either side proves nothing", () => {
+    expect([can({ base_branch: null }), can({}, () => null), can({ base_branch: null }, () => null)]).toEqual([false, false, false]);
+  });
+
+  test("a repo's base is its own in a workspace of several, else the project's, and the settings are read once, only when asked for", () => {
+    let reads = 0;
+    const several = basesBySettings(() => (reads++, { base_branch: "main", repos: { api: { base_branch: "dev" }, web: {} } }));
+    expect(reads).toBe(0);
+    expect(["api", "web", "gone"].map(several)).toEqual(["dev", null, null]);
+    expect(reads).toBe(1);
+    expect(basesBySettings(() => ({ base_branch: "main", repos: null }))(".")).toBe("main");
+    expect(basesBySettings(() => null)(".")).toBeNull();
   });
 });

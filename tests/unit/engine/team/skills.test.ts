@@ -80,6 +80,7 @@ describe("tmb's own skills", () => {
     const conditionalRoutes = [
       [/for issue filing/iu, "issue-setup.md"],
       [/for checklist exceptions/iu, "acceptance.md#the-issues-checklist"],
+      [/before you change a decision/iu, "planning-details.md#change-a-decision"],
       [/for consequential choices/iu, "planning-details.md#evaluate-a-consequential-choice"],
       [/for a reported defect/iu, "defects.md"],
       [/for uncertain reach/iu, "planning-details.md#trace-the-affected-contracts"],

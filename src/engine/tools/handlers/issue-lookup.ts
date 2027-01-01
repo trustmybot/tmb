@@ -1,16 +1,18 @@
 // An issue a tool names by owner/repo#N that the record lacks is brought in from its remote before
 // the tool runs, so work on an issue just filed never waits for the next poll.
 import { issueRepoOf, type GithubRepo } from "../../platform/index.ts";
-import { type Actor, isConsultant, type Store } from "../../record/index.ts";
+import type { Actor, Store } from "../../record/index.ts";
 import { issueRemoteOf, syncOf, readSettings, repoDirOf, reposByValue, settingsSynced, type SyncInForce, workingRepos, workspaceRepos } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { validateInput } from "../input.ts";
 import type { OperationContext } from "./common.ts";
+import { decisionLinkRequest } from "./decision-link.ts";
+import { type EntryLinkInput, linksNothing } from "./entry-links.ts";
 import { discussionAppendSchema, historySchema, issueGetSchema, type IssueUpdateRequest, issueUpdateSchema, REFERENCE, resolveIssueRef, resolveReadTarget, UPDATABLE } from "./operations.ts";
 import { startedIssueOf } from "./tasks.ts";
 
 /** The tools whose input names an issue, so one the record lacks is brought in before they run. */
-export const ISSUE_NAMING_TOOLS: readonly string[] = ["issue_get", "issue_history", "issue_note", "issue_update", "task_start"];
+export const ISSUE_NAMING_TOOLS: readonly string[] = ["decision_link", "issue_get", "issue_history", "issue_note", "issue_update", "task_start"];
 
 /** The issue references a call's input names, once the input passes its own checks; none when the call would be refused for it. */
 function namedIssues(tool: string, store: Store, actor: Actor, input: unknown): string[] {
@@ -20,8 +22,13 @@ function namedIssues(tool: string, store: Store, actor: Actor, input: unknown): 
     case "issue_history":
       return [validateInput<{ id: string }>(tool, historySchema, input).id];
     case "issue_note": {
-      const { issue_id, kind } = validateInput<{ issue_id: string; kind: string }>(tool, discussionAppendSchema, input);
-      return kind === "decision" && actor.kind === "agent" && isConsultant(store, actor.role) ? [] : [issue_id];
+      const { issue_id, kind, links = [] } = validateInput<{ issue_id: string; kind: string; links?: EntryLinkInput[] }>(tool, discussionAppendSchema, input);
+      if ((kind === "decision" || links.length > 0) && linksNothing(store, actor)) return [];
+      return [issue_id, ...linkedIssues(store, links.map(({ target }) => target))];
+    }
+    case "decision_link": {
+      const { target } = decisionLinkRequest(input);
+      return linksNothing(store, actor) ? [] : linkedIssues(store, [target]);
     }
     case "issue_update": {
       const request = validateInput<IssueUpdateRequest>(tool, issueUpdateSchema, input);
@@ -47,6 +54,9 @@ function heldPullRequestNamed(store: Store, named: string): boolean {
     throw error;
   }
 }
+
+/** The targets of decision links that may name an issue the record lacks: a record id, or a pull request it holds, is never asked for. */
+const linkedIssues = (store: Store, targets: readonly string[]): string[] => targets.filter((target) => REFERENCE.test(target) && !heldPullRequestNamed(store, target));
 
 /** The repos the record's issues come from, each with the remote repository its issue_remote names and what the `sync` it is read by says of issues; none where issues are off. */
 function issueRemotes(store: Store, projectDir: string): { path: string; dir: string; remote: GithubRepo; issues: SyncInForce["issues"] }[] {

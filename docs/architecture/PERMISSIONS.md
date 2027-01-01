@@ -45,6 +45,7 @@ flowchart LR
 - **Example 2.** The reviewer reads a task's brief, or its whole trail of close attempts and verdicts. Either is reading the record, which every role may do.
 - **Example 3.** The planner dry-runs the checks on a feature branch's tip before it starts a task there. Only the planner holds that permission; a worker runs its checks by closing its task.
 - **Example 4.** `issue_answer_edits` takes `issue.update`, and of the agents only the planner may call it, even where another role was granted that permission. It must pass the user's words, as [the answer is the user's](TRAJECTORY.md#the-user-answers-somebody-elses-edit). `issue_confirm_ticks` takes the same permission and is the planner's alone among agents too, with no words of the user's, as [a tick is confirmed on the planner's own check](TRAJECTORY.md#somebody-elses-ticks-are-taken-and-an-outcome-waits-for-a-confirmation).
+- **Example 5.** `decision_link` takes `issue.note`, as the links `issue_note` writes do. A consultant granted that permission still links nothing: it advises in a note, and the planner records what replaces or narrows a decision.
 - **Edge case.** An agent names a role that is neither shipped nor created. It holds only what a role the project created starts with: reading the record and the code graph, and `question.ask`, which is refused outside a run tmb can continue.
 
 ## 2. The user shares the planner's decisions, and stays out of its agents' work
