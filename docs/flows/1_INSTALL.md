@@ -331,13 +331,13 @@ The line then says that the host may still show the old definition, that a call 
 
 **A running `tmb dashboard` moves to the installed build within seconds of an install, and the user does nothing.** It looks at the installed file every three seconds. When another build is there, it asks that build whether it takes a running dashboard over. On a yes, the dashboard's process is replaced by the installed build: the port, the project, the process id and the terminal stay the same, Ctrl+C still stops it, and the terminal prints one line with the version it moved to. It first finishes each change a page asked for, and each code graph build or update it started. The update mode changes nothing here: the dashboard follows whatever was installed.
 
-An open page reloads itself once after the move. It waits while the reader has something open or unsaved:
+An open page reloads itself once after the move, but never while the reader has something open or not saved. It waits while:
 
 - a dialog or a menu is open;
-- a field holds text that is not saved;
+- a field holds text that is not saved, such as a comment, also while its preview is shown;
 - rows are being selected, or changes chosen for rows wait for Apply;
 - an edit of the labels or the types is not saved;
-- choices made in the New issue form are not saved.
+- choices made in the New issue form, or while adding a relationship to an issue, are not saved.
 
 **A dashboard that cannot move serves on and says so.** The terminal prints one line, and the page shows a notice at its top. Both name the version that runs, the installed version where it is known, and the reason. To change to the installed build, press Ctrl+C where the dashboard runs and start it again. `tmb doctor` names each running dashboard on an older build, with its project, address and build.
 
