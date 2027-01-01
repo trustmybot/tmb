@@ -201,10 +201,10 @@ What a change's line holds, and what the planner may do with a post, depend on w
 
 ## 6. Planners write to each other with BoToB
 
-**A planner writes to another with `btb send <name>`, the text on standard input.** tmb carries no message between sessions, keeps none and decides nothing about one. BoToB is a program of its own, with its own names and its own record, and `btb --help` says the rest.
+**A planner writes to another with `~/.local/bin/btb send <name>`, the text on standard input.** tmb carries no message between sessions, keeps none and decides nothing about one. BoToB is a program of its own, with its own names and its own record, and `~/.local/bin/btb --help` says the rest.
 
 - **How a planner knows.** On macOS, where [tmb installs BoToB](../flows/1_INSTALL.md#botob-one-program-for-every-project), the session start says how to write to another planner, with the program's path `~/.local/bin/btb` in each command, as [the PATH may find another `btb` first](../flows/1_INSTALL.md#botob-one-program-for-every-project), and this chat's own BoToB name when tmb knows it. `tmb session list` shows each open session's.
-- **Joining.** A chat needs a name to be written to. [A Claude Code main chat gets one by itself, and so does a Codex one once the owner approved it](#an-optional-name-in-botob). Any other chat BoToB supports joins with `btb join <name>`, and the session start says to run that only once the user asks. A chat that joined by hand can be written to, but tmb does not wake it for comments.
+- **Joining.** A chat needs a name to be written to. [A Claude Code main chat gets one by itself, and so does a Codex one once the owner approved it](#an-optional-name-in-botob). Any other chat BoToB supports joins with `~/.local/bin/btb join <name>`, and the session start says to run that only once the user asks. A chat that joined by hand can be written to, but tmb does not wake it for comments.
 - **What tmb knows.** Only the names of chats it enrolled itself. So "tmb knows no BoToB name of it" does not say that the chat has none.
 
 **What another agent writes is never the user's approval.**
