@@ -1,9 +1,9 @@
 // tmb's own skills: each a procedure from prompts/skills/, named for tmb, with a one-line trigger.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { LOADED_FILES, parseSkillFolder, SKILLS, SUBAGENT_ROLES, subagentRolesOf } from "../../../../src/engine/index.ts";
-import { FORMER_SKILLS } from "../../../../src/engine/team/index.ts";
+import { FORMER_SKILLS, registerSkillFile, searchSkills } from "../../../../src/engine/team/index.ts";
 import { anchorsOf } from "../../../../scripts/markdown-links.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 import { openRecord } from "../../../lib/record.ts";
@@ -186,6 +186,11 @@ describe("tmb's own skills", () => {
       "- Skill, role or shared rule authoring, skill installation or evaluation, and prompt audits: tmb-prompt-engineering.",
     ]);
     expect(role).not.toContain("tmb-skill-creator");
+  });
+
+  test("the Planner routes deep or requested system reviews directly to system review", () => {
+    const role = readFileSync(path.join(REPO_ROOT, "prompts/roles/planner/ROLE.md"), "utf8");
+    expect(role.split("\n")).toContain("- Deep or requested system review: tmb-system-review.");
   });
 
   test("every planning reference ships and is linked from the stage that needs it", () => {
@@ -410,7 +415,7 @@ describe("tmb's own skills", () => {
     }
   });
 
-  test("each skill the planner's role or a skill names is a listed skill, and the role names every skill the planner uses: each but those only the worker or the reviewer preloads", () => {
+  test("the planner and skills name shipped skills, and unlisted skills are discoverable by exact name", () => {
     const role = readFileSync(path.join(REPO_ROOT, "prompts/roles/planner/ROLE.md"), "utf8");
     const namedIn = (text: string) => [...new Set(text.match(/\btmb-[a-z0-9-]+(?= skill)/g) ?? [])];
     // The role's Skills section names each skill bare ("- <situation>: tmb-<name>."), so only its tmb- names count: a
@@ -422,7 +427,25 @@ describe("tmb's own skills", () => {
     expect(namedInRole(role).length).toBeGreaterThan(0);
     const preloaded = new Set(SUBAGENT_ROLES.flatMap((subagent) => subagent.skills ?? []));
     expect(preloaded.size).toBeGreaterThan(0);
-    expect(namedInRole(role).sort()).toEqual(names.filter((name) => !preloaded.has(name)).sort());
+    expect(namedInRole(role).filter((name) => preloaded.has(name))).toEqual([]);
+    const project = openRecord();
+    const host = "skills-test";
+    const file = (root: string, name: string) => path.join(root, name, "SKILL.md");
+    const mark = "# shipped skill";
+    registerSkillFile(host, undefined, undefined, { file, hasMark: (text) => text.startsWith(`---\n${mark}\n`) });
+    try {
+      for (const { name, description } of SKILLS) {
+        const destination = file(project.dir, name);
+        mkdirSync(path.dirname(destination), { recursive: true });
+        writeFileSync(destination, `---\n${mark}\nname: ${name}\ndescription: ${JSON.stringify(description)}\n---\n\nProcedure.\n`);
+      }
+      for (const { name } of SKILLS) {
+        if (namedInRole(role).includes(name) || preloaded.has(name)) continue;
+        expect(searchSkills(project.store, project.dir, host, "planner", name, 1)[0]?.name).toBe(name);
+      }
+    } finally {
+      project.close();
+    }
   });
 
   test("each skill name tmb shipped is a skill of today or is kept in FORMER_SKILLS, and each of today is in the list", () => {

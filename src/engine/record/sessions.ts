@@ -144,6 +144,9 @@ function latestUsage(held: readonly ModelUsage[], reading: readonly ModelUsage[]
   return [...models.values()];
 }
 
+type GuidanceSource = "session-start" | "split-start-scheduled" | "user-prompt-submit";
+type GuidanceRevision = { digest: string; at: string; source: GuidanceSource };
+
 export class SessionRepository {
   constructor(
     private readonly log: EventLog,
@@ -345,6 +348,26 @@ export class SessionRepository {
   /** sessionOf without what the session used, as getFacts. */
   factsOf(host: string, hostSessionId: string): SessionFacts | null {
     return this.listFacts("WHERE host = ? AND host_session_id = ?", host, hostSessionId)[0] ?? null;
+  }
+
+  /** The last guidance revision the hook emitted, or scheduled across the two split startup hooks. */
+  plannerGuidance(id: string): GuidanceRevision | null {
+    const row = this.log.db.query("SELECT value FROM meta WHERE key = ?").get(`planner_guidance:${id}`) as { value: string } | null;
+    return row === null ? null : JSON.parse(row.value) as GuidanceRevision;
+  }
+
+  /** Claims a changed revision under the write lock. Hook output does not imply the model used it. */
+  markPlannerGuidance(id: string, digest: string, source: GuidanceSource): boolean {
+    return this.log.write(() => {
+      if (!this.isPlannerSession(id)) return false;
+      const held = this.plannerGuidance(id);
+      if (held?.digest === digest && !(held.source === "split-start-scheduled" && source === "session-start")) return false;
+      const revision: GuidanceRevision = { digest, at: nowIso(), source };
+      const value = JSON.stringify(revision);
+      this.log.db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(`planner_guidance:${id}`, value);
+      this.log.db.query("INSERT INTO meta (key, value) VALUES (?, ?)").run(`planner_guidance_history:${id}:${newId()}`, value);
+      return true;
+    });
   }
 
   /** The session with this record id; null when the record has none. */

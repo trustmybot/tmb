@@ -71,6 +71,8 @@ function subagentEventOf(input: JsonObject, type: TmbEventType, action: string, 
   return { ...eventOf(input, type, action, role), ...(hostAgentId === undefined ? {} : { hostAgentId }) };
 }
 
+const PLANNER_HOST_NOTE = `For worker and reviewer Agent calls, put the work title in description. Put the brief's routing line first in prompt, then the title and the work to do.\n\n${START_ON_ANOTHER_MODEL}`;
+
 /**
  * The text cut to Claude Code's cap on one hook text, with a line saying so: over the cap Claude Code
  * shows the model only a path and the head, so tmb cuts it itself (trustmybot/tmb#558).
@@ -134,7 +136,7 @@ export class HookTranslator {
     const projectDir = projectDirOf(input);
     const withRole = !this.settings.wiresHook(projectDir, "session-start-role");
     const refreshed = run.refresh?.(projectDir) ?? null;
-    const texts = { withRole, budget: SESSION_TEXT_BUDGET, budgetUnit: "characters" as const, hostNote: `For worker and reviewer Agent calls, put the work title in description. Put the brief's routing line first in prompt, then the title and the work to do.\n\n${START_ON_ANOTHER_MODEL}`, writeMarkers: WRITE_MARKERS, hostFamily: MODEL_FAMILY, model: stringField(input, "model"), leftovers: () => leftoversTexts(projectDir, run.unattended) };
+    const texts = { withRole, budget: SESSION_TEXT_BUDGET, budgetUnit: "characters" as const, splitRoleBudget: HOOK_TEXT_CAP, hostNote: PLANNER_HOST_NOTE, writeMarkers: WRITE_MARKERS, hostFamily: MODEL_FAMILY, model: stringField(input, "model"), leftovers: () => leftoversTexts(projectDir, run.unattended) };
     const answer = handleEvent({ type: "session-start", projectDir, unattended: run.unattended, host: HOST_ID, feedback: run.feedback, refreshed, doctor: run.doctor, activity: run.activity, connections: run.connections, sessionTitle: stringField(input, "session_title"), texts, hostSessionId: hostSessionIdOf(input), folder: stringField(input, "cwd"), start: run.start, localSession: run.localSession, cleared: input.source === "clear" });
     return addedText(answer.context, "SessionStart", this.wakeFileOf(input, run));
   }
@@ -293,7 +295,7 @@ export class HookTranslator {
     const session = hostSessionIdOf(input);
     const { usage: cost, requests, provider, billing } = this.readSession(session === undefined ? undefined : stringField(input, "transcript_path"), session);
     const turn = { projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: session, cost, requests, provider, billing, folder: stringField(input, "cwd"), prompt: stringField(input, "prompt"), runner: stringField(input, "agent_type"), start: run.start, localSession: run.localSession };
-    return addedText(handleEvent({ type: "planner-turn", ...turn, activity: run.activity, connections: run.connections, sessionTitle: stringField(input, "session_title"), updateNotice: run.updateNotice, budget: HOOK_TEXT_CAP, budgetUnit: "characters" }).context, "UserPromptSubmit");
+    return addedText(handleEvent({ type: "planner-turn", ...turn, activity: run.activity, connections: run.connections, sessionTitle: stringField(input, "session_title"), updateNotice: run.updateNotice, plannerGuidance: { hostNote: PLANNER_HOST_NOTE }, budget: HOOK_TEXT_CAP, budgetUnit: "characters" }).context, "UserPromptSubmit");
   }
 
   /** A main session's own transcript, from `since` on when it is given: its tokens, effort, provider, billing and tool calls. With `mainSessionId`, the tokens are only those of the requests that session made. With `ofRun`, the requests of the agents started inside the session are added, as its run's. */

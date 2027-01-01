@@ -118,9 +118,12 @@ describe("hook user-prompt-submit", () => {
     }
   }
 
-  test("prints nothing when nothing changed outside the chat, or with no record", () => {
+  test("refreshes a session without a guidance revision once and stays silent on unchanged turns or without a record", () => {
     expect(prompt()).toBe("");
     createRecord();
+    const output = JSON.parse(prompt() as string);
+    expect(output.hookSpecificOutput.hookEventName).toBe("UserPromptSubmit");
+    expect(output.hookSpecificOutput.additionalContext).toStartWith("Use the following tmb Planner guidance. It supersedes earlier tmb Planner guidance.");
     expect(prompt()).toBe("");
     expect(prompt()).toBe("");
   });

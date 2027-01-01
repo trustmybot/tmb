@@ -13,11 +13,9 @@ export {
   DOCTOR_HEADING,
   EMPTY_SETTINGS_HEADING,
   HOST_FILES_HEADING,
-  HOST_NOTE_HEADING,
   LEFTOVERS_HEADING,
   MERGED_FEATURE_TASKS_HEADING,
   PULL_REQUESTS_ENDED_HEADING,
-  plannerRole,
   reviewerRole,
   sessionRole,
   sessionStartContext,
@@ -25,3 +23,4 @@ export {
   UNATTENDED_SECTION,
   UNATTENDED_VARIABLE,
 } from "./session-start.ts";
+export { HOST_NOTE_HEADING, plannerRole, type PlannerGuidanceOptions } from "./planner-guidance.ts";

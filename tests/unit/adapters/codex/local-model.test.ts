@@ -42,8 +42,8 @@ const PLANNER_TOOLS = [
   "tool_call",
 ];
 const LOCAL_SESSION_VARS = ["TMB_LOCAL_SERVER", "TMB_LOCAL_MODEL", "TMB_LOCAL_EFFORT"];
-const WORKER_TOOLS = ["task_brief", "task_history", "task_close", "code_graph_find", "code_graph_symbol", "question_ask"];
-const REVIEWER_TOOLS = ["feature_brief", "task_history", "feature_review", "issue_get", "code_graph_find", "code_graph_symbol", "code_graph_impact", "question_ask"];
+const WORKER_TOOLS = ["task_brief", "task_history", "task_close", "code_graph_find", "code_graph_symbol", "skill_search", "question_ask"];
+const REVIEWER_TOOLS = ["feature_brief", "task_history", "feature_review", "issue_get", "code_graph_find", "code_graph_symbol", "code_graph_impact", "skill_search", "question_ask"];
 
 let root: string;
 let project: string;
@@ -80,7 +80,7 @@ describe("a role on a local model server on Codex", () => {
       project,
     );
     expect(stdin).toBe(
-      `${LINE}\n\nDo the whole task now, without asking anything except with mcp__tmb__question_ask. tmb's tools are named mcp__tmb__task_brief, mcp__tmb__task_history, mcp__tmb__task_close, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol, mcp__tmb__question_ask. On each call to a tool of tmb's, pass role "worker". You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need. Write a file with a short shell command, a few lines at a time, and do not use apply_patch.`,
+      `${LINE}\n\nDo the whole task now, without asking anything except with mcp__tmb__question_ask. tmb's tools are named mcp__tmb__task_brief, mcp__tmb__task_history, mcp__tmb__task_close, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol, mcp__tmb__skill_search, mcp__tmb__question_ask. On each call to a tool of tmb's, pass role "worker". You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need. Write a file with a short shell command, a few lines at a time, and do not use apply_patch.`,
     );
     expect(stdin?.split("\n")[0]).toBe(LINE);
     expect(env).toBeUndefined();
@@ -140,7 +140,7 @@ describe("a role on a local model server on Codex", () => {
       project,
     );
     expect(stdin).toBe(
-      `${REVIEW}\n\nDo the whole review now, without asking anything except with mcp__tmb__question_ask. tmb's tools are named mcp__tmb__feature_brief, mcp__tmb__task_history, mcp__tmb__feature_review, mcp__tmb__issue_get, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol, mcp__tmb__code_graph_impact, mcp__tmb__question_ask. On each call to a tool of tmb's, pass role "reviewer". You are done only when feature_review has recorded your verdict. Leave out each optional input of a tool that you do not need.`,
+      `${REVIEW}\n\nDo the whole review now, without asking anything except with mcp__tmb__question_ask. tmb's tools are named mcp__tmb__feature_brief, mcp__tmb__task_history, mcp__tmb__feature_review, mcp__tmb__issue_get, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol, mcp__tmb__code_graph_impact, mcp__tmb__skill_search, mcp__tmb__question_ask. On each call to a tool of tmb's, pass role "reviewer". You are done only when feature_review has recorded your verdict. Leave out each optional input of a tool that you do not need.`,
     );
     expect(stdin?.split("\n")[0]).toBe(REVIEW);
     // Does not substitute Codex's counterpart when a local server serves the model.

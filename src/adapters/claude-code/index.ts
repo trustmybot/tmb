@@ -10,7 +10,7 @@ import { askUserQuestion, inSession } from "./ask-user-question.ts";
 import { HookTranslator } from "./hook.ts";
 import { API_KEY, FILES, FULL_MODEL_ID_PREFIX, HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, MODEL_FAMILY, MODELS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET, START_WAYS, WRITE_MARKERS } from "./host.ts";
 import { claudeCodeModels } from "./models.ts";
-import { commandPair, interactiveCommand, isTmbFile, RoleFiles, roleCommand } from "./role-files.ts";
+import { commandPair, interactiveCommand, isTmbFile, RoleFiles, roleCommand, TMB_MARK } from "./role-files.ts";
 import { ClaudeRunReader } from "./run-stream.ts";
 import { sessionNames } from "./session-names.ts";
 import { type HookName, SettingsFile } from "./settings.ts";
@@ -286,4 +286,4 @@ export const adapter = new ClaudeCodeAdapter();
 export const { toolServer, settings: settingsFile, roleFiles, skillFiles } = adapter.parts;
 
 
-registerSkillFile(HOST_ID, undefined, (projectDir) => adapter.parts.skillFiles.formerCreatorFile(projectDir));
+registerSkillFile(HOST_ID, undefined, (projectDir) => adapter.parts.skillFiles.formerCreatorFile(projectDir), { file: adapter.projectSkills.skillFile, hasMark: (text) => TMB_MARK.hasMark(text) });

@@ -35,6 +35,29 @@ const RUN_MEASURES_V25 = { resumed_from: null, host: null, effort: null, stop_ca
 const columnsOf = (db: Database, table: string) => db.query(`PRAGMA table_info(${table})`).all() as { name: string; notnull: number }[];
 const sessionRows = (db: Database) => db.query("SELECT * FROM sessions ORDER BY id").all() as Record<string, unknown>[];
 
+test("guidance revisions are local to a Planner session and keep changed revision history", () => {
+  const s = (store = openTestStore());
+  const planner = s.openSession({ host: HOST_ID, hostSessionId: "planner", role: "planner" });
+  const other = s.openSession({ host: HOST_ID, hostSessionId: "other", role: "planner" });
+  const worker = s.openSession({ host: HOST_ID, hostSessionId: "worker", role: "worker" });
+  expect(s.sessions.plannerGuidance(planner)).toBeNull();
+  expect(s.sessions.markPlannerGuidance(planner, "initial", "split-start-scheduled")).toBe(true);
+  expect(s.sessions.markPlannerGuidance(planner, "initial", "user-prompt-submit")).toBe(false);
+  expect(s.sessions.markPlannerGuidance(planner, "changed", "user-prompt-submit")).toBe(true);
+  expect(s.sessions.markPlannerGuidance(planner, "changed", "user-prompt-submit")).toBe(false);
+  expect(s.sessions.markPlannerGuidance(worker, "changed", "user-prompt-submit")).toBe(false);
+  expect(s.sessions.plannerGuidance(other)).toBeNull();
+  expect(s.sessions.plannerGuidance(worker)).toBeNull();
+  peek((db) => {
+    const history = db.query("SELECT value FROM meta WHERE key GLOB ? ORDER BY key").all(`planner_guidance_history:${planner}:*`) as { value: string }[];
+    expect(history.map(({ value }) => JSON.parse(value))).toEqual([
+      { digest: "initial", source: "split-start-scheduled", at: expect.any(String) },
+      { digest: "changed", source: "user-prompt-submit", at: expect.any(String) },
+    ]);
+    expect(db.query("SELECT type FROM events WHERE record_id = ?").all(planner)).toEqual([{ type: "created" }]);
+  });
+});
+
 describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
   test("adds sessions and the nullable session columns, keeps every row, clears an unmatched freeze session, and a rebuild gives the same rows", () => {
     const old = new Database(dbPath, { create: true });

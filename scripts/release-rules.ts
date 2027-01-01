@@ -1,8 +1,8 @@
 // The release rules release.yml enforces (trustmybot/tmb#469; docs/contributing/RELEASE.md, section 8).
 //   bun scripts/release-rules.ts check-stable <tag> <sha>
 //       a stable tag vX.Y.Z passes only when an rc tag vX.Y.Z-rc.N points at <sha>, its
-//       prerelease exists in trustmybot/tmb-releases, and every workflow its tag push started
-//       in trustmybot/tmb concluded success ("passed rc"); an rc tag always passes
+//       prerelease exists in trustmybot/tmb-releases, and its release workflow and all other tag
+//       workflows in trustmybot/tmb concluded success ("passed rc"). An rc tag always passes.
 //   bun scripts/release-rules.ts notes <tag>
 //       prints GitHub's generated release notes for trustmybot/tmb since the newest earlier tag
 //       of the same kind (stable or rc), or the one-line note when the API fails
@@ -15,6 +15,7 @@ import { spawnSync } from "node:child_process";
 
 export const SOURCE_REPO = "trustmybot/tmb";
 export const RELEASES_REPO = "trustmybot/tmb-releases";
+const RELEASE_WORKFLOW_PATH = ".github/workflows/release.yml";
 /** The variable release.yml sets to the workflow's own token (github.token) for the actions/runs read. */
 export const RUNS_TOKEN_VAR = "TMB_RUNS_TOKEN";
 
@@ -103,8 +104,10 @@ function hasPrerelease(run: Runner, tag: string): boolean {
 type WorkflowRun = {
   id: number;
   name: string;
+  path: string;
   workflow_id: number;
   head_branch: string | null;
+  head_sha: string;
   status: string;
   conclusion: string | null;
   html_url: string;
@@ -118,15 +121,16 @@ function isWorkflowRun(value: unknown): value is WorkflowRun {
   if (typeof value !== "object" || value === null) return false;
   const run = value as Record<string, unknown>;
   return Number.isSafeInteger(run.id) && Number.isSafeInteger(run.workflow_id)
-    && typeof run.name === "string" && typeof run.html_url === "string"
+    && typeof run.name === "string" && typeof run.path === "string" && typeof run.html_url === "string"
+    && typeof run.head_sha === "string"
     && (run.head_branch === null || typeof run.head_branch === "string")
     && typeof run.status === "string" && (run.conclusion === null || typeof run.conclusion === "string");
 }
 
 /**
- * Why the workflows the push of `rcTag` started did not all conclude success, or undefined when
- * they did. A tag push's runs carry the tag as their head_branch; a re-pushed tag counts its
- * newest run of each workflow. `runsToken`, when given, is the GH_TOKEN for this read alone.
+ * Why the release workflow or another workflow started by `rcTag` did not conclude success,
+ * or undefined when all did. A tag push's runs carry the tag as their head_branch. A re-pushed tag
+ * counts its newest run of each workflow. `runsToken`, when given, is the GH_TOKEN for this read alone.
  */
 function rcRunsFailure(run: Runner, rcTag: string, sha: string, runsToken: string | undefined): string | undefined {
   const runs: WorkflowRun[] = [];
@@ -156,27 +160,31 @@ function rcRunsFailure(run: Runner, rcTag: string, sha: string, runsToken: strin
   }
   const newest = new Map<number, WorkflowRun>();
   for (const candidate of runs) {
-    if (candidate.head_branch !== rcTag) continue;
+    if (candidate.head_branch !== rcTag || candidate.head_sha !== sha) continue;
     const kept = newest.get(candidate.workflow_id);
     if (!kept || candidate.id > kept.id) newest.set(candidate.workflow_id, candidate);
   }
   if (newest.size === 0) return `${rcTag} has no workflow runs in ${SOURCE_REPO}`;
-  const unfinished = [...newest.values()].filter((r) => r.status !== "completed");
+  const latestRuns = [...newest.values()];
+  const unfinished = latestRuns.filter((r) => r.status !== "completed");
   if (unfinished.length > 0) {
     return `${rcTag}'s tag workflow run ${unfinished.map(describeRun).join(", ")} has not finished. Wait for it, then push the stable tag again.`;
   }
-  const red = [...newest.values()].filter((r) => r.conclusion !== "success");
+  const red = latestRuns.filter((r) => r.conclusion !== "success");
   if (red.length > 0) {
     const named = red.map((r) => `${describeRun(r)} concluded ${r.conclusion ?? "with no conclusion"}`).join(", ");
     return `${rcTag}'s tag workflow run ${named}. Fix on dev and cut a new rc.`;
+  }
+  if (!latestRuns.some((r) => r.path.split("@", 1)[0] === RELEASE_WORKFLOW_PATH)) {
+    return `${rcTag} has no release workflow run (${RELEASE_WORKFLOW_PATH}) on ${sha}. Cut an rc and let it pass before promoting it.`;
   }
   return undefined;
 }
 
 /**
  * A stable tag may publish only on a commit that passed rc: an rc tag of the same version on the
- * commit, with its published prerelease, whose tag workflows all concluded success. The runs are
- * read with `runsToken` when it is given, else with the ambient GH_TOKEN.
+ * commit, with its published prerelease, whose release workflow and all other tag workflows
+ * concluded success. The runs are read with `runsToken` when it is given, else with the ambient GH_TOKEN.
  */
 export function checkStable(tag: string, sha: string, run: Runner, runsToken?: string): Verdict {
   const parsed = parseTag(tag);

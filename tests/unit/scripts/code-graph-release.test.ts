@@ -303,7 +303,7 @@ describe("the workflows", () => {
     });
   }
 
-  test("the required check runs the lint tests alone on a pull request, and the changed modules' tests, against the commit the group is built on, and the command line's integration tests in the merge queue", () => {
+  test("the required check runs the lint tests alone on a pull request, and the changed modules' tests, against the commit the group is built on, and the CLI integration tests when selected in the merge queue", () => {
     const { on, jobs } = Bun.YAML.parse(readFileSync(path.join(REPO_ROOT, ".github/workflows/ci.yml"), "utf8")) as {
       on: Record<string, unknown>;
       jobs: { test: { if?: string; steps: { if?: string; env?: Record<string, string>; run?: string }[] } };
@@ -325,11 +325,7 @@ describe("the workflows", () => {
       {
         if: "github.event_name == 'merge_group'",
         env: { BASE_SHA: "${{ github.event.merge_group.base_sha }}" },
-        run: 'bun run test:changed "$BASE_SHA"',
-      },
-      {
-        if: "github.event_name == 'merge_group'",
-        run: "bun test --parallel=4 --timeout 60000 --retry=1 ./tests/integration/cli",
+        run: 'bun run test:changed "$BASE_SHA" --cli',
       },
       { if: "github.event_name != 'merge_group'", run: "bun test ./tests/lint" },
     ]);

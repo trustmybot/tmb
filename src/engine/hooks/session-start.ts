@@ -9,7 +9,8 @@ import { closedUnmergedTasks, detectedSettings, emptySettings, oldTasksInReview,
 import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownSessionStart } from "./main-session.ts";
 import { DOCTOR_NOT_RUN_LINE, DOCTOR_SHORT_LINE, graphShortLine, notComparedShortLine, onboardingShortLine, type OpenPoints } from "./short-lines.ts";
 import { briefToReview } from "./spawn-candidates.ts";
-import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
+import { hostNoteSection, plannerRole, type PlannerGuidanceOptions, recordStartupGuidance } from "./planner-guidance.ts";
+import { ensureHostReviewerRun, REVIEWER_FILE, withRules } from "../team/index.ts";
 import { type ActivityProbe, askedReads, backfillsSection, continueCleared, cutNote, fitted, frozenLine, goOnInHostConversation, groupPastSessions, hasWithheldTitle, joined, keepHostName, type ListSizes, listSizes, listsReads, markMessagesTold, markOutsideChangesTold, mayStartBesideAnother, memoisedTipOf, type MessagesPlan, missingRequiredSection, oneLineText, OPEN_WORK_MAX, openWorkAt, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapAt, readMessages, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, syncUnset, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
@@ -153,7 +154,8 @@ function reviewerState(projectDir: string, host: string, hostSessionId: string |
 
 /**
  * How the host takes the session start. `withRole` puts the role in the same text as the state;
- * without it the host takes the role apart, from `sessionRole`. `budget` is the most `budgetUnit`
+ * without it the host takes the role apart, from `sessionRole`. `splitRoleBudget` is the cap of that
+ * separate hook, when wired. `budget` is the most `budgetUnit`
  * (characters by default, or UTF-8 bytes) the text may have, below the host's cap on one text:
  * tmb shortens its own lists to fit, so the host never cuts it. `opening` is the adapter's own
  * text that opens the whole session start, before the unattended section, the role and the state,
@@ -164,10 +166,7 @@ function reviewerState(projectDir: string, host: string, hostSessionId: string |
  * planner to settle, in versions from the fullest to the shortest, asked only for the planner's state; empty for none. The adapter names them; with no budget
  * nothing is cut.
  */
-export type SessionStartTexts = { withRole: boolean; budget?: number; budgetUnit?: TextUnit; opening?: string; hostNote?: string; writeMarkers?: readonly string[]; hostFamily?: string; model?: string; local?: boolean; leftovers?: () => readonly string[] };
-
-/** The heading of the host's own line in the planner's state. */
-export const HOST_NOTE_HEADING = "## On this host";
+export type SessionStartTexts = PlannerGuidanceOptions & { withRole: boolean; splitRoleBudget?: number; budget?: number; budgetUnit?: TextUnit; writeMarkers?: readonly string[]; hostFamily?: string; model?: string; local?: boolean; leftovers?: () => readonly string[] };
 
 /** The heading of what init and the host left for the planner to settle. */
 export const LEFTOVERS_HEADING = "## Left from setting tmb up";
@@ -179,11 +178,6 @@ function leftoversSections(leftovers: SessionStartTexts["leftovers"]): string[] 
   } catch {
     return [];
   }
-}
-
-/** The host's own line for the planner under its heading; empty when the adapter gives none. */
-function hostNoteSection(hostNote: string | undefined): string {
-  return hostNote === undefined || hostNote.trim() === "" ? "" : `${HOST_NOTE_HEADING}\n\n${hostNote.trim()}`;
 }
 
 /**
@@ -481,10 +475,18 @@ class SessionStart {
     // The opening, the head and the role go out in the same text as the state, so the state's budget is what they leave (trustmybot/tmb#558).
     const taken = [opening, head, role].reduce((sum, text) => sum + (text === "" ? 0 : textSize(text, unit) + 2), 0);
     const budget = texts.budget === undefined ? undefined : Math.max(0, texts.budget - taken);
-    const state = reviewer
-      ? fitState([joined([reviewerState(projectDir, host!, this.options.hostSessionId, this.options.launchFolder), this.hostFilesSection()])], budget, texts.budget, unit)
-      : this.plannerState(budget, texts, unit);
-    return joined([opening, head, role, state]);
+    if (reviewer) {
+      const state = fitState([joined([reviewerState(projectDir, host!, this.options.hostSessionId, this.options.launchFolder), this.hostFilesSection()])], budget, texts.budget, unit);
+      return joined([opening, head, role, state]);
+    }
+    const state = this.plannerState(budget, texts, unit);
+    const context = joined([opening, head, role, state.text]);
+    const hostNote = hostNoteSection(texts.hostNote);
+    const noteFits = hostNote === "" || state.text.startsWith(hostNote);
+    const contextFits = texts.budget === undefined || textSize(context, unit) <= texts.budget;
+    const roleFits = texts.withRole || (texts.splitRoleBudget !== undefined && textSize(namingProgram(plannerRole), unit) <= texts.splitRoleBudget);
+    this.markRecordTold(state.text, [...state.pendingTold, ...state.outsideTold], state.messagesTold, noteFits && contextFits && roleFits ? texts : undefined);
+    return context;
   }
 
   /**
@@ -500,7 +502,7 @@ class SessionStart {
    * same moment may tell an item twice and never lose one. Never throws: a missing record gives no
    * state, a bad one a line naming the problem.
    */
-  private plannerState(budget: number | undefined, texts: SessionStartTexts, unit: TextUnit): string {
+  private plannerState(budget: number | undefined, texts: SessionStartTexts, unit: TextUnit): FallbackText {
     const { hostNote } = texts;
     const { unattended, feedback } = this.options;
     const record = this.recordStates(budget === undefined ? [listSizes()[0]!] : listSizes(), texts);
@@ -543,8 +545,7 @@ class SessionStart {
     }
 
     this.markToldNotice(told, sent);
-    this.markRecordTold(sent, [...pendingTold, ...outsideTold], messagesTold);
-    return sent;
+    return { text: sent, pendingTold, outsideTold, messagesTold };
   }
 
   /**
@@ -630,17 +631,19 @@ class SessionStart {
     return { full: text, short: text };
   }
 
-  /** Marks what is said of the remote, messages, pending news and outside changes as told where the text sent holds them whole. Never throws. */
-  private markRecordTold(sent: string, newsTold: readonly string[], messagesTold: readonly string[]): void {
-    if (this.markRemoteNotes === null && newsTold.length === 0 && messagesTold.length === 0) return;
+  /** Records the guidance and notices held whole in the startup text. Never throws. */
+  private markRecordTold(sent: string, newsTold: readonly string[], messagesTold: readonly string[], guidance?: SessionStartTexts): void {
+    const session = this.openedSession;
+    if (this.markRemoteNotes === null && newsTold.length === 0 && messagesTold.length === 0 && (session === null || guidance === undefined)) return;
     const opened = openProjectStore(this.options.projectDir, { create: false });
     if (!opened.ok) return;
     try {
       opened.store.transaction(() => {
         this.markRemoteNotes?.(opened.store, sent);
-        markOutsideChangesTold(opened.store, this.openedSession, newsTold);
-        markMessagesTold(opened.store, this.openedSession, messagesTold);
+        markOutsideChangesTold(opened.store, session, newsTold);
+        markMessagesTold(opened.store, session, messagesTold);
       });
+      if (session !== null && guidance !== undefined) recordStartupGuidance(opened.store.sessions, session, guidance, !guidance.withRole);
     } catch {
       // A session start must not fail; the lines are then told again next time.
     } finally {
@@ -803,6 +806,5 @@ class SessionStart {
   }
 }
 
-/** The planner's and the reviewer's role as a session takes it: the role's body, then the rules that apply to it. */
-export const plannerRole = withRules(PLANNER_FILE.body, PLANNER_FILE.name);
+/** The reviewer's role and rules as a session takes them. */
 export const reviewerRole = withRules(REVIEWER_FILE.body, REVIEWER_FILE.name);
