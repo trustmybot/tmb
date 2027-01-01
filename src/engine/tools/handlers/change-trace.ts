@@ -1,6 +1,6 @@
 // change_trace: one change followed through the record, as src/engine/record/change-trace.ts reads it, without a
 // stranger's words. What the record does not hold is said as such: who made an old decision, and that no later link says one is replaced.
-import { ABANDONED, type Actor, type Affected, type AffectedReason, type ChangeTrace, changeTrace, type Comment, type DecisionLinkKind, type DecisionLinkTarget, type DecisionStatus, DONE, type Issue, type IssueLinkKind, type IssueState, type LinkedEntry, type Mention, type PullRequest, type Store, type TaskAgent, type TracedEntry, type TracedTask, type TraceStart } from "../../record/index.ts";
+import { type Actor, type Affected, type AffectedReason, changeTrace, type Decider, deciderOf, type DecisionLinkKind, type DecisionLinkTarget, type DecisionStatus, type Issue, type IssueLinkKind, type IssueState, type LinkedEntry, type Mention, type PullRequest, type Store, type TaskAgent, type TracedEntry, type TracedTask, type TraceStart, type WaitingWork, waitingOf } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, ISSUE_REF, validateInput } from "../input.ts";
 import { INTENT_PARENT_DEPTH, type IssueIntent, intentMilestone, isRemotePullRequest, isRemoteText, parentView, pullRequestWithRole, REFERENCE, resolveReadTarget, UNTRUSTED_COMMENTS_NOTE, withRole } from "./operations.ts";
@@ -13,8 +13,6 @@ export const changeTraceSchema: InputSchema = {
   additionalProperties: false,
 };
 
-const NOT_RECORDED = "not recorded";
-
 /** Who wrote a text on the remote when someone but the project's account did, and the mark where it is left out. */
 type Marks = { remoteUrl?: string | null; remoteAuthor?: string | null; authorAssociation?: string | null; textWithheld?: string };
 export type NamedIssue = { id: string; ref: string | null; title: string; state: IssueState } & Marks;
@@ -24,7 +22,7 @@ export type TracedDecision = {
   kind: "decision" | "note";
   issueId: string;
   at: string;
-  decidedBy: "user" | "planner" | typeof NOT_RECORDED;
+  decidedBy: Decider;
   status: DecisionStatus;
   because?: { status: DecisionStatus; otherId: string; reason: string }[];
   appliesTo?: { kind: DecisionLinkTarget; id: string; reason: string }[];
@@ -70,7 +68,7 @@ export type ChangeTraceAnswer = {
   /** The ids of the issues with a task and no decision. */
   noRecordedRationale: string[];
   work: { tasks: TracedWork[]; sessions: { id: string; host: string; role: string }[]; pullRequests: TracedPullRequest[] };
-  waiting: { openTasks: string[]; issues: { issueId: string; merged: boolean; acceptance: string; outcomes: { status: string; evidence: string }[] }[] };
+  waiting: WaitingWork;
   /** Only for a trace that starts from a decision or a note. */
   affected?: AffectedAnswer;
   /** `issueId` is the one the link is on: it is blocked by, a sub-issue of, or a duplicate of `targetId`. */
@@ -92,12 +90,6 @@ function resolveTraceStart(store: Store, named: string): TraceStart {
   }
   const target = resolveReadTarget(store, named);
   return "issue" in target ? { kind: "issue", id: target.issue } : { kind: "pull_request", id: target.pullRequest };
-}
-
-/** Who decided, from the author a comment names; a decision from before the record kept one names none. */
-function deciderOf({ author }: Pick<Comment, "author">): TracedDecision["decidedBy"] {
-  if (author === undefined) return NOT_RECORDED;
-  return author === "human" ? "user" : "planner";
 }
 
 function decisionView({ entry, status, because, appliesTo }: TracedEntry, withholder: TextWithholder): TracedDecision {
@@ -179,17 +171,6 @@ function affectedView({ openWork, merged, followUps, possible }: Affected, named
   };
 }
 
-/** What still waits: the tasks nobody finished or abandoned, and each issue's outcomes that are not ticked. */
-function waitingOf({ issues, tasks }: ChangeTrace, withholder: TextWithholder): ChangeTraceAnswer["waiting"] {
-  return {
-    openTasks: tasks.filter(({ task }) => task.state !== DONE && task.state !== ABANDONED).map(({ task }) => task.id),
-    issues: issues.map(({ issue, progress }) => {
-      const { delivery, acceptance, outcomes } = withholder.progress(issue.id, progress);
-      return { issueId: issue.id, merged: delivery.merged, acceptance, outcomes: (outcomes ?? []).filter(({ status }) => status === "unmet" || status === "blocked") };
-    }),
-  };
-}
-
 export function changeTraceRead(store: Store, _actor: Actor, input: unknown): ChangeTraceAnswer {
   const start = resolveTraceStart(store, validateInput<{ id: string }>("change_trace", changeTraceSchema, input).id);
   const trace = changeTrace(store, start, INTENT_PARENT_DEPTH);
@@ -211,7 +192,7 @@ export function changeTraceRead(store: Store, _actor: Actor, input: unknown): Ch
     linkedEntries: linkedEntries.map((entry) => linkedEntryView(entry, named)),
     noRecordedRationale: trace.withoutRationale,
     work: { tasks: trace.tasks.map(workView), sessions: [...sessions.values()], pullRequests: pullRequests.map((each) => pullRequestView(each, withholder)) },
-    waiting: waitingOf(trace, withholder),
+    waiting: waitingOf({ tasks: trace.tasks, issues: issues.map((each) => ({ ...each, progress: withholder.progress(each.issue.id, each.progress) })) }),
     linked: links.map(({ link, other }) => ({ kind: link.kind, issueId: link.issueId, targetId: link.targetId, other: named(other) })),
     ...(affected === null ? {} : { affected: affectedView(affected, named, withholder) }),
   };

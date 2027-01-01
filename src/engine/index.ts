@@ -84,6 +84,7 @@ export { type Skill, SKILLS, skillOf } from "./team/index.ts";
 export { LOADED_FILES, parseRoleFolder, ROLE_RULES_HEADING, RULE_FILES, RULES, RULES_HEADING, rulesFor, withRules } from "./team/index.ts";
 export { parseRuleFile, parseRuleFolder, parseSkillFolder } from "./team/index.ts";
 export { type ReferenceFile, type RoleFile, type RoleHeader, type RuleFile } from "./team/index.ts";
+export { INTENT_PARENT_DEPTH } from "./tools/handlers/index.ts";
 export { createMilestone, editMilestone, type MilestoneChange, setMilestoneState } from "./tools/handlers/index.ts";
 export { type PinChange, type PinnedRowRepo, pinListRow, unpinListRow } from "./tools/handlers/index.ts";
 export { OPERATIONS, runTool, servedCodeGraphToolNames, subagentClaimRefusal, toolsOutOfReach, nameSpawn, type NamedSpawn, type SpawnCandidate, type SpawnNameKind, type SpawnNamer, type SkillEvalCase, type SkillEvalScores, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./tools/handlers/index.ts";
@@ -217,6 +218,7 @@ export { isLocked, isProcessGone, isProcessRunning, type ProcessMark, processMar
 export { hostFailureOf, HUMAN, PLANNER_ROLE, REVIEWER, WORKER } from "./record/index.ts";
 export { costUnderModel, LOCAL_PROVIDER, runLastEventAt } from "./record/index.ts";
 export { ABANDONED, CHECK_PASSED, IN_PROGRESS, IN_REVIEW, PANEL_REPORT, VERDICT_FAIL, VERDICT_PASS } from "./record/index.ts";
+export { type AffectedReason, changeTrace, deciderOf, type DecisionLink, isAssumption, OPEN, statusLinks, statusOf as decisionStatusOf, type TraceStart, waitingOf } from "./record/index.ts";
 export { TRIAGE_LABEL } from "./workspace/index.ts";
 export { SYNTHETIC_MODEL } from "./record/index.ts";
 export { BUSY_TIMEOUT_MS } from "./record/index.ts";

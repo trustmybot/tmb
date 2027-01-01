@@ -149,7 +149,8 @@ export { metOutcomes, newlyMet, type OutcomeState, outcomeState, type RequiredOu
 export { type IssueDelivery, type IssueOutcome, type IssueProgress, issueProgress, NO_EVIDENCE, NO_OUTCOMES, OUTCOMES_RECORDED, type OutcomeStatus } from "./issue-progress.ts";
 export type { Affected, AffectedReason, AffectedWork, FollowUp, Mention, PossibleConnection } from "./change-affected.ts";
 export { type ChangeTrace, changeTrace, type LinkedEntry, type TracedEntry, type TracedIssue, type TracedTask, type TraceStart } from "./change-trace.ts";
-export type { DecisionLink, NewDecisionLink, StatusLink } from "./decision-links.ts";
+export { type Decider, deciderOf, isAssumption, type WaitingWork, waitingOf } from "./change-reading.ts";
+export { type DecisionLink, type NewDecisionLink, type StatusLink, statusLinks, statusOf } from "./decision-links.ts";
 export { type PostRow, postRow, TEXT_WITHHELD } from "./post-row.ts";
 export { type PullRequest, pullRequestRefOf, type UngatedPullRequest } from "./pull-requests.ts";
 export type { EvidenceMatch, LinkEvidence } from "./pull-request-links.ts";
