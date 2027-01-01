@@ -82,7 +82,7 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 
 **A Claude Code main chat registers by two hooks of its own, and a Codex one through tmb's native helper.** BoToB takes a Claude Code chat only from a program that Claude Code itself started, and reads the event from that program's standard input.
 
-**Claude Code.** `tmb hook botob-enroll` runs at `SessionStart` and `tmb hook botob-enroll-prompt` at `UserPromptSubmit`. Both leave standard input unread. BoToB asks the owner nothing for these chats, so tmb's check is the only gate, and whatever it cannot prove registers nothing:
+**Claude Code.** `tmb hook botob-enroll` runs at `SessionStart` and `tmb hook botob-enroll-prompt` at `UserPromptSubmit`. Both leave standard input unread. BoToB asks the owner nothing for these chats, so tmb's check is the only gate. A chat registers only when all four points hold; [what they cannot show](#which-command-lines-register) is listed below:
 
 1. **The process.** An installed `tmb-dev` on macOS, with no role's, unattended run's or other host's session variable.
 2. **The record.** An open main planner session with the hook's session id, launched in the project's own folder, which is also the hook's working folder. At a start tmb waits up to 2 seconds for that row, as the hook that writes it runs at the same time. A prompt does not wait, and ends here when the name was confirmed [since the chat last started](COMMUNICATION.md#an-optional-name-in-botob).
