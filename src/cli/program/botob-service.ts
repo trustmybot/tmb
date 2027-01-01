@@ -7,6 +7,7 @@ const REQUEST_BYTES = 16 * 1024;
 const MAX_RECIPIENTS = 64;
 const OUTPUT_BYTES = 64 * 1024;
 const TIMEOUT_MS = 5_000;
+const RESUME_TIMEOUT_MS = 5_000;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const REFERENCE = /^[0-9a-f]{32}$/;
 const DELIVERY: ReadonlySet<string> = new Set(BOTOB_DELIVERY_STATES);
@@ -14,6 +15,11 @@ const DELIVERY: ReadonlySet<string> = new Set(BOTOB_DELIVERY_STATES);
 type JsonObject = Record<string, unknown>;
 type RequestRecipient = string | { name: string; expected_binding_ref: string };
 type Operation = "service-notify" | "service-receipt";
+/** How an operation's answer is read: each recipient's own result, or the error that stands for them all. Null where it proves nothing. */
+type Answer<Result> = {
+  result: (recipient: string, value: JsonObject) => Result | null;
+  refusal: (recipient: string, error: unknown) => Result | null;
+};
 
 export type BotobServiceOptions = {
   readonly executable: string;
@@ -67,12 +73,11 @@ function deliveryState(value: unknown): value is BotobServiceDelivery {
   return typeof value === "string" && DELIVERY.has(value);
 }
 
-function enqueueResult(recipient: string, value: JsonObject, envelope: JsonObject): BotobEnqueueResult | null {
+function enqueueResult(recipient: string, value: JsonObject): BotobEnqueueResult | null {
   const { enqueue: status, delivery } = value;
   if (status === "target_changed" || status === "not_enrolled") return delivery === undefined ? { recipient, status } : null;
   if ((status !== "queued" && status !== "duplicate") || !deliveryState(delivery)) return null;
-  const ready = envelope.server_ready;
-  return typeof ready === "boolean" ? { recipient, status, delivery, serverReady: ready } : { recipient, status, delivery };
+  return { recipient, status, delivery };
 }
 
 function receiptResult(recipient: string, value: JsonObject): BotobReceiptResult | null {
@@ -82,6 +87,15 @@ function receiptResult(recipient: string, value: JsonObject): BotobReceiptResult
     : null;
 }
 
+const ENQUEUE_ANSWER: Answer<BotobEnqueueResult> = {
+  result: enqueueResult,
+  refusal: (recipient, error) => error === "unauthorized" || error === "not_submitted" ? { recipient, status: error } : null,
+};
+const RECEIPT_ANSWER: Answer<BotobReceiptResult> = {
+  result: receiptResult,
+  refusal: (recipient, error) => error === "unauthorized" ? { recipient, status: error } : null,
+};
+
 function unavailable(names: readonly string[], status: BotobServiceUnavailable["status"]): BotobServiceUnavailable[] {
   return names.map(recipient => ({ recipient, status }));
 }
@@ -89,7 +103,7 @@ function unavailable(names: readonly string[], status: BotobServiceUnavailable["
 function serviceBatch<Result>(
   executable: string, scope: string, env: NodeJS.ProcessEnv, timeout: number, operation: Operation,
   names: readonly string[], version: number, input: string,
-  parse: (recipient: string, value: JsonObject, envelope: JsonObject) => Result | null,
+  answer: Answer<Result>,
 ): (Result | BotobServiceUnavailable)[] {
   try {
     const args = operation === "service-notify" ? [operation, "--no-migrate"] : [operation];
@@ -103,8 +117,8 @@ function serviceBatch<Result>(
     const envelope = record(JSON.parse(ended.stdout));
     if (!envelope || envelope.version !== version) return unavailable(names, "unknown");
     if (envelope.error !== undefined) {
-      const refused = envelope.error === "unauthorized" && envelope.results === undefined && envelope.server_ready === undefined;
-      return unavailable(names, refused ? "unauthorized" : "unknown");
+      const isBare = envelope.results === undefined && envelope.server_ready === undefined;
+      return names.map(recipient => (isBare ? answer.refusal(recipient, envelope.error) : null) ?? { recipient, status: "unknown" });
     }
     if (!Array.isArray(envelope.results) || envelope.results.length !== names.length
         || (envelope.server_ready !== undefined && (operation !== "service-notify" || typeof envelope.server_ready !== "boolean"))) {
@@ -113,7 +127,7 @@ function serviceBatch<Result>(
     const results: Result[] = [];
     for (const [index, recipient] of names.entries()) {
       const value = record(envelope.results[index]);
-      const result = value?.recipient === recipient ? parse(recipient, value, envelope) : null;
+      const result = value?.recipient === recipient ? answer.result(recipient, value) : null;
       if (result === null) return unavailable(names, "unknown");
       results.push(result);
     }
@@ -123,18 +137,16 @@ function serviceBatch<Result>(
   }
 }
 
+const clientEnv = ({ home, botobHome }: BotobServiceOptions) => ({ PATH: "/usr/bin:/bin", HOME: home, BTB_HOME: botobHome });
+
 function botobServiceRunner(options: BotobServiceOptions, timeout: number) {
   const { scope, executable, credentialFile, home, botobHome, service } = options;
-  const env = {
-    PATH: "/usr/bin:/bin",
-    HOME: home,
-    BTB_HOME: botobHome,
-  };
+  const env = clientEnv(options);
   const absolutePaths = [scope, executable, credentialFile, home, botobHome].every(path.isAbsolute);
 
   function run<Result>(
     operation: Operation, version: number, eventKey: string, targets: readonly RequestRecipient[],
-    parse: (recipient: string, value: JsonObject, envelope: JsonObject) => Result | null,
+    answer: Answer<Result>,
   ): readonly (Result | BotobServiceUnavailable)[] {
     const names = targets.map(target => typeof target === "string" ? target : target.name);
     if (names.length === 0) return [];
@@ -164,7 +176,7 @@ function botobServiceRunner(options: BotobServiceOptions, timeout: number) {
         input = encode(targets.slice(start, end));
       }
       if (end === start) return [...results, ...unavailable(names.slice(start), "not_sent")];
-      results.push(...serviceBatch(executable, scope, env, timeout, operation, names.slice(start, end), version, input, parse));
+      results.push(...serviceBatch(executable, scope, env, timeout, operation, names.slice(start, end), version, input, answer));
       start = end;
     }
     return results;
@@ -175,7 +187,17 @@ function botobServiceRunner(options: BotobServiceOptions, timeout: number) {
 
 export function botobReceiptLookup(options: BotobServiceOptions, timeout = TIMEOUT_MS): Pick<BotobService, "receipt"> {
   const run = botobServiceRunner(options, timeout);
-  return { receipt: (eventKey, names) => run("service-receipt", 1, eventKey, names, receiptResult) };
+  return { receipt: (eventKey, names) => run("service-receipt", 1, eventKey, names, RECEIPT_ANSWER) };
+}
+
+/**
+ * Asks BoToB to start its server again when wakes wait for it. The answer is not read, as only a receipt tells what became of a wake.
+ * The caller supplies a verified executable that can resume delivery, and holds the writer lock.
+ */
+export function botobResumeDelivery(options: BotobServiceOptions, timeout = RESUME_TIMEOUT_MS): void {
+  spawnSync(options.executable, ["resume-delivery", "--json", "--no-migrate"], {
+    cwd: options.scope, env: clientEnv(options), stdio: "ignore", timeout, killSignal: "SIGKILL",
+  });
 }
 
 /** The caller supplies a verified executable, compatible runtime and an owner-approved grant for this scope. */
@@ -183,7 +205,7 @@ export function botobService(options: BotobServiceOptions, timeout = TIMEOUT_MS)
   const run = botobServiceRunner(options, timeout);
   return {
     notify: (eventKey, targets) => options.integrationNoMigrate === true
-      ? run("service-notify", 2, eventKey, targets.map(({ name, bindingRef }) => ({ name, expected_binding_ref: bindingRef })), enqueueResult)
+      ? run("service-notify", 2, eventKey, targets.map(({ name, bindingRef }) => ({ name, expected_binding_ref: bindingRef })), ENQUEUE_ANSWER)
       : unavailable(targets.map(({ name }) => name), "not_sent"),
     ...botobReceiptLookup(options, timeout),
   };

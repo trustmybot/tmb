@@ -25,6 +25,8 @@ let observed: BotobRuntime;
 let probes: unknown[];
 let launches: BotobServiceOptions[];
 let notifications: Parameters<BotobService["notify"]>[];
+let resumptions: BotobServiceOptions[];
+let resume: () => void;
 let receipts: Parameters<BotobService["receipt"]>[];
 let enqueue: BotobService["notify"];
 
@@ -39,6 +41,7 @@ beforeEach(() => {
   executable = path.join(managedDir, "published", "btb");
   observed = { status: "ready", integrationNoMigrate: true, managedDir, executable, version: "0.1.0-dev.22.gh22", buildId, supportedSchema: 14, storeSchema: 14, server: { state: "absent" } };
   [probes, launches, notifications, receipts] = [[], [], [], []];
+  [resumptions, resume] = [[], () => undefined];
   enqueue = (_, targets) => targets.map(({ name }) => ({ recipient: name, status: "unknown" }));
 });
 
@@ -62,6 +65,7 @@ function provider(overrides: NodeJS.ProcessEnv = {}, installedDev = true) {
     inspect: (input) => (probes.push(input), observed),
     service,
     receiptLookup: options => ({ receipt: service(options).receipt }),
+    resume: (options) => (resumptions.push(options), resume()),
   });
 }
 
@@ -218,6 +222,56 @@ test("a busy writer lock prevents the final probe and notification", () => {
   expect(probes).toHaveLength(1);
   expect(launches).toEqual([]);
   expect(existsSync(lock)).toBe(true);
+});
+
+const canResume = (changes: object = {}) => { observed = { ...observed, resumeDelivery: true, ...changes } as BotobRuntime; };
+
+test("resumes delivery once under the writer lock, which it holds for that call alone, also when the call fails", () => {
+  const lock = path.join(scratch, ".btb.tmb-writer.lock");
+  canResume();
+  const resolve = provider()!;
+  resume = () => expect(existsSync(lock)).toBe(true);
+  resolve.resumeDelivery!(project.dir);
+  expect(resumptions).toEqual([expect.objectContaining({ executable, scope: project.dir, home: scratch, botobHome: path.join(scratch, ".btb") })]);
+  expect(existsSync(lock)).toBe(false);
+  resume = () => { throw new Error("transport error"); };
+  expect(() => resolve.resumeDelivery!(project.dir)).toThrow("transport error");
+  expect(existsSync(lock)).toBe(false);
+  expect({ notifications, receipts }).toEqual({ notifications: [], receipts: [] });
+});
+
+test.each<[string, () => void]>([
+  ["without the capability", () => canResume({ resumeDelivery: false })],
+  ["that may migrate the store", () => canResume({ integrationNoMigrate: false })],
+  ["with no store yet", () => canResume({ status: "empty", storeSchema: null })],
+  ["that is blocked", () => { observed = { status: "blocked", reason: "Server differs" }; }],
+  ["of a project with delivery off", () => { canResume(); project.set("botob", { enabled: false, deliver_requests: true }); }],
+])("a runtime %s is not asked to resume delivery, and takes no lock", async (_, prepare) => {
+  prepare();
+  const resolve = provider()!;
+  expect(await touchesHome(() => resolve.resumeDelivery!(project.dir))).toBe(false);
+  expect(resumptions).toEqual([]);
+});
+
+test("a busy writer lock keeps delivery from being resumed, and stays", () => {
+  const lock = path.join(scratch, ".btb.tmb-writer.lock");
+  mkdirSync(lock, { mode: 0o700 });
+  canResume();
+  provider()!.resumeDelivery!(project.dir);
+  expect(resumptions).toEqual([]);
+  expect(existsSync(lock)).toBe(true);
+});
+
+test("a runtime that changes before the writer lock is held is not asked to resume delivery", () => {
+  const lock = path.join(scratch, ".btb.tmb-writer.lock");
+  canResume();
+  const resolve = managedBotobProvider({ projectDir: project.dir, stateDir: scratch, installedDev: true, env: { HOME: scratch } }, {
+    inspect: () => existsSync(lock) ? { status: "blocked", reason: "Server differs" } : observed,
+    resume: options => void resumptions.push(options),
+  })!;
+  resolve.resumeDelivery!(project.dir);
+  expect(resumptions).toEqual([]);
+  expect(existsSync(lock)).toBe(false);
 });
 
 test("turning off project delivery after qualification prevents a notification", () => {

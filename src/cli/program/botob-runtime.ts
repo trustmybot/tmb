@@ -7,6 +7,7 @@ import { BOTOB_MAX_EXPANDED_BYTES, BOTOB_MAX_JSON_BYTES, type BotobMacArchitectu
 const RUNTIME_PROBE_TIMEOUT_MS = 5_000;
 const BINDING_SCHEMA = 14;
 const NO_MIGRATION_CAPABILITY = "integration_no_migrate_v1";
+const RESUME_DELIVERY_CAPABILITY = "resume_delivery";
 const CAPABILITIES = [
   "enrollment",
   "integration_enrollment",
@@ -26,6 +27,7 @@ type RuntimePorts = { platform?: NodeJS.Platform; arch?: string; probe?: Probe }
 type ActiveServer = { state: "active"; pid: number; version: string; buildId: string | null; schema: number };
 type Server = { state: "absent" } | ActiveServer;
 type ObservedServer = Server | { state: "legacy"; pid: number; schema: number | null } | { state: "unknown" };
+type ClientAbilities = { integrationNoMigrate: boolean; resumeDelivery?: boolean };
 type Release = { managedDir: string; executable: string; version: string; buildId: string };
 type VerifiedRelease = Release & { executableSha256: string };
 export type BotobPin = Omit<VerifiedRelease, "managedDir"> & {
@@ -39,8 +41,8 @@ type Diagnostics = { supportedSchema: number; storeSchema: number | null; server
 export type BotobRuntime =
   | { status: "disabled" }
   | ({ status: "blocked"; reason: string } & Partial<Release & Diagnostics>)
-  | (Release & { integrationNoMigrate: boolean; status: "ready"; supportedSchema: number; storeSchema: number; server: Server })
-  | (Release & { integrationNoMigrate: boolean; status: "empty"; supportedSchema: number; storeSchema: null; server: { state: "absent" } });
+  | (Release & ClientAbilities & { status: "ready"; supportedSchema: number; storeSchema: number; server: Server })
+  | (Release & ClientAbilities & { status: "empty"; supportedSchema: number; storeSchema: null; server: { state: "absent" } });
 
 function jsonObject(value: unknown): JsonObject {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected a JSON object");
@@ -153,7 +155,7 @@ function observedServer(value: unknown): ObservedServer {
   return { state: "unknown" };
 }
 
-function interpretRuntime(release: Release, runtime: JsonObject, integrationNoMigrate: boolean): BotobRuntime {
+function interpretRuntime(release: Release, runtime: JsonObject, abilities: ClientAbilities): BotobRuntime {
   const client = jsonObject(runtime.client);
   const { supported_schema: supportedSchema } = client;
   if (client.build_id !== release.buildId || client.version !== release.version
@@ -168,7 +170,7 @@ function interpretRuntime(release: Release, runtime: JsonObject, integrationNoMi
 
   if (store.state === "absent" && server.state === "absent"
       && compatibility.client_store === "not_applicable" && compatibility.server_store === "not_applicable") {
-    return { ...release, status: "empty", integrationNoMigrate, supportedSchema, storeSchema: null, server };
+    return { ...release, status: "empty", ...abilities, supportedSchema, storeSchema: null, server };
   }
   if (storeSchema === null || storeSchema !== supportedSchema || compatibility.client_store !== "compatible") {
     return { ...diagnostics, status: "blocked", reason: "The BoToB store is unavailable or its schema differs from the selected client." };
@@ -176,7 +178,7 @@ function interpretRuntime(release: Release, runtime: JsonObject, integrationNoMi
   if ((server.state === "absent" && compatibility.server_store === "not_applicable")
     || (server.state === "active" && compatibility.server_store === "compatible"
       && server.schema === storeSchema && server.version === release.version && server.buildId === release.buildId)) {
-    return { ...release, status: "ready", integrationNoMigrate, supportedSchema, storeSchema, server };
+    return { ...release, status: "ready", ...abilities, supportedSchema, storeSchema, server };
   }
   return { ...diagnostics, status: "blocked", reason: "The BoToB server could not be verified as the selected build." };
 }
@@ -234,7 +236,9 @@ function inspectRuntime(input: RuntimeInputs, ports: RuntimePorts, active: boole
     if (active && !strict) {
       return { ...release, status: "blocked", reason: "The active BoToB client lacks protection against automatic store migration." };
     }
-    return interpretRuntime(release, probe("runtime"), strict);
+    return interpretRuntime(release, probe("runtime"), {
+      integrationNoMigrate: strict, resumeDelivery: capabilities.includes(RESUME_DELIVERY_CAPABILITY),
+    });
   } catch {
     return { ...release, status: "blocked", reason: "The selected BoToB client's runtime diagnostics failed." };
   }

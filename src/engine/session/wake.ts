@@ -25,7 +25,8 @@ export const WAKE_NEXT_AFTER_MS = 10 * 60_000;
  * it is claimed. While it does, only a comment that came after its wake wakes it again, once WAKE_NEXT_AFTER_MS passed; and none wakes it twice.
  * So however many comments come, one session more is woken at a time.
  * Only a session with a verified binding of this project is woken, through `botob`, while the project lets it and BoToB is available. Once a
- * comment has a route to a session, that session is never woken for it again. A wake BoToB certainly refused counts as none.
+ * comment has a route to a session, that session is never woken for it again. A wake BoToB certainly refused counts as none, and
+ * one it did not record leaves no route.
  * With no session to wake, nothing is offered, and each session the comment was routed to is told of it at its next turn.
  * Nothing of a comment reaches the wake. Does nothing while `wake_from` is empty. Throws when the record cannot be read.
  */
