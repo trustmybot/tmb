@@ -218,7 +218,7 @@ export { isLocked, isProcessGone, isProcessRunning, type ProcessMark, processMar
 export { hostFailureOf, HUMAN, PLANNER_ROLE, REVIEWER, WORKER } from "./record/index.ts";
 export { costUnderModel, LOCAL_PROVIDER, runLastEventAt } from "./record/index.ts";
 export { ABANDONED, CHECK_PASSED, IN_PROGRESS, IN_REVIEW, PANEL_REPORT, VERDICT_FAIL, VERDICT_PASS } from "./record/index.ts";
-export { type AffectedReason, changeTrace, deciderOf, type DecisionLink, isAssumption, OPEN, statusLinks, statusOf as decisionStatusOf, type TraceStart, waitingOf } from "./record/index.ts";
+export { type AffectedReason, type BaseOfRepo, basesBySettings, canDeliver, changeTrace, deciderOf, type DecisionLink, isAssumption, OPEN, statusLinks, statusOf as decisionStatusOf, type TraceStart, waitingOf } from "./record/index.ts";
 export { TRIAGE_LABEL } from "./workspace/index.ts";
 export { SYNTHETIC_MODEL } from "./record/index.ts";
 export { BUSY_TIMEOUT_MS } from "./record/index.ts";

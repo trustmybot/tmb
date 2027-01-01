@@ -9,6 +9,8 @@ const OPENING_LINES = 5;
 const openingOf = (body: string): string => body.split("\n").filter((line) => line.trim() !== "").slice(0, OPENING_LINES).join("\n");
 
 const pullRequestOf = ({ id, url, title, state, draft }: PullRequest): TracePullRequest => ({ id, url, title: title ?? null, state, draft });
+/** `lines` with each that says the same as one before it left out: a replaces and a narrows link of one pair both read as a conflict. */
+const withoutRepeats = <T>(lines: readonly T[]): T[] => [...new Map(lines.map((line) => [JSON.stringify(line), line])).values()];
 const titled = ({ id, title, state }: TitledState): TitledState => ({ id, title, state });
 
 /** The record the address names, or null when the record holds none of that kind; a decision on a pull request belongs to no issue, so nothing traces it. */
@@ -56,7 +58,7 @@ export function traceDetail(reader: RecordReader, kind: string, id: string): Tra
   const { store } = reader;
   const start = startOf(store, kind, id);
   if (start === null) return null;
-  const trace = changeTrace(store, start, INTENT_PARENT_DEPTH);
+  const trace = changeTrace(store, start, INTENT_PARENT_DEPTH, reader.baseOfRepo());
   const { affected } = trace;
   const waiting = waitingOf(trace);
 
@@ -124,10 +126,10 @@ export function traceDetail(reader: RecordReader, kind: string, id: string): Tra
       at: held.entry.createdAt,
       decided_by: deciderOf(held.entry),
       status: held.status,
-      because: held.because.map(({ status, otherId, link }) => ({ status, other: record(otherId), reason: link.reason })),
+      because: withoutRepeats(held.because.map(({ status, otherId, link }) => ({ status, other: record(otherId), reason: link.reason }))),
       applies_to: held.appliesTo.map(({ targetId, reason }) => ({ record: record(targetId), reason })),
     })),
-    linked_entries: trace.linkedEntries.map(({ link, other, status }) => ({ entry: entry(other.id), status, link: decisionLink(link) })),
+    linked_entries: withoutRepeats(trace.linkedEntries.map(({ link, other, status }) => ({ entry: entry(other.id), status, link: decisionLink(link) }))),
     without_decision: trace.withoutRationale.map(record),
     tasks: trace.tasks.toReversed().map(({ task, merged, pullRequestIds, agents, branchAgents, sessions }) => ({
       task: record(task.id),

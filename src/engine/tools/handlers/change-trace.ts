@@ -1,6 +1,7 @@
 // change_trace: one change followed through the record, as src/engine/record/change-trace.ts reads it, without a
 // stranger's words. What the record does not hold is said as such: who made an old decision, and that no later link says one is replaced.
-import { type Actor, type Affected, type AffectedReason, changeTrace, type Decider, deciderOf, type DecisionLinkKind, type DecisionLinkTarget, type DecisionStatus, type Issue, type IssueLinkKind, type IssueState, type LinkedEntry, type Mention, type PullRequest, type Store, type TaskAgent, type TracedEntry, type TracedTask, type TraceStart, type WaitingWork, waitingOf } from "../../record/index.ts";
+import { type Actor, type Affected, type AffectedReason, basesBySettings, changeTrace, type Decider, deciderOf, type DecisionLinkKind, type DecisionLinkTarget, type DecisionStatus, type Issue, type IssueLinkKind, type IssueState, type LinkedEntry, type Mention, type PullRequest, type Store, type TaskAgent, type TracedEntry, type TracedTask, type TraceStart, type WaitingWork, waitingOf } from "../../record/index.ts";
+import { readSettings } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, ISSUE_REF, validateInput } from "../input.ts";
 import { INTENT_PARENT_DEPTH, type IssueIntent, intentMilestone, isRemotePullRequest, isRemoteText, parentView, pullRequestWithRole, REFERENCE, resolveReadTarget, UNTRUSTED_COMMENTS_NOTE, withRole } from "./operations.ts";
@@ -174,7 +175,7 @@ function affectedView({ openWork, merged, followUps, possible }: Affected, named
 
 export function changeTraceRead(store: Store, _actor: Actor, input: unknown): ChangeTraceAnswer {
   const start = resolveTraceStart(store, validateInput<{ id: string }>("change_trace", changeTraceSchema, input).id);
-  const trace = changeTrace(store, start, INTENT_PARENT_DEPTH);
+  const trace = changeTrace(store, start, INTENT_PARENT_DEPTH, basesBySettings(() => readSettings(store)));
   const withholder = new TextWithholder(store);
   const named = (issue: Issue): NamedIssue => {
     const { body: _body, author: _author, ...facts } = parentView(issue, withholder);

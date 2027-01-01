@@ -131,6 +131,20 @@ describe("the page from a decision", () => {
     for (const reason of ["it replaces", "it narrows"]) expect(found["What Rests on This"]).toContain(`It conflicts with this decision: ${reason}`);
   });
 
+  test("shows two links of one pair that read as one conflict for one reason in one line, on its issue and on another", () => {
+    for (const isElsewhere of [false, true]) {
+      const main = issue(isElsewhere ? 14 : 12, "The change");
+      const first = mirrorRow(store, REMOTE, "comment", `D${main}`, { issue_id: main, kind: "decision", body: "The first", decided_by: "planner", agent_family: "Claude" });
+      const second = decide(isElsewhere ? issue(13, "Another") : main, "The second", BY_PLANNER);
+      for (const kind of ["replaces", "narrows"] as const) store.decisionLinks.add(PLANNER, second, { kind, targetId: first, reason: "it is faster" });
+      store.mirror.takeEditedText({ kind: "tmb", source: "syncer" }, "comment", first, { body: "The first", decided_by: "human", agent_family: null }, null);
+      const [fromDecision, fromIssue] = [parts(page("decision", first)), parts(page("issue", main))];
+      expect(fromDecision["What Rests on This"]!.split("it is faster")).toHaveLength(2);
+      for (const found of [fromDecision, fromIssue]) expect(found["Decisions"]!.split("In conflict with The second: it is faster")).toHaveLength(2);
+      expect(fromIssue["Decisions"]!.split("conflicts with The first: it is faster")).toHaveLength(isElsewhere ? 2 : 1);
+    }
+  });
+
   test("says in one line where each group is empty", () => {
     const found = parts(page("decision", decide(issue(30, "Alone"), "Stands alone", BY_PLANNER)));
     expect(found).toEqual({

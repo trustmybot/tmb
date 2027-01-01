@@ -81,13 +81,32 @@ describe("what confirms an entry", () => {
     expect(affected(byLoose)).toMatchObject({ openWork: [], merged: [{ kind: "pull_request", id: loose, because: [{ relation: "applies_to", to: loose }] }] });
   });
 
+  test("a finished task is open work while a merged pull request holds only its earlier fold or went into another branch", () => {
+    const work = openIssue();
+    const feature = store.createFeature(HUMAN, { name: "feat/x", baseBranch: "main", baseCommit: "b0" });
+    const task = startTask(work, { featureId: feature });
+    const fold = (commitSha: string) => store.updateTask(HUMAN, task, { state: "done", commitSha, move: { cause: "folded", causeRef: null } });
+    fold("c1");
+    store.updateTask(HUMAN, task, { state: "in_progress", move: { cause: "reopened", causeRef: null, note: "once more" } });
+    fold("c2");
+    const merge = (number: number, head: string, base: string) =>
+      mirrorRow(store, REMOTE, "pull_request", `P${number}`, { url: `https://${REMOTE}/pull/${number}`, state: "merged", closes: [], assignees: [], remote_merged_at: "2100-01-01T00:00:00Z", feature_id: feature, link_source: "commit", head_commit: head, base_branch: base });
+    const decision = decide(openIssue());
+    link(decision, "applies_to", task);
+    merge(8, "c1", "main");
+    merge(9, "c2", "release");
+    expect(listed(decision)).toEqual({ ...NOTHING, openWork: [task] });
+    merge(10, "c2", "main");
+    expect(listed(decision)).toEqual({ ...NOTHING, merged: [task] });
+  });
+
   test("a finished task that a merged pull request holds is merged work, and open work once done again after that merge", () => {
     const work = openIssue("From before feature branches");
     const [held, again, loose] = [startTask(work), startTask(work), startTask(work)];
     const done = (task: string) => store.updateTask(HUMAN, task, { state: "done", move: { cause: "passed_no_remote", causeRef: null } });
     for (const task of [held, again, loose]) done(task);
     for (const [number, task] of [[8, held], [9, again]] as const) {
-      mirrorRow(store, REMOTE, "pull_request", `P${number}`, { url: `https://${REMOTE}/pull/${number}`, state: "merged", closes: [], assignees: [], remote_merged_at: "2020-01-01T00:00:00Z", task_id: task });
+      mirrorRow(store, REMOTE, "pull_request", `P${number}`, { url: `https://${REMOTE}/pull/${number}`, state: "merged", closes: [], assignees: [], remote_merged_at: "2020-01-01T00:00:00Z", task_id: task, link_source: "tmb" });
     }
     const decision = decide(openIssue());
     for (const task of [held, again, loose]) link(decision, "applies_to", task);

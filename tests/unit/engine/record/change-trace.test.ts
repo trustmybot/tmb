@@ -5,8 +5,10 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test
 import type { Actor, DecisionLinkKind, Store } from "../../../../src/engine/record/index.ts";
 import { taskWorkDelivered } from "../../../../src/engine/record/issue-work.ts";
 import { type ChangeTraceAnswer, changeTraceRead, UNTRUSTED_COMMENTS_NOTE } from "../../../../src/engine/tools/handlers/index.ts";
+import { foldPullRequests } from "../../../lib/fold-pull-requests.ts";
 import { mirrorRow } from "../../../lib/mirrored-rows.ts";
 import { openRecord, type TestRecord } from "../../../lib/record.ts";
+import { REMOTE as FOLDED_REMOTE } from "../../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -14,6 +16,7 @@ const HUMAN: Actor = { kind: "human" };
 const SYNCER: Actor = { kind: "tmb", source: "syncer" };
 const REMOTE = "github.com/o/r";
 const PULL_REQUEST = `https://${REMOTE}/pull/8`;
+const FOLDED = `https://${FOLDED_REMOTE}/pull`;
 
 let record: TestRecord;
 let store: Store;
@@ -259,16 +262,19 @@ describe("work merged by a pull request", () => {
   let issue: string;
   let pulls: number;
   beforeEach(() => {
+    record.set("base_branch", "dev");
     issue = store.createIssue(HUMAN, { title: "The change" });
     pulls = 20;
   });
-  /** A pull request the record holds as merged at `at`. */
+  /** A pull request the record holds as merged into dev at `at`. */
   const mergedPull = (at: string | null, data: Record<string, unknown> = {}) =>
-    mirrorRow(store, REMOTE, "pull_request", `P${++pulls}`, { url: `https://${REMOTE}/pull/${pulls}`, state: "merged", closes: [], assignees: [], remote_merged_at: at, ...data });
+    mirrorRow(store, REMOTE, "pull_request", `P${++pulls}`, { url: `https://${REMOTE}/pull/${pulls}`, state: "merged", closes: [], assignees: [], base_branch: "dev", remote_merged_at: at, ...data });
+  /** One tmb linked, as the delivery of the task or the feature branch. */
+  const delivery = (at: string | null, link: { task_id: string } | { feature_id: string }) => mergedPull(at, { link_source: "tmb", ...link });
   const start = (featureId?: string): string => store.appendTask(HUMAN, { issueId: issue, title: "t", state: "in_progress", ...(featureId === undefined ? {} : { featureId }) });
   const finish = (task: string, cause: "folded" | "passed_no_remote" = "passed_no_remote", commitSha?: string) => store.updateTask(HUMAN, task, { state: "done", ...(commitSha === undefined ? {} : { commitSha }), move: { cause, causeRef: null } });
   const reopen = (task: string) => store.updateTask(HUMAN, task, { state: "in_progress", move: { cause: "reopened", causeRef: null, note: "again" } });
-  const branch = (name = "feat/x"): string => store.createFeature(HUMAN, { name, baseBranch: "main", baseCommit: "b0" });
+  const branch = (name = "feat/x", baseBranch = "dev"): string => store.createFeature(HUMAN, { name, baseBranch, baseCommit: "b0" });
   const isMerged = (task: string): boolean => {
     const { merged } = trace(issue).work.tasks.find(({ id }) => id === task)!;
     const decision = store.appendComment(HUMAN, { issueId: store.createIssue(HUMAN, { title: "Elsewhere" }), kind: "decision", body: "Settled" });
@@ -278,20 +284,144 @@ describe("work merged by a pull request", () => {
     return merged;
   };
 
-  test("holds its own task and each task it is linked to, though the record learned of the work only after the merge", () => {
-    const [own, linked, neither] = [start(), start(), start()];
-    for (const task of [own, linked, neither]) finish(task);
-    mergedPull(EARLY, { task_id: own });
-    store.pullRequestTasks.recordTasks(SYNCER, mergedPull(EARLY), [{ task: linked, linkSource: "commit" }]);
-    expect([own, linked, neither].map(isMerged)).toEqual([true, true, false]);
-    for (const task of [own, linked]) expect(taskWorkDelivered(store, store.getTask(task)!)).toBe(false);
+  /**
+   * The rule as cases. The task is done at c2 and, where `again`, was folded at c1 and reopened first; its base is dev. Each link is one a merged
+   * pull request can have to it: `delivery` is tmb's own, `head commit` and `branch name` tie its feature branch, or the task when it is on
+   * none, and `listed commit` ties the task alone. `commits` are those the record holds of the pull request, `list` how much of them it read.
+   */
+  type Case = { link: "delivery" | "head commit" | "branch name" | "listed commit"; why: string; merged: boolean; commits?: string[]; list?: "whole" | "cut" | "unread"; into?: string | null; base?: string; at?: string | null; again?: boolean; noBranch?: boolean };
+  const CASES: Case[] = [
+    // The base.
+    { link: "delivery", why: "into dev", merged: true },
+    { link: "delivery", why: "with no base recorded, as tmb links one only into its base", into: null, merged: true },
+    { link: "head commit", why: "into dev", commits: ["c2"], merged: true },
+    { link: "head commit", why: "into another branch", commits: ["c2"], into: "release", merged: false },
+    { link: "head commit", why: "with no base recorded", commits: ["c2"], into: null, merged: false },
+    { link: "branch name", why: "into another branch, whose commits it holds", commits: ["c2"], into: "release", merged: false },
+    { link: "branch name", why: "into another branch, its list not read", list: "unread", into: "release", merged: false },
+    { link: "listed commit", why: "into another branch", commits: ["c2"], into: "release", merged: false },
+    { link: "head commit", why: "of a task on no feature branch, into the repo's base", commits: ["c2"], noBranch: true, merged: true },
+    { link: "head commit", why: "of a task on no feature branch, into another", commits: ["c2"], noBranch: true, into: "release", merged: false },
+    { link: "branch name", why: "of a task on no feature branch, into another, its list not read", list: "unread", noBranch: true, into: "release", merged: false },
+    // A stacked branch: its own base is the branch below it, never the repo's.
+    { link: "head commit", why: "of a stacked branch, into the branch below", commits: ["c2"], base: "feat/below", into: "feat/below", merged: true },
+    { link: "head commit", why: "of a stacked branch, past the branch below", commits: ["c2"], base: "feat/below", merged: false },
+    { link: "listed commit", why: "of the branch above, which brings this one's commits into dev", commits: ["c2", "d1"], merged: true },
+    { link: "listed commit", why: "of the branch above, into this branch", commits: ["c2", "d1"], into: "feat/x", merged: false },
+    // A reopened task, done again before the merge.
+    { link: "delivery", why: "after the task was done again", list: "unread", again: true, merged: true },
+    { link: "delivery", why: "before the task was done again", list: "unread", again: true, at: EARLY, merged: false },
+    { link: "head commit", why: "at the earlier fold only", commits: ["c1"], again: true, merged: false },
+    { link: "branch name", why: "at the earlier fold only", commits: ["c1"], again: true, merged: false },
+    { link: "listed commit", why: "of the earlier fold only", commits: ["c1"], again: true, merged: false },
+    { link: "listed commit", why: "of both folds", commits: ["c1", "c2"], again: true, merged: true },
+    { link: "head commit", why: "at the earlier fold only, of a task on no feature branch", commits: ["c1"], again: true, noBranch: true, merged: false },
+    // A list not read whole.
+    { link: "head commit", why: "at the task's commit, its list not read", commits: ["c2"], list: "unread", merged: true },
+    { link: "head commit", why: "at another commit, its list not read", commits: ["d1"], list: "unread", merged: false },
+    { link: "listed commit", why: "of the earlier fold, its list cut", commits: ["c1"], list: "cut", again: true, merged: false },
+    { link: "branch name", why: "after the work, its list not read", list: "unread", merged: true },
+    { link: "branch name", why: "after the work, its list cut", commits: ["d1"], list: "cut", merged: true },
+    { link: "branch name", why: "before the work, its list not read", list: "unread", at: EARLY, merged: false },
+    { link: "branch name", why: "whose whole list lacks the task's commit", commits: ["d1"], merged: false },
+    // The times.
+    { link: "delivery", why: "before the work", at: EARLY, merged: false },
+    { link: "delivery", why: "with no time, learned of after the work", at: null, merged: true },
+    { link: "head commit", why: "at the task's commit, the work recorded late", commits: ["c2"], at: EARLY, merged: true },
+    { link: "listed commit", why: "of the task, the work recorded late", commits: ["c2"], at: EARLY, merged: true },
+    { link: "head commit", why: "at the task's commit, with no time", commits: ["c2"], at: null, merged: true },
+  ];
+  /** A merged pull request with the link of the case to `task`, on `feature` unless null. */
+  const linkedPull = ({ link, commits = [], list = "whole", into = "dev", at = LATE }: Omit<Case, "why" | "merged">, task: string, feature: string | null): string => {
+    const work = feature === null ? { task_id: task } : { feature_id: feature };
+    const source = { delivery: "tmb", "head commit": "commit", "branch name": "branch_name" };
+    const id = mergedPull(at, { base_branch: into, head_commit: commits.at(-1) ?? null, ...(link === "listed commit" ? {} : { link_source: source[link], ...work }) });
+    if (list !== "unread") store.pullRequestCommits.recordCommits(SYNCER, id, commits, list === "cut");
+    if (link === "listed commit") store.pullRequestTasks.recordTasks(SYNCER, id, [{ task, linkSource: "commit" }]);
+    return id;
+  };
+  const doneTask = ({ noBranch = false, base, again = false }: Pick<Case, "noBranch" | "base" | "again">): { task: string; feature: string | null } => {
+    const feature = noBranch ? null : branch("feat/x", base);
+    const task = start(feature ?? undefined);
+    const fold = (commit: string): void => finish(task, noBranch ? "passed_no_remote" : "folded", commit);
+    if (again) {
+      fold("c1");
+      reopen(task);
+    }
+    fold("c2");
+    return { task, feature };
+  };
+
+  test.each(CASES.map((each) => [`${each.link}, ${each.why}`, each.merged ? "merged" : "not merged", each] as const))("%s: %s", (_, _answer, { merged, ...each }) => {
+    const { task, feature } = doneTask(each);
+    linkedPull(each, task, feature);
+    expect(isMerged(task)).toBe(merged);
+  });
+
+  test.each(["delivery", "head commit", "branch name", "listed commit"] as const)("%s: work taken up again after the merge is not in it, even once done at the same commit", (link) => {
+    const { task, feature } = doneTask({});
+    Bun.sleepSync(5);
+    linkedPull({ link, commits: ["c2"], at: new Date().toISOString() }, task, feature);
+    expect(isMerged(task)).toBe(true);
+    Bun.sleepSync(5);
+    reopen(task);
+    finish(task, "folded", "c2");
+    expect(isMerged(task)).toBe(false);
+  });
+
+  test("of two pull requests one that proves the merge is enough, and two that do not prove it add up to none", () => {
+    const { task, feature } = doneTask({ again: true });
+    linkedPull({ link: "head commit", commits: ["c2"], into: "release" }, task, feature);
+    linkedPull({ link: "listed commit", commits: ["c1"] }, task, feature);
+    expect(isMerged(task)).toBe(false);
+    linkedPull({ link: "listed commit", commits: ["c1", "c2"] }, task, feature);
+    expect(isMerged(task)).toBe(true);
+  });
+
+  test("a task on no feature branch reads its base from the settings in force", () => {
+    const { task } = doneTask({ noBranch: true });
+    linkedPull({ link: "head commit", commits: ["c2"] }, task, null);
+    record.set("base_branch", "main");
+    expect(isMerged(task)).toBe(false);
+    record.set("base_branch", "dev");
+    expect(isMerged(task)).toBe(true);
+  });
+
+  describe("brought in by the syncer's fold", () => {
+    const BY_COMMIT = { feature_id: expect.any(String), link_source: "commit" };
+
+    test("the feature branch's head merged into another branch by hand leaves its task open work, until it is merged into its base", () => {
+      const { task } = doneTask({});
+      foldPullRequests(store, { number: 31, headCommit: "c2", baseBranch: "release", mergedAt: LATE, commits: ["c2"] });
+      expect(store.mirror.pullRequestAt(`${FOLDED}/31`)).toMatchObject(BY_COMMIT);
+      expect(isMerged(task)).toBe(false);
+      foldPullRequests(store, { number: 32, headCommit: "c2", baseBranch: "dev", mergedAt: LATE, commits: ["c2"] });
+      expect(store.mirror.pullRequestAt(`${FOLDED}/32`)).toMatchObject(BY_COMMIT);
+      expect(isMerged(task)).toBe(true);
+    });
+
+    test("another branch's pull request at the earlier fold of a reopened task leaves its later work open, until one holds that", () => {
+      const { task } = doneTask({ again: true });
+      foldPullRequests(store, { number: 31, headCommit: "c1", baseBranch: "dev", mergedAt: LATE, commits: ["c1"] });
+      expect(store.mirror.pullRequestAt(`${FOLDED}/31`)).toMatchObject(BY_COMMIT);
+      expect(isMerged(task)).toBe(false);
+      foldPullRequests(store, { number: 32, headCommit: "d1", baseBranch: "dev", mergedAt: LATE, commits: ["c1", "c2", "d1"] });
+      expect(isMerged(task)).toBe(true);
+    });
+  });
+
+  test("makes no task delivered, by which alone an issue closes", () => {
+    const { task, feature } = doneTask({});
+    linkedPull({ link: "head commit", commits: ["c2"] }, task, feature);
+    expect(isMerged(task)).toBe(true);
+    expect(taskWorkDelivered(store, store.getTask(task)!)).toBe(false);
   });
 
   test("holds no task while it is open or was closed without a merge", () => {
     const [open, closed] = [start(), start()];
     for (const [task, state] of [[open, "open"], [closed, "closed"]] as const) {
       finish(task);
-      mergedPull(null, { task_id: task, state });
+      mergedPull(null, { task_id: task, link_source: "tmb", state });
     }
     expect([open, closed].map(isMerged)).toEqual([false, false]);
   });
@@ -302,8 +432,8 @@ describe("work merged by a pull request", () => {
     finish(held, "folded");
     finish(folded, "folded");
     finish(started);
-    mergedPull(LATE, { feature_id: before });
-    mergedPull(EARLY, { feature_id: after });
+    delivery(LATE, { feature_id: before });
+    delivery(EARLY, { feature_id: after });
     expect([held, notDone, folded, started].map(isMerged)).toEqual([true, false, false, false]);
   });
 
@@ -312,7 +442,7 @@ describe("work merged by a pull request", () => {
     const [held, left] = [start(feature), start(feature)];
     finish(held, "folded", "c1");
     finish(left, "folded", "c2");
-    mergedPull(new Date().toISOString(), { feature_id: feature });
+    delivery(new Date().toISOString(), { feature_id: feature });
     Bun.sleepSync(5);
     store.updateFeature(HUMAN, feature, { state: "open" }, { merged_head: "c1b", tip: "c2", undelivered: ["c2"] });
     expect([held, left].map(isMerged)).toEqual([true, false]);
@@ -325,14 +455,14 @@ describe("work merged by a pull request", () => {
     const holder = feature === undefined ? { task_id: task } : { feature_id: feature };
     fold();
     Bun.sleepSync(5);
-    mergedPull(new Date().toISOString(), holder);
+    delivery(new Date().toISOString(), holder);
     expect(isMerged(task)).toBe(true);
     Bun.sleepSync(5);
     reopen(task);
     expect(isMerged(task)).toBe(false);
     fold();
     expect(isMerged(task)).toBe(false);
-    mergedPull(LATE, holder);
+    delivery(LATE, holder);
     expect(isMerged(task)).toBe(true);
   });
 
@@ -342,7 +472,7 @@ describe("work merged by a pull request", () => {
     reopen(task);
     finish(task);
     Bun.sleepSync(5);
-    mergedPull(null, { task_id: task });
+    delivery(null, { task_id: task });
     expect(isMerged(task)).toBe(true);
     Bun.sleepSync(5);
     reopen(task);
@@ -354,13 +484,13 @@ describe("work merged by a pull request", () => {
     store.updateIssue(HUMAN, issue, { body: "## Required outcomes\n\n- [ ] it ends\n" });
     const task = start();
     finish(task);
-    mergedPull(EARLY, { task_id: task });
+    delivery(EARLY, { task_id: task });
     expect(trace(issue).waiting.issues).toMatchObject([{ merged: true, acceptance: expect.stringContaining("the work is merged, but") }]);
   });
 
   test("is read once for all the tasks, however many there are", () => {
     const count = (): number => {
-      const read = spyOn(store.sessionWork, "mergesHolding");
+      const read = spyOn(store.sessionWork, "mergesLinkedTo");
       trace(issue);
       const { length } = read.mock.calls;
       read.mockRestore();

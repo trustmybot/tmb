@@ -148,6 +148,7 @@ export { isAfterMerge, issueWorkDone, reopenedBy, tasksMergedAt } from "./issue-
 export { metOutcomes, newlyMet, type OutcomeState, outcomeState, type RequiredOutcomes, requiredOutcomes, unticked } from "./required-outcomes.ts";
 export { type IssueDelivery, type IssueOutcome, type IssueProgress, issueProgress, NO_EVIDENCE, NO_OUTCOMES, OUTCOMES_RECORDED, type OutcomeStatus } from "./issue-progress.ts";
 export type { Affected, AffectedReason, AffectedWork, FollowUp, Mention, PossibleConnection } from "./change-affected.ts";
+export { type BaseOfRepo, basesBySettings, canDeliver } from "./work-base.ts";
 export { type ChangeTrace, changeTrace, type LinkedEntry, type TracedEntry, type TracedIssue, type TracedTask, type TraceStart } from "./change-trace.ts";
 export { type Decider, deciderOf, isAssumption, type WaitingWork, waitingOf } from "./change-reading.ts";
 export { type DecisionLink, type NewDecisionLink, type StatusLink, statusLinks, statusOf } from "./decision-links.ts";

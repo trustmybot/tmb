@@ -1448,13 +1448,19 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 #### When a trace calls work merged
 
-**A finished task's work is merged when the record shows it on the base branch in any of three ways:** the task's close says so, its feature branch's history does, or a merged pull request holds the task. A pull request holds its own task, the tasks of its feature branch and its [linked tasks](#a-pull-request-is-linked-to-its-work-by-evidence). `work`, `waiting` and `affected` all read this one answer. Many tasks from before feature branches have only the pull request.
+**A finished task's work is merged when the record shows it on the base branch in any of three ways:** the task's close says so, its feature branch's history does, or a merged pull request proves it. `work`, `waiting` and `affected` all read this one answer. Many tasks from before feature branches have only the pull request.
 
-- **Work done after the merge is not in it.** A task taken up again after the merge is open work, once finished too, until a later merge holds it. The same goes for one whose work reached the feature branch, or that was started on it, after the merge, and for one whose commit the record names as left out of the merge.
+**A pull request linked to the task, to its feature branch or [beside them](#a-pull-request-is-linked-to-its-work-by-evidence) proves it only when both hold:**
+
+1. **It went into the work's own base.** tmb linked it as the delivery, or its base branch is that of the task's feature branch, else the repo's. A base the record does not know proves nothing.
+2. **It has the latest work.** The task's commit is its head or in its commit list. Without that, the times decide, and only for the delivery, or for one linked by its branch's name whose commits the record does not all hold.
+
+- **An earlier merge is not the latest work.** A reopened task has a new commit. A pull request that holds only the commit before it leaves the task open work.
+- **Work done after the merge is not in it.** A task taken up again after the merge is open work, once finished too, until a later merge has it. Where the times decide, the same goes for one whose work reached the feature branch, or that was started on it, after the merge, and for one whose commit the record names as left out of the merge.
 - **A time the record learned late proves nothing.** The merge counts from the time the remote gives. A task whose close was only recorded after it stays merged.
 - **Closing an issue takes stricter proof.** tmb closes an issue, and orders feature branches, by the first two ways alone ([ISSUES.md](ISSUES.md)).
-- **Example.** A task was finished in November, and its pull request #29 merged three minutes later. The task has no feature branch and its close names no merge, so its pull request alone makes it merged.
-- **Edge case.** A pull request merges at an older commit than the feature branch's tip. The tasks up to that commit are merged, and the task that came after it is not.
+- **Example.** A task was finished in November, and its pull request #29 merged into `dev`, the repo's base branch, three minutes later. The task has no feature branch and its close names no merge, so its pull request alone, whose head is the task's commit, makes it merged.
+- **Edge case.** The delivery merges at an older commit than the feature branch's tip. The tasks up to that commit are merged, and the task that came after it is not.
 
 ### A decision links to what it concerns
 

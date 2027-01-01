@@ -12,6 +12,7 @@ import type { BranchAgent, TaskAgent, TaskSession } from "./session-work.ts";
 import type { Store } from "./store.ts";
 import type { Task } from "./tasks.ts";
 import { ABANDONED, type DecisionStatus, OPEN } from "./values.ts";
+import type { BaseOfRepo } from "./work-base.ts";
 
 /** What a trace starts from, by its record id. */
 export type TraceStart = { kind: "issue" | "task" | "pull_request" | "decision" | "note"; id: string };
@@ -92,15 +93,15 @@ function decisionsOf(store: Store, entries: readonly Comment[], others: readonly
   };
 }
 
-/** The change `start` is part of, with the issues above it followed at most `parentDepth` levels. `start` names a record that exists. */
-export function changeTrace(store: Store, start: TraceStart, parentDepth: number): ChangeTrace {
+/** The change `start` is part of, with the issues above it followed at most `parentDepth` levels. `start` names a record that exists; `baseOfRepo` tells what merged into the base of work on no feature branch. */
+export function changeTrace(store: Store, start: TraceStart, parentDepth: number, baseOfRepo: BaseOfRepo): ChangeTrace {
   const issueIds = issuesOf(store, start);
   const allTasks = store.listTasks();
   const tasks = allTasks.filter((task) => issueIds.includes(task.issueId));
   const taskIds = tasks.map(({ id }) => id);
   const featureIds = [...new Set(tasks.flatMap(({ featureId }) => (featureId === null ? [] : [featureId])))];
   const once = readOnce(store, allTasks, [...taskIds, ...featureIds]);
-  const mergedIds = mergedTaskIds(once, tasks);
+  const mergedIds = mergedTaskIds(once, tasks, baseOfRepo);
   const isIssueMerged = (issueId: string): boolean => {
     const worked = tasks.filter((task) => task.issueId === issueId && task.state !== ABANDONED);
     return worked.length > 0 && worked.every(({ id }) => mergedIds.has(id));
@@ -144,7 +145,7 @@ export function changeTrace(store: Store, start: TraceStart, parentDepth: number
     links: [...links.values()].map(({ link, otherId }) => ({ link, other: store.getIssue(otherId)! })),
     affected:
       start.kind === "decision" || start.kind === "note"
-        ? affectedBy(store, entries.find(({ id }) => id === start.id)!, allTasks, (ids, features) => readOnce(store, allTasks, [...ids, ...features]))
+        ? affectedBy(store, entries.find(({ id }) => id === start.id)!, allTasks, baseOfRepo, (ids, features) => readOnce(store, allTasks, [...ids, ...features]))
         : null,
   };
 }

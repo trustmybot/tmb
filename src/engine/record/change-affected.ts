@@ -7,6 +7,7 @@ import type { PullRequest } from "./pull-requests.ts";
 import type { Store } from "./store.ts";
 import type { Task } from "./tasks.ts";
 import { ABANDONED, type DecisionLinkKind, type IssueLinkKind, MERGED, OPEN } from "./values.ts";
+import type { BaseOfRepo } from "./work-base.ts";
 
 /** The row that confirms an entry: a live link and its two ends, or `own_issue`, a task of the decision's issue started after the decision. */
 export type AffectedReason = { relation: DecisionLinkKind | IssueLinkKind | "own_issue"; from: string; to: string; reason?: string };
@@ -86,7 +87,7 @@ function mentionFinder(entryId: string, issue: Issue): (fields: readonly Field[]
 }
 
 /** What rests on the decision or the note `entry`, which is on an issue; `tasks` are all of the record's. */
-export function affectedBy(store: Store, entry: Comment, tasks: readonly Task[], readTasksOnce: (taskIds: readonly string[], featureIds: readonly string[]) => Store): Affected {
+export function affectedBy(store: Store, entry: Comment, tasks: readonly Task[], baseOfRepo: BaseOfRepo, readTasksOnce: (taskIds: readonly string[], featureIds: readonly string[]) => Store): Affected {
   const ownIssueId = entry.issueId!;
   const [taskReasons, issueReasons, pullRequestReasons, entryReasons, blockedReasons] = [new Reasons(), new Reasons(), new Reasons(), new Reasons(), new Reasons()];
   const tasksOf = new Map<string, Task[]>();
@@ -204,7 +205,7 @@ export function affectedBy(store: Store, entry: Comment, tasks: readonly Task[],
     return store.issues.issuesById([...new Set([...ofTasks, ...store.sessionWork.issuesOfPullRequest(pullRequestId)])]).some(({ state }) => state === OPEN);
   };
 
-  const mergedIds = mergedTaskIds(once, listedTasks.map(({ task }) => task));
+  const mergedIds = mergedTaskIds(once, listedTasks.map(({ task }) => task), baseOfRepo);
   const openWork: [string, AffectedWork][] = [];
   const merged: [string, AffectedWork][] = [];
   for (const { task, because } of listedTasks) {
