@@ -85,8 +85,8 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 **Claude Code.** `tmb hook botob-enroll` runs at `SessionStart` and `tmb hook botob-enroll-prompt` at `UserPromptSubmit`. Both leave standard input unread. BoToB asks the owner nothing for these chats, so tmb's check is the only gate, and whatever it cannot prove registers nothing:
 
 1. **The process.** An installed `tmb-dev` on macOS, with no role's, unattended run's or other host's session variable.
-2. **The record.** An open main planner session with the hook's session id, launched in the project's own folder, which is also the hook's working folder. At a start tmb waits up to 2 seconds for that row, as the hook that writes it runs at the same time. A prompt does not wait, and ends here when the name was confirmed since the chat last started.
-3. **The chat.** Claude Code says that it runs in the desktop app or a terminal, and the processes agree: the hook's parent is that Claude Code, below the desktop app or on a terminal, below no other Claude Code, and not started headless, in the background or as an agent. `claude agents --json` lists the session as interactive, with that process id.
+2. **The record.** An open main planner session with the hook's session id, launched in the project's own folder, which is also the hook's working folder. At a start tmb waits up to 2 seconds for that row, as the hook that writes it runs at the same time. A prompt does not wait, and ends here when the name was confirmed [since the chat last started](COMMUNICATION.md#an-optional-name-in-botob).
+3. **The chat.** Claude Code says that it runs in the desktop app or a terminal, and the processes agree: the hook's parent is that Claude Code, below the desktop app or on a terminal, below no other Claude Code, and [no option on its command line](#which-command-lines-register) speaks against it. No settings file starts its sessions as an agent. `claude agents --json` lists the session as interactive, with that process id.
 4. **The program.** [The shared one](../flows/1_INSTALL.md#botob-one-program-for-every-project) can be used and has `claude_enrollment_v2`.
 
 Then `btb enroll` takes the place of the hook's process, so Claude Code stays its parent. Its output goes to a private file, and another process checks it, records the binding and removes the file. tmb's own part ends within 2 seconds. A refusal by BoToB never stops the session or the prompt: Claude Code shows the user that the hook failed, with BoToB's reason. After two tries in a row that did not succeed, tmb [waits before the next one](COMMUNICATION.md#an-optional-name-in-botob). A fork or `/clear` gives the chat a new session id, so it gets a new name, and the old name stays with the old session. Claude Code lists a fork's new id only after the start's hooks have ended, as it does for a `/resume` inside a running one, so such a chat registers at its first prompt.
@@ -109,6 +109,16 @@ Then `btb enroll` takes the place of the hook's process, so Claude Code stays it
 - **Edge case.** A paginated fork may build on its parent's rollout. It can enroll only as its own conversation, with its own live row, and never as the parent.
 
 A subagent can share its main session's identifier. The conditional service path also checks the individual tool call's thread identity and origin. Claude and other hosts lack an equivalent verified path here.
+
+#### Which command lines register
+
+**A Claude Code chat registers only when each option on its command line is on tmb's list of an interactive chat's options.** An option that is not there refuses, also one that a later Claude Code adds. The list is `INTERACTIVE_OPTIONS` in `src/adapters/claude-code/botob-chat.ts`, taken from [Claude Code's CLI reference](https://code.claude.com/docs/en/cli-reference).
+
+- **Register:** a plain `claude`, and options such as `-c`, `--resume <id>`, `--model` or `--permission-mode`.
+- **Do not:** the options of print mode, background and cloud runs, agents, teams, remote control and input or output formats. Nor do `--settings` and `--setting-sources`, which can name an agent.
+- **Edge case.** `ps` gives the command line without its quotes, so a first prompt with a word that starts with a dash, as in `claude "explain --verify"`, refuses too. `tmb doctor` names the chat and says that tmb could not prove it.
+- **In the desktop app tmb cannot see the options.** `ps` shows `--args-from-env` in their place, which passes there alone. So the entry point, the app above the process and Claude Code's own list decide.
+- **Limit.** An ordinary interactive chat that a program opens in a terminal looks the same as one the user opened, so tmb cannot tell them apart, and it registers.
 
 ## Where Claude Code finds the tool server
 
