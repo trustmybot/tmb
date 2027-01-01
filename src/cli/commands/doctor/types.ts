@@ -66,6 +66,9 @@ export const BOTOB_CHECK = "BoToB";
 /** The check of whether the owner approved BoToB enrollment for the project. */
 export const BOTOB_ENROLLMENT_CHECK = "BoToB enrollment";
 
+/** The check of what keeps the unread posts of BoToB groups from a chat. */
+export const BOTOB_POSTS_CHECK = "BoToB group posts";
+
 /** The check of what an earlier tmb kept of BoToB. */
 export const OLD_BOTOB_CHECK = "old BoToB files";
 

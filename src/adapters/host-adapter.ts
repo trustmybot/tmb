@@ -21,6 +21,9 @@ export type StartWay = {
   readonly greetWhere?: string;
 };
 
+/** Hooks of tmb's that the host does not run as the user has not trusted them, or the one for group posts as the user turned it off: the host's events they are wired at, each once, and what the user does, in words that follow "fix: ". */
+export type SkippedHooks = { readonly why: "untrusted" | "turned_off"; readonly events: readonly string[]; readonly fix: string };
+
 /** How to start the host in the project as it stands now, and the log's line on what the host answered when asked. */
 export type HostStart = { readonly ways: readonly StartWay[]; readonly said: string };
 
@@ -296,6 +299,13 @@ export interface HostAdapter {
    * Never throws. Absent when the host never skips a hook unsaid. With it comes the method below.
    */
   hooksNotRun?(projectDir: string): Promise<string | null>;
+  /**
+   * What keeps tmb's hooks in the project from running, one entry for each cause: those the user has not trusted as they are now, and the
+   * hook of the group posts when it is trusted and turned off. None when nothing does, when the host is not wired here or not on this
+   * machine, or when it does not say in time. It asks the host itself, so it takes a few seconds at most. Never throws. Absent when the
+   * host needs no such trust.
+   */
+  skippedHooks?(projectDir: string): Promise<SkippedHooks[]>;
   /** The stdin the host's session start hook would have had for the session of the tool call whose `params._meta` is `meta`, in `folder`. */
   sessionStartInput?(meta: unknown, folder: string): string;
   /**

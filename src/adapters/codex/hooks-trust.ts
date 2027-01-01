@@ -5,7 +5,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { version, withoutHandOverVariables } from "../../engine/index.ts";
 import { isObject, type JsonObject, programCall } from "../common/index.ts";
-import { type HookEvent, isSharedHookCommand, isTmbHookCommand, TMB_HOOKS } from "./hooks-json.ts";
+import { type HookEvent, type HookName, isSharedHookCommand, isTmbHookCommand, TMB_HOOKS } from "./hooks-json.ts";
 
 /** How long Codex may take to list its hooks, its start included; it took 0.4 s on codex-cli 0.180.0. */
 export const HOOKS_LIST_TIMEOUT_MS = 3_000;
@@ -81,8 +81,8 @@ function listHooks(program: string, folder: string, timeoutMs: number): Promise<
   });
 }
 
-/** One of tmb's hooks as Codex holds it: whether the user trusts it as it is now, and whether Codex runs it, which it does not when it is turned off. */
-export type HookState = { readonly event: HookEvent; readonly trusted: boolean; readonly runs: boolean };
+/** One of tmb's hooks as Codex holds it, by its name, as two can share an event: whether the user trusts it as it is now, and whether Codex runs it, which it does not when it is turned off. */
+export type HookState = { readonly name: HookName; readonly event: HookEvent; readonly trusted: boolean; readonly runs: boolean };
 
 /**
  * Each hook tmb wires, as Codex, run as `program`, holds it for a session in `folder`: one that Codex does not list is
@@ -96,6 +96,9 @@ export async function tmbHookStates(program: string, folder: string, timeoutMs: 
     // The shared hook stays silent where the project's own files wire tmb's hooks too, so theirs then decide.
     const own = listed.filter(({ command }) => !isSharedHookCommand(command));
     const trusted = (own.length > 0 ? own : listed).filter(({ trustStatus }) => RUNS_WITH.includes(trustStatus));
-    return { event: hookEvent, trusted: trusted.length > 0, runs: trusted.some(({ enabled }) => enabled === true) };
+    return { name, event: hookEvent, trusted: trusted.length > 0, runs: trusted.some(({ enabled }) => enabled === true) };
   });
 }
+
+/** The events of the hooks the user has not trusted, each once. */
+export const untrustedEvents = (states: readonly HookState[]): HookEvent[] => [...new Set(states.filter(({ trusted }) => !trusted).map(({ event }) => event))];

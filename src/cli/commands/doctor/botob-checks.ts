@@ -173,22 +173,29 @@ export function unregisteredChatsCheck(env: DoctorEnv, projectDir: string, store
   const old = versionLacking(env, needed, ports);
   const byHand = "joins BoToB by hand, with `~/.local/bin/btb join <name>` run in the chat";
   const retried = old === null ? "registers at its next prompt" : `registers at the first prompt after tmb's next update of BoToB, which \`${program.name} update\` does now`;
-  const ownChats = missing.filter(({ launchFolder }) => launchFolder === ".");
-  const refusals = ownChats.flatMap((session) => {
+  const isOwn = ({ launchFolder }: Session) => launchFolder === ".";
+  // The record knows no folder of a chat that a prompt recorded first. Such a chat registers too when it was opened in the project's own.
+  const isUnknown = ({ launchFolder }: Session) => launchFolder === null;
+  const refusals = missing.filter((session) => isOwn(session) || isUnknown(session)).flatMap((session) => {
     const last = lastRefusal(env, session, registration(session).startedAt);
-    return last === null ? [] : [{ ...last, address: heldAddress(store, session.id) }];
+    return last === null ? [] : [{ ...last, session, address: heldAddress(store, session.id) }];
   });
   const isWaiting = ({ until }: (typeof refusals)[number]) => until !== null && old === null;
-  const waiting = refusals.filter(isWaiting).map(({ address, until }) =>
-    `tmb tries ${address} again at its first prompt after ${new Date(until!).toISOString()}, or sooner once the chat is resumed or BoToB is updated, or it ${byHand}`);
-  const own = [...waiting, ...(ownChats.length > waiting.length ? [`a chat opened in the project's own folder ${retried}, or ${byHand}`] : [])];
+  const waiting = refusals.filter(isWaiting);
+  const hasOthers = (isKind: (session: Session) => boolean) => missing.filter(isKind).length > waiting.filter(({ session }) => isKind(session)).length;
+  const registering = [
+    ...waiting.map(({ address, until }) =>
+      `tmb tries ${address} again at its first prompt after ${new Date(until!).toISOString()}, or sooner once the chat is resumed or BoToB is updated, or it ${byHand}`),
+    ...(hasOthers(isOwn) ? [`a chat opened in the project's own folder ${retried}, or ${byHand}`] : []),
+    ...(hasOthers(isUnknown) ? [`a chat whose launch folder tmb does not know: if that is the project's own folder, it ${retried}, else it ${byHand}`] : []),
+  ];
   const reasons = refusals.filter(({ kept }) => old === null || kept.reason !== "capability_missing")
     .map(({ address, kept }) => ` The last try for ${address}, at ${new Date(kept.at).toISOString()}, failed: ${refusalText(kept)}`).join("");
-  const elsewhere = missing.some(({ launchFolder }) => launchFolder !== ".") ? [`one opened in another folder ${own.length === 0 ? byHand : "only joins by hand"}`] : [];
+  const elsewhere = missing.some((session) => !isOwn(session) && !isUnknown(session)) ? [`one opened in another folder ${registering.length === 0 ? byHand : "only joins by hand"}`] : [];
   const cause = old === null ? "" : `, as BoToB ${old} lacks ${needed.map((name) => `\`${name}\``).join(" or ")}, which tmb's next update of BoToB brings`;
   return [projectFinding(BOTOB_ENROLLMENT_CHECK, {
     status: "ok",
     summary: `tmb has not registered ${missing.length === 1 ? "this open main chat" : "these open main chats"} in BoToB since ${missing.length === 1 ? "it" : "they"} last started: ${missing.map(({ id }) => heldAddress(store, id)).join(", ")}${cause}${reasons === "" ? "" : `.${reasons}`}`,
-    fix: { say: [...own, ...elsewhere].join("; ") },
+    details: [...registering, ...elsewhere],
   })];
 }

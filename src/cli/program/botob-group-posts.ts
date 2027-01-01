@@ -17,7 +17,14 @@ import type { Runtime } from "./runtime.ts";
 const GROUPS_MARK = "groups-in-use";
 const CAPABILITY = "group_unread";
 
-const hasGroups = (botobHome: string): boolean => lstatSync(path.join(botobHome, GROUPS_MARK), { throwIfNoEntry: false })?.isFile() === true;
+/** Whether BoToB's data folder says that there are groups; false when it cannot be read. */
+export function hasBotobGroups(botobHome: string): boolean {
+  try {
+    return lstatSync(path.join(botobHome, GROUPS_MARK)).isFile();
+  } catch {
+    return false;
+  }
+}
 const canGivePosts = (selected: BotobRuntime): selected is Extract<BotobRuntime, { status: "ready" }> =>
   selected.status === "ready" && selected.capabilities.includes(CAPABILITY);
 
@@ -45,7 +52,7 @@ export function prepareBotobGroupPosts(
     const folder = resolveBotobHome(env, stateDir);
     if ("reason" in folder) return null;
     const { botobHome } = folder;
-    if (!hasGroups(botobHome)) return null;
+    if (!hasBotobGroups(botobHome)) return null;
 
     const opened = openedProject(runtime, adapter);
     if (opened === null) return null;
@@ -85,7 +92,7 @@ export function prepareCodexGroupPosts(
   // The helper counts its own limit from this time too, so its proofs are within tmb's part.
   const occurredMs = Math.floor(startedMs);
   const deadline = occurredMs + HOOK_LIMIT_MS;
-  const mayAct = (botobHome: string) => hasGroups(botobHome) && !(shared && adapter.sharedHookStaysSilent?.(stdinText) === true);
+  const mayAct = (botobHome: string) => hasBotobGroups(botobHome) && !(shared && adapter.sharedHookStaysSilent?.(stdinText) === true);
   try {
     return withProvenCodexChat(runtime, adapter, botobGroupPosts.hook, stdinText, ({ stateDir, home, botobHome, hook, helperEnv, isStillProven, projectDir, hostSessionId }) => {
       const managedDir = botobStateRoot(stateDir);

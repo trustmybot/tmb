@@ -5,6 +5,7 @@ import { applyPlan, cleanMessageOf, commandPlan, keepLastError, runningName } fr
 import { asksHelp, type Command, listed, parseWithJson, type Runtime, UsageError } from "../../program/index.ts";
 export { otherCommandLines } from "./code-graph-command-check.ts";
 import { FIXES_QUESTION, fixableOf, NO_FIX, outcomeText, plannedDoctor } from "./fix-plan.ts";
+import { groupPostsCheck } from "./group-posts-check.ts";
 import { runChecks } from "./run-checks.ts";
 import { keepStartChecks } from "./start-line.ts";
 import type { DoableFix, DoctorEnv, Finding, Status } from "./types.ts";
@@ -198,7 +199,7 @@ export async function runDoctorCommand(args: string[], env: DoctorEnv, io: Docto
 
 async function checkAndFix({ json, fix, apply, fingerprint }: DoctorOptions, env: DoctorEnv, io: DoctorIo): Promise<number> {
   if (apply !== undefined) return applyNamedFixes(env, io, { named: apply, fingerprint, json });
-  const findings = runChecks({ ...env, showRecordTitles: !json });
+  const findings = [...runChecks({ ...env, showRecordTitles: !json }), ...(await groupPostsCheck(env))];
   keepBugs(findings, io);
   io.out(json ? findingsJson(findings) : formatFindings(findings, env.program.name, { fixing: fix }));
   if (!fix) return exitCode(findings);
