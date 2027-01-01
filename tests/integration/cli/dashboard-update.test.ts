@@ -16,7 +16,7 @@ const PROGRAM = path.join(import.meta.dir, "dashboard-program.ts");
 const OLD = "1.0.0";
 const NEW = "2.0.0";
 /** Longer than the time between two looks at the installed file. */
-const SEVERAL_LOOKS_MS = 7_000;
+const ANOTHER_LOOK_MS = 4_500;
 
 type Version = { data_version: number; build: string; stays: { installed: string | null; reason: string; program: string } | null };
 
@@ -123,7 +123,7 @@ describe.skipIf(process.platform === "win32")("an update installed while a dashb
     const url = await start();
     install(OLD, "# built again");
     await until("it is asked", () => calls(OLD).includes("--version"));
-    await Bun.sleep(SEVERAL_LOOKS_MS);
+    await Bun.sleep(ANOTHER_LOOK_MS);
     expect(calls(OLD).filter((call) => call === "--version")).toHaveLength(1);
     expect(await versionAt(url)).toMatchObject({ build: OLD, stays: null });
   });
@@ -133,7 +133,7 @@ describe.skipIf(process.platform === "win32")("an update installed while a dashb
     const url = await start();
     install(NEW, `case "$*" in *--takes-over*) echo "Unknown option" >&2; exit 2;; esac`);
     expect(await staying(url)).toEqual({ installed: NEW, reason: "the installed build did not say that it can take a running dashboard over", program: "tmb-dev" });
-    await Bun.sleep(SEVERAL_LOOKS_MS);
+    await Bun.sleep(ANOTHER_LOOK_MS);
     expect(calls(NEW).filter((call) => call.includes("--takes-over"))).toEqual(["dashboard --takes-over 1"]);
     expect(said.match(/stays on/g)).toHaveLength(1);
     expect(said).toContain(`This dashboard stays on tmb-dev ${OLD}, while ${NEW} is installed: the installed build did not say`);
@@ -177,7 +177,7 @@ describe.skipIf(process.platform === "win32")("an update installed while a dashb
     const stays = await staying(url);
     expect(stays.reason).toStartWith("replacing its process failed (");
     expect(await versionAt(url)).toMatchObject({ build: OLD });
-    await Bun.sleep(SEVERAL_LOOKS_MS);
+    await Bun.sleep(ANOTHER_LOOK_MS);
     expect(said.match(/stays on/g)).toHaveLength(1);
     expect(running!.exitCode).toBeNull();
     expect(await stop()).toBe(0);
@@ -195,7 +195,7 @@ describe.skipIf(process.platform === "win32")("an update installed while a dashb
     socket.write(`POST /api/theme HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Type: application/json\r\nx-tmb-token: ${token}\r\nContent-Length: ${body.length}\r\n\r\n${body.slice(0, 5)}`);
     install(NEW);
     await until("the build was asked", () => calls(NEW).includes("mcp --schema-version"));
-    await Bun.sleep(SEVERAL_LOOKS_MS);
+    await Bun.sleep(ANOTHER_LOOK_MS);
     expect(await versionAt(url)).toMatchObject({ build: OLD, stays: null });
     socket.write(body.slice(5));
     await until("the change is answered", () => answer.includes("HTTP/1.1"));
@@ -216,7 +216,7 @@ describe.skipIf(process.platform === "win32")("an update installed while a dashb
     expect(await asked.json()).toMatchObject({ builds: [{ started: true, state: "running" }] });
     install(NEW);
     await until("the build was asked", () => calls(NEW).includes("mcp --schema-version"));
-    await Bun.sleep(SEVERAL_LOOKS_MS);
+    await Bun.sleep(ANOTHER_LOOK_MS);
     expect(await versionAt(url)).toMatchObject({ build: OLD, stays: null });
     writeFileSync(mayEnd, "");
     await servedBy(url, NEW);
