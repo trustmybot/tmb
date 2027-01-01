@@ -1,21 +1,22 @@
 // The setup Claude Code's hook tests share: a fresh project per test, its record made or broken,
-// the gate decisions it holds, and a PreToolUse hook answered.
+// the calls the gate answered, and a PreToolUse hook answered.
 import { afterEach, beforeEach } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { GateDecision } from "../../../../src/engine/record/index.ts";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import { expectRequestsAsCostAt } from "../../../lib/model-requests.ts";
 import { openRecord } from "../../../lib/record.ts";
-import { gateDecisionsOf } from "../../../lib/record-rows.ts";
+import { type GateCall, useGateCalls } from "../../../lib/gate-calls.ts";
 
 export let project: string;
+let readGateCalls: () => GateCall[];
 const savedProjectDir = process.env.CLAUDE_PROJECT_DIR;
 export const ATTENDED = { unattended: false };
 
 /** Gives each test of the calling file a fresh `project`, and puts CLAUDE_PROJECT_DIR back after it. With `checkRequests`, expects the record each test leaves to hold the requests behind every cost. */
 export function useTempProject({ checkRequests = false }: { checkRequests?: boolean } = {}): void {
+  readGateCalls = useGateCalls();
   beforeEach(() => {
     project = mkdtempSync(path.join(tmpdir(), "tmb-hook-"));
     delete process.env.CLAUDE_PROJECT_DIR;
@@ -46,14 +47,8 @@ export function subfolder(): string {
   return dir;
 }
 
-export function gateDecisions(): GateDecision[] {
-  const opened = openRecord({}, project);
-  try {
-    return gateDecisionsOf(opened.store);
-  } finally {
-    opened.store.close();
-  }
-}
+/** The calls the gate answered in the test, oldest first. */
+export const gateCalls = (): GateCall[] => readGateCalls();
 
 export function preToolUse(toolName: string, toolInput: Record<string, unknown>, extra: Record<string, unknown> = {}): string {
   return adapter.answerHook(

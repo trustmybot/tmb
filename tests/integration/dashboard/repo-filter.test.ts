@@ -75,7 +75,7 @@ beforeAll(async () => {
     for (const repo of REPOS) made[repo] = seedRepo(store, repo, { ...WORKER, session: sessionId });
     unattributed.folderIssue = store.createIssue(PLANNER, { title: "Issue of the project folder", repoId: store.registerRepo(HUMAN, null) });
     unattributed.plannerRun = store.appendRun(PLANNER, { role: "planner", startedAt: "2026-01-02T09:00:00.000Z" });
-    unattributed.gate = writeGateDecision(store, WORKER, { event: "PreToolUse", decision: "allow", reason: "no run", runId: null });
+    unattributed.gate = writeGateDecision(store, WORKER, { event: "PreToolUse", decision: "deny", reason: "no run", runId: null });
   } finally {
     store.close();
   }

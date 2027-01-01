@@ -7,7 +7,7 @@ import path from "node:path";
 import { decide } from "../../../../src/engine/index.ts";
 import { type ModelUsage, PANEL_REPORT, type Run } from "../../../../src/engine/record/index.ts";
 import { openRunsOf, verdictRunOf } from "../../../../src/engine/team/index.ts";
-import { createRecord, event, gateDecisions, project, useDecideProject, withStore } from "./decide-fixtures.ts";
+import { createRecord, event, gateCalls, project, useDecideProject, withStore } from "./decide-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -73,7 +73,7 @@ describe("a resumed reviewer's run reopens", () => {
     expect(withStore((store) => verdictRunOf(store, "host-a", { featureId })?.id)).toBe(runId);
     // The reopen is a run event naming the subagent, and the gate decision names the run.
     expect(withStore((store) => store.history(runId).at(-1)!.data)).toEqual({ ended_at: null, outcome: null, reopened_for: AGENT });
-    expect(gateDecisions().at(-1)).toMatchObject({ runId });
+    expect(gateCalls().at(-1)).toMatchObject({ runId });
 
     withStore((store) => store.appendReview(PLANNER, { featureId, commitSha: "c".repeat(40), verdict: "pass", runId }));
     // The transcript now holds both stretches: the first stop's tokens and calls, and the resumed ones.
@@ -192,10 +192,10 @@ describe("a run that moved on is not reopened", () => {
     seed();
     const runId = reviewerStart();
     stop("reviewer", REVIEW_PROMPT);
-    const before = gateDecisions().length;
+    const before = gateCalls().length;
     expect(toolCall("reviewer", "mcp__tmb__feature_review", "agent-other")).toEqual({ decision: "allow" });
     expect(decide(event({ type: "agent-tool-call", role: "reviewer", action: "mcp__tmb__feature_review" }))).toEqual({ decision: "allow" });
-    expect(gateDecisions()).toHaveLength(before);
+    expect(gateCalls()).toHaveLength(before);
     expect(runOf(runId).endedAt).not.toBeNull();
   });
 });

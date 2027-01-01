@@ -1,10 +1,11 @@
 // The checks the session steps (session-build.ts, session-pull-request.ts, session-other-repos.ts)
 // share: a turn that ran, work that started, the open feature branch and its tasks, a branch's tip
-// here and at origin, a test run at a commit, a worker's run, and who the record says pushed.
+// here and at origin, a test run at a commit, a worker's run, and who pushed, as the chain saw the gate take it.
 import { mkdtempSync, rmSync } from "node:fs";
 import path from "node:path";
 import type { Checks } from "../chain.ts";
-import { actorOf, type FeatureRow, features, gateDecisions, RECORD_BUGS, runs, show, since, strandedRuns, type TaskRow, tasks } from "../record.ts";
+import { isAgentPush, pushNotes } from "../pushes.ts";
+import { type FeatureRow, features, RECORD_BUGS, runs, show, since, strandedRuns, type TaskRow, tasks } from "../record.ts";
 import type { Turn } from "../session.ts";
 import type { RepoName, World } from "../world.ts";
 
@@ -66,16 +67,9 @@ export function workerRanFor(world: World, checks: Checks, task: TaskRow): void 
   else checks.ok(name, ok, show(ran));
 }
 
-/** Pushes tmb made for an agent are recorded as that agent's, not the Human's (trustmybot/tmb#134). */
+/** Pushes tmb made for an agent are that agent's, not the user's (trustmybot/tmb#134): as the gate was told, and as it recorded them. */
 export function pushesAreAgents(world: World, checks: Checks, at: string, repo: RepoName, needed = true): void {
-  const pushes = since(gateDecisions(world), at).filter((row) => {
-    try {
-      const event = JSON.parse(row.event) as { type?: string; repo?: string };
-      return event.type === "before-push" && event.repo === repo && row.decision === "allow";
-    } catch {
-      return false;
-    }
-  });
-  const what = needed ? "tmb pushed for the agents in this step, and the record names" : "the record names";
-  checks.ok(`${repo}: ${what} an agent for each push in this step, not the Human (trustmybot/tmb#134)`, (pushes.length > 0 || !needed) && pushes.every((row) => actorOf(row.created_by).kind === "agent"), show(pushes.map((row) => ({ by: row.created_by, event: row.event.slice(0, 200) }))));
+  const pushes = pushNotes(world).filter((note) => note.at >= at && note.repo === repo && note.answer !== "deny");
+  const what = needed ? "tmb pushed for the agents in this step, and the gate names" : "the gate names";
+  checks.ok(`${repo}: ${what} an agent for each push in this step, not the user (trustmybot/tmb#134)`, (pushes.length > 0 || !needed) && pushes.every(isAgentPush), show(pushes));
 }

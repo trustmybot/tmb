@@ -45,22 +45,25 @@ function agentModelOf(
   localSession?: LocalSession,
   localRoleStart?: LocalRoleStart,
 ): { model: string | null; local: boolean } {
-  const held = session === undefined ? null : store.getSession(session);
+  const held = session === undefined ? null : store.sessions.getFacts(session);
   const claimed = session === undefined ? null : store.claimedRun(session);
   const open = session === undefined ? null : store.openSessionRun(role, session);
   const run = claimed ?? (open === null ? null : store.getRun(open));
-  const used = (held?.cost ?? []).toSorted((a, b) => (a.lastUsedAt ?? "").localeCompare(b.lastUsedAt ?? ""));
   const startClaimed = localRoleStart === undefined ? null : store.runOfStart(localRoleStart.id);
   const ownStartModel =
     localRoleStart !== undefined && (session === undefined || (startClaimed === null ? claimed === null : startClaimed.id === claimed?.id))
       ? localRoleStart.model
       : null;
   const runModel = run?.model ?? run?.requestedModel ?? null;
-  const sessionModel = used.at(-1)?.model ?? null;
+  // Summed only when nothing else names the model, as it takes time that grows with the session's requests.
+  const sessionModel = (): string | null => {
+    const used = held === null ? null : store.modelRequests.usageOf({ of: "session", id: held.id });
+    return used?.toSorted((a, b) => (a.lastUsedAt ?? "").localeCompare(b.lastUsedAt ?? "")).at(-1)?.model ?? null;
+  };
   const local =
     localSession !== undefined ||
     ownStartModel !== null ||
     (run?.provider ?? held?.provider) === LOCAL_PROVIDER;
-  const model = runModel ?? ownStartModel ?? localSession?.model ?? sessionModel;
+  const model = runModel ?? ownStartModel ?? localSession?.model ?? sessionModel();
   return { model, local };
 }

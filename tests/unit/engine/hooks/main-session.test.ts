@@ -15,9 +15,11 @@ import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 import { readSessionId } from "../../../lib/session-meta.ts";
 import { allDone, reviewTicks } from "../../../lib/checklist.ts";
-import { gateDecisionsOf } from "../../../lib/record-rows.ts";
+import { useGateCalls } from "../../../lib/gate-calls.ts";
 
 setDefaultTimeout(30_000);
+
+const gateCalls = useGateCalls();
 
 const HUMAN: Actor = { kind: "human" };
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };
@@ -141,6 +143,14 @@ describe("a main session's claim of a task", () => {
     expect(runsOf(task.id)).toEqual([]);
   });
 
+  test("opens no run once a model answered in the session, though none of its prompts was judged", () => {
+    const task = startTask();
+    store.openSession({ host: HOST, hostSessionId: "answered", role: "planner" });
+    store.sessions.recordUsage(HOST, "answered", [{ model: "m", inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 }]);
+    handleEvent({ type: "planner-turn", projectDir: project, host: HOST, hostSessionId: "answered", folder: task.worktree, prompt: `task_id=${task.id}` });
+    expect(runsOf(task.id)).toEqual([]);
+  });
+
   test("raised twice opens one run, and another session's claim ends the earlier run as stopped", () => {
     const task = startTask();
     prompt(`task_id=${task.id}`, task.worktree);
@@ -154,7 +164,7 @@ describe("a main session's claim of a task", () => {
     const task = startTask();
     prompt(`task_id=${task.id}\nThe secret plan.`, task.worktree);
     handleEvent({ type: "planner-turn", projectDir: project, host: HOST, hostSessionId: "session-2", folder: project, prompt: "Another secret." });
-    expect(JSON.stringify(gateDecisionsOf(store))).not.toContain("secret");
+    expect(JSON.stringify(gateCalls())).not.toContain("secret");
   });
 
   test("is refused the close of another task from its worktree", () => {
@@ -495,7 +505,7 @@ describe("the role a session started as a role writes in", () => {
     const row = started("agent=designer", project, "as-designer");
     const [run] = store.pageRuns({ role: "designer", limit: 10, offset: 0 }).runs;
     expect(writers(row, run!)).toEqual(written("designer"));
-    expect(gateDecisionsOf(store).map((decision) => decision.createdBy)).toEqual([{ kind: "agent", role: "designer", host: HOST, session: row.id }]);
+    expect(gateCalls().map((decision) => decision.createdBy)).toEqual([{ kind: "agent", role: "designer", host: HOST, session: row.id }]);
   });
 
   test("is a created role's on the run a typed start line opens, in a session whose row its host's role opened", () => {
@@ -509,7 +519,7 @@ describe("the role a session started as a role writes in", () => {
 
   test("stays the planner's for a subagent that is not a tmb role", () => {
     decide({ type: "before-agent-start", projectDir: project, host: HOST, hostSessionId: SESSION, role: "Explore", action: "Look around." });
-    expect(gateDecisionsOf(store).map((decision) => decision.createdBy)).toEqual([{ kind: "agent", role: "planner", host: HOST, session: session().id }]);
+    expect(gateCalls().map((decision) => decision.createdBy)).toEqual([{ kind: "agent", role: "planner", host: HOST, session: session().id }]);
   });
 });
 
@@ -547,7 +557,7 @@ describe("a main session its host says was started as a role, which claimed no r
     const [task, other] = [startTask(), startTask()];
     expect(close(other.id, task.worktree, { runner: "worker" })).toMatchObject({ decision: "deny", worktreeOwner: task.id });
     expect(close(task.id, task.worktree, { runner: "worker" })).toMatchObject({ decision: "allow" });
-    const decisions = gateDecisionsOf(store);
+    const decisions = gateCalls();
     expect(decisions).toHaveLength(2);
     for (const decision of decisions) {
       expect(JSON.parse(decision.event)).toMatchObject({ type: "worker-in-folder", role: "worker" });
@@ -559,7 +569,7 @@ describe("a main session its host says was started as a role, which claimed no r
     const [task, other] = [startTask(), startTask()];
     expect(close(other.id, task.worktree)).toEqual({ decision: "allow" });
     expect(close(other.id, task.worktree, { runner: "Explore" })).toEqual({ decision: "allow" });
-    expect(gateDecisionsOf(store)).toEqual([]);
+    expect(gateCalls()).toEqual([]);
   });
 
   test("opens a subagent's run as paid by the key when the session was started so, and as its session otherwise", () => {
@@ -582,7 +592,7 @@ describe("a main session its host says was started as a role, which claimed no r
   test("leaves a subagent's event judged in the role its host names", () => {
     const [task, other] = [startTask(), startTask()];
     expect(decide({ type: "worker-in-folder", projectDir: project, host: HOST, hostSessionId: SESSION, role: "worker", hostAgentId: "agent-1", action: task.worktree, task: other.id, closing: true })).toMatchObject({ decision: "deny", worktreeOwner: task.id });
-    expect(JSON.parse(gateDecisionsOf(store)[0]!.event)).toMatchObject({ role: "worker", hostAgentId: "agent-1" });
+    expect(JSON.parse(gateCalls()[0]!.event)).toMatchObject({ role: "worker", hostAgentId: "agent-1" });
   });
 
   test("keeps the role of the run it claimed over the agent its host names", () => {
@@ -590,7 +600,7 @@ describe("a main session its host says was started as a role, which claimed no r
     const [task, other] = [startTask(), startTask()];
     prompt("agent=designer", project);
     expect(close(other.id, task.worktree, { runner: "worker" })).toMatchObject({ decision: "allow" });
-    expect(JSON.parse(gateDecisionsOf(store).at(-1)!.event)).toMatchObject({ role: "designer" });
+    expect(JSON.parse(gateCalls().at(-1)!.event)).toMatchObject({ role: "designer" });
   });
 });
 

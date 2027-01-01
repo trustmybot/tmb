@@ -14,7 +14,7 @@ flowchart LR
     end
     subgraph tmb
         A["Host adapter"]
-        E["Engine: every rule, every decision recorded"]
+        E["Engine: every rule, every refusal recorded"]
         A <--> E
     end
     P -- tools --> A

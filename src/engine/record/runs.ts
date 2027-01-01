@@ -1,6 +1,7 @@
 // Agent runs and check runs: what ran, when, and how it ended.
 import { type Amount, amountSourceOf, type ListPriceSource } from "./amounts.ts";
 import type { Measure, ModelRequestRepository } from "./model-requests.ts";
+import { gateEventField } from "./audit.ts";
 import { type Actor, PLANNER_ROLE, ROLES, type RoleName, sessionOfActor } from "./actor.ts";
 import { sessionsOfPlanner } from "./conversations.ts";
 import { type ProcessMark, version } from "../platform/index.ts";
@@ -83,7 +84,7 @@ export type Run = {
   requestedModel: string | null;
   /** The name of the configured agent that ran it, as its host named it at its start; null when the host gave none (trustmybot/tmb#411). */
   runner: string | null;
-  /** How it was billed: as its host's own session file says, else as tmb's own start or the Human's answer said when it started; null for unknown (trustmybot/tmb#838). */
+  /** How it was billed: as its host's own session file says, else as `startBilling` in src/engine/team/start-billing.ts gave it when it started; null for unknown (trustmybot/tmb#838). */
   billing: Billing | null;
   /** The provider that served its model, in its host's own word; null when the host names none (trustmybot/tmb#838). */
   provider: string | null;
@@ -141,12 +142,15 @@ export type MeasureGaps = { ended: number; runs: number; noStop: number; noUsage
  * The run list's stale filter holds them all; a session start and tmb doctor start from the same rule.
  */
 const UNENDED = "runs.ended_at IS NULL";
-/** The SQL expression for when the record last gained anything on the run under `alias`: its start, an event of it or a decision of a gate on it. */
+/** The SQL expression for when the gate last had an answered call on the run `id` names: its allowed calls, its refusals and the decisions of older versions. NULL for none. */
+const lastGateCallAt = (id: string): string =>
+  `(SELECT max(at) FROM (SELECT max(last_at) AS at FROM allowed_gate_calls WHERE run_id = ${id} UNION ALL SELECT max(created_at) FROM gate_decisions WHERE run_id = ${id}))`;
+/** The SQL expression for when the record last gained anything on the run under `alias`: its start, an event of it or a call of the gate on it. */
 export const runLastEventAt = (alias: string): string =>
-  `max(${alias}.started_at, COALESCE((SELECT max(at) FROM events WHERE record_id = ${alias}.id), ''), COALESCE((SELECT max(created_at) FROM gate_decisions WHERE run_id = ${alias}.id), ''))`;
+  `max(${alias}.started_at, COALESCE((SELECT max(at) FROM events WHERE record_id = ${alias}.id), ''), COALESCE(${lastGateCallAt(`${alias}.id`)}, ''))`;
 /**
  * One stretch of a run's work: from its start or a reopening to its next end, or null when none was recorded. `lastSeenAt` is the
- * run's last event in it, or for the run's last stretch with no end a later gate decision.
+ * run's last event in it, or for the run's last stretch with no end a later call of the gate.
  */
 export type RunStretch = { from: string; to: string | null; lastSeenAt: string };
 export type NewRun = {
@@ -891,7 +895,7 @@ export class RunRepository {
       if (typeof data.ended_at === "string") last.to = data.ended_at;
     }
     if (last.to === null) {
-      const { at } = this.log.db.query("SELECT max(created_at) AS at FROM gate_decisions WHERE run_id = ?").get(run.id) as { at: string | null };
+      const { at } = this.log.db.query(`SELECT ${lastGateCallAt("?1")} AS at`).get(run.id) as { at: string | null };
       if (at !== null && at > last.lastSeenAt) last.lastSeenAt = at;
     }
     return stretches;
@@ -920,7 +924,7 @@ export class RunRepository {
 
   /**
    * The host's own id for the subagent on an open run, from what the record holds while it runs: the
-   * start bound to it, the newest gate decision in which an agent of its role named its task, or the
+   * start bound to it, the newest call of the gate in which an agent of its role named its task, or the
    * resume that reopened it. Null when none names one.
    */
   runningAgentId(run: Run): string | null {
@@ -930,14 +934,19 @@ export class RunRepository {
   /** An earlier agent's stop can arrive late, after this run's start, so no stop is read. */
   private taskNamingAgentId(run: Run): string | null {
     if (run.taskId === null || run.sessionId === null) return null;
-    // A push's event is git's text, not always JSON, and json_extract throws on what is not.
-    const field = (key: string) => `CASE WHEN json_valid(event) THEN json_extract(event, '$.${key}') END`;
+    // A refusal, a call not answered yet and a decision of an older version hold their event whole.
+    const inEvents = (table: "gate_decisions" | "pending_gate_calls") =>
+      `SELECT ${gateEventField("hostAgentId")} AS agent, created_at AS at FROM ${table}
+       WHERE session_id IN (SELECT value FROM json_each(?1)) AND created_at >= ?2 AND ${gateEventField("role")} = ?3 AND ${gateEventField("task")} = ?4
+         AND ${gateEventField("type")} <> 'after-agent-stop' AND ${gateEventField("hostAgentId")} IS NOT NULL`;
     const row = this.log.db
       .query(
-        `SELECT ${field("hostAgentId")} AS agent FROM gate_decisions
-         WHERE session_id IN (SELECT value FROM json_each(?)) AND created_at >= ? AND ${field("role")} = ? AND ${field("task")} = ?
-           AND ${field("type")} <> 'after-agent-stop' AND ${field("hostAgentId")} IS NOT NULL
-         ORDER BY id DESC LIMIT 1`,
+        `SELECT agent FROM (
+           SELECT host_agent_id AS agent, last_at AS at FROM allowed_gate_calls
+           WHERE session_id IN (SELECT value FROM json_each(?1)) AND last_at >= ?2 AND role = ?3 AND task_id = ?4 AND type <> 'after-agent-stop' AND host_agent_id IS NOT NULL
+           UNION ALL ${inEvents("pending_gate_calls")}
+           UNION ALL ${inEvents("gate_decisions")}
+         ) ORDER BY at DESC LIMIT 1`,
       )
       .get(JSON.stringify(sessionsOfPlanner(this.log, run.sessionId)), run.startedAt, run.role, run.taskId) as { agent: string } | null;
     return row?.agent ?? null;

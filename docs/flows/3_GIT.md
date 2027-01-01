@@ -151,9 +151,9 @@ flowchart TD
 
 ### Whom the gate judges
 
-**The gate judges every push to the base branch, the user's too, and records each decision with who pushed.**
+**The gate judges every push to the base branch, the user's too, and records each refusal with who pushed.** Of the pushes it allows by its rules, the record keeps [when the newest was](../architecture/TRAJECTORY.md#allowed_gate_calls).
 
-- **Example 1.** The engine pushes for an agent. The record names that agent. A push with no name is the user's.
+- **Example 1.** The engine pushes for an agent. A refusal names that agent. A push with no name is the user's.
 - **Example 2.** The user pushes a branch other than the base. It goes freely, so the user's own branches need no waiver.
 - **Edge case.** A push comes from a task's worktree. Linked worktrees share the hook, so the gate judges it as a push from the repo the worktree was cut from.
 
@@ -293,7 +293,7 @@ flowchart TD
 | The gate | Setup writes the pre-push hook into every managed repo. The hook names the workspace's folder: the gate reads the record there and judges the push against that repo's base branch |
 | The code graph | One per repo, built from its own base branch, with paths relative to that repo |
 
-- **Example 1.** A push comes from a repo the record does not register, or registers as exempt. The gate allows it, and the recorded reason says why.
+- **Example 1.** A push comes from a repo the record does not register, or registers as exempt. The gate allows it without judging it, and [a gate decision](../architecture/TRAJECTORY.md#7-a-gate-decision-is-a-refusal-or-an-allow-kept-for-its-reason) says why. The same holds for a push where no base branch is set.
 - **Edge case.** A repo cannot be indexed yet. It says why, and the other repos go on.
 
 ### A repo can be exempt

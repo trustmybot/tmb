@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { openProjectStore } from "../../../src/engine/index.ts";
 import { tmbProcesses } from "../../lib/tmb-processes.ts";
-import { gateDecisionsOf } from "../../lib/record-rows.ts";
+import { allowedGateCallsOf, gateDecisionsOf } from "../../lib/record-rows.ts";
 
 /** tmb's processes in a scratch folder named by `prefix`, with the push helpers that use them. */
 export function pushGateProcesses(prefix: string) {
@@ -22,11 +22,15 @@ export function pushGateProcesses(prefix: string) {
     return path.join(project, ".git", "hooks", "pre-push");
   }
 
+  /** The pushes the gate refused, and the newest it allowed of each pusher. */
   function pushDecisions(project: string) {
     const opened = openProjectStore(project, { create: false });
     if (!opened.ok) throw opened.error;
     try {
-      return gateDecisionsOf(opened.store).filter((decision) => JSON.parse(decision.event).type === "before-push");
+      return {
+        refused: gateDecisionsOf(opened.store).filter((decision) => JSON.parse(decision.event).type === "before-push"),
+        allowedOf: allowedGateCallsOf(opened.store).filter((call) => call.type === "before-push").map((call) => call.role),
+      };
     } finally {
       opened.store.close();
     }

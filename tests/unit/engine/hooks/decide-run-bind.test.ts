@@ -5,7 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import path from "node:path";
 import { decide } from "../../../../src/engine/index.ts";
-import { createRecord, event, gateDecisions, project, useDecideProject, withStore } from "./decide-fixtures.ts";
+import { createRecord, event, gateCalls, project, useDecideProject, withStore } from "./decide-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -71,11 +71,11 @@ describe("a subagent's start binds its run", () => {
   test("never to a run another session started, nor when the start is not marked as one", () => {
     const [a] = seedTasks(1) as [string];
     spawn(a);
-    const before = gateDecisions().length;
+    const before = gateCalls().length;
     start("agent-a", "other-session");
     decide(event({ type: "agent-tool-call", role: "worker", action: "SubagentStart", hostAgentId: "agent-a", hostSessionId: SESSION }));
     // Neither call bound or reopened a run, so neither is recorded as a decision.
-    expect(gateDecisions()).toHaveLength(before);
+    expect(gateCalls()).toHaveLength(before);
     expect(withStore((store) => store.agentRun("worker", "host-a", "agent-a"))).toBeNull();
   });
 

@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import path from "node:path";
 import { asHuman, type HumanRun } from "../lib/as-human.ts";
 import { Github } from "./github.ts";
+import { installPushObserver } from "./pushes.ts";
 
 export type Result = { status: number; stdout: string; stderr: string; output: string };
 
@@ -27,7 +28,7 @@ export const BASE = "main";
 export const PROGRAM = "tmb-dev";
 
 /** The tools the chain's PATH holds besides the system's own folders, linked into one folder. */
-const TOOLS = ["bun", "claude", "git", "python3", "curl", "sqlite3"];
+const TOOLS = ["bun", "claude", "python3", "curl", "sqlite3"];
 const SYSTEM_PATH = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 
 export class World {
@@ -61,6 +62,9 @@ export class World {
       const link = path.join(this.bin, tool);
       if (found && !existsSync(link) && !SYSTEM_PATH.includes(path.dirname(found))) symlinkSync(found, link);
     }
+    const git = Bun.which("git", { PATH: process.env.PATH ?? "" });
+    if (git === null) throw new Error("the chain needs git on the PATH");
+    installPushObserver(this, git);
     // A person who uses git has told it who they are; tmb's commits use that identity.
     // GitHub's stand-in: a fake gh, with its pull requests kept beside the bare remotes.
     new Github(this).install();

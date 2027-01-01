@@ -20,7 +20,7 @@ import { writeSettings } from "../../lib/config.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { usingStore } from "../../lib/record.ts";
 import { humanTmb } from "../../lib/tmb-command.ts";
-import { gateDecisionsOf } from "../../lib/record-rows.ts";
+import { allowedGateCallsOf, gateDecisionsOf } from "../../lib/record-rows.ts";
 import { buildGraphsAt } from "../../lib/first-graph.ts";
 
 setDefaultTimeout(30_000);
@@ -166,6 +166,10 @@ for (const harness of HARNESSES) {
     return shared;
   }
 
+  /** The allowed calls that name the task, each with the host of its session. */
+  const allowedOn = (project: string, task: string) =>
+    withStore(project, (store) => allowedGateCallsOf(store).filter((call) => call.taskId === task).map(({ type, sessionId }) => ({ type, host: sessionId === null ? null : store.getSession(sessionId)!.host })));
+
   /** Reads the gate decisions made in the project after this call. */
   function newGateDecisions(project: string) {
     const all = () => withStore(project, (store) => gateDecisionsOf(store));
@@ -254,7 +258,7 @@ for (const harness of HARNESSES) {
       }
     });
 
-    test("a guarded action is denied in the host's own terms, an allowed one goes through, and both are recorded under this host", () => {
+    test("a guarded action is denied in the host's own terms, an allowed one goes through, and only the refusal is a gate decision, under this host", () => {
       if (!adapter.limits.events.includes("before-agent-start")) return;
       const project = newProject();
       setUp(project);
@@ -297,7 +301,7 @@ for (const harness of HARNESSES) {
       expect(raise(project, guardedStart).deny).toBeNull();
       if (antigravity) expect(withStore(project, (store) => store.listTaskRuns(task)[0])).toMatchObject({ requestedModel: "gemini-4-neon-medium", effort: "medium" });
       const decisions = added();
-      expect(decisions.map((row) => row.decision)).toEqual(antigravity ? ["deny", "deny", "deny", "deny", "allow"] : ["deny", "allow"]);
+      expect(decisions.map((row) => row.decision)).toEqual(antigravity ? ["deny", "deny", "deny", "deny"] : ["deny"]);
       expect(decisions.length).toBeGreaterThan(0);
       for (const decision of decisions) expect(decision.createdBy).toMatchObject({ kind: "agent", host: adapter.id });
     });
@@ -320,7 +324,7 @@ for (const harness of HARNESSES) {
       expect(raise(project, { type: "worker-in-folder", task: a!.id, folder: a!.worktree, closing: true }).deny).toBeNull();
     });
 
-    test("a worker naming its task from the task's own folder goes through, and the gate's decision is recorded under this host", () => {
+    test("a worker naming its task from the task's own folder goes through, and the newest allowed call is kept under this host", () => {
       if (!adapter.limits.events.includes("worker-in-folder")) return;
       const project = sharedProject();
       const planner = { kind: "agent", role: "planner", host: adapter.id } as const;
@@ -329,9 +333,8 @@ for (const harness of HARNESSES) {
       const added = newGateDecisions(project);
       expect(raise(project, { type: "worker-in-folder", task, folder: worktree }).deny).toBeNull();
       expect(raise(project, { type: "worker-in-folder", task, folder: worktree, closing: true }).deny).toBeNull();
-      const decisions = added();
-      expect(decisions.map((row) => row.decision)).toEqual(["allow", "allow"]);
-      for (const decision of decisions) expect(decision.createdBy).toMatchObject({ kind: "agent", host: adapter.id });
+      expect(added()).toEqual([]);
+      expect(allowedOn(project, task)).toEqual([{ type: "worker-in-folder", host: adapter.id }]);
     });
 
     test("a main session started in a task's worktree with the task's start line is that task's worker until it stops", () => {

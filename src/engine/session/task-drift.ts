@@ -28,7 +28,7 @@ function lastVersion(store: Store, task: Task): { version: string; since: string
   const newest = runs[runs.length - 1];
   if (newest !== undefined) return newest.tmbVersion === null ? null : { version: newest.tmbVersion, since: "its newest run" };
   const session = sessionOfActor(task.createdBy);
-  const started = session === null ? null : store.getSession(session);
+  const started = session === null ? null : store.sessions.getFacts(session);
   return started === null ? null : { version: started.tmbVersion, since: "its start" };
 }
 

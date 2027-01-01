@@ -47,7 +47,7 @@ describe("the push gate of a project below its repo's top", () => {
     expect(refused.status).not.toBe(0);
     expect(refused.stderr).toContain("tmb refused the push to origin");
     expect(refused.stderr).toContain(unreviewed.slice(0, 7));
-    expect(pushDecisions(project).map((decision) => decision.decision)).toEqual(["deny"]);
+    expect(pushDecisions(project)).toMatchObject({ refused: [{ decision: "deny" }], allowedOf: [] });
   });
 
   test("a task's checks run in the project folder, and its spec's paths are the project's", async () => {

@@ -1041,7 +1041,7 @@ flowchart TD
 | Run | One start of a worker, the reviewer or a created agent, on a task, a review or the work its start names: start, end, how it ended, its cost |
 | Check run | The checks run on a commit, each command and its result: start and end |
 | Review | A verdict on a commit or a feature branch, a reviewer's or the planner's ruling on a panel review, or a panel reviewer's report or answer; its findings, and the run that wrote it, if any |
-| Gate decision | Each allow and deny the engine gave at a gate, and why |
+| Gate decision | Each refusal of the gate, each call it allowed without judging it, and each start line whose claim it turned down, with why |
 | Waiver, review mark, setting change | Each waiver of the user's, each mark sent to the remote and each change to a setting is its own record, as are a feedback report and an import |
 | Doc | One design document: where it lives, in a repo or outside it such as a wiki, what it is for, and its repo |
 | Session | One host session, with its role, its start, its end and its own cost |
@@ -1086,7 +1086,7 @@ Each record points at its parent, so the work forms a tree. Each record also nam
 flowchart TD
     S1["Session: the user's"] --> R1["Run: a worker on a task"]
     S1 --> R2["Run: the reviewer on a branch"]
-    R1 --> H1["Gate decision: start allowed"]
+    S1 --> H1["Gate decision: a start denied"]
     R1 --> V1["Check run at close, no end yet"]
     R2 --> W["Review: the verdict"]
 ```
@@ -1144,7 +1144,7 @@ stateDiagram-v2
   - **Edge case.** A reviewer gave a verdict, its host resumed it for a later round, and the process ended in that round. The earlier verdict does not count, so the run is stopped.
   - **Edge case.** After a typed `/clear` the planner starts a worker, and the user goes back to the earlier session with `/resume` and quits there. The worker's run is of a later session, so it stays open although its process ended.
   - **Edge case.** One session is open in two terminals, and the user quits the second. The runs of the agents still at work in the first end too, as the host gives both terminals the same session id.
-- **A denied start opens no run.** It is recorded as a gate decision with its reason, so "why did the worker never start?" has a record.
+- **A denied start opens no run.** It is recorded as a gate decision with its reason, so "why did the worker never start?" has a record. A main session whose start line is turned down opens none either, and its allowed prompt is [a gate decision with the reason](#7-a-gate-decision-is-a-refusal-or-an-allow-kept-for-its-reason).
 - **The planner's own turns are not a run.** They belong to the session record ([§8](#8-a-session-holds-the-runs)).
 - **A reviewer that is a host's main agent** gets a run when its session starts, and a new one when it calls `feature_brief` after giving a verdict, so each verdict it records has a run.
 
@@ -1286,24 +1286,33 @@ stateDiagram-v2
 - **It ends one of three ways.** Passed: every command passed. Failed, naming the command. Not run, with the reason.
 - **Edge case.** A check run killed with its session keeps its start and has no end, so it shows as a finding until its task is done or abandoned, or a later check run of the task ends.
 
-## 7. A gate decision is one answer of the gate
+## 7. A gate decision is a refusal or an allow kept for its reason
 
-Every answer the engine gives at a gate is recorded, allow and deny, with the event and the reason. The gates, and how one fails, are in [ENGINE.md](ENGINE.md#gates-fail-closed).
+**A gate decision in the log is a refusal, an allow given without judging the call, or an allow that turned down the claim of a start line, each with the event and the reason.** A refusal says what would be allowed too. Any other allowed call says nothing about the work, so of those the record keeps one row per kind, outside the log: when the newest was. An allow kept for its reason moves that time too. The gates, and how one fails, are in [ENGINE.md](ENGINE.md#gates-fail-closed).
 
 ```mermaid
 stateDiagram-v2
-    [*] --> pending: the host or git raises the event
-    pending --> allowed: recorded with the reason
-    pending --> denied: recorded with the reason and what would be allowed
-    pending --> denied: the record cannot be read or written
+    [*] --> waiting: the host or git raises the event, a pending_gate_calls row
+    waiting --> allowed: the row goes, its kind's allowed_gate_calls row takes its time
+    waiting --> denied: the row goes, one gate decision with the reason
+    waiting --> kept: not judged, or a start line's claim turned down, the row goes, one gate decision with the reason, and the time as for allowed
+    waiting --> waiting: the hook hung or crashed, tmb doctor names it
     allowed --> [*]
     denied --> [*]
+    kept --> [*]
 ```
 
-- **Example.** An allow is recorded with the reason. A deny is recorded with the reason and what would be allowed.
+- **Example 1.** A worker reads its brief, closes its task and stops. All three calls are allowed. The log gets no gate decision, and `allowed_gate_calls` says when the worker was last seen.
+- **Example 2.** The gate denies a worker's start that names no task. The log gets one `created` event, whole, with the reason and what would be allowed.
+- **Example 3.** A push comes from an exempt repo. The gate allows it with no rule applied. The log gets one `created` event, whole, with `allow` and the reason.
+- **Example 4.** A session's first prompt is a task's start line, but its folder is not that task's worktree. The prompt goes through, no run opens, and the log gets one `created` event with `allow` and that reason. A first prompt with no start line leaves none.
+- **Which calls are not judged.** A push from a repo the record does not register or registers as exempt, a push where no base branch is set, and the start of an agent whose role the host does not name. Any other allow is judged, also one whose reason only tells what was recorded, such as a stop that matched no open run.
+- **Which claims are turned down.** A start line in a session tmb has no row for, in a session that claimed a run already, in a folder that is not the task's worktree, for a feature branch that waits for no review, or whose start the role's own rules deny, as during a freeze.
+- **A call is kept before the gate's work and answered once.** Its row is committed before the hook's work, so a hook that hangs or crashes leaves a trace. The answer takes the row away in the transaction that writes the gate decision, the newest allowed call or both, and a second answer is refused (trustmybot/tmb#445).
+- **What reads the allowed calls.** When an open run and a session were last seen, which agent works on a task, and whether a session's first prompt was judged.
 - **Edge case.** A task's start and close are not events: a refusal there writes no gate decision.
-- **A decision is asked before the gate's work and answered once.** The event is written `pending` and committed before the hook's work, so a hook that hangs or crashes leaves a record; one updated event then sets the answer and its reason, and a second answer is refused (trustmybot/tmb#445).
-- **Edge case.** Rules that throw answer `deny` with the error. When that write fails too, the decision stays `pending`, and `tmb doctor` names it once it is ten minutes old.
+- **Edge case.** Rules that throw answer `deny` with the error. When that write fails too, the call stays unanswered, and `tmb doctor` names it once it is ten minutes old.
+- **Edge case.** A record from before version 82 holds a gate decision for every call, allowed ones too. They stay, they are read beside the new rows, and one still `pending` is named by `tmb doctor` and can be answered.
 
 ## 8. A session holds the runs
 
@@ -1330,7 +1339,7 @@ stateDiagram-v2
 
 A step that did not run is recorded as not run, with the reason.
 
-- **Examples.** A check that could not run, a backup push that was skipped, a commit status that could not be sent, a push allowed in an exempt repo.
+- **Examples.** A check that could not run, a backup push that was skipped, a commit status that could not be sent, a push allowed in an exempt repo ([section 7](#7-a-gate-decision-is-a-refusal-or-an-allow-kept-for-its-reason)).
 - **Edge case.** The host does not name the role of an agent it starts. The start is allowed and recorded as a finding.
 
 ## 10. Stuck work is listed, never ended
@@ -1399,10 +1408,10 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 | Question | Where the answer is |
 |---|---|
 | What is stuck? | `tmb doctor`: runs past their role's usual time, sessions with a start and no end, check runs with a start and no end whose task is not done or abandoned and has no later check run that ended, and code tasks in progress with no run |
-| Why did the worker never start? | The gate decision for its start: the deny names the reason and what would be allowed |
+| Why did the worker never start? | The gate decision for its start: a deny names the reason and what would be allowed, and an allow with "no run opened" says why a session's start line claimed nothing |
 | Did the worker finish? | Its run's outcome: finished or stopped |
 | Why did the close fail? | The task's newest check run: each command and its result |
-| Why did the gate let this push through? | The gate decision: covered by a pass or waiver, or an exempt repo. With no record in the project nothing is recorded, and the hook says so in one line |
+| Why did the gate refuse this push? | The gate decision: the commits no pass or waiver covers. A push its rules allowed leaves none; the review or the waiver of its tip says what covered it. With no record in the project nothing is recorded, and the hook says so in one line |
 | Who waived this review? | The waiver, with its reason and its commit |
 | What did this task cost? | Its runs: `cost` in tokens per model, and `amount`, [what they come to at list prices](#an-amount-is-at-list-prices-not-the-bill), with its source, `computed` or `estimate`. `run_list` gives both per run, with the cost the host itself reported |
 | Why three re-runs of this task? | The task's trail: its events in order, with its check runs, runs and reviews ([3_TASKS.md](../flows/3_TASKS.md#task-lifecycle)) |
@@ -1413,7 +1422,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 81` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 82` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -1422,7 +1431,7 @@ The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of t
 - **Events** — `events`, append-only. Every write to the record is one event; nothing else is the source of truth.
 - **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `conversations`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `failed_check_pull_requests`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `messages`, `questions`, `pending_posts`, `remote_edits`, `local_runs`.
 - **Search** — `search`, one full-text index.
-- **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, `message_routes`, the first directed BoToB routes, `botob_bindings`, `botob_wake_routes` and `botob_comment_routes`, verified enrollment and per-recipient BoToB service wakes for messages and for comments, `prices` and `exchange_rates`, copied from the public price file and append-only, `models` and `model_builds`, the models that ran and the exact builds of the local ones, and `model_requests`, `usage_groups` and `request_sources`, [the requests models answered](#model_requests). A rebuild leaves them alone.
+- **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, `message_routes`, the first directed BoToB routes, `botob_bindings`, `botob_wake_routes` and `botob_comment_routes`, verified enrollment and per-recipient BoToB service wakes for messages and for comments, `prices` and `exchange_rates`, copied from the public price file and append-only, `models` and `model_builds`, the models that ran and the exact builds of the local ones, `model_requests`, `usage_groups` and `request_sources`, [the requests models answered](#model_requests), and `pending_gate_calls` and `allowed_gate_calls`, [the gate's calls](#7-a-gate-decision-is-a-refusal-or-an-allow-kept-for-its-reason) not answered yet and the newest allowed one of each kind. A rebuild leaves them alone.
 
 ```mermaid
 flowchart LR
@@ -1448,7 +1457,9 @@ Every table, and every change to one, meets these requirements.
 
 ### Diagram
 
-A solid line is a required link and a dashed line an optional one, as mermaid draws them. Every foreign key refuses the delete of a row that another row points at (`ON DELETE NO ACTION`), and the record opens with `foreign_keys = ON`. The links to `remotes` are checked when their transaction ends rather than at each statement: a rebuild replays an event from before version 20 that named the remote by its text, then the upgrade's event that points it at its row. The links to `sessions` are checked the same way: a rebuild replays a freeze from before version 23 that named a session by a text no row matches, then the upgrade's event that clears it. So are a review's link to its task and a gate decision's links to its session and its run. So is every link of `messages`, `deliveries`, `message_routes`, `botob_bindings` and `botob_wake_routes`, and a usage group's link to its run or session. A rebuild replays `runs`, `sessions` and `messages` while retaining the delivery, binding and usage records.
+A solid line is a required link and a dashed line an optional one, as mermaid draws them. Every foreign key refuses the delete of a row that another row points at (`ON DELETE NO ACTION`), and the record opens with `foreign_keys = ON`. The links to `remotes` are checked when their transaction ends rather than at each statement: a rebuild replays an event from before version 20 that named the remote by its text, then the upgrade's event that points it at its row. The links to `sessions` are checked the same way: a rebuild replays a freeze from before version 23 that named a session by a text no row matches, then the upgrade's event that clears it. So are a review's link to its task and the links of a gate decision, `pending_gate_calls` and `allowed_gate_calls` to a session and a run. So is every link of `messages`, `deliveries`, `message_routes`, `botob_bindings` and `botob_wake_routes`, and a usage group's link to its run or session. A rebuild replays `runs`, `sessions` and `messages` while retaining the delivery, binding and usage records.
+
+**A rebuild checks every link once, when its transaction commits.** The log of a record split off from another one may give an issue a milestone whose own entry stayed with the other record, and a later entry gives it the right one. So only the finished tables count: a link still broken then fails the rebuild, which changes nothing.
 
 ```mermaid
 erDiagram
@@ -1534,6 +1545,9 @@ erDiagram
     sessions |o--o{ gate_decisions : "asked in"
     runs |o..o{ runs : "resumed from"
     runs |o--o{ gate_decisions : "about"
+    sessions |o--o{ pending_gate_calls : "asked in"
+    sessions |o--o{ allowed_gate_calls : "asked in"
+    runs |o--o{ allowed_gate_calls : "about"
     docs |o--o{ tasks : "implemented by"
     tasks |o--o{ waivers : "waived"
     features |o--o{ waivers : "waived"
@@ -2303,23 +2317,56 @@ Which start goes on with an answer is in the question's events, not in a column:
 
 #### `gate_decisions`
 
+**One row per refusal of the gate, per call it allowed without judging it, and per start line whose claim it turned down**, written whole by one event. Before version 82 every call was a row, written `pending` and then answered; those rows stay, allowed ones too. [The gate's calls](#7-a-gate-decision-is-a-refusal-or-an-allow-kept-for-its-reason) says what became of the rest.
+
 Named `guard_decisions` before version 32, its indexes too; an older event names its record kind `guard_decision` and reads as `gate_decision`.
 
 | Column | Type | Null | Holds and constraints | Planned |
 |---|---|---|---|---|
-| `id` | TEXT | PK |  |  |
+| `id` | TEXT | PK | The id its call had in `pending_gate_calls` |  |
 | `event` | TEXT | NOT NULL |  |  |
-| `decision` | TEXT | NOT NULL | `pending`, `allow` or `deny`. `asked` before version 33, and an older event's `asked` reads as `pending` |  |
+| `decision` | TEXT | NOT NULL | `deny`, or `allow` for a call not judged or a start line's claim turned down. On a row from before version 82 also `allow` for any other call, or `pending`. `asked` before version 33, and an older event's `asked` reads as `pending` |  |
 | `reason` | TEXT | nullable | NULL while `pending` |  |
 | `session_id` | TEXT | nullable | FK → `sessions.id`. The session the event came from. NULL on a decision from before version 24 |  |
 | `run_id` | TEXT | nullable | FK → `runs.id`. The run the event started or was about, set with the answer; for a push, the one open run of the pusher's role that a session of [its conversation](COMMUNICATION.md#a-run-belongs-to-the-conversation) started. NULL when that is not known, and before version 24 |  |
 | `created_by` | TEXT | NOT NULL |  |  |
-| `created_at` | TEXT | NOT NULL |  |  |
-| `updated_at` | TEXT | NOT NULL | When it was answered; its `created_at` while `pending` |  |
+| `created_at` | TEXT | NOT NULL | When it was answered; when it was asked on a row from before version 82 |  |
+| `updated_at` | TEXT | NOT NULL | Its `created_at`. On a row from before version 82, when it was answered |  |
 
 - **Example.** "Why did this worker never start?" is one lookup: the gate decisions of its session.
 - **Edge case.** A push typed by hand has no session and no run. Its gate decision names neither.
 - **Edge case.** An upgrade to version 22 rebuilt the table with every row and its id, `reason` nullable and `updated_at` set to `created_at`; no event was written, as no value changed.
+
+#### `pending_gate_calls`
+
+One row per call of the gate not answered yet, committed before the gate's work. The answer deletes it, so a row that stays is a hook that hung or crashed. Version 82 adds this table empty. It is not folded from events, and its rows survive a rebuild.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `id` | TEXT | PK | The id its gate decision gets when it becomes one |
+| `event` | TEXT | NOT NULL | The event, as [`gate_decisions.event`](../contributing/ENUMS.md#gate_decisionsevent--host-events) holds it |
+| `session_id` | TEXT | nullable | FK → `sessions.id`. The session the event came from. NULL when it is not known |
+| `created_by` | TEXT | NOT NULL | Who made the call |
+| `created_at` | TEXT | NOT NULL | When the gate was asked |
+
+- **Example.** A hook is killed while the gate judges a worker's start. Ten minutes later `tmb doctor` names the call, its event and its time.
+
+#### `allowed_gate_calls`
+
+**One row per kind of allowed call, those that are a gate decision too, with the time of the newest.** A kind is a session, an event type, a run, a role, a task and a host's agent, and [a unique index](#indexes) reads a NULL of each as one value. An allowed call adds its kind's row or moves its time forward, never back. Version 82 adds this table empty. It is not folded from events, and its rows survive a rebuild.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `session_id` | TEXT | nullable | FK → `sessions.id`. The session the event came from |
+| `type` | TEXT | NOT NULL | The type of the [event](../contributing/ENUMS.md#gate_decisionsevent--host-events), `unknown` for an event that names none |
+| `run_id` | TEXT | nullable | FK → `runs.id`. The run the event started or was about, as in `gate_decisions` |
+| `role` | TEXT | nullable | The role the event names, else that of the agent that made the call. NULL for a push typed by hand |
+| `task_id` | TEXT | nullable | The task the event names, as it names it |
+| `host_agent_id` | TEXT | nullable | The host's own id of the subagent, when the host gives one |
+| `last_at` | TEXT | NOT NULL | When the gate was asked for the newest such call |
+
+- **Example.** A worker calls `task_brief` and later `task_close` from its worktree. Both are one row, at the time of the close.
+- **Edge case.** Two hooks answer out of order. The row keeps the later time.
 
 #### The seven tables for single kinds of entry
 
@@ -2843,6 +2890,9 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 | `idx_check_runs_task` | `check_runs` | `task_id, id` | no |
 | `idx_reviews_feature`, `idx_reviews_task` | `reviews` | the column, then `id` | no |
 | `idx_gate_decisions_session`, `idx_gate_decisions_run` | `gate_decisions` | the column, then `id` | no |
+| `idx_allowed_gate_calls_kind` | `allowed_gate_calls` | `type`, then every other column but `last_at`, each that may be NULL read as an empty text | yes |
+| `idx_allowed_gate_calls_session` | `allowed_gate_calls` | `session_id, type` | no |
+| `idx_allowed_gate_calls_run` | `allowed_gate_calls` | `run_id` | no |
 | `idx_role_changes_role` | `role_changes` | `role, id` | no |
 | `idx_roles_name` | `roles` | `name, id` | no |
 | `idx_issues_milestone` | `issues` | `milestone_id, id` | no |
@@ -2894,7 +2944,7 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 
 - **Events are append-only.** Two triggers refuse any UPDATE or DELETE on `events`.
 - **Current state is a fold.** The live write path and the rebuild apply the same function to each event, so a rebuilt projection matches the live one.
-- **Three event types.** An event is `created` or `updated`, or `accounts_named`, which changes no row and names the remote accounts of earlier events. Each record kind lists the columns a created event fills and the columns an updated event may change, and a `feature` one key that only its events hold, [`suite_run`](#2-a-start-and-an-end-are-two-events); `comments`, `reviews`, `waivers`, `setting_changes`, `feedback_reports`, `imports` and `role_changes` rows never change, except a mirrored comment, the one comment that may, and a note or a decision posted on the remote, which changed once, by the event that filled its remote columns. A `gate_decisions` row changes once, from `pending` to its answer. A `reviews` row changed once, by the upgrade to version 24's event that linked it to its task and its commit. A `runs` row's `requested_model` changes only by the upgrade to version 48's event.
+- **Three event types.** An event is `created` or `updated`, or `accounts_named`, which changes no row and names the remote accounts of earlier events. Each record kind lists the columns a created event fills and the columns an updated event may change, and a `feature` one key that only its events hold, [`suite_run`](#2-a-start-and-an-end-are-two-events); `comments`, `reviews`, `waivers`, `setting_changes`, `feedback_reports`, `imports` and `role_changes` rows never change, except a mirrored comment, the one comment that may, and a note or a decision posted on the remote, which changed once, by the event that filled its remote columns. A `gate_decisions` row never changes, but one from before version 82, which changed once, from `pending` to its answer. A `reviews` row changed once, by the upgrade to version 24's event that linked it to its task and its commit. A `runs` row's `requested_model` changes only by the upgrade to version 48's event.
 - **Every write has an actor.** The user, or an agent named by its role and host. A human actor carries no role or host; an agent actor carries both. Or tmb, named by its source.
 - **The remote is the truth for what it holds.** A mirrored row changes only by an event the syncer wrote, or by a change tmb first wrote to the remote for the user or for its own status moves and closes ([A change to a mirrored issue goes to the remote first](#a-change-to-a-mirrored-issue-goes-to-the-remote-first)).
 - **Verdicts are append-only.** A new review adds a row. A review names the exact commit it judged, so a later commit is never taken as reviewed.

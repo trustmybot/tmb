@@ -49,7 +49,7 @@ export function buildDemoApp(world: World): Record<string, string> {
     world.git(world.repo(name), "remote", "add", "origin", bare);
     world.git(world.repo(name), "push", "-q", "origin", BASE);
     // From here on every change to the remote's branches is logged, so the chain can match each
-    // push against the push gate's record of it.
+    // push against its own note of the push gate's answer (pushes.ts).
     world.git(bare, "config", "core.logAllRefUpdates", "always");
   }
   const hook = path.join(world.repo("tools"), ".git", "hooks", "pre-push");

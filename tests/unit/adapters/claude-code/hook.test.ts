@@ -12,7 +12,7 @@ import { HookTranslator } from "../../../../src/adapters/claude-code/hook.ts";
 import { SettingsFile } from "../../../../src/adapters/claude-code/settings.ts";
 import { routeOfTranscriptFile, sessionTranscriptFile, subagentTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
-import { ATTENDED, breakRecord, createRecord, gateDecisions, preToolUse, project, subfolder, useTempProject } from "./hook-fixture.ts";
+import { ATTENDED, breakRecord, createRecord, gateCalls, preToolUse, project, subfolder, useTempProject } from "./hook-fixture.ts";
 import { openRecord, withRecordAt } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -32,7 +32,7 @@ describe("hook pre-tool-use", () => {
     ];
     for (const [tool, input] of calls) expect(preToolUse(tool, input)).toBe("");
 
-    const recorded = gateDecisions().map((decision) => JSON.parse(decision.event));
+    const recorded = gateCalls().map((decision) => JSON.parse(decision.event));
     expect(recorded).toEqual(calls.map(([, , type, role, action]) => ({ type, role, action })));
   });
 
@@ -41,7 +41,7 @@ describe("hook pre-tool-use", () => {
     const output = JSON.parse(preToolUse("Agent", { subagent_type: "worker", prompt: "fix the bug" }));
     expect(output.hookSpecificOutput.permissionDecision).toBe("deny");
     expect(output.hookSpecificOutput.permissionDecisionReason).toContain("task_id=<id>");
-    const [recorded] = gateDecisions();
+    const [recorded] = gateCalls();
     expect(recorded).toMatchObject({ decision: "deny" });
     expect(JSON.parse(recorded!.event)).toEqual({ type: "before-agent-start", role: "worker", action: "fix the bug" });
   });
@@ -67,7 +67,7 @@ describe("hook pre-tool-use", () => {
   test("takes the role from agent_type inside a subagent, and records under it and the host", () => {
     createRecord();
     expect(preToolUse("mcp__tmb__task_brief", { id: "t-1" }, { agent_id: "a1", agent_type: "worker" })).toBe("");
-    const [recorded] = gateDecisions();
+    const [recorded] = gateCalls();
     expect(recorded!.createdBy).toEqual({ kind: "agent", role: "worker", host: "claude-code" });
     expect(JSON.parse(recorded!.event)).toMatchObject({ type: "worker-in-folder", role: "worker" });
   });
@@ -77,7 +77,7 @@ describe("hook pre-tool-use", () => {
     expect(preToolUse("Read", { file_path: "/p/a.ts" })).toBe("");
     expect(preToolUse("Writer", { file_path: "/p/a.ts" })).toBe("");
     for (const tool of ["Write", "Edit", "MultiEdit", "NotebookEdit"]) expect(preToolUse(tool, { file_path: "/p/a.ts" }, { agent_id: "a1", agent_type: "reviewer" })).toBe("");
-    expect(gateDecisions()).toHaveLength(0);
+    expect(gateCalls()).toHaveLength(0);
   });
 
   describe("change_claim", () => {
@@ -95,7 +95,7 @@ describe("hook pre-tool-use", () => {
           hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: expect.stringMatching(/planner's own session.*reports to the agent that started it/) },
         });
       }
-      expect(gateDecisions()).toEqual([]);
+      expect(gateCalls()).toEqual([]);
     });
 
     test("passes for the main agent, also one started with --agent or under a new session id", () => {
@@ -133,7 +133,7 @@ describe("hook pre-tool-use", () => {
       expect(preToolUse("Bash", { command: "gh pr create --title x --body y" }, extra)).toBe("");
       expect(preToolUse("Bash", { command: "tmb feature waive feat/x --reason r" }, extra)).toBe("");
     }
-    expect(gateDecisions()).toHaveLength(0);
+    expect(gateCalls()).toHaveLength(0);
   });
 
   test("allows with no output and records nothing when the project has no record", () => {
@@ -181,7 +181,7 @@ describe("hook pre-tool-use", () => {
     test("records the decision in the project's readable record", () => {
       createRecord();
       expect(preToolUse("Agent", { subagent_type: "Explore", prompt: "look" }, { cwd: subfolder() })).toBe("");
-      expect(gateDecisions().map((decision) => JSON.parse(decision.event))).toEqual([
+      expect(gateCalls().map((decision) => JSON.parse(decision.event))).toEqual([
         { type: "before-agent-start", role: "Explore", action: "look" },
       ]);
     });
@@ -218,7 +218,7 @@ describe("hook pre-tool-use", () => {
         hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: expect.any(String) },
       });
       expect(output.hookSpecificOutput.permissionDecisionReason).toContain("worktree for “b”");
-      expect(JSON.parse(gateDecisions()[0]!.event)).toMatchObject({ type: "worker-in-folder", task: a.id, closing: true });
+      expect(JSON.parse(gateCalls()[0]!.event)).toMatchObject({ type: "worker-in-folder", task: a.id, closing: true });
     });
 
     // `claude --agent worker`: the main agent's hooks name the agent's type and no agent_id.
@@ -228,10 +228,10 @@ describe("hook pre-tool-use", () => {
       process.env.CLAUDE_PROJECT_DIR = project;
       const close = (extra: Record<string, unknown>) => preToolUse("mcp__tmb__task_close", { id: a.id }, { ...extra, session_id: "s-1", cwd: b.worktree });
       expect(close({})).toBe("");
-      expect(gateDecisions()).toEqual([]);
+      expect(gateCalls()).toEqual([]);
       const output = JSON.parse(close({ agent_type: "worker" }));
       expect(output.hookSpecificOutput).toMatchObject({ permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("worktree for “b”") });
-      const [decision] = gateDecisions();
+      const [decision] = gateCalls();
       expect(JSON.parse(decision!.event)).toEqual({ type: "worker-in-folder", role: "worker", task: a.id, action: b.worktree, closing: true });
       expect(decision!.createdBy).toMatchObject({ kind: "agent", role: "worker", host: "claude-code" });
     });
@@ -247,7 +247,7 @@ describe("hook pre-tool-use", () => {
       const a = openTask("a");
       const b = openTask("b");
       expect(call("mcp__tmb__task_brief", a.id, b.worktree)).toBe("");
-      expect(JSON.parse(gateDecisions()[0]!.event)).toEqual({ type: "worker-in-folder", role: "worker", task: a.id, action: b.worktree, hostAgentId: "a1" });
+      expect(JSON.parse(gateCalls()[0]!.event)).toEqual({ type: "worker-in-folder", role: "worker", task: a.id, action: b.worktree, hostAgentId: "a1" });
     });
 
     test("judges a close by tool_call as a direct one, and lets a read of its definition go on", () => {
@@ -258,7 +258,7 @@ describe("hook pre-tool-use", () => {
       expect(direct).toContain("deny");
       expect(preToolUse("mcp__tmb__tool_call", { name: "task_close", input: { id: a.id } }, { ...WORKER, cwd: b.worktree })).toBe(direct);
       expect(preToolUse("mcp__tmb__tool_call", { name: "task_close" }, { ...WORKER, cwd: b.worktree })).toBe("");
-      expect(gateDecisions()).toHaveLength(2);
+      expect(gateCalls()).toHaveLength(2);
     });
 
     test("lets task_brief and task_close go on when the record cannot be read", () => {
@@ -278,7 +278,7 @@ describe("hook pre-tool-use", () => {
         holder.run("ROLLBACK");
         holder.close();
       }
-      expect(gateDecisions()).toHaveLength(0);
+      expect(gateCalls()).toHaveLength(0);
     });
   });
 
@@ -352,7 +352,7 @@ describe("hook post-tool-use-failure (trustmybot/tmb#285)", () => {
 
     expect(failure({ tool_name: "Agent", tool_input: { subagent_type: "worker", prompt }, is_interrupt: false })).toBe("");
     expect(openWorkerRuns()).toBe(0);
-    expect(JSON.parse(gateDecisions().at(-1)!.event)).toEqual({ type: "agent-start-failed", role: "worker", action: prompt });
+    expect(JSON.parse(gateCalls().at(-1)!.event)).toEqual({ type: "agent-start-failed", role: "worker", action: prompt });
   });
 });
 
@@ -361,7 +361,7 @@ describe("hook subagent-stop", () => {
     createRecord();
     const input = { hook_event_name: "SubagentStop", cwd: project, agent_id: "a1", agent_type: "reviewer", stop_hook_active: false };
     expect(adapter.answerHook("subagent-stop", JSON.stringify(input), ATTENDED)).toBe("");
-    const [recorded] = gateDecisions();
+    const [recorded] = gateCalls();
     expect(recorded!.createdBy).toEqual({ kind: "agent", role: "reviewer", host: "claude-code" });
     expect(JSON.parse(recorded!.event)).toEqual({ type: "after-agent-stop", role: "reviewer", action: "reviewer", hostAgentId: "a1" });
   });
@@ -571,7 +571,7 @@ describe("hook subagent-stop", () => {
     test("records the stop from a subfolder of the project", () => {
       createRecord();
       expect(adapter.answerHook("subagent-stop", JSON.stringify({ cwd: subfolder(), agent_type: "worker" }), ATTENDED)).toBe("");
-      expect(gateDecisions().map((decision) => JSON.parse(decision.event))).toEqual([
+      expect(gateCalls().map((decision) => JSON.parse(decision.event))).toEqual([
         { type: "after-agent-stop", role: "worker", action: "worker" },
       ]);
     });
@@ -610,7 +610,7 @@ describe("a subagent Claude Code resumes after its stop (trustmybot/tmb#736)", (
     expect(withStore((store) => store.openRuns("reviewer"))).toHaveLength(0);
     expect(preToolUse("mcp__tmb__feature_review", { feature: "feat/goal" }, REVIEWER)).toBe("");
     expect(withStore((store) => store.openRuns("reviewer").map((run) => run.id))).toEqual([runId]);
-    expect(JSON.parse(gateDecisions().at(-1)!.event)).toEqual({ type: "agent-tool-call", role: "reviewer", action: "mcp__tmb__feature_review", hostAgentId: "r-1" });
+    expect(JSON.parse(gateCalls().at(-1)!.event)).toEqual({ type: "agent-tool-call", role: "reviewer", action: "mcp__tmb__feature_review", hostAgentId: "r-1" });
 
     withStore((store) => store.appendReview(planner, { featureId, commitSha: "c".repeat(40), verdict: "pass", runId }));
     expect(subagentStop(transcript(message("msg-1", 10), message("msg-2", 5)))).toBe("");

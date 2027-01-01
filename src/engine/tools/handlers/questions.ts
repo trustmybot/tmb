@@ -17,7 +17,7 @@ export type Conversation = { host: string; hostSessionId: string; folder: string
 /** The conversation of a run `tmb role start` started on a host that can go on with it; null for any other run, as a subagent's. */
 export function conversationOf(store: Store, projectDir: string, run: Run): Conversation | null {
   const options = store.runs.startOptions(run.id);
-  const session = run.sessionId === null ? null : store.getSession(run.sessionId);
+  const session = run.sessionId === null ? null : store.sessions.getFacts(run.sessionId);
   if (options === null || session === null || session.launchFolder === null || resumeOf(session.host) === null) return null;
   return { host: session.host, hostSessionId: session.hostSessionId, folder: path.join(projectDir, session.launchFolder), options };
 }

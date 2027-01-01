@@ -173,8 +173,14 @@ export function takeTodaysSessions(db: Database): void {
   addOldSessionColumns(db);
 }
 
+/** Turns a current database back into what version 81 stored: no call of the gate beside its decisions. The caller sets the user_version. */
+export function downgradeGateCallsToV81(db: Database): void {
+  for (const table of ["allowed_gate_calls", "pending_gate_calls"]) db.run(`DROP TABLE ${table}`);
+}
+
 /** Turns a current database back into what version 80 stored: no request a model answered and no total carried over, runs and sessions have a `cost` and an `amount`, each NULL, a run has an `extension_id`, NULL too, and a session a `created_by` and an `updated_at`, each empty. The caller sets the user_version. */
 export function downgradeModelRequestsToV80(db: Database): void {
+  downgradeGateCallsToV81(db);
   for (const table of ["model_requests", "usage_groups", "request_sources"]) db.run(`DROP TABLE ${table}`);
   db.run("ALTER TABLE runs DROP COLUMN missing_requests");
   for (const table of ["runs", "sessions"]) for (const column of ["cost", "amount"]) db.run(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT CHECK (${column} IS NULL OR json_valid(${column}))`);

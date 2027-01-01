@@ -221,9 +221,15 @@ export class EventLog {
     return (this.db.query("SELECT min(at) AS at FROM events").get() as { at: string | null }).at;
   }
 
-  /** Empties every projection and the search index, then replays all events into them. */
+  /**
+   * Empties every projection and the search index, then replays all events into them. The links are checked once, when the
+   * transaction commits: an older event may name a row this record does not hold, as one split off from another record does, and
+   * a later event the right one. A link broken at the end fails the rebuild, which then changes nothing.
+   */
   rebuildProjections(): void {
     this.write(() => {
+        // SQLite turns it off again when the transaction ends.
+        this.db.run("PRAGMA defer_foreign_keys = ON");
         for (const table of PROJECTION_TABLES) this.db.run(`DELETE FROM ${table}`);
         this.db.run("DELETE FROM search");
         for (const row of this.db.query("SELECT * FROM events ORDER BY id").iterate() as IterableIterator<EventRow>) {

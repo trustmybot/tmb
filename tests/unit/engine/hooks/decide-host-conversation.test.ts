@@ -5,7 +5,7 @@ import { mkdtempSync } from "node:fs";
 import path from "node:path";
 import { decide, type HostConversation, registerHostConversations } from "../../../../src/engine/index.ts";
 import type { ModelUsage, Run } from "../../../../src/engine/record/index.ts";
-import { createRecord, event, gateDecisions, project, useDecideProject, withStore } from "./decide-fixtures.ts";
+import { createRecord, event, gateCalls, project, useDecideProject, withStore } from "./decide-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -130,7 +130,7 @@ test("a run the conversation holds under a session the host no longer lists is r
 
 test("a tool call that is no decision records no decision and no session, and asks the host only when it could be one", () => {
   start(EARLIER);
-  const before = gateDecisions().length;
+  const before = gateCalls().length;
   asked = [];
   say(chat(CHAT, EARLIER, LATER));
   call(LATER);
@@ -138,7 +138,7 @@ test("a tool call that is no decision records no decision and no session, and as
   expect(asked).toEqual([]);
   start(LATER, "agent-2");
   expect(asked).toEqual([LATER]);
-  expect(gateDecisions()).toHaveLength(before);
+  expect(gateCalls()).toHaveLength(before);
   expect(sessionOf(LATER)).toBeNull();
   expect(conversationOf(EARLIER).hostConversationId).toBeNull();
 });

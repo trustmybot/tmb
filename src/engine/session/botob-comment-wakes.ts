@@ -1,7 +1,7 @@
 // A comment's wake through BoToB (docs/architecture/COMMUNICATION.md, "A comment's wake may go through BoToB"): wakeForComments picks the
 // session, and this file records the route, claims it, sends it once and reads what became of it. Nothing of the comment is sent.
 import { DAY_MS } from "../platform/index.ts";
-import type { BotobCommentRoute, BotobDeliveryState, BotobEnqueueState, Session, Store } from "../record/index.ts";
+import type { BotobCommentRoute, BotobDeliveryState, BotobEnqueueState, SessionFacts, Store } from "../record/index.ts";
 import { readSettings } from "../workspace/index.ts";
 import { bindingMatches, isOpenMainPlanner, wakeableBindings, wakeScope } from "./botob.ts";
 import { type BotobEnqueueResult, type BotobReceiptResult, type BotobService, type BotobServiceProvider, receiptsAt, serviceAt } from "./botob-service.ts";
@@ -21,9 +21,9 @@ export type CommentWake = "woken" | "refused" | "settled" | "unavailable";
 
 export type CommentWaker = {
   /** Whether BoToB can deliver a wake to this open session now. Reserves the writer at the first session that is bound. */
-  reaches(session: Session): boolean;
+  reaches(session: SessionFacts): boolean;
   /** Wakes the session for the comment, which it is offered when the routing did not give it to the session; the offer is taken back when BoToB certainly took no wake. */
-  wake(session: Session, eventId: string): CommentWake;
+  wake(session: SessionFacts, eventId: string): CommentWake;
 };
 
 type Submitted = { enqueue: BotobEnqueueState; delivery?: BotobDeliveryState };
@@ -66,12 +66,12 @@ function lookUpReceipts(
 }
 
 /** Delivers the wakes of one pass over the comments. `provider` is one that `withReservedWriter` gives; without it no session is reached. */
-export function commentWaker(store: Store, projectDir: string, open: readonly Session[], now: Date, signs: SessionSigns, provider: BotobServiceProvider | undefined): CommentWaker {
+export function commentWaker(store: Store, projectDir: string, open: readonly SessionFacts[], now: Date, signs: SessionSigns, provider: BotobServiceProvider | undefined): CommentWaker {
   const scope = provider === undefined ? null : wakeScope(store, projectDir);
   if (provider === undefined || scope === null) return { reaches: () => false, wake: () => "unavailable" };
 
   /** The open sessions whose enrollment could be read; the others get no wake. */
-  const enrolled = (): Session[] =>
+  const enrolled = (): SessionFacts[] =>
     open.filter((session) => {
       try {
         if (isOpenMainPlanner(store, session)) provider.consumeEnrollment?.(store, session, scope);
@@ -81,7 +81,7 @@ export function commentWaker(store: Store, projectDir: string, open: readonly Se
       }
     });
   let bound: ReadonlySet<string> | undefined;
-  const isBound = ({ id }: Session): boolean => (bound ??= new Set(wakeableBindings(store, enrolled(), scope).map(({ sessionId }) => sessionId))).has(id);
+  const isBound = ({ id }: SessionFacts): boolean => (bound ??= new Set(wakeableBindings(store, enrolled(), scope).map(({ sessionId }) => sessionId))).has(id);
 
   /** Writes and claims the route, once everything it stands on is read again under the write lock. */
   const claim = (sessionId: string, eventId: string): Claimed | CommentWake =>
@@ -153,7 +153,7 @@ const RECEIPT_WITHIN_MS = DAY_MS;
  * Tells which claimed wakes with no final result still have their receipt looked up: while `scope`, as `wakeScope` gives it, lets
  * wakes go out, the session is open with the binding the wake was sent by and was not told of the comment, and BoToB may hold the wake.
  */
-export function receiptLookupRule(store: Store, scope: string | null, open: readonly Session[], now: Date): (route: BotobCommentRoute) => boolean {
+export function receiptLookupRule(store: Store, scope: string | null, open: readonly SessionFacts[], now: Date): (route: BotobCommentRoute) => boolean {
   if (scope === null) return () => false;
   const byId = new Map(open.map((session) => [session.id, session]));
   return (route) =>
@@ -165,7 +165,7 @@ export function receiptLookupRule(store: Store, scope: string | null, open: read
  * Looks up what became of the claimed wakes with no final result, while their comment is untold, then asks BoToB once to resume delivery when
  * any of them still waits. Never sends, and never throws: what fails is tried again at the next pass.
  */
-export function reconcileCommentWakes(store: Store, projectDir: string, open: readonly Session[], now: Date, provider: BotobServiceProvider | undefined): void {
+export function reconcileCommentWakes(store: Store, projectDir: string, open: readonly SessionFacts[], now: Date, provider: BotobServiceProvider | undefined): void {
   try {
     const scope = provider === undefined ? null : wakeScope(store, projectDir);
     if (provider === undefined || scope === null) return;

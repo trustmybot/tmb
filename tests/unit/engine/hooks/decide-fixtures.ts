@@ -1,19 +1,21 @@
-// The setup the decide*.test.ts files share: a fresh project folder per test, a gate event in it, and its record's
-// gate decisions.
+// The setup the decide*.test.ts files share: a fresh project folder per test, a gate event in it, and the calls
+// the gate answered.
 import { expectRequestsAsCostAt } from "../../../lib/model-requests.ts";
 import { afterEach, beforeEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { openProjectStore, type TmbEvent } from "../../../../src/engine/index.ts";
-import type { Actor, GateDecision, Store } from "../../../../src/engine/record/index.ts";
+import type { TmbEvent } from "../../../../src/engine/index.ts";
+import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore, usingStore } from "../../../lib/record.ts";
-import { gateDecisionsOf } from "../../../lib/record-rows.ts";
+import { type GateCall, useGateCalls } from "../../../lib/gate-calls.ts";
 
 export let project: string;
+let readGateCalls: () => GateCall[];
 
 /** Gives each test of the calling file a fresh project folder; bun runs every file in one process, so each file calls this once. */
 export function useDecideProject(): void {
+  readGateCalls = useGateCalls();
   beforeEach(() => {
     project = mkdtempSync(path.join(tmpdir(), "tmb-decide-"));
   });
@@ -34,15 +36,8 @@ export function createRecord(): void {
   opened.store.close();
 }
 
-export function gateDecisions(): GateDecision[] {
-  const opened = openProjectStore(project, { create: false });
-  if (!opened.ok) throw opened.error;
-  try {
-    return gateDecisionsOf(opened.store);
-  } finally {
-    opened.store.close();
-  }
-}
+/** The calls the gate answered in the test, oldest first. */
+export const gateCalls = (): GateCall[] => readGateCalls();
 
 /** Runs `use` on the project's record, made when it has none, and closes it. */
 export function withStore<T>(use: (store: Store) => T): T {

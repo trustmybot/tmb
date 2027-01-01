@@ -66,7 +66,7 @@ The engine checks it. Before schema version 32 a comment was a `discussion`, in 
 | Value | Meaning |
 |---|---|
 | `created` | The record's first event; it makes the projection row |
-| `updated` | A change to the columns the record kind allows to change. A `gate_decision` changes once, from `pending` to its answer. A `session` changes its end, its cost and the conversation it belongs to. A `conversation` changes its address, its shown name and its areas. A `message` changes its state, who holds it and whom it is for. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `failed_check` changes its pull request, when another one that holds its commit is tied closer to local work, the passes that say how it ended, and once the names of what failed inside it; a `pull_request_review` follows the remote's review, a `release` the remote's release or tag, and an `account` what the remote last said of the login and the `account` setting; a `pending_change` changes until it is settled; a `comment` changes only when it is mirrored, or once when a note or a decision is posted ([TRAJECTORY.md](../architecture/TRAJECTORY.md#comments)) |
+| `updated` | A change to the columns the record kind allows to change. A `gate_decision` is written whole since schema version 82 and never changes; one an older version left `pending` changes once, to its answer, by any later version too. A `session` changes its end, its cost and the conversation it belongs to. A `conversation` changes its address, its shown name and its areas. A `message` changes its state, who holds it and whom it is for. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `failed_check` changes its pull request, when another one that holds its commit is tied closer to local work, the passes that say how it ended, and once the names of what failed inside it; a `pull_request_review` follows the remote's review, a `release` the remote's release or tag, and an `account` what the remote last said of the login and the `account` setting; a `pending_change` changes until it is settled; a `comment` changes only when it is mirrored, or once when a note or a decision is posted ([TRAJECTORY.md](../architecture/TRAJECTORY.md#comments)) |
 | `accounts_named` | The remote accounts that made earlier events of the record, by event id, learned later by a backfill. It changes no row ([TRAJECTORY.md](../architecture/TRAJECTORY.md#events)) |
 
 Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
@@ -652,17 +652,17 @@ Owned by the code (`src/engine/gates/checks.ts`). Each entry of `check_runs.comm
 
 | Value | Meaning |
 |---|---|
-| `pending` | The gate is still at work on the event; `reason` is empty. Written before the gate's work and answered once (trustmybot/tmb#445) |
-| `allow` | The event goes through |
+| `pending` | Only from before schema version 82: the gate had not answered the event; `reason` is empty (trustmybot/tmb#445) |
+| `allow` | The event went through without the gate judging it, or with the claim of its start line turned down; `reason` says why. From before schema version 82, any event that went through |
 | `deny` | The event is refused; `reason` says why |
 
-A decision still `pending` ten minutes after it was written is a finding of `tmb doctor`: its hook hung or crashed. Before schema version 33 a pending decision was stored as `asked`; an older event keeps it as written and reads as `pending`.
+Since schema version 82 [a gate decision](../architecture/TRAJECTORY.md#7-a-gate-decision-is-a-refusal-or-an-allow-kept-for-its-reason) is a refusal, a call allowed without judging it, or an allow that turned down the claim of a start line. A call not answered yet is a row of [`pending_gate_calls`](../architecture/TRAJECTORY.md#pending_gate_calls), and the newest allowed call of each kind one of [`allowed_gate_calls`](../architecture/TRAJECTORY.md#allowed_gate_calls). A call not answered ten minutes after it was asked, or an older decision still `pending`, is a finding of `tmb doctor`: its hook hung or crashed. Before schema version 33 a pending decision was stored as `asked`; an older event keeps it as written and reads as `pending`.
 
 The engine checks it.
 
 ### `gate_decisions.event` — host events
 
-`event` holds JSON whose `type` is one of the events below. Every host adapter raises the same host-neutral ones (`src/engine/hooks/decide.ts`); The push gate also records its decisions here, with the type before-push, raised by git and carrying no role; it is not in the host events' list in code.
+`event` holds JSON whose `type` is one of the events below, as `pending_gate_calls.event` does; `allowed_gate_calls.type` holds the type alone. Every host adapter raises the same host-neutral ones (`src/engine/hooks/decide.ts`); The push gate also records its refusals and the pushes it did not judge here, with the type before-push, raised by git and carrying no role; it is not in the host events' list in code.
 
 | Value | Raised when |
 |---|---|
@@ -671,7 +671,7 @@ The engine checks it.
 | `agent-start-failed` | A subagent's start failed |
 | `after-agent-stop` | A subagent stopped |
 | `worker-in-folder` | A worker names its task from the folder it works in |
-| `agent-tool-call` | A subagent calls a tmb tool that needs its run open, and that call reopens the run its earlier stop ended (trustmybot/tmb#736); a call that reopens nothing is not recorded |
+| `agent-tool-call` | A subagent calls a tmb tool that needs its run open, and that call reopens the run its earlier stop ended (trustmybot/tmb#736); a call that reopens nothing is no call of the gate |
 | `main-agent-prompt` | A main session's first prompt, which makes the session a task's worker, a feature branch's reviewer or a created role's agent when it opens with a start line (trustmybot/tmb#802); only that line, and a created role's `task_id=` line, are recorded |
 
 The event's `role` is a role above, `main-agent` for the host's main agent, or `unnamed-agent` when the host does not say which agent is starting. `hostAgentId` is the host's own id for the subagent, when the host gives one.

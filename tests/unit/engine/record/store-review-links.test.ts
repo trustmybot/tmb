@@ -12,7 +12,7 @@ import { SCHEMA_VERSION, type Store, ValueError, openStore } from "../../../../s
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "../../../lib/store-fixtures.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
-import { gateDecisionsOf } from "../../../lib/record-rows.ts";
+import { allowedGateCallsOf } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -138,7 +138,7 @@ describe("a new review names its task or its feature branch (trustmybot/tmb#406)
   });
 });
 
-describe("a gate decision names its session and run (trustmybot/tmb#406)", () => {
+describe("a call of the gate names its session and run (trustmybot/tmb#406)", () => {
   test("decide() on a reviewer start in a session writes both", () => {
     const project = mkdtempSync(path.join(tmpdir(), "tmb-review-links-"));
     try {
@@ -153,8 +153,8 @@ describe("a gate decision names its session and run (trustmybot/tmb#406)", () =>
       try {
         const session = reopened.store.sessionOf("host-a", "cc-1")!.id;
         const [run] = reopened.store.openRuns("reviewer");
-        const [guard] = gateDecisionsOf(reopened.store);
-        expect(guard).toMatchObject({ sessionId: session, runId: run!.id });
+        const [call] = allowedGateCallsOf(reopened.store);
+        expect(call).toMatchObject({ sessionId: session, runId: run!.id });
       } finally {
         reopened.store.close();
       }

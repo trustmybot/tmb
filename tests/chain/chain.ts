@@ -2,6 +2,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { pushNotes, refsOf } from "./pushes.ts";
 import { RECORD_BUGS, type RunRow, strandedRuns, withCost } from "./record.ts";
 import { BASE, PROGRAM, REMOTE_REPOS, type World } from "./world.ts";
 
@@ -211,25 +212,26 @@ export function recordHoles(world: World): { holes: string[]; stranded: string[]
   return { holes, stranded };
 }
 
-type PushEvent = { repo?: string; refs?: { localSha: string; remoteRef: string }[] | string };
+type PushEvent = { type?: string; repo?: string; refs?: { localSha: string; remoteRef: string }[] | string };
 
 /**
- * Each change to a remote's branch since the demo app was built, as the bare repo logged it,
- * matched against the push gate's record: a push it allowed, of that commit to that branch.
+ * Each change to a remote's branch since the demo app was built, as the bare repo logged it, matched
+ * against the pushes the chain saw the gate allow: one of that commit to that branch of that repo.
  * A change the stand-in for GitHub made, a pull request merged on the site, is not a push.
  */
 function unallowedPushes(world: World, db: Database): string[] {
   const allowed = new Set<string>();
-  const rows = db.query("SELECT event FROM gate_decisions WHERE decision = 'allow'").all() as { event: string }[];
-  for (const row of rows) {
-    let event: PushEvent & { type?: string };
+  const allow = (repo: string, ref: { localSha: string; remoteRef: string }) => allowed.add(`${repo} ${ref.remoteRef} ${ref.localSha}`);
+  for (const note of pushNotes(world)) if (note.answer === "allow") for (const ref of refsOf(note)) allow(note.repo, ref);
+  // A state saved before the chain took notes holds its allowed pushes in the record, as tmb kept them then.
+  for (const row of db.query("SELECT event FROM gate_decisions WHERE decision = 'allow'").all() as { event: string }[]) {
+    let event: PushEvent;
     try {
       event = JSON.parse(row.event);
     } catch {
       continue;
     }
-    if (event.type !== "before-push" || !Array.isArray(event.refs)) continue;
-    for (const ref of event.refs) allowed.add(`${event.repo ?? "."} ${ref.remoteRef} ${ref.localSha}`);
+    if (event.type === "before-push" && Array.isArray(event.refs)) for (const ref of event.refs) allow(event.repo ?? ".", ref);
   }
   const holes: string[] = [];
   for (const repo of REMOTE_REPOS) {

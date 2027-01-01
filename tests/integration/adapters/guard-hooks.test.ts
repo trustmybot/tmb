@@ -12,7 +12,7 @@ import { pathWithFakeClaude } from "../../lib/fake-host.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
 import { breakRecord } from "../../lib/project.ts";
-import { gateDecisionsOf } from "../../lib/record-rows.ts";
+import { allowedGateCallsOf, gateDecisionsOf } from "../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -97,14 +97,13 @@ describe("tmb hook pre-tool-use", () => {
 
     const opened = openProjectStore(project, { create: false });
     if (!opened.ok) throw opened.error;
-    const recorded = gateDecisionsOf(opened.store);
-    // The actor names the sessions row of the payload's session_id (trustmybot/tmb#63).
+    const [refused, allowed] = [gateDecisionsOf(opened.store), allowedGateCallsOf(opened.store)];
+    // The call names the sessions row of the payload's session_id (trustmybot/tmb#63).
     const session = opened.store.sessionOf("claude-code", "guard")?.id;
     opened.store.close();
     expect(session).toEqual(expect.any(String));
-    expect(recorded.map((decision) => [JSON.parse(decision.event), decision.decision, decision.createdBy])).toEqual([
-      [{ type: "before-agent-start", role: "Explore", action: "look" }, "allow", { kind: "agent", role: "planner", host: "claude-code", session }],
-    ]);
+    expect(refused).toEqual([]);
+    expect(allowed).toEqual([{ type: "before-agent-start", role: "Explore", taskId: null, hostAgentId: null, sessionId: session!, runId: null, lastAt: expect.any(String) }]);
   });
 
   test("denies a subagent start with the cause when the record cannot be read, and leaves a Bash call alone", () => {
@@ -127,9 +126,9 @@ describe("tmb hook pre-tool-use", () => {
       expect(runPreToolUse(project, "Agent", { subagent_type: "Explore", prompt: "look" }, { cwd: sub })).toEqual({ status: 0, stdout: "", stderr: "" });
       const opened = openProjectStore(project, { create: false });
       if (!opened.ok) throw opened.error;
-      const recorded = gateDecisionsOf(opened.store);
+      const allowed = allowedGateCallsOf(opened.store);
       opened.store.close();
-      expect(recorded.map((decision) => JSON.parse(decision.event))).toEqual([{ type: "before-agent-start", role: "Explore", action: "look" }]);
+      expect(allowed).toMatchObject([{ type: "before-agent-start", role: "Explore" }]);
 
       breakRecord(project);
       expectDeny(runPreToolUse(project, "Agent", { subagent_type: "Explore", prompt: "look" }, { cwd: sub }));
