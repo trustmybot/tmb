@@ -321,7 +321,7 @@ describe("a role on the user's own API key", () => {
     expect(plan()).toMatchObject({ argv: ["m1", "-", "-", "-", "undefined"], api: undefined, asked: undefined });
   });
 
-  test("is refused, and no brief offers it, when the stored model is another provider's that the API does not list", () => {
+  test("is refused at the start alone, and the brief still offers it, when the stored model is another provider's that the API does not serve", () => {
     setHostModelRulesForTest(PAID, {
       takesApiKey: true,
       modelProvider: ({ billing }) => (billing === "api" ? "maker" : "reseller"),
@@ -339,10 +339,10 @@ describe("a role on the user's own API key", () => {
     for (const model of ["m1", "another"]) expect(plan({ billing: "api", model })()).toMatchObject({ argv: [model, "-", "-", "api", "5"] });
 
     pairOf({ model: "own:20b", billing: "api" });
-    expect(refusal(() => taskStart(store, ON_PAID, spec(), hostContext())).message).toContain(why);
-    expect(refusal(() => taskBrief(store, ON_PAID, { id }, hostContext())).message).toContain(why);
-    // A worker that runs already reads its brief.
-    expect(taskBrief(store, { ...ON_PAID, role: "worker" }, { id }, hostContext()).id).toBe(id);
+    expect(refusal(plan()).message).toContain(why);
+    expect(pairNow()).toBeUndefined();
+    expect(taskStart(store, ON_PAID, spec(), hostContext()).brief.startOn).toMatchObject({ host: PAID });
+    expect(taskBrief(store, ON_PAID, { id }, hostContext()).startOn).toMatchObject({ host: PAID });
 
     pairOf({ model: "m1", billing: "api" });
     expect(taskBrief(store, ON_PAID, { id }, hostContext()).startOn).toMatchObject({ host: PAID });

@@ -478,7 +478,7 @@ reviewer = { model = "opus", effort = "high" }
 
 `server` gives the base `http` or `https` address of a local model server. The address cannot include a username, password, query or fragment. The host must support local servers. A role with a server runs through `tmb role start`. See [local model roles](ADAPTERS.md#a-role-on-a-local-model).
 
-`billing = "api"` runs the role through `tmb role start` using the user's API key, up to `max_usd` US dollars per run or $5 when that field is omitted. API billing requires a host that supports it and a hosted model; a stored model of another provider that the API does not list is refused. With billing omitted, the run uses the host's billing. See [API-billed roles](ADAPTERS.md#a-role-on-the-users-own-api-key).
+`billing = "api"` runs the role through `tmb role start` using the user's API key, up to `max_usd` US dollars per run or $5 when that field is omitted. API billing requires a host that supports it and a hosted model, and a start refuses [a stored model the API does not serve](ADAPTERS.md#a-role-on-the-users-own-api-key). With billing omitted, the run uses the host's billing. See [API-billed roles](ADAPTERS.md#a-role-on-the-users-own-api-key).
 
 With a local server on a host whose adapter takes one:
 

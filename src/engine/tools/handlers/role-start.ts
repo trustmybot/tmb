@@ -4,13 +4,13 @@ import { existsSync } from "node:fs";
 import { effectivePermissions, mayTake } from "../../gates/index.ts";
 import { type CommandPair, commandPairOf, type HostCommand, interactiveCommandOf, isReviewerHost, type LocalSession, roleCommandOf, type RoleRun, SESSION_MODEL, startPair, subagentRolesOf } from "../../team/index.ts";
 import { IN_PROGRESS, isConsultant, PLANNER_ROLE, REVIEWER, type RoleName, type StartOptions, type Store, WORKER } from "../../record/index.ts";
-import { API_BILLING, effortInRange, effortsOf, hostNameOf, hostTakesApiKey, hostTakesServer, readSettings, type RoleModel, SettingError, validateServerUrl, type ModelSource, modelRulesOf, variantEffortOf, withOwnEffort } from "../../workspace/index.ts";
+import { API_BILLING, effortInRange, effortsOf, hostNameOf, hostTakesApiKey, hostTakesServer, knownFamilyOf, readSettings, type RoleModel, SettingError, validateServerUrl, type ModelSource, modelRulesOf, variantEffortOf, withOwnEffort } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { PANEL_REVIEW, type ReviewStrategy } from "./common.ts";
 import { endReplacedRuns, reviewFolderOn } from "./panel-review.ts";
 import { reviewLine, featureNameInPrompt, takesReview } from "./review-brief.ts";
 import { changesInForce } from "./roles.ts";
-import { agentNameInPrompt, agentStartLine, apiModelRefusal, localSessionPair, roleHostOf } from "./start-on.ts";
+import { agentNameInPrompt, agentStartLine, localSessionPair, roleHostOf } from "./start-on.ts";
 import { taskIdInPrompt, taskStartLine } from "./task-brief.ts";
 
 /** A role to start: its name, what it is told, opening with its start line, and for the reviewer the review picked; `host`, when given, names the host for this start in place of `role_hosts`, and is required with a panel's review; `model` and `effort`, when given, are its pair for this start alone, winning over `role_models`: on the local server `server` names, else the host's own; `billing` and `maxUsd`, when given, win over that pair's for this start alone. */
@@ -133,6 +133,20 @@ function refuseLocalModel(role: string, host: string, { model }: RoleStartReques
   }
 }
 
+/**
+ * Refuses a start the API bills on `model`, the role's `stored` one, when the host's ordinary starts use another provider, the API's
+ * catalog leaves it out and its name is of no family tmb knows. A known family's model may be newer than what tmb reads, so the API answers for it.
+ */
+function refuseOffApi(host: string, role: string, stored: RoleModel, model: string, source: ModelSource): void {
+  const { modelProvider, modelCatalog } = modelRulesOf(host);
+  const { billing: _billing, ...ordinary } = source;
+  const provider = modelProvider?.(ordinary);
+  const apiProvider = modelProvider?.(source);
+  if (provider === apiProvider || knownFamilyOf(model) !== undefined || modelCatalog?.(source)?.models.some(({ id }) => id === model)) return;
+  const step = stored.billing === undefined ? `leave out --billing ${API_BILLING}` : "change the role's model or billing in role_models";
+  throw refused(`the ${role}'s model "${stored.model}" is on the provider "${provider}", and as far as tmb can tell "${apiProvider}", which ${hostNameOf(host)}'s API billing uses, does not serve it; name another model with --model, or ${step}`);
+}
+
 /** The role's run on a hosted model. A stored pair that names a server describes a model of that server alone, and one on the session's model no effort of its own, so neither gives this start its model or its effort. */
 function hostedRun(host: string, run: RoleRun, request: RoleStartRequest, preference: RoleModel | undefined, source: ModelSource): RoleRun {
   const replacesLocal = preference?.server !== undefined;
@@ -159,9 +173,8 @@ function hostedRun(host: string, run: RoleRun, request: RoleStartRequest, prefer
   const selection = { model, ...(effort === undefined ? {} : { effort }) };
   const resolved = override === undefined && stored === undefined ? { pair: selection } : startPair(host, run.name, stored, selection, source, effortOverride !== undefined);
   if ("error" in resolved) throw refused(resolved.error);
-  if (source.billing === API_BILLING && (override === undefined || override.toLowerCase() === stored?.model.toLowerCase())) {
-    const refusal = apiModelRefusal(host, run.name, stored, source);
-    if (refusal !== undefined) throw refused(refusal);
+  if (source.billing === API_BILLING && stored !== undefined && (override === undefined || override.toLowerCase() === stored.model.toLowerCase())) {
+    refuseOffApi(host, run.name, stored, resolved.pair.model, source);
   }
   const { effort: _effort, ...withoutEffort } = run;
   const target: RoleRun = { ...withoutEffort, ...resolved.pair, ...(override === undefined && stored === undefined ? {} : { resolvedModel: true }), ...(stored?.range === undefined ? {} : { inRange: true }) };
