@@ -550,6 +550,7 @@ What holds on both hosts comes first, then what each does its own way. A start c
 | Address | `https://openrouter.ai/api` | `https://openrouter.ai/api/v1` |
 | What its own files call the provider | `customEndpoint` | The inline provider's id, `tmb_openrouter_` with a random suffix |
 | Can pin who serves the model | Yes | No |
+| Who keeps the limit | `tmb role start`, from OpenRouter's reports | The same |
 
 - **Setting and options.** [`role_models`](CONFIG.md#role_models) takes `provider = "openrouter"`, and `tmb role start` takes `--provider openrouter` for one start. Either implies billing `api`. `model` is then required, as OpenRouter's own full ID, `maker/model`, and is passed on as written: no family keyword, no lookup. A pair stored for another provider gives such a start neither its model nor its effort; one stored for OpenRouter also holds for a start that names only another model. Refused in one line: another provider, a `server`, a `range`, the session's model, the planner, a host that takes no key, and a model without a slash.
 - **Pin.** `served_by`, the slug of one serving company such as `coreweave`, and `quantization`, such as `fp8`, or `--served-by` and `--quantization`, ask OpenRouter for that company or those weights alone. Claude Code sends them in the body of each request, from `CLAUDE_CODE_EXTRA_BODY`, as `{"provider":{"only":["coreweave"],"quantizations":["fp8"]}}`. Codex has no way to send them, so a pin there is refused with that reason.
@@ -557,7 +558,18 @@ What holds on both hosts comes first, then what each does its own way. A start c
 - **Claude Code.** `ANTHROPIC_API_KEY` is set empty. `ANTHROPIC_DEFAULT_HAIKU_MODEL`, `_SONNET_`, `_OPUS_` and `_FABLE_MODEL` name the role's model, so no background call goes to another one. The first event then names `none` as its `apiKeySource`, so tmb ends the run on anything else (measured on Claude Code 2.1.358). `none` is also what it says on a subscription, so this catches another key and not another sign-in; those are cleared before the start.
 - **Codex.** The command is the one above with the name `tmb openrouter`, the address and the variable of the table, and its overrides. No price is needed before the start.
 - **Record.** The run and its session hold the provider `openrouter` and the billing `api`, whatever the host's own files name, and so does the run of a subagent started inside it.
-- **The limit is not kept yet.** `max_usd` and `--max-usd` are taken and stored with the start, $5 when neither names one, but nothing ends a run that passes it. Claude Code gets no `--max-budget-usd`, as its own estimate is wrong by up to 100 times here, and the watch that keeps the limit on Codex does not run.
+- **The limit is kept by tmb on both hosts, by the real cost.** OpenRouter keeps a report of each request, with what it really cost, for the key that made it alone. So a report found proves that the user's key paid, and the sum of the reports' costs is what the run has spent. While the run goes on, `tmb role start` looks at the host's session file once a second and looks up each new request, four at a time, without holding up the host's output. A report appears some seconds after its answer, so a request with none yet is asked for again, and one that was found never is. At the limit tmb ends the host with SIGTERM and records the cause `max_budget`, its detail naming the limit and the real cost reached. Claude Code gets no `--max-budget-usd`, as its own estimate is wrong by up to 100 times here.
+- **Which requests count.** On Claude Code, those of the session's transcript and of its subagents'; on Codex, those of the thread's rollout. On a continued session only the requests since this start count. A request the host writes in neither file is not seen, so its cost does not count.
+- **How far a run can pass its limit.** By the answers whose reports are still being looked up, and the one being written when the host is ended. A run that ended well before tmb could end it is not stopped.
+- **A run whose cost tmb cannot see is ended,** as `failed`, with one line:
+  - OpenRouter refuses the key for a report.
+  - Answers waited a minute and no report was found in that time. Once one was found, this takes two answers that wait: a host may still be writing its newest one, or that one's report may be lost while a long command runs.
+  - On Codex, the session file names another provider than the start's.
+  - For a minute tmb can read no session file, as on [Codex](#on-codex).
+
+  A run that answers nothing for minutes, as in a long command, goes on.
+- **At the run's end** tmb looks up what is still missing, for at most about 15 seconds, and stores the reports with the run as [`request_reports`](TRAJECTORY.md#request_reports), each with its quantization. They join the run's requests by their ids. One line on stderr says how many requests have no report. A report that is missing or cannot be stored changes nothing else of the run. A run that ended well and left no answered request is stopped as `failed`, since nothing shows that the key was used.
+- **What does not hold the limit.** When tmb itself is killed while the run goes on, nothing watches the limit any more, and the reports of that run are missing.
 
 ## A role that asks a question
 

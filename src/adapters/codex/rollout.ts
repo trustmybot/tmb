@@ -295,9 +295,6 @@ function perhapsCopied(requests: readonly NewModelRequest[], parent: string): Ne
   return ownRequests(ownRequests(requests, new Set(held.map(({ id }) => id))), null);
 }
 
-/** Reads the text of one rollout file alone, without the other pages of its thread. */
-const readingOfRollout = (rollout: string, threadId: string, since?: string): RolloutReading => readingOfPages([linesOf(rollout)], threadId, since);
-
 /** Reads the thread whose rollout is at `file`, that page and those before it, from `since` on and up to `until` when they are given; nothing when the path is missing, null or unreadable. */
 export const readRollout = (file: string | undefined | null, since?: string, until?: string): RolloutReading => new RunRollout(file).read(since, until);
 
@@ -416,7 +413,17 @@ function newerThan(seen: Seen | undefined, file: string): (Seen & { rollout: str
   }
 }
 
-/** Watches the newest page of the thread `threadId` while Codex writes it: each call gives its provider's id and the use from `since` on. A rollout that is gone is looked up again, as Codex may have moved it. Another file in its place counts as gone, as Codex goes on writing to the one it holds open. */
+/**
+ * The ids of the responses these lines record from `since` on, as the vendor knows them. Where Codex recorded none, each of the thread's
+ * own `requests` stands under the id tmb gives it: no vendor knows that one, but it shows that there was an answer.
+ */
+function responseIdsIn(lines: readonly RolloutLine[], requests: readonly NewModelRequest[], since?: string): string[] {
+  const own = since === undefined ? lines : lines.slice(firstLineSince(lines, since));
+  const recorded = own.flatMap(({ type, payload }) => (type === "token_usage_record" ? (text(payload.response_id) ?? []) : []));
+  return [...new Set(recorded.length > 0 ? recorded : requests.map(({ id }) => id))];
+}
+
+/** Watches the newest page of the thread `threadId` while Codex writes it: each call gives its provider's id, the use from `since` on and the requests of it. A rollout that is gone is looked up again, as Codex may have moved it. Another file in its place counts as gone, as Codex goes on writing to the one it holds open. */
 export function watchThread(threadId: string, since?: string): () => SessionLook {
   let file: string | null = null;
   let seen: Seen | undefined;
@@ -429,8 +436,10 @@ export function watchThread(threadId: string, since?: string): () => SessionLook
     }
     if (found === null || found === "unchanged") return found;
     seen = { identity: found.identity, version: found.version };
-    const { providerId, usage } = readingOfRollout(found.rollout, threadId, since);
-    return { provider: providerId, cost: usage };
+    const lines = linesOf(found.rollout);
+    const { providerId, usage, requests } = readingOfPages([lines], threadId, since);
+    const requestIds = responseIdsIn(lines, requests, since);
+    return { provider: providerId, cost: usage, ...(requestIds.length === 0 ? {} : { requestIds }) };
   };
 }
 

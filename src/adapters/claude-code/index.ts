@@ -1,7 +1,7 @@
 // The Claude Code adapter: one class over small collaborators, each owning one of the host's files
 // or formats. Its names, paths and caps are in host.ts.
 import path from "node:path";
-import { type ActivityTarget, type HostCommand, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, registerSkillFile, releaseFromGit, type RoleRun, type SkillEvaluator, SKILLS, type SubagentRole, type TeamFilesHost, TMB_EVENT_TYPES } from "../../engine/index.ts";
+import { type ActivityTarget, type HostCommand, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, registerSkillFile, releaseFromGit, type RoleRun, type SessionReading, type SkillEvaluator, SKILLS, type SubagentRole, type TeamFilesHost, TMB_EVENT_TYPES } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, releaseHostFromGit, setUpRecord, shown, LISTENER_LEASE_MS } from "../common/index.ts";
 import type { AskHuman, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
 import { lastActivityOf, transcriptOf } from "./activity.ts";
@@ -12,6 +12,7 @@ import { HookTranslator } from "./hook.ts";
 import { API_KEY, OPENROUTER_API_KEY, FILES, FULL_MODEL_ID_PREFIX, HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, isSettingWord, MODEL_FAMILY, MODELS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET, START_WAYS, WRITE_MARKERS } from "./host.ts";
 import { claudeCodeModels } from "./models.ts";
 import { claudeAlias, commandPair, interactiveCommand, isTmbFile, nativeModelPair, RoleFiles, roleCommand, TMB_MARK } from "./role-files.ts";
+import { watchSession } from "./request-watch.ts";
 import { ClaudeRunReader } from "./run-stream.ts";
 import { sessionNames } from "./session-names.ts";
 import { type HookName, SettingsFile } from "./settings.ts";
@@ -113,15 +114,16 @@ export class ClaudeCodeAdapter implements HostAdapter {
 
   /** Claude Code sets CLAUDE_PROJECT_DIR for the tool server to the real project; a check runs in a task's worktree. */
   readonly apiKey = API_KEY;
-  readonly openRouter = OPENROUTER_API_KEY;
+  readonly openRouter = { ...OPENROUTER_API_KEY, requests: watchSession };
   readonly checkHiddenVariables: readonly string[] = ["CLAUDE_PROJECT_DIR"];
 
   readonly roleCommand = (role: RoleRun, prompt: string, folder: string, projectDir?: string): HostCommand => roleCommand(role, prompt, folder, projectDir, this.parts);
   readonly interactiveCommand = (role: RoleRun, prompt: string, folder: string, projectDir?: string): HostCommand => interactiveCommand(role, prompt, folder, projectDir, this.parts);
+  readonly readSession = (hostSessionId: string, since?: string): SessionReading => this.parts.hooks.readingOf(transcriptOf(hostSessionId), since, undefined, true);
   readonly resume: NonNullable<HostAdapter["resume"]> = {
     command: (role, hostSessionId, prompt, folder, projectDir) => roleCommand(role, prompt, folder, projectDir, { ...this.parts, resumes: hostSessionId }),
     holds: (hostSessionId) => transcriptOf(hostSessionId) !== undefined,
-    readSession: (hostSessionId, since) => this.parts.hooks.readingOf(transcriptOf(hostSessionId), since, undefined, true),
+    readSession: this.readSession,
   };
   readonly runReader = (continues?: boolean) => new ClaudeRunReader(continues);
 

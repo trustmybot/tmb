@@ -479,7 +479,7 @@ reviewer = { model = "opus", effort = "high" }
 
 `billing = "api"` runs the role through `tmb role start` using the user's API key, up to `max_usd` US dollars per run or $5 when that field is omitted. API billing requires a host that supports it and a hosted model. With billing omitted, the run uses the host's billing. See [API-billed roles](ADAPTERS.md#a-role-on-the-users-own-api-key).
 
-`provider = "openrouter"` runs the role on OpenRouter, paid by the user's OpenRouter key, and implies `billing = "api"`. The `model` is then OpenRouter's own full ID, `maker/model`, passed on as written. It goes beside no `server`, `range` or `session`. `served_by` names the one company that may serve the model and `quantization` the weights it may use, each by OpenRouter's own word; both need `provider` and are refused on Codex, which cannot send them. `max_usd` is stored, and [not kept there yet](ADAPTERS.md#on-openrouter).
+`provider = "openrouter"` runs the role on OpenRouter, paid by the user's OpenRouter key, and implies `billing = "api"`. The `model` is then OpenRouter's own full ID, `maker/model`, passed on as written. It goes beside no `server`, `range` or `session`. `served_by` names the one company that may serve the model and `quantization` the weights it may use, each by OpenRouter's own word; both need `provider` and are refused on Codex, which cannot send them. `max_usd` counts [what OpenRouter reports that each request really cost](ADAPTERS.md#on-openrouter).
 
 With a local server on a host whose adapter takes one:
 

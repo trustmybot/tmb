@@ -146,7 +146,8 @@ export class RoleCommand extends RecordCommand {
                             key, read from ${OPENROUTER_KEY.variable}, else on macOS from the
                             Keychain item ${OPENROUTER_KEYCHAIN_ITEM}. --model is then
                             OpenRouter's own full ID, maker/model, and is required unless the
-                            role's pair is on OpenRouter; the run's limit is not kept there yet.
+                            role's pair is on OpenRouter. The limit counts what OpenRouter reports
+                            that each request really cost.
                             --served-by <company> and --quantization <name> pin who serves the
                             model, on a host that can send them.
                             The start line is the prompt's first line. For a role the project

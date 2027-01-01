@@ -10,6 +10,7 @@ import { type ApiKeyRule, type ApiKeys, type HostAdapter, type KeychainReader, k
 import { API_BILLING, beginHostStart, checkLocalModel, continueStartPlan, endLostStart, HandlerError, type HostProcess, type HostRunReading, type HostStart, type HostStartPlan, hostStartToRun, inLocalRoleStart, isAnotherModel, keepStartProcesses, LocalServerDetails, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, mainModelOf, messageOf, openProjectStore, type ProcessMark, processMarkOf, projectRootOf, recordHostRun, requireStartsRoles, reserveContinuation, REVIEWER, type RoleContinueRequest, type RoleStart, type RoleStartRequest, roleStartEnvironment, roleStartOf, runningName, type Store, withoutHandOverVariables, withoutLocalSessionVariables, withoutRoleStartVariables, waitingQuestionText } from "../../engine/index.ts";
 import { type SpawnListener, startPriceCopy } from "../../syncer/index.ts";
 import { type Output, STOP_SIGNALS } from "../program/index.ts";
+import { RealCost } from "./openrouter-run.ts";
 import { type NeededPrices, noPriceRefusal, PaidRun, type PaidStop, WATCH_EVERY_MS } from "./paid-run.ts";
 import { cannotOpenLine } from "./record.ts";
 
@@ -29,7 +30,7 @@ export type RoleStartPorts = {
   /** Registers and removes a repeated signal listener (used for SIGINT during an interactive session); defaults to `process`. */
   readonly on?: (signal: NodeJS.Signals, listener: () => void) => void;
   readonly off?: (signal: NodeJS.Signals, listener: () => void) => void;
-  /** Checks a local model server before the host starts; defaults to global fetch. */
+  /** Reaches a local model server, or OpenRouter for the reports of a run there; defaults to global fetch. */
   readonly fetch?: LocalServerFetch;
 };
 
@@ -168,10 +169,11 @@ export class RoleStarter {
     if (plan.resumes !== undefined && !this.reserve(projectDir, plan.resumes, start.id, processes)) return notStarted();
     if (plan.warning !== undefined) this.error(plan.warning);
     const startedAt = new Date().toISOString();
+    const realCost = paid === undefined || plan.api?.provider === undefined ? undefined : new RealCost(paid.key, { fetch: this.ports.fetch });
     const paidRun =
       paid === undefined
         ? undefined
-        : new PaidRun({ projectDir, host: adapter.name, rule: paid.rule, maxUsd: plan.api!.maxUsd, paidProvider: plan.paidProvider, reader, ...(plan.resumes === undefined ? {} : { since: startedAt }) });
+        : new PaidRun({ projectDir, host: adapter.name, rule: paid.rule, maxUsd: plan.api!.maxUsd, paidProvider: plan.paidProvider, reader, realCost, ...(plan.resumes === undefined ? {} : { since: startedAt }) });
     let ending = false;
     const endOn = (stop: PaidStop | undefined, endHost: () => void): void => {
       if (stop === undefined || ending) return;
@@ -193,7 +195,7 @@ export class RoleStarter {
           if (line.trim() !== "" && !reader.read(line) && !ending) this.error(`${adapter.name}: ${line}`);
           endOn(paidRun?.afterLine(), endHost);
         },
-        ...(paid?.rule.spending === undefined ? {} : { tick: (endHost) => endOn(paidRun!.onTick(), endHost) }),
+        ...(paidRun?.isWatched ? { tick: (endHost) => endOn(paidRun.onTick(), endHost) } : {}),
       },
       paid,
     );
@@ -201,11 +203,13 @@ export class RoleStarter {
       this.error(`${adapter.name} could not start: ${ended.problem}`);
       return notStarted();
     }
+    await paidRun?.settle();
     const read = reader.end();
     const stop = paidRun?.atEnd(ended.exitCode, read);
     const reading = this.stoppedReading(read, plan, stop);
     if (stop !== undefined) this.error(paid === undefined ? stop.detail : withoutApiKey(stop.detail, paid.key));
     else if (reading.report.error !== null) this.error(`${adapter.name} reported: ${reading.report.error}`);
+    if (realCost !== undefined && realCost.missing > 0) this.error(`OpenRouter gave no report of ${realCost.missing} of the run's ${realCost.requests} requests, so the record lacks what they really cost`);
     let asks: string | null = null;
     try {
       const run = recordHostRun(
@@ -219,6 +223,7 @@ export class RoleStarter {
         asks = waitingQuestionText(projectDir, run);
         // The host's own hooks may have run before its report named the provider, or not at all.
         if (this.prices?.copiesPrices) startPriceCopy(projectDir, { command: this.prices.ownCommand(), spawn: this.prices.spawn });
+        if (realCost !== undefined) this.recordReports(projectDir, run, realCost);
         if (details !== undefined) await this.recordLocalDetails(projectDir, run, details);
       }
     } catch (error) {
@@ -238,6 +243,16 @@ export class RoleStarter {
       this.onRecord(projectDir, (store) => details.record(store, runId));
     } catch (error) {
       this.error(`the local server's details were not stored: ${messageOf(error)}`);
+    }
+  }
+
+  /** Stores what OpenRouter reported of the run's requests; a failure costs the run nothing but the reports. */
+  private recordReports(projectDir: string, runId: string, { reports }: RealCost): void {
+    if (reports.length === 0) return;
+    try {
+      this.onRecord(projectDir, (store) => reports.forEach((report) => store.requestReports.record({ ...report, runId })));
+    } catch (error) {
+      this.error(`OpenRouter's reports of the run were not stored: ${messageOf(error)}`);
     }
   }
 

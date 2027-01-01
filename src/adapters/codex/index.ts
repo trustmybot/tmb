@@ -113,7 +113,7 @@ export class CodexAdapter implements HostAdapter {
     refusesKey: (error) => KEY_REFUSED.test(error),
     spending: { provider: API_RUN.recordedProvider, vendor: API_RUN.vendor, watch: watchThread },
   };
-  readonly openRouter: ApiKeyRule = { ...OPENROUTER_API_KEY, refusesKey: (error) => KEY_REFUSED.test(error) };
+  readonly openRouter: NonNullable<HostAdapter["openRouter"]> = { ...OPENROUTER_API_KEY, refusesKey: (error) => KEY_REFUSED.test(error), requests: watchThread };
   readonly interactiveCommand = interactiveCommand;
   /** The instruction shares the session start's byte budget with the role and the state. */
   readonly namesInToolCall = true;
