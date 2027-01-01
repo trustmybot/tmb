@@ -2,6 +2,7 @@
 // of a label or a field is no work. Which of these sessions hears of a change is decided elsewhere; this file only finds them.
 import type { EventLog } from "./event-log.ts";
 import { newestInChain } from "./conversations.ts";
+import type { StoredEvent } from "./projections.ts";
 import { HAS_TMB_WORK } from "./tmb-work.ts";
 import { ABANDONED, DONE, OPEN_FEATURE_STATES } from "./values.ts";
 
@@ -10,6 +11,11 @@ export type WorkItem = { issueIds: readonly string[]; pullRequestId: string | nu
 
 /** The current session of the conversation that did the work, and the newest event by which it did the work. */
 export type SessionWork = { sessionId: string; eventId: string };
+
+/** A session that ran a task or wrote an event of it. */
+export type TaskSession = { taskId: string; id: string; host: string; role: string };
+/** An agent that ran a task, and in how many runs; `model` is the one its host reported, and `requestedModel` the one its start asked for. */
+export type TaskAgent = { taskId: string; host: string | null; role: string; model: string | null; requestedModel: string | null; runs: number };
 
 const listed = (values: readonly string[]): string => values.map((value) => `'${value}'`).join(", ");
 /** The feature branch of the pull request ?1: its own, else its task's. */
@@ -32,6 +38,64 @@ export class SessionWorkRepository {
       )
       .all(pullRequestId) as { id: string }[];
     return rows.map(({ id }) => id);
+  }
+
+  /** As issuesOfPullRequest, with the issues of the tasks the pull request is linked to one by one (pull_request_tasks). */
+  issuesLinkedTo(pullRequestId: string): string[] {
+    const rows = this.log.db
+      .query("SELECT DISTINCT t.issue_id AS id FROM pull_request_tasks l JOIN tasks t ON t.id = l.task_id WHERE l.pull_request_id = ?")
+      .all(pullRequestId) as { id: string }[];
+    return [...new Set([...this.issuesOfPullRequest(pullRequestId), ...rows.map(({ id }) => id)])].sort();
+  }
+
+  /** The pull requests of the issues, each with the task that links it, by the links issuesLinkedTo follows; `taskId` is null where it closes the issue. */
+  pullRequestsOfIssues(issueIds: readonly string[]): { pullRequestId: string; taskId: string | null }[] {
+    return this.log.db
+      .query(
+        `WITH mine AS (SELECT id, feature_id, state FROM tasks WHERE issue_id IN (SELECT value FROM json_each(?1)))
+         SELECT p.id AS pullRequestId, mine.id AS taskId FROM mine JOIN pull_requests p ON p.task_id = mine.id
+         UNION SELECT p.id, mine.id FROM mine JOIN pull_requests p ON p.feature_id = mine.feature_id WHERE mine.state <> '${ABANDONED}'
+         UNION SELECT l.pull_request_id, mine.id FROM mine JOIN pull_request_tasks l ON l.task_id = mine.id
+         UNION SELECT p.id, NULL FROM issues i JOIN pull_requests p ON p.remote = i.remote JOIN json_each(p.closes) c ON i.remote_url LIKE '%/issues/' || c.value WHERE i.id IN (SELECT value FROM json_each(?1))
+         ORDER BY 1, 2`,
+      )
+      .all(JSON.stringify(issueIds)) as { pullRequestId: string; taskId: string | null }[];
+  }
+
+  /** The sessions that ran each of the tasks, or wrote an event of it. */
+  sessionsOfTasks(taskIds: readonly string[]): TaskSession[] {
+    return this.log.db
+      .query(
+        `WITH worked AS (
+           SELECT record_id AS taskId, actor_session AS sessionId FROM events WHERE record_id IN (SELECT value FROM json_each(?1)) AND actor_session IS NOT NULL
+           UNION SELECT task_id, session_id FROM runs WHERE task_id IN (SELECT value FROM json_each(?1)) AND session_id IS NOT NULL)
+         SELECT worked.taskId, sessions.id, sessions.host, sessions.role FROM worked JOIN sessions ON sessions.id = worked.sessionId ORDER BY worked.taskId, sessions.id`,
+      )
+      .all(JSON.stringify(taskIds)) as TaskSession[];
+  }
+
+  /** The agents that ran each of the tasks, the first to start first. */
+  agentsOfTasks(taskIds: readonly string[]): TaskAgent[] {
+    return this.log.db
+      .query(
+        `SELECT task_id AS taskId, host, role, model, requested_model AS requestedModel, count(*) AS runs FROM runs
+         WHERE task_id IN (SELECT value FROM json_each(?1)) GROUP BY task_id, host, role, model, requested_model ORDER BY task_id, min(id)`,
+      )
+      .all(JSON.stringify(taskIds)) as TaskAgent[];
+  }
+
+  /** The names of the feature branches, by id. */
+  featureNames(featureIds: readonly string[]): Map<string, string> {
+    const rows = this.log.db.query("SELECT id, name FROM features WHERE id IN (SELECT value FROM json_each(?1))").all(JSON.stringify(featureIds)) as { id: string; name: string }[];
+    return new Map(rows.map(({ id, name }) => [id, name]));
+  }
+
+  /** Every event of these records, oldest first, as EventLog.history gives each record's. */
+  eventsOf(recordIds: readonly string[]): StoredEvent[] {
+    const rows = this.log.db
+      .query("SELECT id FROM events WHERE type <> 'accounts_named' AND record_id IN (SELECT value FROM json_each(?1))")
+      .all(JSON.stringify(recordIds)) as { id: string }[];
+    return this.log.eventsById(rows.map(({ id }) => id));
   }
 
   /** The sessions that started an open feature branch or an unfinished task for the pull request, or, for an issue, for that issue. */

@@ -16,6 +16,7 @@ const READ_ONLY = [
   "issue_form_list",
   "task_list",
   "task_history",
+  "change_trace",
   "run_list",
   "failed_check_list",
   "failed_review_list",

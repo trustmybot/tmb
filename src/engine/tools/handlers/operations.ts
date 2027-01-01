@@ -429,7 +429,7 @@ export function resolveReadTarget(store: Store, named: string): ReadTarget {
   }
 }
 
-function intentMilestone(milestone: IssueMilestone | null): IssueIntent["milestone"] {
+export function intentMilestone(milestone: IssueMilestone | null): IssueIntent["milestone"] {
   return milestone === null ? null : { title: milestone.title, description: milestone.description === "" ? null : milestone.description };
 }
 
@@ -439,7 +439,22 @@ function labelRefusals(list: LabelList, labels: readonly string[], fromRemote: r
 }
 
 /** A parent issue above the one asked for, with who wrote it when someone but the project's account did on the remote: its body and every decision on it, oldest first: an earlier decision holds until a later one says it replaces it, so the newest alone is not the decision in force. */
-export type IssueIntentParent = { id: string; ref: string | null; title: string; state: IssueState; body: string; author?: string; remoteUrl?: string | null; remoteAuthor?: string | null; authorAssociation?: string | null; textWithheld?: string; decisions: Comment[]; newestDecision: Comment | null };
+export type IssueIntentParent = ParentView & { decisions: Comment[]; newestDecision: Comment | null };
+type ParentView = { id: string; ref: string | null; title: string; state: IssueState; body: string; author?: string; remoteUrl?: string | null; remoteAuthor?: string | null; authorAssociation?: string | null; textWithheld?: string };
+/** An issue above another as an answer shows it: whole, marked when someone but the project's account wrote it, and without a stranger's words. */
+export function parentView(held: Issue, withholder: TextWithholder): ParentView {
+  const parent = withholder.issue(withRole(held));
+  return {
+    id: parent.id,
+    ref: parent.ref,
+    title: parent.title,
+    state: parent.state,
+    body: parent.body,
+    ...(parent.author === undefined ? {} : { author: parent.author }),
+    ...(withholder.isOthersIssue(held.id) ? { remoteUrl: parent.remoteUrl, remoteAuthor: parent.remoteAuthor ?? null, authorAssociation: parent.authorAssociation ?? "unknown" } : {}),
+    ...(parent.textWithheld === undefined ? {} : { textWithheld: parent.textWithheld }),
+  };
+}
 /** The goal above an issue: its milestone, and its parent issues nearest first (IP-1, IP-2). */
 export type IssueIntent = { milestone: { title: string; description: string | null } | null; parents: IssueIntentParent[] };
 /** `progress` keeps the issue's delivery apart from its required outcomes (IP-4, IP-14). */
@@ -464,12 +479,12 @@ function untrustedEntry(edits: ShownRemoteEdit[], hasRemoteText: boolean): { rem
 const ticksEntry = (ticks: ShownTicks[]): { ticks_to_confirm?: ShownTicks[] } => (ticks.length === 0 ? {} : { ticks_to_confirm: ticks });
 /** Who wrote a text on the remote, and that account's role there. */
 type RemoteText = { remoteAuthor?: string | null; authorAssociation?: string | null };
-const isRemoteText = ({ remoteAuthor }: RemoteText): boolean => remoteAuthor !== null && remoteAuthor !== undefined;
+export const isRemoteText = ({ remoteAuthor }: RemoteText): boolean => remoteAuthor !== null && remoteAuthor !== undefined;
 /** The text with its author's role beside the author, `unknown` when the record holds none. */
-const withRole = <T extends RemoteText>(text: T): T => (isRemoteText(text) ? { ...text, authorAssociation: text.authorAssociation ?? "unknown" } : text);
+export const withRole = <T extends RemoteText>(text: T): T => (isRemoteText(text) ? { ...text, authorAssociation: text.authorAssociation ?? "unknown" } : text);
 /** As `withRole`, for a pull request, whose remoteAuthor is null, not left out, when the remote did not name the account that wrote it. */
-const isRemotePullRequest = ({ remoteAuthor }: PullRequest): boolean => remoteAuthor !== undefined;
-const pullRequestWithRole = (pullRequest: PullRequest): PullRequest => (isRemotePullRequest(pullRequest) ? { ...pullRequest, authorAssociation: pullRequest.authorAssociation ?? "unknown" } : pullRequest);
+export const isRemotePullRequest = ({ remoteAuthor }: PullRequest): boolean => remoteAuthor !== undefined;
+export const pullRequestWithRole = (pullRequest: PullRequest): PullRequest => (isRemotePullRequest(pullRequest) ? { ...pullRequest, authorAssociation: pullRequest.authorAssociation ?? "unknown" } : pullRequest);
 /** How many parent levels issue_get follows above an issue. */
 export const INTENT_PARENT_DEPTH = 10;
 /** A note or a decision as issue_note answers; `unsigned` says how an agent's decision with no attribution line is stored, and `posting` that it is queued for GitHub. */
@@ -694,16 +709,8 @@ export class IssueService {
   private intentAbove(issue: Issue, withholder: TextWithholder): IssueIntent {
     const parents = this.store
       .parentsOf(issue.id, INTENT_PARENT_DEPTH)
-      .map((held) => ({ others: withholder.isOthersIssue(held.id), parent: withholder.issue(withRole(held)) }))
-      .map(({ others, parent }): IssueIntentParent => ({
-        id: parent.id,
-        ref: parent.ref,
-        title: parent.title,
-        state: parent.state,
-        body: parent.body,
-        ...(parent.author === undefined ? {} : { author: parent.author }),
-        ...(others ? { remoteUrl: parent.remoteUrl, remoteAuthor: parent.remoteAuthor ?? null, authorAssociation: parent.authorAssociation ?? "unknown" } : {}),
-        ...(parent.textWithheld === undefined ? {} : { textWithheld: parent.textWithheld }),
+      .map((parent): IssueIntentParent => ({
+        ...parentView(parent, withholder),
         decisions: this.store.listComments(parent.id).filter((comment) => comment.kind === "decision"),
         newestDecision: this.store.newestDecision(parent.id),
       }));

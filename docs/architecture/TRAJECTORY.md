@@ -1412,11 +1412,34 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 | Did the worker finish? | Its run's outcome: finished or stopped |
 | Why did the close fail? | The task's newest check run: each command and its result |
 | Why did the gate refuse this push? | The gate decision: the commits no pass or waiver covers. A push its rules allowed leaves none; the review or the waiver of its tip says what covered it. With no record in the project nothing is recorded, and the hook says so in one line |
+| Why was this change made, and who worked on it? | `change_trace`, from an issue, a task, a pull request or a decision ([below](#one-change-is-followed-by-its-recorded-links)) |
 | Who waived this review? | The waiver, with its reason and its commit |
 | What did this task cost? | Its runs: `cost` in tokens per model, and `amount`, [what they come to at list prices](#an-amount-is-at-list-prices-not-the-bill), with its source, `computed` or `estimate`. `run_list` gives both per run, with the cost the host itself reported |
 | Why three re-runs of this task? | The task's trail: its events in order, with its check runs, runs and reviews ([3_TASKS.md](../flows/3_TASKS.md#task-lifecycle)) |
 | Will this check pass before the task starts? | A dry run of the checks on the branch tip the task will be cut from |
 | Why does this session never end? | Its `sessions` row: a start and no `ended_at`, as the host never reported its end. `tmb doctor` names it |
+
+### One change is followed by its recorded links
+
+**`change_trace` gives one change whole, whichever sessions and hosts worked on it: its goal, decisions, work, what still waits and the issues linked to it.** It starts from an issue, a task, a pull request or a decision, finds the issues that belongs to, and reads the rest from them. So each of the four gives the same answer where they belong to the same issues.
+
+**Only a row of the record makes a link.** These are an issue's live links, a task's issue, feature branch and the task it replaced, a pull request's task, feature branch, [linked tasks](#a-pull-request-is-linked-to-its-work-by-evidence) and the issues it closes, a decision's issue, a run's task, and the session that wrote an event of a task. Sharing a session, a conversation, an area, a label or a milestone is never a link.
+
+| Field | What it holds |
+|---|---|
+| `start` | What was asked for, and the issues it belongs to |
+| `goal` | Each issue's parents, nearest first, and its milestone, as `issue_get` gives them |
+| `decisions` | Every decision on those issues and their parents, oldest first, with who decided: `user`, `planner`, or `not recorded` |
+| `noRecordedRationale` | The issues that have a task and no decision of their own |
+| `work` | Each task with its state, whether its work is merged, its feature branch, sessions, agents and pull requests, and the task it replaced |
+| `waiting` | The open tasks, and each issue's required outcomes that are not ticked |
+| `linked` | The issues joined by `blocked_by`, `parent` or `duplicate_of`, each with that kind |
+
+- **What the record lacks is said, never guessed.** A decision from before the record kept its author is `not recorded`, whatever its text says. Whether a decision still applies is not recorded yet, and the answer says so.
+- **Text written on the remote** is left out or marked as in `issue_get` ([ISSUES.md](ISSUES.md)).
+- **Example.** One session decides and starts a task on Claude Code; another finishes the second task on Codex. Asked from either task, the trace shows the decision, both tasks and both sessions.
+- **Edge case.** A pull request delivers the tasks of two issues. Asked from it, the trace holds both issues; asked from one of them, that issue's work alone.
+- **Edge case.** A review of a feature branch is a run of the branch and of no task, so its agent is not among a task's agents.
 
 ## Details: schema
 
