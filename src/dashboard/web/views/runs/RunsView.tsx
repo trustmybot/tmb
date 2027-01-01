@@ -501,6 +501,7 @@ function GateDecisionsTab() {
   return (
     <>
       <ExpandingSearch label="Search gate decisions" placeholder="Search by agent, event, decision or reason" value={search} onValueChange={setSearch} openWidth="24rem" />
+      <p data-gates-note className="text-sm text-fg-muted">Calls the gate allows are no longer listed, unless it could not judge them or opened no run for a start line.</p>
       <Loading q={list}>
         {({ pages }) => {
           // A decision made between two reads moves the later ones down by one, so the next page can begin with one already shown.

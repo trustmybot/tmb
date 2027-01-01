@@ -232,7 +232,7 @@ export class ToolSession {
   /** Opens the record on first use, and again after a failure, so a record set up later is found. */
   private openStore(): Store {
     if (this.store) return this.store;
-    const opened = openProjectStore(this.projectDir, { create: false });
+    const opened = openProjectStore(this.projectDir, { create: false, compacts: true });
     if (!opened.ok) {
       if (opened.error.failure === "missing") {
         const elsewhere = projectElsewhereLine(this.projectDir);
@@ -257,7 +257,7 @@ export class ToolSession {
     if (hostSessionId === null) return null;
     let id = this.sessionIds.get(hostSessionId);
     if (id === undefined) {
-      id = store.sessionOf(this.host, hostSessionId)?.id ?? store.openSession({ host: this.host, hostSessionId, role: hostRole(store, this.host), billing: startBilling(store, this.host) });
+      id = store.sessions.factsOf(this.host, hostSessionId)?.id ?? store.openSession({ host: this.host, hostSessionId, role: hostRole(store, this.host), billing: startBilling(store, this.host) });
       this.sessionIds.set(hostSessionId, id);
     }
     // The server keeps the id it was started with, while its conversation may go on in another session.
@@ -394,7 +394,7 @@ export class ToolSession {
       checkSessionStartInput(given);
       const store = this.openStore();
       const hostSessionId = this.hostSessionId ?? this.metaSessionId(meta);
-      const held = hostSessionId === null ? null : store.sessionOf(this.host, hostSessionId);
+      const held = hostSessionId === null ? null : store.sessions.factsOf(this.host, hostSessionId);
       // The caller calls to learn its role, so a word that names no subagent's role says nothing of who it is.
       const isAnotherRole = role !== hostRole(store, this.host) && [...SUBAGENT_ROLES, ...store.listRoles()].some(({ name }) => name === role);
       if (isAnotherRole || this.isSubagentCall?.(meta) === true || (held !== null && store.claimedRun(store.sessions.newestOf(held.id)) !== null)) return textResult(NOT_THE_MAIN_SESSION, true);

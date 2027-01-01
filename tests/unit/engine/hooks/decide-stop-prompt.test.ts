@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { decide } from "../../../../src/engine/index.ts";
 import { endTaskRuns, FINISHED } from "../../../../src/engine/team/index.ts";
-import { useDecideProject, event, createRecord, gateDecisions, withStore, openTaskInFolder } from "./decide-fixtures.ts";
+import { useDecideProject, event, createRecord, gateCalls, withStore, openTaskInFolder } from "./decide-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -85,9 +85,9 @@ describe("a stop names its run by its agent's start prompt", () => {
     decide(event({ type: "before-agent-start", role: "worker", action: `task_id=${first}` }));
     decide(event({ type: "before-agent-start", role: "worker", action: `task_id=${second}` }));
     stop("worker");
-    expect(gateDecisions().at(-1)!.reason).toContain("2 worker runs are open");
+    expect(gateCalls().at(-1)!.reason).toContain("2 worker runs are open");
     stop("worker", "no task line here");
-    expect(gateDecisions().at(-1)!.reason).toContain("2 worker runs are open");
+    expect(gateCalls().at(-1)!.reason).toContain("2 worker runs are open");
     withStore((store) => expect(store.openRuns("worker")).toHaveLength(2));
 
     stop("worker", `task_id=${second}`);

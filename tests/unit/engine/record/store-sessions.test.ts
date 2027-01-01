@@ -13,11 +13,13 @@ import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { git } from "../../../lib/git.ts";
 import { expectEveryRequestAsCost } from "../../../lib/model-requests.ts";
-import { HUMAN, PLANNER, atV31, besidesUsage, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "../../../lib/store-fixtures.ts";
+import { HUMAN, PLANNER, atV31, besidesUsage, dbPath, openTestStore, peek, snapshot, useStoreFixture, storedEvents } from "../../../lib/store-fixtures.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
-import { gateDecisionsOf } from "../../../lib/record-rows.ts";
+import { useGateCalls } from "../../../lib/gate-calls.ts";
 
 setDefaultTimeout(30_000);
+
+const gateCalls = useGateCalls();
 
 /** The host the events come from: made up, as the engine knows none. */
 const HOST_ID = "host-a";
@@ -85,7 +87,7 @@ describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
     old.query("INSERT INTO freezes (id, reason, session_id, created_by, created_at) VALUES (?, 'stop', 'a session of old', ?, ?)").run(named, by, at(4));
     event("freeze", unnamed, { reason: "hold", session_id: null }, at(5));
     old.query("INSERT INTO freezes (id, reason, session_id, created_by, created_at) VALUES (?, 'hold', NULL, ?, ?)").run(unnamed, by, at(5));
-    const oldEvents = old.query(EVENTS_SQL).all() as Record<string, unknown>[];
+    const oldEvents = storedEvents(old) as Record<string, unknown>[];
     const oldTasks = old.query("SELECT * FROM tasks").all() as Record<string, unknown>[];
     const oldRuns = old.query("SELECT * FROM runs").all() as Record<string, unknown>[];
     const oldFreezes = old.query("SELECT * FROM freezes ORDER BY id").all() as Record<string, unknown>[];
@@ -110,7 +112,7 @@ describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
       expect(db.query("SELECT * FROM runs").all()).toEqual(oldRuns.map((row) => ({ ...besidesUsage(row), session_id: null, tmb_version: null, ...RUN_MEASURES_V25, model: null, runner: null, requested_model: null, host_report: null, missing_requests: null, billing: null, provider: null, effort_source: null })));
       // The freeze that named no session row is cleared; the other is kept as it was.
       expect(db.query("SELECT * FROM freezes ORDER BY id").all()).toEqual(oldFreezes.map((row) => ({ ...row, session_id: null })));
-      const events = db.query(EVENTS_SQL).all() as Record<string, unknown>[];
+      const events = storedEvents(db) as Record<string, unknown>[];
       expect(events.slice(0, oldEvents.length)).toEqual(oldEvents.map((row) => ({ ...row, actor_session: null })));
       expect(events.slice(oldEvents.length).map((row) => [row.record_kind, row.record_id, row.type, JSON.parse(row.data as string), row.actor_kind, row.actor_source, row.at])).toEqual([
         ["freeze", named, "updated", { session_id: null }, "tmb", "upgrade", at(4)],
@@ -320,17 +322,18 @@ describe("a host's events open, use and end the session (trustmybot/tmb#63)", ()
     });
   });
 
-  test("a subagent start names the session in its gate decision and its run", () => {
+  test("a subagent start names the session in its call of the gate and its run", () => {
     withStore(() => undefined);
     sessionStart("cc-1");
     reviewerStart("cc-1");
     const session = withStore((s) => {
       const id = s.sessionOf(HOST_ID, "cc-1")!.id;
-      expect(gateDecisionsOf(s).map((guard) => guard.createdBy)).toEqual([{ kind: "agent", role: "reviewer", host: HOST_ID, session: id }]);
+      expect(gateCalls().map((call) => call.createdBy)).toEqual([{ kind: "agent", role: "reviewer", host: HOST_ID, session: id }]);
       return id;
     });
     expect(query("SELECT session_id FROM runs")).toEqual([{ session_id: session }]);
-    for (const row of query("SELECT actor_session FROM events WHERE record_kind IN ('gate_decision', 'run')")) expect(row).toEqual({ actor_session: session });
+    expect(query("SELECT session_id FROM allowed_gate_calls")).toEqual([{ session_id: session }]);
+    for (const row of query("SELECT actor_session FROM events WHERE record_kind = 'run'")) expect(row).toEqual({ actor_session: session });
   });
 
   test("an event with no host session id stamps nothing", () => {

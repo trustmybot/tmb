@@ -279,7 +279,7 @@ export function followSession(adapter: HostAdapter, event: string, stdinText: st
     try {
       const { store } = opened;
       if (action === "renew") {
-        const session = store.sessionOf(adapter.id, hostSessionId);
+        const session = store.sessions.factsOf(adapter.id, hostSessionId);
         go = session !== null && session.endedAt === null;
       } else {
         // This session is left out of the count, so a stop still comes when its end could not be recorded.

@@ -4,7 +4,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
-import { atV52, NO_COMMITS, NO_LABELS, HUMAN, UNREAD_ATTRIBUTION, dbPath, downgradeAttributionToV50, openTestStore, peek, snapshot, useStoreFixture } from "../../../lib/store-fixtures.ts";
+import { atV52, NO_COMMITS, NO_LABELS, HUMAN, UNREAD_ATTRIBUTION, dbPath, downgradeAttributionToV50, openTestStore, peek, snapshot, useStoreFixture, allStoredEvents } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -31,7 +31,7 @@ test("a record of the version before opens upgraded with its rows and events int
   } finally {
     db.close();
   }
-  const read = (each: Database) => ({ rows: snapshot(each), events: each.query("SELECT * FROM events ORDER BY id").all() });
+  const read = (each: Database) => ({ rows: snapshot(each), events: allStoredEvents(each) });
   const before = peek(read);
 
   const result = openStore(dbPath, { create: false });

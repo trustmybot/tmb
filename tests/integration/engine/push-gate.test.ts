@@ -51,11 +51,10 @@ describe("the push gate", () => {
     expect(deleted.status).not.toBe(0);
     expect(deleted.stderr).toContain("tmb never lets the base branch go");
 
-    // Any other branch goes through, and every push's decision is in the record.
+    // Any other branch goes through, and each refused push is in the record, with the newest allowed one of its pusher.
     git(project, "checkout", "-q", "-b", "scratch");
     expect(push(project, "-q", "origin", "scratch").status).toBe(0);
-    expect(pushDecisions(project).map((decision) => decision.decision)).toEqual(["deny", "deny", "allow"]);
-    expect(pushDecisions(project)[0]!.createdBy).toEqual({ kind: "human" });
+    expect(pushDecisions(project)).toMatchObject({ refused: [{ decision: "deny", createdBy: { kind: "human" } }, { decision: "deny" }], allowedOf: [null] });
   });
 
   test("trusts only what the remote holds: not a feature's starting point, nor a remote-tracking ref set by hand", async () => {
@@ -97,10 +96,7 @@ describe("the push gate", () => {
       git(project, "merge", "-q", "--ff-only", "feat/greet");
       expect(push(project, "origin", BASE_BRANCH).stderr).toContain("add greet");
       // The close's push is recorded as the worker's that closed the task; the push typed by hand stays the Human's (#134).
-      expect(pushDecisions(project).map((decision) => [decision.decision, decision.createdBy])).toEqual([
-        ["allow", { kind: "agent", role: "worker", host: "claude-code" }],
-        ["deny", { kind: "human" }],
-      ]);
+      expect(pushDecisions(project)).toMatchObject({ refused: [{ decision: "deny", createdBy: { kind: "human" } }], allowedOf: ["worker"] });
 
       expect(startSubagent(project, "reviewer", "feature=feat/greet")).toBeNull();
       await callJson(client, "feature_review", { feature: "feat/greet", commit: tip, verdict: "pass", checklist: await briefTicks(client, "feat/greet"), role: "reviewer" });
@@ -135,6 +131,6 @@ describe("the push gate", () => {
     const unreviewed = commitFile(project, "hotfix.txt", "fix\n", "a hotfix with the hook skipped");
     expect(push(project, "-q", "--no-verify", "origin", BASE_BRANCH).status).toBe(0);
     expect(git(project, "ls-remote", "origin", `refs/heads/${BASE_BRANCH}`)).toStartWith(unreviewed);
-    expect(pushDecisions(project)).toHaveLength(0);
+    expect(pushDecisions(project)).toEqual({ refused: [], allowedOf: [] });
   });
 });

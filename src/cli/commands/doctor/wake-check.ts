@@ -2,7 +2,7 @@
 // hold for it, as it is now, and what became of the last wakes. Reads the record and files alone: it wakes nobody, sends nothing and runs no btb.
 import { realpathSync } from "node:fs";
 import { activityProbeOf } from "../../../adapters/index.ts";
-import { type CommentWakeShown, countSkippedComments, DAY_MS, heldAddress, isOpenMainPlanner, ownLogins, plannerSessionsNow, recentCommentWakes, type Session, type Settings, signsOf, type Store, type WakeObstacle, wakeObstacles } from "../../../engine/index.ts";
+import { type CommentWakeShown, countSkippedComments, DAY_MS, heldAddress, isOpenMainPlanner, ownLogins, plannerSessionsNow, recentCommentWakes, type SessionFacts, type Settings, signsOf, type Store, type WakeObstacle, wakeObstacles } from "../../../engine/index.ts";
 import { LISTENED_COMMENT_LISTS, LISTENER_ROW, listenerRuns } from "../../../syncer/index.ts";
 import { askingCommand, earlierApproval, type ServiceCredential, serviceCredential } from "../../program/index.ts";
 import { connectionsOf } from "../connections.ts";
@@ -28,7 +28,7 @@ const wakeLine = ({ on, to, at, result, state, means, told }: CommentWakeShown):
   `${on}, to ${to} at ${at}: ${result === "accepted" ? "accepted by the app" : result} (${state}): ${means}; ${TOLD[told]}`;
 
 /** The last wakes, and how many comments of the same time were sent to nobody. */
-function historyLines(store: Store, projectDir: string, open: readonly Session[], now: Date): string[] {
+function historyLines(store: Store, projectDir: string, open: readonly SessionFacts[], now: Date): string[] {
   const since = new Date(now.getTime() - WAKES_WITHIN_DAYS * DAY_MS);
   const wakes = recentCommentWakes(store, projectDir, open, since, WAKES_MAX, now).map(wakeLine);
   const skipped = countSkippedComments(store, since);
@@ -75,7 +75,7 @@ function credentialLack({ program, stateDir, codeGraph }: DoctorEnv, scope: stri
 }
 
 /** Only a host whose adapter reads its hook's evidence for BoToB has main chats that tmb wakes. */
-function nameLack({ adapters }: DoctorEnv, planners: readonly Session[]): Lack {
+function nameLack({ adapters }: DoctorEnv, planners: readonly SessionFacts[]): Lack {
   const namesOf = (isWoken: boolean): string => adapters.filter(({ botobHookEvidence }) => (botobHookEvidence !== undefined) === isWoken).map(({ name }) => name).join(" or ");
   return {
     why: planners.length === 1 ? "the one open planner session has no usable BoToB name" : `none of the ${planners.length} open planner sessions has a usable BoToB name`,

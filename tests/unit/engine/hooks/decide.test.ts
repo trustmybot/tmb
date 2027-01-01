@@ -5,7 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { decide, openProjectStore, PROJECT_DIR_NAME, projectDbPath, projectRootOf } from "../../../../src/engine/index.ts";
-import { project, useDecideProject, event, createRecord, gateDecisions } from "./decide-fixtures.ts";
+import { project, useDecideProject, event, createRecord, gateCalls } from "./decide-fixtures.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
 
 setDefaultTimeout(30_000);
@@ -52,7 +52,7 @@ describe("decide", () => {
     expect(decide(event({ type: "after-agent-stop", role: "worker", task: "T1", action: "worker" }))).toEqual({ decision: "allow", reason: "no open worker run on task T1 to end" });
     expect(decide(event({ action: "src/b.ts" }))).toEqual({ decision: "allow" });
 
-    const recorded = gateDecisions();
+    const recorded = gateCalls();
     expect(recorded).toHaveLength(2);
     expect(recorded[0]).toMatchObject({ decision: "allow", reason: "no open worker run on task T1 to end", createdBy: { kind: "agent", role: "worker", host: "host-a" } });
     expect(JSON.parse(recorded[0]!.event)).toEqual({ type: "after-agent-stop", role: "worker", task: "T1", action: "worker" });
@@ -63,7 +63,7 @@ describe("decide", () => {
   test("records a subagent that is not a tmb role under the planner, keeping its own role in the event", () => {
     createRecord();
     expect(decide(event({ type: "before-agent-start", role: "Explore", action: "general-purpose" })).decision).toBe("allow");
-    const [recorded] = gateDecisions();
+    const [recorded] = gateCalls();
     expect(recorded!.createdBy).toEqual({ kind: "agent", role: "planner", host: "host-a" });
     expect(JSON.parse(recorded!.event)).toMatchObject({ type: "before-agent-start", role: "Explore", action: "general-purpose" });
   });
@@ -76,7 +76,7 @@ describe("decide", () => {
     const session = opened.store.sessionOf("host-a", "s-1")?.id;
     opened.store.close();
     expect(session).toEqual(expect.any(String));
-    expect(gateDecisions()[0]!.createdBy).toEqual({ kind: "agent", role: "planner", host: "host-a", session });
+    expect(gateCalls()[0]!.createdBy).toEqual({ kind: "agent", role: "planner", host: "host-a", session });
   });
 
   test("decides an event whose session row cannot be opened as one with no session id, not a deny", () => {
@@ -97,7 +97,7 @@ describe("decide", () => {
     expect(answer).toEqual(withoutSession);
     expect(answer.decision).toBe("allow");
 
-    const recorded = gateDecisions();
+    const recorded = gateCalls();
     expect(recorded).toHaveLength(2);
     expect(recorded[1]).toMatchObject({ decision: withoutSession.decision, reason: withoutSession.reason });
     expect(recorded[1]!.createdBy).toEqual({ kind: "agent", role: "worker", host: "host-a" });
@@ -108,7 +108,7 @@ describe("decide", () => {
     const answer = decide(event({ host: " " }));
     expect(answer.decision).toBe("deny");
     expect(answer.reason).toContain("could not record its decision");
-    expect(gateDecisions()).toHaveLength(0);
+    expect(gateCalls()).toHaveLength(0);
   });
 });
 

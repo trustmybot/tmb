@@ -8,7 +8,7 @@ import { oldBotobCheck } from "../../../src/cli/commands/doctor/update-checks.ts
 import { groupPostsCheck } from "../../../src/cli/commands/doctor/group-posts-check.ts";
 import { hostFilesChecks } from "../../../src/cli/commands/doctor/wiring-checks.ts";
 import { formatFindings, runDoctorCommand } from "../../../src/cli/commands/doctor/index.ts";
-import { type DoctorEnv, SLOW_CHECKS } from "../../../src/cli/commands/doctor/types.ts";
+import { type DoctorEnv, LEFT_OUT_OF_QUICK_CHECKS } from "../../../src/cli/commands/doctor/types.ts";
 import { botobAtStart, botobProgramIdentity, ChatRefusal, earlierApproval, type RuntimePorts } from "../../../src/cli/program/index.ts";
 import { botobServiceIdentity, botobServiceName } from "../../../src/cli/program/botob-runtime.ts";
 import { setUpdateMode, type SharedBotobOutcome, updateSharedBotob, writeJson } from "../../../src/cli/updates/index.ts";
@@ -199,7 +199,7 @@ describe("doctor on the shared program", () => {
   });
 
   test("is left out of a session start, which counts a failed install from its file alone", () => {
-    expect([SLOW_CHECKS.has("BoToB"), SLOW_CHECKS.has("BoToB enrollment")]).toEqual([true, true]);
+    expect([LEFT_OUT_OF_QUICK_CHECKS.has("BoToB"), LEFT_OUT_OF_QUICK_CHECKS.has("BoToB enrollment")]).toEqual([true, true]);
     expect(failedBotobUpdateFinding(env())).toEqual([]);
     ended(failure());
     expect(failedBotobUpdateFinding(env())).toMatchObject([{ status: "warn" }]);

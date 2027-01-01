@@ -3,7 +3,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
-import { dbPath, downgradeLinkSourceToV52, EVENTS_SQL, expectRebuildEqual, openTestStore, peek, PLANNER, snapshot, useStoreFixture } from "../../../lib/store-fixtures.ts";
+import { dbPath, downgradeLinkSourceToV52, expectRebuildEqual, openTestStore, peek, PLANNER, snapshot, useStoreFixture, storedEvents } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -32,7 +32,7 @@ test("a v52 record's links are marked tmb's, one with no link stays empty, and i
   } finally {
     db.close();
   }
-  const events = peek((v52) => v52.query(EVENTS_SQL).all());
+  const events = peek((v52) => storedEvents(v52));
 
   const result = openStore(dbPath, { create: false });
   if (!result.ok) throw result.error;
@@ -40,7 +40,7 @@ test("a v52 record's links are marked tmb's, one with no link stays empty, and i
   peek((now) => {
     expect(now.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
     expect(now.query("SELECT url, link_source FROM pull_requests ORDER BY url").all()).toEqual([{ url: pr(1), link_source: "tmb" }, { url: pr(2), link_source: "tmb" }, { url: pr(3), link_source: null }]);
-    expect(now.query(EVENTS_SQL).all()).toEqual(events);
+    expect(storedEvents(now)).toEqual(events);
     expect(snapshot(now)).toEqual(fresh);
   });
   expect(store.getFeature(feature)?.prUrl).toBe(pr(1));

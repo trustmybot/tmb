@@ -203,16 +203,13 @@ describe("the other records", () => {
     const plannerRun = s.appendRun(PLANNER, { role: "planner" });
     const checkId = s.appendCheckRun(WORKER, { taskId, commitSha: "deadbeef" });
     const reviewId = s.appendReview(PLANNER, { taskId, commitSha: "deadbeef", verdict: "fail", findings: [] });
-    const guardId = writeGateDecision(s, PLANNER, { event: "edit", decision: "allow", reason: "in scope" });
+    const guardId = writeGateDecision(s, PLANNER, { event: "edit", decision: "deny", reason: "out of scope" });
     const waiverId = s.recordWaiver(HUMAN, { taskId, commitSha: "deadbeef", reason: "a typo" });
 
-    for (const id of [taskId, runId, plannerRun, checkId, reviewId, waiverId]) {
+    for (const id of [taskId, runId, plannerRun, checkId, reviewId, guardId, waiverId]) {
       expect(isId(id)).toBe(true);
       expect(s.history(id).map((event) => event.type)).toEqual(["created"]);
     }
-    expect(isId(guardId)).toBe(true);
-    // A gate decision is written pending, then answered.
-    expect(s.history(guardId).map((event) => event.type)).toEqual(["created", "updated"]);
     peek((db) => {
       expect(db.query("SELECT issue_id, state, created_by FROM tasks").get()).toEqual({
         issue_id: issueId,
@@ -229,7 +226,7 @@ describe("the other records", () => {
         verdict: "fail",
         findings: "[]",
       });
-      expect(db.query("SELECT decision, reason FROM gate_decisions").get()).toEqual({ decision: "allow", reason: "in scope" });
+      expect(db.query("SELECT decision, reason FROM gate_decisions").get()).toEqual({ decision: "deny", reason: "out of scope" });
       expect(db.query("SELECT task_id, feature_id, commit_sha, reason FROM waivers").get()).toEqual({ task_id: taskId, feature_id: null, commit_sha: "deadbeef", reason: "a typo" });
     });
   });

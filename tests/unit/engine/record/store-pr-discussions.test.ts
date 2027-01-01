@@ -12,7 +12,7 @@ import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { OPERATIONS } from "../../../../src/engine/tools/handlers/operation-table.ts";
 import { search } from "../../../../src/engine/tools/handlers/operations.ts";
 import { runList } from "../../../../src/engine/tools/handlers/trail.ts";
-import { atV52, besidesUsage, dbPath, EVENTS_SQL, expectOnlyRepoRequiredEvents, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, UNREAD_ATTRIBUTION, useStoreFixture, WORKER } from "../../../lib/store-fixtures.ts";
+import { atV52, besidesUsage, dbPath, expectOnlyRepoRequiredEvents, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, UNREAD_ATTRIBUTION, useStoreFixture, WORKER, storedEvents } from "../../../lib/store-fixtures.ts";
 import { usingStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -69,7 +69,7 @@ describe("an upgrade from v27 (trustmybot/tmb#472)", () => {
     }
     const oldComments = old.query("SELECT * FROM discussions ORDER BY id").all() as Record<string, unknown>[];
     const oldRuns = old.query("SELECT * FROM runs ORDER BY id").all() as Record<string, unknown>[];
-    const oldEvents = old.query(EVENTS_SQL).all();
+    const oldEvents = storedEvents(old);
     const oldSearch = old.query("SELECT * FROM search ORDER BY record_id").all();
     const oldIndexes = old.query("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'discussions' AND sql IS NOT NULL ORDER BY name").all() as { name: string }[];
     old.close();

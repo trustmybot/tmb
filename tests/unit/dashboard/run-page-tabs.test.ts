@@ -189,6 +189,7 @@ describe("the runs' filters", () => {
     await open("#/runs?list=gates&role=worker&q=shop", "tbody td");
     expect(texts(LINE)).toEqual([]);
     expect([...lastRead("gate-decisions").keys()].sort()).toEqual(["offset", "order", "sort"]);
+    expect(texts("[data-gates-note]")).toEqual(["Calls the gate allows are no longer listed, unless it could not judge them or opened no run for a start line."]);
   });
 });
 

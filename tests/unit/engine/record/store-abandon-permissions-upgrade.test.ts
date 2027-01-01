@@ -5,7 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { currentEventData } from "../../../../src/engine/record/projections.ts";
-import { HUMAN, dbPath, downgradeAbandonPermissionsToV34, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "../../../lib/store-fixtures.ts";
+import { HUMAN, dbPath, downgradeAbandonPermissionsToV34, openTestStore, peek, snapshot, useStoreFixture, storedEvents } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -48,7 +48,7 @@ describe("an upgrade from v34 to the abandon permission names", () => {
 
     const v34 = peek((db) => ({
       changes: db.query("SELECT id, permission FROM role_changes ORDER BY id").all(),
-      events: db.query(EVENTS_SQL).all(),
+      events: storedEvents(db),
       old: db.query("SELECT COUNT(*) AS n FROM events WHERE record_kind = 'role_change' AND json_extract(data, '$.permission') IN ('task.drop', 'feature.drop')").get(),
     }));
     expect(v34.changes).toEqual([
@@ -65,7 +65,7 @@ describe("an upgrade from v34 to the abandon permission names", () => {
     peek((db) => {
       expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(snapshot(db)).toEqual(expected);
-      expect(db.query(EVENTS_SQL).all()).toEqual(v34.events);
+      expect(storedEvents(db)).toEqual(v34.events);
     });
 
     expect(s.listRoleChanges().map((change) => [change.role, change.permission, change.change])).toEqual([

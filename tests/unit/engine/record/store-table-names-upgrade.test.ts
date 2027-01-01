@@ -5,8 +5,8 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type Actor, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { currentRecordKind, storedRecordKinds } from "../../../../src/engine/record/projections.ts";
-import { atV52, HUMAN, PLANNER, WORKER, dbPath, downgradeTableNamesToV31, openTestStore, peek, snapshot, useStoreFixture, publishedByOlderTmb, EVENTS_SQL, UNREAD_ATTRIBUTION } from "../../../lib/store-fixtures.ts";
-import { gateDecisionsOf, writeGateDecision } from "../../../lib/record-rows.ts";
+import { atV52, HUMAN, PLANNER, WORKER, dbPath, downgradeTableNamesToV31, openTestStore, peek, snapshot, useStoreFixture, publishedByOlderTmb, UNREAD_ATTRIBUTION, storedEvents } from "../../../lib/store-fixtures.ts";
+import { gateDecisionsOf, writeOlderGateDecision } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -34,10 +34,9 @@ function writeRecord(s: Store): Written {
   const repoId = s.registerRepo(HUMAN, null);
   const pullRequestId = s.mirror.createMirrored(SYNCER, "pull_request", { url: `https://${REMOTE}/pull/7`, repo_id: repoId, state: "open", remote: REMOTE, remote_id: "PR7" });
   const onPullRequest = s.appendComment(PLANNER, { pullRequestId, kind: "note", body: "on the pull request" });
-  s.askGateDecision(WORKER, '{"type":"before-agent-start"}');
-  const denied = s.askGateDecision(WORKER, '{"type":"before-tool"}');
-  s.answerGateDecision(WORKER, denied, "deny", "no task named");
-  writeGateDecision(s, PLANNER, { event: "{}", decision: "allow", reason: "at once" });
+  writeOlderGateDecision(s, WORKER, { event: '{"type":"before-agent-start"}' });
+  writeOlderGateDecision(s, WORKER, { event: '{"type":"before-tool"}', decision: "deny", reason: "no task named" });
+  writeOlderGateDecision(s, PLANNER, { event: "{}", decision: "allow", reason: "at once" });
   return { issueId, note, decision, mirrored, pullRequestId, onPullRequest };
 }
 
@@ -69,7 +68,7 @@ describe("an upgrade from v31 to the adopted table names", () => {
       tables: tableNames(db),
       discussions: db.query("SELECT * FROM discussions ORDER BY id").all(),
       guards: db.query("SELECT * FROM guard_decisions ORDER BY id").all(),
-      events: db.query(EVENTS_SQL).all(),
+      events: storedEvents(db),
       kinds: (db.query("SELECT DISTINCT record_kind FROM events ORDER BY record_kind").all() as { record_kind: string }[]).map((row) => row.record_kind),
     }));
     expect(v31.tables).toEqual([
@@ -95,9 +94,13 @@ describe("an upgrade from v31 to the adopted table names", () => {
     peek((db) => {
       expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(tableNames(db)).toEqual([
+        "allowed_gate_calls",
         "botob_comment_routes",
         "comments",
         "gate_decisions",
+        "idx_allowed_gate_calls_kind",
+        "idx_allowed_gate_calls_run",
+        "idx_allowed_gate_calls_session",
         "idx_botob_comment_routes_claimed",
         "idx_botob_comment_routes_session",
         "idx_comments_issue",
@@ -107,10 +110,12 @@ describe("an upgrade from v31 to the adopted table names", () => {
         "idx_gate_decisions_session",
         "idx_pending_posts_comment",
         "idx_remote_edits_comment",
+        "pending_gate_calls",
         "sqlite_autoindex_botob_comment_routes_1",
         "sqlite_autoindex_botob_comment_routes_2",
         "sqlite_autoindex_comments_1",
         "sqlite_autoindex_gate_decisions_1",
+        "sqlite_autoindex_pending_gate_calls_1",
       ]);
       expect(db.query("SELECT * FROM comments ORDER BY id").all()).toEqual(atV52("comment", (v31.discussions as Record<string, unknown>[]).map((row) => ({ ...row, author_association: null, ...UNREAD_ATTRIBUTION }))));
       // The step to version 33 then names a decision still waiting `pending`.
@@ -118,7 +123,7 @@ describe("an upgrade from v31 to the adopted table names", () => {
         (v31.guards as { decision: string }[]).map((guard) => (guard.decision === "asked" ? { ...guard, decision: "pending" } : guard)),
       );
       expect(snapshot(db)).toEqual(withAccount);
-      expect(db.query(EVENTS_SQL).all()).toEqual(v31.events);
+      expect(storedEvents(db)).toEqual(v31.events);
     });
 
     // The readers find the rows, and the events an older tmb wrote, by the new names.

@@ -38,8 +38,9 @@ Three checks run after every step:
 
 1. Every command tmb printed names the program that ran. The chain runs tmb as `tmb-dev`, so a printed `tmb <command>` fails.
 2. `tmb doctor` reports no failure.
-3. The record is whole: every closed task has a run with an end and its tokens, a check and a review, and every push in git is one the record allowed.
+3. The record is whole: every closed task has a run with an end and its tokens, a check and a review, and every push in git is one the chain saw the push gate allow.
 
+- **The chain notes each push itself** ([pushes.ts](pushes.ts)), as the record keeps no allowed push but the newest of each pusher. Its git runs a push's pre-push hook through [push-observer.ts](push-observer.ts), which passes everything on unchanged and notes the repo, the refs, the pusher and the gate's answer to that pusher. A change of a remote's branch with no allowed push of that commit, one by `--no-verify` among them, is a hole however early it came.
 - A docs task has no run of its own: the planner writes it, and its tokens count in the planner's session.
 - A repo with no checks has none to run.
 - A task's review is its feature branch's, due once the branch is past its review.

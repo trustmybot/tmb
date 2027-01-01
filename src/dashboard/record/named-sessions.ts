@@ -1,18 +1,18 @@
 // Who a conversation is to a person: the name its host shows, its address and its host, and what tells it from another conversation of that name;
 // and what the run of an agent that is no planner ran on.
-import { type Actor, MINUTE_MS, oneWordName, PLANNER_ROLE, plannerSessionsNow, type Session, type SessionSigns, type Store } from "../../engine/index.ts";
+import { type Actor, MINUTE_MS, oneWordName, PLANNER_ROLE, plannerSessionsNow, type SessionFacts, type SessionSigns, type Store } from "../../engine/index.ts";
 import type { NamedSession, RanOn, WorkPlanner } from "../answers/index.ts";
 import { billedOf, NOT_RECORDED, ranOn } from "./ran-on.ts";
 
 /** Two names that differ only in case, spaces or marks are one to a reader. */
-function nameKey({ hostName, name, host }: Session): string {
+function nameKey({ hostName, name, host }: SessionFacts): string {
   const shown = hostName ?? name ?? host;
   return oneWordName(shown) || shown;
 }
 
 const minuteOf = (startedAt: string): number => Math.floor(Date.parse(startedAt) / MINUTE_MS);
 
-function toldBy(session: Session, namesakes: readonly Session[], readsAlike: (other: Session) => boolean): NamedSession["told_by"] {
+function toldBy(session: SessionFacts, namesakes: readonly SessionFacts[], readsAlike: (other: SessionFacts) => boolean): NamedSession["told_by"] {
   const { host } = session;
   const onApp = namesakes.filter((other) => other.host === host);
   const isElsewhere = namesakes.some((other) => other.host !== host);
@@ -27,11 +27,11 @@ export class NamedSessions {
   /** By the id asked for and by its newest one, so an id asked for again runs no query. */
   private readonly known = new Map<string, NamedSession | null>();
   private readonly claimed = new Map<string, RanOn>();
-  private readonly held = new Map<string, Session | null>();
+  private readonly held = new Map<string, SessionFacts | null>();
   private readonly plannersOver = new Map<string, string | null>();
   private starts: ReadonlyMap<string, string> | null = null;
-  private current: { byConversation: ReadonlyMap<string, Session>; byName: ReadonlyMap<string, readonly Session[]> } | null = null;
-  private sessionsNow: { open: ReadonlyMap<string, Session>; lastEventAt: (session: Session) => string } | null = null;
+  private current: { byConversation: ReadonlyMap<string, SessionFacts>; byName: ReadonlyMap<string, readonly SessionFacts[]> } | null = null;
+  private sessionsNow: { open: ReadonlyMap<string, SessionFacts>; lastEventAt: (session: SessionFacts) => string } | null = null;
 
   constructor(
     private readonly store: Store,
@@ -39,7 +39,7 @@ export class NamedSessions {
   ) {}
 
   /** The current session of each open conversation, by its id, as the engine judges them; read only once something asks. */
-  private open(): ReadonlyMap<string, Session> {
+  private open(): ReadonlyMap<string, SessionFacts> {
     return this.readNow().open;
   }
 
@@ -103,7 +103,7 @@ export class NamedSessions {
     return held;
   }
 
-  private sessionOf(id: string): Session | null {
+  private sessionOf(id: string): SessionFacts | null {
     const held = this.held.get(id);
     if (held !== undefined) return held;
     const session = this.store.getSession(id);
@@ -116,16 +116,16 @@ export class NamedSessions {
     return session === null ? null : this.namedOf((session.conversationId && this.currentSessions().byConversation.get(session.conversationId)) || session);
   }
 
-  private namedOf(session: Session): NamedSession {
+  private namedOf(session: SessionFacts): NamedSession {
     return { address: session.name, host: session.host, name: session.hostName, started_at: this.firstStartOf(session), told_by: toldBy(session, this.othersOf(session), (other) => this.readsAlikeToTheMinute(session, other)), ...billedOf(session) };
   }
 
-  private readsAlikeToTheMinute(one: Session, other: Session): boolean {
+  private readsAlikeToTheMinute(one: SessionFacts, other: SessionFacts): boolean {
     return one.name === null && other.name === null && minuteOf(this.firstStartOf(one)) === minuteOf(this.firstStartOf(other));
   }
 
   /** When the first session of the session's conversation started, every conversation's read at once; its own start for a session of none. */
-  private firstStartOf({ conversationId, startedAt }: Session): string {
+  private firstStartOf({ conversationId, startedAt }: SessionFacts): string {
     if (conversationId === null) return startedAt;
     this.starts ??= this.store.conversations.startsOfAll();
     return this.starts.get(conversationId)!;
@@ -137,7 +137,7 @@ export class NamedSessions {
    * neither open nor ended, is told from the open ones and from the quiet ones whose last event is no earlier than its own, so the one used
    * last keeps its plain name however long nobody uses it. An ended one is told from all, so its work still says who acted.
    */
-  private othersOf(session: Session): readonly Session[] {
+  private othersOf(session: SessionFacts): readonly SessionFacts[] {
     if (session.conversationId === null) return [];
     const namesakes = (this.currentSessions().byName.get(nameKey(session)) ?? []).filter(({ conversationId }) => conversationId !== session.conversationId);
     if (namesakes.length === 0 || session.endedAt !== null) return namesakes;
@@ -147,7 +147,7 @@ export class NamedSessions {
   }
 
   /** Whether a conversation, by its current session, is open for its name: the engine counts one as open for a while after its end, a name does not. */
-  private isOpenForName({ id, endedAt }: Session): boolean {
+  private isOpenForName({ id, endedAt }: SessionFacts): boolean {
     return endedAt === null && this.open().has(id);
   }
 

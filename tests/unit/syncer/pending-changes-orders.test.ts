@@ -273,7 +273,10 @@ class Play {
     this.world = structuredClone(world);
     this.wrong.length = 0;
     const columns = Object.keys(issue);
+    const { title, body } = this.db.query("SELECT title, body FROM issues WHERE id = ?").get(this.issueId) as Record<string, unknown>;
     this.db.query(`UPDATE issues SET ${columns.map((column) => `"${column}" = ?`).join(", ")} WHERE id = ?`).run(...columns.map((column) => issue[column]), this.issueId);
+    // The write above goes past the store, which keeps the full-text index in step with these two; the record holds one issue, so it is soon made again.
+    if (title !== issue.title || body !== issue.body) this.db.query("INSERT INTO search (search) VALUES ('rebuild')").run();
     for (const table of TABLES) {
       this.db.query(`DELETE FROM ${table}`).run();
       for (const row of rows[table]!) this.db.query(`INSERT INTO ${table} (${Object.keys(row).join(", ")}) VALUES (${Object.keys(row).map(() => "?").join(", ")})`).run(...Object.values(row));

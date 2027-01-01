@@ -6,7 +6,7 @@
 // merge or passes there again, as the record's events show them. The
 // planner is told at its session start and before its next turn, only when there is something new,
 // and each session once of each change that routing.ts delivered to it.
-import { ABANDONED, type Actor, type BranchPosition, compareOnBranch, type Delivery, type FailedCheck, type JudgedStretch, type Message, type RecordKind, type Session, type StoredEvent, type Store, CHECKS_PASSED, FLAKY_QUIET_FROM, positionOf, readAttribution } from "../record/index.ts";
+import { ABANDONED, type Actor, type BranchPosition, compareOnBranch, type Delivery, type FailedCheck, type JudgedStretch, type Message, type RecordKind, type SessionFacts, type StoredEvent, type Store, CHECKS_PASSED, FLAKY_QUIET_FROM, positionOf, readAttribution } from "../record/index.ts";
 import { accountTeams, DEFAULT_PR_MERGER, type PrMerger, type LoginsByRepo, loginsByRepo, loginsOf, readSettings, reposByValue, type Settings, settingsByRepo } from "../workspace/index.ts";
 import { addressOf, oneWordName } from "./addresses.ts";
 import { DAY_MS } from "../platform/index.ts";
@@ -149,9 +149,9 @@ const ADDRESS = /(?<![\p{L}\p{N}_])bro:([\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[-_]+[\
 export const namesTyped = (texts: readonly unknown[]): string[] =>
   texts.flatMap((text) => (typeof text === "string" ? [...text.normalize("NFC").matchAll(ADDRESS)].map((found) => found[1]!.toLowerCase()) : []));
 /** Whether a typed name is the session's address. */
-export const hasAddress = ({ name }: Session, typed: string): boolean => name !== null && name.normalize("NFC").toLowerCase() === typed;
+export const hasAddress = ({ name }: SessionFacts, typed: string): boolean => name !== null && name.normalize("NFC").toLowerCase() === typed;
 /** Whether a typed name is the session's address or the name its host shows. */
-export const fitsName = (session: Session, typed: string): boolean => hasAddress(session, typed) || (session.hostName !== null && oneWordName(session.hostName) === oneWordName(typed));
+export const fitsName = (session: SessionFacts, typed: string): boolean => hasAddress(session, typed) || (session.hostName !== null && oneWordName(session.hostName) === oneWordName(typed));
 /** Whether a post's writer may name a session: the project's account or a member. A stranger steers nobody. */
 export const mayName = (writer: Writer | null): boolean => writer !== null && writer.row <= 3;
 

@@ -59,6 +59,7 @@ import { type PullRequest, pullRequestById, pullRequestsOfIssue, type UngatedPul
 import { detailsPending, hasDevelopment, type OpenPullRequest, openPullRequests, repoNameById } from "./required-reads.ts";
 import { findRepoIdOfName, recordRepoRoot, renameRepoRow, repoIdOfName, repoRootOfName } from "./repos.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
+import { type RecordFill, recordFill } from "./record-fill.ts";
 import { PendingChangeRepository } from "./pending-changes.ts";
 import { PendingPostRepository } from "./pending-posts.ts";
 import { RemoteEditRepository } from "./remote-edits.ts";
@@ -72,7 +73,7 @@ import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type R
 import type { UsualDuration } from "./run-durations.ts";
 import type { HostProcess, HostRunReading } from "./host-report.ts";
 import { type CheckRun, type CheckRunEnd, type MeasureGaps, type NewCheckRun, type NewRun, type Run, type RunAsked, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage, type StartOptions } from "./runs.ts";
-import { type NewSession, type Session, SessionRepository } from "./sessions.ts";
+import { type NewSession, type Session, type SessionFacts, SessionRepository } from "./sessions.ts";
 import { ComparedCommitsRepository } from "./compared-commits.ts";
 import { StartChecksRepository } from "./start-checks.ts";
 import { SessionWorkRepository } from "./session-work.ts";
@@ -236,6 +237,11 @@ export class Store {
   /** The folder that holds the record's file, where the project's config file sits beside it. */
   get folder(): string {
     return path.dirname(this.db.filename);
+  }
+
+  /** What fills the record's file. It scans the file; `dbstat` false estimates from the data's length, as where SQLite has no dbstat. */
+  filledBy(dbstat?: boolean): RecordFill {
+    return recordFill(this.db, dbstat);
   }
 
   /** The id of the newest event up to which outside changes and those that wait for the remote were routed; null before the first routing. */
@@ -415,15 +421,15 @@ export class Store {
   sessionOf(host: string, hostSessionId: string): Session | null { return this.sessions.sessionOf(host, hostSessionId); }
   getSession(id: string): Session | null { return this.sessions.getSession(id); }
   setSessionAreas(actor: Actor, id: string, areas: readonly string[]): boolean { return this.sessions.setAreas(actor, id, areas); }
-  previousSession(role: string, current: string | null): Session | null { return this.sessions.previousSession(role, current); }
-  unendedSessions(): Session[] { return this.sessions.unendedSessions(); }
+  previousSession(role: string, current: string | null): SessionFacts | null { return this.sessions.previousSession(role, current); }
+  unendedSessions(): SessionFacts[] { return this.sessions.unendedSessions(); }
   setSessionProvider(host: string, hostSessionId: string, provider: string | null | undefined): void { this.sessions.setProvider(host, hostSessionId, provider); }
   setSessionBilling(host: string, hostSessionId: string, billing: Billing | null | undefined): void { this.sessions.setBilling(host, hostSessionId, billing); }
   setSessionRole(actor: Actor, id: string, role: string): void { this.sessions.setRole(actor, id, role); }
   sessionStartedInTask(id: string): string | null { return this.sessions.startedInTask(id); }
   sessionStartedInReview(id: string): string | null { return this.sessions.startedInReview(id); }
   sessionsEndedWithoutCost(since: string): { recent: number; older: number } { return this.sessions.endedWithoutCost(since); }
-  sessionOfTask(taskId: string): Session | null { return this.sessions.sessionOfTask(taskId); }
+  sessionOfTask(taskId: string): SessionFacts | null { return this.sessions.sessionOfTask(taskId); }
 
   // --- tasks and feature branches -------------------------------------------------------
 
@@ -517,7 +523,7 @@ export class Store {
   listFeedbackReports(): FeedbackReport[] { return this.audit.listFeedbackReports(); }
   listImports(source: string): ImportEntry[] { return this.audit.listImports(source); }
   askGateDecision(actor: Actor, event: string): string { return this.audit.askGateDecision(actor, event); }
-  answerGateDecision(actor: Actor, id: string, decision: GateAnswer, reason: string, runId: string | null = null, event?: string): void { this.audit.answerGateDecision(actor, id, decision, reason, runId, event); }
+  answerGateDecision(actor: Actor, id: string, decision: GateAnswer, reason: string, runId: string | null = null, event?: string, keepReason?: boolean): void { this.audit.answerGateDecision(actor, id, decision, reason, runId, event, keepReason); }
   unansweredGateDecisions(askedBefore: string): GateDecision[] { return this.audit.unansweredGateDecisions(askedBefore); }
   hasSessionDecision(sessionId: string, type: string): boolean { return this.audit.hasSessionDecision(sessionId, type); }
   gateDenialsNaming(taskId: string): GateDecision[] { return this.audit.gateDenialsNaming(taskId); }

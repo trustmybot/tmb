@@ -3,7 +3,7 @@
 import { workIn } from "../../lib/model-requests.ts";
 import { beforeEach, describe, expect, mock, setDefaultTimeout, test } from "bun:test";
 import * as fs from "node:fs";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { adapter as antigravity } from "../../../src/adapters/antigravity/index.ts";
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
@@ -14,6 +14,7 @@ import type { HostAdapter, HookRun } from "../../../src/adapters/index.ts";
 import type { Billing, PublishedPrice, Run, Session, Store } from "../../../src/engine/record/index.ts";
 import { hostRunLines } from "../../lib/host-runs/index.ts";
 import { recordHostRun, withRecordAt } from "../../lib/record.ts";
+import { filesHoldingText } from "../../lib/record-texts.ts";
 import { useParentClimb } from "../../lib/test-flag.ts";
 import { ATTENDED, createRecord, project, useTempProject } from "./claude-code/hook-fixture.ts";
 import { appendOpenTask, codexWorkerName, codexWorkerRollout } from "../../lib/task-fixtures.ts";
@@ -290,8 +291,8 @@ test("nothing else of the account reaches the record, a log or an answer", () =>
   stopWorker(claudeCode, sessionFile(reply), sessionFile(route("key", secrets)));
   expect([sessionOf(claudeCode).billing, sessionOf(codex).billing, runOf(task).billing]).toEqual(["subscription", "subscription", "api"]);
   expect(JSON.stringify(said)).not.toContain(SECRET);
-  const kept = readdirSync(path.join(project, ".tmb"), { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name));
+  const keptIn = (text: string) => filesHoldingText(path.join(project, ".tmb"), text);
   // The provider is found the same way, so the search does see what the record holds.
-  expect(kept.filter((file) => readFileSync(file).includes("anthropic"))).not.toEqual([]);
-  expect(kept.filter((file) => readFileSync(file).includes(SECRET))).toEqual([]);
+  expect(keptIn("anthropic")).not.toEqual([]);
+  expect(keptIn(SECRET)).toEqual([]);
 });

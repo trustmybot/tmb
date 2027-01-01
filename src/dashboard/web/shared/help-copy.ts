@@ -117,7 +117,7 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
       text: 'Press this checkbox to select runs and checks, pin or unpin them together, then save with the check mark beside it. The pinned ones stay above the list for everyone who opens this dashboard, up to three in each repo.',
     },
     { target: 'run-lists', title: 'Totals', text: '[Conversations] and [Days] add up only the runs your filters leave, and the arrow before a conversation shows each of its sessions. [Unmeasured] counts the runs whose tokens are not known.' },
-    { target: 'run-lists', title: 'What tmb allowed', text: '[Gate Decisions] shows what tmb decided when an agent tried to use a tool, and the reason.' },
+    { target: 'run-lists', title: 'What tmb refused', text: '[Gate Decisions] shows what tmb refused when an agent tried to do something, and the reason. Calls it allows are no longer listed, unless it could not judge them or opened no run for a start line.' },
     trajectoryStep('runs'),
   ],
   insights: [

@@ -5,7 +5,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
-import { HUMAN, dbPath, downgradeFeatureAreaToV35, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "../../../lib/store-fixtures.ts";
+import { HUMAN, dbPath, downgradeFeatureAreaToV35, openTestStore, peek, snapshot, useStoreFixture, storedEvents } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -39,7 +39,7 @@ describe("an upgrade from v35 to features.area", () => {
 
     const v35 = peek((db) => ({
       columns: (db.query("PRAGMA table_info(features)").all() as { name: string }[]).map((column) => column.name),
-      events: db.query(EVENTS_SQL).all(),
+      events: storedEvents(db),
     }));
     expect(v35.columns).not.toContain("area");
 
@@ -53,7 +53,7 @@ describe("an upgrade from v35 to features.area", () => {
         { name: "feat/open", area: null },
         { name: "feat/merged", area: null },
       ]);
-      expect(db.query(EVENTS_SQL).all()).toEqual(v35.events);
+      expect(storedEvents(db)).toEqual(v35.events);
     });
 
     s.rebuildProjections();

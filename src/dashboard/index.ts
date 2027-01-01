@@ -66,7 +66,7 @@ export function startDashboard(options: {
   onRecordRead?: RecordReadListener;
   serving?: () => ServingBuild;
 }): Dashboard {
-  const opened = openProjectStore(options.projectDir, { create: false });
+  const opened = openProjectStore(options.projectDir, { create: false, compacts: true });
   if (!opened.ok) throw opened.error;
   const store: Store = opened.store;
   const db = new Database(projectDbPath(options.projectDir), { readonly: true });

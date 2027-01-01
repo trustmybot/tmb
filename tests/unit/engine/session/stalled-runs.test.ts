@@ -8,6 +8,7 @@ import { type ActivityProbe, handleEvent, PENDING_NEWS_HEADING } from "../../../
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { cutNote, OPEN_WORK_HEADING, OPEN_WORK_MAX, STALLED_RUNS_MAX, stalledRunLine, stalledRuns } from "../../../../src/engine/session/index.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { writeGateDecision, writeOlderGateDecision } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -159,7 +160,7 @@ describe("the judgment of an open run", () => {
     expect(judged(under({ "host-session-3": 1 }))[0]).toMatchObject({ judgment: "unknown", lastActiveAt: null });
   });
 
-  test("a subagent only a gate decision under the later session names is found", () => {
+  test("a subagent only a call of the gate under the later session names is found", () => {
     const issueId = store.createIssue(actor, { title: "goal" });
     const taskId = store.appendTask(actor, { issueId, title: "task", state: "in_progress" });
     const run = store.appendRun(actor, { role: "worker", taskId, startedAt: ago(200 * MINUTE) });
@@ -168,6 +169,27 @@ describe("the judgment of an open run", () => {
     expect(store.runningAgentId(store.getRun(run)!)).toBeNull();
     decided(joinedSession("host-session-2"), "agent-1");
     expect(store.runningAgentId(store.getRun(run)!)).toBe("agent-1");
+  });
+
+  const OLDER = { event: '{"type":"before-push"}', decision: "allow", reason: "ok" } as const;
+  test.each([
+    ["an allowed call", writeGateDecision],
+    ["a decision an older tmb allowed", writeOlderGateDecision],
+  ] as const)("the last sign of an open run, and the end of its last stretch, is the newest call of the gate on it: %s", (_, write) => {
+    const run = store.backdated(ago(200 * MINUTE), () => open(200, null));
+    const signs = () => [store.runs.lastEventAt(run), store.runs.runStretches(store.getRun(run)!).at(-1)!.lastSeenAt];
+    expect(signs()).toEqual([ago(200 * MINUTE), ago(200 * MINUTE)]);
+    for (const minutes of [50, 20]) store.backdated(ago(minutes * MINUTE), () => write(store, actor, { ...OLDER, runId: run }));
+    expect(signs()).toEqual([ago(20 * MINUTE), ago(20 * MINUTE)]);
+  });
+
+  test("the last sign of an open run is the newest of its older decisions and its new calls, whichever came last", () => {
+    const run = store.backdated(ago(200 * MINUTE), () => open(200, null));
+    store.backdated(ago(30 * MINUTE), () => writeOlderGateDecision(store, actor, { ...OLDER, runId: run }));
+    store.backdated(ago(40 * MINUTE), () => writeGateDecision(store, actor, { ...OLDER, runId: run }));
+    expect(store.runs.lastEventAt(run)).toBe(ago(30 * MINUTE));
+    store.backdated(ago(10 * MINUTE), () => writeGateDecision(store, actor, { ...OLDER, decision: "deny", runId: run }));
+    expect(store.runs.lastEventAt(run)).toBe(ago(10 * MINUTE));
   });
 
   test("the probe is asked for the run's host, session and subagent", () => {

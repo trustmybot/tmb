@@ -49,7 +49,7 @@ export type SessionFacts = {
   tmbVersion: string;
   /** The folder it was launched in, relative to the project root with forward slashes, `.` for the root; null when not known or outside the project. */
   launchFolder: string | null;
-  /** How it is billed: as its host's own session file says, else as tmb's own start or the Human's answer said when its row was made; null for unknown (trustmybot/tmb#838). */
+  /** How it is billed: as its host's own session file says, else as `startBilling` in src/engine/team/start-billing.ts gave it when its row was made; null for unknown (trustmybot/tmb#838). */
   billing: Billing | null;
   /** The provider that serves its main agent's model, in its host's own word; null when the host names none (trustmybot/tmb#838). */
   provider: string | null;
@@ -317,13 +317,13 @@ export class SessionRepository {
   }
 
   /** The sessions whose last end was a clear and that nobody resumed, continued or not. */
-  endedByClear(): Session[] {
+  endedByClear(): SessionFacts[] {
     const reason = `SELECT json_extract(data, '$.${END_REASON}') FROM events WHERE record_id = sessions.id AND json_extract(data, '$.ended_at') IS NOT NULL ORDER BY id DESC LIMIT 1`;
-    return this.list(`WHERE ended_at IS NOT NULL AND (${reason}) = 'clear' ORDER BY id`);
+    return this.listFacts(`WHERE ended_at IS NOT NULL AND (${reason}) = 'clear' ORDER BY id`);
   }
 
   /** Of the sessions a clear ended, those that were the last in use of their conversation, so that nobody carries it on yet. */
-  clearedLast(): Session[] {
+  clearedLast(): SessionFacts[] {
     return this.endedByClear().filter(({ id, conversationId, endedAt }) => {
       const used = this.log.db.query("SELECT 1 FROM sessions WHERE conversation_id = ?1 AND id <> ?2 AND (ended_at IS NULL OR ended_at > ?3 OR (ended_at = ?3 AND id > ?2))").get(conversationId, id, endedAt);
       return used === null;
@@ -379,23 +379,23 @@ export class SessionRepository {
    * The newest session in `role` that started before the session `current`, or, with no current
    * session, the newest in `role`; null when the record has none. One that started in a task's or a review's worktree is never it.
    */
-  previousSession(role: string, current: string | null): Session | null {
+  previousSession(role: string, current: string | null): SessionFacts | null {
     const held = current === null ? null : this.getFacts(current);
     const [previous] =
       held === null
-        ? this.list(`WHERE role = ? AND NOT ${STARTED_IN_A_WORKTREE} ORDER BY started_at DESC, id DESC LIMIT 1`, role)
-        : this.list(`WHERE role = ? AND id != ? AND started_at <= ? AND NOT ${STARTED_IN_A_WORKTREE} ORDER BY started_at DESC, id DESC LIMIT 1`, role, held.id, held.startedAt);
+        ? this.listFacts(`WHERE role = ? AND NOT ${STARTED_IN_A_WORKTREE} ORDER BY started_at DESC, id DESC LIMIT 1`, role)
+        : this.listFacts(`WHERE role = ? AND id != ? AND started_at <= ? AND NOT ${STARTED_IN_A_WORKTREE} ORDER BY started_at DESC, id DESC LIMIT 1`, role, held.id, held.startedAt);
     return previous ?? null;
   }
 
   /** Every planner's session, open or closed, oldest first: none that started in a task's or a review's worktree. */
-  plannerSessions(): Session[] {
-    return this.list(`WHERE ${IS_PLANNERS} ORDER BY id`);
+  plannerSessions(): SessionFacts[] {
+    return this.listFacts(`WHERE ${IS_PLANNERS} ORDER BY id`);
   }
 
   /** The current session of each conversation, open or closed, oldest first. */
-  currentPlannerSessions(): Session[] {
-    return this.list(`WHERE id = (SELECT other.id FROM sessions other WHERE other.conversation_id = sessions.conversation_id ORDER BY ${CURRENT_FIRST} LIMIT 1) ORDER BY id`);
+  currentPlannerSessions(): SessionFacts[] {
+    return this.listFacts(`WHERE id = (SELECT other.id FROM sessions other WHERE other.conversation_id = sessions.conversation_id ORDER BY ${CURRENT_FIRST} LIMIT 1) ORDER BY id`);
   }
 
   /** Whether the session is a planner's, as `plannerSessions` counts them. */
@@ -403,9 +403,17 @@ export class SessionRepository {
     return this.log.db.query(`SELECT 1 FROM sessions WHERE id = ? AND ${IS_PLANNERS}`).get(id) !== null;
   }
 
-  /** When each of these sessions last wrote to the record or made a request it holds; one that did neither is left out. */
+  /** When each of these sessions last wrote to the record, had a call of the gate or made a request the record holds; one that did none is left out. */
   lastEventsAt(ids: readonly string[]): Map<string, string> {
-    const wrote = this.log.db.query("SELECT actor_session AS id, max(at) AS at FROM events WHERE actor_session IN (SELECT value FROM json_each(?)) GROUP BY actor_session").all(JSON.stringify(ids)) as { id: string; at: string }[];
+    const wrote = this.log.db
+      .query(
+        `SELECT id, max(at) AS at FROM (
+           SELECT actor_session AS id, max(at) AS at FROM events WHERE actor_session IN (SELECT value FROM json_each(?1)) GROUP BY actor_session
+           UNION ALL SELECT session_id, max(last_at) FROM allowed_gate_calls WHERE session_id IN (SELECT value FROM json_each(?1)) GROUP BY session_id
+           UNION ALL SELECT session_id, created_at FROM pending_gate_calls WHERE session_id IN (SELECT value FROM json_each(?1))
+         ) GROUP BY id`,
+      )
+      .all(JSON.stringify(ids)) as { id: string; at: string }[];
     const last = new Map(wrote.map(({ id, at }) => [id, at]));
     for (const [id, at] of this.requests.lastUsedAt(ids)) if (at > (last.get(id) ?? "")) last.set(id, at);
     return last;
@@ -417,8 +425,8 @@ export class SessionRepository {
   }
 
   /** Sessions with a start and no end, oldest first: still running, or a host that never sent the end. */
-  unendedSessions(): Session[] {
-    return this.list("WHERE ended_at IS NULL ORDER BY id");
+  unendedSessions(): SessionFacts[] {
+    return this.listFacts("WHERE ended_at IS NULL ORDER BY id");
   }
 
   /** How many sessions ended with no usage, from `since` on and before it; one whose tokens are on the run it claimed is not counted. */
@@ -432,7 +440,7 @@ export class SessionRepository {
   }
 
   /** The session the task was made in (its session_id); null when it names none or the task is unknown. */
-  sessionOfTask(taskId: string): Session | null {
-    return this.list("WHERE id = (SELECT session_id FROM tasks WHERE id = ?)", taskId)[0] ?? null;
+  sessionOfTask(taskId: string): SessionFacts | null {
+    return this.listFacts("WHERE id = (SELECT session_id FROM tasks WHERE id = ?)", taskId)[0] ?? null;
   }
 }

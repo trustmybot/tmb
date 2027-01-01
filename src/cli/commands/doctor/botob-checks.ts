@@ -2,7 +2,7 @@
 // check: the first runs the shared program, to ask, and the start says by itself what it must of it.
 import { realpathSync } from "node:fs";
 import { activityProbeOf } from "../../../adapters/index.ts";
-import { heldAddress, isOpenMainPlanner, plannerSessionsNow, type Session, type Settings, signsOf, type Store, wakeFromNamesSomebody } from "../../../engine/index.ts";
+import { heldAddress, isOpenMainPlanner, plannerSessionsNow, type SessionFacts, type Settings, signsOf, type Store, wakeFromNamesSomebody } from "../../../engine/index.ts";
 import { connectionsOf } from "../connections.ts";
 import { askingCommand, botobFileProblem, botobInstallCommand, botobOnPath, botobProgramIdentity, botobRepair, botobWriterLockedSince, botobWriterLockPath, ChatRefusal, comesWithBotob, earlierApproval, enrollmentApproval, type FailedBotobUpdate, GROUP_POSTS_CAPABILITY, hasBotobGroups, inspectBotobRuntime, isSameBotobCause, type KeptRefusal, refusalText, registrationOf, resolveBotobHome, type RuntimePorts, waitsUntil, writerLockRemedy } from "../../program/index.ts";
 import { botobStateRoot, type LastSharedBotobOutcome, lastSharedBotobOutcome, readUpdateMode } from "../../updates/index.ts";
@@ -172,13 +172,13 @@ export function botobEnrollmentCheck(env: DoctorEnv, projectDir: string, setting
 }
 
 /** The open main chats of the project, on any host. */
-export function openMainChats({ adapters, connections }: DoctorEnv, projectDir: string, store: Store): Session[] {
+export function openMainChats({ adapters, connections }: DoctorEnv, projectDir: string, store: Store): SessionFacts[] {
   const signs = signsOf(projectDir, { activity: activityProbeOf(adapters), ...(connections === undefined ? {} : { connections: connectionsOf({ connections }, adapters) }) });
   return plannerSessionsNow(store, null, signs).open.filter((session) => isOpenMainPlanner(store, session));
 }
 
 /** The last try to register `session` that did not succeed, and until when tmb makes no other at a prompt; null without one. */
-function lastRefusal({ codeGraph, stateDir, now }: DoctorEnv, session: Session, startedAt: string): { kept: KeptRefusal; until: number | null } | null {
+function lastRefusal({ codeGraph, stateDir, now }: DoctorEnv, session: SessionFacts, startedAt: string): { kept: KeptRefusal; until: number | null } | null {
   const kept = new ChatRefusal(botobStateRoot(stateDir), session.host, session.hostSessionId).read();
   if (kept === null) return null;
   const program = botobProgramIdentity(codeGraph?.env?.HOME ?? "");
@@ -191,23 +191,23 @@ export function unregisteredChatsCheck(env: DoctorEnv, projectDir: string, store
   const capabilityOf = new Map(adapters.flatMap(({ id, botobEnrollment }) => (botobEnrollment === undefined ? [] : [[id, botobEnrollment.capability] as const])));
   if (!comesWithBotob(env) || env.platform !== "darwin" || capabilityOf.size === 0) return [];
   const scope = realpathSync(projectDir);
-  const registration = (session: Session) => registrationOf(store, session, scope, botobStateRoot(env.stateDir));
+  const registration = (session: SessionFacts) => registrationOf(store, session, scope, botobStateRoot(env.stateDir));
   const missing = openMainChats(env, projectDir, store).filter((session) => capabilityOf.has(session.host) && !registration(session).isConfirmed);
   if (missing.length === 0) return [];
   const needed = [...new Set(missing.map(({ host }) => capabilityOf.get(host)!))];
   const old = versionWithout(inspectShared(env, ports), needed);
   const byHand = "joins BoToB by hand, with `~/.local/bin/btb join <name>` run in the chat";
   const retried = old === null ? "registers at its next prompt" : `registers at the first prompt after tmb's next update of BoToB, which \`${program.name} update\` does now`;
-  const isOwn = ({ launchFolder }: Session) => launchFolder === ".";
+  const isOwn = ({ launchFolder }: SessionFacts) => launchFolder === ".";
   // The record knows no folder of a chat that a prompt recorded first. Such a chat registers too when it was opened in the project's own.
-  const isUnknown = ({ launchFolder }: Session) => launchFolder === null;
+  const isUnknown = ({ launchFolder }: SessionFacts) => launchFolder === null;
   const refusals = missing.filter((session) => isOwn(session) || isUnknown(session)).flatMap((session) => {
     const last = lastRefusal(env, session, registration(session).startedAt);
     return last === null ? [] : [{ ...last, session, address: heldAddress(store, session.id) }];
   });
   const isWaiting = ({ until }: (typeof refusals)[number]) => until !== null && old === null;
   const waiting = refusals.filter(isWaiting);
-  const hasOthers = (isKind: (session: Session) => boolean) => missing.filter(isKind).length > waiting.filter(({ session }) => isKind(session)).length;
+  const hasOthers = (isKind: (session: SessionFacts) => boolean) => missing.filter(isKind).length > waiting.filter(({ session }) => isKind(session)).length;
   const registering = [
     ...waiting.map(({ address, until }) =>
       `tmb tries ${address} again at its first prompt after ${new Date(until!).toISOString()}, or sooner once the chat is resumed or BoToB is updated, or it ${byHand}`),

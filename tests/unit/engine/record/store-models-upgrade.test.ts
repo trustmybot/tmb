@@ -1,11 +1,11 @@
 // Schema version 76: a version 75 record gets a row for each model ID its runs and sessions name, with the names this tmb can tell, and no build and no local run.
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { EventLog } from "../../../../src/engine/record/event-log.ts";
+import type { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, SCHEMA_VERSION, runStep } from "../../../../src/engine/record/schema.ts";
 import { openedStore } from "../../../lib/record.ts";
-import { besidesConversations, besidesUsage, dbPath, EVENTS_SQL, peek, PLANNER, snapshot, takeTodaysSessions, useStoreFixture, WORKER, storeUsageOfEvents } from "../../../lib/store-fixtures.ts";
+import { besidesConversations, besidesUsage, dbPath, peek, PLANNER, snapshot, takeTodaysSessions, useStoreFixture, WORKER, storeUsageOfEvents, storedEvents, writeOlderEvents } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -25,14 +25,14 @@ function recordAtV75(write: (log: EventLog) => void): void {
     for (const step of SCHEMA_STEPS.slice(0, 75)) runStep(db, step);
     takeTodaysSessions(db);
     db.run("PRAGMA user_version = 75");
-    write(new EventLog(db));
+    writeOlderEvents(db, write);
     storeUsageOfEvents(db);
   } finally {
     db.close();
   }
 }
 
-const events = () => peek((db) => db.query(EVENTS_SQL).all());
+const events = () => peek((db) => storedEvents(db));
 const rowsOf = (db: Database) => besidesConversations(snapshot(db));
 const open = (): Store => (store = openedStore(openStore(dbPath, { create: false })));
 

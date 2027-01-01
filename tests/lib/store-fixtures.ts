@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { EventLog } from "../../src/engine/record/event-log.ts";
 import { type Actor, type Store, openStore } from "../../src/engine/record/index.ts";
+import { entryData } from "../../src/engine/record/packed-entries.ts";
+import { type StoredEvent, applyEvent } from "../../src/engine/record/projections.ts";
 import { PROJECTION_TABLES } from "../../src/engine/record/schema.ts";
 import { copyEmptyRecord } from "./record.ts";
 
@@ -88,6 +90,15 @@ const NOT_ACCOUNT_UPGRADE = "NOT (record_kind = 'account' AND actor_source = 'up
 const NOT_CONVERSATION_UPGRADE = "NOT (actor_source IS 'upgrade' AND (record_kind = 'conversation' OR (record_kind = 'session' AND json_type(data, '$.conversation_id') IS NOT NULL)))";
 /** Every event but those the five conditions above leave out. */
 export const EVENTS_SQL = `SELECT * FROM events WHERE ${NOT_STATUS_UPGRADE} AND ${NOT_EFFORT_UPGRADE} AND ${NOT_LINK_SOURCE_UPGRADE} AND ${NOT_ACCOUNT_UPGRADE} AND ${NOT_CONVERSATION_UPGRADE} ORDER BY id`;
+
+/** The events `sql` selects, each with every value it holds in `data` and no `packed`: what an upgrade from before version 83 leaves as it was. */
+export function storedEvents(db: Database, sql: string = EVENTS_SQL): unknown[] {
+  return (db.query(sql).all() as (Parameters<typeof entryData>[0] & Record<string, unknown>)[]).map(({ packed = null, ...event }) => ({ ...event, data: JSON.stringify(entryData({ ...event, packed })) }));
+}
+
+/** Every event, as `storedEvents` gives it. */
+export const allStoredEvents = (db: Database): unknown[] => storedEvents(db, "SELECT * FROM events ORDER BY id");
+
 /** The columns version 51 adds to issues, comments and pull requests, as it leaves a row it did not read. */
 export const UNREAD_ATTRIBUTION = { decided_by: null, agent_family: null };
 /** What the upgrade to version 46 gives an ended run that had no effort, in a record that never set a role's. */
@@ -173,8 +184,71 @@ export function takeTodaysSessions(db: Database): void {
   addOldSessionColumns(db);
 }
 
+/** Turns a current database back into what version 83 stored: the full-text index holds its own copy of each text. The caller sets the user_version. */
+export function downgradeSearchIndexToV83(db: Database): void {
+  db.run("CREATE TEMP TABLE held AS SELECT entry, record_kind, record_id, issue_id, title, body FROM search_texts");
+  db.run(`
+DROP TABLE search;
+DROP VIEW search_texts;
+DROP TABLE search_entries;
+CREATE VIRTUAL TABLE search USING fts5(
+  record_kind UNINDEXED,
+  record_id UNINDEXED,
+  issue_id UNINDEXED,
+  title,
+  body,
+  tokenize = 'porter unicode61 remove_diacritics 2'
+);
+INSERT INTO search (rowid, record_kind, record_id, issue_id, title, body) SELECT entry, record_kind, record_id, issue_id, title, body FROM held ORDER BY entry;
+DROP TABLE held;
+`);
+}
+
+/**
+ * Folds an event with today's fold into a record older schema steps built, whose full-text index holds the texts itself: tables of this
+ * connection alone take what the fold writes of today's index, and the record's own index gets the entry of an issue or a task as its tmb wrote it.
+ */
+export function applyOlderEvent(db: Database, event: StoredEvent): void {
+  db.run(`
+CREATE TEMP TABLE search (search, title, body);
+CREATE TEMP TABLE search_entries (entry INTEGER PRIMARY KEY, record_kind, record_id, issue_id, UNIQUE (record_kind, record_id));
+CREATE TEMP VIEW search_texts AS SELECT entry, record_kind, record_id, '' AS title, '' AS body FROM search_entries;
+`);
+  applyEvent(db, event);
+  db.run("DROP VIEW temp.search_texts; DROP TABLE temp.search_entries; DROP TABLE temp.search;");
+  const texts = { issue: "'issue', id, id, title, body FROM issues", task: "'task', id, issue_id, title, spec FROM tasks" }[event.recordKind as string];
+  if (texts === undefined) return;
+  db.query("DELETE FROM search WHERE record_id = ?").run(event.recordId);
+  db.query(`INSERT INTO search (record_kind, record_id, issue_id, title, body) SELECT ${texts} WHERE id = ?`).run(event.recordId);
+}
+
+/** Turns a current database, already turned back by `downgradeSearchIndexToV83`, into what version 82 stored: an event holds all its values in `data`. The caller sets the user_version. */
+export function downgradePackedEntriesToV82(db: Database): void {
+  const packed = db.query("SELECT id, data, packed FROM events WHERE packed IS NOT NULL").all() as Parameters<typeof entryData>[0][];
+  rewritingEvents(db, () => {
+    for (const row of packed) db.query("UPDATE events SET data = ? WHERE id = ?").run(JSON.stringify(entryData(row)), row.id);
+  });
+  db.run("ALTER TABLE events DROP COLUMN packed");
+}
+
+/** Writes events with today's log into a record older schema steps built, which then holds them as a tmb of its version wrote them. */
+export function writeOlderEvents<T>(db: Database, write: (log: EventLog) => T): T {
+  db.run("ALTER TABLE events ADD COLUMN packed BLOB");
+  const written = write(new EventLog(db));
+  downgradePackedEntriesToV82(db);
+  return written;
+}
+
+/** Turns a current database back into what version 81 stored: no call of the gate beside its decisions. The caller sets the user_version. */
+export function downgradeGateCallsToV81(db: Database): void {
+  downgradeSearchIndexToV83(db);
+  downgradePackedEntriesToV82(db);
+  for (const table of ["allowed_gate_calls", "pending_gate_calls"]) db.run(`DROP TABLE ${table}`);
+}
+
 /** Turns a current database back into what version 80 stored: no request a model answered and no total carried over, runs and sessions have a `cost` and an `amount`, each NULL, a run has an `extension_id`, NULL too, and a session a `created_by` and an `updated_at`, each empty. The caller sets the user_version. */
 export function downgradeModelRequestsToV80(db: Database): void {
+  downgradeGateCallsToV81(db);
   for (const table of ["model_requests", "usage_groups", "request_sources"]) db.run(`DROP TABLE ${table}`);
   db.run("ALTER TABLE runs DROP COLUMN missing_requests");
   for (const table of ["runs", "sessions"]) for (const column of ["cost", "amount"]) db.run(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT CHECK (${column} IS NULL OR json_valid(${column}))`);
@@ -683,7 +757,7 @@ UPDATE search SET record_kind = 'discussion' WHERE record_kind = 'comment';
  * project folder's `repos` row, and one event per row that named no repo, setting only its `repo_id`. Version 43's status events and version 46's effort events are left out.
  */
 export function expectOnlyRepoRequiredEvents(db: Database, before: unknown[]): void {
-  const events = db.query(EVENTS_SQL).all() as { record_kind: string; type: string; data: string; actor_source: string | null }[];
+  const events = storedEvents(db) as { record_kind: string; type: string; data: string; actor_source: string | null }[];
   expect(events.slice(0, before.length)).toEqual(before as typeof events);
   for (const event of events.slice(before.length)) {
     const shape = event.record_kind === "repo" ? ["created", ["path"]] : ["updated", ["repo_id"]];

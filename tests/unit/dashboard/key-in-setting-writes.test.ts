@@ -1,7 +1,7 @@
 // A key pasted on a page of the dashboard that writes a setting (trustmybot/tmb#1059): refused as a bad
 // request that says where a key belongs, repeated nowhere and stored nowhere.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { labelsInForce, saveLabels } from "../../../src/dashboard/routes/labels.ts";
@@ -10,6 +10,7 @@ import { saveTypes } from "../../../src/dashboard/routes/types.ts";
 import type { RecordQueries } from "../../../src/dashboard/record/index.ts";
 import type { Store } from "../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../lib/record.ts";
+import { filesHoldingText } from "../../lib/record-texts.ts";
 
 setDefaultTimeout(30_000);
 
@@ -52,6 +53,5 @@ test.each<[string, () => unknown, string]>([
   expect(refused.message).toContain(`${place} has the shape of a key; a key belongs in the operating system's credential store or an environment variable`);
   expect(refused.message).not.toContain(PIECE);
   expect(store.listSettingChanges()).toEqual([]);
-  const files = readdirSync(project, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
-  expect(files.filter((entry) => readFileSync(path.join(entry.parentPath, entry.name)).includes(PIECE))).toEqual([]);
+  expect(filesHoldingText(project, PIECE)).toEqual([]);
 });

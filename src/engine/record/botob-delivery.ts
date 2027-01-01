@@ -42,7 +42,7 @@ function progressingDelivery(current: BotobDeliveryState | null, observation: Bo
 
 /** Whether the row is an open main planner session with this id of its host's. */
 function isCurrentPlanner(sessions: SessionRepository, sessionId: string, hostSessionId: string): boolean {
-  const session = sessions.getSession(sessionId);
+  const session = sessions.getFacts(sessionId);
   return session !== null && session.hostSessionId === hostSessionId && session.endedAt === null
     && session.parentId === null && sessions.isPlannerSession(sessionId);
 }

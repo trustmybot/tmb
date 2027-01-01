@@ -10,6 +10,7 @@ import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.t
 import { activityProbeOf, adapterById, HOST_ADAPTERS } from "../../../src/adapters/index.ts";
 import type { Store } from "../../../src/engine/record/index.ts";
 import { openRecord } from "../../lib/record.ts";
+import { writeGateDecision, writeOlderGateDecision } from "../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -186,5 +187,26 @@ describe("the subagent on a Claude Code run", () => {
     expect(agents()).toEqual(["a0", "a1"]);
     // Naming the subagent binds nothing: the rules that match a stop to its run stay as they were.
     expect(withStore((store) => store.unendedRuns().map((run) => store.boundAgentId(run.id)))).toEqual([null, null]);
+  });
+
+  test("is the one of the newest call naming the task since the run began, among decisions of an older tmb and new calls, a stop's left out", () => {
+    withStore((store) => {
+      const session = store.openSession({ host: "claude-code", hostSessionId: "s1", role: "planner" });
+      const planner = { kind: "agent", role: "planner", host: "claude-code", session } as const;
+      const task = store.appendTask(planner, { issueId: store.createIssue(planner, { title: "goal" }), title: "a", spec: "{}", state: "in_progress" });
+      const run = store.getRun(store.appendRun(planner, { role: "worker", taskId: task, startedAt: "2026-12-01T10:00:00.000Z" }))!;
+      const call = (write: typeof writeGateDecision | typeof writeOlderGateDecision, minute: number, hostAgentId: string, fields = {}) =>
+        store.backdated(`2026-12-01T10:${minute}:00.000Z`, () => write(store, planner, { event: JSON.stringify({ type: "worker-in-folder", role: "worker", task, hostAgentId, ...fields }), decision: "allow", reason: "ok" }));
+      store.backdated("2026-12-01T09:59:00.000Z", () => writeOlderGateDecision(store, planner, { event: JSON.stringify({ type: "worker-in-folder", role: "worker", task, hostAgentId: "before" }), decision: "allow" }));
+      expect(store.runningAgentId(run)).toBeNull();
+      call(writeOlderGateDecision, 10, "older");
+      expect(store.runningAgentId(run)).toBe("older");
+      call(writeGateDecision, 20, "newer");
+      call(writeGateDecision, 30, "stopped", { type: "after-agent-stop" });
+      call(writeGateDecision, 31, "reviewer", { role: "reviewer" });
+      expect(store.runningAgentId(run)).toBe("newer");
+      call(writeOlderGateDecision, 40, "older");
+      expect(store.runningAgentId(run)).toBe("older");
+    });
   });
 });

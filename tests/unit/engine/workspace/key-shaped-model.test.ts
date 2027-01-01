@@ -11,6 +11,7 @@ import { configFilePath, readProjectSettings, readSettings, removeRetiredKey, SE
 import { setHostModelRulesForTest } from "../../../lib/host-model-rules.ts";
 import { processorMs } from "../../../lib/processor-time.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { filesHoldingText } from "../../../lib/record-texts.ts";
 
 setDefaultTimeout(30_000);
 
@@ -77,10 +78,7 @@ async function call(tool: string, input: Record<string, unknown>): Promise<{ tex
 
 /** The files under the project, the record and its log included, that hold `key`. */
 function filesHolding(key: string): string[] {
-  return readdirSync(project, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => path.join(entry.parentPath, entry.name))
-    .filter((file) => readFileSync(file).includes(key));
+  return filesHoldingText(project, key);
 }
 
 async function refusedAndNowhere(tool: string, input: Record<string, unknown>, key: string): Promise<string> {

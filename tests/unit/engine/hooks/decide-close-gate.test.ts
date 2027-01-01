@@ -7,7 +7,7 @@ import { mkdirSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { decide } from "../../../../src/engine/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
-import { project, useDecideProject, event, gateDecisions } from "./decide-fixtures.ts";
+import { project, useDecideProject, event, gateCalls } from "./decide-fixtures.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 useDecideProject();
@@ -56,7 +56,7 @@ describe("the close gate", () => {
     }
     expect(worktreeOf(a.id)).toBe(a.worktree);
     expect(worktreeOf(b.id)).toBe(b.worktree);
-    expect(gateDecisions().map((decision) => decision.decision)).toEqual(["deny", "deny"]);
+    expect(gateCalls().map((decision) => decision.decision)).toEqual(["deny", "deny"]);
   });
 
   test("of nested worktrees, the deepest holds the folder", () => {
@@ -93,7 +93,7 @@ describe("the close gate", () => {
     const answer = decide(event({ role: "worker", task: a.id, action: b.worktree }));
     expect(answer.decision).toBe("allow");
     expect(worktreeOf(a.id)).toBe(a.worktree);
-    const [recorded] = gateDecisions();
+    const [recorded] = gateCalls();
     expect(JSON.parse(recorded!.event)).toEqual({ type: "worker-in-folder", role: "worker", task: a.id, action: b.worktree });
   });
 });

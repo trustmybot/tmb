@@ -2,8 +2,9 @@
 // prints nor any file it writes, the last error kept for `tmb feedback` included, holds it.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { filesHoldingText } from "../../lib/record-texts.ts";
 import { CLI, tmbProcesses } from "../../lib/tmb-processes.ts";
 
 setDefaultTimeout(30_000);
@@ -29,10 +30,7 @@ afterAll(processes.cleanup);
 
 /** The files of the project, the state folder and the home folder that hold `text`. */
 function filesHolding(text: string): string[] {
-  return readdirSync(processes.scratch, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => path.join(entry.parentPath, entry.name))
-    .filter((file) => readFileSync(file).includes(text));
+  return filesHoldingText(processes.scratch, text);
 }
 
 function expectNowhere(args: string[], piece = PIECE): string {

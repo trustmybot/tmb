@@ -133,7 +133,7 @@ export function endLostStart(projectDir: string, questionId: string, readerOf: (
   try {
     const question = store.questions.get(questionId.toUpperCase());
     const run = question === null ? null : store.getRun(question.runId);
-    const session = run === null || run.endedAt !== null || run.sessionId === null ? null : store.getSession(run.sessionId);
+    const session = run === null || run.endedAt !== null || run.sessionId === null ? null : store.sessions.getFacts(run.sessionId);
     if (session === null || store.runs.startProcesses(run!.id)?.every(isProcessGone) !== true) return;
     const { server, model } = store.runs.startOptions(run!.id) ?? {};
     mainSessionEnd({ projectDir, host: session.host, hostSessionId: session.hostSessionId }, (since) => {
@@ -170,13 +170,13 @@ export function recordHostRun(
   try {
     const run = runStarted(store, host, startId, reading.report.hostSessionId, resumes);
     if (run === null) return null;
-    const session = run.sessionId === null ? null : store.getSession(run.sessionId);
+    const session = run.sessionId === null ? null : store.sessions.getFacts(run.sessionId);
     const unread = !store.runs.isMeasured(run.id) && readSession !== undefined;
     if (session !== null && (run.endedAt === null || session.endedAt === null || unread)) mainSessionEnd({ projectDir, host, hostSessionId: session.hostSessionId }, (since) => readSession?.(session.hostSessionId, since) ?? { cost: null });
     store.runs.setHostReport({ kind: "tmb", source: "lifecycle" }, run.id, reading, process, leftOpen(store, run.id), localModel);
     if (session !== null) {
       if (localModel !== undefined) store.setSessionProvider(host, session.hostSessionId, LOCAL_PROVIDER);
-      else if (store.getSession(session.id)?.provider === null) store.setSessionProvider(host, session.hostSessionId, reading.provider);
+      else if (store.sessions.getFacts(session.id)?.provider === null) store.setSessionProvider(host, session.hostSessionId, reading.provider);
     }
     return run.id;
   } finally {

@@ -2,10 +2,9 @@
 // its cost shows did most of its work, or none, and keeps the short name in `requested_model`; every other run stays.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, SCHEMA_VERSION, runStep } from "../../../../src/engine/record/schema.ts";
-import { besidesUsage, dbPath, peek, PLANNER, snapshot, useStoreFixture, WORKER, storeUsageOfEvents } from "../../../lib/store-fixtures.ts";
+import { besidesUsage, dbPath, peek, PLANNER, snapshot, useStoreFixture, WORKER, storeUsageOfEvents, allStoredEvents, writeOlderEvents } from "../../../lib/store-fixtures.ts";
 import { openedStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -28,14 +27,13 @@ function recordAt(version: number, runs: OldRun[]): string[] {
   try {
     for (const step of SCHEMA_STEPS.slice(0, version)) runStep(db, step);
     db.run(`PRAGMA user_version = ${version}`);
-    const log = new EventLog(db);
-    const ids = runs.map(({ model, requested, cost, open, effort }) => {
+    const ids = writeOlderEvents(db, (log) => runs.map(({ model, requested, cost, open, effort }) => {
       const id = log.create(PLANNER, "run", { role: "worker", started_at: START, model, ...effort, ...(requested === undefined ? {} : { requested_model: requested }) });
       const measured = cost === undefined ? {} : { cost, amount: { lines: [], missing: [] }, usage_source: "transcript", tool_calls: 3 };
       if (open !== true) log.update(WORKER, "run", id, { ended_at: END, outcome: "finished", ...measured });
       else if (cost !== undefined) log.update(WORKER, "run", id, measured);
       return id;
-    });
+    }));
     storeUsageOfEvents(db);
     return ids;
   } finally {
@@ -48,7 +46,7 @@ function open(): Store {
 }
 
 type EventRow = { id: string; record_id: string; type: string; data: string; actor_kind: string; actor_source: string | null; at: string };
-const readEvents = () => peek((db) => db.query("SELECT * FROM events ORDER BY id").all() as EventRow[]);
+const readEvents = () => peek((db) => allStoredEvents(db) as EventRow[]);
 const readRuns = () => peek((db) => db.query("SELECT * FROM runs ORDER BY id").all() as Record<string, unknown>[]);
 
 /** Upgrades a record holding this one run, and gives its model and requested model. */

@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
-import { type BotobBinding, type BotobCommentRoute, PLANNER_ROLE, type Session, type SessionFacts, type Store } from "../record/index.ts";
+import { type BotobBinding, type BotobCommentRoute, PLANNER_ROLE, type SessionFacts, type Store } from "../record/index.ts";
 import { hostRole, projectDbPath, readSettings, wakeFromNamesSomebody } from "../workspace/index.ts";
 import type { ListedSession } from "./addresses.ts";
 
@@ -29,25 +29,25 @@ export function wakeScope(store: Store, projectDir: string): string | null {
 /** Why BoToB cannot wake an open session: what the record lacks of it, which does not show what BoToB itself knows. */
 export type WakeObstacle = "not_planner" | "no_binding" | "other_folder";
 
-function bindingOrObstacle(store: Store, session: Session, scope: string): BotobBinding | WakeObstacle {
+function bindingOrObstacle(store: Store, session: SessionFacts, scope: string): BotobBinding | WakeObstacle {
   if (!isOpenMainPlanner(store, session)) return "not_planner";
   const binding = store.botobDelivery.getBinding(session.id);
   if (binding === null || binding.hostSessionId !== session.hostSessionId) return "no_binding";
   return binding.scope === scope ? binding : "other_folder";
 }
 
-function eligibleBinding(store: Store, session: Session, scope: string): BotobBinding | null {
+function eligibleBinding(store: Store, session: SessionFacts, scope: string): BotobBinding | null {
   const found = bindingOrObstacle(store, session, scope);
   return typeof found === "string" ? null : found;
 }
 
 /** The bindings in `scope` by which BoToB can wake these sessions. */
-export function wakeableBindings(store: Store, sessions: readonly Session[], scope: string): BotobBinding[] {
+export function wakeableBindings(store: Store, sessions: readonly SessionFacts[], scope: string): BotobBinding[] {
   return sessions.flatMap((session) => eligibleBinding(store, session, scope) ?? []);
 }
 
 /** Why BoToB cannot wake each of the open sessions it cannot wake for a comment, by session id; null while `wake_from` names nobody. */
-export function wakeObstacles(store: Store, projectDir: string, open: readonly Session[]): Map<string, WakeObstacle> | null {
+export function wakeObstacles(store: Store, projectDir: string, open: readonly SessionFacts[]): Map<string, WakeObstacle> | null {
   const scope = wakeScope(store, projectDir);
   if (scope === null) return null;
   return new Map(open.flatMap((session) => {
@@ -57,7 +57,7 @@ export function wakeObstacles(store: Store, projectDir: string, open: readonly S
 }
 
 /** Whether the route's session is open and still has the binding the route was written with. */
-export function bindingMatches(store: Store, route: BotobCommentRoute, scope: string, open: ReadonlyMap<string, Session>): boolean {
+export function bindingMatches(store: Store, route: BotobCommentRoute, scope: string, open: ReadonlyMap<string, SessionFacts>): boolean {
   if (route.scope !== scope) return false;
   const session = open.get(route.sessionId);
   if (session === undefined) return false;
@@ -68,13 +68,13 @@ export function bindingMatches(store: Store, route: BotobCommentRoute, scope: st
 export type BotobStanding = { state: "verified"; name: string; verified_at: string };
 
 /** The session's own name in BoToB by its verified binding of this project; null when the record holds none. */
-export function botobNameOf(store: Store, projectDir: string, session: Session): string | null {
+export function botobNameOf(store: Store, projectDir: string, session: SessionFacts): string | null {
   const scope = projectScope(store, projectDir);
   return scope === null ? null : (eligibleBinding(store, session, scope)?.name ?? null);
 }
 
 /** The names by which the open sessions can be written to in BoToB, by session id. */
-export function botobNames(store: Store, open: readonly Session[]): ReadonlyMap<string, string> {
+export function botobNames(store: Store, open: readonly SessionFacts[]): ReadonlyMap<string, string> {
   const scope = projectScope(store, path.dirname(store.folder));
   return new Map(scope === null ? [] : wakeableBindings(store, open, scope).map(({ sessionId, name }) => [sessionId, name]));
 }

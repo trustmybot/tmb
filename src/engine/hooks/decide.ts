@@ -139,8 +139,10 @@ export type TmbEvent = {
  * A deny always says why; an allow may. A worker's close denied from inside another open task's
  * worktree names that task as `worktreeOwner`, so a host tells the ownership deny from any other.
  * `claimed` is true when the prompt judged made its session a worker's, a reviewer's or a created role's.
+ * `keepReason` is true on an allow whose reason the record keeps, as it does a refusal's: one given without applying the gate's rules, or one
+ * that turned down the claim of a start line.
  */
-export type Decision = { decision: "allow"; reason?: string; claimed?: true } | { decision: "deny"; reason: string; worktreeOwner?: string };
+export type Decision = { decision: "allow"; reason?: string; claimed?: true; keepReason?: true } | { decision: "deny"; reason: string; worktreeOwner?: string };
 
 /** The action of a later prompt of a session that claimed a run. */
 const PROMPT = "prompt";
@@ -435,8 +437,8 @@ export function startLineInRecord(store: Store, line: string): boolean {
 /** Whether a main agent's prompt is its session's first: none was judged before it, and no model has answered in the session. */
 function isFirstPrompt(store: Store, event: TmbEvent): boolean {
   if (event.hostSessionId === undefined || event.hostSessionId.trim() === "" || (event.cost ?? []).length > 0) return false;
-  const session = store.sessionOf(event.host, event.hostSessionId);
-  return session === null || (session.cost === null && !store.hasSessionDecision(session.id, event.type));
+  const session = store.sessions.factsOf(event.host, event.hostSessionId);
+  return session === null || (!store.modelRequests.hasRequests({ of: "session", id: session.id }) && !store.hasSessionDecision(session.id, event.type));
 }
 
 /**
@@ -471,7 +473,7 @@ function howToStart(): string {
 /** The rules for one event, read against the record it is recorded in. */
 class EventRules {
   private readonly actor: Actor;
-  /** The run the event started or is about, once a rule knows it; its gate decision names it (trustmybot/tmb#406). */
+  /** The run the event started or is about, once a rule knows it; the gate's answer names it (trustmybot/tmb#406). */
   run: string | null = null;
 
   constructor(
@@ -491,7 +493,7 @@ class EventRules {
       if (refusal !== null) return { decision: "deny", reason: refusal };
     }
     if (event.role === UNNAMED_AGENT && event.type === "before-agent-start") {
-      return { decision: "allow", reason: "finding: the host did not say which agent is starting, so tmb could not apply a role's rules to its start" };
+      return { decision: "allow", reason: "finding: the host did not say which agent is starting, so tmb could not apply a role's rules to its start", keepReason: true };
     }
     if (event.type === "main-agent-prompt") return this.claim();
     if (event.endedProcess !== undefined) return this.endWithProcess(event.endedProcess.runId);
@@ -641,12 +643,12 @@ class EventRules {
    * session that task's worker, when the session works in the task's worktree, or that feature branch's
    * reviewer, when the branch waits for a review, or a created role's agent, in any folder, each by the rules a
    * subagent of that role starts by. The run is bound to the session itself, whose stop then ends it. Any other
-   * session stays its host's role: never a deny.
+   * session stays its host's role: never a deny, and the record keeps why a start line opened no run.
    */
   private claim(): Decision {
     const { store, event, session } = this;
-    const none = (why: string): Decision => ({ decision: "allow", reason: `no run opened: ${why}` });
-    if (event.action === "") return none("the session's first prompt opens with no start line");
+    if (event.action === "") return { decision: "allow", reason: "no run opened: the session's first prompt opens with no start line" };
+    const none = (why: string): Decision => ({ decision: "allow", reason: `no run opened: ${why}`, keepReason: true });
     // A host may raise one prompt twice at once.
     if (session === null) return none("tmb has no row for the session");
     const held = store.claimedRun(session);
@@ -1086,11 +1088,12 @@ class EventRules {
 /**
  * Allows or denies a host event. With no record in the project it allows and records
  * nothing; a record it cannot read, or one a newer tmb made, denies with the cause. With a
- * readable record the event is first written as a gate decision `pending`, under the session the
+ * readable record the event is first kept as a call not answered yet, under the session the
  * event came from, committed before the
- * rules run, so a hook that hangs or crashes leaves a record (trustmybot/tmb#445); the rules then
- * answer it once, together with the run they start or end, which the decision names. Rules that throw answer `deny` with the
- * error, in a write of its own; when that write fails too the decision stays `pending`.
+ * rules run, so a hook that hangs or crashes leaves a trace (trustmybot/tmb#445); the rules then
+ * answer it once, together with the run they start or end, which the answer names. Only a refusal, an allow
+ * given without applying the rules, or one that turned down the claim of a start line, becomes a gate decision.
+ * Rules that throw answer `deny` with the error, in a write of its own; when that write fails too the call stays unanswered.
  */
 export function decide(event: TmbEvent, openRecord: OpenRecord = openProjectStore): Decision {
   const opened = openRecord(event.projectDir, { create: false });
@@ -1157,7 +1160,7 @@ export function decideOn(store: Store, event: TmbEvent): Decision {
       const rules = new EventRules(store, resolved, session, main);
       const decision = rules.decide();
       store.answerGateDecision(actor, asked, decision.decision, decision.reason ?? NO_RULE_DENIES, rules.run,
-        resolved === event || resolved.spawn === null ? undefined : recordedEvent(resolved));
+        resolved === event || resolved.spawn === null ? undefined : recordedEvent(resolved), decision.decision === "allow" && decision.keepReason);
       return decision;
     });
   } catch (error) {
@@ -1165,7 +1168,7 @@ export function decideOn(store: Store, event: TmbEvent): Decision {
     try {
       store.answerGateDecision(actor, asked, "deny", reason);
     } catch {
-      // The decision stays `pending`; tmb doctor names it once its hook is long over.
+      // The call stays unanswered; tmb doctor names it once its hook is long over.
     }
     return { decision: "deny", reason };
   }
@@ -1180,13 +1183,13 @@ type EndedSession = { projectDir: string; host: string; hostSessionId: string };
  * stay open.
  */
 export function endRunsOfEndedProcess(store: Store, ended: EndedSession, subagentsOf: (hostSessionIds: readonly string[]) => HostSubagent[]): void {
-  const own = store.sessionOf(ended.host, ended.hostSessionId);
+  const own = store.sessions.factsOf(ended.host, ended.hostSessionId);
   if (own === null) return;
   const inConversation = store.conversations.ofSession(own.id)?.sessionIds ?? [own.id];
   const sessions = inConversation.slice(0, inConversation.indexOf(own.id) + 1);
   const runs = store.unendedRuns().filter((run) => run.host === ended.host && run.sessionId !== null && sessions.includes(run.sessionId) && store.claimedRun(run.sessionId)?.id !== run.id);
   if (runs.length === 0) return;
-  for (const { run, hostAgentId, read, agentEndedAt } of settleRuns(store, ended, runs, subagentsOf(sessions.map((id) => store.getSession(id)!.hostSessionId)))) {
+  for (const { run, hostAgentId, read, agentEndedAt } of settleRuns(store, ended, runs, subagentsOf(sessions.map((id) => store.sessions.getFacts(id)!.hostSessionId)))) {
     decideOn(store, { type: "after-agent-stop", ...ended, role: run.role, action: run.role, endedProcess: { runId: run.id, agentEndedAt }, hostAgentId, ...read?.() });
     if (agentEndedAt === null) deliverInterruptedRun(store, run.id, own.id);
   }
