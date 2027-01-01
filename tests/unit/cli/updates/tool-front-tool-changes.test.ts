@@ -9,8 +9,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY } from "@modelcontextprotocol/server";
-import { HOST_ADAPTERS } from "../../../../src/adapters/index.ts";
-import { type FrontOptions, runFront } from "../../../../src/cli/updates/tool-front.ts";
+import { runFront } from "../../../../src/cli/updates/tool-front.ts";
 
 setDefaultTimeout(30_000);
 
@@ -42,7 +41,7 @@ for (const protocol of ["initialize", "server/discover"] as const) {
   const modern = protocol === "server/discover";
 
   /** An open session on build OWN; each build lists the pages of tools, or stays silent, as `before` and `after` say. */
-  async function session(before: unknown[][] | "silent", after: unknown[][] | "silent", guidance: Pick<FrontOptions, "reloadTools" | "directSkillPath"> = { reloadTools: "a new chat" }) {
+  async function session(before: unknown[][] | "silent", after: unknown[][] | "silent") {
     const tools = path.join(scratch, "tools.json");
     writeFileSync(tools, JSON.stringify({ [OWN]: before, [INSTALLED]: after }));
     const input = new PassThrough();
@@ -65,7 +64,7 @@ for (const protocol of ["initialize", "server/discover"] as const) {
       onWait: () => {},
       onMoveFailed: (reason) => failures.push(reason),
       restartHost: "restart it",
-      ...guidance,
+      reloadTools: "a new chat",
       program: "tmb",
       replacement: {
         successor: async () => ({ version: INSTALLED, current: () => true }),
@@ -156,26 +155,6 @@ for (const protocol of ["initialize", "server/discover"] as const) {
       expect(await running).toEqual([OWN]);
       while (!host.ended().includes(OWN)) await Bun.sleep(5);
     });
-
-    for (const [id, skillPath, reload] of [
-      ["codex", ".agents/skills/<name>/SKILL.md", "A new Codex session"],
-      ["claude-code", ".claude/skills/<name>/SKILL.md", "`/compact`, or a subagent started now,"],
-    ] as const) {
-      test(`gives ${id} its own recovery guidance once when skill_search is missing`, async () => {
-        const adapter = HOST_ADAPTERS.find((candidate) => candidate.id === id)!;
-        const directSkillPath = path.relative(scratch, adapter.projectSkills!.skillFile(scratch, "<name>"));
-        expect(directSkillPath).toBe(skillPath);
-        const host = await session([[]], [[tool("skill_search")]], { reloadTools: adapter.reloadTools, directSkillPath });
-        host.install();
-        expect(await host.list(2)).toEqual({ tools: [tool("skill_search")] });
-        const [version, note] = await host.call(3);
-        expect(version).toBe(INSTALLED);
-        expect(note).toContain("- New tools: skill_search");
-        expect(note).toContain(`If skill_search is missing and you know the skill name, read \`${skillPath}\` directly.`);
-        expect(note).toEndWith(`${reload} loads the full new definitions.`);
-        expect(await host.call(4)).toEqual([INSTALLED]);
-      });
-    }
 
     for (const [which, before, after] of [["left", "silent", [[]]], ["opened", [[]], "silent"]] as const) {
       test(`says the tools may have changed when the engine it ${which} does not list them, and the session moves`, async () => {

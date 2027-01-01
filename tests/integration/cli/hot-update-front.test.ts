@@ -4,11 +4,13 @@
 // record runs once more (docs/flows/1_INSTALL.md, "Hot update").
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { createInterface } from "node:readline";
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY, SERVER_INFO_META_KEY, SUBSCRIPTION_ID_META_KEY } from "@modelcontextprotocol/server";
-import { runFront } from "../../../src/cli/updates/tool-front.ts";
+import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
+import { type FrontOptions, runFront } from "../../../src/cli/updates/tool-front.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -49,7 +51,7 @@ const text = (answer: Message) => texts(answer).join("\n");
 const movedLine = (from: string, to: string) => `tmb moved this session from ${from} to ${to}.`;
 
 /** A front with `ownEngine` whose installed version is read from `installedVersion`. Every message to the host lands in `seen`. */
-function front(ownEngine: string[], installedEngine: string[] | null, installedVersion: () => string | null) {
+function front(ownEngine: string[], installedEngine: string[] | null, installedVersion: () => string | null, options?: Pick<FrontOptions, "env" | "reloadTools" | "directSkillPath">) {
   const input = new PassThrough();
   const output = new PassThrough();
   const seen: Message[] = [];
@@ -73,6 +75,7 @@ function front(ownEngine: string[], installedEngine: string[] | null, installedV
     restartHost: "restart it",
     reloadTools: "a new chat",
     program: "tmb",
+    ...options,
     input,
     output,
   });
@@ -137,6 +140,37 @@ describe("the front with tmb's own tool server", () => {
     expect(host.seen.filter((message) => message.id === 1)).toEqual([]);
     expect(await host.end()).toBe(0);
   });
+
+  for (const [id, skillPath, reload] of [
+    ["codex", ".agents/skills/<name>/SKILL.md", "A new Codex session"],
+    ["claude-code", ".claude/skills/<name>/SKILL.md", "`/compact`, or a subagent started now,"],
+  ] as const) {
+    test(`gives ${id} its own recovery guidance once when skill_search is missing`, async () => {
+      const adapter = HOST_ADAPTERS.find((candidate) => candidate.id === id)!;
+      const directSkillPath = path.relative(record.dir, adapter.projectSkills!.skillFile(record.dir, "<name>"));
+      expect(directSkillPath.split(path.sep).join("/")).toBe(skillPath);
+      const tool = { name: "skill_search", inputSchema: { type: "object" } };
+      const toolFile = path.join(record.dir, "tools.json");
+      writeFileSync(toolFile, JSON.stringify({ [OWN]: [[]], [INSTALLED]: [[tool]] }));
+      let installed = OWN;
+      const host = front([process.execPath, STAND_IN, OWN], [process.execPath, STAND_IN, INSTALLED], () => installed, {
+        env: { ...process.env, STALL_ENGINE_TOOLS: toolFile },
+        reloadTools: adapter.reloadTools,
+        directSkillPath,
+      });
+      await host.ask(1, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: id, version: "1" } });
+      host.send({ method: "notifications/initialized" });
+      installed = INSTALLED;
+      expect((await host.ask(2, "tools/list")).result as unknown).toEqual({ tools: [tool] });
+      const call = (requestId: number) => host.ask(requestId, "tools/call", { name: "echo", arguments: {} });
+      const [version, note] = texts(await call(3));
+      expect(version).toBe(INSTALLED);
+      expect(note).toContain("- New tools: skill_search");
+      expect(note).toContain(`If skill_search is missing and you know the skill name, read \`${directSkillPath}\` directly.`);
+      expect(note).toEndWith(`${reload} loads the full new definitions.`);
+      expect(texts(await call(4))).toEqual([INSTALLED]);
+    });
+  }
 
   // In both protocols: a host that opens with `initialize`, and one that opens with `server/discover`.
   for (const protocol of ["initialize", "server/discover"] as const) {
