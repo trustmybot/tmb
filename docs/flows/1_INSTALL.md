@@ -106,7 +106,7 @@ Required means installed and working. It lets nobody in by itself: what BoToB ma
 
 - **When tmb installs or updates it.** At tmb's own install, at `tmb-dev update`, at `tmb-dev botob install`, and at [an open session's look](#an-open-session-looks-for-updates) in mode `auto`, also when tmb itself has nothing newer or its channel cannot be reached. In the modes `notify` and `off` only the commands you type do. `tmb-dev update --check` names a newer one and changes nothing.
 - **How the first one comes.** tmb downloads the newest release for the Mac's processor with the signed-in GitHub CLI (`gh`), prereleases included, and checks it against its published checksum. The release then installs itself. A `btb` too old to update itself is replaced in the same way, when a newer release is there.
-- **What an update waits for.** BoToB waits for running sends before it upgrades its data, and gives up when they take too long. tmb stops a whole install or update after 10 minutes. One runs at a time.
+- **What an update waits for.** BoToB waits for running sends before it upgrades its data, and gives up when they take too long. tmb gives BoToB 10 minutes for its own install or update, so a first one with its download ends within about 13. One runs at a time.
 - **To skip it.** `TMB_NO_BOTOB_INSTALL=1` or `TMB_NO_UPDATE=1` in the environment stops the installs and updates. A BoToB that is there stays in use.
 - **tmb never forces its way.** It does not overwrite a `btb` that is a link, belongs to someone else or can be written by others, and says what to do instead. A current `btb` built from source refuses to update itself, so move it away to get the release.
 - **Uninstall.** `tmb-dev uninstall` leaves `~/.local/bin/btb` and BoToB's data in place.
@@ -116,7 +116,7 @@ Required means installed and working. It lets nobody in by itself: what BoToB ma
 | The problem | What happens |
 |---|---|
 | It can pass by itself: no network, `gh` missing or signed out, another update running, a timeout | tmb tries again at its next look or command. `tmb-dev doctor` names it |
-| It needs you: an unsafe file or folder, a wrong checksum, a release that does not run, a failed data upgrade | `tmb-dev doctor` names it, and the next planner's session start tells it once on this Mac |
+| It needs you: an unsafe file or folder, a wrong checksum, a release that does not run, a failed data upgrade | `tmb-dev doctor` names it, and the next planner's session start tells it once on this Mac. An open session's look leaves BoToB alone for an hour, then tries again. A command you type tries at once |
 | The program is missing or unsafe | Every planner's session start says so and gives the repair, as long as it lasts |
 
 `tmb-dev doctor` runs the program only to ask it questions, and names why tmb cannot use it and what to do, which in most cases is `tmb-dev botob install`.
@@ -235,7 +235,7 @@ flowchart TD
 
 **tmb's state folder remembers the BoToB data folder it was set up with, and tmb uses no other.** `BTB_HOME` names that folder, and without it tmb takes `~/.btb`. A process that lost the variable is refused, not sent to `~/.btb`: it makes no BoToB call, and wakes nobody.
 
-- **When it is remembered.** When `tmb-dev update` in a terminal first finds a BoToB it can use, before it asks for an approval, or when an eligible Codex main chat first gets that far. So it is remembered also when you decline the approval. A setup from an older build goes by the folder that build last used until then. If you used its state folder with one BoToB folder, there is nothing to do. If you used it with two, tmb may refuse the one you use every day, as it cannot tell which you meant. The message then says how to keep one or move to the other.
+- **When it is remembered.** When `tmb-dev update` in a terminal first finds a BoToB it can use, before it asks for an approval, when `tmb-dev botob install` does, or when an eligible Codex main chat first gets that far. So it is remembered also when you decline the approval. A setup from an older build goes by the folder that build last used until then. If you used its state folder with one BoToB folder, there is nothing to do. If you used it with two, tmb may refuse the one you use every day, as it cannot tell which you meant. The message then says how to keep one or move to the other.
 - **What is compared.** Real paths, so a link or a trailing slash makes no difference. An empty or relative `BTB_HOME` is refused. So is a record that cannot be read, or a folder that tmb cannot examine. The message names it and what to do. For example, when tmb cannot enter `botob-releases`, repair its owner or mode.
 - **Who tells.** `tmb-dev update` and `tmb-dev doctor` name both folders and the likely cause. Hooks, the tool server, the listener and the dashboard stay silent.
 - **To move on purpose.** Remove the files that the message names. Then run `tmb-dev update` in the project, with `BTB_HOME` set to the new folder.
@@ -244,26 +244,27 @@ flowchart TD
 
 ### Authorize BoToB for a project
 
-**BoToB is there without your approval, and uses nothing of a project until you give it.** Run `tmb-dev update` in the project's folder, in a terminal on macOS. Only this command asks. A background update, a hook, a chat, an unattended run and `--check` never do.
+**BoToB is there without your approval, and uses nothing of a project until you give it.** Two commands ask for it, in the project's folder in a terminal on macOS: `tmb-dev update` when [`wake_from`](../architecture/CONFIG.md#wake_from) names somebody, and `tmb-dev botob install` in any case. A background update, tmb's own install, a hook, a chat, an unattended run and `--check` never do.
 
 | Approval | What it allows | When it is asked |
 |---|---|---|
-| Enrollment | tmb may register your Codex main chats of this project in BoToB | Once for each project |
-| Service | The syncer may wake those chats for comments on GitHub | Once for each project, after the first one, and only when [`wake_from`](../architecture/CONFIG.md#wake_from) names somebody |
+| Enrollment | tmb may register your Codex main chats of this project in BoToB, so that other planners can write to them | By either command, until you approve it |
+| Service | The syncer may wake those chats for comments on GitHub | By either command after the first approval, and only when `wake_from` names somebody, until you approve it |
 
 1. **Read what tmb found.** The command shows the program, its version, its store and its server. When tmb cannot use them, it says why and asks for nothing.
 2. **Approve in BoToB's own prompt.** When the first approval is not given, the second is not asked.
 3. **Check the result.** Open a Codex main chat in the project's folder. `tmb session list` shows its BoToB name and when it was last verified, and `tmb doctor` shows whether it can be woken and [what became of the last wakes](../architecture/COMMUNICATION.md#a-comments-wake-may-go-through-botob).
 
-`tmb-dev doctor` names a project whose enrollment you have not approved. It is a warning only when `wake_from` names somebody, as nothing else waits for it. It knows what this tmb recorded, not what BoToB holds: it does not notice an approval you took back in BoToB.
+`tmb-dev doctor` names a project whose enrollment you have not approved, and the command that asks for it. It is a warning only when `wake_from` names somebody, as nothing else waits for it. It knows what this tmb recorded, not what BoToB holds: it does not notice an approval you took back in BoToB.
 
-- **Example.** `wake_from` is empty. The command asks for the enrollment alone. You add a login to `wake_from` later, and the next `tmb-dev update` in a terminal asks for the service.
+- **Example.** `wake_from` is empty, so `tmb-dev update` asks for nothing. You run `tmb-dev botob install` and approve the enrollment. You add a login to `wake_from` later, and the next `tmb-dev update` in a terminal asks for the service.
+- **Edge case.** You approved once, and then tmb's state folder was deleted. BoToB still holds that approval and refuses a second one. Take it back with the command that setup and doctor name, `btb enrollment-revoke <folder>` or `btb service-revoke <service>`, then run the command that asks again. This also ends the approval for any other tmb setup that shares the BoToB data folder, and taking back the service cancels its wakes that are not sent yet. Names already registered stay, but such a chat needs the new approval once its Codex has restarted.
 
 **If setup stops,** follow the reason it gives, then run the command again. Your approvals and any pending wakes stay as they are. Never send an uncertain wake again just to check it.
 
 **Unsafe enrollment approval record.** Setup expects an empty regular file owned by the current user with permissions `0600` and one link. If setup reports an unsafe record, it preserves the file and skips service authorization. Verify the record before retrying. Leave it intact while you investigate.
 
-**Writer lock after an interruption.** An interrupted writer can leave an empty lock directory next to the BoToB data home, with `.tmb-writer.lock` appended to the home path. TMB leaves an existing lock in place. Remove that empty directory manually only after stopping all writers for that home and verifying that none is still using the lock. Then retry setup. Keep the data home intact.
+**Writer lock after a crash.** tmb holds an empty folder next to the BoToB data home while it writes, with `.tmb-writer.lock` appended to the home path. Ctrl-C or a closed terminal at an approval prompt frees it. A crash or a power loss can leave it, and then tmb sends and registers nothing through BoToB. `tmb-dev doctor` names a lock older than 10 minutes, and tmb never removes it. Stop every tmb process that uses BoToB, then remove that empty folder. Then retry setup. Keep the data home intact.
 
 ### An open session looks for updates
 

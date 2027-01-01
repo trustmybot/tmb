@@ -302,7 +302,7 @@ Once [`wake_from`](CONFIG.md#wake_from) names somebody and the owner has authori
 | Reason | What the user can do |
 |---|---|
 | This tmb is not an installed `tmb-dev`, the one program that can use BoToB. An installed `tmb-dev` that serves the project may still wake sessions | Run `tmb-dev doctor` in the project's folder if it is installed. With this tmb, nothing |
-| No service credential is on disk | Run `tmb-dev update` in a terminal in the project's folder |
+| No service credential is on disk | Run `tmb-dev update` in a terminal in the project's folder. When BoToB still holds [an earlier approval](../flows/1_INSTALL.md#authorize-botob-for-a-project), take that back first |
 | A credential file is there, but it is not a private file of the user's with a credential in it | Move the file doctor names out of its folder, then run `tmb-dev update` in a terminal in the project's folder. Setup asks for no new credential while any file is in its place |
 | The folder of the credentials is not a private folder of the user's | Make the folder doctor names a real one that only the user can open (mode `0700`), then run doctor again |
 | tmb could not check the credential, such as when it cannot tell which BoToB folder to use | Run `tmb-dev update` in a terminal in the project's folder, which checks BoToB's folders and says where it stops |

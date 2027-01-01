@@ -743,7 +743,7 @@ sync.issues.direction = "pull" # pull | bidirectional
 
 An old `branching_strategy` line is ignored; a write keeps a string value and the comment behind it. <!-- doc-review-ignore: retired_name -->
 
-An old `[botob]` table is ignored, whatever it holds, and dropped at the next write. <!-- doc-review-ignore: retired_name -->
+An old `[botob]` table is ignored, whatever it holds, and dropped at the next write. So a project that had BoToB off has it on, and after that write an older tmb goes by its own defaults: BoToB on, and no wakes for comments. <!-- doc-review-ignore: retired_name -->
 
 | Key | Replaced by | Why |
 |---|---|---|
