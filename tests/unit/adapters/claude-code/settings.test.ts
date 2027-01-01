@@ -145,11 +145,21 @@ describe("settings: setup", () => {
     expect(readJson(settingsFile.path(project))).toEqual({ hooks: { FileChanged: [mine] } });
   });
 
-  test("only the SessionEnd hook carries a timeout, of 10 seconds", () => {
+  test("only the SessionEnd hook, of 10 seconds, and the BoToB hooks, of 5, carry a timeout", () => {
     settingsFile.install(project, BINARY);
     const { hooks } = readJson(settingsFile.path(project)) as { hooks: Record<string, { hooks: { timeout?: number }[] }[]> };
     const timeouts = Object.entries(hooks).flatMap(([event, groups]) => groups.flatMap((group) => group.hooks.filter((hook) => "timeout" in hook).map((hook) => [event, hook.timeout])));
-    expect(timeouts).toEqual([["SessionEnd", 10]]);
+    expect(timeouts).toEqual([["SessionStart", 5], ["UserPromptSubmit", 5], ["SessionEnd", 10]]);
+  });
+
+  test.each([["SessionStart", 2, "botob-enroll"], ["UserPromptSubmit", 1, "botob-enroll-prompt"]] as const)("a %s without its BoToB hook is a gap that init closes, as a session start's refresh does", (event, at, name) => {
+    settingsFile.install(project, BINARY);
+    const old = tmbHooks(BINARY);
+    expect(old[event][at]!.hooks[0]!.command).toBe(hookCommand(BINARY, name));
+    writeFileSync(settingsFile.path(project), JSON.stringify({ ...tmbSettings, hooks: { ...old, [event]: old[event].toSpliced(at, 1) } }));
+    expect(settingsFile.gaps(project, BINARY)).toEqual([`.claude/settings.local.json lacks tmb's current ${event} hook`]);
+    expect(settingsFile.install(project, BINARY).hooksAdded).toEqual([event]);
+    expect(readJson(settingsFile.path(project))).toEqual(tmbSettings);
   });
 
   test.each([undefined, 5])("a SessionEnd hook wired with timeout %p is a gap that init closes, and another program's hook there stays", (timeout) => {
@@ -170,7 +180,7 @@ describe("settings: setup", () => {
     settingsFile.install(project, [winExe]);
     expect(readJson(settingsFile.path(project))).toMatchObject({
       hooks: {
-        SessionStart: [{ hooks: [{ type: "command", command: `"${winExe}" hook session-start-role` }] }, { hooks: [{ type: "command", command: `"${winExe}" hook session-start` }] }],
+        SessionStart: [{ hooks: [{ type: "command", command: `"${winExe}" hook session-start-role` }] }, { hooks: [{ type: "command", command: `"${winExe}" hook session-start` }] }, { hooks: [{ type: "command", command: `"${winExe}" hook botob-enroll` }] }],
         PreToolUse: [{ hooks: [{ type: "command", command: `"${winExe}" hook pre-tool-use` }] }],
         SubagentStop: [{ hooks: [{ type: "command", command: `"${winExe}" hook subagent-stop` }] }],
       },

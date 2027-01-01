@@ -39,7 +39,7 @@ beforeEach(() => {
   credentialFile = botobServiceIdentity(managedDir, project.dir, path.join(scratch, ".btb"))!.credentialFile;
   writeFileSync(credentialFile, credential, { mode: 0o600 });
   executable = path.join(scratch, ".local", "bin", "btb");
-  observed = { status: "ready", resumeDelivery: false, executable, identity: "1:2:3:4", version: "0.1.0-dev.22.gh22", buildId, supportedSchema: 14, storeSchema: 14, server: { state: "absent" } };
+  observed = { status: "ready", resumeDelivery: false, capabilities: [], executable, identity: "1:2:3:4", version: "0.1.0-dev.22.gh22", buildId, supportedSchema: 14, storeSchema: 14, server: { state: "absent" } };
   [probes, launches, notifications, receipts] = [[], [], [], []];
   [resumptions, resume] = [[], () => undefined];
   enqueue = (_, targets) => targets.map(({ name }) => ({ recipient: name, status: "unknown" }));
@@ -300,6 +300,7 @@ test("a state folder set up with another BoToB folder gives no service, receipt,
     expect(resolve.reserveWriter!(project.dir)).toBeUndefined();
     expect(resolve.receiptLookup!(project.dir)).toBeUndefined();
     resolve.consumeEnrollment!(project.store, { host: "codex", hostSessionId } as never, project.dir);
+    expect(() => resolve.consumeEnrollment!(project.store, { host: "claude-code", hostSessionId } as never, project.dir)).toThrow("tmb wakes no claude-code chat");
     expect(managed.notify("event", [{ name: "first", bindingRef }])).toEqual([{ recipient: "first", status: "not_sent" }]);
     expect(managed.receipt("event", ["first"])).toEqual([{ recipient: "first", status: "unknown" }]);
   })).toBe(false);

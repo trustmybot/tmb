@@ -1,5 +1,5 @@
 // A native stand-in for the shared BoToB program, and a stand-in Codex that starts the enrollment helper as its child.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { buildEnrollmentHelper } from "../../scripts/botob-enrollment-helper.ts";
 import { madeOnce } from "./made-once.ts";
@@ -10,6 +10,12 @@ export const BTB_CAPABILITIES = [
   "enrollment", "integration_enrollment", "enrollment_binding_references", "service_notifications",
   "service_notification_directories", "service_receipts", "integration_no_migrate_v1",
 ];
+
+/** Those of a BoToB that also registers Claude Code's chats for tmb. */
+export const BTB_CAPABILITIES_V2 = [...BTB_CAPABILITIES, "claude_enrollment_v2"];
+
+/** Those of a BoToB that can also end an enrollment with exit status 0 whatever comes of it. */
+export const BTB_CAPABILITIES_EXIT_ZERO = [...BTB_CAPABILITIES_V2, "enroll_exit_zero"];
 
 export const capabilitiesAnswer = (capabilities: readonly string[] = BTB_CAPABILITIES) => ({ version: 1, result: "capabilities", capabilities });
 
@@ -25,6 +31,10 @@ export const enrollmentAnswer = (sessionId: string, bindingRef: string) => ({
   version: 2, result: "enrollment", host_app: "codex", session_id: sessionId, name: `codex-${sessionId}`, bound: true, binding_ref: bindingRef,
 });
 
+export const claudeEnrollmentAnswer = (sessionId: string, bindingRef: string) => ({
+  version: 2, result: "enrollment", host_app: "claude-code", session_id: sessionId, name: `cc-${sessionId}`, bound: true, binding_ref: bindingRef,
+});
+
 /** The start of a native program for this Mac, which the file checks accept and nothing can run. */
 export function machHeader(arch: string = process.arch): Buffer {
   const bytes = Buffer.alloc(32);
@@ -34,7 +44,7 @@ export function machHeader(arch: string = process.arch): Buffer {
   return bytes;
 }
 
-function compiled(name: string, source: string): string {
+export function compiled(name: string, source: string): string {
   const { folder } = madeOnce(`native ${name}`, (dir) => {
     writeFileSync(path.join(dir, "main.c"), source);
     const built = Bun.spawnSync(["/usr/bin/xcrun", "clang", "-arch", process.arch === "x64" ? "x86_64" : "arm64", path.join(dir, "main.c"), "-o", path.join(dir, name)]);
@@ -43,12 +53,25 @@ function compiled(name: string, source: string): string {
   return path.join(folder, name);
 }
 
-/** Logs each call, runs what the test set for its command, then gives the answer the test set; without one it fails. */
+/** Logs each call, and of an enrollment what it was given, runs what the test set for its command, then gives the answer the test set; without one it fails.
+ * With `--exit-zero` an enrollment ends quietly and with exit status 0, and a program whose capabilities do not name that refuses the option. */
 const BTB_SOURCE = String.raw`
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+static int offers(const char *home, const char *capability) {
+  char name[4096], text[4096];
+  snprintf(name, sizeof name, "%s/stand-in-btb/capabilities.json", home);
+  FILE *from = fopen(name, "r");
+  if (!from) return 0;
+  text[fread(text, 1, sizeof text - 1, from)] = 0;
+  fclose(from);
+  return strstr(text, capability) != 0;
+}
+static const char *given(const char *name) { const char *value = getenv(name); return value ? value : ""; }
 int main(int argc, char **argv) {
   if (argc < 2) return 1;
   char name[4096], command[8192];
@@ -59,18 +82,33 @@ int main(int argc, char **argv) {
   for (int i = 1; i < argc; i++) fprintf(log, "%s%s", i == 1 ? "" : " ", argv[i]);
   snprintf(name, sizeof name, "%s.tmb-writer.lock", store);
   fprintf(log, "\t%s\t%s\t", store, access(name, F_OK) ? "free" : "locked");
-  int byte;
+  int byte, exit_zero = 0;
+  for (int i = 2; i < argc; i++) if (!strcmp(argv[1], "enroll") && !strcmp(argv[i], "--exit-zero")) exit_zero = 1;
+  if (!strcmp(argv[1], "enroll")) {
+    char folder[4096];
+    struct stat in;
+    snprintf(name, sizeof name, "%s/stand-in-btb/given", home);
+    FILE *seen = fopen(name, "w");
+    if (!seen || !getcwd(folder, sizeof folder)) return 1;
+    fprintf(seen, "%d\n%s\n%s\n%s\n%s\n%s\n", getppid(), folder, given("BTB_MAIN_SESSION_ID"), given("BTB_ENROLL_SCOPE"),
+      !fstat(0, &in) && S_ISSOCK(in.st_mode) ? "socket" : "other", fcntl(0, F_GETFL) & O_NONBLOCK ? "nonblocking" : "blocking");
+    fclose(seen);
+  }
   if (!strncmp(argv[1], "service-", 8) || !strcmp(argv[1], "enroll")) while ((byte = getchar()) != EOF) fputc(byte, log);
   fputc('\n', log);
   fclose(log);
+  if (exit_zero && !offers(home, "\"enroll_exit_zero\"")) {
+    fputs("{\"version\":2,\"result\":\"error\",\"error\":\"invalid_arguments\"}", stdout);
+    return 1;
+  }
   snprintf(name, sizeof name, "%s/stand-in-btb/%s.sh", home, argv[1]);
   if (!access(name, F_OK)) {
-    snprintf(command, sizeof command, "/bin/sh '%s'", name);
-    if (system(command)) return 1;
+    snprintf(command, sizeof command, "/bin/sh '%s'%s", name, exit_zero ? " 2>/dev/null" : "");
+    if (system(command)) return !exit_zero;
   }
   snprintf(name, sizeof name, "%s/stand-in-btb/%s.json", home, argv[1]);
   FILE *answer = fopen(name, "r");
-  if (!answer) return 1;
+  if (!answer) return !exit_zero;
   while ((byte = fgetc(answer)) != EOF) putchar(byte);
   return 0;
 }
@@ -94,6 +132,21 @@ export function placeSharedBtb(home: string) {
   answer("runtime", runtimeAnswer());
   return {
     program, answer, replace,
+    /** What the last enrollment was given; undefined before the first. */
+    enrolledWith: () => {
+      const file = path.join(control, "given");
+      if (!existsSync(file)) return undefined;
+      const [parent, cwd, sessionId, scope, input, mode] = readFileSync(file, "utf8").split("\n");
+      return { parent: Number(parent), cwd, sessionId, scope, input, mode };
+    },
+    /** Has the program write `text` to its standard error when it enrolls, as it does for a refusal. */
+    complainOnEnroll: (text: string) => writeFileSync(path.join(control, "enroll.sh"), `printf '%s' '${text}' >&2\n`),
+    /** Has the program refuse to enroll as the real one does: an error code on standard output, a word on standard error, exit status 1. */
+    refuseEnroll: (error: string, text: string) => writeFileSync(path.join(control, "enroll.sh"), `printf '%s' '${JSON.stringify({ version: 2, result: "error", error })}'\nprintf '%s' '${text}' >&2\nexit 1\n`),
+    /** Lets it enroll again. */
+    allowEnroll: () => rmSync(path.join(control, "enroll.sh"), { force: true }),
+    /** Takes an answer back, so the program fails that command. */
+    refuse: (command: string) => rmSync(path.join(control, `${command}.json`), { force: true }),
     /** Replaces the program while it answers `command`, each time it is asked. */
     replaceDuring: (command: string) => writeFileSync(path.join(control, `${command}.sh`), `cp '${program}' '${program}.next' && mv -f '${program}.next' '${program}'\n`),
     calls: () => (existsSync(log) ? readFileSync(log, "utf8").trimEnd().split("\n") : []).map((line) => {
