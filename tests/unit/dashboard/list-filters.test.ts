@@ -629,7 +629,7 @@ describe("the Runs & Gates page", () => {
     const icons = [...side.matchAll(/data-row-figure="(\w+)".*?<svg[^>]*class="[^"]*?lucide-([\w-]+)/gs)].map(([, figure, icon]) => [figure, icon]);
     expect(icons).toEqual([["Tokens", "coins"], ["Amount", "circle-dollar-sign"]]);
     expect(side).toContain('title="Tokens of every kind the agent run used"');
-    expect(side.match(/title="What an agent run&#x27;s tokens cost/g)).toHaveLength(2);
+    expect(side.match(/title="What an agent run&#x27;s tokens come to/g)).toHaveLength(2);
     expect(renderToStaticMarkup(runRow(rows[0]!).facts)).not.toContain("data-row-figure");
     expect(renderToStaticMarkup(createElement("div", null, runRow(rows[3]!).side))).not.toContain("data-row-figure");
   });

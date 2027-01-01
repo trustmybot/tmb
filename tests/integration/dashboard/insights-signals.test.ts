@@ -183,7 +183,7 @@ describe("the page", () => {
 
   test("Summary opens with one sentence and a row per signal, each with a link to the work behind it", () => {
     const [summary] = renderSteps(dashboards.long.url, [{ hash: "#/insights/summary", texts: ["First check passed"], selectors: [HEADLINE, ROW, "[data-signal-work]", "[data-signals-waiting]"] }], [], { TZ: "UTC" });
-    expect(summary!.found[HEADLINE]).toEqual(["Something is wrong. Costs more and works worse: tasks pass their first check less often than usual. Better than usual: tasks are reopened less often."]);
+    expect(summary!.found[HEADLINE]).toEqual(["Something is wrong. A higher amount and worse results: tasks pass their first check less often than usual. Better than usual: tasks are reopened less often."]);
     expect(summary!.found[ROW]).toHaveLength(6);
     expect(summary!.found[ROW]![0]).toMatch(/Latest50%50 checked tasksUsual90%150 checked tasksWorseSince /);
     expect(summary!.found["[data-signal-work]"]).toEqual(["50 tasks", "20 pull requests", "20 pull requests", "50 tasks", "20 pull requests", "20 pull requests"]);

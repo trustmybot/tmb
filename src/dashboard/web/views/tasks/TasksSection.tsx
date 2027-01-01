@@ -1,7 +1,7 @@
 // The Tasks container of an issue's and a pull request's page: each task a folded summary that opens to what its own page shows.
 import type { ReactNode } from 'react';
 import { type PullRequestTask, type TaskDetail, type TasksUsage, useQueuedApi } from '../../api/index.ts';
-import { exactCount, Facts, hrefFor, Loading, TaskAmount, TaskRow, TaskTokens, TRAJECTORY_PAGE_NAME, useFold } from '../../shared/index.ts';
+import { AgentRunsOnly, exactCount, Facts, hrefFor, Loading, TaskAmount, TaskRow, TaskTokens, TRAJECTORY_PAGE_NAME, useFold } from '../../shared/index.ts';
 import { Button, Disclosure, Markdown } from '../../ui/index.ts';
 import { Muted, Section } from './Section.tsx';
 import { TaskEntries } from './TimelineSection.tsx';
@@ -80,6 +80,7 @@ export function TasksSection({ tasks, workOf, usage: { tokens, amount }, none }:
     abandoned === 0 ? null : `${exactCount(abandoned)} abandoned`,
     tokens.total === null ? null : <TaskTokens tokens={tokens} named />,
     amount.totals.length === 0 ? null : <TaskAmount amount={amount} inline />,
+    tokens.total === null && amount.totals.length === 0 ? null : <AgentRunsOnly />,
   ];
   return (
     <Section title="Tasks" total={tasks.length === 0 ? null : <Facts facts={facts} />}>

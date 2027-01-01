@@ -163,6 +163,15 @@ describe("run_list", () => {
     expect(runList(store, PLANNER, {}).runs[0]!.cost).toStrictEqual([totals]);
   });
 
+  test("says of how many agents started inside a run requests are missing, and nothing of one with none known", () => {
+    const [short, full] = [{ agentId: "a1", cause: "unreadable" as const }, null].map((left) => {
+      const id = store.appendRun(WORKER, { role: "worker" });
+      store.endRun(WORKER, id, { outcome: "finished", cost: [], requests: [], missingRequests: left === null ? [] : [left], usage: { usageSource: "transcript" } });
+      return id;
+    });
+    expect(Object.fromEntries(runList(store, PLANNER, {}).runs.map((run) => [run.id, run.missingRequests]))).toEqual({ [short!]: { unreadable: 1 }, [full!]: null });
+  });
+
   test("gives each run's amount with its source, and the vendor's own figure apart from it (trustmybot/tmb#949)", () => {
     const DAY = "2026-12-21T10:00:00.000Z";
     const tokens = { inputTokens: 1_000_000, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };

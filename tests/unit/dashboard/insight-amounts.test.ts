@@ -78,7 +78,7 @@ describe("how the page says it", async () => {
   test("a sum with an estimate says so once in a card's remark, and in the tooltip and the table where there is no remark", () => {
     const amount = pricedAt(4.5, 3, 5, { estimates: 2, conversations: 1, pricedConversations: 1, estimatedConversations: 1 });
     const coverage = "3 of 5 runs and 1 of 1 conversation priced";
-    expect(amountState(amount).coverage).toBe(`${coverage}. An estimate: 2 of 3 priced runs and 1 of 1 priced conversation are estimates`);
+    expect(amountState(amount).coverage).toBe(`${coverage}. An estimate at list prices, not what was paid: 2 of 3 priced runs and 1 of 1 priced conversation are estimates`);
     expect(usageView("amount", amount).other({ outputTokens: 1200, amount })).toBe(`${coverage}, 1,200 output tokens`);
     expect(usageView("tokens", amount).other({ outputTokens: 1200, amount })).toBe(`amount USD 4.50 est., ${coverage}`);
     expect(amountCells(amount)).toEqual(["USD 4.50", `${coverage}, 3 of them estimates`]);

@@ -100,7 +100,7 @@ export const RUN_CONVERSATION_SESSION = `(SELECT CASE WHEN own.conversation_id I
 export const RUN_TASK_MAKER = "COALESCE(t.created_by, vt.created_by) AS task_created_by";
 export const RUN_SQL = `
 SELECT r.id, r.task_id, t.title AS task_title, COALESCE(r.feature_id, t.feature_id, v.feature_id, vt.feature_id) AS feature_id, f.name AS feature_name, ${RUN_ISSUE_COLUMNS},
-  r.role, r.started_at, r.ended_at, r.outcome, r.billing, r.provider, r.host_report, r.host, r.model, r.requested_model, r.runner, r.stop_cause, r.usage_source, r.tool_calls,
+  r.role, r.started_at, r.ended_at, r.outcome, r.billing, r.provider, r.host_report, r.host, r.model, r.requested_model, r.runner, r.stop_cause, r.usage_source, r.missing_requests, r.tool_calls,
   r.session_id, r.created_by, r.created_at, ${RUN_TASK_MAKER}${RUN_FROM}`;
 /** A run is in its task's repo, else in the repo of the task its review judged, else in its feature branch's. */
 export const RUN_IN_REPO = `COALESCE(t.repo_id, vt.repo_id, f.repo_id) = ${CHOSEN_ID}`;
@@ -191,6 +191,9 @@ export const billedAmount = (row: Row): BilledAmount | null => billedAmountOf(ro
 /** What a run was priced at, whichever models it used. */
 export const runAmount = (run: Row): HeldAmount => heldAmountOf(billedAmount(run));
 
+/** Of how many agents started inside a run its usage may leave requests out, whatever the cause; null when none is known. */
+const missingRequestsOf = (counts: string | null): number | null => (counts === null ? null : Object.values(JSON.parse(counts) as Record<string, number>).reduce((sum, count) => sum + count, 0));
+
 const runRow = (names: NamedSessions) => ({ task_created_by, ...r }: Row): Row => {
   const out = shape(names, r);
   out.planners = plannersOfRun(names, r.session_id, task_created_by);
@@ -198,6 +201,7 @@ const runRow = (names: NamedSessions) => ({ task_created_by, ...r }: Row): Row =
   Object.assign(out, runRanOn(r as RanOnRow));
   out.tokens = tokensOf(r.cost as ModelUsage[] | null);
   out.usage = usageOf(r);
+  out.missing_requests = missingRequestsOf(r.missing_requests as string | null);
   return out;
 };
 

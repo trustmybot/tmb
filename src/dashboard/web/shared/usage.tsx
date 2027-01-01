@@ -1,4 +1,5 @@
 import type { Row, TaskTokenTotal, TokenUsage } from '../api/index.ts';
+import { AGENT_RUNS_ONLY, AGENT_RUNS_ONLY_HELP } from './amountSource.ts';
 import { exactCount, shortCount } from './counts.ts';
 
 const capitalized = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
@@ -42,6 +43,25 @@ export const runUsage = (run: Row) => (run['usage'] ?? null) as TokenUsage | nul
 
 /** The one figure for a run's tokens wherever it is shown: the total over every kind, null when it was not measured. */
 export const runTokenTotal = (run: Row): number | null => runUsage(run)?.total ?? null;
+
+/** What the figures before it cover, for those of a task, a pull request or an issue. */
+export const AgentRunsOnly = () => (
+  <span data-covers title={AGENT_RUNS_ONLY_HELP}>
+    {AGENT_RUNS_ONLY}
+  </span>
+);
+
+/** That a run's total leaves some requests out, in short, with how many agents' on its hover; nothing when none is known to be missing. */
+export function MissingRequests({ run }: { run: Row }) {
+  const agents = Number(run['missing_requests'] ?? 0);
+  if (agents === 0) return null;
+  return (
+    <span data-missing-requests title={`The tokens and the amount may leave out ${exactCount(agents)} ${agents === 1 ? 'agent' : 'agents'} started inside this run, whose requests tmb could not read or could not tell to be this run's.`}>
+      {' '}
+      <LeftOut stacked={false}>some requests missing</LeftOut>
+    </span>
+  );
+}
 
 /** A run's tokens by kind and their sum. */
 export function UsageBreakdown({ usage }: { usage: TokenUsage | null | undefined }) {

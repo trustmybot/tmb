@@ -279,7 +279,7 @@ describe("the conversations", () => {
 
     test.each<[what: string, held: Row, words: string, title: string | null]>([
       ["priced whole", amount([usd(3)]), "USD 3.00", "USD 3.00"],
-      ["on a subscription", amount([usd(3)], { estimates: 1, estimatedConversations: 1 }), "USD 3.00 est. estimate", "An estimate: 1 of 1 priced run and 1 of 1 priced conversation are estimates"],
+      ["on a subscription", amount([usd(3)], { estimates: 1, estimatedConversations: 1 }), "USD 3.00 est. estimate", "An estimate at list prices, not what was paid: 1 of 1 priced run and 1 of 1 priced conversation are estimates"],
       ["priced in part", amount([usd(3)], { partial: true }), "USD 3.00 partial", "Some of the tokens have no price"],
       ["without a price for the conversation's own usage", amount([usd(3)], { pricedConversations: 0 }), "USD 3.00 partial", "Some of the tokens have no price"],
       ["with a run not priced", amount([usd(3)], { runs: 3, priced: 2 }), "USD 3.00 1 not priced", "2 of 3 runs have an amount"],

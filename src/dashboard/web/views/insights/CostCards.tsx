@@ -53,7 +53,7 @@ export function PullRequestAmountCard({ scope }: Scoped) {
 
 export function ReworkAmountCard({ scope }: Scoped) {
   return (
-    <InsightCard title="What rework costs" subtitle="The amount of rework beside that of first attempts" q={useCost(scope)} scope={scope} model={reworkAmount} footer={(m) => <Remarks remarks={m.remarks} />}>
+    <InsightCard title="Amount of rework" subtitle="Beside the amount of first attempts" q={useCost(scope)} scope={scope} model={reworkAmount} footer={(m) => <Remarks remarks={m.remarks} />}>
       {(m) => <BarList label={m.label} items={m.items} series={AMOUNT_SERIES} format={m.format} />}
     </InsightCard>
   );

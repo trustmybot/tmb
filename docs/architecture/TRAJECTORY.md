@@ -1187,6 +1187,9 @@ A Codex subagent run stores the brief's `spawn_name` in the run's creation event
 - **`vendor_reported` says whose figure it is, not that it was charged.** Claude Code's documentation calls its own cost figure an estimate too.
 - **It is worked out when it is read, not stored.** It follows from `billing` alone, so a column would hold the same fact twice, and would go stale when [the host's own word](#how-a-run-was-billed-and-by-whom-its-model-was-served) replaces the billing. A run's and a session's record give it as `amountSource`, which is null when nothing was priced.
 - **tmb's figure and the host's stand side by side.** A run gives the host's as `vendorReportedCost`, `{source, amount, currency}`. Neither replaces the other, and no sum adds them. `run_list` gives `amount`, `amountSource` and `vendorReportedCost` of each run.
+- **`tmb doctor` compares the two.** It names the runs of the last 30 days whose `amount` is more than 2% from the host's figure, as that shows a wrong count or a wrong price. Where the amount is a range, its nearer end counts. A run with tokens that have no price is not compared.
+- **The dashboard says what a task's, a pull request's and an issue's figures cover: agent runs only.** What the planner used belongs to its conversation, and the record cannot split a conversation over its tasks. So it is in none of them, and stands with the conversation on Runs & Gates.
+- **A run that [may miss requests](#runs) says so beside its total**, on the dashboard, and in `run_list` as `missingRequests`.
 - **Example.** A task has a run on Codex, billed as `api`, and one on Claude Code, on a subscription. Each used 1,000,000 input tokens of a model at $3 per million. The first is `computed`, $3, and the second `estimate`, $3. The host of the second reported $2.90, which stands beside its amount as `vendor_reported`.
 
 What holds for tmb's own figure, whichever its source:

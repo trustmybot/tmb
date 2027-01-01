@@ -50,6 +50,8 @@ export type RunView = {
   outcome: string | null;
   /** Each model's totals and times, without the parts they split into, which would only lengthen the answer. */
   cost: Omit<ModelUsage, "parts">[] | null;
+  /** How many agents started inside it have requests that `cost` and `amount` may leave out, per cause; null when none is known. */
+  missingRequests: Run["missingRequests"];
   /** What `cost` comes to at list prices, per model and UTC day, without the ids of the price rows, and the tokens with no price; null when not measured or not priced yet. */
   amount: { lines: Omit<AmountLine, "prices">[]; missing: MissingAmount[] } | null;
   /** `computed` when billed by the token, else `estimate`; null when `amount` holds no figure (trustmybot/tmb#949). */
@@ -116,6 +118,7 @@ function runView(store: Store, run: Run, tmbCommand?: readonly string[]): RunVie
     endedAt: run.endedAt,
     outcome: run.outcome,
     cost: cost?.map(({ parts: _parts, ...totals }) => totals) ?? null,
+    missingRequests: run.missingRequests,
     amount: run.amount === null ? null : { lines: run.amount.lines.map(({ prices: _prices, ...line }) => line), missing: run.amount.missing },
     amountSource: run.amountSource,
     vendorReportedCost: run.vendorReportedCost,

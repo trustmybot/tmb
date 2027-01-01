@@ -383,8 +383,9 @@ describe("where the popover stands", () => {
 });
 
 test.each(["tasks", "task"])("the %s step on what a task used says a review of several tasks is counted in each", (page) => {
-  const step = textsOf(page).find((text) => /add up the work/.test(text));
+  const step = textsOf(page).find((text) => /add up the agent runs/.test(text));
   expect(step).toContain("every review that covered it");
+  expect(step).toContain("what the planner used is not in them");
   expect(step).toContain("A review covering several tasks is counted in each of them");
   expect(step).not.toMatch(/branch/);
   expect(step).not.toMatch(/not added in|alone/);

@@ -261,7 +261,7 @@ describe("the reviews of a task's feature branch", () => {
     const { small, alone, branch } = seed();
     const page = pageOf(small);
     const top = textOf(page.slice(0, page.indexOf("Tasks are written by the planner")));
-    expect(top).toEndWith("10M tokens USD 91.00 est.");
+    expect(top).toEndWith("10M tokens USD 91.00 est. agent runs only");
     expect(textOf(/<li[^>]*data-timeline="review".*?<\/summary>/s.exec(page)![0])).toMatch(/review covering 2 tasks.*9M tokens · USD 90\.00/);
     for (const id of [alone, task(branch)]) expect(pageOf(id)).not.toContain("review covering");
   });
@@ -318,6 +318,34 @@ describe("the amount of a run in Runs & Gates", () => {
   });
 });
 
+describe("what a run's and a task's figures cover", () => {
+  const AGENTS_LEFT_OUT = "The tokens and the amount may leave out 3 agents started inside this run";
+  const missing = (id: string) => db.query("UPDATE runs SET missing_requests = ? WHERE id = ?").run(JSON.stringify({ starter_unknown: 2, unreadable: 1 }), id);
+
+  test("a task's say that they are of its agent runs, and where what the planner used stands", () => {
+    const id = task();
+    expect(textOf(pageOf(id))).not.toContain("agent runs only");
+    run(whole(line(1)), id);
+    expect(textOf(pageOf(id))).toContain("USD 1.00 est. agent runs only");
+    expect(pageOf(id)).toMatch(/data-covers="true" title="[^"]*What the planner used is not in them: it stands with its conversation, under Conversations on Runs &amp; Gates/);
+    const titles = TASK_SORT_COLUMNS.filter(({ key }: { key: string }) => key === "tokens" || key === "amount").map(({ title }: { title: string }) => title);
+    expect(titles).toEqual([expect.stringContaining("What the planner used is in no task"), expect.stringContaining("What the planner used is in no task")]);
+  });
+
+  test("a run with missing requests says so after its total in its row, on its task's timeline and in its details, and one with none says nothing", () => {
+    const id = task();
+    const short = run(whole(line(1)), id);
+    const sides = () => (runsAndChecks(queries.runs(100), []) as Row[]).map(sideOf);
+    expect(sides()[0]).not.toContain("data-missing-requests");
+    expect(pageOf(id)).not.toContain("some requests missing");
+    missing(short);
+    expect(queries.runs(1)[0]).toMatchObject({ missing_requests: 3 });
+    expect(textOf(sides()[0]!)).toContain("(some requests missing)");
+    expect(sides()[0]).toContain(AGENTS_LEFT_OUT);
+    expect(textOf(pageOf(id)).match(/\(some requests missing\)/g)).toHaveLength(2);
+  });
+});
+
 describe("where an amount comes from", () => {
   const LIST_PRICES = "these tokens at the vendor's list prices.";
   const billed = (id: string, billing: "api" | "subscription") => db.query("UPDATE runs SET billing = ? WHERE id = ?").run(billing, id);
@@ -333,7 +361,7 @@ describe("where an amount comes from", () => {
     const id = run(whole(line(3.07)));
     const cases = [
       { billing: null, cell: "USD 3.07 est.", source: `An estimate: ${LIST_PRICES} How this run was billed is not known.` },
-      { billing: "subscription", cell: "USD 3.07 est.", source: `An estimate: ${LIST_PRICES} The run was on a subscription.` },
+      { billing: "subscription", cell: "USD 3.07 est.", source: `An estimate: ${LIST_PRICES} The run was on a subscription, so this is not what was paid.` },
       { billing: "api", cell: "USD 3.07", source: `Computed: ${LIST_PRICES} The run was billed by the token.` },
     ] as const;
     for (const { billing, cell, source } of cases) {
@@ -399,7 +427,7 @@ describe("where an amount comes from", () => {
     const [first, second] = [run(whole(line(1)), id), run(whole(line(2)), id)];
     billed(first, "api");
     expect(amountCells(queries.tasks(), TASK_COLUMNS)).toEqual(["USD 3.00 est."]);
-    expect(pageOf(id)).toContain("An estimate: 1 of 2 priced runs is an estimate");
+    expect(pageOf(id)).toContain("An estimate at list prices, not what was paid: 1 of 2 priced runs is an estimate");
     billed(second, "api");
     expect(amountCells(queries.tasks(), TASK_COLUMNS)).toEqual(["USD 3.00"]);
   });

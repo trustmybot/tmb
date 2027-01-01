@@ -507,7 +507,7 @@ describe("a pull request's issues and tasks", () => {
     const partlyPriced = { totals: [{ currency: "USD", low: 3.71, high: 3.71 }], partial: false, runs: 5, priced: 2, estimates: 1 };
     const priced = renderToStaticMarkup(createElement(TaskRow, { task: { ...task!, amount: partlyPriced }, work: null }));
     expect(textOf(priced).replaceAll("\u00a0", " ")).toContain("USD 3.71 est. estimate (2 of 5 runs, 3 not priced)");
-    expect(priced).toContain("An estimate: 1 of 2 priced runs is an estimate");
+    expect(priced).toContain("An estimate at list prices, not what was paid: 1 of 2 priced runs is an estimate");
   });
 
   test("a task of no issue names none", () => {
@@ -560,7 +560,8 @@ describe("a pull request's issues and tasks", () => {
     const tasks_usage = { tokens: { total: 2_000_000, runs: 3, notMeasured: 0 }, amount };
     const section = container(renderToStaticMarkup(createElement(PullRequestPage, { detail: { ...queries.pullRequestDetail(ids.branch)!, tasks: [measured, { ...task!, id: "t2" }], tasks_usage } })), "Tasks");
     expect(rowsOf(section)[0]).toEqual({ state: "done", text: "|Task|Own pull request|done|2 runs · |1.5M tokens| · |USD 4.85| | · |Issue |The goal|" });
-    expect(textOf(/<span data-total="true"[^>]*>(.*?)<\/span><\/div>/s.exec(section)![1]!)).toStartWith("1 of 2 done · 2M tokens · USD 4.85");
+    expect(textOf(/<span data-total="true"[^>]*>(.*?)<\/span><\/div>/s.exec(section)![1]!)).toMatch(/^1 of 2 done · 2M tokens · USD 4\.85.* · agent runs only$/);
+    expect(section).toContain("What the planner used is not in them: it stands with its conversation");
   });
 
   test("a long list keeps every task that needs attention and the ten newest settled ones, the earlier behind a Show all button, then the abandoned ones in a closed fold", () => {
