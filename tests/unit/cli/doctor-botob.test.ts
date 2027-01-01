@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { adapterById } from "../../../src/adapters/index.ts";
 import { botobCheck, botobEnrollmentCheck, failedBotobUpdateFinding, unregisteredChatsCheck } from "../../../src/cli/commands/doctor/botob-checks.ts";
 import { oldBotobCheck } from "../../../src/cli/commands/doctor/update-checks.ts";
 import { groupPostsCheck } from "../../../src/cli/commands/doctor/group-posts-check.ts";
@@ -14,7 +13,7 @@ import { botobAtStart, botobProgramIdentity, ChatRefusal, earlierApproval, type 
 import { botobServiceIdentity, botobServiceName } from "../../../src/cli/program/botob-runtime.ts";
 import { setUpdateMode, type SharedBotobOutcome, updateSharedBotob, writeJson } from "../../../src/cli/updates/index.ts";
 import type { Settings } from "../../../src/engine/index.ts";
-import { openRecord, readSettings, type TestRecord } from "../../lib/record.ts";
+import { HOST_ADAPTERS, openRecord, readSettings, type TestRecord } from "../../lib/record.ts";
 import { BTB_CAPABILITIES, BTB_CAPABILITIES_GROUPS, BTB_CAPABILITIES_V2, BTB_VERSION, capabilitiesAnswer, machHeader, runtimeAnswer } from "../../lib/shared-btb.ts";
 
 setDefaultTimeout(30_000);
@@ -441,7 +440,7 @@ describe("doctor on hooks that a host skips", () => {
     });
 
     test.each(["claude-code", "codex"])("names one of %s", async (host) => {
-      const real = adapterById(host);
+      const real = HOST_ADAPTERS.find(({ id }) => id === host)!;
       const id = open("a", { host });
       const adapter = { id: host, name: real.name, botobGroupPosts: real.botobGroupPosts, toolCallSessionId: () => null };
       const found = await look(["a"], { adapters: [adapter], connections: () => ({ sessions: [{ host, id: "a" }], unnamed: false }) });
