@@ -40,15 +40,27 @@ function stub(handlers: ((call: Call) => RunResult | undefined)[]): { run: Runne
 const ok = (stdout = ""): RunResult => ({ status: 0, stdout, stderr: "" });
 const fail = (stderr: string, status = 1): RunResult => ({ status, stdout: "", stderr });
 
-type Run = { id: number; name: string; workflow_id: number; head_branch: string; status: string; conclusion: string | null; html_url: string };
+type Run = {
+  id: number;
+  name: string;
+  path: string;
+  workflow_id: number;
+  head_branch: string;
+  head_sha: string;
+  status: string;
+  conclusion: string | null;
+  html_url: string;
+};
 
 /** A workflow run of `workflow` started by the push of `tag`. */
 function wfRun(tag: string, workflow: string, id: number, status = "completed", conclusion: string | null = "success", workflowId = 0): Run {
   return {
     id,
     name: workflow,
+    path: `.github/workflows/${workflow}.yml`,
     workflow_id: workflowId || workflow.length,
     head_branch: tag,
+    head_sha: SHA,
     status,
     conclusion,
     html_url: `https://github.com/trustmybot/tmb/actions/runs/${id}`,
@@ -57,7 +69,10 @@ function wfRun(tag: string, workflow: string, id: number, status = "completed", 
 
 /** Every tag's push started ci and release, and both concluded success. */
 function greenRuns(tags: Record<string, string>): Run[] {
-  return Object.keys(tags).flatMap((tag, i) => [wfRun(tag, "ci", 100 + i * 2, "completed", "success", 1), wfRun(tag, "release", 101 + i * 2, "completed", "success", 2)]);
+  return Object.entries(tags).flatMap(([tag, sha], i) => [
+    { ...wfRun(tag, "ci", 100 + i * 2, "completed", "success", 1), head_sha: sha },
+    { ...wfRun(tag, "release", 101 + i * 2, "completed", "success", 2), head_sha: sha },
+  ]);
 }
 
 /**
@@ -142,6 +157,29 @@ describe("check-stable", () => {
     expect(api.args[1]).toBe(`repos/trustmybot/tmb/actions/runs?head_sha=${SHA}&event=push&per_page=100`);
   });
 
+  test.each([
+    ["a different workflow named release", { path: ".github/workflows/other.yml" }],
+    ["a release run on another commit", { head_sha: OTHER }],
+    ["a release run for another version", { head_branch: "v1.2.1-rc.1" }],
+  ])("refuses stable when the only release evidence is %s", (_description, mismatch) => {
+    const tag = "v1.2.0-rc.1";
+    const runs = [
+      wfRun(tag, "ci", 7, "completed", "success", 1),
+      { ...wfRun(tag, "release", 8, "completed", "success", 2), ...mismatch },
+    ];
+    const { run } = stub(repo({ [tag]: SHA }, [tag], runs));
+    const verdict = checkStable("v1.2.0", SHA, run);
+    expect(verdict.ok).toBe(false);
+    expect(verdict.message).toContain(`${tag} has no release workflow run`);
+  });
+
+  test("recognizes a ref-qualified release workflow path regardless of its display name", () => {
+    const tag = "v1.2.0-rc.1";
+    const release = { ...wfRun(tag, "Publish RC", 8), path: `.github/workflows/release.yml@refs/tags/${tag}` };
+    const { run } = stub(repo({ [tag]: SHA }, [tag], [release]));
+    expect(checkStable("v1.2.0", SHA, run).ok).toBe(true);
+  });
+
   test("refuses when an rc tag workflow concluded failure, naming the run", () => {
     const tags = { "v1.2.0-rc.1": SHA };
     const runs = [wfRun("v1.2.0-rc.1", "ci", 7, "completed", "failure", 1), wfRun("v1.2.0-rc.1", "release", 8, "completed", "success", 2)];
@@ -180,14 +218,20 @@ describe("check-stable", () => {
   });
 
   test("counts only the newest run of each workflow when the rc tag was pushed again", () => {
-    const runs = [wfRun("v1.2.0-rc.1", "ci", 20, "completed", "failure", 1), wfRun("v1.2.0-rc.1", "ci", 21, "completed", "success", 1)];
+    const runs = [
+      wfRun("v1.2.0-rc.1", "release", 20, "completed", "failure", 2),
+      wfRun("v1.2.0-rc.1", "release", 21, "completed", "success", 2),
+    ];
     const { run } = stub(repo({ "v1.2.0-rc.1": SHA }, ["v1.2.0-rc.1"], runs));
     expect(checkStable("v1.2.0", SHA, run).ok).toBe(true);
   });
 
   test("passes on a green rc when another rc on the same commit went red", () => {
     const tags = { "v1.2.0-rc.1": SHA, "v1.2.0-rc.2": SHA };
-    const runs = [wfRun("v1.2.0-rc.2", "ci", 31, "completed", "failure", 1), wfRun("v1.2.0-rc.1", "ci", 30, "completed", "success", 1)];
+    const runs = [
+      wfRun("v1.2.0-rc.2", "release", 31, "completed", "failure", 2),
+      wfRun("v1.2.0-rc.1", "release", 30, "completed", "success", 2),
+    ];
     const { run } = stub(repo(tags, ["v1.2.0-rc.1", "v1.2.0-rc.2"], runs));
     expect(checkStable("v1.2.0", SHA, run)).toEqual({ ok: true, message: `v1.2.0 on ${SHA} passed as v1.2.0-rc.1` });
   });
@@ -442,6 +486,14 @@ describe("release.yml", () => {
     const versionJob = workflow.slice(workflow.indexOf("  version:"), workflow.indexOf("  build:"));
     expect(versionJob).toContain('bun scripts/release-rules.ts check-stable "$GITHUB_REF_NAME" "$GITHUB_SHA"');
     expect(workflow).toMatch(/ {2}build:\n {4}needs: version/);
+  });
+
+  test("runs the full suite on both build runners only for rc tags", () => {
+    const buildJob = workflow.slice(workflow.indexOf("  build:"), workflow.indexOf("  publish:"));
+    expect(buildJob).toContain("runner: macos-latest");
+    expect(buildJob).toContain("runner: ubuntu-latest");
+    expect(buildJob).toMatch(/- if: needs\.version\.outputs\.channel == 'rc'\n {8}run: bun test\n {6}- run: bun scripts\/build\.ts/);
+    expect(workflow.match(/run: bun test$/gm)).toHaveLength(1);
   });
 
   test("check-stable reads the runs with the workflow's own token, which the version job may use for actions: read", () => {

@@ -4,9 +4,9 @@ name: release
 # version tag is pushed: vX.Y.Z-rc.N is an rc (a prerelease), vX.Y.Z is stable (marked
 # latest). Nothing publishes on a merge; only a pushed tag does. Installs on the rc channel
 # find the newest rc tag through the public releases API; stable installs read the latest
-# release's VERSION asset. Each build runner runs `bun test` before it compiles, so the suite runs
-# on macOS as well as Linux before anything is published; the install and update tests then run
-# against the published release on macOS, Linux and Windows.
+# release's VERSION asset. For an rc, each build runner runs `bun test` before compiling.
+# Stable builds require a passed rc on the same commit. Install and update tests run against
+# both kinds of published release on macOS, Linux and Windows.
 
 on:
   push:
@@ -44,8 +44,8 @@ jobs:
           echo "tmb_version=$version" >> "$GITHUB_OUTPUT"
           echo "channel=$channel" >> "$GITHUB_OUTPUT"
       # A stable tag must sit on a commit that passed rc, before anything builds: an rc tag of the
-      # same version on the commit, its prerelease published, and every workflow its tag push
-      # started concluded success (docs/contributing/RELEASE.md, section 8). It reads those
+      # same version on the commit, its prerelease published, and its release workflow and
+      # all other tag workflows green (docs/contributing/RELEASE.md, section 8). It reads those
       # runs through GitHub's actions API with the workflow's own token (TMB_RUNS_TOKEN); the
       # prerelease read in trustmybot/tmb-releases uses TMB_RELEASES_TOKEN. An rc tag always passes.
       - uses: actions/checkout@v4
@@ -83,9 +83,8 @@ jobs:
       # Checks code-graph's release tarballs against the release's SHA256SUMS and bun.lock, and fails
       # when the code-graph pin is not a release URL.
       - run: bun scripts/code-graph-release.ts verify
-      # The whole suite, on each build runner: this is where every bun test runs, and the macOS
-      # runner is the only place it runs on macOS.
-      - run: bun test
+      - if: needs.version.outputs.channel == 'rc'
+        run: bun test
       - run: bun scripts/build.ts ${{ matrix.targets }}
         env:
           TMB_VERSION: ${{ needs.version.outputs.tmb_version }}
