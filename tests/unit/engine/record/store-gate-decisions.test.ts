@@ -1,11 +1,12 @@
 // A call of the gate is kept as not answered before the gate's work and committed, then answered once, so a hook that hangs or crashes
-// leaves a trace (trustmybot/tmb#445). A refusal alone becomes a gate decision in the log.
+// leaves a trace (trustmybot/tmb#445). Only a refusal, or an allow given without judging the call, becomes a gate
+// decision in the log.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { decide, openProjectStore, type TmbEvent } from "../../../../src/engine/index.ts";
+import { decide, openProjectStore, type TmbEvent, UNNAMED_AGENT } from "../../../../src/engine/index.ts";
 import type { OpenRecord } from "../../../../src/engine/hooks/decide.ts";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Actor, SCHEMA_VERSION, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
@@ -54,6 +55,21 @@ describe("a call of the gate is kept until its one answer (trustmybot/tmb#445)",
     expect(s.newestEventId()).toBe(newest);
     expect(gateDecisionsOf(s)).toEqual([]);
     expect(peek(gateCalls)).toEqual({ pending: [], allowed: [{ session_id: session, type: "worker-in-folder", run_id: runId, role: "worker", task_id: task, host_agent_id: "a1", last_at: at(1) }] });
+  });
+
+  test("a call allowed without judging it becomes one complete gate decision, and moves the newest of its kind", () => {
+    const s = (store = openTestStore());
+    const ask = (n: number) => s.backdated(at(n), () => s.askGateDecision(WORKER, START));
+    const [first, second] = [ask(1), ask(2)];
+    s.answerGateDecision(WORKER, first, "allow", "no policy", null, undefined, true);
+    s.answerGateDecision(WORKER, second, "allow", "ok");
+    expect(gateDecisionsOf(s)).toMatchObject([{ id: first, event: START, decision: "allow", reason: "no policy", createdBy: WORKER }]);
+    expect(peek(guardEvents).map((event) => [event.type, JSON.parse(event.data)])).toEqual([["created", { event: START, decision: "allow", reason: "no policy", session_id: null, run_id: null }]]);
+    expect(peek(gateCalls)).toMatchObject({ pending: [], allowed: [{ type: "before-agent-start", role: "worker", last_at: at(2) }] });
+    expect(() => s.answerGateDecision(WORKER, first, "deny", "late")).toThrow(/already answered allow/);
+    const before = peek((db) => [gateCalls(db), snapshot(db)]);
+    s.rebuildProjections();
+    expect(peek((db) => [gateCalls(db), snapshot(db)])).toEqual(before);
   });
 
   test("two allowed calls of one kind are one row, NULLs in it too, whose time never goes back; another kind has its own", () => {
@@ -253,6 +269,42 @@ describe("the gate asks before its rules run (trustmybot/tmb#445)", () => {
       expect(answer.decision).toBe("deny");
       expect(readGuards()).toMatchObject([{ id: seen[0], decision: "deny", reason: answer.reason }]);
       expect(unanswered(1)).toEqual([]);
+    }));
+
+  const allowedTypes = () => {
+    const opened = openProjectStore(project, { create: false });
+    if (!opened.ok) throw opened.error;
+    try {
+      return allowedGateCallsOf(opened.store).map(({ type }) => type);
+    } finally {
+      opened.store.close();
+    }
+  };
+
+  test("the start of an agent whose role the host does not name is allowed, and a gate decision says it was not judged", () =>
+    withProject(() => {
+      const answer = decide({ type: "before-agent-start", projectDir: project, host: "host-a", role: UNNAMED_AGENT, action: "go" });
+      expect(answer).toMatchObject({ decision: "allow", reason: expect.stringContaining("the host did not say which agent is starting") });
+      expect(readGuards()).toMatchObject([{ decision: "allow", reason: answer.reason }]);
+      expect(allowedTypes()).toEqual(["before-agent-start"]);
+    }));
+
+  test("a start the rules allow, or that no rule is on, leaves no gate decision", () =>
+    withProject(() => {
+      for (const role of ["reviewer", "some-helper"]) expect(decide({ type: "before-agent-start", projectDir: project, host: "host-a", role, action: "go" }).decision).toBe("allow");
+      expect(readGuards()).toEqual([]);
+      expect(allowedTypes()).toEqual(["before-agent-start", "before-agent-start"]);
+    }));
+
+  test("a start line in a session the record could not open a row for is not judged, and a gate decision says so", () =>
+    withProject(() => {
+      const fails = () => {
+        throw new Error("no row");
+      };
+      const prompt: TmbEvent = { type: "main-agent-prompt", projectDir: project, host: "host-a", hostSessionId: "s1", role: "main-agent", action: `task_id=${newId()}`, folder: project };
+      const answer = decide(prompt, openWith({ openSession: fails }));
+      expect(answer).toMatchObject({ decision: "allow", reason: "no run opened: tmb has no row for the session" });
+      expect(readGuards()).toMatchObject([{ decision: "allow", reason: answer.reason }]);
     }));
 
   test("rules that throw leave a deny whose reason names the error", () =>

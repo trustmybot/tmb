@@ -11,6 +11,8 @@ import type { Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
 import { a, b, HUMAN, makeRepo, PLANNER, refusal, scratch, setUpEachTest, withStore, WORKER, workspace, ZERO } from "../../../lib/workspace-fixtures.ts";
 import { allDone } from "../../../lib/checklist.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { allowedGateCallsOf, gateDecisionsOf } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -150,7 +152,30 @@ describe("the push gate in a workspace", () => {
     expect(judge(a, "main").decision).toBe("allow");
   });
 
-  test("a push from an unregistered or exempt repo is allowed, and the reason says why", () => {
+  /** The gate's decisions in the log, and how many kinds of allowed push the record holds. */
+  const heldBy = (store: Store) => ({ decisions: gateDecisionsOf(store).map(({ event, decision, reason }) => [JSON.parse(event).type, decision, reason]), allowed: allowedGateCallsOf(store).map(({ type }) => type) });
+  const held = () => withStore(heldBy);
+
+  test("a push that the rules allow leaves no gate decision, only the newest allowed call", () => {
+    expect(judge(a, "main").decision).toBe("allow");
+    expect(held()).toEqual({ decisions: [], allowed: ["before-push"] });
+  });
+
+  test("a push in a project with no base branch set is allowed, and a gate decision says why", () => {
+    const alone = makeRepo("alone", "main");
+    const opened = openCopiedProjectStore(alone);
+    if (!opened.ok) throw opened.error;
+    try {
+      const { decision, reason } = judgePush(alone, "origin", pushLine(alone, "main"), alone);
+      expect(decision).toBe("allow");
+      expect(reason).toContain("no base branch is set");
+      expect(heldBy(opened.store)).toEqual({ decisions: [["before-push", "allow", reason]], allowed: ["before-push"] });
+    } finally {
+      opened.store.close();
+    }
+  });
+
+  test("a push from an unregistered or exempt repo is allowed, and the reason says why, in a gate decision too", () => {
     const stray = makeRepo("stray", "main");
     const decision = judge(stray, "main");
     expect(decision).toMatchObject({ decision: "allow" });
@@ -158,6 +183,7 @@ describe("the push gate in a workspace", () => {
 
     withStore((store) => writeSetting(store, HUMAN, "repos", { a: { base_branch: "dev" }, b: { exempt: true } }));
     expect(judge(b, "main").decision).toBe("allow");
+    expect(held()).toEqual({ decisions: [["before-push", "allow", decision.reason], ["before-push", "allow", decision.reason]], allowed: ["before-push"] });
     expect(judge(a, "dev").decision).toBe("deny");
   });
 

@@ -293,7 +293,7 @@ flowchart TD
 | The gate | Setup writes the pre-push hook into every managed repo. The hook names the workspace's folder: the gate reads the record there and judges the push against that repo's base branch |
 | The code graph | One per repo, built from its own base branch, with paths relative to that repo |
 
-- **Example 1.** A push comes from a repo the record does not register, or registers as exempt. The gate allows it, and no gate decision is written.
+- **Example 1.** A push comes from a repo the record does not register, or registers as exempt. The gate allows it without judging it, and [a gate decision](../architecture/TRAJECTORY.md#7-a-gate-decision-is-a-refusal-or-a-call-not-judged) says why. The same holds for a push where no base branch is set.
 - **Edge case.** A repo cannot be indexed yet. It says why, and the other repos go on.
 
 ### A repo can be exempt

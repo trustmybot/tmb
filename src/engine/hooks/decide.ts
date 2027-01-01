@@ -139,8 +139,9 @@ export type TmbEvent = {
  * A deny always says why; an allow may. A worker's close denied from inside another open task's
  * worktree names that task as `worktreeOwner`, so a host tells the ownership deny from any other.
  * `claimed` is true when the prompt judged made its session a worker's, a reviewer's or a created role's.
+ * `notJudged` is true on an allow given without applying the gate's rules, whose reason says why: the record keeps it, as it does a refusal.
  */
-export type Decision = { decision: "allow"; reason?: string; claimed?: true } | { decision: "deny"; reason: string; worktreeOwner?: string };
+export type Decision = { decision: "allow"; reason?: string; claimed?: true; notJudged?: true } | { decision: "deny"; reason: string; worktreeOwner?: string };
 
 /** The action of a later prompt of a session that claimed a run. */
 const PROMPT = "prompt";
@@ -491,7 +492,7 @@ class EventRules {
       if (refusal !== null) return { decision: "deny", reason: refusal };
     }
     if (event.role === UNNAMED_AGENT && event.type === "before-agent-start") {
-      return { decision: "allow", reason: "finding: the host did not say which agent is starting, so tmb could not apply a role's rules to its start" };
+      return { decision: "allow", reason: "finding: the host did not say which agent is starting, so tmb could not apply a role's rules to its start", notJudged: true };
     }
     if (event.type === "main-agent-prompt") return this.claim();
     if (event.endedProcess !== undefined) return this.endWithProcess(event.endedProcess.runId);
@@ -648,7 +649,7 @@ class EventRules {
     const none = (why: string): Decision => ({ decision: "allow", reason: `no run opened: ${why}` });
     if (event.action === "") return none("the session's first prompt opens with no start line");
     // A host may raise one prompt twice at once.
-    if (session === null) return none("tmb has no row for the session");
+    if (session === null) return { decision: "allow", reason: "no run opened: tmb has no row for the session", notJudged: true };
     const held = store.claimedRun(session);
     if (held !== null && (event.resumes === undefined || held.id !== answeredRunOf(store, event.resumes, event.startId))) return none("the session claimed one already");
     const refused = event.role === WORKER ? this.outsideItsWorktree() : event.role === REVIEWER ? this.waitsForNoReview() : null;
@@ -1089,7 +1090,8 @@ class EventRules {
  * readable record the event is first kept as a call not answered yet, under the session the
  * event came from, committed before the
  * rules run, so a hook that hangs or crashes leaves a trace (trustmybot/tmb#445); the rules then
- * answer it once, together with the run they start or end, which the answer names. Only a refusal becomes a gate decision.
+ * answer it once, together with the run they start or end, which the answer names. Only a refusal, or an allow
+ * given without applying the rules, becomes a gate decision.
  * Rules that throw answer `deny` with the error, in a write of its own; when that write fails too the call stays unanswered.
  */
 export function decide(event: TmbEvent, openRecord: OpenRecord = openProjectStore): Decision {
@@ -1157,7 +1159,7 @@ export function decideOn(store: Store, event: TmbEvent): Decision {
       const rules = new EventRules(store, resolved, session, main);
       const decision = rules.decide();
       store.answerGateDecision(actor, asked, decision.decision, decision.reason ?? NO_RULE_DENIES, rules.run,
-        resolved === event || resolved.spawn === null ? undefined : recordedEvent(resolved));
+        resolved === event || resolved.spawn === null ? undefined : recordedEvent(resolved), decision.decision === "allow" && decision.notJudged);
       return decision;
     });
   } catch (error) {
