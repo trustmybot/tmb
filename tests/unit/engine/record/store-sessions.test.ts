@@ -13,7 +13,7 @@ import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { git } from "../../../lib/git.ts";
 import { expectEveryRequestAsCost } from "../../../lib/model-requests.ts";
-import { HUMAN, PLANNER, atV31, besidesUsage, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "../../../lib/store-fixtures.ts";
+import { HUMAN, PLANNER, atV31, besidesUsage, dbPath, openTestStore, peek, snapshot, useStoreFixture, storedEvents } from "../../../lib/store-fixtures.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 import { useGateCalls } from "../../../lib/gate-calls.ts";
 
@@ -87,7 +87,7 @@ describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
     old.query("INSERT INTO freezes (id, reason, session_id, created_by, created_at) VALUES (?, 'stop', 'a session of old', ?, ?)").run(named, by, at(4));
     event("freeze", unnamed, { reason: "hold", session_id: null }, at(5));
     old.query("INSERT INTO freezes (id, reason, session_id, created_by, created_at) VALUES (?, 'hold', NULL, ?, ?)").run(unnamed, by, at(5));
-    const oldEvents = old.query(EVENTS_SQL).all() as Record<string, unknown>[];
+    const oldEvents = storedEvents(old) as Record<string, unknown>[];
     const oldTasks = old.query("SELECT * FROM tasks").all() as Record<string, unknown>[];
     const oldRuns = old.query("SELECT * FROM runs").all() as Record<string, unknown>[];
     const oldFreezes = old.query("SELECT * FROM freezes ORDER BY id").all() as Record<string, unknown>[];
@@ -112,7 +112,7 @@ describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
       expect(db.query("SELECT * FROM runs").all()).toEqual(oldRuns.map((row) => ({ ...besidesUsage(row), session_id: null, tmb_version: null, ...RUN_MEASURES_V25, model: null, runner: null, requested_model: null, host_report: null, missing_requests: null, billing: null, provider: null, effort_source: null })));
       // The freeze that named no session row is cleared; the other is kept as it was.
       expect(db.query("SELECT * FROM freezes ORDER BY id").all()).toEqual(oldFreezes.map((row) => ({ ...row, session_id: null })));
-      const events = db.query(EVENTS_SQL).all() as Record<string, unknown>[];
+      const events = storedEvents(db) as Record<string, unknown>[];
       expect(events.slice(0, oldEvents.length)).toEqual(oldEvents.map((row) => ({ ...row, actor_session: null })));
       expect(events.slice(oldEvents.length).map((row) => [row.record_kind, row.record_id, row.type, JSON.parse(row.data as string), row.actor_kind, row.actor_source, row.at])).toEqual([
         ["freeze", named, "updated", { session_id: null }, "tmb", "upgrade", at(4)],

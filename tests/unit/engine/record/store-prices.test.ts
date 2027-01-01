@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type ExchangeDay, type PublishedPrice, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { openSplitSession, PRICED_AT, splitUsage } from "../../../lib/prices.ts";
-import { atV52, NO_COMMITS, NO_LABELS, BACKFILLED_EFFORT, EVENTS_SQL, HUMAN, PLANNER, WORKER, dbPath, downgradePricesToV43, openTestStore, peek, snapshot, useStoreFixture, UNREAD_ATTRIBUTION, besidesConversations, besidesUsage } from "../../../lib/store-fixtures.ts";
+import { atV52, NO_COMMITS, NO_LABELS, BACKFILLED_EFFORT, HUMAN, PLANNER, WORKER, dbPath, downgradePricesToV43, openTestStore, peek, snapshot, useStoreFixture, UNREAD_ATTRIBUTION, besidesConversations, besidesUsage, storedEvents } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -153,7 +153,7 @@ test("a v43 record opens at the current version with every row and event kept, a
   } finally {
     db.close();
   }
-  const events = (each: Database) => each.query(EVENTS_SQL).all();
+  const events = (each: Database) => storedEvents(each);
   const before = peek((old) => ({ rows: besidesConversations(snapshot(old)), events: events(old) }));
   expect(before.rows.runs![0]).not.toHaveProperty("amount");
 

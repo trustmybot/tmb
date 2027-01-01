@@ -1,7 +1,7 @@
 // `tmb role start` on Codex paid by the user's OpenAI API key, with the real command, hooks and tool server and a stand-in for
 // `codex` that keeps a session file as Codex does: who has the key, who paid, what the limit counts and what ends the run.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
 import { RoleStarter } from "../../../src/cli/commands/role-start.ts";
@@ -11,6 +11,7 @@ import { isolateCodexHome } from "../../lib/codex-home.ts";
 import { allDone } from "../../lib/checklist.ts";
 import { CLI_ENTRY, REPO_ROOT } from "../../lib/paths.ts";
 import { price, priceFetch } from "../../lib/prices.ts";
+import { filesHoldingText } from "../../lib/record-texts.ts";
 import { executableIn } from "../../lib/stand-in-process.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
 import { commitWork, context, FEATURE, HUMAN, PLANNER, project, spec, store, useTaskProject } from "../../lib/tasks-fixtures.ts";
@@ -142,11 +143,6 @@ const only = (stderr: string) => {
   expect(stderr.trim().split("\n")).toHaveLength(1);
   return stderr;
 };
-const ownFiles = () =>
-  readdirSync(path.join(project, ".tmb"), { withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => readFileSync(path.join(project, ".tmb", entry.name), "latin1"))
-    .join("\n");
 
 describe.skipIf(process.platform === "win32")("a role on Codex on the user's own OpenAI key", () => {
   test("whose pair says so has the key in one variable alone, everything off that its limit could not count, and is recorded as api at OpenAI while the planner's session keeps its own", async () => {
@@ -213,8 +209,9 @@ describe.skipIf(process.platform === "win32")("a role on Codex on the user's own
     const loud = await start(worker(), { stderr: `whole ${MADE_UP}, masked ${MASKED}, part ${MADE_UP.slice(20, 40)}\n`, say: [{ type: "note", text: MADE_UP }, { type: "turn.failed", error: { message: `no quota for ${MASKED}` } }], exitCode: 1 });
     expect(loud.stderr).toContain("whole <API key>, masked <API key>, part <API key>");
     expect(lastRun().stopDetail).toBe("no quota for <API key>");
-    for (const text of [ended.stdout, ended.stderr, loud.stdout, loud.stderr, JSON.stringify(seen().args), ownFiles()]) {
-      for (const piece of [MADE_UP.slice(0, 11), MADE_UP.slice(20, 30), MADE_UP.slice(-4)]) expect(text).not.toContain(piece);
+    for (const piece of [MADE_UP.slice(0, 11), MADE_UP.slice(20, 30), MADE_UP.slice(-4)]) {
+      for (const text of [ended.stdout, ended.stderr, loud.stdout, loud.stderr, JSON.stringify(seen().args)]) expect(text).not.toContain(piece);
+      expect(filesHoldingText(path.join(project, ".tmb"), piece)).toEqual([]);
     }
   });
 

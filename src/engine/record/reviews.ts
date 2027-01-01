@@ -1,6 +1,7 @@
 // Reviews and what stands beside them: the Human's waivers, and the marks tmb set on commits.
 import type { Actor } from "./actor.ts";
 import { type EntryDetail, type EventLog, actorOf } from "./event-log.ts";
+import { type EntryColumns, entryData } from "./packed-entries.ts";
 import { PANEL_REPORT, ValueError } from "./values.ts";
 
 /** A Human waiver of a review at one commit, of one task or one feature branch; or one a rebase carried. */
@@ -85,7 +86,7 @@ type WaiverRow = {
   created_by: string;
   created_at: string;
 };
-type ReviewMarkRow = {
+type ReviewMarkRow = EntryColumns & {
   id: string;
   task_id: string | null;
   feature_id: string | null;
@@ -93,7 +94,7 @@ type ReviewMarkRow = {
   kind: string;
   state: string;
   sent_at: string | null;
-  data: string;
+  event_id: string;
   created_by: string;
   created_at: string;
 };
@@ -124,7 +125,7 @@ function toWaiver(row: WaiverRow): WaiverEntry {
 }
 
 function toReviewMark(row: ReviewMarkRow): ReviewMark {
-  const data = JSON.parse(row.data) as { description?: unknown };
+  const data = entryData({ ...row, id: row.event_id }) as { description?: unknown };
   return {
     id: row.id,
     taskId: row.task_id,
@@ -287,7 +288,7 @@ export class ReviewRepository {
   /** Every review mark, oldest first, with the text it was set with. */
   listReviewMarks(): ReviewMark[] {
     const rows = this.log.db
-      .query("SELECT m.*, e.data AS data FROM review_marks m JOIN events e ON e.record_id = m.id AND e.type = 'created' ORDER BY m.id")
+      .query("SELECT m.*, e.id AS event_id, e.data AS data, e.packed AS packed FROM review_marks m JOIN events e ON e.record_id = m.id AND e.type = 'created' ORDER BY m.id")
       .all() as ReviewMarkRow[];
     return rows.map(toReviewMark);
   }

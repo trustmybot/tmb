@@ -4,11 +4,10 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type Actor, type Amount, amountOf, type ModelRequest, type NewModelRequest, openStore, type PublishedPrice, type RequestConditions, type Store, type UsageOwner, usageOf } from "../../../../src/engine/record/index.ts";
 import { runStep, SCHEMA_STEPS, SCHEMA_VERSION } from "../../../../src/engine/record/schema.ts";
-import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { randomFrom } from "../../../lib/random.ts";
 import { expectEveryRequestAsCost, expectRequestsAsCost, workIn } from "../../../lib/model-requests.ts";
 import { openedStore } from "../../../lib/record.ts";
-import { besidesConversations, besidesUsage, dbPath, EVENTS_SQL, HUMAN, openTestStore, peek, PLANNER, raw, snapshot, takeTodaysSessions, useStoreFixture, WORKER } from "../../../lib/store-fixtures.ts";
+import { besidesConversations, besidesUsage, dbPath, HUMAN, openTestStore, peek, PLANNER, raw, snapshot, takeTodaysSessions, useStoreFixture, WORKER, storedEvents, allStoredEvents, writeOlderEvents } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -357,7 +356,7 @@ const rowsOf = () => peek((db) => TABLES.map((table) => db.query(`SELECT * FROM 
 test("recording requests writes no event, and a rebuild from the events leaves the rows as they are", () => {
   const s = (store = openTestStore());
   const [planner, worker] = [session(s, "s"), run(s)];
-  const events = () => peek((db) => db.query("SELECT * FROM events ORDER BY id").all());
+  const events = () => peek((db) => allStoredEvents(db));
   const before = events();
   s.modelRequests.record(planner, CLAUDE, [request("m1"), request("m2", { transcript: "x" })]);
   s.modelRequests.record(worker, CLAUDE, [request("m1"), request("m3")]);
@@ -399,9 +398,9 @@ test("a version 80 record keeps every row and event, gets the empty tables, and 
   for (const step of SCHEMA_STEPS.slice(0, 80)) runStep(db, step);
   takeTodaysSessions(db);
   db.run("PRAGMA user_version = 80");
-  const id = new EventLog(db).create(PLANNER, "session", { host: "claude-code", host_session_id: "s", role: "planner", started_at: `${DAY}T00:00:00.000Z`, tmb_version: "2.0.0" });
+  const id = writeOlderEvents(db, (log) => log.create(PLANNER, "session", { host: "claude-code", host_session_id: "s", role: "planner", started_at: `${DAY}T00:00:00.000Z`, tmb_version: "2.0.0" }));
   db.close();
-  const held = () => peek((each) => [besidesConversations(snapshot(each)), each.query(EVENTS_SQL).all()]);
+  const held = () => peek((each) => [besidesConversations(snapshot(each)), storedEvents(each)]);
   const before = held();
 
   const s = (store = openedStore(openStore(dbPath, { create: false })));

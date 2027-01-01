@@ -5,12 +5,13 @@ import { isId, newId } from "../platform/index.ts";
 import { type Actor, type ActorColumns, actorColumns, actorFromColumns, assertWriter } from "./actor.ts";
 import { type EventType, type RecordKind, type StoredEvent, applyEvent, assertValues, currentEventData, currentRecordKind, storedRecordKinds } from "./projections.ts";
 import { assertRecordNotNewer } from "./newer-record.ts";
+import { type EntryColumns, entryColumns, entryData } from "./packed-entries.ts";
 import { PROJECTION_TABLES } from "./schema.ts";
 
 /** Details an entry keeps in its event's data, beyond its columns (trustmybot/tmb#408). */
 export type EntryDetail = Record<string, unknown>;
 
-type EventRow = ActorColumns & { id: string; record_kind: RecordKind; record_id: string; type: EventType; data: string; at: string };
+type EventRow = ActorColumns & EntryColumns & { id: string; record_kind: RecordKind; record_id: string; type: EventType; at: string };
 
 /** Drops undefined fields the way the stored JSON will, so the live apply and a rebuild see the same data. */
 function asStoredData(data: Record<string, unknown>): Record<string, unknown> {
@@ -26,7 +27,7 @@ function toEvent(row: EventRow): StoredEvent {
     recordKind,
     recordId: row.record_id,
     type: row.type,
-    data: currentEventData(recordKind, JSON.parse(row.data) as Record<string, unknown>),
+    data: currentEventData(recordKind, entryData(row)),
     actor: actorFromColumns(row),
     at: row.at,
   };
@@ -81,7 +82,7 @@ export class EventLog {
 
   /** The events of these rows, each with the account a later `accounts_named` event gave it; those events themselves are left out, as they are no change. */
   private toNamedEvents(rows: readonly EventRow[]): StoredEvent[] {
-    const accounts: Record<string, string> = Object.assign({}, ...rows.filter((row) => row.type === "accounts_named").map((row) => (JSON.parse(row.data) as { accounts: Record<string, string> }).accounts));
+    const accounts: Record<string, string> = Object.assign({}, ...rows.filter((row) => row.type === "accounts_named").map((row) => (entryData(row) as { accounts: Record<string, string> }).accounts));
     return rows.filter((row) => row.type !== "accounts_named").map((row) => toEvent(row.id in accounts ? { ...row, actor_remote: accounts[row.id] } : row));
   }
 
@@ -106,12 +107,13 @@ export class EventLog {
           at: this.clock(),
         };
         const who = actorColumns(actor);
+        const columns = entryColumns(event.data);
         this.db
           .query(
-            `INSERT INTO events (id, record_kind, record_id, type, data, actor_kind, actor_role, actor_host, actor_source, actor_remote, actor_session, at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO events (id, record_kind, record_id, type, data, packed, actor_kind, actor_role, actor_host, actor_source, actor_remote, actor_session, at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
-          .run(event.id, recordKind, recordId, type, JSON.stringify(event.data), who.actor_kind, who.actor_role, who.actor_host, who.actor_source, who.actor_remote ?? null, who.actor_session ?? null, event.at);
+          .run(event.id, recordKind, recordId, type, columns.data, columns.packed, who.actor_kind, who.actor_role, who.actor_host, who.actor_source, who.actor_remote ?? null, who.actor_session ?? null, event.at);
         applyEvent(this.db, { ...event, actor: actorFromColumns(who) });
         this.afterApplied(event);
         return event;
@@ -231,7 +233,9 @@ export class EventLog {
         // SQLite turns it off again when the transaction ends.
         this.db.run("PRAGMA defer_foreign_keys = ON");
         for (const table of PROJECTION_TABLES) this.db.run(`DELETE FROM ${table}`);
-        this.db.run("DELETE FROM search");
+        // The index is emptied whole: the texts of its entries went with the rows.
+        this.db.run("INSERT INTO search (search) VALUES ('delete-all')");
+        this.db.run("DELETE FROM search_entries");
         for (const row of this.db.query("SELECT * FROM events ORDER BY id").iterate() as IterableIterator<EventRow>) {
           applyEvent(this.db, toEvent(row));
         }

@@ -3,6 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { FETCH_ROW, type FetchGit, syncProject } from "../../../src/syncer/index.ts";
+import { recordTexts } from "../../lib/record-texts.ts";
 import { dir, everyList, listRows, onePage, recorded, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore, set } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -46,7 +47,7 @@ describe("fetching the base branch after a poll that records a merge", () => {
     const { git } = standInGit(false, `fatal: 'https://ana:${secret}@example.com/o/r.git' does not appear to be a git repository`);
     await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, fetchGit: git });
     expect(fetchRow()!.lastError).toContain("'https://example.com/o/r.git' does not appear");
-    withStore((store) => expect(JSON.stringify(store["log"].db.query("SELECT * FROM events").all())).not.toContain(secret));
+    withStore((store) => expect(recordTexts(store["log"].db)).not.toContain(secret));
   });
 
   test("a poll with no merge runs no git", async () => {

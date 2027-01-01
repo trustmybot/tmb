@@ -5,7 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { currentEventData } from "../../../../src/engine/record/projections.ts";
-import { HUMAN, PLANNER, WORKER, dbPath, downgradeTableNamesToV31, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "../../../lib/store-fixtures.ts";
+import { HUMAN, PLANNER, WORKER, dbPath, downgradeTableNamesToV31, openTestStore, peek, snapshot, useStoreFixture, storedEvents } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -83,7 +83,7 @@ describe("an upgrade from v30 to the adopted state names", () => {
     const v30 = peek((db) => ({
       taskStates: (db.query("SELECT DISTINCT state FROM tasks ORDER BY state").all() as { state: string }[]).map((row) => row.state),
       featureStates: (db.query("SELECT DISTINCT state FROM features ORDER BY state").all() as { state: string }[]).map((row) => row.state),
-      events: db.query(EVENTS_SQL).all(),
+      events: storedEvents(db),
     }));
     expect(v30.taskStates).toEqual(["closed", "dropped", "failed", "open", "ready"]);
     expect(v30.featureStates).toEqual(["closed", "dropped", "open", "ready"]);
@@ -96,7 +96,7 @@ describe("an upgrade from v30 to the adopted state names", () => {
     peek((db) => {
       expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(snapshot(db)).toEqual(expected);
-      expect(db.query(EVENTS_SQL).all()).toEqual(v30.events);
+      expect(storedEvents(db)).toEqual(v30.events);
     });
     expect(s.listTasks("abandoned").map((task) => [task.title, task.abandonReason])).toEqual([["abandoned", "not needed"]]);
     expect(s.listTasks("done").map((task) => task.title)).toEqual(["done"]);

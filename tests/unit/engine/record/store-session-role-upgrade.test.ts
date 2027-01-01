@@ -4,7 +4,7 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { upgradeHostReport } from "../../../../src/engine/record/upgrade-host-report.ts";
-import { besidesConversation, besidesUsage, dbPath, downgradeAttributionToV50, downgradeLabelsToV54, downgradeLaunchFolderToV62, downgradeMentionsToV58, downgradeRunHostReportToV60, EVENTS_SQL, openTestStore, peek, PLANNER, snapshot, useStoreFixture } from "../../../lib/store-fixtures.ts";
+import { besidesConversation, besidesUsage, dbPath, downgradeAttributionToV50, downgradeLabelsToV54, downgradeLaunchFolderToV62, downgradeMentionsToV58, downgradeRunHostReportToV60, openTestStore, peek, PLANNER, snapshot, useStoreFixture, storedEvents } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -15,7 +15,7 @@ useStoreFixture(() => {
 });
 
 const sessions = (db: Database) => db.query("SELECT * FROM sessions ORDER BY id").all().map(besidesConversation);
-const events = (db: Database) => db.query(EVENTS_SQL).all();
+const events = (db: Database) => storedEvents(db);
 const columns = (db: Database) =>
   db.query("SELECT tables.name AS tableName, cols.name AS columnName FROM sqlite_master AS tables, pragma_table_info(tables.name) AS cols WHERE tables.type = 'table' ORDER BY 1, 2").all();
 

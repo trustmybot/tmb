@@ -22,6 +22,7 @@ import { CodeGraphReleases, installedCodeGraph, installedCodeGraphVersion } from
 import { writeSettings } from "../lib/config.ts";
 import { installPinnedTools } from "../lib/pinned-tools.ts";
 import { git } from "../lib/git.ts";
+import { recordTexts } from "../lib/record-texts.ts";
 import { commitFiles, gitRepo } from "../lib/project.ts";
 import { buildTmb, cleanup, installedVersion, lastLookWas, movesOnceCodeGraphIsThere, openSessionInstalls, openTask, prepareInstall, runUpdate, type Scenario, setMode, startSession, updatesItself } from "../install/update-scenario.ts";
 import { projectDbPath } from "../../src/engine/workspace/project.ts";
@@ -319,7 +320,7 @@ describe("a new code-graph with no new tmb build (trustmybot/tmb#959)", () => {
     if (process.platform !== "win32") await until("the session holds only the new copy", () => lease(scenario, moving.pid).codeGraphs.join() === SECOND);
     expect(lease(scenario, moving.pid)).toMatchObject({ build: CHANNELS.dev.next, codeGraph: SECOND });
     const db = new Database(projectDbPath(scenario.project), { readonly: true });
-    expect(JSON.stringify(db.query("SELECT * FROM events").all())).not.toContain(`"from":"${CHANNELS.dev.next}"`);
+    expect(recordTexts(db)).not.toContain(`"from":"${CHANNELS.dev.next}"`);
     db.close();
 
     // The other session made no call, so its engine still runs the first one.

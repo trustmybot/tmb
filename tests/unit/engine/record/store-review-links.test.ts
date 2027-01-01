@@ -10,7 +10,7 @@ import { newId } from "../../../../src/engine/platform/ids.ts";
 import { version } from "../../../../src/engine/platform/index.ts";
 import { SCHEMA_VERSION, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
-import { PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "../../../lib/store-fixtures.ts";
+import { PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture, storedEvents } from "../../../lib/store-fixtures.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 import { allowedGateCallsOf } from "../../../lib/record-rows.ts";
 
@@ -70,7 +70,7 @@ describe("an upgrade from v23 (trustmybot/tmb#406)", () => {
     const current = review("commit", "a".repeat(40), null, null, 11);
     const earlier = review("commit", "b".repeat(40), null, null, 12);
     const unmatched = review("commit", "e".repeat(40), null, null, 13);
-    const oldEvents = old.query(EVENTS_SQL).all() as Record<string, unknown>[];
+    const oldEvents = storedEvents(old) as Record<string, unknown>[];
     old.close();
 
     const result = openStore(dbPath, { create: false });
@@ -89,7 +89,7 @@ describe("an upgrade from v23 (trustmybot/tmb#406)", () => {
         { id: earlier, task_id: moved, feature_id: null, commit_sha: "b".repeat(40) },
         { id: unmatched, task_id: null, feature_id: null, commit_sha: "e".repeat(40) },
       ]);
-      const events = db.query(EVENTS_SQL).all() as Record<string, unknown>[];
+      const events = storedEvents(db) as Record<string, unknown>[];
       const folder = (db.query("SELECT id FROM repos WHERE path = '.'").get() as { id: string }).id;
       expect(events.slice(0, oldEvents.length)).toEqual(oldEvents);
       expect(events.slice(oldEvents.length).map((row) => [row.record_kind, row.record_id, row.type, JSON.parse(row.data as string), row.actor_kind, row.actor_source, row.at])).toEqual([

@@ -9,12 +9,14 @@ import { featureStart, issueCreate, reviewRecord, taskClose, taskStart, toolCata
 import { openProjectStore, projectDbPath, writeSetting } from "../../../../../src/engine/index.ts";
 import type { GithubGuardReader } from "../../../../../src/engine/platform/index.ts";
 import { type Actor, panelAt, type Store } from "../../../../../src/engine/record/index.ts";
+import { entryColumns, entryData } from "../../../../../src/engine/record/packed-entries.ts";
 import { ordinaryItemsOf, panelItemsOf, panelStateOf, partOf, rulingItemsOf } from "../../../../../src/engine/tools/handlers/panel-review.ts";
 import { numbered } from "../../../../../src/engine/tools/handlers/review-checklist.ts";
 import { git } from "../../../../lib/git.ts";
 import { madeOnce } from "../../../../lib/made-once.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
 import { openCopiedProjectStore, openedStore } from "../../../../lib/record.ts";
+import { allStoredEvents } from "../../../../lib/store-fixtures.ts";
 import { allDone, reviewTicks } from "../../../../lib/checklist.ts";
 
 export { refusal, asyncRefusal } from "../../../../lib/refusal.ts";
@@ -111,22 +113,22 @@ function projectFiles(folder = project): ProjectFile[] {
 
 type Table = { name: string; rows: Record<string, unknown>[] };
 
-/** The record's ordinary and virtual tables with their rows. */
+/** The record's ordinary and virtual tables with their rows, an entry of the log with the values it packs. */
 function recordTables(): Table[] {
   const db = new Database(projectDbPath(project), { readonly: true });
   try {
     const tables = db.query<{ name: string }, []>(
       "SELECT name FROM pragma_table_list WHERE schema = 'main' AND type IN ('table', 'virtual') AND name <> 'sqlite_schema' ORDER BY name",
     ).all();
-    return tables.map(({ name }) => ({ name, rows: db.query<Record<string, unknown>, []>(`SELECT * FROM "${name}"`).all() }));
+    return tables.map(({ name }) => ({ name, rows: name === "events" ? (allStoredEvents(db) as Table["rows"]) : db.query<Record<string, unknown>, []>(`SELECT * FROM "${name}"`).all() }));
   } finally {
     db.close();
   }
 }
 
-/** The columns that name the scratch folder, such as a task's worktree. */
+/** The columns that name the scratch folder, such as a task's worktree; the full-text index reads its texts from the others. */
 function columnsNamingScratch(): { table: string; column: string }[] {
-  return recordTables().flatMap(({ name, rows }) => {
+  return recordTables().filter(({ name }) => name !== "search").flatMap(({ name, rows }) => {
     const columns = new Set(rows.flatMap((row) => Object.keys(row).filter((column) => String(row[column]).includes(scratch))));
     return [...columns].map((column) => ({ table: name, column }));
   });
@@ -146,7 +148,16 @@ function nameThisScratch({ scratch: from, files, columns }: Naming): void {
       const triggers = db.query<{ name: string; sql: string }, []>("SELECT name, sql FROM sqlite_schema WHERE type = 'trigger'").all();
       for (const { name } of triggers) db.run(`DROP TRIGGER "${name}"`);
       for (const { table, column } of columns) db.run(`UPDATE "${table}" SET "${column}" = replace("${column}", ?, ?) WHERE instr("${column}", ?)`, [from, scratch, from]);
+      // The search above saw an entry's packed values too, which SQL cannot reach.
+      const packed = db.query<Parameters<typeof entryData>[0], []>("SELECT id, data, packed FROM events WHERE packed IS NOT NULL").all();
+      for (const row of packed) {
+        const text = JSON.stringify(entryData(row));
+        if (!text.includes(from)) continue;
+        const { data, packed: again } = entryColumns(JSON.parse(text.replaceAll(from, scratch)) as Record<string, unknown>);
+        db.query("UPDATE events SET data = ?, packed = ? WHERE id = ?").run(data, again, row.id);
+      }
       for (const { sql } of triggers) db.run(sql);
+      db.run("INSERT INTO search (search) VALUES ('rebuild')");
     })();
   } finally {
     db.close();

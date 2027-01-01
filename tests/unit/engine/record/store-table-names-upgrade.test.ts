@@ -5,7 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type Actor, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { currentRecordKind, storedRecordKinds } from "../../../../src/engine/record/projections.ts";
-import { atV52, HUMAN, PLANNER, WORKER, dbPath, downgradeTableNamesToV31, openTestStore, peek, snapshot, useStoreFixture, publishedByOlderTmb, EVENTS_SQL, UNREAD_ATTRIBUTION } from "../../../lib/store-fixtures.ts";
+import { atV52, HUMAN, PLANNER, WORKER, dbPath, downgradeTableNamesToV31, openTestStore, peek, snapshot, useStoreFixture, publishedByOlderTmb, UNREAD_ATTRIBUTION, storedEvents } from "../../../lib/store-fixtures.ts";
 import { gateDecisionsOf, writeOlderGateDecision } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
@@ -68,7 +68,7 @@ describe("an upgrade from v31 to the adopted table names", () => {
       tables: tableNames(db),
       discussions: db.query("SELECT * FROM discussions ORDER BY id").all(),
       guards: db.query("SELECT * FROM guard_decisions ORDER BY id").all(),
-      events: db.query(EVENTS_SQL).all(),
+      events: storedEvents(db),
       kinds: (db.query("SELECT DISTINCT record_kind FROM events ORDER BY record_kind").all() as { record_kind: string }[]).map((row) => row.record_kind),
     }));
     expect(v31.tables).toEqual([
@@ -123,7 +123,7 @@ describe("an upgrade from v31 to the adopted table names", () => {
         (v31.guards as { decision: string }[]).map((guard) => (guard.decision === "asked" ? { ...guard, decision: "pending" } : guard)),
       );
       expect(snapshot(db)).toEqual(withAccount);
-      expect(db.query(EVENTS_SQL).all()).toEqual(v31.events);
+      expect(storedEvents(db)).toEqual(v31.events);
     });
 
     // The readers find the rows, and the events an older tmb wrote, by the new names.

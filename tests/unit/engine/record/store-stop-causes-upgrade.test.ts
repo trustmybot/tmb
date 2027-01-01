@@ -6,7 +6,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { currentEventData } from "../../../../src/engine/record/projections.ts";
-import { BACKFILLED_EFFORT, PLANNER, WORKER, dbPath, downgradeStopCausesToV33, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "../../../lib/store-fixtures.ts";
+import { BACKFILLED_EFFORT, PLANNER, WORKER, dbPath, downgradeStopCausesToV33, openTestStore, peek, snapshot, useStoreFixture, storedEvents } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -58,7 +58,7 @@ describe("an upgrade from v33 to the adopted stop cause names", () => {
 
     const v33 = peek((db) => ({
       runs: db.query("SELECT id, stop_cause FROM runs ORDER BY id").all(),
-      events: db.query(EVENTS_SQL).all(),
+      events: storedEvents(db),
       old: db.query("SELECT COUNT(*) AS n FROM events WHERE record_kind = 'run' AND json_extract(data, '$.stop_cause') IN ('out_of_turns', 'killed')").get(),
     }));
     expect(v33.runs).toEqual([
@@ -75,7 +75,7 @@ describe("an upgrade from v33 to the adopted stop cause names", () => {
     peek((db) => {
       expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(snapshot(db)).toEqual(expected);
-      expect(db.query(EVENTS_SQL).all()).toEqual(v33.events);
+      expect(storedEvents(db)).toEqual(v33.events);
     });
 
     expect(s.getRun(written.maxTurns)).toMatchObject({ outcome: "stopped", stopCause: "max_turns", stopDetail: "hit 200 turns" });

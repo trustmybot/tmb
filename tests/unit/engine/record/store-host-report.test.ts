@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type HostProcess, type HostRunReading, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { expectEveryRequestAsCost } from "../../../lib/model-requests.ts";
-import { besidesUsage, dbPath, downgradeRunHostReportToV60, openTestStore, peek, PLANNER, snapshot, useStoreFixture } from "../../../lib/store-fixtures.ts";
+import { besidesUsage, dbPath, downgradeRunHostReportToV60, openTestStore, peek, PLANNER, snapshot, useStoreFixture, allStoredEvents } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -161,7 +161,7 @@ test("a v60 record keeps its runs and events, with no host report, and takes one
   } finally {
     db.close();
   }
-  const events = (each: Database) => each.query("SELECT * FROM events ORDER BY id").all();
+  const events = (each: Database) => allStoredEvents(each);
   const before = peek((old) => ({ run: old.query("SELECT * FROM runs").get() as object, events: events(old) }));
   const result = openStore(dbPath, { create: false });
   if (!result.ok) throw result.error;

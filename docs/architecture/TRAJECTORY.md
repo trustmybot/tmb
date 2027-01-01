@@ -1422,7 +1422,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 82` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 84` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -1430,7 +1430,7 @@ The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of t
 
 - **Events** — `events`, append-only. Every write to the record is one event; nothing else is the source of truth.
 - **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `conversations`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `failed_check_pull_requests`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `messages`, `questions`, `pending_posts`, `remote_edits`, `local_runs`.
-- **Search** — `search`, one full-text index.
+- **Search** — `search`, one full-text index, with `search_entries`, which names each entry. The index keeps no text: [it reads them](#search) from the projections.
 - **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, `message_routes`, the first directed BoToB routes, `botob_bindings`, `botob_wake_routes` and `botob_comment_routes`, verified enrollment and per-recipient BoToB service wakes for messages and for comments, `prices` and `exchange_rates`, copied from the public price file and append-only, `models` and `model_builds`, the models that ran and the exact builds of the local ones, `model_requests`, `usage_groups` and `request_sources`, [the requests models answered](#model_requests), and `pending_gate_calls` and `allowed_gate_calls`, [the gate's calls](#7-a-gate-decision-is-a-refusal-or-an-allow-kept-for-its-reason) not answered yet and the newest allowed one of each kind. A rebuild leaves them alone.
 
 ```mermaid
@@ -1570,7 +1570,8 @@ In each table an empty last cell means built. In a Planned column, "Goes" marks 
 | `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, `failed_check`, `pull_request_review`, `label`, `release`, `passed_check`, `account`, `pending_change`, `message`, `question`, `pending_post`, `remote_edit`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
 | `record_id` | TEXT | NOT NULL |  |  |
 | `type` | TEXT | NOT NULL | `created`, `updated` or `accounts_named` |  |
-| `data` | TEXT | NOT NULL | CHECK `json_valid(data)` |  |
+| `data` | TEXT | NOT NULL | The entry's values, a JSON object. A packed value reads `"(packed)"` here. CHECK `json_valid(data)` |  |
+| `packed` | BLOB | nullable | The entry's long values, compressed ([how an entry is stored](#how-an-entry-is-stored)). NULL when none is packed |  |
 | `actor_kind` | TEXT | NOT NULL | `human`, `agent`, or `tmb` for a write no person or agent made |  |
 | `actor_role` | TEXT | nullable | `planner`, `worker`, `reviewer` or a role the project created, checked by the engine; rows of earlier versions may hold `curator` |  |
 | `actor_host` | TEXT | nullable |  |  |
@@ -1591,6 +1592,19 @@ Table constraint: a `human` actor has no role and no host; an `agent` actor has 
 - **An account learned later.** The `change-accounts` [backfill](#a-backfill-runs-only-on-the-users-yes) names the logins of older events. Those stay as written: one `accounts_named` event of the same record holds, in `data.accounts`, each event's id and its login. Every read of a record's events, such as `issue_history`, gives the login as the event's own `actor_remote` and leaves the `accounts_named` event out, as it is no change. The fold skips it, so a rebuild gives the same rows.
 - **Edge case 1.** A write with an unknown record kind or role is still refused, by the engine.
 - **Edge case 2.** A tool call or a hook names itself as tmb. The engine refuses it: only the engine's own code writes as tmb. A push hook that names tmb is taken as the user's.
+
+##### How an entry is stored
+
+**The full history of every record is kept: no event is removed or folded into another, and each keeps every value it was written with. Long values are only stored compressed.**
+
+- **What is packed.** The fields `PACKED_FIELDS` names in `src/engine/record/packed-entries.ts`, such as `body`, `spec`, `commands` and `findings`, each when its JSON is longer than 200 characters. An entry that packing would not make smaller stays plain.
+- **The format.** `packed` is one JSON object of an entry's packed fields, compressed with zlib (RFC 1950), which the standard library of most languages opens. Each of them keeps its place in `data` with `"(packed)"` as its value. The format never changes, as every later tmb must read it.
+- **What SQL reads stays plain.** SQL sees `data` alone, so a field that any query reads, such as `state` or `title`, is never in the list, and a test holds that. A query may ask whether an entry set a field, as the names stay.
+- **Reading.** Each read of whole entries in tmb's code gives the full values, in the order they were written. An entry whose `packed` cannot be read fails with an error that names the entry. It never shows the mark as if it were the value.
+- **Older entries.** The upgrade to version 83 packed them, after [the copy every upgrade makes](../flows/1_INSTALL.md#the-record-follows-the-program). It is the one time that stored events were rewritten: it changed `data` and `packed` alone, read each rewritten entry back, and would have failed as a whole at the first difference. It compared the decoded text: bytes that are not valid UTF-8, which tmb never writes, would read as they did before, and not stay byte for byte the same. An entry whose JSON tmb writes in another form, such as `1.0` for `1`, stays plain.
+- **Example.** A task starts with a spec of 4,000 characters. Its event holds `"spec":"(packed)"` beside the plain title and state, and the spec in `packed`. `task_history` gives the whole spec.
+- **Edge case.** An issue's body is the text `(packed)`. It is short, so it is not in `packed`, and it is read as the text it is.
+- **Measured.** On a copy of one real record (2027-01-01, 70,001 entries), the log's data went from 61.1 MB to 28.3 MB and the file from 155.5 MB to 119.3 MB. Every record's history and every table of a rebuild were the same before and after.
 
 #### `issues`
 
@@ -2374,7 +2388,7 @@ One row per call of the gate not answered yet, committed before the gate's work.
 
 - **Example 1.** The user waives a branch's review. The gate finds one `waivers` row for that branch and commit; it parses no text.
 - **Example 2.** A setting changes. One `setting_changes` row says who changed it, from what and to what.
-- **Edge case 1.** A record made before these tables kept every such entry in one catch-all table. The upgrade writes each old entry again as an event of its new kind, made by tmb. The old events are never rewritten, and no entry is lost.
+- **Edge case 1.** A record made before these tables kept every such entry in one catch-all table. The upgrade writes each old entry again as an event of its new kind, made by tmb. That upgrade rewrites none of the old events, and no entry is lost.
 - **Edge case 2.** An old entry on how a review mode was chosen has no setting change beside it. It becomes its own row for the key `review_mode`, with no values.
 - **Edge case 3.** tmb moved to a new program. Its row is history. The tie in force is the project's wiring itself, which tmb never reads from the record.
 - **Edge case 4.** An old review mark names a commit that no review and no waiver covers, so its parent cannot be found. It gets no row; its old event stays in `events`.
@@ -2609,6 +2623,17 @@ One row per remote repository and list. It is not folded from events: a poll tha
 - **Example.** The record's facts apart from its history: which tmb wrote its shape, the newest event up to which the changes made outside the planners' chats and the user's changes that GitHub did not take were routed to their sessions (`routed_through`, [ENGINE.md](ENGINE.md#tmbs-own-events)), how the last [price copy](#prices-are-copied-once-a-day) went, when the [checks after a session start](COMMUNICATION.md#when-the-syncer-runs) were last started and how many things they last found (`start_checks`), which base commits of each repo [count as compared for which areas](../reference/README.md#updating-areas-and-concepts) (`compared_commits`), and how much usage of sessions with no tmb work [was not carried over](#usage-held-as-totals) (`usage_left_out`). Writing one is not an event.
 - **Edge case.** A record from an older tmb has no `routed_through` and up to two positions of its own: `planner_told_through`, the newest outside change it told any planner of, and `pending_told_through`, the same for the user's changes that GitHub did not take. The first routing starts each kind where its own position stopped. In the write that keeps the deliveries it sets `routed_through` and removes both old keys, so nothing is told twice and nothing untold is lost. Where the older tmb never told any of the user's changes that GitHub did not take, all of them are routed.
 
+#### `search_entries`
+
+One row per entry of the full-text index ([Search](#search)). It is not a projection, and a rebuild makes it again with the index.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `entry` | INTEGER | PK | The entry's key in `search`. Two hits with the same score come in its order |
+| `record_kind` | TEXT | NOT NULL | `issue`, `comment`, `task`, `doc` or `pull_request_review`. Unique with `record_id` |
+| `record_id` | TEXT | NOT NULL | The record whose texts are searched |
+| `issue_id` | TEXT | nullable | The issue it is on; NULL for a doc, a review and a comment on a pull request |
+
 #### `prices`
 
 One row per price copied from the [published price file](../contributing/PRICE_LIST.md#4-the-fields), whose fields its columns are. It is not folded from events, and rows are only added ([Prices are copied once a day](#prices-are-copied-once-a-day)).
@@ -2836,13 +2861,25 @@ Each is a table the plugin had or a split that was weighed.
 
 ### Search
 
-One FTS5 virtual table.
+One FTS5 virtual table, which keeps the words and where they stand but no copy of a text.
 
 | Index | Indexed columns | Unindexed columns | Tokenizer |
 |---|---|---|---|
 | `search` | `title`, `body` | `record_kind`, `record_id`, `issue_id` | `porter unicode61 remove_diacritics 2` |
 
-It covers issues, comments, and a task's title and spec, with the task's issue in `issue_id`; the upgrade to version 24 indexed every task it found. A doc's title is its `title` and its purpose and body its `body`, with `issue_id` NULL (trustmybot/tmb#302). A comment on a pull request has `issue_id` NULL, and its hit names its pull request (trustmybot/tmb#411). A mirrored comment is searched like any comment. A pull request review is searched by its body, with an empty `title` and `issue_id` NULL: the search finds its issue when it reads, the oldest of the issues whose `pullRequests` in issue_get hold its pull request, since a pull request can be linked after its review is written. Its hit names its pull request, its writer and that account's role, and leaves the text out when the writer is on [row 4](ISSUES.md#who-wrote-a-post-decides-what-the-planner-does-with-it). A review marked gone from the remote has no entry, and gets one again if it returns. The upgrade to version 62 indexed every review it found, and asked the remote for nothing. There are no embedding tables: search is ranked word search plus the code graph.
+**Where the texts are.** `search` is an [external content table](https://www.sqlite.org/fts5.html#external_content_tables): FTS5 reads an entry's columns from the view `search_texts`, by its `entry`. The view takes what an entry names from [`search_entries`](#search_entries), and its `title` and `body` from the row of its issue, comment, task, doc or pull request review. So each text stands in its own table alone, and a snippet is cut from there.
+
+**How it stays in step.** FTS5 is given an entry's old words to take them out, and the view gives those only until the row changes. So the fold takes an entry out before its row changes and puts it back after, in the transaction of the event; an event that changes none of the texts leaves the index alone. A rebuild empties the index and the entries and makes them again from the events. Nothing outside the fold changes an indexed column. [store-search-index.test.ts](../../tests/unit/engine/record/store-search-index.test.ts) compares the index with one built fresh from the rows after each kind of change.
+
+**A write outside the fold would put the index out of step.** It never stops a change of the record.
+
+- **FTS5 notices**, as when a text grew past the count of words the index holds. The next change of that text makes the whole index again from the rows, in its own transaction, and goes on. Any other error fails the change.
+- **FTS5 does not notice**, which is the usual case. The change goes on, and a search still finds the entry by its old words until the index is made again, as a rebuild does.
+- **Neither is damage to the record.** `tmb doctor` finds the record sound, as SQLite's own check does not compare the index with the texts.
+
+**A schema step that drops or renames a table or a column the view reads** drops the view first and makes it again. Else SQLite refuses the change or leaves the view broken, by how it was built.
+
+It covers issues, comments, and a task's title and spec, with the task's issue in `issue_id`; the upgrade to version 24 indexed every task it found. A doc's title is its `title` and its purpose and body its `body`, with `issue_id` NULL (trustmybot/tmb#302). A comment on a pull request has `issue_id` NULL, and its hit names its pull request (trustmybot/tmb#411). A mirrored comment is searched like any comment. A pull request review is searched by its body, with an empty `title` and `issue_id` NULL: the search finds its issue when it reads, the oldest of the issues whose `pullRequests` in issue_get hold its pull request, since a pull request can be linked after its review is written. Its hit names its pull request, its writer and that account's role, and leaves the text out when the writer is on [row 4](ISSUES.md#who-wrote-a-post-decides-what-the-planner-does-with-it). A review marked gone from the remote has no entry, and gets one again if it returns. The upgrade to version 62 indexed every review it found, and asked the remote for nothing. The upgrade to version 84 took the texts out of the index, and each entry kept its place. There are no embedding tables: search is ranked word search plus the code graph.
 
 A search takes one or more phrasings of a question, and its words, each repeat counted once, make one query: an entry matches when it holds any of them. Each word is quoted, so no text is read as FTS5 query syntax, and a query with no word finds nothing. FTS5's `bm25` ranks the matches, so an entry holding more of the words, or rarer ones, comes first, with a match in `title` weighted 10 and one in `body` 1. The result is one list with at most one hit per issue: the best-ranked of its matching entries, the issue's own row, its comments, its tasks and the reviews of its pull requests, in the order of those best entries. Each hit's `more` counts the other entries of its issue that matched. An entry with no issue, a doc, or a comment or a review on a pull request that is on no issue, is a hit of its own with `more` 0. The list is cut at the limit after this grouping, so it counts issues: 10 by default, 50 at most. `issue_search` takes the phrasings as `query`, `queries` (1 to 8) or both.
 
@@ -2942,7 +2979,7 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 
 ### Rules the data keeps
 
-- **Events are append-only.** Two triggers refuse any UPDATE or DELETE on `events`.
+- **Events are append-only.** Two triggers refuse any UPDATE or DELETE on `events`. One upgrade lifted them, to [pack the older entries](#how-an-entry-is-stored) with every value kept.
 - **Current state is a fold.** The live write path and the rebuild apply the same function to each event, so a rebuilt projection matches the live one.
 - **Three event types.** An event is `created` or `updated`, or `accounts_named`, which changes no row and names the remote accounts of earlier events. Each record kind lists the columns a created event fills and the columns an updated event may change, and a `feature` one key that only its events hold, [`suite_run`](#2-a-start-and-an-end-are-two-events); `comments`, `reviews`, `waivers`, `setting_changes`, `feedback_reports`, `imports` and `role_changes` rows never change, except a mirrored comment, the one comment that may, and a note or a decision posted on the remote, which changed once, by the event that filled its remote columns. A `gate_decisions` row never changes, but one from before version 82, which changed once, from `pending` to its answer. A `reviews` row changed once, by the upgrade to version 24's event that linked it to its task and its commit. A `runs` row's `requested_model` changes only by the upgrade to version 48's event.
 - **Every write has an actor.** The user, or an agent named by its role and host. A human actor carries no role or host; an agent actor carries both. Or tmb, named by its source.
@@ -2958,7 +2995,11 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 The record's schema is a list of steps, one per version; step *i* takes a database from version *i* to *i + 1*, so a new database and an upgraded one end with the same tables. On open, every missing step runs in one transaction, so the file is never left between versions, and the shape is signed in `meta` with the version and program that wrote it. A record a newer tmb reshaped is refused, never downgraded, and the refusal names the program that wrote it.
 
 - **Example.** A step removes a column. It moves the column's values to their new place in the same step, so no fact is lost.
-- **Edge case.** A step changes a projection only. The projection is rebuilt from `events`, which the step never rewrites.
+- **Edge case.** A step changes a projection only. The projection is rebuilt from `events`, which the step never rewrites. Only the step to version 83 rewrote events, and no value of any ([how an entry is stored](#how-an-entry-is-stored)).
+- **The space an upgrade frees goes back to the disk.** After the upgrade, the next open that may compact the file does so (SQLite's `VACUUM`), once at least 8 MB and a tenth of the file are free. With less to give, such an open only reads the sizes and goes on.
+  - **Which opens.** The tool server's first, the dashboard's start and a sync, which the syncer's poll and `tmb sync` both run. A hook's never does, as its host waits for it with a time limit. A hook that writes while another process compacts waits for that write, as for any other: half a second for a record of 155 MB.
+  - **Edge case 1.** Another process writes to the record. The open goes on with the record as it is, and a later one tries again.
+  - **Edge case 2.** The disk has less free room than twice the record's size, which SQLite's second copy and the `-wal` file can take. The open does not try, and a later one with room does. Where the free room cannot be read, it tries.
 
 ```mermaid
 flowchart TD

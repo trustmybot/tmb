@@ -1,6 +1,6 @@
 // Current state is a fold over the events. The live write path and the rebuild both call
 // applyEvent, so a rebuilt projection matches the live one by construction.
-import type { Database, SQLQueryBindings } from "bun:sqlite";
+import { type Database, type SQLQueryBindings, SQLiteError } from "bun:sqlite";
 import type { Actor } from "./actor.ts";
 import type { ProjectionTable } from "./schema.ts";
 import { ACCOUNT_ROLES, ANSWERED_BY, BILLINGS, COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, FAILED_CHECK_PLACES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, ISSUE_STATUSES, MARK_KINDS, MARK_STATES, MESSAGE_KINDS, MESSAGE_STATES, MILESTONE_STATES, PENDING_CHANGE_STATES, PENDING_POST_STATES, PULL_REQUEST_LINK_SOURCES, PULL_REQUEST_STATES, REMOTE_EDIT_STATES, REVIEW_STRATEGIES, ROLE_CHANGE_KINDS, ROLE_STATES, SESSION_NAME_SOURCES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_VALUES, USAGE_SOURCES, EFFORT_SOURCES, ValueError, assertOneOf } from "./values.ts";
@@ -58,6 +58,15 @@ export type StoredEvent = {
   at: string;
 };
 
+type Searched = {
+  /** The columns its title and body in the view `search_texts` come from. */
+  texts: readonly string[];
+  /** The column that names the issue it is on, null when it names none. */
+  issue: "id" | "issue_id" | null;
+  /** Set when a record gone from the remote is not searched until it returns. */
+  leavesWhenGone?: true;
+};
+
 type RecordShape = {
   table: ProjectionTable;
   /** Columns a created event fills from its data; read from this list, never from the data's keys. */
@@ -83,7 +92,8 @@ type RecordShape = {
   /** False for a table that names nobody who made a row: its created event does. */
   hasCreatedBy?: false;
   hasUpdatedAt: boolean;
-  searchable: boolean;
+  /** What the full-text index holds of the record; false when it is not searched. */
+  searchable: false | Searched;
   /** Columns that take a value from a fixed list, checked on each write (trustmybot/tmb#404). */
   lists?: Record<string, readonly string[]>;
   /**
@@ -144,7 +154,7 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     retired: ["milestone"],
     initial: { state: "open" },
     hasUpdatedAt: true,
-    searchable: true,
+    searchable: { texts: ["title", "body"], issue: "id" },
     lists: { state: ISSUE_STATES },
     // status_category is on neither list: tmb's own record of a remote write keeps the category the remote gave.
     mirroredLists: { priority: ISSUE_PRIORITIES, status: ISSUE_STATUSES },
@@ -161,12 +171,12 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   },
   comment: {
     table: "comments",
-    // It belongs to an issue or, in its place, to a pull request (trustmybot/tmb#411).
+    // It belongs to an issue or, in its place, to a pull request (trustmybot/tmb#411), and then names no issue in the index.
     columns: ["issue_id", "pull_request_id", "kind", "body", "remote_author", "author_association", "remote_created_at", "updated_at", ...COMMENT_FIELDS, ...REMOTE_COLUMNS, ...ATTRIBUTION_COLUMNS, ...MENTION_COLUMNS],
     // Only a comment mirrored from the remote changes; the store refuses it for a note or a decision.
     updatable: ["body", "author_association", "updated_at", "remote_created_at", ...COMMENT_FIELDS, ...REMOTE_COLUMNS, ...ATTRIBUTION_COLUMNS, ...MENTION_COLUMNS],
     hasUpdatedAt: false,
-    searchable: true,
+    searchable: { texts: ["body"], issue: "issue_id" },
     lists: { kind: COMMENT_KINDS },
   },
   task: {
@@ -181,7 +191,7 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     eventOnly: ["spawn_alias"],
     hasUpdatedAt: true,
     // Its title and spec are searched (trustmybot/tmb#406).
-    searchable: true,
+    searchable: { texts: ["title", "spec"], issue: "issue_id" },
   },
   run: {
     table: "runs",
@@ -309,8 +319,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     columns: ["pull_request_id", "remote_id", ...REVIEW_FIELDS],
     updatable: REVIEW_FIELDS,
     hasUpdatedAt: true,
-    // Its body is searched; the search finds its pull request's issue when it reads.
-    searchable: true,
+    // Its body is searched. Which issue its pull request is on can change after the review is written, so the search finds it when it reads.
+    searchable: { texts: ["body"], issue: null, leavesWhenGone: true },
   },
   // One label of a repo, by the name items hold it by; it follows the remote.
   label: {
@@ -409,7 +419,7 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     initial: { state: "current" },
     hasUpdatedAt: true,
     // Its title, purpose and body are searched.
-    searchable: true,
+    searchable: { texts: ["title", "purpose", "body"], issue: null },
     lists: { state: DOC_STATES },
   },
   // One thing a project adds to its team (trustmybot/tmb#468): an uninstall sets its state to removed and keeps its row.
@@ -604,79 +614,43 @@ function withVendorCostAlone(event: StoredEvent): StoredEvent {
   return { ...event, data: { ...event.data, host_report: vendorReportedCost === null ? null : { vendorReportedCost } } };
 }
 
-/** Keeps the full-text index in step with the issue, comment, task, doc or pull request review the event changed. */
-function syncSearch(db: Database, event: StoredEvent): void {
-  if (event.recordKind === "pull_request_review") {
-    // A review names its pull request, not an issue: which issue that pull request is on can change after the review is written, so the search reads it.
-    if (event.type !== "created" && !("body" in event.data) && !("remote_gone_at" in event.data)) return;
-    const review = db.query("SELECT body, remote_gone_at FROM pull_request_reviews WHERE id = ?").get(event.recordId) as { body: string | null; remote_gone_at: string | null };
-    // One gone from the remote has no row until it returns.
-    if (review.remote_gone_at !== null) {
-      if (event.type !== "created") db.query("DELETE FROM search WHERE record_kind = 'pull_request_review' AND record_id = ?").run(event.recordId);
-      return;
-    }
-    const indexed = event.type !== "created" && db.query("SELECT 1 FROM search WHERE record_kind = 'pull_request_review' AND record_id = ?").get(event.recordId) !== null;
-    if (indexed) {
-      db.query("UPDATE search SET body = ? WHERE record_kind = 'pull_request_review' AND record_id = ?").run(review.body ?? "", event.recordId);
-    } else {
-      db.query("INSERT INTO search (record_kind, record_id, issue_id, title, body) VALUES ('pull_request_review', ?, NULL, '', ?)").run(event.recordId, review.body ?? "");
-    }
+// The index holds no text, so FTS5 must be given the exact words it indexed when an entry changes or goes: `search_texts` still gives them
+// until the record's row changes. An entry taken out after that leaves its old words in the index, mostly with no error.
+
+/**
+ * Takes a record's words out of the full-text index, before its row changes; one with no entry has none. Where FTS5 finds that the index
+ * does not match the texts, the index is made again from the rows, so it never stops a change of the record.
+ */
+function takeOutOfSearch(db: Database, kind: RecordKind, id: string): void {
+  const takeOut = () => db.query("INSERT INTO search (search, rowid, title, body) SELECT 'delete', entry, title, body FROM search_texts WHERE record_kind = ? AND record_id = ?").run(kind, id);
+  try {
+    takeOut();
+  } catch (error) {
+    // The code of a fault in a virtual table, and the index is the record's only one: a fault of the file itself has another.
+    if (!(error instanceof SQLiteError) || error.code !== "SQLITE_CORRUPT_VTAB") throw error;
+    db.run("INSERT INTO search (search) VALUES ('rebuild')");
+    takeOut();
+  }
+}
+
+/** Puts a record's words into the full-text index, after its row changed, under the entry it has or a new one. */
+function putIntoSearch(db: Database, { table }: RecordShape, { issue, leavesWhenGone }: Searched, kind: RecordKind, id: string): void {
+  if (leavesWhenGone && db.query(`SELECT 1 FROM ${table} WHERE id = ? AND remote_gone_at IS NOT NULL`).get(id) !== null) {
+    db.query("DELETE FROM search_entries WHERE record_kind = ? AND record_id = ?").run(kind, id);
     return;
   }
-  if (event.recordKind === "doc") {
-    // A doc names no issue; its purpose and body are searched as one text.
-    const doc = db.query("SELECT title, purpose, body FROM docs WHERE id = ?").get(event.recordId) as { title: string; purpose: string; body: string | null };
-    const body = doc.body === null ? doc.purpose : `${doc.purpose}\n\n${doc.body}`;
-    if (event.type === "created") {
-      db.query("INSERT INTO search (record_kind, record_id, issue_id, title, body) VALUES ('doc', ?, NULL, ?, ?)").run(event.recordId, doc.title, body);
-    } else {
-      db.query("UPDATE search SET title = ?, body = ? WHERE record_kind = 'doc' AND record_id = ?").run(doc.title, body, event.recordId);
-    }
-    return;
-  }
-  if (event.recordKind === "task") {
-    // A task's title and spec are set when it is made. A reopen amends them, and a close keeps the checklist's marks in the spec.
-    if (event.type !== "created" && !("title" in event.data) && !("spec" in event.data)) return;
-    const task = db.query("SELECT issue_id, title, spec FROM tasks WHERE id = ?").get(event.recordId) as { issue_id: string; title: string; spec: string };
-    if (event.type === "created") {
-      db.query("INSERT INTO search (record_kind, record_id, issue_id, title, body) VALUES ('task', ?, ?, ?, ?)").run(event.recordId, task.issue_id, task.title, task.spec);
-    } else {
-      db.query("UPDATE search SET title = ?, body = ? WHERE record_kind = 'task' AND record_id = ?").run(task.title, task.spec, event.recordId);
-    }
-    return;
-  }
-  if (event.recordKind === "issue") {
-    const issue = db.query("SELECT title, body FROM issues WHERE id = ?").get(event.recordId) as { title: string; body: string };
-    if (event.type === "created") {
-      db.query("INSERT INTO search (record_kind, record_id, issue_id, title, body) VALUES ('issue', ?, ?, ?, ?)").run(
-        event.recordId,
-        event.recordId,
-        issue.title,
-        issue.body,
-      );
-    } else {
-      db.query("UPDATE search SET title = ?, body = ? WHERE record_kind = 'issue' AND record_id = ?").run(
-        issue.title,
-        issue.body,
-        event.recordId,
-      );
-    }
-    return;
-  }
-  // A pull request's comment names no issue (trustmybot/tmb#411).
-  const comment = db.query("SELECT issue_id, body FROM comments WHERE id = ?").get(event.recordId) as {
-    issue_id: string | null;
-    body: string;
-  };
-  if (event.type === "updated") {
-    db.query("UPDATE search SET body = ? WHERE record_kind = 'comment' AND record_id = ?").run(comment.body, event.recordId);
-    return;
-  }
-  db.query("INSERT INTO search (record_kind, record_id, issue_id, title, body) VALUES ('comment', ?, ?, '', ?)").run(
-    event.recordId,
-    comment.issue_id,
-    comment.body,
-  );
+  db.query(`INSERT INTO search_entries (record_kind, record_id, issue_id) SELECT ?, id, ${issue ?? "NULL"} FROM ${table} WHERE id = ? ON CONFLICT DO NOTHING`).run(kind, id);
+  db.query("INSERT INTO search (rowid, title, body) SELECT entry, title, body FROM search_texts WHERE record_kind = ? AND record_id = ?").run(kind, id);
+}
+
+/** Runs `change`, the event's change to its row, and keeps the full-text index in step with the row's texts. */
+function syncSearch(db: Database, shape: RecordShape, event: StoredEvent, change: () => void): void {
+  const { searchable } = shape;
+  const changesSearch = searchable !== false && (event.type === "created" || [...searchable.texts, ...(searchable.leavesWhenGone ? ["remote_gone_at"] : [])].some((column) => column in event.data));
+  if (!changesSearch) return change();
+  if (event.type !== "created") takeOutOfSearch(db, event.recordKind, event.recordId);
+  change();
+  putIntoSearch(db, shape, searchable, event.recordKind, event.recordId);
 }
 
 export function applyEvent(db: Database, event: StoredEvent): void {
@@ -685,14 +659,15 @@ export function applyEvent(db: Database, event: StoredEvent): void {
   if (!shape) throw new Error(`unknown record kind ${JSON.stringify(event.recordKind)}`);
   if (event.type === "accounts_named") return;
   const folded = event.recordKind === "failed_check" ? withPlace(db, event) : event.recordKind === "run" ? withVendorCostAlone(event) : event;
-  if (event.type === "created") applyCreated(db, shape, folded);
-  else if (event.type === "updated" && shape.updatable.length > 0) applyUpdated(db, shape, folded);
-  else throw new Error(`a ${event.recordKind} has no ${JSON.stringify(event.type)} event`);
+  syncSearch(db, shape, event, () => {
+    if (event.type === "created") applyCreated(db, shape, folded);
+    else if (event.type === "updated" && shape.updatable.length > 0) applyUpdated(db, shape, folded);
+    else throw new Error(`a ${event.recordKind} has no ${JSON.stringify(event.type)} event`);
+  });
   if (event.recordKind === "pull_request") {
     replaceCommits(db, event);
     replaceLinkedTasks(db, event);
   }
   if (event.recordKind === "run") mergeLocalRun(db, event);
   if (event.recordKind === "failed_check") replaceTiedPullRequests(db, event);
-  if (shape.searchable) syncSearch(db, event);
 }

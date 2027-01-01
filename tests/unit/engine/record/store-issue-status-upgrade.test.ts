@@ -7,7 +7,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { emptySyncRow } from "../../../../src/engine/record/mirror.ts";
-import { HUMAN, dbPath, downgradeIssueStatusCategoryToV48, downgradeIssueStatusToV42, openTestStore, peek, useStoreFixture } from "../../../lib/store-fixtures.ts";
+import { HUMAN, dbPath, downgradeIssueStatusCategoryToV48, downgradeIssueStatusToV42, openTestStore, peek, useStoreFixture, allStoredEvents } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -54,7 +54,7 @@ describe("an upgrade from v42 to issues.status", () => {
     }
     const v42 = peek((old) => ({
       columns: (old.query("PRAGMA table_info(issues)").all() as { name: string }[]).map((column) => column.name),
-      events: old.query("SELECT * FROM events ORDER BY id").all(),
+      events: allStoredEvents(old),
       issues: old.query("SELECT id, title, updated_at FROM issues ORDER BY title").all(),
     }));
     expect(v42.columns).not.toContain("status");
@@ -77,8 +77,8 @@ describe("an upgrade from v42 to issues.status", () => {
         { title: "j mirrored", status: null },
       ]);
       // The status events are the only ones that step writes, one per local issue, at the row's own last change; no updated_at moved.
-      const written = (upgraded.query("SELECT * FROM events ORDER BY id").all() as { record_kind: string; record_id: string; type: string; data: string; actor_kind: string; actor_source: string; at: string }[]).slice(v42.events.length).filter((event) => !("status_category" in JSON.parse(event.data)));
-      expect(v42.events).toEqual((upgraded.query("SELECT * FROM events ORDER BY id").all() as unknown[]).slice(0, v42.events.length));
+      const written = (allStoredEvents(upgraded) as { record_kind: string; record_id: string; type: string; data: string; actor_kind: string; actor_source: string; at: string }[]).slice(v42.events.length).filter((event) => !("status_category" in JSON.parse(event.data)));
+      expect(v42.events).toEqual((allStoredEvents(upgraded) as unknown[]).slice(0, v42.events.length));
       expect(written).toHaveLength(9);
       const at = new Map((v42.issues as { id: string; updated_at: string }[]).map((row) => [row.id, row.updated_at]));
       for (const event of written) {
@@ -105,7 +105,7 @@ describe("an upgrade from v42 to issues.status", () => {
 describe("an upgrade from v48 to issues.status_category", () => {
   const rowsOf = (db: Database) => db.query("SELECT title, status, status_category, updated_at FROM issues ORDER BY title").all() as { title: string; status: string | null; status_category: string | null; updated_at: string }[];
   type EventRow = { record_kind: string; record_id: string; type: string; data: string; actor_kind: string; actor_source: string; at: string };
-  const eventsOf = (db: Database) => db.query("SELECT * FROM events ORDER BY id").all() as EventRow[];
+  const eventsOf = (db: Database) => allStoredEvents(db) as EventRow[];
   const expected = { draft: "backlog", backlog: "backlog", todo: "planned", in_progress: "started", in_review: "started", done: "completed", not_planned: "not_planned", duplicate: "duplicate" } as const;
 
   test("a v48 record opens at v49: a local issue gets its status's category at its own last change, a mirrored one stays NULL, the next poll reads every issue again, and a rebuild gives the same rows", () => {

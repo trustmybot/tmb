@@ -4,7 +4,7 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { emptySyncRow } from "../../../../src/engine/record/mirror.ts";
-import { HUMAN, atV52, dbPath, downgradeMilestoneDueOnToV49, openTestStore, peek, useStoreFixture } from "../../../lib/store-fixtures.ts";
+import { HUMAN, atV52, dbPath, downgradeMilestoneDueOnToV49, openTestStore, peek, useStoreFixture, allStoredEvents } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -17,7 +17,7 @@ useStoreFixture(() => {
 const SYNCER = { kind: "tmb", source: "syncer" } as const;
 const REMOTE = "github.com/o/r";
 const milestones = (db: Database) => db.query("SELECT * FROM milestones ORDER BY id").all() as Record<string, unknown>[];
-const events = (db: Database) => db.query("SELECT * FROM events ORDER BY id").all();
+const events = (db: Database) => allStoredEvents(db);
 
 test("a v49 record keeps its milestones and events, each date NULL, and the milestones list is read again", () => {
   const current = openTestStore();

@@ -571,7 +571,7 @@ export class RunRepository {
     const row = this.log.db.query(
       `SELECT json_extract(data, '$.${HOST_AGENT_ID}') AS agent FROM events
        WHERE record_kind = 'run' AND record_id = ? AND type = 'updated'
-         AND json_extract(data, '$.${BOUND_AT_START}') = 1 ORDER BY rowid DESC LIMIT 1`,
+         AND json_extract(data, '$.${BOUND_AT_START}') = 1 ORDER BY id DESC LIMIT 1`,
     ).get(id) as { agent: string | null } | null;
     return row?.agent ?? null;
   }

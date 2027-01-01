@@ -4,7 +4,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
-import { HUMAN, dbPath, downgradeAuthorAssociationToV41, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "../../../lib/store-fixtures.ts";
+import { HUMAN, dbPath, downgradeAuthorAssociationToV41, openTestStore, peek, snapshot, useStoreFixture, storedEvents } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -34,7 +34,7 @@ describe("an upgrade from v41 to comments.author_association", () => {
     }
     const v41 = peek((old) => ({
       columns: (old.query("PRAGMA table_info(comments)").all() as { name: string }[]).map((column) => column.name),
-      events: old.query(EVENTS_SQL).all(),
+      events: storedEvents(old),
     }));
     expect(v41.columns).not.toContain("author_association");
 
@@ -47,7 +47,7 @@ describe("an upgrade from v41 to comments.author_association", () => {
         { body: "a note", remote_author: null, author_association: null },
         { body: "from the remote", remote_author: "octocat", author_association: null },
       ]);
-      expect(upgraded.query(EVENTS_SQL).all()).toEqual(v41.events);
+      expect(storedEvents(upgraded)).toEqual(v41.events);
     });
     expect(s.listComments(s.listIssues()[0]!.id).map((comment) => comment.authorAssociation)).toEqual([null, null]);
 

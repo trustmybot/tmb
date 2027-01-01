@@ -308,7 +308,7 @@ function withPostCounts(store: Store, outcomes: readonly SyncOutcome[]): SyncOut
 export async function syncProject(projectDir: string, options: SyncOptions = {}): Promise<SyncOutcome[]> {
   let opened: ReturnType<typeof openProjectStore>;
   try {
-    opened = openProjectStore(projectDir, { create: false });
+    opened = openProjectStore(projectDir, { create: false, compacts: true });
   } catch (error) {
     return [{ repo: ".", remote: null, ok: false, cannot: "no_record", why: String(error) }];
   }

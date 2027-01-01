@@ -2,7 +2,7 @@
 // tells what it was started with: who has the key, what is recorded, and what ends the run.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { readSettings } from "../../../src/engine/index.ts";
@@ -11,6 +11,7 @@ import { hostRunLines } from "../../lib/host-runs/index.ts";
 import { CLI_ENTRY } from "../../lib/paths.ts";
 import { gitRepo, OWN_IDENTITY } from "../../lib/project.ts";
 import { withRecordAt } from "../../lib/record.ts";
+import { filesHoldingText } from "../../lib/record-texts.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
 import { askToolServer } from "../../lib/tool-server.ts";
 import { appendOpenTask } from "../../lib/task-fixtures.ts";
@@ -93,11 +94,6 @@ function start(args: string[], stub: Stub, over: Record<string, string | undefin
   return { status, stdout, stderr };
 }
 
-/** Every file of the project's record and settings, as text. */
-const stateFiles = () => {
-  const dir = path.join(project, ".tmb");
-  return readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => readFileSync(path.join(dir, entry.name), "latin1")).join("\n");
-};
 const lastRun = (task: string) => withStore((store) => store.listTaskRuns(task).at(-1)!);
 const sessionOf = (id: string) => withStore((store) => store.sessionOf("claude-code", id)!);
 
@@ -308,7 +304,8 @@ describe.skipIf(process.platform === "win32")("a role on the user's own API key"
     expect(ended.stderr).toContain("refused <API key>");
     expect(seen().env[HOST_VARIABLE]).toBe(MADE_UP);
     expect(lastRun(task).stopDetail).toBe("refused <API key>");
-    for (const text of [ended.stdout, ended.stderr, JSON.stringify(seen().args), stateFiles()]) expect(text).not.toContain(MADE_UP);
+    for (const text of [ended.stdout, ended.stderr, JSON.stringify(seen().args)]) expect(text).not.toContain(MADE_UP);
+    expect(filesHoldingText(path.join(project, ".tmb"), MADE_UP)).toEqual([]);
   });
 
   test("does not hand its key to a task's checks or to another host's start", async () => {

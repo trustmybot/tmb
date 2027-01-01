@@ -808,13 +808,13 @@ export class IssueRepository {
     // applies after the grouping, so it is filled whenever enough issues match. `matched` is materialized
     // because FTS5's bm25 cannot be called from a query with window functions. snippet() is costly, so it
     // runs only for the picked hits, which go back to `search` under the same MATCH; CROSS JOIN keeps
-    // `picked` the outer loop.
+    // `picked` the outer loop. `matched` takes what an entry names from `search_entries`, as `search` would read its texts too.
     const rows = this.log.db
       .query(
         `WITH matched AS MATERIALIZED (
-           SELECT rowid AS entry, record_kind, record_id, issue_id,
+           SELECT e.entry, e.record_kind, e.record_id, e.issue_id,
                   bm25(search, 0.0, 0.0, 0.0, ${TITLE_WEIGHT}, 1.0) AS score
-             FROM search WHERE search MATCH ?1
+             FROM search CROSS JOIN search_entries AS e ON e.entry = search.rowid WHERE search MATCH ?1
          ), ${REVIEW_ISSUES}, linked AS (
            SELECT matched.entry, matched.record_kind, matched.record_id, matched.score, coalesce(matched.issue_id, review_issues.issue_id) AS issue_id
              FROM matched LEFT JOIN pull_request_reviews r ON matched.record_kind = 'pull_request_review' AND r.id = matched.record_id

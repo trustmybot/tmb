@@ -4,9 +4,9 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Actor, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
-import { type RecordKind, applyEvent } from "../../../../src/engine/record/projections.ts";
+import type { RecordKind } from "../../../../src/engine/record/projections.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
-import { PLANNER, WORKER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "../../../lib/store-fixtures.ts";
+import { applyOlderEvent, PLANNER, WORKER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -40,7 +40,7 @@ describe("a pull request is a pull_requests row linked to its feature branch or 
       old
         .query("INSERT INTO events (id, record_kind, record_id, type, data, actor_kind, actor_role, actor_host, actor_source, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .run(event.id, kind, id, type, JSON.stringify(data), actor.kind, actor.kind === "agent" ? actor.role : null, actor.kind === "agent" ? actor.host : null, actor.kind === "tmb" ? actor.source : null, event.at);
-      applyEvent(old, event);
+      applyOlderEvent(old, event);
       return id;
     };
     // tmb at version 20 kept the address on the feature or task, by an updated event that set it.

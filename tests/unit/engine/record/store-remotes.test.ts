@@ -4,9 +4,9 @@ import { Database } from "bun:sqlite";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Actor, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { emptySyncRow } from "../../../../src/engine/record/mirror.ts";
-import { type RecordKind, applyEvent } from "../../../../src/engine/record/projections.ts";
+import type { RecordKind } from "../../../../src/engine/record/projections.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
-import { dbPath, openTestStore, peek, snapshot, useStoreFixture, NOT_STATUS_UPGRADE } from "../../../lib/store-fixtures.ts";
+import { applyOlderEvent, dbPath, openTestStore, peek, snapshot, useStoreFixture, NOT_STATUS_UPGRADE } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -39,7 +39,7 @@ describe("remotes: every mirrored row names its remote by foreign key (trustmybo
       old
         .query("INSERT INTO events (id, record_kind, record_id, type, data, actor_kind, actor_source, actor_remote, at) VALUES (?, ?, ?, ?, ?, 'tmb', 'syncer', 'octocat', ?)")
         .run(event.id, kind, id, type, JSON.stringify(data), event.at);
-      applyEvent(old, event);
+      applyOlderEvent(old, event);
       return id;
     };
     const web = write("repo", { path: "web" }, 0);

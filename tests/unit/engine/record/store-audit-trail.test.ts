@@ -6,7 +6,7 @@ import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Actor, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { tiedProgram } from "../../../../src/engine/record/program-tie.ts";
-import { HUMAN, PLANNER, dbPath, dir, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL, NOT_STATUS_UPGRADE } from "../../../lib/store-fixtures.ts";
+import { HUMAN, PLANNER, dbPath, dir, openTestStore, peek, snapshot, useStoreFixture, NOT_STATUS_UPGRADE, storedEvents } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -101,7 +101,7 @@ describe("the audit trail goes; each entry moves to its own table (trustmybot/tm
 
   test("an upgraded database has a new one's shape, no audit table, and every old event as it was", () => {
     version12Database();
-    const oldEvents = peek((db) => db.query(EVENTS_SQL).all());
+    const oldEvents = peek((db) => storedEvents(db));
     const result = openStore(dbPath, { create: false });
     if (!result.ok) throw result.error;
     store = result.store;
@@ -113,7 +113,7 @@ describe("the audit trail goes; each entry moves to its own table (trustmybot/tm
       expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(db.query("SELECT name FROM sqlite_master WHERE name = 'audit'").all()).toEqual([]);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
-      const all = db.query(EVENTS_SQL).all();
+      const all = storedEvents(db);
       // Version 16 gives every event a remote account and version 23 a session, empty on the ones before each.
       expect(all.slice(0, oldEvents.length)).toEqual(oldEvents.map((event) => ({ ...(event as object), actor_remote: null, actor_session: null })));
     });

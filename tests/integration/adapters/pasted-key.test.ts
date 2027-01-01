@@ -11,6 +11,7 @@ import { ToolSession } from "../../../src/engine/tools/server.ts";
 import { configFilePath, readSettings, writeSetting } from "../../../src/engine/workspace/index.ts";
 import { olderSessionQuestions } from "../../lib/setup-questions.ts";
 import { openCopiedProjectStore } from "../../lib/record.ts";
+import { filesHoldingText } from "../../lib/record-texts.ts";
 
 setDefaultTimeout(30_000);
 
@@ -67,8 +68,8 @@ async function refusedCall(tool: string, input: Record<string, unknown>, cards: 
     expect(answer.isError).toBe(true);
     expect(JSON.stringify(store.listSettingChanges())).not.toContain(PIECE);
     expect(readFileSync(configFilePath(store.folder), "utf8")).not.toContain(PIECE);
-    // The record's own files too: the database and its write-ahead log.
-    for (const name of ["trajectory.db", "trajectory.db-wal"]) expect(readFileSync(path.join(store.folder, name)).includes(PIECE)).toBe(false);
+    // The record too, what its log packs included.
+    expect(filesHoldingText(store.folder, PIECE)).toEqual([]);
     expect(readSettings(store)).toMatchObject({ sync: null });
     return (answer.content[0] as { text: string }).text;
   } finally {
