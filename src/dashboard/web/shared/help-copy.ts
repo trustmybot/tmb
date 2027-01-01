@@ -1,6 +1,6 @@
 import { MAX_PERIODS } from '../../../compare-periods.ts';
 
-export type HelpKey = 'overview' | 'live' | 'issues' | 'milestones' | 'labels' | 'types' | 'sync' | 'tasks' | 'runs' | 'insights' | 'code' | 'issue' | 'task' | 'pulls' | 'pull';
+export type HelpKey = 'overview' | 'live' | 'issues' | 'milestones' | 'labels' | 'types' | 'sync' | 'trace' | 'tasks' | 'runs' | 'insights' | 'code' | 'issue' | 'task' | 'pulls' | 'pull';
 
 /** One step of a page's product tour, for a feature that is tmb's own or hard to find, never a common pattern. */
 export interface HelpStep {
@@ -50,8 +50,8 @@ const TASK_USE = 'the agent runs on a task and every review that covered it; wha
 /** Why no figure of a task, a pull request or an issue holds the planner's own use, and where that is. */
 export const PLANNING_APART = `What the planner used is not in them: it stands with its conversation, under Conversations on ${TRAJECTORY_PAGE_NAME.runs}, as the record cannot split a conversation over its tasks.`;
 
-/** The pages with no product tour of their own: the cards the Manage drawer shows over the Issues page, and one milestone's page. */
-type UntouredPage = 'milestones' | 'labels' | 'types' | 'sync';
+/** The pages with no product tour of their own: the cards the Manage drawer shows over the Issues page, one milestone's page, and a trace. */
+type UntouredPage = 'milestones' | 'labels' | 'types' | 'sync' | 'trace';
 
 /** Each page's product tour, in the order its steps are shown. */
 export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> = {
@@ -158,6 +158,7 @@ export const PAGE_NAME: Record<HelpKey, string> = {
   labels: 'Labels',
   types: 'Types',
   sync: 'Sync',
+  trace: 'Trace',
   insights: 'Insights',
   code: 'Code Graph',
   ...DETAIL_PAGE,
@@ -170,7 +171,7 @@ export function helpKey(tab: string, id: string | undefined): HelpKey {
   return tab in PAGE_NAME && !(tab in DETAIL_PAGE) ? (tab as HelpKey) : 'overview';
 }
 
-/** The tour the address's page has: the Issues page's under the Manage drawer, and none on one milestone's page. */
+/** The tour the address's page has: the Issues page's under the Manage drawer, and none on one milestone's page or a trace. */
 export function tourAt(tab: string, id: string | undefined): readonly HelpStep[] | null {
   const key = helpKey(tab, id);
   if (key in HELP) return HELP[key as keyof typeof HELP];

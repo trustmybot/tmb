@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import type { IssueDetail, IssueWrite } from '../../api/index.ts';
-import { AuthorLine, authorOf, Badge, TaskPullRequest } from '../../shared/index.ts';
+import { AuthorLine, authorOf, Badge, TaskPullRequest, TraceLink } from '../../shared/index.ts';
 import { Button, RelativeTime } from '../../ui/index.ts';
 import { TasksSection } from '../tasks/index.ts';
 import { Comments, DESCRIPTION } from './Comments.tsx';
@@ -80,6 +80,7 @@ export function IssuePage({ id, detail }: { id: string; detail: IssueDetail }) {
               opened <RelativeTime value={openedAt(issue)} /> by {author === null ? '—' : <AuthorLine author={author} inText />}
             </span>
             <MirroredFrom row={issue} />
+            <TraceLink kind="issue" id={id} />
             <Button size="small" className="ml-auto" data-edit-issue="" onClick={() => setForm({ id: Symbol(), isAnswering: false })}>Edit</Button>
           </div>
         </div>

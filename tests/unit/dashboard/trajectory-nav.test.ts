@@ -69,12 +69,12 @@ describe("the bottom navigation", () => {
     expect(html).not.toContain("Trajectory pages");
   });
 
-  test.each(["issues", "milestones", "labels", "types", "sync", "pulls", "tasks", "runs"])("counts %s and its sub-pages as a Trajectory page", (tab) => {
+  test.each(["issues", "milestones", "labels", "types", "sync", "trace", "pulls", "tasks", "runs"])("counts %s and its sub-pages as a Trajectory page", (tab) => {
     expect(PAGES).toContain(trajectoryPageOf(tab));
   });
 
   test("counts the Issues sub-pages as Issues, and no other page as a Trajectory page", () => {
-    expect(["milestones", "labels", "types", "sync"].map(trajectoryPageOf)).toEqual(["issues", "issues", "issues", "issues"]);
+    expect(["milestones", "labels", "types", "sync", "trace"].map(trajectoryPageOf)).toEqual(Array(5).fill("issues"));
     expect(["overview", "live", "insights", "code", "trajectory", "toString", ""].map(trajectoryPageOf)).toEqual(Array(7).fill(undefined));
   });
 });

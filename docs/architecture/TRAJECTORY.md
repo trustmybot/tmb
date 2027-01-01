@@ -1423,6 +1423,8 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 **`change_trace` gives one change whole, whichever sessions and hosts worked on it: its goal, decisions, work, what still waits and the issues linked to it.** It starts from an issue, a task, a pull request, a decision or a note with a link, finds the issues that belongs to, and reads the rest from them. So each of the four gives the same answer where they belong to the same issues.
 
+**The dashboard's Trace page shows the same read**, at `#/trace/<kind>/<id>`, where the kind is `issue`, `task`, `pull_request`, `decision` or `note`. It works out no link, status or reason of its own. As on the issue's page, text written on the remote is shown there, and only the tool leaves a stranger's out.
+
 **Only a row of the record makes a link.** These are an issue's live links, a task's issue, feature branch and the task it replaced, a pull request's task, feature branch, [linked tasks](#a-pull-request-is-linked-to-its-work-by-evidence) and the issues it closes, a decision's issue and [its links](#a-decision-links-to-what-it-concerns), a run's task, and the session that wrote an event of a task. Sharing a session, a conversation, an area, a label or a milestone is never a link.
 
 | Field | What it holds |
@@ -1474,7 +1476,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 ### What rests on a decision
 
-**Started from a decision, or from a note with a link, `change_trace` also gives `affected`: the work to look at again before the decision changes.** Each list is newest first.
+**Started from a decision, or from a note with a link, `change_trace` also gives `affected`: the work to look at again before the decision changes.** Each list is newest first. The Trace page names them Open Work, Merged, Worth Another Look, Follow-ups and, apart from these, Possible Connections.
 
 | List | What it holds |
 |---|---|

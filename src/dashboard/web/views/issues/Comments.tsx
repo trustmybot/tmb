@@ -3,7 +3,7 @@ import { PersonIcon } from '@primer/octicons-react';
 import { type ReactNode, useState } from 'react';
 import type { Actor, Row } from '../../api/index.ts';
 import {
-  applyFilters, type Author, AuthorChip, AuthorName, authorOf, authorText, entryHref, ENTRY_PARAM, EntryRow, exactCount, facetOptions, type FilterField, FilterMenu, isUserLogin, MARKER, namedAuthor, USER, useListParams,
+  applyFilters, type Author, AuthorChip, AuthorName, authorOf, authorText, Badge, entryHref, ENTRY_PARAM, EntryRow, exactCount, facetOptions, type FilterField, FilterMenu, isUserLogin, MARKER, namedAuthor, TraceLink, USER, useListParams,
 } from '../../shared/index.ts';
 import { firstLine, HoverHighlight, Label, type LabelVariant, Markdown, RelativeTime } from '../../ui/index.ts';
 import { Section } from '../tasks/index.ts';
@@ -18,7 +18,7 @@ const SHORT_NOTE = 90;
 const NO_DESCRIPTION = 'No description provided.';
 const NO_TEXT = 'No text to show';
 
-type Comment = { id: string; kind: ReactNode; author: Author; at: unknown; body: string; folds: boolean };
+type Comment = { id: string; kind: ReactNode; author: Author; at: unknown; body: string; folds: boolean; isDecision: boolean };
 
 const KIND_NAME: Readonly<Record<string, string>> = { note: 'Note', comment: 'Mirrored comment' };
 
@@ -27,9 +27,12 @@ function Kind({ of, inForce }: { of: Row; inForce: unknown }) {
   const isNewest = of['id'] === inForce;
   const variant: LabelVariant = isNewest ? 'success' : 'secondary';
   return (
-    <Label data-tour={isNewest ? undefined : 'earlier-decision'} variant={variant}>
-      {isNewest ? 'Newest decision' : 'Earlier decision'}
-    </Label>
+    <>
+      <Label data-tour={isNewest ? undefined : 'earlier-decision'} variant={variant}>
+        {isNewest ? 'Newest decision' : 'Earlier decision'}
+      </Label>
+      {of['link_status'] ? <Badge value={of['link_status']} /> : null}
+    </>
   );
 }
 
@@ -49,7 +52,7 @@ function filterAuthorOf(row: Row): Author | null {
 
 const byTime = (a: Row, b: Row) => Date.parse(String(openedAt(a))) - Date.parse(String(openedAt(b))) || (String(a['id']) < String(b['id']) ? -1 : 1);
 
-function CommentEntry({ comment: { id, kind, author, at, body, folds }, issueId, rail, below }: { comment: Comment; issueId: string; rail: boolean; below: ReactNode }) {
+function CommentEntry({ comment: { id, kind, author, at, body, folds, isDecision }, issueId, rail, below }: { comment: Comment; issueId: string; rail: boolean; below: ReactNode }) {
   return (
     <EntryRow
       data-comment
@@ -69,6 +72,7 @@ function CommentEntry({ comment: { id, kind, author, at, body, folds }, issueId,
             <a href={entryHref(`issues/${encodeURIComponent(issueId)}`, id)} title="Link to this entry" className="tmb-plain-link" onClick={(e) => e.stopPropagation()}>
               <RelativeTime value={at} />
             </a>
+            {isDecision ? <TraceLink kind="decision" id={id} /> : null}
           </span>
         </span>
       }
@@ -110,7 +114,7 @@ export function Comments({ issue, comments, inForce, below, children }: { issue:
   const visible = applyFilters(comments, fields, choice);
   const description = String(issue['body'] ?? '');
   const entries: Comment[] = [
-    { id: DESCRIPTION, kind: <Label variant="secondary">Description</Label>, author: writerOf(issue), at: openedAt(issue), body: description, folds: description.trim() !== '' },
+    { id: DESCRIPTION, kind: <Label variant="secondary">Description</Label>, author: writerOf(issue), at: openedAt(issue), body: description, folds: description.trim() !== '', isDecision: false },
     ...visible.sort(byTime).map((row) => ({
       id: String(row['id']),
       kind: <Kind of={row} inForce={inForce} />,
@@ -118,6 +122,7 @@ export function Comments({ issue, comments, inForce, below, children }: { issue:
       at: openedAt(row),
       body: String(row['body'] ?? ''),
       folds: !isCompactNote(row),
+      isDecision: row['kind'] === 'decision',
     })),
   ];
   return (

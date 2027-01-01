@@ -23,6 +23,7 @@ export type IssueDetail = {
   /** Null for an issue that has none or is itself one. */
   intent: PullRequestIssue | null;
   pull_requests: IssuePullRequest[];
+  /** A decision's `link_status` is what its live links say of it, null when none does. */
   comments: Row[];
   decision_in_force: string | null;
   /** Its tasks grouped by the pull request each is bound to, oldest pull request first; a last group, `pull_request` null, holds those bound to none. */

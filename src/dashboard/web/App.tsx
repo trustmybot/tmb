@@ -3,7 +3,7 @@ import { CodeIcon, GraphIcon, HomeIcon, PulseIcon, WorkflowIcon } from '@primer/
 import { useLiveRefresh } from './api/index.ts';
 import { ACCOUNT_PARAM, helpKey, lastTrajectoryPage, OlderBuildNotice, PAGE_NAME, PageHelp, pageHref, ProjectIdentity, rememberTrajectoryPage, REPO_PARAM, RepoFilter, TRAJECTORY_NAME, TRAJECTORY_TAB, TrajectoryArea, trajectoryPageOf, tourAt, useHashParam, useReloadOnNewBuild, useUserNameRead } from './shared/index.ts';
 import { APP_NAME, AppHeader, Backdrop, BladeCursor, PageNav, ScrollspyNav, type NavTab } from './ui/index.ts';
-import { CodeView, InsightsView, IssuesView, IssueView, LiveView, ManageDrawer, managedPageOf, MilestoneView, OverviewView, PullRequestsView, PullRequestView, RunsView, TasksView, TaskView } from './views/index.ts';
+import { CodeView, InsightsView, IssuesView, IssueView, LiveView, ManageDrawer, managedPageOf, MilestoneView, OverviewView, PullRequestsView, PullRequestView, RunsView, TasksView, TaskView, TraceView } from './views/index.ts';
 
 export const TABS: readonly NavTab[] = [
   ['overview', PAGE_NAME.overview, HomeIcon],
@@ -38,7 +38,7 @@ function useHashRoute(): string[] {
 export function App() {
   const serving = useLiveRefresh();
   useReloadOnNewBuild(serving?.build);
-  const [tab = 'overview', id] = useHashRoute();
+  const [tab = 'overview', id, recordId] = useHashRoute();
   const help = helpKey(tab, id);
   const tour = tourAt(tab, id);
   const page = PAGE_NAME[help];
@@ -69,22 +69,24 @@ export function App() {
           ) : tab === 'pulls' && id ? (
             <PullRequestView id={id} />
           ) : (
-            <TabView tab={tab} id={id} />
+            <TabView tab={tab} id={id} recordId={recordId} />
           )}
         </main>
       </div>
-      <ScrollspyNav root={main} page={id ? `${tab}/${id}` : tab} />
+      <ScrollspyNav root={main} page={[tab, id, recordId].filter(Boolean).join('/')} />
       <PageNav tabs={TABS} active={TABS.some(([key]) => key === tile) ? tile : 'overview'} hrefOf={(key) => pageHref(key === TRAJECTORY_TAB ? (trajectoryPage ?? lastTrajectoryPage()) : key)} />
       <BladeCursor />
     </>
   );
 }
 
-function TabView({ tab, id }: { tab: string; id: string | undefined }) {
+/** `recordId` is the third part of an address that names a record by its kind, as a trace's does. */
+function TabView({ tab, id, recordId }: { tab: string; id: string | undefined; recordId: string | undefined }) {
   const managed = managedPageOf(tab, id);
   if (managed !== null || tab === 'issues') return <TrajectoryArea page="issues"><IssuesView managing={managed !== null} /><ManageDrawer page={managed} /></TrajectoryArea>;
   switch (tab) {
     case 'milestones': return <TrajectoryArea page="issues"><MilestoneView id={id!} /></TrajectoryArea>;
+    case 'trace': return <TrajectoryArea page="issues"><TraceView kind={id} id={recordId} /></TrajectoryArea>;
     case 'live': return <LiveView />;
     case 'pulls': return <TrajectoryArea page="pulls"><PullRequestsView /></TrajectoryArea>;
     case 'tasks': return <TrajectoryArea page="tasks"><TasksView /></TrajectoryArea>;
