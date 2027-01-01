@@ -1,7 +1,7 @@
 // The pull request's test gate: a JUnit XML report read per test, as bun, jest, vitest and pytest
 // write it; the regressions from the base to the tip; the base's outcomes kept per base commit and
 // command; and a suite run whose report is missing or unreadable.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -554,6 +554,40 @@ describe("comparePrTests", () => {
         expect(reuses("above")).toEqual([false, false]);
       });
 
+      test("the tools' cache folders do not count, and every other dot folder does", () => {
+        const at = commit({ test: "jest" });
+        const scope = () => {
+          const context = contextOf("npm test", [at], {}, ["node_modules"]);
+          expect(context.reuse).toBe(true);
+          return context.scope;
+        };
+        const before = scope();
+        for (const cache of [".cache", ".vite", ".vite-temp"]) {
+          write(`node_modules/${cache}/a/b`, "");
+          expect([cache, scope()]).toEqual([cache, before]);
+          rmSync(path.join(repo, "node_modules", cache), { recursive: true });
+          expect([cache, scope()]).toEqual([cache, before]);
+        }
+        let last = before;
+        for (const file of [".prisma/client/index.js", ".pnpm/a/index.js", ".package-lock.json", "jest/.cache/a", ".vitest/a"]) {
+          write(`node_modules/${file}`, "");
+          const next = scope();
+          expect([file, next === last]).toEqual([file, false]);
+          last = next;
+        }
+        // A program that lives in a cache has the rest of its package there, uncounted.
+        install("cached", ".cache/cached/cli.js");
+        expect(reuses("cached")).toEqual([false, false]);
+      });
+
+      test("a launcher of other scripts stays unverified, by its own name and by its file's", () => {
+        const launchers = ["run-s", "run-p", "npm-run-all", "npm-run-all2", "nr", "turbo", "nx", "lerna", "wireit", "concurrently"];
+        for (const name of launchers) install(name, `${name}-package/index.js`);
+        install("conc", "concurrently/dist/bin/concurrently.js");
+        install("native-launcher", "turbo-native/turbo", null);
+        for (const script of [...launchers, "conc", "native-launcher"]) expect([script, ...reuses(`${script} a`)]).toEqual([script, false, false]);
+      });
+
       test("what is no runner of a known runtime inside node_modules stays unverified", () => {
         const outside = path.join(folder, "outside-runner.js");
         writeFileSync(outside, NODE_SCRIPT, { mode: 0o755 });
@@ -583,6 +617,19 @@ describe("comparePrTests", () => {
         install("node", "node/bin/node", null);
         expect(reuses("jest")).toEqual([false, false]);
       });
+    });
+
+    test("only a command that an earlier tmb read is refused on a change during its run", () => {
+      const at = commit(SCRIPTS, { "scripts/run.ts": "" });
+      const allows = (command: string, more: Partial<TestSuite> = {}) => {
+        const { reuse, allowsChange } = contextOf(command, [at], more);
+        expect([command, reuse]).toEqual([command, true]);
+        return allowsChange === true;
+      };
+      for (const command of ["bun test ./tests", 'bun "test" a', "deno test", "suite-program > out.log", "n=1 bun test 2> err.log && echo done", "echo $(suite-program)"]) expect([command, allows(command)]).toEqual([command, false]);
+      for (const command of ["bun run test", "npm test", "node scripts/run.ts", "bun install --frozen-lockfile", "(bun test)", "CI=1 bun test", "n=a bun test", "bun 2> err.log test", "echo $(npm test)"]) expect([command, allows(command)]).toEqual([command, true]);
+      expect(allows("bun test", { retry: "bun test {files}" })).toBe(false);
+      expect(allows("bun test", { retry: "bun run test {files}" })).toBe(true);
     });
 
     test("a change of what the command starts changes the scope", () => {
@@ -635,6 +682,59 @@ describe("comparePrTests", () => {
     }
     symlinkSync(path.join(folder, "bun"), path.join(folder, "renamed-runner"));
     expect(context("renamed-runner", "run test").reuse).toBe(false);
+  });
+
+  describe("a run whose inputs changed, in a context that allows it", () => {
+    const NAMED: TestSuite = { command: "t {base} {tip}", report: "out.xml" };
+    const context = { scope: "scope", reuse: true, allowsChange: true as const };
+    const clean: SuiteRun = { outcomes: { a: "passed" }, exitedZero: true, finished: true };
+    const failing: SuiteRun = { outcomes: { a: "passed", b: "failed" }, exitedZero: false, finished: true };
+    /** Compares `tip`, each run in turn giving one of `gives`; returns the commits and commands that ran. */
+    const compare = async (tip: string, gives: SuiteRun[], earlier: string[] = []) => {
+      const ran: string[] = [];
+      const found = await comparePrTests(NAMED, tip, "b", folder, async (commit, { command }) => {
+        ran.push(`${commit}: ${command}`);
+        return gives.shift()!;
+      }, undefined, undefined, () => earlier, undefined, context);
+      expect(found).toEqual({ regressions: [], missing: [] });
+      return ran;
+    };
+    const changed = (run: SuiteRun): SuiteRun => ({ ...run, inputsChanged: true });
+
+    test("counts for its call alone, at the tip and at the base, and is not built on", async () => {
+      expect(await compare("t1", [changed(clean)])).toEqual(["t1: t b t1"]);
+      expect(await compare("t1", [changed(failing), failing])).toEqual(["t1: t b t1", "b: t b t1"]);
+      expect(await compare("t1", [failing, changed(failing)])).toEqual(["t1: t b t1", "b: t b t1"]);
+      expect(await compare("t2", [clean], ["t1"])).toEqual(["t2: t b t2"]);
+      expect(await compare("t2", [])).toEqual([]);
+    });
+
+    test("that started from an earlier clean commit runs from the base", async () => {
+      await compare("t1", [clean]);
+      expect(await compare("t2", [changed(clean), clean], ["t1"])).toEqual(["t2: t t1 t2", "t2: t b t2"]);
+      expect(await compare("t2", [clean], ["t1"])).toEqual(["t2: t t1 t2"]);
+    });
+
+    test("gives nothing to a call that waited for it, which runs the suite itself", async () => {
+      const ran: number[] = [];
+      let go = () => {};
+      const going = new Promise<void>((resolve) => (go = resolve));
+      const sleep = Bun.sleep;
+      const sleeping = spyOn(Bun, "sleep").mockImplementation(async (ms) => {
+        go();
+        await sleep(ms);
+      });
+      const call = (id: number) => comparePrTests(NAMED, "t1", "b", folder, async () => {
+        ran.push(id);
+        if (ran.length === 1) await going;
+        return ran.length === 1 ? changed(clean) : clean;
+      }, undefined, undefined, undefined, undefined, context);
+      const found = await Promise.all([call(1), call(2)]).finally(() => sleeping.mockRestore());
+      expect(found).toEqual([{ regressions: [], missing: [] }, { regressions: [], missing: [] }]);
+      expect(ran).toEqual([1, 2]);
+      // Nor is the waiting call's own run kept: it began under inputs its context does not name.
+      expect(await compare("t1", [clean])).toEqual(["t1: t b t1"]);
+    });
   });
 
   test("missing run identity never reuses a tip or a base", async () => {

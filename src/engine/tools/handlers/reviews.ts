@@ -489,7 +489,9 @@ export class FeatureReviewService {
         return;
       }
     }
-    const inputsChanged = () => context.reuse && this.prTestContexts(feature, dir, [suite], [tip, base])[0]!.scope !== context.scope;
+    let changedBefore = false;
+    /** Whether the inputs are, or were at an earlier look in this call, others than the context names. */
+    const inputsChanged = () => context.reuse && (changedBefore ||= this.prTestContexts(feature, dir, [suite], [tip, base])[0]!.scope !== context.scope);
     const changed = "the test environment or shared dependencies changed during the run";
     const runAt = async (commit: string, named: TestSuite): Promise<SuiteRun> => {
       const worktree = path.join(this.context.projectDir, PROJECT_DIR_NAME, WORKTREES_DIR, `pr-tests-${shortTaskId(newId())}`);
@@ -508,7 +510,7 @@ export class FeatureReviewService {
         const missing = stillMissing(added, setting);
         const result = missing !== null
           ? { problem: "problem" in ran ? `${missing}. Also, ${ran.problem}` : missing }
-          : inputsChanged() ? { problem: changed } : ran;
+          : !inputsChanged() ? ran : !context.allowsChange ? { problem: changed } : "problem" in ran ? ran : { ...ran, inputsChanged: true as const };
         ended("problem" in result ? result.problem : null);
         return result;
       } finally {
@@ -517,7 +519,7 @@ export class FeatureReviewService {
     };
     const evidence: { clean?: CleanResult } = {};
     const compared = await comparePrTests(suite, tip, base, this.store.folder, runAt, pathsAt(dir, tip), limitMs, () => commitsBefore(dir, tip, base), pathsAt(dir, base), context, (clean) => { evidence.clean = clean; });
-    if (!("problem" in compared) && inputsChanged()) {
+    if (!context.allowsChange && !("problem" in compared) && inputsChanged()) {
       throw new HandlerError("refused", `${refusal.notDone}: ${changed}. Run the review tests again.`);
     }
     if ("problem" in compared) {
