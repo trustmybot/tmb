@@ -72,7 +72,7 @@ export function readHostNames(store: Store, names: SessionNames | undefined, hos
   if (names === undefined) return;
   // Read before any write lock is held, as a host may take a while to answer.
   const shown = [...new Set(hosts)].flatMap((host) => [...names(host)].map(([hostSessionId, name]) => ({ host, hostSessionId, name })));
-  for (const { host, hostSessionId, name } of shown) keepHostName(store, store.sessionOf(host, hostSessionId), name);
+  for (const { host, hostSessionId, name } of shown) keepHostName(store, store.sessions.factsOf(host, hostSessionId), name);
 }
 
 export type ListedSession = { address: string; shown_name: string | null; host: string; state: "at_work" | "idle"; you?: true };

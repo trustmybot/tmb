@@ -435,8 +435,8 @@ export function startLineInRecord(store: Store, line: string): boolean {
 /** Whether a main agent's prompt is its session's first: none was judged before it, and no model has answered in the session. */
 function isFirstPrompt(store: Store, event: TmbEvent): boolean {
   if (event.hostSessionId === undefined || event.hostSessionId.trim() === "" || (event.cost ?? []).length > 0) return false;
-  const session = store.sessionOf(event.host, event.hostSessionId);
-  return session === null || (session.cost === null && !store.hasSessionDecision(session.id, event.type));
+  const session = store.sessions.factsOf(event.host, event.hostSessionId);
+  return session === null || (!store.modelRequests.hasRequests({ of: "session", id: session.id }) && !store.hasSessionDecision(session.id, event.type));
 }
 
 /**
@@ -1180,13 +1180,13 @@ type EndedSession = { projectDir: string; host: string; hostSessionId: string };
  * stay open.
  */
 export function endRunsOfEndedProcess(store: Store, ended: EndedSession, subagentsOf: (hostSessionIds: readonly string[]) => HostSubagent[]): void {
-  const own = store.sessionOf(ended.host, ended.hostSessionId);
+  const own = store.sessions.factsOf(ended.host, ended.hostSessionId);
   if (own === null) return;
   const inConversation = store.conversations.ofSession(own.id)?.sessionIds ?? [own.id];
   const sessions = inConversation.slice(0, inConversation.indexOf(own.id) + 1);
   const runs = store.unendedRuns().filter((run) => run.host === ended.host && run.sessionId !== null && sessions.includes(run.sessionId) && store.claimedRun(run.sessionId)?.id !== run.id);
   if (runs.length === 0) return;
-  for (const { run, hostAgentId, read, agentEndedAt } of settleRuns(store, ended, runs, subagentsOf(sessions.map((id) => store.getSession(id)!.hostSessionId)))) {
+  for (const { run, hostAgentId, read, agentEndedAt } of settleRuns(store, ended, runs, subagentsOf(sessions.map((id) => store.sessions.getFacts(id)!.hostSessionId)))) {
     decideOn(store, { type: "after-agent-stop", ...ended, role: run.role, action: run.role, endedProcess: { runId: run.id, agentEndedAt }, hostAgentId, ...read?.() });
     if (agentEndedAt === null) deliverInterruptedRun(store, run.id, own.id);
   }

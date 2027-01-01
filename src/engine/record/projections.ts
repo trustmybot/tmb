@@ -191,7 +191,7 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     // the model it ran on is read from the stop's transcript (trustmybot/tmb#834), and so is its effort, which replaces the one the start asked for.
     // The model asked for and the runner are set at the start; later only by the upgrade to version 48, on runs that held the model in
     // `model`, and by the claim of a run its reviewer host had opened at the session's start.
-    // The billing at the start is the user's answer or tmb's own start's; what the host then says of it replaces it, and the provider is set once the host names one (trustmybot/tmb#838).
+    // The billing at the start is what `startBilling` in src/engine/team/start-billing.ts gives; what the host then says of it replaces it, and the provider is set once the host names one (trustmybot/tmb#838).
     // The cost the host itself names is set once its process ends, by the tmb that started it (trustmybot/tmb#802).
     updatable: ["ended_at", "outcome", "feature_id", "stop_cause", "stop_detail", "usage_source", "tool_calls", "tools", "model", "requested_model", "runner", "effort", "effort_source", "host_report", "provider", "billing", "missing_requests"],
     // Before version 81 a start named the installed agent extension its runner was, which nothing read.

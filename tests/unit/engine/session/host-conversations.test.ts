@@ -764,11 +764,12 @@ describe("the sessions recorded before tmb asked the hosts", () => {
 
   test("are grouped once at a planner session's start, by the newest address, with nothing lost", () => {
     past();
-    const before = { sessions: store.sessions.plannerSessions(), claims: store.messages.openClaims().map(({ id }) => id) };
+    const costs = () => store.sessions.plannerSessions().map(({ id }) => ({ id, cost: store.getSession(id)!.cost }));
+    const before = { costs: costs(), claims: store.messages.openClaims().map(({ id }) => id) };
     start("new", 10);
     expect(conversationOf("a")).toMatchObject({ hostConversationId: "chat-1", name: "invoices", sessionId: idOf("c"), sessionIds: ["a", "b", "c"].map(idOf), isOpen: true });
     expect(conversationOf("alone")).toMatchObject({ hostConversationId: null, sessionIds: [idOf("alone")] });
-    expect(store.sessions.plannerSessions().map(({ id, cost }) => ({ id, cost }))).toEqual([...before.sessions.map(({ id, cost }) => ({ id, cost })), { id: idOf("new"), cost: null }]);
+    expect(costs()).toEqual([...before.costs, { id: idOf("new"), cost: null }]);
     expect(store.messages.openClaims().map(({ id }) => id)).toEqual(before.claims);
     expect(store.deliveries.untold(idOf("c"))).toHaveLength(1);
     expect(sessionOf("b").endedAt).toBe(at(2));

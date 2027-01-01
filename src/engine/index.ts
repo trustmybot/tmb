@@ -123,7 +123,8 @@ export { wakeForComments, type WokenFor } from "./session/index.ts";
 export type { HostConversation } from "./record/index.ts";
 export { type HostConversations, registerHostConversations } from "./session/index.ts";
 export { commentMayWake, type ListedSession, listSessions, oneWordName, ownLogins, plannerSessionsNow, readHostNames, renameSession, type SessionNames, type SessionSigns, signsOf } from "./session/index.ts";
-export { BOTOB_DELIVERY_STATES, BOTOB_EVENT_KEY, type Message, type MessageState, type Session, type SessionFacts } from "./record/index.ts";
+// Outside the engine a session is its facts: no caller there reads what it used from it.
+export { BOTOB_DELIVERY_STATES, BOTOB_EVENT_KEY, type Message, type MessageState, type SessionFacts as Session, type SessionFacts } from "./record/index.ts";
 export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, routeOutsideChanges, takeOutsideChanges } from "./session/index.ts";
 export { type ConnectionReader, type Connections, type LiveSignal, type ProjectConnections, type RunSigns, runSigns, sessionLiveness } from "./session/index.ts";
 export { PENDING_NEWS_HEADING, PENDING_NEWS_MAX, takePendingNews } from "./session/index.ts";

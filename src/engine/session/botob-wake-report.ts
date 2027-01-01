@@ -1,6 +1,6 @@
 // The comment wakes of late as the record holds them, for `tmb doctor`. Reads only, and asks BoToB nothing.
 import { createIdFactory } from "../platform/index.ts";
-import type { Session, Store, StoredEvent } from "../record/index.ts";
+import type { SessionFacts, Store, StoredEvent } from "../record/index.ts";
 import { loginsByRepo, readSettings, workspaceRepos } from "../workspace/index.ts";
 import { heldAddress } from "./addresses.ts";
 import { wakeScope } from "./botob.ts";
@@ -38,7 +38,7 @@ function toldSince(store: Store, { eventId, sessionId, claimedAt }: { eventId: s
 }
 
 /** The newest `max` wakes sent since `since`, newest first; `open` are the planner sessions open now. */
-export function recentCommentWakes(store: Store, projectDir: string, open: readonly Session[], since: Date, max: number, now: Date): CommentWakeShown[] {
+export function recentCommentWakes(store: Store, projectDir: string, open: readonly SessionFacts[], since: Date, max: number, now: Date): CommentWakeShown[] {
   const isLookedUp = receiptLookupRule(store, wakeScope(store, projectDir), open, now);
   const namesRepo = Object.keys(workspaceRepos(store) ?? {}).length > 1;
   return store.botobDelivery.comments.claimedSince(since.toISOString(), max).map((route) => ({

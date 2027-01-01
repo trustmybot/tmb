@@ -1,7 +1,7 @@
 // Which planner sessions hear of a change made outside their chats (trustmybot/tmb#1146): fixed rules over the record, whose
 // matches are combined, and the choice is kept as one delivery for each session. The rules are in
 // docs/architecture/COMMUNICATION.md, section 4. outside-changes.ts says what is news, and tells a session what was delivered to it.
-import { type DeliveryRule, type NewDelivery, placeOfEdit, type Session, type SessionWork, type Store, type StoredEvent, type WorkItem } from "../record/index.ts";
+import { type DeliveryRule, type NewDelivery, placeOfEdit, type SessionFacts, type SessionWork, type Store, type StoredEvent, type WorkItem } from "../record/index.ts";
 import { DAY_MS } from "../platform/index.ts";
 import { hearsAtTurns, type LoginsByRepo, loginsByRepo, readSettings, type Settings } from "../workspace/index.ts";
 import { inAreas, labelReader } from "./areas.ts";
@@ -58,9 +58,9 @@ const RULE_ORDER: readonly DeliveryRule[] = ["only_open", "named", "doing", "wor
 
 /** The rules over one set of news, with the sessions as they are now. */
 class Router {
-  readonly open: readonly Session[];
-  private readonly closed: readonly Session[];
-  private readonly lastEventAt: (session: Session) => string;
+  readonly open: readonly SessionFacts[];
+  private readonly closed: readonly SessionFacts[];
+  private readonly lastEventAt: (session: SessionFacts) => string;
   private readonly countedLabels: ReturnType<typeof labelReader>;
   /** The item each claimed change is about, with its holder. */
   private readonly held: readonly (SessionWork & { item: WorkItem })[];
@@ -84,7 +84,7 @@ class Router {
 
   /** Old items a whole read brought in, which the open session active last counts. */
   counted(): NewDelivery[] {
-    const activeAt = (session: Session): string => [this.lastEventAt(session), lastActive(this.signs.activity, session, null)?.toISOString() ?? ""].toSorted().at(-1)!;
+    const activeAt = (session: SessionFacts): string => [this.lastEventAt(session), lastActive(this.signs.activity, session, null)?.toISOString() ?? ""].toSorted().at(-1)!;
     const at = new Map(this.open.map((session) => [session, activeAt(session)]));
     return [{ sessionId: this.open.reduce((held, session) => (at.get(session)! >= at.get(held)! ? session : held)).id, rule: "counted" }];
   }
@@ -117,7 +117,7 @@ class Router {
     const named = this.named(change);
     const doing = item === null ? [] : this.doing(item);
     const worked = item === null ? [] : this.store.sessionWork.worked(item.issueIds);
-    const among = (works: readonly SessionWork[], sessions: readonly Session[]) => works.filter(({ sessionId }) => sessions.some(({ id }) => id === sessionId));
+    const among = (works: readonly SessionWork[], sessions: readonly SessionFacts[]) => works.filter(({ sessionId }) => sessions.some(({ id }) => id === sessionId));
 
     const picked = [...this.each("named", named.open), ...this.each("doing", this.open.filter(({ id }) => doing.some(({ sessionId }) => sessionId === id)))];
     // Past work counts only when nobody open is named or at work on it.
@@ -141,7 +141,7 @@ class Router {
     return [...this.store.sessionWork.doing(item), ...this.held.filter(isOnItem)];
   }
 
-  private each(rule: DeliveryRule, sessions: readonly Session[]): NewDelivery[] {
+  private each(rule: DeliveryRule, sessions: readonly SessionFacts[]): NewDelivery[] {
     return sessions.map(({ id }) => ({ sessionId: id, rule }));
   }
 
@@ -151,7 +151,7 @@ class Router {
   }
 
   /** The sessions the change's own text names, when its writer may name one: for each name the open ones it fits, else the closed one that has it as its address. */
-  private named({ event, data }: Change): { open: Session[]; closed: Session[] } {
+  private named({ event, data }: Change): { open: SessionFacts[]; closed: SessionFacts[] } {
     const typed = namesTyped([event.data.title, event.recordKind === "pull_request_review" ? data.body : event.data.body]);
     if (typed.length === 0 || !this.mayName(event, data)) return { open: [], closed: [] };
     const notOpen = typed.filter((word) => !this.open.some((session) => fitsName(session, word)));
@@ -168,7 +168,7 @@ class Router {
   }
 
   /** The open sessions that own a label one of the item's issues carries. */
-  private labeled({ issueIds }: WorkItem): Session[] {
+  private labeled({ issueIds }: WorkItem): SessionFacts[] {
     const owners = this.open.filter(({ areas }) => areas.length > 0);
     if (owners.length === 0) return [];
     const issues = issueIds.flatMap((id) => {

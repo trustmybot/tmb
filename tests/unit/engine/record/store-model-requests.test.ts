@@ -90,6 +90,43 @@ describe("a request is held once", () => {
       expect(new Set(s.modelRequests.requestsOf(owner).map(({ billing }) => billing))).toEqual(new Set(["subscription"]));
     });
 
+    describe("by a run that also holds those of agents started inside it", () => {
+      const nested = readings(5_000, 5_700, (i) => ({ agentId: i < 5_300 ? "x" : "y" }));
+      const ownOf = (s: Store, owner: UsageOwner) => s.modelRequests.ownUsageOf(owner);
+
+      test("its own gain new ones, the last one's final usage and a billing known later, and the agents' stay", () => {
+        const s = (store = openTestStore());
+        const owner = run(s);
+        s.modelRequests.record(owner, { ...CLAUDE, billing: null }, first);
+        s.modelRequests.record(owner, { ...CLAUDE, billing: null }, nested);
+        const later = readings(0, 1_020);
+        for (const reading of [later, readings(0, 1_030), later]) s.modelRequests.record(owner, CLAUDE, reading);
+        expect(ownOf(s, owner)).toEqual(usageOf(readings(0, 1_030)));
+        expect(s.modelRequests.usageOf(owner)).toEqual(usageOf([...readings(0, 1_030), ...nested]));
+        const billings = Map.groupBy(s.modelRequests.requestsOf(owner), ({ agentId }) => agentId === undefined);
+        expect(new Set(billings.get(true)!.map(({ billing }) => billing))).toEqual(new Set(["subscription"]));
+        expect(new Set(billings.get(false)!.map(({ billing }) => billing))).toEqual(new Set([null]));
+      });
+
+      test("one of its own that it held for such an agent becomes its own", () => {
+        const s = (store = openTestStore());
+        const owner = run(s);
+        s.modelRequests.record(owner, CLAUDE, [{ ...first[300]!, agentId: "x" }]);
+        s.modelRequests.record(owner, CLAUDE, first.toSpliced(300, 1));
+        s.modelRequests.record(owner, CLAUDE, first);
+        expect(ownOf(s, owner)).toEqual(usageOf(first));
+        expect(count("model_requests")).toBe(1_000);
+      });
+
+      test("the final usage of an agent that another's requests follow is taken", () => {
+        const s = (store = openTestStore());
+        const owner = run(s);
+        const final = nested.map((each, i) => (i === 299 ? { ...each, request: { ...each.request, outputTokens: 70 } } : each));
+        for (const reading of [nested, final]) s.modelRequests.record(owner, CLAUDE, reading);
+        expect(s.modelRequests.usageOf(owner)).toEqual(usageOf(final));
+      });
+    });
+
     test("those a run holds stay the run's, and a total stays until it is proven", () => {
       const s = (store = openTestStore());
       const [planner, worker, counted] = [session(s, "s"), run(s), session(s, "counted")];

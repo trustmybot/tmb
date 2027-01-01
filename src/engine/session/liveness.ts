@@ -52,7 +52,7 @@ const isRunning = (run: RunSigns, now: number): boolean => !run.stalled && (run.
 export function sessionLiveness(store: Store, runs: readonly SessionRun[], now: Date, source?: ActivitySource, connections?: Connections | null): (session: { id: string; host: string; last_event_at: string }) => LiveSignal | null {
   const under = Map.groupBy(runs, (run) => (run.session_id === null ? null : store.sessions.newestOf(run.session_id)));
   const isRecent = (at: string) => now.getTime() - Date.parse(at) < QUIET_AFTER_MS;
-  const connected = new Set((connections?.sessions ?? []).flatMap(({ host, hostSessionId }) => store.sessionOf(host, hostSessionId)?.id ?? []).map((id) => store.sessions.newestOf(id)));
+  const connected = new Set((connections?.sessions ?? []).flatMap(({ host, hostSessionId }) => store.sessions.factsOf(host, hostSessionId)?.id ?? []).map((id) => store.sessions.newestOf(id)));
   const cleared = new Set(store.sessions.endedByClear().map(({ id }) => id));
   const leaseTells = (host: string) => connections != null && !connections.unnamed && connections.namingHosts.includes(host);
   return (session) => {
@@ -61,7 +61,7 @@ export function sessionLiveness(store: Store, runs: readonly SessionRun[], now: 
     if (leaseTells(session.host)) return null;
     const own = under.get(session.id) ?? [];
     if (isRecent(session.last_event_at) || own.some((run) => isRunning(run, now.getTime()) || isRecent(run.last_event_at))) return "recent_event";
-    const held = store.getSession(session.id);
+    const held = store.sessions.getFacts(session.id);
     return held !== null && sessionActive(held, now, source) ? "recent_event" : null;
   };
 }

@@ -83,7 +83,7 @@ export type Run = {
   requestedModel: string | null;
   /** The name of the configured agent that ran it, as its host named it at its start; null when the host gave none (trustmybot/tmb#411). */
   runner: string | null;
-  /** How it was billed: as its host's own session file says, else as tmb's own start or the Human's answer said when it started; null for unknown (trustmybot/tmb#838). */
+  /** How it was billed: as its host's own session file says, else as `startBilling` in src/engine/team/start-billing.ts gave it when it started; null for unknown (trustmybot/tmb#838). */
   billing: Billing | null;
   /** The provider that served its model, in its host's own word; null when the host names none (trustmybot/tmb#838). */
   provider: string | null;

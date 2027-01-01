@@ -631,7 +631,7 @@ const PASS_NOT_RECORDED: TipRefusal = { notDone: "the pass was not recorded", re
 function refuseReviewerWhoWrote(store: Store, actor: Actor, feature: Feature): void {
   const session = actor.kind === "agent" ? actor.session : undefined;
   if (session === undefined) return;
-  if (store.getSession(session)?.role === PLANNER_ROLE) return;
+  if (store.sessions.getFacts(session)?.role === PLANNER_ROLE) return;
   const wrote = store
     .listFeatureTasks(feature.id)
     .filter((task) => task.state !== ABANDONED)

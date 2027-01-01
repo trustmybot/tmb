@@ -210,7 +210,7 @@ const BOTOB_UNAVAILABLE_LINE = "Messaging another planner through BoToB is not a
  * on this device; empty for any other session. Joining by hand waits for the user's word: a chat that tmb registers by itself needs none, and has its name in the record soon after.
  */
 function botobSection(store: Store, projectDir: string, sessionId: string | null, found: BotobAtStart | null, platform: NodeJS.Platform = process.platform): string {
-  const session = sessionId === null ? null : store.getSession(sessionId);
+  const session = sessionId === null ? null : store.sessions.getFacts(sessionId);
   if (session === null || !isOpenMainPlanner(store, session)) return "";
   if (found?.state === "unavailable") return `${BOTOB_HEADING}\n\n${BOTOB_UNAVAILABLE_LINE}`;
   if (platform !== "darwin") return "";
@@ -860,7 +860,7 @@ class SessionStart {
 
   /** The claims that an open main planner's session may take over from others; none for any other session. */
   private freeClaims(store: Store, signs: SessionSigns): FreeClaims {
-    const session = this.openedSession === null ? null : store.getSession(this.openedSession);
+    const session = this.openedSession === null ? null : store.sessions.getFacts(this.openedSession);
     return session === null || !isOpenMainPlanner(store, session) ? { full: "", short: "" } : readFreeClaims(store, store.sessions.newestOf(session.id), signs, new Date());
   }
 

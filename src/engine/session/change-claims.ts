@@ -55,14 +55,14 @@ export class ChangeClaims {
 
   /** What changed outside the chat and this session was not told of, now marked told; empty where the host tells it at each turn. */
   private takeChanges(): string {
-    if (hearsAtTurns(this.store.getSession(this.me)!.host)) return "";
+    if (hearsAtTurns(this.store.sessions.getFacts(this.me)!.host)) return "";
     routeOutsideChanges(this.store, this.me, this.signs);
     return [takePendingNews(this.store, this.me, false), takeOutsideChanges(this.store, this.me)].filter((text) => text !== "").join("\n\n");
   }
 
   claim(change: string): ClaimAnswer {
     // The name the host shows makes the address that the others read the holder by.
-    const { host, name } = this.store.getSession(this.me)!;
+    const { host, name } = this.store.sessions.getFacts(this.me)!;
     if (name === null) readHostNames(this.store, this.names, [host]);
     return this.store.transaction(() => {
       addressOf(this.store, this.me);

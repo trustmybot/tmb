@@ -141,6 +141,14 @@ describe("a main session's claim of a task", () => {
     expect(runsOf(task.id)).toEqual([]);
   });
 
+  test("opens no run once a model answered in the session, though none of its prompts was judged", () => {
+    const task = startTask();
+    store.openSession({ host: HOST, hostSessionId: "answered", role: "planner" });
+    store.sessions.recordUsage(HOST, "answered", [{ model: "m", inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 }]);
+    handleEvent({ type: "planner-turn", projectDir: project, host: HOST, hostSessionId: "answered", folder: task.worktree, prompt: `task_id=${task.id}` });
+    expect(runsOf(task.id)).toEqual([]);
+  });
+
   test("raised twice opens one run, and another session's claim ends the earlier run as stopped", () => {
     const task = startTask();
     prompt(`task_id=${task.id}`, task.worktree);

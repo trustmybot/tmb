@@ -1,6 +1,6 @@
 // Waking idle planner sessions for comments on the remote (docs/architecture/COMMUNICATION.md, section 7): which open session a comment wakes,
 // and which one holds it meanwhile. The wake itself goes through BoToB; a session it cannot wake is told at its next turn.
-import type { Session, Store, StoredEvent } from "../record/index.ts";
+import type { SessionFacts, Store, StoredEvent } from "../record/index.ts";
 import { readSettings } from "../workspace/index.ts";
 import { commentWaker, countsAsWake, reconcileCommentWakes } from "./botob-comment-wakes.ts";
 import { type BotobServiceProvider, withReservedWriter } from "./botob-service.ts";
@@ -46,20 +46,20 @@ function wakePicked(store: Store, projectDir: string, woken: WokenFor, now: Date
   reconcileCommentWakes(store, projectDir, open, now, botob);
   reconcileWoken(store, woken, open, comments);
   const service = commentWaker(store, projectDir, open, now, signs, botob);
-  const isUntold = ({ id }: Session, comment: string): boolean => untold.get(id)?.has(comment) === true;
+  const isUntold = ({ id }: SessionFacts, comment: string): boolean => untold.get(id)?.has(comment) === true;
   const mayWake = new Set(comments.map(({ id }) => id));
-  const isHolding = (session: Session): boolean => {
+  const isHolding = (session: SessionFacts): boolean => {
     const last = woken.get(session.id)?.at(-1);
     return last !== undefined && mayWake.has(last.comment) && isUntold(session, last.comment);
   };
-  const isWokenOfLate = (session: Session): boolean => isHolding(session) && now.getTime() - woken.get(session.id)!.at(-1)!.at < WAKE_NEXT_AFTER_MS;
-  const mayBeWoken = (session: Session, comment: string): boolean => {
+  const isWokenOfLate = (session: SessionFacts): boolean => isHolding(session) && now.getTime() - woken.get(session.id)!.at(-1)!.at < WAKE_NEXT_AFTER_MS;
+  const mayBeWoken = (session: SessionFacts, comment: string): boolean => {
     const wakes = woken.get(session.id) ?? [];
     if (wakes.some((each) => each.comment === comment) || isWokenOfLate(session) || (isHolding(session) && comment <= wakes.at(-1)!.newest)) return false;
     return !hasRoute(store, session, comment) && service.reaches(session);
   };
   /** Whether the comment needs no other session now: this one was woken, or the comment is settled meanwhile. */
-  const wake = (session: Session, comment: string): boolean => {
+  const wake = (session: SessionFacts, comment: string): boolean => {
     const came = service.wake(session, comment);
     if (came === "woken") {
       const claimedAt = store.botobDelivery.comments.getRoute(comment, session.id)?.claimedAt;
@@ -89,13 +89,13 @@ function wakePicked(store: Store, projectDir: string, woken: WokenFor, now: Date
   }
 }
 
-const hasRoute = (store: Store, { id }: Session, comment: string): boolean => store.botobDelivery.comments.getRoute(comment, id) !== null;
+const hasRoute = (store: Store, { id }: SessionFacts, comment: string): boolean => store.botobDelivery.comments.getRoute(comment, id) !== null;
 
 /**
  * Makes `woken` hold the wakes the record holds, and no others. It drops each one whose route is gone, as when BoToB did not record the wake,
  * and adds those it does not know, as after a restart of its keeper or from another process. What it knows of the rest stays.
  */
-function reconcileWoken(store: Store, woken: WokenFor, open: readonly Session[], comments: readonly StoredEvent[]): void {
+function reconcileWoken(store: Store, woken: WokenFor, open: readonly SessionFacts[], comments: readonly StoredEvent[]): void {
   for (const id of new Set([...woken.keys(), ...open.map((session) => session.id)])) {
     const known = woken.get(id) ?? [];
     const wakes = store.botobDelivery.comments.routesForSession(id).filter(countsAsWake).map(({ eventId, claimedAt }): Wake => {

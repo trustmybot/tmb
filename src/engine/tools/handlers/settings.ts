@@ -322,7 +322,7 @@ export class SettingsService {
   get(input: unknown): SettingsView {
     validateInput("settings_get", settingsGetSchema, input);
     const settings = readSettings(this.store);
-    const areas = this.sessionId() === null ? [] : (this.store.getSession(this.sessionId()!)?.areas ?? []);
+    const areas = this.sessionId() === null ? [] : (this.store.sessions.getFacts(this.sessionId()!)?.areas ?? []);
     return {
       settings,
       empty: emptySettings(settings),
@@ -377,7 +377,7 @@ export class SettingsService {
     if (session === null) {
       throw new HandlerError("refused", "session_areas belongs to the calling session, and this call names none: the host gave no session id; nothing was written");
     }
-    if (this.store.getSession(session)?.conversationId == null) {
+    if (this.store.sessions.getFacts(session)?.conversationId == null) {
       throw new HandlerError("refused", "only a planner's session owns areas, and this one is a worker's or a reviewer's, or was opened in a task's or a review's worktree, so session_areas is not set; nothing was written");
     }
     const areas = [...new Set(value as string[])];

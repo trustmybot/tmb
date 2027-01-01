@@ -73,7 +73,7 @@ function openTasks(store: Store): (max: number) => string {
   const first = firstLines(open, (task) => {
     const feature = task.featureId === null ? null : store.getFeature(task.featureId)?.name;
     const startedIn = store.sessionOfTask(task.id);
-    const session = startedIn === null ? null : store.getSession(store.sessions.newestOf(startedIn.id));
+    const session = startedIn === null ? null : store.sessions.getFacts(store.sessions.newestOf(startedIn.id));
     return `- ${task.id} ${task.title} (issue ${task.issueId}${feature ? `, feature branch ${feature}` : ""}, worktree ${task.worktree ?? "none"})${session === null ? "" : ` (session ${session.hostSessionId})`}`;
   });
   return (max) => {

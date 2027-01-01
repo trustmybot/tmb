@@ -1,4 +1,4 @@
-import type { BotobDeliveryState, Session, Store } from "../record/index.ts";
+import type { BotobDeliveryState, SessionFacts, Store } from "../record/index.ts";
 
 export type BotobServiceTarget = {
   readonly name: string;
@@ -40,7 +40,7 @@ export type BotobServiceProvider = ((scope: string) => BotobService | undefined)
   receiptLookup?: (scope: string) => Pick<BotobService, "receipt"> | undefined;
   /** Asks BoToB to start its server again for the wakes that wait. Never sends one; only a receipt tells what became of it. */
   resumeDelivery?: (scope: string) => void;
-  consumeEnrollment?: (store: Store, session: Session, scope: string) => void;
+  consumeEnrollment?: (store: Store, session: SessionFacts, scope: string) => void;
 };
 
 export function serviceAt(provider: BotobServiceProvider, scope: string): BotobService | undefined {

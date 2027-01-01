@@ -88,11 +88,17 @@ const TOTALS_OF_SQL = {
 const DROP_TOTAL_SQL = "DELETE FROM model_requests WHERE source_id = ? AND request_id = ?";
 const DROP_EMPTY_GROUP_SQL = "DELETE FROM usage_groups WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM model_requests WHERE group_id = ?1)";
 
-/** How many requests each of an owner's groups holds, from the index alone. */
+/** How many requests each group of an owner's own agent holds, from the index alone. */
 const COUNTS_SQL = { run: countsSql("run_id"), session: countsSql("session_id") } as const;
 
+const HAS_REQUESTS_SQL = { run: hasRequestsSql("run_id"), session: hasRequestsSql("session_id") } as const;
+
+function hasRequestsSql(column: string): string {
+  return `SELECT 1 FROM usage_groups g WHERE g.${column} = ? AND EXISTS (SELECT 1 FROM model_requests r WHERE r.group_id = g.id) LIMIT 1`;
+}
+
 function countsSql(column: string): string {
-  return `SELECT ${SHARED_SQL}, (SELECT count(*) FROM model_requests r WHERE r.group_id = g.id) AS n FROM usage_groups g WHERE g.${column} = ?`;
+  return `SELECT ${SHARED_SQL}, (SELECT count(*) FROM model_requests r WHERE r.group_id = g.id) AS n FROM usage_groups g WHERE g.${column} = ? AND g.agent_id IS NULL`;
 }
 
 function heldOfSql(column: string): string {
@@ -330,9 +336,11 @@ export class ModelRequestRepository {
    * The last requests of a long reading, when the owner holds all those before them already; null when it may not, when it has a total,
    * and for a short reading. A host's log only grows, so what an earlier reading of it gave is as it was, but for its last requests.
    * The earlier ones are held when, per group, they are as many as the owner holds beyond the last ones, of which it then holds many.
+   * A run's own reading is compared with its own agent's requests alone. One of agents started inside it joins several logs, whose
+   * last requests are not all at its end, so it is never cut.
    */
   private tailOf(owner: UsageOwner, { host, provider, billing }: RequestConditions, reading: readonly NewModelRequest[]): readonly NewModelRequest[] | null {
-    if (reading.length <= ASKED_ONE_BY_ONE) return null;
+    if (reading.length <= ASKED_ONE_BY_ONE || reading.some(({ agentId }) => agentId !== undefined)) return null;
     const groups = this.log.db.query(COUNTS_SQL[owner.of]).all(owner.id) as (SharedRow & { n: number })[];
     // A condition the reading does not know stays as it is held; one it knows otherwise is to be written.
     if (groups.some((group) => (provider !== null && group.provider !== provider) || (billing !== null && group.billing !== billing))) return null;
@@ -353,8 +361,8 @@ export class ModelRequestRepository {
       add(row, -1);
     }
     if (heldOfTail < HELD_OF_TAIL) return null;
-    for (const { model, request, agentId } of reading.slice(0, -TAIL)) {
-      add({ model, tier: request.tier, region: request.region, prompt_over: request.promptOver, prompt_up_to: request.promptUpTo, agent_id: agentId ?? null }, -1);
+    for (const { model, request } of reading.slice(0, -TAIL)) {
+      add({ model, tier: request.tier, region: request.region, prompt_over: request.promptOver, prompt_up_to: request.promptUpTo, agent_id: null }, -1);
     }
     return [...rest.values()].every((n) => n === 0) ? tail : null;
   }
@@ -498,6 +506,11 @@ export class ModelRequestRepository {
   leftOut(): { sessions: number; tokens: number } {
     const row = this.log.db.query("SELECT value FROM meta WHERE key = ?").get(USAGE_LEFT_OUT_KEY) as { value: string } | null;
     return row === null ? { sessions: 0, tokens: 0 } : (JSON.parse(row.value) as { sessions: number; tokens: number });
+  }
+
+  /** Whether the record holds any request of the owner, which usageOf tells too, in a time that grows with their number. */
+  hasRequests(owner: UsageOwner): boolean {
+    return this.log.db.query(HAS_REQUESTS_SQL[owner.of]).get(owner.id) !== null;
   }
 
   /** The tokens per model of the owner's requests, those of the agents started inside a run included; null when it has none. */
