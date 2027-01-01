@@ -28,7 +28,6 @@ beforeEach(() => {
     scope,
     home: root,
     botobHome: path.join(root, "data"),
-    integrationNoMigrate: true,
   };
   writeFileSync(options.credentialFile, credential + "\n", { mode: 0o600 });
 });
@@ -197,9 +196,6 @@ test("recognizes revoked credentials even with exit zero and returns no secret",
     console.error(request.credential);
     console.log(JSON.stringify({ version: request.version, error: "unauthorized", detail: request.credential }));
   `);
-  const unprotected = botobService({ ...options, integrationNoMigrate: false });
-  expect(unprotected.notify(eventKey, [alice])).toEqual([{ recipient: "alice", status: "not_sent" }]);
-  expect(calls()).toEqual([]);
   const client = botobService(options);
   expect(client.notify(eventKey, [alice, bob])).toEqual([
     { recipient: "alice", status: "unauthorized" },

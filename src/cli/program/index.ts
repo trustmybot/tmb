@@ -3,9 +3,8 @@
 // through this file.
 export { count, isParseArgsError, noArguments, only, parseWithJson, words } from "./arguments.ts";
 export { type Approved, type Command, GROUP_HEADINGS, HIDDEN, REMOVED, HIDDEN_HEADING, listed, type Output, ParsedCommand, UsageError } from "./command.ts";
-export { homeOfActiveSelection } from "./botob-activation.ts";
 export { BOTOB_COMPLETION_COMMAND, completeBotobEnrollment, startBotobCompletion } from "./botob-completion.ts";
-export { lastBotobActivation, resolveBotobHome } from "./botob-home.ts";
+export { resolveBotobHome } from "./botob-home.ts";
 export { consumeBotobEnrollmentResult, hasBotobRoleMarkers, prepareBotobEnrollment } from "./botob-lifecycle.ts";
 export { managedBotobProvider, type ServiceCredential, serviceCredential } from "./botob-provider.ts";
 export type { DoctorEnv } from "./doctor-env.ts";

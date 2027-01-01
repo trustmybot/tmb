@@ -1,23 +1,25 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { activateSelectedBotob } from "../../../src/cli/program/botob-activation.ts";
-import { lastBotobActivation, resolveBotobHome } from "../../../src/cli/program/botob-home.ts";
+import { resolveBotobHome } from "../../../src/cli/program/botob-home.ts";
 import { setupBotobForTerminal } from "../../../src/cli/program/botob-setup.ts";
-import { botobServiceIdentity, readBotobPin, type BotobRuntime } from "../../../src/cli/program/botob-runtime.ts";
+import { botobServiceIdentity } from "../../../src/cli/program/botob-runtime.ts";
 import { openRecord } from "../../lib/record.ts";
+import { BTB_CAPABILITIES, capabilitiesAnswer, machHeader } from "../../lib/shared-btb.ts";
 
 setDefaultTimeout(30_000);
 
 const roots: string[] = [];
 const credentialContents = "0123456789abcdef0123456789abcdef\n";
-const capabilities = [
-  "enrollment", "integration_enrollment", "enrollment_binding_references", "service_notifications",
-  "service_notification_directories", "service_receipts",
-];
+
+/** What the stand-in program answers at one look; `strict: false` leaves out the protection against migration. */
+type Report = {
+  version: string; buildId: string | null; storeSchema: number | null; strict?: boolean;
+  server: { state: "absent" } | { state: "active"; pid: number; schema: number; version: string; buildId: string | null };
+};
 
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -37,29 +39,16 @@ function fixture(botob: { enabled?: boolean; deliver_requests?: boolean } | null
   record.close();
   const version = "0.1.0-dev.23.gh23";
   const buildId = "a".repeat(40);
-  const selection = path.join(managedDir, "selection-arm64.json");
-  const bytes = Buffer.alloc(32);
-  bytes.writeUInt32LE(0xfeedfacf, 0);
-  bytes.writeUInt32LE(0x0100000c, 4);
-  bytes.writeUInt32LE(2, 12);
-  const executableSha256 = createHash("sha256").update(bytes).digest("hex");
-  function stage(tag: string, commit: string) {
-    const staged = path.join(managedDir, tag + "-arm64");
-    const file = path.join(staged, "btb");
-    mkdirSync(staged, { mode: 0o700 });
-    writeFileSync(file, bytes, { mode: 0o700 });
-    writeFileSync(path.join(staged, "release.json"), JSON.stringify({
-      version: tag, commit, arch: "arm64", archiveId: 1, checksumId: 2, archiveDigest: null, checksumDigest: null, executableSha256,
-    }), { mode: 0o600 });
-    writeFileSync(selection, JSON.stringify({ version: tag }), { mode: 0o644 });
-    return file;
-  }
-  const executable = stage(version, buildId);
+  const executable = path.join(root, ".local", "bin", "btb");
+  mkdirSync(path.dirname(executable), { recursive: true, mode: 0o755 });
+  /** Puts a program at the shared place as an update does, so as another file. */
+  const place = () => {
+    writeFileSync(executable + ".next", machHeader("arm64"), { mode: 0o755 });
+    renameSync(executable + ".next", executable);
+  };
+  place();
   const helper = path.join(managedDir, "enrollment", "tmb-codex-enrollment");
   const botobHome = path.join(root, "bo-to-b-home");
-  const pinFile = botobHome + ".tmb-active.json";
-  const pin = { format: 1, botobHome, executable, version, buildId, arch: "arm64", executableSha256 } as const;
-  writeFileSync(pinFile, JSON.stringify(pin), { mode: 0o600 });
   const identity = botobServiceIdentity(managedDir, scope, botobHome)!;
   const output: string[] = [];
   const errors: string[] = [];
@@ -77,37 +66,29 @@ function fixture(botob: { enabled?: boolean; deliver_requests?: boolean } | null
     program: { channel: "dev" },
     options: { stateDir: root },
   };
-  const ready = {
-    status: "ready", integrationNoMigrate: true, managedDir, executable, version, buildId,
-    supportedSchema: 14, storeSchema: 14, server: { state: "absent" },
-  } as const satisfies BotobRuntime;
-  const empty = { ...ready, status: "empty", storeSchema: null } as const satisfies BotobRuntime;
-  const reports: BotobRuntime[] = [];
-  let probed: BotobRuntime = ready;
+  const ready: Report = { version, buildId, storeSchema: 14, server: { state: "absent" } };
+  const empty: Report = { ...ready, storeSchema: null };
+  const reports: Report[] = [];
+  let probed = ready;
   const ports: NonNullable<Parameters<typeof setupBotobForTerminal>[3]> = {
     foreground: () => true,
     runtimePorts: {
       arch: "arm64", platform: "darwin",
-      probe: (_file, args, options) => {
+      probe: (file, args, options) => {
         if (args[0] === "capabilities") {
-          calls.push(["probe", { enabled: true, stateDir: root, home: options.env.HOME, botobHome: options.env.BTB_HOME }]);
+          calls.push(["probe", { file, home: options.env.HOME, botobHome: options.env.BTB_HOME }]);
           probed = reports.shift() ?? ready;
-          return Buffer.from(JSON.stringify({
-            version: 1, result: "capabilities",
-            capabilities: "integrationNoMigrate" in probed && !probed.integrationNoMigrate
-              ? capabilities : [...capabilities, "integration_no_migrate_v1"],
-          }));
+          return Buffer.from(JSON.stringify(capabilitiesAnswer(probed.strict === false ? BTB_CAPABILITIES.slice(0, -1) : BTB_CAPABILITIES)));
         }
-        if (probed.status === "disabled") throw new Error("Unexpected disabled report");
-        const server = probed.server?.state === "active" ? { ...probed.server, build_id: probed.server.buildId } : probed.server;
+        const { server, storeSchema } = probed;
         return Buffer.from(JSON.stringify({
           version: 1, result: "runtime",
-          client: { version: probed.version, build_id: probed.buildId, supported_schema: probed.supportedSchema },
-          store: probed.status === "empty" ? { state: "absent" } : { state: "present", schema: probed.storeSchema },
-          server,
+          client: { version: probed.version, build_id: probed.buildId, supported_schema: 14 },
+          store: storeSchema === null ? { state: "absent" } : { state: "present", schema: storeSchema },
+          server: server.state === "active" ? { ...server, build_id: server.buildId } : server,
           compatibility: {
-            client_store: probed.status === "empty" ? "not_applicable" : "compatible",
-            server_store: server?.state === "active" ? "compatible" : "not_applicable",
+            client_store: storeSchema === null ? "not_applicable" : storeSchema === 14 ? "compatible" : "incompatible",
+            server_store: server.state === "active" ? "compatible" : "not_applicable",
           },
         }));
       },
@@ -123,151 +104,70 @@ function fixture(botob: { enabled?: boolean; deliver_requests?: boolean } | null
     },
   };
   const run = (checkOnly = false) => setupBotobForTerminal(runtime, updater, { checkOnly }, ports);
-  const activate = (env: NodeJS.ProcessEnv = {}) =>
-    activateSelectedBotob({ env: { ...runtime.env, ...env }, scope, stateDir: root, home: root }, ports.runtimePorts);
   const memory = path.join(managedDir, "botob-home.json");
-  const forget = () => { for (const name of [memory, path.join(managedDir, "last-activation.json")]) rmSync(name, { force: true }); };
-  return { run, activate, memory, forget, runtime, updater, ports, ready, empty, reports, calls, output, errors, executable, helper, root, botobHome, managedDir, scope, unrelated, identity, recordFile, pin, pinFile, stage };
+  return { run, memory, runtime, updater, ports, ready, empty, reports, calls, output, errors, executable, place, helper, root, botobHome, managedDir, scope, unrelated, identity, recordFile };
 }
 
-test("authorization waits for the selected build and never activates it", () => {
+type Fixture = ReturnType<typeof fixture>;
+const callNames = (f: Fixture) => f.calls.map(call => call[0]);
+
+test("without the shared program setup names what is missing, asks nothing and remembers no folder", () => {
   const f = fixture();
-  rmSync(f.pinFile);
+  rmSync(f.executable);
   f.run();
   expect(f.calls).toEqual([]);
-  expect(existsSync(f.pinFile)).toBe(false);
-  expect(f.output.join("\n")).toContain("authorization waits until the selected build");
-});
-
-test("the first selected build becomes active without a grant, and setup then asks for each grant", () => {
-  const f = fixture();
-  rmSync(f.pinFile);
-  f.reports.push(f.empty, f.empty);
-  expect(f.activate()).toMatchObject({ status: "activated", version: f.pin.version });
-  expect(readBotobPin(f.botobHome)).toEqual(f.pin);
-  expect(f.calls.map(call => call[0])).toEqual(["probe", "probe"]);
-  expect(existsSync(f.identity.credentialFile + ".enrollment")).toBe(false);
-  expect(lastBotobActivation(f.root)).toMatchObject({ status: "activated", version: f.pin.version, botobHome: f.botobHome });
-
-  f.calls.length = 0;
-  expect(f.activate()).toEqual({ status: "unchanged" });
-  expect(f.calls).toEqual([]);
+  expect(f.errors).toEqual(["BoToB setup paused. There is no BoToB program at `~/.local/bin/btb`."]);
+  expect(existsSync(f.memory)).toBe(false);
+  f.errors.length = 0;
+  f.place();
   f.run();
-  expect(f.calls.map(call => call[0])).toEqual(["probe", "helper", "grant", "probe", "grant"]);
+  expect(callNames(f)).toEqual(["probe", "helper", "grant", "probe", "grant"]);
   expect(f.errors).toEqual([]);
 });
 
-type Fixture = ReturnType<typeof fixture>;
-const later = { version: "0.1.0-dev.24", buildId: "b".repeat(40) };
-const activeServer = { state: "active", pid: 99, schema: 14, ...later } as const;
-
-function onProbe(f: Fixture, at: number, change: () => void): () => void {
-  const ports = f.ports.runtimePorts!;
-  const probe = ports.probe!;
-  let count = 0;
-  ports.probe = (...args) => {
-    if (args[1][0] === "capabilities" && ++count === at) change();
-    return probe(...args);
-  };
-  return () => { ports.probe = probe; };
-}
-
-test.each<[string, (f: Fixture, candidate: Fixture["ready"]) => () => void]>([
-  ["a server runs", (f, candidate) => { f.reports.push({ ...candidate, server: activeServer }); return () => {}; }],
-  ["a server starts during verification", (f, candidate) => { f.reports.push(candidate, { ...candidate, server: activeServer }); return () => {}; }],
-  ["the server is unknown", (f, candidate) => { f.reports.push({ ...candidate, status: "blocked", reason: "", server: { state: "unknown" } }); return () => {}; }],
-  ["the store schema differs", (f, candidate) => { f.reports.push({ ...candidate, status: "blocked", reason: "", storeSchema: 9 }); return () => {}; }],
-  ["the build can migrate the store", (f, candidate) => { f.reports.push({ ...candidate, integrationNoMigrate: false } as never); return () => {}; }],
-  ["a writer is busy", f => {
-    const lock = f.botobHome + ".tmb-writer.lock";
-    mkdirSync(lock, { mode: 0o700 });
-    return () => rmSync(lock, { recursive: true });
-  }],
-  ["the selection is being updated", f => {
-    const lock = path.join(f.managedDir, "selection.lock");
-    writeFileSync(lock, String(process.pid));
-    return () => rmSync(lock);
-  }],
-  ["the executable is damaged", (f, candidate) => {
-    const bytes = readFileSync(candidate.executable);
-    writeFileSync(candidate.executable, "damaged");
-    return () => writeFileSync(candidate.executable, bytes);
-  }],
-  ["the selection changes before the lock", f => onProbe(f, 1, () => { f.stage("0.1.0-dev.25", "c".repeat(40)); })],
-  ["the selection changes under the lock", f => onProbe(f, 2, () => { f.stage("0.1.0-dev.25", "c".repeat(40)); })],
-])("keeps the earlier pin when %s, then activates at the next try", (_name, prevent) => {
-  const f = fixture();
-  const before = readFileSync(f.pinFile);
-  const executable = f.stage(later.version, later.buildId);
-  const candidate = { ...f.ready, ...later, executable } as unknown as Fixture["ready"];
-  const clear = prevent(f, candidate);
-  expect(f.activate()).toMatchObject({ status: "waiting", version: later.version });
-  expect(readFileSync(f.pinFile)).toEqual(before);
-  expect(lastBotobActivation(f.root)).toMatchObject({ status: "waiting", version: later.version });
-
-  clear();
-  const selected = JSON.parse(readFileSync(path.join(f.managedDir, "selection-arm64.json"), "utf8")).version;
-  const retried = selected === later.version ? candidate
-    : { ...candidate, version: selected, buildId: "c".repeat(40), executable: path.join(f.managedDir, selected + "-arm64", "btb") };
-  f.reports.splice(0, f.reports.length, retried, retried);
-  expect(f.activate()).toMatchObject({ status: "activated", version: selected });
-  expect(readBotobPin(f.botobHome)?.version).toBe(selected);
-  expect(existsSync(f.botobHome + ".tmb-writer.lock")).toBe(false);
-  expect(existsSync(path.join(f.managedDir, "selection.lock"))).toBe(false);
-});
-
-test.each([["unset", null], ["empty", {}]])("a project whose setting is %s activates the build and is asked for the enrollment grant alone", (_name, botob) => {
+test.each([["unset", null], ["empty", {}]])("a project whose setting is %s is asked for the enrollment grant alone", (_name, botob) => {
   const f = fixture(botob);
-  rmSync(f.pinFile);
-  expect(f.activate()).toMatchObject({ status: "activated", version: f.pin.version });
-  f.calls.length = 0;
   f.run();
-  expect(f.calls.map(call => call[0])).toEqual(["probe", "helper", "grant"]);
+  expect(callNames(f)).toEqual(["probe", "helper", "grant"]);
   expect(existsSync(f.identity.credentialFile)).toBe(false);
   expect(f.errors).toEqual([]);
 });
 
-test("activation leaves a project with no config file alone", () => {
-  const f = fixture(null);
-  rmSync(f.pinFile);
-  rmSync(path.join(path.dirname(f.recordFile), "config.toml"));
-  expect(f.activate()).toEqual({ status: "skipped" });
-  expect(f.calls).toEqual([]);
+test("a program replaced before the first prompt gets no grant, and the next update asks through the new one", () => {
+  const f = fixture();
+  const { helper } = f.ports;
+  f.ports.helper = (dir) => { f.place(); return helper!(dir); };
+  f.run();
+  expect(callNames(f)).toEqual(["probe", "helper"]);
+  expect(f.errors).toEqual(["BoToB setup paused because the BoToB program changed. Run the update again."]);
+  f.ports.helper = helper!;
+  f.calls.length = f.errors.length = 0;
+  f.run();
+  expect(callNames(f)).toEqual(["probe", "helper", "grant", "probe", "grant"]);
+  expect(f.errors).toEqual([]);
 });
 
-test("activation leaves a disabled project, an opt-out and an unsafe pin alone", () => {
-  const off = fixture({ enabled: false, deliver_requests: true });
-  rmSync(off.pinFile);
-  expect(off.activate()).toEqual({ status: "skipped" });
+test("a program replaced during the first prompt gets no service grant, and the next update asks for it alone", () => {
   const f = fixture();
-  rmSync(f.pinFile);
-  for (const name of ["TMB_NO_UPDATE", "TMB_NO_BOTOB_INSTALL"]) expect(f.activate({ [name]: "1" })).toEqual({ status: "skipped" });
-  for (const each of [off, f]) {
-    expect(each.calls).toEqual([]);
-    expect(existsSync(each.pinFile)).toBe(false);
-    expect(lastBotobActivation(each.root)).toBeNull();
-    expect(existsSync(each.memory)).toBe(false);
-  }
-  writeFileSync(f.pinFile, "{}", { mode: 0o600 });
-  expect(f.activate()).toMatchObject({ status: "waiting" });
-  expect(f.calls).toEqual([]);
-  expect(readFileSync(f.pinFile, "utf8")).toBe("{}");
-});
-
-test("disabling the project during verification prevents the switch", () => {
-  const f = fixture();
-  rmSync(f.pinFile);
-  onProbe(f, 2, () => writeFileSync(path.join(path.dirname(f.recordFile), "config.toml"), "[botob]\nenabled = false\n"));
-  expect(f.activate()).toEqual({ status: "skipped" });
-  expect(existsSync(f.pinFile)).toBe(false);
+  const { grant } = f.ports;
+  f.ports.grant = (...args) => { f.place(); return grant!(...args); };
+  f.run();
+  expect(callNames(f)).toEqual(["probe", "helper", "grant", "probe"]);
+  expect(f.errors.join("\n")).toContain("the BoToB program changed");
+  expect(existsSync(f.identity.credentialFile)).toBe(false);
+  f.ports.grant = grant!;
+  f.calls.length = f.errors.length = 0;
+  f.run();
+  expect(callNames(f)).toEqual(["probe", "helper", "probe", "grant"]);
+  expect(f.errors).toEqual([]);
 });
 
 test("withholds fixture grants when the runtime does not advertise the strict contract", () => {
   const f = fixture();
-  f.reports.push({ ...f.empty, integrationNoMigrate: false });
+  f.reports.push({ ...f.empty, strict: false });
   f.run();
   expect(f.calls.map(call => call[0])).toEqual(["probe"]);
-  expect(f.errors).toEqual(["BoToB setup paused. The active BoToB client lacks protection against automatic store migration."]);
+  expect(f.errors).toEqual([expect.stringContaining("BoToB setup paused. The BoToB at `~/.local/bin/btb` is too old")]);
 });
 
 test("does not retry without protection when a legacy store appears during an owner prompt", () => {
@@ -290,18 +190,18 @@ test("does not retry without protection when a legacy store appears during an ow
 
 test("does not offer service approval when the strict capability disappears after enrollment", () => {
   const f = fixture();
-  f.reports.push(f.ready, { ...f.ready, integrationNoMigrate: false });
+  f.reports.push(f.ready, { ...f.ready, strict: false });
   f.run();
   expect(f.calls.map(call => call[0])).toEqual(["probe", "helper", "grant", "probe"]);
-  expect(f.errors.join("\n")).toContain("selected runtime is no longer verified");
+  expect(f.errors.join("\n")).toContain("is no longer verified");
 });
 
-test("requests the two owner approvals separately through the verified build and canonical project", () => {
+test("requests the two owner approvals separately through the shared program and canonical project", () => {
   const f = fixture();
   f.reports.push(f.empty, f.ready);
   f.run();
   const env = { HOME: f.root, BTB_HOME: f.botobHome, PATH: "/usr/bin:/bin" };
-  const probe = ["probe", { enabled: true, stateDir: f.root, home: f.root, botobHome: f.botobHome }];
+  const probe = ["probe", { file: f.executable, home: f.root, botobHome: f.botobHome }];
   expect(f.calls).toEqual([
     probe,
     ["helper", f.managedDir],
@@ -309,7 +209,7 @@ test("requests the two owner approvals separately through the verified build and
     probe,
     ["grant", f.executable, ["service-enroll", f.identity.service, f.identity.credentialFile, "--directory", f.scope, "--no-migrate"], { cwd: f.scope, env }],
   ]);
-  expect(f.output.join("\n")).toContain(f.ready.buildId);
+  expect(f.output.join("\n")).toContain(f.ready.buildId!);
   expect(f.output.join("\n")).toContain("no store, server absent");
   expect(f.output.join("\n")).toContain("confirmed the owner's authorization for TMB wake delivery");
   expect(f.errors).toEqual([]);
@@ -383,9 +283,7 @@ test("keeps separate owner approvals and credentials for stores A and B", () => 
 
   f.calls.length = 0;
   f.runtime.env.BTB_HOME = secondHome;
-  f.forget();
-  expect(f.activate().status).toBe("activated");
-  f.calls.length = 0;
+  rmSync(f.memory);
   f.run();
   expect(grants()).toEqual([
     ["enrollment-authorize", f.scope, f.helper, "--no-migrate"],
@@ -395,7 +293,7 @@ test("keeps separate owner approvals and credentials for stores A and B", () => 
 
   f.calls.length = 0;
   f.runtime.env.BTB_HOME = f.botobHome;
-  f.forget();
+  rmSync(f.memory);
   f.run();
   expect(grants()).toEqual([]);
   expect(readFileSync(f.identity.credentialFile, "utf8")).toBe(credentialContents);
@@ -434,21 +332,22 @@ test("retries only service approval after the owner accepts enrollment and decli
 test("reports an incompatible schema and server without running grant operations", () => {
   const f = fixture();
   f.reports.push({
-    ...f.ready, status: "blocked", storeSchema: 9, reason: "Store schema differs",
+    ...f.ready, storeSchema: 9,
     server: { state: "active", pid: 22, schema: 9, version: "0.1.0", buildId: null },
   });
   f.run();
   expect(f.calls.map(call => call[0])).toEqual(["probe"]);
   expect(f.output.join("\n")).toContain("store schema 9, server 0.1.0, build unreported, schema 9, PID 22");
-  expect(f.errors.join("\n")).toContain("schema differs");
+  expect(f.errors.join("\n")).toContain("schema differs from the one the program supports");
 });
 
-test("stops before service approval when the runtime changes between prompts", () => {
+test("asks for both grants while a server of another version serves a compatible store", () => {
   const f = fixture();
-  f.reports.push(f.ready, { ...f.ready, buildId: "b".repeat(40) });
+  const server = { state: "active", pid: 22, schema: 14, version: "0.1.0", buildId: null } as const;
+  f.reports.push({ ...f.ready, server }, { ...f.ready, server });
   f.run();
-  expect(f.calls.map(call => call[0])).toEqual(["probe", "helper", "grant", "probe"]);
-  expect(f.errors.join("\n")).toContain("selected runtime is no longer verified");
+  expect(callNames(f)).toEqual(["probe", "helper", "grant", "probe", "grant"]);
+  expect(f.errors).toEqual([]);
 });
 
 test("honors the service delivery switch independently of enrollment", () => {
@@ -470,8 +369,6 @@ test.each([false, true])("preserves an older TMB record during setup when opt-in
   const recordDir = path.dirname(f.recordFile);
   const filesBefore = readdirSync(recordDir).sort();
   const bytesBefore = filesBefore.map(file => readFileSync(path.join(recordDir, file)));
-  rmSync(f.pinFile);
-  f.activate();
   f.run();
   expect(readdirSync(recordDir).sort()).toEqual(filesBefore);
   expect(filesBefore.map(file => readFileSync(path.join(recordDir, file)))).toEqual(bytesBefore);
@@ -481,7 +378,7 @@ test.each([false, true])("preserves an older TMB record during setup when opt-in
   } finally {
     kept.close();
   }
-  expect(f.calls.map(([action]) => action)).toEqual(enabled ? ["probe", "probe", "probe", "helper", "grant", "probe", "grant"] : []);
+  expect(f.calls.map(([action]) => action)).toEqual(enabled ? ["probe", "helper", "grant", "probe", "grant"] : []);
   expect(f.errors).toEqual([]);
 });
 
@@ -570,18 +467,26 @@ test("does not report confirmed delivery setup when the private credential is mi
   expect(f.errors.join("\n")).toContain("could not verify a private service credential");
 });
 
-/** What stands beside and in a BoToB folder: its pin, its writer lock, and the folder itself. */
-const tracesOf = (home: string) => ["", ".tmb-active.json", ".tmb-writer.lock"].filter(end => existsSync(home + end));
+/** What stands beside and in a BoToB folder: its writer lock, and the folder itself. */
+const tracesOf = (home: string) => ["", ".tmb-writer.lock"].filter(end => existsSync(home + end));
 const serviceFiles = (f: Fixture) => (existsSync(path.dirname(f.identity.credentialFile)) ? readdirSync(path.dirname(f.identity.credentialFile)).sort() : []);
 
 describe("the BoToB folder a state folder was set up with", () => {
   const setUp = (home?: string) => {
     const f = fixture();
-    rmSync(f.pinFile);
     if (home === "default") delete f.runtime.env.BTB_HOME;
-    expect(f.activate().status).toBe("activated");
+    f.run();
+    expect(f.errors).toEqual([]);
+    expect(JSON.parse(readFileSync(f.memory, "utf8"))).toEqual({ botobHome: f.runtime.env.BTB_HOME ?? path.join(f.root, ".btb") });
     f.calls.length = f.output.length = f.errors.length = 0;
     return f;
+  };
+  const refusalOf = (f: Fixture, env: NodeJS.ProcessEnv = {}) => resolveBotobHome({ ...f.runtime.env, ...env }, f.root);
+  const activationFile = (f: Fixture) => path.join(f.managedDir, "last-activation.json");
+  /** Leaves what only an earlier build, which activated a build of its own, wrote. */
+  const asEarlierBuild = (f: Fixture, botobHome: string, status = "activated") => {
+    rmSync(f.memory, { force: true });
+    writeFileSync(activationFile(f), JSON.stringify({ status, version: f.ready.version, botobHome, at: new Date().toISOString() }), { mode: 0o600 });
   };
 
   test.each([
@@ -593,32 +498,33 @@ describe("the BoToB folder a state folder was set up with", () => {
     const f = setUp(first);
     const ours = f.runtime.env.BTB_HOME ?? path.join(f.root, ".btb");
     const other = second === undefined ? path.join(f.root, ".btb") : path.join(f.root, second);
-    if (earlierBuild) rmSync(f.memory, { force: true });
+    if (earlierBuild) asEarlierBuild(f, ours);
     if (second === undefined) delete f.runtime.env.BTB_HOME;
     else f.runtime.env.BTB_HOME = other;
-    const lastActivation = lastBotobActivation(f.root);
+    const services = serviceFiles(f);
 
-    const refused = f.activate();
-    expect(refused.status).toBe("refused");
-    for (const part of [ours, other, "BTB_HOME", "tmb-dev update"]) expect(JSON.stringify(refused)).toContain(part);
     f.run();
+    expect(f.errors).toHaveLength(1);
+    for (const part of [ours, other, "BTB_HOME", "tmb-dev update"]) expect(f.errors[0]).toContain(part);
     expect(f.calls).toEqual([]);
     expect(tracesOf(other)).toEqual([]);
-    expect(serviceFiles(f)).toEqual([]);
-    expect(lastBotobActivation(f.root)).toEqual(lastActivation);
+    expect(serviceFiles(f)).toEqual(services);
   });
 
   test("moves on purpose once the files the refusal names are removed", () => {
     const f = setUp();
+    asEarlierBuild(f, f.botobHome);
+    writeFileSync(f.memory, JSON.stringify({ botobHome: f.botobHome }), { mode: 0o600 });
     const other = path.join(f.root, "other");
     f.runtime.env.BTB_HOME = other;
-    const refused = f.activate();
-    const named = readdirSync(f.managedDir).map(name => path.join(f.managedDir, name)).filter(file => JSON.stringify(refused).includes(file));
-    expect(named).toContain(f.memory);
+    const refused = JSON.stringify(refusalOf(f));
+    const named = readdirSync(f.managedDir).map(name => path.join(f.managedDir, name)).filter(file => refused.includes(JSON.stringify(file).slice(1, -1)));
+    expect(named.sort()).toEqual([f.memory, activationFile(f)].sort());
     for (const file of named) rmSync(file);
-    expect(f.activate()).toMatchObject({ status: "activated", botobHome: other });
-    f.runtime.env.BTB_HOME = f.botobHome;
-    expect(f.activate().status).toBe("refused");
+    f.run();
+    expect(f.errors).toEqual([]);
+    expect(refusalOf(f)).toEqual({ botobHome: other });
+    expect(refusalOf(f, { BTB_HOME: f.botobHome })).toHaveProperty("reason");
   });
 
   test("is the same through a link, with a trailing slash, and before and after the folder is made", () => {
@@ -626,11 +532,12 @@ describe("the BoToB folder a state folder was set up with", () => {
     const link = path.join(f.root, "btb-link");
     const parentLink = path.join(f.root, "parent-link");
     symlinkSync(f.root, parentLink);
-    const same = () => [f.botobHome, f.botobHome + "/", path.join(parentLink, path.basename(f.botobHome))];
-    for (const name of same()) expect(f.activate({ BTB_HOME: name })).toEqual({ status: "unchanged" });
+    const same = [f.botobHome, f.botobHome + "/", path.join(parentLink, path.basename(f.botobHome))];
+    for (const BTB_HOME of same) expect(refusalOf(f, { BTB_HOME })).toEqual({ botobHome: f.botobHome });
     mkdirSync(f.botobHome, { mode: 0o700 });
     symlinkSync(f.botobHome, link);
-    for (const name of [...same(), link, link + "/"]) expect(f.activate({ BTB_HOME: name })).toEqual({ status: "unchanged" });
+    for (const BTB_HOME of [...same, link, link + "/"]) expect(refusalOf(f, { BTB_HOME })).toEqual({ botobHome: f.botobHome });
+    rmSync(path.dirname(f.identity.credentialFile), { recursive: true });
     f.runtime.env.BTB_HOME = link + "/";
     f.run();
     const grants = f.calls.filter(call => call[0] === "grant");
@@ -641,36 +548,30 @@ describe("the BoToB folder a state folder was set up with", () => {
   test.each(["", "relative/btb", "."])("is never taken from BTB_HOME=%j", value => {
     const f = fixture();
     f.runtime.env.BTB_HOME = value;
-    expect(f.activate()).toMatchObject({ status: "refused", reason: expect.stringContaining("absolute") });
     f.run();
+    expect(f.errors).toEqual([expect.stringContaining("absolute")]);
     expect(f.calls).toEqual([]);
     expect(existsSync(f.memory)).toBe(false);
   });
 
-  test("is remembered by a state folder that has none, also when the build is already active", () => {
+  test("is remembered privately by setup, also from a state folder that only an earlier build set up", () => {
     const f = fixture();
-    expect(f.activate()).toEqual({ status: "unchanged" });
-    expect(lstatSync(f.memory).mode & 0o7777).toBe(0o600);
-    expect(f.activate({ BTB_HOME: path.join(f.root, "other") }).status).toBe("refused");
+    asEarlierBuild(f, f.botobHome);
+    expect(refusalOf(f, { BTB_HOME: path.join(f.root, "other") })).toHaveProperty("reason");
     f.run();
+    expect(lstatSync(f.memory).mode & 0o7777).toBe(0o600);
     expect(f.calls.filter(call => call[0] === "grant")).toHaveLength(2);
+    rmSync(activationFile(f));
+    expect(refusalOf(f, { BTB_HOME: path.join(f.root, "other") })).toHaveProperty("reason");
   });
 
-  test("an activation that only waits remembers nothing, but keeps what an earlier success proved", () => {
+  test("is not remembered from an earlier build that only waited, nor by a setup that cannot use the program", () => {
     const f = fixture();
-    const lock = f.botobHome + ".tmb-writer.lock";
-    f.stage(later.version, later.buildId);
-    mkdirSync(lock, { mode: 0o700 });
-    f.reports.push({ ...f.ready, ...later });
-    expect(f.activate().status).toBe("waiting");
+    asEarlierBuild(f, f.botobHome, "waiting");
+    expect(refusalOf(f, { BTB_HOME: path.join(f.root, "other") })).toEqual({ botobHome: path.join(f.root, "other") });
+    f.reports.push({ ...f.ready, strict: false });
+    f.run();
     expect(existsSync(f.memory)).toBe(false);
-
-    const proven = setUp();
-    rmSync(proven.memory);
-    proven.stage(later.version, later.buildId);
-    mkdirSync(proven.botobHome + ".tmb-writer.lock", { mode: 0o700 });
-    expect(proven.activate().status).toBe("waiting");
-    expect(proven.activate({ BTB_HOME: path.join(proven.root, "other") }).status).toBe("refused");
   });
 
   test.each<[string, (file: string) => void]>([
@@ -683,12 +584,12 @@ describe("the BoToB folder a state folder was set up with", () => {
   ])("counts as another one when its record %s", (_name, spoil) => {
     const f = setUp();
     spoil(f.memory);
-    const refused = f.activate();
-    expect(refused).toMatchObject({ status: "refused", reason: expect.stringContaining(f.memory) });
-    expect(JSON.stringify(refused)).toContain(f.botobHome);
+    const services = serviceFiles(f);
+    expect(refusalOf(f)).toMatchObject({ reason: expect.stringContaining(f.memory) });
+    expect(JSON.stringify(refusalOf(f))).toContain(f.botobHome);
     f.run();
     expect(f.calls).toEqual([]);
-    expect(serviceFiles(f)).toEqual([]);
+    expect(serviceFiles(f)).toEqual(services);
   });
 
   test.each<[string, (f: Fixture) => { at: string; undo?: () => void }]>([
@@ -697,8 +598,8 @@ describe("the BoToB folder a state folder was set up with", () => {
     ["the managed folder is a link loop", f => { rmSync(f.managedDir, { recursive: true }); symlinkSync(f.managedDir, f.managedDir); return { at: f.managedDir }; }],
     ["the record cannot be read", f => { chmodSync(f.memory, 0); return { at: f.memory }; }],
     ["only an earlier build's activation is there and cannot be read", f => {
-      rmSync(f.memory);
-      const activation = path.join(f.managedDir, "last-activation.json");
+      asEarlierBuild(f, f.botobHome);
+      const activation = activationFile(f);
       chmodSync(activation, 0);
       return { at: activation };
     }],
@@ -720,7 +621,7 @@ describe("the BoToB folder a state folder was set up with", () => {
     const f = setUp();
     const closed = path.join(f.root, "closed");
     mkdirSync(closed);
-    const record = earlierBuild ? path.join(f.managedDir, "last-activation.json") : f.memory;
+    const record = earlierBuild ? activationFile(f) : f.memory;
     if (earlierBuild) rmSync(f.memory);
     writeFileSync(record, JSON.stringify({ status: "activated", botobHome: path.join(closed, "btb") }), { mode: 0o600 });
     chmodSync(closed, 0);
@@ -735,11 +636,15 @@ describe("the BoToB folder a state folder was set up with", () => {
 
   test("stays the one value when another process remembers its own first", () => {
     const f = fixture();
-    rmSync(f.pinFile);
     const other = path.join(f.root, "other");
-    onProbe(f, 2, () => writeFileSync(f.memory, JSON.stringify({ botobHome: other }), { mode: 0o600 }));
-    expect(f.activate().status).toBe("refused");
-    expect(existsSync(f.pinFile)).toBe(false);
+    const { probe } = f.ports.runtimePorts!;
+    f.ports.runtimePorts!.probe = (...args) => {
+      writeFileSync(f.memory, JSON.stringify({ botobHome: other }), { mode: 0o600 });
+      return probe!(...args);
+    };
+    f.run();
+    expect(callNames(f)).toEqual(["probe"]);
+    expect(f.errors).toEqual([expect.stringContaining(other)]);
     expect(JSON.parse(readFileSync(f.memory, "utf8"))).toEqual({ botobHome: other });
   });
 });

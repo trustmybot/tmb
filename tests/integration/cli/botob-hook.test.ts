@@ -2,15 +2,16 @@ import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapterById } from "../../../src/adapters/index.ts";
 import { Runtime, consumeBotobEnrollmentResult, managedBotobProvider, prepareBotobEnrollment } from "../../../src/cli/program/index.ts";
 import { botobEnrollmentHandoff } from "../../../src/cli/program/botob-enrollment-helper.ts";
-import { botobServiceIdentity } from "../../../src/cli/program/botob-runtime.ts";
+import { botobServiceIdentity, type BotobRuntime } from "../../../src/cli/program/botob-runtime.ts";
 import { CLI_ENTRY } from "../../lib/paths.ts";
 import { openRecord, type TestRecord, withRecordAt } from "../../lib/record.ts";
+import { BTB_BUILD, BTB_VERSION, builtEnrollmentHelper, enrollmentAnswer, placeSharedBtb, startCodex } from "../../lib/shared-btb.ts";
 import { type StandInBtb, standInBtb } from "../../lib/stand-in-btb.ts";
 
 setDefaultTimeout(30_000);
@@ -123,17 +124,17 @@ describe("managed Codex enrollment", () => {
   const adapter = adapterById("codex");
 
   function fixture({ dir = project, event = "UserPromptSubmit", meta = {}, hook = {}, env = {}, role = "planner",
-      trusted = true, ready = true, integrationNoMigrate = true, supported = true, channel = "dev", compiled = true, age = 0, launchFolder = ".",
+      trusted = true, ready = true, supported = true, channel = "dev", compiled = true, age = 0, launchFolder = ".",
       chatId = sessionId, rolloutId = chatId, page, ppid = 42, compacted = false, codexHome = path.join(scratch, "home", ".codex") }: {
     dir?: string; event?: string; meta?: object; hook?: object; env?: Env; role?: string;
     chatId?: string; rolloutId?: string; page?: string; ppid?: number; compacted?: boolean; codexHome?: string;
-    trusted?: boolean; ready?: boolean; integrationNoMigrate?: boolean; supported?: boolean; channel?: "dev" | "stable"; compiled?: boolean; age?: number; launchFolder?: string | null;
+    trusted?: boolean; ready?: boolean; supported?: boolean; channel?: "dev" | "stable"; compiled?: boolean; age?: number; launchFolder?: string | null;
   } = {}) {
     const home = path.join(scratch, "home");
     const stateDir = path.join(home, "state");
     const sessions = path.join(codexHome, "sessions");
     const managedDir = path.join(stateDir, "botob-releases");
-    const executable = path.join(managedDir, "0.1.0-dev.22.gh22-arm64", "btb");
+    const executable = path.join(home, ".local", "bin", "btb");
     const results = path.join(managedDir, "enrollment", "results");
     mkdirSync(results, { recursive: true, mode: 0o700 });
     mkdirSync(sessions, { recursive: true, mode: 0o700 });
@@ -153,6 +154,10 @@ describe("managed Codex enrollment", () => {
     runtime.updaterOptions = () => ({ ...options, stateDir, program: { name: "tmb-dev", channel } });
     const occurredMs = Date.now() - age;
     const source = JSON.stringify({ session_id: chatId, cwd: dir, transcript_path: rollout, hook_event_name: event, ...hook });
+    const usable: BotobRuntime = {
+      status: "ready", executable, identity: "fixture", version: BTB_VERSION, buildId: BTB_BUILD, resumeDelivery: false,
+      supportedSchema: 14, storeSchema: 14, server: { state: "absent" },
+    };
     const calls = { probes: 0, handoffs: [] as unknown[], completions: 0 };
     const helper = path.join(managedDir, "enrollment", "tmb-codex-enrollment");
     const prepare = (ports: Parameters<typeof prepareBotobEnrollment>[5] = {}) => prepareBotobEnrollment(
@@ -165,9 +170,7 @@ describe("managed Codex enrollment", () => {
     const outcome = (fixtureHandoff?: typeof botobEnrollmentHandoff) => prepare({
       inspect: () => {
         calls.probes++;
-        return ready
-          ? { status: "ready", integrationNoMigrate, managedDir, executable, version: "0.1.0-dev.22.gh22", buildId: "fixture", supportedSchema: 14, storeSchema: 14, server: { state: "absent" } }
-          : { status: "blocked", reason: "Store schema differs." };
+        return ready ? usable : { status: "blocked", code: "store_unusable", reason: "Store schema differs." };
       },
       handoff: input => {
         calls.handoffs.push(input);
@@ -180,10 +183,10 @@ describe("managed Codex enrollment", () => {
     }), { mode: 0o600 });
     const recordId = () => withRecordAt(dir, store => store.sessionOf("codex", chatId)!.id);
     const binding = () => withRecordAt(dir, store => store.botobDelivery.getBinding(store.sessionOf("codex", chatId)!.id));
-    return { calls, outcome, prepare, occurredMs, home, codexHome, managedDir, executable, helper, results, resultFile, rollout, writeResult, binding, recordId };
+    return { calls, usable, outcome, prepare, occurredMs, home, codexHome, managedDir, executable, helper, results, resultFile, rollout, writeResult, binding, recordId };
   }
 
-  test("the default enrollment refuses a chat without an active pin and leaves its pending result alone", () => {
+  test("the default enrollment refuses a chat without the shared program and leaves its pending result alone", () => {
     const f = fixture({ event: "SessionStart" });
     f.writeResult();
     expect(f.prepare()).toBeNull();
@@ -193,96 +196,72 @@ describe("managed Codex enrollment", () => {
     expect(readdirSync(f.results)).toEqual([path.basename(f.resultFile)]);
   });
 
-  /** Selects a build whose client logs the BoToB folder of each call. */
-  function stageLoggingClient(f: { home: string; managedDir: string }) {
-    const arch = process.arch === "arm64" ? "arm64" : "x64";
-    const version = "0.1.0-dev.23.gh23";
-    const buildId = "a".repeat(40);
-    const release = path.join(f.managedDir, `${version}-${arch}`);
-    const client = path.join(release, "btb");
-    const source = path.join(f.home, "client.c");
-    mkdirSync(release, { mode: 0o700 });
-    const report = (result: string, fields: object) => JSON.stringify(JSON.stringify({ version: 1, result, ...fields }));
-    const capabilities = report("capabilities", { capabilities: [
-      "enrollment", "integration_enrollment", "enrollment_binding_references", "service_notifications",
-      "service_notification_directories", "service_receipts", "integration_no_migrate_v1",
-    ] });
-    const runtime = report("runtime", {
-      client: { version, build_id: buildId, supported_schema: 14 },
-      store: { state: "present", schema: 14 },
-      server: { state: "absent" },
-      compatibility: { client_store: "compatible", server_store: "not_applicable" },
-    });
-    writeFileSync(source, `
-      #include <stdio.h>
-      #include <stdlib.h>
-      #include <string.h>
-      int main(int argc, char **argv) {
-        char name[4096];
-        snprintf(name, sizeof name, "%s/client.log", getenv("HOME"));
-        FILE *log = fopen(name, "a");
-        fprintf(log, "%s\\n", getenv("BTB_HOME"));
-        fclose(log);
-        if (argc != 3 || strcmp(argv[2], "--json")) return 1;
-        if (!strcmp(argv[1], "capabilities")) puts(${capabilities});
-        else if (!strcmp(argv[1], "runtime")) puts(${runtime});
-        else return 1;
-        return 0;
-      }
-    `);
-    const built = Bun.spawnSync(["/usr/bin/xcrun", "clang", "-arch", arch === "arm64" ? arch : "x86_64", source, "-o", client]);
-    expect(built.exitCode).toBe(0);
-    chmodSync(client, 0o700);
-    const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
-    const executableSha256 = sha256(readFileSync(client));
-    writeFileSync(path.join(release, "release.json"), JSON.stringify({
-      version, commit: buildId, arch, archiveId: 1, checksumId: 2, archiveDigest: null, checksumDigest: null, executableSha256,
-    }), { mode: 0o600 });
-    writeFileSync(path.join(f.managedDir, `selection-${arch}.json`), JSON.stringify({ version }));
-    const calls = () => (existsSync(path.join(f.home, "client.log")) ? readFileSync(path.join(f.home, "client.log"), "utf8").trim().split("\n") : []);
-    return { arch, version, buildId, client, executableSha256, sha256, calls };
-  }
-
-  test.skipIf(process.platform !== "darwin")("the default hook activates the selected build by itself, retries after a busy writer, and still needs enrollment approval", () => {
-    const f = fixture({ event: "SessionStart" });
-    const off = fixture({ event: "SessionStart", dir: newProject("off-with-selection", false) });
-    const optedOut = fixture({ event: "SessionStart", env: { TMB_NO_BOTOB_INSTALL: "1" } });
-    const botobHome = path.join(f.home, ".btb");
-    const { arch, version, buildId, client, executableSha256, sha256 } = stageLoggingClient(f);
-    const pinFile = botobHome + ".tmb-active.json";
-    const writerLock = botobHome + ".tmb-writer.lock";
-    const marker = botobServiceIdentity(f.managedDir, project, botobHome)!.credentialFile + ".enrollment";
-    mkdirSync(path.dirname(marker), { mode: 0o700 });
-    const artifact = Buffer.from("#!/bin/sh\nexit 1\n");
+  /** Bundles `bytes` as the enrollment helper for the time of `run`. */
+  async function withHelper(bytes: Buffer, run: () => unknown): Promise<void> {
     const bindingName = "TMB_BOTOB_ENROLLMENT_HELPER";
     const previous = Object.getOwnPropertyDescriptor(globalThis, bindingName);
     Object.defineProperty(globalThis, bindingName, { configurable: true, value: {
-      sha256: sha256(artifact), data: artifact.toString("base64"),
+      sha256: createHash("sha256").update(bytes).digest("hex"), data: bytes.toString("base64"),
     } });
     try {
-      expect(off.prepare()).toBeNull();
-      expect(optedOut.prepare()).toBeNull();
-      mkdirSync(writerLock, { mode: 0o700 });
-      expect(f.prepare()).toBeNull();
-      expect(existsSync(pinFile)).toBe(false);
-      rmSync(writerLock, { recursive: true });
-      expect(f.prepare()).toBeNull();
-      expect(JSON.parse(readFileSync(pinFile, "utf8"))).toEqual({ format: 1, botobHome, executable: client, version, buildId, arch, executableSha256 });
-      expect(existsSync(marker)).toBe(false);
-      expect(readdirSync(f.results)).toEqual([]);
-      writeFileSync(marker, "", { mode: 0o600 });
-      const handoff = f.prepare();
-      expect(handoff?.args.slice(0, -1)).toEqual([f.helper, "SessionStart", sessionId, project, client, String(f.occurredMs)]);
-      expect(f.calls.completions).toBe(1);
-      const nonce = handoff?.args.at(-1);
-      expect(nonce).toMatch(/^[0-9a-f]{32}$/);
-      expect(JSON.parse(readFileSync(path.join(f.results, nonce + ".handoff"), "utf8"))).toMatchObject({
-        sessionId, executable: client, rollout: f.rollout, botobHome,
-      });
+      await run();
     } finally {
       if (previous) Object.defineProperty(globalThis, bindingName, previous);
       else Reflect.deleteProperty(globalThis, bindingName);
     }
+  }
+
+  const approve = (f: { managedDir: string; home: string }) => {
+    const marker = botobServiceIdentity(f.managedDir, project, path.join(f.home, ".btb"))!.credentialFile + ".enrollment";
+    mkdirSync(path.dirname(marker), { recursive: true, mode: 0o700 });
+    writeFileSync(marker, "", { mode: 0o600 });
+  };
+
+  test.skipIf(process.platform !== "darwin")("the default hook hands over the shared program once the owner approved, remembers the BoToB folder, and the built helper enrolls the chat", async () => {
+    const botobHome = path.join(scratch, "home", ".btb");
+    const btb = placeSharedBtb(path.join(scratch, "home"));
+    btb.answer("enroll", enrollmentAnswer(sessionId, reference));
+    const off = fixture({ event: "SessionStart", dir: newProject("off-with-program", false) });
+    const env = { HOME: off.home, CODEX_HOME: off.codexHome, BTB_HOME: botobHome, CODEX_THREAD_ID: sessionId };
+    await withHelper(readFileSync(builtEnrollmentHelper()), async () => {
+      expect(off.prepare()).toBeNull();
+      expect(btb.calls()).toEqual([]);
+      const memory = path.join(off.managedDir, "botob-home.json");
+      expect(existsSync(memory)).toBe(false);
+
+      const codex = await startCodex(project, env);
+      try {
+        const f = fixture({ event: "SessionStart" });
+        expect(f.prepare()).toBeNull();
+        expect(JSON.parse(readFileSync(memory, "utf8"))).toEqual({ botobHome });
+        expect(readdirSync(f.results)).toEqual([]);
+
+        approve(f);
+        const handoff = f.prepare();
+        expect(handoff?.env).toEqual(env);
+        expect(handoff?.args.slice(0, -1)).toEqual([f.helper, "SessionStart", sessionId, project, btb.program, String(f.occurredMs)]);
+        expect(f.calls.completions).toBe(1);
+        await codex.run(handoff!.args);
+        expect(btb.calls().at(-1)).toMatchObject({ args: "enroll --json --host codex --binding-ref --no-migrate", botobHome, locked: true });
+        expect(withRecordAt(project, store => consumeBotobEnrollmentResult(store, { managedDir: f.managedDir, projectDir: project, hostSessionId: sessionId, botobHome }))).toBe(true);
+        expect(f.binding()).toMatchObject({ hostSessionId: sessionId, bindingRef: reference });
+      } finally {
+        codex.stop();
+      }
+    });
+  });
+
+  test.skipIf(process.platform !== "darwin")("a program replaced while the hook checks it gets no handoff, and the next hook takes the new one", async () => {
+    const f = fixture();
+    const btb = placeSharedBtb(f.home);
+    approve(f);
+    await withHelper(Buffer.from("helper"), () => {
+      btb.replaceDuring("runtime");
+      expect(f.prepare()).toBeNull();
+      expect(readdirSync(f.results)).toEqual([]);
+      unlinkSync(path.join(f.home, "stand-in-btb", "runtime.sh"));
+      expect(f.prepare()?.args[4]).toBe(btb.program);
+    });
   });
 
   test.skipIf(process.platform !== "darwin").each([
@@ -295,11 +274,14 @@ describe("managed Codex enrollment", () => {
     const right = at(first);
     const folder = (name?: string) => (name === undefined ? path.join(right.home, ".btb") : path.join(scratch, name));
     for (const name of [first, second]) if (name !== undefined) mkdirSync(folder(name), { mode: 0o700 });
-    const { calls } = stageLoggingClient(right);
+    const { calls } = placeSharedBtb(right.home);
     expect(right.prepare()).toBeNull();
     const made = calls();
-    expect(new Set(made)).toEqual(new Set([folder(first)]));
-    if (earlierBuild) rmSync(path.join(right.managedDir, "botob-home.json"), { force: true });
+    expect(new Set(made.map(({ botobHome }) => botobHome))).toEqual(new Set([folder(first)]));
+    if (earlierBuild) {
+      unlinkSync(path.join(right.managedDir, "botob-home.json"));
+      writeFileSync(path.join(right.managedDir, "last-activation.json"), JSON.stringify({ status: "activated", version: BTB_VERSION, botobHome: folder(first), at: new Date().toISOString() }));
+    }
 
     const wrong = at(second);
     wrong.writeResult();
@@ -307,19 +289,10 @@ describe("managed Codex enrollment", () => {
     expect(wrong.outcome()).toBeNull();
     expect(wrong.calls).toEqual({ probes: 0, handoffs: [], completions: 0 });
     expect(calls()).toEqual(made);
-    expect(existsSync(folder(second) + ".tmb-active.json")).toBe(false);
     expect(existsSync(wrong.resultFile)).toBe(true);
     expect(wrong.binding()).toBeNull();
     expect(right.outcome()).not.toBeNull();
-  });
-
-  test("fixture enrollment requires the advertised no-migration capability before preparing the helper", () => {
-    const f = fixture({ integrationNoMigrate: false });
-    f.writeResult();
-    expect(f.outcome()).toBeNull();
-    expect(f.calls).toEqual({ probes: 1, handoffs: [], completions: 0 });
-    expect(f.binding()).toBeNull();
-    expect(existsSync(f.resultFile)).toBe(true);
+    expect(JSON.parse(readFileSync(path.join(right.managedDir, "botob-home.json"), "utf8"))).toEqual({ botobHome: folder(first) });
   });
 
   test.each(["SessionStart", "UserPromptSubmit"])("the normal %s selects the explicit client and records a prior fresh result once", event => {
@@ -329,7 +302,7 @@ describe("managed Codex enrollment", () => {
       HOME: f.home, BTB_HOME: path.join(f.home, ".btb"), CODEX_HOME: path.join(f.home, ".codex"), CODEX_THREAD_ID: sessionId,
     } });
     expect(f.calls).toEqual({ probes: 1, completions: 1, handoffs: [{
-      managedDir: f.managedDir, executable: f.executable, scope: project, sessionId, event, occurredMs: f.occurredMs, botobHome: path.join(f.home, ".btb"), rollout: f.rollout,
+      managedDir: f.managedDir, home: f.home, executable: f.executable, scope: project, sessionId, event, occurredMs: f.occurredMs, botobHome: path.join(f.home, ".btb"), rollout: f.rollout,
     }] });
     expect(f.binding()).toMatchObject({ hostSessionId: sessionId, scope: project, name: `codex-${sessionId}`, bindingRef: reference });
     expect(existsSync(f.resultFile)).toBe(false);
@@ -348,7 +321,7 @@ describe("managed Codex enrollment", () => {
     expect(f.prepare({
       inspect: () => {
         unlinkSync(file);
-        return { status: "ready", integrationNoMigrate: true, managedDir: f.managedDir, executable: f.executable, version: "0.1.0-dev.22.gh22", buildId: "fixture", supportedSchema: 14, storeSchema: 14, server: { state: "absent" } };
+        return f.usable;
       },
     })).toBeNull();
     expect(f.calls.completions).toBe(0);
@@ -577,7 +550,7 @@ describe("managed Codex enrollment", () => {
       expect(f.prepare({
         inspect: () => {
           change(f);
-          return { status: "ready", integrationNoMigrate: true, managedDir: f.managedDir, executable: f.executable, version: "0.1.0-dev.22.gh22", buildId: "fixture", supportedSchema: 14, storeSchema: 14, server: { state: "absent" } };
+          return f.usable;
         },
         handoff: () => { handoffs++; return null; },
       })).toBeNull();
@@ -677,97 +650,22 @@ describe("managed Codex enrollment", () => {
   });
 });
 
-function managedClientFixture() {
+function sharedClientFixture() {
   const managedDir = path.join(scratch, "botob-releases");
-  mkdirSync(managedDir, { mode: 0o700 });
-  mkdirSync(path.join(managedDir, "services"), { mode: 0o700 });
-  const arch = process.arch === "arm64" ? "arm64" : "x64";
-  const activeVersion = "0.1.0-dev.23.gh23";
-  const stagedVersion = "0.1.0-dev.24.gh24";
+  mkdirSync(path.join(managedDir, "services"), { recursive: true, mode: 0o700 });
   const botobHome = path.join(scratch, ".btb");
   const credential = botobServiceIdentity(managedDir, project, botobHome)!.credentialFile;
   writeFileSync(credential, "1".repeat(32), { mode: 0o600 });
-  const buildId = "2".repeat(40);
-  const pinFile = botobHome + ".tmb-active.json";
-  const trace = path.join(scratch, "client.jsonl");
-  const source = path.join(scratch, "client.m");
-  const binary = path.join(scratch, "fixture-client");
-  writeFileSync(trace, "");
-  writeFileSync(source, `
-    #import <Foundation/Foundation.h>
-    int main(int argc, const char **argv) {
-      @autoreleasepool {
-        if (argc < 2) return 1;
-        NSString *command = @(argv[1]);
-        NSString *folder = [@(argv[0]) stringByDeletingLastPathComponent].lastPathComponent;
-        NSString *version = [folder substringToIndex:folder.length - ${arch.length + 1}];
-        NSDictionary *env = NSProcessInfo.processInfo.environment;
-        NSMutableDictionary *call = [@{@"command": command, @"version": version} mutableCopy];
-        NSDictionary *answer;
-        if ([command isEqual:@"capabilities"]) {
-          NSMutableArray *capabilities = [@[@"enrollment", @"integration_enrollment", @"enrollment_binding_references",
-            @"service_notifications", @"service_notification_directories", @"service_receipts"] mutableCopy];
-          if ([version isEqual:@"${activeVersion}"]) [capabilities addObject:@"integration_no_migrate_v1"];
-          answer = @{@"version": @1, @"result": command, @"capabilities": capabilities};
-        } else if ([command isEqual:@"runtime"]) {
-          answer = @{@"version": @1, @"result": command,
-            @"client": @{@"version": version, @"build_id": @"${buildId}", @"supported_schema": @14},
-            @"store": @{@"state": @"present", @"schema": @14}, @"server": @{@"state": @"absent"},
-            @"compatibility": @{@"client_store": @"compatible", @"server_store": @"not_applicable"}};
-        } else {
-          BOOL notify = [command isEqual:@"service-notify"];
-          NSData *input = [NSFileHandle.fileHandleWithStandardInput readDataToEndOfFile];
-          NSDictionary *request = [NSJSONSerialization JSONObjectWithData:input options:0 error:NULL];
-          call[@"args"] = [NSProcessInfo.processInfo.arguments subarrayWithRange:NSMakeRange(1, argc - 1)];
-          call[@"locked"] = @([NSFileManager.defaultManager fileExistsAtPath:[env[@"BTB_HOME"] stringByAppendingString:@".tmb-writer.lock"]]);
-          call[@"recipients"] = request[@"recipients"];
-          call[@"keys"] = [request.allKeys sortedArrayUsingSelector:@selector(compare:)];
-          NSMutableArray *results = [NSMutableArray array];
-          for (id recipient in request[@"recipients"]) {
-            [results addObject:notify
-              ? @{@"recipient": recipient[@"name"], @"enqueue": @"queued", @"delivery": @"host_accepted"}
-              : @{@"recipient": recipient, @"status": @"recorded", @"delivery": @"host_accepted"}];
-          }
-          answer = @{@"version": request[@"version"], @"results": results};
-        }
-        NSFileHandle *log = [NSFileHandle fileHandleForWritingAtPath:[env[@"HOME"] stringByAppendingPathComponent:@"client.jsonl"]];
-        [log seekToEndOfFile];
-        [log writeData:[NSJSONSerialization dataWithJSONObject:call options:0 error:NULL]];
-        [log writeData:[NSData dataWithBytes:"\\n" length:1]];
-        [log closeFile];
-        NSData *reply = [NSJSONSerialization dataWithJSONObject:answer options:0 error:NULL];
-        return fwrite(reply.bytes, 1, reply.length, stdout) != reply.length;
-      }
-    }
-  `);
-  const build = Bun.spawnSync(["/usr/bin/xcrun", "clang", "-arch", arch === "x64" ? "x86_64" : arch,
-    "-fobjc-arc", "-framework", "Foundation", source, "-o", binary]);
-  expect(build.stderr.toString()).toBe("");
-  expect(build.exitCode).toBe(0);
-  const executableSha256 = createHash("sha256").update(readFileSync(binary)).digest("hex");
-  function stage(version: string) {
-    const release = path.join(managedDir, `${version}-${arch}`);
-    mkdirSync(release, { mode: 0o700 });
-    const file = path.join(release, "btb");
-    copyFileSync(binary, file);
-    chmodSync(file, 0o700);
-    writeFileSync(path.join(release, "release.json"), JSON.stringify({
-      version, commit: buildId, arch, archiveId: 1, checksumId: 2, archiveDigest: null, checksumDigest: null, executableSha256,
-    }), { mode: 0o600 });
-    return file;
-  }
-  const activeExecutable = stage(activeVersion);
-  stage(stagedVersion);
-  const selection = path.join(managedDir, `selection-${arch}.json`);
-  writeFileSync(selection, JSON.stringify({ version: stagedVersion }), { mode: 0o600 });
-  const activate = () => writeFileSync(pinFile, JSON.stringify({
-    format: 1, botobHome, executable: activeExecutable, version: activeVersion, buildId, arch, executableSha256,
-  }), { mode: 0o600 });
-  const log = () => readFileSync(trace, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line));
   const resolve = managedBotobProvider({
     projectDir: project, installedDev: true, stateDir: scratch, env: { HOME: scratch, PATH: "/stale", BTB_HOME: botobHome },
   })!;
-  return { activeVersion, stagedVersion, botobHome, selection, activate, log, resolve };
+  const place = () => {
+    const shared = placeSharedBtb(scratch);
+    shared.answer("service-notify", { version: 2, results: [{ recipient: "first", enqueue: "queued", delivery: "host_accepted" }] });
+    shared.answer("service-receipt", { version: 1, results: [{ recipient: "first", status: "recorded", delivery: "host_accepted" }] });
+    return { ...shared, sent: () => shared.calls().filter(({ args }) => args.startsWith("service-")) };
+  };
+  return { botobHome, resolve, place };
 }
 
 describe("production BoToB dispatch", () => {
@@ -782,36 +680,47 @@ describe("production BoToB dispatch", () => {
 
   afterEach(() => record.close());
 
-  test.skipIf(process.platform !== "darwin")("production process uses the pinned build for a wake, under the writer lock",  () => {
-    const f = managedClientFixture();
+  const targets = [{ name: "first", bindingRef }];
+
+  test.skipIf(process.platform !== "darwin")("production process uses the shared program for a wake, under the writer lock", () => {
+    const f = sharedClientFixture();
     expect(f.resolve(project)).toBeUndefined();
-    expect(f.log()).toEqual([]);
-    f.activate();
+    const shared = f.place();
 
     const { service, release } = f.resolve.reserveWriter!(project)!;
-    expect(service.notify("event", [{ name: "first", bindingRef }])).toMatchObject([{ recipient: "first", status: "queued", delivery: "host_accepted" }]);
+    expect(service.notify("event", targets)).toMatchObject([{ recipient: "first", status: "queued", delivery: "host_accepted" }]);
     release();
 
-    const calls = f.log().filter(call => call.command === "service-notify");
-    expect(calls.map(call => call.recipients)).toEqual([[{ name: "first", expected_binding_ref: bindingRef }]]);
-    for (const sent of calls) {
-      expect(sent).toMatchObject({ version: f.activeVersion, args: ["service-notify", "--no-migrate"], locked: true,
-        keys: ["credential", "event_key", "recipients", "service", "version"] });
-    }
-    expect(f.log().every(call => call.version === f.activeVersion)).toBe(true);
+    expect(shared.sent()).toEqual([expect.objectContaining({ args: "service-notify --no-migrate", botobHome: f.botobHome, locked: true })]);
+    const request = JSON.parse(shared.sent()[0]!.input);
+    expect(request.recipients).toEqual([{ name: "first", expected_binding_ref: bindingRef }]);
+    expect(Object.keys(request).sort()).toEqual(["credential", "event_key", "recipients", "service", "version"]);
     expect(existsSync(f.botobHome + ".tmb-writer.lock")).toBe(false);
   });
 
-  test.skipIf(process.platform !== "darwin")("production receipt lookup works with only a verified staged client and sends no notification", () => {
-    const f = managedClientFixture();
+  test.skipIf(process.platform !== "darwin")("a program replaced before the send sends nothing in that pass, and the next pass sends with the new one", () => {
+    const f = sharedClientFixture();
+    const shared = f.place();
+    const pass = () => {
+      const { service, release } = f.resolve.reserveWriter!(project)!;
+      return { send: () => { try { return service.notify("event", targets); } finally { release(); } } };
+    };
+    const first = pass();
+    shared.replace();
+    expect(first.send()).toEqual([{ recipient: "first", status: "not_sent" }]);
+    expect(shared.sent()).toEqual([]);
+    expect(pass().send()).toMatchObject([{ status: "queued" }]);
+    expect(shared.sent()).toHaveLength(1);
+  });
+
+  test.skipIf(process.platform !== "darwin")("production receipt lookup sends no notification and takes no lock", () => {
+    const f = sharedClientFixture();
+    const shared = f.place();
     expect(f.resolve.receiptLookup!(project)?.receipt("event", ["first"])).toEqual([
       { recipient: "first", status: "recorded", delivery: "host_accepted" },
     ]);
-    expect(f.log().filter(call => call.command.startsWith("service-"))).toEqual([
-      expect.objectContaining({ version: f.stagedVersion, args: ["service-receipt"], locked: false, recipients: ["first"] }),
-    ]);
+    expect(shared.sent()).toEqual([expect.objectContaining({ args: "service-receipt", locked: false })]);
   });
-
 });
 
 describe("is never asked", () => {

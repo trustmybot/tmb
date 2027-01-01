@@ -3,7 +3,7 @@ import path from "node:path";
 import { botobOn, type BotobService, type BotobServiceProvider, readProjectSettings, UNATTENDED_VARIABLE } from "../../engine/index.ts";
 import { resolveBotobHome } from "./botob-home.ts";
 import { consumeBotobEnrollmentResult, hasBotobRoleMarkers } from "./botob-lifecycle.ts";
-import { botobServiceIdentity, inspectActiveBotobRuntime, inspectBotobRuntime, takeBotobWriterLock, withBotobWriterLock } from "./botob-runtime.ts";
+import { botobServiceIdentity, inspectBotobRuntime, takeBotobWriterLock, withBotobWriterLock } from "./botob-runtime.ts";
 import { botobCredentialAvailable, botobReceiptLookup, botobResumeDelivery, botobService, type BotobServiceOptions } from "./botob-service.ts";
 
 const MANAGED_FOLDER = "botob-releases";
@@ -17,13 +17,12 @@ type ProviderOptions = {
 
 type QualifiedRuntime = {
   options: BotobServiceOptions;
-  version: string;
-  buildId: string;
+  identity: string;
   canResumeDelivery: boolean;
 };
 
 type ProviderPorts = {
-  inspect?: typeof inspectActiveBotobRuntime;
+  inspect?: typeof inspectBotobRuntime;
   service?: (options: BotobServiceOptions) => BotobService;
   receiptLookup?: typeof botobReceiptLookup;
   resume?: typeof botobResumeDelivery;
@@ -64,7 +63,7 @@ export function serviceCredential({ stateDir, env }: Pick<ProviderOptions, "stat
 /** The service by which the listener wakes sessions for comments; the engine picks the session and checks the project's settings first. */
 export function managedBotobProvider(
   { projectDir, stateDir, installedDev, env }: ProviderOptions,
-  { inspect = inspectActiveBotobRuntime, service = botobService, receiptLookup = botobReceiptLookup, resume = botobResumeDelivery }: ProviderPorts = {},
+  { inspect = inspectBotobRuntime, service = botobService, receiptLookup = botobReceiptLookup, resume = botobResumeDelivery }: ProviderPorts = {},
 ): BotobServiceProvider | undefined {
   const home = env.HOME;
   if (!installedDev || !home || env[UNATTENDED_VARIABLE] === "1"
@@ -100,20 +99,17 @@ export function managedBotobProvider(
     }
   };
 
-  const qualifyRuntime = (scope: string, forWrite = false): QualifiedRuntime | undefined => {
+  const qualifyRuntime = (scope: string): QualifiedRuntime | undefined => {
     try {
       const credentialed = credentialedService(scope);
       if (credentialed === undefined) return undefined;
       const { botobHome } = credentialed;
-      const input = { enabled: true, stateDir, home, botobHome };
-      const active = inspect(input);
-      const runtime = forWrite || active.status === "ready" ? active : inspectBotobRuntime(input);
-      if (runtime.status !== "ready" || runtime.managedDir !== managedDir || (forWrite && !runtime.integrationNoMigrate)) return undefined;
+      const runtime = inspect({ enabled: true, home, botobHome });
+      if (runtime.status !== "ready") return undefined;
       return {
-        options: { ...credentialed, executable: runtime.executable, scope, home, integrationNoMigrate: runtime.integrationNoMigrate },
-        version: runtime.version,
-        buildId: runtime.buildId,
-        canResumeDelivery: runtime.resumeDelivery === true,
+        options: { ...credentialed, executable: runtime.executable, scope, home },
+        identity: runtime.identity,
+        canResumeDelivery: runtime.resumeDelivery,
       };
     } catch {
       return undefined;
@@ -133,10 +129,9 @@ export function managedBotobProvider(
         targets.map(({ name }) => ({ recipient: name, status }));
       let attempted = false;
       const submit = () => {
-        const current = qualifyRuntime(scope, true);
-        if (current === undefined || current.options.botobHome !== selected.options.botobHome || current.options.executable !== selected.options.executable ||
-            current.version !== selected.version || current.buildId !== selected.buildId ||
-            !isDeliveryScope(scope)) return unavailable();
+        const current = qualifyRuntime(scope);
+        if (current === undefined || current.options.botobHome !== selected.options.botobHome ||
+            current.identity !== selected.identity || !isDeliveryScope(scope)) return unavailable();
 
         const client = service(current.options);
         attempted = true;
@@ -153,7 +148,7 @@ export function managedBotobProvider(
   });
 
   const provider: BotobServiceProvider = (scope) => {
-    const selected = qualifyRuntime(scope, true);
+    const selected = qualifyRuntime(scope);
     return selected === undefined ? undefined : qualifiedService(scope, selected, false);
   };
   provider.reserveWriter = (scope) => {
@@ -161,7 +156,7 @@ export function managedBotobProvider(
     if (credentialed === undefined) return undefined;
     const release = takeBotobWriterLock(credentialed.botobHome);
     if (release === undefined) return undefined;
-    const selected = qualifyRuntime(scope, true);
+    const selected = qualifyRuntime(scope);
     if (selected?.options.botobHome !== credentialed.botobHome) {
       release();
       return undefined;
@@ -171,7 +166,7 @@ export function managedBotobProvider(
   provider.receiptLookup = scope => qualifyRuntime(scope) === undefined ? undefined : { receipt: receipt(scope) };
   provider.resumeDelivery = (scope) => {
     const resumable = (): BotobServiceOptions | undefined => {
-      const runtime = qualifyRuntime(scope, true);
+      const runtime = qualifyRuntime(scope);
       return runtime?.canResumeDelivery ? runtime.options : undefined;
     };
     const selected = resumable();

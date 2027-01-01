@@ -12,7 +12,6 @@ import {
 import { BOTOB_MAX_JSON_BYTES, type BotobMacArchitecture, isBotobVersion } from "./botob-validation.ts";
 import { readJson, writeJson } from "./update-state.ts";
 
-const SHARED_PROGRAM = path.join(".local", "bin", "btb");
 const SELF_UPDATE = "self_update";
 const LOCK_FILE = "shared-btb.lock";
 const OUTCOME_FILE = "shared-btb.json";
@@ -28,6 +27,9 @@ const GH_VARIABLES = [
   "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy",
   "SSL_CERT_FILE", "SSL_CERT_DIR",
 ];
+
+/** The one place of the shared program, for everything in tmb that runs BoToB. */
+export const sharedBotobProgram = (home: string): string => path.join(home, ".local", "bin", "btb");
 
 type Problem = { passes: boolean; reason: string };
 
@@ -260,7 +262,7 @@ export async function updateSharedBotob(options: SharedBotobOptions, ports: Shar
   const home = env.HOME ?? "";
   if (!path.isAbsolute(home)) return problem("place_unusable");
   const context: Context = {
-    program: path.join(home, SHARED_PROGRAM), home, botobHome, stateRoot, env, arch: target.arch, checkOnly,
+    program: sharedBotobProgram(home), home, botobHome, stateRoot, env, arch: target.arch, checkOnly,
     user: ports.user ?? process.geteuid?.(),
     release: ports.release ?? runCommand, client: ports.client ?? runClient, limits: { ...LIMITS, ...ports.limits },
   };

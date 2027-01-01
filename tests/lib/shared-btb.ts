@@ -1,0 +1,150 @@
+// A native stand-in for the shared BoToB program, and a stand-in Codex that starts the enrollment helper as its child.
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { buildEnrollmentHelper } from "../../scripts/botob-enrollment-helper.ts";
+import { madeOnce } from "./made-once.ts";
+
+export const BTB_VERSION = "0.1.0-dev.31.gh31";
+export const BTB_BUILD = "a".repeat(40);
+export const BTB_CAPABILITIES = [
+  "enrollment", "integration_enrollment", "enrollment_binding_references", "service_notifications",
+  "service_notification_directories", "service_receipts", "integration_no_migrate_v1",
+];
+
+export const capabilitiesAnswer = (capabilities: readonly string[] = BTB_CAPABILITIES) => ({ version: 1, result: "capabilities", capabilities });
+
+export const runtimeAnswer = (over: object = {}) => ({
+  version: 1, result: "runtime",
+  client: { version: BTB_VERSION, build_id: BTB_BUILD, supported_schema: 14 },
+  store: { state: "present", schema: 14 }, server: { state: "absent" },
+  compatibility: { client_store: "compatible", server_store: "not_applicable" },
+  ...over,
+});
+
+export const enrollmentAnswer = (sessionId: string, bindingRef: string) => ({
+  version: 2, result: "enrollment", host_app: "codex", session_id: sessionId, name: `codex-${sessionId}`, bound: true, binding_ref: bindingRef,
+});
+
+/** The start of a native program for this Mac, which the file checks accept and nothing can run. */
+export function machHeader(arch: string = process.arch): Buffer {
+  const bytes = Buffer.alloc(32);
+  bytes.writeUInt32LE(0xfeedfacf, 0);
+  bytes.writeUInt32LE(arch === "x64" ? 0x01000007 : 0x0100000c, 4);
+  bytes.writeUInt32LE(2, 12);
+  return bytes;
+}
+
+function compiled(name: string, source: string): string {
+  const { folder } = madeOnce(`native ${name}`, (dir) => {
+    writeFileSync(path.join(dir, "main.c"), source);
+    const built = Bun.spawnSync(["/usr/bin/xcrun", "clang", "-arch", process.arch === "x64" ? "x86_64" : "arm64", path.join(dir, "main.c"), "-o", path.join(dir, name)]);
+    if (built.exitCode !== 0) throw new Error(built.stderr.toString());
+  });
+  return path.join(folder, name);
+}
+
+/** Logs each call, runs what the test set for its command, then gives the answer the test set; without one it fails. */
+const BTB_SOURCE = String.raw`
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+int main(int argc, char **argv) {
+  if (argc < 2) return 1;
+  char name[4096], command[8192];
+  const char *home = getenv("HOME"), *store = getenv("BTB_HOME");
+  snprintf(name, sizeof name, "%s/stand-in-btb/calls", home);
+  FILE *log = fopen(name, "a");
+  if (!log) return 1;
+  for (int i = 1; i < argc; i++) fprintf(log, "%s%s", i == 1 ? "" : " ", argv[i]);
+  snprintf(name, sizeof name, "%s.tmb-writer.lock", store);
+  fprintf(log, "\t%s\t%s\t", store, access(name, F_OK) ? "free" : "locked");
+  int byte;
+  if (!strncmp(argv[1], "service-", 8) || !strcmp(argv[1], "enroll")) while ((byte = getchar()) != EOF) fputc(byte, log);
+  fputc('\n', log);
+  fclose(log);
+  snprintf(name, sizeof name, "%s/stand-in-btb/%s.sh", home, argv[1]);
+  if (!access(name, F_OK)) {
+    snprintf(command, sizeof command, "/bin/sh '%s'", name);
+    if (system(command)) return 1;
+  }
+  snprintf(name, sizeof name, "%s/stand-in-btb/%s.json", home, argv[1]);
+  FILE *answer = fopen(name, "r");
+  if (!answer) return 1;
+  while ((byte = fgetc(answer)) != EOF) putchar(byte);
+  return 0;
+}
+`;
+
+/** Puts a stand-in at `.local/bin/btb` below `home`, which answers as a usable program with a store and no server. */
+export function placeSharedBtb(home: string) {
+  const program = path.join(home, ".local", "bin", "btb");
+  const control = path.join(home, "stand-in-btb");
+  const log = path.join(control, "calls");
+  mkdirSync(path.dirname(program), { recursive: true, mode: 0o700 });
+  mkdirSync(control, { recursive: true });
+  const answer = (command: string, value: unknown) => writeFileSync(path.join(control, `${command}.json`), JSON.stringify(value));
+  /** As an update does: another file takes the place by a rename. */
+  const replace = () => {
+    copyFileSync(compiled("btb", BTB_SOURCE), `${program}.next`);
+    renameSync(`${program}.next`, program);
+  };
+  replace();
+  answer("capabilities", capabilitiesAnswer());
+  answer("runtime", runtimeAnswer());
+  return {
+    program, answer, replace,
+    /** Replaces the program while it answers `command`, each time it is asked. */
+    replaceDuring: (command: string) => writeFileSync(path.join(control, `${command}.sh`), `cp '${program}' '${program}.next' && mv -f '${program}.next' '${program}'\n`),
+    calls: () => (existsSync(log) ? readFileSync(log, "utf8").trimEnd().split("\n") : []).map((line) => {
+      const [args, botobHome, lock, input] = line.split("\t");
+      return { args: args!, botobHome: botobHome!, locked: lock === "locked", input: input! };
+    }),
+  };
+}
+
+export type SharedBtb = ReturnType<typeof placeSharedBtb>;
+
+/** The enrollment helper built from native/botob-enrollment, once per test process. */
+export function builtEnrollmentHelper(): string {
+  const { folder } = madeOnce("enrollment helper", dir => buildEnrollmentHelper(path.join(dir, "helper")));
+  return path.join(folder, "helper");
+}
+
+/** Reads a program and its arguments, one a line, and runs it as its own child, since the helper trusts only a parent named codex. */
+const CODEX_SOURCE = String.raw`
+#include <spawn.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/wait.h>
+extern char **environ;
+int main(void) {
+  static char lines[16][4096];
+  char *args[17] = {0};
+  int count = 0, status = 0;
+  pid_t child;
+  puts("ready");
+  fflush(stdout);
+  while (count < 16 && fgets(lines[count], sizeof lines[count], stdin)) {
+    lines[count][strcspn(lines[count], "\n")] = 0;
+    args[count] = lines[count];
+    count++;
+  }
+  if (!count || posix_spawn(&child, args[0], 0, 0, args, environ)) return 1;
+  return waitpid(child, &status, 0) < 0 || status;
+}
+`;
+
+/** Starts the stand-in Codex; a hook's time must be later than this start. `run` then runs the helper once. */
+export async function startCodex(cwd: string, env: Record<string, string>) {
+  const child = Bun.spawn([compiled("codex", CODEX_SOURCE)], { cwd, env: { PATH: "/usr/bin:/bin", ...env }, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+  await child.stdout.getReader().read();
+  return {
+    async run(args: readonly string[]): Promise<void> {
+      child.stdin.write(args.join("\n") + "\n");
+      await child.stdin.end();
+      if (await child.exited !== 0) throw new Error(await new Response(child.stderr).text());
+    },
+    stop: () => child.kill(),
+  };
+}

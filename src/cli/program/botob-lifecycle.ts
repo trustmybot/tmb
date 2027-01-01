@@ -3,17 +3,16 @@ import { realpathSync } from "node:fs";
 import path from "node:path";
 import { HOST_ADAPTERS, type HostAdapter } from "../../adapters/index.ts";
 import { botobOn, botobOnIn, isOpenMainPlanner, LOCAL_SESSION_VARIABLES, openProjectStore, projectDbPath, readProjectSettings, type Store, UNATTENDED_VARIABLE } from "../../engine/index.ts";
+import { botobStateRoot } from "../updates/index.ts";
 import { botobEnrollmentHandoff, isBotobEnrollmentNonce, isBotobEnrollmentSession, type BotobEnrollmentAttempt, isFreshBotobEnrollment, takeBotobEnrollmentResult } from "./botob-enrollment-helper.ts";
-import { activateSelectedBotob } from "./botob-activation.ts";
-import { resolveBotobHome } from "./botob-home.ts";
-import { inspectActiveBotobRuntime } from "./botob-runtime.ts";
+import { rememberBotobHome, resolveBotobHome } from "./botob-home.ts";
+import { inspectBotobRuntime } from "./botob-runtime.ts";
 import type { Runtime } from "./runtime.ts";
 
 type EnrollmentContext = { projectDir: string; hostSessionId: string };
 type LifecyclePorts = {
   trustedParent?: typeof codexParent;
-  inspect?: typeof inspectActiveBotobRuntime;
-  activate?: typeof activateSelectedBotob;
+  inspect?: typeof inspectBotobRuntime;
   handoff?: typeof botobEnrollmentHandoff;
   onPrepared?: (completion: EnrollmentContext & { stateDir: string; home: string; botobHome: string } & BotobEnrollmentAttempt) => void;
 };
@@ -67,7 +66,7 @@ export function hasBotobRoleMarkers(env: NodeJS.ProcessEnv): boolean {
 
 export function prepareBotobEnrollment(
   runtime: Runtime, adapter: HostAdapter, event: string, stdinText: string, occurredMs: number,
-  { trustedParent = codexParent, inspect = inspectActiveBotobRuntime, activate = activateSelectedBotob, handoff = botobEnrollmentHandoff, onPrepared }: LifecyclePorts = {},
+  { trustedParent = codexParent, inspect = inspectBotobRuntime, handoff = botobEnrollmentHandoff, onPrepared }: LifecyclePorts = {},
 ): { helper: string; args: string[]; env: Record<string, string> } | null {
   if (adapter.id !== "codex" || !runtime.compiled || runtime.installed === null || runtime.ports.platform !== "darwin" ||
       !isFreshBotobEnrollment(occurredMs)) return null;
@@ -96,16 +95,17 @@ export function prepareBotobEnrollment(
       if (!codexHome) return null;
       const provesSession = () => adapter.provesBotobSession?.(hook, realpathSync(codexHome), projectDir) === true;
       if (!provesSession()) return null;
-      if (runtime.updater().active) activate({ env, scope: projectDir, stateDir, home });
       const folder = resolveBotobHome(env, stateDir);
       if ("reason" in folder) return null;
       const { botobHome } = folder;
-      const selected = inspect({ enabled: true, stateDir, home, botobHome });
-      if (selected.status !== "ready" || !selected.integrationNoMigrate || !eligibleSession(store, context) || !provesSession() || !isFreshBotobEnrollment(occurredMs)) return null;
+      const selected = inspect({ enabled: true, home, botobHome });
+      if (selected.status === "disabled" || selected.status === "blocked" || !eligibleSession(store, context) || !provesSession() || !isFreshBotobEnrollment(occurredMs)) return null;
+      if ("reason" in rememberBotobHome(stateDir, botobHome) || selected.status === "empty") return null;
 
-      consumeBotobEnrollmentResult(store, { ...context, managedDir: selected.managedDir, botobHome });
+      const managedDir = botobStateRoot(stateDir);
+      consumeBotobEnrollmentResult(store, { ...context, managedDir, botobHome });
       const next = handoff({
-        managedDir: selected.managedDir, executable: selected.executable, scope: projectDir, botobHome,
+        managedDir, home, executable: selected.executable, scope: projectDir, botobHome,
         sessionId: hook.hostSessionId, event: hook.event, occurredMs, rollout: hook.rollout,
       });
       if (!next) return null;

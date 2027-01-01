@@ -7,6 +7,7 @@ import { BotobCompletionCommand } from "../../../src/cli/commands/botob-completi
 import type { Runtime } from "../../../src/cli/program/runtime.ts";
 import { completeBotobEnrollment, startBotobCompletion } from "../../../src/cli/program/botob-completion.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
+import { placeSharedBtb } from "../../lib/shared-btb.ts";
 
 setDefaultTimeout(30_000);
 
@@ -79,6 +80,27 @@ test("waits for the exact result and consumes it once across concurrent completi
   expect((await Promise.all([first, competing])).filter(Boolean)).toHaveLength(1);
   expect(binding()).toMatchObject({ hostSessionId, name, bindingRef: reference });
   expect(existsSync(resultFile)).toBe(false);
+});
+
+test.skipIf(process.platform !== "darwin")("a program replaced after it enrolled changes nothing for the result, and completion never runs it", async () => {
+  const btb = placeSharedBtb(stateDir);
+  const clock = fastClock();
+  expect(await completeBotobEnrollment(request(), { ...clock, sleep: async ms => {
+    btb.replace();
+    writeResult();
+    await clock.sleep(ms);
+  } })).toBe(true);
+  expect(binding()?.bindingRef).toBe(reference);
+  expect(btb.calls()).toEqual([]);
+});
+
+test("an enrollment that a replaced program stopped leaves no result and no binding, and the next attempt binds", async () => {
+  expect(await completeBotobEnrollment(request(), fastClock())).toBe(false);
+  expect(binding()).toBeNull();
+  const next = { nonce: "f".repeat(32), occurredMs: Date.now() };
+  writeResult(next);
+  expect(await completeBotobEnrollment({ ...request(), ...next })).toBe(true);
+  expect(binding()?.bindingRef).toBe(reference);
 });
 
 test("another BoToB home cannot claim this conversation's pending result", async () => {

@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { botobEnrollmentHandoff } from "../../../src/cli/program/botob-enrollment-helper.ts";
 import { completeBotobEnrollment } from "../../../src/cli/program/botob-completion.ts";
 import { prepareBotobEnrollment } from "../../../src/cli/program/botob-lifecycle.ts";
 import { setupBotobForTerminal } from "../../../src/cli/program/botob-setup.ts";
@@ -10,6 +11,7 @@ import type { Runtime } from "../../../src/cli/program/runtime.ts";
 import { managedBotobProvider } from "../../../src/cli/program/botob-provider.ts";
 import { botobServiceIdentity } from "../../../src/cli/program/botob-runtime.ts";
 import { HOST_ADAPTERS, openRecord, type TestRecord } from "../../lib/record.ts";
+import { builtEnrollmentHelper, enrollmentAnswer, placeSharedBtb, startCodex } from "../../lib/shared-btb.ts";
 
 setDefaultTimeout(30_000);
 const HOST_SESSIONS = [
@@ -62,6 +64,28 @@ test("a session consumes its own matching result only", () => {
   const files = HOST_SESSIONS.map(id => writeResult(id));
   expect(enrolls(FIRST)).toBe(true);
   expect(files.map(existsSync)).toEqual([true, false, true]);
+});
+
+test.skipIf(process.platform !== "darwin")("the built helper enrolls a session through the shared program, and only that session is bound", async () => {
+  const botobHome = path.join(scratch, ".btb");
+  const btb = placeSharedBtb(scratch);
+  btb.answer("enroll", enrollmentAnswer(FIRST, bindingRef));
+  writeFileSync(botobServiceIdentity(managedDir, project.dir, botobHome)!.credentialFile + ".enrollment", "", { mode: 0o600 });
+  const helper = path.join(managedDir, "enrollment", "tmb-codex-enrollment");
+  copyFileSync(builtEnrollmentHelper(), helper);
+  chmodSync(helper, 0o700);
+  const sessions = path.join(scratch, ".codex", "sessions");
+  mkdirSync(sessions, { recursive: true, mode: 0o700 });
+  const rollout = path.join(sessions, `rollout-first-${FIRST}.jsonl`);
+  writeFileSync(rollout, JSON.stringify({ type: "session_meta", payload: { id: FIRST, cwd: project.dir, originator: "codex-tui", source: "cli", thread_source: "user" } }) + "\n", { mode: 0o600 });
+
+  const codex = await startCodex(project.dir, { HOME: scratch, BTB_HOME: botobHome });
+  const handoff = botobEnrollmentHandoff({
+    managedDir, home: scratch, executable: btb.program, scope: project.dir, botobHome, sessionId: FIRST, event: "UserPromptSubmit", occurredMs: Date.now(), rollout,
+  }, () => helper);
+  await codex.run(handoff!.args);
+  expect(HOST_SESSIONS.map(enrolls)).toEqual([false, true, false]);
+  expect(btb.calls().map(({ args }) => args)).toEqual(["runtime --json", "capabilities --json", "enroll --json --host codex --binding-ref --no-migrate"]);
 });
 
 test("a completed enrollment stays bound after six idle minutes", async () => {

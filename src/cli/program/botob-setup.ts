@@ -4,15 +4,11 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { HOST_ADAPTERS } from "../../adapters/index.ts";
 import { botobOn, readProjectSettings, UNATTENDED_VARIABLE } from "../../engine/index.ts";
-import { updateBotob, type Updater } from "../updates/index.ts";
-import { activateSelectedBotob } from "./botob-activation.ts";
+import { botobStateRoot, updateBotob, type Updater } from "../updates/index.ts";
 import { materializeBotobEnrollmentHelper } from "./botob-enrollment-helper.ts";
 import { rememberBotobHome, resolveBotobHome } from "./botob-home.ts";
 import { hasBotobRoleMarkers } from "./botob-lifecycle.ts";
-import {
-  botobServiceIdentity, inspectActiveBotobRuntime, type inspectBotobRuntime, matchesBotobPin, readBotobPin,
-  sameBotobPin, stagedBotobPin, withBotobWriterLock, type BotobPin, type BotobRuntime,
-} from "./botob-runtime.ts";
+import { botobProgramIdentity, botobServiceIdentity, type BotobRuntime, inspectBotobRuntime, withBotobWriterLock } from "./botob-runtime.ts";
 import { botobCredentialAvailable } from "./botob-service.ts";
 import { projectAt } from "./project-home.ts";
 import type { Runtime } from "./runtime.ts";
@@ -82,15 +78,15 @@ function prepareGrantDirectory(dir: string): void {
 }
 
 function sayRuntime(runtime: SetupRuntime, report: Exclude<BotobRuntime, { status: "disabled" }>): void {
-  if (!report.executable) return;
-  const client = `client ${report.version} at ${JSON.stringify(report.executable)}, build ${report.buildId}`;
+  if (report.version === undefined) return;
+  const client = `client ${report.version} at ${JSON.stringify(report.executable)}, ${report.buildId === null ? "built from source" : `build ${report.buildId}`}`;
   const store = report.storeSchema === undefined ? "store schema unverified"
     : report.storeSchema === null ? (report.status === "empty" ? "no store" : "store schema unverified")
     : `store schema ${report.storeSchema}`;
   const server = report.server;
   const running = server?.state === "active" ? `server ${server.version}, build ${server.buildId ?? "unreported"}, schema ${server.schema}, PID ${server.pid}`
     : `server ${server?.state ?? "unverified"}`;
-  runtime.out(`Managed BoToB active ${client}, ${store}, ${running}.`);
+  runtime.out(`BoToB ${client}, ${store}, ${running}.`);
 }
 
 function rememberEnrollment(file: string, runtime: SetupRuntime): boolean {
@@ -111,17 +107,17 @@ function rememberEnrollment(file: string, runtime: SetupRuntime): boolean {
 type VerifiedRuntime = Extract<BotobRuntime, { status: "ready" | "empty" }>;
 
 function offerBotobGrants(
-  runtime: SetupRuntime, scope: string, input: Parameters<typeof inspectBotobRuntime>[0],
-  pin: BotobPin, report: VerifiedRuntime, ports: SetupPorts,
+  runtime: SetupRuntime, managedDir: string, scope: string, input: Parameters<typeof inspectBotobRuntime>[0],
+  report: VerifiedRuntime, ports: SetupPorts,
 ): void {
   const { home, botobHome } = input;
   const grant = ports.grant ?? runGrant;
-  const identity = botobServiceIdentity(report.managedDir, scope, botobHome);
+  const identity = botobServiceIdentity(managedDir, scope, botobHome);
   if (identity === null) {
     runtime.err("BoToB setup needs a canonical project directory and a private BoToB home.");
     return;
   }
-  const helper = (ports.helper ?? materializeBotobEnrollmentHelper)(report.managedDir);
+  const helper = (ports.helper ?? materializeBotobEnrollmentHelper)(managedDir);
   if (helper === null) {
     runtime.err("BoToB setup needs the verified macOS Codex enrollment helper.");
     return;
@@ -139,7 +135,11 @@ function offerBotobGrants(
     runtime.out("TMB previously recorded owner approval for Codex enrollment. BoToB checks whether the authorization still applies during enrollment.");
   } else {
     const settings = readProjectSettings(scope);
-    if (!stillForeground() || !botobOn(settings) || !sameBotobPin(readBotobPin(botobHome), pin)) return;
+    if (!stillForeground() || !botobOn(settings)) return;
+    if (botobProgramIdentity(home) !== report.identity) {
+      runtime.err("BoToB setup paused because the BoToB program changed. Run the update again.");
+      return;
+    }
     runtime.out(`BoToB will request owner approval to enroll eligible Codex main sessions in ${JSON.stringify(scope)}.`);
     if (!grant(report.executable, ["enrollment-authorize", scope, helper, "--no-migrate"], grantOptions)) {
       runtime.err("BoToB did not confirm owner authorization for Codex enrollment. Service approval was skipped.");
@@ -158,11 +158,11 @@ function offerBotobGrants(
     return;
   }
 
-  if (!stillForeground() || botobServiceIdentity(report.managedDir, scope, botobHome)?.credentialFile !== identity.credentialFile) return;
-  const current = inspectActiveBotobRuntime(input, ports.runtimePorts);
-  if (current.status !== "ready" || !matchesBotobPin(current, pin) || !sameBotobPin(readBotobPin(botobHome), pin)) {
+  if (!stillForeground() || botobServiceIdentity(managedDir, scope, botobHome)?.credentialFile !== identity.credentialFile) return;
+  const current = inspectBotobRuntime(input, ports.runtimePorts);
+  if (current.status !== "ready" || current.identity !== report.identity) {
     if (current.status !== "disabled") sayRuntime(runtime, current);
-    runtime.err("BoToB service approval was skipped because the selected runtime is no longer verified for this store.");
+    runtime.err("BoToB service approval was skipped because the BoToB program changed or is no longer verified for this store.");
     return;
   }
   if (!stillForeground()) return;
@@ -179,82 +179,37 @@ function offerBotobGrants(
   runtime.out("BoToB confirmed the owner's authorization for TMB wake delivery.");
 }
 
-function verifiedSelection(input: Parameters<typeof inspectBotobRuntime>[0], ports: SetupPorts): BotobPin | null {
-  try {
-    return stagedBotobPin(input, ports.runtimePorts);
-  } catch {
-    return null;
-  }
-}
-
-function setupActiveBuild(runtime: SetupRuntime, stateDir: string, scope: string, ports: SetupPorts): void {
+function setupSharedProgram(runtime: SetupRuntime, stateDir: string, scope: string, ports: SetupPorts): void {
   const home = runtime.env.HOME || homedir();
-  // The activation before this step already told the user of a refusal.
   const folder = resolveBotobHome(runtime.env, stateDir);
-  if ("reason" in folder) return;
+  if ("reason" in folder) {
+    runtime.err(`${folder.reason} ${folder.fix}`);
+    return;
+  }
   const { botobHome } = folder;
-  const input = { enabled: true, stateDir, home, botobHome };
-  const pin = readBotobPin(botobHome);
-  const staged = verifiedSelection(input, ports);
-  if (staged !== null && !sameBotobPin(staged, pin)) {
-    runtime.out(`BoToB authorization waits until the selected build ${staged.version} is active for ${JSON.stringify(botobHome)}.`);
-    return;
-  }
-  if (pin === null) {
-    runtime.err("BoToB setup needs a verified staged release.");
-    return;
-  }
-
+  const input = { enabled: true, home, botobHome };
   const acquired = withBotobWriterLock(botobHome, () => {
     if (!(ports.foreground ?? inForeground)(runtime.ports.pid) || !botobOn(readProjectSettings(scope))) return true;
-    if (!sameBotobPin(readBotobPin(botobHome), pin)) {
-      runtime.err("BoToB setup paused because the active build changed. Run the update again.");
-      return true;
-    }
-    if ("reason" in rememberBotobHome(stateDir, botobHome)) return true;
-    const report = inspectActiveBotobRuntime(input, ports.runtimePorts);
-    if (!matchesBotobPin(report, pin)) {
-      if (report.status !== "disabled") sayRuntime(runtime, report);
-      runtime.err(report.status === "blocked" ? `BoToB setup paused. ${report.reason}`
-        : "BoToB setup paused because the build or migration protection changed.");
-      return true;
-    }
+    const report = inspectBotobRuntime(input, ports.runtimePorts);
+    if (report.status === "disabled") return true;
     sayRuntime(runtime, report);
-    offerBotobGrants(runtime, scope, input, pin, report, ports);
+    if (report.status === "blocked") {
+      runtime.err(`BoToB setup paused. ${report.reason}`);
+      return true;
+    }
+    const remembered = rememberBotobHome(stateDir, botobHome);
+    if ("reason" in remembered) runtime.err(`${remembered.reason} ${remembered.fix}`);
+    else offerBotobGrants(runtime, botobStateRoot(stateDir), scope, input, report, ports);
     return true;
   });
   if (acquired === undefined) runtime.err("BoToB setup paused because a writer holds the shared-home lock.");
 }
 
-/** Updates the managed selection, then makes the selected build active when the current folder is in a project with BoToB enabled. The exit code is the update's alone. */
+/** Updates the managed selection. The shared program that tmb runs is another one and stays as it is. */
 export async function updateManagedBotob(
   updater: Updater, runtime: Runtime, options: NonNullable<Parameters<typeof updateBotob>[2]> = {}, stage?: Parameters<typeof updateBotob>[3],
 ): Promise<number> {
-  const exitCode = await updateBotob(updater, runtime, options, stage);
-  if (options.checkOnly !== true) activateForProject(updater, runtime, options.quiet === true);
-  return exitCode;
-}
-
-function activateForProject(updater: Updater, runtime: Runtime, quiet: boolean): void {
-  const { env } = runtime;
-  if (!updater.active || updater.program.channel !== "dev" || !runtime.compiled || runtime.installed === null
-      || runtime.ports.platform !== "darwin" || hasBotobRoleMarkers(env)) return;
-  let scope: string;
-  try {
-    const project = projectAt(realpathSync(runtime.cwd()));
-    if (project === null) return;
-    scope = realpathSync(project);
-  } catch {
-    return;
-  }
-  const activation = activateSelectedBotob({ env, scope, stateDir: updater.options.stateDir, home: env.HOME || homedir() });
-  if (quiet) return;
-  if (activation.status === "activated") runtime.out(`BoToB ${activation.version} is now active for ${JSON.stringify(activation.botobHome)}.`);
-  if (activation.status === "refused") runtime.err(`${activation.reason} ${activation.fix}`);
-  if (activation.status === "waiting") {
-    const build = activation.version === undefined ? "The selected BoToB build" : `BoToB ${activation.version}`;
-    runtime.err(`${build} is not active yet. ${activation.reason} The earlier choice is unchanged, and TMB tries again automatically.`);
-  }
+  return updateBotob(updater, runtime, options, stage);
 }
 
 export function setupBotobForTerminal(runtime: SetupRuntime, updater: SetupUpdater, options: SetupOptions = {}, ports: SetupPorts = {}): void {
@@ -266,7 +221,7 @@ export function setupBotobForTerminal(runtime: SetupRuntime, updater: SetupUpdat
     const scope = realpathSync(project);
     const settings = readProjectSettings(scope);
     if (!botobOn(settings)) return;
-    setupActiveBuild(runtime, updater.options.stateDir, scope, ports);
+    setupSharedProgram(runtime, updater.options.stateDir, scope, ports);
   } catch {
     runtime.err("TMB could not finish BoToB setup. Check the project settings and private managed state.");
   }
