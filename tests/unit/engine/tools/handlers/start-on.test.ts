@@ -4,12 +4,14 @@ import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { type LocalSession, registerCommandPair, registerFamilyOrder, registerHostModels, registerInteractiveCommand, registerRoleCommand, type Settings, subagentRolesOf, writeSetting } from "../../../../../src/engine/index.ts";
 import { configFilePath, readSettings } from "../../../../../src/engine/workspace/index.ts";
 import { hostStartPlan, OPERATIONS, roleCreate, roleList, type RoleStartRequest, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { hostedPairOf } from "../../../../../src/engine/tools/handlers/role-start.ts";
 import { localSessionPair } from "../../../../../src/engine/tools/handlers/start-on.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
 import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { commitWork, context, expectNothingWritten, FEATURE, HUMAN, PLANNER, project, refusal, spec, store, useTaskProject, WORKER } from "../../../../lib/tasks-fixtures.ts";
 import { allDone } from "../../../../lib/checklist.ts";
+import { setHostModelRulesForTest } from "../../../../lib/host-model-rules.ts";
 
 setDefaultTimeout(30_000);
 registerFamilyOrder(["haiku", "sonnet", "opus", "fable"]);
@@ -346,6 +348,34 @@ describe("a role on the user's own API key", () => {
     expect(why({ provider: "openrouter", model: "z-ai/glm-5" }, { server: "http://127.0.0.1:11434", model: "q" })).toContain("so --provider openrouter does not go with it");
     storePair({ model: "opus", range: [{ model: "haiku" }, { model: "opus" }], billing: "api" });
     expect(why({ provider: "openrouter", model: "z-ai/glm-5" })).toContain("has a range");
+  });
+
+  test("is refused at the start alone, and the brief still offers it, when the stored model is another provider's that the API does not serve", () => {
+    setHostModelRulesForTest(PAID, {
+      takesApiKey: true,
+      modelProvider: ({ billing }) => (billing === "api" ? "maker" : "reseller"),
+      modelCatalog: ({ billing }) => (billing === "api" ? { provider: "maker", models: [{ id: "m1" }] } : undefined),
+    });
+    const { id } = taskStart(store, ON_PAID, spec(), hostContext());
+    const plan = (more: Partial<RoleStartRequest> = {}) => () => hostStartPlan(store, project, { role: "worker", prompt: `task_id=${id}`, host: PAID, ...more });
+    const pairNow = () => hostedPairOf(store, project, project, PAID, { role: "worker", prompt: "", billing: "api" });
+    const why = '"own:20b" is on the provider "reseller"';
+
+    pairOf({ model: "own:20b" });
+    expect(plan()()).toMatchObject({ argv: ["own:20b", "-", "-", "-", "undefined"] });
+    for (const more of [{}, { model: "own:20b" }, { model: " Own:20B " }]) expect(refusal(plan({ billing: "api", ...more })).message).toContain(why);
+    expect(pairNow()).toBeUndefined();
+    for (const model of ["m1", "another"]) expect(plan({ billing: "api", model })()).toMatchObject({ argv: [model, "-", "-", "api", "5"] });
+
+    pairOf({ model: "own:20b", billing: "api" });
+    expect(refusal(plan()).message).toContain(why);
+    expect(pairNow()).toBeUndefined();
+    expect(taskStart(store, ON_PAID, spec(), hostContext()).brief.startOn).toMatchObject({ host: PAID });
+    expect(taskBrief(store, ON_PAID, { id }, hostContext()).startOn).toMatchObject({ host: PAID });
+
+    pairOf({ model: "m1", billing: "api" });
+    expect(taskBrief(store, ON_PAID, { id }, hostContext()).startOn).toMatchObject({ host: PAID });
+    expect(pairNow()).toEqual({ model: "m1" });
   });
 
   test("refuses an explicit API start when the settings cannot be read", () => {

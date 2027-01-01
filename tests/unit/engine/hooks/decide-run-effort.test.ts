@@ -10,6 +10,7 @@ import { createRecord, event, project, useDecideProject, withStore } from "./dec
 
 setDefaultTimeout(30_000);
 registerFamilyOrder(["allowed"]);
+registerFamilyOrder(["small", "large"]);
 
 useDecideProject();
 
@@ -177,6 +178,44 @@ describe("a native start and the role's range", () => {
     expect(latestRun(role)).toBeUndefined();
     expect(startAs(role, task, { requestedModel: "allowed", effort: "high" }).decision).toBe("allow");
     expect(latestRun(role)).toMatchObject({ requestedModel: "allowed", effort: "high" });
+  });
+
+  describe("when the call and the agent file name models", () => {
+    const pair = { model: "small", effort: "high" };
+    const judge = (agentFileWins: boolean, file: { model?: string; effort?: string }, requestedModel: string) => {
+      setHostModelRulesForTest("host-a", { nativeModelPair: () => file, ...(agentFileWins ? { agentFileWins } : {}) });
+      const task = openTask();
+      setModels({ "host-a": { worker: { ...pair, range: [pair, { model: "large", effort: "high" }] } } });
+      return { task, answer: startAs("worker", task, { requestedModel }) };
+    };
+
+    test("a host whose agent file wins refuses a call that names another model, and says how to start it", () => {
+      const { task, answer } = judge(true, { model: "large", effort: "high" }, "small");
+      expect(answer.decision).toBe("deny");
+      for (const part of ['agent file names "large"', "tmb role start worker --host host-a"]) expect(answer.reason).toContain(part);
+      expect(runOf(task)).toBeUndefined();
+    });
+
+    test.each([
+      ["a call that agrees with the file starts", { model: "large", effort: "high" }, "large"],
+      ["a call starts on its own model when the file names none", { effort: "high" }, "small"],
+    ])("there %s", (_what, file, model) => {
+      const { task, answer } = judge(true, file, model);
+      expect(answer.decision).toBe("allow");
+      expect(runOf(task)).toMatchObject({ requestedModel: model, effort: "high" });
+    });
+
+    test("there a file outside the range is refused though the call agrees with it", () => {
+      const { task, answer } = judge(true, { model: "small", effort: "low" }, "small");
+      expect(answer).toMatchObject({ decision: "deny", reason: expect.stringContaining("outside its range") });
+      expect(runOf(task)).toBeUndefined();
+    });
+
+    test("any other host runs the call's model, whatever its file names", () => {
+      const { task, answer } = judge(false, { model: "large", effort: "high" }, "small");
+      expect(answer.decision).toBe("allow");
+      expect(runOf(task)).toMatchObject({ requestedModel: "small", effort: "high" });
+    });
   });
 
   test.each([
