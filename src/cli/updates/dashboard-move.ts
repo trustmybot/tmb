@@ -42,6 +42,10 @@ export type ServedDashboard = {
   onNoEntry: (problem: string) => void;
   /** The process's own unless given; null when it has none. */
   execve?: Execve | null;
+  /** LOOK_MS unless given. */
+  lookMs?: number;
+  /** READY_MS unless given. */
+  readyMs?: number;
 };
 
 /** What the installed file came to: whether its build takes the dashboard over, or why the dashboard stays. One that is not settled is asked again. */
@@ -58,6 +62,7 @@ class InstalledBuild {
     private readonly file: string,
     private readonly version: string,
     private readonly execve: Execve | null,
+    private readonly readyMs: number,
   ) {}
 
   /** Whether the file now installed takes the dashboard over. Each file is asked once; one that left a question unanswered, again later. */
@@ -70,7 +75,7 @@ class InstalledBuild {
     const { takesOver, stays, isSettled } = await this.judge(since, signal);
     // Replaced while it was asked: the next look asks the newer one.
     if (signal.aborted || stampOf(this.file) !== stamp) return false;
-    this.judged = { stamp, takesOver, since, askAgainAt: isSettled ? Infinity : stays === null ? 0 : Date.now() + READY_MS };
+    this.judged = { stamp, takesOver, since, askAgainAt: isSettled ? Infinity : stays === null ? 0 : Date.now() + this.readyMs };
     const isSaid = !isNew && stays?.reason === this.stays?.reason;
     this.stays = stays;
     if (stays !== null && !isSaid) onStays(stays);
@@ -95,8 +100,8 @@ class InstalledBuild {
 
   /** For a build that has not answered a question since `since`; `silence` says which. */
   private unready(since: number, installed: string | null, silence: string): Judgement {
-    const isLate = Date.now() - since >= READY_MS;
-    return { takesOver: false, stays: isLate ? { installed, reason: `the installed build ${silence}; it is asked again every ${READY_MS / 1000} seconds` } : null, isSettled: false };
+    const isLate = Date.now() - since >= this.readyMs;
+    return { takesOver: false, stays: isLate ? { installed, reason: `the installed build ${silence}; it is asked again every ${this.readyMs / 1000} seconds` } : null, isSettled: false };
   }
 
   private async judge(since: number, signal: AbortSignal): Promise<Judgement> {
@@ -115,14 +120,14 @@ class InstalledBuild {
 
 /** Serves the dashboard until the user stops it; an installed program's moves to each build installed meanwhile. */
 export async function serveFollowing(options: ServedDashboard): Promise<void> {
-  const { file, stateDir, version, projectDir, pid } = options;
+  const { file, stateDir, version, projectDir, pid, lookMs = LOOK_MS, readyMs = READY_MS } = options;
   if (file === null) {
     const dashboard = options.start(options.port, () => null);
     options.onServing(dashboard.url);
     await options.untilStopped();
     return dashboard.stop();
   }
-  const build = new InstalledBuild(file, version, options.execve === undefined ? ownExecve() : options.execve);
+  const build = new InstalledBuild(file, version, options.execve === undefined ? ownExecve() : options.execve, readyMs);
   const start = (port: number) => options.start(port, () => build.stays);
   const startedAt = new Date().toISOString();
   let dashboard = start(options.port);
@@ -142,7 +147,7 @@ export async function serveFollowing(options: ServedDashboard): Promise<void> {
     clearEndedDashboards(stateDir);
     keepEntry();
     while (!signal.aborted) {
-      await wait(LOOK_MS, undefined, { signal }).catch(() => undefined);
+      await wait(lookMs, undefined, { signal }).catch(() => undefined);
       if (signal.aborted) break;
       const before = build.stays;
       const takesOver = await build.takesOver(signal, onStays);

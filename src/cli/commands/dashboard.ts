@@ -27,7 +27,11 @@ export class DashboardCommand extends ParsedCommand<DashboardOptions> {
   readonly summary = "Open the dashboard";
   readonly listing = listed("Program");
 
-  constructor(private readonly runtime: Runtime) {
+  /** `followTimes` are how often a running dashboard looks for an installed build, and how long it waits for one that is not ready; serveFollowing's own unless given. */
+  constructor(
+    private readonly runtime: Runtime,
+    private readonly followTimes: { readonly lookMs?: number; readonly readyMs?: number } = {},
+  ) {
     super();
   }
 
@@ -72,6 +76,7 @@ export class DashboardCommand extends ParsedCommand<DashboardOptions> {
     const { name } = updater.program;
     const olderBuild = (stays: DashboardStays | null, onPort: number) => stays && { ...stays, command: dashboardCommand(name, onPort) };
     await serveFollowing({
+      ...this.followTimes,
       file: updater.options.target, stateDir: updater.options.stateDir, version, projectDir, pid: this.runtime.ports.pid, env: this.runtime.env, port,
       start: (onPort, stays) => {
         // Port 0 asks for a free one, so the command names the port that is served.

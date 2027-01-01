@@ -15,8 +15,13 @@ setDefaultTimeout(30_000);
 const PROGRAM = path.join(import.meta.dir, "dashboard-program.ts");
 const OLD = "1.0.0";
 const NEW = "2.0.0";
-/** Longer than the time between two looks at the installed file. */
-const ANOTHER_LOOK_MS = 4_500;
+/** The time between two looks at the installed file. */
+const LOOK_MS = 200;
+/** Long enough for several looks at the installed file. */
+const SEVERAL_LOOKS_MS = 7 * LOOK_MS;
+/** How long a dashboard waits for a build that is not ready: past any case's end, save where the case is about that wait. */
+const READY_MS = 120_000;
+const SHORT_READY_MS = 2_000;
 
 type Version = { data_version: number; build: string; stays: { installed: string | null; reason: string; command: string } | null };
 
@@ -79,7 +84,7 @@ async function until<T>(what: string, read: () => T | Promise<T>): Promise<NonNu
 async function start(env: Record<string, string> = {}): Promise<string> {
   running = spawn(installed, ["dashboard", "--port", "0", "--project", record.dir], {
     cwd: scratch,
-    env: { ...process.env, TMB_STATE_DIR: path.join(scratch, "state"), TMB_UPDATE_FILE: installed, TMB_NO_UPDATE: "1", ...env },
+    env: { ...process.env, TMB_STATE_DIR: path.join(scratch, "state"), TMB_UPDATE_FILE: installed, TMB_NO_UPDATE: "1", STAND_IN_LOOK_MS: String(LOOK_MS), STAND_IN_READY_MS: String(READY_MS), ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
   for (const stream of [running.stdout!, running.stderr!]) stream.on("data", (chunk) => (said += String(chunk)));
@@ -141,11 +146,11 @@ describe.skipIf(process.platform === "win32")("an update installed while a dashb
     const url = await start();
     const versionCalls = () => calls(OLD).filter((call) => call === "--version").length;
     await until("the file found at the start is asked", () => versionCalls() === 1);
-    await Bun.sleep(ANOTHER_LOOK_MS);
+    await Bun.sleep(SEVERAL_LOOKS_MS);
     expect(versionCalls()).toBe(1);
     install(OLD, "# built again");
     await until("the file put in place is asked", () => versionCalls() === 2);
-    await Bun.sleep(ANOTHER_LOOK_MS);
+    await Bun.sleep(SEVERAL_LOOKS_MS);
     expect(calls(OLD)).toEqual([expect.stringContaining("dashboard --port 0"), "--version", "--version"]);
     expect(await versionAt(url)).toMatchObject({ build: OLD, stays: null });
     expect(entries()).toMatchObject([{ build: OLD, stays: null }]);
@@ -157,7 +162,7 @@ describe.skipIf(process.platform === "win32")("an update installed while a dashb
     const url = await start();
     install(NEW, `case "$*" in *--takes-over*) echo "Unknown option" >&2; exit 2;; esac`);
     expect(await staying(url)).toEqual({ installed: NEW, reason: "the installed build did not say that it can take a running dashboard over", command: `tmb-dev dashboard --port ${new URL(url).port}` });
-    await Bun.sleep(ANOTHER_LOOK_MS);
+    await Bun.sleep(SEVERAL_LOOKS_MS);
     expect(calls(NEW).filter((call) => call.includes("--takes-over"))).toEqual(["dashboard --takes-over 1"]);
     expect(said.match(/stays on/g)).toHaveLength(1);
     expect(said).toContain(`This dashboard stays on tmb-dev ${OLD}, while ${NEW} is installed: the installed build did not say`);
@@ -206,10 +211,12 @@ describe.skipIf(process.platform === "win32")("an update installed while a dashb
     ["schema version", `case "$*" in *--schema-version*) exit 1;; esac`, NEW, "does not say which record it can read"],
   ])("a build that goes on giving no %s leaves the dashboard as it is, with the reason", async (_, first, version, reason) => {
     install(OLD);
-    const url = await start();
+    const url = await start({ STAND_IN_READY_MS: String(SHORT_READY_MS) });
     install(NEW, first);
-    expect(await staying(url)).toMatchObject({ installed: version, reason: expect.stringContaining(reason) });
-  }, 60_000);
+    const stays = await staying(url);
+    expect(stays).toMatchObject({ installed: version, reason: expect.stringContaining(reason) });
+    expect(stays.reason).toEndWith("it is asked again every 2 seconds");
+  });
 
   test("a replacement that fails serves on, on the same port, and is not tried again", async () => {
     install(OLD);
@@ -219,7 +226,7 @@ describe.skipIf(process.platform === "win32")("an update installed while a dashb
     const stays = await staying(url);
     expect(stays.reason).toStartWith("replacing its process failed (");
     expect(await versionAt(url)).toMatchObject({ build: OLD });
-    await Bun.sleep(ANOTHER_LOOK_MS);
+    await Bun.sleep(SEVERAL_LOOKS_MS);
     expect(said.match(/stays on/g)).toHaveLength(1);
     expect(running!.exitCode).toBeNull();
     expect(await stop()).toBe(0);
@@ -237,7 +244,7 @@ describe.skipIf(process.platform === "win32")("an update installed while a dashb
     socket.write(`POST /api/theme HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Type: application/json\r\nx-tmb-token: ${token}\r\nContent-Length: ${body.length}\r\n\r\n${body.slice(0, 5)}`);
     install(NEW);
     await until("the build was asked", () => calls(NEW).includes("mcp --schema-version"));
-    await Bun.sleep(ANOTHER_LOOK_MS);
+    await Bun.sleep(SEVERAL_LOOKS_MS);
     expect(await versionAt(url)).toMatchObject({ build: OLD, stays: null });
     socket.write(body.slice(5));
     await until("the change is answered", () => answer.includes("HTTP/1.1"));
@@ -258,7 +265,7 @@ describe.skipIf(process.platform === "win32")("an update installed while a dashb
     expect(await asked.json()).toMatchObject({ builds: [{ started: true, state: "running" }] });
     install(NEW);
     await until("the build was asked", () => calls(NEW).includes("mcp --schema-version"));
-    await Bun.sleep(ANOTHER_LOOK_MS);
+    await Bun.sleep(SEVERAL_LOOKS_MS);
     expect(await versionAt(url)).toMatchObject({ build: OLD, stays: null });
     writeFileSync(mayEnd, "");
     await servedBy(url, NEW);
@@ -272,7 +279,7 @@ describe.skipIf(process.platform === "win32")("where a process cannot be replace
     const told = Promise.withResolvers<DashboardStays>();
     let isStopped = false;
     const served = serveFollowing({
-      file: installed, stateDir: path.join(scratch, "state"), version: OLD, projectDir: record.dir, pid: process.pid, env: {}, port: 1, execve: null,
+      file: installed, stateDir: path.join(scratch, "state"), version: OLD, projectDir: record.dir, pid: process.pid, env: {}, port: 1, execve: null, lookMs: LOOK_MS,
       start: (port) => ({ port, url: "", isBusy: () => false, stop: async () => void (isStopped = true) }),
       onServing: () => install(NEW),
       untilStopped: () => stopped.promise,
