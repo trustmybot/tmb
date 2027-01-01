@@ -40,7 +40,7 @@ describe.skipIf(process.platform === "win32")("the first session on Codex after 
     return stdout;
   }
 
-  test("gives what init left, the sandbox folders with their fix, whole, before what can wait and within the budget", () => {
+  test("gives what init left, the sandbox folders with their fix, whole and within the budget", () => {
     const project = processes.newProject();
     processes.tmb(["init", "--host", "codex"], project);
     const stdout = firstStart(project);
@@ -50,15 +50,15 @@ describe.skipIf(process.platform === "win32")("the first session on Codex after 
     expect(section).toContain("`writable_roots` under `[sandbox_workspace_write]`");
     expect(section).toContain("config.toml");
     expect(section).not.toContain(" more");
-    // What can wait comes after it, as far as it fits.
-    expect(stdout.indexOf("Left from setting tmb up")).toBeLessThan(stdout.indexOf("## What `tmb doctor` finds"));
+    // Init ran doctor's checks, and the settings, the one thing they found, are named by the start itself.
+    expect(stdout).not.toContain("## What `tmb doctor` finds");
     expect(stdout).toMatch(/^- Unset settings or requested changes: tmb-onboarding\.$/m);
     expect(stdout).toMatch(/^- Refused close, failed review, conflict, stall or unready environment: tmb-recovery\.$/m);
     expect(stdout).toMatch(/^- Skill, role or shared rule authoring, .*: tmb-prompt-engineering\.$/m);
   });
 
   for (const failed of [false, true]) {
-    test(`names the unset settings, the incomplete code graph and doctor${failed ? ", beside a failed step of init named whole" : ""}`, () => {
+    test(`names the unset settings and the incomplete code graph, with nothing of doctor${failed ? ", beside a failed step of init named whole" : ""}`, () => {
       const project = processes.newProject();
       // A folder where init keeps its conflict log makes that step fail, and init goes on.
       if (failed) mkdirSync(path.join(project, ".tmb", "init-conflicts.log"), { recursive: true });
@@ -70,8 +70,7 @@ describe.skipIf(process.platform === "win32")("the first session on Codex after 
       const problems = readInitProblems(project);
       expect(problems).toHaveLength(failed ? 1 : 0);
       for (const { problem, fix } of problems) expect(text).toContain(`- ${problem} Fix: ${fix}\n`);
-      // The checks run after the first start, so doctor has no count yet.
-      expect(text).toContain("## What `tmb doctor` finds\n\nNot checked yet: run it.");
+      expect(text).not.toContain("## What `tmb doctor` finds");
       const short = /^Unset: (.*)\. Load tmb-onboarding\.$/m.exec(text)?.[1]?.split(", ") ?? [];
       const full = /^Not set yet: ([^.]*)\./m.exec(text)?.[1]?.split(", ") ?? [];
       const syncLines = text.split("Issue sync is not set yet").slice(1).map(() => "issue sync");

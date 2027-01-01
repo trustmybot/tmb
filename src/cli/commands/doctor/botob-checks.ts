@@ -111,8 +111,11 @@ export function botobCheck(env: DoctorEnv, ports: RuntimePorts = {}): Finding[] 
   return [...(blocked === null ? lastOutcomeFindings(env, last) : [blockedFinding(env, blocked, last)]), ...leftLockFindings(env), ...onPathFindings(env)];
 }
 
-/** Whether the last install or update of BoToB failed, for the count of a session start, which runs no btb. */
-export const didBotobUpdateFail = (env: DoctorEnv): boolean => comesWithBotob(env) && env.platform === "darwin" && lastOutcome(env)?.status === "problem";
+/** What a failed last install or update of BoToB says, for the quick checks and the count of a session start, which runs no btb. */
+export function failedBotobUpdateFinding(env: DoctorEnv): Finding[] {
+  const last = lastOutcome(env);
+  return comesWithBotob(env) && env.platform === "darwin" && last?.status === "problem" ? lastOutcomeFindings(env, last) : [];
+}
 
 /** Names a project for which this tmb recorded no approval of enrollment, which Codex chats need; only comment wakes wait for it. */
 export function botobEnrollmentCheck(env: DoctorEnv, projectDir: string, settings: Settings): Finding[] {

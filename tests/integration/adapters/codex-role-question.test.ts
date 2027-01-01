@@ -24,8 +24,8 @@ const LOCAL_MODEL = "qwen3:8b";
 const QUESTION = { question: "Which format does the export take?", options: ["CSV", "JSON"], recommended: "JSON" };
 
 type Call = { name: string; args: Record<string, unknown> };
-/** One turn of the stand-in: tmb's tools it calls, the new input tokens it uses, whether Codex runs its end hooks, and whether it hangs once its tools answered. */
-type Turn = { calls?: Call[]; tokens: number; endHooks?: boolean; hangs?: boolean };
+/** One turn of the stand-in: tmb's tools it calls, the new input tokens it uses, whether Codex runs its end hooks, whether it hangs once its tools answered, and the plan its token line names. */
+type Turn = { calls?: Call[]; tokens: number; endHooks?: boolean; hangs?: boolean; plan?: string };
 type Seen = { args: string[]; prompt: string; cwd: string; answers: { ok: boolean; text: string }[] };
 
 const codexHome = () => path.join(project, "codex-home");
@@ -49,7 +49,7 @@ afterEach(() => server.stop(true));
 
 const script = (name: string, body: string): string => executableIn(path.join(project, "bin"), name, body);
 
-function standIn({ calls = [], tokens, endHooks = true, hangs = false }: Turn): string {
+function standIn({ calls = [], tokens, endHooks = true, hangs = false, plan }: Turn): string {
   const tmb = script("tmb-from-source", `#!/bin/sh\nexec '${process.execPath}' '${CLI_ENTRY}' "$@"\n`);
   const file = script(
     "codex.ts",
@@ -92,7 +92,7 @@ for (const [index, { name }] of calls.entries()) {
   say({ type: "item.completed", item: { id: "item_" + index, type: "mcp_tool_call", server: "tmb", tool: name, status: "completed", result: { content: [{ type: "text", text: "ok" }] } } });
 }
 const used = { input_tokens: before.input_tokens + ${tokens} + 20, cached_input_tokens: before.cached_input_tokens + 20, output_tokens: before.output_tokens + 3, reasoning_output_tokens: before.reasoning_output_tokens + 1 };
-write("event_msg", { type: "token_count", info: { total_token_usage: used, last_token_usage: { input_tokens: ${tokens} + 20 } } });
+write("event_msg", { type: "token_count", info: { total_token_usage: used, last_token_usage: { input_tokens: ${tokens} + 20 } }${plan === undefined ? "" : `, rate_limits: { plan_type: ${JSON.stringify(plan)} }`} });
 writeFileSync(${JSON.stringify(seenFile())}, JSON.stringify({ args, prompt, cwd, answers }));
 if (${hangs}) await Bun.sleep(60_000);
 if (${endHooks}) hook("stop", "Stop");
@@ -214,7 +214,6 @@ describe.skipIf(process.platform === "win32")("a role on Codex that asks a quest
 
   test("a bounded hosted Codex worker launched and resumed by a local planner keeps its subscription, model and effort", async () => {
     const preferred = { model: "luna", effort: "low" };
-    writeSetting(store, HUMAN, "host_billing", { codex: "subscription" });
     writeSetting(store, HUMAN, "role_hosts", { worker: "codex" });
     writeSetting(store, HUMAN, "role_models", { codex: { worker: { ...preferred, range: [preferred, preferred] } } });
     writeFileSync(path.join(codexHome(), "models_cache.json"), JSON.stringify({
@@ -222,14 +221,14 @@ describe.skipIf(process.platform === "win32")("a role on Codex that asks a quest
     }));
     const env = localSessionEnvironment({ server: serverUrl(), model: LOCAL_MODEL, effort: "high" });
 
-    const asked = await start(["worker", `task_id=${task}`], { calls: [ask], tokens: 100 }, env);
+    const asked = await start(["worker", `task_id=${task}`], { calls: [ask], tokens: 100, plan: "pro" }, env);
     expect(asked).toMatchObject({ status: 0, stderr: "" });
     const first = seen();
     expect(first.args.join(" ")).toContain(`-m ${MODEL} -c model_reasoning_effort=low`);
     expect(first.args.some((arg) => arg.startsWith("model_provider="))).toBe(false);
     expect(lastRun()).toMatchObject({ requestedModel: MODEL, effort: "low", billing: "subscription", provider: "openai" });
 
-    expect(await start(await answeredResume(), { tokens: 7 }, env)).toMatchObject({ status: 0, stderr: "" });
+    expect(await start(await answeredResume(), { tokens: 7, plan: "pro" }, env)).toMatchObject({ status: 0, stderr: "" });
     expect(seen().args).toEqual([...first.args.slice(0, -1), "resume", THREAD, "-"]);
     expect(lastRun()).toMatchObject({ requestedModel: MODEL, effort: "low", billing: "subscription", provider: "openai" });
   }, SEVERAL_STARTS_MS);

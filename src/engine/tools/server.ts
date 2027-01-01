@@ -4,7 +4,7 @@ import { type CallToolResult, ProtocolError, ProtocolErrorCode, Server, type Too
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { runningName } from "../platform/index.ts";
 import type { ActivityProbe, CommandPlans, ProjectConnections, QuestionUi, SessionNames } from "../session/index.ts";
-import { type LocalModelsFinder, type LocalSession, localRoleTools, type ModelAdvice, resumeOf, SUBAGENT_ROLES, TOOL_CALL } from "../team/index.ts";
+import { type LocalModelsFinder, type LocalSession, localRoleTools, type ModelAdvice, resumeOf, startBilling, SUBAGENT_ROLES, TOOL_CALL } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
 import { CHANGE_CLAIM_TOOL, type CodeGraphListing, codeGraphListingOf, codeGraphTools, HandlerError, inputFieldsOf, isToolName, type LocalRoleStart, NO_GRAPH_LISTING, OPERATIONS, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type ShownQuestions, type SkillEvaluator, type SpawnNamer, subagentClaimRefusal } from "./handlers/index.ts";
@@ -14,7 +14,7 @@ import { checkSessionStartInput, NOT_THE_MAIN_SESSION, SESSION_START_TOOL, sessi
 import { TOOL_GROUP_KEY } from "../graph/index.ts";
 import { openProjectStore, type RemoteListsReader } from "../workspace/index.ts";
 import { HUMAN_ROLE, isRoleName, projectElsewhereLine } from "../gates/index.ts";
-import { billingOf, hostNameOf, hostRole, readSettings, sharedFoldersOf } from "../workspace/index.ts";
+import { hostNameOf, hostRole, readSettings, sharedFoldersOf } from "../workspace/index.ts";
 import { type Actor, NewerRecordError, PLANNER_ROLE, ROLES, type Store } from "../record/index.ts";
 
 export const SERVER_NAME = "tmb";
@@ -257,7 +257,7 @@ export class ToolSession {
     if (hostSessionId === null) return null;
     let id = this.sessionIds.get(hostSessionId);
     if (id === undefined) {
-      id = store.sessionOf(this.host, hostSessionId)?.id ?? store.openSession({ host: this.host, hostSessionId, role: hostRole(store, this.host), billing: billingOf(store, this.host) });
+      id = store.sessionOf(this.host, hostSessionId)?.id ?? store.openSession({ host: this.host, hostSessionId, role: hostRole(store, this.host), billing: startBilling(store, this.host) });
       this.sessionIds.set(hostSessionId, id);
     }
     // The server keeps the id it was started with, while its conversation may go on in another session.

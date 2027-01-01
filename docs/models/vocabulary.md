@@ -121,6 +121,8 @@ The Human on three pages ([docs/README.md](../README.md), [the architecture's RE
 | term:stop_cause.input_required | `input_required`, waits for an answer |  |
 | term:stop_cause.failed |  |  |
 | term:usage_source | runs.usage_source, host_report, not_measured |  |
+| term:retired-key | retired key, retired keys | ignored key, ignored keys |
+| term:billing | runs.billing, sessions.billing | host_billing |
 | term:review_mark | review mark, review marks, review_marks.kind |  |
 | term:review_verdict | reviews.verdict, reviewer verdict, review verdict |  |
 | term:review_pass |  |  |
@@ -205,7 +207,6 @@ The Human on three pages ([docs/README.md](../README.md), [the architecture's RE
 | term:permission_set | role_changes.permission |  |
 | term:role_changes.change | grant or a revoke, role grant, role revoke, tmb role grant, tmb role revoke |  |
 | setting:host_roles | host_roles |  |
-| setting:host_billing | host_billing |  |
 | setting:role_hosts | role_hosts |  |
 | setting:base_branch | base branch, base_branch |  |
 | setting:checks | the repo's checks, project's checks |  |

@@ -1,6 +1,6 @@
 // The project's record check: whether the record opens, has a shape this tmb reads and passes
 // SQLite's check, and its repair after the Human's yes (trustmybot/tmb#160). It also holds the
-// project finding, the one-line error and the record test the other project checks share.
+// project finding, the one-line error, the record test and the read-only reader the other project checks share.
 import { Database } from "bun:sqlite";
 import { existsSync, renameSync, rmSync, statSync } from "node:fs";
 import { cleanMessageOf, configFilePath, defaultSettings, projectDbPath, readSettings, runningName, SCHEMA_VERSION, SettingError, type Settings, SHAPE_WRITER_KEY, Store, unwritableRecord } from "../../../engine/index.ts";
@@ -14,6 +14,25 @@ export function oneLine(error: unknown): string {
 
 export function holdsRecord(dir: string): boolean {
   return statSync(projectDbPath(dir), { throwIfNoEntry: false })?.isFile() ?? false;
+}
+
+/** What `read` makes of the project's record, read only; `none` when the record cannot be read at this shape. */
+export function fromRecord<T>(projectDir: string, none: T, read: (store: Store) => T): T {
+  let db: Database;
+  try {
+    db = new Database(projectDbPath(projectDir), { readonly: true });
+  } catch {
+    return none;
+  }
+  try {
+    const version = (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
+    if (version !== SCHEMA_VERSION) return none;
+    return read(new Store(db));
+  } catch {
+    return none;
+  } finally {
+    db.close();
+  }
 }
 
 /** What the record check learned, for the checks that read the record next. */

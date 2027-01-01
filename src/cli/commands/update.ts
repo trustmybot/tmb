@@ -1,8 +1,8 @@
 // `tmb update`: look for a newer build on this program's channel now, and apply it when it may.
 import { parseArgs } from "node:util";
 import { type CodeGraphPorts, newerCodeGraph, placeCodeGraph, standingLines } from "../code-graph-command/index.ts";
-import { applyUpdate, formatBytes, installOutcome, type OnUpdateProgress, setUpdateMode, UPDATE_MODES, updateModeText, type UpdateProgress, unusedBuildsLine, type Updater } from "../updates/index.ts";
-import { type BotobUpdatePorts, listed, ParsedCommand, type Runtime, setupBotobForTerminal, updateManagedBotob, UsageError } from "../program/index.ts";
+import { applyUpdate, formatBytes, installedQuickChecks, installOutcome, type OnUpdateProgress, setUpdateMode, UPDATE_MODES, updateModeText, type UpdateProgress, unusedBuildsLine, type Updater } from "../updates/index.ts";
+import { type BotobUpdatePorts, listed, ParsedCommand, projectAt, type Runtime, setupBotobForTerminal, updateManagedBotob, UsageError } from "../program/index.ts";
 
 /** Whether the call only reports, or also applies a newer build; or the update mode to set, null to show it. */
 type UpdateOptions = { readonly checkOnly: boolean } | { readonly mode: string | null };
@@ -26,6 +26,8 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
                             it, with the newest code-graph it takes; a running session moves
                             to it at its next tool call. On macOS, dev also installs
                             or updates BoToB. With --check, only say what is newer.
+                            After an install inside a project, the new build runs doctor's
+                            quick checks there and prints what needs a look.
                             tmb follows stable, tmb-rc rc and tmb-dev dev; tmb-<version>
                             never updates
   tmb update mode [auto|notify|off]
@@ -92,6 +94,9 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
       for (const line of waitingLines(waiting)) out(line);
       const unused = unusedBuildsLine(updater);
       if (unused !== null) out(unused);
+      const project = projectAt(this.runtime.cwd());
+      const found = project === null ? null : installedQuickChecks(updater.options.target!, project, this.runtime.env);
+      if (found !== null) out(found);
       await setupBotobForTerminal(this.runtime, updater, { checkOnly }, this.botob.setup);
       return 0;
     }

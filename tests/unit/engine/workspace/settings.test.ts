@@ -7,7 +7,7 @@ import path from "node:path";
 import { issueRemoteOf, settingsOf, loginsOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, roleModelText, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
-import { registerFamilyOrder, registerRoleModelFamily, billingOf, configFilePath, configFileText, hostsWithNoBilling, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_PRESETS, syncAnswered, syncPresetOf, type SyncSettings, changedSync } from "../../../../src/engine/workspace/index.ts";
+import { registerFamilyOrder, registerRoleModelFamily, configFilePath, configFileText, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_PRESETS, syncAnswered, syncPresetOf, type SyncSettings, changedSync } from "../../../../src/engine/workspace/index.ts";
 import type { PrTests, TestSuite } from "../../../../src/engine/workspace/setting-types.ts";
 import { setHostModelRulesForTest } from "../../../lib/host-model-rules.ts";
 import { copyEmptyRecord } from "../../../lib/record.ts";
@@ -381,7 +381,7 @@ describe("validation", () => {
 
 describe("settingLines", () => {
   test("shows one line per setting, quoting each check and naming what is unset", () => {
-    expect(settingLines({ account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: { "host-a": "planner", "host-b": "reviewer" }, base_branch: "main", checks: ["bun run lint", "go test ./..."], shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null })).toEqual([
+    expect(settingLines({ account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: { "host-a": "planner", "host-b": "reviewer" }, base_branch: "main", checks: ["bun run lint", "go test ./..."], shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null })).toEqual([
         "host roles: host-a planner, host-b reviewer",
       "role hosts: each role a subagent of the planner's own host (not set)",
       "base branch: main",
@@ -399,15 +399,14 @@ describe("settingLines", () => {
       "pull request tests: (not set; a review's opening, a pass or a waiver runs no tests)",
       "tmb files: private (not set)",
       "dashboard: each Theme setting on its default (not set)",
-      "host billing: unknown for each host (not set)",
     ]);
-    const none = { account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, labels: null, types: null, fields: null, required: null } as const;
-    expect(settingLines({ ...none, role_models: { "host-a": { worker: { model: "m", effort: "e" }, reviewer: { model: "n" } }, "host-b": { worker: { model: "o" } }, "host-c": {} } }).at(-11)).toBe("role models: host-a: worker m:e, reviewer n; host-b: worker o");
+    const none = { account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, labels: null, types: null, fields: null, required: null } as const;
+    expect(settingLines({ ...none, role_models: { "host-a": { worker: { model: "m", effort: "e" }, reviewer: { model: "n" } }, "host-b": { worker: { model: "o" } }, "host-c": {} } }).at(-10)).toBe("role models: host-a: worker m:e, reviewer n; host-b: worker o");
     const range = [{ model: "haiku" }, { model: "fable", effort: "high" }] as const;
-    expect(settingLines({ ...none, role_models: { "host-a": { worker: { model: "opus", effort: "medium", range }, reviewer: { model: "qwen", effort: "low", server: "http://127.0.0.1:11434" } } } }).at(-11))
+    expect(settingLines({ ...none, role_models: { "host-a": { worker: { model: "opus", effort: "medium", range }, reviewer: { model: "qwen", effort: "low", server: "http://127.0.0.1:11434" } } } }).at(-10))
       .toBe("role models: host-a: worker opus:medium (range haiku to fable:high), reviewer qwen, low effort at http://127.0.0.1:11434");
-    expect(settingLines({ ...none, role_models: {} }).at(-11)).toBe("role models: each role on its own default");
-    expect(settingLines({ account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: null, checks: [], shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null })).toEqual([
+    expect(settingLines({ ...none, role_models: {} }).at(-10)).toBe("role models: each role on its own default");
+    expect(settingLines({ account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: null, checks: [], shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null })).toEqual([
       "host roles: (not set)",
       "role hosts: each role a subagent of the planner's own host (not set)",
       "base branch: (not set)",
@@ -425,7 +424,6 @@ describe("settingLines", () => {
       "pull request tests: (not set; a review's opening, a pass or a waiver runs no tests)",
       "tmb files: private (not set)",
       "dashboard: each Theme setting on its default (not set)",
-      "host billing: unknown for each host (not set)",
     ]);
   });
 });
@@ -482,18 +480,21 @@ worker = { model = "m2" }
     writeFileSync(path.join(store.folder, "config.toml"), FILE);
   });
 
-  test("are read, and stay beside another setting that is written", () => {
+  test("are read; a write of another setting drops the pair and the host", () => {
     const read = () => (({ role_hosts, role_models }) => ({ role_hosts, role_models }))(readSettings(store));
     const stored = { role_hosts: { curator: "host-a", worker: "host-a" }, role_models: MODELS };
     expect(read()).toEqual(stored);
     expect(writeSetting(store, HUMAN, "base_branch", "main")).toBe(true);
-    expect(read()).toEqual(stored);
+    expect(read()).toEqual({ role_hosts: { worker: "host-a" }, role_models: { "host-a": { worker: { model: "m2" } } } });
   });
 
   test("go with the next write of their own setting, which carries them as a merge does", () => {
-    expect(writeSetting(store, HUMAN, "role_hosts", { curator: "host-a", worker: "host-a", reviewer: "host-a" })).toBe(true);
     expect(writeSetting(store, HUMAN, "role_models", { "host-a": { ...MODELS["host-a"], worker: { model: "m3" } } })).toBe(true);
-    expect(readSettings(store)).toMatchObject({ role_hosts: { reviewer: "host-a", worker: "host-a" }, role_models: { "host-a": { worker: { model: "m3" } } } });
+    expect(readSettings(store)).toMatchObject({ role_models: { "host-a": { worker: { model: "m3" } } } });
+    expect(configFileText(store.folder)).not.toContain("curator");
+    writeFileSync(path.join(store.folder, "config.toml"), FILE);
+    expect(writeSetting(store, HUMAN, "role_hosts", { curator: "host-a", worker: "host-a", reviewer: "host-a" })).toBe(true);
+    expect(readSettings(store)).toMatchObject({ role_hosts: { reviewer: "host-a", worker: "host-a" } });
     expect(configFileText(store.folder)).not.toContain("curator");
   });
 
@@ -511,7 +512,7 @@ describe("pr_merger (trustmybot/tmb#570)", () => {
     expect(validateSetting("pr_merger", "human")).toBe("human");
     expect(validateSetting("pr_merger", "planner")).toBe("planner");
     expect(() => validateSetting("pr_merger", "reviewer")).toThrow('pr_merger must be human or planner, got "reviewer"');
-    const none = { account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null } as const;
+    const none = { account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null } as const;
     expect(settingLines(none)).toContain("pull request merger: human (not set)");
     expect(settingLines({ ...none, pr_merger: "planner" })).toContain("pull request merger: planner");
   });
@@ -1174,7 +1175,7 @@ describe("sync", () => {
 });
 
 
-const NO_SETTINGS = { account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null } as const;
+const NO_SETTINGS = { account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null } as const;
 
 describe("shared folders (trustmybot/tmb#286)", () => {
   test("are folders inside the repo, cleaned and named once", () => {
@@ -1239,6 +1240,18 @@ describe("graph resolution while code-graph is not loaded", () => {
     expect(readWithoutCodeGraph("graph_resolution = 1\n")).toEqual(refused(1));
     expect(readWithoutCodeGraph("[repo_defaults]\ngraph_resolution = 1\n")).toEqual(refused(2));
     expect(readWithoutCodeGraph('[repos.web]\nbase_branch = "main"\ngraph_resolution = 1\n')).toEqual(refused(3));
+  });
+});
+
+describe("a curator pair in the record, a role tmb no longer has", () => {
+  const PAIRS = { "host-a": { curator: { model: "opus" }, worker: { model: "sonnet" } } };
+
+  test.each([[false, { "host-a": { worker: { model: "sonnet" } } }], [true, PAIRS]])("with the role created by the project: %p, the first file tmb writes holds its pair or not", (created, kept) => {
+    store.recordSettingChange(HUMAN, { key: "role_models", oldValue: null, newValue: JSON.stringify(PAIRS) });
+    if (created) store.createRole(HUMAN, { name: "curator", purpose: "Keeps the graph.", prompt: "Keep it." });
+    writeSetting(store, HUMAN, "base_branch", "main");
+    expect(readSettings(store).role_models).toEqual(kept);
+    expect(store.listSettingChanges("role_models")).toHaveLength(1);
   });
 });
 
@@ -1496,14 +1509,13 @@ describe("a repo's own sync, account, attribution and pr_merger (trustmybot/tmb#
   });
 });
 
-describe("host_billing (trustmybot/tmb#838)", () => {
-  test("unset and unknown both read as unknown, and an answer reads as given", () => {
-    writeSetting(store, HUMAN, "host_roles", { "host-a": "planner", "host-b": "planner" });
-    expect(settingLines(readSettings(store))).toContain("host billing: unknown for each host (not set)");
-    expect(hostsWithNoBilling(readSettings(store))).toEqual(["host-a", "host-b"]);
-    writeSetting(store, HUMAN, "host_billing", { "host-a": "unknown", "host-b": "api" });
-    expect([billingOf(store, "host-a"), billingOf(store, "host-b"), billingOf(store, "host-c")]).toEqual([null, "api", null]);
-    expect(hostsWithNoBilling(readSettings(store))).toEqual([]);
-    expect(settingLines(readSettings(store))).toContain("host billing: host-a unknown, host-b api");
+describe("the retired host_billing setting", () => {
+  test("an old change of it still lists and survives a rebuild, and it is no setting", () => {
+    const change = { key: "host_billing", oldValue: null, newValue: '{"host-a":"api"}', how: "planner" };
+    store.recordSettingChange(HUMAN, change);
+    store.rebuildProjections();
+    expect(store.listSettingChanges("host_billing")).toMatchObject([change]);
+    expect(Object.keys(readSettings(store))).not.toContain("host_billing");
+    expect(settingLines(readSettings(store)).join("\n")).not.toContain("billing");
   });
 });

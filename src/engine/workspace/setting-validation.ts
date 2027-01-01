@@ -3,10 +3,10 @@
 import { RESOLUTION_STRATEGIES, type ResolutionStrategy } from "../graph/index.ts";
 import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/index.ts";
 import { hasKeyShape, withoutKeys } from "../platform/index.ts";
-import { renamedHint } from "./setting-renames.ts";
-import { hostTakesApiKey, hostTakesServer, isNamedHost } from "./host-models.ts";
+import { HOST_BILLING_KEY, renamedHint } from "./setting-renames.ts";
+import { hostTakesApiKey, hostTakesServer } from "./host-models.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
-import { type Account, ACCOUNT_PATTERN, API_BILLING, type DashboardSettings, HOST_BILLINGS, type HostBilling, type HostBillings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, PR_TESTS_PARTS, FILES_IN_RETRY, type TestSuite, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModelPair, type RoleModelRange, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type Settings, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
+import { type Account, ACCOUNT_PATTERN, API_BILLING, type DashboardSettings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, PR_TESTS_PARTS, FILES_IN_RETRY, type TestSuite, type LabelGroup, type LabelList, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModelPair, type RoleModelRange, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type Settings, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
 import { settledSync, syncOverridden } from "./sync-preset.ts";
 import { EFFORT_ORDER, familyOrderOf, inRange, isRoleModelFamily, orderedFamilies, rangeText, unknownFamilyRefusal, withOwnEffort } from "./role-model-preferences.ts";
 import { tomlComments } from "./toml.ts";
@@ -41,12 +41,18 @@ export class SettingError extends Error {
 /** The fields a role's pair takes in role_models. */
 const ROLE_MODEL_FIELDS = ["model", "effort", "server", "billing", "max_usd", "range"] as const satisfies readonly (keyof RoleModel)[];
 
-/** What sits at `keyPath`, in a refusal's words. A host's name under host_billing may be a key of no known shape, so it is left out. */
+/** `keyPath` as a refusal shows it: a host's name under host_billing may be a key of no known shape, so it is left out. */
+export function shownKeyPath(keyPath: readonly string[]): readonly string[] {
+  const at = keyPath[0] === "repos" ? 2 : keyPath[0] === REPO_DEFAULTS_KEY ? 1 : 0;
+  return keyPath[at] === HOST_BILLING_KEY ? keyPath.slice(0, at + 1) : keyPath;
+}
+
+/** What sits at `keyPath`, in a refusal's words. */
 function placeOf(keyPath: readonly string[]): string {
   const field = keyPath.at(-1);
   // role_models.<host>.<role>.model, or role_models.<role>.model in an old file.
   if (keyPath[0] === "role_models" && (keyPath.length === 3 || keyPath.length === 4) && ROLE_MODEL_FIELDS.some((each) => each === field)) return `the role ${keyPath.at(-2)}'s ${field}`;
-  return keyPath[0] === "host_billing" ? "host_billing" : keyPath.join(".");
+  return shownKeyPath(keyPath).join(".");
 }
 
 /**
@@ -163,39 +169,6 @@ function hostRoles(value: unknown): HostRoles {
     });
   }
   return roles;
-}
-
-/**
- * Checks how each host is billed. No refusal repeats what was given: it may be an API key pasted here by
- * mistake, which must reach no log, report or chat (trustmybot/tmb#838). Throws SettingError.
- */
-function hostBillings(value: unknown): HostBillings {
-  const choices = `${HOST_BILLINGS.slice(0, -1).join(", ")} or ${HOST_BILLINGS.at(-1)}`;
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`host billing must map each host to ${choices}; tmb takes no API key`);
-  const billings: HostBillings = {};
-  for (const host of Object.keys(value).sort()) {
-    if (!HOST_ID.test(host)) throw new SettingError(`host billing names each host by its id, in lowercase letters, digits and -, with ${choices}; tmb takes no API key`, ["host_billing", host]);
-    const billing = (value as Record<string, unknown>)[host];
-    if (!HOST_BILLINGS.includes(billing as HostBilling)) throw new SettingError(`how a host is billed must be ${choices}; tmb takes no API key`, ["host_billing", host]);
-    billings[host] = billing as HostBilling;
-  }
-  return billings;
-}
-
-/** Why `billings` cannot be stored over `before`, or null when it can: each host it adds is set up in the project. It names no host given, as hostBillings does not. */
-export function hostBillingsRefusal(billings: HostBillings, before: HostBillings | null, setUp: readonly string[]): string | null {
-  if (Object.keys(billings).every((host) => setUp.includes(host) || before?.[host] !== undefined)) return null;
-  return `host billing is set for a host set up in the project${setUp.length === 0 ? ", and none is" : `: ${setUp.join(" or ")}`}`;
-}
-
-/**
- * Refuses a config file's `host_billing` that names a host tmb does not know: one neither set up in the project nor
- * of an adapter. The refusal does not show the name, which may be a key. Throws SettingError.
- */
-export function validateBilledHosts(billings: HostBillings, setUp: readonly string[]): void {
-  const unknown = Object.keys(billings).find((host) => !setUp.includes(host) && !isNamedHost(host));
-  if (unknown === undefined) return;
-  throw new SettingError(`host_billing names a host tmb does not know; it takes ${setUp.length === 0 ? "a host set up in the project, and none is" : `the hosts set up in the project, ${setUp.join(", ")}`}; ${NOT_REPEATED}`, ["host_billing", unknown]);
 }
 
 /** Checks the host of each role: a role's name and a host's id. Throws SettingError. */
@@ -829,8 +802,6 @@ export function validateShape<N extends SettingName>(name: N, value: unknown): S
       return requiredMetadata(value) as SettingValues[N];
     case "dashboard":
       return dashboardSettings(value) as SettingValues[N];
-    case "host_billing":
-      return hostBillings(value) as SettingValues[N];
   }
   throw new SettingError(`unknown setting ${JSON.stringify(name)}; the settings are ${SETTING_NAMES.join(", ")}`);
 }

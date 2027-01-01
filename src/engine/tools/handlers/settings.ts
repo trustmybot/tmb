@@ -23,8 +23,6 @@ import {
   readSettings,
   renamedHint,
   type DashboardSettings,
-  HOST_BILLINGS,
-  type HostBillings,
   type HostRoleModels,
   type RepoPolicies,
   type Settings,
@@ -128,11 +126,6 @@ export const settingsSetSchema: InputSchema = {
       type: "object",
       description: "Only when the user asks: {<role>: <host id>}, the host that runs the worker, the reviewer or a created role, a host set up in the project; replaces the map. A role left out is your own subagent.",
       additionalProperties: { type: "string", pattern: NOT_BLANK },
-    },
-    host_billing: {
-      type: "object",
-      description: "Only the user's answer: {<host id>: subscription, api or unknown}, how each host set up is billed; a host left out keeps its own. Never a key.",
-      additionalProperties: { type: "string" },
     },
     role_models: {
       type: "object",
@@ -264,8 +257,8 @@ export const settingsSetSchema: InputSchema = {
   additionalProperties: false,
 };
 
-type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "account" | "attribution" | "sync" | "role_hosts" | "role_models" | "labels" | "issue_remote" | "pr_merger" | "pr_tests" | "tmb_files" | "types" | "fields" | "required" | "session_areas" | "dashboard" | "host_billing";
-const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "account", "attribution", "sync", "repos", "role_hosts", "role_models", "labels", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "session_areas", "dashboard", "host_billing"];
+type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "account" | "attribution" | "sync" | "role_hosts" | "role_models" | "labels" | "issue_remote" | "pr_merger" | "pr_tests" | "tmb_files" | "types" | "fields" | "required" | "session_areas" | "dashboard";
+const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "account", "attribution", "sync", "repos", "role_hosts", "role_models", "labels", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "session_areas", "dashboard"];
 
 /** A change's answer: no list in force, and of the settings' written lists only those it changed; `lists_left_out` says so. */
 export type SettingsSetResult = Omit<SettingsView, "labels" | "types" | "fields" | "repo_lists"> & { lists_left_out?: string; changed: SetName[] };
@@ -281,7 +274,7 @@ function withoutUnchangedLists(after: Settings, before: Settings): Settings {
 }
 
 /** The table with the named keys' values replaced; a key not named keeps its own. A value that is no table is left for the setting's check to refuse. */
-function mergedTable(current: HostRoleModels | DashboardSettings | HostBillings | null, value: unknown): unknown {
+function mergedTable(current: HostRoleModels | DashboardSettings | null, value: unknown): unknown {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
   return { ...(current ?? {}), ...value };
 }
@@ -427,7 +420,6 @@ export class SettingsService {
       if (hint !== "") throw new HandlerError("invalid_input", `settings_set does not take ${keys.filter((key) => renamedHint([key]) !== "").join(" or ")}${hint}`);
     }
     const values = validateInput<Partial<Record<SetName, unknown>>>("settings_set", settingsSetSchema, input, {
-      host_billing: `host_billing must be an object of each host's billing, {<host id>: ${HOST_BILLINGS.join(" | ")}}; ${NOT_REPEATED}`,
       repos: `${REPOS_SHAPE}; ${NOT_REPEATED}`,
     });
     const named = SET_NAMES.filter((name) => values[name] !== undefined);
@@ -442,9 +434,6 @@ export class SettingsService {
         throw new HandlerError("refused", `this project is a workspace of several repos, each with its own base branch, checks and shared folders; set ${projectWide.join(" and ")} for a repo through repos`);
       }
     }
-    if (this.context.unattended === true && named.includes("host_billing")) {
-      throw new HandlerError("refused", "only the user answers host_billing, and no one can answer in this run, so host_billing is not set; nothing was written");
-    }
     const current = readSettings(this.store);
     const nextRepos = repos !== null && named.includes("repos") ? mergedRepos(repos, values.repos) : null;
     const areaChange = named.includes("session_areas") ? this.areaChange(values.session_areas) : null;
@@ -458,7 +447,7 @@ export class SettingsService {
           given[name] =
             name === "repos" ? nextRepos
             : name === "sync" ? changedSync(inForce.sync, validateSetting(name, values[name]))
-            : name === "role_models" || name === "dashboard" || name === "host_billing" ? mergedTable(inForce[name], values[name])
+            : name === "role_models" || name === "dashboard" ? mergedTable(inForce[name], values[name])
             : values[name];
         }
         // Written together, so settings checked with one another are judged by what the whole call leaves behind.

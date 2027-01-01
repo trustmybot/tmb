@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { botobCheck, botobEnrollmentCheck, didBotobUpdateFail, unregisteredChatsCheck } from "../../../src/cli/commands/doctor/botob-checks.ts";
+import { botobCheck, botobEnrollmentCheck, failedBotobUpdateFinding, unregisteredChatsCheck } from "../../../src/cli/commands/doctor/botob-checks.ts";
 import { oldBotobCheck } from "../../../src/cli/commands/doctor/update-checks.ts";
 import { type DoctorEnv, SLOW_CHECKS } from "../../../src/cli/commands/doctor/types.ts";
 import { botobAtStart, botobProgramIdentity, ChatRefusal, earlierApproval, type RuntimePorts } from "../../../src/cli/program/index.ts";
@@ -197,10 +197,10 @@ describe("doctor on the shared program", () => {
 
   test("is left out of a session start, which counts a failed install from its file alone", () => {
     expect([SLOW_CHECKS.has("BoToB"), SLOW_CHECKS.has("BoToB enrollment")]).toEqual([true, true]);
-    expect(didBotobUpdateFail(env())).toBe(false);
+    expect(failedBotobUpdateFinding(env())).toEqual([]);
     ended(failure());
-    expect(didBotobUpdateFail(env())).toBe(true);
-    expect(didBotobUpdateFail(env({ platform: "linux" }))).toBe(false);
+    expect(failedBotobUpdateFinding(env())).toMatchObject([{ status: "warn" }]);
+    expect(failedBotobUpdateFinding(env({ platform: "linux" }))).toEqual([]);
   });
 });
 

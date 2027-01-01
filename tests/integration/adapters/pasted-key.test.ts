@@ -1,5 +1,5 @@
-// A key pasted by mistake on an older session's card that asks how a host is billed, in every shape and through every input that
-// reaches those paths (trustmybot/tmb#838): no answer, no recorded change and no config file holds it.
+// A key pasted by mistake in an answer or a setting, the retired host_billing included, in every shape and through every input
+// that reaches those paths (trustmybot/tmb#838): no answer, no recorded change and no config file holds it.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,8 +19,8 @@ const KEY = "sk-made-up-not-a-real-key-0000";
 /** A piece of it, which a clipped or split copy would still hold. */
 const PIECE = "made-up-not";
 const HUMAN = { kind: "human" } as const;
-const CARD = "How is Codex billed?";
-const CHOICES = "Its answers are: Subscription, API key, Not sure.";
+const CARD = "How much of the GitHub repo should tmb bring in?";
+const CHOICES = "Its answers are: All activity, Participating, Ignore.";
 
 let project: string;
 let store: Store;
@@ -69,7 +69,7 @@ async function refusedCall(tool: string, input: Record<string, unknown>, cards: 
     expect(readFileSync(configFilePath(store.folder), "utf8")).not.toContain(PIECE);
     // The record's own files too: the database and its write-ahead log.
     for (const name of ["trajectory.db", "trajectory.db-wal"]) expect(readFileSync(path.join(store.folder, name)).includes(PIECE)).toBe(false);
-    expect(readSettings(store)).toMatchObject({ host_billing: null, sync: null });
+    expect(readSettings(store)).toMatchObject({ sync: null });
     return (answer.content[0] as { text: string }).text;
   } finally {
     session.close();
@@ -82,13 +82,12 @@ describe.each(Object.entries(PASTES))("a key pasted as %s", (_, paste) => {
   });
 
   test.each([["with cards", true], ["with no card", false]] as const)("is not repeated or stored by settings_answer, %s", async (_, cards) => {
-    for (const under of ["host_billing:codex", ...(cards ? [CARD] : [])]) {
+    for (const under of ["issue_sync", ...(cards ? [CARD] : [])]) {
       const text = await refusedCall("settings_answer", { answers: { [under]: paste } }, cards);
       expect(text).toContain(`"${CARD}"`);
       expect(text).toContain(CHOICES);
     }
-    const sync = await refusedCall("settings_answer", { answers: { issue_sync: paste } }, cards);
-    expect(sync).toContain('"How much of the GitHub repo should tmb bring in?" Its answers are: All activity, Participating, Ignore.');
+    await refusedCall("settings_answer", { answers: { "host_billing:codex": paste } }, cards);
   });
 });
 
@@ -103,7 +102,7 @@ test.each([["with cards", true], ["with no card", false]] as const)("a key paste
       expect(JSON.parse(text)).toMatchObject({ refused: [{ why: expect.stringContaining("as it may be a key pasted by mistake") }] });
       expect(readFileSync(configFilePath(store.folder), "utf8")).not.toContain(PIECE);
       expect(JSON.stringify(store.listSettingChanges())).not.toContain(PIECE);
-      expect(readSettings(store)).toMatchObject({ host_billing: null, sync: { preset: "ignore" } });
+      expect(readSettings(store)).toMatchObject({ sync: { preset: "ignore" } });
     } finally {
       session.close();
     }
@@ -128,7 +127,7 @@ describe.each([["with cards", true], ["with no card", false]] as const)("setting
   test("does not repeat an unknown question id, and gives the ids it takes", async () => {
     for (const id of [KEY, `host_billing:${KEY}`, `role_model:${KEY}`, `How is ${KEY} billed?`, `a\n${KEY}`]) {
       const text = await refusedCall("settings_answer", { answers: { [id]: "api" } }, cards);
-      expect(text).toContain("host_billing:claude-code, host_billing:codex");
+      expect(text).toContain("issue_sync, role_model:worker");
     }
     for (const id of [`workflow:${KEY}`, `review_mode:${KEY}`]) await refusedCall("settings_answer", { answers: { [id]: "api" } }, cards);
   });
@@ -143,27 +142,27 @@ test("an older card's own answers are still taken, and the refusal of a normal m
   try {
     const mistaken = await session.call("settings_answer", { answers: { [CARD]: "monthly" }, role: "planner" });
     expect((mistaken.content[0] as { text: string }).text).toBe(
-      `Billing: what was given is not an answer to "${CARD}" ${CHOICES} What was given is not repeated here, as it may be a key pasted by mistake, and tmb takes no key. Nothing was stored.`,
+      `Issue sync: what was given is not an answer to "${CARD}" ${CHOICES} What was given is not repeated here, as it may be a key pasted by mistake, and tmb takes no key. Nothing was stored.`,
     );
     expect(Object.keys((askUserQuestion.layOut(olderSessionQuestions(store, project)) as AskUserQuestionLayout).ids)).toContain(CARD);
-    expect((await session.call("settings_answer", { answers: { [CARD]: "API key" }, role: "planner" })).isError).toBeUndefined();
-    expect(readSettings(store).host_billing).toEqual({ codex: "api" });
+    expect((await session.call("settings_answer", { answers: { [CARD]: "Ignore" }, role: "planner" })).isError).toBeUndefined();
+    expect(readSettings(store).sync).toMatchObject({ preset: "ignore" });
   } finally {
     session.close();
   }
 });
 
-test("a config.toml that names a host by the key is refused by settings_get, which does not show it", async () => {
+test("settings_get does not show the key a config.toml holds under the retired host_billing, whether the file parses or not", async () => {
   const file = configFilePath(store.folder);
   const kept = readFileSync(file, "utf8");
-  for (const line of [`host_billing."${KEY}" = "api"`, `host_billing.codex = ${KEY}`, `host_billing.codex = "${KEY}"`]) {
-    writeFileSync(file, `${kept}\n${line}\n`);
+  for (const [line, parses] of [[`host_billing."${KEY}" = "api"`, true], [`host_billing.codex = "${KEY}"`, true], [`host_billing.codex = ${KEY}`, false]] as const) {
+    writeFileSync(file, `${line}\n${kept}`);
     const session = new ToolSession(project, "claude-code");
     try {
       const answer = await session.call("settings_get", { role: "planner" });
-      expect(answer.isError).toBe(true);
+      expect(answer.isError === true).toBe(!parses);
       expect(JSON.stringify(answer)).not.toContain(PIECE);
-      expect(JSON.stringify(answer)).toMatch(/config\.toml(:| does not parse as TOML at line )\d+/);
+      if (!parses) expect(JSON.stringify(answer)).toMatch(/config\.toml does not parse as TOML at line \d+/);
     } finally {
       session.close();
     }

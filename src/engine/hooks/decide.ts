@@ -8,8 +8,8 @@
 import { adoptWorktree, agentNameInPrompt, agentStartLine, currentSpawn, featureNameInPrompt, reviewLine, type SpawnCandidate, type SpawnNameKind, type SpawnNamer, takesReview, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
 import { frozenRefusal } from "../gates/index.ts";
 import { deliverInterruptedRun, joinSubagentConversation, unjoinedHostConversation } from "../session/index.ts";
-import { API_BILLING, openProjectStore, billingOf, hostRole, readNativeRoleModels, readSettings, modelNameOf, modelRulesOf } from "../workspace/index.ts";
-import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun, subagentRolesOf, startPair, startsByCommand } from "../team/index.ts";
+import { API_BILLING, openProjectStore, hostRole, readNativeRoleModels, readSettings, modelNameOf, modelRulesOf } from "../workspace/index.ts";
+import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, ownBillingOf, type RunStart, STOPPED, roleEffort, startBilling, startRunAfter, startTaskRun, subagentRolesOf, takesDetectedBilling, startPair, startsByCommand } from "../team/index.ts";
 import { type Actor, type Billing, IN_PROGRESS, LOCAL_PROVIDER, MAIN_AGENT, mainModelOf, OPEN, OPEN_FEATURE_STATES, type ModelUsage, PLANNER_ROLE, ROLES, UNNAMED_AGENT, type RoleName, type OpenResult, type Question, type Run, type RunUsage, type StartOptions, type StopCause, stopDetailOf, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
 import { spawnParentEnded, spawnWaitsForReply, waitsForReview } from "./spawn-candidates.ts";
 import { openTaskHolding } from "./task-folder.ts";
@@ -179,7 +179,7 @@ function actorOf(event: TmbEvent, session: string | null, main: boolean): Actor 
 export function eventSession(store: Store, host: string, hostSessionId: string | undefined, start: { role?: RoleName; billing?: Billing; parentId?: string } = {}): string | null {
   if (hostSessionId === undefined || hostSessionId.trim() === "") return null;
   try {
-    return store.sessionOf(host, hostSessionId)?.id ?? store.openSession({ host, hostSessionId, role: start.role ?? hostRole(store, host), parentId: start.parentId, billing: start.billing ?? billingOf(store, host) });
+    return store.sessionOf(host, hostSessionId)?.id ?? store.openSession({ host, hostSessionId, role: start.role ?? hostRole(store, host), parentId: start.parentId, billing: startBilling(store, host, { own: start.billing }) });
   } catch {
     return null;
   }
@@ -273,20 +273,6 @@ export function answeredRunOf(store: Store, questionId: string, startId: string 
   const reserved = store.questions.reservation(questionId);
   if (reserved !== null && reserved.startId !== startId) return null;
   return question === null || question.answer === null || store.questions.over(question) !== null ? null : question.runId;
-}
-
-/** How `session` is billed when tmb started its host with a billing of its own, which pays for the subagents in it too; undefined for any other session. */
-function ownBillingOf(store: Store, session: string | null): Billing | undefined {
-  const claimed = session === null ? null : store.claimedRun(session);
-  return claimed === null ? undefined : store.runs.startOptions(claimed.id)?.billing;
-}
-
-/** Whether how a host says it was billed counts for the row of `session` and the runs in it: not when tmb started the host with a billing of its own, nor on a local model. */
-export function takesDetectedBilling(store: Store, session: string | null): boolean {
-  if (session === null) return true;
-  const claimed = store.claimedRun(session);
-  const options = claimed === null ? null : store.runs.startOptions(claimed.id);
-  return options?.billing === undefined && options?.server === undefined && store.getSession(session)?.provider !== LOCAL_PROVIDER;
 }
 
 /** What the start of an agent says of the run it opens in `session`; for a main session's claim, what its host does not say comes from tmb's own command. */
@@ -565,7 +551,9 @@ class EventRules {
     const frozen = this.frozen(`a ${role}'s start`);
     if (frozen !== null) return frozen;
     const openTask = this.createdRunTask(this.event.action);
-    const runId = this.store.appendRun(this.actor, { role, ...(openTask === undefined ? {} : { taskId: openTask }), billing: billingOf(this.store, event.host), ...runStart(this.store, event, this.session) });
+    const start = runStart(this.store, event, this.session);
+    const billing = startBilling(this.store, event.host, { own: start.billing, session: this.session });
+    const runId = this.store.appendRun(this.actor, { role, ...(openTask === undefined ? {} : { taskId: openTask }), ...start, billing });
     this.run = runId;
     return { decision: "allow", reason: `${role} run ${runId} started${openTask === undefined ? "" : ` on open task ${openTask}`}` };
   }

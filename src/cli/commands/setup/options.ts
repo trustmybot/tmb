@@ -1,6 +1,7 @@
 // What a setup run is given: the flags the command line passed, and the project and host it works on.
 import type { HostAdapter } from "../../../adapters/index.ts";
 import { type FeedbackEnv, type HostRole, type InstallOptions, validateHostRole, FALLBACK_BASE_BRANCH } from "../../../engine/index.ts";
+import type { DoctorEnv } from "../../program/index.ts";
 
 /** The flags init takes from the command line; each one is used without asking. */
 export type SetupFlags = {
@@ -25,6 +26,8 @@ export type SetupOptions = {
   colour?: boolean;
   /** The feedback program's environment: init says in one line that the program is on. Nothing is said unless given. */
   feedback?: FeedbackEnv;
+  /** What doctor's quick checks work with, which init runs at its end; none run unless given. */
+  doctor?: DoctorEnv;
   /** Whether a person is at the terminal, who then reads the feedback program's first-run notice too; the planner gives it otherwise. */
   attended?: boolean;
   /** Where init looks for the tools the repo's languages miss; this machine's places unless given. */

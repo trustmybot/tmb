@@ -11,7 +11,6 @@ import { adapter as codex } from "../../../src/adapters/codex/index.ts";
 import { readRollout } from "../../../src/adapters/codex/rollout.ts";
 import type { HostAdapter, HookRun } from "../../../src/adapters/index.ts";
 import type { Billing, PublishedPrice, Run, Session, Store } from "../../../src/engine/record/index.ts";
-import { writeSettings } from "../../lib/config.ts";
 import { hostRunLines } from "../../lib/host-runs/index.ts";
 import { recordHostRun, withRecordAt } from "../../lib/record.ts";
 import { useParentClimb } from "../../lib/test-flag.ts";
@@ -29,8 +28,12 @@ const SESSION = "session-1";
 const LOCAL = { server: "http://127.0.0.1:9", model: "made-up-local" };
 
 const withStore = <T>(use: (store: Store) => T): T => withRecordAt(project, use);
-const answer = (billing: Billing) =>
-  writeSettings(project, { host_roles: { "claude-code": "planner", codex: "planner", antigravity: "planner" }, host_billing: { "claude-code": billing, codex: billing, antigravity: billing } });
+/** Gives the session of `host` a billing known before its file is read. */
+const startAs = (host: HostAdapter, billing: Billing) =>
+  withStore((store) => {
+    store.openSession({ host: host.id, hostSessionId: SESSION, role: "planner", billing });
+    store.setSessionBilling(host.id, SESSION, billing);
+  });
 const raise = (host: HostAdapter, name: string, fields: Record<string, unknown> = {}, run: HookRun = ATTENDED) => host.answerHook(name, JSON.stringify({ session_id: SESSION, cwd: project, ...fields }), run);
 const sessionOf = (host: HostAdapter): Session => withStore((store) => store.sessionOf(host.id, SESSION)!);
 const runOf = (task: string): Run => withStore((store) => store.listTaskRuns(task).at(-1)!);
@@ -87,9 +90,9 @@ describe("on Claude Code", () => {
     expect(billingsAfter(claudeCode, route(credential), reply)).toEqual([billing, billing]);
   });
 
-  test.each(["token", "cloud", "gateway", "unrecorded", "Login", "constructor", "", 7, null, undefined])("the credential %p says nothing: unknown stays unknown, and an answer stays", (credential) => {
+  test.each(["token", "cloud", "gateway", "unrecorded", "Login", "constructor", "", 7, null, undefined])("the credential %p says nothing: unknown stays unknown, and a known start stays", (credential) => {
     expect(billingsAfter(claudeCode, route(credential))).toEqual([null, null]);
-    answer("api");
+    startAs(claudeCode, "api");
     const task = openTask();
     startWorker(claudeCode, task);
     stopWorker(claudeCode, sessionFile(reply), sessionFile(route(credential)));
@@ -130,10 +133,10 @@ describe("on Codex", () => {
     expect(billingsAfter(codex, meta("My-Gateway"), turn, tokens(PLAN))).toEqual(["subscription", "subscription"]);
   });
 
-  test.each(["self_serve_business_usage_based", "enterprise_cbp_usage_based", "hc_consumption", "unknown"])("the plan %p, no proof of a subscription, says nothing, and an answer stays", (plan_type) => {
+  test.each(["self_serve_business_usage_based", "enterprise_cbp_usage_based", "hc_consumption", "unknown"])("the plan %p, no proof of a subscription, says nothing, and a known start stays", (plan_type) => {
     expect(billingsAfter(codex, meta("openai"), turn, tokens({ plan_type }), tokens(NO_PLAN))).toEqual([null, null]);
     expect(readRollout(sessionFile(meta("openai"), turn, tokens(PLAN), tokens({ plan_type }))).billing).toBeNull();
-    answer("api");
+    startAs(codex, "api");
     const task = openTask();
     startWorker(codex, task);
     stopWorker(codex, sessionFile(meta("openai"), turn, tokens({ plan_type })));
@@ -172,8 +175,8 @@ describe("on Codex", () => {
 });
 
 describe("a detected value", () => {
-  test("replaces the answer once, and a later reading that says nothing keeps it", () => {
-    answer("api");
+  test("replaces the start once, and a later reading that says nothing keeps it", () => {
+    startAs(claudeCode, "api");
     raise(claudeCode, "session-start");
     expect(sessionOf(claudeCode).billing).toBe("api");
     const signedIn = sessionFile(route("login"), reply);
@@ -197,7 +200,6 @@ describe("a detected value", () => {
   });
 
   test.each([[claudeCode.name, claudeCode, () => sessionFile(route("key"), reply)], [codex.name, codex, () => sessionFile(meta("openai"), turn, tokens(NO_PLAN))]] as const)("on %s goes onto the run and the session of a main session that claimed a run", (_name, host, file) => {
-    answer("subscription");
     const task = openTask();
     raise(host, "session-start", { cwd: worktree() });
     raise(host, "user-prompt-submit", { cwd: worktree(), prompt: `task_id=${task}` });
@@ -222,7 +224,6 @@ describe("a detected value", () => {
   });
 
   test("never comes from Antigravity, whose rows keep the start's value", () => {
-    answer("subscription");
     const task = openTask();
     const fields = { conversationId: SESSION, rootConversationId: SESSION, workspacePaths: [worktree()], cwd: worktree() };
     raise(antigravity, "session-start", { ...fields, lastUserInput: `task_id=${task}` });

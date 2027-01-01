@@ -37,9 +37,10 @@ import { AntigravityRoleFiles, commandPair, modelAlias, modelCatalog, nativeMode
 import { AntigravityRunReader } from "./run-stream.ts";
 import { effortOfModel, plainPair, sessionReadingOf } from "./transcript.ts";
 
+// None of agy's files says how it is billed, so its runs are recorded as on a subscription, a user's own API key included.
 // agy answers for an id its model list leaves out. An agent file has no key for an effort and takes only agy's two words
 // for a model, so a role on any other pair starts by command, whose model id carries the effort.
-registerHostModels(HOST_ID, { knownModels: ANTIGRAVITY_MODELS, modelAlias, modelCatalog, nativeModelPair, needsCommandForModel: (pair) => pair.model !== SESSION_MODEL && agentModel({ ...pair, name: "", configuredModel: true }) === INHERIT_MODEL, modelVariantEffort: (model) => effortOfModel(model) ?? undefined, takesNoEffort: true, isFullModelId: (model) => !MODEL_ALIASES.has(model) });
+registerHostModels(HOST_ID, { knownModels: ANTIGRAVITY_MODELS, modelAlias, modelCatalog, nativeModelPair, needsCommandForModel: (pair) => pair.model !== SESSION_MODEL && agentModel({ ...pair, name: "", configuredModel: true }) === INHERIT_MODEL, modelVariantEffort: (model) => effortOfModel(model) ?? undefined, takesNoEffort: true, isFullModelId: (model) => !MODEL_ALIASES.has(model), billedAs: "subscription" });
 registerCommandPair(HOST_ID, commandPair);
 registerHostConversations(HOST_ID, ONE_SESSION_CONVERSATIONS);
 

@@ -6,10 +6,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { SetupError, type SetupFlags } from "../../../src/cli/commands/setup.ts";
 import { InitCommand } from "../../../src/cli/commands/init.ts";
-import type { Runtime } from "../../../src/cli/program/index.ts";
+import type { DoctorEnv, Runtime } from "../../../src/cli/program/index.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { fakeEnv } from "../../lib/feedback.ts";
 import { git } from "../../lib/git.ts";
+import { existingRecord } from "../../lib/record.ts";
 import { TEST_AUTHOR, WRITTEN_DEFAULTS } from "../../lib/values.ts";
 import { A, auditCount, B, fakeHost, init, MISSING, output, project, screen, settings, setUpEachTest, setUpWith, withoutGitIdentity } from "./setup-fixtures.ts";
 
@@ -203,7 +204,7 @@ describe("tmb init", () => {
   test("with no terminal, asks nothing, sets only the host and its role, and ends saying how the settings get filled", async () => {
     writeFileSync(path.join(project, "go.mod"), "module x\n");
     await init();
-    expect(settings()).toEqual({ account: null, wake_from: [], pr_merger: "human", pr_tests: null, dashboard: WRITTEN_DEFAULTS.dashboard, host_billing: null, tmb_files: "private", role_hosts: {}, issue_remote: null, attribution: true, host_roles: { a: "planner" }, base_branch: null, checks: null, shared_folders: null, graph_resolution: "type-based", repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null });
+    expect(settings()).toEqual({ account: null, wake_from: [], pr_merger: "human", pr_tests: null, dashboard: WRITTEN_DEFAULTS.dashboard, tmb_files: "private", role_hosts: {}, issue_remote: null, attribution: true, host_roles: { a: "planner" }, base_branch: null, checks: null, shared_folders: null, graph_resolution: "type-based", repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null });
     expect(output).toContain("Settings in the record:");
     expect(output.slice(-4)).toEqual([
       "tmb is set up for Host A. Next:",
@@ -238,7 +239,7 @@ describe("tmb init", () => {
     const recorded = auditCount();
     output.length = 0;
     await init();
-    expect(settings()).toEqual({ account: null, wake_from: [], pr_merger: "human", pr_tests: null, dashboard: WRITTEN_DEFAULTS.dashboard, host_billing: null, tmb_files: "private", role_hosts: {}, issue_remote: null, attribution: true, host_roles: { a: "reviewer" }, base_branch: "trunk", checks: ["make check"], shared_folders: null, graph_resolution: "type-based", repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null });
+    expect(settings()).toEqual({ account: null, wake_from: [], pr_merger: "human", pr_tests: null, dashboard: WRITTEN_DEFAULTS.dashboard, tmb_files: "private", role_hosts: {}, issue_remote: null, attribution: true, host_roles: { a: "reviewer" }, base_branch: "trunk", checks: ["make check"], shared_folders: null, graph_resolution: "type-based", repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null });
     expect(auditCount()).toBe(recorded);
     expect(output).toContain("No setting changed, so nothing was recorded.");
     expect(output).toContain("Host A is already set up here; nothing to add. Pass --host to set one up again.");
@@ -275,6 +276,31 @@ describe("tmb init", () => {
     expect(readFileSync(file, "utf8")).toBe(text);
     expect(statSync(file)).toMatchObject({ mtimeMs, ino });
     expect(output).not.toContain(completed);
+  });
+
+  test.each([["a file that lacks no line", true], ["a file that lacks lines", false]])("removes the retired keys from %s and names them in one line; the next run leaves the file alone", async (_what, whole) => {
+    await init();
+    const file = path.join(project, ".tmb", "config.toml");
+    const clean = readFileSync(file, "utf8");
+    const old = (text: string) => `issue_sync = "all"\nreview_mode = "agile"\n${text}\n[role_models.a]\ncurator = { model = "old-value" }\n\n[repos.web]\nbase_branch = "main"\nbranching_strategy = "old-value"\n`;
+    writeFileSync(file, old(whole ? clean : 'base_branch = "trunk"\nhost_roles.a = "planner"\n'));
+    const before = settings();
+    const recorded = auditCount();
+    output.length = 0;
+    await init();
+    const line = "Removed from `.tmb/config.toml` what tmb no longer uses: issue_sync, repos.web.branching_strategy, review_mode, role_models.a.curator.";
+    expect(output.filter((said) => said.startsWith("Removed from `.tmb/config.toml`"))).toEqual([line]);
+    expect(screen.filter((said) => said.startsWith("Removed from"))).toEqual([line]);
+    expect([...output, ...screen].join("\n")).not.toContain("old-value");
+    const text = readFileSync(file, "utf8");
+    expect(text).not.toMatch(/issue_sync|review_mode|branching_strategy|curator|old-value/);
+    expect(settings()).toEqual({ ...before, ...(whole ? {} : WRITTEN_DEFAULTS), role_models: { a: {} } });
+    expect(auditCount()).toBe(recorded);
+    output.length = 0;
+    screen.length = 0;
+    await init();
+    expect(readFileSync(file, "utf8")).toBe(text);
+    expect([...output, ...screen].join("\n")).not.toContain("Removed from");
   });
 
   test("sets the role --role names, and a reviewer host leaves the settings to the planner's", async () => {
@@ -385,6 +411,68 @@ describe("tmb init --add-push-gate (trustmybot/tmb#184)", () => {
     const off = output.find((said) => said.startsWith("The push gate is off in"));
     expect(off).toContain("`tmb init --add-push-gate`");
     expect(output.join("\n")).not.toContain("onboard");
+  });
+});
+
+describe("doctor's quick checks at the end of init", () => {
+  const AT = "2026-11-20T10:00:00.000Z";
+  const doctor = (overrides: Partial<DoctorEnv> = {}): DoctorEnv => ({
+    program: { name: "tmb", channel: "stable" },
+    version: "1.2.0",
+    installed: null,
+    stateDir: path.join(project, ".state"),
+    tmbCommand: ["tmb"],
+    adapters: [A],
+    copiesPrices: false,
+    cwd: project,
+    path: "",
+    platform: process.platform,
+    isRunning: () => false,
+    versionOf: () => null,
+    gh: () => ({ installed: true, signedIn: true }),
+    now: () => new Date(AT),
+    ...overrides,
+  });
+  const kept = () => {
+    const opened = existingRecord(project);
+    try {
+      return opened.store.startChecks.state().found;
+    } finally {
+      opened.close();
+    }
+  };
+  const findings = () => screen.filter((line) => /^ {2}[!✗] /.test(line));
+
+  test("shows each warning and error in one line with its fix, and keeps the count", async () => {
+    await init({ doctor: doctor() });
+    expect(findings()).toEqual(["  ! program tie: no tmb program is wired in this project. Fix: `tmb init`"]);
+    expect(screen).toContain("1 thing needs a look:");
+    expect(kept()).toEqual({ at: AT, things: 1 });
+  });
+
+  test("says nothing of settings still empty and counts none of them, and still names an unknown key", async () => {
+    const wired = doctor({ adapters: [{ ...A, wiredCommand: () => ["tmb"] }] });
+    await init({ doctor: wired });
+    expect(settings()).toMatchObject({ base_branch: null, checks: null });
+    expect(screen.join("\n")).not.toMatch(/needs? a look|not set yet/);
+    expect(kept()).toEqual({ at: AT, things: 0 });
+    const config = path.join(project, ".tmb", "config.toml");
+    writeFileSync(config, `nope = 1\n${readFileSync(config, "utf8")}`);
+    await expect(init({ doctor: wired })).rejects.toThrow('unknown setting "nope"');
+  });
+
+  test("a check that throws is one of the lines, and quick checks that cannot run show none; neither fails init", async () => {
+    await init();
+    screen.length = 0;
+    const throwing = { ...A, wiringGaps: () => { throw new Error("boom"); } };
+    expect(await init({ doctor: doctor({ adapters: [throwing] }) })).toEqual({ conflicts: [] });
+    expect(findings().some((line) => line.includes("the check itself failed: boom"))).toBe(true);
+    screen.length = 0;
+    const unreadable = doctor();
+    Object.defineProperty(unreadable, "cwd", { get: () => { throw new Error("boom"); } });
+    expect(await init({ doctor: unreadable })).toEqual({ conflicts: [] });
+    expect(findings()).toEqual([]);
+    expect(screen.at(-1)).toStartWith("Log: ");
   });
 });
 

@@ -76,7 +76,7 @@ const PLACE_CHECKS: readonly Check<ProjectPlace>[] = [
   { name: "gh", run: ({ env }) => ghCheck(env) },
   { name: "other records", run: ({ projectDir }) => otherRecordsCheck(projectDir) },
   // Reads the file alone, so a file the loader refuses for an unknown key is still reported.
-  { name: "config keys", run: ({ projectDir }) => retiredKeysCheck(projectDir) },
+  { name: "config keys", run: ({ env, projectDir }) => retiredKeysCheck(projectDir, env.program.name) },
 ];
 
 /** The project's checks, in the order they print; `skip` names checks to leave out. */
