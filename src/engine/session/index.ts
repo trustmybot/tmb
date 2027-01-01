@@ -29,7 +29,8 @@ export { changeClaims, type ClaimAnswer, type ClaimEnd, type ClaimList, WHY_MAX 
 export { type ClaimNewsPlan, CLAIMS_HEADING, markClaimNewsTold, readClaimNews, takeClaimNews } from "./claim-news.ts";
 export { PENDING_NEWS_HEADING, PENDING_NEWS_MAX, type PendingNewsPlan, readPendingNews, takePendingNews } from "./pending-news.ts";
 export { wakeForComments, type WokenFor } from "./wake.ts";
-export { countWakeable, isOpenMainPlanner, type BotobStanding, withBotob } from "./botob.ts";
+export { countSkippedComments, type CommentWakeShown, heldAddress, recentCommentWakes } from "./botob-wake-report.ts";
+export { botobNameOf, isOpenMainPlanner, type BotobStanding, type WakeObstacle, wakeObstacles, withBotob } from "./botob.ts";
 export { type BotobEnqueueResult, type BotobReceiptResult, type BotobService, type BotobServiceDelivery, type BotobServiceProvider, type BotobServiceTarget, type BotobServiceUnavailable } from "./botob-service.ts";
 export { plannerTurnOn, reviewsHere } from "./turn-context.ts";
 export { type AskedGroup, isModelQuestion, type MayAsk, mayAsk, pickedGroups, SETUP_LIMITS, type SetupGroup, type SetupGroupName, setupGroups } from "./onboard-setup.ts";

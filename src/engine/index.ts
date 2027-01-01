@@ -114,7 +114,7 @@ export { type ExceptionCause, EXCEPTION_CAUSES, type FeatureTipOf, memoisedTipOf
 export { featureTipReader } from "./tools/handlers/index.ts";
 export { NO_VERDICT } from "./team/index.ts";
 export { type BotobEnqueueResult, type BotobReceiptResult, type BotobService, type BotobServiceDelivery, type BotobServiceProvider, type BotobServiceTarget, type BotobServiceUnavailable } from "./session/index.ts";
-export { countWakeable, isOpenMainPlanner, type BotobStanding, withBotob } from "./session/index.ts";
+export { type CommentWakeShown, countSkippedComments, heldAddress, isOpenMainPlanner, recentCommentWakes, type BotobStanding, type WakeObstacle, wakeObstacles, withBotob } from "./session/index.ts";
 export { wakeForComments, type WokenFor } from "./session/index.ts";
 export type { HostConversation } from "./record/index.ts";
 export { type HostConversations, registerHostConversations } from "./session/index.ts";
@@ -144,7 +144,7 @@ export { type RemoteLists, type RemoteListsReader, type RemoteSettings, type Rep
 export { DEFAULT_HOST_ROLE, HOST_ROLES, type HostRole, type HostRoles, type IssueSyncPush, type SyncFilter, type SyncInForce, type SyncState, SYNC_VALUES, type HostRoleModels, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./workspace/index.ts";
 export { validateHostRole, SettingError, validateSetting } from "./workspace/index.ts";
 export { appliedTmbFiles, configuredTmbFiles, markTmbFilesApplied, tmbFilesChanged, tmbFilesOf, type TmbFiles } from "./workspace/index.ts";
-export { botobOn, botobOnIn, hostRole, hostsSetUp, issueRemoteOf, settingsOf, settingsSynced, syncDeciders, syncNoEffect, loginsByRepo, loginsOf, remoteNamed, reposByValue, setsItsOwn, syncTakesMore, syncerRuns, syncOf, prTestsOf, fieldsOf, requiredOf, typesOf, readSettings, readSettingsWithSource, sharedFoldersOf, themeOf, unsetSetting, writeSetting } from "./workspace/index.ts";
+export { botobOn, botobOnIn, botobWakesPlanners, hostRole, hostsSetUp, issueRemoteOf, settingsOf, settingsSynced, syncDeciders, syncNoEffect, loginsByRepo, loginsOf, remoteNamed, reposByValue, setsItsOwn, syncTakesMore, syncerRuns, syncOf, prTestsOf, fieldsOf, requiredOf, typesOf, readSettings, readSettingsWithSource, sharedFoldersOf, themeOf, unsetSetting, writeSetting } from "./workspace/index.ts";
 export { detectBaseBranchWithEvidence } from "./workspace/index.ts";
 export { type Answer, AnswerError, type Answers, checkAnswer, foundSentence, NO, type Question, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, refusedAnswer, YES } from "./session/index.ts";
 export { feedbackQuestionnaire, SEND_NEW, SEND_NOTHING } from "./session/index.ts";

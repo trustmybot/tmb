@@ -5,6 +5,7 @@ import { HandlerError } from "../platform/index.ts";
 import { type Actor, type Message, type MessageState, PLANNER_ROLE, sessionOfActor, type Store } from "../record/index.ts";
 import { hearsAtTurns } from "../workspace/index.ts";
 import { addressOf, readHostNames, type SessionNames } from "./addresses.ts";
+import { botobNames } from "./botob.ts";
 import { changeLines, POST_RULES, takeOutsideChanges } from "./outside-changes.ts";
 import { plannerSessionsNow, sessionsNow, type SessionSigns } from "./open-sessions.ts";
 import { takePendingNews } from "./pending-news.ts";
@@ -111,14 +112,21 @@ export class ChangeClaims {
   private whyNotMine({ state, heldBy }: Message, change: string): string {
     if (state === "submitted") return `nobody took up the change ${change} yet; claim it first`;
     if (state === "completed") return `the change ${change} is done, by ${this.name(heldBy!)}`;
-    return `the change ${change} is claimed by ${this.name(heldBy!)}, so leave the work to that session; write to it with BoToB (btb send) if you have something for it`;
+    const botobName = this.botobNames().get(this.store.sessions.newestOf(heldBy!));
+    const howToWrite = botobName === undefined ? "tmb knows no BoToB name of it, so tell the user" : `write to it with BoToB (btb send ${botobName})`;
+    return `the change ${change} is claimed by ${this.name(heldBy!)}, so leave the work to that session; ${howToWrite} if you have something for it`;
   }
 
   /** What the claimer of a change that other sessions were given too does for the parts of the work that are not its own; undefined for any other claim. */
   private leadNote(claim: Message): string | undefined {
     const others = sessionsNow(this.store, this.store.deliveries.ofEvents(eventsCovered(this.store, claim)).filter(({ rule }) => rule !== null)).filter((session) => session !== this.me);
     if (others.length === 0) return undefined;
-    return `You lead this change, which went to ${others.map((session) => this.name(session)).join(", ")} too: tell each of them whose part the work touches with BoToB (btb send).`;
+    const names = this.botobNames();
+    const given = others.map((session) => `${this.name(session)} (${names.has(session) ? `BoToB name ${names.get(session)}` : "tmb knows no BoToB name of it"})`);
+    const isNamed = others.some((session) => names.has(session));
+    const isUnnamed = others.some((session) => !names.has(session));
+    const ways = [...(isNamed ? ["tell each of them whose part the work touches with BoToB (btb send <BoToB name>)"] : []), ...(isUnnamed ? ["tell the user what one without a BoToB name needs to know"] : [])];
+    return `You lead this change, which went to ${given.join(", ")} too: ${ways.join(", and ")}.`;
   }
 
   private answer(id: string, lead?: string): ClaimAnswer {
@@ -134,6 +142,10 @@ export class ChangeClaims {
   private openNow(): (session: string) => boolean {
     const open = new Set(plannerSessionsNow(this.store, this.me, this.signs).open.map(({ id }) => id));
     return (session) => open.has(session);
+  }
+
+  private botobNames(): ReadonlyMap<string, string> {
+    return botobNames(this.store, plannerSessionsNow(this.store, this.me, this.signs).open);
   }
 
   private name(session: string): string {

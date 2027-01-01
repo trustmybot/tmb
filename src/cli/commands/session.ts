@@ -22,7 +22,8 @@ export class SessionCommand extends ParsedCommand<SessionRequest> {
   }
 
   usage(): string {
-    return `  tmb session list          List the open planner sessions: address, shown name, host, at work or idle
+    return `  tmb session list          List the open planner sessions: address, shown name, host, at work
+                            or idle, and BoToB name where tmb knows it
   tmb session rename <address> <new address>
                             Give a planner session another address (the user only, on a terminal)
 ${JSON_NOTE}`;
@@ -59,7 +60,7 @@ ${JSON_NOTE}`;
 }
 
 function botobText(standing: BotobStanding | undefined): string {
-  return standing === undefined ? "" : `  BoToB: verified at ${standing.verified_at}`;
+  return standing === undefined ? "" : `  BoToB: ${standing.name}, verified at ${standing.verified_at}`;
 }
 
 function sessionLine({ address, shown_name, host, state, botob }: ListedSession & { botob?: BotobStanding }): string {

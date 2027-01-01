@@ -5,15 +5,13 @@ import type { BotobCommentRoute, BotobDeliveryState, BotobEnqueueState, Session,
 import { readSettings } from "../workspace/index.ts";
 import { bindingMatches, isOpenMainPlanner, wakeableBindings, wakeScope } from "./botob.ts";
 import { type BotobEnqueueResult, type BotobReceiptResult, type BotobService, type BotobServiceProvider, receiptsAt, serviceAt } from "./botob-service.ts";
+import { isRefusedAtEnqueue } from "./botob-wake-states.ts";
 import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
 import { wakeRule } from "./outside-changes.ts";
 import { offerTo } from "./routing.ts";
 
-/** The results that say for certain that BoToB took no wake. */
-const REFUSALS: ReadonlySet<BotobEnqueueState> = new Set(["not_sent", "unauthorized", "not_enrolled", "target_changed"]);
-
 /** Whether the route woke its session, as far as tmb knows: one whose result is missing or not sure did. */
-export const countsAsWake = ({ claimedAt, enqueue }: BotobCommentRoute): boolean => claimedAt !== null && (enqueue === null || !REFUSALS.has(enqueue));
+export const countsAsWake = ({ claimedAt, enqueue }: BotobCommentRoute): boolean => claimedAt !== null && (enqueue === null || !isRefusedAtEnqueue(enqueue));
 
 /**
  * What became of a wake: it counts as one; it certainly woke nobody, so another session may be picked; the comment may wake

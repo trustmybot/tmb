@@ -2,10 +2,10 @@
 // messages an older tmb left in the record (docs/architecture/COMMUNICATION.md, section 5).
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { openProjectStore, projectDbPath, registerNewsAtStartOnly } from "../../../../src/engine/index.ts";
+import { openProjectStore, projectDbPath, registerNewsAtStartOnly, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { changeClaims, markClaimNewsTold, readClaimNews, routeOutsideChanges, type SessionNames, takeClaimNews, takeOutsideChanges } from "../../../../src/engine/session/index.ts";
 import { CLAIMS_HEADING } from "../../../../src/engine/session/claim-news.ts";
@@ -84,7 +84,7 @@ describe("a claim", () => {
     const claimed = claimsOf(b).claim(change);
     expect(claimed).toMatchObject({ change, held_by: "beta" });
     expect(line).toContain(claimed.line.slice(0, 60));
-    expect(claimed.note).toBe(`You lead this change, which went to alpha, gamma too: tell each of them whose part the work touches with BoToB (btb send). ${POST_RULES}`);
+    expect(claimed.note).toBe(`You lead this change, which went to alpha (tmb knows no BoToB name of it), gamma (tmb knows no BoToB name of it) too: tell the user what one without a BoToB name needs to know. ${POST_RULES}`);
 
     const news = takeClaimNews(store, c);
     expect(news).toStartWith(CLAIMS_HEADING);
@@ -92,6 +92,33 @@ describe("a claim", () => {
     // Not told of the change yet: its line says who has it.
     expect(ask(a)).toEqual([expect.stringContaining("; session beta claimed it")]);
     expect([told(a), told(b), told(c)]).toEqual([[], [], []]);
+  });
+
+  describe("with BoToB bindings in the record", () => {
+    beforeEach(() => writeSetting(store, HUMAN, "botob", {}));
+
+    const bind = (sessionId: string, hostSessionId: string, name: string): void =>
+      void store.botobDelivery.saveBinding({ sessionId, hostSessionId, name, bindingRef: `reference-${hostSessionId}`, scope: realpathSync(project), verifiedAt: "2026-01-02T03:04:05.000Z" });
+
+    test("the lead is given each name beside the address, and is sent to the user for a session without one", () => {
+      bind(a, "a", "desk-a");
+      const note = (change: string): string => claimsOf(b).claim(change).note;
+      expect(note(knownChange())).toBe(`You lead this change, which went to alpha (BoToB name desk-a), gamma (tmb knows no BoToB name of it) too: tell each of them whose part the work touches with BoToB (btb send <BoToB name>), and tell the user what one without a BoToB name needs to know. ${POST_RULES}`);
+      bind(c, "c", "desk-c");
+      const second = outsideChange("Another one");
+      for (const id of [a, b, c]) ask(id);
+      expect(note(second)).toStartWith("You lead this change, which went to alpha (BoToB name desk-a), gamma (BoToB name desk-c) too: tell each of them whose part the work touches with BoToB (btb send <BoToB name>). GitHub");
+    });
+
+    test("a refusal names the holder's BoToB name, and none that another open session shares", () => {
+      bind(b, "b", "desk-b");
+      const change = knownChange();
+      claimsOf(b).claim(change);
+      const refusal = () => claimsOf(c).claim(change);
+      expect(refusal).toThrow(`the change ${change} is claimed by beta, so leave the work to that session; write to it with BoToB (btb send desk-b) if you have something for it`);
+      bind(a, "a", "desk-b");
+      expect(refusal).toThrow("tmb knows no BoToB name of it, so tell the user");
+    });
   });
 
   test("of a change told to one session names no lead", () => {
@@ -114,7 +141,7 @@ describe("a claim", () => {
     if (!other.ok) throw other.error;
     try {
       expect(claimsOf(b).claim(change).held_by).toBe("beta");
-      expect(() => claimsOf(c, other.store).claim(change)).toThrow(`the change ${change} is claimed by beta, so leave the work to that session; write to it with BoToB (btb send)`);
+      expect(() => claimsOf(c, other.store).claim(change)).toThrow(`the change ${change} is claimed by beta, so leave the work to that session; tmb knows no BoToB name of it, so tell the user if you have something for it`);
     } finally {
       other.store.close();
     }

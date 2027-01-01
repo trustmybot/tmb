@@ -195,12 +195,18 @@ export function commentMayWake(settings: Settings, now: Date): (comment: Written
  * names a session as the routing reads it. An author the record does not name wakes nobody.
  */
 export function wakeRule(store: Store, settings: Settings = readSettings(store), logins: LoginsByRepo = loginsByRepo(store, settings), now: Date = new Date()): (event: StoredEvent) => boolean {
+  const allowed = mayEverWake(store, settings, logins, now);
+  return (event) => allowed(event) && store.messages.ofChange(event.id) === null;
+}
+
+/** `wakeRule` but for the claim: whether the comment was one to wake a session for at `now`, also when a session claimed it since. */
+export function mayEverWake(store: Store, settings: Settings, logins: LoginsByRepo, now: Date): (event: StoredEvent) => boolean {
   const written = writtenToWake(settings, now);
   return (event) => {
     const { body, remote_created_at: createdAt, remote_updated_at: remoteUpdatedAt, past, review_comment: review } = event.data;
     if (event.recordKind !== "comment" || event.type !== "created" || past === true || typeof body !== "string" || typeof createdAt !== "string") return false;
     const writer = eventWriter(store, event, logins);
-    if (!written({ author: writer?.login ?? null, body, createdAt, remoteUpdatedAt: String(remoteUpdatedAt), review: Boolean(review) }) || store.messages.ofChange(event.id) !== null) return false;
+    if (!written({ author: writer?.login ?? null, body, createdAt, remoteUpdatedAt: String(remoteUpdatedAt), review: Boolean(review) })) return false;
     return event.data.mentioned === true || (mayName(writer) && namesSession(store, event));
   };
 }

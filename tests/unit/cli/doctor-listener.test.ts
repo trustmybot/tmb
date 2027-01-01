@@ -1,11 +1,13 @@
 // trustmybot/tmb#70: tmb doctor reads the session listener's sync_state row as the listener's, not as a
 // poll: its error is its own `session listener` finding, and its synced_at (when it started) is no sync.
-import { realpathSync } from "node:fs";
-import { hostname } from "node:os";
-import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { hostname, tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { lastSynced, remoteSyncCheck } from "../../../src/cli/commands/doctor/state-checks.ts";
 import type { DoctorEnv } from "../../../src/cli/commands/doctor/types.ts";
 import { wakeCheck } from "../../../src/cli/commands/doctor/wake-check.ts";
+import { botobServiceIdentity } from "../../../src/cli/program/botob-runtime.ts";
 import type { Settings, Store, SyncRow } from "../../../src/engine/index.ts";
 import { git } from "../../lib/git.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
@@ -23,15 +25,21 @@ const FAILURES_ROW = "failed_check_failures";
 const OLDER_GH = "this gh is older than 2.97; update gh";
 let record: TestRecord;
 let project: string;
+/** The HOME and the state folder of doctor's environment; nothing reads the real ones. */
+let scratch: string;
 
 beforeEach(() => {
+  scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-doctor-wakes-")));
   record = openRecord();
   project = record.dir;
   git(project, "init", "-q", "-b", "main");
   git(project, "remote", "add", "origin", "https://github.com/trustmybot/tmb.git");
 });
 
-afterEach(() => record.close());
+afterEach(() => {
+  record.close();
+  rmSync(scratch, { recursive: true, force: true });
+});
 
 const withStore = <T>(use: (store: Store) => T): T => use(record.store);
 
@@ -134,21 +142,25 @@ test("with no list polled, the remote is not reported as never synced", () => {
 
 const DELIVERED: Settings["botob"] = { deliver_requests: true };
 
-/** What doctor says of waking (trustmybot/tmb#1198), with these sessions connected, `bound` with a BoToB binding of this project, `elsewhere` with another's. */
-function waking(settings: Partial<Settings>, { bound = [], elsewhere = [], unbound = [], botob = DELIVERED }: { bound?: string[]; elsewhere?: string[]; unbound?: string[]; botob?: Settings["botob"] } = {}) {
-  const host = "loud";
-  const sessions = [...bound, ...elsewhere, ...unbound].map((id) => ({ host, id }));
-  const env = { now: DOCTOR_ENV.now, adapters: [{ id: host, toolCallSessionId: () => null }], connections: () => ({ sessions, unnamed: false }) } as unknown as DoctorEnv;
+const LOUD = "loud";
+type Waking = { bound?: string[]; elsewhere?: string[]; unbound?: string[]; sharing?: string[]; botob?: Settings["botob"]; platform?: NodeJS.Platform; now?: () => Date };
+
+/** What doctor says of waking (trustmybot/tmb#1198), with these sessions connected, `bound` with a BoToB binding of this project, `elsewhere` with another's, `sharing` with one name for all. */
+function waking(settings: Partial<Settings>, { bound = [], elsewhere = [], unbound = [], sharing = [], botob = DELIVERED, platform = "darwin", now = DOCTOR_ENV.now }: Waking = {}) {
+  const host = LOUD;
+  const sessions = [...bound, ...elsewhere, ...unbound, ...sharing].map((id) => ({ host, id }));
+  const env = { now, platform, stateDir: scratch, codeGraph: { env: { HOME: scratch } }, adapters: [{ id: host, toolCallSessionId: () => null }], connections: () => ({ sessions, unnamed: false }) } as unknown as DoctorEnv;
   openRecord({ botob }, project).close();
   return withStore((store) => {
-    const bind = (id: string, scope: string): void => {
+    const bind = (id: string, scope: string, name = id): void => {
       const sessionId = store.openSession({ host, hostSessionId: id, role: "planner" });
-      store.botobDelivery.saveBinding({ sessionId, hostSessionId: id, name: id, bindingRef: `reference-${id}`, scope, verifiedAt: STARTED });
+      store.botobDelivery.saveBinding({ sessionId, hostSessionId: id, name, bindingRef: `reference-${id}`, scope, verifiedAt: STARTED });
     };
     for (const id of [...bound, "closed"]) bind(id, realpathSync(project));
     for (const id of elsewhere) bind(id, "/another/project");
+    for (const id of sharing) bind(id, realpathSync(project), "same");
     for (const id of unbound) store.openSession({ host, hostSessionId: id, role: "planner" });
-    return wakeCheck(env, project, store, { ...SETTINGS, account: null, wake_from: null, ...settings } as Settings);
+    return wakeCheck(env, project, store, { ...SETTINGS, account: null, wake_from: null, botob, ...settings } as Settings);
   });
 }
 
@@ -161,17 +173,164 @@ test("with wake_from naming someone, one line says whether the listener runs, wh
   expect(findings).toHaveLength(1);
   expect(findings[0]).toMatchObject({ check: "comment wakes", status: "ok" });
   expect(findings[0]!.summary).toBe(
-    "wake_from names ann, Zax, api-bot: the session listener runs; comments were last read 2026-11-20T09:58:00.000Z; 2 of 4 open sessions can be woken through BoToB; Zax, api-bot of the list are the project's own account, whose comments wake nobody",
+    "wake_from names ann, Zax, api-bot: the session listener runs; comments were last read 2026-11-20T09:58:00.000Z; no usable BoToB service credential is on disk, so tmb can send no wake; 2 of 4 open sessions have a usable BoToB name; Zax, api-bot of the list are the project's own account, whose comments wake nobody",
   );
 });
 
 test("with no listener, no read and no open session, the line says each", () => {
   put(LISTENER_ROW, { syncedAt: STARTED });
-  expect(waking({ wake_from: ["ann"], account: ["zax"] })[0]!.summary).toBe("wake_from names ann: the session listener does not run; comments were never read; 0 of 0 open sessions can be woken through BoToB");
+  expect(waking({ wake_from: ["ann"], account: ["zax"] })[0]!.summary).toBe("wake_from names ann: the session listener does not run; comments were never read; no usable BoToB service credential is on disk, so tmb can send no wake; 0 of 0 open sessions have a usable BoToB name");
 });
 
-test.each([["unset", {}], ["off", { deliver_requests: false }], ["on, with BoToB disabled", { enabled: false, deliver_requests: true }]] as const)("with delivery %s, no bound session counts as one that can be woken", (_, botob) => {
-  expect(waking({ wake_from: ["ann"] }, { bound: ["a"], botob })[0]!.summary).toContain("; 0 of 1 open session can be woken through BoToB");
+test.each([
+  ["unset", {}, "deliver_requests is off under [botob]", "set deliver_requests = true under [botob] in .tmb/config.toml yourself, or empty wake_from"],
+  ["off", { deliver_requests: false }, "deliver_requests is off under [botob]", "set deliver_requests = true under [botob] in .tmb/config.toml yourself, or empty wake_from"],
+  ["on, with BoToB disabled", { enabled: false, deliver_requests: true }, "BoToB is off under [botob]", "set enabled = true and deliver_requests = true under [botob] in .tmb/config.toml yourself, or empty wake_from"],
+] as const)("with delivery %s, doctor asks for a look and names the setting", (_, botob, why, say) => {
+  expect(waking({ wake_from: ["ann"] }, { bound: ["a"], botob })).toEqual([
+    { check: "comment wakes", scope: "project", status: "warn", summary: `wake_from names ann, but no comment can wake a session: ${why}`, fix: { say } },
+  ]);
+});
+
+test.each([["off", {}], ["on", DELIVERED]] as const)("on a system BoToB does not run on, with delivery %s, one ok line says so", (_, botob) => {
+  expect(waking({ wake_from: ["ann"] }, { bound: ["a"], botob, platform: "linux" })).toEqual([
+    { check: "comment wakes", scope: "project", status: "ok", summary: "wake_from names ann; comments wake sessions through BoToB, which tmb runs on macOS alone, so none wakes a session on this system" },
+  ]);
+});
+
+test("the service credential is read from disk", () => {
+  const managed = path.join(scratch, "botob-releases");
+  mkdirSync(path.join(managed, "services"), { recursive: true, mode: 0o700 });
+  const { credentialFile } = botobServiceIdentity(managed, realpathSync(project), path.join(scratch, ".btb"))!;
+  const summary = () => waking({ wake_from: ["ann"] })[0]!.summary;
+  writeFileSync(credentialFile, "1".repeat(32), { mode: 0o644 });
+  expect(summary()).toContain("no usable BoToB service credential is on disk");
+  rmSync(credentialFile);
+  writeFileSync(credentialFile, "1".repeat(32), { mode: 0o600 });
+  expect(summary()).toContain("; the BoToB service credential is on disk;");
+});
+
+test("each open session that cannot be woken is listed with why", () => {
+  const [found] = waking({ wake_from: ["ann"] }, { bound: ["a"], elsewhere: ["b"], unbound: ["c"], sharing: ["d", "e"] });
+  const named = (id: string) => record.store.sessionOf(LOUD, id)!.id;
+  expect(found!.status).toBe("ok");
+  expect(found!.summary).toContain("1 of 5 open sessions has a usable BoToB name");
+  expect(found!.details!.toSorted()).toEqual([
+    `${named("b")} cannot be woken: its BoToB name was verified for another folder`,
+    `${named("c")} cannot be woken: tmb knows no BoToB name of it`,
+    `${named("d")} cannot be woken: another open session has the same BoToB name`,
+    `${named("e")} cannot be woken: another open session has the same BoToB name`,
+  ].toSorted());
+});
+
+describe("what became of the comment wakes", () => {
+  const SYNCER = { kind: "tmb", source: "syncer" } as const;
+  const TOLD_NOBODY = "no session was told of the comment at a turn since";
+  const WAKE_FROM = { wake_from: ["ann"] };
+  const SKIPPED = "What this check says of waking is as it is now; the record keeps no reason from then";
+  let session: string;
+  let number: number;
+
+  beforeEach(() => {
+    number = 0;
+    record.set("wake_from", ["ann"]);
+    session = record.store.openSession({ host: LOUD, hostSessionId: "a", role: "planner" });
+    record.store.sessions.setName({ kind: "human" }, session, "desk", "user");
+    record.store.botobDelivery.saveBinding({ sessionId: session, hostSessionId: "a", name: "a", bindingRef: "reference-a", scope: realpathSync(project), verifiedAt: STARTED });
+  });
+
+  /** A comment that mentions the account, on an item of the next number; returns its event. */
+  function comment(author = "ann", kind: "issues" | "pull" = "issues"): string {
+    number += 1;
+    const { store } = record;
+    const at = new Date().toISOString();
+    const issue = store.createIssue({ kind: "human" }, { title: "A private title" });
+    const id = store.mirror.createMirrored(SYNCER, "comment", {
+      issue_id: issue, kind: "comment", body: "@zax the secret words", mentioned: true, url: `https://${REMOTE}/${kind}/${number}#issuecomment-${number}`, remote: REMOTE,
+      remote_id: `C${number}`, remote_author: author, author_association: "MEMBER", remote_created_at: at, remote_updated_at: at,
+    });
+    return store.history(id)[0]!.id;
+  }
+
+  const routes = () => record.store.botobDelivery.comments;
+  type Settled = [Parameters<ReturnType<typeof routes>["settleEnqueue"]>[2], Parameters<ReturnType<typeof routes>["settleEnqueue"]>[3]?];
+  /** A wake of the session for a new comment, with this result; returns the comment's event and when it was sent. */
+  function wake(settled: Settled | null, kind?: "issues" | "pull"): { event: string; at: string } {
+    const event = comment("ann", kind);
+    routes().addRoute(event, event, record.store.botobDelivery.getBinding(session)!);
+    const at = routes().claimDispatch(event, session)!.claimedAt!;
+    if (settled !== null) routes().settleEnqueue(event, session, ...settled);
+    Bun.sleepSync(2);
+    return { event, at };
+  }
+  const look = (options: Waking = {}) => waking(WAKE_FROM, { bound: ["a"], now: () => new Date(), ...options })[0]!;
+
+  test.each([
+    [["not_sent"], "refused (not_sent): it never reached BoToB"],
+    [["unauthorized"], "refused (unauthorized): BoToB rejected tmb's service credential"],
+    [["not_enrolled"], "refused (not_enrolled): the name is not enrolled in BoToB"],
+    [["target_changed"], "refused (target_changed): the chat's BoToB binding changed"],
+    [["queued", "unsupported_host"], "refused (unsupported_host): BoToB has no way to wake a chat of this app"],
+    [["queued", "expired"], "refused (expired): it expired before its delivery"],
+    [["queued", "revoked"], "refused (revoked): its grant in BoToB was revoked"],
+    [["queued", "target_changed"], "refused (target_changed): the chat's BoToB binding changed"],
+    [["queued", "host_refused"], "refused (host_refused): the app refused it"],
+    [["queued"], "waiting (queued): BoToB holds the wake"],
+    [["duplicate"], "waiting (duplicate): BoToB already held the wake"],
+    [["queued", "queued"], "waiting (queued): BoToB holds the wake"],
+    [["queued", "waiting_for_idle"], "waiting (waiting_for_idle): the chat was still working"],
+    [["queued", "waiting_for_permission"], "waiting (waiting_for_permission): the app needs a permission"],
+    [["queued", "waiting_for_host"], "waiting (waiting_for_host): the app could not be reached"],
+    [["queued", "dispatching"], "waiting (dispatching): BoToB was handing it to the app"],
+    [["queued", "host_accepted"], "accepted by the app (host_accepted): the app accepted the signal; this does not show that the chat woke"],
+    [["queued", "host_written"], "accepted by the app (host_written): the signal was written to the app; this does not show that the chat woke"],
+    [["queued", "ambiguous"], "uncertain (ambiguous): BoToB could not tell how the attempt ended; it is not sent again"],
+    [["unknown"], "uncertain (unknown): BoToB may have taken it; it is not sent again"],
+    [null, "uncertain (no result): tmb kept no answer of BoToB; it is not sent again"],
+  ] as [Settled | null, string][])("a wake settled as %j shows as: %s", (settled, text) => {
+    const { at } = wake(settled);
+    const found = look();
+    expect(found.status).toBe("ok");
+    expect(found.details).toEqual(["the last comment wakes of the last 7 days, at most 5:", `issue #1, to desk at ${at}: ${text}; ${TOLD_NOBODY}`]);
+  });
+
+  test("a receipt that came after an unclear answer replaces it", () => {
+    const { event } = wake(["unknown"]);
+    routes().recordReceipt(event, session, "host_accepted");
+    expect(look().details![1]).toContain("accepted by the app (host_accepted)");
+  });
+
+  test("a wake says whether its session, or another one, was told of the comment since", () => {
+    const { event } = wake(["queued", "host_accepted"], "pull");
+    const other = record.store.openSession({ host: LOUD, hostSessionId: "other", role: "planner" });
+    record.store.deliveries.add(event, [{ sessionId: session, rule: "all" }, { sessionId: other, rule: "all" }]);
+    record.store.deliveries.markTold(other, [event]);
+    expect(look().details![1]).toStartWith("pull request #1, to desk at ");
+    expect(look().details![1]).toEndWith("; another session was told of the comment at a turn since");
+    record.store.deliveries.markTold(session, [event]);
+    expect(look().details![1]).toEndWith("; that session was told of the comment at a turn since");
+  });
+
+  test("the last five of seven days are shown, newest first, with no text or title, also once delivery is off", () => {
+    for (let n = 0; n < 6; n += 1) wake(["queued"]);
+    const shown = (details: string[] | undefined) => details!.slice(1).map((line) => line.split(",")[0]);
+    expect(shown(look().details)).toEqual(["issue #6", "issue #5", "issue #4", "issue #3", "issue #2"]);
+    expect(look().details!.join("\n")).not.toMatch(/secret|private/);
+    const off = look({ botob: {} });
+    expect(off.status).toBe("warn");
+    expect(shown(off.details)).toHaveLength(5);
+    expect(look({ now: () => new Date(Date.now() + 8 * 86_400_000) }).details).toBeUndefined();
+  });
+
+  test("comments that wake_from allows and that went to nobody are counted as skipped", () => {
+    wake(["queued"]);
+    comment("stranger");
+    comment();
+    expect(look().details!.at(-1)).toBe(`skipped: 1 comment of the last 7 days that wake_from allows was sent to no session. ${SKIPPED}`);
+    // A claim since does not change that no wake was sent for it.
+    record.store.messages.claimChange({ kind: "agent", role: "planner", host: LOUD, session }, { aboutEvent: comment() }, session);
+    expect(look().details!.at(-1)).toStartWith("skipped: 2 comments of the last 7 days that wake_from allows were sent to no session.");
+  });
 });
 
 test("with wake_from empty or unset, doctor says nothing of waking", () => {

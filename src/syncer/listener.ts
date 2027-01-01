@@ -2,7 +2,7 @@
 // is open"): while a session is open, one process per project waits for the remote's events on the
 // open pull requests of tmb's own feature branches and tasks, and each event makes the syncer ask
 // about that pull request at once. It lives only on a lease an open session's hook renews, and for
-// 24 hours at most, unless a comment may wake an idle session (`wake_from`): then it stays for as
+// 24 hours at most, unless a comment may wake an idle session (`wake_from`, through BoToB): then it stays for as
 // long as a planner session is open. Its state is the `listener` row of the origin remote's sync_state.
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, mkdirSync, openSync } from "node:fs";
@@ -12,6 +12,7 @@ import { createInterface } from "node:readline";
 import {
   type ActivityProbe,
   type BotobServiceProvider,
+  botobWakesPlanners,
   emptySyncRow,
   githubRepoOf,
   isCompiledEntry,
@@ -110,7 +111,7 @@ export type RunListenerOptions = {
   checkMs?: number;
   /** The listener's own id, as its row's claimed_by names it; this process's unless a test names one. */
   id?: string;
-  /** What tells which sessions are open, read only while `wake_from` may keep the listener or a comment may wake a session; a recent event in the record when left out. */
+  /** What tells which sessions are open, read only while a wake may keep the listener or a comment may wake a session; a recent event in the record when left out. */
   signs?: { activity?: ActivityProbe; connections?: ProjectConnections };
   /** Delivers the wakes of the sessions bound in BoToB, while the project has that on; without it no session is woken. */
   botob?: BotobServiceProvider;
@@ -188,8 +189,8 @@ const pullRequestsSynced = (settings: Settings): boolean => syncOf(settings).pul
 
 const commentsSynced = (settings: Settings): boolean => listsSynced(settings, LISTENED_COMMENT_LISTS).length > 0;
 
-/** Whether a comment may wake an idle session: `wake_from` names someone, and some repo's comments are read. */
-const commentsMayWake = (settings: Settings): boolean => (settings.wake_from ?? []).length > 0 && reposByValue(settings, commentsSynced).has(true);
+/** Whether a comment may wake an idle session: `wake_from` names someone, the project lets the syncer wake through BoToB, and some repo's comments are read. */
+const commentsMayWake = (settings: Settings): boolean => botobWakesPlanners(settings) && (settings.wake_from ?? []).length > 0 && reposByValue(settings, commentsSynced).has(true);
 
 /** The origin remote whose sync_state keeps the listener's row, or why the project has no listener. */
 function listenerRemote(store: Store, projectDir: string): { remote: string } | { why: "off" | "not_github"; detail: string } {
@@ -440,8 +441,8 @@ function pullRequestsToFollow(store: Store, projectDir: string): Omit<Followed, 
  * its row and the record: it exits when its lease ran out, its claim is no longer its own, issue
  * sync is off, or 24 hours after it started; a pull request opened since gets a child and one
  * closed loses its own. A child that fails or dies leaves why in the row's last_error, and is not
- * started again; when none is left running, it exits. While `wake_from` names a login, sync reads
- * comments and a planner session is open, three of these do not end it, so a comment can wake an
+ * started again; when none is left running, it exits. While `wake_from` names a login, the
+ * project lets the syncer wake through BoToB, sync reads comments and a planner session is open, three of these do not end it, so a comment can wake an
  * idle session: it renews its own lease, at 24 hours it subscribes afresh, and with no child left
  * it reads the comments alone. After each comment read and at each check it wakes the sessions such a comment is for. Whenever it exits, it kills its children and clears its claim.
  * Never throws.

@@ -12,10 +12,10 @@ import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownS
 import { DOCTOR_NOT_RUN_LINE, DOCTOR_SHORT_LINE, graphShortLine, notComparedShortLine, onboardingShortLine, type OpenPoints } from "./short-lines.ts";
 import { briefToReview } from "./spawn-candidates.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { type ActivityProbe, askedReads, backfillsSection, continueCleared, cutNote, fitted, frozenLine, goOnInHostConversation, groupPastSessions, hasWithheldTitle, joined, keepHostName, type ListSizes, listSizes, listsReads, markClaimNewsTold, markOutsideChangesTold, mayStartBesideAnother, memoisedTipOf, type ClaimNewsPlan, missingRequiredSection, oneLineText, OPEN_WORK_MAX, openWorkAt, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapAt, readClaimNews, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, syncUnset, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
+import { type ActivityProbe, askedReads, backfillsSection, botobNameOf, continueCleared, cutNote, fitted, frozenLine, goOnInHostConversation, groupPastSessions, hasWithheldTitle, isOpenMainPlanner, joined, keepHostName, type ListSizes, listSizes, listsReads, markClaimNewsTold, markOutsideChangesTold, mayStartBesideAnother, memoisedTipOf, type ClaimNewsPlan, missingRequiredSection, oneLineText, OPEN_WORK_MAX, openWorkAt, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapAt, readClaimNews, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, syncUnset, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
-import { attributionOn, billingOf, DEFAULT_SYNC_PRESET, hostNameOf, hostRole, loginsByRepo, NAMED_PRESETS, readSettings, reposByValue, type Settings } from "../workspace/index.ts";
+import { attributionOn, billingOf, botobOnIn, DEFAULT_SYNC_PRESET, hostNameOf, hostRole, loginsByRepo, NAMED_PRESETS, readSettings, reposByValue, type Settings } from "../workspace/index.ts";
 import { type Actor, attributionLines, CLOSED, MERGED, type Store, type StoreOpenError, type Task, PLANNER_ROLE } from "../record/index.ts";
 
 export const AWAITING_REVIEW_HEADING = "## Feature branches waiting for your review";
@@ -33,6 +33,7 @@ export const HOST_FILES_HEADING = "## tmb's files in this project";
  */
 const HOST_FILES_REFRESHED = /^tmb (?:refreshed|could not finish refreshing|could not refresh) this project's host files /;
 export const ATTRIBUTION_HEADING = "## Attribution lines";
+export const BOTOB_HEADING = "## Writing to another planner";
 // Written with `tmb doctor` in backticks, so namingProgram names the running program in it (trustmybot/tmb#268).
 export const INCOMPLETE_GRAPH_HEADING = "## The code graph is incomplete";
 export const DOCTOR_HEADING = "## What `tmb doctor` finds";
@@ -164,9 +165,9 @@ function reviewerState(projectDir: string, host: string, hostSessionId: string |
  * planner's attribution line names when `model`, the one the host names at this start, is absent
  * or unknown; with no `hostFamily` the lines are not given. `leftovers` gives what init and the host left for the
  * planner to settle, in versions from the fullest to the shortest, asked only for the planner's state; empty for none. The adapter names them; with no budget
- * nothing is cut.
+ * nothing is cut. `platform` is the system tmb runs on when left out.
  */
-export type SessionStartTexts = { withRole: boolean; budget?: number; budgetUnit?: TextUnit; opening?: string; hostNote?: string; writeMarkers?: readonly string[]; hostFamily?: string; model?: string; local?: boolean; leftovers?: () => readonly string[] };
+export type SessionStartTexts = { withRole: boolean; budget?: number; budgetUnit?: TextUnit; opening?: string; hostNote?: string; writeMarkers?: readonly string[]; hostFamily?: string; model?: string; local?: boolean; platform?: NodeJS.Platform; leftovers?: () => readonly string[] };
 
 /** The heading of the host's own line in the planner's state. */
 export const HOST_NOTE_HEADING = "## On this host";
@@ -199,6 +200,20 @@ function attributionSection(store: Store, projectDir: string, { hostFamily, mode
   const posts = by.has(true) ? `so does a body posted to the remote${without}` : "a body posted to the remote ends with none";
   const { human, planner } = attributionLines(model, hostFamily, local);
   return `${ATTRIBUTION_HEADING}\n\nAn issue's body, a note and a decision recorded in tmb end with one of these as the last line, and ${posts}.\n\nThe user agreed the text or asked for it:\n${human}\n\nOtherwise, the planner's own:\n${planner}`;
+}
+
+/**
+ * How an open main planner writes to another one with BoToB, and its own name there as the record holds it; empty for any other session,
+ * while BoToB is off for the project, and on a system other than macOS. Joining waits for the user's word, as tmb registers no chat by itself.
+ */
+function botobSection(store: Store, projectDir: string, sessionId: string | null, platform: NodeJS.Platform = process.platform): string {
+  const session = sessionId === null ? null : store.getSession(sessionId);
+  if (platform !== "darwin" || session === null || !isOpenMainPlanner(store, session) || !botobOnIn(store)) return "";
+  const name = botobNameOf(store, projectDir, session);
+  const own = name === null
+    ? "tmb knows no BoToB name of this chat. If it has not joined, run `btb join <name>` only once the user asks for it."
+    : `This chat's BoToB name is ${name}.`;
+  return `${BOTOB_HEADING}\n\n${namingProgram("Use BoToB: `btb send <name>` with the text on standard input; `tmb session list` shows the names tmb knows, and `btb --help` the rest.")} ${own}`;
 }
 
 /** The role a session in the project takes: the reviewer's on a host set up as the reviewer, else the planner's; none for a session its own start tells what it is. Reads only; never throws. */
@@ -448,6 +463,8 @@ type RecordStates = {
     outsideFull: { text: string; told: readonly string[] };
     frozen: string;
     attribution: string;
+    /** How to write to another planner with BoToB; empty where it does not apply. */
+    botob: string;
     unsetRemote: string;
     /** The settings not set, the remote's apart, for the short line that stands for their sections. */
     open: OpenPoints;
@@ -505,7 +522,7 @@ class SessionStart {
   /**
    * The planner's state, fitted to the budget: when a version of the lists fits whole, the text is
    * the normal order; when not even the shortest fits, what is left from the setup comes before what can wait: the
-   * host's note, what init and the host left, the freeze line, the attribution lines, the refreshed files, doctor, the
+   * host's note, what init and the host left, the freeze line, the attribution lines, how to write with BoToB where it fits whole, the refreshed files, doctor, the
    * unset settings on the remote, the attention notices and stalled runs that fit whole, then the claims, pending news and outside changes that fit
    * whole, and the shortest version's other lists take what is left (without repeating those lines in the settings
    * section). Doctor's findings, the settings not set, the incomplete code graph and the base commits
@@ -572,7 +589,7 @@ class SessionStart {
     const size = (text: string) => textSize(text, unit);
     /** What a text takes with the blank line that parts it from the next; nothing when empty. */
     const cost = (text: string) => (text === "" ? 0 : size(text) + 2);
-    const { frozen, attribution, unsetRemote, open, gaps, unsetSettings, map } = news;
+    const { frozen, attribution, botob, unsetRemote, open, gaps, unsetSettings, map } = news;
     const shortLines = ({ remote: whole, ...rest }: WholeSections & { remote: boolean }) =>
       [onboardingShortLine({ unset: rest.settings ? [] : open.unset, remote: whole ? [] : open.remote }), rest.gaps || gaps === "" ? "" : graphShortLine(), rest.map ? "" : map.short].filter((line) => line !== "").join("\n");
 
@@ -587,8 +604,6 @@ class SessionStart {
 
     const firstAttention = cost(news.attention(1));
     const reservedShort = cost(shortLines({ ...NONE_WHOLE, remote: false }));
-    const openings = (leftovers.length === 0 ? [""] : leftovers).map((left) => joined([hostNote, left, frozen, attribution]).trimEnd());
-    const shortest = openings.at(-1)!;
     // The first item left from the setup stays whole, and so do the freeze line and the attribution lines where they fit: they
     // come before the short lines. Attribution lines that cannot be whole give way to them.
     const first = [hostNote, leftovers.at(-1) ?? ""];
@@ -596,6 +611,10 @@ class SessionStart {
     const openingCost = kept === 0 ? 0 : kept + 2;
     const reservedAttention = firstAttention + openingCost + cost(doctor.short) + reservedShort <= limit ? firstAttention : 0;
     let reserved = cost(doctor.short) + reservedShort + reservedAttention;
+    // How to write with BoToB is whole or left out, and gives way to all of these.
+    const keptBotob = cost(joined([...first, frozen, attribution, botob]).trimEnd()) <= limit - reserved ? botob : "";
+    const openings = (leftovers.length === 0 ? [""] : leftovers).map((left) => joined([hostNote, left, frozen, attribution, keptBotob]).trimEnd());
+    const shortest = openings.at(-1)!;
     add(openings.find((text) => size(text) + 2 <= limit - reserved) ?? sliceToSize(shortest, Math.max(limit - reserved - 2, kept), unit).trimEnd());
 
     add(sliceToSize(this.hostFilesSection(), room() - reserved - 2, unit).trimEnd());
@@ -730,7 +749,8 @@ class SessionStart {
       // Read without marking told yet: what does not fit whole spills to the next turn.
       const pending = readPendingNews(opened.store, session, true);
       const pendingFull = pending.fit();
-      const head = [frozen, attribution, gaps, pendingFull.text].map((text) => (text === "" ? "" : `${text}\n\n`)).join("");
+      const botob = this.options.unattended ? "" : botobSection(opened.store, projectDir, session, texts.platform);
+      const head = [frozen, attribution, botob, gaps, pendingFull.text].map((text) => (text === "" ? "" : `${text}\n\n`)).join("");
       // They answer as the git readers of feature_list's order do, so the start and `tmb feature order` agree on each tip.
       const { tipOf: readTip, baseHeldBy } = openFeatureReaders(opened.store, projectDir, refs);
       const tipOf = memoisedTipOf(opened.store, readTip, baseHeldBy);
@@ -776,7 +796,7 @@ class SessionStart {
       };
       return {
         states,
-        news: { claims, claimsFull, pending, outside, pendingFull, outsideFull, frozen, attribution, unsetRemote, open, gaps, unsetSettings, map: { section: shortest.map, short: notComparedShortLine(map.notCompared) }, doctorHasRun, attention: attentionWithTitleNote, stalled, shortestRest },
+        news: { claims, claimsFull, pending, outside, pendingFull, outsideFull, frozen, attribution, botob, unsetRemote, open, gaps, unsetSettings, map: { section: shortest.map, short: notComparedShortLine(map.notCompared) }, doctorHasRun, attention: attentionWithTitleNote, stalled, shortestRest },
       };
     } catch (error) {
       return { states: [`tmb could not read the record: ${oneLine(error)}`] };

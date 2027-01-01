@@ -118,6 +118,14 @@ class BotobCommentRouteRepository {
     `).all(sessionId);
   }
 
+  /** The routes claimed since `since`, the newest `max`, newest first. */
+  claimedSince(since: string, max: number): (BotobCommentRoute & { claimedAt: string })[] {
+    return this.log.db.query<BotobCommentRoute & { claimedAt: string }, [string, number]>(`
+      SELECT ${ROUTE_COLUMNS} FROM botob_comment_routes WHERE claimed_at >= ?
+      ORDER BY claimed_at DESC, event_id DESC, session_id LIMIT ?
+    `).all(since, max);
+  }
+
   pendingReceipts(): BotobCommentRoute[] {
     return this.log.db.query<BotobCommentRoute, []>(`
       SELECT ${ROUTE_COLUMNS} FROM botob_comment_routes
