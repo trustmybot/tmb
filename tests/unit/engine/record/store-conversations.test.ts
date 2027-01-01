@@ -2,7 +2,6 @@
 // is the current one, and what a claim, a resume and a rebuild leave.
 import { afterEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { messageSteps, readersOf } from "../../../../src/engine/session/message-reads.ts";
 import { expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -320,19 +319,4 @@ test("a run's conversation is that of its planner's session, itself or its paren
   const runIn = (session?: string): string => s.appendRun(actor("worker", session), { role: "worker" });
   const own = s.appendRun(actor("planner", a), { role: "worker" });
   expect([own, runIn(child), runIn(alone), runIn()].map((id) => s.conversations.ofRun(id)?.id ?? null)).toEqual([conversation(a), conversation(a), null, null]);
-});
-
-test("each session that a message's readers and steps name comes with its conversation's id", () => {
-  const { s, open, conversation } = setUp();
-  const [a, b] = [open("a", 0), open("b", 1)];
-  const { id } = s.messages.create(actor("planner", a), { kind: "request", fromSession: a, toSession: b, body: "Review it" });
-  s.deliveries.add(s.newestEventId()!, [{ sessionId: b, messageId: id }]);
-  s.messages.claim(actor("planner", b), id, b);
-  expect([...readersOf(s, id).conversationIds]).toEqual([[b, conversation(b)]]);
-  expect(messageSteps(s, id).map(({ byConversationId, toConversationId, heldByConversationId }) => [byConversationId, toConversationId, heldByConversationId])).toEqual([
-    [conversation(a), conversation(b), undefined],
-    [conversation(b), undefined, conversation(b)],
-  ]);
-  const notice = s.messages.create(HUMAN, { kind: "notice", fromSession: null, body: "Hold" });
-  expect(messageSteps(s, notice.id)).toMatchObject([{ by: null, byConversationId: null }]);
 });

@@ -6,7 +6,8 @@ import { adapter } from "../../../../src/adapters/codex/index.ts";
 import { sessionNames } from "../../../../src/adapters/codex/session-names.ts";
 import { sessionNamesOf } from "../../../../src/adapters/index.ts";
 import { isolateCodexHome } from "../../../lib/codex-home.ts";
-import { messageActs, withRecordAt } from "../../../lib/record.ts";
+import { listSessions, readHostNames } from "../../../../src/engine/session/addresses.ts";
+import { withRecordAt } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -68,13 +69,11 @@ describe("sessionNames", () => {
 
 test("a session whose title is known when its address is first needed gets the address from it, and keeps the address after a rename", () => {
   withRecordAt(path.join(process.env.CODEX_HOME!, "project"), (store) => {
-    const [session] = ["one", "untitled"].map((hostSessionId) => store.openSession({ host: adapter.id, hostSessionId, role: "planner" }));
-    const acts = messageActs(store, { kind: "agent", role: "planner", host: adapter.id, session: session! }, {}, sessionNamesOf([adapter]));
-    const listed = () =>
-      acts
-        .list()
-        .sessions.map(({ address, shown_name }) => [address, shown_name])
-        .sort();
+    for (const hostSessionId of ["one", "untitled"]) store.openSession({ host: adapter.id, hostSessionId, role: "planner" });
+    const listed = () => {
+      readHostNames(store, sessionNamesOf([adapter]), [adapter.id]);
+      return listSessions(store, null, {}).map(({ address, shown_name }) => [address, shown_name]).sort();
+    };
     write(titled("one", "Billing work"));
     expect(listed()).toEqual([["billing-work", "Billing work"], ["codex", null]]);
     write(titled("one", "Billing work"), titled("one", "Invoices"));

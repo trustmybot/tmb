@@ -121,9 +121,9 @@ test("a record from before the user's notices opens with every message, thread a
   expect(peek(rows)).toEqual(held);
   expect(peek(messagesSchema)).toEqual(fresh);
   expect(peek((now) => now.query("PRAGMA foreign_key_check").all())).toEqual([]);
-  expect(store.messages.thread(request.id).map(({ id }) => id)).toEqual([request.id, answer.id]);
+  expect(store.messages.get(answer.id)!.threadId).toBe(request.id);
   const sent = store.messages.create(HUMAN, { kind: "notice", fromSession: null, body: "Hold" });
-  expect(store.messages.activeNotices().map(({ id, fromSession }) => [id, fromSession])).toEqual([[notice.id, a], [sent.id, null]]);
+  expect([notice, sent].map(({ id }) => store!.messages.get(id))).toMatchObject([{ state: "active", fromSession: a }, { state: "active", fromSession: null }]);
   expect(() => store!.deliveries.add(change, [{ sessionId: b, messageId: "none" }])).toThrow("FOREIGN KEY");
   expectRebuildEqual(store);
 });
@@ -148,7 +148,7 @@ test("a rebuild gives the same sessions and messages, and leaves every delivery 
   const notice = s.messages.create(PLANNER, { kind: "notice", fromSession: a, body: "Hold merges" });
   const noticeEvent = s.newestEventId()!;
   const { request } = s.messages.claimChange(PLANNER, { aboutEvent: change }, b);
-  s.messages.create(PLANNER, { kind: "answer", threadId: request.id, fromSession: b, toSession: a, body: "Done" });
+  const answer = s.messages.create(PLANNER, { kind: "answer", threadId: request.id, fromSession: b, toSession: a, body: "Done" });
   s.messages.update(PLANNER, request.id, { state: "completed" });
   s.deliveries.add(change, [{ sessionId: c, rule: "all" }, { sessionId: b, rule: "worked" }]);
   s.deliveries.add(noticeEvent, [{ sessionId: b, messageId: notice.id }, { sessionId: c, messageId: notice.id }]);
@@ -157,7 +157,7 @@ test("a rebuild gives the same sessions and messages, and leaves every delivery 
   expect(before).toHaveLength(4);
   expectRebuildEqual(s);
   expect(deliveries()).toEqual(before);
-  expect(s.messages.thread(request.id).map(({ kind, state, heldBy }) => [kind, state, heldBy])).toEqual([["request", "completed", b], ["answer", null, null]]);
+  expect([request, answer].map(({ id }) => s.messages.get(id))).toMatchObject([{ kind: "request", state: "completed", heldBy: b }, { kind: "answer", state: null, heldBy: null }]);
 });
 
 describe("a conversation's name", () => {
@@ -254,20 +254,21 @@ describe("a claim", () => {
   });
 });
 
-test("the active notices and the unclaimed requests to all are listed, and a handover changes who holds a request", () => {
-  const { s, a, b, c } = setUp();
-  const ids = (messages: Message[]) => messages.map(({ id }) => id);
-  const [lifted, active] = ["Hold", "Go slow"].map((body) => s.messages.create(PLANNER, { kind: "notice", fromSession: a, body })) as [Message, Message];
-  s.messages.update(PLANNER, lifted.id, { state: "lifted" });
-  const [taken, open] = ["One", "Two"].map((body) => s.messages.create(PLANNER, { kind: "request", fromSession: a, body })) as [Message, Message];
-  s.messages.create(PLANNER, { kind: "request", fromSession: a, toSession: b, body: "Yours" });
-  s.messages.claim(PLANNER, taken.id, b);
-  expect(ids(s.messages.activeNotices())).toEqual([active.id]);
-  expect(ids(s.messages.unclaimedToAll())).toEqual([open.id]);
-  s.messages.update(PLANNER, taken.id, { heldBy: c, toSession: c });
-  s.messages.update(PLANNER, taken.id, { heldBy: c });
-  expect(s.messages.get(taken.id)).toMatchObject({ state: "working", heldBy: c, toSession: c });
-  expect(s.history(taken.id)).toHaveLength(3);
+test("the open claims are the requests about a change, claimed or handed over, and none with a text of its own", () => {
+  const { s, a, b, c, change } = setUp();
+  s.messages.create(PLANNER, { kind: "notice", fromSession: a, body: "Hold" });
+  s.messages.claim(PLANNER, s.messages.create(PLANNER, { kind: "request", fromSession: a, body: "One" }).id, b);
+  const { request } = s.messages.claimChange(PLANNER, { aboutEvent: change }, b);
+  const issue = s.createIssue(HUMAN, { title: "Mine", body: "" });
+  const handed = s.messages.create(PLANNER, { kind: "request", fromSession: a, toSession: c, aboutEvent: s.history(issue)[0]!.id });
+  const open = () => s.messages.openClaims().map(({ id }) => id);
+  expect(open()).toEqual([request.id, handed.id]);
+  s.messages.update(PLANNER, request.id, { heldBy: c });
+  s.messages.update(PLANNER, request.id, { heldBy: c });
+  expect(s.messages.get(request.id)).toMatchObject({ state: "working", heldBy: c });
+  expect(s.history(request.id)).toHaveLength(2);
+  s.messages.update(PLANNER, request.id, { state: "completed" });
+  expect(open()).toEqual([handed.id]);
 });
 
 describe("a delivery", () => {

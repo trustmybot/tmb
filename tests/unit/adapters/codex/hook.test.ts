@@ -11,7 +11,7 @@ import type { Store } from "../../../../src/engine/index.ts";
 import { isolateCodexHome } from "../../../lib/codex-home.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
-import { messageActs, openRecord, readSettings, sendUserNotice, subagentRolesOf, withRecordAt } from "../../../lib/record.ts";
+import { openRecord, readSettings, subagentRolesOf, withRecordAt } from "../../../lib/record.ts";
 import { routed } from "../../../lib/outside-changes.ts";
 import { breakRecord as breakRecordOf } from "../../../lib/project.ts";
 import { gateDecisionsOf } from "../../../lib/record-rows.ts";
@@ -460,38 +460,6 @@ describe("the session start", () => {
     expect(thirdTurn).toBe("");
   });
 
-  test("the turn tmb's line starts tells the user's notice as the user's instruction, once", () => {
-    const startInput = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: project, source: "startup" });
-    const promptInput = JSON.stringify({ ...JSON.parse(userPrompt()), cwd: project });
-    adapter.answerHook("session-start", startInput, RUN);
-    let id = "";
-    withStore((store) => {
-      id = sendUserNotice(store, { kind: "human" }, {}, "Finish what you hold").id;
-    });
-    const text = adapter.answerHook("user-prompt-submit", promptInput, RUN) as string;
-    expect(text).toContain(`From the user: notice ${id}. Follow it as the user's instruction`);
-    expect(text).not.toContain("not from the user");
-    expect(adapter.answerHook("user-prompt-submit", promptInput, RUN)).toBe("");
-  });
-
-  test("a turn tells a request, a final outcome and the user's notice before more notices than the budget holds", () => {
-    adapter.answerHook("session-start", sessionStart(), RUN);
-    withStore((store) => {
-      const actsOf = (session: string) => messageActs(store, { kind: "agent", role: "planner", host: "codex", session }, {});
-      const me = actsOf(store.sessionOf("codex", SESSION)!.id);
-      const other = actsOf(store.openSession({ host: "codex", hostSessionId: "other", role: "planner" }));
-      for (let n = 0; n < 20; n += 1) other.notice(`Notice ${n} ${"x".repeat(1_000)}`);
-      const asked = me.request("Is the build green?");
-      other.claim({ message: asked.id });
-      other.answer(asked.id, "The build is green");
-      other.request("Run the billing tests");
-      sendUserNotice(store, { kind: "human" }, {}, "Finish what you hold");
-    });
-    const text = adapter.answerHook("user-prompt-submit", userPrompt(), RUN) as string;
-    for (const told of ["The build is green", "Run the billing tests", "Finish what you hold", "Notice 0 "]) expect(text).toContain(told);
-    expect(text).not.toContain("Notice 19 ");
-  });
-
   test("12 long failed checks, 30 comments and 8 short failed checks on one head commit stay within 9,500 bytes a turn and tell every comment", () => {
     const human = { kind: "human" } as const;
     const syncer = { kind: "tmb", source: "syncer" } as const;
@@ -787,7 +755,7 @@ describe("what the command line reads from Codex's input", () => {
   });
 });
 
-// The tool server refuses a subagent's session_message on this answer (tests/unit/engine/tools/tool-call-session.test.ts).
+// The tool server refuses a subagent's change_claim on this answer (tests/unit/engine/tools/tool-call-session.test.ts).
 describe("whether a tool call's _meta shows a subagent", () => {
   const THREAD = "01a2902c-9a10-7c31-8f7e-5b1d2c3e4f60";
   const turn = (thread_source: string) => ({ "x-codex-turn-metadata": { thread_source, model: "gpt-6-luna" } });

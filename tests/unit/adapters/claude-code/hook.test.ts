@@ -77,16 +77,16 @@ describe("hook pre-tool-use", () => {
     expect(gateDecisions()).toHaveLength(0);
   });
 
-  describe("session_message", () => {
+  describe("change_claim", () => {
     const LIST = { action: "list" };
     const SUBAGENT = { session_id: "s-1", agent_id: "a1", agent_type: "worker" };
     const throughToolCall = (input: Record<string, unknown>, extra: Record<string, unknown>, role?: string) =>
-      preToolUse("mcp__tmb__tool_call", { name: "session_message", input, ...(role === undefined ? {} : { role }) }, extra);
+      preToolUse("mcp__tmb__tool_call", { name: "change_claim", input, ...(role === undefined ? {} : { role }) }, extra);
 
     test.each(["worker", "reviewer", "Explore", undefined])("is denied to a %s subagent, directly and through tool_call, and nothing is recorded", (agent_type) => {
       createRecord();
       const extra = { ...SUBAGENT, agent_type };
-      const answers = [LIST, { action: "notice", text: "Hold merges" }, { ...LIST, role: "planner" }].flatMap((input) => [preToolUse("mcp__tmb__session_message", input, extra), throughToolCall(input, extra)]);
+      const answers = [LIST, { action: "claim", change: "01KA0000000000000000000000" }, { ...LIST, role: "planner" }].flatMap((input) => [preToolUse("mcp__tmb__change_claim", input, extra), throughToolCall(input, extra)]);
       for (const answer of [...answers, throughToolCall(LIST, extra, "planner")]) {
         expect(JSON.parse(answer)).toEqual({
           hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: expect.stringMatching(/planner's own session.*reports to the agent that started it/) },
@@ -98,7 +98,7 @@ describe("hook pre-tool-use", () => {
     test("passes for the main agent, also one started with --agent or under a new session id", () => {
       createRecord();
       for (const extra of [{}, { session_id: "s-1" }, { session_id: "s-2" }, { session_id: "s-1", agent_type: "planner" }]) {
-        expect(preToolUse("mcp__tmb__session_message", LIST, extra)).toBe("");
+        expect(preToolUse("mcp__tmb__change_claim", LIST, extra)).toBe("");
         expect(throughToolCall(LIST, extra)).toBe("");
       }
     });
@@ -106,11 +106,11 @@ describe("hook pre-tool-use", () => {
     test("of a subagent that names another role goes on to the tool server's permission check, and a read of its definition passes", () => {
       createRecord();
       for (const role of ["worker", "reviewer"]) {
-        expect(preToolUse("mcp__tmb__session_message", { ...LIST, role }, SUBAGENT)).toBe("");
+        expect(preToolUse("mcp__tmb__change_claim", { ...LIST, role }, SUBAGENT)).toBe("");
         expect(throughToolCall({ ...LIST, role }, SUBAGENT)).toBe("");
         expect(throughToolCall(LIST, SUBAGENT, role)).toBe("");
       }
-      expect(preToolUse("mcp__tmb__tool_call", { name: "session_message" }, SUBAGENT)).toBe("");
+      expect(preToolUse("mcp__tmb__tool_call", { name: "change_claim" }, SUBAGENT)).toBe("");
     });
 
     test("alone is denied: a subagent's other tools pass", () => {

@@ -12,7 +12,7 @@ import { adapterById } from "../../../../src/adapters/index.ts";
 import type { HookRun } from "../../../../src/adapters/host-adapter.ts";
 import type { Store } from "../../../../src/engine/index.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
-import { messageActs, openRecord, withRecordAt } from "../../../lib/record.ts";
+import { changeClaims, openRecord, routeOutsideChanges, withRecordAt } from "../../../lib/record.ts";
 import { breakRecord as breakRecordOf } from "../../../lib/project.ts";
 import { gateDecisionsOf } from "../../../lib/record-rows.ts";
 
@@ -491,28 +491,33 @@ describe("before a model call", () => {
   const preInvocation = (fields: Record<string, unknown> = {}) =>
     payload("stopMain", { hookEventName: "PreInvocation", invocationNum: 0, initialNumSteps: 1, lastUserInput: "Go on.", ...fields });
   const answer = (fields?: Record<string, unknown>, run: HookRun = RUN) => adapter.answerHook("pre-invocation", preInvocation(fields), run) as string;
-  const actsOfOther = (store: Store) => messageActs(store, { ...PLANNER, host: OTHER.host, session: store.sessionOf(OTHER.host, "other")!.id }, {});
-  const request = (text: string) => withStore((store) => actsOfOther(store).request(text, store.sessionOf("antigravity", ROOT)!.id).id);
+  /** Another session claims a change this one was told of; returns the change. */
+  const claimByOther = () =>
+    withStore((store) => {
+      const [own, other] = [store.sessionOf("antigravity", ROOT)!.id, store.sessionOf(OTHER.host, "other")!.id];
+      const change = store.history(store.createIssue({ kind: "human" }, { title: "Export" }))[0]!.id;
+      routeOutsideChanges(store, own);
+      store.deliveries.markTold(own, [change]);
+      changeClaims(store, { ...PLANNER, host: OTHER.host, session: other }, {}).claim(change);
+      return change;
+    });
 
   beforeEach(() => {
     adapter.answerHook("session-start", payload("sessionStartMain"), RUN);
     adapterById(OTHER.host).answerHook("session-start", OTHER.input(), RUN);
   });
 
-  test("an unread request is injected as one system message, once, and its sender sees that it was read", () => {
-    const id = request("Run the billing tests");
-    const readers = () => withStore((store) => actsOfOther(store).list().requests.find((each) => each.id === id));
-    expect(readers()).toMatchObject({ unread_by: ["antigravity"] });
+  test("news is injected as one system message, once", () => {
+    const change = claimByOther();
     const told = JSON.parse(answer()) as { injectSteps: { systemMessage: { systemMessage: string } }[] };
-    expect(told).toEqual({ injectSteps: [{ systemMessage: { systemMessage: expect.stringContaining("Run the billing tests") } }] });
+    expect(told).toEqual({ injectSteps: [{ systemMessage: { systemMessage: expect.stringContaining(`claimed the change ${change}`) } }] });
     expect(answer()).toBe("{}");
-    expect(readers()).toMatchObject({ read_by: ["antigravity"] });
   });
 
   test("a later call of the same turn tells what arrived meanwhile, and the next one nothing", () => {
     expect(answer()).toBe("{}");
-    request("Stop the build");
-    expect(answer({ invocationNum: 1 })).toContain("Stop the build");
+    const change = claimByOther();
+    expect(answer({ invocationNum: 1 })).toContain(change);
     expect(answer({ invocationNum: 2 })).toBe("{}");
   });
 

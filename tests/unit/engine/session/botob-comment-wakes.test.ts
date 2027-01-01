@@ -354,7 +354,7 @@ test("a second process that wrote the route while this one reserved the writer k
 test("a claim of the comment by a session leaves nobody to wake", () => {
   const event = comment();
   routeOutsideChanges(store, ids.unbound, signs);
-  OPERATIONS.session_message.run(store, actor("first"), { action: "claim", change: event }, { projectDir: project, connections: signs.connections });
+  OPERATIONS.change_claim.run(store, actor("first"), { action: "claim", change: event }, { projectDir: project, connections: signs.connections });
   check();
   expect([sends, own]).toEqual([[], []]);
 });

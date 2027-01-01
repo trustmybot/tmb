@@ -48,7 +48,7 @@ describe.skipIf(process.platform === "win32")("wakeSession", () => {
       "--thread",
       "thread-1",
       "--message",
-      "Sent by tmb, not typed by the user: something waits for you in tmb: a message, sent by the user from the dashboard or by another planner session, or a comment on GitHub. The text tmb adds to this turn says which. Handle what is new there, by the rules it gives. If tmb adds nothing new, end the turn at once, with no tool call and no reply.",
+      "Sent by tmb, not typed by the user: a comment on GitHub waits for you in tmb. The text tmb adds to this turn shows it. Handle what is new there, by the rules it gives. If tmb adds nothing new, end the turn at once, with no tool call and no reply.",
     ]);
   });
 

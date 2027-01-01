@@ -249,7 +249,7 @@ describe("checks that fail after a merge", () => {
     const pull = pullRequestOf(b, 7);
     ask(a);
     store.failedChecks.recordBaseFailures(SYNCER, DEV, [failure("CR1", "c1", [pull])]);
-    const claim = () => `claim it before you act on it: session_message claim with change ${store.history(failed().id).at(-1)!.id}; also told to 2 other sessions`;
+    const claim = () => `claim it before you act on it: change_claim claim with change ${store.history(failed().id).at(-1)!.id}; also told to 2 other sessions`;
     for (const id of [a, b, c]) {
       expect(lines(ask(id))).toEqual([expect.stringContaining(claim())]);
       expect(ask(id)).toBe("");
@@ -303,7 +303,7 @@ describe("telling", () => {
     task(a, id);
     [a, b, c].forEach((each) => ask(each));
     note(id, "for both");
-    for (const each of [a, b]) expect(lines(ask(each))).toEqual([expect.stringMatching(/"for both".*; claim it before you act on it: session_message claim with change \w+; also told to 1 other session$/)]);
+    for (const each of [a, b]) expect(lines(ask(each))).toEqual([expect.stringMatching(/"for both".*; claim it before you act on it: change_claim claim with change \w+; also told to 1 other session$/)]);
     expect([a, b, c].map((each) => ask(each))).toEqual(["", "", ""]);
   });
 
@@ -362,7 +362,7 @@ describe("waiting", () => {
     note(id);
     for (const open of [a, c]) expect(lines(ask(open))).toEqual([expect.stringMatching(/"Look at this".*; it waits for session "billing", not told of it yet$/)]);
     connected = ["a", "b", "c"];
-    expect(lines(ask(b))).toEqual([expect.stringMatching(/"Look at this", by the user at \S+; claim it before you act on it: session_message claim with change \w+$/)]);
+    expect(lines(ask(b))).toEqual([expect.stringMatching(/"Look at this", by the user at \S+; claim it before you act on it: change_claim claim with change \w+$/)]);
     expect([a, b, c].map((each) => ask(each))).toEqual(["", "", ""]);
   });
 

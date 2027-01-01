@@ -20,10 +20,10 @@ describe("settings: setup", () => {
     expect(hookCommand(BINARY, "subagent-stop")).toBe(`"${EXE}" hook subagent-stop`);
   });
 
-  test("the PreToolUse matcher covers the subagent starts, the tools a worker names its task with and those that need a run open, session_message, tool_call, which may run one of them, and no file write", () => {
+  test("the PreToolUse matcher covers the subagent starts, the tools a worker names its task with and those that need a run open, change_claim, tool_call, which may run one of them, and no file write", () => {
     settingsFile.install(project, BINARY);
     const [group] = (readJson(settingsFile.path(project)) as { hooks: { PreToolUse: { matcher: string }[] } }).hooks.PreToolUse;
-    expect(group!.matcher.split("|").sort()).toEqual(["Agent", "Task", "mcp__tmb__feature_brief", "mcp__tmb__feature_review", "mcp__tmb__session_message", "mcp__tmb__task_brief", "mcp__tmb__task_close", "mcp__tmb__tool_call"]);
+    expect(group!.matcher.split("|").sort()).toEqual(["Agent", "Task", "mcp__tmb__change_claim", "mcp__tmb__feature_brief", "mcp__tmb__feature_review", "mcp__tmb__task_brief", "mcp__tmb__task_close", "mcp__tmb__tool_call"]);
   });
 
   test("a project an older tmb wired with the file-write matcher loses it on the next init, and doctor and init agree on the gap", () => {
@@ -38,9 +38,9 @@ describe("settings: setup", () => {
     expect(settingsFile.gaps(project, BINARY)).toEqual([]);
   });
 
-  test("a project wired before session_message was guarded gets it in the matcher at its refresh", () => {
+  test("a project whose matcher names session_message gets change_claim in the matcher at its refresh", () => {
     const old = tmbHooks(BINARY);
-    old.PreToolUse[0]!.matcher = "Agent|Task|mcp__tmb__task_brief|mcp__tmb__task_close|mcp__tmb__feature_brief|mcp__tmb__feature_review|mcp__tmb__tool_call";
+    old.PreToolUse[0]!.matcher = "Agent|Task|mcp__tmb__task_brief|mcp__tmb__task_close|mcp__tmb__feature_brief|mcp__tmb__feature_review|mcp__tmb__session_message|mcp__tmb__tool_call";
     mkdirSync(path.dirname(settingsFile.path(project)), { recursive: true });
     writeFileSync(settingsFile.path(project), JSON.stringify({ hooks: old, enabledMcpjsonServers: ["tmb"] }));
 

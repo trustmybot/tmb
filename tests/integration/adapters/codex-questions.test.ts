@@ -31,7 +31,7 @@ afterEach(async () => {
 
 function toolSession(project: string, more: { feedback?: FeedbackEnv; commandPlans?: CommandPlans; localModels?: LocalModelsFinder } = {}): ToolSession {
   const none = undefined;
-  const session = new ToolSession(project, "codex", false, more.feedback, none, none, none, none, adapter.askHuman, adapter.recommendModels, none, null, none, none, none, none, none, none, none, none, none, none, none, none, more.localModels, none, none, more.commandPlans, none, false, none, () => "tmb");
+  const session = new ToolSession(project, "codex", false, more.feedback, none, none, none, none, adapter.askHuman, adapter.recommendModels, none, null, none, none, none, none, none, none, none, none, none, none, none, none, more.localModels, none, none, more.commandPlans, false, none, () => "tmb");
   open.push(() => session.close());
   return session;
 }
