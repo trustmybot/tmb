@@ -6,7 +6,9 @@ import { hasBotobEnrollmentResult, isBotobEnrollmentNonce, isBotobEnrollmentSess
 import { consumeBotobEnrollmentResult } from "./botob-lifecycle.ts";
 
 export const BOTOB_COMPLETION_COMMAND = "complete-botob-enrollment";
-const COMPLETION_WINDOW_MS = 15_000;
+const RESULT_WINDOW_MS = 15_000;
+/** For a result that has arrived: longer than one pass of comment wakes holds the writer lock. */
+const STORE_WINDOW_MS = 60_000;
 const COMPLETION_POLL_MS = 100;
 
 type Completion = { stateDir: string; projectDir: string; hostSessionId: string; botobHome: string } & BotobEnrollmentAttempt;
@@ -34,19 +36,19 @@ export async function completeBotobEnrollment(
   { stateDir, projectDir, hostSessionId, occurredMs, nonce, botobHome }: Completion,
   { now = Date.now, sleep = Bun.sleep }: CompletionClock = {},
 ): Promise<boolean> {
-  const deadline = occurredMs + COMPLETION_WINDOW_MS;
   if (!path.isAbsolute(botobHome) || !isBotobEnrollmentNonce(nonce) || !isBotobEnrollmentSession(hostSessionId) || !Number.isSafeInteger(occurredMs) || occurredMs > now() ||
-      deadline <= now() || !path.isAbsolute(stateDir) || !path.isAbsolute(projectDir)) return false;
+      occurredMs + STORE_WINDOW_MS <= now() || !path.isAbsolute(stateDir) || !path.isAbsolute(projectDir)) return false;
 
   try {
     if (!enabledProject(projectDir)) return false;
     const managedDir = botobStateRoot(stateDir);
     const address = { managedDir, sessionId: hostSessionId, scope: projectDir, botobHome };
     const attempt = { nonce, occurredMs };
-    for (let attempts = COMPLETION_WINDOW_MS / COMPLETION_POLL_MS; attempts > 0; attempts--) {
-      const remaining = deadline - now();
+    for (let attempts = STORE_WINDOW_MS / COMPLETION_POLL_MS; attempts > 0; attempts--) {
+      const hasArrived = hasBotobEnrollmentResult(address, attempt);
+      const remaining = occurredMs + (hasArrived ? STORE_WINDOW_MS : RESULT_WINDOW_MS) - now();
       if (remaining <= 0) return false;
-      if (hasBotobEnrollmentResult(address, attempt)) {
+      if (hasArrived) {
         if (!enabledProject(projectDir)) return false;
         const opened = openProjectStore(projectDir, { create: false });
         if (!opened.ok) return false;

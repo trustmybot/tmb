@@ -303,6 +303,25 @@ test("an uncertain send is never sent again: it counts as a wake, and only its r
   expect(takeOutsideChanges(store, ids.second)).toContain(SECRET);
 });
 
+test("an uncertain send ends the sends of its pass, and the next pass sends the other wake", () => {
+  const submit = notify;
+  notify = (_, targets) => targets.map(({ name }) => ({ recipient: name, status: "unknown" }));
+  for (const name of ["first", "second"] as const) store.sessions.setName(HUMAN, ids[name], `name-${name}`, "user");
+  const event = comment("bro:name-first look");
+  const next = comment("bro:name-second look");
+  check();
+  expect(sends).toEqual([sendTo(event, "first")]);
+  expect(routesOf(event)).toMatchObject([{ sessionId: ids.first, enqueue: "unknown" }]);
+  expect(routesOf(next)).toEqual([]);
+  expect(woken.get(ids.first)).toMatchObject([{ comment: event }]);
+  expect(released).toBe(reserved);
+
+  notify = submit;
+  check();
+  check();
+  expect(sends).toEqual([sendTo(event, "first"), sendTo(next, "second")]);
+});
+
 test("no receipt is looked up once the comment was told to the session", () => {
   const event = comment();
   check();

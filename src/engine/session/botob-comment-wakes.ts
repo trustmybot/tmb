@@ -115,6 +115,7 @@ export function commentWaker(store: Store, projectDir: string, open: readonly Se
       return "woken";
     }
   };
+  /** False once BoToB recorded nothing of a wake or left one unanswered: each send holds its writer, so the rest waits for the next pass. */
   let isTakingWakes = true;
   const serviceNow = (): BotobService | undefined => isTakingWakes ? serviceAt(provider, scope) : undefined;
 
@@ -132,6 +133,7 @@ export function commentWaker(store: Store, projectDir: string, open: readonly Se
         return withdraw(claimed);
       }
       const { enqueue, delivery } = submitted;
+      if (enqueue === "unknown") isTakingWakes = false;
       try {
         routes.settleEnqueue(eventId, session.id, enqueue, delivery);
       } catch {

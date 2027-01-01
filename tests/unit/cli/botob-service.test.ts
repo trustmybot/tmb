@@ -248,18 +248,17 @@ test.each([
   expect(existsSync(path.join(root, "resumed"))).toBe(true);
 });
 
-test("a send outlives BoToB's longest wait before not_submitted, where a receipt lookup ends after 5 seconds", () => {
-  const botobWaitsMs = 35_000;
-  expect(SEND_TIMEOUT_MS).toBeGreaterThan(botobWaitsMs);
+test("a send ends after 20 seconds, which outlives BoToB's waits for a store it cannot use, and a receipt lookup after 5", () => {
+  expect(SEND_TIMEOUT_MS).toBe(20_000);
   expect(RECEIPT_TIMEOUT_MS).toBe(5_000);
   writeFileSync(options.executable, `#!/bin/sh
-/bin/sleep 1
+/bin/sleep 1.5
 case "$1" in
   service-notify) echo '{"version":2,"error":"not_submitted"}' ;;
   *) echo '{"version":1,"error":"unauthorized"}' ;;
 esac
 `, { mode: 0o700 });
-  const scale = 10;
+  const scale = 5;
   const client = botobService(options, SEND_TIMEOUT_MS / scale, RECEIPT_TIMEOUT_MS / scale);
   expect(client.notify(eventKey, [alice])).toEqual([{ recipient: "alice", status: "not_submitted" }]);
   expect(client.receipt(eventKey, ["alice"])).toEqual([{ recipient: "alice", status: "unknown" }]);

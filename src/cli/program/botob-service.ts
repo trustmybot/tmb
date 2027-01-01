@@ -8,10 +8,11 @@ const MAX_RECIPIENTS = 64;
 const OUTPUT_BYTES = 64 * 1024;
 export const RECEIPT_TIMEOUT_MS = 5_000;
 /**
- * Longer than BoToB's own waits before it says that it recorded nothing: 10 s for a server it cannot verify, 5 s for its setup lock, 5 s each
- * to open the store and to write in it, and 10 s to start its server before it answers. A send cut off earlier stays uncertain for ever.
+ * Longer than BoToB's waits for a store it cannot use, before it says that it recorded nothing: 10 s for a server it cannot verify and 5 s for
+ * its setup lock. Rarer sums, with 5 s each to open the store and to write in it and 10 s to start its server, are left uncertain on purpose,
+ * as the caller holds the writer lock for the whole send.
  */
-export const SEND_TIMEOUT_MS = 40_000;
+export const SEND_TIMEOUT_MS = 20_000;
 const RESUME_TIMEOUT_MS = 5_000;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const REFERENCE = /^[0-9a-f]{32}$/;
