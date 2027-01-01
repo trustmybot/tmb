@@ -5,6 +5,7 @@ export { BUILDS_DIR, buildsDir, formatBytes, isProcessRunning, keptBuilds, lateF
 export { BOTOB_RELEASES_DIR, botobSelectionLine, botobStateRoot, readBotobSelection } from "./botob-selection.ts";
 export { botobVersionOf, restoreBotobSelection, stageBotobRelease, stagedBotobProblem, type BotobReleaseOptions, type BotobReleaseResult } from "./botob-release.ts";
 export { lastBotobUpdate, PLACE_BOTOB_VARIABLE, updateBotob } from "./botob-update.ts";
+export { lastSharedBotobOutcome, type LastSharedBotobOutcome, type SharedBotobOptions, type SharedBotobOutcome, type SharedBotobPorts, type SharedBotobProblemCode, updateSharedBotob } from "./shared-botob.ts";
 export { BOTOB_MAX_EXPANDED_BYTES, BOTOB_MAX_JSON_BYTES, type BotobMacArchitecture, botobSha256, hasBotobArchitecture, hasBotobReleaseMetadata, isBotobVersion } from "./botob-validation.ts";
 export { isStateFolderEntry, STATE_FOLDER_ENTRIES, unknownStateEntries } from "./state-entries.ts";
 export { applyUpdate, codeGraphError, installOutcome, PLACE_CODE_GRAPH, PLACE_TIMEOUT_MS, type PlacedCodeGraph, startAlone, startPlacing, startPlacingAlone } from "./installed-code-graph.ts";
