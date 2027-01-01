@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { FAILURE_NAMES_MAX, openProjectStore, OUTSIDE_ANY_TEST } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { continueCleared, messageActs, routeOutsideChanges, takeMessages, takeOutsideChanges } from "../../../../src/engine/session/index.ts";
+import { changeClaims, continueCleared, routeOutsideChanges, takeOutsideChanges } from "../../../../src/engine/session/index.ts";
 import { randomFrom } from "../../../lib/random.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
@@ -149,23 +149,12 @@ describe("a session that opens on a red branch", () => {
     routeOutsideChanges(store, a, signs);
     const [change] = store.deliveries.untold(a);
     ask(b);
-    messageActs(store, { ...PLANNER, session: a }, signs).claim({ change: change!.eventId });
+    changeClaims(store, { ...PLANNER, session: a }, signs).claim(change!.eventId);
     expect(store.deliveries.untold(a)).toEqual([]);
     expect(ask(a)).toEqual([]);
     expect(ask(open("c"))).toEqual([expect.stringMatching(new RegExp(`failed check ${id} .*; session \\S+ claimed it`))]);
     passes(id, 4);
     expect(ask(a)).toEqual([expect.stringContaining("passes again")]);
-  });
-
-  test("handed the failure by another session, is told by the message alone", () => {
-    const id = fails(3);
-    ask(a);
-    const b = open("b");
-    store.sessions.setName(PLANNER, b, "beta", "user");
-    const [change] = store.deliveries.ofEvents(store.history(id).map((event) => event.id));
-    messageActs(store, { ...PLANNER, session: a }, signs).handOver({ change: change!.eventId }, "beta");
-    expect(lines(takeMessages(store, b))).toEqual([failed(id)]);
-    expect(ask(b)).toEqual([]);
   });
 
   test("carries on a cleared session without being told again", () => {

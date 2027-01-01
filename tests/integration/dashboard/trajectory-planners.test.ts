@@ -8,7 +8,7 @@ import { NO_RUN_FILTERS } from "../../../src/dashboard/record/run-filters.ts";
 import { type ConnectionReader, type PullRequestRefresher, RecordQueries } from "../../../src/dashboard/record/index.ts";
 import { DashboardRoutes } from "../../../src/dashboard/routes/index.ts";
 import type { Actor, Store } from "../../../src/engine/index.ts";
-import { messageActs, openRecord, type TestRecord } from "../../lib/record.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -178,7 +178,7 @@ describe("of conversations of one name whose sessions have no end, every page sh
     }
   };
 
-  /** A conversation with a task, a run and a message of its own, at the address `address`. */
+  /** A conversation with a task and a run of its own, at the address `address`. */
   function working(address: string, name = "area/botob"): { issueId: string } {
     const session = store.openSession({ host: "codex", hostSessionId: address, role: "planner" });
     store.sessions.setHostName(HUMAN, session, name);
@@ -186,7 +186,6 @@ describe("of conversations of one name whose sessions have no end, every page sh
     const actor: Planner = { kind: "agent", role: "planner", host: "codex", session };
     const issueId = issueBy(actor);
     store.appendRun(actor, { taskId: taskBy(actor, issueId), role: "worker" });
-    messageActs(store, actor, {}).notice(`From ${address}`);
     return { issueId };
   }
 
@@ -206,16 +205,14 @@ describe("of conversations of one name whose sessions have no end, every page sh
     };
     const live = await get<{ conversations: Named[] }>("/api/live");
     const runs = await get<{ planners: Named[] }[]>("/api/runs");
-    const messages = await get<{ rows: { sender: Named }[] }>("/api/messages");
     const issues = await Promise.all(issueIds.map((id) => get<{ issue: { planners: Named[] } }>("/api/issues/:id", { id })));
     return {
       live: toldBy(live.conversations),
       runs: toldBy(runs.flatMap(({ planners }) => planners)),
-      messages: toldBy(messages.rows.map(({ sender }) => sender)),
       issue: toldBy(issues.flatMap(({ issue }) => issue.planners)),
     };
   }
-  const onEach = (told: Record<string, string>) => ({ live: told, runs: told, messages: told, issue: told });
+  const onEach = (told: Record<string, string>) => ({ live: told, runs: told, issue: told });
 
   test("the one in use by its name alone, and one quiet past the engine's window by its address", async () => {
     const quiet = quietly(() => working("codex-15"));

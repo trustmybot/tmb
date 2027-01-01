@@ -11,10 +11,9 @@ export { entryHref, ENTRY_PARAM, FoldsProvider, useFold, useFolds } from './fold
 export { Facts, joinedFacts } from './Facts.tsx';
 export { deliveryWords, shareLine, taskCount } from './taskWords.ts';
 export { HOST_NOT_RECORDED, hostWords } from './hosts.ts';
-export { clockTime, dayAndClock } from './dayAndClock.ts';
 export { SessionName } from './SessionName.tsx';
 export { LoadMoreOnScroll } from './LoadMoreOnScroll.tsx';
-export { addressName, isAppInWords, sessionText, sessionWords, YOU } from './sessionNames.ts';
+export { sessionText, sessionWords } from './sessionNames.ts';
 export { TaskRow } from './TaskRow.tsx';
 export { Drawer, DRAWER_FULL_WIDTH_BELOW_PX, DRAWER_VIEWPORT_SHARE, drawerSlide, drawerWidth } from './Drawer.tsx';
 export { Dialog } from './Dialog.tsx';
@@ -26,7 +25,7 @@ export { authorCell, badge, durationText, ENTITY_LINK, hrefFor, modelTokensCell,
 export { MUTED_DASH } from './mutedDash.tsx';
 export { exactCount, shortCount } from './counts.ts';
 export { type Column, type ColumnOf, DataTable, type TableSort, useOrderedRows } from './DataTable.tsx';
-export { ANY_VALUE, applyFilters, AUTHOR_FIELD, BAR_BUTTON, BILLING_FIELD, type ChangeChoice, type ChangeHeld, ChangeMenu, CHIP, CHIP_CLEAR, CLEAR_ALL, facetOptions, fieldParams, type FilterChoice, type FilterField, type FilterWheels, FilterBar, FilteredEmpty, FilterMenu, goChoices, goQuery, intentField, intentName, intentsIn, type ListField, type HeaderButton, ListHeader, listValues, type ListQuery, matchesSearch, MODEL_FIELDS, ModelMenu, type ModelOptionsRead, modelValueName, NO_INTENT, NO_VALUE, optionsOf, paramValues, queryHref, readChoice, removeChosen, type SortChoice, type TabField, tabCounts, textValues, timeRangeField, useDropExcluded, useListQuery, valueName } from './filters/index.ts';
+export { ANY_VALUE, applyFilters, AUTHOR_FIELD, BAR_BUTTON, BILLING_FIELD, type ChangeChoice, type ChangeHeld, ChangeMenu, CHIP, CHIP_CLEAR, CLEAR_ALL, facetOptions, fieldParams, type FilterChoice, type FilterField, type FilterWheels, FilteredEmpty, FilterMenu, goChoices, goQuery, intentField, intentName, intentsIn, type ListField, type HeaderButton, ListHeader, listValues, type ListQuery, matchesSearch, MODEL_FIELDS, ModelMenu, type ModelOptionsRead, modelValueName, NO_INTENT, NO_VALUE, optionsOf, paramValues, queryHref, readChoice, removeChosen, type SortChoice, type TabField, tabCounts, textValues, timeRangeField, useDropExcluded, useListQuery, valueName } from './filters/index.ts';
 export { AREA_MEANING, CONCEPT_MEANING, CONVERSATION_MEANING, HELP, helpKey, PAGE_NAME, tourAt, TRAJECTORY_PAGE_NAME } from './help-copy.ts';
 export { HelpToggletip } from './HelpToggletip.tsx';
 export { useListParams } from './list/index.ts';
@@ -50,7 +49,7 @@ export { DeliveryLink, NamedLink, NOT_IN_PULL_REQUEST, ReviewedDelivery, TaskPul
 export { Subhead } from './Subhead.tsx';
 export { RowFigure, RowFigures } from './RowFigure.tsx';
 export { PROGRESS_RINGS, StatusCircle } from './StatusCircle.tsx';
-export { STATUS, statusLook, type Tone, TONES, toneClass } from './status.ts';
+export { statusLook, type Tone, TONES, toneClass } from './status.ts';
 export { capitalized, statusText, taskState } from './taskState.ts';
 export { hasRuns, runTokenTotal, runUsage, TaskTokens, TokenFigure, UsageBreakdown } from './usage.tsx';
 export { type PinnedRows, type PinnedShape, pinnedIn, unpinned, usePinnedRows } from './pins.ts';

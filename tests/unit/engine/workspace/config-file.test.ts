@@ -202,6 +202,8 @@ describe("writes go through tmb", () => {
         "# BoToB: a local messenger planner sessions may join",
         "# [botob] # not set",
         "# enabled = true # not set: true | false",
+        "# Lets the syncer wake this project's planners through BoToB, for GitHub",
+        "# comments that wake_from allows.",
         "# deliver_requests = false # not set: true | false",
         "",
         "# Repo defaults: what a repo follows when it sets none",
@@ -233,7 +235,7 @@ describe("writes go through tmb", () => {
   test("every group comes in its order, scalar keys before the tables, each repo as its own table in name order", () => {
     const settings = { ...defaultSettings(), pr_merger: "planner", base_branch: "main", sync: { issues: { state: "open" } }, account: ["octo"], host_roles: { codex: "reviewer" }, role_models: { codex: { worker: { model: "gpt-6-luna", effort: "high" } }, "claude-code": { reviewer: { model: "claude-opus-5-5" } } }, labels: { groups: { area: { labels: {} } } }, graph_resolution: "type-based", issue_remote: "upstream", pr_tests: { command: "bun test", report: "r.xml" }, repos: { web: { base_branch: "main", checks: ["a"] }, api: { exempt: true }, "apps/x": { base_branch: "dev" } } } as Settings;
     const text = configFileContents(settings);
-    const headings = text.split("\n").filter((line) => /^# [A-Z]/.test(line) && !line.startsWith("# Only") && !line.startsWith("# For") && !line.startsWith("# Every") && !line.startsWith("# The preset") && !line.startsWith("# Ends") && !line.startsWith("# RISK") && !line.startsWith("# Change"));
+    const headings = text.split("\n").filter((line) => /^# [A-Z]/.test(line) && !line.startsWith("# Only") && !line.startsWith("# For") && !line.startsWith("# Every") && !line.startsWith("# The preset") && !line.startsWith("# Ends") && !line.startsWith("# RISK") && !line.startsWith("# Change") && !line.startsWith("# Lets"));
     expect(headings).toEqual(["# Workflow", "# Remote", "# Hosts", "# Dashboard: its Theme settings", "# BoToB: a local messenger planner sessions may join", "# Repo defaults: what a repo follows when it sets none", "# Repos"]);
     expect(text.indexOf("labels.groups")).toBeGreaterThan(text.indexOf("[repo_defaults]"));
     // One table per host, in id order, each role an inline table, after every scalar key of the file's groups.
@@ -685,15 +687,18 @@ describe("a setting left unset", () => {
   });
 });
 
+/** The comment that stands above `deliver_requests`. */
+const WHAT_IT_LETS = "# Lets the syncer wake this project's planners through BoToB, for GitHub\n# comments that wake_from allows.\n";
+
 describe("botob, a table the user writes by hand", () => {
   const block = (): string => configText().split("\n\n").find((section) => section.startsWith("# BoToB"))!;
 
   test.each([
-    [{ enabled: true }, "enabled = true # true | false\n# deliver_requests = false # not set: true | false"],
-    [{ enabled: false }, "enabled = false # true | false\n# deliver_requests = false # not set: true | false"],
-    [{ enabled: true, deliver_requests: true }, "enabled = true # true | false\ndeliver_requests = true # true | false"],
-    [{ deliver_requests: false }, "# enabled = true # not set: true | false\ndeliver_requests = false # true | false"],
-    [{}, "# enabled = true # not set: true | false\n# deliver_requests = false # not set: true | false"],
+    [{ enabled: true }, `enabled = true # true | false\n${WHAT_IT_LETS}# deliver_requests = false # not set: true | false`],
+    [{ enabled: false }, `enabled = false # true | false\n${WHAT_IT_LETS}# deliver_requests = false # not set: true | false`],
+    [{ enabled: true, deliver_requests: true }, `enabled = true # true | false\n${WHAT_IT_LETS}deliver_requests = true # true | false`],
+    [{ deliver_requests: false }, `# enabled = true # not set: true | false\n${WHAT_IT_LETS}deliver_requests = false # true | false`],
+    [{}, `# enabled = true # not set: true | false\n${WHAT_IT_LETS}# deliver_requests = false # not set: true | false`],
   ])("%j stays its own table with that value through a write, beside the other tables", (botob, line) => {
     const byHand = `[botob]\n${Object.entries(botob).map(([key, value]) => `${key} = ${value}\n`).join("")}`;
     writeFileSync(configFilePath(tmbDir), `${byHand}\n[dashboard]\nfont = "geist"\n\n[repo_defaults]\nissue_remote = "upstream"\n\n[repos.web]\nbase_branch = "main"\n`);
@@ -708,7 +713,7 @@ describe("botob, a table the user writes by hand", () => {
 
   test("unset, it still reads as unset after a write", () => {
     writeSetting(store, HUMAN, "account", ["octo"]);
-    expect(block()).toBe("# BoToB: a local messenger planner sessions may join\n# [botob] # not set\n# enabled = true # not set: true | false\n# deliver_requests = false # not set: true | false");
+    expect(block()).toBe(`# BoToB: a local messenger planner sessions may join\n# [botob] # not set\n# enabled = true # not set: true | false\n${WHAT_IT_LETS}# deliver_requests = false # not set: true | false`);
     expect(readSettings(store).botob).toBeNull();
   });
 });
@@ -737,7 +742,7 @@ describe("completing the file of an earlier tmb", () => {
 
     writeFileSync(configFilePath(tmbDir), "[botob]\nenabled = false\ndeliver_requests = true\n");
     expect(completeConfigFile(store)).toBe(true);
-    expect(configText()).toContain("\n[botob]\nenabled = false # true | false\ndeliver_requests = true # true | false\n");
+    expect(configText()).toContain(`\n[botob]\nenabled = false # true | false\n${WHAT_IT_LETS}deliver_requests = true # true | false\n`);
     expect(readSettings(store).botob).toEqual({ enabled: false, deliver_requests: true });
   });
 

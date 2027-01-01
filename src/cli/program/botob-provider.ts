@@ -1,11 +1,12 @@
 import { lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { botobOn, type BotobService, type BotobServiceProvider, readProjectSettings, UNATTENDED_VARIABLE } from "../../engine/index.ts";
-import { isBotobEnrollmentSession } from "./botob-enrollment-helper.ts";
 import { resolveBotobHome } from "./botob-home.ts";
 import { consumeBotobEnrollmentResult, hasBotobRoleMarkers } from "./botob-lifecycle.ts";
 import { botobServiceIdentity, inspectActiveBotobRuntime, inspectBotobRuntime, takeBotobWriterLock, withBotobWriterLock } from "./botob-runtime.ts";
 import { botobCredentialAvailable, botobReceiptLookup, botobService, type BotobServiceOptions } from "./botob-service.ts";
+
+const MANAGED_FOLDER = "botob-releases";
 
 type ProviderOptions = {
   projectDir: string;
@@ -26,17 +27,39 @@ type ProviderPorts = {
   receiptLookup?: typeof botobReceiptLookup;
 };
 
-export function acceptsCodexBotobCall(meta: unknown, hostSessionId: string, environmentSessionId?: string): boolean {
-  if (!meta || typeof meta !== "object" || Array.isArray(meta)) return false;
-  const call = meta as Record<string, unknown>;
-  const turn = call["x-codex-turn-metadata"];
-  return isBotobEnrollmentSession(hostSessionId) && call.sessionId === hostSessionId
-    && (environmentSessionId === undefined || environmentSessionId === hostSessionId)
-    && call.threadId === hostSessionId
-    && turn !== null && typeof turn === "object" && "thread_source" in turn && turn.thread_source === "user";
+type CredentialedService = { service: string; credentialFile: string; botobHome: string };
+
+/** How a project's service credential stands on disk: `at` is the path that is there and not safe to use, and `unchecked` says that tmb could not look. */
+export type ServiceCredential =
+  | { state: "usable"; service: CredentialedService }
+  | { state: "missing" | "unchecked" }
+  | { state: "unsafe_file" | "unsafe_folder"; at: string };
+
+/** Looks for the private service credential of the project at `scope`; runs no btb and takes no lock. It does not show that BoToB still grants the service anything. */
+export function serviceCredential({ stateDir, env }: Pick<ProviderOptions, "stateDir" | "env">, scope: string): ServiceCredential {
+  try {
+    const folder = resolveBotobHome(env, stateDir);
+    if ("reason" in folder) return { state: "unchecked" };
+    const managedDir = path.join(stateDir, MANAGED_FOLDER);
+    if (lstatSync(managedDir, { throwIfNoEntry: false }) === undefined) return { state: "missing" };
+    const identity = botobServiceIdentity(managedDir, scope, folder.botobHome);
+    if (identity === null) return { state: "unchecked" };
+    const { credentialFile } = identity;
+    const services = path.dirname(credentialFile);
+    const info = lstatSync(services, { throwIfNoEntry: false });
+    if (info === undefined) return { state: "missing" };
+    if (!info.isDirectory() || info.uid !== process.geteuid?.() || (info.mode & 0o077) !== 0 || realpathSync(services) !== services) {
+      return { state: "unsafe_folder", at: services };
+    }
+    if (lstatSync(credentialFile, { throwIfNoEntry: false }) === undefined) return { state: "missing" };
+    if (!botobCredentialAvailable(credentialFile)) return { state: "unsafe_file", at: credentialFile };
+    return { state: "usable", service: { ...identity, botobHome: folder.botobHome } };
+  } catch {
+    return { state: "unchecked" };
+  }
 }
 
-/** The engine calls this after checking project settings, sender and recipients. */
+/** The service by which the listener wakes sessions for comments; the engine picks the session and checks the project's settings first. */
 export function managedBotobProvider(
   { projectDir, stateDir, installedDev, env }: ProviderOptions,
   { inspect = inspectActiveBotobRuntime, service = botobService, receiptLookup = botobReceiptLookup }: ProviderPorts = {},
@@ -44,7 +67,7 @@ export function managedBotobProvider(
   const home = env.HOME;
   if (!installedDev || !home || env[UNATTENDED_VARIABLE] === "1"
       || hasBotobRoleMarkers(env)) return undefined;
-  const managedDir = path.join(stateDir, "botob-releases");
+  const managedDir = path.join(stateDir, MANAGED_FOLDER);
 
   const isProviderScope = (scope: string) => {
     try {
@@ -66,19 +89,10 @@ export function managedBotobProvider(
     return "reason" in folder ? undefined : folder.botobHome;
   };
 
-  /** The project's service with its private credential on disk; asks no client and takes no lock. */
   const credentialedService = (scope: string) => {
     try {
-      if (!isDeliveryScope(scope)) return undefined;
-      const botobHome = usableHome();
-      if (botobHome === undefined) return undefined;
-      const identity = botobServiceIdentity(managedDir, scope, botobHome);
-      if (identity === null) return undefined;
-      const services = path.dirname(identity.credentialFile);
-      const info = lstatSync(services);
-      if (!info.isDirectory() || info.uid !== process.geteuid?.() || (info.mode & 0o077) !== 0
-          || realpathSync(services) !== services || !botobCredentialAvailable(identity.credentialFile)) return undefined;
-      return { ...identity, botobHome };
+      const credential = isDeliveryScope(scope) ? serviceCredential({ stateDir, env }, scope) : undefined;
+      return credential?.state === "usable" ? credential.service : undefined;
     } catch {
       return undefined;
     }

@@ -39,7 +39,7 @@ export class NamedSessions {
   ) {}
 
   /** The current session of each open conversation, by its id, as the engine judges them; read only once something asks. */
-  open(): ReadonlyMap<string, Session> {
+  private open(): ReadonlyMap<string, Session> {
     return this.readNow().open;
   }
 

@@ -7,7 +7,6 @@ export type * from "./graph-builds.ts";
 export type * from "./insights.ts";
 export type * from "./issues.ts";
 export type * from "./live.ts";
-export type * from "./messages.ts";
 export type * from "./milestones.ts";
 export type * from "./overview.ts";
 export type * from "./pins.ts";

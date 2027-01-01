@@ -5,7 +5,7 @@
 import { Database } from "bun:sqlite";
 import { get } from "node:http";
 import page from "./web/index.html";
-import { type ActivityProbe, type Actor, type BotobServiceProvider, openProjectStore, projectDbPath, type RecordReadListener, type RemoteIssueWriter, type SessionWakers, type Store, HUMAN, BUSY_TIMEOUT_MS } from "../engine/index.ts";
+import { type ActivityProbe, type Actor, openProjectStore, projectDbPath, type RecordReadListener, type RemoteIssueWriter, type Store, HUMAN, BUSY_TIMEOUT_MS } from "../engine/index.ts";
 import { DEFAULT_PORT, HOST, MAX_BODY_BYTES, fail, failure, RequestGuard } from "./http/index.ts";
 import type { ServingBuild } from "./answers/index.ts";
 import { GraphReads } from "./graph/index.ts";
@@ -52,7 +52,6 @@ function bundledPage(port: number): Promise<string> {
  * `remoteIssues` writes the user's change to a mirrored issue on its remote; without it, such a change is refused.
  * `activity` says when a host's agent last did something, for the Live page's stale rule; without it no host can tell.
  * `connections` reads the sessions whose tool server runs on this machine for the project, for the Live page; without it a session is live by its record alone.
- * `sessionWakers` gives a host's command that wakes an idle session, for the user's notice; without it only a session whose host watches a wake file is woken.
  * `subscriptionVendors` names the vendor each host's subscription signs in with, which served a subscription run whose provider is not recorded.
  * `onRecordRead` is told before a page's data is read, so a poll of the remote may refresh the record first.
  * `serving` names the build that serves it, and why it stays on one older than the installed; without it, this build.
@@ -64,8 +63,6 @@ export function startDashboard(options: {
   remoteIssues?: RemoteIssueWriter;
   activity?: ActivityProbe;
   connections?: ConnectionReader;
-  sessionWakers?: SessionWakers;
-  botobService?: BotobServiceProvider;
   onRecordRead?: RecordReadListener;
   serving?: () => ServingBuild;
 }): Dashboard {
@@ -83,7 +80,7 @@ export function startDashboard(options: {
     guard,
     graph,
     new PullRequestRefresher(store, HUMAN, options.projectDir),
-    { projectDir: options.projectDir, remoteIssues: options.remoteIssues, activity: options.activity, sessionWakers: options.sessionWakers, botobService: options.botobService },
+    { projectDir: options.projectDir, remoteIssues: options.remoteIssues, activity: options.activity },
     options.onRecordRead,
     options.connections,
     options.serving,

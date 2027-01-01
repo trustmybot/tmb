@@ -1,11 +1,11 @@
 // `tmb dashboard`: serve the record as a local web page.
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { activityProbeOf, HOST_ADAPTERS, sessionWakersOf, subscriptionVendorsOf } from "../../adapters/index.ts";
+import { activityProbeOf, HOST_ADAPTERS, subscriptionVendorsOf } from "../../adapters/index.ts";
 import { DEFAULT_PORT, startDashboard } from "../../dashboard/index.ts";
 import { projectRootOf } from "../../engine/index.ts";
 import { remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
-import { listed, managedBotobProvider, noArguments, ParsedCommand, type Runtime, UsageError } from "../program/index.ts";
+import { listed, noArguments, ParsedCommand, type Runtime, UsageError } from "../program/index.ts";
 import { DASHBOARD_TAKE_OVER_FORMAT, type DashboardStays, serveFollowing, TAKE_OVER_FLAG, TAKES_OVER_FLAG, takesOverAnswer } from "../updates/index.ts";
 import { connectionsOf } from "./connections.ts";
 import { BUILD_FLAG, buildGraphs, type GraphBuildOptions } from "./graph-build.ts";
@@ -68,10 +68,6 @@ export class DashboardCommand extends ParsedCommand<DashboardOptions> {
     // A page's reads bring the remote's changes in first, at most once a floor, as the planner's reads do.
     const updater = this.runtime.updater();
     const connections = connectionsOf(updater);
-    const botobService = managedBotobProvider({
-      projectDir, stateDir: updater.options.stateDir, env: this.runtime.env,
-      installedDev: this.runtime.compiled && updater.program.channel === "dev",
-    });
     const { version } = this.runtime;
     const { name } = updater.program;
     const olderBuild = (stays: DashboardStays | null, onPort: number) => stays && { ...stays, command: dashboardCommand(name, onPort) };
@@ -80,7 +76,7 @@ export class DashboardCommand extends ParsedCommand<DashboardOptions> {
       file: updater.options.target, stateDir: updater.options.stateDir, version, projectDir, pid: this.runtime.ports.pid, env: this.runtime.env, port,
       start: (onPort, stays) => {
         // Port 0 asks for a free one, so the command names the port that is served.
-        const served = startDashboard({ projectDir, port: onPort, subscriptionVendors: subscriptionVendorsOf(HOST_ADAPTERS), remoteIssues: remoteIssueWriter(projectDir), activity: activityProbeOf(HOST_ADAPTERS), connections: () => connections(projectDir), sessionWakers: sessionWakersOf(HOST_ADAPTERS), onRecordRead: syncTrigger(), botobService, serving: () => ({ build: version, stays: olderBuild(stays(), served.port) }) });
+        const served = startDashboard({ projectDir, port: onPort, subscriptionVendors: subscriptionVendorsOf(HOST_ADAPTERS), remoteIssues: remoteIssueWriter(projectDir), activity: activityProbeOf(HOST_ADAPTERS), connections: () => connections(projectDir), onRecordRead: syncTrigger(), serving: () => ({ build: version, stays: olderBuild(stays(), served.port) }) });
         return served;
       },
       onServing: (url) => this.runtime.out(tookOver ? `tmb dashboard moved to ${name} ${version}: ${url}` : `tmb dashboard for ${projectDir}: ${url}\nPress Ctrl+C to stop.`),

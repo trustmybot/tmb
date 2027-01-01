@@ -24,7 +24,7 @@ export const PERMISSIONS = {
   "issue.create": "record an issue",
   "issue.update": "change an issue",
   "issue.note": "add a note to an issue",
-  "session.message": "send, claim, answer and end messages between planner sessions",
+  "change.claim": "claim an outside change, finish it or give it up",
   "session.rename": "give a planner session another address",
   "doc.manage": "add, update or retire a design doc",
   "feature.start": "start a feature branch",
@@ -108,7 +108,7 @@ export const DEFAULT_ROLES: Readonly<Record<RoleName, readonly Permission[]>> = 
   // It dry-runs the checks before it starts a task, so a check that cannot pass is caught first.
   // It evaluates the skills it writes; the evaluation runs on the host, not under the Human's hand.
   // It records a verdict only as its ruling on a panel review: feature_review refuses any other.
-  planner: [...SHARED_WITH_PLANNER, ...PLANNER_AND_AGENTS, "review.record", "checks.dry-run", "skill.eval", "question.answer", "session.message"],
+  planner: [...SHARED_WITH_PLANNER, ...PLANNER_AND_AGENTS, "review.record", "checks.dry-run", "skill.eval", "question.answer", "change.claim"],
   worker: ["task.close", "question.ask"],
   reviewer: ["review.record", "question.ask"],
 } satisfies Record<ShippedRole, readonly Permission[]>;

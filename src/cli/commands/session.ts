@@ -1,5 +1,5 @@
-// `tmb session`: list the open planner sessions by their addresses, and give one a new address, the user's alone. The planner's
-// sessions send each other messages with the tool session_message.
+// `tmb session`: list the open planner sessions by their addresses, and give one a new address, the user's alone. A session's
+// address is the name others read the holder of a claimed change by.
 import { activityProbeOf, HOST_ADAPTERS, sessionNamesOf } from "../../adapters/index.ts";
 import { type BotobStanding, type ListedSession, listSessions, type ProjectConnections, readHostNames, renameSession, signsOf, withBotob } from "../../engine/index.ts";
 import { listed, parseWithJson, ParsedCommand, UsageError } from "../program/index.ts";
@@ -22,7 +22,8 @@ export class SessionCommand extends ParsedCommand<SessionRequest> {
   }
 
   usage(): string {
-    return `  tmb session list          List the open planner sessions: address, shown name, host, at work or idle
+    return `  tmb session list          List the open planner sessions: address, shown name, host, at work
+                            or idle, and BoToB name where tmb knows it
   tmb session rename <address> <new address>
                             Give a planner session another address (the user only, on a terminal)
 ${JSON_NOTE}`;
@@ -59,7 +60,7 @@ ${JSON_NOTE}`;
 }
 
 function botobText(standing: BotobStanding | undefined): string {
-  return standing === undefined ? "" : `  BoToB: verified at ${standing.verified_at}`;
+  return standing === undefined ? "" : `  BoToB: ${standing.name}, verified at ${standing.verified_at}`;
 }
 
 function sessionLine({ address, shown_name, host, state, botob }: ListedSession & { botob?: BotobStanding }): string {

@@ -19,12 +19,11 @@ import {
   shownPending,
   ticksToConfirm,
 } from "../../engine/index.ts";
-import type { BoundPullRequest, CheckRun, ConversationMeasures, EditedTitle, FailedRemoteCheck, GateDecisionPage, Intent, IssueCount, IssueDetail, IssueOfPullRequest, IssueOptions, IssuePullRequest, LinkedIssue, ListPins, MessageThreadDetail, MessageThreads, Milestone, MilestoneDetail, PendingChange, PinList, PinnedRow, PullRequestDetail, PullRequestIssue, PullRequestRow, PullRequestTask, ReviewFinding, Row, RunListPage, RunTotals, SummedRuns, TaskAmountTotal, TaskDetail, TaskGroup, TasksUsage, TaskTokenTotal, WorkPlanner } from "../answers/index.ts";
+import type { BoundPullRequest, CheckRun, ConversationMeasures, EditedTitle, FailedRemoteCheck, GateDecisionPage, Intent, IssueCount, IssueDetail, IssueOfPullRequest, IssueOptions, IssuePullRequest, LinkedIssue, ListPins, Milestone, MilestoneDetail, PendingChange, PinList, PinnedRow, PullRequestDetail, PullRequestIssue, PullRequestRow, PullRequestTask, ReviewFinding, Row, RunListPage, RunTotals, SummedRuns, TaskAmountTotal, TaskDetail, TaskGroup, TasksUsage, TaskTokenTotal, WorkPlanner } from "../answers/index.ts";
 import { heldAmountOf } from "./amounts.ts";
 import { type WorkIntents, workIntents } from "./intents.ts";
 import { failedRemoteCheckCount, failedRemoteChecks, failedRemoteChecksOfTask, shownEnding } from "./failed-checks.ts";
 import { type AmountUse, type DimensionValues, NO_MODEL_LEVELS, usageAmountOf, useOfRun } from "./insights.ts";
-import { type HearingReader, type MessageFilters, messageThread, messageThreads } from "./messages.ts";
 import type { NamedSessions } from "./named-sessions.ts";
 import { NOT_RECORDED, type RanOnRow, runRanOn } from "./ran-on.ts";
 import { workBillings } from "./work-billings.ts";
@@ -737,15 +736,6 @@ export class RecordQueries {
     const order = Object.hasOwn(GATE_SORTS, sort) ? `${GATE_SORTS[sort as keyof typeof GATE_SORTS]} COLLATE NOCASE ${desc ? "DESC" : "ASC"}, g.id DESC` : "g.id DESC";
     const rows = this.reader.allIn(repo, `SELECT g.*, ${GATE_ACTOR_RUN} AS own_run_id FROM gate_decisions g`, GATE_IN_REPO, found.conditions, `ORDER BY ${order} LIMIT ? OFFSET ?`, ...found.params, GATE_PAGE_SIZE, offset);
     return { rows: rows.map((row) => shape(names, row)), matching: counted.matching };
-  }
-
-  /** The Messages page's threads, from row `offset` on. */
-  messageThreads(signs: SessionSigns, filters: MessageFilters, offset: number): MessageThreads {
-    return messageThreads(this.reader.db, this.reader.store, signs, filters, offset);
-  }
-
-  messageThread(signs: SessionSigns, hearing: HearingReader, id: string): MessageThreadDetail | null {
-    return messageThread(this.reader.db, this.reader.store, signs, hearing, id);
   }
 
   /** The repo a row belongs to as tools name it, null for none or the project folder; undefined when the record holds no such row. */

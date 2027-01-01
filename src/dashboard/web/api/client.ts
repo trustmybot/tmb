@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { keepPreviousData, notifyManager, type QueryClient, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ActiveBuild, AnsweredRemoteEdit, AnsweredRemoteEdits, AnsweredTicks, ConfirmedTicks, FieldConflict, GraphBuild, GraphBuildList, GraphStatus, GraphUpdate, GraphUpdateList, IssueDetail, IssueLinkKind, LabelList, LinkedIssue, Milestone, NoticeLimits, PendingChange, PendingValue, PinList, ProjectTypes, RecordVersion, RefusedEdit, Row, SyncPush, WriteToken } from '../../answers/index.ts';
+import type { ActiveBuild, AnsweredRemoteEdit, AnsweredRemoteEdits, AnsweredTicks, ConfirmedTicks, FieldConflict, GraphBuild, GraphBuildList, GraphStatus, GraphUpdate, GraphUpdateList, IssueDetail, IssueLinkKind, LabelList, LinkedIssue, Milestone, PendingChange, PendingValue, PinList, ProjectTypes, RecordVersion, RefusedEdit, Row, SyncPush, WriteToken } from '../../answers/index.ts';
 import type { ThemeSettingName, ThemeValues } from '../../../theme-settings.ts';
 import { type Choice, type ChoiceFieldName, type FieldChoice, fieldsSetBy, isListField, type IssueFieldName, issueWrites, type ListChoice, sameValues, valuesOf, valuesToSend } from './issueWrites.ts';
 import { readQueue } from './readQueue.ts';
@@ -275,28 +275,6 @@ async function postJson(path: string, body: Row): Promise<Row> {
     if (token === held) token = null;
     return postWith(await writeToken(), path, body);
   }
-}
-
-const NOTICES = 'broadcasts';
-
-export const useNoticeLimits = () => useApi<NoticeLimits>(NOTICES);
-
-/** Sends a message of the user's to every session; with `replaces`, the active one it takes the place of ends in the same write. */
-export function useNoticeSend() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (message: { text: string; replaces?: string }) => postJson(NOTICES, message),
-    onSettled: () => void refetchRecordReads(client),
-  });
-}
-
-/** Ends an active message of the user's. */
-export function useNoticeEnd() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => postJson(`${NOTICES}/${id}/end`, {}),
-    onSettled: () => void refetchRecordReads(client),
-  });
 }
 
 /** Records a new issue as the user; a refusal comes back as the mutation's error. */
