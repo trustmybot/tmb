@@ -35,12 +35,15 @@ const CHANNELS = {
   stable: { old: "0.1.0", next: "0.1.1" },
 } as const;
 
+/** Keeps BoToB, whose releases tmb reads with gh, out of every program here: tests/unit/cli/updates covers its updates. */
+const NO_BOTOB = { TMB_NO_BOTOB_INSTALL: "1" };
+
 let scratch: string;
 const scenarios: Scenario[] = [];
 
 /** An install for one test, removed after all of them. */
 function install(version: string, env: Record<string, string>): Scenario {
-  const scenario = prepareInstall(builds.get(version)!, env);
+  const scenario = prepareInstall(builds.get(version)!, { ...NO_BOTOB, ...env });
   scenarios.push(scenario);
   return scenario;
 }
@@ -601,7 +604,7 @@ function sideBySide(programs: Record<string, string>, extraEnv: Record<string, s
     copyFileSync(builds.get(version)!, files[name]);
   }
   const stateRoot = path.join(root, "state");
-  const env: Record<string, string> = { ...(process.env as Record<string, string>), HOME: path.join(root, "home"), USERPROFILE: path.join(root, "home"), XDG_STATE_HOME: stateRoot, LOCALAPPDATA: stateRoot, ...extraEnv };
+  const env: Record<string, string> = { ...(process.env as Record<string, string>), HOME: path.join(root, "home"), USERPROFILE: path.join(root, "home"), XDG_STATE_HOME: stateRoot, LOCALAPPDATA: stateRoot, ...NO_BOTOB, ...extraEnv };
   // A handed-over tmb (one running the checks at a task's close) would make each build answer as the installed one.
   for (const name of ["TMB_NO_UPDATE", "TMB_UPDATE_FILE", "TMB_STATE_DIR", "TMB_HANDED_OVER", "TMB_INSTALLED_FILE"]) delete env[name];
   const run = async (name: string, ...args: string[]) => {

@@ -40,7 +40,7 @@ flowchart LR
     F --> R["settings_get, tmb config, session start, hooks"]
 ```
 
-The planner reads them with `settings_get`. Hooks only read them. Every key is set by a write through tmb, or by the user editing the file; [`wake_from`](#wake_from) and [`botob`](#botob-1) only by the user editing the file.
+The planner reads them with `settings_get`. Hooks only read them. Every key is set by a write through tmb, or by the user editing the file; [`wake_from`](#wake_from) only by the user editing the file.
 
 - **Example 1.** The record cannot be read. tmb still reads the base branch and the checks from the file: `readProjectSettings` takes the project folder alone. Planned: a caller that falls back to it when the record cannot be opened, such as the session start or a hook.
 - **Example 2.** The planner sets `base_branch` to the value already in force. Nothing is written or recorded.
@@ -54,7 +54,7 @@ The planner reads them with `settings_get`. Hooks only read them. Every key is s
 - **Edge case 1.** The user edits the file by hand. tmb reads the new value. That edit has no history, and no check compares the file with the record.
 - **Edge case 2.** `labels` keeps its own rule: a hand-edited list that breaks the list's rules reads as the default list, and `tmb doctor` names it ([The labels list](#the-labels-list)), unless it [holds a key](#no-setting-holds-a-key), which refuses the read.
 
-tmb writes the file whole, through a temp file it renames over the old one, for a person to read and search. The first line says who may edit it, two comment lines say where to ask for help and which page explains every key (a page name, not a path: [the docs never ship](../README.md)), then each setting stands under a comment heading for its group, in this order: Workflow, Remote, Hosts, Dashboard, BoToB, Repo defaults, Repos. Every setting is shown, [an unset one](#how-the-file-shows-an-unset-setting) too. Scalar keys come first, a nested value as dotted keys, one line each, such as `labels.groups.area.labels = {}`. The Remote group ends with the [`sync`](#sync) setting as dotted keys, [in up to three parts](#the-parts-of-sync-in-the-file). In TOML a table takes every key after it, so a `[sync]` table there would take the keys of the Hosts group. The Hosts group ends with one `[role_models.<host>]` table per host, in host id order, each role one inline table, so no key that follows lands inside a table. Then the `[dashboard]` table, then the `[botob]` table, then the `[repo_defaults]` table, then one `[repos.<name>]` table per repo, in name order, whose own `sync` comes last in it, in the same parts.
+tmb writes the file whole, through a temp file it renames over the old one, for a person to read and search. The first line says who may edit it, two comment lines say where to ask for help and which page explains every key (a page name, not a path: [the docs never ship](../README.md)), then each setting stands under a comment heading for its group, in this order: Workflow, Remote, Hosts, Dashboard, Repo defaults, Repos. Every setting is shown, [an unset one](#how-the-file-shows-an-unset-setting) too. Scalar keys come first, a nested value as dotted keys, one line each, such as `labels.groups.area.labels = {}`. The Remote group ends with the [`sync`](#sync) setting as dotted keys, [in up to three parts](#the-parts-of-sync-in-the-file). In TOML a table takes every key after it, so a `[sync]` table there would take the keys of the Hosts group. The Hosts group ends with one `[role_models.<host>]` table per host, in host id order, each role one inline table, so no key that follows lands inside a table. Then the `[dashboard]` table, then the `[repo_defaults]` table, then one `[repos.<name>]` table per repo, in name order, whose own `sync` comes last in it, in the same parts.
 
 **Every key has a comment that names its values, behind the value when the whole line is at most 80 characters, else on the line above.**
 
@@ -142,13 +142,6 @@ font = "jetbrains-mono" # jetbrains-mono | geist | system
 docks = "shown" # hide | shown
 identity = "shown" # shown | hidden
 
-# BoToB: a local messenger planner sessions may join
-# [botob] # not set
-# enabled = true # not set: true | false
-# Lets the syncer wake this project's planners through BoToB, for GitHub
-# comments that wake_from allows.
-# deliver_requests = false # not set: true | false
-
 # Repo defaults: what a repo follows when it sets none
 [repo_defaults]
 graph_resolution = "type-based" # name-based | type-based
@@ -177,7 +170,7 @@ base_branch = "main" # a branch name
 **Every write shows every setting. An unset one is written with its default where unset and the default behave alike everywhere, else it is a commented-out line marked "not set", which still reads as unset.**
 
 - **Written with the default:** `pr_merger`, `wake_from`, `attribution`, `tmb_files`, `role_hosts`, `graph_resolution` and each key of `dashboard`. A default written into the file stays when a later version of tmb changes that default. While code-graph is not loaded, tmb does not know the default of `graph_resolution` and comments it out.
-- **Commented out:** every other one, such as `# base_branch = "" # not set: a branch name`. Unset says more than an empty value there: not answered yet, follow the remote, or no list. To set one, take the `#` away and give it a value; `pr_tests` needs its command and report together, a repo its `base_branch`, and a key of `botob` the `[botob]` line above it.
+- **Commented out:** every other one, such as `# base_branch = "" # not set: a branch name`. Unset says more than an empty value there: not answered yet, follow the remote, or no list. To set one, take the `#` away and give it a value; `pr_tests` needs its command and report together, and a repo its `base_branch`.
 - **A key of `sync` left out** is commented out with the value in force, because nobody set it. Beside a named preset in the file, writing a key that the preset sets would also make it `custom`; writing any other key leaves the preset as it is.
 - **A repo's own table** shows only what the repo sets.
 
@@ -201,7 +194,7 @@ base_branch = "main" # a branch name
 
 **Every key in `SETTING_NAMES`, in `src/engine/workspace/setting-types.ts`, has one heading below, named by the key, in the order `config.toml` writes them: search the file for a key's name to find its heading.** [settings-table.test.ts](../../tests/lint/settings-table.test.ts) checks the headings against the code. Each heading lists the key's type, default, who sets it and what it does.
 
-The groups are the comment headings `config.toml` writes: [Workflow](#workflow), [Remote](#remote), [Hosts](#hosts), [Dashboard](#dashboard), [BoToB](#botob), [Repo defaults](#repo-defaults) and [Repos](#repos).
+The groups are the comment headings `config.toml` writes: [Workflow](#workflow), [Remote](#remote), [Hosts](#hosts), [Dashboard](#dashboard), [Repo defaults](#repo-defaults) and [Repos](#repos).
 
 ## Workflow
 
@@ -251,8 +244,8 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **Type:** string[]: logins whose comments may wake a session, each a GitHub login of the form [`account`](#account) takes. A single login as a string is refused: write a list
 - **Default:** unset, read as nobody, as `[]` is; tmb writes that default into the file
 - **Set by:** the user alone, by hand in `config.toml`. `settings_set` refuses it, so text an agent read cannot add a login through a tool; `settings_get` shows it. No onboarding card asks for it. No guard watches the file ([Example 6](#project-settings-live-in-a-config-file))
-- **Effect:** Whose comments on the remote may start a turn in an idle planner session (trustmybot/tmb#1198). A role on the repository, an owner's included, is not enough: only a listed login counts. Case is ignored. One value holds for the workspace, so a repo's policy does not take it. It takes effect only while [`deliver_requests`](#botob-1) is on, as BoToB is the only way tmb wakes a session. Which comments wake, and whom: [COMMUNICATION.md](COMMUNICATION.md#a-comment-wakes-a-session). While both hold, tmb keeps [reading comments as long as a planner session is open](COMMUNICATION.md#the-listener-stays-while-a-comment-may-wake-a-session)
-- **Example.** `wake_from = ["ann"]` with `deliver_requests = true`: a comment written in the last 24 hours by `ann` or `Ann` that mentions the project's account or names a session wakes an idle planner session, and one by `bob`, a maintainer of the repo, wakes none.
+- **Effect:** Whose comments on the remote may start a turn in an idle planner session (trustmybot/tmb#1198). A role on the repository, an owner's included, is not enough: only a listed login counts. Case is ignored. One value holds for the workspace, so a repo's policy does not take it. It takes effect only once the owner has [authorized BoToB for the project](../flows/1_INSTALL.md#authorize-botob-for-a-project), as BoToB is the only way tmb wakes a session. Which comments wake, and whom: [COMMUNICATION.md](COMMUNICATION.md#a-comment-wakes-a-session). While it names somebody, tmb keeps [reading comments as long as a planner session is open](COMMUNICATION.md#the-listener-stays-while-a-comment-may-wake-a-session)
+- **Example.** `wake_from = ["ann"]`, in a project the owner authorized: a comment written in the last 24 hours by `ann` or `Ann` that mentions the project's account or names a session wakes an idle planner session, and one by `bob`, a maintainer of the repo, wakes none.
 - **Edge case 1.** `wake_from = []`, or no such line: nothing on the remote wakes a session.
 - **Edge case 2.** The project's own [`account`](#account) is in the list. It still wakes nobody, and `tmb doctor` names it. With `account` unset tmb cannot tell which login is the project's, so what agents post through a listed login wakes, but for the posts that end with [tmb's attribution line](#attribution), which wake nobody through any login.
 - **Edge case 3.** A wildcard such as `"*"`, a team such as `"octo/core"` or an empty string is no login. Every read of the file is refused, naming the key and its line, until the user fixes it.
@@ -543,22 +536,6 @@ worker = { model = "gpt-6.2-sol", effort = "medium", billing = "api", max_usd = 
 - **Edge case 3.** The project's values cannot be read, as when `config.toml` holds a value `dashboard` does not take. The page shows the values the browser kept, or else the defaults, and the Theme menu says in words that the read failed and why.
 - **Refused.** The dashboard's `/api/theme` route takes one Theme setting's key and value. It writes the `dashboard` table and no other setting.
 
-## BoToB
-
-### `botob`
-
-- **Type:** object: `{"enabled"?: boolean, "deliver_requests"?: boolean}`, in the file one `[botob]` table
-- **Default:** unset, read as on without delivery, as an empty table is. `enabled` left out reads as `true`, and `deliver_requests` left out reads as `false`
-- **Set by:** the user alone, by hand in `config.toml`. `settings_set` refuses it, so text an agent read cannot change it through a tool; `settings_get` shows it. No onboarding card asks for it. No guard watches the file ([Example 6](#project-settings-live-in-a-config-file))
-- **Effect** — `enabled` lets tmb [activate the selected build](../flows/1_INSTALL.md#activate-the-selected-botob-build) by itself, and allows [trusted planner enrollment](COMMUNICATION.md#an-optional-name-in-botob) after [owner setup](../flows/1_INSTALL.md#authorize-botob-for-a-project). With `enabled = false`, project hooks and the listener never invoke BoToB. [Independent managed updates](../flows/1_INSTALL.md#managed-botob-releases) can still verify a downloaded candidate in an isolated temporary home. `TMB_NO_BOTOB_INSTALL=1` disables those checks, downloads and probes, and activation. The `deliver_requests` switch lets the syncer wake this project's planners through BoToB, for [comments that `wake_from` allows](COMMUNICATION.md#a-comments-wake-may-go-through-botob), which requires separate authorization. Nothing else wakes a planner, so with it off nothing does. One value applies to the whole workspace. `tmb config` reports `botob: on`, `botob: on, the syncer wakes planners through BoToB for GitHub comments that wake_from allows` or `botob: off`, with ` (not set)` after it while the file has no `botob` value, and `botob: off (config.toml is missing)` while there is no file.
-- **Example** — Leave the table commented out for enrollment only. Set `deliver_requests = true` under `[botob]` to let comments wake planners. Set `enabled = false` to turn BoToB off; every later write and update of tmb keeps it.
-- **Edge case.** `deliver_requests = true` with `enabled = false` does nothing. With `enabled` left out, it delivers once the owner has authorized it.
-- **Edge case.** A file from an earlier tmb shows `# enabled = false # not set`. A commented-out line sets nothing, so BoToB is on. The next `tmb init` or write corrects the line.
-- **Edge case.** `config.toml` is missing. tmb then activates, authorizes and enrolls nothing, and `tmb session list` shows no BoToB standing, as the file cannot show whether the user had turned BoToB off. `tmb config --json` and `settings_get` still show the setting as unset.
-- **Edge case.** `tmb init` or a write makes the file, new or again after it was deleted. The table is then commented out, so BoToB is on: an `enabled = false` that was in the deleted file is not restored, and the user sets it again. An `enabled = false` in a file that is there stays.
-- **Edge case.** `enabled = "yes"`, or another key in the table, is refused at every read of the file, naming the key and its line, until the user fixes it.
-- **Older builds:** a tmb from before `botob`, or from before one of its keys, refuses a config file that sets it, as an unknown setting, so update every tmb on the project first.
-
 ## Repo defaults
 
 **These eight keys are what a repo follows when it sets none of its own. `config.toml` holds them under a `[repo_defaults]` table; the Settings type and `settings_set` call them by their plain names.** A file from before these keys joined the table, such as one with `labels` at the top level, still reads as before, and the next write moves them under `[repo_defaults]`. A key under `[repo_defaults]` other than these eight is refused.
@@ -722,7 +699,7 @@ A repo is named by its path inside the workspace, relative and with forward slas
 - **Where it holds.** Every reader takes the value in force for the repo it acts on: a poll, a backfill, the listener, a change to a mirrored issue, whose post an issue, a comment or a pull request is, what the planner is told, and `tmb doctor`. A login of one repo's `account` is a stranger in a repo whose `account` does not hold it.
 - **An item with no repo in the record,** or whose repo is not in `repos`, as after a rename, goes by the workspace's values. What is sent to its remote needs [the repo that decides for that remote](#a-repos-own-sync) to allow it too, or every repo whose sync is on when tmb cannot tell which one decides.
 - **What the planner is told.** Its session start names the repos where `attribution` differs, and the news names who merges in each repo where `pr_merger` differs. A workspace whose repos do not differ reads the same text as a project of one repo.
-- **What a repo cannot set.** `host_roles`, `host_billing`, `role_hosts`, `role_models`, `tmb_files`, `dashboard` and `botob` are the workspace's alone, because one session works across its repos: it runs on one host, billed one way, with one set of role models and one dashboard, and joins BoToB or not as one session.
+- **What a repo cannot set.** `host_roles`, `host_billing`, `role_hosts`, `role_models`, `tmb_files` and `dashboard` are the workspace's alone, because one session works across its repos: it runs on one host, billed one way, with one set of role models and one dashboard.
 
 ### A repo's own `sync`
 
@@ -765,6 +742,8 @@ sync.issues.direction = "pull" # pull | bidirectional
 **A retired key is one tmb no longer writes. `RETIRED_KEYS`, in `src/engine/workspace/retired-keys.ts`, lists each with the key that replaced it and why it went.** The loader still reads a retired key, so an old file keeps working. `tmb doctor` warns once for each one in the file, naming its replacement. `tmb doctor --fix` removes a retired key with a replacement (such as `host`) without asking after folding its value into the replacement, keeping every other line and comment; a retired key with no replacement still asks for the user's yes. A key tmb does not know at all is reported apart, as unknown, and is never removed: it may be a typo the user wants to fix.
 
 An old `branching_strategy` line is ignored; a write keeps a string value and the comment behind it. <!-- doc-review-ignore: retired_name -->
+
+An old `[botob]` table is ignored, whatever it holds, and dropped at the next write. So a project that had BoToB off has it on, and after that write an older tmb goes by its own defaults: BoToB on, and no wakes for comments. <!-- doc-review-ignore: retired_name -->
 
 | Key | Replaced by | Why |
 |---|---|---|
@@ -819,8 +798,8 @@ An old `branching_strategy` line is ignored; a write keeps a string value and th
 | `TMB_OPENAI_API_KEY` | Set by the user: the OpenAI API key that pays for a role on Codex with `billing = "api"`. Read by `tmb`, which takes it out of its own environment as it starts, and handed to the started Codex alone, under the same name ([ADAPTERS.md](ADAPTERS.md#a-role-on-the-users-own-api-key)). |
 | `TMB_LOCAL_SERVER`, `TMB_LOCAL_MODEL`, `TMB_LOCAL_EFFORT` | Set by `tmb role start planner --server`, never by hand, and read by that session's tool server, hooks and `tmb` commands: the local server, the model and, when one was named, the effort that every role it starts runs on ([ADAPTERS.md](ADAPTERS.md#a-role-on-a-local-model)). |
 | `TMB_UNATTENDED=1` | Marks the run as one where no one can answer. Only `1` counts. |
-| `TMB_NO_UPDATE=1` | Turns self-update, whatever the update mode, and the [daily price copy](TRAJECTORY.md#prices-are-copied-once-a-day) off. |
-| `TMB_NO_BOTOB_INSTALL=1` | Skips all [managed BoToB release checks, downloads and probes](../flows/1_INSTALL.md#managed-botob-releases), including when running `tmb-dev botob install`, and [activation](../flows/1_INSTALL.md#activate-the-selected-botob-build). An already active build stays in use. |
+| `TMB_NO_UPDATE=1` | Turns self-update, whatever the update mode, the installs and updates of BoToB and the [daily price copy](TRAJECTORY.md#prices-are-copied-once-a-day) off. |
+| `TMB_NO_BOTOB_INSTALL=1` | Stops tmb from [installing and updating BoToB](../flows/1_INSTALL.md#botob-one-program-for-every-project), `tmb-dev botob install` included. A BoToB that is there stays in use. |
 | `TMB_NO_FEEDBACK=1` | Turns the feedback program off, whatever the setting says. |
 | `DO_NOT_TRACK=1` | The same as `TMB_NO_FEEDBACK=1`. |
 | `TMB_FEEDBACK_REPO=owner/name` | Sends reports to another repo. |

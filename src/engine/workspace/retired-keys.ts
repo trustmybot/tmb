@@ -23,6 +23,12 @@ export const RETIRED_KEYS: readonly RetiredKey[] = [{ key: LEGACY_HOST_KEY, repl
  */
 export const IGNORED_KEYS: readonly string[] = ["branching_strategy", "review_mode"];
 
+/**
+ * The table of BoToB's former switches. It is ignored as IGNORED_KEYS are, but only at the project's level, where
+ * it was a setting, and a write of the file leaves it out.
+ */
+export const DROPPED_TABLE = "botob";
+
 /** A repo's stored policy without the ignored keys. */
 export function withoutIgnoredKeys<T extends object>(policy: T): T {
   return Object.fromEntries(Object.entries(policy).filter(([key]) => !IGNORED_KEYS.includes(key))) as T;
@@ -72,7 +78,7 @@ export function ignoredLines(text: string): IgnoredLines {
 }
 
 /** The top-level keys a file may hold besides the settings: the repo defaults table and the settings' old names, which the loader still reads. */
-const KEYS_BESIDE_SETTINGS: readonly string[] = [REPO_DEFAULTS_KEY, RESOLUTION_KEY_BEFORE_RENAME, ISSUE_SYNC_BEFORE_TABLE, ...IGNORED_KEYS];
+const KEYS_BESIDE_SETTINGS: readonly string[] = [REPO_DEFAULTS_KEY, RESOLUTION_KEY_BEFORE_RENAME, ISSUE_SYNC_BEFORE_TABLE, DROPPED_TABLE, ...IGNORED_KEYS];
 
 /** The retired key named `key`, or null. */
 export function retiredKey(key: string): RetiredKey | null {

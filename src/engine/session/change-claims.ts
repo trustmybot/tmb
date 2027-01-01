@@ -1,7 +1,7 @@
 // The claims of outside changes by planner sessions (docs/architecture/COMMUNICATION.md, section 5): who may take, finish or give up one,
 // and who is told of it. A claim is a request in the record about the change's event. Each act and its deliveries are one write, so
 // nothing is told before it is in the record, and two claims at once are read one after the other.
-import { HandlerError } from "../platform/index.ts";
+import { BOTOB_COMMAND, HandlerError } from "../platform/index.ts";
 import { type Actor, type Message, type MessageState, PLANNER_ROLE, sessionOfActor, type Store } from "../record/index.ts";
 import { hearsAtTurns } from "../workspace/index.ts";
 import { addressOf, readHostNames, type SessionNames } from "./addresses.ts";
@@ -114,7 +114,7 @@ export class ChangeClaims {
     if (state === "submitted") return `nobody took up the change ${change} yet; claim it first`;
     if (state === "completed") return `the change ${change} is done, by ${this.name(heldBy!)}`;
     const botobName = this.botobNames().get(this.store.sessions.newestOf(heldBy!));
-    const howToWrite = botobName === undefined ? "tmb knows no BoToB name of it, so tell the user" : `write to it with BoToB (btb send ${botobName})`;
+    const howToWrite = botobName === undefined ? "tmb knows no BoToB name of it, so tell the user" : `write to it with BoToB (${BOTOB_COMMAND} send ${botobName})`;
     return `the change ${change} is claimed by ${this.name(heldBy!)}, so leave the work to that session; ${howToWrite} if you have something for it`;
   }
 
@@ -126,7 +126,7 @@ export class ChangeClaims {
     const given = others.map((session) => `${this.name(session)} (${names.has(session) ? `BoToB name ${names.get(session)}` : "tmb knows no BoToB name of it"})`);
     const isNamed = others.some((session) => names.has(session));
     const isUnnamed = others.some((session) => !names.has(session));
-    const ways = [...(isNamed ? ["tell each of them whose part the work touches with BoToB (btb send <BoToB name>)"] : []), ...(isUnnamed ? ["tell the user what one without a BoToB name needs to know"] : [])];
+    const ways = [...(isNamed ? [`tell each of them whose part the work touches with BoToB (${BOTOB_COMMAND} send <BoToB name>)`] : []), ...(isUnnamed ? ["tell the user what one without a BoToB name needs to know"] : [])];
     return `You lead this change, which went to ${given.join(", ")} too: ${ways.join(", and ")}.`;
   }
 

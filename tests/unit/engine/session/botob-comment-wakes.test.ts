@@ -1,6 +1,6 @@
 // A comment's wake through BoToB: who is picked stays wakeForComments' choice, and a stand-in service takes the sends. No test runs btb.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { OPERATIONS } from "../../../../src/engine/index.ts";
@@ -41,7 +41,7 @@ let woken: WokenFor;
 const signs = { connections: () => connectionsOf(connected) };
 const actor = (name: Name): Actor => ({ kind: "agent", role: "planner", host: "host-a", session: ids[name] });
 const reopen = (): Store => openedStore(openCopiedProjectStore(project));
-const allow = (settings: { enabled?: boolean; deliver_requests?: boolean } = { enabled: true, deliver_requests: true }) => writeSetting(store, HUMAN, "botob", settings);
+const namesNobody = () => writeSetting(store, HUMAN, "wake_from", []);
 const sendTo = (event: string, name: Name): (typeof sends)[number] => [event, [{ name: nameOf(name), bindingRef: refOf(name) }]];
 
 const bind = (name: Name, overrides?: Parameters<typeof bindSession>[4]): void => bindSession(store, ids[name], name, project, overrides);
@@ -88,7 +88,6 @@ beforeEach(() => {
   store = reopen();
   writeSetting(store, HUMAN, "account", "zax");
   writeSetting(store, HUMAN, "wake_from", ["octo"]);
-  allow();
   issueId = store.createIssue(HUMAN, { title: "Import" });
   ids = {} as Record<Name, string>;
   for (const name of NAMES) {
@@ -136,10 +135,6 @@ test("the route is stored and claimed before one send, which holds only the key,
 });
 
 const UNAVAILABLE: [string, () => void, Partial<BotobServiceProvider> | null][] = [
-  ["off", () => allow({ enabled: false, deliver_requests: true }), {}],
-  ["without delivery", () => allow({ enabled: true, deliver_requests: false }), {}],
-  ["without deliver_requests", () => allow({ enabled: true }), {}],
-  ["with an empty table", () => allow({}), {}],
   ["with no provider", () => undefined, null],
   ["busy or unavailable", () => undefined, { reserveWriter: () => undefined }],
   ["failing at the reservation", () => undefined, { reserveWriter: () => { throw new Error("no lock"); } }],
@@ -180,8 +175,9 @@ test("an unbound session gets no wake and no route, and is told at its next turn
   expect(nextTurnOf("unbound")).toContain(SECRET);
 });
 
-test("with enabled left out and deliver_requests on, the wake goes through BoToB", () => {
-  allow({ deliver_requests: true });
+test("the dropped switches of an earlier config file hold no wake back", () => {
+  const file = configFilePath(store.folder);
+  writeFileSync(file, `${readFileSync(file, "utf8")}\n[botob]\nenabled = false\ndeliver_requests = false\n`);
   const event = comment();
   check();
   expect(sends).toEqual([sendTo(event, "second")]);
@@ -241,7 +237,7 @@ test("what changes while the writer is reserved is read again before the send", 
   const told = comment();
   check({ provider: reservingAfter(() => void takeOutsideChanges(store, ids.second)), memory: new Map() });
   const off = comment();
-  check({ provider: reservingAfter(() => allow({ enabled: false, deliver_requests: false })), memory: new Map() });
+  check({ provider: reservingAfter(() => namesNobody()), memory: new Map() });
   expect(sends).toEqual([]);
   expect([...routesOf(told), ...routesOf(off)]).toEqual([]);
 });
@@ -578,14 +574,15 @@ test("a claim of the comment by a session leaves nobody to wake", () => {
   expect(sends).toEqual([]);
 });
 
-test("turning BoToB off keeps the routes, sends nothing again and wakes nobody for new comments", () => {
+test("emptying wake_from keeps the routes, sends nothing again and wakes nobody for new comments", () => {
   const event = comment();
   check();
   const kept = routesOf(event);
-  allow({ enabled: false, deliver_requests: true });
+  namesNobody();
   check({ memory: new Map(), now: later(1000) });
   takeOutsideChanges(store, ids.second);
   const next = comment();
+  routeOutsideChanges(store, ids.unbound, signs);
   check({ memory: new Map() });
   expect(sends).toHaveLength(1);
   expect(routesOf(event)).toEqual(kept);

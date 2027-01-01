@@ -1,7 +1,8 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, type Stats, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { botobServiceIdentity, withBotobWriterLock } from "./botob-runtime.ts";
+import { sharedBotobProgram } from "../updates/index.ts";
+import { botobProgramIdentity, botobServiceIdentity, withBotobWriterLock } from "./botob-runtime.ts";
 
 type Artifact = { data: string; sha256: string };
 declare const TMB_BOTOB_ENROLLMENT_HELPER: Artifact | undefined;
@@ -10,6 +11,7 @@ type EnrollmentAddress = { managedDir: string; sessionId: string; scope: string;
 export type BotobEnrollmentAttempt = { nonce: string; occurredMs: number };
 type EnrollmentHandoff = EnrollmentAddress & {
   rollout: string;
+  home: string;
   executable: string;
   event: "SessionStart" | "UserPromptSubmit";
   occurredMs: number;
@@ -104,13 +106,20 @@ function enrollmentResultsDirectory(managedDir: string): string {
   return results;
 }
 
+/** The empty file by which tmb remembers that the owner approved enrollment, beside the project's service credential. */
+export const enrollmentMarker = (credentialFile: string): string => credentialFile + ".enrollment";
+
+export function isEnrollmentApproval(info: Stats): boolean {
+  return info.isFile() && info.uid === process.geteuid?.() && (info.mode & 0o7777) === 0o600
+    && info.nlink === 1 && info.size === 0;
+}
+
 function enrollmentApproved(managedDir: string, scope: string, botobHome: string): boolean {
   const identity = botobServiceIdentity(managedDir, scope, botobHome);
   if (!identity) return false;
   privateDirectory(path.dirname(identity.credentialFile));
-  const marker = lstatSync(identity.credentialFile + ".enrollment", { throwIfNoEntry: false });
-  return marker !== undefined && marker.isFile() && marker.uid === process.geteuid?.() &&
-    (marker.mode & 0o7777) === 0o600 && marker.nlink === 1 && marker.size === 0;
+  const marker = lstatSync(enrollmentMarker(identity.credentialFile), { throwIfNoEntry: false });
+  return marker !== undefined && isEnrollmentApproval(marker);
 }
 
 function writeEnrollmentHandoff(file: string, data: string): void {
@@ -131,16 +140,12 @@ function writeEnrollmentHandoff(file: string, data: string): void {
 export function botobEnrollmentHandoff(
   input: EnrollmentHandoff, materialize = materializeBotobEnrollmentHelper,
 ): { helper: string; args: string[] } | null {
-  const { managedDir, executable, scope, sessionId, occurredMs, event, botobHome, rollout } = input;
+  const { managedDir, executable, scope, sessionId, occurredMs, event, home, botobHome, rollout } = input;
   try {
     if (!isBotobEnrollmentSession(sessionId) || !isFreshBotobEnrollment(occurredMs) ||
         (event !== "SessionStart" && event !== "UserPromptSubmit") ||
-        !samePath(rollout) || !samePath(executable) || path.basename(executable) !== "btb" ||
-        path.dirname(path.dirname(executable)) !== managedDir || !enrollmentApproved(managedDir, scope, botobHome)) return null;
-    privateDirectory(path.dirname(executable));
-    const client = lstatSync(executable);
-    if (!client.isFile() || client.uid !== process.geteuid?.() || (client.mode & 0o7077) !== 0 ||
-        (client.mode & 0o500) !== 0o500) return null;
+        !samePath(rollout) || executable !== sharedBotobProgram(home) || botobProgramIdentity(home) === null ||
+        !enrollmentApproved(managedDir, scope, botobHome)) return null;
 
     const data = JSON.stringify({ event, sessionId, scope, executable, occurredMs, botobHome, rollout });
     if (Buffer.byteLength(data) > MAX_HANDOFF_BYTES) return null;

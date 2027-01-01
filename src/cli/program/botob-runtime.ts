@@ -1,8 +1,9 @@
+// The BoToB that tmb runs: the one shared program of this device. Another program can replace it at any
+// moment, so it is judged by the file and the answers it has now, never by a remembered version or digest.
 import { spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, rmdirSync } from "node:fs";
 import path from "node:path";
-import { BOTOB_MAX_EXPANDED_BYTES, BOTOB_MAX_JSON_BYTES, type BotobMacArchitecture, botobSha256, botobStateRoot, hasBotobArchitecture, hasBotobReleaseMetadata, isBotobVersion } from "../updates/index.ts";
+import { BOTOB_MAX_JSON_BYTES, botobFolderState, type BotobMacArchitecture, botobSha256, hasBotobArchitecture, isBotobVersion, sharedBotobProgram } from "../updates/index.ts";
 
 const RUNTIME_PROBE_TIMEOUT_MS = 5_000;
 const BINDING_SCHEMA = 14;
@@ -15,34 +16,47 @@ const CAPABILITIES = [
   "service_notifications",
   "service_notification_directories",
   "service_receipts",
+  NO_MIGRATION_CAPABILITY,
 ];
+const ARCHITECTURE_HEADER_BYTES = 32;
 
 type JsonObject = Record<string, unknown>;
 type Operation = "capabilities" | "runtime";
-type RuntimeInputs = { enabled: boolean; stateDir: string; home: string; botobHome: string };
+type RuntimeInputs = { enabled: boolean; home: string; botobHome: string };
 type ProbeOptions = { cwd: string; env: NodeJS.ProcessEnv; timeout: number; maxBuffer: number };
 type Probe = (executable: string, args: readonly [Operation, "--json"], options: ProbeOptions) => Buffer;
-type RuntimePorts = { platform?: NodeJS.Platform; arch?: string; probe?: Probe };
+export type RuntimePorts = { platform?: NodeJS.Platform; arch?: string; user?: number; probe?: Probe };
 
 type ActiveServer = { state: "active"; pid: number; version: string; buildId: string | null; schema: number };
 type Server = { state: "absent" } | ActiveServer;
 type ObservedServer = Server | { state: "legacy"; pid: number; schema: number | null } | { state: "unknown" };
-type ClientAbilities = { integrationNoMigrate: boolean; resumeDelivery?: boolean };
-type Release = { managedDir: string; executable: string; version: string; buildId: string };
-type VerifiedRelease = Release & { executableSha256: string };
-export type BotobPin = Omit<VerifiedRelease, "managedDir"> & {
-  format: 1;
-  botobHome: string;
-  arch: BotobMacArchitecture;
-};
-
+/** `identity` tells this program file from one that replaced it; `buildId` is null for a build from source. */
+type Client = { executable: string; identity: string; version: string; buildId: string | null };
 type Diagnostics = { supportedSchema: number; storeSchema: number | null; server: ObservedServer };
+
+const PROBLEMS = {
+  platform_unsupported: "BoToB requires macOS arm64 or x64.",
+  folders_unsafe: "BoToB requires an absolute home path and a private data folder in a folder that only you can write.",
+  program_missing: "There is no BoToB program at `~/.local/bin/btb`.",
+  program_unsafe: "`~/.local/bin/btb` must be a regular file of yours that you can run, in a folder of yours, and nobody else may write either.",
+  program_architecture: "`~/.local/bin/btb` is not a program for this Mac's processor.",
+  program_outdated: "The BoToB at `~/.local/bin/btb` is too old: it lacks a capability or a store schema that TMB needs.",
+  program_unanswered: "The BoToB at `~/.local/bin/btb` gave no runtime diagnostics that TMB can read.",
+  program_changed: "The BoToB at `~/.local/bin/btb` was replaced while TMB checked it.",
+  store_unusable: "The BoToB store is unavailable or its schema differs from the one the program supports.",
+  server_unusable: "The BoToB server could not be verified as one that uses the same store.",
+} satisfies Record<string, string>;
+
+export type BotobProblemCode = keyof typeof PROBLEMS;
 
 export type BotobRuntime =
   | { status: "disabled" }
-  | ({ status: "blocked"; reason: string } & Partial<Release & Diagnostics>)
-  | (Release & ClientAbilities & { status: "ready"; supportedSchema: number; storeSchema: number; server: Server })
-  | (Release & ClientAbilities & { status: "empty"; supportedSchema: number; storeSchema: null; server: { state: "absent" } });
+  | ({ status: "blocked"; code: BotobProblemCode; reason: string } & Partial<Client & Diagnostics>)
+  | (Client & { status: "ready"; resumeDelivery: boolean; supportedSchema: number; storeSchema: number; server: Server })
+  | (Client & { status: "empty"; resumeDelivery: boolean; supportedSchema: number; storeSchema: null; server: { state: "absent" } });
+
+const blocked = (code: BotobProblemCode, known: Partial<Client & Diagnostics> = {}): Extract<BotobRuntime, { status: "blocked" }> =>
+  ({ ...known, status: "blocked", code, reason: PROBLEMS[code] });
 
 function jsonObject(value: unknown): JsonObject {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected a JSON object");
@@ -68,11 +82,11 @@ function assertPrivateDirectory(dir: string): void {
   }
 }
 
-function readOwnedFile(file: string, limit: number, requiredMode: number, forbiddenMode: number, singleLink = false): Buffer {
+function readOwnedFile(file: string, limit: number, requiredMode: number, forbiddenMode: number): Buffer {
   const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const info = fstatSync(fd);
-    if (!info.isFile() || info.uid !== process.geteuid?.() || info.size > limit || (singleLink && info.nlink !== 1) ||
+    if (!info.isFile() || info.uid !== process.geteuid?.() || info.size > limit ||
         (info.mode & requiredMode) !== requiredMode || (info.mode & forbiddenMode) !== 0 || !canonicalPath(file)) {
       throw new Error("Unsafe managed file");
     }
@@ -85,8 +99,7 @@ function readOwnedFile(file: string, limit: number, requiredMode: number, forbid
     }
     const current = lstatSync(file);
     if (length !== info.size || current.dev !== info.dev || current.ino !== info.ino
-      || current.size !== info.size || current.mtimeMs !== info.mtimeMs || current.mode !== info.mode
-      || (singleLink && current.nlink !== 1)) {
+      || current.size !== info.size || current.mtimeMs !== info.mtimeMs || current.mode !== info.mode) {
       throw new Error("Managed file changed while verifying");
     }
     return result.subarray(0, length);
@@ -99,40 +112,44 @@ export function readOwnedJson(file: string, forbiddenMode: number): JsonObject {
   return jsonObject(JSON.parse(readOwnedFile(file, BOTOB_MAX_JSON_BYTES, 0o400, forbiddenMode).toString("utf8")));
 }
 
-const selectionPath = (managedDir: string, arch: BotobMacArchitecture): string => path.join(managedDir, "selection-" + arch + ".json");
-
-function stagedVersion(managedDir: string, arch: BotobMacArchitecture): string {
-  assertPrivateDirectory(managedDir);
-  const selection = readOwnedJson(selectionPath(managedDir, arch), 0o7022);
-  const { version, newestWhenChosen } = selection;
-  if (!isBotobVersion(version) || (newestWhenChosen !== undefined && !isBotobVersion(newestWhenChosen))) {
-    throw new Error("Invalid selection");
-  }
-  return version;
-}
-
-function readRelease(managedDir: string, arch: BotobMacArchitecture, version: string): VerifiedRelease {
-  assertPrivateDirectory(managedDir);
-  const folder = path.join(managedDir, version + "-" + arch);
-  assertPrivateDirectory(folder);
-  const metadata = readOwnedJson(path.join(folder, "release.json"), 0o7077);
-  if (metadata.version !== version || metadata.arch !== arch || !hasBotobReleaseMetadata(metadata)) {
-    throw new Error("Invalid release metadata");
-  }
-  return { managedDir, executable: path.join(folder, "btb"), version, buildId: metadata.commit, executableSha256: metadata.executableSha256 };
-}
-
-function verifyRelease(managedDir: string, arch: BotobMacArchitecture, version: string): VerifiedRelease {
-  const release = readRelease(managedDir, arch, version);
-  const bytes = readOwnedFile(release.executable, BOTOB_MAX_EXPANDED_BYTES, 0o500, 0o7077);
-  if (!hasBotobArchitecture(bytes, arch) || botobSha256(bytes) !== release.executableSha256) {
-    throw new Error("Invalid staged executable");
-  }
-  return release;
-}
-
 function normalizedAbsolutePath(file: string): boolean {
   return path.isAbsolute(file) && path.resolve(file) === file && !file.includes("\0");
+}
+
+type ProgramFile = { identity: string; header: Buffer };
+
+/** The program as it stands now, or what is wrong with it. The folders above it may be links, the program itself may not. */
+function examineProgram(program: string, user = process.geteuid?.()): ProgramFile | "program_missing" | "program_unsafe" {
+  const folder = botobFolderState(program, user);
+  if (folder !== "usable") return folder === "absent" ? "program_missing" : "program_unsafe";
+  let fd: number | undefined;
+  try {
+    fd = openSync(program, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const info = fstatSync(fd, { bigint: true });
+    const mode = Number(info.mode);
+    if (!info.isFile() || Number(info.uid) !== user || (mode & 0o100) === 0 || (mode & 0o022) !== 0) return "program_unsafe";
+    const header = Buffer.alloc(ARCHITECTURE_HEADER_BYTES);
+    const length = readSync(fd, header, 0, header.length, 0);
+    return { identity: [info.dev, info.ino, info.size, info.mtimeNs].join(":"), header: header.subarray(0, length) };
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? "program_missing" : "program_unsafe";
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+/** The identity of the shared program below `home` as it stands now, without running it; null when it is missing or unsafe. */
+export function botobProgramIdentity(home: string): string | null {
+  const found = examineProgram(sharedBotobProgram(home));
+  return typeof found === "string" ? null : found.identity;
+}
+
+export type BotobFileProblem = { code: "program_missing" | "program_unsafe"; reason: string };
+
+/** What is wrong with the shared program below `home` by a look at the file alone; null when nothing is, which does not show that it answers. */
+export function botobFileProblem(home: string): BotobFileProblem | null {
+  const found = examineProgram(sharedBotobProgram(home));
+  return typeof found === "string" ? { code: found, reason: PROBLEMS[found] } : null;
 }
 
 const runProbe: Probe = (executable, args, options) => {
@@ -140,6 +157,8 @@ const runProbe: Probe = (executable, args, options) => {
   if (ended.error || ended.status !== 0) throw new Error("Runtime probe failed");
   return ended.stdout;
 };
+
+const isBuildId = (value: unknown): value is string => matches(value, /^[0-9A-Za-z.+_-]{1,128}$/);
 
 function observedServer(value: unknown): ObservedServer {
   const server = jsonObject(value);
@@ -149,38 +168,37 @@ function observedServer(value: unknown): ObservedServer {
     return { state, pid, schema };
   }
   if (state === "active" && positiveInt(pid) && positiveInt(schema) && isBotobVersion(version)
-      && (buildId === null || matches(buildId, /^[0-9A-Za-z.+_-]{1,128}$/))) {
+      && (buildId === null || isBuildId(buildId))) {
     return { state, pid, schema, version, buildId };
   }
   return { state: "unknown" };
 }
 
-function interpretRuntime(release: Release, runtime: JsonObject, abilities: ClientAbilities): BotobRuntime {
-  const client = jsonObject(runtime.client);
-  const { supported_schema: supportedSchema } = client;
-  if (client.build_id !== release.buildId || client.version !== release.version
-      || !positiveInt(supportedSchema) || supportedSchema < BINDING_SCHEMA) {
-    return { status: "blocked", reason: "The running BoToB client does not match its staged build and schema.", ...release };
+function interpretRuntime(file: Pick<Client, "executable" | "identity">, runtime: JsonObject, resumeDelivery: boolean): BotobRuntime {
+  const { version, build_id: buildId, supported_schema: supportedSchema } = jsonObject(runtime.client);
+  if (!isBotobVersion(version) || (buildId !== null && !isBuildId(buildId)) || !positiveInt(supportedSchema)) {
+    return blocked("program_unanswered", file);
   }
+  const client = { ...file, version, buildId };
+  if (supportedSchema < BINDING_SCHEMA) return blocked("program_outdated", client);
   const compatibility = jsonObject(runtime.compatibility);
   const store = jsonObject(runtime.store);
   const storeSchema = store.state === "present" && positiveInt(store.schema) ? store.schema : null;
   const server = observedServer(runtime.server);
-  const diagnostics = { ...release, supportedSchema, storeSchema, server };
+  const diagnostics = { ...client, supportedSchema, storeSchema, server };
 
   if (store.state === "absent" && server.state === "absent"
       && compatibility.client_store === "not_applicable" && compatibility.server_store === "not_applicable") {
-    return { ...release, status: "empty", ...abilities, supportedSchema, storeSchema: null, server };
+    return { ...client, status: "empty", resumeDelivery, supportedSchema, storeSchema: null, server };
   }
   if (storeSchema === null || storeSchema !== supportedSchema || compatibility.client_store !== "compatible") {
-    return { ...diagnostics, status: "blocked", reason: "The BoToB store is unavailable or its schema differs from the selected client." };
+    return blocked("store_unusable", diagnostics);
   }
   if ((server.state === "absent" && compatibility.server_store === "not_applicable")
-    || (server.state === "active" && compatibility.server_store === "compatible"
-      && server.schema === storeSchema && server.version === release.version && server.buildId === release.buildId)) {
-    return { ...release, status: "ready", ...abilities, supportedSchema, storeSchema, server };
+    || (server.state === "active" && compatibility.server_store === "compatible" && server.schema === storeSchema)) {
+    return { ...client, status: "ready", resumeDelivery, supportedSchema, storeSchema, server };
   }
-  return { ...diagnostics, status: "blocked", reason: "The BoToB server could not be verified as the selected build." };
+  return blocked("server_unusable", diagnostics);
 }
 
 function macArchitecture(ports: RuntimePorts): BotobMacArchitecture | undefined {
@@ -188,34 +206,9 @@ function macArchitecture(ports: RuntimePorts): BotobMacArchitecture | undefined 
   return (ports.platform ?? process.platform) === "darwin" && (arch === "arm64" || arch === "x64") ? arch : undefined;
 }
 
-function inspectRuntime(input: RuntimeInputs, ports: RuntimePorts, active: boolean): BotobRuntime {
-  if (!input.enabled) return { status: "disabled" };
-  const arch = macArchitecture(ports);
-  if (arch === undefined) return { status: "blocked", reason: "Managed BoToB requires macOS arm64 or x64." };
-  const { stateDir, home, botobHome } = input;
-  if (![stateDir, home, botobHome].every(normalizedAbsolutePath)) {
-    return { status: "blocked", reason: "BoToB requires absolute managed state and home paths." };
-  }
-  const managedDir = botobStateRoot(stateDir);
-  let verified: VerifiedRelease;
-  try {
-    if (active) {
-      const pin = readBotobPin(botobHome);
-      if (pin === null) return { status: "blocked", managedDir, reason: "No managed BoToB build is active for this home." };
-      if (pin.arch !== arch) throw new Error("Active architecture differs");
-      verified = verifyRelease(managedDir, arch, pin.version);
-      if (!sameBotobPin(pin, pinFor(verified, botobHome, arch))) throw new Error("Active identity differs");
-    } else {
-      verified = verifyRelease(managedDir, arch, stagedVersion(managedDir, arch));
-    }
-  } catch {
-    const reason = active ? "The active BoToB pin or its verified executable is unavailable."
-      : "The selected managed BoToB release could not be verified.";
-    return { status: "blocked", managedDir, reason };
-  }
-  const { executableSha256: _, ...release } = verified;
+function askProgram(file: Pick<Client, "executable" | "identity">, { home, botobHome }: RuntimeInputs, run: Probe): BotobRuntime {
   const probe = (operation: Operation): JsonObject => {
-    const stdout = (ports.probe ?? runProbe)(release.executable, [operation, "--json"], {
+    const stdout = run(file.executable, [operation, "--json"], {
       cwd: home,
       env: { HOME: home, BTB_HOME: botobHome, PATH: "/usr/bin:/bin" },
       timeout: RUNTIME_PROBE_TIMEOUT_MS,
@@ -228,28 +221,30 @@ function inspectRuntime(input: RuntimeInputs, ports: RuntimePorts, active: boole
   };
   try {
     const { capabilities } = probe("capabilities");
-    if (!Array.isArray(capabilities) || !capabilities.every(value => typeof value === "string" && value.length > 0)
-      || !CAPABILITIES.every(name => capabilities.includes(name))) {
-      return { ...release, status: "blocked", reason: "The selected BoToB client lacks the required enrollment or service capabilities." };
-    }
-    const strict = capabilities.includes(NO_MIGRATION_CAPABILITY);
-    if (active && !strict) {
-      return { ...release, status: "blocked", reason: "The active BoToB client lacks protection against automatic store migration." };
-    }
-    return interpretRuntime(release, probe("runtime"), {
-      integrationNoMigrate: strict, resumeDelivery: capabilities.includes(RESUME_DELIVERY_CAPABILITY),
-    });
+    if (!Array.isArray(capabilities)) return blocked("program_unanswered", file);
+    if (!CAPABILITIES.every(name => capabilities.includes(name))) return blocked("program_outdated", file);
+    return interpretRuntime(file, probe("runtime"), capabilities.includes(RESUME_DELIVERY_CAPABILITY));
   } catch {
-    return { ...release, status: "blocked", reason: "The selected BoToB client's runtime diagnostics failed." };
+    return blocked("program_unanswered", file);
   }
 }
 
+/** Whether the shared program can be used with this data folder now. It runs the program, and only to ask. */
 export function inspectBotobRuntime(input: RuntimeInputs, ports: RuntimePorts = {}): BotobRuntime {
-  return inspectRuntime(input, ports, false);
-}
+  if (!input.enabled) return { status: "disabled" };
+  const arch = macArchitecture(ports);
+  if (arch === undefined) return blocked("platform_unsupported");
+  if (!normalizedAbsolutePath(input.home) || !hasSafeBotobHome(input.botobHome)) return blocked("folders_unsafe");
 
-export function inspectActiveBotobRuntime(input: RuntimeInputs, ports: RuntimePorts = {}): BotobRuntime {
-  return inspectRuntime(input, ports, true);
+  const executable = sharedBotobProgram(input.home);
+  const found = examineProgram(executable, ports.user);
+  if (typeof found === "string") return blocked(found);
+  if (!hasBotobArchitecture(found.header, arch)) return blocked("program_architecture");
+
+  const file = { executable, identity: found.identity };
+  const report = askProgram(file, input, ports.probe ?? runProbe);
+  const after = examineProgram(executable, ports.user);
+  return typeof after === "string" || after.identity !== file.identity ? blocked("program_changed") : report;
 }
 
 function isSafeBotobHome(home: string): boolean {
@@ -262,64 +257,28 @@ function isSafeBotobHome(home: string): boolean {
   return true;
 }
 
-const PIN_LIMIT = 16 * 1024;
-const pinPath = (botobHome: string): string => botobHome + ".tmb-active.json";
-
-function pinFor(release: VerifiedRelease, botobHome: string, arch: BotobMacArchitecture): BotobPin {
-  const { executable, version, buildId, executableSha256 } = release;
-  return { format: 1, botobHome, executable, version, buildId, arch, executableSha256 };
-}
-
-export function readBotobPin(botobHome: string): BotobPin | null {
-  if (!isSafeBotobHome(botobHome)) throw new Error("Unsafe BoToB home");
-  const file = pinPath(botobHome);
-  const stat = lstatSync(file, { throwIfNoEntry: false });
-  if (stat === undefined) return null;
-  const pin = jsonObject(JSON.parse(readOwnedFile(file, PIN_LIMIT, 0o600, 0o7177, true).toString("utf8")));
-  const { format, executable, version, buildId, arch, executableSha256 } = pin;
-  if (Object.keys(pin).length !== 7 || format !== 1 || pin.botobHome !== botobHome ||
-      typeof executable !== "string" || !normalizedAbsolutePath(executable) || path.basename(executable) !== "btb" ||
-      !isBotobVersion(version) || !matches(buildId, /^[0-9a-f]{40}$/) ||
-      (arch !== "arm64" && arch !== "x64") || !matches(executableSha256, /^[0-9a-f]{64}$/)) {
-    throw new Error("Invalid active pin");
+export function hasSafeBotobHome(botobHome: string): boolean {
+  try {
+    return isSafeBotobHome(botobHome);
+  } catch {
+    return false;
   }
-  return { format, botobHome, executable, version, buildId, arch, executableSha256 };
 }
 
-export function sameBotobPin(first: BotobPin | null, second: BotobPin | null): boolean {
-  if (first === null || second === null) return first === second;
-  return first.botobHome === second.botobHome && first.executable === second.executable &&
-    first.version === second.version && first.buildId === second.buildId &&
-    first.arch === second.arch && first.executableSha256 === second.executableSha256;
-}
+export const botobWriterLockPath = (botobHome: string): string => botobHome + ".tmb-writer.lock";
 
-/** Whether a runtime report is a migration-protected build with the pin's identity. */
-export function matchesBotobPin(report: BotobRuntime, pin: BotobPin): report is Extract<BotobRuntime, { status: "ready" | "empty" }> {
-  return (report.status === "ready" || report.status === "empty") && report.integrationNoMigrate &&
-    report.executable === pin.executable && report.buildId === pin.buildId && report.version === pin.version;
-}
-
-/** The selected build as its metadata names it, without verifying its executable; null when none is selected. */
-export function selectedBotobPin({ stateDir, botobHome }: Pick<RuntimeInputs, "stateDir" | "botobHome">, ports: RuntimePorts = {}): BotobPin | null {
-  const arch = macArchitecture(ports);
-  if (arch === undefined) return null;
-  const managedDir = botobStateRoot(stateDir);
-  if (lstatSync(selectionPath(managedDir, arch), { throwIfNoEntry: false }) === undefined) return null;
-  return pinFor(readRelease(managedDir, arch, stagedVersion(managedDir, arch)), botobHome, arch);
-}
-
-export function stagedBotobPin(input: RuntimeInputs, ports: RuntimePorts = {}): BotobPin {
-  const arch = macArchitecture(ports);
-  if (arch === undefined || !normalizedAbsolutePath(input.stateDir) || !isSafeBotobHome(input.botobHome)) {
-    throw new Error("Unsafe BoToB cutover inputs");
+/** Since when the writer lock is held; undefined when it is free or cannot be looked at. */
+export function botobWriterLockedSince(botobHome: string): Date | undefined {
+  try {
+    return lstatSync(botobWriterLockPath(botobHome), { throwIfNoEntry: false })?.mtime;
+  } catch {
+    return undefined;
   }
-  const managedDir = botobStateRoot(input.stateDir);
-  return pinFor(verifyRelease(managedDir, arch, stagedVersion(managedDir, arch)), input.botobHome, arch);
 }
 
 export function takeBotobWriterLock(botobHome: string): (() => void) | undefined {
   if (!isSafeBotobHome(botobHome)) return undefined;
-  const lock = botobHome + ".tmb-writer.lock";
+  const lock = botobWriterLockPath(botobHome);
   try {
     mkdirSync(lock, { mode: 0o700 });
   } catch (error) {
@@ -343,34 +302,16 @@ export function withBotobWriterLock<T>(botobHome: string, fn: () => T): T | unde
   }
 }
 
-export function publishBotobPin(pin: BotobPin): void {
-  const target = pinPath(pin.botobHome);
-  const temporary = target + "." + randomUUID();
-  const descriptor = openSync(temporary, "wx", 0o600);
-  try {
-    try {
-      fchmodSync(descriptor, 0o600);
-      writeFileSync(descriptor, JSON.stringify(pin) + "\n");
-    } finally {
-      closeSync(descriptor);
-    }
-    renameSync(temporary, target);
-  } finally {
-    try {
-      unlinkSync(temporary);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
-  }
-}
+const serviceDigest = (scope: string, botobHome: string): string => botobSha256(JSON.stringify([scope, botobHome]));
+
+/** The name under which BoToB knows the service account of the project at `scope`. */
+export const botobServiceName = (scope: string, botobHome: string): string => "tmb-" + serviceDigest(scope, botobHome).slice(0, 60);
 
 export function botobServiceIdentity(managedDir: string, scope: string, botobHome: string): { service: string; credentialFile: string } | null {
   try {
     assertPrivateDirectory(managedDir);
     if (!canonicalPath(scope) || !lstatSync(scope).isDirectory() || !isSafeBotobHome(botobHome)) return null;
-    const digest = botobSha256(JSON.stringify([scope, botobHome]));
-    const service = "tmb-" + digest.slice(0, 60);
-    return { service, credentialFile: path.join(managedDir, "services", digest + ".key") };
+    return { service: botobServiceName(scope, botobHome), credentialFile: path.join(managedDir, "services", serviceDigest(scope, botobHome) + ".key") };
   } catch {
     return null;
   }

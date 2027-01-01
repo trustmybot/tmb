@@ -164,21 +164,20 @@ describe("wake_from, which only the user sets, in the file (trustmybot/tmb#1198)
   });
 });
 
-describe("botob, which only the user sets, in the file", () => {
+describe("the former botob switches", () => {
   const file = () => readFileSync(configFilePath(store.folder), "utf8");
 
-  test("settings_get shows it, and a settings_set of another key keeps it", () => {
-    expect(settingsGet(store, PLANNER, {}, context()).settings.botob).toBeNull();
-    writeFileSync(configFilePath(store.folder), "[botob]\nenabled = true\ndeliver_requests = true\n");
-    expect(settingsGet(store, PLANNER, {}, context()).settings.botob).toEqual({ enabled: true, deliver_requests: true });
+  test("settings_get does not show them, and a settings_set of another key drops them from the file", () => {
+    writeFileSync(configFilePath(store.folder), "[botob]\nenabled = false\ndeliver_requests = true\n");
+    expect(settingsGet(store, PLANNER, {}, context()).settings).not.toHaveProperty("botob");
     expect(settingsSet(store, PLANNER, { base_branch: "main" }, context()).changed).toEqual(["base_branch"]);
-    expect(settingsGet(store, PLANNER, {}, context()).settings.botob).toEqual({ enabled: true, deliver_requests: true });
+    expect(file()).not.toContain("botob");
   });
 
-  test("settings_set refuses it, for the workspace and for a repo, and writes nothing", () => {
+  test("settings_set refuses them, for the workspace and for a repo, and writes nothing", () => {
     writeSetting(store, PLANNER, "repos", { web: { base_branch: "main" } });
     const before = file();
-    for (const input of [{ botob: { enabled: true } }, { botob: { deliver_requests: true } }, { botob: {} }, { base_branch: "main", botob: { enabled: true } }, { repos: { web: { base_branch: "main", botob: { enabled: true } } } }]) {
+    for (const input of [{ botob: { enabled: true } }, { base_branch: "main", botob: {} }, { repos: { web: { base_branch: "main", botob: { enabled: true } } } }]) {
       const error = refusal(() => settingsSet(store, PLANNER, input, context()));
       expect(error.code).toBe("invalid_input");
       expect(error.message).toContain("botob");

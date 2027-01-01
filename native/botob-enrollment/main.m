@@ -16,9 +16,9 @@ __attribute__((used, section("__TEXT,__btb_enroll")))
 static const char enrollmentMarker[] = "BTB_ENROLLMENT_INTEGRATION_V1";
 
 #if defined(__arm64__)
-static NSString *const architecture = @"arm64";
+static const cpu_type_t architecture = CPU_TYPE_ARM64;
 #elif defined(__x86_64__)
-static NSString *const architecture = @"x64";
+static const cpu_type_t architecture = CPU_TYPE_X86_64;
 #else
 #error Unsupported enrollment helper architecture
 #endif
@@ -81,12 +81,16 @@ static NSDictionary *jsonObject(NSData *data) {
     return [value isKindOfClass:NSDictionary.class] ? value : nil;
 }
 
+static NSString *hexadecimal(const unsigned char *digest) {
+    NSMutableString *hex = [NSMutableString stringWithCapacity:2 * CC_SHA256_DIGEST_LENGTH];
+    for (size_t i = 0; i < CC_SHA256_DIGEST_LENGTH; i++) [hex appendFormat:@"%02x", digest[i]];
+    return hex;
+}
+
 static NSString *sha256(NSData *data) {
     unsigned char digest[CC_SHA256_DIGEST_LENGTH];
     CC_SHA256(data.bytes, (CC_LONG)data.length, digest);
-    NSMutableString *hex = [NSMutableString stringWithCapacity:2 * sizeof(digest)];
-    for (size_t i = 0; i < sizeof(digest); i++) [hex appendFormat:@"%02x", digest[i]];
-    return hex;
+    return hexadecimal(digest);
 }
 
 static long long nowMs(void) {
@@ -255,54 +259,57 @@ static BOOL safeDataHome(NSString *home) {
     return privateDirectory(home) && [canonical(home) isEqual:home];
 }
 
-static BOOL releaseVersion(NSString *version) {
-    if (!matches(version, @"(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?") ||
-        version.length > 120) return NO;
-    NSString *withoutBuild = [[version componentsSeparatedByString:@"+"] firstObject];
-    NSRange separator = [withoutBuild rangeOfString:@"-"];
-    if (separator.location != NSNotFound) {
-        for (NSString *identifier in [[withoutBuild substringFromIndex:NSMaxRange(separator)] componentsSeparatedByString:@"."]) {
-            if (matches(identifier, @"0[0-9]+")) return NO;
-        }
-    }
-    return YES;
-}
-
 static BOOL positiveInteger(id value) {
     if (![value isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID()) return NO;
     double number = [value doubleValue];
     return number > 0 && number <= 9007199254740991 && [value longLongValue] == number;
 }
 
-static BOOL assetDigest(id value) {
-    return value == NSNull.null || matches(value, @"[0-9a-f]{64}");
+static NSString *digestOf(int fd) {
+    CC_SHA256_CTX context;
+    CC_SHA256_Init(&context);
+    char buffer[64 * 1024];
+    off_t offset = 0;
+    for (;;) {
+        ssize_t count = pread(fd, buffer, sizeof(buffer), offset);
+        if (count < 0 && errno == EINTR) continue;
+        if (count < 0) return nil;
+        if (count == 0) break;
+        CC_SHA256_Update(&context, buffer, (CC_LONG)count);
+        offset += count;
+    }
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256_Final(digest, &context);
+    return hexadecimal(digest);
 }
 
-static NSDictionary *managedExecutable(NSString *root, NSString *candidate, NSString *home) {
-    if (!safeDataHome(home) || !privateDirectory(root) || ![canonical(root) isEqual:root]) return nil;
-    NSString *pinFile = [home stringByAppendingString:@".tmb-active.json"];
-    NSDictionary *pin = jsonObject(readOwnedFile(pinFile, 16384, NO, YES, 0600));
-    NSString *version = pin[@"version"], *digest = pin[@"executableSha256"];
-    if (pin.count != 7 || ![pin[@"format"] isEqual:@1] || pin[@"format"] == (__bridge id)kCFBooleanTrue ||
-        ![pin[@"botobHome"] isEqual:home] || ![pin[@"executable"] isEqual:candidate] ||
-        ![pin[@"arch"] isEqual:architecture] || !releaseVersion(version) || !matches(pin[@"buildId"], @"[0-9a-f]{40}") ||
-        !matches(digest, @"[0-9a-f]{64}")) return nil;
-    NSString *stage = [root stringByAppendingPathComponent:[NSString stringWithFormat:@"%@-%@", version, architecture]];
-    if (!privateDirectory(stage) || ![canonical(stage) isEqual:stage]) return nil;
-    NSString *executable = [stage stringByAppendingPathComponent:@"btb"];
-    if (![candidate isEqual:executable] || ![canonical(candidate) isEqual:executable]) return nil;
-    NSDictionary *metadata = jsonObject(readFile([stage stringByAppendingPathComponent:@"release.json"], 65536, NO, YES));
-    if (![metadata[@"version"] isEqual:version] || ![metadata[@"arch"] isEqual:architecture] ||
-        ![metadata[@"commit"] isEqual:pin[@"buildId"]] || ![metadata[@"executableSha256"] isEqual:digest] ||
-        !positiveInteger(metadata[@"archiveId"]) || !positiveInteger(metadata[@"checksumId"]) ||
-        !assetDigest(metadata[@"archiveDigest"]) || !assetDigest(metadata[@"checksumDigest"])) return nil;
-    NSData *bytes = readFile(executable, 32 * 1024 * 1024, NO, YES);
+// The one BoToB program this helper runs, `.local/bin/btb` below HOME, as its file identity and contents digest; nil when it
+// is another path or not safe to run. The folders above it may be links. src/cli/program/botob-runtime.ts makes the same
+// file checks, so a change to one needs the same change to the other.
+static NSString *sharedProgram(NSString *home, NSString *candidate) {
+    NSString *program = [home stringByAppendingPathComponent:@".local/bin/btb"];
+    NSString *folder = canonical(program.stringByDeletingLastPathComponent);
+    struct stat info;
+    if (!folder || ![candidate isEqual:program] || lstat(folder.fileSystemRepresentation, &info) != 0 ||
+        !S_ISDIR(info.st_mode) || info.st_uid != geteuid() || (info.st_mode & 022)) return nil;
+    int fd = open(program.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return nil;
+    NSString *identity = nil;
     struct mach_header_64 header;
-    if (bytes.length < sizeof(header) || access(executable.fileSystemRepresentation, X_OK) != 0) return nil;
-    [bytes getBytes:&header length:sizeof(header)];
-    cpu_type_t cpu = [architecture isEqual:@"arm64"] ? CPU_TYPE_ARM64 : CPU_TYPE_X86_64;
-    return header.magic == MH_MAGIC_64 && header.cputype == cpu && header.filetype == MH_EXECUTE &&
-        [sha256(bytes) isEqual:digest] ? pin : nil;
+    if (fstat(fd, &info) == 0 && S_ISREG(info.st_mode) && info.st_uid == geteuid() && !(info.st_mode & 022) &&
+        (info.st_mode & S_IXUSR) && pread(fd, &header, sizeof(header), 0) == sizeof(header) &&
+        header.magic == MH_MAGIC_64 && header.cputype == architecture && header.filetype == MH_EXECUTE) {
+        NSString *digest = digestOf(fd);
+        if (digest) identity = [NSString stringWithFormat:@"%lld:%llu:%lld:%lld.%09ld:%@", (long long)info.st_dev,
+            (unsigned long long)info.st_ino, (long long)info.st_size, (long long)info.st_mtimespec.tv_sec,
+            info.st_mtimespec.tv_nsec, digest];
+    }
+    close(fd);
+    return identity;
+}
+
+static BOOL safeFolders(NSString *root, NSString *botobHome) {
+    return safeDataHome(botobHome) && privateDirectory(root) && [canonical(root) isEqual:root];
 }
 
 static BOOL approvedEnrollment(NSString *root, NSString *scope, NSString *home) {
@@ -404,20 +411,19 @@ static NSDictionary *enrollWithoutMigration(NSString *executable, NSString *scop
     return invokeClient(executable, scope, environment, @[@"enroll", @"--json", @"--host", @"codex", @"--binding-ref", @"--no-migrate"], input);
 }
 
-static BOOL runtimeReady(NSDictionary *runtime, NSDictionary *pin) {
+static BOOL runtimeReady(NSDictionary *runtime) {
     if (![runtime[@"version"] isEqual:@1] || ![runtime[@"result"] isEqual:@"runtime"]) return NO;
     NSDictionary *client = runtime[@"client"], *store = runtime[@"store"], *server = runtime[@"server"];
     NSDictionary *compatibility = runtime[@"compatibility"];
     for (id object in @[client ?: NSNull.null, store ?: NSNull.null, server ?: NSNull.null, compatibility ?: NSNull.null]) {
         if (![object isKindOfClass:NSDictionary.class]) return NO;
     }
-    if (![client[@"version"] isEqual:pin[@"version"]] || ![client[@"build_id"] isEqual:pin[@"buildId"]] ||
-        ![store[@"state"] isEqual:@"present"] || ![store[@"schema"] isEqual:client[@"supported_schema"]] ||
+    if (![store[@"state"] isEqual:@"present"] || ![store[@"schema"] isEqual:client[@"supported_schema"]] ||
         !positiveInteger(client[@"supported_schema"]) || [client[@"supported_schema"] integerValue] < 14 ||
         ![compatibility[@"client_store"] isEqual:@"compatible"]) return NO;
     if ([server[@"state"] isEqual:@"absent"]) return [compatibility[@"server_store"] isEqual:@"not_applicable"];
-    return [server[@"state"] isEqual:@"active"] && positiveInteger(server[@"pid"]) && [server[@"version"] isEqual:client[@"version"]] &&
-        [server[@"build_id"] isEqual:client[@"build_id"]] && [server[@"schema"] isEqual:store[@"schema"]] &&
+    return [server[@"state"] isEqual:@"active"] && positiveInteger(server[@"pid"]) &&
+        [server[@"schema"] isEqual:store[@"schema"]] &&
         [compatibility[@"server_store"] isEqual:@"compatible"];
 }
 
@@ -478,13 +484,14 @@ static void run(NSArray<NSString *> *args) {
         @"role": @"main", @"cwd": scope, @"occurred_ms": @(occurred)} options:0 error:NULL];
     if (!input.length || input.length > 4096) return;
     withWriterLock(botobHome, ^{
-        NSDictionary *pin = managedExecutable(root, candidate, botobHome);
+        NSString *program = sharedProgram(home, candidate);
         BOOL (^stillTrusted)(void) = ^BOOL{
-            return isFresh(occurred) && trustedParent(occurred) && [pin isEqual:managedExecutable(root, candidate, botobHome)] &&
-                approvedEnrollment(root, scope, botobHome) && mainRollout(codexHome, session, scope, rollout);
+            return isFresh(occurred) && trustedParent(occurred) && safeFolders(root, botobHome) &&
+                approvedEnrollment(root, scope, botobHome) && mainRollout(codexHome, session, scope, rollout) &&
+                [program isEqual:sharedProgram(home, candidate)];
         };
-        if (!pin || !stillTrusted() ||
-            !runtimeReady(invoke(candidate, scope, childEnv, @[@"runtime", @"--json"], nil), pin) || !stillTrusted()) return;
+        if (!program || !stillTrusted() ||
+            !runtimeReady(invoke(candidate, scope, childEnv, @[@"runtime", @"--json"], nil)) || !stillTrusted()) return;
         NSDictionary *reply = enrollWithoutMigration(candidate, scope, childEnv, input, invoke, stillTrusted);
         NSString *name = [@"codex-" stringByAppendingString:session];
         if (![reply[@"version"] isEqual:@2] || ![reply[@"result"] isEqual:@"enrollment"] || ![reply[@"host_app"] isEqual:@"codex"] ||

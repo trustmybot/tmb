@@ -23,16 +23,6 @@ export function isBotobSha256(value: unknown): value is string {
   return typeof value === "string" && SHA256.exec(value)?.[0] === value;
 }
 
-export function hasBotobReleaseMetadata(saved: Record<string, unknown>): saved is
-  Record<string, unknown> & { commit: string; executableSha256: string } {
-  const isAssetId = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
-  const isAssetDigest = (value: unknown) => value === null || isBotobSha256(value);
-  return isBotobBuildId(saved.commit)
-    && isAssetId(saved.archiveId) && isAssetId(saved.checksumId)
-    && isAssetDigest(saved.archiveDigest) && isAssetDigest(saved.checksumDigest)
-    && isBotobSha256(saved.executableSha256);
-}
-
 export function botobSha256(bytes: Buffer | string): string {
   return createHash("sha256").update(bytes).digest("hex");
 }

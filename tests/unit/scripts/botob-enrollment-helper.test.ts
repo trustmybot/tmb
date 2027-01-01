@@ -1,12 +1,13 @@
 import { Database } from "bun:sqlite";
-import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
-import { createHash } from "node:crypto";
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { createHash, randomBytes } from "node:crypto";
+import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildEnrollmentHelper, enrollmentHelperDefine, verifyEnrollmentHelper } from "../../../scripts/botob-enrollment-helper.ts";
 import { compileOptions } from "../../../scripts/build.ts";
 import { materializeBotobEnrollmentHelper, takeBotobEnrollmentResult } from "../../../src/cli/program/botob-enrollment-helper.ts";
+import { BTB_CAPABILITIES, builtEnrollmentHelper, capabilitiesAnswer, enrollmentAnswer, machHeader, placeSharedBtb, runtimeAnswer, startCodex } from "../../lib/shared-btb.ts";
 
 setDefaultTimeout(30_000);
 
@@ -210,8 +211,10 @@ function nativeGuardFixture() {
             NSString *operation = @(argv[1]), *root = @(argv[2]), *candidate = @(argv[3]);
             NSString *home = @(argv[4]), *scope = @(argv[5]);
             __block BOOL passed = NO;
-            if ([operation isEqual:@"pin"]) {
-                passed = managedExecutable(root, candidate, home) != nil;
+            if ([operation isEqual:@"program"]) {
+                NSString *identity = sharedProgram(root, candidate);
+                passed = identity != nil;
+                if (passed) puts(identity.UTF8String);
             } else if ([operation isEqual:@"publish"]) {
                 long long time = nowMs() - 1000 + candidate.longLongValue;
                 withWriterLock(home, ^{
@@ -232,16 +235,13 @@ function nativeGuardFixture() {
                     @"scope": scope, @"executable": @"/fixture/btb", @"occurredMs": @1234567890123LL, @"botobHome": home}) != nil;
             } else if ([operation isEqual:@"rollout"]) {
                 passed = mainRollout(root, @"${sessionId}", scope, candidate);
-            } else if ([operation isEqual:@"version"]) {
-                passed = releaseVersion(candidate);
             } else {
-                NSDictionary *pin = @{@"version": @"0.1.0-dev.23", @"buildId": @"strict"};
                 NSDictionary *store = @{@"state": @"present", @"schema": [operation isEqual:@"legacy"] ? @9 : @14};
-                NSDictionary *server = @{@"state": @"active", @"pid": @42, @"schema": @14, @"version": pin[@"version"],
-                    @"build_id": [operation isEqual:@"mixed"] ? @"old" : @"strict"};
+                NSDictionary *server = @{@"state": @"active", @"pid": @42, @"schema": [operation isEqual:@"other-schema"] ? @15 : @14,
+                    @"version": @"0.1.0", @"build_id": NSNull.null};
                 passed = runtimeReady(@{@"version": @1, @"result": @"runtime", @"store": store, @"server": server,
-                    @"client": @{@"version": pin[@"version"], @"build_id": @"strict", @"supported_schema": @14},
-                    @"compatibility": @{@"client_store": @"compatible", @"server_store": @"compatible"}}, pin);
+                    @"client": @{@"version": @"0.2.0", @"build_id": @"newer", @"supported_schema": @14},
+                    @"compatibility": @{@"client_store": @"compatible", @"server_store": @"compatible"}});
             }
             return passed ? 0 : 2;
         }
@@ -251,82 +251,163 @@ function nativeGuardFixture() {
   expect(built.stderr.toString("utf8")).toBe("");
   expect(built.exitCode).toBe(0);
   const root = path.join(scratch, "managed");
-  const arch = process.arch === "arm64" ? "arm64" : "x64";
-  const version = "0.1.0-dev.23";
-  const buildId = "a".repeat(40);
-  const stage = path.join(root, version + "-" + arch);
-  const executable = path.join(stage, "btb");
   const botobHome = path.join(scratch, "data");
-  const pin = botobHome + ".tmb-active.json";
   const lock = botobHome + ".tmb-writer.lock";
-  mkdirSync(stage, { recursive: true, mode: 0o700 });
-  const mach = Buffer.alloc(32);
-  mach.writeUInt32LE(0xfeedfacf);
-  mach.writeUInt32LE(arch === "arm64" ? 0x0100000c : 0x01000007, 4);
-  mach.writeUInt32LE(2, 12);
-  const executableSha256 = createHash("sha256").update(mach).digest("hex");
-  writeFileSync(executable, mach, { mode: 0o700 });
-  const metadata = { version, arch, commit: buildId, executableSha256, archiveId: 1, checksumId: 2,
-    archiveDigest: null, checksumDigest: "a".repeat(64) };
-  const metadataFile = path.join(stage, "release.json");
-  writeFileSync(metadataFile, JSON.stringify(metadata), { mode: 0o600 });
-  const active = { format: 1, botobHome, executable, version, buildId, arch, executableSha256 };
-  const run = (operation: string, parent = root, file = executable, scope = scratch, home = botobHome) =>
+  const program = path.join(scratch, ".local", "bin", "btb");
+  mkdirSync(root, { mode: 0o700 });
+  const run = (operation: string, parent = root, file = program, scope = scratch, home = botobHome) =>
     Bun.spawnSync([runner, operation, parent, file, home, scope]).exitCode;
-  return { scratch, root, arch, executable, botobHome, pin, lock, active, run, metadata, metadataFile };
+  const identity = (file = program) => Bun.spawnSync([runner, "program", scratch, file, botobHome, scratch]).stdout.toString("utf8").trim();
+  return { scratch, root, program, botobHome, lock, run, identity };
 }
 
-test.skipIf(process.platform !== "darwin")("native verification follows the active build and refuses unsafe pin, lock and runtime states", () => {
-  const { scratch, root, arch, executable, pin, lock, active, run, metadata, metadataFile } = nativeGuardFixture();
-  const setPin = (contents: unknown = active) => writeFileSync(pin, JSON.stringify(contents), { mode: 0o600 });
-  expect(run("pin")).toBe(2);
-  setPin();
-  writeFileSync(path.join(root, "selection-" + arch + ".json"), JSON.stringify({ version: "0.1.0-dev.24" }));
-  expect(run("pin")).toBe(0);
-  for (const changed of [
-    { archiveId: undefined }, { checksumId: false }, { archiveId: 0.5 }, { checksumId: 2 ** 53 },
-    { checksumDigest: undefined }, { archiveDigest: "not-a-digest" },
-  ]) {
-    writeFileSync(metadataFile, JSON.stringify({ ...metadata, ...changed }));
-    expect(run("pin")).toBe(2);
+test.skipIf(process.platform !== "darwin")("native verification takes only the safe shared program, knows a changed one, and accepts any server of the same store", () => {
+  const { scratch, program, lock, run, identity } = nativeGuardFixture();
+  const folder = path.dirname(program);
+  expect(identity()).toBe("");
+  mkdirSync(folder, { recursive: true, mode: 0o755 });
+  const place = (bytes = machHeader()) => { rmSync(program, { recursive: true, force: true }); writeFileSync(program, bytes, { mode: 0o755 }); utimesSync(program, 1_000, 1_000); };
+  place();
+  const original = identity();
+  expect(original).toMatch(/:[0-9a-f]{64}$/);
+  expect(identity()).toBe(original);
+
+  const sameSize = machHeader();
+  sameSize[31] = 1;
+  writeFileSync(program, sameSize);
+  utimesSync(program, 1_000, 1_000);
+  const rewritten = identity();
+  expect(rewritten.split(":").slice(0, -1)).toEqual(original.split(":").slice(0, -1));
+  expect(rewritten).not.toBe(original);
+
+  const other = path.join(scratch, "btb");
+  copyFileSync(program, other);
+  expect(identity(other)).toBe("");
+  for (const mode of [0o775, 0o757, 0o644]) {
+    chmodSync(program, mode);
+    expect([mode, identity()]).toEqual([mode, ""]);
   }
-  writeFileSync(metadataFile, JSON.stringify(metadata));
-  for (const changed of [
-    { format: true }, { botobHome: scratch }, { buildId: "b".repeat(40) }, { executable: scratch },
-    { version: "0.1.0-dev.24" }, { executableSha256: "b".repeat(64) },
-    { arch: arch === "arm64" ? "x64" : "arm64" }, { extra: true },
-  ]) {
-    setPin({ ...active, ...changed });
-    expect(run("pin")).toBe(2);
+  for (const bytes of [machHeader(process.arch === "arm64" ? "x64" : "arm64"), Buffer.from("#!/bin/sh\n"), Buffer.alloc(0)]) {
+    place(bytes);
+    expect(identity()).toBe("");
   }
-  setPin();
-  for (const version of ["0.1.0-dev.23", "1.2.3-rc.0+build.00", "2.0.0", "1.0.0-01beta"]) {
-    expect(run("version", root, version)).toBe(0);
-  }
-  for (const version of ["01.2.3", "1.2.3-00", "1.2.3-rc.01", "1", "1.2.3+wrong..part", "1.2.3+" + "a".repeat(115), "1.2.3\n"]) {
-    expect(run("version", root, version)).toBe(2);
-  }
-  chmodSync(pin, 0o644);
-  expect(run("pin")).toBe(2);
-  chmodSync(pin, 0o600);
-  const other = path.join(scratch, "other-pin");
-  linkSync(pin, other);
-  expect(run("pin")).toBe(2);
-  unlinkSync(pin);
-  symlinkSync(other, pin);
-  expect(run("pin")).toBe(2);
-  unlinkSync(pin);
-  setPin();
-  writeFileSync(executable, "changed");
-  expect(run("pin")).toBe(2);
+  rmSync(program);
+  symlinkSync(other, program);
+  expect(identity()).toBe("");
+  place();
+  chmodSync(folder, 0o777);
+  expect(identity()).toBe("");
+  chmodSync(folder, 0o755);
+  renameSync(path.join(scratch, ".local"), path.join(scratch, "elsewhere"));
+  symlinkSync(path.join(scratch, "elsewhere"), path.join(scratch, ".local"));
+  expect(identity()).not.toBe("");
+
   expect(run("lock")).toBe(0);
   expect(existsSync(lock)).toBe(false);
   mkdirSync(lock, { mode: 0o700 });
   expect(run("lock")).toBe(2);
   expect(existsSync(lock)).toBe(true);
   expect(run("current")).toBe(0);
-  expect(run("mixed")).toBe(2);
+  expect(run("other-schema")).toBe(2);
   expect(run("legacy")).toBe(2);
+});
+
+describe.skipIf(process.platform !== "darwin")("the built helper with a stand-in at the shared place", () => {
+  const ENROLL = "enroll --json --host codex --binding-ref --no-migrate";
+
+  function enrollment() {
+    const home = temporaryDir();
+    const scope = path.join(home, "project");
+    const managedDir = path.join(home, "state", "botob-releases");
+    const results = path.join(managedDir, "enrollment", "results");
+    const services = path.join(managedDir, "services");
+    const sessions = path.join(home, ".codex", "sessions");
+    for (const dir of [scope, results, services, sessions]) mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const helper = path.join(managedDir, "enrollment", "tmb-codex-enrollment");
+    copyFileSync(builtEnrollmentHelper(), helper);
+    chmodSync(helper, 0o700);
+    const botobHome = path.join(home, ".btb");
+    const marker = path.join(services, createHash("sha256").update(JSON.stringify([scope, botobHome])).digest("hex") + ".key.enrollment");
+    writeFileSync(marker, "", { mode: 0o600 });
+    const rollout = path.join(sessions, `rollout-first-${sessionId}.jsonl`);
+    writeFileSync(rollout, JSON.stringify({ type: "session_meta", payload: { id: sessionId, cwd: scope, originator: "codex-tui", source: "cli", thread_source: "user" } }) + "\n", { mode: 0o600 });
+    const btb = placeSharedBtb(home);
+    btb.answer("enroll", enrollmentAnswer(sessionId, "a".repeat(32)));
+    const env = { HOME: home, BTB_HOME: botobHome };
+
+    /** One hook's enrollment, and the binding reference it left. */
+    async function enroll({ executable = btb.program, age = 0, trusted = true } = {}): Promise<string | undefined> {
+      const codex = trusted ? await startCodex(scope, env) : null;
+      const occurredMs = Date.now() - age;
+      const nonce = randomBytes(16).toString("hex");
+      writeFileSync(path.join(results, `${nonce}.handoff`), JSON.stringify({ event: "SessionStart", sessionId, scope, executable, occurredMs, botobHome, rollout }), { mode: 0o600 });
+      const args = [helper, "SessionStart", sessionId, scope, executable, String(occurredMs), nonce];
+      if (codex) await codex.run(args);
+      else expect(Bun.spawnSync(args, { cwd: scope, env }).exitCode).toBe(0);
+      return takeBotobEnrollmentResult({ managedDir, sessionId, scope, botobHome }, { nonce, occurredMs })?.bindingRef;
+    }
+    const enrolled = () => btb.calls().some(({ args }) => args === ENROLL);
+    return { home, botobHome, marker, btb, enroll, enrolled };
+  }
+
+  test("enrolls through it under the writer lock, whatever earlier builds left and whichever version the server has", async () => {
+    const f = enrollment();
+    writeFileSync(f.botobHome + ".tmb-active.json", "{}", { mode: 0o600 });
+    f.btb.answer("runtime", runtimeAnswer({
+      server: { state: "active", pid: 42, schema: 14, version: "0.1.0", build_id: null },
+      compatibility: { client_store: "compatible", server_store: "compatible" },
+    }));
+    expect(await f.enroll()).toBe("a".repeat(32));
+    expect(f.btb.calls()).toEqual([
+      expect.objectContaining({ args: "runtime --json", locked: true }),
+      expect.objectContaining({ args: "capabilities --json", locked: true }),
+      expect.objectContaining({ args: ENROLL, botobHome: f.botobHome, locked: true }),
+    ]);
+    expect(existsSync(f.botobHome + ".tmb-writer.lock")).toBe(false);
+  });
+
+  test.each(["runtime", "capabilities"])("does not enroll when the program is replaced during %s, and the next hook enrolls with the new one", async command => {
+    const f = enrollment();
+    f.btb.replaceDuring(command);
+    expect(await f.enroll()).toBeUndefined();
+    expect(f.btb.calls().at(-1)?.args).toBe(`${command} --json`);
+    expect(f.enrolled()).toBe(false);
+    unlinkSync(path.join(f.home, "stand-in-btb", `${command}.sh`));
+    expect(await f.enroll()).toBe("a".repeat(32));
+  });
+
+  type Enrollment = ReturnType<typeof enrollment>;
+  test.each<[string, (f: Enrollment) => Parameters<Enrollment["enroll"]>[0] | void]>([
+    ["a program at another path", f => {
+      const executable = path.join(f.home, "btb");
+      copyFileSync(f.btb.program, executable);
+      return { executable };
+    }],
+    ["a linked program", f => { renameSync(f.btb.program, f.btb.program + ".real"); symlinkSync(f.btb.program + ".real", f.btb.program); }],
+    ["a program its group can write", f => chmodSync(f.btb.program, 0o775)],
+    ["no program", f => rmSync(f.btb.program)],
+    ["no owner approval", f => rmSync(f.marker)],
+    ["a busy writer", f => mkdirSync(f.botobHome + ".tmb-writer.lock", { mode: 0o700 })],
+    ["a stale hook", () => ({ age: 11_000 })],
+    ["a parent that is not Codex", () => ({ trusted: false })],
+  ])("runs nothing with %s", async (_name, spoil) => {
+    const f = enrollment();
+    expect(await f.enroll(spoil(f) ?? {})).toBeUndefined();
+    expect(f.btb.calls()).toEqual([]);
+  });
+
+  test.each<[string, (f: Enrollment) => void]>([
+    ["a program that may migrate the store", f => f.btb.answer("capabilities", capabilitiesAnswer(BTB_CAPABILITIES.slice(0, -1)))],
+    ["a store of another schema", f => f.btb.answer("runtime", runtimeAnswer({ store: { state: "present", schema: 13 } }))],
+    ["no store", f => f.btb.answer("runtime", runtimeAnswer({ store: { state: "absent" }, compatibility: { client_store: "not_applicable", server_store: "not_applicable" } }))],
+    ["an unknown server", f => f.btb.answer("runtime", runtimeAnswer({ server: { state: "unknown" } }))],
+  ])("asks but does not enroll with %s", async (_name, spoil) => {
+    const f = enrollment();
+    spoil(f);
+    expect(await f.enroll()).toBeUndefined();
+    expect(f.btb.calls()).not.toEqual([]);
+    expect(f.enrolled()).toBe(false);
+  });
 });
 
 test.skipIf(process.platform !== "darwin")("native enrollment requires a private approval matching the JavaScript key and consumes handoffs once", () => {

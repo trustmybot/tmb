@@ -7,7 +7,7 @@ import { oldRoleModelsHost } from "./host-models.ts";
 import { PROJECT_DIR_NAME, withoutKeys } from "../platform/index.ts";
 import { CONFIG_FILE_NAME } from "./project.ts";
 import { ISSUE_SYNC_BEFORE_TABLE, issueSyncBeforeTable, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, repoPolicyRenamed, resolutionRenamed } from "./setting-renames.ts";
-import { IGNORED_KEYS, ignoredLines, withoutIgnoredKeys } from "./retired-keys.ts";
+import { DROPPED_TABLE, IGNORED_KEYS, ignoredLines, withoutIgnoredKeys } from "./retired-keys.ts";
 import { CONFIG_FILE_HEADER, configFileContents, lacksUnsetLines } from "./config-layout.ts";
 import { DEFAULT_HOST_ROLE, type HostRoles, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
 import { settledSync } from "./sync-preset.ts";
@@ -170,7 +170,7 @@ function checkStoredSettings(file: string, text: string, storedFile: Record<stri
   const { flat: stored, inDefaults } = withRepoDefaults(storedFile);
   const allowedInDefaults: readonly string[] = [...REPO_DEFAULT_NAMES, RESOLUTION_KEY_BEFORE_RENAME];
   for (const key of Object.keys(stored)) {
-    if (IGNORED_KEYS.includes(key)) continue;
+    if (IGNORED_KEYS.includes(key) || (key === DROPPED_TABLE && !inDefaults.has(key))) continue;
     const where = inDefaults.has(key) ? [REPO_DEFAULTS_KEY] : [];
     if (where.length > 0 && !allowedInDefaults.includes(key)) refuse(`${REPO_DEFAULTS_KEY} takes ${REPO_DEFAULT_NAMES.join(", ")}, not ${key}`, [REPO_DEFAULTS_KEY, key]);
     // An old key is read only when the new one is not set; then its value is the new one's.
@@ -244,13 +244,10 @@ export function settingsOfConfigText(folder: string, text: string): Settings {
 
 /**
  * The settings of the project in `projectDir`, read from its config file alone: for a reader that
- * cannot open the record (CONFIG.md, Example 1). A missing file disables BoToB, as it cannot show
- * whether the user had turned it off. Throws SettingError when the file does not parse.
+ * cannot open the record (CONFIG.md, Example 1). Throws SettingError when the file does not parse.
  */
 export function readProjectSettings(projectDir: string): Settings {
-  const folder = path.join(projectDir, PROJECT_DIR_NAME);
-  const text = configFileText(folder);
-  return text === null ? { ...defaultSettings(), botob: { enabled: false } } : settingsOfConfigText(folder, text);
+  return readConfigFile(path.join(projectDir, PROJECT_DIR_NAME));
 }
 
 /** Whether the config file in `folder`, which holds `settings`, is missing or lacks the line of a setting left unset. */
