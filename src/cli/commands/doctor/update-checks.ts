@@ -260,7 +260,7 @@ export function updateLeftovers(env: DoctorEnv): string[] {
     }
     if (!Number.isInteger(holder) || !env.isRunning(holder)) left.push(lock);
   }
-  for (const dir of [env.stateDir, path.join(env.stateDir, "sessions"), path.join(env.stateDir, "projects"), path.join(env.stateDir, "staged")]) {
+  for (const dir of [env.stateDir, path.join(env.stateDir, "sessions"), path.join(env.stateDir, "dashboards"), path.join(env.stateDir, "projects"), path.join(env.stateDir, "staged")]) {
     for (const entry of readdirSafe(dir)) {
       const tmp = /\.(\d+)\.tmp$/.exec(entry);
       if (entry.endsWith(".part") || (tmp && !env.isRunning(Number(tmp[1])))) left.push(path.join(dir, entry));

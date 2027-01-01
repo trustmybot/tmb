@@ -292,7 +292,7 @@ flowchart TD
 
 **After an install, every running session moves to the installed build at its next tool call, and every command typed runs it at once. Open tasks and their runs never hold a build,** whether in progress, with a live run, this session's or another's.
 
-Every tmb call there runs the installed build from the moment it is installed: Host events, git's push hook, `tmb dashboard`, a command the user types. Only a session's tool server started before the install, and it has two parts. The engine serves the tools. The front holds the host's connection and passes each message to the engine. Both move while the host runs, and the conversation is kept:
+Every tmb call there runs the installed build from the moment it is installed: Host events, git's push hook, a command the user types. Two kinds of process started before the install and go on running: a session's tool server, and a running `tmb dashboard`, which [moves by itself](#a-running-dashboard-moves-by-itself). A session's tool server has two parts. The engine serves the tools. The front holds the host's connection and passes each message to the engine. Both move while the host runs, and the conversation is kept:
 
 | Part | When it moves | What still needs a restart of the host |
 |---|---|---|
@@ -326,6 +326,25 @@ The line then says that the host may still show the old definition, that a call 
 - **Edge case 5.** The session cannot move: a tool call names no protocol version and the host sent no `initialize`, the engine does not say which version it runs, or a move failed. It keeps its build, and `tmb update` and `tmb doctor` show why and to restart the host, not that it moves at its next tool call, until it moves. Every refused tool call also says to restart the host.
 - **Edge case 6.** The installed build cannot take a front over, as after a move back to an older build. The front asks it first, and stays when it does not say yes.
 - **Edge case 7.** An engine does not list its tools in time, or its list cannot be read. The session moves all the same, and its line says that the tool definitions may have changed, with the same way to load them.
+
+#### A running dashboard moves by itself
+
+**A running `tmb dashboard` moves to the installed build within seconds of an install, and the user does nothing.** It looks at the installed file every three seconds. When another build is there, it asks that build whether it takes a running dashboard over. On a yes, the dashboard's process is replaced by the installed build: the port, the project, the process id and the terminal stay the same, Ctrl+C still stops it, and the terminal prints one line with the version it moved to. It first finishes each change a page asked for, and each code graph build or update it started. The update mode changes nothing here: the dashboard follows whatever was installed.
+
+An open page reloads itself once after the move. It waits while a dialog or a menu is open, or while a field holds text the reader has not saved.
+
+**A dashboard that cannot move serves on and says so.** The terminal prints one line, and the page shows a notice at its top. Both name the version that runs, the installed version where it is known, and the reason. To change to the installed build, press Ctrl+C where the dashboard runs and start it again. `tmb doctor` names each running dashboard on an older build, with its project, address and build.
+
+| Why it stays | What follows |
+|---|---|
+| Windows, where a running process cannot be replaced | It stays until the user starts it again |
+| The installed build does not say that it takes a dashboard over, or is too old to read the record, as after a move back to an older build | It stays until the user starts it again or a newer build is installed |
+| Replacing the process failed | The old build serves again on the same port; that installed file is not tried again, a newer one is |
+| The installed build does not say its version, as while it still lacks [its code-graph](#the-code-graph-command) | It is asked again at each look. After 30 seconds the dashboard says that it stays, and asks every 30 seconds from then on. It moves once the build answers |
+
+- **Example.** `tmb dashboard --port 7615` has been open since the morning, and a session installs an update. Seconds later the terminal prints `tmb dashboard moved to tmb`, the new version and the same address, and the open page reloads on the new build.
+- **Edge case 1.** The reader is writing a comment when the update lands. The dashboard moves and the page stays as it is. It reloads once the comment is saved or its text is removed.
+- **Edge case 2.** A build from before this behaviour serves the dashboard. It cannot move, says nothing, and doctor does not name it. It needs one restart: Ctrl+C, then `tmb dashboard` again. After that it moves by itself.
 
 ### The record follows the program
 
@@ -439,5 +458,6 @@ flowchart TD
 | Session start says the push gate is off in a repo | The repo's pre-push hook is another tool's, or the record names none of the folder's repos | `tmb init --add-push-gate`, or a yes to [setup's question](2_ONBOARD.md#the-push-hooks-question); or `tmb init` again in the project folder |
 | Host files are still an older version's | No session has started in the project since the update | The next session start refreshes them |
 | A session stays on an old build | It has not made its next tool call yet, or the move failed | `tmb update` says which and why; if the move failed, restart the host (in Claude Code: restart Claude) |
+| The dashboard says that it runs an older tmb, or still looks as it did before an update | It could not move to the installed build, or a build that cannot move yet started it | Press Ctrl+C where it runs, then run `tmb dashboard` again; `tmb doctor` says why a dashboard stays |
 | A Homebrew install on macOS does not run | The build is not notarized | Use the installer script |
 | A tmb check fails by itself | It looks like tmb's own bug | `tmb feedback` drafts a report |

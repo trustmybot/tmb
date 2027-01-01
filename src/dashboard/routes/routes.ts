@@ -3,11 +3,11 @@
 // a mirrored issue reaches its remote first, as the planner's does.
 import { hostname } from "node:os";
 import path from "node:path";
-import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, type RecordReadListener, type SessionSigns, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
+import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, type RecordReadListener, type SessionSigns, type Store, version, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import { dispatchBotobWakes, endUserNotice, hearingOf, MESSAGE_TEXT_MAX, reconcileBotobWakes, sendUserNotice, wakeAllFor, withBotobDispatch } from "../../engine/index.ts";
 import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import { createMilestone, editMilestone, setMilestoneState } from "../../engine/index.ts";
-import type { AnsweredRemoteEdits, AnsweredTicks, IssueDetail, NoticeLimits, PinList, RecordVersion, RepoList, WriteToken } from "../answers/index.ts";
+import type { AnsweredRemoteEdits, AnsweredTicks, IssueDetail, NoticeLimits, PinList, RecordVersion, RepoList, ServingBuild, WriteToken } from "../answers/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
 import { type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, namesComparedWith, parseComparedWith, parseDeliveries, parseFilters, parseMessageFilters, parsePeriod, parsePivot, parseRunFilters, parseRunSort, parseSplit, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
@@ -109,6 +109,7 @@ export class DashboardRoutes {
   private readonly machine = machineName(hostname());
   /** Git's `user.name`, kept from one load of the page to the next, as the page reads its identity again at each change of the record. */
   private user: { name: string | null } | null = null;
+  private changesServed = 0;
 
   constructor(
     private readonly store: Store,
@@ -123,8 +124,14 @@ export class DashboardRoutes {
     private readonly onRecordRead?: RecordReadListener,
     /** Reads the sessions whose tool server runs on this machine: the command line hands it the updater's leases. */
     private readonly connections?: ConnectionReader,
+    private readonly serving: () => ServingBuild = () => ({ build: version, stays: null }),
   ) {
     this.queries.sessionSigns = this.sessionSigns();
+  }
+
+  /** Whether a change a page asked for is not answered yet. */
+  get isChanging(): boolean {
+    return this.changesServed > 0;
   }
 
   private userName(): string | null {
@@ -152,7 +159,7 @@ export class DashboardRoutes {
       "/api/token": this.read((): WriteToken => ({ token: this.guard.token }), "none"),
       // The open page asks this again and again: it starts a poll that is due and never waits for
       // it, and the page reads its data again once the poll has changed the record.
-      "/api/version": this.read((): RecordVersion => ({ data_version: q.dataVersion() }), "start"),
+      "/api/version": this.read((): RecordVersion => ({ data_version: q.dataVersion(), ...this.serving() }), "start"),
       "/api/summary": this.read((req) => q.attention.summary(this.repoOf(req))),
       "/api/issues": this.read((req) => q.issues(this.repoOf(req))),
       // What the New issue form offers for its repo, and the issue it saves, recorded as the user's.
@@ -414,6 +421,7 @@ export class DashboardRoutes {
    */
   private write(change: (id: string, body: Json) => unknown, options: WriteOptions): Handler {
     return async (req) => {
+      this.changesServed += 1;
       try {
         this.guard.checkHost(req);
         this.guard.checkToken(req);
@@ -436,6 +444,8 @@ export class DashboardRoutes {
         return json(await change(id, body));
       } catch (error) {
         return failure(error);
+      } finally {
+        this.changesServed -= 1;
       }
     };
   }

@@ -57,6 +57,9 @@ export type Finding = {
 /** The check of the `code-graph` command that comes with tmb. */
 export const CODE_GRAPH_COMMAND_CHECK = "code-graph command";
 
+/** The check of the running dashboards against the installed build. */
+export const DASHBOARDS_CHECK = "dashboards";
+
 /** The check of the `account` setting against the login the sync signs in as. */
 export const ACCOUNT_CHECK = "account";
 

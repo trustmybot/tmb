@@ -11,6 +11,8 @@ export { applyUpdate, codeGraphError, installOutcome, PLACE_CODE_GRAPH, PLACE_TI
 export { ancestorsOf } from "./process-tree.ts";
 export { refreshProject } from "./refresh.ts";
 export { type HandOver, readHandOver, replacementBy, TAKE_OVER_FLAG, TAKES_OVER_FLAG, takesOverAnswer } from "./hand-over.ts";
+export { DASHBOARD_TAKE_OVER_FORMAT, type DashboardStays, serveFollowing } from "./dashboard-move.ts";
+export { dashboardEntries, type DashboardEntry } from "./running-dashboards.ts";
 export { runFront } from "./tool-front.ts";
 export { AnswerError, checksumOf, compareVersions, fetchBuild, fetchText, isCompiledEntry, type OnUpdateProgress, parseVersion, streamToFile, type UpdateProgress } from "./release-channel.ts";
 export { readJson, writeJson } from "./update-state.ts";
