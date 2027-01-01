@@ -3,7 +3,7 @@
 // layout from the code graph as it was last indexed.
 import { lstatSync, rmSync } from "node:fs";
 import path from "node:path";
-import { namingProgram, PROJECT_DIR_NAME, RepoRefs, runningName } from "../platform/index.ts";
+import { BOTOB_COMMAND, namingProgram, PROJECT_DIR_NAME, RepoRefs, runningName } from "../platform/index.ts";
 import { explanationSection } from "../explain/index.ts";
 import { firstRunSection, markFirstRunTold } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
@@ -208,7 +208,6 @@ const BOTOB_UNAVAILABLE_LINE = "Messaging another planner through BoToB is not a
 /**
  * How an open main planner writes to another one with BoToB, and its own name there as the record holds it, after what is wrong with BoToB
  * on this device; empty for any other session. Joining waits for the user's word, as tmb registers no chat by itself.
- * Each command names the shared program by its path, as the PATH may find another `btb` first.
  */
 function botobSection(store: Store, projectDir: string, sessionId: string | null, found: BotobAtStart | null, platform: NodeJS.Platform = process.platform): string {
   const session = sessionId === null ? null : store.getSession(sessionId);
@@ -219,9 +218,9 @@ function botobSection(store: Store, projectDir: string, sessionId: string | null
   const problem = found === null ? "" : `${found.problem}\n\n`;
   const name = botobNameOf(store, projectDir, session);
   const own = name === null
-    ? "tmb knows no BoToB name of this chat. If it has not joined, run `~/.local/bin/btb join <name>` only once the user asks for it. A chat that joined by hand gets messages, but tmb does not wake it for comments."
+    ? `tmb knows no BoToB name of this chat. If it has not joined, run \`${BOTOB_COMMAND} join <name>\` only once the user asks for it. A chat that joined by hand gets messages, but tmb does not wake it for comments.`
     : `This chat's BoToB name is ${name}.`;
-  return `${BOTOB_HEADING}\n\n${problem}${namingProgram("Use BoToB: `~/.local/bin/btb send <name>` with the text on standard input; `tmb session list` shows the names tmb knows, and `~/.local/bin/btb --help` the rest.")} ${own}`;
+  return `${BOTOB_HEADING}\n\n${problem}${namingProgram(`Use BoToB: \`${BOTOB_COMMAND} send <name>\` with the text on standard input; \`tmb session list\` shows the names tmb knows, and \`${BOTOB_COMMAND} --help\` the rest.`)} ${own}`;
 }
 
 /** The role a session in the project takes: the reviewer's on a host set up as the reviewer, else the planner's; none for a session its own start tells what it is. Reads only; never throws. */
