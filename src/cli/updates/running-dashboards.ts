@@ -20,7 +20,9 @@ export type DashboardEntry = {
 
 const entryFile = (stateDir: string, pid: number) => path.join(stateDir, DASHBOARDS_DIR, `${pid}.json`);
 
-/** Every dashboard entry that can be read, its process running or not. */
+const byStart = (a: DashboardEntry, b: DashboardEntry) => (a.startedAt === b.startedAt ? a.pid - b.pid : a.startedAt < b.startedAt ? -1 : 1);
+
+/** Every dashboard entry that can be read, its process running or not, in the order they were started, then by process id. */
 export function dashboardEntries(stateDir: string): DashboardEntry[] {
   return readdirSafe(path.join(stateDir, DASHBOARDS_DIR))
     .filter((name) => /^\d+\.json$/.test(name))
@@ -28,7 +30,8 @@ export function dashboardEntries(stateDir: string): DashboardEntry[] {
       const entry = readJson<Partial<DashboardEntry>>(path.join(stateDir, DASHBOARDS_DIR, name));
       if (typeof entry?.pid !== "number" || typeof entry.project !== "string" || typeof entry.port !== "number" || typeof entry.build !== "string") return [];
       return [{ pid: entry.pid, project: entry.project, port: entry.port, startedAt: String(entry.startedAt), build: entry.build, stays: typeof entry.stays === "string" ? entry.stays : null }];
-    });
+    })
+    .sort(byStart);
 }
 
 export function writeDashboardEntry(stateDir: string, entry: DashboardEntry): void {

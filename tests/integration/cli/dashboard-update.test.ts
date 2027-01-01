@@ -94,9 +94,13 @@ async function start(env: Record<string, string> = {}): Promise<string> {
 const versionAt = (url: string) => fetch(`${url}/api/version`).then((res) => res.json() as Promise<Version>, () => null);
 const servedBy = (url: string, build: string) => until(`${build} serves`, async () => (await versionAt(url))?.build === build);
 const staying = (url: string) => until("the dashboard stays", async () => (await versionAt(url))?.stays);
+/** The dashboards' entries by process id; an entry being written is a file of another name until it is whole. */
 const entries = () => {
   const dir = path.join(scratch, "state", "dashboards");
-  return readdirSync(dir).map((name) => ({ name, ...(JSON.parse(readFileSync(path.join(dir, name), "utf8")) as { pid: number; project: string; port: number; build: string; stays: string | null }) }));
+  return readdirSync(dir)
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => ({ name, ...(JSON.parse(readFileSync(path.join(dir, name), "utf8")) as { pid: number; project: string; port: number; build: string; stays: string | null }) }))
+    .sort((a, b) => a.pid - b.pid);
 };
 
 /** Stops the dashboard as Ctrl+C does; resolves to its exit code. */
