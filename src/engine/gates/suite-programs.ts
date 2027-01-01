@@ -21,7 +21,10 @@ const SCRIPT_SHELLS = ["bash", "sh", "zsh"];
 
 const PACKAGE_DISPATCHERS = new Set(["bunx", "corepack", "npx", "npx-cli.js", "pnpx", "yarnpkg"]);
 /** Installed programs that start other scripts or programs: one on PATH behind them would change unseen. */
-const SCRIPT_LAUNCHERS = new Set(["concurrently", "lerna", "npm-run-all", "npm-run-all2", "nr", "nx", "run-p", "run-s", "turbo", "wireit"]);
+const SCRIPT_LAUNCHERS = new Set([
+  "concurrently", "cross-env", "cross-env-shell", "dotenv", "dotenv-cli", "env-cmd", "lerna", "npm-run-all", "npm-run-all2", "nr", "nx",
+  "run-p", "run-s", "server-test", "start-server-and-test", "start-test", "turbo", "wireit",
+]);
 /** Programs that start what their words or a file of theirs name: in a package script, a change of that program would go unseen. */
 const PROGRAM_LAUNCHERS = new Set(["arch", "caffeinate", "doas", "find", "git", "gmake", "just", "make", "ninja", "nohup", "perl", "ruby", "script", "setsid", "stdbuf", "sudo"]);
 const PYTHON = /^python[\d.]*$/;

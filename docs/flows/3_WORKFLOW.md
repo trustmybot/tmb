@@ -119,7 +119,7 @@ flowchart TD
 - **Reuse of suite results.** An opening, pass, ruling or waiver reuses a kept result when the commits, command, report, retry and local inputs match: the environment passed to checks, the time limit, the programs started, and the metadata of the [shared folders](../architecture/CONFIG.md#shared-folders-are-linked-not-installed) and their lockfiles. This also governs base reports and building on an earlier clean run. A tmb update keeps the results unless it changes what counts. tmb must be able to name each program started:
   - **Programs:** a binary on `PATH` or at an absolute path, such as `bun test`. A script on `PATH`, such as a shell wrapper or `pytest`, runs fresh.
   - **Package scripts:** `bun run <script>`, `bun <script>`, `npm run <script>` or `npm test`, also with pnpm or yarn. tmb reads them at the tip and the base and counts the package manager and the suite's runtime. With npm, pnpm and yarn, a flag not after `--` runs fresh.
-  - **Installed runners:** in a package script, a program such as `jest` from the project's `node_modules/.bin`, when `node_modules` is a shared folder.
+  - **Installed runners:** in a package script, a program such as `jest` from the project's `node_modules/.bin`, when `node_modules` is a shared folder. The shell scripts that pnpm writes there run fresh.
   - **Files:** `bun`, `node` or `deno run` with a JavaScript or TypeScript file that both commits hold. A runtime's own flag, such as `node --test`, runs fresh.
   - **Locked installs:** such as `bun install --frozen-lockfile` or `npm ci`.
 

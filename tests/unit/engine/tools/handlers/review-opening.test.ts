@@ -1,7 +1,7 @@
 // Opening a review: the planner's feature_brief with a review runs the review's tests once, before any reviewer
 // starts, and every brief shows the result. The suite is a stand-in that copies a committed JUnit report and logs each run.
 import { afterAll, afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { registerRoleCommand, writeSetting } from "../../../../../src/engine/index.ts";
 import type { GhResult, GithubGuardReader } from "../../../../../src/engine/platform/index.ts";
@@ -222,7 +222,9 @@ describe("opening a review", () => {
       await hand();
       expect(runs()).toBe(2);
       rmSync(suiteProgram());
-      symlinkSync(Bun.which("echo")!, suiteProgram());
+      // A copy of `true`, as a program of a multi-call binary may fail under another name.
+      copyFileSync(Bun.which("true")!, suiteProgram());
+      expect(Bun.spawnSync([suiteProgram()]).exitCode, "the swapped program must exit 0 under its new name").toBe(0);
       await open("deep");
       expect(runs()).toBe(4);
     });

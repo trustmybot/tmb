@@ -610,6 +610,13 @@ describe("comparePrTests", () => {
         for (const script of [...launchers, "conc", "native-launcher"]) expect([script, ...reuses(`${script} a`)]).toEqual([script, false, false]);
       });
 
+      for (const name of ["cross-env", "cross-env-shell", "dotenv", "dotenv-cli", "env-cmd", "start-server-and-test", "start-test", "server-test"]) {
+        test(`a runner started through \`${name}\` stays unverified`, () => {
+          install(name, `${name}-package/index.js`);
+          expect(reuses(`${name} suite-program`)).toEqual([false, false]);
+        });
+      }
+
       test("what is no runner of a known runtime inside node_modules stays unverified", () => {
         const outside = path.join(folder, "outside-runner.js");
         writeFileSync(outside, NODE_SCRIPT, { mode: 0o755 });
