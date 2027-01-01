@@ -39,7 +39,7 @@ export function mayStartBesideAnother(host: string, hostSessionId: string): bool
 /** Returns whether the host names the session as its conversation's current one. */
 function joinSaidConversation(store: Store, id: string, { isInUse }: { isInUse: boolean }): boolean {
   try {
-    const session = store.getSession(id);
+    const session = store.sessions.getFacts(id);
     if (session === null || session.conversationId === null) return false;
     const said = saidOf(session.host, session.hostSessionId);
     if (said === null) return false;
@@ -61,7 +61,7 @@ export function joinHostConversation(store: Store, id: string): void {
 export function unjoinedHostConversation(store: Store, host: string, hostSessionId: string | undefined): HostConversation | null {
   if (hostSessionId === undefined) return null;
   try {
-    const session = store.sessionOf(host, hostSessionId);
+    const session = store.sessions.factsOf(host, hostSessionId);
     if (session !== null && store.conversations.ofSession(session.id)?.hostConversationId !== null) return null;
     return saidOf(host, hostSessionId);
   } catch {
@@ -73,10 +73,10 @@ export function unjoinedHostConversation(store: Store, host: string, hostSession
 export function joinSubagentConversation(store: Store, id: string, said: HostConversation): void {
   try {
     store.transaction(() => {
-      const session = store.getSession(id);
+      const session = store.sessions.getFacts(id);
       if (session === null || session.conversationId === null) return;
       const { host, role, billing } = session;
-      if (store.sessionOf(host, said.currentHostSessionId) === null) store.openSession({ host, hostSessionId: said.currentHostSessionId, role, billing });
+      if (store.sessions.factsOf(host, said.currentHostSessionId) === null) store.openSession({ host, hostSessionId: said.currentHostSessionId, role, billing });
       store.conversations.joinListed(TMB, host, said, { isCurrentInUse: false });
     });
   } catch {
@@ -105,7 +105,7 @@ export function goOnInHostConversation(store: Store, id: string): void {
   const isNamed = joinSaidConversation(store, id, { isInUse: true });
   joinNamedConversation(store, id);
   try {
-    const session = store.getSession(id);
+    const session = store.sessions.getFacts(id);
     if (session === null || session.conversationId === null || session.endedAt === null) return;
     store.openSession({ host: session.host, hostSessionId: session.hostSessionId, role: session.role, starting: !isNamed });
   } catch {

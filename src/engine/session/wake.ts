@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { PROJECT_DIR_NAME } from "../platform/index.ts";
-import type { Session, Store, StoredEvent } from "../record/index.ts";
+import type { Session, SessionFacts, Store, StoredEvent } from "../record/index.ts";
 import { hearsAtTurns, readSettings } from "../workspace/index.ts";
 import { type CommentWake, commentWaker, countsAsWake, reconcileCommentWakes } from "./botob-comment-wakes.ts";
 import { type BotobServiceProvider, withBotobDispatch } from "./botob-dispatch.ts";
@@ -23,7 +23,7 @@ function wakeFolder(projectDir: string, hostSessionId: string): string | null {
 }
 
 /** Makes the folder of the session's wake file and returns the file's path; null when its id makes no path. Removes the folders the host's ended sessions left. */
-export function openWakeFile(store: Store, projectDir: string, { host, hostSessionId }: Session): string | null {
+export function openWakeFile(store: Store, projectDir: string, { host, hostSessionId }: SessionFacts): string | null {
   const folder = wakeFolder(projectDir, hostSessionId);
   if (folder === null) return null;
   mkdirSync(folder, { recursive: true });

@@ -178,7 +178,7 @@ function actorOf(event: TmbEvent, session: string | null, main: boolean): Actor 
 export function eventSession(store: Store, host: string, hostSessionId: string | undefined, start: { role?: RoleName; billing?: Billing; parentId?: string } = {}): string | null {
   if (hostSessionId === undefined || hostSessionId.trim() === "") return null;
   try {
-    return store.sessionOf(host, hostSessionId)?.id ?? store.openSession({ host, hostSessionId, role: start.role ?? hostRole(store, host), parentId: start.parentId, billing: start.billing ?? billingOf(store, host) });
+    return store.sessions.factsOf(host, hostSessionId)?.id ?? store.openSession({ host, hostSessionId, role: start.role ?? hostRole(store, host), parentId: start.parentId, billing: start.billing ?? billingOf(store, host) });
   } catch {
     return null;
   }
@@ -191,7 +191,7 @@ const sessionIdOf = (event: TmbEvent): string | undefined => event.parentHostSes
 function existingSession(store: Store, event: TmbEvent): string | null {
   const hostSessionId = sessionIdOf(event);
   if (hostSessionId === undefined || hostSessionId.trim() === "") return null;
-  return store.sessionOf(event.host, hostSessionId)?.id ?? null;
+  return store.sessions.factsOf(event.host, hostSessionId)?.id ?? null;
 }
 
 function recordedEvent(event: TmbEvent): string {
@@ -294,7 +294,7 @@ export function takesDetectedBilling(store: Store, session: string | null): bool
   if (session === null) return true;
   const claimed = store.claimedRun(session);
   const options = claimed === null ? null : store.runs.startOptions(claimed.id);
-  return options?.billing === undefined && options?.server === undefined && store.getSession(session)?.provider !== LOCAL_PROVIDER;
+  return options?.billing === undefined && options?.server === undefined && store.sessions.getFacts(session)?.provider !== LOCAL_PROVIDER;
 }
 
 /** What the start of an agent says of the run it opens in `session`; for a main session's claim, what its host does not say comes from tmb's own command. */

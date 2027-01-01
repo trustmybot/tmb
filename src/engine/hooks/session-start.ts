@@ -675,7 +675,7 @@ class SessionStart {
         groupPastSessions(opened.store);
         goOnInHostConversation(opened.store, session);
         if (cleared) continueCleared(opened.store, session);
-        keepHostName(opened.store, opened.store.getSession(session), sessionTitle ?? "");
+        keepHostName(opened.store, opened.store.sessions.getFacts(session), sessionTitle ?? "");
       }
       tidyClosedTasks(opened.store, projectDir, this.writeMarkers);
       // The one reading of the branches this start judges, made after the clean-up, which deletes some.
@@ -720,7 +720,7 @@ class SessionStart {
       const { tipOf: readTip, baseHeldBy } = openFeatureReaders(opened.store, projectDir, refs);
       const tipOf = memoisedTipOf(opened.store, readTip, baseHeldBy);
       // Its conversation's, so a compaction, a resume, a restart and a clear keep them.
-      const areas = session === null ? [] : (opened.store.getSession(session)?.areas ?? []);
+      const areas = session === null ? [] : (opened.store.sessions.getFacts(session)?.areas ?? []);
       const missingAt = missingRequiredSection(opened.store, areas);
       const { lists: workAt, attention: attentionAt } = openWorkAt(opened.store, tipOf, areas);
       const attention = attentionAt(OPEN_WORK_MAX).trim();

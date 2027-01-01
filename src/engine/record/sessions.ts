@@ -6,7 +6,7 @@ import { type Actor, PLANNER_ROLE, sessionActor } from "./actor.ts";
 import { type Amount, amountSourceOf, type ListPriceSource } from "./amounts.ts";
 import { areasOf, CURRENT_FIRST, createConversation, newestInChain, leaveUntold, notNamedSince, splitOff, takeUntold } from "./conversations.ts";
 import { CLAIMED_RUN_IDS } from "./runs.ts";
-import type { Measure, ModelRequestRepository } from "./model-requests.ts";
+import type { Measure, ModelRequestRepository, UsageOwner } from "./model-requests.ts";
 import type { ModelUsage } from "./usage.ts";
 import type { RequestReading, UsageRecorder } from "./usage-recorder.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
@@ -37,7 +37,8 @@ const SESSIONS = `SELECT * FROM (
   FROM sessions LEFT JOIN conversations ON conversations.id = sessions.conversation_id
 ) AS sessions`;
 
-export type Session = {
+/** What a session's own row and its conversation hold, without what it used, which is the sum of all its requests. */
+export type SessionFacts = {
   id: string;
   host: string;
   hostSessionId: string;
@@ -45,12 +46,6 @@ export type Session = {
   parentId: string | null;
   startedAt: string;
   endedAt: string | null;
-  /** The tokens per model of the main agent's requests up to now, or null until usage is read. */
-  cost: ModelUsage[] | null;
-  /** What `cost` comes to at the vendors' list prices, held now, without the session's runs; null until usage is read. */
-  amount: Amount | null;
-  /** `computed` when the session was billed by the token, else `estimate`; null when `amount` holds no figure (trustmybot/tmb#949). */
-  amountSource: ListPriceSource | null;
   tmbVersion: string;
   /** The folder it was launched in, relative to the project root with forward slashes, `.` for the root; null when not known or outside the project. */
   launchFolder: string | null;
@@ -68,6 +63,15 @@ export type Session = {
   /** The labels of the areas the Human gave its conversation; empty when it owns none. */
   areas: string[];
   createdAt: string;
+};
+
+export type Session = SessionFacts & {
+  /** The tokens per model of the main agent's requests up to now, or null until usage is read. */
+  cost: ModelUsage[] | null;
+  /** What `cost` comes to at the vendors' list prices, held now, without the session's runs; null until usage is read. */
+  amount: Amount | null;
+  /** `computed` when the session was billed by the token, else `estimate`; null when `amount` holds no figure (trustmybot/tmb#949). */
+  amountSource: ListPriceSource | null;
 };
 
 type SessionRow = {
@@ -90,8 +94,12 @@ type SessionRow = {
   created_at: string;
 };
 
-function toSession(row: SessionRow, measure: Measure | undefined): Session {
+function toSession(facts: SessionFacts, measure: Measure | undefined): Session {
   const amount = measure?.amount ?? null;
+  return { ...facts, cost: measure?.cost ?? null, amount, amountSource: amountSourceOf(amount, facts.billing) };
+}
+
+function toFacts(row: SessionRow): SessionFacts {
   return {
     id: row.id,
     host: row.host,
@@ -100,9 +108,6 @@ function toSession(row: SessionRow, measure: Measure | undefined): Session {
     parentId: row.parent_id,
     startedAt: row.started_at,
     endedAt: row.ended_at,
-    cost: measure?.cost ?? null,
-    amount,
-    amountSource: amountSourceOf(amount, row.billing),
     tmbVersion: row.tmb_version,
     launchFolder: row.launch_folder,
     billing: row.billing,
@@ -157,9 +162,9 @@ export class SessionRepository {
     const host = nonBlank("host", session.host);
     const hostSessionId = nonBlank("host session id", session.hostSessionId);
     return this.log.transaction(() => {
-      const held = this.sessionOf(host, hostSessionId);
+      const held = this.factsOf(host, hostSessionId);
       if (held !== null) {
-        const isOutOfUse = this.newestOf(held.id) !== held.id && this.getSession(this.newestOf(held.id))!.endedAt === null;
+        const isOutOfUse = this.newestOf(held.id) !== held.id && this.getFacts(this.newestOf(held.id))!.endedAt === null;
         if (isOutOfUse && session.starting !== true) return held.id;
         const reopened = held.endedAt === null ? {} : { ended_at: null };
         if (isOutOfUse) {
@@ -192,9 +197,10 @@ export class SessionRepository {
    */
   recordUsage(host: string, hostSessionId: string, cost: ModelUsage[] | null | undefined, end: boolean | "again" | "clear" | "after" = false, reading: RequestReading = {}): void {
     this.log.transaction(() => {
-      const held = this.sessionOf(host, hostSessionId);
+      const held = this.factsOf(host, hostSessionId);
       if (held === null || (!end && held.endedAt !== null)) return;
-      if (cost != null) this.usage.record({ of: "session", id: held.id }, latestUsage(held.cost ?? [], cost), reading);
+      const owner: UsageOwner = { of: "session", id: held.id };
+      if (cost != null) this.usage.record(owner, () => latestUsage(this.requests.usageOf(owner) ?? [], cost), reading);
       const isEnding = end === "again" || ((end === true || end === "clear") && held.endedAt === null);
       if (isEnding) this.log.update(sessionActor(held), "session", held.id, { ended_at: nowIso(), ...(end === "clear" ? { [END_REASON]: end } : {}) });
     });
@@ -217,7 +223,7 @@ export class SessionRepository {
   setProvider(host: string, hostSessionId: string, provider: string | null | undefined): void {
     if (provider == null) return;
     this.log.transaction(() => {
-      const held = this.sessionOf(host, hostSessionId);
+      const held = this.factsOf(host, hostSessionId);
       if (held === null || held.provider === provider) return;
       this.log.update(sessionActor(held), "session", held.id, { provider });
       this.usage.setConditions({ of: "session", id: held.id }, { provider });
@@ -228,7 +234,7 @@ export class SessionRepository {
   setBilling(host: string, hostSessionId: string, billing: Billing | null | undefined): void {
     if (billing == null) return;
     this.log.transaction(() => {
-      const held = this.sessionOf(host, hostSessionId);
+      const held = this.factsOf(host, hostSessionId);
       if (held === null || held.billing === billing) return;
       this.log.update(sessionActor(held), "session", held.id, { billing });
       this.usage.setConditions({ of: "session", id: held.id }, { billing });
@@ -238,7 +244,7 @@ export class SessionRepository {
   /** Gives the session the role of the run its main agent claimed, with which it leaves its conversation; writes nothing when it has it. */
   setRole(actor: Actor, id: string, role: string): void {
     this.log.transaction(() => {
-      const held = this.getSession(id);
+      const held = this.getFacts(id);
       if (held?.role === role) return;
       const left = role === PLANNER_ROLE ? null : (held?.conversationId ?? null);
       this.log.update(actor, "session", id, { role: nonBlank("role", role), ...(left === null ? {} : { conversation_id: null }) });
@@ -259,8 +265,8 @@ export class SessionRepository {
   }
 
   /** The planner's session `id`, whose conversation is to change; refused for any other session. */
-  private inConversation(id: string): Session & { conversationId: string } {
-    const held = this.getSession(id);
+  private inConversation(id: string): SessionFacts & { conversationId: string } {
+    const held = this.getFacts(id);
     if (held === null) throw new Error(`no session ${id}`);
     const { conversationId } = held;
     if (conversationId === null) throw new Error(`session ${id} is no planner's, so it has no conversation`);
@@ -321,10 +327,24 @@ export class SessionRepository {
     });
   }
 
+  private listFacts(where: string, ...values: string[]): SessionFacts[] {
+    return (this.log.db.query(`${SESSIONS} ${where}`).all(...values) as SessionRow[]).map(toFacts);
+  }
+
   private list(where: string, ...values: string[]): Session[] {
-    const rows = this.log.db.query(`${SESSIONS} ${where}`).all(...values) as SessionRow[];
-    const measures = this.requests.measuresOf(rows.map(({ id }) => ({ of: "session", id })));
-    return rows.map((row) => toSession(row, measures.get(row.id)));
+    const held = this.listFacts(where, ...values);
+    const measures = this.requests.measuresOf(held.map(({ id }) => ({ of: "session", id })));
+    return held.map((facts) => toSession(facts, measures.get(facts.id)));
+  }
+
+  /** getSession without what the session used, which takes time that grows with its requests: for a caller that does not read it. */
+  getFacts(id: string): SessionFacts | null {
+    return this.listFacts("WHERE id = ?", id)[0] ?? null;
+  }
+
+  /** sessionOf without what the session used, as getFacts. */
+  factsOf(host: string, hostSessionId: string): SessionFacts | null {
+    return this.listFacts("WHERE host = ? AND host_session_id = ?", host, hostSessionId)[0] ?? null;
   }
 
   /** The session with this record id; null when the record has none. */
@@ -337,7 +357,7 @@ export class SessionRepository {
    * session, the newest in `role`; null when the record has none. One that started in a task's or a review's worktree is never it.
    */
   previousSession(role: string, current: string | null): Session | null {
-    const held = current === null ? null : this.getSession(current);
+    const held = current === null ? null : this.getFacts(current);
     const [previous] =
       held === null
         ? this.list(`WHERE role = ? AND NOT ${STARTED_IN_A_WORKTREE} ORDER BY started_at DESC, id DESC LIMIT 1`, role)

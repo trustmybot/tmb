@@ -62,6 +62,49 @@ describe("a request is held once", () => {
     expect([count("model_requests"), count("usage_groups")]).toEqual([1, 1]);
   });
 
+  describe("when a reading of 1,000 requests is read again", () => {
+    const at = (i: number) => new Date(Date.parse(`${DAY}T00:00:00.000Z`) + i * 1_000).toISOString();
+    const readings = (from: number, to: number, over: (i: number) => Over = () => ({})) =>
+      Array.from({ length: to - from }, (_, i) => request(`m${from + i}`, { firstUsedAt: at(from + i), last: at(from + i), ...over(from + i) }));
+    const first = readings(0, 1_000, (i) => (i === 999 ? { outputTokens: 1 } : {}));
+
+    test.each<[string, NewModelRequest[]]>([
+      ["a few new ones and the last one's final usage", readings(0, 1_020)],
+      ["more new ones than are looked up one by one", readings(0, 1_900)],
+      ["the final usage of one that many came after", readings(0, 1_900, (i) => (i === 999 ? { outputTokens: 70 } : {}))],
+      ["new ones of another model", readings(0, 1_050, (i) => (i < 1_000 ? {} : { model: "b" }))],
+    ])("it gains %s", (_, later) => {
+      const s = (store = openTestStore());
+      const owner = session(s, "s");
+      for (const reading of [first, later, later]) s.modelRequests.record(owner, CLAUDE, reading);
+      expect(s.modelRequests.usageOf(owner)).toEqual(usageOf(later));
+      expect(count("model_requests")).toBe(later.length);
+    });
+
+    test("it gains an early one that it did not hold, and the billing it did not know", () => {
+      const s = (store = openTestStore());
+      const owner = session(s, "s");
+      s.modelRequests.record(owner, { ...CLAUDE, billing: null }, first.toSpliced(300, 1));
+      s.modelRequests.record(owner, CLAUDE, first);
+      expect(count("model_requests")).toBe(1_000);
+      expect(new Set(s.modelRequests.requestsOf(owner).map(({ billing }) => billing))).toEqual(new Set(["subscription"]));
+    });
+
+    test("those a run holds stay the run's, and a total stays until it is proven", () => {
+      const s = (store = openTestStore());
+      const [planner, worker, counted] = [session(s, "s"), run(s), session(s, "counted")];
+      s.modelRequests.record(worker, CLAUDE, first.slice(0, 2));
+      for (let i = 0; i < 2; i += 1) s.modelRequests.record(planner, CLAUDE, first);
+      expect([planner, worker].map((owner) => outputs(s, owner).length)).toEqual([998, 2]);
+      const own = readings(5_000, 6_000);
+      s.modelRequests.recordTotal(counted, CLAUDE, usageOf(own)!, at(6_000));
+      s.modelRequests.record(counted, CLAUDE, own.slice(1));
+      expect(s.modelRequests.requestsOf(counted).every(({ total }) => total !== null)).toBe(true);
+      s.modelRequests.record(counted, CLAUDE, own);
+      expect(s.modelRequests.requestsOf(counted).map(({ total }) => total)).toEqual(own.map(() => null));
+    });
+  });
+
   test("the same id twice in one reading is one row", () => {
     const s = (store = openTestStore());
     const owner = session(s, "s");
@@ -316,7 +359,7 @@ test("a request takes about 100 bytes with its indexes", () => {
 
 test("a version 80 record keeps every row and event, gets the empty tables, and takes requests", () => {
   const db = new Database(dbPath, { create: true });
-  for (const step of SCHEMA_STEPS.slice(0, 79)) runStep(db, step);
+  for (const step of SCHEMA_STEPS.slice(0, 80)) runStep(db, step);
   takeTodaysSessions(db);
   db.run("PRAGMA user_version = 80");
   const id = new EventLog(db).create(PLANNER, "session", { host: "claude-code", host_session_id: "s", role: "planner", started_at: `${DAY}T00:00:00.000Z`, tmb_version: "2.0.0" });
@@ -367,6 +410,19 @@ describe("a reading's requests go to the run whose agent made them", () => {
     // The outer run's next reading lists them all again.
     s.runs.setRunRequests(WORKER, outer, { requests: [own, child, grandchild, request("c2", { agentId: "child" })] });
     expect([outer, inner].map((id) => ids(s, id).sort())).toEqual([["own"], ["c", "c2", "g of grandchild"]]);
+  });
+
+  test("one that may be a copy leaves a session what it holds, but for the session that claimed the run", () => {
+    const s = (store = openTestStore());
+    const planner = session(s, "planner");
+    const worker = session(s, "worker");
+    s.modelRequests.record(planner, CLAUDE, [request("planner's")]);
+    s.modelRequests.record(worker, CLAUDE, [request("claimed")]);
+    const run = agentRun(s, "worker");
+    const copies = ["planner's", "claimed", "new"].map((id) => ({ ...request(id), mayBeCopy: true }));
+    end(s, run, copies);
+    expect(ids(s, run).sort()).toEqual(["claimed", "new"]);
+    expect([planner, worker].map((owner) => s.modelRequests.requestsOf(owner).map(({ id }) => id))).toEqual([["planner's"], []]);
   });
 
   test("a resumed agent's earlier run keeps what it holds, and a copy in another agent's transcript moves nothing", () => {

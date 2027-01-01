@@ -4,7 +4,7 @@
 import { closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
 import path from "node:path";
 import type { Billing, NewModelRequest, ModelUsage, RequestReading, SessionReading, TmbEvent } from "../../engine/index.ts";
-import { calledTool, isObject, type JsonObject, promptRange, type RequestUsage, type StartedAgents, type ToolCall, type ToolCounts, toolCountsOf, usageOf, withStartedAgents } from "../common/index.ts";
+import { calledTool, isObject, type JsonObject, ownRequests, promptRange, type RequestUsage, type StartedAgents, type ToolCall, type ToolCounts, toolCountsOf, usageOf, withStartedAgents } from "../common/index.ts";
 import type { SessionLook } from "../host-adapter.ts";
 import { laterThreads, pagesUpTo, rolloutOf } from "./activity.ts";
 import { API_RUN, ASK_TOOL, HOLD_OPENING, HOOK_PROMPT_TAG, REPLY_TAG } from "./host.ts";
@@ -77,15 +77,21 @@ const lacksFirstPage = ([earliest]: readonly RolloutLine[][]): boolean => earlie
 /** Whether the first page of the thread whose rollout is at `file` cannot be found or read, so that its use is not known. */
 export const firstPageMissing = (file: string): boolean => lacksFirstPage(pagesOfRollout(file));
 
+/** The thread whose history the rollout opens with a copy of; null for one that is no fork's, or whose page builds on its parent's and copies nothing. */
+function copiedThread(lines: readonly RolloutLine[]): string | null {
+  const meta = metaOf(lines);
+  return meta === undefined || isObject(meta.history_base) ? null : text(meta.forked_from_id);
+}
+
 /**
- * The lines the rollout's own thread wrote; null when a fork's cannot be told from its parent's. A forked thread's
+ * The index of the first line the rollout's own thread wrote; null when a fork's cannot be told from its parent's. A forked thread's
  * rollout opens with a copy of its parent's history, which names no thread; its own part starts at the first line that names it.
  */
-function ownLines(lines: readonly RolloutLine[]): readonly RolloutLine[] | null {
-  const meta = metaOf(lines);
-  if (meta === undefined || text(meta.forked_from_id) === null) return lines;
-  const start = lines.findIndex(({ payload }) => payload.thread_id !== undefined && payload.thread_id === meta.id);
-  return start === -1 ? null : lines.slice(start);
+function ownStart(lines: readonly RolloutLine[]): number | null {
+  if (copiedThread(lines) === null) return 0;
+  const own = metaOf(lines)!.id;
+  const start = lines.findIndex(({ payload }) => payload.thread_id !== undefined && payload.thread_id === own);
+  return start === -1 ? null : start;
 }
 
 /** The index of the first line whose time `matches`; the number of lines when there is none. */
@@ -209,8 +215,10 @@ function rowsOf(advances: readonly number[], info: JsonObject, record: UsageReco
  * Read a thread's pages, in order, as one rollout: cumulative advances under the model active when each total was reported.
  * With `since`, only the advances and the calls written then or later count; the lines before say what the thread had used, and the model and effort until a later line names them.
  * With `until`, nothing written after it counts. `unnamed` stands for the thread's id where no line gives it.
+ * What a fork copied from its parent counts for nothing but the totals its own advances start from. Where no line tells the copy, the
+ * parent's own rollout does, and each request left is said to be perhaps a copy. With `countsCopies`, they count like the thread's own.
  */
-function readingOfPages(pages: readonly RolloutLine[][], unnamed: string, since?: string, until?: string): RolloutReading {
+function readingOfPages(pages: readonly RolloutLine[][], unnamed: string, since?: string, until?: string, countsCopies = false): RolloutReading {
   let model: string | null = null;
   let effort: string | null = null;
   const previous = new Map<string, number>();
@@ -225,7 +233,8 @@ function readingOfPages(pages: readonly RolloutLine[][], unnamed: string, since?
   let awaitsNewTotal = false;
   const everyLine = pages.flat();
   const lines = until === undefined ? everyLine : linesUntil(everyLine, until);
-  const start = since === undefined ? 0 : firstLineSince(lines, since);
+  const ownFrom = countsCopies ? 0 : ownStart(lines);
+  const start = Math.max(ownFrom ?? 0, since === undefined ? 0 : firstLineSince(lines, since));
   for (const [index, entry] of lines.entries()) {
     const { payload } = entry;
     if (entry.type === "session_meta") thread = (buildsOnHistory([entry]) ? null : text(payload.forked_from_id)) ?? text(payload.id) ?? thread;
@@ -271,10 +280,19 @@ function readingOfPages(pages: readonly RolloutLine[][], unnamed: string, since?
   // Codex's own id of the provider the thread was set to, a custom one of the user's too, word for word (trustmybot/tmb#838), but for the id tmb makes for a start on the user's API key.
   const providerId = text(metaOf(lines)?.model_provider);
   const provider = providerId !== null && isInlineProviderId(API_RUN.providerPrefix, providerId) ? API_RUN.recordedProvider : providerId;
-  const own = since === undefined ? ownLines(lines) : lines.slice(start);
-  const tools = lines.length === 0 ? null : toolsOf(own ?? lines);
-  const billing = own === null ? null : billingOfLines(own, provider);
-  return { model, effort, providerId, provider, billing, usage: usageOf(requests), requests, tools };
+  const own = lines.slice(start);
+  const tools = lines.length === 0 ? null : toolsOf(own);
+  const billing = ownFrom === null && since === undefined ? null : billingOfLines(own, provider);
+  const made = ownFrom === null ? perhapsCopied(requests, copiedThread(lines)!) : requests;
+  return { model, effort, providerId, provider, billing, usage: usageOf(made), requests: made, tools };
+}
+
+/** The requests of a fork's rollout that the rollout of its parent, the thread `parent`, does not hold, each said to be perhaps a copy. */
+function perhapsCopied(requests: readonly NewModelRequest[], parent: string): NewModelRequest[] {
+  const file = rolloutOf(parent);
+  // What the parent copied from its own parent is in the fork's copy too.
+  const held = file === null ? [] : readingOfPages(pagesOfRollout(file), parent, undefined, undefined, true).requests;
+  return ownRequests(ownRequests(requests, new Set(held.map(({ id }) => id))), null);
 }
 
 /** Reads the text of one rollout file alone, without the other pages of its thread. */

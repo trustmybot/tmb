@@ -42,13 +42,15 @@ export class UsageRecorder {
   ) {}
 
   /**
-   * Records the requests of a reading of `owner`, which used `cost` up to now; a cost with none is held as totals. It never throws, as
+   * Records the requests of a reading of `owner`, which used `cost` up to now; a cost with none is held as totals. A `cost` that takes
+   * time to work out is a function, called only when totals are held. It never throws, as
    * its caller is a host's hook: a reading the record refuses is held as totals too, which a later reading may prove.
    */
-  record(owner: UsageOwner, cost: ModelUsage[] | null, { requests = [] }: RequestReading): void {
+  record(owner: UsageOwner, cost: ModelUsage[] | null | (() => ModelUsage[]), { requests = [] }: RequestReading): void {
     const own = requests.filter(({ agentId }) => agentId === undefined);
     const recordTotal = () => {
-      if (cost !== null) this.requests.recordTotal(owner, this.conditionsOf(owner), cost, this.endOf(owner));
+      const used = typeof cost === "function" ? cost() : cost;
+      if (used !== null) this.requests.recordTotal(owner, this.conditionsOf(owner), used, this.endOf(owner));
     };
     const isRecorded = this.attempt(() => (own.length === 0 ? recordTotal() : this.requests.record(owner, this.conditionsOf(owner), own)));
     if (!isRecorded) this.attempt(recordTotal);

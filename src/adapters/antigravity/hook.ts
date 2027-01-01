@@ -9,7 +9,7 @@ import { isObject, type JsonObject, leftoversTexts, RUN_TOOL_NAMES, TASK_CLOSE_T
 import type { AntigravityAgentRoles } from "./agent-roles.ts";
 import type { HookName } from "./hooks-json.ts";
 import { agyLeftovers } from "./leftovers.ts";
-import { runRequestsOf } from "./conversations.ts";
+import { runRequestsOf, subagentRequestsOf } from "./conversations.ts";
 import { readTranscript, sessionReadingOf, startedConversationId } from "./transcript.ts";
 import { CALL_TOOLS_NOTE, connectingNote, DEFINE_AGENT_DENY_REASON, DEFINE_AGENT_TOOL, EDIT_TOOLS, HOST_ID, MODEL_FAMILY, MCP_FIELDS, MCP_TOOL, ROOT_CONVERSATION_META_KEY, SERVER_KEY, SPAWN_DENY_NOTE, SPAWN_FIELDS, SPAWN_TOOL, START_SUBAGENT_NOTE } from "./host.ts";
 
@@ -298,11 +298,12 @@ export class AntigravityHookTranslator {
     if (subagent === null || input.fullyIdle === false) return NOTHING;
     const file = stringField(input, "transcriptPath");
     const transcript = readTranscript(file);
-    const { usage: cost, effort, tools } = transcript;
+    const { effort, tools } = transcript;
+    const { cost, ...requests } = subagentRequestsOf(file, transcript, subagent.id, hostSessionIdOf(input)!);
     decide({
       ...this.eventOf(input, "after-agent-stop", subagent.role, subagent.role, subagent.id),
       cost,
-      ...runRequestsOf(file, transcript),
+      ...requests,
       ...(cost === null ? {} : { usageSource: "transcript" as const }),
       ...(effort === null ? {} : { effort }),
       ...(tools ?? {}),

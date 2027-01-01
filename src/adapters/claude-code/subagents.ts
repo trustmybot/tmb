@@ -3,9 +3,9 @@
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import type { HostSubagent } from "../../engine/index.ts";
-import { entriesIn, type HostEnv, isObject, type JsonObject, type StartedAgents } from "../common/index.ts";
+import { type CopiedRequests, entriesIn, type HostEnv, isObject, type JsonObject, type ModelRequest, type StartedAgents } from "../common/index.ts";
 import { besideTranscript, type SubagentFiles, subagentFilesOf } from "./activity.ts";
-import { firstPromptOfTranscript, requestsSince } from "./usage.ts";
+import { firstPromptOfTranscript, requestsCopiedFrom, requestsSince } from "./usage.ts";
 
 /** What a subagent used, as its stop gives it to the engine. */
 export type SubagentReading = ReturnType<HostSubagent["read"]>;
@@ -97,6 +97,17 @@ function starterIn(metaFile: string): string | typeof MAIN | null {
   const meta = metaOf(metaFile);
   if (typeof meta?.parentAgentId === "string") return meta.parentAgentId;
   return meta?.spawnDepth === 1 ? MAIN : null;
+}
+
+/**
+ * The ids of these requests of the subagent whose transcript is at `transcript` that its starter made: another subagent when its meta file
+ * names one, else the main agent, whose transcript is at `mainTranscript`. Null when the starter's transcript cannot be read.
+ */
+export function copiedRequestsOf(transcript: string | undefined, mainTranscript: string | undefined, requests: readonly ModelRequest[]): CopiedRequests {
+  const place = transcript === undefined ? null : besideTranscript(transcript);
+  const starter = place === null || place.hostAgentId === null ? null : starterIn(path.join(place.folder, `agent-${place.hostAgentId}.meta.json`));
+  if (place !== null && typeof starter === "string") return requestsCopiedFrom(path.join(place.folder, `agent-${starter}.jsonl`), requests, false);
+  return mainTranscript === undefined ? null : requestsCopiedFrom(mainTranscript, requests, true);
 }
 
 /**

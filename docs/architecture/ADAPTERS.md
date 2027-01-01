@@ -779,13 +779,14 @@ The run ends when the stop comes, as Codex writes `task_complete` just after it.
 **A Codex row marked as a total is no single request.** The thread's total can grow by more than the last request says. The request is then one row and the rest a second one, marked as a total, with `/total` at the end of its id. When the total grew by less than the request, or the line names no request, the whole growth is one such row. So the rows always add up to what the total grew by, and nothing is lost or counted twice.
 
 - **Example.** A total goes from 0 to 110 input tokens, and `last_token_usage` says 44. One row is the request with 44, and the other is a total with 66.
-- **Edge case 1.** A forked Codex thread's rollout opens with a copy of the first thread's lines. They keep the first thread's ids, up to the first line that names the fork.
+- **Edge case 1.** A forked Codex thread's rollout opens with a copy of the first thread's lines. None of them is a request of the fork, whose own begin at the first line that names it. Where no line does, the requests that the first thread's own rollout holds are left out, and each of the others is marked `mayBeCopy`, so the [record](TRAJECTORY.md#model_requests) moves none that the session holds.
 - **Edge case 2.** A Codex thread older than `token_usage_record` lines is copied by a version that leaves the first thread out of the fork's metadata. Nothing says whose the lines are, so they get the fork's ids.
-- **Edge case 3.** An Antigravity response without a `response_id` that is copied into another conversation gets a new id, as the line does not name its first conversation.
+- **Edge case 3.** An Antigravity response without a `response_id` that is copied into another conversation gets a new id, as the line does not name its first conversation. In a subagent's transcript it is still told from its own, by the step, time, model and tokens it shares with a line of its starter's.
+- **Edge case 4.** A subagent's transcript on Claude Code or Antigravity opens with its starter's lines. The requests that the starter's own transcript holds are left out at the subagent's stop. When that transcript cannot be read, each request is marked `mayBeCopy`.
 
 **The record holds the requests of each reading in the transaction that writes its usage.** [TRAJECTORY.md](TRAJECTORY.md#model_requests) says which run or session holds one, and what a session with no tmb work keeps.
 
-**A run's reading also gives the requests of the agents started inside it, at any depth.** Each names its agent in `agentId`, and the run's usage leaves it out, as the usage says which model the run itself ran on, and such an agent can have a run of its own. A request that a nested agent's transcript copied from its starter's stays the starter's. A main session that claimed no run gives only its own requests.
+**A run's reading also gives the requests of the agents started inside it, at any depth.** Each names its agent in `agentId`, and the run's usage leaves it out, as the usage says which model the run itself ran on, and such an agent can have a run of its own. A request that an agent's transcript copied from its starter's stays the starter's. A main session that claimed no run gives only its own requests.
 
 | Host | What says who started an agent |
 |---|---|

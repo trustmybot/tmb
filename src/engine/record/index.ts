@@ -104,6 +104,7 @@ export {
   type NewTask,
   type NewSession,
   type Session,
+  type SessionFacts,
   type Run,
   type RunEnd,
   type RunUsage,

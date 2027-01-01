@@ -589,14 +589,30 @@ describe("the model requests of a rollout", () => {
     expect(usageOf(requests)).toEqual(usage);
   });
 
-  test("keep the first thread's ids in the copy that opens a fork's rollout, wherever the lines stand and with their own times", () => {
-    const first = write(RUN, meta(RUN), model, counted("10:00:01", [10, 1], [10, 1]), counted("10:00:02", [30, 3], [20, 2]));
-    const copy = [model, counted("11:00:00", [10, 1], [10, 1]), counted("11:00:00", [30, 3], [20, 2])];
-    const own = [at("11:00:01", "event_msg", { type: "thread_settings_applied", thread_id: CHILD }), counted("11:00:02", [35, 4], [5, 1])];
-    for (const copiedMeta of [[], [meta(RUN)]]) {
+  test("leave out the copy that opens a fork's rollout, whether it holds the first thread's metadata and turn_context or not", () => {
+    write(RUN, meta(RUN), model, counted("10:00:01", [10, 1], [10, 1]), counted("10:00:02", [30, 3], [20, 2]));
+    const copy = [counted("11:00:00", [10, 1], [10, 1]), counted("11:00:00", [30, 3], [20, 2])];
+    const own = [at("11:00:01", "event_msg", { type: "thread_settings_applied", thread_id: CHILD }), at("11:00:01", "turn_context", { model: "m" }), counted("11:00:02", [35, 4], [5, 1])];
+    for (const copiedMeta of [[], [meta(RUN)], [model], [meta(RUN), model]]) {
       const fork = write(CHILD, meta(CHILD, { forked_from_id: RUN }), ...copiedMeta, ...copy, ...own);
-      expect(shown(fork)).toEqual([...shown(first), [mark(CHILD, [35, 4]), 5, 1]]);
+      expect(shown(fork)).toEqual([[mark(CHILD, [35, 4]), 5, 1]]);
+      // The copy's lines have the fork's time, so a time alone does not tell them.
+      expect(shown(fork, "2026-12-01T10:30:00.000Z")).toEqual([[mark(CHILD, [35, 4]), 5, 1]]);
+      expect(readRollout(fork).usage).toMatchObject([{ inputTokens: 5, outputTokens: 1 }]);
     }
+  });
+
+  test("that no line tells from the copy are told by the first thread's rollout, and without it say that they may be copies", () => {
+    const first = write(RUN, meta(RUN), model, counted("10:00:01", [10, 1], [10, 1]));
+    const fork = write(CHILD, meta(CHILD, { forked_from_id: RUN }), model, counted("11:00:00", [10, 1], [10, 1]), counted("11:00:02", [35, 4], [25, 3]));
+    expect(shown(fork)).toEqual([[mark(RUN, [35, 4]), 25, 3]]);
+    rmSync(first);
+    expect(readRollout(fork).requests.map(({ id, mayBeCopy }) => [id, mayBeCopy])).toEqual([[mark(RUN, [10, 1]), true], [mark(RUN, [35, 4]), true]]);
+  });
+
+  test("of a fork that builds on its parent's page are all its own", () => {
+    const fork = write(CHILD, meta(CHILD, { forked_from_id: RUN, history_base: { thread_id: RUN } }), model, counted("11:00:02", [35, 4], [5, 1]), at("11:00:03", "event_msg", { type: "thread_settings_applied", thread_id: CHILD }));
+    expect(shown(fork)).toEqual([[mark(CHILD, [35, 4]), 5, 1]]);
   });
 
   test("are told apart when a thread that went back reaches a total again, from its start and from later on", () => {

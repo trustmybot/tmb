@@ -71,7 +71,7 @@ type StartedIn = { startedInTask: string } | { startedInReview: string };
  * since a planner's folder may later move into a worktree; one it does not hold is starting in `folder` now.
  */
 function startedIn(store: Store, { projectDir, host, hostSessionId, folder }: MainSession): StartedIn | null {
-  const held = host === undefined || hostSessionId === undefined ? null : store.sessionOf(host, hostSessionId);
+  const held = host === undefined || hostSessionId === undefined ? null : store.sessions.factsOf(host, hostSessionId);
   if (held === null && folder === undefined) return null;
   const task = held === null ? openTaskHolding(store, folder!)?.id : store.sessionStartedInTask(held.id);
   if (task != null) return { startedInTask: task };
@@ -154,7 +154,7 @@ function ownText(store: Store, session: MainSession, why?: string): string | nul
 
 /** The session a start was made from; null when it names none, or one this record does not hold. */
 function parentOf(store: Store, start: RoleStart | null): string | null {
-  return start?.parent === undefined ? null : (store.getSession(start.parent)?.id ?? null);
+  return start?.parent === undefined ? null : (store.sessions.getFacts(start.parent)?.id ?? null);
 }
 
 /** What tmb's own start says of its session and of the run that session claims; the question it goes on from only until that claim. */
@@ -234,7 +234,7 @@ export function ownSessionRole(session: MainSession): string | null {
 /** The file whose change wakes the session, with its folder made; null for any session but a planner's own that is open. Never throws. */
 export function sessionWakeFile(session: MainSession): string | null {
   return onRecord(session.projectDir, null, (store) => {
-    const held = session.host === undefined || session.hostSessionId === undefined ? null : store.sessionOf(session.host, session.hostSessionId);
+    const held = session.host === undefined || session.hostSessionId === undefined ? null : store.sessions.factsOf(session.host, session.hostSessionId);
     if (held === null || held.endedAt !== null || !store.sessions.isPlannerSession(held.id) || ownText(store, session) !== null) return null;
     return openWakeFile(store, session.projectDir, held);
   });
@@ -243,7 +243,7 @@ export function sessionWakeFile(session: MainSession): string | null {
 /** What a woken planner's session was not told of, marked told with the read: its messages, and what changed outside its chat only when a comment that may wake it is among that, as no other news wakes a session. Empty with none, and for an ended session, whose resume tells them. Never throws. */
 export function sessionWake({ projectDir, host, hostSessionId }: MainSession, budget?: number, unit?: TextUnit): string {
   return onRecord(projectDir, "", (store) => {
-    const held = host === undefined || hostSessionId === undefined ? null : store.sessionOf(host, hostSessionId);
+    const held = host === undefined || hostSessionId === undefined ? null : store.sessions.factsOf(host, hostSessionId);
     return held === null || held.endedAt !== null || !store.sessions.isPlannerSession(held.id) ? "" : wokenTurnOn(store, held.id, budget, unit);
   });
 }
@@ -335,13 +335,13 @@ export function sessionInUse(session: MainSession): void {
   const { projectDir, host, hostSessionId } = session;
   if (host === undefined || hostSessionId === undefined) return;
   onRecord(projectDir, undefined, (store) => {
-    const held = store.sessionOf(host, hostSessionId);
+    const held = store.sessions.factsOf(host, hostSessionId);
     if (held !== null && held.endedAt !== null) store.openSession({ host, hostSessionId, role: held.role });
   });
 }
 
 /** The record's id of the session; null when it holds none. */
-const rowIdOf = (store: Store, { host, hostSessionId }: MainSession): string | null => (host === undefined || hostSessionId === undefined ? null : (store.sessionOf(host, hostSessionId)?.id ?? null));
+const rowIdOf = (store: Store, { host, hostSessionId }: MainSession): string | null => (host === undefined || hostSessionId === undefined ? null : (store.sessions.factsOf(host, hostSessionId)?.id ?? null));
 
 /**
  * Before the main agent's turn: the role's prompt when this prompt claimed a run, else what the planner is
@@ -360,7 +360,7 @@ export function mainAgentTurn(session: MainSession, prompt: MainPrompt): string 
     const own = asSubagent ? null : rowIdOf(store, session);
     if (own !== null) {
       goOnInHostConversation(store, own);
-      keepHostName(store, store.getSession(own), prompt.sessionTitle ?? "");
+      keepHostName(store, store.sessions.getFacts(own), prompt.sessionTitle ?? "");
       saveEndedRunsUsage(store, session, prompt.endedAgents);
     }
     const unit = prompt.budgetUnit ?? "characters";
@@ -437,7 +437,7 @@ export function mainSessionEnd(session: MainSession & { host: string }, read: Se
   });
   onRecord(projectDir, undefined, (store) => {
     if (runOf(store, session) !== null || !isReviewerHost(store, host)) return;
-    const held = hostSessionId === undefined ? null : store.sessionOf(host, hostSessionId);
+    const held = hostSessionId === undefined ? null : store.sessions.factsOf(host, hostSessionId);
     const own = held === null || startedIn(store, session) === null ? undefined : store.unboundOpenRun(REVIEWER, host, held.id);
     // When this fails, the run stays open, and an open run is a finding.
     if (own !== null) endHostReviewerRun(store, host, NO_VERDICT, own?.id, held?.id);

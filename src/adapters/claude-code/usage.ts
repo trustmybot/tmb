@@ -17,7 +17,7 @@ function count(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
 }
 
-type TranscriptEntry = { message: Record<string, unknown>; timestamp: unknown; type: unknown; effort: unknown; session: string | null };
+type TranscriptEntry = { message: Record<string, unknown>; timestamp: unknown; type: unknown; effort: unknown; session: string | null; isSubagents: boolean };
 
 /**
  * Each message a transcript's text holds, one per readable line; a line that is no JSON message is skipped.
@@ -33,7 +33,7 @@ function entriesOf(text: string): TranscriptEntry[] {
     } catch {
       continue;
     }
-    if (isObject(entry) && isObject(entry.message)) messages.push({ message: entry.message, timestamp: entry.timestamp, type: entry.type, effort: entry.effort, session: named(entry.requestSessionId) ?? named(entry.sessionId) });
+    if (isObject(entry) && isObject(entry.message)) messages.push({ message: entry.message, timestamp: entry.timestamp, type: entry.type, effort: entry.effort, session: named(entry.requestSessionId) ?? named(entry.sessionId), isSubagents: entry.isSidechain === true });
   }
   return messages;
 }
@@ -114,6 +114,24 @@ export function requestsSince(file: string, since?: string): ModelRequest[] | nu
   try {
     const text = readFileSync(file, "utf8");
     return requestsOf(since === undefined ? text : textSince(text, since));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The ids of these requests of a subagent that its starter made, which the starter's transcript at `file` holds; null when that cannot
+ * be read. With `isMains`, that is the main session's, where a line marked as a subagent's is none of the starter's own. A copy opens
+ * the subagent's transcript, so without its first request there is none, and the starter's, which is megabytes, is not parsed.
+ */
+export function requestsCopiedFrom(file: string, requests: readonly ModelRequest[], isMains: boolean): ReadonlySet<string> | null {
+  const [first] = requests;
+  if (first === undefined) return new Set();
+  try {
+    const held = readFileSync(file);
+    if (!held.includes(first.id)) return new Set();
+    const own = new Set(entriesOf(held.toString("utf8")).flatMap(({ message, isSubagents }) => (isMains && isSubagents ? [] : [message.id])));
+    return new Set(requests.map(({ id }) => id).filter((id) => own.has(id)));
   } catch {
     return null;
   }

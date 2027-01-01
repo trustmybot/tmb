@@ -28,7 +28,7 @@ export function openRunsOf(store: Store, host: string): Run[] {
 
 /** The run a host's main session claimed as its own (trustmybot/tmb#802), open or ended; null when it claimed none. */
 export function claimedRunOf(store: Store, host: string, hostSessionId: string): Run | null {
-  const session = store.sessionOf(host, hostSessionId);
+  const session = store.sessions.factsOf(host, hostSessionId);
   return session === null ? null : store.claimedRun(session.id);
 }
 

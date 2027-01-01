@@ -1,10 +1,10 @@
 // Claude Code's hooks in, the engine's events out; the engine's answers back as Claude Code's hook output.
 import { costUnderModel, type Decision, decide, decideClaimed, handleEvent, LOCAL_PROVIDER, MAIN_AGENT, projectRootOf, requestsUnderModel, type SessionReading, sessionWakeFile, subagentMessageRefusal, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
 import type { HookReply, HookRun } from "../host-adapter.ts";
-import { calledTool, isObject, type JsonObject, leftoversTexts, withStartedAgents } from "../common/index.ts";
+import { calledTool, isObject, type JsonObject, leftoversTexts, ownRequests, usageOf, withStartedAgents } from "../common/index.ts";
 import { DEFAULT_SUBAGENT, HOOK_TEXT_CAP, HOST_ID, MODEL_FAMILY, MODELS, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
 import { START_ON_ANOTHER_MODEL } from "./models.ts";
-import { startedAgentsOf, type SubagentReading, subagentsOf } from "./subagents.ts";
+import { copiedRequestsOf, startedAgentsOf, type SubagentReading, subagentsOf } from "./subagents.ts";
 import type { SessionRoute, SessionTranscript, SubagentTranscript } from "./usage.ts";
 import { type HookName, RUN_TOOLS, SESSION_MESSAGE_TOOL, type SettingsFile, TASK_CLOSE_TOOL, TASK_NAMING_TOOLS } from "./settings.ts";
 
@@ -242,7 +242,10 @@ export class HookTranslator {
 
   /** What a subagent that ended used, and its start prompt, from its own transcript and that of the main session it ran in. */
   private stopReadingOf(transcript: string | undefined, mainTranscript: string | undefined, run: HookRun): { reading: SubagentReading; prompt: string | null } {
-    const { usage, requests: own, effort: readEffort, provider: ownProvider, billing: ownBilling, tools, prompt } = this.readStopTranscript(transcript);
+    const { requests: read, effort: readEffort, provider: ownProvider, billing: ownBilling, tools, prompt } = this.readStopTranscript(transcript);
+    const copied = copiedRequestsOf(transcript, mainTranscript, read);
+    const own = ownRequests(read, copied);
+    const usage = usageOf(own);
     const local = run.localSession;
     const cost = usage !== null && local !== undefined ? costUnderModel(usage, local.model) : usage;
     const effort = local?.effort ?? readEffort;
@@ -250,7 +253,7 @@ export class HookTranslator {
     const main = local === undefined ? this.readRoute(mainTranscript) : null;
     const provider = main === null ? LOCAL_PROVIDER : (ownProvider ?? main.provider);
     const billing = main === null ? null : (ownBilling ?? main.billing);
-    const { requests = [], missingRequests } = withStartedAgents(own, startedAgentsOf(transcript));
+    const { requests = [], missingRequests } = withStartedAgents(own, startedAgentsOf(transcript), copied);
     const reading: SubagentReading = {
       cost,
       requests: local === undefined ? requests : requestsUnderModel(requests, local.model),

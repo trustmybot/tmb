@@ -466,6 +466,56 @@ describe("hook subagent-stop", () => {
     expect(held()).toEqual([[1, [], 1, { starter_unknown: 1 }], [320, ["m-grandchild"], 20, { starter_unknown: 1 }]]);
   });
 
+  describe.each([["the stop before the session's reading", ["subagent-stop", "user-prompt-submit"]], ["the session's reading before the stop", ["user-prompt-submit", "subagent-stop"]]] as const)("of a subagent whose transcript opens with its starter's lines, %s", (_, order) => {
+    const line = (id: string, input_tokens: number, more: Record<string, unknown> = {}) =>
+      JSON.stringify({ type: "assistant", sessionId: "cc-1", timestamp: "2026-12-21T10:00:00.000Z", ...more, message: { id, model: "m", usage: { input_tokens, output_tokens: 1 } } });
+    const main = () => path.join(project, "cc-1.jsonl");
+    const write = (id: string, meta: Record<string, unknown>, ...lines: string[]) => {
+      const file = path.join(project, "cc-1", "subagents", `agent-${id}.jsonl`);
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, lines.join("\n"));
+      writeFileSync(file.replace(/jsonl$/, "meta.json"), JSON.stringify(meta));
+      return file;
+    };
+    /** Raises the hooks in `order`, then again, each stop that of these agents, and gives the ids the session and each agent's run hold. */
+    function heldAfter(...agents: [id: string, file: string][]) {
+      createRecord();
+      const session = { cwd: project, session_id: "cc-1", transcript_path: main() };
+      adapter.answerHook("session-start", JSON.stringify(session), ATTENDED);
+      withStore((store) => workIn(store, "claude-code", "cc-1"));
+      for (const hook of [...order, ...order]) {
+        if (hook === "user-prompt-submit") adapter.answerHook(hook, JSON.stringify({ ...session, prompt: "go on" }), ATTENDED);
+        else for (const [agent_id, agent_transcript_path] of agents) {
+          if (withStore((store) => store.agentRuns("reviewer", "claude-code", agent_id)).length === 0) preToolUse("Agent", { subagent_type: "reviewer", prompt: "review it" }, { session_id: "cc-1" });
+          adapter.answerHook(hook, JSON.stringify({ ...session, agent_type: "reviewer", agent_id, agent_transcript_path }), ATTENDED);
+        }
+      }
+      return withStore((store) => {
+        const ids = (of: "run" | "session", id: string) => store.modelRequests.requestsOf({ of, id }).map((request) => request.id).sort();
+        return [ids("session", store.sessionOf("claude-code", "cc-1")!.id), ...agents.map(([id]) => ids("run", store.agentRuns("reviewer", "claude-code", id)[0]!.id))];
+      });
+    }
+
+    test("leaves the session its requests, and the run has its own alone", () => {
+      writeFileSync(main(), [line("m-1", 1000), line("m-2", 2000)].join("\n"));
+      const fork = write("fork", { spawnDepth: 1 }, line("m-1", 1000), line("m-2", 2000), line("own", 50));
+      expect(heldAfter(["fork", fork])).toEqual([["m-1", "m-2"], ["own"]]);
+    });
+
+    test("leaves the starter that is a subagent its requests too, whichever of the two stops first", () => {
+      writeFileSync(main(), line("m-1", 1000));
+      const outer = write("outer", { spawnDepth: 1 }, line("m-1", 1000), line("outer-1", 20));
+      const inner = write("inner", { spawnDepth: 2, parentAgentId: "outer" }, line("m-1", 1000), line("outer-1", 20), line("inner-1", 3));
+      expect(heldAfter(["inner", inner], ["outer", outer])).toEqual([["m-1"], ["inner-1"], ["outer-1"]]);
+    });
+
+    test("has its own requests also when the session's transcript holds them as a subagent's", () => {
+      writeFileSync(main(), [line("m-1", 1000), line("own", 50, { isSidechain: true })].join("\n"));
+      const file = write("agent", { spawnDepth: 1 }, line("own", 50, { isSidechain: true }));
+      expect(heldAfter(["agent", file])).toEqual([["m-1"], ["own"]]);
+    });
+  });
+
   test("a stop whose transcript file is missing gives no usage and no tool calls", () => {
     createRecord();
     preToolUse("Agent", { subagent_type: "reviewer", prompt: "review it" });

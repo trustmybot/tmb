@@ -20,8 +20,9 @@ export type RequestConditions = { host: string; provider: string | null; billing
  * A request to record. `transcript` is set where the host's id is unique only within that transcript. `isTotal` marks tokens of a reading
  * that its host counts beyond the requests it names: they are part of the reading like a request, and no total carried over.
  * `agentId` is the host's own id for the agent that made it, when that is one started inside the run and not the run's own.
+ * `mayBeCopy` is true in a fork's transcript where nothing tells its own lines from those it copied.
  */
-export type NewModelRequest = ModelRequest & { transcript?: string | null; isTotal?: boolean; agentId?: string };
+export type NewModelRequest = ModelRequest & { transcript?: string | null; isTotal?: boolean; agentId?: string; mayBeCopy?: boolean };
 /**
  * What a row that is no single request sums. `split`, the requests of one part, and `unsplit`, all of a model's, whose days and conditions
  * nobody knows, are of a usage that came with no requests, as each did before version 81; a reading gives `unnamed`, the tokens its host counts beyond the requests it names.
@@ -50,6 +51,12 @@ export type PlacedMeasure = Measure & { at: string | null; unsplit: { model: str
 export type Places = { unit: "day" | "hour"; tzOffset: number; from: string; to: string; recordStart: string };
 /** A request of a reading with the row it would be. */
 type ReadRow = { request: NewModelRequest; row: RequestRow };
+
+/** The most requests of a reading that are looked up one by one; of a longer one, tailOf first finds whether its last ones are enough. */
+const ASKED_ONE_BY_ONE = 500;
+/** How many of a long reading's last requests tailOf looks up, and how many of those its owner must hold already. */
+const TAIL = 200;
+const HELD_OF_TAIL = TAIL / 2;
 
 const OWNER_COLUMNS = { run: "run_id", session: "session_id" } as const;
 const COUNT_KEYS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
@@ -81,14 +88,23 @@ const TOTALS_OF_SQL = {
 const DROP_TOTAL_SQL = "DELETE FROM model_requests WHERE source_id = ? AND request_id = ?";
 const DROP_EMPTY_GROUP_SQL = "DELETE FROM usage_groups WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM model_requests WHERE group_id = ?1)";
 
+/** How many requests each of an owner's groups holds, from the index alone. */
+const COUNTS_SQL = { run: countsSql("run_id"), session: countsSql("session_id") } as const;
+
+function countsSql(column: string): string {
+  return `SELECT ${SHARED_SQL}, (SELECT count(*) FROM model_requests r WHERE r.group_id = g.id) AS n FROM usage_groups g WHERE g.${column} = ?`;
+}
+
 function heldOfSql(column: string): string {
   return `SELECT r.source_id, r.request_id, r.group_id, g.run_id, g.session_id, r.first_at, r.last_at, ${TOKENS_SQL}, ${SHARED_SQL}
     FROM usage_groups g JOIN model_requests r ON r.group_id = g.id WHERE g.${column} = ?`;
 }
 
 function totalsSql(column: string): string {
+  // Their ids begin with `total:` and the owner, so they are found by the table's key, without a look at the owner's many requests.
   return `SELECT r.source_id, r.request_id, r.group_id, r.last_at, g.model, ${TOKENS_SQL}
-    FROM usage_groups g JOIN model_requests r ON r.group_id = g.id WHERE g.${column} = ? AND r.total IN ('split', 'unsplit')`;
+    FROM request_sources s CROSS JOIN model_requests r ON r.source_id = s.id AND r.request_id > 'total:' || ?1 || ':' AND r.request_id < 'total:' || ?1 || ';'
+      JOIN usage_groups g ON g.id = r.group_id WHERE s.transcript IS NULL AND g.${column} = ?1 AND r.total IN ('split', 'unsplit')`;
 }
 
 function requestsSql(column: string): string {
@@ -200,6 +216,10 @@ function toRequest(row: RequestRow): Omit<ModelRequest, "id"> {
 const unsplitIn = (sums: readonly SumRow[]): PlacedMeasure["unsplit"] =>
   sums.flatMap((row) => (row.is_unsplit === 1 && row.last_at !== null && TOKEN_COLUMNS.some((column) => row[column] > 0) ? [{ model: row.model, lastAt: isoOf(row.last_at) }] : []));
 
+type GroupKeyRow = Pick<SharedRow, "model" | "tier" | "region" | "prompt_over" | "prompt_up_to" | "agent_id">;
+/** What tells an owner's group from its others, but for the provider and the billing. */
+const groupKey = ({ model, tier, region, prompt_over, prompt_up_to, agent_id }: GroupKeyRow): string => `${model}\n${tier}\n${region}\n${prompt_over}\n${prompt_up_to}\n${agent_id}`;
+
 const toSummed = (row: SumRow) => ({ ...toRequest(row), isUnsplit: row.is_unsplit === 1 });
 
 const ownerOf = (row: { run_id: string | null; session_id: string | null }): UsageOwner =>
@@ -257,7 +277,7 @@ export class ModelRequestRepository {
 
   /**
    * Records the requests of one reading that `owner` made. One not held is added. One held already, whoever read it, stays one row: its
-   * counts and its last time grow to the reading's and never fall. It keeps its owner, but for the moves `takes` names. Not an event.
+   * counts and its last time grow to the reading's and never fall. It keeps its owner, but for the moves `takerFor` names. Not an event.
    * While the owner has a total, only what replaceTotal leaves of the reading is recorded, so none is counted twice. `isWhole` is false
    * for a reading that may hold only some of the owner's requests, which proves no total.
    */
@@ -266,9 +286,11 @@ export class ModelRequestRepository {
     if (reading.length === 0) return;
     this.log.write(() => {
       // A long session is read again at each prompt, so most of a reading is held already: what is as it was held is left at once.
-      const requests = this.replaceTotal(owner, reading.map((request) => ({ request, row: rowOf(request, conditions) })), isWhole);
+      const tail = this.tailOf(owner, conditions, reading);
+      const rows = (tail ?? reading).map((request) => ({ request, row: rowOf(request, conditions) }));
+      const requests = tail === null ? this.replaceTotal(owner, rows, isWhole) : rows;
       addModels(this.log.db, [...new Set(requests.map(({ row }) => row.model))]);
-      const held = this.heldBy(owner);
+      const held = this.heldBy(owner, requests.length);
       const [add, change] = [this.log.db.query(ADD_SQL), this.log.db.query(CHANGE_SQL)];
       const sources = new Map<string | null, number>();
       const groups = new Map<string, number>();
@@ -292,7 +314,7 @@ export class ModelRequestRepository {
           continue;
         }
         const holder = ownerOf(before);
-        const isTaken = holder.id !== owner.id && takes(before, row);
+        const isTaken = holder.id !== owner.id && takes(before, row, request.mayBeCopy === true);
         const keeper = isTaken ? owner : holder;
         const after = { ...readAgain(before, row, keeper.id === owner.id), ...(isTaken ? { agent_id: row.agent_id } : holder.id === owner.id ? {} : { agent_id: before.agent_id }) };
         if (keeper.id === holder.id && isSame(before, after)) continue;
@@ -305,14 +327,49 @@ export class ModelRequestRepository {
   }
 
   /**
-   * Finds a request the record holds, whoever's it is. The owner's own come from one query at the start, as asking for each of a long
-   * session's takes longer than all the rest: one that was written since, or is another's, is asked for.
+   * The last requests of a long reading, when the owner holds all those before them already; null when it may not, when it has a total,
+   * and for a short reading. A host's log only grows, so what an earlier reading of it gave is as it was, but for its last requests.
+   * The earlier ones are held when, per group, they are as many as the owner holds beyond the last ones, of which it then holds many.
    */
-  private heldBy(owner: UsageOwner): (source: number, id: string | Uint8Array) => HeldRow | null {
+  private tailOf(owner: UsageOwner, { host, provider, billing }: RequestConditions, reading: readonly NewModelRequest[]): readonly NewModelRequest[] | null {
+    if (reading.length <= ASKED_ONE_BY_ONE) return null;
+    const groups = this.log.db.query(COUNTS_SQL[owner.of]).all(owner.id) as (SharedRow & { n: number })[];
+    // A condition the reading does not know stays as it is held; one it knows otherwise is to be written.
+    if (groups.some((group) => (provider !== null && group.provider !== provider) || (billing !== null && group.billing !== billing))) return null;
+    if (this.totalsOf(owner).length > 0) return null;
+    const rest = new Map<string, number>();
+    const add = (row: GroupKeyRow, n: number) => {
+      const key = groupKey(row);
+      rest.set(key, (rest.get(key) ?? 0) + n);
+    };
+    for (const group of groups) add(group, group.n);
+    const tail = reading.slice(-TAIL);
+    const held = this.log.db.query(HELD_SQL);
+    let heldOfTail = 0;
+    for (const { id, transcript } of tail) {
+      const row = held.get(this.sourceId(host, transcript ?? null), packedRequestId(id)) as HeldRow | null;
+      if (row === null || ownerOf(row).id !== owner.id) continue;
+      heldOfTail += 1;
+      add(row, -1);
+    }
+    if (heldOfTail < HELD_OF_TAIL) return null;
+    for (const { model, request, agentId } of reading.slice(0, -TAIL)) {
+      add({ model, tier: request.tier, region: request.region, prompt_over: request.promptOver, prompt_up_to: request.promptUpTo, agent_id: agentId ?? null }, -1);
+    }
+    return [...rest.values()].every((n) => n === 0) ? tail : null;
+  }
+
+  /**
+   * Finds a request the record holds, whoever's it is. The owner's own come from one query at the start, as asking for each of a long
+   * session's takes longer than all the rest: one that was written since, or is another's, is asked for. So is each of a short
+   * reading, whose `size` is at most ASKED_ONE_BY_ONE, as its owner may hold many more.
+   */
+  private heldBy(owner: UsageOwner, size: number): (source: number, id: string | Uint8Array) => HeldRow | null {
+    const held = this.log.db.query(HELD_SQL);
+    if (size <= ASKED_ONE_BY_ONE) return (source, id) => held.get(source, id) as HeldRow | null;
     const keyOf = (source: number, id: string | Uint8Array) => (typeof id === "string" ? `${source} text ${id}` : `${source} ${Buffer.from(id.buffer, id.byteOffset, id.byteLength).toString("latin1")}`);
     const rows = this.log.db.query(HELD_OF_SQL[owner.of]).all(owner.id) as (HeldRow & { source_id: number; request_id: string | Uint8Array })[];
     const own = new Map(rows.map((row) => [keyOf(row.source_id, row.request_id), row]));
-    const held = this.log.db.query(HELD_SQL);
     return (source, id) => {
       const key = keyOf(source, id);
       const row = own.get(key);
@@ -324,18 +381,27 @@ export class ModelRequestRepository {
   }
 
   /**
-   * Whether `owner` takes a request that another owner holds. A run takes any a session holds. Of another run's it takes only one that run
-   * holds for an agent started inside it: its own agent's, or, for an agent started inside both, when it is the nearer one. So a copy in
-   * another transcript moves nothing, and a resumed agent's earlier run keeps what it holds.
+   * Whether `owner` takes a request that another owner holds. A run takes any a session holds, but one that may be a copy only
+   * from the session that claimed the run. Of another run's it takes only one that run holds for an agent started inside it: its own
+   * agent's, or, for an agent started inside both, when it is the nearer one. So a copy in another transcript moves nothing, and a resumed
+   * agent's earlier run keeps what it holds.
    */
-  private takerFor(owner: UsageOwner): (held: HeldRow, reading: RequestRow) => boolean {
+  private takerFor(owner: UsageOwner): (held: HeldRow, reading: RequestRow, mayBeCopy: boolean) => boolean {
     if (owner.of === "session") return () => false;
-    let own: Set<string> | undefined;
+    let agents: Set<string> | undefined;
+    const isOwnAgent = (id: string) => (agents ??= agentIdsOf(this.log, owner.id)).has(id);
+    const claimed = new Map<string, boolean>();
     const nearer = new Map<string, boolean>();
-    return (held, reading) => {
-      if (held.run_id === null) return true;
+    return (held, reading, mayBeCopy) => {
+      if (held.run_id === null) {
+        if (!mayBeCopy) return true;
+        const session = held.session_id!;
+        const isClaimed = claimed.get(session) ?? isOwnAgent((this.log.db.query("SELECT host_session_id AS id FROM sessions WHERE id = ?").get(session) as { id: string }).id);
+        claimed.set(session, isClaimed);
+        return isClaimed;
+      }
       if (held.agent_id === null) return false;
-      if (reading.agent_id === null) return (own ??= agentIdsOf(this.log, owner.id)).has(held.agent_id);
+      if (reading.agent_id === null) return isOwnAgent(held.agent_id);
       const isNearer = nearer.get(held.run_id) ?? isInside(this.log, owner.id, held.run_id);
       nearer.set(held.run_id, isNearer);
       return isNearer;
