@@ -33,7 +33,7 @@ describe("init and remove", () => {
     expect(settings.enabledMcpjsonServers).toEqual(["other"]);
     expect(settings.hooks.SessionStart).toEqual([["session-start-role"], ["session-start"], ["botob-enroll", 5]].map(([name, timeout]) =>
       ({ hooks: [{ type: "command", command: `"${process.execPath}" "${CLI}" hook ${name}`, ...(timeout === undefined ? {} : { timeout }) }] })));
-    expect(settings.hooks.UserPromptSubmit).toEqual([["user-prompt-submit"], ["botob-enroll-prompt", 5], ["botob-posts", 12]].map(([name, timeout]) =>
+    expect(settings.hooks.UserPromptSubmit).toEqual([["user-prompt-submit"], ["botob-enroll-prompt", 5], ["botob-posts", 20]].map(([name, timeout]) =>
       ({ hooks: [{ type: "command", command: `"${process.execPath}" "${CLI}" hook ${name}`, ...(timeout === undefined ? {} : { timeout }) }] })));
     // The Human made .mcp.json, so it stays tracked and gets no line; tmb's own files are kept out of git, with no .gitignore.
     expect(existsSync(path.join(project, ".gitignore"))).toBe(false);

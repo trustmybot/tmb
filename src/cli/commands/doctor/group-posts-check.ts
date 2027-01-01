@@ -23,9 +23,9 @@ export function withGroupPostsGap(env: DoctorEnv, adapter: HostAdapter, projectD
   return gap === null ? [...gaps] : [...gaps.filter((other) => other !== gap), `${gap}, so no ${adapter.name} chat of this project gets the unread posts of its BoToB groups`];
 }
 
-/** Names the open main chats opened elsewhere than in the project's own folder, of a host that tmb then gives no posts. */
+/** Names the open main chats opened elsewhere than in the project's own folder, which every host whose chats can get posts then refuses by the launch folder in the record. */
 function chatsElsewhere(env: DoctorEnv, projectDir: string): Finding[] {
-  const hosts = new Set(env.adapters.filter(({ botobEnrollment }) => botobEnrollment !== undefined).map(({ id }) => id));
+  const hosts = new Set(env.adapters.filter(({ botobGroupPosts }) => botobGroupPosts !== undefined).map(({ id }) => id));
   if (hosts.size === 0) return [];
   const chats = fromRecord(projectDir, [], (store) => openMainChats(env, projectDir, store)
     .filter(({ host, launchFolder }) => hosts.has(host) && launchFolder !== null && launchFolder !== ".")
@@ -35,7 +35,7 @@ function chatsElsewhere(env: DoctorEnv, projectDir: string): Finding[] {
   return [finding(BOTOB_POSTS_CHECK, {
     status: "warn",
     summary: `${these} ${were} opened in another folder than the project's own, so ${they} ${chats.length === 1 ? "gets" : "get"} no unread posts of BoToB groups, also after joining BoToB by hand: ${chats.join(", ")}`,
-    fix: { say: `open a new chat in the project's own folder, \`${projectDir}\`; resuming one there does not help, as it counts where the chat was first opened` },
+    fix: { say: `open a new chat in the project's own folder, \`${projectDir}\`; resuming this one there does not help, as tmb keeps the folder in which it first saw a chat opened` },
   })];
 }
 

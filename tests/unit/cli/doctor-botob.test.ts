@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { adapterById } from "../../../src/adapters/index.ts";
 import { botobCheck, botobEnrollmentCheck, failedBotobUpdateFinding, unregisteredChatsCheck } from "../../../src/cli/commands/doctor/botob-checks.ts";
 import { oldBotobCheck } from "../../../src/cli/commands/doctor/update-checks.ts";
 import { groupPostsCheck } from "../../../src/cli/commands/doctor/group-posts-check.ts";
@@ -416,14 +417,14 @@ describe("doctor on hooks that a host skips", () => {
   });
 
   describe("on chats opened in another folder", () => {
-    const direct = { id: "loud", name: "Loud", botobEnrollment: { capability: "claude_enrollment_v2" }, toolCallSessionId: () => null };
+    const direct = { id: "loud", name: "Loud", botobEnrollment: { capability: "claude_enrollment_v2" }, botobGroupPosts: { hook: "botob-posts", maxBytes: 9_000 }, toolCallSessionId: () => null };
     const plain = { id: "quiet", name: "Quiet", toolCallSessionId: () => null };
     const open = (hostSessionId: string, over: object = {}) => record.store.openSession({ host: "loud", hostSessionId, role: "planner", launchFolder: "src", ...over });
     const look = (ids: readonly string[], over: object = {}) => {
       const sessions = ids.flatMap((id) => [direct, plain].map(({ id: host }) => ({ host, id })));
       return groupPostsCheck(env({ cwd: record.dir, adapters: [direct, plain], connections: () => ({ sessions, unnamed: false }), ...over }));
     };
-    const fix = () => ({ say: `open a new chat in the project's own folder, \`${record.dir}\`; resuming one there does not help, as it counts where the chat was first opened` });
+    const fix = () => ({ say: `open a new chat in the project's own folder, \`${record.dir}\`; resuming this one there does not help, as tmb keeps the folder in which it first saw a chat opened` });
 
     test("names an open one once, also when it joined BoToB by hand, and what the user does", async () => {
       const id = open("a");
@@ -437,6 +438,15 @@ describe("doctor on hooks that a host skips", () => {
       const [told, ...rest] = await look(["a"]);
       expect(rest).toEqual([]);
       expect(told).toMatchObject({ summary: expect.stringContaining("gets no unread posts"), fix: fix() });
+    });
+
+    test.each(["claude-code", "codex"])("names one of %s", async (host) => {
+      const real = adapterById(host);
+      const id = open("a", { host });
+      const adapter = { id: host, name: real.name, botobGroupPosts: real.botobGroupPosts, toolCallSessionId: () => null };
+      const found = await look(["a"], { adapters: [adapter], connections: () => ({ sessions: [{ host, id: "a" }], unnamed: false }) });
+      expect(found).toMatchObject([{ summary: expect.stringContaining("so it gets no unread posts of BoToB groups"), fix: fix() }]);
+      expect(found[0]!.summary).toEndWith(`: ${id}`);
     });
 
     test("names several in one finding", async () => {
