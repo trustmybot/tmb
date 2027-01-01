@@ -106,7 +106,7 @@ Required means installed and working. It lets nobody in by itself: what BoToB ma
 
 - **When tmb installs or updates it.** At tmb's own install, at `tmb-dev update`, at `tmb-dev botob install`, and at [an open session's look](#an-open-session-looks-for-updates) in mode `auto`, also when tmb itself has nothing newer or its channel cannot be reached. In the modes `notify` and `off` only the commands you type do. `tmb-dev update --check` names a newer one and changes nothing.
 - **How the first one comes.** tmb downloads the newest release for the Mac's processor with the signed-in GitHub CLI (`gh`), prereleases included, and checks it against its published checksum. The release then installs itself. A `btb` too old to update itself is replaced in the same way, when a newer release is there.
-- **What an update waits for.** BoToB may wait up to 10 minutes for running sends before it upgrades its data. One install or update runs at a time.
+- **What an update waits for.** BoToB waits for running sends before it upgrades its data, and gives up when they take too long. tmb stops a whole install or update after 10 minutes. One runs at a time.
 - **To skip it.** `TMB_NO_BOTOB_INSTALL=1` or `TMB_NO_UPDATE=1` in the environment stops the installs and updates. A BoToB that is there stays in use.
 - **tmb never forces its way.** It does not overwrite a `btb` that is a link, belongs to someone else or can be written by others, and says what to do instead. A current `btb` built from source refuses to update itself, so move it away to get the release.
 - **Uninstall.** `tmb-dev uninstall` leaves `~/.local/bin/btb` and BoToB's data in place.
@@ -122,7 +122,7 @@ Required means installed and working. It lets nobody in by itself: what BoToB ma
 `tmb-dev doctor` runs the program only to ask it questions, and names why tmb cannot use it and what to do, which in most cases is `tmb-dev botob install`.
 
 - **Example.** You delete `~/.local/bin/btb`. The next planner says at its start that there is no BoToB program, and to run `tmb-dev botob install` in a terminal.
-- **Edge case.** A data upgrade fails. BoToB keeps the version from before, and the next session start tells you once. The same problem is not told again until an install or update has succeeded in between, or it comes with another release.
+- **Edge case.** A data upgrade fails. BoToB keeps the version from before, and the next session start tells you once. When the next update fails for the same reason, no session start repeats it until one has succeeded in between, also when a newer release failed. `tmb-dev doctor` names it as long as it lasts.
 
 ### What an older tmb left
 
@@ -235,7 +235,7 @@ flowchart TD
 
 **tmb's state folder remembers the BoToB data folder it was set up with, and tmb uses no other.** `BTB_HOME` names that folder, and without it tmb takes `~/.btb`. A process that lost the variable is refused, not sent to `~/.btb`: it makes no BoToB call, and wakes nobody.
 
-- **When it is remembered.** At the first approval or the first registration of a chat. A setup from an older build goes by the folder that build last used until then. If you used its state folder with one BoToB folder, there is nothing to do. If you used it with two, tmb may refuse the one you use every day, as it cannot tell which you meant. The message then says how to keep one or move to the other.
+- **When it is remembered.** When `tmb-dev update` in a terminal first finds a BoToB it can use, before it asks for an approval, or when an eligible Codex main chat first gets that far. So it is remembered also when you decline the approval. A setup from an older build goes by the folder that build last used until then. If you used its state folder with one BoToB folder, there is nothing to do. If you used it with two, tmb may refuse the one you use every day, as it cannot tell which you meant. The message then says how to keep one or move to the other.
 - **What is compared.** Real paths, so a link or a trailing slash makes no difference. An empty or relative `BTB_HOME` is refused. So is a record that cannot be read, or a folder that tmb cannot examine. The message names it and what to do. For example, when tmb cannot enter `botob-releases`, repair its owner or mode.
 - **Who tells.** `tmb-dev update` and `tmb-dev doctor` name both folders and the likely cause. Hooks, the tool server, the listener and the dashboard stay silent.
 - **To move on purpose.** Remove the files that the message names. Then run `tmb-dev update` in the project, with `BTB_HOME` set to the new folder.
