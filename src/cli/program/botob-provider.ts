@@ -1,10 +1,11 @@
 import { lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { botobOn, type BotobService, type BotobServiceProvider, readProjectSettings, UNATTENDED_VARIABLE } from "../../engine/index.ts";
+import { type BotobService, type BotobServiceProvider, readProjectSettings, UNATTENDED_VARIABLE, wakeFromNamesSomebody } from "../../engine/index.ts";
+import { enrollmentMarker, isEnrollmentApproval } from "./botob-enrollment-helper.ts";
 import { resolveBotobHome } from "./botob-home.ts";
 import { consumeBotobEnrollmentResult, hasBotobRoleMarkers } from "./botob-lifecycle.ts";
-import { botobServiceIdentity, inspectActiveBotobRuntime, inspectBotobRuntime, takeBotobWriterLock, withBotobWriterLock } from "./botob-runtime.ts";
-import { botobCredentialAvailable, botobReceiptLookup, botobService, type BotobServiceOptions } from "./botob-service.ts";
+import { botobServiceIdentity, inspectBotobRuntime, takeBotobWriterLock, withBotobWriterLock } from "./botob-runtime.ts";
+import { botobCredentialAvailable, botobReceiptLookup, botobResumeDelivery, botobService, type BotobServiceOptions } from "./botob-service.ts";
 
 const MANAGED_FOLDER = "botob-releases";
 
@@ -17,14 +18,15 @@ type ProviderOptions = {
 
 type QualifiedRuntime = {
   options: BotobServiceOptions;
-  version: string;
-  buildId: string;
+  identity: string;
+  canResumeDelivery: boolean;
 };
 
 type ProviderPorts = {
-  inspect?: typeof inspectActiveBotobRuntime;
+  inspect?: typeof inspectBotobRuntime;
   service?: (options: BotobServiceOptions) => BotobService;
   receiptLookup?: typeof botobReceiptLookup;
+  resume?: typeof botobResumeDelivery;
 };
 
 type CredentialedService = { service: string; credentialFile: string; botobHome: string };
@@ -35,8 +37,11 @@ export type ServiceCredential =
   | { state: "missing" | "unchecked" }
   | { state: "unsafe_file" | "unsafe_folder"; at: string };
 
-/** Looks for the private service credential of the project at `scope`; runs no btb and takes no lock. It does not show that BoToB still grants the service anything. */
-export function serviceCredential({ stateDir, env }: Pick<ProviderOptions, "stateDir" | "env">, scope: string): ServiceCredential {
+type LocalSetup = Pick<ProviderOptions, "stateDir" | "env">;
+type Missing = { state: "missing" | "unchecked" } | { state: "unsafe_folder"; at: string };
+
+/** Where setup keeps the service credential and the enrollment approval of the project at `scope`, or why there is none to look at. */
+function approvalsOf({ stateDir, env }: LocalSetup, scope: string): { state: "found"; service: CredentialedService } | Missing {
   try {
     const folder = resolveBotobHome(env, stateDir);
     if ("reason" in folder) return { state: "unchecked" };
@@ -51,9 +56,38 @@ export function serviceCredential({ stateDir, env }: Pick<ProviderOptions, "stat
     if (!info.isDirectory() || info.uid !== process.geteuid?.() || (info.mode & 0o077) !== 0 || realpathSync(services) !== services) {
       return { state: "unsafe_folder", at: services };
     }
+    return { state: "found", service: { ...identity, botobHome: folder.botobHome } };
+  } catch {
+    return { state: "unchecked" };
+  }
+}
+
+/** Looks for the private service credential of the project at `scope`; runs no btb and takes no lock. It does not show that BoToB still grants the service anything. */
+export function serviceCredential(setup: LocalSetup, scope: string): ServiceCredential {
+  try {
+    const found = approvalsOf(setup, scope);
+    if (found.state !== "found") return found;
+    const { service } = found;
+    const { credentialFile } = service;
     if (lstatSync(credentialFile, { throwIfNoEntry: false }) === undefined) return { state: "missing" };
-    if (!botobCredentialAvailable(credentialFile)) return { state: "unsafe_file", at: credentialFile };
-    return { state: "usable", service: { ...identity, botobHome: folder.botobHome } };
+    return botobCredentialAvailable(credentialFile) ? { state: "usable", service } : { state: "unsafe_file", at: credentialFile };
+  } catch {
+    return { state: "unchecked" };
+  }
+}
+
+/** Whether tmb recorded the owner's approval of enrollment for a project; `at` and `unchecked` as in ServiceCredential. */
+export type EnrollmentApproval = { state: "recorded" | "missing" | "unchecked" } | { state: "unsafe_file" | "unsafe_folder"; at: string };
+
+/** Looks for that record as setup leaves it; runs no btb, so it does not show what BoToB itself holds. */
+export function enrollmentApproval(setup: LocalSetup, scope: string): EnrollmentApproval {
+  try {
+    const found = approvalsOf(setup, scope);
+    if (found.state !== "found") return found;
+    const marker = enrollmentMarker(found.service.credentialFile);
+    const info = lstatSync(marker, { throwIfNoEntry: false });
+    if (info === undefined) return { state: "missing" };
+    return isEnrollmentApproval(info) ? { state: "recorded" } : { state: "unsafe_file", at: marker };
   } catch {
     return { state: "unchecked" };
   }
@@ -62,7 +96,7 @@ export function serviceCredential({ stateDir, env }: Pick<ProviderOptions, "stat
 /** The service by which the listener wakes sessions for comments; the engine picks the session and checks the project's settings first. */
 export function managedBotobProvider(
   { projectDir, stateDir, installedDev, env }: ProviderOptions,
-  { inspect = inspectActiveBotobRuntime, service = botobService, receiptLookup = botobReceiptLookup }: ProviderPorts = {},
+  { inspect = inspectBotobRuntime, service = botobService, receiptLookup = botobReceiptLookup, resume = botobResumeDelivery }: ProviderPorts = {},
 ): BotobServiceProvider | undefined {
   const home = env.HOME;
   if (!installedDev || !home || env[UNATTENDED_VARIABLE] === "1"
@@ -77,11 +111,7 @@ export function managedBotobProvider(
     }
   };
 
-  const isDeliveryScope = (scope: string): boolean => {
-    if (!isProviderScope(scope)) return false;
-    const settings = readProjectSettings(scope);
-    return botobOn(settings) && settings.botob?.deliver_requests === true;
-  };
+  const isDeliveryScope = (scope: string): boolean => isProviderScope(scope) && wakeFromNamesSomebody(readProjectSettings(scope));
 
   /** The BoToB folder to use now, asked at each call: a long-lived process must see what the state folder remembers since. */
   const usableHome = (): string | undefined => {
@@ -98,19 +128,17 @@ export function managedBotobProvider(
     }
   };
 
-  const qualifyRuntime = (scope: string, forWrite = false): QualifiedRuntime | undefined => {
+  const qualifyRuntime = (scope: string): QualifiedRuntime | undefined => {
     try {
       const credentialed = credentialedService(scope);
       if (credentialed === undefined) return undefined;
       const { botobHome } = credentialed;
-      const input = { enabled: true, stateDir, home, botobHome };
-      const active = inspect(input);
-      const runtime = forWrite || active.status === "ready" ? active : inspectBotobRuntime(input);
-      if (runtime.status !== "ready" || runtime.managedDir !== managedDir || (forWrite && !runtime.integrationNoMigrate)) return undefined;
+      const runtime = inspect({ enabled: true, home, botobHome });
+      if (runtime.status !== "ready") return undefined;
       return {
-        options: { ...credentialed, executable: runtime.executable, scope, home, integrationNoMigrate: runtime.integrationNoMigrate },
-        version: runtime.version,
-        buildId: runtime.buildId,
+        options: { ...credentialed, executable: runtime.executable, scope, home },
+        identity: runtime.identity,
+        canResumeDelivery: runtime.resumeDelivery,
       };
     } catch {
       return undefined;
@@ -130,10 +158,9 @@ export function managedBotobProvider(
         targets.map(({ name }) => ({ recipient: name, status }));
       let attempted = false;
       const submit = () => {
-        const current = qualifyRuntime(scope, true);
-        if (current === undefined || current.options.botobHome !== selected.options.botobHome || current.options.executable !== selected.options.executable ||
-            current.version !== selected.version || current.buildId !== selected.buildId ||
-            !isDeliveryScope(scope)) return unavailable();
+        const current = qualifyRuntime(scope);
+        if (current === undefined || current.options.botobHome !== selected.options.botobHome ||
+            current.identity !== selected.identity || !isDeliveryScope(scope)) return unavailable();
 
         const client = service(current.options);
         attempted = true;
@@ -150,7 +177,7 @@ export function managedBotobProvider(
   });
 
   const provider: BotobServiceProvider = (scope) => {
-    const selected = qualifyRuntime(scope, true);
+    const selected = qualifyRuntime(scope);
     return selected === undefined ? undefined : qualifiedService(scope, selected, false);
   };
   provider.reserveWriter = (scope) => {
@@ -158,7 +185,7 @@ export function managedBotobProvider(
     if (credentialed === undefined) return undefined;
     const release = takeBotobWriterLock(credentialed.botobHome);
     if (release === undefined) return undefined;
-    const selected = qualifyRuntime(scope, true);
+    const selected = qualifyRuntime(scope);
     if (selected?.options.botobHome !== credentialed.botobHome) {
       release();
       return undefined;
@@ -166,6 +193,18 @@ export function managedBotobProvider(
     return { service: qualifiedService(scope, selected, true), release };
   };
   provider.receiptLookup = scope => qualifyRuntime(scope) === undefined ? undefined : { receipt: receipt(scope) };
+  provider.resumeDelivery = (scope) => {
+    const resumable = (): BotobServiceOptions | undefined => {
+      const runtime = qualifyRuntime(scope);
+      return runtime?.canResumeDelivery ? runtime.options : undefined;
+    };
+    const selected = resumable();
+    if (selected === undefined) return;
+    withBotobWriterLock(selected.botobHome, () => {
+      const current = resumable();
+      if (current?.botobHome === selected.botobHome) resume(current);
+    });
+  };
   provider.consumeEnrollment = (store, session, scope) => {
     if (session.host !== "codex" || !isProviderScope(scope)) return;
     const botobHome = usableHome();

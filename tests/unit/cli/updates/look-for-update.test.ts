@@ -160,7 +160,7 @@ describe("one look per interval for the machine", () => {
     writeFileSync(lock, String(process.ppid));
     expect(updater().lookDue()).toBe(false);
     expect(updater().claimLook()).toBeNull();
-    const old = new Date(Date.now() - 31 * MINUTE);
+    const old = new Date(Date.now() - 61 * MINUTE);
     utimesSync(lock, old, old);
     const release = updater().claimLook();
     expect(release).not.toBeNull();

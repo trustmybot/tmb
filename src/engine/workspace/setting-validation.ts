@@ -6,7 +6,7 @@ import { hasKeyShape, withoutKeys } from "../platform/index.ts";
 import { renamedHint } from "./setting-renames.ts";
 import { hostTakesApiKey, hostTakesServer, isNamedHost } from "./host-models.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
-import { type Account, ACCOUNT_PATTERN, API_BILLING, type BotobSettings, type DashboardSettings, HOST_BILLINGS, type HostBilling, type HostBillings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, PR_TESTS_PARTS, FILES_IN_RETRY, type TestSuite, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModelPair, type RoleModelRange, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type Settings, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
+import { type Account, ACCOUNT_PATTERN, API_BILLING, type DashboardSettings, HOST_BILLINGS, type HostBilling, type HostBillings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, PR_TESTS_PARTS, FILES_IN_RETRY, type TestSuite, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModelPair, type RoleModelRange, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type Settings, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
 import { settledSync, syncOverridden } from "./sync-preset.ts";
 import { EFFORT_ORDER, familyOrderOf, inRange, isRoleModelFamily, orderedFamilies, rangeText, unknownFamilyRefusal, withOwnEffort } from "./role-model-preferences.ts";
 import { tomlComments } from "./toml.ts";
@@ -678,24 +678,6 @@ function dashboardSettings(value: unknown): DashboardSettings {
   return settings as DashboardSettings;
 }
 
-/** The keys of the botob setting, each true or false. */
-const BOTOB_KEYS = ["enabled", "deliver_requests"] as const;
-
-/** Checks the botob setting: its two keys, each true or false. Throws SettingError. */
-function botobSettings(value: unknown): BotobSettings {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`botob must be a table of ${BOTOB_KEYS.join(" and ")}, got ${JSON.stringify(value)}`);
-  const unknown = Object.keys(value).filter((key) => !(BOTOB_KEYS as readonly string[]).includes(key));
-  if (unknown.length > 0) throw new SettingError(`botob takes ${BOTOB_KEYS.join(" and ")}, not ${unknown.join(", ")}`, ["botob", unknown[0]!]);
-  const settings: BotobSettings = {};
-  for (const key of BOTOB_KEYS) {
-    const given = (value as Record<string, unknown>)[key];
-    if (given === undefined) continue;
-    if (typeof given !== "boolean") throw new SettingError(`botob's ${key} must be true or false, got ${JSON.stringify(given)}`, ["botob", key]);
-    settings[key] = given;
-  }
-  return settings;
-}
-
 /** What a kind's key takes, in a refusal's words. */
 function syncTakes(key: string, allowed: readonly string[]): string {
   if (!isSyncList(key)) return `must be ${listed(allowed, "or")}`;
@@ -849,8 +831,6 @@ export function validateShape<N extends SettingName>(name: N, value: unknown): S
       return dashboardSettings(value) as SettingValues[N];
     case "host_billing":
       return hostBillings(value) as SettingValues[N];
-    case "botob":
-      return botobSettings(value) as SettingValues[N];
   }
   throw new SettingError(`unknown setting ${JSON.stringify(name)}; the settings are ${SETTING_NAMES.join(", ")}`);
 }

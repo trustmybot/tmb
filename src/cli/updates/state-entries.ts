@@ -3,13 +3,15 @@
 // TMB_STATE_DIR points at by mistake, such as a project, is never deleted. A writer that adds an
 // entry adds it here too: tests/unit/cli/uninstall.test.ts reads the writers and fails otherwise.
 import { readdirSync } from "node:fs";
-import { BOTOB_RELEASES_DIR } from "./botob-update.ts";
 import { BUILDS_DIR, SESSIONS_DIR } from "./builds.ts";
+import { DASHBOARDS_DIR } from "./running-dashboards.ts";
+import { BOTOB_RELEASES_DIR } from "./shared-botob.ts";
 
 /** The names a tmb program writes at the top of its state folder, each with its writer. */
 export const STATE_FOLDER_ENTRIES: readonly string[] = [
   BUILDS_DIR, // the kept builds (updates/builds.ts, Updater.keepInstalled)
   SESSIONS_DIR, // one entry per running session (Updater.startSession)
+  DASHBOARDS_DIR, // one entry per running dashboard (updates/running-dashboards.ts)
   "projects", // one file per project a session ran in (Updater.startSession)
   "staged", // a downloaded build waiting to be swapped in (Updater.download)
   "staged.json", // what is staged (Updater.download)

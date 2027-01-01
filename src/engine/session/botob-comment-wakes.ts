@@ -15,7 +15,7 @@ export const countsAsWake = ({ claimedAt, enqueue }: BotobCommentRoute): boolean
 
 /**
  * What became of a wake: it counts as one; it certainly woke nobody, so another session may be picked; the comment may wake
- * the session no more; or BoToB cannot take it and no route was written, so a later pass may try the session again.
+ * the session no more; or BoToB cannot take it and no route is left, so a later pass may try the session again.
  */
 export type CommentWake = "woken" | "refused" | "settled" | "unavailable";
 
@@ -26,6 +26,7 @@ export type CommentWaker = {
   wake(session: Session, eventId: string): CommentWake;
 };
 
+type Submitted = { enqueue: BotobEnqueueState; delivery?: BotobDeliveryState };
 type Claimed = { route: BotobCommentRoute; isOffered: boolean };
 
 const isUntold = (store: Store, sessionId: string, eventId: string): boolean => store.deliveries.untold(sessionId).some((delivery) => delivery.eventId === eventId);
@@ -35,8 +36,8 @@ function byRecipient<T extends { recipient: string }>(results: readonly T[]): Ma
   return new Map([...groups].flatMap(([name, found]) => found.length === 1 ? [[name, found[0]!] as const] : []));
 }
 
-/** Submits the claimed route once; a result that is missing or not sure is `unknown`, as an exception after the claim cannot prove the service took nothing. */
-function submitOnce(service: BotobService, { eventKey, name, bindingRef }: BotobCommentRoute): { enqueue: BotobEnqueueState; delivery?: BotobDeliveryState } {
+/** Submits the claimed route once; `not_submitted` says that BoToB recorded nothing of it. A result that is missing or not sure is `unknown`, as an exception after the claim cannot prove the service took nothing. */
+function submitOnce(service: BotobService, { eventKey, name, bindingRef }: BotobCommentRoute): Submitted | "not_submitted" {
   let result: BotobEnqueueResult | undefined;
   try {
     result = byRecipient(service.notify(eventKey, [{ name, bindingRef }])).get(name);
@@ -44,6 +45,7 @@ function submitOnce(service: BotobService, { eventKey, name, bindingRef }: Botob
     return { enqueue: "unknown" };
   }
   if (result === undefined) return { enqueue: "unknown" };
+  if (result.status === "not_submitted") return result.status;
   return "delivery" in result ? { enqueue: result.status, delivery: result.delivery } : { enqueue: result.status };
 }
 
@@ -101,15 +103,37 @@ export function commentWaker(store: Store, projectDir: string, open: readonly Se
       return { route: routes.claimDispatch(eventId, sessionId)!, isOffered: !isGiven };
     });
 
+  /** Takes back the claim, and the offer made with it, of a wake BoToB did not record. A claim that stays counts as a wake. */
+  const withdraw = ({ route: { eventId, sessionId }, isOffered }: Claimed): CommentWake => {
+    try {
+      return store.transaction(() => {
+        if (!store.botobDelivery.comments.removeUnsubmitted(eventId, sessionId)) return "woken";
+        if (isOffered) store.deliveries.removeUntold(sessionId, eventId);
+        return "unavailable";
+      });
+    } catch {
+      return "woken";
+    }
+  };
+  /** False once BoToB recorded nothing of a wake or left one unanswered: each send holds its writer, so the rest waits for the next pass. */
+  let isTakingWakes = true;
+  const serviceNow = (): BotobService | undefined => isTakingWakes ? serviceAt(provider, scope) : undefined;
+
   return {
-    reaches: (session) => isBound(session) && serviceAt(provider, scope) !== undefined,
+    reaches: (session) => isBound(session) && serviceNow() !== undefined,
     wake: (session, eventId) => {
-      const service = serviceAt(provider, scope);
+      const service = serviceNow();
       if (service === undefined) return "unavailable";
       const claimed = claim(session.id, eventId);
       if (typeof claimed === "string") return claimed;
       const routes = store.botobDelivery.comments;
-      const { enqueue, delivery } = submitOnce(service, claimed.route);
+      const submitted = submitOnce(service, claimed.route);
+      if (submitted === "not_submitted") {
+        isTakingWakes = false;
+        return withdraw(claimed);
+      }
+      const { enqueue, delivery } = submitted;
+      if (enqueue === "unknown") isTakingWakes = false;
       try {
         routes.settleEnqueue(eventId, session.id, enqueue, delivery);
       } catch {
@@ -137,17 +161,24 @@ export function receiptLookupRule(store: Store, scope: string | null, open: read
     && bindingMatches(store, route, scope, byId) && isUntold(store, route.sessionId, route.eventId);
 }
 
-/** Looks up what became of the claimed wakes with no final result, while their comment is untold. Never sends, and never throws: a lookup that fails is made again at the next pass. */
+/**
+ * Looks up what became of the claimed wakes with no final result, while their comment is untold, then asks BoToB once to resume delivery when
+ * any of them still waits. Never sends, and never throws: what fails is tried again at the next pass.
+ */
 export function reconcileCommentWakes(store: Store, projectDir: string, open: readonly Session[], now: Date, provider: BotobServiceProvider | undefined): void {
   try {
     const scope = provider === undefined ? null : wakeScope(store, projectDir);
     if (provider === undefined || scope === null) return;
-    const pending = store.botobDelivery.comments.pendingReceipts().filter(receiptLookupRule(store, scope, open, now));
-    const receipts = pending.length === 0 ? undefined : receiptsAt(provider, scope);
-    if (receipts === undefined) return;
-    for (const [eventKey, routes] of Map.groupBy(pending, (route) => route.eventKey)) {
-      lookUpReceipts(receipts, eventKey, routes, ({ eventId, sessionId }, delivery) => void store.botobDelivery.comments.recordReceipt(eventId, sessionId, delivery));
+    const waiting = (): BotobCommentRoute[] => store.botobDelivery.comments.pendingReceipts().filter(receiptLookupRule(store, scope, open, now));
+    const pending = waiting();
+    if (pending.length === 0) return;
+    const receipts = receiptsAt(provider, scope);
+    if (receipts !== undefined) {
+      for (const [eventKey, routes] of Map.groupBy(pending, (route) => route.eventKey)) {
+        lookUpReceipts(receipts, eventKey, routes, ({ eventId, sessionId }, delivery) => void store.botobDelivery.comments.recordReceipt(eventId, sessionId, delivery));
+      }
     }
+    if (waiting().length > 0) provider.resumeDelivery?.(scope);
   } catch {
     // The stored evidence stays as it is.
   }

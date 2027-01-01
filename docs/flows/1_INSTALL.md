@@ -92,16 +92,50 @@ At a first contact the planner sets the base branch, the checks, the shared fold
 - **Edge case 5.** `tmb-local` brings a copy of its own and leaves the link to the installed programs. A tmb run from source uses the package of its checkout, and a build kept for running sessions brings none.
 - **Edge case 6.** A host gives up on a session's start while the first download runs, and ends the server with every process of its group. The download has a group of its own, so it ends all the same, and the next start finds the copy.
 
-## Managed BoToB releases
+## BoToB: one program for every project
 
-**On macOS arm64 and x64, an installed `tmb-dev` uses the signed-in GitHub CLI (`gh`) to check for the newest published BoToB build for its architecture, including prereleases.** It checks at installation and during manual or `auto` updates, even when tmb itself has no newer build or its channel is unreachable. A failed check leaves tmb and its code-graph update independent. The installer and `tmb-dev update` report staging or failure, and `tmb-dev doctor` shows the last recorded staging result after a background check.
+**BoToB is a required part of tmb on macOS: an installed `tmb-dev` puts it at `~/.local/bin/btb`, and every project on the Mac uses that one program.** BoToB owns the program, its version and its data. tmb installs the newest release when none is there, and from then on asks BoToB to update itself. tmb keeps no copy, no version choice and no switch of its own.
 
-- **Verification.** tmb checks the published archive checksum, platform, version and build commit. Only the downloaded candidate runs, by absolute path, with `capabilities --json` and `runtime --json` in a fresh temporary working directory and home, including a temporary BoToB data folder. The probes must leave no state and show no store or server.
-- **Staging.** Verified builds go in `botob-releases` under the program's state folder. Staging leaves standalone BoToB and its running server and store alone. A project with BoToB enabled then [activates the selected build](#activate-the-selected-botob-build) by itself.
-- **Example.** `tmb-dev update --check` reports which BoToB build is available without downloading or running it. Set `TMB_NO_BOTOB_INSTALL=1` in the install and update environment to skip managed BoToB checks, downloads and probes. `TMB_NO_UPDATE=1` also skips them.
-- **Choose an older build.** Run `tmb-dev botob install 0.1.0-dev.21.gh21` to verify, stage and select that release for managed updates. The choice survives restarts and ordinary checks until a release newer than the latest platform version at the time of selection appears. Naming the same build again records a new threshold. Run `tmb-dev botob install` to return to the latest. Both commands respect the managed update opt-out. An older build becomes active the same way as a newer one, and only when it passes the same [activation checks](#activate-the-selected-botob-build). A missing release or a verification failure preserves the previous selection.
-- **Recover a damaged copy.** When a named copy is missing or damaged, update checks and doctor report the problem and keep the choice. If the directory for the release you want is damaged, restore its verified files or move only that `<version>-<architecture>` directory out of `botob-releases` and outside the program's state folder. Then run `tmb-dev botob install <version>` to verify and stage that release. Omit the version to select the latest. Either command refuses to overwrite a damaged copy, including a damaged copy of the latest release.
-- **Edge case.** Without network access or a `gh` sign-in with release access, the current tmb remains usable. Previously staged copies stay in place. Stable, RC, pinned and source builds do not manage BoToB releases.
+| Where | BoToB |
+|---|---|
+| macOS arm64 and x64, an installed `tmb-dev` | Installed and kept up to date by tmb |
+| macOS, any other tmb: stable, rc, a `tmb-<version>` or a run from source | Not installed or used yet (trustmybot/tmb#1406) |
+| Linux and Windows | Not available yet. `tmb-dev doctor` and the session start say so, and tmb looks for no `btb` there |
+
+Required means installed and working. It lets nobody in by itself: what BoToB may do in a project waits for [your approval](#authorize-botob-for-a-project), and a project without one works, with no wakes.
+
+- **When tmb installs or updates it.** At tmb's own install, at `tmb-dev update`, at `tmb-dev botob install`, and at [an open session's look](#an-open-session-looks-for-updates) in mode `auto`, also when tmb itself has nothing newer or its channel cannot be reached. In the modes `notify` and `off` only the commands you type do. `tmb-dev update --check` names a newer one and changes nothing.
+- **How the first one comes.** tmb downloads the newest release for the Mac's processor with the signed-in GitHub CLI (`gh`), prereleases included, and checks it against its published checksum. The release then installs itself. A `btb` too old to update itself is replaced in the same way, when a newer release is there.
+- **What an update waits for.** BoToB waits for running sends before it upgrades its data, and gives up when they take too long. tmb gives BoToB 10 minutes for its own install or update, so a first one with its download ends within about 13. One runs at a time.
+- **To skip it.** `TMB_NO_BOTOB_INSTALL=1` or `TMB_NO_UPDATE=1` in the environment stops the installs and updates. A BoToB that is there stays in use.
+- **tmb never forces its way.** It does not overwrite a `btb` that is a link, belongs to someone else or can be written by others, and says what to do instead. A current `btb` built from source refuses to update itself, so move it away to get the release.
+- **Which `btb` a shell runs.** The first one on the PATH, which may be another copy, such as an older one in `~/.cargo/bin`. A `btb` starts its server from its own file, so that copy also decides the version of the servers it starts. tmb always uses `~/.local/bin/btb`, and the session start gives agents that path. When another file comes first, `tmb-dev doctor` warns, and so does a command you type that has just installed or updated BoToB. Put `~/.local/bin` earlier on the PATH, or remove the other copy if you no longer need it. tmb changes neither. A link to the shared program counts as the shared program. With no `btb` on the PATH, doctor says so without a warning.
+- **Uninstall.** `tmb-dev uninstall` leaves `~/.local/bin/btb` and BoToB's data in place.
+
+**A failed install or update stops nothing else.** tmb and code-graph update on their own, and a BoToB that worked stays in use.
+
+| The problem | What happens |
+|---|---|
+| It can pass by itself: no network, `gh` missing or signed out, another update running, a timeout | tmb tries again at its next look or command. `tmb-dev doctor` names it |
+| It needs you: an unsafe file or folder, a wrong checksum, a release that does not run, a failed data upgrade | `tmb-dev doctor` names it, and the next planner's session start tells it once on this Mac. An open session's look leaves BoToB alone for an hour, then tries again. A command you type tries at once |
+| The program is missing or unsafe | Every planner's session start says so and gives the repair, as long as it lasts |
+
+`tmb-dev doctor` runs the program only to ask it questions, and names why tmb cannot use it and what to do, which in most cases is `tmb-dev botob install`.
+
+- **Example.** You delete `~/.local/bin/btb`. The next planner says at its start that there is no BoToB program, and to run `tmb-dev botob install` in a terminal.
+- **Edge case.** A data upgrade fails. BoToB keeps the version from before, and the next session start tells you once. When the next update fails for the same reason, no session start repeats it until one has succeeded in between, also when a newer release failed. `tmb-dev doctor` names it as long as it lasts.
+
+### What an older tmb left
+
+**Older builds kept BoToB copies of their own, chose one and pinned it to the data folder. Once the shared program works with that folder, tmb removes them.** The pin goes first, so an older tmb that is still running finds no copy to send with. tmb removes them after an install or update, whether that one succeeded or not.
+
+| Removed | Kept |
+|---|---|
+| The pin beside the data folder (`~/.btb.tmb-active.json`), the chosen version, the copies and the unfinished downloads in `botob-releases` under the program's state folder | BoToB's data, your approvals, the service credentials, the enrollment helper and the record of [the data folder](#one-botob-folder-for-each-state-folder) |
+
+- **While something is at work.** When an older updater or a writer holds its lock, tmb removes nothing and tries again at the next update.
+- **What is not yours.** tmb removes only plain files and folders you own. `tmb-dev doctor` names anything left and why.
+- **Edge case.** An older `tmb-dev update` that was already running can choose a copy again after the clean-up. The next update removes it.
 
 ## Operating systems
 
@@ -192,46 +226,46 @@ flowchart TD
     E -- auto --> F["Installed at once"]
     E -- notify --> N["Kept; the planner tells the user once"]
     N -- "on the user's yes, the update command" --> F
-    F --> G["Every tmb call runs the installed build at once: host events, git's push hook, a command the user types, the dashboard"]
+    F --> G["Every tmb call runs the installed build at once: host events, git's push hook, a command the user types, a dashboard started from now on. One already open moves within seconds, or stays and says why"]
     G --> J["The next fresh tool list or call uses the new build. A call already running ends on the old one"]
     J --> K["The next open of the record upgrades it"]
     K --> M["Next session start: init's wiring is redone; the host reads the new files at the following session"]
 ```
 
-### Activate the selected BoToB build
-
-**In a project with [BoToB enabled](../architecture/CONFIG.md#botob-1), as it is by default, tmb makes the selected build the active one for the BoToB data home by itself.** No terminal, restart, second command or agent action is needed. The active record applies to that data home across projects.
-
-- **When.** After every managed update that runs in the project: `tmb-dev update`, `tmb-dev botob install`, an `auto` look and the step after tmb updates itself. An eligible Codex main planner also tries at its session start and at each prompt, before it uses BoToB. This covers a project enabled after the build was selected. When the active build is already the selected one, tmb compares a few small records and runs no client for it.
-- **Checks.** The executable must match its verified release, support `integration_no_migrate_v1`, and find an empty home or a store of its own schema. No BoToB server may be running. tmb holds the selection lock and the shared-home writer lock, checks all of this again, and only then replaces the active record.
-- **When a check fails.** The earlier build stays active, and tmb tries again at the next of these moments. `tmb-dev update` says why, and `tmb-dev doctor` shows the last result. When the last result is a wait but the active record of the current BoToB data home already names the selected build, doctor reports that build as active. Doctor runs no client and changes no lock. If a writer lock remains after an interruption, see [Writer lock after an interruption](#authorize-botob-for-a-project). tmb never stops a server, migrates a store or replaces a standalone client. If the schema is older, use BoToB's supported upgrade procedure.
-- **Never.** A disabled project, `--check`, a session tmb started for a role, `TMB_NO_BOTOB_INSTALL=1` and `TMB_NO_UPDATE=1` leave the active build alone. Activation grants no permission.
-- **Example.** A newer build is staged while a BoToB server runs. The earlier build stays active. Once the server has stopped, the next eligible Codex prompt activates the newer one.
-
 ### One BoToB folder for each state folder
 
 **tmb's state folder remembers the BoToB data folder it was set up with, and tmb uses no other.** `BTB_HOME` names that folder, and without it tmb takes `~/.btb`. A process that lost the variable is refused, not sent to `~/.btb`: it makes no BoToB call, and wakes nobody.
 
-- **When it is remembered.** At the first activation, or when the build is found active already. A setup from an earlier build goes by its last successful activation until then. If you used its state folder with one BoToB folder, there is nothing to do. If you used it with two, tmb may refuse the one you use every day, as it cannot tell which you meant. The message then says how to keep one or move to the other.
+- **When it is remembered.** When `tmb-dev update` in a terminal first finds a BoToB it can use, before it asks for an approval, when `tmb-dev botob install` does, or when an eligible Codex main chat first gets that far. So it is remembered also when you decline the approval. A setup from an older build goes by the folder that build last used until then. If you used its state folder with one BoToB folder, there is nothing to do. If you used it with two, tmb may refuse the one you use every day, as it cannot tell which you meant. The message then says how to keep one or move to the other.
 - **What is compared.** Real paths, so a link or a trailing slash makes no difference. An empty or relative `BTB_HOME` is refused. So is a record that cannot be read, or a folder that tmb cannot examine. The message names it and what to do. For example, when tmb cannot enter `botob-releases`, repair its owner or mode.
 - **Who tells.** `tmb-dev update` and `tmb-dev doctor` name both folders and the likely cause. Hooks, the tool server, the listener and the dashboard stay silent.
 - **To move on purpose.** Remove the files that the message names. Then run `tmb-dev update` in the project, with `BTB_HOME` set to the new folder.
 - **Limit.** A process that lost both `BTB_HOME` and `TMB_STATE_DIR` looks like the user's own, so tmb cannot notice it.
-- **Example.** A test setup uses its own `BTB_HOME` and `TMB_STATE_DIR`. A hook starts without `BTB_HOME`. It leaves `~/.btb` and its active build alone.
+- **Example.** A test setup uses its own `BTB_HOME` and `TMB_STATE_DIR`. A hook starts without `BTB_HOME`. It leaves `~/.btb` alone.
 
 ### Authorize BoToB for a project
 
-[BoToB is enabled by default](../architecture/CONFIG.md#botob-1); its grants are not given by default. Run `tmb-dev update` from the project root in an interactive macOS terminal. [Activation](#activate-the-selected-botob-build) needs no approval. The grants below do, and only this terminal command asks for them. Background updates, hooks and `--check` never do.
+**BoToB is there without your approval, and uses nothing of a project until you give it.** Two commands ask for it, in the project's folder in a terminal on macOS: `tmb-dev update` when [`wake_from`](../architecture/CONFIG.md#wake_from) names somebody, and `tmb-dev botob install` in any case. A background update, tmb's own install, a hook, a chat, an unattended run and `--check` never do.
 
-1. **Check the active build.** The command shows its executable, version, build, store and server. While the selected build is not active yet, it asks for nothing and says that authorization waits.
-2. **Authorize this project.** BoToB separately asks for permission to enroll eligible Codex sessions and, with `deliver_requests` enabled, to let tmb wake them for this directory. An active build grants neither permission. If only enrollment succeeds, service setup remains incomplete. A credential file alone cannot prove a current grant.
-3. **Verify the route.** Use an eligible main chat in its original directory. `tmb session list` shows its BoToB name and when it was last verified, and `tmb doctor` shows whether it can be woken and [what became of the last wakes](../architecture/COMMUNICATION.md#a-comments-wake-may-go-through-botob).
+| Approval | What it allows | When it is asked |
+|---|---|---|
+| Enrollment | tmb may register your Codex main chats of this project in BoToB, so that other planners can write to them | By either command, until you approve it |
+| Service | The syncer may wake those chats for comments on GitHub | By either command after the first approval, and only when `wake_from` names somebody, until you approve it |
 
-**If setup stops**, keep the earlier build and pending work intact. Check the reported store schema and server identity before retrying. A matching schema alone cannot identify the server. Coordinate recovery through BoToB before switching builds. Never retry an uncertain notification just to check its status.
+1. **Read what tmb found.** The command shows the program, its version, its store and its server. When tmb cannot use them, it says why and asks for nothing.
+2. **Approve in BoToB's own prompt.** When the first approval is not given, the second is not asked.
+3. **Check the result.** Open a Codex main chat in the project's folder. `tmb session list` shows its BoToB name and when it was last verified, and `tmb doctor` shows whether it can be woken and [what became of the last wakes](../architecture/COMMUNICATION.md#a-comments-wake-may-go-through-botob).
+
+`tmb-dev doctor` names a project whose enrollment you have not approved, and the command that asks for it. It is a warning only when `wake_from` names somebody, as nothing else waits for it. It knows what this tmb recorded, not what BoToB holds: it does not notice an approval you took back in BoToB.
+
+- **Example.** `wake_from` is empty, so `tmb-dev update` asks for nothing. You run `tmb-dev botob install` and approve the enrollment. You add a login to `wake_from` later, and the next `tmb-dev update` in a terminal asks for the service.
+- **Edge case.** You approved once, and then tmb's state folder was deleted. BoToB still holds that approval and refuses a second one. Take it back with the command that setup and doctor name, `btb enrollment-revoke <folder>` or `btb service-revoke <service>`, then run the command that asks again. This also ends the approval for any other tmb setup that shares the BoToB data folder, and taking back the service cancels its wakes that are not sent yet. Names already registered stay, but such a chat needs the new approval once its Codex has restarted.
+
+**If setup stops,** follow the reason it gives, then run the command again. Your approvals and any pending wakes stay as they are. Never send an uncertain wake again just to check it.
 
 **Unsafe enrollment approval record.** Setup expects an empty regular file owned by the current user with permissions `0600` and one link. If setup reports an unsafe record, it preserves the file and skips service authorization. Verify the record before retrying. Leave it intact while you investigate.
 
-**Writer lock after an interruption.** An interrupted writer can leave an empty lock directory next to the BoToB data home, with `.tmb-writer.lock` appended to the home path. TMB leaves an existing lock in place. Remove that empty directory manually only after stopping all writers for that home and verifying that none is still using the lock. Then retry setup. Keep the data home and active-build record intact.
+**Writer lock after a crash.** tmb holds an empty folder next to the BoToB data home while it writes, with `.tmb-writer.lock` appended to the home path. Ctrl-C or a closed terminal at an approval prompt frees it. A crash or a power loss can leave it, and then tmb sends and registers nothing through BoToB. `tmb-dev doctor` names a lock older than 10 minutes, and tmb never removes it. Stop every tmb process that uses BoToB, then remove that empty folder. Then retry setup. Keep the data home intact.
 
 ### An open session looks for updates
 
@@ -292,7 +326,7 @@ flowchart TD
 
 **After an install, a running session moves to the installed build when its host next starts a tool list or calls a tool. Every command typed runs it at once. Open tasks and their runs never hold a build.**
 
-Every tmb call there runs the installed build from the moment it is installed: Host events, git's push hook, `tmb dashboard`, a command the user types. Only a session's tool server started before the install, and it has two parts. The engine serves the tools. The front holds the host's connection and passes each message to the engine. Both move while the host runs, and the conversation is kept:
+Every tmb call there runs the installed build from the moment it is installed: Host events, git's push hook, a command the user types. Two kinds of process started before the install and go on running: a session's tool server, and a running `tmb dashboard`, which [moves by itself](#a-running-dashboard-moves-by-itself). A session's tool server has two parts. The engine serves the tools. The front holds the host's connection and passes each message to the engine. Both move while the host runs, and the conversation is kept:
 
 | Part | When it moves | What still needs a restart of the host |
 |---|---|---|
@@ -333,6 +367,31 @@ The offline tests exercise MCP discovery, notifications and the recovery text wi
 - **Edge case 5.** The session cannot move: a request names no protocol version and the host sent no `initialize`, the engine does not say which version it runs, or a move failed. It keeps its build, and `tmb update` and `tmb doctor` show why and how to restart the host until it moves. Every refused tool call also says to restart the host.
 - **Edge case 6.** The installed build cannot take a front over, as after a move back to an older build. The front asks it first, and stays when it does not say yes.
 - **Edge case 7.** An engine does not list its tools in time, or its list cannot be read. The session moves all the same, and its line says that the tool definitions may have changed, with the same way to load them.
+
+#### A running dashboard moves by itself
+
+**A running `tmb dashboard` moves to the installed build within seconds of an install, and the user does nothing.** It looks at the installed file every three seconds. When another build is there, it asks that build whether it takes a running dashboard over. On a yes, the dashboard's process is replaced by the installed build: the port, the project, the process id and the terminal stay the same, Ctrl+C still stops it, and the terminal prints one line with the version it moved to. It first finishes each change a page asked for, and each code graph build or update it started. The update mode changes nothing here: the dashboard follows whatever was installed.
+
+An open page reloads itself once after the move, but never while the reader has something open or not saved. It waits while:
+
+- a dialog or a menu is open;
+- a field holds text that is not saved, such as a comment, also while its preview is shown;
+- rows are being selected, or changes chosen for rows wait for Apply;
+- an edit of the labels or the types is not saved;
+- choices made in the New issue form, or a choice or a search made while adding a relationship to an issue, are not saved.
+
+**A dashboard that cannot move serves on and says so.** The terminal prints one line, and the page shows a notice at its top. Both name the version that runs, the installed version where it is known, and the reason. To change to the installed build, press Ctrl+C where the dashboard runs and start it again. `tmb doctor` names each running dashboard on an older build, with its project, address and build.
+
+| Why it stays | What follows |
+|---|---|
+| Windows, where a running process cannot be replaced | It stays until the user starts it again |
+| The installed build does not say that it takes a dashboard over, or is too old to read the record, as after a move back to an older build | It stays until the user starts it again or a newer build is installed |
+| Replacing the process failed | The old build serves again on the same port; that installed file is not tried again, a newer one is |
+| The installed build does not say its version, as while it still lacks [its code-graph](#the-code-graph-command), or does not say which record it can read | It is asked again at each look. After 30 seconds the dashboard says that it stays, and asks every 30 seconds from then on. It moves once the build answers |
+
+- **Example.** `tmb dashboard --port 7615` has been open since the morning, and a session installs an update. Seconds later the terminal prints `tmb dashboard moved to tmb`, the new version and the same address, and the open page reloads on the new build.
+- **Edge case 1.** The reader is writing a comment when the update lands. The dashboard moves and the page stays as it is. It reloads once the comment is saved or its text is removed.
+- **Edge case 2.** A build from before this behaviour serves the dashboard. It cannot move, says nothing, and doctor does not name it. It needs one restart: Ctrl+C, then `tmb dashboard` again. After that it moves by itself.
 
 ### The record follows the program
 
@@ -454,5 +513,6 @@ flowchart TD
 | Session start says the push gate is off in a repo | The repo's pre-push hook is another tool's, or the record names none of the folder's repos | `tmb init --add-push-gate`, or a yes to [setup's question](2_ONBOARD.md#the-push-hooks-question); or `tmb init` again in the project folder |
 | Host files are still an older version's | No session has started in the project since the update | The next session start refreshes them |
 | A session stays on an old build | The host has yet to list or call tools again, or the move failed | `tmb update` says which and why; if the move failed, restart the host (in Claude Code: restart Claude) |
+| The dashboard says that it runs an older tmb, or still looks as it did before an update | It could not move to the installed build, or a build that cannot move yet started it | Press Ctrl+C where it runs, then run `tmb dashboard` again, with `--port <n>` when it was not on the default port; `tmb doctor` says why a dashboard stays |
 | A Homebrew install on macOS does not run | The build is not notarized | Use the installer script |
 | A tmb check fails by itself | It looks like tmb's own bug | `tmb feedback` drafts a report |

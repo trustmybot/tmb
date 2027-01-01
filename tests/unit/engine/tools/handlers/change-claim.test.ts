@@ -76,6 +76,6 @@ describe("the refusal of a subagent's call", () => {
 });
 
 test("a call of session_message is refused with the tools that took its place", () => {
-  expect(removedToolRefusal("session_message")).toBe("session_message is gone: claim an outside change with change_claim, and write to another planner session with BoToB (btb send)");
+  expect(removedToolRefusal("session_message")).toBe("session_message is gone: claim an outside change with change_claim, and write to another planner session with BoToB (~/.local/bin/btb send)");
   expect(removedToolRefusal("change_claim")).toBeNull();
 });

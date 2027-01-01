@@ -1,4 +1,4 @@
-// The changes chosen for the selected rows of a list and not saved yet, for each row its own. They live in the page's memory only.
+// The changes chosen for the selected rows of a list and not saved yet, for each row its own. They live in the page's memory only, and only while rows are being selected, which keeps the page from reloading itself.
 import { useState } from 'react';
 import type { AnyChange, RowChanges } from '../../api/index.ts';
 import { rowId } from './selection.ts';

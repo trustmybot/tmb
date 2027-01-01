@@ -4,7 +4,7 @@ import type { ResolutionStrategy } from "../graph/index.ts";
 import { BILLINGS, type Role } from "../record/index.ts";
 import type { ThemeValues } from "../../theme-settings.ts";
 
-export const SETTING_NAMES = ["host_roles", "role_hosts", "base_branch", "checks", "shared_folders", "graph_resolution", "repos", "sync", "role_models", "labels", "account", "wake_from", "attribution", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "dashboard", "host_billing", "botob"] as const;
+export const SETTING_NAMES = ["host_roles", "role_hosts", "base_branch", "checks", "shared_folders", "graph_resolution", "repos", "sync", "role_models", "labels", "account", "wake_from", "attribution", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "dashboard", "host_billing"] as const;
 export type SettingName = (typeof SETTING_NAMES)[number];
 
 /**
@@ -237,10 +237,6 @@ export type RequiredMetadata = Partial<RequiredInForce>;
 /** The dashboard's Theme settings the project sets; one left out reads as its default (src/theme-settings.ts). */
 export type DashboardSettings = Partial<ThemeValues>;
 
-/** `enabled` allows trusted BoToB enrollment; `deliver_requests` lets the syncer wake this project's planners through BoToB for GitHub comments that `wake_from` allows. An omitted key reads as in DEFAULT_BOTOB. */
-export type BotobSettings = { enabled?: boolean; deliver_requests?: boolean };
-export const DEFAULT_BOTOB: Readonly<Required<BotobSettings>> = { enabled: true, deliver_requests: false };
-
 export type SettingValues = {
   host_roles: HostRoles;
   /** The host that runs each role; a role left out is the planner's own subagent. */
@@ -277,8 +273,6 @@ export type SettingValues = {
   dashboard: DashboardSettings;
   /** How the user says each host is billed; a host left out has no answer. */
   host_billing: HostBillings;
-  /** Unset, off. Only the user sets it, in the file. */
-  botob: BotobSettings;
 };
 /** Each setting's current value, null while it has never been set. */
 export type Settings = { [N in SettingName]: SettingValues[N] | null };

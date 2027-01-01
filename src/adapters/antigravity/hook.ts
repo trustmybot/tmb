@@ -176,6 +176,7 @@ export class AntigravityHookTranslator {
       feedback: run.feedback,
       refreshed,
       doctor: run.doctor,
+      botob: run.botob,
       activity: run.activity,
       connections: run.connections,
       texts: { withRole: true, hostNote: hostNoteOf(run), hostFamily: MODEL_FAMILY, model: stringField(input, "modelName"), leftovers: () => leftoversTexts(projectDir, run.unattended, agyLeftovers) },

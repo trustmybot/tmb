@@ -140,12 +140,10 @@ test("with no list polled, the remote is not reported as never synced", () => {
   expect(poll!.summary).toBe(`the project: ${REMOTE}: the sync setting polls no list`);
 });
 
-const DELIVERED: Settings["botob"] = { deliver_requests: true };
-
 const LOUD = "loud";
 /** Two hosts whose chats tmb does not register in BoToB, and one whose main chats it does. */
 const ADAPTERS = [{ id: LOUD, name: "Claude Code", toolCallSessionId: () => null }, { id: "quiet", name: "Antigravity" }, { id: "registered", name: "Codex", botobHookEvidence: () => null }];
-type Waking = { installed?: string | null; channel?: "dev" | "rc" | "stable"; credential?: boolean; bound?: string[]; elsewhere?: string[]; unbound?: string[]; sharing?: string[]; botob?: Settings["botob"]; platform?: NodeJS.Platform; now?: () => Date };
+type Waking = { installed?: string | null; channel?: "dev" | "rc" | "stable"; credential?: boolean; bound?: string[]; elsewhere?: string[]; unbound?: string[]; sharing?: string[]; platform?: NodeJS.Platform; now?: () => Date };
 
 /** Where the project's service credential is kept, in folders made now. */
 function credentialPath(): string {
@@ -155,12 +153,12 @@ function credentialPath(): string {
 }
 
 /** What doctor says of waking (trustmybot/tmb#1198), with these sessions connected, `bound` with a BoToB binding of this project, `elsewhere` with another's, `sharing` with one name for all. */
-function waking(settings: Partial<Settings>, { bound = [], elsewhere = [], unbound = [], sharing = [], botob = DELIVERED, platform = "darwin", now = DOCTOR_ENV.now, installed = "/bin/tmb-dev", channel = "dev", credential = true }: Waking = {}) {
+function waking(settings: Partial<Settings>, { bound = [], elsewhere = [], unbound = [], sharing = [], platform = "darwin", now = DOCTOR_ENV.now, installed = "/bin/tmb-dev", channel = "dev", credential = true }: Waking = {}) {
   if (credential) writeFileSync(credentialPath(), "1".repeat(32), { mode: 0o600 });
   const host = LOUD;
   const sessions = [...bound, ...elsewhere, ...unbound, ...sharing].map((id) => ({ host, id }));
   const env = { now, platform, installed, program: { name: channel === "dev" ? "tmb-dev" : "tmb", channel }, stateDir: scratch, codeGraph: { env: { HOME: scratch } }, adapters: ADAPTERS, connections: () => ({ sessions, unnamed: false }) } as unknown as DoctorEnv;
-  openRecord({ botob }, project).close();
+  record.set("wake_from", settings.wake_from ?? []);
   return withStore((store) => {
     const bind = (id: string, scope: string, name = id): void => {
       const sessionId = store.openSession({ host, hostSessionId: id, role: "planner" });
@@ -170,7 +168,7 @@ function waking(settings: Partial<Settings>, { bound = [], elsewhere = [], unbou
     for (const id of elsewhere) bind(id, "/another/project");
     for (const id of sharing) bind(id, realpathSync(project), "same");
     for (const id of unbound) store.openSession({ host, hostSessionId: id, role: "planner" });
-    return wakeCheck(env, project, store, { ...SETTINGS, account: null, wake_from: null, botob, ...settings } as Settings);
+    return wakeCheck(env, project, store, { ...SETTINGS, account: null, wake_from: null, ...settings } as Settings);
   });
 }
 
@@ -192,18 +190,8 @@ test("with no listener, no read and no open session, the line says each", () => 
   expect(waking({ wake_from: ["ann"], account: ["zax"] }, { credential: false })[0]!.summary).toBe("wake_from names ann: the session listener does not run; comments were never read; no BoToB service credential is on disk, so this tmb can send no wake; 0 of 0 open sessions have a usable BoToB name");
 });
 
-test.each([
-  ["unset", {}, "deliver_requests is off under [botob]", "set deliver_requests = true under [botob] in .tmb/config.toml yourself, or empty wake_from"],
-  ["off", { deliver_requests: false }, "deliver_requests is off under [botob]", "set deliver_requests = true under [botob] in .tmb/config.toml yourself, or empty wake_from"],
-  ["on, with BoToB disabled", { enabled: false, deliver_requests: true }, "BoToB is off under [botob]", "set enabled = true and deliver_requests = true under [botob] in .tmb/config.toml yourself, or empty wake_from"],
-] as const)("with delivery %s, doctor asks for a look and names the setting", (_, botob, why, say) => {
-  expect(waking({ wake_from: ["ann"] }, { bound: ["a"], botob })).toEqual([
-    { check: "comment wakes", scope: "project", status: "warn", summary: `wake_from names ann, but no comment can wake a session: ${why}`, fix: { say } },
-  ]);
-});
-
-test.each([["off", {}], ["on", DELIVERED]] as const)("on a system BoToB does not run on, with delivery %s, one ok line says so", (_, botob) => {
-  expect(waking({ wake_from: ["ann"] }, { bound: ["a"], botob, platform: "linux" })).toEqual([
+test("on a system BoToB does not run on, one ok line says so", () => {
+  expect(waking({ wake_from: ["ann"] }, { bound: ["a"], platform: "linux" })).toEqual([
     { check: "comment wakes", scope: "project", status: "ok", summary: "wake_from names ann; comments wake sessions through BoToB, which tmb runs on macOS alone, so none wakes a session on this system" },
   ]);
 });
@@ -224,7 +212,8 @@ describe("the service credential is read from disk", () => {
     const found = look();
     expect(found.status).toBe("warn");
     expect(found.summary).toStartWith(`${LEAD}a BoToB service credential file is on disk, but it is not a private file of yours with a credential in it, so this tmb can send no wake; `);
-    expect(found.fix!.say).toBe(`move \`${credentialFile}\` out of its folder, as setup asks for no new credential while it is there. Then run \`tmb-dev update\` in a terminal in the project's folder, which asks you to let tmb wake its sessions`);
+    expect(found.fix!.say).toStartWith(`move \`${credentialFile}\` out of its folder, as setup asks for no new credential while it is there. Then run \`tmb-dev update\` in a terminal in the project's folder, which asks you to let tmb wake its sessions. `);
+    expect(found.fix!.say).toContain(`~/.local/bin/btb service-revoke tmb-${path.basename(credentialFile).slice(0, 60)}\``);
     expect(JSON.stringify(found)).not.toContain(SECRET);
     rmSync(credentialFile);
     expect(look().summary).toStartWith(`${LEAD}no BoToB service credential is on disk, so this tmb can send no wake; `);
@@ -285,11 +274,12 @@ describe("with delivery on and a planner open, doctor warns when no comment can 
 
   test("as no service credential is on disk, also beside a missing name", () => {
     const [found] = waking(WAKE_FROM, { bound: ["a"], credential: false });
-    expect(found).toMatchObject({ status: "warn", fix: { say: AUTHORIZE } });
+    expect(found).toMatchObject({ status: "warn", fix: { say: expect.stringContaining(`${AUTHORIZE}. If that is not confirmed, BoToB may hold an earlier approval`) } });
     expect(found!.summary).toStartWith(`${LEAD}${NO_CREDENTIAL}; the session listener`);
     const [both] = waking(WAKE_FROM, { elsewhere: ["b"], credential: false });
     expect(both!.summary).toStartWith(`${LEAD}${NO_CREDENTIAL}; the one open planner session has no usable BoToB name; `);
-    expect(both!.fix!.say).toStartWith(`${AUTHORIZE}. Then open a Codex main chat`);
+    expect(both!.fix!.say).toStartWith(AUTHORIZE);
+    expect(both!.fix!.say).toContain(". Then open a Codex main chat");
   });
 
   test.each([["a stable build", { channel: "stable" }], ["a run from source", { installed: null }]] as const)("as %s has no BoToB provider", (_, install) => {
@@ -434,10 +424,6 @@ describe("what became of the comment wakes", () => {
       rebind("a", "reference-a", "/another/project");
       expect(look(OPEN_AS_BOUND).details!.find((line) => line.startsWith("issue #1"))).toContain(UNCERTAIN);
     });
-
-    test.each([["deliver_requests", {}], ["BoToB", { enabled: false, deliver_requests: true }]] as const)("as %s is off", (_, botob) => {
-      expect(look({ botob }).details![1]).toContain(UNCERTAIN);
-    });
   });
 
   test("a final result stays as it is after the lookups end", () => {
@@ -455,14 +441,11 @@ describe("what became of the comment wakes", () => {
     expect(places()).toEqual(["pull request trustmybot/tmb#2", "issue trustmybot/tmb#1"]);
   });
 
-  test("the last five of seven days are shown, newest first, with no text or title, also once delivery is off", () => {
+  test("the last five of seven days are shown, newest first, with no text or title", () => {
     for (let n = 0; n < 6; n += 1) wake(["queued"]);
     const shown = (details: string[] | undefined) => details!.slice(1).map((line) => line.split(",")[0]);
     expect(shown(look().details)).toEqual(["issue #6", "issue #5", "issue #4", "issue #3", "issue #2"]);
     expect(look().details!.join("\n")).not.toMatch(/secret|private/);
-    const off = look({ botob: {} });
-    expect(off.status).toBe("warn");
-    expect(shown(off.details)).toHaveLength(5);
     expect(look({ now: () => new Date(Date.now() + 8 * 86_400_000) }).details).toBeUndefined();
   });
 

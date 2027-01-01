@@ -1,9 +1,10 @@
 // The machine's checks of the program itself: where it is installed and whether it is the one on
 // the PATH, the other tmb programs beside it, and its state folder (trustmybot/tmb#160). It also
 // holds the machine finding and the folder listing the update checks share.
-import { accessSync, constants, existsSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { CHANNELS, programName } from "../../../engine/index.ts";
+import { real, whichOn } from "../../program/index.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 
 const INSTALLER = {
@@ -19,35 +20,6 @@ export function readdirSafe(dir: string): string[] {
   } catch {
     return [];
   }
-}
-
-export function real(file: string): string {
-  try {
-    return realpathSync(file);
-  } catch {
-    return path.resolve(file);
-  }
-}
-
-/** Looks a program up on `searchPath`, as a shell would; null when none of its folders holds it. `extensions` are those it may have on Windows, in the order Windows tries them. */
-export function whichOn(name: string, searchPath: string, platform: NodeJS.Platform, extensions: readonly string[] = [".exe"]): string | null {
-  const names = platform === "win32" ? [...extensions.map((extension) => `${name}${extension}`), name] : [name];
-  for (const dir of searchPath.split(path.delimiter).filter((part) => part !== "")) {
-    for (const candidate of names) {
-      const file = path.join(dir, candidate);
-      const stat = statSync(file, { throwIfNoEntry: false });
-      if (!stat?.isFile()) continue;
-      if (platform !== "win32") {
-        try {
-          accessSync(file, constants.X_OK);
-        } catch {
-          continue;
-        }
-      }
-      return file;
-    }
-  }
-  return null;
 }
 
 /** The step that installs this program again, so the one on the PATH is it. */

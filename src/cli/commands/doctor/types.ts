@@ -57,6 +57,18 @@ export type Finding = {
 /** The check of the `code-graph` command that comes with tmb. */
 export const CODE_GRAPH_COMMAND_CHECK = "code-graph command";
 
+/** The check of the running dashboards against the installed build. */
+export const DASHBOARDS_CHECK = "dashboards";
+
+/** The check of whether the shared BoToB can be used, and of its last install or update. */
+export const BOTOB_CHECK = "BoToB";
+
+/** The check of whether the owner approved BoToB enrollment for the project. */
+export const BOTOB_ENROLLMENT_CHECK = "BoToB enrollment";
+
+/** The check of what an earlier tmb kept of BoToB. */
+export const OLD_BOTOB_CHECK = "old BoToB files";
+
 /** The check of the `account` setting against the login the sync signs in as. */
 export const ACCOUNT_CHECK = "account";
 
@@ -78,8 +90,8 @@ export const PENDING_POSTS_CHECK = "pending posts";
 /** The check of what must hold for a comment to wake a session, while `wake_from` names a login. */
 export const COMMENT_WAKES_CHECK = "comment wakes";
 
-/** Checks left out of the count a session start says: they start other programs or ask GitHub, are brought up to date at that start anyway, the session start gives their lines itself (open tasks, account teams, pending changes, edited texts, refused posts), they may name what the Human wants as it is (account, github projects), or they only inform (comment wakes). */
-export const SLOW_CHECKS: ReadonlySet<string> = new Set(["other programs", CODE_GRAPH_COMMAND_CHECK, "code graph", "gh", "github guards", "open tasks", ACCOUNT_CHECK, ACCOUNT_TEAMS_CHECK, PROJECT_SCOPE_CHECK, PENDING_CHANGES_CHECK, OPEN_EDITS_CHECK, PENDING_POSTS_CHECK, COMMENT_WAKES_CHECK]);
+/** Checks left out of the count a session start says: they start other programs or ask GitHub, are brought up to date at that start anyway, the session start gives their lines itself (open tasks, account teams, pending changes, edited texts, refused posts), they may name what the Human wants as it is (account, github projects), or they only inform (comment wakes, BoToB enrollment). */
+export const SLOW_CHECKS: ReadonlySet<string> = new Set(["other programs", BOTOB_CHECK, BOTOB_ENROLLMENT_CHECK, OLD_BOTOB_CHECK, CODE_GRAPH_COMMAND_CHECK, "code graph", "gh", "github guards", "open tasks", ACCOUNT_CHECK, ACCOUNT_TEAMS_CHECK, PROJECT_SCOPE_CHECK, PENDING_CHANGES_CHECK, OPEN_EDITS_CHECK, PENDING_POSTS_CHECK, COMMENT_WAKES_CHECK]);
 
 /** One of doctor's checks: the name its findings, a skip and its own failure go by, and its run over what it reads. */
 export interface Check<Context> {

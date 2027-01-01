@@ -13,8 +13,8 @@ setDefaultTimeout(30_000);
 
 const bindingRef = "0".repeat(32);
 const credential = "1".repeat(32);
+const refused: BotobRuntime = { status: "blocked", code: "server_unusable", reason: "Server differs" };
 const buildId = "2".repeat(40);
-const settings = { enabled: true, deliver_requests: true };
 
 let scratch: string;
 let project: TestRecord;
@@ -25,20 +25,23 @@ let observed: BotobRuntime;
 let probes: unknown[];
 let launches: BotobServiceOptions[];
 let notifications: Parameters<BotobService["notify"]>[];
+let resumptions: BotobServiceOptions[];
+let resume: () => void;
 let receipts: Parameters<BotobService["receipt"]>[];
 let enqueue: BotobService["notify"];
 
 beforeEach(() => {
   scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-botob-provider-")));
-  project = openRecord({ host_roles: { codex: "planner" }, botob: settings });
+  project = openRecord({ host_roles: { codex: "planner" }, wake_from: ["octo"] });
   managedDir = path.join(scratch, "botob-releases");
   mkdirSync(managedDir, { mode: 0o700 });
   mkdirSync(path.join(managedDir, "services"), { mode: 0o700 });
   credentialFile = botobServiceIdentity(managedDir, project.dir, path.join(scratch, ".btb"))!.credentialFile;
   writeFileSync(credentialFile, credential, { mode: 0o600 });
-  executable = path.join(managedDir, "published", "btb");
-  observed = { status: "ready", integrationNoMigrate: true, managedDir, executable, version: "0.1.0-dev.22.gh22", buildId, supportedSchema: 14, storeSchema: 14, server: { state: "absent" } };
+  executable = path.join(scratch, ".local", "bin", "btb");
+  observed = { status: "ready", resumeDelivery: false, executable, identity: "1:2:3:4", version: "0.1.0-dev.22.gh22", buildId, supportedSchema: 14, storeSchema: 14, server: { state: "absent" } };
   [probes, launches, notifications, receipts] = [[], [], [], []];
+  [resumptions, resume] = [[], () => undefined];
   enqueue = (_, targets) => targets.map(({ name }) => ({ recipient: name, status: "unknown" }));
 });
 
@@ -62,6 +65,7 @@ function provider(overrides: NodeJS.ProcessEnv = {}, installedDev = true) {
     inspect: (input) => (probes.push(input), observed),
     service,
     receiptLookup: options => ({ receipt: service(options).receipt }),
+    resume: (options) => (resumptions.push(options), resume()),
   });
 }
 
@@ -91,7 +95,7 @@ test("checks scope and credential before probing and ignores managed install opt
   const qualified = resolve(project.dir)!;
   expect(qualified).toBeDefined();
   qualified.receipt("event", ["first"]);
-  expect(probes).toEqual(Array(2).fill({ enabled: true, stateDir: scratch, home: scratch, botobHome: userStore }));
+  expect(probes).toEqual(Array(2).fill({ enabled: true, home: scratch, botobHome: userStore }));
   expect(launches).toEqual([expect.objectContaining({ executable, credentialFile: localCredential, scope: project.dir, home: scratch, botobHome: userStore })]);
 });
 
@@ -115,22 +119,17 @@ test("uses each store’s own credential, and has no service before approval",  
 
 test("requalifies runtime before an operation and never uses a stale adapter", () => {
   const managed = provider()!(project.dir)!;
-  observed = { status: "blocked", reason: "Server differs" };
+  observed = refused;
   expect(managed.notify("event", [{ name: "first", bindingRef }])).toEqual([{ recipient: "first", status: "not_sent" }]);
   expect(managed.receipt("event", ["first"])).toEqual([{ recipient: "first", status: "unknown" }]);
   expect(notifications).toEqual([]);
   expect(receipts).toEqual([]);
 });
 
-test.each([
-  ["executable", "/staged/other/btb"],
-  ["version", "0.1.0-dev.23.gh23"],
-  ["buildId", "3".repeat(40)],
-] as const)("declines both notifications when the selected %s changes after qualification", (field, value) => {
+test("declines both notifications when the program is replaced after qualification, and the next pass sends with the new one", () => {
   const resolve = provider()!;
   const managed = resolve(project.dir)!;
-  if (observed.status !== "ready") throw new Error("Expected fixture runtime");
-  observed = { ...observed, [field]: value };
+  observed = { ...observed, identity: "1:9:3:4" } as BotobRuntime;
 
   const targets = [{ name: "first", bindingRef }, { name: "second", bindingRef }];
   expect(managed.notify("event", targets)).toEqual([
@@ -145,12 +144,29 @@ test.each([
     { recipient: "first", status: "recorded", delivery: "host_accepted" },
   ]);
   expect(receipts).toEqual([["event", ["first"]]]);
-  expect(launches).toEqual([expect.objectContaining({ executable: observed.executable })]);
+  expect(launches).toEqual([expect.objectContaining({ executable })]);
   expect(notifications).toEqual([]);
+
+  resolve(project.dir)!.notify("event", targets);
+  expect(notifications).toEqual([["event", targets]]);
 });
 
-test("submits both notifications when the verified build stays selected", () => {
+test("a program replaced while a pass holds the writer lock sends nothing in that pass", () => {
+  const resolve = provider()!;
+  const reserved = resolve.reserveWriter!(project.dir)!;
+  observed = { ...observed, identity: "1:9:3:4" } as BotobRuntime;
+  expect(reserved.service.notify("event", [{ name: "first", bindingRef }])).toEqual([{ recipient: "first", status: "not_sent" }]);
+  reserved.release();
+  expect(notifications).toEqual([]);
+  const next = resolve.reserveWriter!(project.dir)!;
+  next.service.notify("event", [{ name: "first", bindingRef }]);
+  next.release();
+  expect(notifications).toHaveLength(1);
+});
+
+test("submits both notifications when the program stays the same, also when it names another version", () => {
   const managed = provider()!(project.dir)!;
+  observed = { ...observed, version: "0.2.0", buildId: null } as BotobRuntime;
   const targets = [{ name: "first", bindingRef }, { name: "second", bindingRef }];
   expect(managed.notify("event", targets)).toEqual([
     { recipient: "first", status: "unknown" },
@@ -161,31 +177,12 @@ test("submits both notifications when the verified build stays selected", () => 
   expect(notifications).toEqual([["event", targets]]);
 });
 
-test.each([["off", { enabled: false, deliver_requests: true }], ["unset", {}]])("a project with delivery %s has no service and no probe", (_, botob) => {
-  project.set("botob", botob);
+test("a project whose wake_from names nobody has no service and no probe", () => {
+  project.set("wake_from", []);
   const resolve = provider()!;
   expect(resolve(project.dir)).toBeUndefined();
   expect(resolve.reserveWriter!(project.dir)).toBeUndefined();
   expect(probes).toEqual([]);
-});
-
-test("a fixture without migration protection cannot plan a wake but can read receipts",  () => {
-  if (observed.status !== "ready") throw new Error("Expected fixture runtime");
-  observed = { ...observed, integrationNoMigrate: false };
-  const gated = provider()!;
-  expect(gated(project.dir)).toBeUndefined();
-  expect(notifications).toEqual([]);
-  expect(gated.receiptLookup!(project.dir)!.receipt("event", ["first"])).toEqual([
-    { recipient: "first", status: "recorded", delivery: "host_accepted" },
-  ]);
-});
-
-test("a fixture rechecks the capability before submitting a planned wake", () => {
-  const managed = provider()!(project.dir)!;
-  if (observed.status !== "ready") throw new Error("Expected fixture runtime");
-  observed = { ...observed, integrationNoMigrate: false };
-  expect(managed.notify("event", [{ name: "first", bindingRef }])).toEqual([{ recipient: "first", status: "not_sent" }]);
-  expect(notifications).toEqual([]);
 });
 
 test("a service reserved with the writer lock sends under it, and its release frees the lock also after a transport error", () => {
@@ -220,9 +217,58 @@ test("a busy writer lock prevents the final probe and notification", () => {
   expect(existsSync(lock)).toBe(true);
 });
 
-test("turning off project delivery after qualification prevents a notification", () => {
+const canResume = (changes: object = {}) => { observed = { ...observed, resumeDelivery: true, ...changes } as BotobRuntime; };
+
+test("resumes delivery once under the writer lock, which it holds for that call alone, also when the call fails", () => {
+  const lock = path.join(scratch, ".btb.tmb-writer.lock");
+  canResume();
+  const resolve = provider()!;
+  resume = () => expect(existsSync(lock)).toBe(true);
+  resolve.resumeDelivery!(project.dir);
+  expect(resumptions).toEqual([expect.objectContaining({ executable, scope: project.dir, home: scratch, botobHome: path.join(scratch, ".btb") })]);
+  expect(existsSync(lock)).toBe(false);
+  resume = () => { throw new Error("transport error"); };
+  expect(() => resolve.resumeDelivery!(project.dir)).toThrow("transport error");
+  expect(existsSync(lock)).toBe(false);
+  expect({ notifications, receipts }).toEqual({ notifications: [], receipts: [] });
+});
+
+test.each<[string, () => void]>([
+  ["without the capability", () => canResume({ resumeDelivery: false })],
+  ["with no store yet", () => canResume({ status: "empty", storeSchema: null })],
+  ["that is blocked", () => { observed = refused; }],
+  ["of a project whose wake_from names nobody", () => { canResume(); project.set("wake_from", []); }],
+])("a runtime %s is not asked to resume delivery, and takes no lock", async (_, prepare) => {
+  prepare();
+  const resolve = provider()!;
+  expect(await touchesHome(() => resolve.resumeDelivery!(project.dir))).toBe(false);
+  expect(resumptions).toEqual([]);
+});
+
+test("a busy writer lock keeps delivery from being resumed, and stays", () => {
+  const lock = path.join(scratch, ".btb.tmb-writer.lock");
+  mkdirSync(lock, { mode: 0o700 });
+  canResume();
+  provider()!.resumeDelivery!(project.dir);
+  expect(resumptions).toEqual([]);
+  expect(existsSync(lock)).toBe(true);
+});
+
+test("a runtime that changes before the writer lock is held is not asked to resume delivery", () => {
+  const lock = path.join(scratch, ".btb.tmb-writer.lock");
+  canResume();
+  const resolve = managedBotobProvider({ projectDir: project.dir, stateDir: scratch, installedDev: true, env: { HOME: scratch } }, {
+    inspect: () => existsSync(lock) ? refused : observed,
+    resume: options => void resumptions.push(options),
+  })!;
+  resolve.resumeDelivery!(project.dir);
+  expect(resumptions).toEqual([]);
+  expect(existsSync(lock)).toBe(false);
+});
+
+test("emptying wake_from after qualification prevents a notification", () => {
   const managed = provider()!(project.dir)!;
-  project.set("botob", { enabled: false, deliver_requests: true });
+  project.set("wake_from", []);
   expect(managed.notify("event", [{ name: "first", bindingRef }])).toEqual([{ recipient: "first", status: "not_sent" }]);
   expect(probes).toHaveLength(1);
   expect(launches).toEqual([]);

@@ -300,7 +300,6 @@ describe("tmb sync listen", () => {
     const host = "claude-code";
     const connect = (id: string): void => updater.startSession(dir, process.pid, { hostSession: { host, id } });
     set("wake_from", ["octo"]);
-    set("botob", { deliver_requests: true });
     withStore((store) => store.openSession({ host, hostSessionId: "idle-one", role: "planner" }));
     connect("idle-one");
     const LEASE_MS = 10 * 60_000;
@@ -329,7 +328,6 @@ describe("tmb sync listen", () => {
     const scope = realpathSync(dir);
     set("account", "zax");
     set("wake_from", ["octo"]);
-    set("botob", { enabled: true, deliver_requests: true });
     const at = new Date().toISOString();
     withStore((store) => {
       const issueId = store.createIssue({ kind: "human" }, { title: "Export" });

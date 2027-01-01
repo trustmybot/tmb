@@ -93,6 +93,14 @@ class BotobCommentRouteRepository {
     });
   }
 
+  /** Removes a claimed route that BoToB recorded nothing of, so its session may be tried again; false when the route holds any result or delivery. */
+  removeUnsubmitted(eventId: string, sessionId: string): boolean {
+    return this.log.write(() => this.log.db.query(`
+      DELETE FROM botob_comment_routes
+      WHERE event_id = ? AND session_id = ? AND claimed_at IS NOT NULL AND enqueue IS NULL AND delivery IS NULL
+    `).run(eventId, sessionId).changes === 1);
+  }
+
   /** A recorded receipt advances delivery evidence independently of the initial enqueue response. */
   recordReceipt(eventId: string, sessionId: string, delivery: BotobDeliveryState): boolean {
     assertOneOf("the BoToB delivery state", BOTOB_DELIVERY_STATES, delivery);

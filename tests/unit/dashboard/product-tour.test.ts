@@ -153,7 +153,7 @@ describe("the product tours' steps", () => {
 
   test("on Insights the steps are the two docks, the period calendar, comparing periods, and the Model and Measure menus", () => {
     const steps = textsOf("insights");
-    const topics = [/left edge/, /bottom edge.*\[Docks\].*both docks/, /calendar.*presets/, new RegExp(`compare up to ${MAX_PERIODS} periods.*outside a marked range`), /Model menu.*vendor.*\[Amount\]/];
+    const topics = [/left edge/, /bottom edge.*\[Docks\].*both docks/, /calendar.*presets/, new RegExp(`compare up to ${MAX_PERIODS} periods.*outside a marked range`), /Model menu.*vendor.*On Summary, while you compare periods, the Measure menu.*\[Amount\]/];
     expect(HELP["insights"]!.map(({ target }) => target)).toEqual(["sections-dock", "page-dock", "menu-Period", "period-line", "menu-Model"]);
     expect(steps).toHaveLength(topics.length);
     topics.forEach((topic, at) => expect(steps[at]).toMatch(topic));

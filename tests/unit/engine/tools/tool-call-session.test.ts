@@ -249,7 +249,7 @@ describe("a change_claim call its host shows to come from a subagent", () => {
     const input = { action: "notice", text: "Hold merges" };
     for (const answer of [await tools.call("session_message", input, FROM_MAIN), await tools.call("tool_call", { name: "session_message", input }, FROM_MAIN)]) {
       expect(answer.isError).toBe(true);
-      expect(textOf(answer)).toContain("session_message is gone: claim an outside change with change_claim, and write to another planner session with BoToB (btb send)");
+      expect(textOf(answer)).toContain("session_message is gone: claim an outside change with change_claim, and write to another planner session with BoToB (~/.local/bin/btb send)");
     }
     expect(wholeRecord()).toEqual(before);
   });

@@ -253,7 +253,6 @@ const TAKEN: [SettingName, string, unknown][] = [
   ["role_hosts", "role_hosts.worker", { worker: KEY }],
   ["host_billing", "a name in host_billing", { [KEY.toLowerCase()]: "api" }],
   ["dashboard", "dashboard.theme", { theme: KEY }],
-  ["botob", "botob.enabled", { enabled: KEY }],
   ["sync", "sync.issues.filter", { issues: { filter: [KEY] } }],
   ["graph_resolution", "graph_resolution", KEY],
   ["attribution", "attribution", KEY],

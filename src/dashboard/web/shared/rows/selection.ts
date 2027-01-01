@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import type { Row } from '../../api/index.ts';
 import type { ChangeHeld } from '../filters/index.ts';
+import { useUnsavedWork } from '../newBuild.ts';
 
 /** What tells a list's rows apart: the id each row holds. */
 export const rowId = (row: Row): string => String(row['id']);
@@ -50,6 +51,7 @@ export interface Selection extends Selected {
 export function useSelection(): Selection {
   const [isOn, setOn] = useState(false);
   const [selected, setSelected] = useState(NONE_SELECTED);
+  useUnsavedWork(isOn);
   const turn = (on: boolean) => () => {
     setOn(on);
     setSelected(NONE_SELECTED);

@@ -7,6 +7,7 @@ import { BotobCompletionCommand } from "../../../src/cli/commands/botob-completi
 import type { Runtime } from "../../../src/cli/program/runtime.ts";
 import { completeBotobEnrollment, startBotobCompletion } from "../../../src/cli/program/botob-completion.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
+import { placeSharedBtb } from "../../lib/shared-btb.ts";
 
 setDefaultTimeout(30_000);
 
@@ -22,7 +23,7 @@ let botobHome: string;
 const nonce = "e".repeat(32);
 
 beforeEach(() => {
-  project = openRecord({ host_roles: { codex: "planner" }, botob: { enabled: true } });
+  project = openRecord({ host_roles: { codex: "planner" } });
   stateDir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-botob-completion-")));
   const managedDir = path.join(stateDir, "botob-releases");
   for (const dir of ["", "enrollment", "enrollment/results"]) mkdirSync(path.join(managedDir, dir), { mode: 0o700 });
@@ -79,6 +80,27 @@ test("waits for the exact result and consumes it once across concurrent completi
   expect((await Promise.all([first, competing])).filter(Boolean)).toHaveLength(1);
   expect(binding()).toMatchObject({ hostSessionId, name, bindingRef: reference });
   expect(existsSync(resultFile)).toBe(false);
+});
+
+test.skipIf(process.platform !== "darwin")("a program replaced after it enrolled changes nothing for the result, and completion never runs it", async () => {
+  const btb = placeSharedBtb(stateDir);
+  const clock = fastClock();
+  expect(await completeBotobEnrollment(request(), { ...clock, sleep: async ms => {
+    btb.replace();
+    writeResult();
+    await clock.sleep(ms);
+  } })).toBe(true);
+  expect(binding()?.bindingRef).toBe(reference);
+  expect(btb.calls()).toEqual([]);
+});
+
+test("an enrollment that a replaced program stopped leaves no result and no binding, and the next attempt binds", async () => {
+  expect(await completeBotobEnrollment(request(), fastClock())).toBe(false);
+  expect(binding()).toBeNull();
+  const next = { nonce: "f".repeat(32), occurredMs: Date.now() };
+  writeResult(next);
+  expect(await completeBotobEnrollment({ ...request(), ...next })).toBe(true);
+  expect(binding()?.bindingRef).toBe(reference);
 });
 
 test("another BoToB home cannot claim this conversation's pending result", async () => {
@@ -141,6 +163,39 @@ test("retries an exact result while its native writer still holds the lock", asy
   expect(existsSync(resultFile)).toBe(false);
 });
 
+/** Holds the writer's lock until `action`, which runs once `heldMs` have passed on a clock that moves in big steps. */
+function busyWriter(heldMs: number, action: () => void) {
+  mkdirSync(botobHome + ".tmb-writer.lock", { mode: 0o700 });
+  let now = occurredMs;
+  let isHeld = true;
+  return { now: () => now, sleep: async () => {
+    expect(binding()).toBeNull();
+    now += 5_000;
+    if (!isHeld || now < occurredMs + heldMs) return;
+    isHeld = false;
+    action();
+  } };
+}
+const releaseWriter = () => rmSync(botobHome + ".tmb-writer.lock", { recursive: true });
+
+test.each([20_000, 55_000])("stores a result that arrived in time once a writer that held the lock for %d ms is done", async heldMs => {
+  writeResult();
+  expect(await completeBotobEnrollment(request(), busyWriter(heldMs, releaseWriter))).toBe(true);
+  expect(binding()?.bindingRef).toBe(reference);
+  expect(existsSync(resultFile)).toBe(false);
+});
+
+test.each([
+  ["the writer is busy for 60 seconds", 60_000, () => undefined, 60_000],
+  ["another process took the result", 20_000, () => { rmSync(resultFile); releaseWriter(); }, 20_000],
+])("stops storing an arrived result when %s", async (_name, heldMs, action, endsMs) => {
+  writeResult();
+  const clock = busyWriter(heldMs, action);
+  expect(await completeBotobEnrollment(request(), clock)).toBe(false);
+  expect(clock.now()).toBe(occurredMs + endsMs);
+  expect(binding()).toBeNull();
+});
+
 test("stops waiting when the bounded completion window expires", async () => {
   let now = occurredMs;
   let sleeps = 0;
@@ -153,10 +208,10 @@ test("stops waiting when the bounded completion window expires", async () => {
   expect(binding()).toBeNull();
 });
 
-test("rechecks project opt-in after a result appears", async () => {
+test("rechecks the session after a result appears", async () => {
   expect(await completeBotobEnrollment(request(), {
     sleep: async () => {
-      project.set("botob", { enabled: false });
+      project.set("host_roles", { codex: "reviewer" });
       writeResult();
     },
   })).toBe(false);
