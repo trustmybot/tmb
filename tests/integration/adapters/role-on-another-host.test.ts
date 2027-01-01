@@ -11,8 +11,8 @@ import { writeSettings } from "../../lib/config.ts";
 import { git } from "../../lib/git.ts";
 import { appendOpenTask } from "../../lib/task-fixtures.ts";
 import { useParentClimb } from "../../lib/test-flag.ts";
-import { readSettings, resolveRoleModel, subagentRolesOf, writeSetting } from "../../../src/engine/index.ts";
-import { hostStartPlan, hostStartToRun, taskStart } from "../../../src/engine/tools/handlers/index.ts";
+import { type LocalSession, readSettings, resolveRoleModel, type RoleModel, subagentRolesOf, writeSetting } from "../../../src/engine/index.ts";
+import { hostStartPlan, hostStartToRun, type RoleStartRequest, taskStart } from "../../../src/engine/tools/handlers/index.ts";
 import { context, HUMAN, PLANNER, project, spec, store, useTaskProject } from "../../lib/tasks-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -511,4 +511,79 @@ describe("a stored pair with no choices", () => {
       else process.env.CODEX_HOME = previous;
     }
   });
+});
+
+describe("a stored pair that names a local server", () => {
+  const SERVER = "http://127.0.0.1:4444";
+  const SESSION = { server: SERVER, model: "gpt-oss:20b", effort: "low" };
+  const LOCAL_PAIR = { model: "qwen3:8b", effort: "high", server: SERVER };
+  /** The words each host's command names a model and an effort by. */
+  const WORDS: Record<string, (model: string, effort?: string) => string> = {
+    "claude-code": (model, effort) => `--model ${model}${effort === undefined ? "" : ` --effort ${effort}`}`,
+    codex: (model, effort) => `-m ${model}${effort === undefined ? "" : ` -c model_reasoning_effort=${effort}`}`,
+  };
+  /** What each host runs for the worker's header, which no stored pair gave. */
+  const HEADER: Record<string, string> = { "claude-code": "opus", codex: "gpt-6.2-sol" };
+  const startOf = (host: string, worker?: RoleModel) => {
+    writeSettings(project, { host_roles: { [host]: "planner" }, ...(worker === undefined ? {} : { role_models: { [host]: { worker } } }) });
+    const prompt = `task_id=${openTask()}`;
+    return (options: Partial<RoleStartRequest> = {}, session?: LocalSession) => hostStartToRun(store, project, { role: "worker", host, prompt, ...options }, session);
+  };
+  const previous = process.env.CODEX_HOME;
+  beforeEach(() => { process.env.CODEX_HOME = path.join(project, ".codex"); });
+  afterEach(() => {
+    if (previous === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = previous;
+  });
+
+  for (const host of ["claude-code", "codex"]) {
+    test.each([["the planner's own", undefined], ["a local planner", SESSION]] as const)(`gives ${host}'s API neither its model nor its effort, from %s session`, (_name, session) => {
+      const start = startOf(host, LOCAL_PAIR);
+      for (const [options, model, effort] of [
+        [{}, HEADER[host]!, "medium"],
+        [{ effort: "low" }, HEADER[host]!, "low"],
+        [{ model: NAMED[host]!.model }, NAMED[host]!.model, undefined],
+        [{ model: NAMED[host]!.model, effort: "low" }, NAMED[host]!.model, "low"],
+      ] as const) {
+        const plan = start({ billing: "api", ...options }, session);
+        expect(plan.argv.join(" ")).toContain(WORDS[host]!(model, effort));
+        expect(plan.options).toEqual({ model, ...(effort === undefined ? {} : { effort }), billing: "api", maxUsd: 5 });
+        expect(plan.asked).toEqual({ model, ...(effort === undefined ? {} : { effort }) });
+        expect(plan.local).toBeUndefined();
+        expect(JSON.stringify(plan)).not.toContain(LOCAL_PAIR.model);
+      }
+    });
+
+    test(`with choices is refused the API's billing on ${host}, as only its server's models are allowed`, () => {
+      const choice = { model: "qwen", effort: "high" };
+      const start = startOf(host, { ...choice, server: SERVER, choices: [choice] });
+      for (const options of [{}, { effort: "high" }, { model: NAMED[host]!.model }]) {
+        for (const session of [undefined, SESSION]) {
+          expect(() => start({ billing: "api", ...options }, session)).toThrow(`its choices allow only models of its local server ${SERVER}`);
+        }
+      }
+    });
+
+    test(`is not in the way of a hosted or an API-billed pair on ${host}, which keeps its model and effort`, () => {
+      const { model } = NAMED[host]!;
+      for (const more of [{}, { billing: "api", max_usd: 2 }] as const) {
+        const start = startOf(host, { model, effort: "high", ...more });
+        expect(start({ billing: "api" }).options).toMatchObject({ model, effort: "high", billing: "api" });
+        expect(start({ billing: "api", effort: "low" }).options).toMatchObject({ model, effort: "low", billing: "api" });
+      }
+    });
+
+    test(`with choices runs --model alone at that choice's own effort on ${host}, else at the stored one`, () => {
+      const choices = [{ model: "gemma", effort: "low" }, { model: "qwen", effort: "high" }, { model: "llama" }, { model: "phi", effort: "low" }, { model: "phi", effort: "high" }];
+      const start = startOf(host, { ...choices[1]!, server: SERVER, choices });
+      for (const session of [undefined, SESSION]) {
+        for (const [model, effort] of [["gemma", "low"], [" gemma ", "low"], ["qwen", "high"], ["llama", undefined], ["phi", "high"]] as const) {
+          expect(start({ model }, session).local).toEqual({ server: SERVER, model: model.trim(), ...(effort === undefined ? {} : { effort }) });
+        }
+        expect(start({}, session).local).toEqual({ server: SERVER, ...choices[1]! });
+        expect(start({ model: "phi", effort: "low" }, session).local).toMatchObject({ model: "phi", effort: "low" });
+        expect(() => start({ model: "gemma", effort: "high" }, session)).toThrow("outside its allowed choices");
+      }
+    });
+  }
 });

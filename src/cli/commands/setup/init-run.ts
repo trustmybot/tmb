@@ -380,7 +380,7 @@ export class InitRun extends SetupRun {
   }
 
   /**
-   * `current` with a pair that starts for each subagent role tmb ships where a host has none stored, and the hosts that
+   * `current` with a pair not known to fail for each subagent role tmb ships where a host has none stored, and the hosts that
    * got one. A stored pair stays, whatever it is. Logs a line for each host whose pair is not the user's own default, with why.
    */
   private withDefaultModels(current: HostRoleModels | null, adapters: readonly HostAdapter[]): { models: HostRoleModels; hosts: HostAdapter[] } {

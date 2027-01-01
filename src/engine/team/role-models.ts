@@ -337,7 +337,7 @@ export function startPair(host: string, role: string, preference: RoleModel | un
 export type SetupRoleModel = { pair?: RoleModelPair; why?: string };
 
 /**
- * What setup stores for a role: a pair that starts now. The user's default comes first, without an effort the host is not known
+ * What setup stores for a role: a pair not known to fail. The user's default comes first, without an effort the host is not known
  * to take: as its family when that loses only a version or a date and resolves to one of its models that is no older, else as
  * written, else as its family on an older model; then the first recommendation that starts, by its family when that is known to resolve.
  */

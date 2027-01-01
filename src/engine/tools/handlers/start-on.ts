@@ -23,7 +23,7 @@ export function agentNameInPrompt(prompt: string): string | null {
 
 /**
  * The command that starts a role on another host: `command` is `argv` quoted for a shell, and `folder` where it runs.
- * `instructions`, for a role the project created, says where in the prompt what the agent is to do goes.
+ * `instructions` says how to start another of the role's `choices`, when it has them, and for a role the project created, where in the prompt what the agent is to do goes.
  */
 export type StartOn = {
   host: string;

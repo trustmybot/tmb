@@ -98,6 +98,13 @@ function validateLocalOptions(host: string, server: string | undefined, model: s
   return { server: validatedServer, model: trimmedModel, ...(trimmedEffort === undefined ? {} : { effort: trimmedEffort }) };
 }
 
+/** The effort a stored pair gives a start on `model`: that of its one choice of the model, by the name as written on a local server and by family on a hosted one, else its own. */
+function storedEffort(stored: RoleModel, model: string | undefined): string | undefined {
+  const name = model === undefined || stored.server !== undefined ? model : roleModelFamilyOf(model);
+  const named = stored.choices?.filter((choice) => choice.model === name) ?? [];
+  return named.length === 1 ? named[0]!.effort : stored.effort;
+}
+
 /**
  * The local server and model a start runs on: the ones its options name, else the role's local `role_models` pair on that
  * host, or in a local planner session `localSession` when it has no local pair or bounded hosted preference.
@@ -107,7 +114,7 @@ function localStartOf(host: string, role: string, { server, model, effort }: Rol
   const stored = settings.role_models?.[host]?.[role];
   if (stored?.choices !== undefined) {
     if (stored.server === undefined) return undefined;
-    const chosenEffort = effort === "default" ? undefined : effort ?? stored.effort;
+    const chosenEffort = effort === "default" ? undefined : effort ?? storedEffort(stored, model?.trim());
     return validateLocalOptions(host, server ?? stored.server, model ?? stored.model, chosenEffort);
   }
   if (server !== undefined) return validateLocalOptions(host, server, model, effort);
@@ -119,7 +126,10 @@ function localStartOf(host: string, role: string, { server, model, effort }: Rol
   return pair?.server === undefined ? undefined : validateLocalOptions(host, pair.server, pair.model, effort ?? pair.effort);
 }
 
-function hostedRun(host: string, run: RoleRun, request: RoleStartRequest, stored: RoleModel | undefined, source: ModelSource): RoleRun {
+/** The role's run on a hosted model. A stored pair that names a server describes a model of that server alone, so it gives this start neither its model nor its effort. */
+function hostedRun(host: string, run: RoleRun, request: RoleStartRequest, preference: RoleModel | undefined, source: ModelSource): RoleRun {
+  const replacesLocal = preference?.server !== undefined;
+  const stored = replacesLocal ? undefined : preference;
   const override = namedOption("--model", "model name", request.model);
   const effortOverride = namedOption("--effort", "effort", request.effort);
   if (override?.toLowerCase() === SESSION_MODEL) throw refused(`--model names a model, not ${SESSION_MODEL}: this start runs in a session of its own`);
@@ -131,10 +141,10 @@ function hostedRun(host: string, run: RoleRun, request: RoleStartRequest, stored
   }
   const variant = override === undefined ? undefined : modelRulesOf(host).modelVariantEffort?.(override) ??
     commandPairOf(host, { name: run.name, model: override, resolvedModel: true }).effort;
-  const inherited = stored === undefined ? run.effort : override !== undefined && stored.server !== undefined ? undefined : stored.effort;
-  const singleEffort = override === undefined ? undefined : stored?.choices?.filter(({ model }) => model === roleModelFamilyOf(override));
+  // A model named in place of a local pair replaces it whole, so no effort comes with it.
+  const inherited = stored !== undefined ? storedEffort(stored, override) : replacesLocal && override !== undefined ? undefined : run.effort;
   const effort = effortOverride === "default" && stored?.choices !== undefined ? undefined
-    : effortOverride ?? variant ?? (singleEffort?.length === 1 ? singleEffort[0]?.effort : inherited);
+    : effortOverride ?? variant ?? inherited;
   const efforts = effortsOf(host);
   if (effort !== undefined && efforts !== null && !efforts.includes(effort)) {
     throw refused(`${hostLabel(host)} does not take the effort ${JSON.stringify(effort)}; it takes ${efforts.join(", ")}`);
@@ -220,6 +230,7 @@ export function hostStartToRun(store: Store, projectDir: string, request: RoleSt
   const stored = settings.role_models?.[host]?.[role];
   if (stored?.choices !== undefined) {
     if (request.server !== undefined && request.server.replace(/\/+$/u, "") !== stored.server) throw refused("a model choice must use the role's configured server");
+    if (request.billing !== undefined && stored.server !== undefined) throw refused(`the ${role} cannot start with --billing ${API_BILLING}: its choices allow only models of its local server ${stored.server}, which takes no API key`);
     if (request.billing !== undefined && request.billing !== stored.billing) throw refused("a model choice must use the role's configured billing");
     if (request.maxUsd !== undefined && request.maxUsd > (stored.max_usd ?? DEFAULT_MAX_USD)) throw refused("a model choice cannot raise the role's spending limit");
   }

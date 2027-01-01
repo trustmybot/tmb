@@ -4,7 +4,7 @@ import { labelListInForce, type LabelListInForce } from "./label-list.ts";
 import type { ListsInForce } from "./lists-in-force.ts";
 import { CONFIG_FILE_NAME } from "./project.ts";
 import { roleModelText } from "./role-model-text.ts";
-import { type Account, type DashboardSettings, DEFAULT_ATTRIBUTION, DEFAULT_PR_MERGER, FROM_REMOTE, type FromRemote, DEFAULT_TMB_FILES, type HostBillings, type HostRoles, type RoleHosts, type IssueFields, type IssueTypes, type LabelList, PR_TESTS_PARTS, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, SETTING_NAMES, type SettingName, type Settings, SYNC_KINDS, type SyncSettings } from "./setting-types.ts";
+import { type Account, type DashboardSettings, DEFAULT_ATTRIBUTION, DEFAULT_PR_MERGER, FROM_REMOTE, type FromRemote, DEFAULT_TMB_FILES, type HostBillings, type HostRoles, type RoleHosts, type IssueFields, type IssueTypes, type LabelList, PR_TESTS_PARTS, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, SETTING_NAMES, type SettingName, type Settings, SYNC_KINDS, type SyncSettings } from "./setting-types.ts";
 import { botobDeliversRequests, botobOn, syncOf } from "./settings.ts";
 
 const LABELS: Record<SettingName, string> = {
@@ -136,6 +136,11 @@ function syncText(sync: SyncSettings | null): string {
   return [...own, ...kinds].join(", ");
 }
 
+/** A role's preferred pair, then the pairs it may run on, in order, when it has choices. */
+function roleModelLine(pair: RoleModel): string {
+  return `${roleModelText(pair)}${pair.choices === undefined ? "" : ` (choices ${pair.choices.map(roleModelText).join(", ")})`}`;
+}
+
 /** One line per setting, as the command line shows them. `configFileFound` false shows BoToB as off, as botobOnIn reads it. */
 export function settingLines(settings: Settings, listsOf?: (repo: string | null) => ListsInForce, configFileFound = true): string[] {
   // repos shows only in a workspace, where it is set; a single-repo project never has it.
@@ -184,7 +189,7 @@ export function settingLines(settings: Settings, listsOf?: (repo: string | null)
     if (name === "required") return value === null ? null : `${LABELS[name]}: ${requiredText(value as RequiredMetadata)}`;
     if (name === "role_models") {
       const hosts = Object.entries((value ?? {}) as HostRoleModels).filter(([, roles]) => Object.keys(roles).length > 0);
-      const shown = hosts.map(([host, roles]) => `${host}: ${Object.entries(roles).map(([role, pair]) => `${role} ${roleModelText(pair)}`).join(", ")}`).join("; ");
+      const shown = hosts.map(([host, roles]) => `${host}: ${Object.entries(roles).map(([role, pair]) => `${role} ${roleModelLine(pair)}`).join(", ")}`).join("; ");
       return `${LABELS[name]}: ${hosts.length === 0 ? "each role on its own default" : shown}${value === null ? " (not set)" : ""}`;
     }
     if (name === "dashboard") {

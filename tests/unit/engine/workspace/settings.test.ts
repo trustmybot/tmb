@@ -377,6 +377,10 @@ describe("settingLines", () => {
     ]);
     const none = { account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, botob: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, labels: null, types: null, fields: null, required: null } as const;
     expect(settingLines({ ...none, role_models: { "host-a": { worker: { model: "m", effort: "e" }, reviewer: { model: "n" } }, "host-b": { worker: { model: "o" } }, "host-c": {} } }).at(-12)).toBe("role models: host-a: worker m:e, reviewer n; host-b: worker o");
+    const choices = [{ model: "haiku" }, { model: "opus", effort: "medium" }, { model: "fable", effort: "high" }];
+    const server = "http://127.0.0.1:11434";
+    expect(settingLines({ ...none, role_models: { "host-a": { worker: { ...choices[1]!, choices }, reviewer: { model: "qwen", effort: "low", server, choices: [{ model: "qwen", effort: "low" }, { model: "gemma" }] } } } }).at(-12))
+      .toBe(`role models: host-a: worker opus:medium (choices haiku, opus:medium, fable:high), reviewer qwen, low effort at ${server} (choices qwen:low, gemma)`);
     expect(settingLines({ ...none, role_models: {} }).at(-12)).toBe("role models: each role on its own default");
     expect(settingLines({ account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, botob: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: null, checks: [], shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null })).toEqual([
       "host roles: (not set)",

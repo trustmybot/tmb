@@ -122,6 +122,14 @@ describe("a created role on another host", () => {
     expect(roleList(store, PLANNER, {}, hostContext()).filter((view) => "startOn" in view).map(({ role }) => role)).toEqual(["designer"]);
   });
 
+  test("with choices, its instructions say how to start another pair and where what it is to do goes", () => {
+    roleHosts({ designer: OTHER });
+    const choices = [{ model: "opus" }, { model: "fable", effort: "high" }];
+    writeSetting(store, HUMAN, "role_models", { [OTHER]: { designer: { ...choices[0]!, choices } } });
+    const { instructions } = designer().startOn!;
+    for (const part of ["append --model <model> and --effort <effort>", "--effort default", "What the agent is to do goes after this command", "A lone - among those words"]) expect(instructions).toContain(part);
+  });
+
   test("unset, naming the caller's host, or asked by the Human leaves the answer as it was", () => {
     const before = roleList(store, PLANNER, {}, hostContext());
     expect(before.some((view) => "startOn" in view)).toBe(false);

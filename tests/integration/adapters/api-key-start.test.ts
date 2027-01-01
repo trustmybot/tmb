@@ -156,6 +156,26 @@ describe.skipIf(process.platform === "win32")("a role on the user's own API key"
     expect(sessionOf("plain").billing).toBe("subscription");
   });
 
+  test("whose stored pair names a local server runs on the role header's pair with --billing api, and with local choices starts no host", () => {
+    const task = openTask();
+    const server = "http://127.0.0.1:4444";
+    const flags = ["worker", `task_id=${task}`, "--host", "claude-code", "--billing", "api"];
+    const stub = { session: "paid-header", lines: runLines(HOST_VARIABLE) };
+    settings({ role_models: { "claude-code": { worker: { model: "qwen3:8b", effort: "high", server } } } });
+    expect(start(flags, stub)).toEqual({ status: 0, stdout: "<final answer>\n", stderr: "" });
+    expect(seen().args.join(" ")).toContain("--model opus --effort medium ");
+    expect(JSON.stringify(seen())).not.toContain("qwen3:8b");
+    expect(lastRun(task)).toMatchObject({ requestedModel: "opus", effort: "medium", billing: "api" });
+
+    rmSync(seenFile());
+    const runs = withStore((store) => store.listTaskRuns(task).length);
+    const choice = { model: "qwen", effort: "high" };
+    settings({ role_models: { "claude-code": { worker: { ...choice, server, choices: [choice] } } } });
+    expect(start(flags, stub)).toMatchObject({ status: 1, stderr: expect.stringContaining("its choices allow only models of its local server") });
+    expect(existsSync(seenFile())).toBe(false);
+    expect(withStore((store) => store.listTaskRuns(task).length)).toBe(runs);
+  });
+
   test("names the planner's session it was started from as its session's parent on any host and billing, does not hand that session's id on, and has none from a terminal or a session the record does not hold", () => {
     const task = openTask();
     settings();
