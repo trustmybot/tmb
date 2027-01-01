@@ -9,12 +9,9 @@ import { adapterById } from "../../../src/adapters/index.ts";
 import { Runtime, consumeBotobEnrollmentResult, managedBotobProvider, prepareBotobEnrollment } from "../../../src/cli/program/index.ts";
 import { botobEnrollmentHandoff } from "../../../src/cli/program/botob-enrollment-helper.ts";
 import { botobServiceIdentity } from "../../../src/cli/program/botob-runtime.ts";
-import { dispatchBotobWakes } from "../../../src/engine/index.ts";
 import { CLI_ENTRY } from "../../lib/paths.ts";
-import { openRecord, runTool, type TestRecord, withRecordAt } from "../../lib/record.ts";
+import { openRecord, type TestRecord, withRecordAt } from "../../lib/record.ts";
 import { type StandInBtb, standInBtb } from "../../lib/stand-in-btb.ts";
-import { executableIn } from "../../lib/stand-in-process.ts";
-import { askToolServer } from "../../lib/tool-server.ts";
 
 setDefaultTimeout(30_000);
 
@@ -764,40 +761,25 @@ function managedClientFixture() {
 
 describe("production BoToB dispatch", () => {
   let record: TestRecord;
-  const peers = ["first", "second", "sender"] as const;
   const bindingRef = "0".repeat(32);
-  const connections = () => ({ sessions: peers.map(hostSessionId => ({ host: "codex", hostSessionId })), unnamed: false, namingHosts: ["codex"] });
-  let ids: Record<(typeof peers)[number], string>;
 
   beforeEach(() => {
     project = path.join(scratch, "delivery-project");
     mkdirSync(project);
     record = openRecord({ host_roles: { codex: "planner" }, botob: { enabled: true, deliver_requests: true } }, project);
-    ids = Object.fromEntries(peers.map(hostSessionId => {
-      const sessionId = record.store.openSession({ host: "codex", hostSessionId, role: "planner" });
-      expect(record.store.botobDelivery.saveBinding({
-        sessionId, hostSessionId, scope: project, name: hostSessionId, bindingRef, verifiedAt: new Date().toISOString(),
-      })).toBe(true);
-      return [hostSessionId, sessionId];
-    })) as typeof ids;
   });
 
   afterEach(() => record.close());
 
-  test.skipIf(process.platform !== "darwin")("production process uses the pinned build for a directed wake and sends its route once", async () => {
+  test.skipIf(process.platform !== "darwin")("production process uses the pinned build for a wake, under the writer lock",  () => {
     const f = managedClientFixture();
     expect(f.resolve(project)).toBeUndefined();
     expect(f.log()).toEqual([]);
     f.activate();
 
-    const woken: string[] = [];
-    const directed = await runTool("session_message", record.store, { kind: "agent", role: "planner", host: "codex", session: ids.sender },
-      { action: "request", to: ids.first, text: "private work" },
-      { projectDir: project, botobService: f.resolve, connections, sessionWakers: () => id => void woken.push(id) }) as { id: string };
-    expect(directed).toMatchObject({ botob_delivery: [{ sessionId: ids.first, enqueue: "queued", delivery: "host_accepted" }] });
-    expect(woken).toEqual([]);
-    unlinkSync(f.selection);
-    dispatchBotobWakes(record.store, directed.id, project, { connections }, f.resolve);
+    const { service, release } = f.resolve.reserveWriter!(project)!;
+    expect(service.notify("event", [{ name: "first", bindingRef }])).toMatchObject([{ recipient: "first", status: "queued", delivery: "host_accepted" }]);
+    release();
 
     const calls = f.log().filter(call => call.command === "service-notify");
     expect(calls.map(call => call.recipients)).toEqual([[{ name: "first", expected_binding_ref: bindingRef }]]);
@@ -819,43 +801,6 @@ describe("production BoToB dispatch", () => {
     ]);
   });
 
-});
-
-describe("a request through the tool server", () => {
-  async function writeLegacyProofs(host: Host): Promise<void> {
-    await claudePrompt("to");
-    await (host === "codex" ? codexPrompt("from", {}) : claudePrompt("from"));
-    withRecordAt(project, (store) => {
-      const proofDir = path.join(store.folder, "botob");
-      mkdirSync(proofDir);
-      const at = new Date().toISOString();
-      for (const [owner, id] of [[host, "from"], ["claude-code", "to"]] as const) {
-        const session = store.sessionOf(owner, id)!;
-        writeFileSync(path.join(proofDir, `${session.id}.json`), JSON.stringify({ asked_at: at, proven_at: at, checks: 1 }));
-      }
-    });
-  }
-
-  async function ask(host: Host, to: string) {
-    const program = executableIn(path.join(scratch, "bin"), "tmb", `#!/bin/sh\nexec '${process.execPath}' '${CLI_ENTRY}' "$@"\n`);
-    const env = environment(host === "codex" ? {} : { CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CODE_SESSION_ID: "from" });
-    const id = withRecordAt(project, (store) => store.sessionOf("claude-code", to)!.id);
-    const meta = host === "codex" ? { sessionId: "from" } : undefined;
-    const [answer] = await askToolServer(program, project, env, [{ name: "session_message", args: { action: "request", text: "Run the export tests", to: id } }], { host, ...(meta === undefined ? {} : { meta }) });
-    expect(answer).toMatchObject({ ok: true });
-    return answer!.json as { id: string; botob?: string };
-  }
-  const deliver = () => writeFileSync(path.join(project, ".tmb", "config.toml"), readFileSync(path.join(project, ".tmb", "config.toml"), "utf8").replace("# deliver_requests = false", "deliver_requests = true"));
-
-  test.each<Host>(["claude-code", "codex"])("ignores legacy proof from %s and leaves the request for the recipient", async (host) => {
-    await writeLegacyProofs(host);
-    deliver();
-    const answer = await ask(host, "to");
-    expect(answer).not.toHaveProperty("botob");
-    expect(answer).not.toHaveProperty("botob_delivery");
-    expect(btb.calls()).toEqual([]);
-    expect(await claudePrompt("to")).toContain(answer.id);
-  });
 });
 
 describe("is never asked", () => {

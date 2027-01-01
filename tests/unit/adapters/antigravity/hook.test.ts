@@ -537,11 +537,11 @@ describe("before a model call", () => {
     expect(decisions()).toHaveLength(before);
   });
 
-  test("with nothing unread, or from a subagent while a request waits, injects nothing", () => {
+  test("with nothing unread, or from a subagent while news waits, injects nothing", () => {
     expect(answer()).toBe("{}");
-    request("Run the billing tests");
+    const change = claimByOther();
     expect(answer({ conversationId: SUBAGENT })).toBe("{}");
-    expect(answer()).toContain("Run the billing tests");
+    expect(answer()).toContain(change);
   });
 
   test("after an idle Stop leaves the session's row with no end time", () => {

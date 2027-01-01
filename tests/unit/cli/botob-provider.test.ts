@@ -5,16 +5,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { acceptsCodexBotobCall, managedBotobProvider } from "../../../src/cli/program/botob-provider.ts";
 import { botobServiceIdentity, type BotobRuntime } from "../../../src/cli/program/botob-runtime.ts";
-import type { BotobService, OperationContext } from "../../../src/engine/index.ts";
+import type { BotobService } from "../../../src/engine/index.ts";
 import type { BotobServiceOptions } from "../../../src/cli/program/botob-service.ts";
-import { openRecord, runTool, sendUserNotice, type TestRecord } from "../../lib/record.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
 const bindingRef = "0".repeat(32);
 const credential = "1".repeat(32);
 const buildId = "2".repeat(40);
-const sessions = ["sender", "first", "second"] as const;
 const settings = { enabled: true, deliver_requests: true };
 const meta = (source: string, threadId = "sender") => ({
   sessionId: "sender", threadId, "x-codex-turn-metadata": { thread_source: source },
@@ -25,13 +24,11 @@ let project: TestRecord;
 let managedDir: string;
 let executable: string;
 let credentialFile: string;
-let ids: Record<(typeof sessions)[number], string>;
 let observed: BotobRuntime;
 let probes: unknown[];
 let launches: BotobServiceOptions[];
 let notifications: Parameters<BotobService["notify"]>[];
 let receipts: Parameters<BotobService["receipt"]>[];
-let woken: string[];
 let enqueue: BotobService["notify"];
 
 beforeEach(() => {
@@ -44,12 +41,7 @@ beforeEach(() => {
   writeFileSync(credentialFile, credential, { mode: 0o600 });
   executable = path.join(managedDir, "published", "btb");
   observed = { status: "ready", integrationNoMigrate: true, managedDir, executable, version: "0.1.0-dev.22.gh22", buildId, supportedSchema: 14, storeSchema: 14, server: { state: "absent" } };
-  [probes, launches, notifications, receipts, woken] = [[], [], [], [], []];
-  ids = Object.fromEntries(sessions.map(hostSessionId => {
-    const sessionId = project.store.openSession({ host: "codex", hostSessionId, role: "planner" });
-    project.store.botobDelivery.saveBinding({ sessionId, hostSessionId, scope: project.dir, name: hostSessionId, bindingRef, verifiedAt: new Date().toISOString() });
-    return [hostSessionId, sessionId];
-  })) as typeof ids;
+  [probes, launches, notifications, receipts] = [[], [], [], []];
   enqueue = (_, targets) => targets.map(({ name }) => ({ recipient: name, status: "unknown" }));
 });
 
@@ -75,16 +67,6 @@ function provider(overrides: NodeJS.ProcessEnv = {}, installedDev = true) {
     receiptLookup: options => ({ receipt: service(options).receipt }),
   });
 }
-
-const connections = () => ({ sessions: sessions.map(hostSessionId => ({ host: "codex", hostSessionId })), unnamed: false, namingHosts: ["codex"] });
-
-function call(input: Record<string, unknown>, botobService = provider(), overrides: Partial<OperationContext> = {}, session = ids.sender) {
-  return runTool("session_message", project.store, { kind: "agent", role: "planner", host: "codex", session }, input, {
-    projectDir: project.dir, botobService, connections, sessionWakers: () => (id: string) => void woken.push(id), ...overrides,
-  });
-}
-
-const request = () => ({ action: "request", to: ids.first, text: "private work" });
 
 test("requires the concrete Codex chat UUID and main turn metadata on every call", () => {
   const chatId = "5dc26009-2d7d-45f6-b08b-6130dbec0311";
@@ -128,13 +110,11 @@ test("checks scope and credential before probing and ignores managed install opt
   expect(launches).toEqual([expect.objectContaining({ executable, credentialFile: localCredential, scope: project.dir, home: scratch, botobHome: userStore })]);
 });
 
-test("uses each store’s own credential and keeps the ordinary route before approval", async () => {
+test("uses each store’s own credential, and has no service before approval",  () => {
   const otherStore = path.join(scratch, "other-store");
   mkdirSync(otherStore, { mode: 0o700 });
-  expect(await call(request(), provider({ BTB_HOME: otherStore }))).not.toHaveProperty("botob_delivery");
+  expect(provider({ BTB_HOME: otherStore })!(project.dir)).toBeUndefined();
   expect(probes).toEqual([]);
-  expect(notifications).toEqual([]);
-  expect(woken).toEqual(["first"]);
 
   const otherCredential = botobServiceIdentity(managedDir, project.dir, otherStore)!.credentialFile;
   writeFileSync(otherCredential, "2".repeat(32), { mode: 0o600 });
@@ -196,38 +176,19 @@ test("submits both notifications when the verified build stays selected", () => 
   expect(notifications).toEqual([["event", targets]]);
 });
 
-test("disabled directions and unbound senders do not probe", async () => {
-  project.set("botob", { enabled: false, deliver_requests: false });
-  expect(await call(request())).not.toHaveProperty("botob_delivery");
-  project.set("botob", settings);
-  expect(project.store.botobDelivery.removeBinding(ids.sender, bindingRef)).toBe(true);
-  expect(await call(request())).not.toHaveProperty("botob_delivery");
+test.each([["off", { enabled: false, deliver_requests: true }], ["unset", {}]])("a project with delivery %s has no service and no probe", (_, botob) => {
+  project.set("botob", botob);
+  const resolve = provider()!;
+  expect(resolve(project.dir)).toBeUndefined();
+  expect(resolve.reserveWriter!(project.dir)).toBeUndefined();
   expect(probes).toEqual([]);
-  expect(notifications).toEqual([]);
 });
 
-test("a project that leaves the setting unset delivers nothing until delivery is set", async () => {
-  project.set("botob", {});
-  expect(await call(request())).not.toHaveProperty("botob_delivery");
-  expect(probes).toEqual([]);
-  expect(notifications).toEqual([]);
-  project.set("botob", { deliver_requests: true });
-  expect(await call(request())).toHaveProperty("botob_delivery");
-});
-
-test("preflight unavailability keeps the ordinary TMB route", async () => {
-  observed = { status: "blocked", reason: "Schema differs" };
-  expect(await call(request())).not.toHaveProperty("botob_delivery");
-  expect(notifications).toEqual([]);
-  expect(woken).toEqual(["first"]);
-});
-
-test("a fixture without migration protection cannot plan a wake but can read receipts", async () => {
+test("a fixture without migration protection cannot plan a wake but can read receipts",  () => {
   if (observed.status !== "ready") throw new Error("Expected fixture runtime");
   observed = { ...observed, integrationNoMigrate: false };
   const gated = provider()!;
-  expect(await call(request(), gated)).not.toHaveProperty("botob_delivery");
-  expect(woken).toEqual(["first"]);
+  expect(gated(project.dir)).toBeUndefined();
   expect(notifications).toEqual([]);
   expect(gated.receiptLookup!(project.dir)!.receipt("event", ["first"])).toEqual([
     { recipient: "first", status: "recorded", delivery: "host_accepted" },
@@ -242,64 +203,26 @@ test("a fixture rechecks the capability before submitting a planned wake", () =>
   expect(notifications).toEqual([]);
 });
 
-test("a directed request takes the ordinary wake if its shared-home writer is busy", async () => {
+test("a service reserved with the writer lock sends under it, and its release frees the lock also after a transport error", () => {
   const lock = path.join(scratch, ".btb.tmb-writer.lock");
-  mkdirSync(lock, { mode: 0o700 });
-  const answer = await call(request()) as { id: string };
-  expect(answer).not.toHaveProperty("botob_delivery");
-  expect(project.store.botobDelivery.routesForMessage(answer.id)).toEqual([]);
-  expect(woken).toEqual(["first"]);
-  expect(probes).toEqual([]);
-  expect(launches).toEqual([]);
+  enqueue = () => {
+    expect(existsSync(lock)).toBe(true);
+    throw new Error("transport outcome is unknown");
+  };
+  const reserved = provider()!.reserveWriter!(project.dir)!;
   expect(existsSync(lock)).toBe(true);
-});
-
-test("a directed request reserves the writer before commit and releases it after a transport error", async () => {
-  const lock = path.join(scratch, ".btb.tmb-writer.lock");
-  const observations: { locked: boolean; requests: number }[] = [];
-  const resolve = managedBotobProvider({
-    projectDir: project.dir, stateDir: scratch, installedDev: true, env: { HOME: scratch },
-  }, {
-    inspect: () => {
-      observations.push({ locked: existsSync(lock), requests: project.store.messages.openRequests().length });
-      return observed;
-    },
-    service: () => ({
-      notify: (...args) => {
-        expect(existsSync(lock)).toBe(true);
-        notifications.push(args);
-        throw new Error("transport outcome is unknown");
-      },
-      receipt: () => [],
-    }),
-  });
-  const answer = await call(request(), resolve) as { id: string };
-  expect(observations).toEqual([{ locked: true, requests: 0 }, { locked: true, requests: 1 }]);
-  expect(answer).toMatchObject({ botob_delivery: [{ dispatchClaimed: true, enqueue: "unknown" }] });
-  expect(notifications).toEqual([[answer.id, [{ name: "first", bindingRef }]]]);
-  expect(woken).toEqual([]);
+  expect(reserved.service.notify("event", [{ name: "first", bindingRef }])).toEqual([{ recipient: "first", status: "unknown" }]);
+  expect(notifications).toHaveLength(1);
+  reserved.release();
   expect(existsSync(lock)).toBe(false);
 });
 
-test("a directed request consumes its recipient's pending enrollment before reserving the writer", async () => {
-  const sessionId = "6a62b45c-2f02-4a69-b9d4-cea20c9a71c0";
-  const recipient = project.store.openSession({ host: "codex", hostSessionId: sessionId, role: "planner" });
-  const botobHome = path.join(scratch, ".btb");
-  const results = path.join(managedDir, "enrollment", "results");
-  mkdirSync(results, { recursive: true, mode: 0o700 });
-  const key = createHash("sha256").update(project.dir + "\0" + botobHome).digest("hex");
-  const file = path.join(results, `${sessionId}-${key}.json`);
-  const name = `codex-${sessionId}`;
-  writeFileSync(file, JSON.stringify({
-    version: 2, sessionId, scope: project.dir, botobHome, name, bindingRef, nonce: "2".repeat(32), occurredMs: Date.now(),
-  }), { mode: 0o600 });
-  const answer = await call({ ...request(), to: recipient }, provider(), {
-    connections: () => ({ ...connections(), sessions: [...connections().sessions, { host: "codex", hostSessionId: sessionId }] }),
-  }) as { id: string };
-  expect(answer).toMatchObject({ botob_delivery: [{ sessionId: recipient, dispatchClaimed: true }] });
-  expect(notifications).toEqual([[answer.id, [{ name, bindingRef }]]]);
-  expect(existsSync(file)).toBe(false);
-  expect(woken).toEqual([]);
+test("a busy writer lock gives no reserved service, and stays", () => {
+  const lock = path.join(scratch, ".btb.tmb-writer.lock");
+  mkdirSync(lock, { mode: 0o700 });
+  expect(provider()!.reserveWriter!(project.dir)).toBeUndefined();
+  expect({ probes, launches }).toEqual({ probes: [], launches: [] });
+  expect(existsSync(lock)).toBe(true);
 });
 
 test("a busy writer lock prevents the final probe and notification", () => {
@@ -320,32 +243,6 @@ test("turning off project delivery after qualification prevents a notification",
   expect(launches).toEqual([]);
 });
 
-test("directed wake records uncertainty once and a bound planner's thread read only looks up its receipt", async () => {
-  const answer = await call(request()) as { id: string };
-  expect(answer).toMatchObject({ botob_delivery: [{ sessionId: ids.first, enqueue: "unknown" }] });
-  expect(notifications).toEqual([[answer.id, [{ name: "first", bindingRef }]]]);
-  expect(woken).toEqual([]);
-  const unrelated = await call({ ...request(), to: ids.second }) as { id: string };
-  expect(unrelated.id).not.toBe(answer.id);
-  const unbound = project.store.openSession({ host: "codex", hostSessionId: "unbound", role: "planner" });
-  await call({ action: "list", thread: answer.id }, provider(), {}, unbound);
-  expect(receipts).toEqual([]);
-  const thread = await call({ action: "list", thread: answer.id });
-  expect(thread).toMatchObject({ messages: [{ id: answer.id, botob_delivery: [{ sessionId: ids.first, enqueue: "unknown", delivery: "host_accepted" }] }] });
-  expect(receipts).toEqual([[answer.id, ["first"]]]);
-  expect(notifications).toHaveLength(2);
-  expect(woken).toEqual([]);
-});
-
-test("the human Broadcast can select all verified recipients without a sender binding", () => {
-  const sent = sendUserNotice(project.store, { kind: "human" }, { connections }, "private notice", undefined, {
-    projectDir: project.dir, provider: provider()!,
-  });
-  expect(project.store.botobDelivery.routesForMessage(sent.id).map(({ name }) => name).sort()).toEqual([...sessions].sort());
-  expect(probes).toHaveLength(1);
-  expect(notifications).toEqual([]);
-});
-
 /** Whether `act` made or removed anything beside the BoToB folders, as taking the writer lock does. */
 async function touchesHome(act: () => unknown): Promise<boolean> {
   utimesSync(scratch, 1, 1);
@@ -353,7 +250,7 @@ async function touchesHome(act: () => unknown): Promise<boolean> {
   return statSync(scratch).mtimeMs !== 1000;
 }
 
-test("a state folder set up with another BoToB folder gives no service, receipt, lock or enrollment, and the ordinary wake", async () => {
+test("a state folder set up with another BoToB folder gives no service, receipt, lock or enrollment", async () => {
   const other = path.join(scratch, "other-store");
   writeFileSync(botobServiceIdentity(managedDir, project.dir, other)!.credentialFile, credential, { mode: 0o600 });
   const resolve = provider()!;
@@ -374,9 +271,8 @@ test("a state folder set up with another BoToB folder gives no service, receipt,
     resolve.consumeEnrollment!(project.store, { host: "codex", hostSessionId } as never, project.dir);
     expect(managed.notify("event", [{ name: "first", bindingRef }])).toEqual([{ recipient: "first", status: "not_sent" }]);
     expect(managed.receipt("event", ["first"])).toEqual([{ recipient: "first", status: "unknown" }]);
-    expect(await call(request(), resolve)).not.toHaveProperty("botob_delivery");
   })).toBe(false);
-  expect({ probes, launches, woken }).toEqual({ probes: [], launches: [], woken: ["first"] });
+  expect({ probes, launches }).toEqual({ probes: [], launches: [] });
   expect(existsSync(pending)).toBe(true);
   expect(provider({ BTB_HOME: other + "/" })!(project.dir)).toBeDefined();
 });
@@ -385,22 +281,12 @@ test.each<[string, () => void]>([
   ["cannot be entered", () => chmodSync(managedDir, 0)],
   ["is a file", () => { rmSync(managedDir, { recursive: true }); writeFileSync(managedDir, ""); }],
   ["is a link loop", () => { rmSync(managedDir, { recursive: true }); symlinkSync(managedDir, managedDir); }],
-])("a request and a Broadcast are saved and use the ordinary wake once when the managed BoToB folder %s", async (_name, spoil) => {
+])("gives no service and no lock when the managed BoToB folder %s", (_name, spoil) => {
   spoil();
   try {
-    const answer = await call(request()) as { id: string };
-    expect(answer).not.toHaveProperty("botob_delivery");
-    expect(project.store.messages.get(answer.id)).toMatchObject({ body: "private work", state: "submitted" });
-    expect(woken).toEqual(["first"]);
-
-    const dispatch = { projectDir: project.dir, provider: provider()! };
-    const { id } = sendUserNotice(project.store, { kind: "human" }, { connections }, "private notice", undefined, dispatch);
-    expect(project.store.messages.get(id)).toMatchObject({ body: "private notice", state: "active" });
-    // The ordinary wake goes to each session that has no BoToB route and an untold delivery of the message.
-    expect(project.store.botobDelivery.routesForMessage(id)).toEqual([]);
-    for (const session of Object.values(ids)) {
-      expect(project.store.deliveries.untold(session).filter(({ messageId }) => messageId === id)).toHaveLength(1);
-    }
+    const resolve = provider()!;
+    expect(resolve(project.dir)).toBeUndefined();
+    expect(resolve.reserveWriter!(project.dir)).toBeUndefined();
     expect({ probes, launches, notifications }).toEqual({ probes: [], launches: [], notifications: [] });
   } finally {
     if (existsSync(managedDir)) chmodSync(managedDir, 0o700);

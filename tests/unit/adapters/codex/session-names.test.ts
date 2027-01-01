@@ -6,8 +6,7 @@ import { adapter } from "../../../../src/adapters/codex/index.ts";
 import { sessionNames } from "../../../../src/adapters/codex/session-names.ts";
 import { sessionNamesOf } from "../../../../src/adapters/index.ts";
 import { isolateCodexHome } from "../../../lib/codex-home.ts";
-import { listSessions, readHostNames } from "../../../../src/engine/session/addresses.ts";
-import { withRecordAt } from "../../../lib/record.ts";
+import { listSessions, readHostNames, withRecordAt } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 

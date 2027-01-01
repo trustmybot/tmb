@@ -10,7 +10,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { SEED } from "./record.ts";
 import { WEB, api, type ApiFailure, base, type GraphRead, ids, onceBuilt, post, projectDir, realFetch, startServer, stopServer, token } from "./server.ts";
 import { closePageWindow, openPageWindow } from "../../lib/page-window.ts";
-import { messageActs, sendUserNotice } from "../../lib/record.ts";
 import { openProjectStore } from "../../../src/engine/workspace/project.ts";
 import type { FileResult } from "../../../src/dashboard/answers/index.ts";
 import type { IssueDetail, TaskDetail } from "../../../src/dashboard/web/api/index.ts";
@@ -314,14 +313,12 @@ describe("every page shows its data", () => {
     const { store } = opened;
     let notice: string;
     try {
-      const [sender, holder] = ["old-sender", "old-holder"].map((hostSessionId) => {
-        const session = store.openSession({ host: "claude-code", hostSessionId, role: "planner" });
-        return messageActs(store, { kind: "agent", role: "planner", host: "claude-code", session }, {});
-      });
-      const { id } = sender!.request("Old request about the toggle", undefined, ids.issueId);
-      holder!.claim({ message: id });
-      sender!.notice("Old notice to all");
-      notice = sendUserNotice(store, { kind: "human" }, {}, "Old notice of the user's").id;
+      const [sender, holder] = ["old-sender", "old-holder"].map((hostSessionId) => store.openSession({ host: "claude-code", hostSessionId, role: "planner" })) as [string, string];
+      const by = (session: string) => ({ kind: "agent", role: "planner", host: "claude-code", session }) as const;
+      const { id } = store.messages.create(by(sender), { kind: "request", fromSession: sender, body: "Old request about the toggle", issueId: ids.issueId });
+      store.messages.claim(by(holder), id, holder);
+      store.messages.create(by(sender), { kind: "notice", fromSession: sender, body: "Old notice to all" });
+      notice = store.messages.create({ kind: "human" }, { kind: "notice", fromSession: null, body: "Old notice of the user's" }).id;
     } finally {
       store.close();
     }
