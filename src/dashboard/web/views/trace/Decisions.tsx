@@ -1,6 +1,6 @@
 // The decisions of the change, and the notes that hold a link: each with its text, who decided, and its status with the links that give it.
 import type { DecisionStatus, TraceDetail, TracedDecision, TraceRecord } from '../../api/index.ts';
-import { Badge, EntryKind, EntryRow, exactCount, MarkerTile, TraceLink } from '../../shared/index.ts';
+import { Badge, EntryKind, EntryRow, exactCount, Facts, MarkerTile, TraceLink } from '../../shared/index.ts';
 import { Markdown, RelativeTime } from '../../ui/index.ts';
 import { Muted, Section } from '../tasks/index.ts';
 import { FoldedList, Part } from './FoldedList.tsx';
@@ -35,8 +35,9 @@ function Entry({ decision: { entry, text, at, decided_by: decidedBy, status, bec
           <span data-decision-facts className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-muted">
             <EntryKind>{kindWords(entry)}</EntryKind>
             <Badge value={status} />
-            <span>{(entry.kind === 'decision' ? DECIDED_BY : WRITTEN_BY)[decidedBy]}</span>
-            <RelativeTime value={at} />
+            <span>
+              <Facts facts={[(entry.kind === 'decision' ? DECIDED_BY : WRITTEN_BY)[decidedBy], <RelativeTime value={at} />]} />
+            </span>
           </span>
         </span>
       }

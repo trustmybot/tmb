@@ -152,7 +152,7 @@ describe("the page from any other record", () => {
     store.endRun(PLANNER, store.appendRun(PLANNER, { taskId: task, role: "worker", requestedModel: "opus" }), { outcome: "finished", model: "gpt-6-codex" });
     store.appendRun({ ...PLANNER, host: "claude-code" }, { featureId: feature, role: "reviewer" });
     expect(parts(page("task", task))["Work"]).toBe(
-      "Work 0 of 1 merged Task The work in progress Not merged Not in a pull request yet on Worked on Worker Codex · gpt-6-codex, opus requested · 1 run Reviewer Claude Code · model not recorded · 1 run · of the branch, for no single task",
+      "Work 0 of 1 merged Task The work in progress Not merged Not in a pull request yet on Worked on Worker · Codex · gpt-6-codex, opus requested · 1 run Reviewer · Claude Code · model not recorded · 1 run · of the branch, for no single task",
     );
     expect(parts(page("task", task))["Waiting"]).toContain("Open Tasks Task The work in progress");
   });

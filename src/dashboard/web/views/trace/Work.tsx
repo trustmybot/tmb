@@ -6,20 +6,14 @@ import { FoldedList, Part } from './FoldedList.tsx';
 import { ICON, OnIssue, PullRequests, RecordLine } from './records.tsx';
 
 const Agent = ({ agent: { role, host, maker, model, requested_model, ran_another_model, runs, of_branch: ofBranch } }: { agent: TracedAgent }) => (
-  <li className="flex flex-wrap items-center gap-x-2">
-    <AuthorLine author={agentAuthor({ role, host, session: null, ranOn: { maker, billed_as: 'not_recorded', api: null }, words: capitalized(role) })} />
-    <span>
-      <Facts facts={[hostWords(host), runModelText({ model, requested_model, ran_another_model }) ?? 'model not recorded', `${exactCount(runs)} ${runs === 1 ? 'run' : 'runs'}`, ofBranch ? 'of the branch, for no single task' : null]} />
-    </span>
+  <li>
+    <Facts facts={[<AuthorLine author={agentAuthor({ role, host, session: null, ranOn: { maker, billed_as: 'not_recorded', api: null }, words: capitalized(role) })} />, hostWords(host), runModelText({ model, requested_model, ran_another_model }) ?? 'model not recorded', `${exactCount(runs)} ${runs === 1 ? 'run' : 'runs'}`, ofBranch ? 'of the branch, for no single task' : null]} />
   </li>
 );
 
 const Session = ({ session: { role, host, session } }: { session: TracedTask['sessions'][number] }) => (
-  <li className="flex flex-wrap items-center gap-x-2">
-    <AuthorLine author={agentAuthor({ role, host, session, ranOn: null, words: capitalized(role) })} />
-    <span>
-      <Facts facts={[`${capitalized(role)} session`, hostWords(host)]} />
-    </span>
+  <li>
+    <Facts facts={[<AuthorLine author={agentAuthor({ role, host, session, ranOn: null, words: capitalized(role) })} />, `${capitalized(role)} session`, hostWords(host)]} />
   </li>
 );
 
