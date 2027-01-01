@@ -15,7 +15,7 @@ import { useParentClimb } from "../../../lib/test-flag.ts";
 import { openRecord, readSettings, subagentRolesOf, withRecordAt } from "../../../lib/record.ts";
 import { routed } from "../../../lib/outside-changes.ts";
 import { breakRecord as breakRecordOf } from "../../../lib/project.ts";
-import { gateDecisionsOf } from "../../../lib/record-rows.ts";
+import { useGateCalls } from "../../../lib/gate-calls.ts";
 import { appendOpenTask, codexWorkerName } from "../../../lib/task-fixtures.ts";
 
 /** The engine's heading these tests look for. */
@@ -27,6 +27,8 @@ function finishRuns(store: Store, task: string): void {
 }
 
 setDefaultTimeout(30_000);
+
+const gateCalls = useGateCalls();
 
 const SESSION = "01a2902c-829e-7a10-b197-8ff1ca60190c";
 const TASK = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -701,7 +703,7 @@ describe("a tool call", () => {
   test("of a tmb tool a worker names its task with is asked of the gate under the session and allowed with no output", () => {
     expect(adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__task_close", { id: TASK }), RUN)).toBe("");
     expect(adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__task_brief", { id: TASK.toLowerCase(), role: "worker" }), RUN)).toBe("");
-    const decisions = withStore((store) => gateDecisionsOf(store));
+    const decisions = gateCalls();
     expect(decisions.map((row) => [JSON.parse(row.event).type, row.decision])).toEqual([
       ["worker-in-folder", "allow"],
       ["worker-in-folder", "allow"],
@@ -735,14 +737,14 @@ describe("a tool call", () => {
     } finally {
       parse.mockRestore();
     }
-    expect(withStore((store) => gateDecisionsOf(store))).toEqual([]);
+    expect(gateCalls()).toEqual([]);
   });
 
   test("of any other tool, or a naming call with no task id, raises nothing", () => {
     for (const input of [toolCall("shell", { command: ["ls"] }), toolCall("mcp__tmb__issue_list", {}), toolCall("mcp__tmb__task_close", {}), JSON.stringify({ cwd: project, hook_event_name: "PreToolUse" })]) {
       expect(adapter.answerHook("pre-tool-use", input, RUN)).toBe("");
     }
-    expect(withStore((store) => gateDecisionsOf(store))).toEqual([]);
+    expect(gateCalls()).toEqual([]);
   });
 });
 
@@ -829,7 +831,7 @@ function targetedHook(event: string, role: string, name: string, agentId = AGENT
   return JSON.stringify({ ...JSON.parse(subagentHook(event, role)), agent_id: agentId, [key]: agentRollout(name, agentId, parent) });
 }
 
-const lastEvent = () => JSON.parse(withStore((store) => gateDecisionsOf(store)).at(-1)!.event) as Record<string, unknown>;
+const lastEvent = () => JSON.parse(gateCalls().at(-1)!.event) as Record<string, unknown>;
 
 describe("the title Codex shows for a chat", () => {
   isolateCodexHome();
@@ -895,7 +897,7 @@ describe("a session Codex keeps no transcript of, as the app starts for itself",
     for (const [event, input] of hooks) expect([event, adapter.answerHook(event, bare(input), RUN)]).toEqual([event, ""]);
     expect(sessionRow()).toBeNull();
     expect(withStore((store) => store.openRuns("worker"))).toEqual([]);
-    expect(withStore((store) => gateDecisionsOf(store))).toEqual([]);
+    expect(gateCalls()).toEqual([]);
   });
 
   test("a session with a transcript is told and recorded, however soon it ends", () => {
@@ -933,7 +935,7 @@ describe("a subagent's tool call", () => {
   test("is judged as its agent_type's role, and the main session's as the main agent's", () => {
     const task = openTask();
     expect(adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__task_brief", { id: task }, inSubagent("worker")), RUN)).toBe("");
-    const [subagent] = withStore((store) => gateDecisionsOf(store));
+    const [subagent] = gateCalls();
     expect(subagent!.createdBy).toMatchObject({ kind: "agent", role: "worker", host: "codex" });
     expect(JSON.parse(subagent!.event)).toMatchObject({ type: "worker-in-folder", role: "worker", task });
     expect(adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__task_brief", { id: task }), RUN)).toBe("");
@@ -959,7 +961,7 @@ describe("a subagent's tool call", () => {
     adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__tool_call", { name: "task_close" }), RUN);
     adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__tool_call", { name: "task_list", input: {} }), RUN);
     expect(direct).toMatchObject({ type: "worker-in-folder", closing: true });
-    expect(withStore((store) => gateDecisionsOf(store)).map(({ event }) => JSON.parse(event))).toEqual([direct, direct]);
+    expect(gateCalls().map(({ event }) => JSON.parse(event))).toEqual([direct, direct]);
   });
 
   test("of another subagent naming a task is the call that may reopen its run, not a worker's", () => {
@@ -1266,7 +1268,7 @@ describe("a subagent's start", () => {
     const bare = JSON.stringify({ session_id: SESSION, cwd: project, hook_event_name: "SubagentStop" });
     expect(adapter.answerHook("subagent-stop", bare, RUN)).toBe("");
     expect(adapter.answerHook("subagent-start", bare, RUN)).toBe("");
-    expect(withStore((store) => gateDecisionsOf(store))).toEqual([]);
+    expect(gateCalls()).toEqual([]);
   });
 });
 
@@ -1765,7 +1767,7 @@ describe("a subagent's edit", () => {
 
   test("shell commands are not judged, even for a role with no edit right", () => {
     expect(adapter.answerHook("pre-tool-use", toolCall("shell", { command: ["touch", "x"] }, inSubagent("reviewer")), RUN)).toBe("");
-    expect(withStore((store) => gateDecisionsOf(store))).toEqual([]);
+    expect(gateCalls()).toEqual([]);
   });
 
   test("is denied when the record cannot be read, as the gates fail closed", () => {

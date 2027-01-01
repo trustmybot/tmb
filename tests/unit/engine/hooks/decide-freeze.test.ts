@@ -2,7 +2,7 @@
 // reviewer or created role's agent starts; the denial is a recorded gate decision, and after the freeze is lifted they start again.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type Decision, decide } from "../../../../src/engine/index.ts";
-import { useDecideProject, event, createRecord, gateDecisions, withStore, openTaskInFolder } from "./decide-fixtures.ts";
+import { useDecideProject, event, createRecord, gateCalls, withStore, openTaskInFolder } from "./decide-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -39,7 +39,7 @@ describe("the gate while the project is frozen", () => {
       expect(store.openRuns("worker")).toEqual([]);
       expect(store.openRuns("reviewer")).toEqual([]);
     });
-    const denied = gateDecisions();
+    const denied = gateCalls();
     expect(denied.map((decision) => decision.decision)).toEqual(["deny", "deny"]);
     expect(denied.map((decision) => decision.reason)).toEqual([worker.reason!, reviewer.reason!]);
 
@@ -71,7 +71,7 @@ describe("the gate while the project is frozen", () => {
     expect(answer.reason).toContain("because: the release is out");
     expect(answer.reason).toContain("`tmb unfreeze`");
     withStore((store) => expect(store.openRuns("consultant")).toEqual([]));
-    expect(gateDecisions().map((decision) => [decision.decision, decision.reason])).toEqual([["deny", answer.reason!]]);
+    expect(gateCalls().map((decision) => [decision.decision, decision.reason])).toEqual([["deny", answer.reason!]]);
 
     withStore((store) => store.liftFreeze(HUMAN, freezeId, new Date().toISOString()));
     expect(decide(event({ type: "before-agent-start", role: "consultant", action: `task_id=${taskId}` })).decision).toBe("allow");

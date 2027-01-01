@@ -3,11 +3,11 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import path from "node:path";
-import { decide, judgePush, startableSpawns } from "../../../../src/engine/index.ts";
+import { decide, judgePush, MAIN_AGENT, startableSpawns } from "../../../../src/engine/index.ts";
 import type { Actor, ModelUsage, Run } from "../../../../src/engine/record/index.ts";
 import { nameSpawn, type SpawnCandidate } from "../../../../src/engine/tools/handlers/index.ts";
-import { gateDecisionsOf } from "../../../lib/record-rows.ts";
-import { createRecord, event, project, useDecideProject, withStore } from "./decide-fixtures.ts";
+import { allowedGateCallsOf, writeOlderGateDecision } from "../../../lib/record-rows.ts";
+import { createRecord, event, gateCalls, project, useDecideProject, withStore } from "./decide-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -207,8 +207,40 @@ test("a push under the later session names the one open run of its conversation"
   const pushed = (hostSessionId: string) => {
     const pusher: Actor = { kind: "agent", role: "worker", host: HOST, session: sessionId(hostSessionId) };
     judgePush(project, "origin", "", project, pusher);
-    return withStore((store) => gateDecisionsOf(store).at(-1)!.runId);
+    return gateCalls().at(-1)!.runId;
   };
   expect(pushed(LATER)).toBe(onlyRun("worker").id);
   expect(pushed(OTHER)).toBeNull();
+});
+
+describe("a session's first prompt is its first alone", () => {
+  const prompted = (action: string) => decide(event({ type: "main-agent-prompt", role: MAIN_AGENT, action, hostSessionId: WORKERS_OWN, folder: withStore((store) => store.getTask(taskId)!.worktree!) }));
+  const NOT_JUDGED = { decision: "allow" } as const;
+
+  test("when nothing was judged in it, it is judged, and a later one is not", () => {
+    seed();
+    expect(prompted("Hello.").reason).toBeDefined();
+    expect(withStore(allowedGateCallsOf)).toMatchObject([{ type: "main-agent-prompt", sessionId: sessionId(WORKERS_OWN) }]);
+    expect(prompted(promptOf("worker"))).toEqual(NOT_JUDGED);
+    expect(withStore((store) => store.openRuns("worker"))).toEqual([]);
+  });
+
+  test("when an older tmb allowed one in it, none is judged", () => {
+    seed();
+    const actor: Actor = { kind: "agent", role: "worker", host: HOST, session: sessionId(WORKERS_OWN) };
+    withStore((store) => writeOlderGateDecision(store, actor, { event: '{"type":"main-agent-prompt"}', decision: "allow" }));
+    expect(prompted(promptOf("worker"))).toEqual(NOT_JUDGED);
+    expect(withStore((store) => store.openRuns("worker"))).toEqual([]);
+  });
+
+  test.each(["deny", null] as const)("when one in it was answered %s, none is judged", (answer) => {
+    seed();
+    const actor: Actor = { kind: "agent", role: "worker", host: HOST, session: sessionId(WORKERS_OWN) };
+    withStore((store) => {
+      const id = store.askGateDecision(actor, '{"type":"main-agent-prompt"}');
+      if (answer !== null) store.answerGateDecision(actor, id, answer, "no");
+      expect(store.hasSessionDecision(actor.session!, "before-push")).toBe(false);
+    });
+    expect(prompted(promptOf("worker"))).toEqual(NOT_JUDGED);
+  });
 });

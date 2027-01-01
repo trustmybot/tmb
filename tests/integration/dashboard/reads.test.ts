@@ -8,7 +8,7 @@ import { onRecordAt, SEED } from "./record.ts";
 import { api, type ApiFailure, base, type GraphRead, ids, onceBuilt, projectDir, realFetch, startServer, stopServer, WEB } from "./server.ts";
 import type { DiagramResult, FileResult, FunctionResult, SearchHit, TreeResult } from "../../../src/dashboard/answers/index.ts";
 import type { Actor, DatabaseOverview } from "../../../src/engine/index.ts";
-import { writeGateDecision } from "../../lib/record-rows.ts";
+import { writeGateDecision, writeOlderGateDecision } from "../../lib/record-rows.ts";
 import type { IssueDetail, Row, Summary, TaskDetail } from "../../../src/dashboard/web/api/index.ts";
 
 /** One day of the run measures, as the days read answers it; the record's queries type it as a plain row. */
@@ -158,7 +158,7 @@ describe("the API reads the record", () => {
     onRecordAt(projectDir(), (store) => {
       const planner: Actor = { kind: "agent", role: "planner", host: "codex" };
       writeGateDecision(store, planner, { event: '{"type":"before-push"}', decision: "deny", reason: LATE });
-      for (let made = 0; made < 100; made += 1) writeGateDecision(store, planner, { event: '{"type":"after-agent-stop"}', decision: "allow", reason: `reason ${made}` });
+      for (let made = 0; made < 100; made += 1) writeOlderGateDecision(store, planner, { event: '{"type":"after-agent-stop"}', decision: "allow", reason: `reason ${made}` });
     }, false);
     const page = (params: string) => api<GatePage>(`gate-decisions?${params}`);
     const [first, second] = [await page(""), await page("offset=100")];
@@ -298,7 +298,7 @@ describe("who made a row", () => {
       const taskId = store.appendTask(planner, { issueId, title: "Started in a session" });
       const ownRun = store.appendRun(planner, { taskId, role: "planner" });
       const workerRun = store.appendRun(planner, { taskId, role: "worker" });
-      writeGateDecision(store, planner, { event: "PreToolUse", decision: "allow", reason: "" });
+      writeGateDecision(store, planner, { event: "PreToolUse", decision: "deny", reason: "" });
       return { issueId, taskId, ownRun, workerRun };
     }, false);
     const session = { host: "codex", name: "Dashboard", told_by: "name" };

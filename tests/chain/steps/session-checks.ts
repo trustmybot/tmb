@@ -4,7 +4,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import path from "node:path";
 import type { Checks } from "../chain.ts";
-import { actorOf, type FeatureRow, features, gateDecisions, RECORD_BUGS, runs, show, since, strandedRuns, type TaskRow, tasks } from "../record.ts";
+import { allowedGateCalls, type FeatureRow, features, RECORD_BUGS, runs, show, since, strandedRuns, type TaskRow, tasks } from "../record.ts";
 import type { Turn } from "../session.ts";
 import type { RepoName, World } from "../world.ts";
 
@@ -66,16 +66,9 @@ export function workerRanFor(world: World, checks: Checks, task: TaskRow): void 
   else checks.ok(name, ok, show(ran));
 }
 
-/** Pushes tmb made for an agent are recorded as that agent's, not the Human's (trustmybot/tmb#134). */
+/** Pushes tmb made for an agent are that agent's, not the user's (trustmybot/tmb#134): of the allowed ones the record keeps the newest of each pusher, without its repo. */
 export function pushesAreAgents(world: World, checks: Checks, at: string, repo: RepoName, needed = true): void {
-  const pushes = since(gateDecisions(world), at).filter((row) => {
-    try {
-      const event = JSON.parse(row.event) as { type?: string; repo?: string };
-      return event.type === "before-push" && event.repo === repo && row.decision === "allow";
-    } catch {
-      return false;
-    }
-  });
+  const pushes = allowedGateCalls(world).filter((call) => call.type === "before-push" && call.last_at >= at);
   const what = needed ? "tmb pushed for the agents in this step, and the record names" : "the record names";
-  checks.ok(`${repo}: ${what} an agent for each push in this step, not the Human (trustmybot/tmb#134)`, (pushes.length > 0 || !needed) && pushes.every((row) => actorOf(row.created_by).kind === "agent"), show(pushes.map((row) => ({ by: row.created_by, event: row.event.slice(0, 200) }))));
+  checks.ok(`${repo}: ${what} an agent for each pusher in this step, not the user (trustmybot/tmb#134)`, (pushes.length > 0 || !needed) && pushes.every((call) => call.role !== null), show(pushes));
 }

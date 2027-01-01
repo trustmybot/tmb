@@ -6,7 +6,7 @@ import path from "node:path";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Decision, decide } from "../../../../src/engine/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
-import { project, useDecideProject, event, createRecord, gateDecisions } from "./decide-fixtures.ts";
+import { project, useDecideProject, event, createRecord, gateCalls } from "./decide-fixtures.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -62,7 +62,7 @@ describe("the worker gate", () => {
       expect(answer.reason).toContain("task_start");
     }
     withStore((store) => expect(store.openRuns("worker")).toEqual([]));
-    expect(gateDecisions().map((decision) => decision.decision)).toEqual(["deny", "deny", "deny", "deny"]);
+    expect(gateCalls().map((decision) => decision.decision)).toEqual(["deny", "deny", "deny", "deny"]);
   });
 
   test("allows a worker start naming an open task with its worktree, recording a run start; the stop ends it", () => {
@@ -79,7 +79,7 @@ describe("the worker gate", () => {
       expect(store.openRuns("worker")).toEqual([]);
       expect(store.history(run!.id).map((e) => e.type)).toEqual(["created", "updated"]);
     });
-    expect(gateDecisions().map((decision) => decision.reason)).toEqual([
+    expect(gateCalls().map((decision) => decision.reason)).toEqual([
       "Worker started on “task”.",
       `worker run ${run!.id} ended, stopped`,
     ]);
@@ -93,7 +93,7 @@ describe("the worker gate", () => {
     workerStart(`task_id=${second}`);
     decide(event({ type: "after-agent-stop", role: "worker", action: "worker" }));
     withStore((store) => expect(store.openRuns("worker").map((run) => run.taskId)).toEqual([first, second]));
-    expect(gateDecisions().at(-1)!.reason).toContain("none was ended");
+    expect(gateCalls().at(-1)!.reason).toContain("none was ended");
 
     decide(event({ type: "after-agent-stop", role: "worker", task: second, action: "worker" }));
     withStore((store) => expect(store.openRuns("worker").map((run) => run.taskId)).toEqual([first]));

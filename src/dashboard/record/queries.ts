@@ -734,7 +734,7 @@ export class RecordQueries {
     return failedRemoteChecks(this.reader.store, { repoId: this.reader.repoIdOf(repo), limit });
   }
 
-  /** The page of the gate's decisions from row `offset` on, searched and sorted over the whole record before it is cut; narrowed to a repo, those made in one of its runs. */
+  /** The page of the gate's decisions, its refusals and what a tmb before schema version 82 allowed, from row `offset` on, searched and sorted over the whole record before it is cut; narrowed to a repo, those made in one of its runs. */
   gateDecisions({ search, sort, desc, offset }: GateDecisionsAsk, repo?: string): GateDecisionPage {
     const names = this.reader.namedSessions();
     const found = search === "" ? { conditions: [], params: [] } : { conditions: [`instr(lower(${GATE_SEARCHED}), lower(?)) > 0`], params: [search] };

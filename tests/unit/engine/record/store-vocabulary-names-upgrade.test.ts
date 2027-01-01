@@ -7,7 +7,7 @@ import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { currentEventData } from "../../../../src/engine/record/projections.ts";
 import { PLANNER, WORKER, dbPath, downgradeVocabularyToV32, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "../../../lib/store-fixtures.ts";
-import { gateDecisionsOf } from "../../../lib/record-rows.ts";
+import { gateDecisionsOf, writeOlderGateDecision } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -21,9 +21,8 @@ type Written = { pending: string; denied: string; allowed: string; granted: stri
 
 /** Writes a record at the current version holding gate decisions pending, denied and allowed, and a grant and a revoke. */
 function writeRecord(s: Store): Written {
-  const pending = s.askGateDecision(WORKER, '{"type":"before-agent-start"}');
-  const denied = s.askGateDecision(WORKER, '{"type":"before-tool"}');
-  s.answerGateDecision(WORKER, denied, "deny", "no task named");
+  const pending = writeOlderGateDecision(s, WORKER, { event: '{"type":"before-agent-start"}' });
+  const denied = writeOlderGateDecision(s, WORKER, { event: '{"type":"before-tool"}', decision: "deny", reason: "no task named" });
   // An older tmb wrote a decision it made at once as one event, never asked.
   const allowed = s["log"].create(PLANNER, "gate_decision", { event: "{}", decision: "allow", reason: "at once", session_id: null, run_id: null });
   const granted = s.recordRoleChange(PLANNER, { role: "worker", permission: "task.abandon", change: "grant" });

@@ -471,7 +471,7 @@ function howToStart(): string {
 /** The rules for one event, read against the record it is recorded in. */
 class EventRules {
   private readonly actor: Actor;
-  /** The run the event started or is about, once a rule knows it; its gate decision names it (trustmybot/tmb#406). */
+  /** The run the event started or is about, once a rule knows it; the gate's answer names it (trustmybot/tmb#406). */
   run: string | null = null;
 
   constructor(
@@ -1086,11 +1086,11 @@ class EventRules {
 /**
  * Allows or denies a host event. With no record in the project it allows and records
  * nothing; a record it cannot read, or one a newer tmb made, denies with the cause. With a
- * readable record the event is first written as a gate decision `pending`, under the session the
+ * readable record the event is first kept as a call not answered yet, under the session the
  * event came from, committed before the
- * rules run, so a hook that hangs or crashes leaves a record (trustmybot/tmb#445); the rules then
- * answer it once, together with the run they start or end, which the decision names. Rules that throw answer `deny` with the
- * error, in a write of its own; when that write fails too the decision stays `pending`.
+ * rules run, so a hook that hangs or crashes leaves a trace (trustmybot/tmb#445); the rules then
+ * answer it once, together with the run they start or end, which the answer names. Only a refusal becomes a gate decision.
+ * Rules that throw answer `deny` with the error, in a write of its own; when that write fails too the call stays unanswered.
  */
 export function decide(event: TmbEvent, openRecord: OpenRecord = openProjectStore): Decision {
   const opened = openRecord(event.projectDir, { create: false });
@@ -1165,7 +1165,7 @@ export function decideOn(store: Store, event: TmbEvent): Decision {
     try {
       store.answerGateDecision(actor, asked, "deny", reason);
     } catch {
-      // The decision stays `pending`; tmb doctor names it once its hook is long over.
+      // The call stays unanswered; tmb doctor names it once its hook is long over.
     }
     return { decision: "deny", reason };
   }

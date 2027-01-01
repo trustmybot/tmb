@@ -225,7 +225,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   gate_decision: {
     table: "gate_decisions",
     columns: ["event", "decision", "reason", "session_id", "run_id"],
-    // Written `pending` before the gate's work, then answered once, with the run it started or was about (trustmybot/tmb#445, trustmybot/tmb#406).
+    // A refusal, written whole. Before schema version 82 each call was written `pending` and then answered once, allowed ones too
+    // (trustmybot/tmb#445, trustmybot/tmb#406): a rebuild reads those, and one still `pending` can be answered.
     updatable: ["event", "decision", "reason", "run_id"],
     hasUpdatedAt: true,
     searchable: false,

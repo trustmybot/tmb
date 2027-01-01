@@ -15,9 +15,11 @@ import { git } from "../../../lib/git.ts";
 import { expectEveryRequestAsCost } from "../../../lib/model-requests.ts";
 import { HUMAN, PLANNER, atV31, besidesUsage, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "../../../lib/store-fixtures.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
-import { gateDecisionsOf } from "../../../lib/record-rows.ts";
+import { useGateCalls } from "../../../lib/gate-calls.ts";
 
 setDefaultTimeout(30_000);
+
+const gateCalls = useGateCalls();
 
 /** The host the events come from: made up, as the engine knows none. */
 const HOST_ID = "host-a";
@@ -320,17 +322,18 @@ describe("a host's events open, use and end the session (trustmybot/tmb#63)", ()
     });
   });
 
-  test("a subagent start names the session in its gate decision and its run", () => {
+  test("a subagent start names the session in its call of the gate and its run", () => {
     withStore(() => undefined);
     sessionStart("cc-1");
     reviewerStart("cc-1");
     const session = withStore((s) => {
       const id = s.sessionOf(HOST_ID, "cc-1")!.id;
-      expect(gateDecisionsOf(s).map((guard) => guard.createdBy)).toEqual([{ kind: "agent", role: "reviewer", host: HOST_ID, session: id }]);
+      expect(gateCalls().map((call) => call.createdBy)).toEqual([{ kind: "agent", role: "reviewer", host: HOST_ID, session: id }]);
       return id;
     });
     expect(query("SELECT session_id FROM runs")).toEqual([{ session_id: session }]);
-    for (const row of query("SELECT actor_session FROM events WHERE record_kind IN ('gate_decision', 'run')")) expect(row).toEqual({ actor_session: session });
+    expect(query("SELECT session_id FROM allowed_gate_calls")).toEqual([{ session_id: session }]);
+    for (const row of query("SELECT actor_session FROM events WHERE record_kind = 'run'")) expect(row).toEqual({ actor_session: session });
   });
 
   test("an event with no host session id stamps nothing", () => {

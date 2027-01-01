@@ -162,7 +162,7 @@ function denied(remote: string, why: string): Decision {
 /**
  * Judges a push from git's pre-push hook: `remote` is the remote's name (or address) and `stdin`
  * the ref lines git passed. With no record it allows; a record it cannot read denies. With a
- * readable record the decision is recorded as a gate decision made by `pusher`: the agent a push
+ * readable record the push is a call of the gate made by `pusher`, and a refusal a gate decision: the agent a push
  * tmb ran names in its environment, or the Human, since git cannot say who typed a push. It names
  * the pusher's session and the one open run of the pusher's role that session started, when there
  * is one; a push typed by hand names neither (trustmybot/tmb#406). `pushDir`
@@ -184,7 +184,7 @@ export function judgePush(projectDir: string, remote: string, stdin: string, pus
   try {
     const refs = parsePushRefs(stdin);
     const repo = repoOf(store, projectDir, pushDir);
-    // Written `pending` before the push is judged, so a hook that hangs or crashes leaves a record (trustmybot/tmb#445).
+    // Kept as not answered before the push is judged, so a hook that hangs or crashes leaves a trace (trustmybot/tmb#445).
     const asked = store.askGateDecision(pusher, JSON.stringify({ type: "before-push", raisedBy: "git", remote, ...(repo?.name ? { repo: repo.name } : {}), refs: refs ?? stdin }));
     let decision: Decision;
     try {

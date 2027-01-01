@@ -93,7 +93,7 @@ describe("the push gate on a feature branch", () => {
       expect(push(project, "-q", "origin", "scratch").status).toBe(0);
       git(project, "branch", "-f", "scratch", rewritten);
       expect(push(project, "-q", "--force", "origin", "scratch").status).toBe(0);
-      expect(pushDecisions(project).map((decision) => decision.decision)).toEqual(["allow", "deny", "deny", "allow", "allow"]);
+      expect(pushDecisions(project)).toMatchObject({ refused: [{ decision: "deny" }, { decision: "deny" }], allowedOf: [null] });
     } finally {
       await client.close();
     }
@@ -128,7 +128,7 @@ describe("the push gate on a feature branch", () => {
       expect(closed.push).toMatchObject({ result: "pushed" });
       expect(closed.push.detail).toContain(`replacing the previous round at ${head}`);
       expect(remoteTip(project)).toBe(later);
-      expect(pushDecisions(project).every((decision) => decision.decision === "allow")).toBe(true);
+      expect(pushDecisions(project).refused).toEqual([]);
     } finally {
       await client.close();
     }

@@ -403,9 +403,17 @@ export class SessionRepository {
     return this.log.db.query(`SELECT 1 FROM sessions WHERE id = ? AND ${IS_PLANNERS}`).get(id) !== null;
   }
 
-  /** When each of these sessions last wrote to the record or made a request it holds; one that did neither is left out. */
+  /** When each of these sessions last wrote to the record, had a call of the gate or made a request the record holds; one that did none is left out. */
   lastEventsAt(ids: readonly string[]): Map<string, string> {
-    const wrote = this.log.db.query("SELECT actor_session AS id, max(at) AS at FROM events WHERE actor_session IN (SELECT value FROM json_each(?)) GROUP BY actor_session").all(JSON.stringify(ids)) as { id: string; at: string }[];
+    const wrote = this.log.db
+      .query(
+        `SELECT id, max(at) AS at FROM (
+           SELECT actor_session AS id, max(at) AS at FROM events WHERE actor_session IN (SELECT value FROM json_each(?1)) GROUP BY actor_session
+           UNION ALL SELECT session_id, max(last_at) FROM allowed_gate_calls WHERE session_id IN (SELECT value FROM json_each(?1)) GROUP BY session_id
+           UNION ALL SELECT session_id, created_at FROM pending_gate_calls WHERE session_id IN (SELECT value FROM json_each(?1))
+         ) GROUP BY id`,
+      )
+      .all(JSON.stringify(ids)) as { id: string; at: string }[];
     const last = new Map(wrote.map(({ id, at }) => [id, at]));
     for (const [id, at] of this.requests.lastUsedAt(ids)) if (at > (last.get(id) ?? "")) last.set(id, at);
     return last;

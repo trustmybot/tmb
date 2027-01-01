@@ -1,6 +1,8 @@
 // What the audit trail held, each in its own table (trustmybot/tmb#408): setting changes,
-// freezes, feedback reports, imports and gate decisions.
-import { type Actor, sessionOfActor } from "./actor.ts";
+// freezes, feedback reports, imports and gate decisions. A gate decision is a refusal: a call not answered yet and the newest allowed
+// call of each kind are rows of their own outside the log, and a tmb before schema version 82 wrote both as gate decisions.
+import { newId } from "../platform/index.ts";
+import { type Actor, assertWriter, sessionOfActor } from "./actor.ts";
 import { type EntryDetail, type EventLog, actorOf } from "./event-log.ts";
 import { repoIdOfNamed, selectWithRepoPath } from "./repos.ts";
 import { ValueError } from "./values.ts";
@@ -28,7 +30,7 @@ export type FeedbackReport = { id: string; route: string; url: string | null; is
 export type ImportEntry = { id: string; source: string; repo: string | null; detail: unknown; createdBy: Actor; createdAt: string };
 /** The gate's answer to one event. */
 export type GateAnswer = "allow" | "deny";
-/** A gate decision is `pending`, with no reason, from before the gate's work until its one answer (trustmybot/tmb#445). */
+/** A refusal of the gate; or a call it has not answered yet, `pending` and with no reason (trustmybot/tmb#445); or one a tmb before schema version 82 allowed. */
 export type GateDecision = {
   id: string;
   event: string;
@@ -74,6 +76,33 @@ type GateDecisionRow = {
   created_at: string;
   updated_at: string;
 };
+type PendingGateCallRow = Pick<GateDecisionRow, "id" | "event" | "session_id" | "created_by" | "created_at">;
+
+/**
+ * A field of the event that a `gate_decisions` or `pending_gate_calls` row holds, as SQL; NULL for an event that names none. A push's event
+ * was git's text once, not always JSON, and json_extract throws on what is not.
+ */
+export const gateEventField = (field: "type" | "role" | "task" | "hostAgentId"): string => `CASE WHEN json_valid(event) THEN json_extract(event, '$.${field}') END`;
+
+/** What tells one kind of allowed call from another, beside its session and its run. */
+type GateCallKind = { type: string; role: string | null; taskId: string | null; hostAgentId: string | null };
+
+/** The kind of a call from its event; a push names no role there, so its role is that of the agent that pushed. */
+function gateCallKindOf(actor: Actor, event: string): GateCallKind {
+  let fields: Record<string, unknown> = {};
+  try {
+    fields = (JSON.parse(event) ?? {}) as Record<string, unknown>;
+  } catch {
+    // An event that is no JSON names nothing.
+  }
+  const text = (value: unknown): string | null => (typeof value === "string" ? value : null);
+  return { type: text(fields.type) ?? "unknown", role: text(fields.role) ?? (actor.kind === "agent" ? actor.role : null), taskId: text(fields.task), hostAgentId: text(fields.hostAgentId) };
+}
+
+/** The newest call of a kind: its row is added once, and its time only moves forward. */
+const ALLOWED_CALL_SQL = `INSERT INTO allowed_gate_calls (session_id, type, run_id, role, task_id, host_agent_id, last_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT (type, coalesce(session_id, ''), coalesce(run_id, ''), coalesce(role, ''), coalesce(task_id, ''), coalesce(host_agent_id, ''))
+  DO UPDATE SET last_at = excluded.last_at WHERE excluded.last_at > last_at`;
 
 function toSettingChange(row: SettingChangeRow): SettingChange {
   return {
@@ -148,6 +177,8 @@ function toGateDecision(row: GateDecisionRow): GateDecision {
   };
 }
 
+const toPendingDecision = (row: PendingGateCallRow): GateDecision => toGateDecision({ ...row, decision: "pending", reason: null, run_id: null, updated_at: row.created_at });
+
 /** Freezes, feedback reports, imports and gate decisions: entries kept for the trail. */
 export class AuditRepository {
   constructor(private readonly log: EventLog) {}
@@ -201,12 +232,19 @@ export class AuditRepository {
   }
 
   /**
-   * Writes a gate decision `pending` for `event`, before the gate's work, so a hook that hangs or
-   * crashes leaves a record (trustmybot/tmb#445). Commit it before the work; answer it once after.
+   * Keeps a call of the gate as not answered yet, before the gate's work, so a hook that hangs or crashes leaves a trace
+   * (trustmybot/tmb#445), and returns the id its refusal will have. Commit it before the work; answer it once after.
    * It names the session its writer acted in, when there is one (trustmybot/tmb#406).
    */
   askGateDecision(actor: Actor, event: string): string {
-    return this.log.create(actor, "gate_decision", { event, decision: "pending", reason: null, session_id: this.knownSession(actor), run_id: null });
+    assertWriter(actor);
+    const id = newId();
+    this.log.write(() => {
+      this.log.db
+        .query("INSERT INTO pending_gate_calls (id, event, session_id, created_by, created_at) VALUES (?, ?, ?, ?, ?)")
+        .run(id, event, this.knownSession(actor), JSON.stringify(actor), this.log.now());
+    });
+    return id;
   }
 
   /** The session row its writer acted in, when this record holds it: an actor a push carries in its environment may name another record's. */
@@ -217,30 +255,52 @@ export class AuditRepository {
   }
 
   /**
-   * Answers a `pending` gate decision, once, naming the run the event started or was about when
-   * one is known. A named start can supply its resolved event when answered. A decision already
-   * answered, or not in the record, is refused.
+   * Answers a call of the gate, once, naming the run the event started or was about when one is known. A refusal
+   * becomes a gate decision; an allowed call only moves the time of the newest one of its kind. A named start can
+   * supply its resolved event when answered. A call already answered, or never asked, is refused.
    */
   answerGateDecision(actor: Actor, id: string, decision: GateAnswer, reason: string, runId: string | null = null, event?: string): void {
     assertAnswer(decision);
+    assertWriter(actor);
     this.log.transaction(() => {
-      const row = this.log.db.query("SELECT decision FROM gate_decisions WHERE id = ?").get(id) as { decision: string } | null;
-      if (row === null) throw new Error(`no gate decision ${id} to answer`);
-      if (row.decision !== "pending") throw new Error(`gate decision ${id} was already answered ${row.decision}; a gate decision is answered once`);
-      this.log.update(actor, "gate_decision", id, { decision, reason, ...(runId === null ? {} : { run_id: runId }), ...(event === undefined ? {} : { event }) });
+      const call = this.log.db.query("DELETE FROM pending_gate_calls WHERE id = ? RETURNING *").get(id) as PendingGateCallRow | null;
+      if (call === null) return this.answerOlderDecision(actor, id, { decision, reason, ...(runId === null ? {} : { run_id: runId }), ...(event === undefined ? {} : { event }) });
+      const answered = event ?? call.event;
+      if (decision === "deny") {
+        this.log.create(actor, "gate_decision", { event: answered, decision, reason, session_id: call.session_id, run_id: runId }, id);
+        return;
+      }
+      const { type, role, taskId, hostAgentId } = gateCallKindOf(actor, answered);
+      this.log.db.query(ALLOWED_CALL_SQL).run(call.session_id, type, runId, role, taskId, hostAgentId, call.created_at);
     });
   }
 
-  /** The gate decisions still `pending` that were asked before `askedBefore`, an ISO time, oldest first. */
-  unansweredGateDecisions(askedBefore: string): GateDecision[] {
-    const rows = this.log.db.query("SELECT * FROM gate_decisions WHERE decision = 'pending' AND created_at < ? ORDER BY id").all(askedBefore) as GateDecisionRow[];
-    return rows.map(toGateDecision);
+  /** Answers a decision that a tmb before schema version 82 left `pending` in the log. */
+  private answerOlderDecision(actor: Actor, id: string, answer: { decision: GateAnswer; reason: string; run_id?: string; event?: string }): void {
+    const row = this.log.db.query("SELECT decision FROM gate_decisions WHERE id = ?").get(id) as { decision: string } | null;
+    if (row === null) throw new Error(`no gate decision ${id} to answer: it was never asked, or it was already answered allow; a gate decision is answered once`);
+    if (row.decision !== "pending") throw new Error(`gate decision ${id} was already answered ${row.decision}; a gate decision is answered once`);
+    this.log.update(actor, "gate_decision", id, answer);
   }
 
-  /** Whether a gate decision of the session is on an event of this type. */
+  /** The calls of the gate not answered yet that were asked before `askedBefore`, an ISO time, oldest first; those of an older tmb too. */
+  unansweredGateDecisions(askedBefore: string): GateDecision[] {
+    const older = this.log.db.query("SELECT * FROM gate_decisions WHERE decision = 'pending' AND created_at < ? ORDER BY id").all(askedBefore) as GateDecisionRow[];
+    const calls = this.log.db.query("SELECT * FROM pending_gate_calls WHERE created_at < ? ORDER BY id").all(askedBefore) as PendingGateCallRow[];
+    return [...older.map(toGateDecision), ...calls.map(toPendingDecision)];
+  }
+
+  /** Whether the gate had a call of this type from the session, whatever its answer, or none yet. */
   hasSessionDecision(sessionId: string, type: string): boolean {
-    // A push's event is git's text, not always JSON, and json_extract throws on what is not.
-    return this.log.db.query("SELECT 1 FROM gate_decisions WHERE session_id = ? AND CASE WHEN json_valid(event) THEN json_extract(event, '$.type') END = ? LIMIT 1").get(sessionId, type) !== null;
+    return (
+      this.log.db
+        .query(
+          `SELECT 1 WHERE EXISTS (SELECT 1 FROM allowed_gate_calls WHERE session_id = ?1 AND type = ?2)
+             OR EXISTS (SELECT 1 FROM pending_gate_calls WHERE session_id = ?1 AND ${gateEventField("type")} = ?2)
+             OR EXISTS (SELECT 1 FROM gate_decisions WHERE session_id = ?1 AND ${gateEventField("type")} = ?2)`,
+        )
+        .get(sessionId, type) !== null
+    );
   }
 
   /** The gate's denials whose event names `taskId`, in any case, oldest first: a start prompt or a folder that names the task. */
