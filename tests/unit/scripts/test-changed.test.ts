@@ -562,6 +562,118 @@ export const PLAIN = "plain"; // Not WELCOME.
     expect(run.ran).toEqual(["a", "lint"]);
   });
 
+  describe("--cli, on the local tree and the combined merge group", () => {
+    const guidance = "prompts/roles/planner/ROLE.md";
+    const goodGuidance = "Use the following tmb Planner guidance.";
+    const brokenGuidance = () => write(guidance, "Missing the Planner supersession notice.\n");
+    const docs = () => write("docs/page.md", "text\n");
+    const unrelated = () => write("src/a/other.ts", "export const other = 2;\n");
+
+    function group(first: () => void, second: () => void) {
+      write(guidance, goodGuidance + "\n");
+      write("docs/page.md", "original\n");
+      write("src/engine/hooks/planner-guidance.ts", 'export const guidance = () => Bun.file("prompts/roles/planner/ROLE.md").text();');
+      write("src/cli/index.ts", 'export { guidance } from "../engine/hooks/planner-guidance.ts";\nexport { a } from "../a/a.ts";');
+      write("src/adapters/codex/hook.ts", "export {};\n");
+      write("tests/unit/cli/updates/stall-engine.ts", "export {};\n");
+      write("tests/lib/hook-fixture.ts", "export const project = 'fixture';\n");
+      write("tests/integration/cli/botob-hook.test.ts", `
+import { expect, test } from "bun:test";
+import { guidance } from "../../../src/cli/index.ts";
+import { project } from "../../lib/hook-fixture.ts";
+test(project, async () => {
+  console.log("RAN botob-hook");
+  expect(await guidance()).toStartWith(${JSON.stringify(goodGuidance)});
+});
+`);
+      git(repo, "add", "-A");
+      git(repo, "commit", "-qm", "group base");
+      const from = git(repo, "rev-parse", "HEAD");
+      const run = () => {
+        const { status, stdout, stderr } = spawnSync(process.execPath, [SCRIPT, from, "--cli"], { cwd: repo, encoding: "utf8" });
+        const output = stdout + stderr;
+        return { code: status, ran: [...new Set([...output.matchAll(/^RAN (\S+)$/gm)].map((match) => match[1]!))].sort(), output };
+      };
+      try {
+        first();
+        const local = run();
+        git(repo, "add", "-A");
+        git(repo, "commit", "-qm", "first queued change");
+        second();
+        git(repo, "add", "-A");
+        git(repo, "commit", "-qm", "second queued change");
+        return { local, queue: run() };
+      } finally {
+        git(repo, "reset", "-q", "--hard", "base");
+        git(repo, "clean", "-qfd");
+      }
+    }
+
+    test("skips CLI for an unrelated unit module and docs, even combined in a group", () => {
+      const { local, queue } = group(unrelated, docs);
+      for (const run of [local, queue]) {
+        expect(run).toMatchObject({ code: 0, ran: ["a-other", "lint"] });
+      }
+    });
+
+    test("a non-imported Planner guidance change fails the required queue command through the BoToB hook test", () => {
+      const { local, queue } = group(brokenGuidance, docs);
+      for (const run of [local, queue]) {
+        expect(run.ran).toContain("botob-hook");
+        expect(run.code).toBe(1);
+        expect(run.output).toContain("Use the following tmb Planner guidance.");
+        expect(run.output).toContain("Missing the Planner supersession notice.");
+        expect(run.output).toContain("--parallel=4 --timeout 60000 --retry=1 ./tests/integration/cli");
+      }
+    });
+
+    test.each<[string, () => void]>([
+      ["a CLI change", () => write("src/cli/command.ts", "export {};\n")],
+      ["a source dependency the entry re-exports", () => write("src/a/a.ts", "export const a = 2;\n")],
+      ["an adapter", () => write("src/adapters/codex/hook.ts", "export const edit = 2;\n")],
+      ["a shared helper", () => write("tests/lib/hook-fixture.ts", "export const project = 'changed';\n")],
+      ["a CLI fixture moved outside its folder", () => renameSync(path.join(repo, "tests/unit/cli/updates/stall-engine.ts"), path.join(repo, "docs/stall-engine.ts"))],
+    ])("runs the CLI suite for %s", (_, change) => {
+      const { local, queue } = group(docs, change);
+      expect(local).toMatchObject({ code: 0, ran: ["lint"] });
+      expect(queue).toMatchObject({ code: 0, ran: expect.arrayContaining(["botob-hook", "lint"]) });
+    });
+
+    const fixture = "tests/integration/cli/fixtures/engine.js";
+    const helper = "tests/lib/fixture-value.ts";
+    test.each<[string, () => void, boolean]>([
+      ["edit", () => write(helper, "export const value = 2;\n"), false],
+      ["deletion", () => rmSync(path.join(repo, helper)), false],
+      ["rename", () => renameSync(path.join(repo, helper), path.join(repo, "tests/lib/renamed-value.ts")), false],
+      ["edit behind an unparseable dependency", () => write(helper, "export const value = 2;\n"), true],
+    ])("selects CLI in both modes for a spawned fixture dependency %s", (_, change, malformed) => {
+      const chain = "tests/lib/fixture-chain.ts";
+      try {
+        write(helper, "export const value = 1;\n");
+        write(chain, malformed ? "export const value = ;\n" : 'export { value } from "./fixture-value";\n');
+        write(fixture, '#!/usr/bin/env bun\nimport { value } from "../../../lib/fixture-chain.ts";\nconsole.log(value);\n');
+        stub("tests/integration/cli/front.test.ts", "front", 'import path from "node:path";',
+          'Bun.spawnSync([process.execPath, path.join(import.meta.dir, "fixtures", "engine.js")]);');
+        git(repo, "add", "-A");
+        git(repo, "commit", "-qm", "spawned fixture");
+        const from = git(repo, "rev-parse", "HEAD");
+        change();
+        const queue = spawnSync(process.execPath, [SCRIPT, from, "--cli"], { cwd: repo, encoding: "utf8" });
+        git(repo, "add", "-A");
+        git(repo, "commit", "-qm", "change fixture dependency");
+        const deep = spawnSync(process.execPath, [SCRIPT, from, "HEAD", "--deep"], { cwd: repo, encoding: "utf8" });
+        for (const run of [queue, deep]) {
+          expect(run.status).toBe(0);
+          expect(run.stdout).toContain(`running tests/integration/cli: ${malformed ? `${chain} could not be read` : helper}`);
+          expect(run.stdout + run.stderr).toContain("RAN front");
+        }
+      } finally {
+        git(repo, "reset", "-q", "--hard", "base");
+        git(repo, "clean", "-qfd");
+      }
+    });
+  });
+
   describe("given both commits", () => {
     /** Commits `change` on the base, then runs the script with both commits in a checkout of each. */
     function compared(change: () => void, before: () => void = () => {}, { flags = [], bun = [], onReport }: { flags?: string[]; bun?: string[]; onReport?: (xml: string) => void } = {}) {
@@ -1117,8 +1229,8 @@ process.exit(first ? 1 : status!);
     });
 
     describe("--deep, in a repo with integration tests of several modules", () => {
-      const ALWAYS = ["cli", "integration", "workflow"];
-      const EVERY_DEEP = ["a-deep", "b-deep", ...ALWAYS];
+      const ALWAYS = ["integration", "workflow"];
+      const EVERY_DEEP = ["a-deep", "b-deep", "cli", ...ALWAYS];
       function layers(): void {
         write("scripts/part.ts", "export const part = 1;\n");
         write("scripts/bundle.ts", `import { part } from "./part.ts";\nexport const bundle = part;\n`);
@@ -1135,18 +1247,18 @@ process.exit(first ? 1 : status!);
       function deep(change: () => void) {
         const { tip, base } = compared(change, layers, { flags: ["--deep"] });
         expect(base.tests).toEqual(tip.tests);
-        return { code: tip.code, ran: tip.tests!.map((key) => key.split(" > ")[1]!).sort(), leftOut: /^test:changed: left out (.*): .* They run at a version tag\.$/m.exec(tip.output)?.[1], output: tip.output };
+        return { code: tip.code, ran: tip.tests!.map((key) => key.split(" > ")[1]!).sort(), leftOut: /^test:changed: left out (.*): .* They run at the rc tag\.$/m.exec(tip.output)?.[1], output: tip.output };
       }
-      const [A_FOLDER, B_FOLDER] = ["tests/integration/a", "tests/integration/b"];
+      const [A_FOLDER, B_FOLDER, CLI_FOLDER] = ["tests/integration/a", "tests/integration/b", "tests/integration/cli"];
 
       test.each<[string, () => void, string[], string]>([
-        ["a module", () => write("src/a/a.ts", "export const a = 2;\n"), ["a-deep"], B_FOLDER],
-        ["a helper in a module's own folder", () => write("tests/integration/a/setup.ts", "export const setup = 2;\n"), ["a-deep"], B_FOLDER],
-        ["a module with no integration tests", () => write("src/dashboard/page.ts", "export const page = 2;\n"), [], `${A_FOLDER}, ${B_FOLDER}`],
-        ["no module", () => write("docs/page.md", "text\n"), [], `${A_FOLDER}, ${B_FOLDER}`],
-        ["a script no deep test uses", () => write("scripts/tool.ts", "export const tool = 2;\n"), [], `${A_FOLDER}, ${B_FOLDER}`],
-        ["a shared helper that another module's test uses", () => write("tests/lib/helper.ts", "export const helper = 2;\n"), [], `${A_FOLDER}, ${B_FOLDER}`],
-        ["a helper directly under tests/integration and module b", () => (write("tests/integration/shared.ts", "export const shared = 2;\n"), write("src/b/b.ts", "export const b = 2;\n")), ["b-deep"], A_FOLDER],
+        ["a module", () => write("src/a/a.ts", "export const a = 2;\n"), ["a-deep"], `${B_FOLDER}, ${CLI_FOLDER}`],
+        ["a helper in a module's own folder", () => write("tests/integration/a/setup.ts", "export const setup = 2;\n"), ["a-deep"], `${B_FOLDER}, ${CLI_FOLDER}`],
+        ["a module with no integration tests", () => write("src/dashboard/page.ts", "export const page = 2;\n"), [], `${A_FOLDER}, ${B_FOLDER}, ${CLI_FOLDER}`],
+        ["no module", () => write("docs/page.md", "text\n"), [], `${A_FOLDER}, ${B_FOLDER}, ${CLI_FOLDER}`],
+        ["a script no deep test uses", () => write("scripts/tool.ts", "export const tool = 2;\n"), [], `${A_FOLDER}, ${B_FOLDER}, ${CLI_FOLDER}`],
+        ["a shared helper that another module's test uses", () => write("tests/lib/helper.ts", "export const helper = 2;\n"), [], `${A_FOLDER}, ${B_FOLDER}, ${CLI_FOLDER}`],
+        ["a helper directly under tests/integration and module b", () => (write("tests/integration/shared.ts", "export const shared = 2;\n"), write("src/b/b.ts", "export const b = 2;\n")), ["b-deep"], `${A_FOLDER}, ${CLI_FOLDER}`],
       ])("runs the changed modules' folders and those that always run, and names the others: %s changed", (_, change, own, leftOut) => {
         expect(deep(change)).toMatchObject({ code: 0, ran: [...own, ...ALWAYS].sort(), leftOut });
       });
@@ -1155,12 +1267,26 @@ process.exit(first ? 1 : status!);
         ["package.json", () => write("package.json", "{}\n\n"), "package.json changed"],
         ["a file directly under src", () => write("src/loose.ts", "export const loose = 1;\n"), "src/loose.ts changed"],
         ["a helper the preload loads", () => write("tests/lib/preload.ts", "export {};\n\n"), "tests/lib/preload.ts changed"],
-        ["a script a deep test imports through another", () => write("scripts/part.ts", "export const part = 2;\n"), "tests/integration/cli/c.test.ts uses"],
-        ["a script a deep test names by path", () => write("scripts/seed.sql", "SELECT 2;\n"), "tests/integration/b/b.test.ts uses"],
       ])("runs all of them and says why: %s changed", (_, change, why) => {
         const run = deep(change);
         expect(run).toMatchObject({ code: 0, ran: [...EVERY_DEEP].sort(), leftOut: undefined });
         expect(run.output).toContain(`running all of tests/integration and tests/workflow: ${why}`);
+      });
+
+      test.each<[string, () => void]>([
+        ["a script used only by CLI tests", () => write("scripts/part.ts", "export const part = 2;\n")],
+        ["shared Planner guidance", () => write("prompts/roles/planner/ROLE.md", "changed guidance\n")],
+      ])("adds CLI once to a deep review for %s", (_, change) => {
+        const first = compared(change, layers).tip.tests!;
+        const run = deep(change);
+        expect(first.some((test) => test.startsWith(CLI_FOLDER))).toBe(false);
+        expect(run).toMatchObject({ code: 0, ran: ["cli", ...ALWAYS], leftOut: `${A_FOLDER}, ${B_FOLDER}` });
+      });
+
+      test("a script named by a non-CLI deep test keeps its deep coverage", () => {
+        const run = deep(() => write("scripts/seed.sql", "SELECT 2;\n"));
+        expect(run).toMatchObject({ code: 0, ran: ["a-deep", "b-deep", ...ALWAYS], leftOut: CLI_FOLDER });
+        expect(run.output).toContain("tests/integration/b/b.test.ts uses a changed file under scripts/");
       });
     });
 
@@ -1332,6 +1458,7 @@ process.exit(first ? 1 : status!);
         [["base", "main", "--report"], "--report"],
         [["base", "--deep"], "--deep takes both commits, such as: bun run test:changed <base> <tip> --deep"],
         [["base", "main", "--after-merge"], "--after-merge goes with --deep"],
+        [["base", "main", "--cli"], "--cli takes one base ref"],
         [["base", "main", "main"], "at most two commits"],
         [["base", "no-such-ref"], "the tip ref 'no-such-ref' does not resolve"],
         [["base", "--wrong"], "--wrong"],

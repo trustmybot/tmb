@@ -54,8 +54,8 @@ test("list shows only a verified binding snapshot for the current project while 
   expect(record.store.botobDelivery.saveBinding({ ...binding, scope: path.join(record.dir, "another-project"), verifiedAt: "2026-01-02T03:04:59.000Z" })).toBe(true);
   expect((await listed())[1]).not.toHaveProperty("botob");
   expect(record.store.botobDelivery.saveBinding({ ...binding, scope: record.dir, verifiedAt })).toBe(true);
-  expect((await run("list")).out).toEndWith(`BoToB: verified at ${verifiedAt}`);
-  expect((await listed()).map(({ botob }) => botob)).toEqual([undefined, { state: "verified", verified_at: verifiedAt }]);
+  expect((await run("list")).out).toEndWith(`BoToB: example-binding, verified at ${verifiedAt}`);
+  expect((await listed()).map(({ botob }) => botob)).toEqual([undefined, { state: "verified", name: "example-binding", verified_at: verifiedAt }]);
 
   record.set("botob", { enabled: false, deliver_requests: true });
   expect((await listed())[1]).not.toHaveProperty("botob");

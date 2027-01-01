@@ -8,7 +8,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
-import { handleEvent, openProjectStore, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
+import { handleEvent, openProjectStore, projectDbPath, routeOutsideChanges, type Store } from "../../../../src/engine/index.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 import { readSessionId } from "../../../lib/session-meta.ts";
 
@@ -53,6 +53,15 @@ function rows<T>(sql: string, ...params: string[]): T[] {
   } finally {
     db.close();
   }
+}
+
+/** An issue the user made that the session is given as an outside change; returns its event. */
+function givenChange(store: Store, hostSessionId: string): string {
+  const session = store.openSession({ host: HOST, hostSessionId, role: "planner" });
+  routeOutsideChanges(store, session);
+  const change = store.history(store.createIssue({ kind: "human" }, { title: "Export" }))[0]!.id;
+  routeOutsideChanges(store, session);
+  return change;
 }
 
 /** The host session id each issue's creating event is recorded under, null when none. */
@@ -135,33 +144,28 @@ describe("a tool call's session, from its _meta", () => {
     if (!opened.ok) throw opened.error;
     const { store } = opened;
     try {
-      const sender = store.openSession({ host: HOST, hostSessionId: "other", role: "planner" });
-      const { id } = store.messages.create({ kind: "agent", role: "planner", host: HOST, session: sender }, { kind: "request", fromSession: sender, body: "Who can?" });
-      expect((await tools.call("session_message", { action: "claim", message: id })).isError).toBeFalsy();
-      expect(store.messages.get(id)!.heldBy).toBe(store.sessionOf(HOST, "third")!.id);
+      const change = givenChange(store, "third");
+      expect((await tools.call("change_claim", { action: "claim", change })).isError).toBeFalsy();
+      expect(store.messages.ofChange(change)!.heldBy).toBe(store.sessionOf(HOST, "third")!.id);
     } finally {
       store.close();
     }
   });
 });
 
-describe("a session_message call its host shows to come from a subagent", () => {
+describe("a change_claim call its host shows to come from a subagent", () => {
   const LOCAL = { server: "http://127.0.0.1:1", model: "local-model" };
   const FROM_SUBAGENT = { sessionId: "main", subagent: true };
   const FROM_MAIN = { sessionId: "main" };
   const REFUSAL = /planner's own session.*reports to the agent that started it/;
-  let outside: string[];
 
-  /** A tool session that hears each wake and each call for BoToB; its host marks a subagent's call in the call's own metadata. */
-  function messagingSession({ hostSessionId = null, local = false }: { hostSessionId?: string | null; local?: boolean } = {}): ToolSession {
+  /** A tool session whose host marks a subagent's call in the call's own metadata. */
+  function claimingSession({ hostSessionId = null, local = false }: { hostSessionId?: string | null; local?: boolean } = {}): ToolSession {
     const none = undefined;
-    const heard = () => void outside.push("botob");
-    const botob = Object.assign(heard, { consumeEnrollment: heard });
     const isSubagentCall = (meta: unknown) => (meta as { subagent?: boolean } | undefined)?.subagent === true;
     const opened = new ToolSession(
       project, HOST, false, none, none, none, none, none, none, none, none, hostSessionId, none, none, readSessionId, none, none, none, none, none, none,
-      local ? LOCAL : none, none, none, none, none, none, none, () => (id) => void outside.push(`wake ${id}`), none, none, none,
-      botob, () => true, isSubagentCall,
+      local ? LOCAL : none, none, none, none, none, none, none, none, none, none, isSubagentCall,
     );
     sessions.push(opened);
     return opened;
@@ -173,66 +177,40 @@ describe("a session_message call its host shows to come from a subagent", () => 
     return Object.fromEntries(tables.map(({ name }) => [name, rows(`SELECT * FROM "${name}"`)]));
   }
 
-  /** Another planner's session and its open request; the main session is in the record only when `withMain`. */
-  function openRequest({ botob = false, withMain = true } = {}): { request: string; other: string } {
+  /** A change given to a planner's session: the main one, or another with the main one not in the record. */
+  function changeGivenTo(hostSessionId: string): string {
     const opened = openProjectStore(project, { create: false });
     if (!opened.ok) throw opened.error;
-    const { store } = opened;
     try {
-      writeSetting(store, { kind: "human" }, "botob", { enabled: botob, deliver_requests: botob });
-      const other = store.openSession({ host: HOST, hostSessionId: "other", role: "planner" });
-      if (withMain) store.openSession({ host: HOST, hostSessionId: "main", role: "planner" });
-      const { id } = store.messages.create({ kind: "agent", role: "planner", host: HOST, session: other }, { kind: "request", fromSession: other, body: "Who can?" });
-      return { request: id, other };
+      return givenChange(opened.store, hostSessionId);
     } finally {
-      store.close();
+      opened.store.close();
     }
   }
 
   const textOf = (answer: { content: unknown[] }) => (answer.content[0] as { text: string }).text;
 
-  beforeEach(() => {
-    outside = [];
-  });
-
-  describe.each([true, false])("with BoToB on: %p", (botob) => {
-    test.each([true, false])("is refused for every action, with the main session in the record: %p, and nothing is written, woken or sent", async (withMain) => {
-      const { request, other } = openRequest({ botob, withMain });
-      const tools = messagingSession();
-      const before = wholeRecord();
-      const calls = [
-        { action: "list" },
-        { action: "list", thread: request },
-        { action: "notice", text: "Hold merges" },
-        { action: "request", text: "Run the export tests", to: other },
-        { action: "claim", message: request },
-        { action: "answer", message: request, text: "Done" },
-        { action: "hand_over", message: request, to: other },
-        { action: "end", message: request, text: "Not needed" },
-      ];
-      for (const input of calls.flatMap((call) => [call, { ...call, role: "planner" }])) {
-        const answer = await tools.call("session_message", input, FROM_SUBAGENT);
-        expect(answer.isError).toBe(true);
-        expect(textOf(answer)).toMatch(REFUSAL);
-      }
-      expect(wholeRecord()).toEqual(before);
-      expect(outside).toEqual([]);
-    });
-
-    test("the main session's request goes through, and wakes or asks BoToB", async () => {
-      const { other } = openRequest({ botob });
-      const answer = await messagingSession().call("session_message", { action: "request", text: "Run the export tests", to: other }, FROM_MAIN);
-      expect(textOf(answer)).toContain('"id"');
-      expect(answer.isError).toBeFalsy();
-      expect(outside.includes("botob")).toBe(botob);
-    });
+  test.each(["main", "other"])("is refused for every action on a change given to the session %p, and nothing is written", async (given) => {
+    const change = changeGivenTo(given);
+    const tools = claimingSession();
+    const before = wholeRecord();
+    const calls = [{ action: "list" }, { action: "claim", change }, { action: "done", change }, { action: "give_up", change, why: "No time" }];
+    for (const input of calls.flatMap((call) => [call, { ...call, role: "planner" }])) {
+      const answer = await tools.call("change_claim", input, FROM_SUBAGENT);
+      expect(answer.isError).toBe(true);
+      expect(textOf(answer)).toMatch(REFUSAL);
+    }
+    expect(wholeRecord()).toEqual(before);
+    const own = await tools.call("change_claim", { action: "claim", change }, FROM_MAIN);
+    expect(own.isError).toBeFalsy();
+    expect(textOf(own)).toContain(change);
   });
 
   test("is refused through tool_call too, whichever input names the role, while the main session's call passes", async () => {
-    openRequest();
-    const tools = messagingSession({ local: true });
+    changeGivenTo("main");
+    const tools = claimingSession({ local: true });
     const before = wholeRecord();
-    const run = { name: "session_message", input: { action: "list" } };
+    const run = { name: "change_claim", input: { action: "list" } };
     for (const args of [run, { ...run, role: "planner" }, { ...run, input: { ...run.input, role: "planner" } }]) {
       expect(textOf(await tools.call("tool_call", args, FROM_SUBAGENT))).toMatch(REFUSAL);
     }
@@ -241,26 +219,38 @@ describe("a session_message call its host shows to come from a subagent", () => 
   });
 
   test("that names another role keeps the permission check's answer", async () => {
-    openRequest();
-    const tools = messagingSession();
+    changeGivenTo("main");
+    const tools = claimingSession();
     for (const role of ["worker", "reviewer"]) {
       const input = { action: "list", role };
-      const fromSubagent = await tools.call("session_message", input, FROM_SUBAGENT);
-      expect(fromSubagent).toEqual(await tools.call("session_message", input, FROM_MAIN));
+      const fromSubagent = await tools.call("change_claim", input, FROM_SUBAGENT);
+      expect(fromSubagent).toEqual(await tools.call("change_claim", input, FROM_MAIN));
       expect(fromSubagent.isError).toBe(true);
       expect(textOf(fromSubagent)).not.toMatch(REFUSAL);
     }
   });
 
   test("is the only call refused: a call with no metadata passes, and a subagent's other tools answer as the main session's do", async () => {
-    openRequest();
-    const tools = messagingSession({ hostSessionId: "main" });
-    expect((await tools.call("session_message", { action: "list" })).isError).toBeFalsy();
+    changeGivenTo("main");
+    const tools = claimingSession({ hostSessionId: "main" });
+    expect((await tools.call("change_claim", { action: "list" })).isError).toBeFalsy();
     const id = await createIssue(tools, "Goal", FROM_MAIN);
     for (const [name, input] of [["issue_get", { id }], ["issue_get", { id, role: "worker" }], ["run_list", {}], ["run_list", { role: "reviewer" }]] as const) {
       const answer = await tools.call(name, input, FROM_SUBAGENT);
       expect(answer.isError).toBeFalsy();
       expect(answer).toEqual(await tools.call(name, input, FROM_MAIN));
     }
+  });
+
+  test("a call of session_message is refused with what took its place, also through tool_call, and writes nothing", async () => {
+    changeGivenTo("main");
+    const tools = claimingSession({ local: true });
+    const before = wholeRecord();
+    const input = { action: "notice", text: "Hold merges" };
+    for (const answer of [await tools.call("session_message", input, FROM_MAIN), await tools.call("tool_call", { name: "session_message", input }, FROM_MAIN)]) {
+      expect(answer.isError).toBe(true);
+      expect(textOf(answer)).toContain("session_message is gone: claim an outside change with change_claim, and write to another planner session with BoToB (btb send)");
+    }
+    expect(wholeRecord()).toEqual(before);
   });
 });

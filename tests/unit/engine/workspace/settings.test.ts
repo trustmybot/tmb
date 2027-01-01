@@ -7,7 +7,7 @@ import path from "node:path";
 import { issueRemoteOf, settingsOf, loginsOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, roleModelText, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
-import { registerFamilyOrder, registerRoleModelFamily, billingOf, botobDeliversRequests, botobOn, botobOnIn, configFilePath, configFileText, hostsWithNoBilling, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_PRESETS, syncAnswered, syncPresetOf, type SyncSettings, changedSync } from "../../../../src/engine/workspace/index.ts";
+import { registerFamilyOrder, registerRoleModelFamily, billingOf, botobWakesPlanners, botobOn, botobOnIn, configFilePath, configFileText, hostsWithNoBilling, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_PRESETS, syncAnswered, syncPresetOf, type SyncSettings, changedSync } from "../../../../src/engine/workspace/index.ts";
 import type { PrTests, TestSuite } from "../../../../src/engine/workspace/setting-types.ts";
 import { setHostModelRulesForTest } from "../../../lib/host-model-rules.ts";
 import { copyEmptyRecord } from "../../../lib/record.ts";
@@ -562,7 +562,7 @@ describe("botob", () => {
     expect(botobOnIn(store)).toBe(true);
   });
 
-  test("is on unless enabled = false, and requests go through it only when it is on and deliver_requests = true", () => {
+  test("is on unless enabled = false, and the syncer wakes planners through it only when it is on and deliver_requests = true", () => {
     for (const [text, value, on, delivers, line] of [
       ['base_branch = "main"', null, true, false, "botob: on (not set)"],
       ["# [botob]\n# enabled = false # not set: true | false", null, true, false, "botob: on (not set)"],
@@ -570,15 +570,15 @@ describe("botob", () => {
       ["[botob]\nenabled = false", { enabled: false }, false, false, "botob: off"],
       ["[botob]\nenabled = true", { enabled: true }, true, false, "botob: on"],
       ["[botob]\nenabled = true\ndeliver_requests = false", { enabled: true, deliver_requests: false }, true, false, "botob: on"],
-      ["[botob]\ndeliver_requests = true", { deliver_requests: true }, true, true, "botob: on, delivers requests"],
+      ["[botob]\ndeliver_requests = true", { deliver_requests: true }, true, true, "botob: on, the syncer wakes planners through BoToB for GitHub comments that wake_from allows"],
       ["[botob]\nenabled = false\ndeliver_requests = true", { enabled: false, deliver_requests: true }, false, false, "botob: off"],
-      ["[botob]\nenabled = true\ndeliver_requests = true", { enabled: true, deliver_requests: true }, true, true, "botob: on, delivers requests"],
+      ["[botob]\nenabled = true\ndeliver_requests = true", { enabled: true, deliver_requests: true }, true, true, "botob: on, the syncer wakes planners through BoToB for GitHub comments that wake_from allows"],
     ] as const) {
       edit(text);
       const settings = readSettings(store);
       expect(settings.botob).toEqual(value);
       expect(botobOn(settings)).toBe(on);
-      expect(botobDeliversRequests(settings)).toBe(delivers);
+      expect(botobWakesPlanners(settings)).toBe(delivers);
       expect(settingLines(settings)).toContain(line);
     }
   });

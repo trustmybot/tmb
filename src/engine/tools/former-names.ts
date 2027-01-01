@@ -8,6 +8,10 @@ import { HandlerError } from "./errors.ts";
 /** Each former tool name, with the name the tool has now. */
 export { FORMER_TOOLS };
 
+const REMOVED_TOOLS: Readonly<Record<string, string>> = {
+  session_message: "session_message is gone: claim an outside change with change_claim, and write to another planner session with BoToB (btb send)",
+};
+
 /** By the tool's name now, each former input name with the name the input has now. */
 export const FORMER_INPUTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   code_graph_area_set: { asked_as: "search_terms", placements: "symbols" },
@@ -26,6 +30,9 @@ function feedbackAnswer({ human_answer, add_to, ...input }: Record<string, unkno
 
 /** By the tool's name now, how a call with inputs that no one input replaces reads now. */
 const FORMER_CALLS: Readonly<Record<string, (input: Record<string, unknown>) => Record<string, unknown>>> = { feedback_send: feedbackAnswer };
+
+/** What a call of a tool that tmb has no more is refused with; null for any other name. */
+export const removedToolRefusal = (name: string): string | null => (Object.hasOwn(REMOVED_TOOLS, name) ? REMOVED_TOOLS[name]! : null);
 
 /** The name now of the tool a call names. */
 export function currentToolName(name: string): string {

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { handleEvent, projectDbPath, registerNewsAtStartOnly } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { listSessions, messageActs, routeOutsideChanges, takeMessages, takeOutsideChanges } from "../../../../src/engine/session/index.ts";
+import { changeClaims, listSessions, routeOutsideChanges, takeClaimNews, takeOutsideChanges } from "../../../../src/engine/session/index.ts";
 import { CLEAR_WITHIN_MS } from "../../../../src/engine/session/addresses.ts";
 import { OFFER_ON_AFTER_MS } from "../../../../src/engine/session/routing.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
@@ -31,7 +31,7 @@ const hostOf = (hostSessionId: string): string => (hostSessionId.startsWith("qui
 const open = (hostSessionId: string): string => store.openSession({ host: hostOf(hostSessionId), hostSessionId, role: "planner" });
 const by = (id: string): Actor => ({ kind: "agent", role: "planner", host: store.getSession(id)!.host, session: id });
 const signs = { connections: () => ({ sessions: connected.map((hostSessionId) => ({ host: hostOf(hostSessionId), hostSessionId })), unnamed: false, namingHosts: ["host-a", QUIET_HOST] }) };
-const acts = (id: string) => messageActs(store, by(id), signs);
+const claimsOf = (id: string) => changeClaims(store, by(id), signs);
 const conversationOf = (id: string): string => store.getSession(id)!.conversationId!;
 /** How many sessions the conversation of `id` has. */
 const sizeOf = (id: string): number => store.conversations.ofSession(id)!.sessionIds.length;
@@ -84,11 +84,10 @@ describe("a clear", () => {
     store.sessions.setHostName(HUMAN, b, "Billing");
     store.setSessionAreas(HUMAN, b, ["area/dashboard"]);
     const issueId = workOf(b);
-    acts(b).notice("Hold merges");
-    const { id: sent } = acts(b).request("Who can review?");
-    const { id: asked } = acts(a).request("Run the tests", "billing");
-    const { id: held } = acts(a).request("Fix the check");
-    acts(b).claim({ message: held });
+    const [held, passedOn] = [note(issueId, "held"), note(issueId, "passed on")];
+    ask(b);
+    claimsOf(b).claim(held);
+    claimsOf(b).claim(passedOn);
     let waiting = "before the clear";
     note(issueId, waiting);
     routeOutsideChanges(store, a, signs);
@@ -103,21 +102,18 @@ describe("a clear", () => {
       expect(store.conversations.get(conversation)!.sessionIds.slice(-2)).toEqual([before, live]);
       expect(store.history(before).find(({ data }) => typeof data.ended_at === "string")!.data.end_reason).toBe("clear");
       expect(listSessions(store, a, signs).map(({ address }) => address).toSorted()).toEqual(["billing", "host-a", "host-a-2"]);
-      expect([store.messages.get(held)!.heldBy, store.messages.get(sent)!.fromSession, store.messages.get(asked)!.toSession]).toEqual([live, live, live]);
-      expect(() => acts(c).claim({ message: held })).toThrow("claimed by billing");
+      expect([held, passedOn].map((change) => store.messages.ofChange(change)!.heldBy)).toEqual([live, live]);
+      expect(() => claimsOf(c).claim(held)).toThrow("claimed by billing");
       note(issueId, (waiting = `after ${next}`));
       expect(ask(a)).toEqual([]);
       expect(rulesOf(store.newestEventId()!)).toEqual({ [next]: "doing" });
     }
     expect(ask(live)).toEqual([expect.stringContaining(waiting)]);
 
-    const { id } = acts(a).request("One more", "billing");
-    expect(takeMessages(store, live)).toContain(`Request ${id} from host-a to you: "One more"`);
-    acts(c).answer(sent, "I can");
-    expect(takeMessages(store, live)).toContain('"I can"');
-    expect(acts(live).claim({ message: asked })).toMatchObject({ held_by: "billing" });
-    expect(acts(live).answer(held, "Fixed")).toMatchObject({ from: "billing", to: "host-a" });
-    expect(store.messages.get(held)!.state).toBe("completed");
+    claimsOf(live).giveUp(passedOn, "No time");
+    claimsOf(a).claim(passedOn);
+    expect(takeClaimNews(store, live)).toContain(`session host-a claimed the change ${passedOn}`);
+    expect(claimsOf(live).done(held)).toEqual({ change: held, state: "completed" });
   });
 
   test("two sessions cleared in the same minute continue nothing, and each one cleared is closed whatever its lease says", () => {
@@ -151,15 +147,16 @@ describe("a clear", () => {
   test("of one that was cleared and resumed once the one that carried it on had ended is carried on by the newest, with the address and the areas", () => {
     store.sessions.setHostName(HUMAN, b, "Billing");
     store.setSessionAreas(HUMAN, b, ["area/dashboard"]);
-    acts(b).list();
+    listSessions(store, b, signs);
     const b2 = clear("b", "b2");
     end("b2", false);
     resume("b");
     expect(store.getSession(b)).toMatchObject({ conversationId: conversationOf(b2), endedAt: null, name: "billing", areas: ["area/dashboard"] });
     expect([b, b2].map((id) => store.sessions.newestOf(id))).toEqual([b, b]);
     const issueId = workOf(b);
-    const { id: held } = acts(a).request("Fix the check");
-    acts(b).claim({ message: held });
+    const held = note(issueId, "held");
+    ask(b);
+    claimsOf(b).claim(held);
 
     const b3 = clear("b", "b3");
     expect(store.conversations.ofSession(b3)!.sessionIds).toEqual([b, b2, b3]);
@@ -167,7 +164,7 @@ describe("a clear", () => {
     expect([store.sessions.newestOf(b), store.sessions.newestOf(b2)]).toEqual([b3, b3]);
     expect(listSessions(store, b3, signs).filter(({ you }) => you)).toHaveLength(1);
     expect(listSessions(store, null, signs)).toHaveLength(3);
-    expect(store.messages.get(held)!.heldBy).toBe(b3);
+    expect(store.messages.ofChange(held)!.heldBy).toBe(b3);
     const change = note(issueId, "for the newest");
     expect(ask(a)).toEqual([]);
     expect(rulesOf(change)).toEqual({ b3: "doing" });
@@ -228,15 +225,14 @@ describe("a change left untold", () => {
     expect(ask(c)).toHaveLength(1);
   });
 
-  test("by none of its sessions only: one told, claimed, requested or being told now is offered to nobody", () => {
+  test("by none of its sessions only: one told, claimed or being told now is offered to nobody", () => {
     const issueId = workOf(b);
     store.appendTask(by(c), { issueId, title: "Also mine" });
     const told = note(issueId, "told");
     expect(ask(c)).toHaveLength(1);
     const claimed = note(issueId, "claimed");
     ask(a);
-    acts(a).claim({ change: claimed });
-    acts(c).handOver({ change: told }, "host-a");
+    claimsOf(a).claim(claimed);
     connected = ["a"];
     expect(ask(a)).toEqual([]);
     expect([told, claimed].map(rulesOf)).toEqual([{ b: "doing", c: "doing" }, { b: "doing", c: "doing" }]);
@@ -254,9 +250,9 @@ describe("a change left untold", () => {
     connected = ["a", "c"];
     ask(a);
     connected = ["a", "b", "c"];
-    expect(ask(b)).toEqual([expect.stringContaining(`; claim it before you act on it: session_message claim with change ${change}`)]);
-    acts(b).claim({ change });
-    expect(() => acts(a).claim({ change })).toThrow("is claimed by");
+    expect(ask(b)).toEqual([expect.stringContaining(`; claim it before you act on it: change_claim claim with change ${change}`)]);
+    claimsOf(b).claim(change);
+    expect(() => claimsOf(a).claim(change)).toThrow("is claimed by");
     expect(ask(c)).toEqual([expect.stringMatching(/claimed it; session "[^"]+" was told of it too$/)]);
   });
 });
@@ -268,19 +264,19 @@ describe("a host that raises no turn", () => {
     const change = note(workOf(quiet));
     expect(ask(a)).toEqual([expect.stringContaining("it waits for session")]);
     expect(rulesOf(change)).toEqual({ a: "waits_for_other", b: "waits_for_other", c: "waits_for_other", quiet: "doing" });
-    expect(acts(quiet).list().changes).toContain(`claim with change ${change}`);
-    expect(acts(quiet).list().changes).toBeUndefined();
+    expect(claimsOf(quiet).list().changes).toContain(`claim with change ${change}`);
+    expect(claimsOf(quiet).list().changes).toBeUndefined();
   });
 
   test("its list routes and shows a change when no other session is open; a session told at its turns gets none there", () => {
     const quiet = open("quiet");
     connected = ["quiet"];
     const change = note(workOf(b));
-    expect(acts(quiet).list().changes).toContain("Look at this");
+    expect(claimsOf(quiet).list().changes).toContain("Look at this");
     expect(store.deliveries.ofEvents([change])).toMatchObject([{ sessionId: quiet, rule: "only_open", toldAt: expect.any(String) }]);
     connected = ["a"];
     note(workOf(b));
-    expect(acts(a).list().changes).toBeUndefined();
+    expect(claimsOf(a).list().changes).toBeUndefined();
   });
 });
 

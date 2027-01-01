@@ -179,7 +179,7 @@ What else a session start does:
 
 ## Upgrade
 
-**An install follows one channel and updates itself, and an update is hot: every running session moves to the new build at its next tool call, whatever tasks and runs are open.**
+**An install follows one channel and updates itself, and an update is hot: a running session moves to the new build when its host next lists or calls tools, whatever tasks and runs are open.**
 
 ```mermaid
 flowchart TD
@@ -193,7 +193,7 @@ flowchart TD
     E -- notify --> N["Kept; the planner tells the user once"]
     N -- "on the user's yes, the update command" --> F
     F --> G["Every tmb call runs the installed build at once: host events, git's push hook, a command the user types, the dashboard"]
-    G --> J["A running session's next tool call runs on the new build and says so; a call already running ends on the old one"]
+    G --> J["The next fresh tool list or call uses the new build. A call already running ends on the old one"]
     J --> K["The next open of the record upgrades it"]
     K --> M["Next session start: init's wiring is redone; the host reads the new files at the following session"]
 ```
@@ -210,7 +210,7 @@ flowchart TD
 
 ### One BoToB folder for each state folder
 
-**tmb's state folder remembers the BoToB data folder it was set up with, and tmb uses no other.** `BTB_HOME` names that folder, and without it tmb takes `~/.btb`. A process that lost the variable is refused, not sent to `~/.btb`: it makes no BoToB call, and messages use the ordinary wake.
+**tmb's state folder remembers the BoToB data folder it was set up with, and tmb uses no other.** `BTB_HOME` names that folder, and without it tmb takes `~/.btb`. A process that lost the variable is refused, not sent to `~/.btb`: it makes no BoToB call, and wakes nobody.
 
 - **When it is remembered.** At the first activation, or when the build is found active already. A setup from an earlier build goes by its last successful activation until then. If you used its state folder with one BoToB folder, there is nothing to do. If you used it with two, tmb may refuse the one you use every day, as it cannot tell which you meant. The message then says how to keep one or move to the other.
 - **What is compared.** Real paths, so a link or a trailing slash makes no difference. An empty or relative `BTB_HOME` is refused. So is a record that cannot be read, or a folder that tmb cannot examine. The message names it and what to do. For example, when tmb cannot enter `botob-releases`, repair its owner or mode.
@@ -224,8 +224,8 @@ flowchart TD
 [BoToB is enabled by default](../architecture/CONFIG.md#botob-1); its grants are not given by default. Run `tmb-dev update` from the project root in an interactive macOS terminal. [Activation](#activate-the-selected-botob-build) needs no approval. The grants below do, and only this terminal command asks for them. Background updates, hooks and `--check` never do.
 
 1. **Check the active build.** The command shows its executable, version, build, store and server. While the selected build is not active yet, it asks for nothing and says that authorization waits.
-2. **Authorize this project.** BoToB separately asks for permission to enroll eligible Codex sessions and, with `deliver_requests` enabled, to send service wakes for this directory. An active build grants neither permission. If only enrollment succeeds, service setup remains incomplete. A credential file alone cannot prove a current grant.
-3. **Verify the route.** Use an eligible main chat in its original directory. Check the last verification with `tmb session list` and inspect [per-recipient delivery evidence](../architecture/COMMUNICATION.md#a-requests-wake-may-go-through-botob). An ordinary TMB wake alone does not confirm BoToB delivery.
+2. **Authorize this project.** BoToB separately asks for permission to enroll eligible Codex sessions and, with `deliver_requests` enabled, to let tmb wake them for this directory. An active build grants neither permission. If only enrollment succeeds, service setup remains incomplete. A credential file alone cannot prove a current grant.
+3. **Verify the route.** Use an eligible main chat in its original directory. `tmb session list` shows its BoToB name and when it was last verified, and `tmb doctor` shows whether it can be woken and [what became of the last wakes](../architecture/COMMUNICATION.md#a-comments-wake-may-go-through-botob).
 
 **If setup stops**, keep the earlier build and pending work intact. Check the reported store schema and server identity before retrying. A matching schema alone cannot identify the server. Coordinate recovery through BoToB before switching builds. Never retry an uncertain notification just to check its status.
 
@@ -290,18 +290,20 @@ flowchart TD
 
 ### Hot update
 
-**After an install, every running session moves to the installed build at its next tool call, and every command typed runs it at once. Open tasks and their runs never hold a build,** whether in progress, with a live run, this session's or another's.
+**After an install, a running session moves to the installed build when its host next starts a tool list or calls a tool. Every command typed runs it at once. Open tasks and their runs never hold a build.**
 
 Every tmb call there runs the installed build from the moment it is installed: Host events, git's push hook, `tmb dashboard`, a command the user types. Only a session's tool server started before the install, and it has two parts. The engine serves the tools. The front holds the host's connection and passes each message to the engine. Both move while the host runs, and the conversation is kept:
 
 | Part | When it moves | What still needs a restart of the host |
 |---|---|---|
-| Engine | At the session's next tool call, which runs on the new build and says so in one line | A move that failed |
-| Front | Once the session has moved its engine and no call is running: its process is replaced by the installed build, on the same connection | Windows, where a running process cannot be replaced; a front from a build that could not yet replace itself |
+| Engine | At the next `tools/list` without a cursor or `tools/call`. The next tool result reports the move. | A move that failed |
+| Front | Once the move notice reaches the host in a tool result and outstanding requests and tool lists finish, its process may be replaced on the same connection | Windows, where a running process cannot be replaced; a front from a build that could not yet replace itself |
 
-A front that stays passes messages on as before: the session has the new build's tools, and gets what changed in the front when its host is next restarted. A call that is still running when the update lands ends on the engine it started on, and the calls after it run on the new one. The old engine ends with its last call. The record's schema moves forward with the newest build. tmb never closes or drops a task, nor ends a run, because of an update.
+A front that stays passes messages on as before: the session has the new build's tools, and gets what changed in the front when its host is next restarted. In-flight calls and continuations of open tool lists stay on the engine that started them. Fresh lists and subsequent calls use the new engine. The old engine ends after its remaining requests and cursors are gone. The record's schema moves forward with the newest build. tmb never closes or drops a task, nor ends a run, because of an update.
 
-**A moved session is told which tools changed, as its host may keep the old definitions.** A host can keep the description and input schema of each tool a conversation has already loaded, for the rest of that conversation, also after it is told that the tool list changed: Claude Code does ([anthropics/claude-code#97369](https://github.com/anthropics/claude-code/issues/97369)), and it passes a call on without checking it against that old schema. So at every move the front compares the tool lists of the engine it leaves and the one it moves to, and the line that says the session moved goes on with what differs:
+A cursor is valid for one continuation and expires after a minute. Each connection keeps up to 64 pending cursors and discards the oldest when it issues another. To recover from an invalid or expired cursor, start a fresh tool list. A front from before discovery refresh checks for updates on a tool call. It gains discovery refresh after the front itself updates or a new connection starts on the installed build.
+
+**A moved session is told which tools changed.** At every move the front compares the previous and current tool lists and queues any differences for the next tool result that can carry text.
 
 | What differs | What the line names |
 |---|---|
@@ -309,21 +311,26 @@ A front that stays passes messages on as before: the session has the new build's
 | A tool's description alone | The tool, as one whose description changed |
 | The tools themselves | Each tool only the new engine has, and each only the old one had |
 
-The line then says that the host may still show the old definition, that a call may use the inputs named there at once, and how to load the full new definitions, in the host's own words: in Claude Code `/compact`, or a subagent started after the move; in a host with no such way, a new session. A long list is shortened to tool names and a count, so the answer stays small. When the call that moved the session is answered with an error, or the host cancels it, the next answered tool call carries the line.
+The line names the inputs the new engine accepts. A long list is shortened to tool names and a count. Tool list responses carry only the list result. If the discovery request triggered the move, or the triggering tool call returns a JSON-RPC error or is cancelled, a later tool result carries the line once. Until that result reaches the host, the old front keeps serving the connection through the new engine. Hosts that retain an earlier list may keep showing old definitions or omit newly added tools, even after a list-changed notification.
 
-**A session moves the same way to a new [code-graph](#the-code-graph-command).** The installed build is the same and uses another code-graph than the session's engine loaded: the next tool call moves, and its line names the two code-graph versions. A session stays where it is while the installed build has not checked the one in use.
+- **Codex.** Open a new Codex session if the conversation still omits a tool. If you know the name of a project skill and `skill_search` is missing, read `.agents/skills/<name>/SKILL.md` directly. [Codex skill locations](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills)
+- **Claude Code.** Try `/compact` or a subagent started after the move if the conversation has already loaded the old definitions. For a known project skill, read `.claude/skills/<name>/SKILL.md` directly. Host behavior can vary by version. [Claude Code skill locations](https://code.claude.com/docs/en/skills#choose-where-skills-load) [Reported Claude Code tool cache behavior](https://github.com/anthropics/claude-code/issues/97369)
+
+The offline tests exercise MCP discovery, notifications and the recovery text with simulated hosts. Whether the model in an existing conversation sees refreshed tools depends on the client and version.
+
+**A session moves the same way to a new [code-graph](#the-code-graph-command).** The installed build is the same and uses another code-graph than the session's engine loaded: a fresh tool list or tool call moves it, and the next tool result names the two code-graph versions. A session stays where it is while the installed build has not checked the one in use.
 
 - **Example 1.** A worker has a task in progress and a live run, and `tmb update` installs a newer build. `tmb --version` in the project shows the update at once. At the worker's next tool call its tool server moves to the new build and says so.
-- **Example 2.** `tmb update` names each session still on an old build, with its folder, title and start time; several in one folder are counted in one line. The reason is that it moves at its next tool call, or that a move failed. It names the same way each session whose front stays: it keeps working, gets the rest of the new build when its host is next restarted, and needs nothing from the user. `tmb doctor` shows the same reasons; each clears once the session moves or ends.
+- **Example 2.** `tmb update` names each session still on an old build, with its folder, title and start time; several in one folder are counted in one line. A move may be waiting for host activity or may have failed. It names the same way each session whose front stays: it keeps working, gets the rest of the new build when its host is next restarted, and needs nothing from the user. `tmb doctor` shows the same reasons; each clears once the session moves or ends.
 - **Example 3.** The user quits every session and starts one again. A task is still in progress and its worker run has no end. The new session's tool server starts on the installed build, as does every call. tmb leaves the task and its run as they are.
 - **Example 4.** A session's tool call runs git, as `task_close` does when it pushes. git's pre-push hook calls the installed build.
 - **Example 5.** A subagent's `task_close` is running its checks when the update lands. The session's other calls move to the new build at once and write.
 - **Example 6.** A session has loaded `issue_search`, and an update gives that tool the input `queries`. The session's next tool call moves it, and its answer names `issue_search` and its new input `queries`, with the type and the description. The host still shows `issue_search` without `queries`; the session's next `issue_search` call passes `queries` and is answered.
 - **Edge case 1.** The installed build cannot be started, does not answer its opening exchange or does not say its version, as while it still lacks [its code-graph](#the-code-graph-command). The old engine keeps serving, and when a move failed the session says why and to restart the host, in the host's own words. That move is not tried again; one to a newer build or a newer code-graph is.
-- **Edge case 2.** Several sessions run in one project. Each moves at its own next tool call.
+- **Edge case 2.** Several sessions run in one project. Each moves when its own host next lists or calls tools.
 - **Edge case 3.** A newer build reshapes the record while an old engine still runs a call. Every write checks the record's schema version under the write lock, in its own transaction, so the old engine writes nothing. The front runs that call once more on the new build by itself, and the host sees one answer, which says that it ran twice: a `task_close` runs its checks again. A call that had already changed something outside the record that a second run would repeat, such as a feedback report it sent, is not run again: its refusal says so. The session's listener ends at its next check, without looping.
 - **Edge case 4.** The host speaks MCP 2026-07-28: it opens with `server/discover`, not `initialize`. The session moves the same way, also after the engine refused its `server/discover`: the front then asks the engine for its version itself. An open `subscriptions/listen` holds neither move: the new engine takes it over, and the host is told there that the tool list changed.
-- **Edge case 5.** The session cannot move: a tool call names no protocol version and the host sent no `initialize`, the engine does not say which version it runs, or a move failed. It keeps its build, and `tmb update` and `tmb doctor` show why and to restart the host, not that it moves at its next tool call, until it moves. Every refused tool call also says to restart the host.
+- **Edge case 5.** The session cannot move: a request names no protocol version and the host sent no `initialize`, the engine does not say which version it runs, or a move failed. It keeps its build, and `tmb update` and `tmb doctor` show why and how to restart the host until it moves. Every refused tool call also says to restart the host.
 - **Edge case 6.** The installed build cannot take a front over, as after a move back to an older build. The front asks it first, and stays when it does not say yes.
 - **Edge case 7.** An engine does not list its tools in time, or its list cannot be read. The session moves all the same, and its line says that the tool definitions may have changed, with the same way to load them.
 
@@ -446,6 +453,6 @@ flowchart TD
 | `has schema version N, made by a newer tmb` | Another program, or a newer build, reshaped the record | Run the program the message names, or `tmb update` |
 | Session start says the push gate is off in a repo | The repo's pre-push hook is another tool's, or the record names none of the folder's repos | `tmb init --add-push-gate`, or a yes to [setup's question](2_ONBOARD.md#the-push-hooks-question); or `tmb init` again in the project folder |
 | Host files are still an older version's | No session has started in the project since the update | The next session start refreshes them |
-| A session stays on an old build | It has not made its next tool call yet, or the move failed | `tmb update` says which and why; if the move failed, restart the host (in Claude Code: restart Claude) |
+| A session stays on an old build | The host has yet to list or call tools again, or the move failed | `tmb update` says which and why; if the move failed, restart the host (in Claude Code: restart Claude) |
 | A Homebrew install on macOS does not run | The build is not notarized | Use the installer script |
 | A tmb check fails by itself | It looks like tmb's own bug | `tmb feedback` drafts a report |

@@ -94,6 +94,9 @@ const ATTRIBUTION_RISK = [
   "# so a reader cannot tell which of them a post speaks for.",
 ];
 
+/** What stands above `deliver_requests`: what it lets tmb do. */
+const COMMENT_WAKES = ["# Lets the syncer wake this project's planners through BoToB, for GitHub", "# comments that wake_from allows."];
+
 /** What stands above `sync.issues.push`: what its values send, and the risk of the ones that post. */
 const PUSH_RISK = [
   "# fields: your change to a remote issue's labels, type, assignees or priority.",
@@ -178,7 +181,10 @@ function prTestsNotSet(): string[] {
 
 /** The keys of `[botob]`, each commented out with the value in force when `botob` leaves it out. */
 const botobKeyLines = (botob: NonNullable<Settings["botob"]>): string[] =>
-  (["enabled", "deliver_requests"] as const).flatMap((key) => (botob[key] === undefined ? notSetLines(ON_OR_OFF, tomlLines({ [key]: DEFAULT_BOTOB[key] })[0]!) : commented(ON_OR_OFF, tomlLines({ [key]: botob[key] }))));
+  (["enabled", "deliver_requests"] as const).flatMap((key) => [
+    ...(key === "deliver_requests" ? COMMENT_WAKES : []),
+    ...(botob[key] === undefined ? notSetLines(ON_OR_OFF, tomlLines({ [key]: DEFAULT_BOTOB[key] })[0]!) : commented(ON_OR_OFF, tomlLines({ [key]: botob[key] }))),
+  ]);
 
 /** One commented-out line for a setting, holding `example`. */
 const notSetAs = (name: Exclude<SettingName, KeyedSetting>, example: TomlValue) => ({ notSet: () => notSetLines(VALUE_COMMENTS[name], tomlLines({ [name]: example })[0]!) });

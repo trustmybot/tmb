@@ -1,17 +1,18 @@
 // The tool server in two parts (trustmybot/tmb#159). The front holds the host's connection for
 // the whole session and passes every message through to the engine, a child tmb that serves the
 // tools. When a newer build is installed, or the installed one uses another code-graph than the engine
-// loaded, the session's next tool call has the front start the installed build's engine and open it as
+// loaded, the session's next tool call or first-page tool list starts the installed build's engine as
 // the host opened the old one, whatever tasks are open (docs/flows/1_INSTALL.md, "Hot update"), so the
-// host sees no break. The old engine drains: it answers the requests it already holds, then ends. A
+// host sees no break. The old engine drains its requests and pending tool-list pages, then ends. A
 // call it refuses because the record is newer runs once more on the installed build, and the host gets
 // that answer alone. A host opens with `initialize`, or, from MCP 2026-07-28, with `server/discover`:
 // then every request carries its own `_meta`, and the one thing to carry over is an open
 // `subscriptions/listen`. When the move fails, the old engine keeps serving and the session is told how
 // to restart the tool server in its host.
-// Once a move succeeded and nothing runs, the front replaces its own process with the installed build
-// too (hand-over.ts), and the new front goes on with the session on the same connection.
+// Once a move notice is delivered and the session is quiet, the front replaces its own process
+// with the installed build (hand-over.ts) and the new front keeps the same connection.
 import { type ChildProcess, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, type DiscoverResult, PROTOCOL_VERSION_META_KEY, SERVER_INFO_META_KEY, SUBSCRIPTION_ID_META_KEY, type SubscriptionFilter } from "@modelcontextprotocol/server";
 import { cleanMessageOf, CODE_GRAPH_KEY, RERUN_KEY } from "../../engine/index.ts";
@@ -21,7 +22,7 @@ import { describeToolChanges } from "./tool-changes.ts";
 
 /**
  * A line for the answer of a tool call: added to any answer, or only to a refusal (`isError`).
- * `toolChanges` follows it when the call moved the session to an engine with other tools.
+ * `toolChanges` follows it when the request moved the session to an engine with other tools.
  */
 type Note = { text: string; onlyOnError: boolean; toolChanges?: string };
 
@@ -37,6 +38,8 @@ type HostRequest = {
   line: string;
   /** The engine that holds it; null while it waits for one, before it is sent or between its two runs. */
   engine: Engine | null;
+  /** The page reserved for a queued continuation. */
+  page?: ToolPage;
   /** A line to add to its answer alone; the note of a move is in `owed` instead. */
   note: Note | null;
   /** Whether it was refused for a newer record, so its one more run is used. */
@@ -44,6 +47,8 @@ type HostRequest = {
   /** For a subscription: the host has its acknowledgement, so one from a new engine is not passed on. */
   acknowledged: boolean;
 };
+
+type ToolPage = { engine: Engine; cursor: string };
 
 /** A request an engine sent to the host: which engine asked, and under which id of its own. */
 type EngineRequest = { engine: Engine; id: string | number };
@@ -56,6 +61,9 @@ const LAST_LINES_MS = 1_000;
 const MOVE_TIMEOUT_MS = 30_000;
 /** How long each engine of a move has to list its tools, every page together, before the call goes on without the comparison. */
 const TOOL_LIST_TIMEOUT_MS = 3_000;
+/** Bounds on unfinished tool lists a host can leave open across engine moves. */
+const TOOL_CURSOR_LIMIT = 64;
+const TOOL_CURSOR_TTL_MS = 60_000;
 /** Why a session whose installed build cannot be asked for its version waits. */
 const NO_INSTALLED_VERSION = "the installed build did not say its version";
 /** Why a session cannot move at a call of an older protocol whose host sent no `initialize`. */
@@ -96,6 +104,8 @@ export type FrontOptions = {
   restartHost: string;
   /** What loads the full new tool definitions into a conversation of this host, in the host's words: the subject of "... loads the full new definitions". */
   reloadTools: string;
+  /** Where the host keeps a named project skill, for sessions that cannot see skill_search. */
+  directSkillPath?: string;
   /** The program's name, for the lines the session reads. */
   program: string;
   /** How this front replaces its own process with the installed build; it never does unless given. */
@@ -104,6 +114,8 @@ export type FrontOptions = {
   takeOver?: HandOver;
   /** How long a host's message may wait for the engine of a front that is replacing itself to end; HOLD_MS unless given. */
   holdMs?: number;
+  /** Schedules a tool cursor's expiry and returns a function to cancel it. */
+  scheduleToolCursorExpiry?: (expire: () => void, delayMs: number) => () => void;
   /** The host's input and output; the process's own unless given. */
   input?: NodeJS.ReadableStream;
   output?: NodeJS.WritableStream;
@@ -264,6 +276,11 @@ export async function runFront(options: FrontOptions): Promise<number> {
   const draining = new Map<Engine, string>();
   /** The replaced engine that is still asked for its tools, which keeps it from retiring. */
   let listing: Engine | null = null;
+  const toolCursors = new Map<string, ToolPage & { cancelExpiry: () => void }>();
+  const scheduleToolCursorExpiry = options.scheduleToolCursorExpiry ?? ((expire, delayMs) => {
+    const timer = setTimeout(expire, delayMs);
+    return () => clearTimeout(timer);
+  });
   /** Every engine whose process has not ended, or whose last line is not read. */
   const alive = new Set<Engine>();
   let engineVersion: string | null = takeOver?.engineVersion ?? null;
@@ -304,24 +321,42 @@ export async function runFront(options: FrontOptions): Promise<number> {
     options.onVersion(version);
   };
 
-  /** Retires a replaced engine once it holds no request of the host's. */
+  /** Retires a replaced engine once it holds no host request or pending tool-list page. */
   const retireIfDone = (from: Engine | null) => {
     if (from === null || from === listing || !draining.has(from)) return;
-    for (const request of requests.values()) if (request.engine === from) return;
+    for (const request of requests.values()) if (request.engine === from || request.page?.engine === from) return;
+    for (const page of toolCursors.values()) if (page.engine === from) return;
     draining.delete(from);
     from.retire();
   };
 
-  /**
-   * What moves have still to tell the session, oldest first, each with the call that moved it. A call
-   * answered with a JSON-RPC error, or cancelled, carries no line, so the next answered call does.
-   */
-  let owed: { text: string; call: HostRequest }[] = [];
+  const dropToolCursor = (token: string) => {
+    const page = toolCursors.get(token);
+    if (page === undefined) return;
+    page.cancelExpiry();
+    toolCursors.delete(token);
+    retireIfDone(page.engine);
+    tryLater();
+  };
 
-  /** Keeps the note of a move owed until an answer carries it; returns the note for `call`'s answer alone, if it is one. */
-  const owe = (call: HostRequest, note: Note | null): Note | null => {
-    if (note === null || note.onlyOnError) return note;
-    owed.push({ text: note.toolChanges ? `${note.text} ${note.toolChanges}` : note.text, call });
+  /** Gives each host-visible cursor its own token, even when engines return the same cursor. */
+  const keepToolCursor = (from: Engine, cursor: string): string => {
+    if (toolCursors.size === TOOL_CURSOR_LIMIT) dropToolCursor(toolCursors.keys().next().value!);
+    const token = randomUUID();
+    toolCursors.set(token, { engine: from, cursor, cancelExpiry: scheduleToolCursorExpiry(() => dropToolCursor(token), TOOL_CURSOR_TTL_MS) });
+    return token;
+  };
+
+  /**
+   * What moves have still to tell the session, oldest first, each with the request that moved it.
+   * A discovery request, JSON-RPC error or cancellation leaves the line for an answered tool call.
+   */
+  let owed: { text: string; request: HostRequest }[] = [];
+
+  /** Keeps the note of a move owed until a tool result carries it, or returns a tool call's own refusal note. */
+  const owe = (request: HostRequest, note: Note | null): Note | null => {
+    if (note === null || note.onlyOnError) return request.message.method === "tools/call" ? note : null;
+    owed.push({ text: note.toolChanges ? `${note.text} ${note.toolChanges}` : note.text, request });
     return null;
   };
 
@@ -332,18 +367,18 @@ export async function runFront(options: FrontOptions): Promise<number> {
     const { note } = request;
     const texts: string[] = [];
     if (asksForInput(message)) {
-      if (note !== null && !note.onlyOnError) owed.unshift({ text: note.text, call: request });
+      if (note !== null && !note.onlyOnError) owed.unshift({ text: note.text, request });
     } else if (message.result) {
       let own = note !== null && (!note.onlyOnError || message.result.isError === true) ? note.text : null;
       if (request.message.method === "tools/call") {
-        // What is owed for a call the host still waits for goes out on that call's answer.
-        for (const { text, call } of owed) {
-          if (awaited(call)) continue;
+        // A pending request keeps its note until the host gets its answer or cancels it.
+        for (const { text, request: source } of owed) {
+          if (awaited(source)) continue;
           // What its own move owes follows this call's own line, in one text.
-          texts.push(call === request && own !== null ? `${own} ${text}` : text);
-          if (call === request) own = null;
+          texts.push(source === request && own !== null ? `${own} ${text}` : text);
+          if (source === request) own = null;
         }
-        owed = owed.filter(({ call }) => awaited(call));
+        owed = owed.filter(({ request }) => awaited(request));
       }
       if (own !== null) texts.unshift(own);
     }
@@ -414,6 +449,11 @@ export async function runFront(options: FrontOptions): Promise<number> {
       answerHost(request, message, JSON.stringify(message));
       return;
     }
+    if (request.message.method === "tools/list" && typeof message.result?.nextCursor === "string") {
+      message.result.nextCursor = keepToolCursor(from, message.result.nextCursor);
+      answerHost(request, message, JSON.stringify(message));
+      return;
+    }
     answerHost(request, message, line);
   };
 
@@ -423,9 +463,11 @@ export async function runFront(options: FrontOptions): Promise<number> {
     if (version === undefined) return;
     draining.delete(from);
     for (const [id, request] of requests) {
-      if (request.engine !== from) continue;
+      if (request.engine !== from && request.page?.engine !== from) continue;
       requests.delete(id);
-      const message = `${options.program} ${version}, which ran this request, ended before it answered. The session itself runs on. What the request had already done stays: check it before you send it again.`;
+      const message = request.page === undefined
+        ? `${options.program} ${version}, which ran this request, ended before it answered. The session itself runs on. What the request had already done stays: check it before you send it again.`
+        : `${options.program} ${version} ended before continuing the tool list. Start a new tools/list without a cursor.`;
       toHost({ jsonrpc: "2.0", id, error: { code: INTERNAL_ERROR, message } });
     }
   };
@@ -438,6 +480,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
     });
     void started.ended.then(() => {
       endedWhileDraining(started);
+      for (const [token, page] of toolCursors) if (page.engine === started) dropToolCursor(token);
       alive.delete(started);
       if (codeGraphs.delete(started)) tellCodeGraphs();
       for (const [id, asked] of engineRequests) if (asked.engine === started) engineRequests.delete(id);
@@ -455,6 +498,8 @@ export async function runFront(options: FrontOptions): Promise<number> {
     host.stop();
     // What it had answered still reaches the host.
     await served.ended;
+    requests.clear();
+    for (const token of toolCursors.keys()) dropToolCursor(token);
     for (const running of [served, ...alive]) running.abandon();
     finish(code);
   };
@@ -525,19 +570,19 @@ export async function runFront(options: FrontOptions): Promise<number> {
     const [before, after] = await Promise.all([toolsOf(old, envelope), toolsOf(next, envelope)]);
     listing = null;
     try {
-      return describeToolChanges(before, after, options.reloadTools);
+      return describeToolChanges(before, after, options.reloadTools, options.directSkillPath);
     } catch {
       // A schema the comparison cannot take, such as one nested too deep.
-      return describeToolChanges(null, null, options.reloadTools);
+      return describeToolChanges(null, null, options.reloadTools, options.directSkillPath);
     }
   };
 
-  /** Moves the session to the installed build when that is another than its own, or uses another code-graph; the engine it leaves drains. Returns the line for this call's answer, or null. */
-  const maybeMove = async (call: Message): Promise<Note | null> => {
+  /** Moves the session to the installed build when that is another than its own, or uses another code-graph; the engine it leaves drains. Returns the line for a tool result, or null. */
+  const maybeMove = async (message: Message): Promise<Note | null> => {
     if (options.installedEngine === null || over) return null;
     // A refusal in a session that stays for good says how to move it, whatever the refusal advises.
     const stays: Note = { text: `${options.program} cannot move this session to another build by itself. To move it, ${options.restartHost}.`, onlyOnError: true };
-    const envelope = envelopeOf(call);
+    const envelope = envelopeOf(message);
     // A host whose opening told no version, as with a refused `server/discover`: the front asks the engine itself.
     if (engineVersion === null && envelope !== null) {
       const answer = await engine.request("server/discover", { _meta: envelope }, MOVE_TIMEOUT_MS).catch(() => null);
@@ -604,6 +649,23 @@ export async function runFront(options: FrontOptions): Promise<number> {
     engine.send(request.line);
   };
 
+  /** Resumes a tool list on the engine that supplied its preceding page. */
+  const continueToolList = (request: HostRequest) => {
+    const { page } = request;
+    if (page === undefined) {
+      const answer: Message = {
+        jsonrpc: "2.0",
+        id: request.message.id,
+        error: { code: -32602, message: "Invalid or expired tool list cursor. Start a new tools/list without a cursor." },
+      };
+      answerHost(request, answer, JSON.stringify(answer));
+      return;
+    }
+    request.engine = page.engine;
+    delete request.page;
+    page.engine.send({ ...request.message, params: { ...request.message.params, cursor: page.cursor } });
+  };
+
   /**
    * Runs a call that `from` refused for a newer record once more on the installed build, moving the
    * session there first when needed. With no other build to run it on, the host gets the refusal.
@@ -617,7 +679,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
       return;
     }
     // Its own line replaces the move's; the tool changes are owed as any move's.
-    if (note?.toolChanges) owed.push({ text: note.toolChanges, call: request });
+    if (note?.toolChanges) owed.push({ text: note.toolChanges, request });
     if (!awaited(request)) return;
     request.note = {
       text: `${options.program} ran this call twice: an update landed while it ran, and the build it started on could not write the updated record. This is the answer of the second run, on ${engineVersion}; what the first run had already done stays.`,
@@ -639,12 +701,14 @@ export async function runFront(options: FrontOptions): Promise<number> {
 
   /**
    * Whether the front may be replaced: the host waits for no answer but its subscriptions', no engine
-   * but the session's own runs, nothing is on its way to or from the host, and the session was told of every move.
+   * but the session's own runs, no tool list is between pages, nothing is on its way to or from the
+   * host, and the session was told of every move.
    */
   const isQuiet = () =>
     !over &&
     queued === 0 &&
     owed.length === 0 &&
+    toolCursors.size === 0 &&
     unflushed === 0 &&
     !host.midLine &&
     !host.ended &&
@@ -665,7 +729,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
     try {
       const next = await replacement!.successor();
       if (typeof next === "string") stays(next);
-      // A build installed, or a code-graph put in use, since the move is moved to at the next tool call, and then asked.
+      // A build installed, or a code-graph put in use, since the move is picked up at the next tool call or first-page tool list.
       else if (next.version === engineVersion && next.current() && !isOtherCodeGraph(options.codeGraphInUse?.(engineVersion) ?? null) && isQuiet()) await replaceBy(next);
     } finally {
       replacing = false;
@@ -782,10 +846,11 @@ export async function runFront(options: FrontOptions): Promise<number> {
     // it never answers one, so the request no longer holds that engine.
     const gone = message.method === "notifications/cancelled" ? message.params?.requestId : undefined;
     if (typeof gone === "string" || typeof gone === "number") {
-      const holder = requests.get(gone)?.engine ?? null;
+      const cancelled = requests.get(gone);
+      const holder = cancelled?.engine ?? null;
       requests.delete(gone);
       holder?.send(line);
-      retireIfDone(holder);
+      retireIfDone(holder ?? cancelled?.page?.engine ?? null);
       tryLater();
       return;
     }
@@ -795,6 +860,14 @@ export async function runFront(options: FrontOptions): Promise<number> {
     }
     const request: HostRequest = { message, line, engine: null, note: null, refused: false, acknowledged: false };
     requests.set(message.id, request);
+    const cursor = message.method === "tools/list" ? message.params?.cursor : undefined;
+    if (typeof cursor === "string") {
+      const page = toolCursors.get(cursor);
+      if (page !== undefined) {
+        request.page = { engine: page.engine, cursor: page.cursor };
+        dropToolCursor(cursor);
+      }
+    }
     if (message.method === "tools/call" && options.onToolCallMeta !== undefined) {
       try {
         options.onToolCallMeta(message.params?._meta);
@@ -805,7 +878,11 @@ export async function runFront(options: FrontOptions): Promise<number> {
     inTurn(async () => {
       if (!awaited(request)) return;
       if (message.method === "initialize") initialize = message;
-      if (message.method === "tools/call") request.note = owe(request, await maybeMove(message));
+      if (cursor !== undefined) {
+        continueToolList(request);
+        return;
+      }
+      if (message.method === "tools/call" || message.method === "tools/list") request.note = owe(request, await maybeMove(message));
       if (awaited(request)) sendOn(request);
     });
   };
@@ -814,6 +891,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
       hostClosed = true;
       const last = engine;
       const others = [...draining.keys()];
+      for (const token of toolCursors.keys()) dropToolCursor(token);
       for (const running of [last, ...others]) running.retire();
       const code = await last.exited;
       await Promise.all(others.map((other) => other.exited));

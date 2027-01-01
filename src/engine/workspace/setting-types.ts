@@ -237,7 +237,7 @@ export type RequiredMetadata = Partial<RequiredInForce>;
 /** The dashboard's Theme settings the project sets; one left out reads as its default (src/theme-settings.ts). */
 export type DashboardSettings = Partial<ThemeValues>;
 
-/** Whether to allow trusted BoToB enrollment and use its service for eligible wakes. An omitted key reads as in DEFAULT_BOTOB. */
+/** `enabled` allows trusted BoToB enrollment; `deliver_requests` lets the syncer wake this project's planners through BoToB for GitHub comments that `wake_from` allows. An omitted key reads as in DEFAULT_BOTOB. */
 export type BotobSettings = { enabled?: boolean; deliver_requests?: boolean };
 export const DEFAULT_BOTOB: Readonly<Required<BotobSettings>> = { enabled: true, deliver_requests: false };
 

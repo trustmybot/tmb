@@ -9,16 +9,9 @@ import { adapterById } from "../../../src/adapters/index.ts";
 import { Runtime, consumeBotobEnrollmentResult, managedBotobProvider, prepareBotobEnrollment } from "../../../src/cli/program/index.ts";
 import { botobEnrollmentHandoff } from "../../../src/cli/program/botob-enrollment-helper.ts";
 import { botobServiceIdentity } from "../../../src/cli/program/botob-runtime.ts";
-import { type GraphReads } from "../../../src/dashboard/graph/index.ts";
-import { RequestGuard, type RouteRequest } from "../../../src/dashboard/http/index.ts";
-import { type PullRequestRefresher, RecordQueries } from "../../../src/dashboard/record/index.ts";
-import { DashboardRoutes } from "../../../src/dashboard/routes/index.ts";
-import { type BotobServiceProvider, dispatchBotobWakes } from "../../../src/engine/index.ts";
 import { CLI_ENTRY } from "../../lib/paths.ts";
-import { openRecord, runTool, type TestRecord, withRecordAt } from "../../lib/record.ts";
+import { openRecord, type TestRecord, withRecordAt } from "../../lib/record.ts";
 import { type StandInBtb, standInBtb } from "../../lib/stand-in-btb.ts";
-import { executableIn } from "../../lib/stand-in-process.ts";
-import { askToolServer } from "../../lib/tool-server.ts";
 
 setDefaultTimeout(30_000);
 
@@ -779,108 +772,34 @@ function managedClientFixture() {
 
 describe("production BoToB dispatch", () => {
   let record: TestRecord;
-  const peers = ["first", "second", "sender"] as const;
   const bindingRef = "0".repeat(32);
-  const connections = () => ({ sessions: peers.map(hostSessionId => ({ host: "codex", hostSessionId })), unnamed: false, namingHosts: ["codex"] });
-  let ids: Record<(typeof peers)[number], string>;
-
-  async function sendBroadcast(botobService: BotobServiceProvider, woken: string[]) {
-    const db = new Database(record.path, { readonly: true });
-    try {
-      const guard = new RequestGuard();
-      guard.listenOn(7477);
-      const sideEffects = { refresh: () => undefined, route: () => () => new Response(null) };
-      const routes = new DashboardRoutes(
-        record.store, { kind: "human" }, new RecordQueries(db), guard,
-        sideEffects as unknown as GraphReads, sideEffects as unknown as PullRequestRefresher,
-        { projectDir: project, botobService, sessionWakers: () => id => void woken.push(id) },
-        undefined, connections,
-      ).table(null);
-      const input = Object.assign(new Request("http://127.0.0.1:7477/api/broadcasts", {
-        method: "POST",
-        headers: { host: "127.0.0.1:7477", "content-type": "application/json", "x-tmb-token": guard.token },
-        body: JSON.stringify({ text: "private work" }),
-      }), { params: {} });
-      const response = await (routes["/api/broadcasts"].POST as (req: RouteRequest) => Promise<Response>)(input);
-      expect(response.status).toBe(200);
-      return await response.json() as { id: string; botob_delivery?: unknown[] };
-    } finally {
-      db.close();
-    }
-  }
 
   beforeEach(() => {
     project = path.join(scratch, "delivery-project");
     mkdirSync(project);
     record = openRecord({ host_roles: { codex: "planner" }, botob: { enabled: true, deliver_requests: true } }, project);
-    ids = Object.fromEntries(peers.map(hostSessionId => {
-      const sessionId = record.store.openSession({ host: "codex", hostSessionId, role: "planner" });
-      expect(record.store.botobDelivery.saveBinding({
-        sessionId, hostSessionId, scope: project, name: hostSessionId, bindingRef, verifiedAt: new Date().toISOString(),
-      })).toBe(true);
-      return [hostSessionId, sessionId];
-    })) as typeof ids;
   });
 
   afterEach(() => record.close());
 
-  test.skipIf(process.platform !== "darwin")("production process uses the pinned build for directed and Broadcast wakes and sends each route once", async () => {
+  test.skipIf(process.platform !== "darwin")("production process uses the pinned build for a wake, under the writer lock",  () => {
     const f = managedClientFixture();
     expect(f.resolve(project)).toBeUndefined();
     expect(f.log()).toEqual([]);
     f.activate();
 
-    const woken: string[] = [];
-    const directed = await runTool("session_message", record.store, { kind: "agent", role: "planner", host: "codex", session: ids.sender },
-      { action: "request", to: ids.first, text: "private work" },
-      { projectDir: project, botobService: f.resolve, connections, sessionWakers: () => id => void woken.push(id) }) as { id: string };
-    expect(directed).toMatchObject({ botob_delivery: [{ sessionId: ids.first, enqueue: "queued", delivery: "host_accepted" }] });
-    expect(woken).toEqual([]);
-    unlinkSync(f.selection);
-    const signs = { connections };
-    const broadcast = await sendBroadcast(f.resolve, woken);
-    expect(broadcast.botob_delivery).toHaveLength(3);
-    expect(woken).toEqual([]);
-    const dispatch = (id: string) => dispatchBotobWakes(record.store, id, project, signs, f.resolve);
-    dispatch(broadcast.id);
-    dispatch(directed.id);
+    const { service, release } = f.resolve.reserveWriter!(project)!;
+    expect(service.notify("event", [{ name: "first", bindingRef }])).toMatchObject([{ recipient: "first", status: "queued", delivery: "host_accepted" }]);
+    release();
 
     const calls = f.log().filter(call => call.command === "service-notify");
-    const expected = (name: string) => ({ name, expected_binding_ref: bindingRef });
-    expect(calls.map(call => call.recipients.sort((a: {name: string}, b: {name: string}) => a.name.localeCompare(b.name)))).toEqual([
-      [expected("first")], ["first", "second", "sender"].map(expected),
-    ]);
+    expect(calls.map(call => call.recipients)).toEqual([[{ name: "first", expected_binding_ref: bindingRef }]]);
     for (const sent of calls) {
       expect(sent).toMatchObject({ version: f.activeVersion, args: ["service-notify", "--no-migrate"], locked: true,
         keys: ["credential", "event_key", "recipients", "service", "version"] });
     }
     expect(f.log().every(call => call.version === f.activeVersion)).toBe(true);
     expect(existsSync(f.botobHome + ".tmb-writer.lock")).toBe(false);
-  });
-
-  test.skipIf(process.platform !== "darwin")("a Dashboard Broadcast takes ordinary wakes while the shared-home writer is busy", async () => {
-    const f = managedClientFixture();
-    f.activate();
-    const lock = f.botobHome + ".tmb-writer.lock";
-    mkdirSync(lock, { mode: 0o700 });
-    const woken: string[] = [];
-    const answer = await sendBroadcast(f.resolve, woken);
-    expect(answer).not.toHaveProperty("botob_delivery");
-    expect(record.store.botobDelivery.routesForMessage(answer.id)).toEqual([]);
-    expect(woken.sort()).toEqual([...peers].sort());
-    expect(f.log()).toEqual([]);
-    expect(existsSync(lock)).toBe(true);
-  });
-
-  test.skipIf(process.platform !== "darwin")("a Dashboard Broadcast takes ordinary wakes when the state remembers another BoToB folder", async () => {
-    const f = managedClientFixture();
-    f.activate();
-    writeFileSync(path.join(scratch, "botob-releases", "botob-home.json"), JSON.stringify({ botobHome: path.join(scratch, "separate") }), { mode: 0o600 });
-    const woken: string[] = [];
-    const answer = await sendBroadcast(f.resolve, woken);
-    expect(answer).not.toHaveProperty("botob_delivery");
-    expect(woken.sort()).toEqual([...peers].sort());
-    expect(f.log()).toEqual([]);
   });
 
   test.skipIf(process.platform !== "darwin")("production receipt lookup works with only a verified staged client and sends no notification", () => {
@@ -893,43 +812,6 @@ describe("production BoToB dispatch", () => {
     ]);
   });
 
-});
-
-describe("a request through the tool server", () => {
-  async function writeLegacyProofs(host: Host): Promise<void> {
-    await claudePrompt("to");
-    await (host === "codex" ? codexPrompt("from", {}) : claudePrompt("from"));
-    withRecordAt(project, (store) => {
-      const proofDir = path.join(store.folder, "botob");
-      mkdirSync(proofDir);
-      const at = new Date().toISOString();
-      for (const [owner, id] of [[host, "from"], ["claude-code", "to"]] as const) {
-        const session = store.sessionOf(owner, id)!;
-        writeFileSync(path.join(proofDir, `${session.id}.json`), JSON.stringify({ asked_at: at, proven_at: at, checks: 1 }));
-      }
-    });
-  }
-
-  async function ask(host: Host, to: string) {
-    const program = executableIn(path.join(scratch, "bin"), "tmb", `#!/bin/sh\nexec '${process.execPath}' '${CLI_ENTRY}' "$@"\n`);
-    const env = environment(host === "codex" ? {} : { CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CODE_SESSION_ID: "from" });
-    const id = withRecordAt(project, (store) => store.sessionOf("claude-code", to)!.id);
-    const meta = host === "codex" ? { sessionId: "from" } : undefined;
-    const [answer] = await askToolServer(program, project, env, [{ name: "session_message", args: { action: "request", text: "Run the export tests", to: id } }], { host, ...(meta === undefined ? {} : { meta }) });
-    expect(answer).toMatchObject({ ok: true });
-    return answer!.json as { id: string; botob?: string };
-  }
-  const deliver = () => writeFileSync(path.join(project, ".tmb", "config.toml"), readFileSync(path.join(project, ".tmb", "config.toml"), "utf8").replace("# deliver_requests = false", "deliver_requests = true"));
-
-  test.each<Host>(["claude-code", "codex"])("ignores legacy proof from %s and leaves the request for the recipient", async (host) => {
-    await writeLegacyProofs(host);
-    deliver();
-    const answer = await ask(host, "to");
-    expect(answer).not.toHaveProperty("botob");
-    expect(answer).not.toHaveProperty("botob_delivery");
-    expect(btb.calls()).toEqual([]);
-    expect(await claudePrompt("to")).toContain(answer.id);
-  });
 });
 
 describe("is never asked", () => {

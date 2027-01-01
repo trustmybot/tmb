@@ -57,11 +57,8 @@ export function withoutHooks(groups: readonly unknown[], isOurs: (hook: unknown)
   return kept;
 }
 
-/**
- * What a hook's entry says beside its command, to a host that knows it: `asyncRewake` runs the hook in the
- * background and starts a turn when it exits with 2; `timeout` is the seconds it may take.
- */
-type HookOptions = { readonly asyncRewake?: true; readonly timeout?: number };
+/** What a hook's entry says beside its command, to a host that knows it: `timeout` is the seconds it may take. */
+type HookOptions = { readonly timeout?: number };
 
 /** A group of one command hook, with its matcher when given, and its options. */
 export function commandGroup(command: string, matcher?: string, options: HookOptions = {}): JsonObject {

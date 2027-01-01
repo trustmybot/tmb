@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { handleEvent, type HostConversation, type HostSubagent, registerHostConversations } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { MESSAGES_HEADING, messageActs, plannerTurnOn, routeOutsideChanges, textSize } from "../../../../src/engine/session/index.ts";
+import { changeClaims, CLAIMS_HEADING, plannerTurnOn, routeOutsideChanges, textSize } from "../../../../src/engine/session/index.ts";
 import { INTERRUPTED_WORK_HEADING, takeInterruptedWork } from "../../../../src/engine/session/interrupted-work.ts";
 import { openCopiedProjectStore, openedStore } from "../../../lib/record.ts";
 
@@ -98,15 +98,18 @@ describe("the chat's next prompt", () => {
     expect(turn("b")).toBe("");
   });
 
-  test("puts it before the messages", () => {
+  test("puts it before the news of claims", () => {
+    start("a");
+    start("c");
+    const change = store.history(store.createIssue({ kind: "human" }, { title: "Export" }))[0]!.id;
+    turn("a");
     startWorker(newTask("Fix login"));
     kill("a");
     start("a");
-    start("c");
-    messageActs(store, planner("c"), {}).notice("The build is red");
+    changeClaims(store, planner("c"), {}).claim(change);
     const text = turn("a");
     expect(text.startsWith(INTERRUPTED_WORK_HEADING)).toBe(true);
-    expect(text).toContain(MESSAGES_HEADING);
+    expect(text).toContain(CLAIMS_HEADING);
   });
 
   test("says nothing of a worktree for a task without one, and names no work the record does not", () => {

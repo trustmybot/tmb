@@ -62,7 +62,7 @@ The complete list. "Steps" links the page that holds every case of the flow.
 | # | Flow | What happens | State | Steps |
 |---|---|---|---|---|
 | 1.1 | [Install and session start](#11-install-and-session-start) | The user installs tmb in one step and runs `tmb init` once per project. Every session start then briefs the planner from the record. | Built | [1_INSTALL.md](1_INSTALL.md) |
-| 1.2 | [Updates and channels](#12-updates-and-channels) | An install follows one channel and updates itself, and an update is hot: every running session moves to the new build at its next tool call, whatever tasks are open. | Built | [1_INSTALL.md](1_INSTALL.md#upgrade) |
+| 1.2 | [Updates and channels](#12-updates-and-channels) | An install follows one channel and updates itself, and an update is hot: a running session's engine moves to the new build at its next fresh tool list or tool call, whatever tasks are open. | Built | [1_INSTALL.md](1_INSTALL.md#upgrade) |
 | 2.1 | [First contact](#21-first-contact) | At the first session with the settings not set, the planner applies the base branch and the checks tmb suggests from the repo's files, and tells the user. | Built | [2_ONBOARD.md](2_ONBOARD.md) |
 | 2.2 | [Index and code-graph refresh](#22-index-and-code-graph-refresh) | `tmb init`, `tmb index` or the dashboard's Index button builds a code graph per repo from its base branch. Init leaves a current one alone and has one background process build those missing or behind. A lookup that finds the graph behind brings it forward first; one that finds none is refused, saying whether it is being built. | Built | [@trustmybot/code-graph](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md) |
 | 3.1 | [Task](#31-task) | The planner writes the spec, a worker implements, the engine runs the checks at close, the reviewer reviews, and the user merges. A docs task is the same, written by the planner. | Built | [3_TASKS.md](3_TASKS.md) |
@@ -73,8 +73,6 @@ The complete list. "Steps" links the page that holds every case of the flow.
 | 5.1 | [Bug report](#51-bug-report) | When tmb itself breaks, or on `tmb feedback`, the user reads a cleaned draft. Nothing is sent without the user's yes. | Built | [1_INSTALL.md](1_INSTALL.md#bug-reports) |
 | 6.1 | [Paper review](#61-paper-review) | The user asks for a research paper to be checked. Code checks its structure, the rules it must follow and each claim against its data, and reports a verdict per claim; the user settles what stays judgment. | Built | [PAPER_REVIEW.md](../architecture/PAPER_REVIEW.md) |
 | 7.1 | [A change reaches the right session](#71-a-change-reaches-the-right-session) | A change or a mention on GitHub is told to each planner session it concerns, picked by fixed rules over the record. | Built | [7_COMMUNICATION.md](7_COMMUNICATION.md#a-change-reaches-the-right-session) |
-| 7.2 | [Notice](#72-notice) | One planner session, or the user, tells all the others something that holds until it is lifted. | Built | [7_COMMUNICATION.md](7_COMMUNICATION.md#a-notice-to-every-session) |
-| 7.3 | [Request](#73-request) | A planner session asks for work, one session claims it, and the answer comes in the same thread. | Built | [7_COMMUNICATION.md](7_COMMUNICATION.md#a-request-that-one-session-claims) |
 
 ## Ideal cases
 
@@ -99,9 +97,11 @@ flowchart LR
     A["An open session in use, every 2 minutes on dev and every hour on rc and stable, or tmb update"] --> B["Look for a newer build on this channel"]
     B --> C["Download in the background, verify, keep"]
     C --> D["Install at once; in mode notify, on tmb update after the user's yes"]
-    D --> E["Every tmb call runs the installed build at once; a running session's tool server moves at its next tool call, whatever tasks are open"]
+    D --> E["Every tmb call runs the installed build at once; a running session's engine moves at its next fresh tool list or tool call, whatever tasks are open"]
     E --> F["Next session start: the project's wiring is refreshed and the refresh recorded"]
 ```
+
+Older fronts may need a tool call to move the engine. Outstanding list pages continue on the engine that issued their cursors. The front waits until a tool result carries the move notice and the session is quiet before replacing itself. See [Hot update](1_INSTALL.md#hot-update) for how to reload tools in a host that keeps earlier definitions.
 
 ### 2.1 First contact
 
@@ -246,27 +246,7 @@ flowchart LR
 ```mermaid
 flowchart LR
     A["A comment on GitHub mentions the account"] --> B["The syncer records it"]
-    B --> C["bro2bro picks each session it concerns"]
+    B --> C["tmb picks each session it concerns"]
     C --> D["Told at its next turn"]
     D --> E["One session acts"]
-```
-
-### 7.2 Notice
-
-```mermaid
-flowchart LR
-    A["A planner session sends a notice"] --> B["Saved in the record"]
-    B --> C["Every open session reads it once, at its next turn"]
-    C --> D["The sender lifts it"]
-    D --> E["Every session is told"]
-```
-
-### 7.3 Request
-
-```mermaid
-flowchart LR
-    A["A planner session asks for work"] --> B["Saved in the record"]
-    B --> C["Delivered to the named session, or to all"]
-    C --> D["One session claims it"]
-    D --> E["It answers in the same thread"]
 ```

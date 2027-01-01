@@ -166,7 +166,7 @@ function offerBotobGrants(
     return;
   }
   if (!stillForeground()) return;
-  runtime.out(`BoToB will separately request owner approval for TMB wake delivery in ${JSON.stringify(scope)}.`);
+  runtime.out(`BoToB will separately request owner approval for a service account that lets the syncer wake the planners of ${JSON.stringify(scope)} through BoToB for GitHub comments that wake_from allows.`);
   const args = ["service-enroll", identity.service, identity.credentialFile, "--directory", scope, "--no-migrate"];
   if (!grant(current.executable, args, grantOptions)) {
     runtime.err("BoToB did not confirm authorization for TMB wake delivery.");

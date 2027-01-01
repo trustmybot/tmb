@@ -316,8 +316,8 @@ export function botobOnIn(store: Store): boolean {
   return configFileFound && botobOn(settings);
 }
 
-/** Whether directed requests and human Broadcasts may wake planners through BoToB. Off unless `deliver_requests = true`, and always off with BoToB disabled. */
-export function botobDeliversRequests(settings: Settings): boolean {
+/** Whether the syncer may wake this project's planners through BoToB for GitHub comments that `wake_from` allows. Off unless `deliver_requests = true`, and always off with BoToB disabled. */
+export function botobWakesPlanners(settings: Settings): boolean {
   return botobOn(settings) && (settings.botob?.deliver_requests ?? DEFAULT_BOTOB.deliver_requests);
 }
 

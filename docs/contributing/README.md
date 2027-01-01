@@ -89,18 +89,20 @@ flowchart LR
 |---|---|
 | A review opens, on the developer's machine | The lint tests and the unit tests of [the modules it changes](../../tests/README.md#what-a-change-runs); a deep review also runs the unit tests of the engine's other parts that the change reaches, the workflow tests and [part of the integration tests](../../tests/README.md#the-deep-form) ([Reviews](#reviews)). |
 | A pull request | `test`: typecheck, the component boundary lint, the link lint and the lint tests. It is the one required check. |
-| Its group in the merge queue | `test` with the unit tests of the modules it changes and all the integration tests of the command line, whatever it changes, on the combined result on Linux. A command line test that fails is tried once more. The queue refuses a group that fails, so nothing reaches `dev` before these tests pass. Affected unit tests across modules run after the merge, including ones that may have run in the queue. |
+| Its group in the merge queue | `test` with the unit tests of the modules it changes on the combined result on Linux. It includes the command line integration tests when the combined diff reaches the CLI or its dependencies. A command line test that fails is tried once more. The queue refuses a group that fails, so nothing reaches `dev` before these tests pass. Affected unit tests across modules run after the merge, including ones that may have run in the queue. |
 | A push to `dev` | `test`, as on a pull request. |
 | A push to `dev` that changes more than docs, prompts, Markdown or images | `after merge`: the workflow tests, [part of the integration tests](../../tests/README.md#the-deep-form) and [the affected unit tests across modules](../../tests/README.md#the-form-after-a-merge), picked by what the push changes, on Linux. It blocks nothing. A failed run's summary names the merged commits and the failed tests. |
 | After each merge to `dev` | The dev channel's build. It does not block a pull request ([RELEASE.md](RELEASE.md)). |
 | A push to `dev`, every 6 hours, and a pull request that touches how tmb uses code-graph | The tests that use code-graph, on its newest release ([RELEASE.md](RELEASE.md#9-a-new-code-graph-reaches-users-without-a-tmb-release)). |
 | Once a day | The price list's job. It does not touch `dev` or a pull request ([PRICE_LIST.md](PRICE_LIST.md)). |
-| A version tag | The whole `bun test` on macOS and Linux, and the jobs on containers and other systems. They do not block a pull request ([RELEASE.md](RELEASE.md)). |
+| An rc tag | The whole `bun test` on macOS and Linux ([RELEASE.md](RELEASE.md)). |
+| A stable tag | Passing RC evidence for the same version and commit is required ([RELEASE.md](RELEASE.md)). |
+| An rc or stable tag | The jobs on containers and other systems ([RELEASE.md](RELEASE.md)). |
 
 - **Example 1.** A docs pull request runs `test` on Linux, and merges once it is green.
 - **Example 2.** A change breaks macOS or Windows. The break shows up at the rc tag, not on the pull request. That is the trade-off taken for speed. `install-smoke` can also be run by hand from the Actions tab: it installs a published build on macOS, Linux and Windows.
 - **Edge case.** A pull request changes the install smoke test itself. `install-smoke` does not run on it; run it by hand from the Actions tab.
-- **On your machine.** The same limits hold: run `bun run test:changed <base ref>`, not the whole suite, and leave containers and other systems to the version tag. A check that passed on a commit is not run again on it. Without tmb no review runs the tests for you: run that command by hand, or read their result in the merge queue.
+- **On your machine.** The same limits hold: run `bun run test:changed <base ref>` for the standard selection. To reproduce the queue, check out the combined result and run `bun run test:changed <queue base SHA> --cli`. A check that passed on a commit is not run again on it. Without tmb no review runs the tests for you: run that command by hand, or read their result in the merge queue.
 - **Before an rc.** An rc is tagged only after the whole chain passes on a maintainer's own machine. [RELEASE.md](RELEASE.md) holds the rule and the steps.
 
 ## Reviews
@@ -124,11 +126,11 @@ What each review reads, and the risks that call for a deep one, are in [the revi
 | Review | Command |
 |---|---|
 | Standard and deep | `bun run test:changed <base> <tip> --report <path>`: the lint tests and the unit tests of the modules the branch changes, each folder of `src/engine` counting as one. A changed shared test helper adds [no other module's tests](../../tests/README.md#what-a-change-runs), unless the preload in `bunfig.toml` uses it: then all of `tests/unit` runs |
-| Deep, after that one | `bun run test:changed <base> <tip> --deep --report <path>`: the workflow tests, the integration tests of the command line and those of the modules the branch changes ([what the deep form runs](../../tests/README.md#the-deep-form)), the unit tests of the engine's other parts that the change reaches, and nothing the first command ran |
+| Deep, after that one | `bun run test:changed <base> <tip> --deep --report <path>`: the workflow tests, the selected integration tests of the command line and those of the modules the branch changes ([what the deep form runs](../../tests/README.md#the-deep-form)), the unit tests of the engine's other parts that the change reaches, and nothing the first command ran |
 
 At a later tip of the branch, each command runs only the tests that what changed since the last clean run reaches ([Each suite, compared](../flows/3_WORKFLOW.md#feature-branch-review)). The first command then runs only the lint tests and [the unit tests the fix touches directly](../../tests/README.md#a-later-review-round), or, for a changed file that no test touches directly, the tests of the nearest files that import it, and the first round's pick when there are none. The merge queue runs all those of the changed modules and engine parts, and the run after the merge selects affected unit tests across modules.
 
-A doc review alone runs none of them; the merge queue still runs the first command's tests and the integration tests of the command line.
+For a doc review alone, the merge queue checks the combined diff under the same unit and CLI selection rules.
 
 ## Testing a branch on your machine
 

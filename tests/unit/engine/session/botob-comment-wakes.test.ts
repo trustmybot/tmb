@@ -29,7 +29,6 @@ let store: Store;
 let ids: Record<Name, string>;
 let issueId: string;
 let connected: readonly string[];
-let own: string[];
 let sends: Parameters<BotobService["notify"]>[];
 let receipts: Parameters<BotobService["receipt"]>[];
 let reserved: number;
@@ -39,7 +38,6 @@ let receipt: BotobService["receipt"];
 let woken: WokenFor;
 
 const signs = { connections: () => connectionsOf(connected) };
-const wakers = () => (hostSessionId: string) => void own.push(hostSessionId);
 const actor = (name: Name): Actor => ({ kind: "agent", role: "planner", host: "host-a", session: ids[name] });
 const reopen = (): Store => openedStore(openCopiedProjectStore(project));
 const allow = (settings: { enabled?: boolean; deliver_requests?: boolean } = { enabled: true, deliver_requests: true }) => writeSetting(store, HUMAN, "botob", settings);
@@ -71,9 +69,17 @@ function comment(body = `@zax ${SECRET}`): string {
 
 const later = (ms: number): Date => new Date(Date.now() + ms);
 const check = ({ provider = providerOf(), now = new Date(), on = store, memory = woken }: { provider?: BotobServiceProvider | null; now?: Date; on?: Store; memory?: WokenFor } = {}): void =>
-  wakeForComments(on, project, memory, now, signs, wakers, provider ?? undefined);
+  wakeForComments(on, project, memory, now, signs, provider ?? undefined);
 const routesOf = (event: string) => store.botobDelivery.comments.routesFor(event);
 const isUntold = (name: Name, event: string): boolean => store.deliveries.untold(ids[name]).some(({ eventId }) => eventId === event);
+const nextTurnOf = (name: Name): string => (routeOutsideChanges(store, ids[name], signs), takeOutsideChanges(store, ids[name]));
+/** What the routing alone gives each session of the comment, as a pass that wakes nobody leaves it. */
+const offersOf = (event: string) => store.deliveries.ofEvents([event]).map(({ sessionId, toldAt }) => ({ sessionId, toldAt }));
+function expectNoWake(event: string): void {
+  expect(sends).toEqual([]);
+  expect(routesOf(event)).toEqual([]);
+  expect(released).toBe(reserved);
+}
 
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-botob-comment-")));
@@ -93,7 +99,7 @@ beforeEach(() => {
   }
   connected = NAMES;
   routeOutsideChanges(store, ids.unbound, signs);
-  [own, sends, receipts, reserved, released, woken] = [[], [], [], 0, 0, new Map()];
+  [sends, receipts, reserved, released, woken] = [[], [], 0, 0, new Map()];
   notify = (_, targets) => targets.map(({ name }) => ({ recipient: name, status: "queued", delivery: "waiting_for_idle" }));
   receipt = (_, targets) => targets.map((recipient) => ({ recipient, status: "recorded", delivery: "host_accepted" }));
   for (const name of ["first", "second"] as const) bind(name);
@@ -120,7 +126,6 @@ test("the route is stored and claimed before one send, which holds only the key,
   check();
   expect(sends).toEqual([sendTo(event, "second")]);
   expect(JSON.stringify(sends)).not.toContain("secret");
-  expect(own).toEqual([]);
   expect(routesOf(event)).toMatchObject([{ enqueue: "queued", scope: project }]);
   expect(isUntold("second", event)).toBe(true);
   expect(store.messages.ofChange(event)).toBeNull();
@@ -138,14 +143,39 @@ const UNAVAILABLE: [string, () => void, Partial<BotobServiceProvider> | null][] 
   ["failing at the reservation", () => undefined, { reserveWriter: () => { throw new Error("no lock"); } }],
   ["failing at the enrollment", () => undefined, { consumeEnrollment: () => { throw new Error("no enrollment"); } }],
 ];
-test.each(UNAVAILABLE)("with BoToB %s the session is woken its host's own way and no route is written", (_, prepare, changes) => {
+test.each(UNAVAILABLE)("with BoToB %s nobody is woken, no route is written, and the session is told at its next turn", (_, prepare, changes) => {
   prepare();
   const event = comment();
+  routeOutsideChanges(store, ids.unbound, signs);
+  const routed = offersOf(event);
   check({ provider: changes === null ? null : providerOf(changes) });
-  expect(own).toEqual(["second"]);
-  expect(sends).toEqual([]);
-  expect(routesOf(event)).toEqual([]);
-  expect(released).toBe(reserved);
+  expectNoWake(event);
+  expect(offersOf(event)).toEqual(routed);
+  expect(nextTurnOf("second")).toContain(SECRET);
+});
+
+test("once BoToB is available again, a later pass wakes the session for the same comment, once", () => {
+  const event = comment();
+  check({ provider: providerOf({ reserveWriter: () => undefined }) });
+  expectNoWake(event);
+  check();
+  check({ memory: new Map() });
+  expect(sends).toEqual([sendTo(event, "second")]);
+});
+
+test("a session whose enrollment cannot be read gets no wake, and another bound one is woken in its place", () => {
+  const event = comment();
+  check({ provider: providerOf({ consumeEnrollment: (_, { id }) => { if (id === ids.second) throw new Error("no enrollment"); } }) });
+  expect(sends).toEqual([sendTo(event, "first")]);
+});
+
+test("an unbound session gets no wake and no route, and is told at its next turn", () => {
+  connected = ["unbound"];
+  const event = comment();
+  check();
+  expectNoWake(event);
+  expect(reserved).toBe(0);
+  expect(nextTurnOf("unbound")).toContain(SECRET);
 });
 
 test("with enabled left out and deliver_requests on, the wake goes through BoToB", () => {
@@ -153,15 +183,13 @@ test("with enabled left out and deliver_requests on, the wake goes through BoToB
   const event = comment();
   check();
   expect(sends).toEqual([sendTo(event, "second")]);
-  expect(own).toEqual([]);
 });
 
-test("a config file that goes missing during the check leaves the wake to the host's own way, with no BoToB call", () => {
+test("a config file that goes missing during the check wakes nobody, with no BoToB call", () => {
   const event = comment();
   const enrollments: string[] = [];
   const connections = () => (rmSync(configFilePath(store.folder), { force: true }), signs.connections());
-  wakeForComments(store, project, woken, new Date(), { connections }, wakers, providerOf({ consumeEnrollment: (_, { id }) => void enrollments.push(id) }));
-  expect(own).toEqual(["second"]);
+  wakeForComments(store, project, woken, new Date(), { connections }, providerOf({ consumeEnrollment: (_, { id }) => void enrollments.push(id) }));
   expect([sends, receipts, enrollments, reserved]).toEqual([[], [], [], 0]);
   expect(routesOf(event)).toEqual([]);
 });
@@ -170,30 +198,16 @@ test("with the config file missing no comment wakes anyone, as wake_from is unse
   const event = comment();
   rmSync(configFilePath(store.folder));
   check();
-  expect([sends, receipts, own, reserved]).toEqual([[], [], [], 0]);
+  expect([sends, receipts, reserved]).toEqual([[], [], 0]);
   expect(routesOf(event)).toEqual([]);
 });
 
-test("the writer is reserved only for a pick that goes through BoToB", () => {
-  connected = ["unbound"];
-  comment();
-  check();
-  expect(own).toEqual(["unbound"]);
-  expect(reserved).toBe(0);
-});
-
-test("of the sessions a comment names, the bound go through BoToB and the unbound their host's own way", () => {
+test("of the sessions a comment names, only the bound one is woken, and the unbound one is told at its next turn", () => {
   for (const name of NAMES) store.sessions.setName(HUMAN, ids[name], `name-${name}`, "user");
   const event = comment("bro:name-unbound and bro:name-first");
   check();
-  expect(own).toEqual(["unbound"]);
   expect(sends).toEqual([sendTo(event, "first")]);
-});
-
-test("a bound session whose host has no way of its own can be woken", () => {
-  const event = comment();
-  wakeForComments(store, project, woken, new Date(), signs, undefined, providerOf());
-  expect(sends).toEqual([sendTo(event, "second")]);
+  expect(nextTurnOf("unbound")).toContain("bro:name-first");
 });
 
 test("the enrollment is consumed before the binding is judged", () => {
@@ -210,9 +224,8 @@ test.each([
   change();
   const event = comment();
   check();
-  expect(sends).toEqual([]);
-  expect(own).toEqual(["second"]);
-  expect(routesOf(event)).toEqual([]);
+  expect(sends.flatMap(([, targets]) => targets.map(({ bindingRef }) => bindingRef))).not.toContain(refOf("second"));
+  expect(routesOf(event).filter(({ sessionId }) => sessionId === ids.second)).toEqual([]);
 });
 
 test("what changes while the writer is reserved is read again before the send", () => {
@@ -228,7 +241,6 @@ test("what changes while the writer is reserved is read again before the send", 
   const off = comment();
   check({ provider: reservingAfter(() => allow({ enabled: false, deliver_requests: false })), memory: new Map() });
   expect(sends).toEqual([]);
-  expect(own).toEqual(["second"]);
   expect([...routesOf(told), ...routesOf(off)]).toEqual([]);
 });
 
@@ -236,7 +248,6 @@ test("a session that ends while the writer is reserved gets no wake, and the nex
   const event = comment();
   check({ provider: providerOf({ reserveWriter: () => (store.endSession("host-a", "second"), connected = ["unbound", "first"], { service, release: () => undefined }) }) });
   expect(sends).toEqual([sendTo(event, "first")]);
-  expect(own).toEqual([]);
 });
 
 test.each(["not_sent", "unauthorized", "not_enrolled", "target_changed"] as const)("a wake refused as %s counts as none: another session is picked at once, and the refused one is never woken for it", (status) => {
@@ -244,12 +255,33 @@ test.each(["not_sent", "unauthorized", "not_enrolled", "target_changed"] as cons
   const event = comment();
   check();
   expect(sends).toEqual([sendTo(event, "second"), sendTo(event, "first")]);
-  expect(own).toEqual([]);
   expect(isUntold("second", event)).toBe(true);
   check({ now: later(WAKE_NEXT_AFTER_MS + 1000) });
   check({ now: later(2 * WAKE_NEXT_AFTER_MS + 2000) });
   expect(sends).toHaveLength(2);
-  expect(own).toEqual(["unbound"]);
+});
+
+test("a refused wake leaves no offer to a session the comment was not routed to", () => {
+  notify = (_, targets) => targets.map(({ name }) => ({ recipient: name, status: "not_enrolled" }));
+  store.sessions.setName(HUMAN, ids.unbound, "name-unbound", "user");
+  const event = comment("bro:name-unbound look");
+  check();
+  expect(sends).toEqual([sendTo(event, "second"), sendTo(event, "first")]);
+  expect(offersOf(event)).toEqual([{ sessionId: ids.unbound, toldAt: null }]);
+});
+
+test("an uncertain wake is not submitted again after the listener restarts, and leaves the comment untold", () => {
+  connected = ["second"];
+  notify = () => { throw new Error("timed out"); };
+  const event = comment();
+  check();
+  store.close();
+  store = reopen();
+  for (const minutes of [1, 11, 30]) check({ memory: new Map(), now: later(minutes * 60_000) });
+  expect(sends).toEqual([sendTo(event, "second")]);
+  expect(routesOf(event)).toMatchObject([{ enqueue: "unknown" }]);
+  expect(isUntold("second", event)).toBe(true);
+  expect(nextTurnOf("second")).toContain(SECRET);
 });
 
 test("an uncertain send is never sent again: it counts as a wake, and only its receipt is looked up", () => {
@@ -266,7 +298,6 @@ test("an uncertain send is never sent again: it counts as a wake, and only its r
   expect(receipts).toEqual([[event, [nameOf("second")]], [event, [nameOf("second")]]]);
   expect(routesOf(event)).toMatchObject([{ enqueue: "unknown", delivery: "host_written" }]);
   expect(sends).toHaveLength(1);
-  expect(own).toEqual([]);
   expect(takeOutsideChanges(store, ids.second)).toContain(SECRET);
 });
 
@@ -301,7 +332,6 @@ test("a crash between the claim and the result leaves a wake that counts and is 
   });
   check();
   expect(sends).toEqual([]);
-  expect(own).toEqual([]);
   expect(receipts).toEqual([[event, [nameOf("second")]]]);
 });
 
@@ -312,7 +342,6 @@ test("after a restart no further session is woken while one woken through BoToB 
   expect(sends).toHaveLength(1);
   check({ memory: new Map(), now: later(WAKE_NEXT_AFTER_MS + 1000) });
   expect(sends).toEqual([sendTo(event, "second"), sendTo(event, "first")]);
-  expect(own).toEqual([]);
 });
 
 test("a second process that checks during the send makes no second wake", () => {
@@ -330,7 +359,6 @@ test("a second process that checks during the send makes no second wake", () => 
   };
   check();
   expect(sends).toEqual([sendTo(event, "second")]);
-  expect(own).toEqual([]);
 });
 
 test("a second process that wrote the route while this one reserved the writer keeps it from a send", () => {
@@ -348,28 +376,25 @@ test("a second process that wrote the route while this one reserved the writer k
   });
   check({ provider });
   expect(sends).toEqual([sendTo(event, "second")]);
-  expect(own).toEqual([]);
 });
 
 test("a claim of the comment by a session leaves nobody to wake", () => {
   const event = comment();
   routeOutsideChanges(store, ids.unbound, signs);
-  OPERATIONS.session_message.run(store, actor("first"), { action: "claim", change: event }, { projectDir: project, connections: signs.connections });
+  OPERATIONS.change_claim.run(store, actor("first"), { action: "claim", change: event }, { projectDir: project, connections: signs.connections });
   check();
-  expect([sends, own]).toEqual([[], []]);
+  expect(sends).toEqual([]);
 });
 
-test("turning BoToB off keeps the routes, sends nothing again and wakes for new comments the old way", () => {
+test("turning BoToB off keeps the routes, sends nothing again and wakes nobody for new comments", () => {
   const event = comment();
   check();
   const kept = routesOf(event);
   allow({ enabled: false, deliver_requests: true });
   check({ memory: new Map(), now: later(1000) });
-  expect(own).toEqual([]);
   takeOutsideChanges(store, ids.second);
   const next = comment();
   check({ memory: new Map() });
-  expect(own).toEqual(["second"]);
   expect(sends).toHaveLength(1);
   expect(routesOf(event)).toEqual(kept);
   expect(routesOf(next)).toEqual([]);

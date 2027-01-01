@@ -30,7 +30,7 @@ flowchart LR
 | `issue.create`, `issue.update`, `issue.note`, `feature.start`, `feature.abandon`, `settings.set`, `team.role_create`, `team.role_delete`, `feedback.send` | Issues and their notes and decisions, feature branches, other settings, the project's roles, feedback to tmb | ✓ | ✓ | | |
 | `command.apply` | Read the plan of a command that asks, such as `tmb doctor --fix`, with `command_plan`, and apply the user's answers with `command_apply` ([COMMAND_PLAN.md](COMMAND_PLAN.md)) | ✓ | ✓ | | |
 | `doc.manage` | Add, update or retire a design doc with the `doc` tool; listing the docs is `record.read` | ✓ | ✓ | | |
-| `session.message` | Send, claim, answer, hand over, end and list the messages between planner sessions with `session_message`. Only a planner's own session may: a worker's or a reviewer's has no address ([COMMUNICATION.md](COMMUNICATION.md)), and a subagent's call is refused [where the host shows it](ADAPTERS.md#a-subagent-never-sends-as-its-main-session) | | ✓ | | |
+| `change.claim` | Claim an outside change, finish it, give it up and list the claims with `change_claim`. Only a planner's own session may: a worker's or a reviewer's has no address ([COMMUNICATION.md](COMMUNICATION.md)), and a subagent's call is refused [where the host shows it](ADAPTERS.md#a-subagent-never-claims-as-its-main-session) | | ✓ | | |
 | `task.start`, `task.abandon` | Start, reopen or abandon a task, start a role with `tmb role start` | | ✓ | | |
 | `code_graph.write` | Write and remove the code graph's knowledge: its areas, concepts and named databases | | ✓ | | |
 | `task.close` | Close a task, or mark it failed | | ✓ any task | ✓ its own | |

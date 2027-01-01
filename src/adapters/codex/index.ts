@@ -24,7 +24,6 @@ import { sessionReadingOf, watchThread } from "./rollout.ts";
 import { codexLeftovers } from "./sandbox.ts";
 import { sessionNames } from "./session-names.ts";
 import { hooksNamed, UserWideWiring } from "./user-wide.ts";
-import { wakeSession } from "./wake.ts";
 
 registerHostModels(HOST_ID, { knownModels: CODEX_MODELS, modelCatalog: codexModelCatalog, nativeModelPair, needsCommandForModel: ({ model }) => model !== SESSION_MODEL && !CODEX_MODELS.includes(model), takesServer: true, takesApiKey: true });
 registerCommandPair(HOST_ID, commandPair);
@@ -124,10 +123,6 @@ export class CodexAdapter implements HostAdapter {
     readSession: this.readSession,
   };
   readonly runReader = (continues?: boolean) => new CodexRunReader(continues);
-
-  wakeSession(hostSessionId: string): void {
-    wakeSession(hostSessionId);
-  }
 
   /** Codex's program: from `searchPath` alone when given, else from PATH or the ChatGPT desktop app. */
   private program(searchPath?: string): string | null {

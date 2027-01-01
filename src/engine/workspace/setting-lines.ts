@@ -6,7 +6,7 @@ import { CONFIG_FILE_NAME } from "./project.ts";
 import { rangeText } from "./role-model-preferences.ts";
 import { roleModelText } from "./role-model-text.ts";
 import { type Account, type DashboardSettings, DEFAULT_ATTRIBUTION, DEFAULT_PR_MERGER, FROM_REMOTE, type FromRemote, DEFAULT_TMB_FILES, type HostBillings, type HostRoles, type RoleHosts, type IssueFields, type IssueTypes, type LabelList, PR_TESTS_PARTS, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, SETTING_NAMES, type SettingName, type Settings, SYNC_KINDS, type SyncSettings } from "./setting-types.ts";
-import { botobDeliversRequests, botobOn, syncOf } from "./settings.ts";
+import { botobWakesPlanners, botobOn, syncOf } from "./settings.ts";
 
 const LABELS: Record<SettingName, string> = {
   host_roles: "host roles",
@@ -170,7 +170,7 @@ export function settingLines(settings: Settings, listsOf?: (repo: string | null)
       return `${LABELS[name]}: ${entries.length === 0 ? "each role a subagent of the planner's own host" : entries.map(([role, host]) => `${role} ${host}`).join(", ")}${value === null ? " (not set)" : ""}`;
     }
     if (name === "botob" && !configFileFound) return `${LABELS[name]}: off (${CONFIG_FILE_NAME} is missing)`;
-    if (name === "botob") return `${LABELS[name]}: ${botobOn(settings) ? "on" : "off"}${botobDeliversRequests(settings) ? ", delivers requests" : ""}${value === null ? " (not set)" : ""}`;
+    if (name === "botob") return `${LABELS[name]}: ${botobOn(settings) ? "on" : "off"}${botobWakesPlanners(settings) ? ", the syncer wakes planners through BoToB for GitHub comments that wake_from allows" : ""}${value === null ? " (not set)" : ""}`;
     if (name === "sync") return `${LABELS[name]}: ${syncText(value as SyncSettings | null)}${value === null ? " (not set)" : ""}`;
     if (name === "account" && value === null) return `${LABELS[name]}: (not set; every issue is the user's)`;
     if (name === "account") return `${LABELS[name]}: ${(value as Account).join(", ")}`;
