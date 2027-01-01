@@ -1,8 +1,8 @@
 // How tmb keeps the limit of a run on OpenRouter by its real cost, on a clock the test moves and with a stand-in for OpenRouter.
 import { expect, setDefaultTimeout, test } from "bun:test";
-import type { HostRunReader, SessionLook } from "../../../src/adapters/index.ts";
+import type { HostRunReader, SessionLook, SessionRequest } from "../../../src/adapters/index.ts";
 import { LAST_LOOKUPS_MS, RealCost } from "../../../src/cli/commands/openrouter-run.ts";
-import { PaidRun } from "../../../src/cli/commands/paid-run.ts";
+import { PaidRun, type PaidStop } from "../../../src/cli/commands/paid-run.ts";
 import type { HostRunReading, LocalServerFetch } from "../../../src/engine/index.ts";
 
 setDefaultTimeout(30_000);
@@ -11,6 +11,10 @@ const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
 const MODEL = "z-ai/glm-5-20261201";
 const ENDED = { report: { error: null } } as unknown as HostRunReading;
+
+/** The request OpenRouter knows as `id` and the record holds by another id, its answer ended. */
+const ended = (id: string): SessionRequest => ({ id: `held-${id}`, providerRequestId: id, isEnded: true });
+const streaming = (id: string): SessionRequest => ({ ...ended(id), isEnded: false });
 
 /** What the stand-in says of a request: its real cost, or the status it answers with. */
 type Said = { usd: number } | { status: number };
@@ -35,9 +39,9 @@ function runOf(says: (id: string, now: number) => Said | Promise<Said>, { provid
   const rule = { variable: "A", hostVariable: "A", vendorVariable: "B", vendor: "OpenRouter", requests };
   const reader = { hostSessionId: () => "one" } as unknown as HostRunReader;
   const run = new PaidRun({ projectDir: "/none", host: "Host", rule, maxUsd: 5, ...(provider === null ? {} : { paidProvider: "p" }), reader, realCost, now: clock.now, ...(since === undefined ? {} : { since }) });
-  const after = async (ms: number, requestIds?: string[]) => {
+  const after = async (ms: number, requests?: (string | SessionRequest)[]) => {
     now += ms;
-    look = requestIds === undefined ? "unchanged" : { provider, cost: null, requestIds };
+    look = requests === undefined ? "unchanged" : { provider, cost: null, requests: requests.map((request) => (typeof request === "string" ? ended(request) : request)) };
     const stop = run.onTick();
     await Bun.sleep(1);
     return stop;
@@ -55,7 +59,7 @@ test.each(["p", null])("ends the run once its requests' real cost reaches the li
   await run.settle();
   expect(run.atEnd(143, ENDED)).toEqual(stop);
   expect(asked).toEqual(["gen-1", "gen-2"]);
-  expect(realCost.reports.map(({ quantization }) => quantization)).toEqual(["fp8", "fp8"]);
+  expect(realCost.reports).toMatchObject(["gen-1", "gen-2"].map((id) => ({ requestId: `held-${id}`, providerRequestId: id, quantization: "fp8" })));
 });
 
 test("counts at its end what was still being looked up when the limit was reached", async () => {
@@ -83,9 +87,9 @@ test("looks up a few at a time, and a lookup that hangs holds up neither the run
   expect(await after(0, ids)).toBeUndefined();
   expect(await after(SECOND)).toBeUndefined();
   expect(asked).toHaveLength(4);
-  const ended = clock.now();
+  const endedAt = clock.now();
   await run.settle();
-  expect(clock.now() - ended).toBe(LAST_LOOKUPS_MS);
+  expect(clock.now() - endedAt).toBe(LAST_LOOKUPS_MS);
   expect(realCost).toMatchObject({ missing: 10, requests: 10 });
   expect(run.atEnd(0, ENDED)).toBeUndefined();
 });
@@ -106,21 +110,57 @@ test("a key refused only after the host ended well fails the run too", async () 
   expect(run.atEnd(0, ENDED)).toMatchObject({ cause: "failed", detail: expect.stringContaining("OpenRouter refused the key in A") });
 });
 
-test.each([404, 500])("ends the run when its answers had no report for a minute, each asked for with %p", async (status) => {
-  const { after } = runOf(() => ({ status }));
-  await after(10 * MINUTE, ["gen-1"]);
+const BLIND: PaidStop = { cause: "failed", detail: "OpenRouter gave no report of the run's answers in time, so nothing could keep its limit and tmb ended it" };
+const missing = (status: number) => (id: string) => (id === "found" ? { usd: 1 } : { status });
+
+test.each([[404, []], [500, []], [404, ["found"]], [500, ["found"]]])("ends the run when two ended answers wait a minute, each asked for with %p, after the reports of %p", async (status, found) => {
+  const { after } = runOf(missing(status));
+  await after(10 * MINUTE, found);
+  await after(SECOND, [...found, "gen-1"]);
+  await after(30 * SECOND, [...found, "gen-1", "gen-2"]);
   expect(await after(MINUTE - 1)).toBeUndefined();
-  expect(await after(1)).toEqual({ cause: "failed", detail: "OpenRouter gave no report of the run's answers for a minute, so nothing could keep its limit and tmb ended it" });
+  expect(await after(1)).toEqual(BLIND);
 });
 
-test("ends a run whose reports stop coming, but not for its newest answer alone", async () => {
-  const { after } = runOf((id) => (id === "gen-1" ? { usd: 1 } : { status: 500 }));
-  await after(0, ["gen-1"]);
-  await after(SECOND, ["gen-1", "gen-2"]);
-  expect(await after(10 * MINUTE)).toBeUndefined();
-  await after(0, ["gen-1", "gen-2", "gen-3"]);
+test.each([[[]], [["found"]]])("ends the run when a single ended answer waits five minutes, after the reports of %p", async (found) => {
+  const { after } = runOf(missing(404));
+  await after(10 * MINUTE, found);
+  await after(SECOND, [...found, "gen-1"]);
+  expect(await after(5 * MINUTE - 1)).toBeUndefined();
+  expect(await after(1)).toEqual(BLIND);
+});
+
+test("a report that comes gives the answers still waiting their time again", async () => {
+  const { after } = runOf((id, now) => (id === "late" && now >= 50 * SECOND ? { usd: 1 } : { status: 404 }));
+  await after(0, ["gen-1", "gen-2", "late"]);
+  await after(50 * SECOND);
   expect(await after(MINUTE - 1)).toBeUndefined();
-  expect(await after(1)).toMatchObject({ cause: "failed", detail: expect.stringContaining("no report") });
+  expect(await after(1)).toEqual(BLIND);
+});
+
+test("an answer that is still streaming never counts as waiting, and does from its end on", async () => {
+  const { after, asked } = runOf(() => ({ status: 404 }));
+  await after(0, [streaming("gen-1"), streaming("gen-2")]);
+  for (let minute = 0; minute < 60; minute += 1) expect(await after(MINUTE)).toBeUndefined();
+  const before = asked.length;
+  await after(SECOND, ["gen-1", streaming("gen-2")]);
+  expect(asked.slice(before)).toContain("gen-1");
+  expect(await after(MINUTE)).toBeUndefined();
+  await after(0, ["gen-1", "gen-2"]);
+  expect(await after(MINUTE - 1)).toBeUndefined();
+  expect(await after(1)).toEqual(BLIND);
+});
+
+test("an answer with no generation id is a request with no report, asked for under no other id", async () => {
+  const { run, realCost, after, asked, clock } = runOf(() => ({ usd: 1 }));
+  const unnamed: SessionRequest = { id: "held", providerRequestId: null, isEnded: true };
+  await after(0, ["gen-1", unnamed]);
+  const endedAt = clock.now();
+  await run.settle();
+  expect(clock.now() - endedAt).toBeLessThan(SECOND);
+  expect(asked).toEqual(["gen-1"]);
+  expect(realCost).toMatchObject({ requests: 2, missing: 1, usd: 1 });
+  expect(await after(5 * MINUTE)).toEqual(BLIND);
 });
 
 test("a command that runs for an hour ends nothing, before the first answer or after it", async () => {

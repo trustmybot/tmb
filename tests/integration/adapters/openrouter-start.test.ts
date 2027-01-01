@@ -2,9 +2,9 @@
 // session's file as the host does, and one for OpenRouter in place of the command's fetch: what the host is given, what the record
 // holds, what ends the run and who sees the key.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { HOST_ADAPTERS, type KeychainReader } from "../../../src/adapters/index.ts";
+import { HOST_ADAPTERS, type KeychainReader, type PaidUse } from "../../../src/adapters/index.ts";
 import { RoleStarter, type RoleStartPorts } from "../../../src/cli/commands/role-start.ts";
 import { type HostRoleModels, type RoleStartRequest, writeSetting } from "../../../src/engine/index.ts";
 import { OPERATIONS, taskStart } from "../../../src/engine/tools/handlers/index.ts";
@@ -29,6 +29,11 @@ const SESSION = "0198c0de-0000-7000-8000-000000000001";
 const QUESTION = { question: "Which format?", options: ["CSV", "JSON"], recommended: "JSON" };
 
 type HostId = "claude-code" | "codex";
+/** The part of its ids that is a request's own: OpenRouter's generation id ends in it, and so does the message id Claude Code keeps beside that one. */
+const ANSWERS = { first: "cgr3W6mJOYe6zZ6Zaze0", resumed: "hV81mQz5TnR2yKd7Lw4P", subagent: "tB6sXj0Uf9Ge3NaH2MqC" };
+type Answer = keyof typeof ANSWERS;
+const generationId = (answer: Answer) => `gen-1798839638-${ANSWERS[answer]}`;
+const heldId = (host: HostId, answer: Answer) => (host === "codex" ? generationId(answer) : `msg_${ANSWERS[answer]}`);
 /** `waits`: the host goes on for longer than the test after its first answer. */
 type Behaviour = { asks?: true; subagent?: true; waits?: true; says?: string; exitCode?: number };
 /** What OpenRouter reports that each request cost, or the status it answers a lookup with. */
@@ -62,7 +67,11 @@ const file = isCodex
   : path.join(process.env.CLAUDE_CONFIG_DIR, "projects", "one", "${SESSION}.jsonl");
 const resumed = args.includes(isCodex ? "resume" : "--resume");
 const model = args[args.indexOf(isCodex ? "-m" : "--model") + 1];
-const answer = resumed ? "gen-resumed" : "gen-first";
+const generations = ${JSON.stringify({ first: generationId("first"), resumed: generationId("resumed"), subagent: generationId("subagent") })};
+const messages = ${JSON.stringify({ first: heldId("claude-code", "first"), resumed: heldId("claude-code", "resumed"), subagent: heldId("claude-code", "subagent") })};
+const answer = resumed ? "resumed" : "first";
+/** An answer as Claude Code writes it: one line per part, each with both ids, the last with why it stopped. */
+const answerLines = (name, usage) => [["thinking", null], ["text", "end_turn"]].map(([type, stop_reason]) => ({ type: "assistant", sessionId: "${SESSION}", requestId: generations[name], message: { id: messages[name], type: "message", role: "assistant", model, stop_reason, usage, content: [{ type, [type]: "part" }] } }));
 const prompt = isCodex ? readFileSync(0, "utf8") : args[args.indexOf("-p") + 1];
 writeFileSync(${JSON.stringify(seenFile())}, JSON.stringify({ args, env: process.env }));
 mkdirSync(path.dirname(file), { recursive: true });
@@ -78,12 +87,12 @@ if (isCodex) {
   keep({ type: "turn_context", payload: { model, effort: "low" } });
   const used = { input_tokens: resumed ? 20 : 10, cached_input_tokens: 0, output_tokens: 0 };
   const last = { ...used, input_tokens: 10 };
-  keep({ type: "token_usage_record", payload: { thread_id: "${SESSION}", response_id: answer, usage: last } });
+  keep({ type: "token_usage_record", payload: { thread_id: "${SESSION}", response_id: generations[answer], usage: last } });
   keep({ type: "event_msg", payload: { type: "token_count", info: { total_token_usage: used, last_token_usage: last } } });
 } else {
   keep({ type: "user", sessionId: "${SESSION}", message: { role: "user", content: prompt } });
   keep({ type: "api-request-route", sessionId: "${SESSION}", provider: "customEndpoint", credential: "token" });
-  keep({ type: "assistant", sessionId: "${SESSION}", requestId: "r" + resumed, message: { id: answer, role: "assistant", model, usage: { input_tokens: 10, output_tokens: 1 }, content: [] } });
+  for (const line of answerLines(answer, { input_tokens: 10, output_tokens: 1 })) keep(line);
 }
 if (${subagent === true}) {
   hook("pre-tool-use", "PreToolUse", { tool_name: "Agent", tool_use_id: "t1", tool_input: { subagent_type: "designer", description: "Draw", prompt: "agent=designer\\nDraw it." } });
@@ -92,7 +101,7 @@ if (${subagent === true}) {
   writeFileSync(subagent.replace(/\\.jsonl$/, ".meta.json"), JSON.stringify({ agentType: "designer", spawnDepth: 1 }));
   hook("subagent-start", "SubagentStart", { agent_id: "a1", agent_type: "designer" });
   appendFileSync(subagent, JSON.stringify({ type: "user", timestamp: new Date().toISOString(), sessionId: "${SESSION}", isSidechain: true, message: { role: "user", content: "agent=designer\\nDraw it." } }) + "\\n");
-  appendFileSync(subagent, JSON.stringify({ type: "assistant", timestamp: new Date().toISOString(), sessionId: "${SESSION}", isSidechain: true, message: { id: "gen-subagent", role: "assistant", model, usage: { input_tokens: 5, output_tokens: 1 }, content: [] } }) + "\\n");
+  for (const line of answerLines("subagent", { input_tokens: 5, output_tokens: 1 })) appendFileSync(subagent, JSON.stringify({ timestamp: new Date().toISOString(), isSidechain: true, ...line }) + "\\n");
   hook("subagent-stop", "SubagentStop", { agent_id: "a1", agent_type: "designer", agent_transcript_path: subagent });
 }
 if (${waits === true}) await new Promise((over) => setTimeout(over, 25_000));
@@ -129,7 +138,7 @@ const envOf = (behaviour: Behaviour, over: Record<string, string | undefined> = 
     ...over,
   }) as NodeJS.ProcessEnv;
 
-/** A file that puts a stand-in for OpenRouter in place of the command's own fetch. It answers the lookups of the key's owner alone, and nothing else. */
+/** A file that puts a stand-in for OpenRouter in place of the command's own fetch. It answers the lookups of the key's owner alone, by generation id, and nothing else. */
 function openRouterStandIn(lookup: Lookup): string {
   const file = path.join(project, "openrouter.ts");
   const report = { model: DATED, provider_name: "Morph", ...("usd" in lookup ? { total_cost: lookup.usd } : {}) };
@@ -142,6 +151,7 @@ globalThis.fetch = (async (url, init) => {
   if (pathname === ${JSON.stringify(`/api/v1/models/${DATED}/endpoints`)}) return Response.json({ data: { endpoints: [{ provider_name: "Morph", tag: "morph/fp8", quantization: "fp8" }] } });
   if (pathname !== "/api/v1/generation" || init.headers.authorization !== ${JSON.stringify(`Bearer ${MADE_UP}`)}) return new Response(null, { status: 401 });
   appendFileSync(${JSON.stringify(askedFile())}, searchParams.get("id") + "\\n");
+  if (!${JSON.stringify((Object.keys(ANSWERS) as Answer[]).map(generationId))}.includes(searchParams.get("id"))) return new Response(null, { status: 404 });
   return ${"status" in lookup ? `new Response(null, { status: ${lookup.status} })` : `Response.json({ data: ${JSON.stringify(report)} })`};
 }) as typeof fetch;
 `,
@@ -178,8 +188,8 @@ const worker = (host: HostId, ...more: string[]) => ["worker", `task_id=${task}`
 const onOpenRouter = (host: HostId, ...more: string[]) => worker(host, "--provider", "openrouter", "--model", MODEL, ...more);
 const lastRun = () => store.listTaskRuns(task).at(-1)!;
 /** Each report of the run `id` that tmb stored, with the tokens the host's own file gives the request. */
-const joined = (id: string) => store.requestReports.joinedReportsOf(id).map(({ report, held }) => ({ id: report.requestId, usd: report.costUsd, quantization: report.quantization, inputTokens: held?.request.request.inputTokens })).sort((a, b) => a.id.localeCompare(b.id));
-const reportOf = (id: string, inputTokens = 10, usd = 0.5) => ({ id, usd, quantization: "fp8", inputTokens });
+const joined = (id: string) => store.requestReports.joinedReportsOf(id).map(({ report, held }) => ({ id: report.requestId, providerRequestId: report.providerRequestId, usd: report.costUsd, quantization: report.quantization, inputTokens: held?.request.request.inputTokens })).sort((a, b) => a.id.localeCompare(b.id));
+const reportOf = (host: HostId, answer: Answer, inputTokens = 10, usd = 0.5) => ({ id: heldId(host, answer), providerRequestId: generationId(answer), usd, quantization: "fp8", inputTokens });
 const session = (host: HostId) => store.sessionOf(host, SESSION)!;
 const providerOverride = () => seen().args.find((arg) => arg.startsWith("model_provider="));
 const RECORDED = { provider: "openrouter", billing: "api" };
@@ -255,8 +265,8 @@ describe.skipIf(process.platform === "win32")("a role on OpenRouter", () => {
     check();
     expect(providerOverride()).toBe(provider);
     expect(lastRun()).toMatchObject({ ...RECORDED, resumedFrom: first.id });
-    expect(asked()).toEqual(["gen-resumed"]);
-    expect([first.id, lastRun().id].map(joined)).toEqual([[reportOf("gen-first")], [reportOf("gen-resumed")]]);
+    expect(asked()).toEqual([generationId("resumed")]);
+    expect([first.id, lastRun().id].map(joined)).toEqual([[reportOf(host, "first")], [reportOf(host, "resumed")]]);
     expect(session(host)).toMatchObject(RECORDED);
   }, SEVERAL_STARTS_MS);
 
@@ -265,7 +275,7 @@ describe.skipIf(process.platform === "win32")("a role on OpenRouter", () => {
     expect(ended).toMatchObject({ status: 1, stdout: "" });
     expect(ended.stderr.trim()).toBe("tmb role start: the run reached its limit of $2: its requests really cost $2.5, by OpenRouter's reports, and tmb ended it");
     expect(lastRun()).toMatchObject({ ...RECORDED, outcome: "stopped", stopCause: "max_budget" });
-    expect(joined(lastRun().id)).toEqual([reportOf("gen-first", 10, 2.5)]);
+    expect(joined(lastRun().id)).toEqual([reportOf(host, "first", 10, 2.5)]);
   });
 
   test.each(["claude-code", "codex"] as const)("on %s is ended as failed when OpenRouter refuses the key, and says how many requests have no report", async (host) => {
@@ -284,7 +294,7 @@ describe.skipIf(process.platform === "win32")("a role on OpenRouter", () => {
     const runs = store["log"].db.query("SELECT role, provider, billing FROM runs ORDER BY role").all();
     expect(runs).toEqual(["designer", "lead"].map((role) => ({ role, ...RECORDED })));
     const { id } = store["log"].db.query("SELECT id FROM runs WHERE role = 'lead'").get() as { id: string };
-    expect(joined(id)).toEqual([reportOf("gen-first"), reportOf("gen-subagent", 5)]);
+    expect(joined(id)).toEqual([reportOf("claude-code", "first"), reportOf("claude-code", "subagent", 5)]);
   });
 
   test.each(["claude-code", "codex"] as const)("on %s leaves the key in no argument, setting, record or line of output, whole or in part, even when the host writes it", async (host) => {
@@ -337,4 +347,34 @@ describe.skipIf(process.platform === "win32")("a role on OpenRouter", () => {
     expect((await start(["planner", "--host", "codex", "--provider", "openrouter", "--model", MODEL])).stderr).toContain("takes no --provider");
     expect((await start(["worker", `task_id=${task}`, "--host", "antigravity", "--provider", "openrouter", "--model", MODEL])).stderr).toContain("takes no API key from tmb yet");
   });
+});
+
+test("Claude Code's transcript shows an answer as ended once it has a stop reason or a later message follows it, and names its generation id", () => {
+  const before = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = claudeHome();
+  try {
+    const transcript = path.join(claudeHome(), "projects", "one", `${SESSION}.jsonl`);
+    mkdirSync(path.dirname(transcript), { recursive: true });
+    const keep = (line: object) => appendFileSync(transcript, `${JSON.stringify({ sessionId: SESSION, ...line })}\n`);
+    const part = (answer: Answer, stop_reason: string | null, requestId: string | undefined = generationId(answer)) =>
+      keep({ type: "assistant", requestId, message: { id: heldId("claude-code", answer), role: "assistant", model: MODEL, stop_reason, usage: { input_tokens: 1 }, content: [] } });
+    const look = HOST_ADAPTERS.find(({ id }) => id === "claude-code")!.openRouter!.requests!(SESSION);
+    const shown = () => (look() as PaidUse).requests;
+    const request = (answer: Answer, isEnded: boolean) => ({ id: heldId("claude-code", answer), providerRequestId: generationId(answer), isEnded });
+
+    part("first", null);
+    keep({ type: "api-request-route", provider: "customEndpoint" });
+    expect(shown()).toEqual([request("first", false)]);
+    keep({ type: "user", message: { role: "user", content: [] } });
+    expect(shown()).toEqual([request("first", true)]);
+    part("resumed", null);
+    expect(shown()).toEqual([request("first", true), request("resumed", false)]);
+    part("resumed", "end_turn");
+    expect(shown()).toEqual([request("first", true), request("resumed", true)]);
+    part("subagent", "end_turn", "");
+    expect(shown()!.at(-1)).toEqual({ ...request("subagent", true), providerRequestId: null });
+  } finally {
+    if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = before;
+  }
 });

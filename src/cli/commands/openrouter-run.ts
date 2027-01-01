@@ -1,5 +1,6 @@
 // What a run on OpenRouter has really cost, from OpenRouter's own report of each of its requests (ADAPTERS.md, "On OpenRouter"). OpenRouter
 // keeps a report only for the key that made the request, and only some seconds after it was answered, so each is asked for until it is there.
+import type { SessionRequest } from "../../adapters/index.ts";
 import { type LocalServerFetch, OPENROUTER_REQUEST_MS, type OpenRouterReport, OpenRouterReports } from "../../engine/index.ts";
 
 /** How many requests are looked up at a time. */
@@ -7,15 +8,19 @@ const AT_ONCE = 4;
 /** How long after a lookup that found nothing the same request is asked for again: this much longer each time, up to the most. */
 const ASK_AGAIN_MS = 2_000;
 const ASK_AGAIN_MAX_MS = 15_000;
-/** How long answers may wait with no report found before the run's limit counts as blind. */
-const BLIND_MAX_MS = 60_000;
+/** How long ended answers may wait with no report found before the run's limit counts as blind: two or more of them, and a single one, whose report may be lost. */
+const SEVERAL_WAIT_MAX_MS = 60_000;
+const ONE_WAITS_MAX_MS = 5 * 60_000;
 /** How long the lookups after the run's end may take in all, how often each is then repeated, and how often their end is checked. */
 export const LAST_LOOKUPS_MS = 3 * OPENROUTER_REQUEST_MS;
 const LAST_ASK_AGAIN_MS = 1_000;
 const LAST_CHECK_MS = 100;
 
-/** A request with no report yet; `place` numbers the run's requests in the order they appeared. */
-type Waiting = { readonly place: number; readonly seenAt: number; askAt: number; tries: number; isAsked: boolean };
+/** A request with no report yet; `endedAt` is when its answer was first seen to have ended, undefined while it is being written. */
+type Waiting = { providerRequestId: string | null; endedAt: number | undefined; askAt: number; tries: number; isAsked: boolean };
+
+/** A report with the id the record holds its request by. */
+type HeldReport = OpenRouterReport & { readonly requestId: string };
 
 export type RealCostPorts = {
   /** Reaches OpenRouter; defaults to global fetch. */
@@ -28,10 +33,10 @@ export type RealCostPorts = {
 /** The requests of one run and the reports found of them. Nothing here throws or keeps its caller waiting but `finish`. */
 export class RealCost {
   private readonly waiting = new Map<string, Waiting>();
-  private readonly found = new Map<string, OpenRouterReport>();
+  private readonly found = new Map<string, HeldReport>();
   private readonly working = new Set<Promise<void>>();
   private asking = 0;
-  private lastFound = { place: -1, at: -Infinity };
+  private lastFoundAt = -Infinity;
   private isLast = false;
   private refused = false;
   private readonly client: OpenRouterReports;
@@ -60,7 +65,7 @@ export class RealCost {
     return this.waiting.size;
   }
 
-  get reports(): readonly OpenRouterReport[] {
+  get reports(): readonly HeldReport[] {
     return [...this.found.values()];
   }
 
@@ -68,19 +73,26 @@ export class RealCost {
     return this.reports.reduce((sum, { costUsd }) => sum + (costUsd ?? 0), 0);
   }
 
-  /**
-   * Whether nothing now tells what the run spends: for a minute no report was found while answers waited for theirs. Once one was found,
-   * the newest answer alone does not count: its host may still be writing it, or its report may be lost while a long command runs.
-   */
+  /** Whether nothing now tells what the run spends: no report was found for too long while answers that ended waited for theirs. */
   get isBlind(): boolean {
-    const late = [...this.waiting.values()].filter(({ place, seenAt }) => place > this.lastFound.place && this.now() - Math.max(seenAt, this.lastFound.at) >= BLIND_MAX_MS);
-    return late.length > (this.found.size === 0 ? 0 : 1);
+    const now = this.now();
+    const waits = [...this.waiting.values()].flatMap(({ endedAt }) => (endedAt === undefined ? [] : [now - Math.max(endedAt, this.lastFoundAt)]));
+    return waits.filter((ms) => ms >= SEVERAL_WAIT_MAX_MS).length > 1 || waits.some((ms) => ms >= ONE_WAITS_MAX_MS);
   }
 
-  add(requestIds: readonly string[]): void {
+  /** Takes the run's requests as the host's file now shows them. */
+  add(requests: readonly SessionRequest[]): void {
     const now = this.now();
-    for (const id of requestIds) {
-      if (!this.waiting.has(id) && !this.found.has(id)) this.waiting.set(id, { place: this.requests, seenAt: now, askAt: now, tries: 0, isAsked: false });
+    for (const { id, providerRequestId, isEnded } of requests) {
+      if (this.found.has(id)) continue;
+      const request = this.waiting.get(id) ?? { providerRequestId, endedAt: undefined, askAt: now, tries: 0, isAsked: false };
+      this.waiting.set(id, request);
+      request.providerRequestId = providerRequestId;
+      if (isEnded && request.endedAt === undefined) {
+        request.askAt = now;
+        request.tries = 0;
+      }
+      request.endedAt = isEnded ? (request.endedAt ?? now) : undefined;
     }
   }
 
@@ -89,18 +101,20 @@ export class RealCost {
     const now = this.now();
     for (const [id, request] of this.waiting) {
       if (this.refused || this.asking >= AT_ONCE) return;
-      if (!request.isAsked && request.askAt <= now) this.keepWorking(this.lookUp(id, request));
+      const { providerRequestId, isAsked, askAt } = request;
+      if (providerRequestId !== null && !isAsked && askAt <= now) this.keepWorking(this.lookUp(id, providerRequestId, request));
     }
   }
 
-  /** Looks up what is still missing, until nothing is or the time for it is over. */
+  /** Looks up what is still missing and can be, until nothing is or the time for it is over. */
   async finish(): Promise<void> {
     const until = this.now() + LAST_LOOKUPS_MS;
     this.isLast = true;
     for (const request of this.waiting.values()) request.askAt = this.now();
     for (;;) {
       this.ask();
-      if ((this.refused || this.waiting.size === 0) && this.working.size === 0) return;
+      const canFindMore = !this.refused && [...this.waiting.values()].some(({ providerRequestId }) => providerRequestId !== null);
+      if (!canFindMore && this.working.size === 0) return;
       if (this.now() >= until) return;
       await this.wait(LAST_CHECK_MS);
     }
@@ -111,20 +125,20 @@ export class RealCost {
     this.working.add(kept);
   }
 
-  private async lookUp(id: string, request: Waiting): Promise<void> {
+  private async lookUp(id: string, providerRequestId: string, request: Waiting): Promise<void> {
     request.isAsked = true;
     this.asking += 1;
-    const answer = await this.client.reportOf(id);
+    const answer = await this.client.reportOf(providerRequestId);
     this.asking -= 1;
     request.isAsked = false;
     request.tries += 1;
     request.askAt = this.now() + (this.isLast ? LAST_ASK_AGAIN_MS : Math.min(ASK_AGAIN_MS * request.tries, ASK_AGAIN_MAX_MS));
     if (answer.is === "key_refused") this.refused = true;
     if (answer.is !== "report") return;
-    const { report } = answer;
+    const report = { ...answer.report, requestId: id };
     this.waiting.delete(id);
     this.found.set(id, report);
-    this.lastFound = { place: Math.max(this.lastFound.place, request.place), at: this.now() };
+    this.lastFoundAt = this.now();
     this.found.set(id, { ...report, quantization: await this.client.quantizationOf(report) });
   }
 }

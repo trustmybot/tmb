@@ -66,10 +66,16 @@ export type HostRunReader = {
 };
 
 /**
- * What a paid run's own session shows so far: the host's id of the provider that serves it, null when it names none that tells who is
- * paid, the run's use, and the ids of its requests as their provider knows them, left out when there are none.
+ * One request of a paid run: `id` is the one the record holds it by, and `providerRequestId` the one its provider reports it by, null when
+ * the host's file names none. `isEnded` is whether that file shows that its answer is no longer being written.
  */
-export type PaidUse = { readonly provider: string | null; readonly cost: ModelUsage[] | null; readonly requestIds?: readonly string[] };
+export type SessionRequest = { readonly id: string; readonly providerRequestId: string | null; readonly isEnded: boolean };
+
+/**
+ * What a paid run's own session shows so far: the host's id of the provider that serves it, null when it names none that tells who is
+ * paid, the run's use, and its requests, left out when there are none.
+ */
+export type PaidUse = { readonly provider: string | null; readonly cost: ModelUsage[] | null; readonly requests?: readonly SessionRequest[] };
 
 /** What one look at a paid run's session gives: its use, that nothing changed since the last look, or null when it cannot be read. */
 export type SessionLook = PaidUse | "unchanged" | null;

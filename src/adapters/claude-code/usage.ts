@@ -9,6 +9,7 @@ import { closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs"
 import type { Billing, ModelUsage } from "../../engine/index.ts";
 import { calledTool, isObject, type ModelRequest, promptRange, type RequestUsage, type ToolCounts, toolCountsOf, usageOf } from "../common/index.ts";
 import { SYNTHETIC_MODEL } from "../../engine/index.ts";
+import type { SessionRequest } from "../host-adapter.ts";
 
 /** The prompt sizes at which a Claude model's price changes, from https://platform.claude.com/docs/en/about-claude/pricing.md. */
 const PROMPT_LIMITS = [100_000, 200_000];
@@ -17,7 +18,7 @@ function count(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
 }
 
-type TranscriptEntry = { message: Record<string, unknown>; timestamp: unknown; type: unknown; effort: unknown; session: string | null; isSubagents: boolean };
+type TranscriptEntry = { message: Record<string, unknown>; timestamp: unknown; type: unknown; effort: unknown; requestId: string | null; session: string | null; isSubagents: boolean };
 
 /**
  * Each message a transcript's text holds, one per readable line; a line that is no JSON message is skipped.
@@ -33,7 +34,7 @@ function entriesOf(text: string): TranscriptEntry[] {
     } catch {
       continue;
     }
-    if (isObject(entry) && isObject(entry.message)) messages.push({ message: entry.message, timestamp: entry.timestamp, type: entry.type, effort: entry.effort, session: named(entry.requestSessionId) ?? named(entry.sessionId), isSubagents: entry.isSidechain === true });
+    if (isObject(entry) && isObject(entry.message)) messages.push({ message: entry.message, timestamp: entry.timestamp, type: entry.type, effort: entry.effort, requestId: named(entry.requestId), session: named(entry.requestSessionId) ?? named(entry.sessionId), isSubagents: entry.isSidechain === true });
   }
   return messages;
 }
@@ -82,9 +83,13 @@ function requestOf(usage: Record<string, unknown>): Omit<RequestUsage, "firstUse
  * transcript opens with a copy of the earlier session's lines (trustmybot/tmb#1435).
  */
 function requestsOf(text: string, mainSessionId?: string): ModelRequest[] {
+  return requestsIn(entriesOf(text), mainSessionId);
+}
+
+function requestsIn(entries: readonly TranscriptEntry[], mainSessionId?: string): ModelRequest[] {
   // The last line of a message carries its final usage, so a later line replaces an earlier one.
   const messages = new Map<string, ModelRequest>();
-  for (const entry of entriesOf(text)) {
+  for (const entry of entries) {
     const { message } = entry;
     if (mainSessionId !== undefined && entry.session !== null && entry.session !== mainSessionId) continue;
     if (entry.type !== undefined && entry.type !== "assistant") continue;
@@ -114,6 +119,23 @@ export function requestsSince(file: string, since?: string): ModelRequest[] | nu
   try {
     const text = readFileSync(file, "utf8");
     return requestsOf(since === undefined ? text : textSince(text, since));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The requests `requestsSince` gives, each with the id its provider reports it by and whether its answer ended. Claude Code adds to an
+ * answer's lines while it is streamed, so it ended once one of them gives its stop reason or another message follows them.
+ */
+export function sessionRequestsSince(file: string, since?: string): SessionRequest[] | null {
+  try {
+    const text = readFileSync(file, "utf8");
+    const entries = entriesOf(since === undefined ? text : textSince(text, since));
+    const providerIds = new Map(entries.flatMap(({ message, requestId }) => (requestId === null ? [] : [[message.id, requestId]])));
+    const stopped = new Set(entries.flatMap(({ message }) => (named(message.stop_reason) === null ? [] : [message.id])));
+    const newest = entries.at(-1)?.message.id;
+    return requestsIn(entries).map(({ id }) => ({ id, providerRequestId: providerIds.get(id) ?? null, isEnded: stopped.has(id) || id !== newest }));
   } catch {
     return null;
   }

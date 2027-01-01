@@ -27,7 +27,7 @@ const request = (id: string): NewModelRequest => ({
   request: { firstUsedAt: "2026-12-31T10:00:00.000Z", tier: null, region: null, promptOver: null, promptUpTo: null, inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 },
 });
 const full = (runId: string, requestId = "gen-1"): Required<NewRequestReport> => ({
-  runId, provider: "openrouter", requestId, servedBy: "Morph", model: MODEL, upstreamId: "up-1", tier: "flex", region: "global", costUsd: 0.5,
+  runId, provider: "openrouter", requestId, providerRequestId: `at-provider-${requestId}`, servedBy: "Morph", model: MODEL, upstreamId: "up-1", tier: "flex", region: "global", costUsd: 0.5,
   inputTokens: 1_000, outputTokens: 200, reasoningTokens: 50, cacheReadTokens: 0, firstTokenMs: 310, generationMs: 2_000, finishReason: "stop", nativeFinishReason: "end",
   quantization: "fp8", attempts: 1, madeAt: "2026-12-31T10:00:00.123Z", details: { api_type: "completions", is_byok: false },
 });
@@ -38,11 +38,11 @@ describe("a report", () => {
     const s = (store = openTestStore());
     const id = run(s);
     s.requestReports.record(full(id));
-    s.requestReports.record({ runId: id, provider: "openrouter", requestId: "gen-0" });
+    s.requestReports.record({ runId: id, provider: "openrouter", requestId: "msg_0", providerRequestId: "gen-0" });
     const [bare, whole] = s.requestReports.reportsOf(id);
     expect(whole).toEqual(full(id));
-    const { runId, provider, requestId, ...fields } = bare!;
-    expect([runId, provider, requestId]).toEqual([id, "openrouter", "gen-0"]);
+    const { runId, provider, requestId, providerRequestId, ...fields } = bare!;
+    expect([runId, provider, requestId, providerRequestId]).toEqual([id, "openrouter", "msg_0", "gen-0"]);
     expect(new Set(Object.values(fields))).toEqual(new Set([null]));
     expect(s.requestReports.reportsOf(run(s))).toEqual([]);
   });
@@ -51,9 +51,9 @@ describe("a report", () => {
     const s = (store = openTestStore());
     const id = run(s);
     s.requestReports.record(full(id));
-    s.requestReports.record({ runId: id, provider: "openrouter", requestId: "gen-1", costUsd: 0, servedBy: null, quantization: "unknown", details: { is_byok: true, api_type: null, router: "x" } });
-    expect(s.requestReports.reportsOf(id)).toEqual([{ ...full(id), costUsd: 0, quantization: "unknown", details: { api_type: "completions", is_byok: true, router: "x" } }]);
-    s.requestReports.record({ runId: id, provider: "openrouter", requestId: "gen-1" });
+    s.requestReports.record({ runId: id, provider: "openrouter", requestId: "gen-1", providerRequestId: "gen-1-again", costUsd: 0, servedBy: null, quantization: "unknown", details: { is_byok: true, api_type: null, router: "x" } });
+    expect(s.requestReports.reportsOf(id)).toEqual([{ ...full(id), providerRequestId: "gen-1-again", costUsd: 0, quantization: "unknown", details: { api_type: "completions", is_byok: true, router: "x" } }]);
+    s.requestReports.record({ runId: id, provider: "openrouter", requestId: "gen-1", providerRequestId: "gen-1" });
     expect(s.requestReports.reportsOf(id)[0]).toMatchObject({ costUsd: 0, details: { router: "x" } });
   });
 
@@ -71,7 +71,8 @@ describe("a report", () => {
     const s = (store = openTestStore());
     const id = run(s);
     expect(() => s.requestReports.record(full("nobody"))).toThrow("no run nobody");
-    expect(() => s.requestReports.record(full(id, " "))).toThrow("must not be blank");
+    expect(() => s.requestReports.record(full(id, " "))).toThrow("requestId must not be blank");
+    expect(() => s.requestReports.record({ ...full(id), providerRequestId: " " })).toThrow("providerRequestId must not be blank");
     expect(() => s.requestReports.record({ ...full(id), madeAt: "soon" })).toThrow("must be a time");
     expect(rows()).toEqual([]);
   });
@@ -99,7 +100,7 @@ test("the ids with no report yet are named once each, in their order", () => {
   expect(s.requestReports.withoutReport("openrouter", [])).toEqual([]);
 });
 
-test("a report joins the request of its id, kept as text or as bytes, whichever run holds it", () => {
+test("a report joins the request held by its request id, whatever its provider calls it, kept as text or as bytes, whichever run holds it", () => {
   const s = (store = openTestStore());
   const [id, inner] = [run(s), run(s)];
   const packed = `msg_${"0".repeat(23)}1`;
@@ -107,6 +108,7 @@ test("a report joins the request of its id, kept as text or as bytes, whichever 
   s.modelRequests.record({ of: "run", id: inner }, THROUGH, [request("gen-2")]);
   for (const [i, requestId] of ["gen-1", packed, "gen-2", "gen-3"].entries()) s.requestReports.record({ ...full(id, requestId), madeAt: `2026-12-31T10:00:0${i}.000Z` });
   const joined = s.requestReports.joinedReportsOf(id);
+  expect(joined.map(({ report }) => report.providerRequestId)).toEqual(["gen-1", packed, "gen-2", "gen-3"].map((requestId) => full(id, requestId).providerRequestId));
   expect(joined.map(({ report, held }) => [report.requestId, held?.owner.id ?? null, held?.request.id ?? null])).toEqual([["gen-1", id, "gen-1"], [packed, id, packed], ["gen-2", inner, "gen-2"], ["gen-3", null, null]]);
   expect(joined[0]!.held!.request).toEqual(s.modelRequests.requestsOf({ of: "run", id }).find((held) => held.id === "gen-1")!);
   const inSql = peek((db) => db.query("SELECT count(*) AS n FROM request_reports p CROSS JOIN request_sources s JOIN model_requests r ON r.source_id = s.id AND r.request_id = p.request_id").get());

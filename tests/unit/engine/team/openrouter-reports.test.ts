@@ -32,7 +32,7 @@ describe("the report of a request", () => {
     expect(await reports.reportOf("gen-1")).toEqual({
       is: "report",
       report: {
-        provider: "openrouter", requestId: "gen-1", servedBy: "Morph", model: DATED, upstreamId: "up-1", tier: "flex", region: "global", costUsd: 0.00125,
+        provider: "openrouter", providerRequestId: "gen-1", servedBy: "Morph", model: DATED, upstreamId: "up-1", tier: "flex", region: "global", costUsd: 0.00125,
         inputTokens: 1_000, outputTokens: 200, reasoningTokens: 50, cacheReadTokens: 0, firstTokenMs: 310, generationMs: 2_000,
         finishReason: "tool_calls", nativeFinishReason: "tool_use", attempts: 2, madeAt: "2026-12-31T10:00:00.123Z",
         details: { cache_discount: null, upstream_inference_cost: 0.001, is_byok: false, session_id: "s", api_type: "completions", provider_responses: ATTEMPTS },
@@ -48,8 +48,8 @@ describe("the report of a request", () => {
     const bare = client(() => Response.json({ data: { id: "gen-1", total_cost: null, latency: "fast", created_at: "soon", provider_responses: "{" } }));
     const answer = await bare.reports.reportOf("gen-1");
     if (answer.is !== "report") throw new Error(answer.is);
-    const { provider, requestId, details, ...fields } = answer.report;
-    expect([provider, requestId, details]).toEqual(["openrouter", "gen-1", {}]);
+    const { provider, providerRequestId, details, ...fields } = answer.report;
+    expect([provider, providerRequestId, details]).toEqual(["openrouter", "gen-1", {}]);
     expect(new Set(Object.values(fields))).toEqual(new Set([null]));
   });
 

@@ -2745,7 +2745,8 @@ Where a request's id is unique: at its host, or in one transcript of a host whos
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
 | `provider` | TEXT | NOT NULL | Who reported, `openrouter`. With `request_id` the primary key |
-| `request_id` | BLOB | NOT NULL | The request's id as the host's transcript names it, `gen-…` at OpenRouter, kept as [`model_requests.request_id`](#model_requests) is |
+| `request_id` | BLOB | NOT NULL | The id `model_requests` holds the request by, kept as [its `request_id`](#model_requests) is: the message's `msg_…` on Claude Code, the response's `gen-…` on Codex |
+| `provider_request_id` | TEXT | NOT NULL | The id the provider reports the request by, `gen-…` at OpenRouter. The host's file names it; neither id is derived from the other |
 | `run_id` | TEXT | NOT NULL | → `runs`: the run the report was asked for |
 | `served_by` | TEXT | nullable | The company that served it, as the provider names it, such as `Morph` |
 | `model` | TEXT | nullable | The exact model that answered, with its date |
@@ -2765,7 +2766,7 @@ Where a request's id is unique: at its host, or in one transcript of a host whos
 - **Written again.** A later report of the same request replaces each value it says and keeps the others, those inside `details` too.
 - **Its model.** Recording a report adds the [`models`](#models) row of the model it names, and a rebuild adds those of all rows here.
 
-**It joins `model_requests` on `request_id`.** Both tables keep an id in the one form `src/engine/record/request-ids.ts` gives, text or packed bytes, so plain equality finds the pair, and an id given as text goes through `packedRequestId` first. The key of `model_requests` begins with `source_id`, so a query goes through `request_sources`. `requestReports.joinedReportsOf(run)` is that join.
+**It joins `model_requests` on `request_id`.** Both tables keep an id in the one form `src/engine/record/request-ids.ts` gives, text or packed bytes, so plain equality finds the pair, and an id given as text goes through `packedRequestId` first. `provider_request_id` takes no part in the join, as on Claude Code `model_requests` does not hold it. The key of `model_requests` begins with `source_id`, so a query goes through `request_sources`. `requestReports.joinedReportsOf(run)` is that join.
 
 - **Example.** A run made `gen-1` and `gen-2`, and OpenRouter reported $0.002 for the first. The run's real cost is $0.002 over one request, and `gen-2` is the one still to ask for.
 - **Edge case.** The transcript was not read yet, or a total stands for its requests. The report is there with no request beside it.

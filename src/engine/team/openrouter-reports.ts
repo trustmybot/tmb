@@ -14,8 +14,8 @@ export const OPENROUTER_REQUEST_MS = 5_000;
 export const UNKNOWN_QUANTIZATION = "unknown";
 const API = "https://openrouter.ai/api/v1";
 
-/** A report that still lacks its run. */
-export type OpenRouterReport = Omit<NewRequestReport, "runId">;
+/** A report that still lacks its run and the id the record holds its request by. */
+export type OpenRouterReport = Omit<NewRequestReport, "runId" | "requestId">;
 /** `not_yet`: a report exists only some seconds after its request was answered, so the caller asks again later. */
 export type OpenRouterAnswer = { readonly is: "report"; readonly report: OpenRouterReport } | { readonly is: "not_yet" } | { readonly is: "key_refused" } | { readonly is: "failed"; readonly why: string };
 
@@ -46,7 +46,7 @@ function attemptsIn(value: unknown): unknown[] | null {
   }
 }
 
-function reportOf(requestId: string, data: Record<string, unknown>): OpenRouterReport {
+function reportOf(providerRequestId: string, data: Record<string, unknown>): OpenRouterReport {
   const {
     id: _id, created_at, model, provider_name, upstream_id, service_tier, finish_reason, native_finish_reason, data_region, latency, generation_time,
     native_tokens_prompt, native_tokens_completion, native_tokens_reasoning, native_tokens_cached, total_cost, provider_responses, ...others
@@ -54,7 +54,7 @@ function reportOf(requestId: string, data: Record<string, unknown>): OpenRouterR
   const attempts = attemptsIn(provider_responses);
   return {
     provider: OPENROUTER,
-    requestId,
+    providerRequestId,
     servedBy: textOf(provider_name),
     model: textOf(model),
     upstreamId: textOf(upstream_id),
@@ -103,15 +103,15 @@ export class OpenRouterReports {
     this.#requestMs = options.requestMs ?? OPENROUTER_REQUEST_MS;
   }
 
-  /** The report of the request the host's transcript names `requestId`, its quantization not looked up. */
-  async reportOf(requestId: string): Promise<OpenRouterAnswer> {
-    const reply = await this.#ask(`/generation?id=${encodeURIComponent(requestId)}`, { authorization: `Bearer ${this.#key}` });
+  /** The report of the request OpenRouter itself names `providerRequestId`, its generation id, its quantization not looked up. */
+  async reportOf(providerRequestId: string): Promise<OpenRouterAnswer> {
+    const reply = await this.#ask(`/generation?id=${encodeURIComponent(providerRequestId)}`, { authorization: `Bearer ${this.#key}` });
     if ("why" in reply) return { is: "failed", why: reply.why };
     if (reply.status === 404) return { is: "not_yet" };
     if (reply.status === 401 || reply.status === 403) return { is: "key_refused" };
     if (reply.status !== 200) return { is: "failed", why: `OpenRouter answered with HTTP ${reply.status}` };
     const data = isObject(reply.body) ? reply.body.data : null;
-    return isObject(data) ? { is: "report", report: reportOf(requestId, data) } : { is: "failed", why: "OpenRouter's answer holds no report" };
+    return isObject(data) ? { is: "report", report: reportOf(providerRequestId, data) } : { is: "failed", why: "OpenRouter's answer holds no report" };
   }
 
   /**

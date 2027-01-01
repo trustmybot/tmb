@@ -5,7 +5,7 @@ import { closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs"
 import path from "node:path";
 import type { Billing, NewModelRequest, ModelUsage, RequestReading, SessionReading, TmbEvent } from "../../engine/index.ts";
 import { calledTool, isObject, type JsonObject, ownRequests, promptRange, type RequestUsage, type StartedAgents, type ToolCall, type ToolCounts, toolCountsOf, usageOf, withStartedAgents } from "../common/index.ts";
-import type { SessionLook } from "../host-adapter.ts";
+import type { SessionLook, SessionRequest } from "../host-adapter.ts";
 import { laterThreads, pagesUpTo, rolloutOf } from "./activity.ts";
 import { API_RUN, OPENROUTER_RUN, ASK_TOOL, HOLD_OPENING, HOOK_PROMPT_TAG, REPLY_TAG } from "./host.ts";
 
@@ -414,13 +414,15 @@ function newerThan(seen: Seen | undefined, file: string): (Seen & { rollout: str
 }
 
 /**
- * The ids of the responses these lines record from `since` on, as the vendor knows them. Where Codex recorded none, each of the thread's
- * own `requests` stands under the id tmb gives it: no vendor knows that one, but it shows that there was an answer.
+ * The responses these lines record from `since` on, each ended, as Codex writes it only then; the record holds it by the vendor's own id.
+ * Where Codex recorded none, each of the thread's own `requests` stands under the id tmb gives it: no vendor knows that one, but it shows
+ * that there was an answer.
  */
-function responseIdsIn(lines: readonly RolloutLine[], requests: readonly NewModelRequest[], since?: string): string[] {
+function responsesIn(lines: readonly RolloutLine[], requests: readonly NewModelRequest[], since?: string): SessionRequest[] {
   const own = since === undefined ? lines : lines.slice(firstLineSince(lines, since));
   const recorded = own.flatMap(({ type, payload }) => (type === "token_usage_record" ? (text(payload.response_id) ?? []) : []));
-  return [...new Set(recorded.length > 0 ? recorded : requests.map(({ id }) => id))];
+  if (recorded.length === 0) return requests.map(({ id }) => ({ id, providerRequestId: null, isEnded: true }));
+  return [...new Set(recorded)].map((id) => ({ id, providerRequestId: id, isEnded: true }));
 }
 
 /** Watches the newest page of the thread `threadId` while Codex writes it: each call gives its provider's id, the use from `since` on and the requests of it. A rollout that is gone is looked up again, as Codex may have moved it. Another file in its place counts as gone, as Codex goes on writing to the one it holds open. */
@@ -438,8 +440,8 @@ export function watchThread(threadId: string, since?: string): () => SessionLook
     seen = { identity: found.identity, version: found.version };
     const lines = linesOf(found.rollout);
     const { providerId, usage, requests } = readingOfPages([lines], threadId, since);
-    const requestIds = responseIdsIn(lines, requests, since);
-    return { provider: providerId, cost: usage, ...(requestIds.length === 0 ? {} : { requestIds }) };
+    const responses = responsesIn(lines, requests, since);
+    return { provider: providerId, cost: usage, ...(responses.length === 0 ? {} : { requests: responses }) };
   };
 }
 

@@ -2,12 +2,14 @@
 // an upgraded record. It is not folded from events, for the reason `model_requests` is not (upgrade-model-requests.ts), so a rebuild
 // leaves it alone and its link to `runs` is checked when a transaction ends. `request_id` has no text type of its own, as in
 // `model_requests`: request-ids.ts keeps an id the same way in both, so that the two join on plain equality.
+// `provider_request_id` is the id the provider itself gives the request, which a host may keep beside the one it is held by.
 import type { Database } from "bun:sqlite";
 
 const REQUEST_REPORTS_SQL = `
 CREATE TABLE request_reports (
   provider             TEXT NOT NULL,
   request_id           BLOB NOT NULL,
+  provider_request_id  TEXT NOT NULL,
   run_id               TEXT NOT NULL REFERENCES runs(id) DEFERRABLE INITIALLY DEFERRED,
   served_by            TEXT,
   model                TEXT,

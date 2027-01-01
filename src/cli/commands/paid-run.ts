@@ -173,7 +173,7 @@ export class PaidRun {
     const { rule, maxUsd } = this.parts;
     if (realCost.isRefused) return failed(`${rule.vendor} refused the key in ${rule.variable} when tmb looked up the run's requests, so nothing could keep its limit and tmb ended it`);
     if (realCost.usd >= maxUsd) return this.overLimit(realCost.usd);
-    return realCost.isBlind ? failed(`${rule.vendor} gave no report of the run's answers for a minute, so nothing could keep its limit and tmb ended it`) : undefined;
+    return realCost.isBlind ? failed(`${rule.vendor} gave no report of the run's answers in time, so nothing could keep its limit and tmb ended it`) : undefined;
   }
 
   /** Why tmb cannot see the run's use, to go before what follows from it. */
@@ -194,7 +194,7 @@ export class PaidRun {
     const isNew = look !== null && look !== "unchanged";
     if (isNew) {
       this.use = look;
-      realCost?.add(look.requestIds ?? []);
+      realCost?.add(look.requests ?? []);
     }
     this.wasRead ||= look !== null;
     this.isSeen = look !== null && (paidProvider === undefined || this.use.provider !== null);

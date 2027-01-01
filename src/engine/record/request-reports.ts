@@ -35,9 +35,9 @@ export type RequestReportFields = {
   /** What else was reported, under the provider's own names. */
   details: Record<string, unknown> | null;
 };
-/** `provider` is who reported, and `requestId` the request's id as the host's transcript names it. */
-export type RequestReport = { runId: string; provider: string; requestId: string } & RequestReportFields;
-export type NewRequestReport = Pick<RequestReport, "runId" | "provider" | "requestId"> & Partial<RequestReportFields>;
+/** `provider` is who reported, `requestId` the id `model_requests` holds the request by, and `providerRequestId` the one the provider reports it by. */
+export type RequestReport = { runId: string; provider: string; requestId: string; providerRequestId: string } & RequestReportFields;
+export type NewRequestReport = Pick<RequestReport, "runId" | "provider" | "requestId" | "providerRequestId"> & Partial<RequestReportFields>;
 /** A report with the request the host's transcript gave under the same id and who made it, null when none is held. */
 export type JoinedReport = { report: RequestReport; held: { owner: UsageOwner; request: HeldRequest } | null };
 
@@ -62,9 +62,9 @@ const COLUMNS: Record<keyof RequestReportFields, string> = {
   details: "details",
 };
 const COLUMN_NAMES = Object.values(COLUMNS);
-const RECORD_SQL = `INSERT INTO request_reports (provider, request_id, run_id, ${COLUMN_NAMES.join(", ")}) VALUES (?, ?, ?, ${COLUMN_NAMES.map(() => "?").join(", ")})
-  ON CONFLICT (provider, request_id) DO UPDATE SET run_id = excluded.run_id, ${COLUMN_NAMES.map((column) => `${column} = coalesce(excluded.${column}, ${column})`).join(", ")}`;
-const OF_RUN_SQL = `SELECT provider, request_id AS requestId, run_id AS runId, ${Object.entries(COLUMNS).map(([field, column]) => `${column} AS ${field}`).join(", ")}
+const RECORD_SQL = `INSERT INTO request_reports (provider, request_id, provider_request_id, run_id, ${COLUMN_NAMES.join(", ")}) VALUES (?, ?, ?, ?, ${COLUMN_NAMES.map(() => "?").join(", ")})
+  ON CONFLICT (provider, request_id) DO UPDATE SET provider_request_id = excluded.provider_request_id, run_id = excluded.run_id, ${COLUMN_NAMES.map((column) => `${column} = coalesce(excluded.${column}, ${column})`).join(", ")}`;
+const OF_RUN_SQL = `SELECT provider, request_id AS requestId, provider_request_id AS providerRequestId, run_id AS runId, ${Object.entries(COLUMNS).map(([field, column]) => `${column} AS ${field}`).join(", ")}
   FROM request_reports WHERE run_id = ? ORDER BY made_at, provider, request_id`;
 const DETAILS_SQL = "SELECT details FROM request_reports WHERE provider = ? AND request_id = ?";
 const COST_SQL = "SELECT sum(cost_usd) AS costUsd, count(cost_usd) AS requests FROM request_reports WHERE run_id = ?";
@@ -98,14 +98,14 @@ export class RequestReportRepository {
 
   /** Records a report. One of the same request written before keeps each value this one does not say. Not an event. */
   record(report: NewRequestReport): void {
-    const { runId, provider, requestId } = report;
-    for (const [what, value] of Object.entries({ provider, requestId })) if (value.trim() === "") throw new ValueError(`a report's ${what} must not be blank`);
+    const { runId, provider, requestId, providerRequestId } = report;
+    for (const [what, value] of Object.entries({ provider, requestId, providerRequestId })) if (value.trim() === "") throw new ValueError(`a report's ${what} must not be blank`);
     const id = packedRequestId(requestId);
     const madeAt = msOf(report.madeAt);
     this.log.write(() => {
       if (this.log.db.query("SELECT 1 FROM runs WHERE id = ?").get(runId) === null) throw new ValueError(`no run ${runId}`);
       const values = { ...report, madeAt, details: this.detailsOf(provider, id, report.details ?? null) };
-      this.log.db.query(RECORD_SQL).run(provider, id, runId, ...(Object.keys(COLUMNS) as (keyof RequestReportFields)[]).map((field) => values[field] ?? null));
+      this.log.db.query(RECORD_SQL).run(provider, id, providerRequestId, runId, ...(Object.keys(COLUMNS) as (keyof RequestReportFields)[]).map((field) => values[field] ?? null));
       if (report.model !== null && report.model !== undefined) addModels(this.log.db, [report.model]);
     });
   }
