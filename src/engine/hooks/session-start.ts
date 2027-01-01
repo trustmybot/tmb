@@ -1,7 +1,9 @@
 // What a new session is told: the planner role, then the open work from the record, so the
 // session resumes from the record rather than from any earlier conversation, then the project's
 // layout from the code graph as it was last indexed.
-import { namingProgram, RepoRefs, runningName } from "../platform/index.ts";
+import { lstatSync, rmSync } from "node:fs";
+import path from "node:path";
+import { namingProgram, PROJECT_DIR_NAME, RepoRefs, runningName } from "../platform/index.ts";
 import { explanationSection } from "../explain/index.ts";
 import { firstRunSection, markFirstRunTold } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
@@ -226,10 +228,23 @@ export function sessionStartContext(
   activity?: ActivityProbe,
   main: Pick<MainSession, "folder" | "folderIsFallback" | "start" | "localSession"> & MainPrompt & { cleared?: boolean } = {},
 ): string {
+  removeWakeFolder(projectDir);
   const own = ownSessionStart({ projectDir, host, hostSessionId, folder: main.folder, folderIsFallback: main.folderIsFallback, start: main.start, localSession: main.localSession }, { prompt: main.prompt, requestedModel: main.requestedModel });
   if (own !== null) return own;
   const effectiveTexts = main.localSession === undefined ? texts : { ...texts, model: main.localSession.model, local: true };
   return new SessionStart({ projectDir, unattended, host, feedback, refreshed, doctor, hostSessionId, launchFolder: launchFolderOf({ projectDir, ...main }), activity, connections: main.connections, sessionTitle: main.sessionTitle, cleared: main.cleared === true }).context(effectiveTexts);
+}
+
+/** Removes the folder .tmb/wake an older tmb left in the project, and only there: a link in its place, or in place of .tmb, stays. Never throws: a later session start tries again. */
+function removeWakeFolder(projectDir: string): void {
+  try {
+    const tmbFolder = path.join(projectDir, PROJECT_DIR_NAME);
+    const folder = path.join(tmbFolder, "wake");
+    const isFolder = (at: string): boolean => lstatSync(at, { throwIfNoEntry: false })?.isDirectory() === true;
+    if (isFolder(tmbFolder) && isFolder(folder)) rmSync(folder, { recursive: true, force: true });
+  } catch {
+    // What could not be removed harms nothing.
+  }
 }
 
 /** The feedback program's first-run section; never throws, as a session start must not fail. */

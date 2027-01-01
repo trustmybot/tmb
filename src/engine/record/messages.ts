@@ -45,9 +45,6 @@ export type NewMessage = { threadId?: string; issueId?: string } & (
 /** What changes on a message; a field left out stays as it is. */
 export type MessageChanges = Partial<Pick<Message, "state" | "heldBy" | "toSession">>;
 
-/** Whether the user sent it. The record's columns alone say so, never the text or a session's address: the schema refuses one from no session that the user did not make. */
-export const isFromUser = ({ fromSession }: Pick<Message, "fromSession">): boolean => fromSession === null;
-
 /** What a claim came to: the request as it is now, whose `heldBy` names the holder, also when the claim is refused. */
 export type RequestClaim = { claimed: boolean; request: Message };
 

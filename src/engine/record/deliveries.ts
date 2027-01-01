@@ -88,11 +88,6 @@ export class DeliveryRepository {
     return (this.log.db.query("SELECT * FROM deliveries WHERE message_id = ? ORDER BY event_id, session_id").all(messageId) as DeliveryRow[]).map(toDelivery);
   }
 
-  /** The deliveries of the message that sessions were told of, in the order of the events. */
-  toldOf(messageId: string): Delivery[] {
-    return (this.log.db.query("SELECT * FROM deliveries WHERE message_id = ? AND told_at IS NOT NULL ORDER BY event_id, session_id").all(messageId) as DeliveryRow[]).map(toDelivery);
-  }
-
   /** Takes back a delivery the session was not told of yet; false when there is none. */
   removeUntold(sessionId: string, eventId: string): boolean {
     return this.log.write(() => this.log.db.query("DELETE FROM deliveries WHERE session_id = ? AND event_id = ? AND told_at IS NULL").run(sessionId, eventId).changes > 0);

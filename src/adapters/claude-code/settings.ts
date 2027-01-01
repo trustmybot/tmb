@@ -20,7 +20,7 @@ import {
   hooksOf,
   writeJsonObject,
 } from "../common/index.ts";
-import { type OperationName, WAKE_FILE } from "../../engine/index.ts";
+import type { OperationName } from "../../engine/index.ts";
 import { ENABLED_SERVERS_KEY, FILES, SERVER_KEY } from "./host.ts";
 
 /** A tmb tool as Claude Code names it. */
@@ -67,10 +67,6 @@ export const TMB_HOOKS = [
   // Before the main agent's turn: what changed outside its chat, such as the Human's issue changes on the dashboard.
   { hookEvent: "UserPromptSubmit", name: "user-prompt-submit" },
   { hookEvent: "SessionEnd", name: "session-end", options: { timeout: SESSION_END_TIMEOUT_SECONDS } },
-  // A comment for the session wrote its wake file, which the session start named to watch: exit code 2 starts a turn in an idle session.
-  { hookEvent: "FileChanged", name: "wake", matcher: WAKE_FILE, options: { asyncRewake: true } },
-  // Claude Code drops the files a hook named to watch when the session's folder changes, so this names the wake file again.
-  { hookEvent: "CwdChanged", name: "cwd-changed" },
   // The end of the main agent's turn, which ends the run its session claimed. Last, where a refresh of a project wired without it adds it.
   { hookEvent: "Stop", name: "stop" },
 ] as const;
@@ -80,9 +76,9 @@ export type HookName = TmbHook["name"];
 
 /**
  * The hooks an earlier version wired and this one no longer does. tmb still knows them as its own,
- * so init and remove take them out; a hook that moves to another event needs no entry here.
+ * so init, the session-start refresh and remove take them out, and a chat opened before that gets no answer from them; a hook that moves to another event needs no entry here.
  */
-export const RETIRED_HOOK_NAMES: readonly string[] = [];
+export const RETIRED_HOOK_NAMES: readonly string[] = ["wake", "cwd-changed"];
 
 /** The `tmb hook` name a command runs when it is one of tmb's hooks, else null. */
 const tmbHookName = tmbHookNameReader([...TMB_HOOKS.map((hook) => hook.name), ...RETIRED_HOOK_NAMES]);

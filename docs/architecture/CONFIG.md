@@ -145,6 +145,8 @@ identity = "shown" # shown | hidden
 # BoToB: a local messenger planner sessions may join
 # [botob] # not set
 # enabled = true # not set: true | false
+# Lets the syncer wake this project's planners through BoToB, for GitHub
+# comments that wake_from allows.
 # deliver_requests = false # not set: true | false
 
 # Repo defaults: what a repo follows when it sets none

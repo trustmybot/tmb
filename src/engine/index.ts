@@ -1,7 +1,7 @@
 import type { FeedbackEnv } from "./feedback/index.ts";
 import type { Billing, ModelUsage } from "./record/index.ts";
 import type { LocalSession } from "./team/index.ts";
-import { type EndedAgentReader, mainAgentStop, mainAgentTurn, mainSessionEnd, recordTurnUsage, type RoleStart, sessionInUse, type SessionReader, type SessionReading, sessionWake, type SessionStartTexts, sessionRole, sessionStartContext } from "./hooks/index.ts";
+import { type EndedAgentReader, mainAgentStop, mainAgentTurn, mainSessionEnd, recordTurnUsage, type RoleStart, sessionInUse, type SessionReader, type SessionReading, type SessionStartTexts, sessionRole, sessionStartContext } from "./hooks/index.ts";
 export { postRow, repoOfPost } from "./session/index.ts";
 export { commitsLeft, type ComparedCommits, holdsBaseCommit, type IndexLine, type IndexOutcome, namedCommits, oneLineText, type OutdatedEntries, outdatedEntries, type OutdatedEntry, rememberCompared, storeStart } from "./session/index.ts";
 import type { ActivityProbe, ProjectConnections, TextUnit } from "./session/index.ts";
@@ -11,8 +11,7 @@ import type { ActivityProbe, ProjectConnections, TextUnit } from "./session/inde
  * in the run, as whoever started tmb said. `host` is the adapter's id; an event with none is
  * answered as the planner's. A session start answers with the project's state, and the role too
  * unless `texts` says the host takes it apart, from `session-role`, which only reads. Before the
- * main agent's turn, `planner-turn` answers with what changed outside its chat, or nothing. `session-wake`
- * answers with what changed outside its chat, only when a comment that may wake it is among that, once a write to the session's wake file asks for them.
+ * main agent's turn, `planner-turn` answers with what changed outside its chat, or nothing.
  * `hostSessionId` is the host's own id for the session, when it gives one: a session start opens
  * its `sessions` row, or makes an ended one active again, and a session end ends it (trustmybot/tmb#63),
  * writing the main agent's own tokens, per model, when the host read them (trustmybot/tmb#254).
@@ -36,7 +35,6 @@ export type EngineEvent =
   | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string, startingSession: string | null) => string | null; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; texts?: SessionStartTexts; hostSessionId?: string; folder?: string; folderIsFallback?: boolean; prompt?: string; requestedModel?: string; start?: RoleStart; localSession?: LocalSession; cleared?: boolean }
   | { type: "session-role"; projectDir: string; host?: string; hostSessionId?: string; folder?: string; start?: RoleStart }
   | { type: "planner-turn"; projectDir: string; host?: string; hostSessionId?: string; cost?: ModelUsage[] | null; folder?: string; prompt?: string; requestedModel?: string; runner?: string; provider?: string | null; billing?: Billing | null; start?: RoleStart; localSession?: LocalSession; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; updateNotice?: () => string | null; budget?: number; budgetUnit?: TextUnit; endedAgents?: EndedAgentReader }
-  | { type: "session-wake"; projectDir: string; host: string; hostSessionId?: string; budget?: number; budgetUnit?: TextUnit }
   | { type: "main-agent-stop"; projectDir: string; host: string; hostSessionId?: string; read: SessionReader; endedAgents?: EndedAgentReader }
   | { type: "session-usage"; projectDir: string; host: string; hostSessionId?: string; cost: ModelUsage[] | null; idle?: boolean; localSession?: LocalSession }
   | { type: "session-in-use"; projectDir: string; host: string; hostSessionId?: string }
@@ -57,8 +55,6 @@ export function handleEvent(event: EngineEvent): EngineAnswer {
       return { context: sessionRole(event.projectDir, event.host, event) };
     case "planner-turn":
       return { context: mainAgentTurn(event, event) };
-    case "session-wake":
-      return { context: sessionWake(event, event.budget, event.budgetUnit) };
     case "main-agent-stop":
       mainAgentStop(event, event.read, event.endedAgents);
       return { context: "" };
@@ -117,15 +113,12 @@ export { DURATION_WINDOW_DAYS, windowStart } from "./record/index.ts";
 export { type ExceptionCause, EXCEPTION_CAUSES, type FeatureTipOf, memoisedTipOf, type PendingException, pendingExceptions } from "./session/index.ts";
 export { featureTipReader } from "./tools/handlers/index.ts";
 export { NO_VERDICT } from "./team/index.ts";
-export { sessionWakeFile } from "./hooks/index.ts";
-export { botobWakeEvidence, dispatchBotobWakes, reconcileBotobWakes, withBotobDispatch, type BotobDispatchContext, type BotobServiceProvider, type BotobWakeEvidence } from "./session/index.ts";
-export { type BotobEnqueueResult, type BotobReceiptResult, type BotobService, type BotobServiceDelivery, type BotobServiceTarget, type BotobServiceUnavailable } from "./session/index.ts";
-export { isOpenMainPlanner, type BotobStanding, withBotob } from "./session/index.ts";
-export { type Hearing, hearingOf, WAKE_FILE, wakeForComments, type WokenFor } from "./session/index.ts";
+export { type BotobEnqueueResult, type BotobReceiptResult, type BotobService, type BotobServiceDelivery, type BotobServiceProvider, type BotobServiceTarget, type BotobServiceUnavailable } from "./session/index.ts";
+export { countWakeable, isOpenMainPlanner, type BotobStanding, withBotob } from "./session/index.ts";
+export { wakeForComments, type WokenFor } from "./session/index.ts";
 export type { HostConversation } from "./record/index.ts";
 export { type HostConversations, registerHostConversations } from "./session/index.ts";
-export { commentMayWake, type ListedSession, listSessions, oneWordName, ownLogins, plannerSessionsNow, readHostNames, renameSession, type SessionNames, type SessionSigns, type SessionWakers, signsOf } from "./session/index.ts";
-export { type ChangeFacts, changeFacts } from "./session/index.ts";
+export { commentMayWake, type ListedSession, listSessions, oneWordName, ownLogins, plannerSessionsNow, readHostNames, renameSession, type SessionNames, type SessionSigns, signsOf } from "./session/index.ts";
 export { BOTOB_DELIVERY_STATES, BOTOB_EVENT_KEY, type Message, type MessageState, type Session } from "./record/index.ts";
 export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, routeOutsideChanges, takeOutsideChanges } from "./session/index.ts";
 export { type ConnectionReader, type Connections, type LiveSignal, type ProjectConnections, type RunSigns, runSigns, sessionLiveness } from "./session/index.ts";

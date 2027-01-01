@@ -1,7 +1,6 @@
 import { lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { botobOn, type BotobService, type BotobServiceProvider, readProjectSettings, UNATTENDED_VARIABLE } from "../../engine/index.ts";
-import { isBotobEnrollmentSession } from "./botob-enrollment-helper.ts";
 import { resolveBotobHome } from "./botob-home.ts";
 import { consumeBotobEnrollmentResult, hasBotobRoleMarkers } from "./botob-lifecycle.ts";
 import { botobServiceIdentity, inspectActiveBotobRuntime, inspectBotobRuntime, takeBotobWriterLock, withBotobWriterLock } from "./botob-runtime.ts";
@@ -26,17 +25,7 @@ type ProviderPorts = {
   receiptLookup?: typeof botobReceiptLookup;
 };
 
-export function acceptsCodexBotobCall(meta: unknown, hostSessionId: string, environmentSessionId?: string): boolean {
-  if (!meta || typeof meta !== "object" || Array.isArray(meta)) return false;
-  const call = meta as Record<string, unknown>;
-  const turn = call["x-codex-turn-metadata"];
-  return isBotobEnrollmentSession(hostSessionId) && call.sessionId === hostSessionId
-    && (environmentSessionId === undefined || environmentSessionId === hostSessionId)
-    && call.threadId === hostSessionId
-    && turn !== null && typeof turn === "object" && "thread_source" in turn && turn.thread_source === "user";
-}
-
-/** The engine calls this after checking project settings, sender and recipients. */
+/** The service by which the listener wakes sessions for comments; the engine picks the session and checks the project's settings first. */
 export function managedBotobProvider(
   { projectDir, stateDir, installedDev, env }: ProviderOptions,
   { inspect = inspectActiveBotobRuntime, service = botobService, receiptLookup = botobReceiptLookup }: ProviderPorts = {},

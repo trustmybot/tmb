@@ -1,51 +1,12 @@
-// Waking an idle planner session (docs/architecture/COMMUNICATION.md, section 7): its host watches one file of its own under .tmb/wake,
-// which tmb writes, or has a command that starts a turn. Nothing runs while the session waits. Only a session whose host watches the file has the folder.
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import path from "node:path";
-import { PROJECT_DIR_NAME } from "../platform/index.ts";
+// Waking idle planner sessions for comments on the remote (docs/architecture/COMMUNICATION.md, section 7): which open session a comment wakes,
+// and which one holds it meanwhile. The wake itself goes through BoToB; a session it cannot wake is told at its next turn.
 import type { Session, Store, StoredEvent } from "../record/index.ts";
-import { hearsAtTurns, readSettings } from "../workspace/index.ts";
-import { type CommentWake, commentWaker, countsAsWake, reconcileCommentWakes } from "./botob-comment-wakes.ts";
-import { type BotobServiceProvider, withBotobDispatch } from "./botob-dispatch.ts";
+import { readSettings } from "../workspace/index.ts";
+import { commentWaker, countsAsWake, reconcileCommentWakes } from "./botob-comment-wakes.ts";
+import { type BotobServiceProvider, withReservedWriter } from "./botob-service.ts";
 import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
 import { wakeRule } from "./outside-changes.ts";
 import { offerTo, routeUnasked } from "./routing.ts";
-
-/** The name of every session's wake file, which the host's hook matches. */
-export const WAKE_FILE = "tmb-wake";
-
-const wakeRoot = (projectDir: string): string => path.resolve(projectDir, PROJECT_DIR_NAME, "wake");
-
-/** The session's own folder; null when the host's id for it is no plain name, which could lead out of the root. */
-function wakeFolder(projectDir: string, hostSessionId: string): string | null {
-  return /^[\w-][\w.-]*$/.test(hostSessionId) && !hostSessionId.includes("..") ? path.join(wakeRoot(projectDir), hostSessionId) : null;
-}
-
-/** Makes the folder of the session's wake file and returns the file's path; null when its id makes no path. Removes the folders the host's ended sessions left. */
-export function openWakeFile(store: Store, projectDir: string, { host, hostSessionId }: Session): string | null {
-  const folder = wakeFolder(projectDir, hostSessionId);
-  if (folder === null) return null;
-  mkdirSync(folder, { recursive: true });
-  for (const left of readdirSync(wakeRoot(projectDir))) {
-    if (left !== hostSessionId && (store.sessionOf(host, left)?.endedAt ?? null) !== null) endWakeFile(projectDir, left);
-  }
-  return path.join(folder, WAKE_FILE);
-}
-
-/** Removes the session's wake folder. Never throws: a later session start removes what stays. */
-export function endWakeFile(projectDir: string, hostSessionId: string): void {
-  const folder = wakeFolder(projectDir, hostSessionId);
-  try {
-    if (folder !== null) rmSync(folder, { recursive: true, force: true });
-  } catch {
-    // Left for a later session start.
-  }
-}
-
-/** Starts a turn in the session with the host's own id given. Never waits and never throws. */
-export type SessionWaker = (hostSessionId: string) => void;
-/** A host's way to wake its sessions by a command; undefined for a host with none. */
-export type SessionWakers = (host: string) => SessionWaker | undefined;
 
 /**
  * By the id of each session a comment woke: the comments it was woken for, by their events, the last one last; when that was; and the newest
@@ -63,15 +24,16 @@ export const WAKE_NEXT_AFTER_MS = 10 * 60_000;
  * the comment may wake, the one active last. A session holds that comment until it is told of it or the comment may wake nobody any more, as once
  * it is claimed. While it does, only a comment that came after its wake wakes it again, once WAKE_NEXT_AFTER_MS passed; and none wakes it twice.
  * So however many comments come, one session more is woken at a time.
- * A session bound in BoToB is woken through `botob` while that is on and available, and by its host's way else; once a comment has a route to
- * a session there, neither way wakes that session for it again. A wake BoToB certainly refused counts as none.
+ * Only a session with a verified binding of this project is woken, through `botob`, while the project lets it and BoToB is available. Once a
+ * comment has a route to a session, that session is never woken for it again. A wake BoToB certainly refused counts as none.
+ * With no session to wake, nothing is offered, and each session the comment was routed to is told of it at its next turn.
  * Nothing of a comment reaches the wake. Does nothing while `wake_from` is empty. Throws when the record cannot be read.
  */
-export function wakeForComments(store: Store, projectDir: string, woken: WokenFor, now: Date, signs: SessionSigns, wakers?: SessionWakers, botob?: BotobServiceProvider): void {
-  withBotobDispatch(botob, (provider) => wakePicked(store, projectDir, woken, now, signs, wakers, provider));
+export function wakeForComments(store: Store, projectDir: string, woken: WokenFor, now: Date, signs: SessionSigns, botob?: BotobServiceProvider): void {
+  withReservedWriter(botob, (provider) => wakePicked(store, projectDir, woken, now, signs, provider));
 }
 
-function wakePicked(store: Store, projectDir: string, woken: WokenFor, now: Date, signs: SessionSigns, wakers: SessionWakers | undefined, botob: BotobServiceProvider | undefined): void {
+function wakePicked(store: Store, projectDir: string, woken: WokenFor, now: Date, signs: SessionSigns, botob: BotobServiceProvider | undefined): void {
   const settings = readSettings(store);
   if ((settings.wake_from ?? []).length === 0) return;
   routeUnasked(store, signs);
@@ -90,65 +52,38 @@ function wakePicked(store: Store, projectDir: string, woken: WokenFor, now: Date
     return last !== undefined && mayWake.has(last) && isUntold(session, last);
   };
   const isWokenOfLate = (session: Session): boolean => isHolding(session) && now.getTime() - woken.get(session.id)!.at < WAKE_NEXT_AFTER_MS;
-  /** How to wake the session for the comment, which says what came of it; null when nothing may or can. */
-  const wayFor = (session: Session, comment: string): (() => CommentWake) | null => {
+  const mayBeWoken = (session: Session, comment: string): boolean => {
     const last = woken.get(session.id);
-    if (last !== undefined && (last.comments.includes(comment) || isWokenOfLate(session) || (isHolding(session) && comment <= last.newest))) return null;
-    if (hasRoute(store, session, comment)) return null;
-    const own = wayToWake(projectDir, session, wakers);
-    const ownWay = (): CommentWake => {
-      if (own === null) return "refused";
-      if (hasRoute(store, session, comment)) return "settled";
-      try {
-        own();
-      } catch {
-        // The comment is in the record, and is told at the session's next turn.
-      }
-      return "woken";
-    };
-    if (!service.reaches(session)) return own === null ? null : ownWay;
-    return () => {
-      const came = service.wake(session, comment);
-      return came === "unavailable" ? ownWay() : came;
-    };
+    if (last !== undefined && (last.comments.includes(comment) || isWokenOfLate(session) || (isHolding(session) && comment <= last.newest))) return false;
+    return !hasRoute(store, session, comment) && service.reaches(session);
   };
   /** Whether the comment needs no other session now: this one was woken, or the comment is settled meanwhile. */
-  const wake = (session: Session, comment: string, way: () => CommentWake): boolean => {
-    const came = way();
-    if (came === "woken") woken.set(session.id, { comments: [...(woken.get(session.id)?.comments ?? []), comment], at: now.getTime(), newest: comments.at(-1)!.id });
-    return came !== "refused";
+  const wake = (session: Session, comment: string): boolean => {
+    const came = service.wake(session, comment);
+    if (came === "woken") {
+      woken.set(session.id, { comments: [...(woken.get(session.id)?.comments ?? []), comment], at: now.getTime(), newest: comments.at(-1)!.id });
+      untold.get(session.id)!.add(comment);
+    }
+    return came === "woken" || came === "settled";
   };
 
   // Those that a comment names or that do its work come first, as each of them reads the other comments too.
   const left = comments.filter(({ id }) => {
     const given = store.deliveries.ofEvents([id]);
     const concerned = open.filter((session) => isUntold(session, id) && given.some(({ sessionId, rule }) => sessionId === session.id && (rule === "named" || rule === "doing")));
-    const isWoken = concerned
-      .map((session) => {
-        const way = wayFor(session, id);
-        return way !== null && wake(session, id, way);
-      })
-      .includes(true);
+    const isWoken = concerned.map((session) => mayBeWoken(session, id) && wake(session, id)).includes(true);
     return !isWoken && given.every(({ toldAt }) => toldAt === null);
   });
   const lastActiveFirst = open.toSorted((a, b) => lastEventAt(b).localeCompare(lastEventAt(a)));
   for (const { id } of left) {
     const toRead = lastActiveFirst.filter(isWokenOfLate);
-    const offered = (reader: Session): void => {
-      if (!isUntold(reader, id)) offerTo(store, reader.id, id);
-      untold.get(reader.id)!.add(id);
-    };
     const holder = toRead.find((session) => isUntold(session, id)) ?? toRead[0];
     if (holder !== undefined) {
-      offered(holder);
+      if (!isUntold(holder, id)) offerTo(store, holder.id, id);
+      untold.get(holder.id)!.add(id);
       continue;
     }
-    for (const session of lastActiveFirst) {
-      const way = wayFor(session, id);
-      if (way === null) continue;
-      offered(session);
-      if (wake(session, id, way)) break;
-    }
+    lastActiveFirst.some((session) => mayBeWoken(session, id) && wake(session, id));
   }
 }
 
@@ -170,23 +105,4 @@ function recallRoutes(store: Store, woken: WokenFor, open: readonly Session[], c
       woken.set(id, { comments: [...(known?.comments ?? []), eventId], at, newest: newest > eventId ? newest : eventId });
     }
   }
-}
-
-/** How a session hears of a comment: tmb can wake it, it is told at its next turn, or only at its start or when it lists the changes. */
-export type Hearing = "woken" | "next_turn" | "start_or_list";
-
-/** How the open session hears of a comment that wakes it where its host has a way. */
-export function hearingOf(projectDir: string, session: Session, wakers?: SessionWakers): Hearing {
-  if (wayToWake(projectDir, session, wakers) !== null) return "woken";
-  return hearsAtTurns(session.host) ? "next_turn" : "start_or_list";
-}
-
-/** How to wake the session; null when nothing can. */
-function wayToWake(projectDir: string, { host, hostSessionId }: Session, wakers: SessionWakers | undefined): (() => void) | null {
-  const folder = wakeFolder(projectDir, hostSessionId);
-  if (folder === null) return null;
-  if (existsSync(folder)) return () => writeFileSync(path.join(folder, WAKE_FILE), new Date().toISOString());
-  const waker = wakers?.(host);
-  // A command would read an id that starts with "-" as an option.
-  return waker === undefined || hostSessionId.startsWith("-") ? null : () => waker(hostSessionId);
 }

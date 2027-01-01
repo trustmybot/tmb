@@ -211,12 +211,10 @@ export type MessageState = (typeof MESSAGE_STATES)[number];
 /** Why news was delivered to a session. */
 export const DELIVERY_RULES = ["only_open", "named", "doing", "worked", "label", "all", "handed_over", "waits_for_other", "counted"] as const;
 export type DeliveryRule = (typeof DELIVERY_RULES)[number];
-/** The program other than tmb that a request's wake goes through. */
+/** The program that the wake of a request went through in an older tmb. */
 export const MESSAGE_TRANSPORTS = ["botob"] as const;
-export type MessageTransport = (typeof MESSAGE_TRANSPORTS)[number];
-/** How the send of a request's wake through such a program stands; one left at `sending` by a crash is as good as `unknown`. */
+/** How the send of such a wake stood when last kept. */
 export const MESSAGE_ROUTE_OUTCOMES = ["sending", "accepted", "not_sent", "unknown"] as const;
-export type MessageRouteOutcome = (typeof MESSAGE_ROUTE_OUTCOMES)[number];
 export const BOTOB_EVENT_KEY = /^[A-Za-z0-9._:-]{1,128}$/;
 export const BOTOB_ENQUEUE_STATES = ["queued", "duplicate", "target_changed", "not_enrolled", "unauthorized", "unknown", "not_sent"] as const;
 export type BotobEnqueueState = (typeof BOTOB_ENQUEUE_STATES)[number];

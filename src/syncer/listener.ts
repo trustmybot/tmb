@@ -30,7 +30,6 @@ import {
   PROJECT_DIR_NAME,
   readSettings,
   repoDirOf,
-  type SessionWakers,
   type Store,
   type SyncRow,
   wakeForComments,
@@ -113,9 +112,7 @@ export type RunListenerOptions = {
   id?: string;
   /** What tells which sessions are open, read only while `wake_from` may keep the listener or a comment may wake a session; a recent event in the record when left out. */
   signs?: { activity?: ActivityProbe; connections?: ProjectConnections };
-  /** The commands that wake a host's idle session; without them only a session whose host watches a wake file is woken. */
-  wakers?: SessionWakers;
-  /** Delivers the wakes of the sessions bound in BoToB, while the project has that on; without it each is woken by its host's own way. */
+  /** Delivers the wakes of the sessions bound in BoToB, while the project has that on; without it no session is woken. */
   botob?: BotobServiceProvider;
   /** Ends the listener when it aborts, as a termination signal does. */
   signal?: AbortSignal;
@@ -507,7 +504,7 @@ export async function runListener(projectDir: string, options: RunListenerOption
   const wakeSessions = (): void => {
     if (ended) return;
     try {
-      withProjectStore(projectDir, (store) => wakeForComments(store, projectDir, woken, clock(), signsOf(projectDir, options.signs ?? {}), options.wakers, options.botob));
+      withProjectStore(projectDir, (store) => wakeForComments(store, projectDir, woken, clock(), signsOf(projectDir, options.signs ?? {}), options.botob));
     } catch (error) {
       log(`sessions not woken: ${error instanceof Error ? error.name : "unknown error"}`);
     }

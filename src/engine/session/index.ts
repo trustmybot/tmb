@@ -19,7 +19,7 @@ export { hasWithheldTitle, type PostRow, postRow, quoted, repoOfPost, reviewWrit
 export { accountBelongs } from "./account-role.ts";
 export { DRIFT_STATES, type DriftChange, TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDriftLines, taskDriftSection } from "./task-drift.ts";
 export { type ActivityProbe, type ActivitySource, type ActivityTarget, QUIET_AFTER_MS, sessionActive, STALL_JUDGMENTS, STALLED_RUNS_MAX, type StalledRun, stalledAmong, stalledRunLine, stalledRuns, stalledRunsPart, type StallJudgment } from "./stalled-runs.ts";
-export { type ChangeFacts, changeFacts, commentMayWake, markOutsideChangesTold, OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, type OutsideChangesPlan, ownLogins, readOutsideChanges, takeOutsideChanges } from "./outside-changes.ts";
+export { commentMayWake, markOutsideChangesTold, OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, type OutsideChangesPlan, ownLogins, readOutsideChanges, takeOutsideChanges } from "./outside-changes.ts";
 export { type ConnectionReader, type Connections, type LiveSignal, openRuns, type ProjectConnections, type RunSigns, runSigns, sessionLiveness, type SessionRun } from "./liveness.ts";
 export { routeOutsideChanges } from "./routing.ts";
 export { plannerSessionsNow, type SessionSigns, signsOf } from "./open-sessions.ts";
@@ -28,11 +28,10 @@ export { goOnInHostConversation, groupPastSessions, type HostConversations, join
 export { changeClaims, type ClaimAnswer, type ClaimEnd, type ClaimList, WHY_MAX } from "./change-claims.ts";
 export { type ClaimNewsPlan, CLAIMS_HEADING, markClaimNewsTold, readClaimNews, takeClaimNews } from "./claim-news.ts";
 export { PENDING_NEWS_HEADING, PENDING_NEWS_MAX, type PendingNewsPlan, readPendingNews, takePendingNews } from "./pending-news.ts";
-export { endWakeFile, type Hearing, hearingOf, openWakeFile, type SessionWaker, type SessionWakers, WAKE_FILE, wakeForComments, type WokenFor } from "./wake.ts";
-export { isOpenMainPlanner, type BotobStanding, withBotob } from "./botob.ts";
-export { botobWakeEvidence, dispatchBotobWakes, reconcileBotobWakes, withBotobDispatch, type BotobDispatchContext, type BotobServiceProvider, type BotobWakeEvidence } from "./botob-dispatch.ts";
-export { type BotobEnqueueResult, type BotobReceiptResult, type BotobService, type BotobServiceDelivery, type BotobServiceTarget, type BotobServiceUnavailable } from "./botob-service.ts";
-export { plannerTurnOn, reviewsHere, wokenTurnOn } from "./turn-context.ts";
+export { wakeForComments, type WokenFor } from "./wake.ts";
+export { countWakeable, isOpenMainPlanner, type BotobStanding, withBotob } from "./botob.ts";
+export { type BotobEnqueueResult, type BotobReceiptResult, type BotobService, type BotobServiceDelivery, type BotobServiceProvider, type BotobServiceTarget, type BotobServiceUnavailable } from "./botob-service.ts";
+export { plannerTurnOn, reviewsHere } from "./turn-context.ts";
 export { type AskedGroup, isModelQuestion, type MayAsk, mayAsk, pickedGroups, SETUP_LIMITS, type SetupGroup, type SetupGroupName, setupGroups } from "./onboard-setup.ts";
 export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQuestionOf } from "./onboard-question-ids.ts";
 export { checkOnboardAnswer, type OnboardAnswers, onboardAnswers, type RepoAnswers } from "./onboard-answers.ts";
