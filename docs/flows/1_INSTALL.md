@@ -344,7 +344,7 @@ An open page reloads itself once after the move, but never while the reader has 
 - a field holds text that is not saved, such as a comment, also while its preview is shown;
 - rows are being selected, or changes chosen for rows wait for Apply;
 - an edit of the labels or the types is not saved;
-- choices made in the New issue form, or while adding a relationship to an issue, are not saved.
+- choices made in the New issue form, or a choice or a search made while adding a relationship to an issue, are not saved.
 
 **A dashboard that cannot move serves on and says so.** The terminal prints one line, and the page shows a notice at its top. Both name the version that runs, the installed version where it is known, and the reason. To change to the installed build, press Ctrl+C where the dashboard runs and start it again. `tmb doctor` names each running dashboard on an older build, with its project, address and build.
 
