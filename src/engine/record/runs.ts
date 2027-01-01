@@ -1009,6 +1009,11 @@ export class RunRepository {
     return { recent: query.get(since, 1) as MeasureGaps, older: query.get(since, 0) as MeasureGaps };
   }
 
+  /** The runs ended since `since` whose host named a cost of its own, oldest first. */
+  runsWithHostCost(since: string): Run[] {
+    return this.toRuns(this.log.db.query("SELECT * FROM runs WHERE host_report IS NOT NULL AND ended_at >= ? ORDER BY id").all(since) as RunRow[]).filter((run) => run.vendorReportedCost !== null);
+  }
+
   /** The tasks any agent run names. */
   tasksWithRuns(): Set<string> {
     const rows = this.log.db.query("SELECT DISTINCT task_id FROM runs WHERE task_id IS NOT NULL").all() as { task_id: string }[];

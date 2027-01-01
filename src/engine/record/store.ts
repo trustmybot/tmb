@@ -475,6 +475,7 @@ export class Store {
   pageRuns(filter: RunFilter): RunPage { return this.runs.pageRuns(filter); }
   listFeatureRuns(featureId: string): Run[] { return this.runs.listFeatureRuns(featureId); }
   listTaskRuns(taskId: string): Run[] { return this.runs.listTaskRuns(taskId); }
+  runsWithHostCost(since: string): Run[] { return this.runs.runsWithHostCost(since); }
   measureGaps(since: string): { recent: MeasureGaps; older: MeasureGaps } { return this.runs.measureGaps(since); }
   runOpenSince(run: Run): string { return this.runs.runOpenSince(run); }
   usualDuration(role: RoleName, now: Date): UsualDuration { return this.runs.usualDuration(role, now); }

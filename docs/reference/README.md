@@ -288,6 +288,7 @@ For more information, try 'tmb --help'.
 | Your changes to GitHub's issues that waited more than a day for GitHub or for your answer, or whose issue is gone from GitHub: the field, the issue, since when and what each waits for; nothing is printed otherwise | `tmb sync pending` |
 | Edits somebody else made on GitHub of your own texts that waited more than a day for your answer: which text of which issue or pull request, by whom and since when; nothing is printed otherwise | `tmb sync pending` |
 | Issues, notes and decisions queued for GitHub that were refused or waited more than a day: the issue, since when and why; nothing is printed otherwise | `tmb sync pending` |
+| Runs that ended in the last 30 days whose amount is more than 2% from the cost their host itself reported, which shows a wrong count of tokens or a wrong price: how many, and the largest difference. A run with tokens that have no price is not compared; nothing is printed otherwise | Shown only |
 | Token prices last copied over 7 days ago, or never after a failed try, and why; nothing is printed otherwise | `tmb sync prices` |
 | Tasks that name no repo in a multi-repo workspace, made before the project became one | `tmb init` again |
 | Worktrees of the project's repos, wherever they sit, that the host's files do not wire, so a session there runs without tmb's hooks, its tool server or both: a count and the first few. A repo's main folder and a task's worktree are left out | Shown only |
