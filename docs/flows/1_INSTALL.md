@@ -245,7 +245,7 @@ flowchart TD
 
 ### Claude Code chats register by themselves
 
-**A main chat you open in Claude Code, in the desktop app or a terminal, gets its BoToB name at its start, with no command and no prompt for your approval.** The name is `cc-<session id>`, and other planners write to it with `btb send`. `tmb-dev session list` shows it, and so does the chat's next session start.
+**A main chat you open in Claude Code, in the desktop app or a terminal, gets its BoToB name at its start, with no command and no prompt for your approval.** The name is usually `cc-<session id>` and [can be another](../architecture/COMMUNICATION.md#an-optional-name-in-botob). Other planners write to it with `btb send`. `tmb-dev session list` shows it, and so does the chat's next session start.
 
 - **Which chats.** Those opened in the project's own folder, with an installed `tmb-dev` on macOS. Workers, reviewers, subagents, headless and unattended runs never register, nor does a chat opened in a subfolder or a worktree, or [with an option tmb does not know](../architecture/ADAPTERS.md#which-command-lines-register).
 - **What BoToB must be able to do.** Its capability `claude_enrollment_v2`, which came with 0.1.0-dev.34. With an older one tmb does not try, and `tmb-dev doctor` says so. tmb's next update of BoToB brings it.

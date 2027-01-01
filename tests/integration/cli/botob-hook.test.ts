@@ -305,6 +305,23 @@ describe("managed Codex enrollment", () => {
     expect(withRecordAt(project, store => consumeBotobEnrollmentResult(store, { managedDir: f.managedDir, projectDir: project, hostSessionId: sessionId, botobHome: path.join(f.home, ".btb") }))).toBe(false);
   });
 
+  test("the name of a result is recorded as BoToB gives it, and moves to a newer chat and back", () => {
+    const otherChat = "00000000-0000-4000-8000-000000000002";
+    const name = `codex-${otherChat}`;
+    const register = (chatId: string) => {
+      const f = fixture({ chatId });
+      f.writeResult({ name });
+      expect(f.outcome()).not.toBeNull();
+      return f;
+    };
+    const first = register(sessionId);
+    expect(first.binding()).toMatchObject({ hostSessionId: sessionId, name });
+    const second = register(otherChat);
+    expect([first.binding(), second.binding()?.name]).toEqual([null, name]);
+    register(sessionId);
+    expect([first.binding()?.name, second.binding()]).toEqual([name, null]);
+  });
+
   test("a missing config file holds no enrollment back", () => {
     const f = fixture();
     f.writeResult();
@@ -696,6 +713,39 @@ describe("Claude Code enrollment", () => {
       }
       expect(f.enrollments().map(({ input }) => JSON.parse(input).source)).toEqual(sources.map(([source]) => source));
       expect([chat, next.clear, next.fork].map((id) => bindingOf(id)?.name)).toEqual([`cc-${chat}`, `cc-${next.clear}`, `cc-${next.fork}`]);
+    });
+
+    test("a name BoToB gives is the one shown, and when it moves to a newer chat the older one asks again at its next prompt", async () => {
+      const other = "00000000-0000-4000-8000-000000000002";
+      const name = `cc-${other}`;
+      const f = fixture();
+      const register = async (id: string) => {
+        f.shared.answer("enroll", claudeEnrollmentAnswer(id, reference, name));
+        expect(f.run({ sessionId: id, input: { ...f.input, session_id: id } })).toMatchObject({ out: "", err: "", status: 0 });
+        await until(() => bindingOf(id) !== null && f.answers().length === 0);
+      };
+      for (const id of [chat, other]) open({ hostSessionId: id });
+
+      await register(chat);
+      expect(bindingOf()).toMatchObject({ hostSessionId: chat, name });
+      expect(await tmb(["session", "list"], project)).toContain(`BoToB: ${name}, verified at `);
+      await register(other);
+      expect([bindingOf(), bindingOf(other)?.name]).toEqual([null, name]);
+      await register(chat);
+      expect([bindingOf()?.name, bindingOf(other)]).toEqual([name, null]);
+      expect(f.enrollments()).toHaveLength(3);
+    });
+
+    test.each<[string, object]>([
+      ["a name of a wrong form", { name: "desk a" }],
+      ["another session", { session_id: "00000000-0000-4000-8000-000000000002" }],
+    ])("an answer with %s is refused", async (_name, over) => {
+      open();
+      const f = fixture();
+      f.shared.answer("enroll", { ...claudeEnrollmentAnswer(chat, reference), ...over });
+      expect(f.run()).toMatchObject({ out: "", err: "", status: 0 });
+      await until(() => f.kept().reason === "refused" && f.answers().length === 0);
+      expect(bindingOf()).toBeNull();
     });
 
     test("a program that cannot register Claude Code's chats for tmb is asked what it can do and never to enroll", () => {

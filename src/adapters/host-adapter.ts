@@ -140,8 +140,6 @@ export type DirectBotobEnrollment = {
   readonly capability: string;
   /** The host as BoToB names it. */
   readonly hostApp: string;
-  /** The name BoToB gives the chat. */
-  nameOf(hostSessionId: string): string;
   /** Whether the host started this hook for a main chat the user opened and answers; false for whatever `timeoutMs` leaves unproven. Never throws. */
   isUserChat(chat: BotobChat, timeoutMs: number): boolean;
 };

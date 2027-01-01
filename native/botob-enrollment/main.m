@@ -38,6 +38,12 @@ static BOOL matches(NSString *value, NSString *pattern) {
     return range.location == 0 && range.length == value.length;
 }
 
+// Whether BoToB can give a chat this name. src/cli/program/botob-service.ts has the same rule in `isBotobName`, so a change to
+// one needs the same change to the other.
+static BOOL botobName(NSString *value) {
+    return matches(value, @"[A-Za-z0-9][A-Za-z0-9._-]{0,63}") && [value caseInsensitiveCompare:@"btb"] != NSOrderedSame;
+}
+
 static BOOL privateDirectory(NSString *path) {
     struct stat info;
     return path && lstat(path.fileSystemRepresentation, &info) == 0 &&
@@ -436,15 +442,14 @@ static NSString *enrollmentResultPath(NSString *results, NSString *session, NSSt
 }
 
 static BOOL publishEnrollmentResult(NSString *results, NSString *session, NSString *scope, NSString *botobHome,
-                                    NSString *nonce, long long occurred, NSString *bindingRef) {
+                                    NSString *nonce, long long occurred, NSString *name, NSString *bindingRef) {
     if (!privateDirectory(results) || ![canonical(results) isEqual:results]) return NO;
     NSString *file = enrollmentResultPath(results, session, scope, botobHome);
     NSDictionary *previous = jsonObject(readOwnedFile(file, 16384, NO, YES, 0600));
     id previousTime = previous[@"occurredMs"];
-    NSString *name = [@"codex-" stringByAppendingString:session];
     if ([previous[@"version"] isEqual:@2] && [previous[@"sessionId"] isEqual:session] &&
         [previous[@"scope"] isEqual:scope] && [previous[@"botobHome"] isEqual:botobHome] &&
-        [previous[@"name"] isEqual:name] && matches(previous[@"bindingRef"], @"[0-9a-f]{32}") &&
+        botobName(previous[@"name"]) && matches(previous[@"bindingRef"], @"[0-9a-f]{32}") &&
         matches(previous[@"nonce"], @"[0-9a-f]{32}") && positiveInteger(previousTime) &&
         [previousTime longLongValue] >= occurred && [previousTime longLongValue] <= nowMs()) return NO;
     NSData *result = [NSJSONSerialization dataWithJSONObject:@{@"version": @2, @"scope": scope, @"sessionId": session,
@@ -493,11 +498,10 @@ static void run(NSArray<NSString *> *args) {
         if (!program || !stillTrusted() ||
             !runtimeReady(invoke(candidate, scope, childEnv, @[@"runtime", @"--json"], nil)) || !stillTrusted()) return;
         NSDictionary *reply = enrollWithoutMigration(candidate, scope, childEnv, input, invoke, stillTrusted);
-        NSString *name = [@"codex-" stringByAppendingString:session];
         if (![reply[@"version"] isEqual:@2] || ![reply[@"result"] isEqual:@"enrollment"] || ![reply[@"host_app"] isEqual:@"codex"] ||
-            ![reply[@"session_id"] isEqual:session] || ![reply[@"name"] isEqual:name] || reply[@"bound"] != (__bridge id)kCFBooleanTrue ||
+            ![reply[@"session_id"] isEqual:session] || !botobName(reply[@"name"]) || reply[@"bound"] != (__bridge id)kCFBooleanTrue ||
             !matches(reply[@"binding_ref"], @"[0-9a-f]{32}")) return;
-        publishEnrollmentResult(results, session, scope, botobHome, nonce, occurred, reply[@"binding_ref"]);
+        publishEnrollmentResult(results, session, scope, botobHome, nonce, occurred, reply[@"name"], reply[@"binding_ref"]);
     });
 }
 

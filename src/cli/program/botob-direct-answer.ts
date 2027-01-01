@@ -8,6 +8,7 @@ import { openProjectStore, projectDbPath, SCHEMA_VERSION, Store } from "../../en
 import { enrollmentResultsDirectory, isBotobEnrollmentNonce, isBotobEnrollmentSession, readPrivateResult, removeFile } from "./botob-enrollment-helper.ts";
 import { eligibleSession, type EnrollmentContext } from "./botob-lifecycle.ts";
 import { type RefusalReason, refusalReasonOf, registrationOf } from "./botob-refusals.ts";
+import { isBotobName } from "./botob-service.ts";
 
 type DirectHost = Pick<HostAdapter, "id"> & { botobEnrollment: NonNullable<HostAdapter["botobEnrollment"]> };
 type Bound = { state: "bound"; name: string; bindingRef: string; verifiedAt: string };
@@ -46,13 +47,11 @@ export class EnrollmentAnswer {
     } catch {
       return { state: "waiting" };
     }
-    const { botobEnrollment } = this.host;
-    const name = botobEnrollment.nameOf(this.hostSessionId);
-    if (!isObject(answer) || answer.version !== 2 || answer.result !== "enrollment" || answer.host_app !== botobEnrollment.hostApp ||
-        answer.session_id !== this.hostSessionId || answer.name !== name || answer.bound !== true || !isBotobEnrollmentNonce(answer.binding_ref)) {
+    if (!isObject(answer) || answer.version !== 2 || answer.result !== "enrollment" || answer.host_app !== this.host.botobEnrollment.hostApp ||
+        answer.session_id !== this.hostSessionId || !isBotobName(answer.name) || answer.bound !== true || !isBotobEnrollmentNonce(answer.binding_ref)) {
       return { state: "refused", reason: refusalReasonOf(isObject(answer) && answer.result === "error" ? answer.error : undefined) };
     }
-    return { state: "bound", name, bindingRef: answer.binding_ref, verifiedAt: held.writtenAt.toISOString() };
+    return { state: "bound", name: answer.name, bindingRef: answer.binding_ref, verifiedAt: held.writtenAt.toISOString() };
   }
 }
 

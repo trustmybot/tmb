@@ -308,6 +308,12 @@ describe("the answer a shared program in place of a Claude Code hook writes", ()
     expect(refusal.read()).toBeNull();
   });
 
+  test.each([["a name somebody chose", "Desk_1.a"], ["a name made from another chat's id", "cc-00000000-0000-4000-8000-000000000002"]])("is recorded with %s as BoToB gives it", async (_name, given) => {
+    answer({ name: given });
+    expect(await completeBotobEnrollment(request(), fastClock())).toBe(true);
+    expect(claudeBinding()).toMatchObject({ hostSessionId, name: given, bindingRef: reference });
+  });
+
   test.each<[string, object, KeptRefusal["reason"]]>([
     ["a code of BoToB", { error: "binding_conflict" }, "binding_conflict"],
     ["words of its own", { error: "no, /Users/somebody" }, "refused"],
@@ -339,7 +345,10 @@ describe("the answer a shared program in place of a Claude Code hook writes", ()
     ["a refusal", { result: "error" }],
     ["another host", { host_app: "codex" }],
     ["another session", { session_id: "00000000-0000-4000-8000-000000000002" }],
-    ["another name", { name: "desk-a" }],
+    ["a name with a space", { name: "desk a" }],
+    ["a name that is too long", { name: "a".repeat(65) }],
+    ["the name of BoToB itself", { name: "BTB" }],
+    ["no name", { name: undefined }],
     ["no binding", { bound: false }],
     ["no reference", { binding_ref: undefined }],
     ["a reference of another shape", { binding_ref: "B".repeat(32) }],

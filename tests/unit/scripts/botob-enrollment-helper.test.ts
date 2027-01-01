@@ -7,11 +7,15 @@ import path from "node:path";
 import { buildEnrollmentHelper, enrollmentHelperDefine, verifyEnrollmentHelper } from "../../../scripts/botob-enrollment-helper.ts";
 import { compileOptions } from "../../../scripts/build.ts";
 import { materializeBotobEnrollmentHelper, takeBotobEnrollmentResult } from "../../../src/cli/program/botob-enrollment-helper.ts";
+import { isBotobName } from "../../../src/cli/program/botob-service.ts";
 import { BTB_CAPABILITIES, builtEnrollmentHelper, capabilitiesAnswer, enrollmentAnswer, machHeader, placeSharedBtb, runtimeAnswer, startCodex } from "../../lib/shared-btb.ts";
 
 setDefaultTimeout(30_000);
 
 const sessionId = "5dc26009-2d7d-45f6-b08b-6130dbec0311";
+const otherSessionId = sessionId.replace(/^5/, "6");
+const NAMES = ["desk-a", "Desk_1.a", "7", "a".repeat(64), "btb-2", `codex-${otherSessionId}`];
+const WRONG_NAMES = ["", "-desk", ".desk", "_desk", "desk a", "desk/a", "desk\n", "désk", "a".repeat(65), "btb", "BtB"];
 const directories: string[] = [];
 
 function temporaryDir(): string {
@@ -51,6 +55,12 @@ test("only the intended session and scope consume a result and only once", () =>
   expect(takeBotobEnrollmentResult(address)).toBeNull();
 });
 
+test.each(NAMES)("a result with the name %s is taken as it is", name => {
+  const { address, file, record } = resultFixture();
+  writeFileSync(file, JSON.stringify({ ...record, name }), { mode: 0o600 });
+  expect(takeBotobEnrollmentResult(address)).toEqual({ ...record, name });
+});
+
 test("malformed, stale, public and linked results are refused", () => {
   const { address, file, record } = resultFixture();
   for (const [value, mode] of [
@@ -58,6 +68,7 @@ test("malformed, stale, public and linked results are refused", () => {
     [{ ...record, occurredMs: Date.now() - 600_000 }, 0o600],
     [{ ...record, bindingRef: "wrong" }, 0o600],
     [{ ...record, nonce: "wrong" }, 0o600],
+    ...[...WRONG_NAMES, 7, undefined].map(name => [{ ...record, name }, 0o600] as const),
     [{ ...record, botobHome: address.scope }, 0o600],
     [record, 0o644],
   ] as const) {
@@ -215,16 +226,18 @@ function nativeGuardFixture() {
                 NSString *identity = sharedProgram(root, candidate);
                 passed = identity != nil;
                 if (passed) puts(identity.UTF8String);
+            } else if ([operation isEqual:@"name"]) {
+                passed = botobName(candidate);
             } else if ([operation isEqual:@"publish"]) {
                 long long time = nowMs() - 1000 + candidate.longLongValue;
                 withWriterLock(home, ^{
                     passed = publishEnrollmentResult(root, @"${sessionId}", scope, home, @"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-                        time, @"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+                        time, @"desk-a", @"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
                 });
-            } else if ([operation isEqual:@"older-result"]) {
+            } else if ([operation isEqual:@"publish-at"]) {
                 withWriterLock(home, ^{
                     passed = publishEnrollmentResult(root, @"${sessionId}", scope, home, @"ffffffffffffffffffffffffffffffff",
-                        1, @"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+                        candidate.longLongValue, @"desk-b", @"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
                 });
             } else if ([operation isEqual:@"marker"]) {
                 passed = approvedEnrollment(root, scope, home);
@@ -312,6 +325,13 @@ test.skipIf(process.platform !== "darwin")("native verification takes only the s
   expect(run("legacy")).toBe(2);
 });
 
+test.skipIf(process.platform !== "darwin")("the native helper and the reader of its result take the same names", () => {
+  const { root, run } = nativeGuardFixture();
+  for (const [names, isTaken] of [[NAMES, true], [WRONG_NAMES, false]] as const) {
+    for (const name of names) expect([name, isBotobName(name), run("name", root, name) === 0]).toEqual([name, isTaken, isTaken]);
+  }
+});
+
 describe.skipIf(process.platform !== "darwin")("the built helper with a stand-in at the shared place", () => {
   const ENROLL = "enroll --json --host codex --binding-ref --no-migrate";
 
@@ -335,8 +355,8 @@ describe.skipIf(process.platform !== "darwin")("the built helper with a stand-in
     btb.answer("enroll", enrollmentAnswer(sessionId, "a".repeat(32)));
     const env = { HOME: home, BTB_HOME: botobHome };
 
-    /** One hook's enrollment, and the binding reference it left. */
-    async function enroll({ executable = btb.program, age = 0, trusted = true } = {}): Promise<string | undefined> {
+    /** One hook's enrollment, and the result it left. */
+    async function resultOf({ executable = btb.program, age = 0, trusted = true } = {}) {
       const codex = trusted ? await startCodex(scope, env) : null;
       const occurredMs = Date.now() - age;
       const nonce = randomBytes(16).toString("hex");
@@ -344,10 +364,11 @@ describe.skipIf(process.platform !== "darwin")("the built helper with a stand-in
       const args = [helper, "SessionStart", sessionId, scope, executable, String(occurredMs), nonce];
       if (codex) await codex.run(args);
       else expect(Bun.spawnSync(args, { cwd: scope, env }).exitCode).toBe(0);
-      return takeBotobEnrollmentResult({ managedDir, sessionId, scope, botobHome }, { nonce, occurredMs })?.bindingRef;
+      return takeBotobEnrollmentResult({ managedDir, sessionId, scope, botobHome }, { nonce, occurredMs });
     }
+    const enroll = async (hook?: Parameters<typeof resultOf>[0]) => (await resultOf(hook))?.bindingRef;
     const enrolled = () => btb.calls().some(({ args }) => args === ENROLL);
-    return { home, botobHome, marker, btb, enroll, enrolled };
+    return { home, botobHome, marker, btb, resultOf, enroll, enrolled };
   }
 
   test("enrolls through it under the writer lock, whatever earlier builds left and whichever version the server has", async () => {
@@ -364,6 +385,26 @@ describe.skipIf(process.platform !== "darwin")("the built helper with a stand-in
       expect.objectContaining({ args: ENROLL, botobHome: f.botobHome, locked: true }),
     ]);
     expect(existsSync(f.botobHome + ".tmb-writer.lock")).toBe(false);
+  });
+
+  test.each(["Desk_1.a", `codex-${otherSessionId}`])("leaves the name %s as BoToB gives it", async name => {
+    const f = enrollment();
+    f.btb.answer("enroll", enrollmentAnswer(sessionId, "a".repeat(32), name));
+    expect(await f.resultOf()).toMatchObject({ sessionId, name, bindingRef: "a".repeat(32) });
+  });
+
+  test.each<[string, object]>([
+    ["another session", { session_id: otherSessionId }],
+    ["another session under this chat's name", { ...enrollmentAnswer(otherSessionId, "a".repeat(32)), name: `codex-${sessionId}` }],
+    ["another host app", { host_app: "claude-code" }],
+    ["a name of a wrong form", { name: "desk a" }],
+    ["the name of BoToB itself", { name: "btb" }],
+    ["a name that is no text", { name: 7 }],
+  ])("leaves no result of an answer for %s", async (_name, over) => {
+    const f = enrollment();
+    f.btb.answer("enroll", { ...enrollmentAnswer(sessionId, "a".repeat(32)), ...over });
+    expect(await f.resultOf()).toBeNull();
+    expect(f.enrolled()).toBe(true);
   });
 
   test.each(["runtime", "capabilities"])("does not enroll when the program is replaced during %s, and the next hook enrolls with the new one", async command => {
@@ -666,8 +707,19 @@ test.skipIf(process.platform !== "darwin")("native publishes scoped results with
   const secondHome = path.join(path.dirname(address.scope), "other-store");
   expect(run("publish", results, "0", address.scope, address.botobHome)).toBe(0);
   expect(run("publish", results, "0", address.scope, secondHome)).toBe(0);
-  expect(run("older-result", results, "0", address.scope, address.botobHome)).toBe(2);
+  expect(run("publish-at", results, "1", address.scope, address.botobHome)).toBe(2);
   expect(takeBotobEnrollmentResult(address)).toMatchObject({ botobHome: address.botobHome, nonce: "e".repeat(32), bindingRef: "a".repeat(32) });
   expect(takeBotobEnrollmentResult(address)).toBeNull();
   expect(takeBotobEnrollmentResult({ ...address, botobHome: secondHome })).toMatchObject({ botobHome: secondHome });
+});
+
+test.skipIf(process.platform !== "darwin").each(["desk-a", `codex-${sessionId}`])("native keeps an earlier result named %s over one of an earlier or the same time with another name", name => {
+  const { run } = nativeGuardFixture();
+  const { address, file, record } = resultFixture();
+  writeFileSync(file, JSON.stringify({ ...record, name }), { mode: 0o600 });
+  const publishAt = (time: number) => run("publish-at", path.dirname(file), String(time), address.scope, address.botobHome);
+  expect([publishAt(record.occurredMs - 1), publishAt(record.occurredMs)]).toEqual([2, 2]);
+  expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ ...record, name });
+  expect(publishAt(record.occurredMs + 1)).toBe(0);
+  expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ name: "desk-b", occurredMs: record.occurredMs + 1 });
 });

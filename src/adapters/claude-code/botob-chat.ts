@@ -114,6 +114,5 @@ export const botobEnrollment: DirectBotobEnrollment = {
   hooks: BOTOB_ENROLL_HOOKS,
   capability: "claude_enrollment_v2",
   hostApp: HOST_ID,
-  nameOf: (hostSessionId) => `cc-${hostSessionId}`,
   isUserChat: (chat, timeoutMs) => isUserChat(chat, timeoutMs),
 };

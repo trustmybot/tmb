@@ -3,6 +3,7 @@ import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFi
 import path from "node:path";
 import { sharedBotobProgram } from "../updates/index.ts";
 import { botobProgramIdentity, botobServiceIdentity, withBotobWriterLock } from "./botob-runtime.ts";
+import { isBotobName } from "./botob-service.ts";
 
 type Artifact = { data: string; sha256: string };
 declare const TMB_BOTOB_ENROLLMENT_HELPER: Artifact | undefined;
@@ -216,7 +217,7 @@ function readEnrollmentResult(file: string, { sessionId, scope, botobHome }: Enr
     const value = JSON.parse(held.text) as EnrollmentResult;
     const age = Date.now() - value?.occurredMs;
     if (value?.version !== 2 || value.sessionId !== sessionId || value.scope !== scope || value.botobHome !== botobHome ||
-        value.name !== `codex-${sessionId}` || !isBotobEnrollmentNonce(value.bindingRef) ||
+        !isBotobName(value.name) || !isBotobEnrollmentNonce(value.bindingRef) ||
         !isBotobEnrollmentNonce(value.nonce) || !Number.isSafeInteger(value.occurredMs) ||
         age < 0 || age > RESULT_MAX_AGE_MS) return null;
     return value;

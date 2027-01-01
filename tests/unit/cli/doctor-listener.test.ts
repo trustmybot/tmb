@@ -152,7 +152,7 @@ function credentialPath(): string {
   return botobServiceIdentity(managed, realpathSync(project), path.join(scratch, ".btb"))!.credentialFile;
 }
 
-/** What doctor says of waking (trustmybot/tmb#1198), with these sessions connected, `bound` with a BoToB binding of this project, `elsewhere` with another's, `sharing` with one name for all. */
+/** What doctor says of waking (trustmybot/tmb#1198), with these sessions connected, `bound` with a BoToB binding of this project, `elsewhere` with another's, `sharing` with one name that each takes from the one before. */
 function waking(settings: Partial<Settings>, { bound = [], elsewhere = [], unbound = [], sharing = [], platform = "darwin", now = DOCTOR_ENV.now, installed = "/bin/tmb-dev", channel = "dev", credential = true, adapters = ADAPTERS }: Waking = {}) {
   if (credential) writeFileSync(credentialPath(), "1".repeat(32), { mode: 0o600 });
   const host = LOUD;
@@ -247,12 +247,11 @@ test("each open session that cannot be woken is listed with why", () => {
   const [found] = waking({ wake_from: ["ann"] }, { bound: ["a"], elsewhere: ["b"], unbound: ["c"], sharing: ["d", "e"] });
   const named = (id: string) => record.store.sessionOf(LOUD, id)!.id;
   expect(found!.status).toBe("ok");
-  expect(found!.summary).toContain("1 of 5 open sessions has a usable BoToB name");
+  expect(found!.summary).toContain("2 of 5 open sessions have a usable BoToB name");
   expect(found!.details!.toSorted()).toEqual([
     `${named("b")} cannot be woken: its BoToB name was verified for another folder`,
     `${named("c")} cannot be woken: tmb knows no BoToB name of it`,
-    `${named("d")} cannot be woken: another open session has the same BoToB name`,
-    `${named("e")} cannot be woken: another open session has the same BoToB name`,
+    `${named("d")} cannot be woken: tmb knows no BoToB name of it`,
   ].toSorted());
 });
 
@@ -270,12 +269,6 @@ describe("with delivery on and a planner open, doctor warns when no comment can 
       summary: `${LEAD}the one open planner session has no usable BoToB name; the session listener does not run; comments were never read; the BoToB service credential is on disk`,
       fix: { say: `open a Codex main chat in the project's folder, as tmb wakes those alone. ${NO_ROUTE}` },
     });
-  });
-
-  test("as those with a name share it", () => {
-    const [found] = waking(WAKE_FROM, { sharing: ["d", "e"] });
-    expect(found).toMatchObject({ status: "warn", fix: { say: `open a Codex main chat in the project's folder, as tmb wakes those alone; of open sessions that share a BoToB name, close all but one. ${NO_ROUTE}` } });
-    expect(found!.summary).toStartWith(`${LEAD}none of the 2 open planner sessions has a usable BoToB name; `);
   });
 
   test("as no service credential is on disk, also beside a missing name", () => {

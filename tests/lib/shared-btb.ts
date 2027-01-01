@@ -27,12 +27,12 @@ export const runtimeAnswer = (over: object = {}) => ({
   ...over,
 });
 
-export const enrollmentAnswer = (sessionId: string, bindingRef: string) => ({
-  version: 2, result: "enrollment", host_app: "codex", session_id: sessionId, name: `codex-${sessionId}`, bound: true, binding_ref: bindingRef,
+export const enrollmentAnswer = (sessionId: string, bindingRef: string, name = `codex-${sessionId}`) => ({
+  version: 2, result: "enrollment", host_app: "codex", session_id: sessionId, name, bound: true, binding_ref: bindingRef,
 });
 
-export const claudeEnrollmentAnswer = (sessionId: string, bindingRef: string) => ({
-  version: 2, result: "enrollment", host_app: "claude-code", session_id: sessionId, name: `cc-${sessionId}`, bound: true, binding_ref: bindingRef,
+export const claudeEnrollmentAnswer = (sessionId: string, bindingRef: string, name = `cc-${sessionId}`) => ({
+  version: 2, result: "enrollment", host_app: "claude-code", session_id: sessionId, name, bound: true, binding_ref: bindingRef,
 });
 
 /** The start of a native program for this Mac, which the file checks accept and nothing can run. */

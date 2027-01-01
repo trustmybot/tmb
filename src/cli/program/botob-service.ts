@@ -66,8 +66,9 @@ export function botobCredentialAvailable(file: string): boolean {
   }
 }
 
-function serviceName(name: string): boolean {
-  return NAME.test(name) && name.toLowerCase() !== "btb";
+/** Whether BoToB can give a chat or a service this name. native/botob-enrollment/main.m has the same rule in `botobName`, so a change to one needs the same change to the other. */
+export function isBotobName(name: unknown): name is string {
+  return typeof name === "string" && NAME.test(name) && name.toLowerCase() !== "btb";
 }
 
 function record(value: unknown): JsonObject | null {
@@ -155,8 +156,8 @@ function botobServiceRunner(options: BotobServiceOptions, timeout: number) {
   ): readonly (Result | BotobServiceUnavailable)[] {
     const names = targets.map(target => typeof target === "string" ? target : target.name);
     if (names.length === 0) return [];
-    if (!absolutePaths || !serviceName(service) || !BOTOB_EVENT_KEY.test(eventKey)
-        || new Set(names).size !== names.length || !names.every(serviceName)
+    if (!absolutePaths || !isBotobName(service) || !BOTOB_EVENT_KEY.test(eventKey)
+        || new Set(names).size !== names.length || !names.every(isBotobName)
         || targets.some(target => typeof target !== "string" && !REFERENCE.test(target.expected_binding_ref))) {
       return unavailable(names, "not_sent");
     }
