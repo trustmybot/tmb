@@ -83,7 +83,8 @@ export type SpendingWatch = {
 
 /**
  * How a host is started on the user's own API key. A host either names its sign-in and limits what a run spends itself
- * (`source`), or does neither, and `tmb role start` does both (`spending`, with the command's `paidProvider`).
+ * (`source`), or does neither, and `tmb role start` does both (`spending`, with the command's `paidProvider`). A rule
+ * with no `spending` of a host that limits nothing itself keeps no limit, as on OpenRouter now.
  */
 export type ApiKeyRule = {
   /** The variable tmb reads the user's key from. */
@@ -95,6 +96,8 @@ export type ApiKeyRule = {
   /** What the host names as the source of its key when it uses that one. */
   readonly source?: string;
   readonly spending?: SpendingWatch;
+  /** Who takes the key, as a message names it; left out, the host does. */
+  readonly vendor?: string;
   /** Whether the host's `error` says that the vendor refused the key. Absent when the host's own words are clear. */
   readonly refusesKey?: (error: string) => boolean;
 };
@@ -304,6 +307,8 @@ export interface HostAdapter {
   readonly checkHiddenVariables?: readonly string[];
   /** How this host runs on the user's own API key (`billing` of a role's start). Absent when tmb starts none of its roles on one yet. */
   readonly apiKey?: ApiKeyRule;
+  /** How this host runs on the user's own OpenRouter key (`provider` of a role's start). Absent when tmb starts none of its roles there. */
+  readonly openRouter?: ApiKeyRule;
   /** The family of the host's own models, such as Claude: what an agent's entry in the record names when its model is not known. Absent when the host names none. */
   readonly modelFamily?: string;
   /** The vendor whose subscription the host signs in with, by its name in the price list, such as `openai`: who served a subscription run that names no provider. Absent when the host has none of its own. */

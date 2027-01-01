@@ -29,9 +29,10 @@ const START_PROCESSES = "start_processes";
 
 /**
  * How `tmb role start` ran a role, beyond what the run's own columns say: the model, effort and local server its host's command was
- * built with, that the user's API key pays with the most it may spend, and the review picked for a reviewer. Never the key.
+ * built with, that the user's API key pays with the most it may spend, the provider that key is for when it is not the host's own vendor, with the company and quantization
+ * asked of it, and the review picked for a reviewer. Never the key.
  */
-export type StartOptions = { readonly model?: string; readonly effort?: string; readonly server?: string; readonly billing?: "api"; readonly maxUsd?: number; readonly review?: string };
+export type StartOptions = { readonly model?: string; readonly effort?: string; readonly server?: string; readonly billing?: "api"; readonly maxUsd?: number; readonly provider?: "openrouter"; readonly servedBy?: string; readonly quantization?: string; readonly review?: string };
 
 /**
  * The runs a row of `sessions` claimed: runs of its role, bound at their start to the session's own host id
@@ -440,6 +441,7 @@ export class RunRepository {
         feature_id: run.featureId ?? null,
         tmb_version: version,
       }, run.id);
+      this.setRunProvider(actor, id, null);
       if (cost !== null) this.usage.record({ of: "run", id }, cost, {});
       return id;
     });
@@ -607,8 +609,11 @@ export class RunRepository {
    * host, when tmb started it, and `options` how.
    */
   bindRunAgent(actor: Actor, id: string, hostAgentId: string, startId?: string, options?: StartOptions): void {
-    // An update must set a column; the run is open, so its end stays none.
-    this.log.update(actor, "run", id, { ended_at: null, [HOST_AGENT_ID]: hostAgentId, [BOUND_AT_START]: true, ...(startId === undefined ? {} : { [START_ID]: startId }), ...(options === undefined ? {} : { [START_OPTIONS]: options }) });
+    this.log.transaction(() => {
+      // An update must set a column; the run is open, so its end stays none.
+      this.log.update(actor, "run", id, { ended_at: null, [HOST_AGENT_ID]: hostAgentId, [BOUND_AT_START]: true, ...(startId === undefined ? {} : { [START_ID]: startId }), ...(options === undefined ? {} : { [START_OPTIONS]: options }) });
+      this.setRunProvider(actor, id, null);
+    });
   }
 
   spawnName(id: string): string | null {
@@ -646,6 +651,16 @@ export class RunRepository {
       .query(`SELECT json_extract(data, '$.${START_OPTIONS}') AS options FROM events WHERE record_kind = 'run' AND record_id = ? AND type = 'updated' AND json_extract(data, '$.${START_OPTIONS}') IS NOT NULL LIMIT 1`)
       .get(id) as { options: string } | null;
     return row === null ? null : (JSON.parse(row.options) as StartOptions);
+  }
+
+  /** The provider tmb's own start of the session's host chose, for the run the session claimed and the subagents in it; undefined when it chose none. */
+  chosenProviderOf(sessionId: string): StartOptions["provider"] {
+    const claimed = this.claimedRun(sessionId);
+    return claimed === null ? undefined : this.startOptions(claimed.id)?.provider;
+  }
+
+  private chosenProvider({ id, sessionId }: Run): StartOptions["provider"] {
+    return this.startOptions(id)?.provider ?? (sessionId === null ? undefined : this.chosenProviderOf(sessionId));
   }
 
   /** Names the processes that run a run tmb started, so a later command can tell that they are gone; writes nothing on a run that ended. */
@@ -700,7 +715,7 @@ export class RunRepository {
       const rawCost = !this.isMeasured(id) ? reportedCost(reading, isLocal ? localModel : run.model) : null;
       const reported = rawCost === null ? null : costNotBefore(isLocal ? costUnderModel(rawCost, localModel) : rawCost, run.startedAt);
       const model = isLocal ? localModel : (run.model ?? reading.model ?? (reported === null ? null : mainModelOf(reported)));
-      const provider = isLocal ? LOCAL_PROVIDER : (run.provider ?? reading.provider);
+      const provider = isLocal ? LOCAL_PROVIDER : (this.chosenProvider(run) ?? run.provider ?? reading.provider);
       const tools = run.tools === null ? reading.tools : reading.nestedTools === null ? null : addedTools({ toolCalls: run.toolCalls ?? 0, tools: run.tools }, reading.nestedTools);
       const failure = hostFailureOf(reading.report, process);
       const { vendorReportedCost } = reading.report;
@@ -718,21 +733,21 @@ export class RunRepository {
       if (Object.keys(changes).length > 0) this.log.update(actor, "run", id, changes);
       const owner = { of: "run", id } as const;
       if (isLocal) this.usage.setConditions(owner, { provider: LOCAL_PROVIDER, model: localModel });
-      else if (run.provider === null && reading.provider !== null) this.usage.setConditions(owner, { provider: reading.provider });
+      else if (provider !== null && provider !== run.provider) this.usage.setConditions(owner, { provider });
       // The output's own requests, which one host gives, have other ids than the transcript's, so only its totals are held.
       if (reported !== null) this.usage.record(owner, reported, {});
       this.endAfterUsage(actor, id, reported);
     });
   }
 
-  /** Stores the provider a run's host names for its model, in the host's own word (trustmybot/tmb#838), which also decides whose prices its tokens take; writes nothing when it names none, or the one the run has. */
+  /** Stores the provider a run's host names for its model, in the host's own word (trustmybot/tmb#838), which also decides whose prices its tokens take; writes nothing when it names none, or the one the run has. The provider tmb's own start chose stands in place of the host's word. */
   setRunProvider(actor: Actor, id: string, provider: string | null | undefined): void {
-    if (provider == null) return;
     this.log.transaction(() => {
       const run = this.getRun(id);
-      if (run?.provider === provider) return;
-      this.log.update(actor, "run", id, { provider });
-      this.usage.setConditions({ of: "run", id }, { provider });
+      const served = (run === null ? undefined : this.chosenProvider(run)) ?? provider;
+      if (served == null || run?.provider === served) return;
+      this.log.update(actor, "run", id, { provider: served });
+      this.usage.setConditions({ of: "run", id }, { provider: served });
     });
   }
 

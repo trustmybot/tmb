@@ -7,7 +7,7 @@ import type { Billing, NewModelRequest, ModelUsage, RequestReading, SessionReadi
 import { calledTool, isObject, type JsonObject, ownRequests, promptRange, type RequestUsage, type StartedAgents, type ToolCall, type ToolCounts, toolCountsOf, usageOf, withStartedAgents } from "../common/index.ts";
 import type { SessionLook } from "../host-adapter.ts";
 import { laterThreads, pagesUpTo, rolloutOf } from "./activity.ts";
-import { API_RUN, ASK_TOOL, HOLD_OPENING, HOOK_PROMPT_TAG, REPLY_TAG } from "./host.ts";
+import { API_RUN, OPENROUTER_RUN, ASK_TOOL, HOLD_OPENING, HOOK_PROMPT_TAG, REPLY_TAG } from "./host.ts";
 
 /** What a rollout shows: each field null when the file has no line for it, and `tools` only when it has no line tmb can read. `requests` are the ones `usage` is the sum of. `providerId` is Codex's own id of the thread's provider, and `provider` what the record calls it. */
 export type RolloutReading = { model: string | null; effort: string | null; providerId: string | null; provider: string | null; billing: Billing | null; usage: ModelUsage[] | null; requests: NewModelRequest[]; tools: ToolCounts | null };
@@ -277,9 +277,9 @@ function readingOfPages(pages: readonly RolloutLine[][], unnamed: string, since?
     const conditions = { firstUsedAt: at, tier: null, region: null, ...promptRange(promptTokens(info), PROMPT_LIMITS) };
     requests.push(...rowsOf(advances, info, ownRecord, times === 1 ? reached : `${reached}/${times}`, { model, last: at }, conditions));
   }
-  // Codex's own id of the provider the thread was set to, a custom one of the user's too, word for word (trustmybot/tmb#838), but for the id tmb makes for a start on the user's API key.
+  // Codex's own id of the provider the thread was set to, a custom one of the user's too, word for word (trustmybot/tmb#838), but for the ids tmb makes for a start on the user's API key.
   const providerId = text(metaOf(lines)?.model_provider);
-  const provider = providerId !== null && isInlineProviderId(API_RUN.providerPrefix, providerId) ? API_RUN.recordedProvider : providerId;
+  const provider = [API_RUN, OPENROUTER_RUN].find(({ providerPrefix }) => providerId !== null && isInlineProviderId(providerPrefix, providerId))?.recordedProvider ?? providerId;
   const own = lines.slice(start);
   const tools = lines.length === 0 ? null : toolsOf(own);
   const billing = ownFrom === null && since === undefined ? null : billingOfLines(own, provider);

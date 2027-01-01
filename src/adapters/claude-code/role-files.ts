@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, HandlerError, type HostAgentFile, type HostCommand, type ModelSource, inGitWorkTree, localRoleInstruction, localRoleTools, localSessionOf, OPERATIONS, resolveRoleModel, type RoleRun, servedCodeGraphToolNames, SESSION_MODEL, startOnCommandPrefix, type SubagentRole, toolsByToolCall, toolsOutOfReach } from "../../engine/index.ts";
 import { isObject, type JsonObject, MarkedFiles, TmbMark } from "../common/index.ts";
-import { ANTHROPIC_API_ORIGIN, API_RUN, CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, HOST_COMMAND, HOST_ID, LOCAL_RUN, MARKERS, MODELS, pluginToolName, ROLE_RUN, SERVER_KEY, SKILL_EVAL } from "./host.ts";
+import { ANTHROPIC_API_ORIGIN, API_RUN, OPENROUTER_RUN, CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, HOST_COMMAND, HOST_ID, LOCAL_RUN, MARKERS, MODELS, pluginToolName, ROLE_RUN, SERVER_KEY, SKILL_EVAL } from "./host.ts";
 import { SettingsFile } from "./settings.ts";
 import { ToolServer } from "./tool-server.ts";
 
@@ -335,6 +335,18 @@ export function interactiveCommand(
   return { argv, env, unsetEnvPrefixes: LOCAL_RUN.unsetEnvPrefixes };
 }
 
+/** The environment of a run on OpenRouter, but for its key. */
+function openRouterEnvironment({ model, servedBy, quantization }: RoleRun): Record<string, string> {
+  const pin = { ...(servedBy === undefined ? {} : { only: [servedBy] }), ...(quantization === undefined ? {} : { quantizations: [quantization] }) };
+  return {
+    ...API_RUN.env,
+    ANTHROPIC_BASE_URL: OPENROUTER_RUN.baseUrl,
+    ANTHROPIC_API_KEY: "",
+    ...Object.fromEntries(OPENROUTER_RUN.modelEnv.map((name) => [name, model!])),
+    ...(Object.keys(pin).length === 0 ? {} : { [OPENROUTER_RUN.extraBodyVar]: JSON.stringify({ provider: pin }) }),
+  };
+}
+
 /**
  * `claude -p` as the role, telling its run as JSON lines, on its model and effort; the session's pair
  * names neither, so Claude Code picks its own. In a workspace folder in no git work tree, a role running
@@ -342,7 +354,8 @@ export function interactiveCommand(
  * tmb's own hooks via `--settings`, and tmb's tool server via `--mcp-config`. When `role.server` is set,
  * the command points Claude Code at that local server with a short tool list, scrubbed credentials, and
  * the role's local instruction after a blank line on the prompt. When `role.billing` is set, the run is paid by
- * the API key its starter puts in the process's environment, up to `role.maxUsd`, and takes no other sign-in.
+ * the API key its starter puts in the process's environment, up to `role.maxUsd`, and takes no other sign-in. When `role.provider` is set that key is OpenRouter's, which serves every model
+ * of the run, and no limit goes on the command, as Claude Code's own estimate of the cost there is far off.
  * The role's turn limit goes on the command, since Claude Code does not hold an agent file's `maxTurns` for `--agent`.
  * A pair checked against the role's range loses the variables that would put another in its place.
  * With `parts.resumes`, `prompt` is the next turn of that session, which holds the local instruction already.
@@ -378,7 +391,9 @@ export function roleCommand(
   const { model, effort } = commandPair(role);
   const onApi = role.billing !== undefined;
   const rangeEnv = role.inRange ? Object.fromEntries(MODELS.overridingEnv.map((name) => [name, undefined])) : {};
-  const inline = onApi ? signInsBlanked([...LOCAL_RUN.unsetEnv, ...API_RUN.blankedEnv], API_RUN.env) : {};
+  const onOpenRouter = role.provider !== undefined;
+  const apiEnv = onOpenRouter ? openRouterEnvironment(role) : API_RUN.env;
+  const inline = onApi ? signInsBlanked([...LOCAL_RUN.unsetEnv, ...(onOpenRouter ? OPENROUTER_RUN : API_RUN).blankedEnv], apiEnv) : {};
   const contextFlags = workspaceOutside
     ? workspaceContextFlags(projectDir, parts.settings ?? new SettingsFile(), parts.toolServer ?? new ToolServer(), inline)
     : settingsFlags(inline);
@@ -391,7 +406,7 @@ export function roleCommand(
     role.name,
     ...(model === undefined ? [] : [ROLE_RUN.model, model]),
     ...(effort === undefined ? [] : [ROLE_RUN.effort, effort]),
-    ...(role.maxUsd === undefined ? [] : [ROLE_RUN.maxBudget, String(role.maxUsd)]),
+    ...(role.maxUsd === undefined || onOpenRouter ? [] : [ROLE_RUN.maxBudget, String(role.maxUsd)]),
     ...turnLimitFlags(role),
     ...contextFlags,
     ...ROLE_RUN.output,
@@ -402,7 +417,7 @@ export function roleCommand(
     const env = { ...inheritedLocalOverrides(process.env), ...rangeEnv };
     return Object.keys(env).length === 0 ? { argv } : { argv, env };
   }
-  return { argv, env: { ...Object.fromEntries(LOCAL_RUN.unsetEnv.map((name) => [name, undefined])), ...API_RUN.env, ...rangeEnv }, unsetEnvPrefixes: LOCAL_RUN.unsetEnvPrefixes };
+  return { argv, env: { ...Object.fromEntries(LOCAL_RUN.unsetEnv.map((name) => [name, undefined])), ...rangeEnv, ...apiEnv }, unsetEnvPrefixes: LOCAL_RUN.unsetEnvPrefixes };
 }
 
 /** tmb's agent files in the project's .claude/agents. */

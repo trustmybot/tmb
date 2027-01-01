@@ -125,7 +125,7 @@ export class PaidRun {
       const unproven = this.use.provider === null ? `, and nothing shows that it used the key in ${rule.variable}` : "";
       return failed(`${this.whyUnseen()}, so tmb could not see what it used${unproven}${report.error === null ? "" : `; ${host} reported: ${report.error}`}`);
     }
-    if (report.error !== null && rule.refusesKey?.(report.error)) return failed(`${rule.spending?.vendor ?? host} refused the key in ${rule.variable}, so the run ended, and no other sign-in paid for it; set a key that works and start again`);
+    if (report.error !== null && rule.refusesKey?.(report.error)) return failed(`${rule.vendor ?? rule.spending?.vendor ?? host} refused the key in ${rule.variable}, so the run ended, and no other sign-in paid for it; set a key that works and start again`);
     if (exitCode === 0 && rule.source !== undefined && reader.apiKeySource?.() === undefined) return failed(`${host} did not say how it signed in, so nothing shows that it used the key in ${rule.variable}`);
     return undefined;
   }

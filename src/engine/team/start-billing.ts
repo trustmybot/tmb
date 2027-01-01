@@ -1,5 +1,5 @@
 // How a session or a run is billed when it starts, before its host's own session file says it
-// (ADAPTERS.md, "How a run was billed").
+// (ADAPTERS.md, "How a run was billed"), and the provider that stands in place of the host's word.
 import { billedAs } from "../workspace/index.ts";
 import { type Billing, LOCAL_PROVIDER, type StartOptions, type Store } from "../record/index.ts";
 
@@ -16,6 +16,11 @@ function isOnLocalModel(store: Store, session: string): boolean {
 /** How `session` is billed when tmb started its host with a billing of its own, which pays for the subagents in it too; undefined for any other session. */
 export function ownBillingOf(store: Store, session: string | null): Billing | undefined {
   return session === null ? undefined : claimedOptions(store, session)?.billing;
+}
+
+/** The provider the record keeps for `session`: the one tmb's own start of its host chose, whatever the host calls it, else `reported`. */
+export function providerToKeep(store: Store, session: string | null, reported: string | null | undefined): string | null | undefined {
+  return (session === null ? undefined : store.runs.chosenProviderOf(session)) ?? reported;
 }
 
 /** Whether how a host says it was billed counts for the row of `session` and the runs in it: not when tmb started the host with a billing of its own, nor on a local model. */

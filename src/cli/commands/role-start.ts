@@ -6,7 +6,7 @@ import { constants } from "node:os";
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
 import { randomUUID } from "node:crypto";
-import { type ApiKeyRule, type ApiKeys, type HostAdapter, withoutApiKey } from "../../adapters/index.ts";
+import { type ApiKeyRule, type ApiKeys, type HostAdapter, type KeychainReader, keychainReader, OPENROUTER_KEYCHAIN_ITEM, openRouterKeyOf, withoutApiKey } from "../../adapters/index.ts";
 import { API_BILLING, beginHostStart, checkLocalModel, continueStartPlan, endLostStart, HandlerError, type HostProcess, type HostRunReading, type HostStart, type HostStartPlan, hostStartToRun, inLocalRoleStart, isAnotherModel, keepStartProcesses, LocalServerDetails, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, mainModelOf, messageOf, openProjectStore, type ProcessMark, processMarkOf, projectRootOf, recordHostRun, requireStartsRoles, reserveContinuation, REVIEWER, type RoleContinueRequest, type RoleStart, type RoleStartRequest, roleStartEnvironment, roleStartOf, runningName, type Store, withoutHandOverVariables, withoutLocalSessionVariables, withoutRoleStartVariables, waitingQuestionText } from "../../engine/index.ts";
 import { type SpawnListener, startPriceCopy } from "../../syncer/index.ts";
 import { type Output, STOP_SIGNALS } from "../program/index.ts";
@@ -18,6 +18,10 @@ export type RoleStartPorts = {
   readonly env: NodeJS.ProcessEnv;
   /** The user's API keys by host, taken out of `env`; none when absent. */
   readonly apiKeys?: ApiKeys;
+  /** The system tmb runs on, whose Keychain may hold the OpenRouter key; defaults to this process's. */
+  readonly platform?: NodeJS.Platform;
+  /** Reads the macOS Keychain; defaults to the system's own. */
+  readonly readKeychain?: KeychainReader;
   readonly stdin: { readonly isTTY?: boolean };
   /** Reads all of stdin. */
   readonly readStdin: () => Promise<string>;
@@ -126,7 +130,7 @@ export class RoleStarter {
       }
     }
     const adapter = this.adapters.find(({ id }) => id === plan.host)!;
-    const paid = plan.api === undefined ? undefined : this.paidStart(adapter);
+    const paid = plan.api === undefined ? undefined : plan.api.provider === undefined ? this.paidStart(adapter) : this.openRouterStart(adapter);
     if (paid === null) return notStarted();
     if (paid?.rule.spending !== undefined) {
       const refusal = await noPriceRefusal(projectDir, adapter.name, paid.rule.spending, plan.asked?.model, this.prices);
@@ -245,6 +249,20 @@ export class RoleStarter {
     return null;
   }
 
+  /** The user's OpenRouter key for a start on `adapter`'s host; null, with a line that says why, when no place tmb reads holds one. */
+  private openRouterStart({ name, openRouter: rule }: HostAdapter): PaidStart | null {
+    if (rule === undefined) {
+      this.error(`${name} takes no OpenRouter key from tmb yet`);
+      return null;
+    }
+    const platform = this.ports.platform ?? process.platform;
+    const key = openRouterKeyOf(this.ports.apiKeys, platform, this.ports.readKeychain ?? keychainReader());
+    if (key !== null) return { key, rule };
+    const places = platform === "darwin" ? `neither ${rule.variable} nor the Keychain item ${OPENROUTER_KEYCHAIN_ITEM} holds an OpenRouter key` : `${rule.variable} holds no OpenRouter key`;
+    this.error(`${places}, so ${name} was not started; set ${platform === "darwin" ? "one of them" : "it in the environment of this command"}. An ${rule.vendorVariable} in the environment is not used by itself`);
+    return null;
+  }
+
   /** The reading with why the run was stopped, where a start on the API knows it: tmb's own `stop`, the limit the host kept, or the host's own error. */
   private stoppedReading(reading: HostRunReading, { api }: HostStartPlan, stop: PaidStop | undefined): HostRunReading {
     if (stop !== undefined) return { ...reading, stop };
@@ -360,7 +378,7 @@ export class RoleStarter {
       if (value === undefined) delete env[key];
       else env[key] = value;
     }
-    for (const { apiKey } of this.adapters) if (apiKey !== undefined) delete env[apiKey.variable];
+    for (const { apiKey, openRouter } of this.adapters) for (const rule of [apiKey, openRouter]) if (rule !== undefined) delete env[rule.variable];
     return env;
   }
 

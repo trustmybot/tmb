@@ -1,0 +1,279 @@
+// `tmb role start` on OpenRouter, with the real command, hooks and tool server and a stand-in for each host that keeps its
+// session's file as the host does: what the host is given, what the record holds and who sees the key.
+import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import path from "node:path";
+import { HOST_ADAPTERS, type KeychainReader } from "../../../src/adapters/index.ts";
+import { RoleStarter, type RoleStartPorts } from "../../../src/cli/commands/role-start.ts";
+import { type HostRoleModels, type RoleStartRequest, writeSetting } from "../../../src/engine/index.ts";
+import { OPERATIONS, taskStart } from "../../../src/engine/tools/handlers/index.ts";
+import { isolateCodexHome } from "../../lib/codex-home.ts";
+import { CLI_ENTRY, REPO_ROOT } from "../../lib/paths.ts";
+import { filesHoldingText } from "../../lib/record-texts.ts";
+import { executableIn } from "../../lib/stand-in-process.ts";
+import { withParentClimb } from "../../lib/test-flag.ts";
+import { context, HUMAN, PLANNER, project, spec, store, useTaskProject } from "../../lib/tasks-fixtures.ts";
+
+setDefaultTimeout(30_000);
+/** For a test that starts tmb, its hooks and its tool server several times over. */
+const SEVERAL_STARTS_MS = 60_000;
+useTaskProject();
+isolateCodexHome();
+
+const VARIABLE = "TMB_OPENROUTER_API_KEY";
+/** Made up, in the form of an OpenRouter key. */
+const MADE_UP = `sk-or-v1-${"0123456789abcdef".repeat(4)}`;
+const MODEL = "z-ai/glm-5";
+const SESSION = "0198c0de-0000-7000-8000-000000000001";
+const QUESTION = { question: "Which format?", options: ["CSV", "JSON"], recommended: "JSON" };
+
+type HostId = "claude-code" | "codex";
+type Behaviour = { asks?: true; subagent?: true; says?: string; exitCode?: number };
+type Seen = { args: string[]; env: Record<string, string> };
+
+const seenFile = () => path.join(project, "seen.json");
+const seen = () => JSON.parse(readFileSync(seenFile(), "utf8")) as Seen;
+const claudeHome = () => path.join(project, "claude-home");
+
+/** Puts a stand-in for each host's program in a folder for PATH; each names the provider as its host does: Claude Code `customEndpoint`, Codex the one it was set to. */
+function standIns({ asks, subagent, says = "", exitCode = 0 }: Behaviour): string {
+  const bin = path.join(project, "bin");
+  const tmb = executableIn(bin, "tmb-from-source", `#!/bin/sh\nexec '${process.execPath}' '${CLI_ENTRY}' "$@"\n`);
+  const file = executableIn(
+    bin,
+    "host.ts",
+    `import { spawnSync } from "node:child_process";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { askToolServer } from ${JSON.stringify(path.join(REPO_ROOT, "tests/lib/tool-server.ts"))};
+const [host, ...args] = process.argv.slice(2);
+const cwd = process.cwd();
+const isCodex = host === "codex";
+const file = isCodex
+  ? path.join(process.env.CODEX_HOME, "sessions", "2027", "01", "01", "rollout-2027-01-01T10-00-00-${SESSION}.jsonl")
+  : path.join(process.env.CLAUDE_CONFIG_DIR, "projects", "one", "${SESSION}.jsonl");
+const resumed = args.includes(isCodex ? "resume" : "--resume");
+const model = args[args.indexOf(isCodex ? "-m" : "--model") + 1];
+const prompt = isCodex ? readFileSync(0, "utf8") : args[args.indexOf("-p") + 1];
+writeFileSync(${JSON.stringify(seenFile())}, JSON.stringify({ args, env: process.env }));
+mkdirSync(path.dirname(file), { recursive: true });
+const keep = (line) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), ...line }) + "\\n");
+const say = (line) => process.stdout.write(JSON.stringify(line) + "\\n");
+const hook = (name, event, more = {}) => spawnSync(process.execPath, [${JSON.stringify(CLI_ENTRY)}, "hook", name, "--host", host], { cwd, encoding: "utf8", input: JSON.stringify({ session_id: "${SESSION}", cwd, hook_event_name: event, transcript_path: file, model, ...more }) });
+if (isCodex && !resumed) keep({ type: "session_meta", payload: { id: "${SESSION}", model_provider: args.find((arg) => arg.startsWith("model_provider=")).split('"')[1] } });
+if (isCodex) say({ type: "thread.started", thread_id: "${SESSION}" });
+hook("session-start", "SessionStart", { source: resumed ? "resume" : "startup" });
+if (!isCodex) say({ type: "system", subtype: "init", session_id: "${SESSION}", model, apiKeySource: "none" });
+hook("user-prompt-submit", "UserPromptSubmit", { prompt });
+if (isCodex) {
+  keep({ type: "turn_context", payload: { model, effort: "low" } });
+  const used = { input_tokens: resumed ? 20 : 10, cached_input_tokens: 0, output_tokens: 0 };
+  keep({ type: "event_msg", payload: { type: "token_count", info: { total_token_usage: used, last_token_usage: { input_tokens: 10 } } } });
+} else {
+  keep({ type: "user", sessionId: "${SESSION}", message: { role: "user", content: prompt } });
+  keep({ type: "api-request-route", sessionId: "${SESSION}", provider: "customEndpoint", credential: "token" });
+  keep({ type: "assistant", sessionId: "${SESSION}", requestId: "r" + resumed, message: { id: "m" + resumed, role: "assistant", model, usage: { input_tokens: 10, output_tokens: 1 }, content: [] } });
+}
+if (${subagent === true}) {
+  hook("pre-tool-use", "PreToolUse", { tool_name: "Agent", tool_use_id: "t1", tool_input: { subagent_type: "designer", description: "Draw", prompt: "agent=designer\\nDraw it." } });
+  hook("subagent-start", "SubagentStart", { agent_id: "a1", agent_type: "designer" });
+  hook("subagent-stop", "SubagentStop", { agent_id: "a1", agent_type: "designer", agent_transcript_path: "/none" });
+}
+if (${asks === true}) await askToolServer(${JSON.stringify(tmb)}, cwd, { ...process.env, CLAUDE_CODE_SESSION_ID: "${SESSION}", CLAUDE_PROJECT_DIR: ${JSON.stringify(project)} }, [{ name: "question_ask", args: ${JSON.stringify({ role: "worker", ...QUESTION })} }], { host, meta: { sessionId: "${SESSION}" } });
+const says = ${JSON.stringify(says)};
+process.stderr.write(says);
+if (says !== "") process.stdout.write(says);
+hook("stop", "Stop");
+if (isCodex) {
+  say({ type: "item.completed", item: { id: "last", type: "agent_message", text: "last words" } });
+  say({ type: "turn.completed", usage: { input_tokens: 10, cached_input_tokens: 0, output_tokens: 0 } });
+} else {
+  say({ type: "result", subtype: "success", is_error: false, session_id: "${SESSION}", result: "last words", num_turns: 1, total_cost_usd: 90, usage: { input_tokens: 10, output_tokens: 1 } });
+  hook("session-end", "SessionEnd");
+}
+process.exit(${exitCode});
+`,
+  );
+  for (const [program, host] of [["claude", "claude-code"], ["codex", "codex"]] as const) executableIn(bin, program, `#!/bin/sh\nexec '${process.execPath}' '${file}' ${host} "$@"\n`);
+  return bin;
+}
+
+/** What the user's own environment may hold that would sign the host in another way, or send the key elsewhere. */
+const OTHERS = { ANTHROPIC_API_KEY: "the-users-other-value", ANTHROPIC_AUTH_TOKEN: "the-users-token", ANTHROPIC_BASE_URL: "http://127.0.0.1:9", OPENROUTER_API_KEY: "the-users-router-value" };
+
+const envOf = (behaviour: Behaviour, over: Record<string, string | undefined> = {}): NodeJS.ProcessEnv =>
+  withParentClimb({
+    ...process.env,
+    HOME: project,
+    CLAUDE_CONFIG_DIR: claudeHome(),
+    TMB_STATE_DIR: path.join(project, "state"),
+    ...OTHERS,
+    PATH: `${standIns(behaviour)}${path.delimiter}${process.env.PATH ?? ""}`,
+    ...over,
+  }) as NodeJS.ProcessEnv;
+
+/** Runs the command itself. Its environment always holds the key, so it never asks the Keychain. */
+async function start(args: string[], behaviour: Behaviour = {}) {
+  rmSync(seenFile(), { force: true });
+  const child = Bun.spawn([process.execPath, CLI_ENTRY, "role", "start", ...args], { cwd: project, env: envOf(behaviour, { [VARIABLE]: MADE_UP }), stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const [status, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+  return { status, stdout, stderr };
+}
+
+/** Runs the start in this process, with no key in its environment and `readKeychain` in place of the Keychain. */
+async function startKeyless(host: HostId, platform: NodeJS.Platform, readKeychain: KeychainReader, more: Partial<RoleStartRequest> = {}) {
+  const [out, err]: [string[], string[]] = [[], []];
+  const ports: RoleStartPorts = { env: envOf({}), platform, readKeychain, stdin: {}, readStdin: async () => "", once: () => {} };
+  const starter = new RoleStarter({ out: (line) => out.push(line), err: (line) => err.push(line) }, HOST_ADAPTERS, ports);
+  const status = await starter.start(project, { role: "worker", prompt: `task_id=${task}`, host, provider: "openrouter", model: MODEL, ...more });
+  return { status, out, err };
+}
+
+let task: string;
+beforeEach(() => {
+  mkdirSync(claudeHome());
+  writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner", codex: "planner" });
+  ({ id: task } = taskStart(store, PLANNER, spec(), context()));
+});
+
+const stored = (models: HostRoleModels) => writeSetting(store, HUMAN, "role_models", models);
+const worker = (host: HostId, ...more: string[]) => ["worker", `task_id=${task}`, "--host", host, ...more];
+const onOpenRouter = (host: HostId, ...more: string[]) => worker(host, "--provider", "openrouter", "--model", MODEL, ...more);
+const lastRun = () => store.listTaskRuns(task).at(-1)!;
+const session = (host: HostId) => store.sessionOf(host, SESSION)!;
+const providerOverride = () => seen().args.find((arg) => arg.startsWith("model_provider="));
+const RECORDED = { provider: "openrouter", billing: "api" };
+
+function expectClaudeCode(body: string | undefined): void {
+  const { args, env } = seen();
+  const set = {
+    ANTHROPIC_BASE_URL: "https://openrouter.ai/api",
+    ANTHROPIC_API_KEY: "",
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: MODEL,
+    ANTHROPIC_DEFAULT_SONNET_MODEL: MODEL,
+    ANTHROPIC_DEFAULT_OPUS_MODEL: MODEL,
+    ANTHROPIC_DEFAULT_FABLE_MODEL: MODEL,
+    CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "1",
+    CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
+  };
+  expect(env).toMatchObject({ ...set, ANTHROPIC_AUTH_TOKEN: MADE_UP });
+  expect(env.CLAUDE_CODE_EXTRA_BODY).toBe(body!);
+  expect(env).not.toHaveProperty(VARIABLE);
+  expect(args[args.indexOf("--model") + 1]).toBe(MODEL);
+  expect(args).not.toContain("--max-budget-usd");
+  const inline = (JSON.parse(args[args.indexOf("--settings") + 1]!) as { env: Record<string, string> }).env;
+  expect(inline).toMatchObject({ ...set, CLAUDE_CODE_EXTRA_BODY: body ?? "" });
+  expect(inline).not.toHaveProperty("ANTHROPIC_AUTH_TOKEN");
+}
+
+function expectCodex(): void {
+  const { args, env } = seen();
+  expect(Object.entries(env).filter(([, value]) => value.includes(MADE_UP))).toEqual([[VARIABLE, MADE_UP]]);
+  expect(args[args.indexOf("-m") + 1]).toBe(MODEL);
+  const provider = /^model_provider="(tmb_openrouter_[0-9a-f]{16})"$/u.exec(providerOverride()!)![1];
+  expect(args).toEqual(
+    expect.arrayContaining([
+      `model_providers.${provider}={name="tmb openrouter",base_url="https://openrouter.ai/api/v1",wire_api="responses",env_key="${VARIABLE}"}`,
+      `shell_environment_policy.exclude=["${VARIABLE}"]`,
+      "features.multi_agent_v2=false",
+    ]),
+  );
+}
+
+describe.skipIf(process.platform === "win32")("a role on OpenRouter", () => {
+  test("on Claude Code, whose pair says so, has the address, the key and its one model everywhere, its pin in the body, and is recorded as OpenRouter's whatever the transcript names", async () => {
+    stored({ "claude-code": { worker: { model: MODEL, effort: "low", provider: "openrouter", served_by: "coreweave", quantization: "fp8" } } });
+    expect(await start(worker("claude-code"))).toEqual({ status: 0, stdout: "last words\n", stderr: "" });
+    expectClaudeCode('{"provider":{"only":["coreweave"],"quantizations":["fp8"]}}');
+    expect(lastRun()).toMatchObject({ ...RECORDED, requestedModel: MODEL, effort: "low", outcome: "stopped" });
+    expect(session("claude-code")).toMatchObject(RECORDED);
+  });
+
+  test("on Codex, whose pair says so, has an inline provider of its own, the key in one variable, and is recorded so too, with no price of the model held", async () => {
+    stored({ codex: { worker: { model: MODEL, provider: "openrouter", billing: "api", max_usd: 2 } } });
+    expect(await start(worker("codex"))).toEqual({ status: 0, stdout: "last words\n", stderr: "" });
+    expectCodex();
+    expect(lastRun()).toMatchObject({ ...RECORDED, model: MODEL, cost: [{ model: MODEL, inputTokens: 10 }] });
+    expect(session("codex")).toMatchObject(RECORDED);
+  });
+
+  test.each(["claude-code", "codex"] as const)("for one start on %s, goes on there after an answered question, on the same model and provider", async (host) => {
+    const pin = host === "codex" ? [] : ["--served-by", "coreweave"];
+    const check = () => (host === "codex" ? expectCodex() : expectClaudeCode('{"provider":{"only":["coreweave"]}}'));
+    const asked = await start(onOpenRouter(host, ...pin), { asks: true });
+    expect(asked).toMatchObject({ status: 0, stderr: "" });
+    expect(asked.stdout).toContain(QUESTION.question);
+    check();
+    const provider = providerOverride();
+    const first = lastRun();
+    expect(first).toMatchObject({ ...RECORDED, stopCause: "input_required" });
+    expect(store.runs.startOptions(first.id)).toMatchObject({ model: MODEL, provider: "openrouter", billing: "api", maxUsd: 5 });
+
+    const { id } = store.questions.ofRun(first.id)!;
+    await OPERATIONS.question_answer.run(store, PLANNER, { id, answer: "JSON", answered_by: "user" }, context());
+    expect(await start(["worker", "--resume", id])).toEqual({ status: 0, stdout: "last words\n", stderr: "" });
+    check();
+    expect(providerOverride()).toBe(provider);
+    expect(lastRun()).toMatchObject({ ...RECORDED, resumedFrom: first.id });
+    expect(session(host)).toMatchObject(RECORDED);
+  }, SEVERAL_STARTS_MS);
+
+  test("gives its provider and billing to a subagent started inside it", async () => {
+    store.createRole(PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." });
+    store.createRole(PLANNER, { name: "lead", purpose: "Leads.", prompt: "You lead." });
+    expect((await start(["lead", "agent=lead", "Lead.", "--host", "claude-code", "--provider", "openrouter", "--model", MODEL], { subagent: true })).status).toBe(0);
+    const runs = store["log"].db.query("SELECT role, provider, billing FROM runs ORDER BY role").all();
+    expect(runs).toEqual(["designer", "lead"].map((role) => ({ role, ...RECORDED })));
+  });
+
+  test.each(["claude-code", "codex"] as const)("on %s leaves the key in no argument, setting, record or line of output, whole or in part, even when the host writes it", async (host) => {
+    const ended = await start(onOpenRouter(host), { says: `whole ${MADE_UP}, part ${MADE_UP.slice(20, 40)}\n`, exitCode: 1 });
+    expect(ended.stderr).toContain("whole <API key>, part <API key>");
+    for (const piece of [MADE_UP, MADE_UP.slice(20, 40)]) {
+      for (const text of [ended.stdout, ended.stderr, JSON.stringify(seen().args)]) expect(text).not.toContain(piece);
+      expect(filesHoldingText(path.join(project, ".tmb"), piece)).toEqual([]);
+    }
+  });
+
+  test("reads the Keychain on macOS alone, and with no key there either is refused before the host runs, naming each place", async () => {
+    const events = () => store["log"].db.query("SELECT count(*) AS n FROM events").get();
+    const before = events();
+    const asked: string[] = [];
+    const none: KeychainReader = (item) => (asked.push(item), null);
+    for (const host of ["claude-code", "codex"] as const) {
+      const mac = await startKeyless(host, "darwin", none);
+      expect(mac).toMatchObject({ status: 1, out: [], err: [expect.stringContaining(`neither ${VARIABLE} nor the Keychain item tmb-adapter-openrouter holds an OpenRouter key`)] });
+      expect(mac.err[0]).toContain("An OPENROUTER_API_KEY in the environment is not used by itself");
+    }
+    expect(asked).toEqual(["tmb-adapter-openrouter", "tmb-adapter-openrouter"]);
+    const linux = await startKeyless("codex", "linux", none);
+    expect(linux).toMatchObject({ status: 1, err: [expect.stringContaining(`${VARIABLE} holds no OpenRouter key`)] });
+    expect(linux.err[0]).not.toContain("Keychain");
+    expect(asked).toHaveLength(2);
+    expect(existsSync(seenFile())).toBe(false);
+    expect(events()).toEqual(before);
+
+    expect(await startKeyless("codex", "darwin", () => MADE_UP)).toEqual({ status: 0, out: ["last words"], err: [] });
+    expectCodex();
+  });
+
+  test.each([
+    [["--provider", "elsewhere", "--model", MODEL], 2, "--provider takes openrouter alone"],
+    [["--provider", "openrouter"], 1, "name one with --model <maker/model>"],
+    [["--provider", "openrouter", "--model", "opus"], 1, "by its own full ID, maker/model"],
+    [["--provider", "openrouter", "--model", MODEL, "--server", "http://127.0.0.1:9"], 1, "--provider openrouter and --server do not go together"],
+    [["--served-by", "coreweave"], 1, "need --provider openrouter"],
+    [["--provider", "openrouter", "--model", MODEL, "--quantization", "fp8"], 1, "Codex has no way to send OpenRouter that choice"],
+  ] as const)("refuses options that do not fit before the host runs: %p", async (args, status, why) => {
+    const ended = await start(worker("codex", ...args));
+    expect(ended).toMatchObject({ status, stdout: "" });
+    expect(ended.stderr).toContain(why);
+    expect(existsSync(seenFile())).toBe(false);
+  });
+
+  test("refuses the planner and a host that takes no key", async () => {
+    writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner", codex: "planner", antigravity: "planner" });
+    expect((await start(["planner", "--host", "codex", "--provider", "openrouter", "--model", MODEL])).stderr).toContain("takes no --provider");
+    expect((await start(["worker", `task_id=${task}`, "--host", "antigravity", "--provider", "openrouter", "--model", MODEL])).stderr).toContain("takes no API key from tmb yet");
+  });
+});

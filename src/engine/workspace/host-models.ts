@@ -44,6 +44,8 @@ export type HostModelRules = {
   takesServer?: boolean;
   /** Whether tmb can start the host on the user's own API key (`billing` in `role_models` or `--billing` on `tmb role start`). */
   takesApiKey?: boolean;
+  /** Why the host cannot ask OpenRouter for one serving company or quantization; left out on a host that can. */
+  noOpenRouterPin?: string;
   /** The efforts the host takes; an effort named for one start that is not among them is refused. Left out, the host's own command judges it. */
   efforts?: readonly string[];
   /** Whether a model's name is a full id, which a run's reported model can be compared with, and not an alias. Left out, every name is one. */

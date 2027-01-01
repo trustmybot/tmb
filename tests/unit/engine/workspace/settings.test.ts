@@ -240,7 +240,7 @@ describe("validation", () => {
     expect(() => validateSetting("role_models", { "host-a": "m" })).toThrow(/models of host-a must map each role/);
     expect(() => validateSetting("role_models", { "host-a": { Worker: { model: "m" } } })).toThrow(/a role is named in lowercase/);
     expect(() => validateSetting("role_models", { "host-a": { worker: "m" } })).toThrow(/must be an object with model and effort/);
-    expect(() => validateSetting("role_models", { "host-a": { worker: { model: "m", speed: "fast" } } })).toThrow(/takes model, effort, server, billing, max_usd and range, not speed/);
+    expect(() => validateSetting("role_models", { "host-a": { worker: { model: "m", speed: "fast" } } })).toThrow(/takes model, effort, server, billing, max_usd, provider, served_by, quantization and range, not speed/);
     expect(() => validateSetting("role_models", { "host-a": { worker: { model: " " } } })).toThrow(SettingError);
     expect(() => validateSetting("role_models", { "host-a": { worker: { effort: "mid" } } })).toThrow(SettingError);
     expect(() => validateSetting("role_models", { "host-a": { worker: { model: "m", effort: "" } } })).toThrow(SettingError);
@@ -289,7 +289,7 @@ describe("validation", () => {
     ["a preferred end without the effort it needs", { model: "haiku", effort: undefined, range: [LOW, HIGH] }, /preferred pair, haiku at no set effort, is outside/],
     ["the session's word", { model: "session", effort: undefined, range: [LOW, HIGH] }, /preferred pair, session at no set effort, is outside/],
     ["a local server", { server: "http://127.0.0.1:11434", range: [LOW, HIGH] }, /range cannot be set beside a server: a local server's models have no order; leave one of them out/],
-    ["the list of choices it replaced", { choices: [LOW, HIGH] }, /takes model, effort, server, billing, max_usd and range, not choices/],
+    ["the list of choices it replaced", { choices: [LOW, HIGH] }, /takes model, effort, server, billing, max_usd, provider, served_by, quantization and range, not choices/],
   ] as const)("refuses a range with %s, recording nothing", (_what, settings, says) => {
     setHostModelRulesForTest("host-a", { takesServer: true });
     expect(() => writeSetting(store, HUMAN, "role_models", { "host-a": { worker: { model: "opus", effort: "high", ...settings } } })).toThrow(says);
@@ -316,6 +316,36 @@ describe("validation", () => {
     expect(refusalOf({ billing: "subscription" }).message).toContain('must be "api", or left out');
     expect(refusalOf({ max_usd: 2 }).message).toContain('needs billing = "api" beside it');
     for (const max_usd of [0, -1, "5", Number.NaN]) expect(refusalOf({ billing: "api", max_usd })).toMatchObject({ message: expect.stringContaining("must be a positive number"), keyPath: ["role_models", "host-paid", "worker", "max_usd"] });
+  });
+
+  test("takes OpenRouter with a full model ID, adds the API's billing, keeps a pin, and refuses what does not go with it where it stands", () => {
+    setHostModelRulesForTest("host-paid", { takesApiKey: true, takesServer: true });
+    setHostModelRulesForTest("host-unpinned", { takesApiKey: true, noOpenRouterPin: "it cannot send one" });
+    const pair = { model: "z-ai/glm-5", provider: "openrouter" as const };
+    const pin = { served_by: "coreweave", quantization: "fp8" };
+    const models = { "host-paid": { worker: { ...pair, ...pin, max_usd: 2 }, reviewer: { ...pair, billing: "api" as const } } };
+    expect(writeSetting(store, HUMAN, "role_models", models)).toBe(true);
+    expect(readSettings(store).role_models).toEqual({ "host-paid": { worker: { ...models["host-paid"].worker, billing: "api" }, reviewer: models["host-paid"].reviewer } });
+    const refuses = (key: string, why: string, over: Record<string, unknown>, host = "host-paid") => {
+      const refusal = (() => {
+        try {
+          validateSetting("role_models", { [host]: { worker: { ...pair, ...over } } });
+        } catch (error) {
+          return error as SettingError;
+        }
+      })();
+      expect(refusal).toMatchObject({ message: expect.stringContaining(why), keyPath: ["role_models", host, "worker", key] });
+    };
+    refuses("provider", 'must be "openrouter", or left out', { provider: "elsewhere" });
+    refuses("provider", "cannot be set beside a server", { server: "http://127.0.0.1:11434" });
+    refuses("provider", "cannot be set beside a range", { range: [{ model: "haiku" }, { model: "opus" }] });
+    refuses("provider", "cannot be set beside the session model", { model: "session" });
+    refuses("provider", "cannot be set on host-a: tmb starts no role there on an API key yet", {}, "host-a");
+    for (const model of ["opus", "z-ai/", "a/b/c", "z-ai/glm 5"]) refuses("model", "by its own full ID, maker/model", { model });
+    refuses("served_by", 'needs provider = "openrouter" beside it', { provider: undefined, served_by: "coreweave" });
+    refuses("quantization", "by OpenRouter's own word", { quantization: "fp 8" });
+    refuses("served_by", "it cannot send one", pin, "host-unpinned");
+    refuses("billing", 'must be "api"', { billing: "subscription" });
   });
 
   test("accepts a local server on a host that takes one, strips trailing slash, skips knownModels, and refuses bad URLs, session or hosts without takesServer", () => {

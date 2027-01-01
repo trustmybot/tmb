@@ -50,7 +50,7 @@ export function subscriptionVendorsOf(adapters: readonly HostAdapter[]): Readonl
   return new Map(adapters.flatMap(({ id, subscriptionVendor }) => (subscriptionVendor === undefined ? [] : [[id, subscriptionVendor] as const])));
 }
 
-export { type ApiKeys, takeApiKeys, withoutApiKey } from "./api-keys.ts";
+export { type ApiKeys, type KeychainReader, keychainReader, OPENROUTER_KEY, OPENROUTER_KEYCHAIN_ITEM, openRouterKeyOf, takeApiKeys, withoutApiKey } from "./api-keys.ts";
 export type { ApiKeyRule, AskHuman, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, HostRunReader, HostStart, Leftover, MachineWiring, PaidUse, SessionLook, SessionTextLimit, SpendingWatch, StartWay } from "./host-adapter.ts";
 // The log of the files of tmb's the Human edited, which init and the session-start refresh write and the session start reads.
 export { CONFLICT_LOG_SHOWN, conflictLogLine, readConflictLog, writeConflictLog } from "./common/index.ts";

@@ -1,6 +1,6 @@
 // The entry point to roles, skills and their runs. Other engine folders import this folder only through this file.
 export { claimedRunOf, endHostReviewerRun, endTaskRuns, ensureHostReviewerRun, FINISHED, isReviewerHost, NO_VERDICT, openRunsOf, type RunStart, type RunStop, startRunAfter, startTaskRun, STOPPED, verdictRunOf, type VerdictTarget } from "./host-runs.ts";
-export { ownBillingOf, startBilling, takesDetectedBilling } from "./start-billing.ts";
+export { ownBillingOf, providerToKeep, startBilling, takesDetectedBilling } from "./start-billing.ts";
 export { registerSkillFile, roleSkillsText } from "./role-skills.ts";
 export { searchSkills } from "./skill-search.ts";
 export { BULK_MEMBERS, type FoundLocalDetails, LOCAL_DETAILS_REQUEST_MS, LOCAL_DETAILS_ROUND_MS, LocalServerDetails, SERVER_ANSWER_MAX_BYTES } from "./local-details.ts";

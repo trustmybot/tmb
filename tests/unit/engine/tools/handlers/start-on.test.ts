@@ -319,6 +319,35 @@ describe("a role on the user's own API key", () => {
     expect(plan()).toMatchObject({ argv: ["m1", "-", "-", "-", "undefined"], api: undefined, asked: undefined });
   });
 
+  test("on OpenRouter runs on its pair there, a start's own options winning, and takes nothing of a pair of another provider", () => {
+    const ROUTED = "host-openrouter-start";
+    registerHostModels(ROUTED, { takesApiKey: true, takesServer: true });
+    registerCommandPair(ROUTED, ({ model, effort }) => ({ ...(model === undefined ? {} : { model }), ...(effort === undefined ? {} : { effort }) }));
+    writeSetting(store, HUMAN, "host_roles", { [ROUTED]: "planner" });
+    const storePair = (worker: NonNullable<Settings["role_models"]>[string][string]) => writeSetting(store, HUMAN, "role_models", { [ROUTED]: { worker } });
+    const onRouted = { ...ON_PAID, host: ROUTED };
+    registerRoleCommand(ROUTED, ({ model, effort, provider, servedBy, quantization, maxUsd }) => ({ argv: [model ?? "-", effort ?? "-", provider ?? "-", servedBy ?? "-", quantization ?? "-", String(maxUsd)] }));
+    const { id } = taskStart(store, onRouted, spec(), hostContext());
+    const request = (more: Partial<RoleStartRequest>) => ({ role: "worker", prompt: `task_id=${id}`, host: ROUTED, ...more });
+    const argv = (more: Partial<RoleStartRequest> = {}) => hostStartPlan(store, project, request(more)).argv;
+    const why = (more: Partial<RoleStartRequest>, session?: LocalSession) => refusal(() => hostStartPlan(store, project, request(more), session)).message;
+    storePair({ model: "z-ai/glm-5", effort: "low", provider: "openrouter", served_by: "coreweave", quantization: "fp8", max_usd: 2 });
+    expect(hostStartPlan(store, project, request({}))).toMatchObject({ api: { maxUsd: 2, provider: "openrouter" }, asked: { model: "z-ai/glm-5", effort: "low" } });
+    expect(argv()).toEqual(["z-ai/glm-5", "low", "openrouter", "coreweave", "fp8", "2"]);
+    expect(argv({ model: "qwen/qwen4", servedBy: "nebius" })).toEqual(["qwen/qwen4", "low", "openrouter", "nebius", "fp8", "2"]);
+    expect(taskStart(store, onRouted, { ...spec(), title: "Another" }, hostContext()).brief.startOn?.argv).toContain("start");
+
+    storePair({ model: "m1", effort: "low", billing: "api", max_usd: 3 });
+    expect(argv({ provider: "openrouter", model: "z-ai/glm-5" })).toEqual(["z-ai/glm-5", "-", "openrouter", "-", "-", "3"]);
+    expect(why({ provider: "openrouter" })).toContain("name one with --model <maker/model>");
+    expect(why({ provider: "openrouter", model: "m2" })).toContain("maker/model");
+    expect(why({ quantization: "fp8" })).toContain("need --provider openrouter");
+    expect(why({ provider: "openrouter", model: "z-ai/glm-5", servedBy: " " })).toContain("--served-by must be a non-empty company");
+    expect(why({ provider: "openrouter", model: "z-ai/glm-5" }, { server: "http://127.0.0.1:11434", model: "q" })).toContain("so --provider openrouter does not go with it");
+    storePair({ model: "opus", range: [{ model: "haiku" }, { model: "opus" }], billing: "api" });
+    expect(why({ provider: "openrouter", model: "z-ai/glm-5" })).toContain("has a range");
+  });
+
   test("refuses an explicit API start when the settings cannot be read", () => {
     const { id } = taskStart(store, ON_PAID, spec(), hostContext());
     writeFileSync(configFilePath(store.folder), "not = [toml");

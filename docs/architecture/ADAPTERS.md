@@ -512,7 +512,7 @@ Whole runs through `tmb role start`, each on its host's cheapest model (2026-12-
 | Who keeps the limit | Claude Code | `tmb role start`, from the session file |
 | Prices needed before the start | No | Yes |
 
-What holds on both hosts comes first, then what each does its own way.
+What holds on both hosts comes first, then what each does its own way. A start can also pay with [the user's OpenRouter key](#on-openrouter).
 
 - **Setting and options.** [`role_models`](CONFIG.md#role_models) takes `billing = "api"` and `max_usd` beside a role's `model` and `effort`. For one start, `tmb role start` takes `--billing api` and `--max-usd <amount>`, which apply only to that start. The limit is $5 when neither names one. For a role with a `range`, its billing and spending limit hold for the whole range, for new starts and resumes. A subagent has its session's sign-in, so an API-billed role starts through `tmb role start` on the planner's own host too, and the brief's `startOn` carries it. `--billing api` is refused with `--server`, for the planner, and in a local planner's session for a role without a `range`. There, a role with a `range` keeps its configured billing, and any other runs on a local server, which takes no key. A key is spent only on the user's word.
 - **The key** is read from the variable in the table alone. When it is missing or blank, the start is refused in one line, before the host runs and before the record changes; an `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in the environment is not used by itself. tmb checks nothing of the key's shape. Its value is in no argument, setting, record or line of output of tmb: in what the host writes, `<API key>` stands for the key, for a masked form or a piece of 8 characters or more of it, and for a word shaped like an OpenAI key, as a vendor's refusal quotes the key. What the vendor's keys all open with, such as `sk-proj-`, is public and counts as no piece, so `task-proj-list` stays as written.
@@ -538,6 +538,26 @@ What holds on both hosts comes first, then what each does its own way.
 - **No price, no start.** The model must be named, by the role's pair or `--model`, and the project must hold OpenAI's prices for it. When it does not, a build that [copies prices](TRAJECTORY.md#prices-are-copied-once-a-day) copies them now, in one copy. When there are still none, the start is refused, naming the model and `tmb sync prices`, which then looks for that model too. A run that begins to use a model with no price is ended as `failed` with that reason.
 - **What the limit could not see is off.** `service_tier="default"` overrides a user's `fast`, which OpenAI bills at its dearer priority tier. Web search is priced by the call, and a subagent's use goes to a session file of its own, so both are off.
 - **Tested on a real key,** with Codex 0.179.0 on 2026-12-26: a question, its answer and the continuation, a refused key, a run ended at its limit, a reviewer, and a whole workflow under a planner. The tests in the repository use a stand-in Codex.
+
+### On OpenRouter
+
+**With `provider = "openrouter"`, the user's own OpenRouter key pays for the start, and OpenRouter serves its model, on Claude Code and on Codex.** It is a start on the user's own API key whose vendor is not the host's. What the section above says of both hosts holds, but for what is named here.
+
+| | Claude Code | Codex |
+|---|---|---|
+| The user's key | `TMB_OPENROUTER_API_KEY`, else the Keychain on macOS | The same |
+| The started host gets it as | `ANTHROPIC_AUTH_TOKEN` | `TMB_OPENROUTER_API_KEY` |
+| Address | `https://openrouter.ai/api` | `https://openrouter.ai/api/v1` |
+| What its own files call the provider | `customEndpoint` | The inline provider's id, `tmb_openrouter_` with a random suffix |
+| Can pin who serves the model | Yes | No |
+
+- **Setting and options.** [`role_models`](CONFIG.md#role_models) takes `provider = "openrouter"`, and `tmb role start` takes `--provider openrouter` for one start. Either implies billing `api`. `model` is then required, as OpenRouter's own full ID, `maker/model`, and is passed on as written: no family keyword, no lookup. A pair stored for another provider gives such a start neither its model nor its effort; one stored for OpenRouter also holds for a start that names only another model. Refused in one line: another provider, a `server`, a `range`, the session's model, the planner, a host that takes no key, and a model without a slash.
+- **Pin.** `served_by`, the slug of one serving company such as `coreweave`, and `quantization`, such as `fp8`, or `--served-by` and `--quantization`, ask OpenRouter for that company or those weights alone. Claude Code sends them in the body of each request, from `CLAUDE_CODE_EXTRA_BODY`, as `{"provider":{"only":["coreweave"],"quantizations":["fp8"]}}`. Codex has no way to send them, so a pin there is refused with that reason.
+- **The key** is read from `TMB_OPENROUTER_API_KEY`. When that is missing or blank on macOS, tmb reads the Keychain item `tmb-adapter-openrouter`, with `/usr/bin/security find-generic-password -s tmb-adapter-openrouter -w`, and only for a start that needs it. With neither, the start is refused before the host runs, naming both places, or the variable alone on another system. An `OPENROUTER_API_KEY` in the environment is not used by itself.
+- **Claude Code.** `ANTHROPIC_API_KEY` is set empty. `ANTHROPIC_DEFAULT_HAIKU_MODEL`, `_SONNET_`, `_OPUS_` and `_FABLE_MODEL` name the role's model, so no background call goes to another one. The first event then names `none` as its `apiKeySource`, so tmb ends the run on anything else (measured on Claude Code 2.1.358). `none` is also what it says on a subscription, so this catches another key and not another sign-in; those are cleared before the start.
+- **Codex.** The command is the one above with the name `tmb openrouter`, the address and the variable of the table, and its overrides. No price is needed before the start.
+- **Record.** The run and its session hold the provider `openrouter` and the billing `api`, whatever the host's own files name, and so does the run of a subagent started inside it.
+- **The limit is not kept yet.** `max_usd` and `--max-usd` are taken and stored with the start, $5 when neither names one, but nothing ends a run that passes it. Claude Code gets no `--max-budget-usd`, as its own estimate is wrong by up to 100 times here, and the watch that keeps the limit on Codex does not run.
 
 ## A role that asks a question
 
@@ -844,7 +864,7 @@ What cannot be told:
 
 ### Who served the model
 
-**A run's and a session's `provider` is the word the host itself gives for it, never derived from a model's name, a login, the environment or a key ([TRAJECTORY.md](TRAJECTORY.md#runs)).**
+**A run's and a session's `provider` is the word the host itself gives for it, never derived from a model's name, a login, the environment or a key ([TRAJECTORY.md](TRAJECTORY.md#runs)).** A start that tmb itself put on another provider is the exception: it holds `local` [on a local server](#a-role-on-a-local-model) and `openrouter` [on OpenRouter](#on-openrouter).
 
 | Host | What names it | Else |
 |---|---|---|

@@ -29,8 +29,8 @@ function answerPrompt({ question, answer, answeredBy }: Question): string {
 }
 
 /** The flags that start a role again as `options` did, for a conversation its host no longer has. */
-function startFlags(host: string, { model, effort, server, billing, maxUsd, review }: StartOptions): string[] {
-  const given: [string, string | undefined][] = [["--review", review], ["--host", host], ["--server", server], ["--model", model], ["--effort", effort], ["--billing", billing], ["--max-usd", maxUsd?.toString()]];
+function startFlags(host: string, { model, effort, server, billing, maxUsd, provider, servedBy, quantization, review }: StartOptions): string[] {
+  const given: [string, string | undefined][] = [["--review", review], ["--host", host], ["--server", server], ["--model", model], ["--effort", effort], ["--billing", billing], ["--max-usd", maxUsd?.toString()], ["--provider", provider], ["--served-by", servedBy], ["--quantization", quantization]];
   return given.flatMap(([flag, value]) => (value === undefined ? [] : [flag, value]));
 }
 
@@ -46,7 +46,9 @@ function optionsAgain(store: Store, projectDir: string, role: string, { host, fo
   const { model, effort, server, review } = options;
   if (range === undefined && server !== undefined) return options;
   const { billing, maxUsd } = range === undefined ? options : { billing: stored?.billing, maxUsd: Math.min(options.maxUsd ?? Infinity, stored?.max_usd ?? DEFAULT_MAX_USD) };
-  const paid = billing === undefined ? {} : { billing, ...(maxUsd === undefined ? {} : { maxUsd }) };
+  const { provider, servedBy, quantization } = options;
+  const openRouter = range !== undefined || provider === undefined ? {} : { provider, ...(servedBy === undefined ? {} : { servedBy }), ...(quantization === undefined ? {} : { quantization }) };
+  const paid = billing === undefined ? {} : { billing, ...(maxUsd === undefined ? {} : { maxUsd }), ...openRouter };
   const again = { ...(review === undefined ? {} : { review }), ...paid };
   if (model === undefined || server !== undefined) return again;
   const startsOn = (named: CommandPair) => hostedPairOf(store, projectDir, folder, host, { role, prompt: "", ...paid, ...named });
@@ -131,7 +133,7 @@ export function continueStartPlan(store: Store, projectDir: string, { role, resu
   if (maxUsd !== undefined && !(Number.isFinite(maxUsd) && maxUsd > 0)) throw refused("--max-usd must be a positive number of US dollars");
   if (maxUsd !== undefined && maxUsd > cap) throw refused("a start within the role's range cannot raise the role's spending limit");
   const options: StartOptions = kept.billing === undefined ? kept : { ...kept, maxUsd: Math.min(maxUsd ?? kept.maxUsd ?? DEFAULT_MAX_USD, cap) };
-  const { model, effort, server, billing } = options;
+  const { model, effort, server, billing, provider } = options;
   const { model: _model, effort: _effort, ...withoutPair } = own;
   const { review: _review, ...pair } = options;
   const target: RoleRun = { ...withoutPair, ...pair, ...(model === undefined ? {} : { resolvedModel: true }), ...(preference?.range === undefined ? {} : { inRange: true }) };
@@ -144,6 +146,6 @@ export function continueStartPlan(store: Store, projectDir: string, { role, resu
     resumes: question.id,
     ...(server === undefined ? {} : { local: { server, model: model!, ...(effort === undefined ? {} : { effort }) } }),
     asked: { ...(model === undefined ? {} : { model }), ...(effort === undefined ? {} : { effort }) },
-    ...(billing === undefined ? {} : { api: { maxUsd: options.maxUsd! } }),
+    ...(billing === undefined ? {} : { api: { maxUsd: options.maxUsd!, ...(provider === undefined ? {} : { provider }) } }),
   };
 }

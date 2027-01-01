@@ -1,8 +1,9 @@
 // Everything Codex-specific that tmb names: the host, its files and keys, tmb's marker.
 // One place, so no other file spells a Codex path or key of its own.
 import path from "node:path";
-import { type ModelChoice, PROJECT_DIR_NAME, registerFamilyOrder, registerRoleModelFamily, type SpawnCandidate, type SpawnNameKind, type Store } from "../../engine/index.ts";
+import { type ModelChoice, OPENROUTER, PROJECT_DIR_NAME, registerFamilyOrder, registerRoleModelFamily, type SpawnCandidate, type SpawnNameKind, type Store } from "../../engine/index.ts";
 import { SERVER_KEY } from "../common/index.ts";
+import { OPENROUTER_KEY } from "../api-keys.ts";
 import type { StartWay } from "../host-adapter.ts";
 
 export { SERVER_KEY };
@@ -308,6 +309,9 @@ export const API_KEY = {
   vendorVariable: "OPENAI_API_KEY",
 } as const;
 
+/** The user's own OpenRouter key, which the started Codex reads under tmb's name for it too. */
+export const OPENROUTER_API_KEY = { ...OPENROUTER_KEY, hostVariable: OPENROUTER_KEY.variable } as const;
+
 /** Codex `-c` overrides for a role the user's own OpenAI API key pays for. The key itself is in no argument: `env_key` names its variable. */
 export const API_RUN = {
   /** Fixed prefix of the inline provider's id, with a random suffix for each start as LOCAL_RUN's has. */
@@ -325,7 +329,17 @@ export const API_RUN = {
   onlyCountedUse: ['service_tier="default"', NO_WEB_SEARCH, NO_SUBAGENTS.override],
 } as const;
 
-/** How Codex words OpenAI's refusal of a key. */
+/** The inline provider of a role on OpenRouter, in place of API_RUN's. */
+export const OPENROUTER_RUN = {
+  providerPrefix: "tmb_openrouter",
+  providerName: "tmb openrouter",
+  baseUrl: "https://openrouter.ai/api/v1",
+  wireApi: "responses",
+  recordedProvider: OPENROUTER,
+  noPin: "Codex has no way to send OpenRouter that choice; leave it out, or start the role on a host that can",
+} as const;
+
+/** How Codex words a vendor's refusal of a key. */
 export const KEY_REFUSED = /\b401\b|invalid_api_key|incorrect api key/iu;
 
 /**

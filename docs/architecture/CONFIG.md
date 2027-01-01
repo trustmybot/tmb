@@ -455,7 +455,7 @@ Every comment comes in with its item, whoever wrote it, and what the record hold
 
 ### `role_models`
 
-- **Type:** One `[role_models.<host>]` table per host, each role: model, effort, range, server or billing. The `model` string is required. API billing can also set `max_usd`.
+- **Type:** One `[role_models.<host>]` table per host, each role: model, effort, range, server or billing. The `model` string is required. API billing can also set `max_usd`, and with `provider`, `served_by` and `quantization`.
 - **Default** — `tmb init` writes [each host's default pair](#the-default-models) for the worker and reviewer. A role without a stored model uses its header's default pair or the host's counterpart. A role with no header model uses the session's pair. An entry for the curator, a role earlier versions had, still loads and runs nothing: it is a [retired key](#retired-keys).
 - **Set by** — The user can edit the file or ask the planner to use `settings_set`, which replaces the role maps of the hosts it names. `tmb init` fills unset role preferences.
 
@@ -479,6 +479,8 @@ reviewer = { model = "opus", effort = "high" }
 
 `billing = "api"` runs the role through `tmb role start` using the user's API key, up to `max_usd` US dollars per run or $5 when that field is omitted. API billing requires a host that supports it and a hosted model. With billing omitted, the run uses the host's billing. See [API-billed roles](ADAPTERS.md#a-role-on-the-users-own-api-key).
 
+`provider = "openrouter"` runs the role on OpenRouter, paid by the user's OpenRouter key, and implies `billing = "api"`. The `model` is then OpenRouter's own full ID, `maker/model`, passed on as written. It goes beside no `server`, `range` or `session`. `served_by` names the one company that may serve the model and `quantization` the weights it may use, each by OpenRouter's own word; both need `provider` and are refused on Codex, which cannot send them. `max_usd` is stored, and [not kept there yet](ADAPTERS.md#on-openrouter).
+
 With a local server on a host whose adapter takes one:
 
 ```toml
@@ -496,6 +498,14 @@ worker = { model = "opus", effort = "medium", billing = "api", max_usd = 2.5 }
 
 [role_models.codex]
 worker = { model = "sol", effort = "medium", billing = "api", max_usd = 2.5 }
+```
+
+On OpenRouter, with the worker's model served by one company at one quantization:
+
+```toml
+# each role: model, effort, range, server or billing
+[role_models.claude-code]
+worker = { model = "z-ai/glm-5", provider = "openrouter", served_by = "coreweave", quantization = "fp8" }
 ```
 
 #### The default models

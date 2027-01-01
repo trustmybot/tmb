@@ -9,7 +9,7 @@ import { HOST_CONVERSATION_VARIABLE, registerAppChats } from "./app-chats.ts";
 import { askUserQuestion, inSession } from "./ask-user-question.ts";
 import { botobEnrollment } from "./botob-chat.ts";
 import { HookTranslator } from "./hook.ts";
-import { API_KEY, FILES, FULL_MODEL_ID_PREFIX, HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, isSettingWord, MODEL_FAMILY, MODELS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET, START_WAYS, WRITE_MARKERS } from "./host.ts";
+import { API_KEY, OPENROUTER_API_KEY, FILES, FULL_MODEL_ID_PREFIX, HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, isSettingWord, MODEL_FAMILY, MODELS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET, START_WAYS, WRITE_MARKERS } from "./host.ts";
 import { claudeCodeModels } from "./models.ts";
 import { claudeAlias, commandPair, interactiveCommand, isTmbFile, nativeModelPair, RoleFiles, roleCommand, TMB_MARK } from "./role-files.ts";
 import { ClaudeRunReader } from "./run-stream.ts";
@@ -113,6 +113,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
 
   /** Claude Code sets CLAUDE_PROJECT_DIR for the tool server to the real project; a check runs in a task's worktree. */
   readonly apiKey = API_KEY;
+  readonly openRouter = OPENROUTER_API_KEY;
   readonly checkHiddenVariables: readonly string[] = ["CLAUDE_PROJECT_DIR"];
 
   readonly roleCommand = (role: RoleRun, prompt: string, folder: string, projectDir?: string): HostCommand => roleCommand(role, prompt, folder, projectDir, this.parts);
