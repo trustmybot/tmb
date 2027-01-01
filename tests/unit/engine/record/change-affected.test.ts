@@ -1,0 +1,274 @@
+// What rests on a decision before it is changed: only rows of the record confirm an entry, each with the row that is its reason, and
+// a mention in text stays apart as a possible connection, with where it is.
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import type { Actor, DecisionLinkKind, Store } from "../../../../src/engine/record/index.ts";
+import { capAnswer, TOOL_ANSWER_CAP } from "../../../../src/engine/tools/answer-cap.ts";
+import { type ChangeTraceAnswer, changeTraceRead, UNTRUSTED_COMMENTS_NOTE } from "../../../../src/engine/tools/handlers/index.ts";
+import { mirrorRow } from "../../../lib/mirrored-rows.ts";
+import { openRecord, type TestRecord } from "../../../lib/record.ts";
+
+setDefaultTimeout(30_000);
+
+const HUMAN: Actor = { kind: "human" };
+const SYNCER: Actor = { kind: "tmb", source: "syncer" };
+const REMOTE = "github.com/o/r";
+
+let record: TestRecord;
+let store: Store;
+
+beforeEach(() => {
+  record = openRecord();
+  store = record.store;
+});
+afterEach(() => record.close());
+
+const trace = (id: string): ChangeTraceAnswer => changeTraceRead(store, HUMAN, { id });
+const affected = (id: string) => trace(id).affected!;
+/** The ids of each list. */
+const listed = (id: string) => Object.fromEntries(Object.entries(affected(id)).map(([list, entries]) => [list, entries.map((each) => each.id)]));
+const NOTHING = { openWork: [], merged: [], followUps: [], possible: [] };
+
+const openIssue = (title = "An issue", body = ""): string => store.createIssue(HUMAN, { title, body });
+/** An issue on the remote, by its number there. */
+const onRemote = (number: number, data: Record<string, unknown> = {}): string =>
+  mirrorRow(store, REMOTE, "issue", `I${number}`, { title: `Issue ${number}`, body: "", state: "open", remote_url: `https://${REMOTE}/issues/${number}`, ...data });
+const write = (kind: "decision" | "note", issueId: string, body = "Settled"): string => store.appendComment(HUMAN, { issueId, kind, body });
+const decide = (issueId: string, body?: string): string => write("decision", issueId, body);
+const link = (entry: string, kind: DecisionLinkKind, targetId: string): string => store.decisionLinks.add(HUMAN, entry, { kind, targetId, reason: `why ${kind}` });
+const startTask = (issueId: string, given: { spec?: string; featureId?: string } = {}): string => store.appendTask(HUMAN, { issueId, title: "A task", state: "in_progress", ...given });
+const finish = (task: string): void => store.updateTask(HUMAN, task, { state: "done", move: { cause: "merged", causeRef: null } });
+const close = (issue: string): void => store.updateIssue(HUMAN, issue, { state: "closed" });
+
+describe("what confirms an entry", () => {
+  test("applies_to lists the open issue and each of its tasks, whenever they started, by whether their work is merged", () => {
+    const work = openIssue("The work");
+    const [done, open, abandoned] = [startTask(work), startTask(work), startTask(work)];
+    finish(done);
+    store.updateTask(HUMAN, abandoned, { state: "abandoned", move: { cause: "abandoned", causeRef: null, note: "not needed" } });
+    const decision = decide(openIssue());
+    expect(affected(decision)).toEqual({ openWork: [], merged: [], followUps: [], possible: [] });
+    link(decision, "applies_to", work);
+    const because = [{ relation: "applies_to" as const, from: decision, to: work, reason: "why applies_to" }];
+    const issue = { id: work, ref: null, title: "The work", state: "open" as const };
+    expect(affected(decision)).toEqual({
+      openWork: [
+        { kind: "task", id: open, title: "A task", state: "in_progress", issue, pullRequests: [], because },
+        { kind: "issue", ...issue, because },
+      ],
+      merged: [{ kind: "task", id: done, title: "A task", state: "done", issue, pullRequests: [], because }],
+      followUps: [],
+      possible: [],
+    });
+    close(work);
+    expect(listed(decision)).toEqual({ ...NOTHING, openWork: [open], merged: [done] });
+  });
+
+  test("applies_to a task lists that task alone; to a pull request, its tasks, or the pull request itself when it has none", () => {
+    const work = openIssue();
+    const feature = store.createFeature(HUMAN, { name: "feat/x", baseBranch: "main", baseCommit: "b0" });
+    const [one, two] = [startTask(work, { featureId: feature }), startTask(work)];
+    store.updateFeature(HUMAN, feature, { prUrl: `https://${REMOTE}/pull/8`, prHeadCommit: "c1" });
+    const pullRequest = store.mirror.currentPullRequestOf(feature)!.id;
+    const loose = mirrorRow(store, REMOTE, "pull_request", "P9", { url: `https://${REMOTE}/pull/9`, state: "merged", closes: [], assignees: [] });
+    const [byTask, byPullRequest, byLoose] = [decide(openIssue()), decide(openIssue()), decide(openIssue())];
+    link(byTask, "applies_to", two);
+    expect(listed(byTask)).toEqual({ ...NOTHING, openWork: [two] });
+    link(byPullRequest, "applies_to", pullRequest);
+    expect(affected(byPullRequest).openWork).toMatchObject([{ id: one, pullRequests: [{ id: pullRequest, url: `https://${REMOTE}/pull/8`, state: "open" }], because: [{ relation: "applies_to", to: pullRequest }] }]);
+    link(byLoose, "applies_to", loose);
+    expect(affected(byLoose)).toMatchObject({ openWork: [], merged: [{ kind: "pull_request", id: loose, because: [{ relation: "applies_to", to: loose }] }] });
+  });
+
+  test("the decision's own issue and its sub-issues, at any depth, give what started after the decision", () => {
+    const own = openIssue();
+    const below = openIssue("Opened before");
+    store.linkIssues(below, "parent", own, HUMAN);
+    const earlier = [startTask(own), startTask(below)];
+    const decision = decide(own);
+    const later = startTask(own);
+    const laterBelow = startTask(below);
+    const deeper = openIssue("Opened after");
+    store.linkIssues(deeper, "parent", below, HUMAN);
+    const found = affected(decision).openWork;
+    expect(found.map(({ id, because }) => [id, because])).toEqual([
+      [deeper, [{ relation: "parent", from: deeper, to: below }]],
+      [laterBelow, [{ relation: "parent", from: below, to: own }]],
+      [later, [{ relation: "own_issue", from: decision, to: own }]],
+    ]);
+    expect(JSON.stringify(affected(decision))).not.toContain(earlier[0]!);
+    store.unlinkIssues(below, "parent", own, HUMAN);
+    expect(listed(decision)).toEqual({ ...NOTHING, openWork: [later] });
+  });
+
+  test("a sub-issue the record read late counts by when it was opened on the remote", () => {
+    const own = onRemote(1);
+    const decision = decide(own);
+    const [old, recent] = [onRemote(2, { remote_created_at: "2020-01-01T00:00:00Z" }), onRemote(3, { remote_created_at: "2100-01-01T00:00:00Z" })];
+    for (const id of [old, recent]) store.linkIssues(id, "parent", own, HUMAN);
+    expect(listed(decision)).toEqual({ ...NOTHING, openWork: [recent] });
+  });
+
+  test("follow-ups are the entries a link joins to the decision, either way, or that wait on its issue, and no replaced one", () => {
+    const [own, other] = [openIssue(), openIssue("Other")];
+    const decision = decide(own);
+    const entries = { narrows: decide(other), conflicts_with: decide(other), replaces: decide(other), waits_on: write("note", other) };
+    link(entries.narrows, "narrows", decision);
+    link(entries.conflicts_with, "conflicts_with", decision);
+    link(entries.waits_on, "waits_on", own);
+    const narrowed = decide(other);
+    link(decision, "narrows", narrowed);
+    const names = () => affected(decision).followUps.map(({ id, kind, because }) => [id, kind, because.map(({ relation, from, to }) => [relation, from, to])]);
+    expect(names()).toEqual([
+      [narrowed, "decision", [["narrows", decision, narrowed]]],
+      [entries.waits_on, "note", [["waits_on", entries.waits_on, own]]],
+      [entries.conflicts_with, "decision", [["conflicts_with", entries.conflicts_with, decision]]],
+      [entries.narrows, "decision", [["narrows", entries.narrows, decision]]],
+    ]);
+    link(decide(other), "replaces", entries.narrows);
+    expect(listed(decision).followUps).not.toContain(entries.narrows);
+    // Once it is replaced, what it applies to is still the work the change concerns.
+    const work = openIssue("The work");
+    link(decision, "applies_to", work);
+    link(entries.replaces, "replaces", decision);
+    expect(listed(decision)).toMatchObject({ openWork: [work], followUps: [entries.waits_on, entries.replaces] });
+  });
+
+  test("an open issue blocked by one whose work is listed is a follow-up; a closed one, and one joined another way, is not", () => {
+    const work = openIssue("The work");
+    const decision = decide(openIssue());
+    link(decision, "applies_to", work);
+    const [blocked, closed, duplicate, blocker] = [openIssue("Blocked"), openIssue("Closed"), openIssue("Duplicate"), openIssue("Blocker")];
+    store.linkIssues(blocked, "blocked_by", work, HUMAN);
+    store.linkIssues(closed, "blocked_by", work, HUMAN);
+    store.linkIssues(duplicate, "duplicate_of", work, HUMAN);
+    store.linkIssues(work, "blocked_by", blocker, HUMAN);
+    close(closed);
+    expect(affected(decision).followUps).toEqual([{ kind: "issue", id: blocked, ref: null, title: "Blocked", state: "open", because: [{ relation: "blocked_by", from: blocked, to: work }] }]);
+  });
+});
+
+describe("a mention in text", () => {
+  test("is a possible connection with the field, the line and the words, and no list confirms it", () => {
+    const decision = decide(openIssue());
+    const body = openIssue("In a body", `First line\n\`\`\`\nsee ${decision.toLowerCase()}\n\`\`\``);
+    const other = openIssue("Other");
+    const note = write("note", other, `Rests on ${decision}.`);
+    const task = startTask(other, { spec: JSON.stringify({ intent: "x", criteria: ["a", `b\nhttp://localhost:7477/#/issues/${decision}`] }) });
+    const plain = startTask(other, { spec: `# Old spec\n${decision}` });
+    store.appendComment(HUMAN, { issueId: other, kind: "note", body: `${decision}X is another id` });
+    const { possible, ...confirmed } = affected(decision);
+    expect(confirmed).toEqual({ openWork: [], merged: [], followUps: [] });
+    const relation = "possible connection" as const;
+    const issue = { id: other, ref: null, title: "Other", state: "open" as const };
+    expect(possible).toEqual([
+      { kind: "task", id: plain, title: "A task", state: "in_progress", issue, relation, where: { field: "spec", line: 2, mention: decision } },
+      { kind: "task", id: task, title: "A task", state: "in_progress", issue, relation, where: { field: "spec.criteria[1]", line: 2, mention: decision } },
+      { kind: "note", id: note, issue, relation, where: { field: "body", line: 1, mention: decision } },
+      { kind: "issue", id: body, ref: null, title: "In a body", state: "open", relation, where: { field: "body", line: 3, mention: decision.toLowerCase() } },
+    ]);
+  });
+
+  test("of the decision's issue counts by its address, its reference, and a bare #N in the same repo only", () => {
+    const own = onRemote(12);
+    const decision = decide(own);
+    const elsewhere = store.mirror.createMirrored(SYNCER, "issue", { repo_id: store.mirror.repoId(SYNCER, "other"), remote: "github.com/o/other", remote_id: "X1", title: "Elsewhere", body: "", state: "open", remote_url: "https://github.com/o/other/issues/1" });
+    const held = ["#12", "(#12)", "_#12_", "o/r#12", "O/R#12", `https://${REMOTE}/issues/12`, `https://${REMOTE}/issues/12#issuecomment-5`, "1. #12: x"];
+    const others = ["#123", "o/other#12", "my-o/r#12", "x/#12", "&#12;", "a#12", `https://${REMOTE}/issues/123`, `https://${REMOTE}2/issues/12`, "12"];
+    const same = onRemote(40);
+    const [found, missed] = [held, others].map((bodies) => bodies.map((body) => write("note", same, body))) as [string[], string[]];
+    write("note", elsewhere, "#12");
+    const full = write("note", elsewhere, "o/r#12");
+    const { possible } = listed(decision);
+    expect(possible!.toSorted()).toEqual([...found, full].toSorted());
+    expect(missed.filter((id) => possible!.includes(id))).toEqual([]);
+  });
+
+  test("is listed once, as confirmed, when a link is recorded too; an abandoned task's is left out", () => {
+    const decision = decide(openIssue());
+    const work = openIssue("The work", `After ${decision}`);
+    const task = startTask(work, { spec: decision });
+    const abandoned = startTask(openIssue(), { spec: decision });
+    store.updateTask(HUMAN, abandoned, { state: "abandoned", move: { cause: "abandoned", causeRef: null, note: "not needed" } });
+    const note = write("note", openIssue(), decision);
+    expect(listed(decision)).toEqual({ ...NOTHING, possible: [note, task, work] });
+    link(decision, "applies_to", work);
+    link(note, "narrows", decision);
+    expect(listed(decision)).toEqual({ ...NOTHING, openWork: [task, work], followUps: [note] });
+  });
+
+  test("is found in a long text without reading it over and over", () => {
+    const decision = decide(onRemote(12));
+    const long = openIssue("Long", `${"https://github.com/o/r/issues/1 o/r#1 #1 ".repeat(50_000)}\n${decision}`);
+    const started = performance.now();
+    expect(affected(decision).possible).toMatchObject([{ id: long, where: { line: 2 } }]);
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
+  test("in a stranger's issue names it without its title", () => {
+    const decision = decide(openIssue());
+    const theirs = onRemote(5, { title: "quokka", body: `quokka ${decision}`, remote_author: "mallory", author_association: "NONE" });
+    const answer = trace(decision);
+    expect(answer.affected!.possible).toMatchObject([{ id: theirs, title: "", remoteAuthor: "mallory", textWithheld: expect.any(String), where: { mention: decision } }]);
+    expect(JSON.stringify(answer)).not.toContain("quokka");
+    expect(answer.untrusted).toBe(UNTRUSTED_COMMENTS_NOTE);
+  });
+});
+
+test("the vendor case: the filter is found from the decision, and the assumption that waited from the issue that closed", () => {
+  const meaning = openIssue("What vendor means");
+  const data = openIssue("Record the vendor");
+  const filter = openIssue("Filter by vendor");
+  const decision = decide(meaning, "A vendor is who makes the model");
+  const assumption = write("note", filter, "We assume the vendor is the host's, until the record holds it");
+  link(assumption, "waits_on", data);
+  const built = startTask(filter, { spec: JSON.stringify({ intent: `Filter by vendor, as ${decision} says` }) });
+  finish(built);
+  close(filter);
+
+  expect(affected(decision)).toMatchObject({ openWork: [], merged: [], followUps: [], possible: [{ id: built, issue: { id: filter }, where: { field: "spec.intent" } }] });
+  expect(trace(data).linkedEntries).toMatchObject([{ id: assumption, status: "waiting" }]);
+  link(decision, "applies_to", filter);
+  close(data);
+  expect(affected(decision)).toMatchObject({ openWork: [], merged: [{ id: built, issue: { id: filter }, because: [{ relation: "applies_to", from: decision, to: filter, reason: "why applies_to" }] }], followUps: [], possible: [] });
+  const fromData = trace(data);
+  expect(fromData.linkedEntries).toMatchObject([{ id: assumption, kind: "note", status: "due another look", issue: { id: filter, title: "Filter by vendor" }, link: { kind: "waits_on", targetId: data, reason: "why waits_on" } }]);
+  expect(fromData).not.toHaveProperty("affected");
+});
+
+test("work of the same session, area and milestone that no row joins appears in no list", () => {
+  const session: Actor = { kind: "agent", role: "planner", host: "host-a", session: store.openSession({ host: "host-a", hostSessionId: "s", role: "planner" }) };
+  const shared = { labels: ["area/record"], milestone: "v1" };
+  const own = store.createIssue(session, { title: "Own", ...shared });
+  const decision = store.appendComment(session, { issueId: own, kind: "decision", body: "Settled" });
+  const mine = store.appendTask(session, { issueId: own, title: "Mine", state: "in_progress" });
+  const unrelated = store.createIssue(session, { title: "Unrelated", ...shared });
+  store.appendTask(session, { issueId: unrelated, title: "Unrelated too", state: "in_progress" });
+  store.appendComment(session, { issueId: unrelated, kind: "decision", body: "Settled as well" });
+  expect(listed(decision)).toEqual({ ...NOTHING, openWork: [mine] });
+  expect(JSON.stringify(trace(decision))).not.toContain(unrelated);
+});
+
+test("only a decision, or a note with a link, gets the lists", () => {
+  const issue = openIssue();
+  const [decision, note] = [decide(issue), write("note", issue)];
+  const task = startTask(issue);
+  for (const start of [issue, task]) expect(trace(start)).not.toHaveProperty("affected");
+  expect(() => trace(note)).toThrow(issue);
+  link(note, "applies_to", task);
+  expect(trace(note).start).toMatchObject({ kind: "note", id: note });
+  expect(listed(note)).toEqual({ ...NOTHING, openWork: [task] });
+  expect(listed(decision)).toEqual({ ...NOTHING, openWork: [task] });
+});
+
+test("an answer over the cap loses possible connections first", () => {
+  const own = openIssue();
+  const decision = decide(own);
+  const tasks = Array.from({ length: 5 }, () => startTask(own));
+  for (let index = 0; index < 120; index++) write("note", own, `${index} ${decision}`);
+  const cut = capAnswer(JSON.stringify(trace(decision)), ["id"]);
+  expect(cut.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
+  const answer = JSON.parse(cut) as ChangeTraceAnswer & { answer_cut: string };
+  expect(answer.affected!.openWork.map(({ id }) => id)).toEqual(tasks.toReversed());
+  expect(answer.affected!.possible.length).toBeGreaterThan(0);
+  expect(answer.answer_cut).toContain('of 120 items of "affected.possible"');
+});

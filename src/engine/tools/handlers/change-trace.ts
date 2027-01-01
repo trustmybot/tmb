@@ -1,6 +1,6 @@
 // change_trace: one change followed through the record, as src/engine/record/change-trace.ts reads it, without a
 // stranger's words. What the record does not hold is said as such: who made an old decision, and that no later link says one is replaced.
-import { ABANDONED, type Actor, type ChangeTrace, changeTrace, type Comment, type DecisionLinkKind, type DecisionLinkTarget, type DecisionStatus, DONE, type Issue, type IssueLinkKind, type IssueState, type LinkedEntry, type PullRequest, type Store, type TaskAgent, type TracedEntry, type TracedTask, type TraceStart } from "../../record/index.ts";
+import { ABANDONED, type Actor, type Affected, type AffectedReason, type ChangeTrace, changeTrace, type Comment, type DecisionLinkKind, type DecisionLinkTarget, type DecisionStatus, DONE, type Issue, type IssueLinkKind, type IssueState, type LinkedEntry, type Mention, type PullRequest, type Store, type TaskAgent, type TracedEntry, type TracedTask, type TraceStart } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, ISSUE_REF, validateInput } from "../input.ts";
 import { INTENT_PARENT_DEPTH, type IssueIntent, intentMilestone, isRemotePullRequest, isRemoteText, parentView, pullRequestWithRole, REFERENCE, resolveReadTarget, UNTRUSTED_COMMENTS_NOTE, withRole } from "./operations.ts";
@@ -8,7 +8,7 @@ import { TextWithholder } from "./withhold.ts";
 
 export const changeTraceSchema: InputSchema = {
   type: "object",
-  properties: { id: { type: "string", description: "An issue's, task's, pull request's or decision's id, or owner/repo#N.", pattern: ISSUE_REF } },
+  properties: { id: { type: "string", description: "An issue's, task's, pull request's or decision's id, a linked note's, or owner/repo#N.", pattern: ISSUE_REF } },
   required: ["id"],
   additionalProperties: false,
 };
@@ -31,7 +31,7 @@ export type TracedDecision = {
   text: string;
 } & Marks;
 /** An entry outside the trace; `link.entryId` is the one the link is on. */
-export type TracedLinkedEntry = { id: string; kind: "decision" | "note"; issue: NamedIssue | null; pullRequestId?: string; link: { kind: DecisionLinkKind; entryId: string; targetId: string; reason: string } };
+export type TracedLinkedEntry = { id: string; kind: "decision" | "note"; issue: NamedIssue | null; pullRequestId?: string; status: DecisionStatus; link: { kind: DecisionLinkKind; entryId: string; targetId: string; reason: string } };
 export type TracedPullRequest = { id: string; url: string; state: string; title?: string } & Marks;
 export type TracedWork = {
   id: string;
@@ -44,9 +44,20 @@ export type TracedWork = {
   replaces?: string;
   /** The ids of the sessions, as `sessions` lists them, that ran it or wrote an event of it. */
   sessions: string[];
-  agents: Omit<TaskAgent, "taskId">[];
+  /** Its own, then those of the runs on its feature branch that belong to no task, such as reviewers, marked as of the branch. */
+  agents: (Omit<TaskAgent, "taskId"> & { of?: "branch" })[];
   /** The ids of its pull requests, as `pullRequests` lists them. */
   pullRequests: string[];
+};
+/** A record the answer names: an issue, or a task, a decision or a note with its issue, or a pull request. */
+type NamedRecord =
+  | ({ kind: "issue" } & NamedIssue)
+  | { kind: "task"; id: string; title: string; state: string; issue: NamedIssue; pullRequests?: { id: string; url: string; state: string }[] }
+  | { kind: "decision" | "note"; id: string; issue: NamedIssue | null; pullRequestId?: string }
+  | ({ kind: "pull_request" } & TracedPullRequest);
+/** What rests on the decision the trace starts from, each list newest first; `possible` only mentions it or its issue, in `where`. */
+export type AffectedAnswer = Record<"openWork" | "merged" | "followUps", (NamedRecord & { because: AffectedReason[] })[]> & {
+  possible: (NamedRecord & { relation: "possible connection"; where: Mention })[];
 };
 export type ChangeTraceAnswer = {
   start: TraceStart & { issues: NamedIssue[] };
@@ -59,12 +70,14 @@ export type ChangeTraceAnswer = {
   noRecordedRationale: string[];
   work: { tasks: TracedWork[]; sessions: { id: string; host: string; role: string }[]; pullRequests: TracedPullRequest[] };
   waiting: { openTasks: string[]; issues: { issueId: string; merged: boolean; acceptance: string; outcomes: { status: string; evidence: string }[] }[] };
+  /** Only for a trace that starts from a decision or a note. */
+  affected?: AffectedAnswer;
   /** `issueId` is the one the link is on: it is blocked by, a sub-issue of, or a duplicate of `targetId`. */
   linked: { kind: IssueLinkKind; issueId: string; targetId: string; other: NamedIssue }[];
 };
 type IssueIntentAbove = { milestone: IssueIntent["milestone"]; parents: ReturnType<typeof parentView>[] };
 
-/** The record `named` names: a task or a decision by its id, else what issue_get reads. */
+/** The record `named` names: a task, a decision or a note with a link by its id, else what issue_get reads. */
 function resolveTraceStart(store: Store, named: string): TraceStart {
   if (!REFERENCE.test(named)) {
     const id = named.toUpperCase();
@@ -72,7 +85,8 @@ function resolveTraceStart(store: Store, named: string): TraceStart {
     const comment = store.mirror.rowOf("comment", id);
     if (comment !== null) {
       if (comment.kind === "decision" && comment.issue_id !== null) return { kind: "decision", id };
-      throw new HandlerError("invalid_input", `${id} is a comment or a note, not a decision: give the id of the issue or the pull request it is on, ${String(comment.issue_id ?? comment.pull_request_id)}.`);
+      if (comment.kind === "note" && comment.issue_id !== null && store.decisionLinks.touching([id]).length > 0) return { kind: "note", id };
+      throw new HandlerError("invalid_input", `${id} is a comment, or a note with no link, not a decision: give the id of the issue or the pull request it is on, ${String(comment.issue_id ?? comment.pull_request_id)}.`);
     }
   }
   const target = resolveReadTarget(store, named);
@@ -102,12 +116,13 @@ function decisionView({ entry, status, because, appliesTo }: TracedEntry, withho
   };
 }
 
-function linkedEntryView({ link: { kind, entryId, targetId, reason }, other, issue }: LinkedEntry, named: (issue: Issue) => NamedIssue): TracedLinkedEntry {
+function linkedEntryView({ link: { kind, entryId, targetId, reason }, other, status, issue }: LinkedEntry, named: (issue: Issue) => NamedIssue): TracedLinkedEntry {
   return {
     id: other.id,
     kind: other.kind as TracedLinkedEntry["kind"],
     issue: issue === null ? null : named(issue),
     ...(other.pullRequestId === null ? {} : { pullRequestId: other.pullRequestId }),
+    status,
     link: { kind, entryId, targetId, reason },
   };
 }
@@ -124,7 +139,7 @@ function pullRequestView(held: PullRequest, withholder: TextWithholder): TracedP
   };
 }
 
-function workView({ task, featureBranch, merged, sessions, agents, pullRequestIds }: TracedTask): TracedWork {
+function workView({ task, featureBranch, merged, sessions, agents, branchAgents, pullRequestIds }: TracedTask): TracedWork {
   return {
     id: task.id,
     issueId: task.issueId,
@@ -134,8 +149,32 @@ function workView({ task, featureBranch, merged, sessions, agents, pullRequestId
     featureBranch,
     ...(task.replaces === null ? {} : { replaces: task.replaces }),
     sessions: sessions.map(({ id }) => id),
-    agents: agents.map(({ taskId: _, ...agent }) => agent),
+    agents: [...agents.map(({ taskId: _, ...agent }) => agent), ...branchAgents.map(({ featureId: _, ...agent }) => ({ ...agent, of: "branch" as const }))],
     pullRequests: pullRequestIds,
+  };
+}
+
+type AffectedRecord = Affected[keyof Affected][number];
+
+function namedRecord(found: AffectedRecord, named: (issue: Issue) => NamedIssue, withholder: TextWithholder): NamedRecord {
+  if (found.kind === "issue") return { kind: "issue", ...named(found.issue) };
+  if (found.kind === "pull_request") return { kind: "pull_request", ...pullRequestView(found.pullRequest, withholder) };
+  if (found.kind === "task") {
+    const { task, issue } = found;
+    const pullRequests = "pullRequests" in found ? found.pullRequests.map(({ id, url, state }) => ({ id, url, state })) : undefined;
+    return { kind: "task", id: task.id, title: task.title, state: task.state, issue: named(issue), ...(pullRequests === undefined ? {} : { pullRequests }) };
+  }
+  const { entry, issue } = found;
+  return { kind: entry.kind as "decision" | "note", id: entry.id, issue: issue === null ? null : named(issue), ...(entry.pullRequestId === null ? {} : { pullRequestId: entry.pullRequestId }) };
+}
+
+function affectedView({ openWork, merged, followUps, possible }: Affected, named: (issue: Issue) => NamedIssue, withholder: TextWithholder): AffectedAnswer {
+  const confirmed = (list: Affected["openWork" | "merged" | "followUps"]) => list.map((each) => ({ ...namedRecord(each, named, withholder), because: each.because }));
+  return {
+    openWork: confirmed(openWork),
+    merged: confirmed(merged),
+    followUps: confirmed(followUps),
+    possible: possible.map((each) => ({ ...namedRecord(each, named, withholder), relation: "possible connection" as const, where: each.where })),
   };
 }
 
@@ -158,9 +197,10 @@ export function changeTraceRead(store: Store, _actor: Actor, input: unknown): Ch
     const { body: _body, author: _author, ...facts } = parentView(issue, withholder);
     return facts;
   };
-  const { issues, decisions, linkedEntries, pullRequests, links } = trace;
-  const shownIssues = [...issues.flatMap(({ issue, parents }) => [issue, ...parents]), ...links.map(({ other }) => other), ...linkedEntries.flatMap(({ issue }) => (issue === null ? [] : [issue]))];
-  const hasRemoteText = shownIssues.some(({ id }) => withholder.isOthersIssue(id)) || decisions.some(({ entry }) => isRemoteText(entry)) || pullRequests.some(isRemotePullRequest);
+  const { issues, decisions, linkedEntries, pullRequests, links, affected } = trace;
+  const affectedRecords: AffectedRecord[] = affected === null ? [] : Object.values(affected).flat();
+  const shownIssues = [...issues.flatMap(({ issue, parents }) => [issue, ...parents]), ...links.map(({ other }) => other), ...[...linkedEntries, ...affectedRecords].flatMap((each) => ("issue" in each && each.issue !== null ? [each.issue] : []))];
+  const hasRemoteText = shownIssues.some(({ id }) => withholder.isOthersIssue(id)) || decisions.some(({ entry }) => isRemoteText(entry)) || [...pullRequests, ...affectedRecords.flatMap((each) => (each.kind === "pull_request" ? [each.pullRequest] : []))].some(isRemotePullRequest);
   const sessions = new Map(trace.tasks.flatMap((each) => each.sessions.map(({ id, host, role }) => [id, { id, host, role }])));
   return {
     start: { ...start, issues: issues.map(({ issue }) => named(issue)) },
@@ -172,5 +212,6 @@ export function changeTraceRead(store: Store, _actor: Actor, input: unknown): Ch
     work: { tasks: trace.tasks.map(workView), sessions: [...sessions.values()], pullRequests: pullRequests.map((each) => pullRequestView(each, withholder)) },
     waiting: waitingOf(trace, withholder),
     linked: links.map(({ link, other }) => ({ kind: link.kind, issueId: link.issueId, targetId: link.targetId, other: named(other) })),
+    ...(affected === null ? {} : { affected: affectedView(affected, named, withholder) }),
   };
 }

@@ -14,6 +14,8 @@ export type SessionWork = { sessionId: string; eventId: string };
 
 /** A session that ran a task or wrote an event of it. */
 export type TaskSession = { taskId: string; id: string; host: string; role: string };
+/** An agent of the runs on a feature branch that belong to no task, such as a reviewer's. */
+export type BranchAgent = Omit<TaskAgent, "taskId"> & { featureId: string };
 /** An agent that ran a task, and in how many runs; `model` is the one its host reported, and `requestedModel` the one its start asked for. */
 export type TaskAgent = { taskId: string; host: string | null; role: string; model: string | null; requestedModel: string | null; runs: number };
 
@@ -82,6 +84,28 @@ export class SessionWorkRepository {
          WHERE task_id IN (SELECT value FROM json_each(?1)) GROUP BY task_id, host, role, model, requested_model ORDER BY task_id, min(id)`,
       )
       .all(JSON.stringify(taskIds)) as TaskAgent[];
+  }
+
+  /** The agents of the runs on the feature branches that belong to no task, the first to start first. */
+  agentsOfBranches(featureIds: readonly string[]): BranchAgent[] {
+    return this.log.db
+      .query(
+        `SELECT feature_id AS featureId, host, role, model, requested_model AS requestedModel, count(*) AS runs FROM runs
+         WHERE task_id IS NULL AND feature_id IN (SELECT value FROM json_each(?1)) GROUP BY feature_id, host, role, model, requested_model ORDER BY feature_id, min(id)`,
+      )
+      .all(JSON.stringify(featureIds)) as BranchAgent[];
+  }
+
+  /** The tasks a pull request delivers, by the links pullRequestsOfIssues follows. */
+  tasksOfPullRequest(pullRequestId: string): string[] {
+    const rows = this.log.db
+      .query(
+        `SELECT task_id AS id FROM pull_requests WHERE id = ?1 AND task_id IS NOT NULL
+         UNION SELECT t.id FROM pull_requests p JOIN tasks t ON t.feature_id = p.feature_id WHERE p.id = ?1 AND t.state <> '${ABANDONED}'
+         UNION SELECT task_id FROM pull_request_tasks WHERE pull_request_id = ?1`,
+      )
+      .all(pullRequestId) as { id: string }[];
+    return rows.map(({ id }) => id);
   }
 
   /** The names of the feature branches, by id. */

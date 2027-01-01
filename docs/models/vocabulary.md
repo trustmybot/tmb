@@ -158,6 +158,7 @@ The Human on three pages ([docs/README.md](../README.md), [the architecture's RE
 | term:priority_high |  |  |
 | term:issue_link | issue_links.kind, issue links |  |
 | term:decision_link | decision_links.kind, decision links |  |
+| term:possible_connection | possible connection, possible connections |  |
 | term:link_parent |  |  |
 | term:link_blocked_by | `blocked_by`, issue reads as blocked |  |
 | term:link_duplicate_of | `duplicate_of`, duplicates the target |  |

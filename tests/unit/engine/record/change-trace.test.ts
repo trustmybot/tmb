@@ -54,7 +54,8 @@ describe("the start", () => {
     const fromIssue = trace(made.issue);
     expect(fromIssue.start).toMatchObject({ kind: "issue", id: made.issue, issues: [{ id: made.issue, title: "The change", state: "open" }] });
     for (const [kind, id] of [["task", made.open], ["pull_request", made.pullRequest], ["decision", made.decision]] as const) {
-      const { start, ...rest } = trace(id);
+      const { start, affected, ...rest } = trace(id);
+      expect(affected === undefined).toBe(kind !== "decision");
       expect({ ...rest, start: { ...start, kind: "issue", id: made.issue } }).toEqual(fromIssue);
       expect(start).toMatchObject({ kind, id });
     }
@@ -68,6 +69,21 @@ describe("the start", () => {
       { id: made.open, sessions: [made.second.session], agents: [{ host: "host-b", role: "worker", model: "model-b", runs: 1 }], pullRequests: [made.pullRequest] },
     ]);
     expect(fromIssue.work.pullRequests).toMatchObject([{ id: made.pullRequest, url: PULL_REQUEST, state: "open" }]);
+  });
+
+  test("the agents of the runs on a task's branch that belong to no task stand after its own, marked as of the branch", () => {
+    const { first, feature, done, open } = change();
+    for (let round = 0; round < 2; round++) store.appendRun(first, { role: "reviewer", featureId: feature, requestedModel: "opus" });
+    const elsewhere = store.createFeature(first, { name: "feat/other", baseBranch: "main", baseCommit: "b0" });
+    store.appendRun(first, { role: "planner", featureId: elsewhere });
+    const issue = store.getTask(done)!.issueId;
+    const unbranched = store.appendTask(first, { issueId: issue, title: "On no branch", state: "in_progress" });
+    const reviewer = { host: "host-a", role: "reviewer", model: null, requestedModel: "opus", runs: 2, of: "branch" };
+    const agents = new Map(trace(issue).work.tasks.map((task) => [task.id, task.agents]));
+    expect(agents.get(done)).toEqual([{ host: "host-a", role: "worker", model: null, requestedModel: "sonnet", runs: 1 }, reviewer] as never);
+    expect(agents.get(open)).toMatchObject([{ host: "host-b", role: "worker" }, reviewer]);
+    expect(agents.get(open)![0]).not.toHaveProperty("of");
+    expect(agents.get(unbranched)).toEqual([]);
   });
 
   test("a pull request reaches the issue it closes and the issues of the tasks it is linked to one by one", () => {

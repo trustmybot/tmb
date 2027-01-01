@@ -1421,7 +1421,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 ### One change is followed by its recorded links
 
-**`change_trace` gives one change whole, whichever sessions and hosts worked on it: its goal, decisions, work, what still waits and the issues linked to it.** It starts from an issue, a task, a pull request or a decision, finds the issues that belongs to, and reads the rest from them. So each of the four gives the same answer where they belong to the same issues.
+**`change_trace` gives one change whole, whichever sessions and hosts worked on it: its goal, decisions, work, what still waits and the issues linked to it.** It starts from an issue, a task, a pull request, a decision or a note with a link, finds the issues that belongs to, and reads the rest from them. So each of the four gives the same answer where they belong to the same issues.
 
 **Only a row of the record makes a link.** These are an issue's live links, a task's issue, feature branch and the task it replaced, a pull request's task, feature branch, [linked tasks](#a-pull-request-is-linked-to-its-work-by-evidence) and the issues it closes, a decision's issue and [its links](#a-decision-links-to-what-it-concerns), a run's task, and the session that wrote an event of a task. Sharing a session, a conversation, an area, a label or a milestone is never a link.
 
@@ -1430,17 +1430,18 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 | `start` | What was asked for, and the issues it belongs to |
 | `goal` | Each issue's parents, nearest first, and its milestone, as `issue_get` gives them |
 | `decisions` | Every decision on those issues and their parents, and each note there with a link, newest first, so an answer that is too long loses the oldest. Each with its `kind`, who decided (`user`, `planner`, or `not recorded`), its [`status`](#a-decision-links-to-what-it-concerns), in `because` each link that gives it one, and in `appliesTo` the work it is linked to |
-| `linkedEntries` | The decisions and notes elsewhere that a link joins to one of these, or to an issue, a task or a pull request of the trace, each with its issue and the link |
+| `linkedEntries` | The decisions and notes elsewhere that a link joins to one of these, or to an issue, a task or a pull request of the trace, each with its issue, its own status and the link |
 | `noRecordedRationale` | The issues that have a task and no decision of their own |
-| `work` | Each task with its state, whether its work is merged, its feature branch, sessions, agents and pull requests, and the task it replaced |
+| `work` | Each task with its state, whether its work is merged, its feature branch, sessions, agents and pull requests, and the task it replaced. An agent marked `"of": "branch"` ran on the feature branch for no task |
 | `waiting` | The open tasks, and each issue's required outcomes that are not ticked |
+| `affected` | Only from a decision, or a note with a link: [what rests on it](#what-rests-on-a-decision) |
 | `linked` | The issues joined by `blocked_by`, `parent` or `duplicate_of`, each with that kind |
 
 - **What the record lacks is said, never guessed.** A decision from before the record kept its author is `not recorded`, whatever its text says. A decision no link speaks of reads `no later link recorded`, as a missing link is no proof that it still applies.
 - **Text written on the remote** is left out or marked as in `issue_get` ([ISSUES.md](ISSUES.md)).
 - **Example.** One session decides and starts a task on Claude Code; another finishes the second task on Codex. Asked from either task, the trace shows the decision, both tasks and both sessions.
 - **Edge case.** A pull request delivers the tasks of two issues. Asked from it, the trace holds both issues; asked from one of them, that issue's work alone.
-- **Edge case.** A review of a feature branch is a run of the branch and of no task, so its agent is not among a task's agents.
+- **Edge case.** A review of a feature branch is a run of the branch and of no task. Its agent stands after the agents of each task on that branch, marked as of the branch, so it is not taken for the task's own.
 
 ### A decision links to what it concerns
 
@@ -1470,6 +1471,34 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 - **Also refused:** a target the record lacks or of the wrong type for the kind, a link to itself, a `replaces` link that closes a circle, and any link by a [consultant](ROLES.md). A refused link refuses the whole note.
 - **Example.** The user decides "default to dark" and the planner records it with a `replaces` link to "default to Auto", which then reads `replaced`, by which decision and why. A third decision, on fonts, keeps `no later link recorded`.
 - **Edge case.** A decision replaces another by mistake. `decision_link` removes the link, the earlier one reads as before, and the history keeps both steps.
+
+### What rests on a decision
+
+**Started from a decision, or from a note with a link, `change_trace` also gives `affected`: the work to look at again before the decision changes.** Each list is newest first.
+
+| List | What it holds |
+|---|---|
+| `openWork` | Open issues, and tasks whose work is not on the base branch yet, a done one included |
+| `merged` | Tasks whose work is merged, with their pull requests: changes worth another look |
+| `followUps` | The decisions and notes that narrow it, conflict with it or replace it, those it narrows or replaces, those that wait on its issue, and the open issues blocked by an issue whose work is listed |
+| `possible` | What only mentions it in text. An answer that is too long loses these first |
+
+Only a row of the record confirms an entry of the first three, and `because` names each such row: its `relation`, the two records it joins (`from` and `to`), and the `reason` a decision link gives.
+
+| `relation` | Confirms |
+|---|---|
+| `applies_to` | The issue it applies to, while open, with each of its tasks; the task; or the pull request's tasks, and the pull request itself where it has none |
+| `own_issue` | A task of the decision's own issue, started after the decision was recorded |
+| `parent` | A sub-issue of that issue, at any depth: itself, when it is open and was opened after the decision, and its tasks started after it |
+| `narrows`, `conflicts_with`, `replaces` | The entry at the link's other end, as [`change_trace` counts links](#a-decision-links-to-what-it-concerns) |
+| `waits_on` | The entry that waits on the decision's issue |
+| `blocked_by` | The open issue that an issue with listed work blocks |
+
+- **A mention is a possible connection, never a link.** It is the decision's record id, or its issue's address or `owner/repo#N`, in an issue's title or body, a note, a decision or a task's spec, code fences included. A bare `#N` counts only in a text of the same repo. `where` gives the field, its line and the words found. tmb looks for mentions at each read and stores none.
+- **Listed once.** Work that a row confirms is not repeated under `possible`. Abandoned tasks are in no list, and neither is work that only shares a session, a conversation, an area, a label or a milestone.
+- **After the decision is replaced**, what it applies to stays listed: that is the work the change concerns.
+- **Example.** One issue settles what vendor means. A filter by vendor is built and merged under a second issue, whose note assumes a vendor until a third issue records it: the note has a `waits_on` link to the third. The filter's spec names the decision, so from the decision its task is under `possible`. Once an `applies_to` link joins the decision to the filter's issue, the task is under `merged`, with that link as its reason. When the third issue closes, a trace from it shows the note in `linkedEntries` as `due another look`, with the filter's issue.
+- **Edge case.** A task of the decision's issue started before the decision is not confirmed; if its spec names the decision, it is under `possible`.
 
 ## Details: schema
 

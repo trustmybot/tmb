@@ -351,7 +351,7 @@ const DEFINITIONS = {
     title: "Trace a change through the record",
     permission: "record.read",
     description:
-      "Follow one change from an issue, task, pull request or decision: its goal, decisions with who made each and whether a later one replaced it, tasks with their sessions, agents and pull requests, what still waits, and linked issues. Use it when you take up work other sessions did, or the user asks why or by whom a change was made.",
+      "Follow one change from an issue, task, pull request or decision: its goal, decisions with who made each and whether a later one replaced it, tasks with their sessions, agents and pull requests, what still waits, and linked issues. From a decision also what it affects, each with its reason; possible only mentions it. Use it when you take up work other sessions did, before a decision changes, or the user asks why or by whom a change was made.",
     inputSchema: changeTraces.changeTraceSchema,
     run: changeTraces.changeTraceRead,
     annotations: { readOnlyHint: true, openWorldHint: false },

@@ -13,6 +13,9 @@ const PAGING_FIELDS = ["offset", "limit", "k"] as const;
 /** The top-level lists of issue_get an answer over the cap loses first, in this order, so they never push out the issue's own comments. */
 const CUT_FIRST_FIELDS = ["pullRequestCommits", "pullRequestComments", "pullRequestReviews", "pullRequests"] as const;
 
+/** The list of change_trace an answer over the cap loses first: what only mentions the decision never pushes out what is confirmed. */
+const POSSIBLE_LIST = ["affected", "possible"] as const;
+
 /** The per-task lists of feature_brief, the longest cut first, so they never push out its review state and next step. */
 const BRIEF_TASK_LISTS = [["review", "tasks"], ["groups"]] as const;
 
@@ -239,13 +242,15 @@ function correctPaging(root: Json, next: number): Json {
 /** An array to cut; `expendable` when it is one to lose before the rest, so it may be emptied rather than cut inside its first item. */
 type Found = { path: Step[]; items: Json[]; expendable?: true };
 
-/** The next array to cut: one of CUT_FIRST_FIELDS while any holds items, then feature_brief's per-task lists, else the largest; null when none. */
+/** The next array to cut: one of CUT_FIRST_FIELDS while any holds items, then change_trace's possible connections, then feature_brief's per-task lists, else the largest; null when none. */
 function nextArray(root: Json): Found | null {
   if (root !== null && typeof root === "object" && !Array.isArray(root)) {
     for (const field of CUT_FIRST_FIELDS) {
       const items = root[field];
       if (Array.isArray(items) && items.length > 0) return { path: [field], items, expendable: true };
     }
+    const possible = valueAt(root, POSSIBLE_LIST);
+    if (Array.isArray(possible) && possible.length > 0) return { path: [...POSSIBLE_LIST], items: possible, expendable: true };
     const lists = BRIEF_TASK_LISTS.map((path) => ({ path: [...path], items: valueAt(root, path) }));
     // Another tool may have a list named groups: only a brief has both.
     if (lists.every(({ items }) => Array.isArray(items))) {

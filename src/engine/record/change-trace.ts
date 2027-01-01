@@ -1,27 +1,28 @@
 // One change followed through the record, whichever session handled it: from the issues it belongs to, to the
 // goal above them, their decisions, tasks, sessions, agents and pull requests, and what still waits. It follows
 // only links the record holds as rows; a shared session, area, label or milestone is never one. Reads only.
+import { type Affected, affectedBy } from "./change-affected.ts";
 import { type DecisionLink, type StatusLink, statusLinks, statusOf } from "./decision-links.ts";
 import { type IssueProgress, issueProgress } from "./issue-progress.ts";
 import { taskWorkDelivered } from "./issue-work.ts";
 import type { Comment, Issue, IssueLink, IssueMilestone } from "./issues.ts";
 import type { StoredEvent } from "./projections.ts";
 import type { PullRequest } from "./pull-requests.ts";
-import type { TaskAgent, TaskSession } from "./session-work.ts";
+import type { BranchAgent, TaskAgent, TaskSession } from "./session-work.ts";
 import type { Store } from "./store.ts";
 import type { Task } from "./tasks.ts";
 import { type DecisionStatus, OPEN } from "./values.ts";
 
 /** What a trace starts from, by its record id. */
-export type TraceStart = { kind: "issue" | "task" | "pull_request" | "decision"; id: string };
-/** One task with the feature branch it is on, who worked on it, and the pull requests it is linked to, by their ids. */
-export type TracedTask = { task: Task; featureBranch: string | null; merged: boolean; sessions: TaskSession[]; agents: TaskAgent[]; pullRequestIds: string[] };
+export type TraceStart = { kind: "issue" | "task" | "pull_request" | "decision" | "note"; id: string };
+/** One task with the feature branch it is on, who worked on it and, apart, on its branch for no task, and the pull requests it is linked to, by their ids. */
+export type TracedTask = { task: Task; featureBranch: string | null; merged: boolean; sessions: TaskSession[]; agents: TaskAgent[]; branchAgents: BranchAgent[]; pullRequestIds: string[] };
 /** One of the issues, with its goal: the issues above it, nearest first, and its milestone. */
 export type TracedIssue = { issue: Issue; parents: Issue[]; milestone: IssueMilestone | null; progress: IssueProgress };
 /** A decision or a note with its status, the links that give it, and its own links to the work it applies to. */
 export type TracedEntry = { entry: Comment; status: DecisionStatus; because: StatusLink[]; appliesTo: DecisionLink[] };
-/** An entry outside the traced issues that a link joins to them or to something of theirs. */
-export type LinkedEntry = { link: DecisionLink; other: Comment; issue: Issue | null };
+/** An entry outside the traced issues that a link joins to them or to something of theirs, with its own status. */
+export type LinkedEntry = { link: DecisionLink; other: Comment; status: DecisionStatus; issue: Issue | null };
 export type ChangeTrace = {
   issues: TracedIssue[];
   /** Every decision on the issues and those above them, and each note there with a live link, newest first. */
@@ -33,13 +34,15 @@ export type ChangeTrace = {
   pullRequests: PullRequest[];
   /** Each live link of the issues once, with the issue at its other end. */
   links: { link: IssueLink; other: Issue }[];
+  /** What rests on the decision or the note the trace starts from; null for any other start. */
+  affected: Affected | null;
 };
 
 /** The ids of the issues a change belongs to. */
 function issuesOf(store: Store, { kind, id }: TraceStart): string[] {
   if (kind === "issue") return [id];
   if (kind === "task") return [store.getTask(id)!.issueId];
-  if (kind === "decision") return [String(store.mirror.rowOf("comment", id)!.issue_id)];
+  if (kind === "decision" || kind === "note") return [String(store.mirror.rowOf("comment", id)!.issue_id)];
   return store.sessionWork.issuesLinkedTo(id);
 }
 
@@ -79,11 +82,12 @@ function decisionsOf(store: Store, entries: readonly Comment[], others: readonly
     return otherId === null ? [] : [{ link, otherId }];
   });
   const named = new Map(store.issues.commentsById(elsewhere.map(({ otherId }) => otherId)).map((entry) => [entry.id, entry]));
+  const countingThere = store.decisionLinks.counting([...named.keys()]);
   return {
     decisions,
     linkedEntries: elsewhere.map(({ link, otherId }) => {
       const other = named.get(otherId)!;
-      return { link, other, issue: other.issueId === null ? null : store.getIssue(other.issueId) };
+      return { link, other, status: statusOf(statusLinks(otherId, countingThere, isOpen)), issue: other.issueId === null ? null : store.getIssue(other.issueId) };
     }),
   };
 }
@@ -108,6 +112,7 @@ export function changeTrace(store: Store, start: TraceStart, parentDepth: number
   const featureNames = store.sessionWork.featureNames(featureIds);
   const sessions = byTask(store.sessionWork.sessionsOfTasks(taskIds));
   const agents = byTask(store.sessionWork.agentsOfTasks(taskIds));
+  const branchAgents = store.sessionWork.agentsOfBranches(featureIds);
   const pullRequestLinks = store.sessionWork.pullRequestsOfIssues(issueIds);
   const pullRequestsByTask = byTask(pullRequestLinks);
   const pullRequestIds = new Set([...(start.kind === "pull_request" ? [start.id] : []), ...pullRequestLinks.map(({ pullRequestId }) => pullRequestId)]);
@@ -127,9 +132,14 @@ export function changeTrace(store: Store, start: TraceStart, parentDepth: number
       merged: taskWorkDelivered(once, task),
       sessions: sessions.get(task.id) ?? [],
       agents: agents.get(task.id) ?? [],
+      branchAgents: branchAgents.filter(({ featureId }) => featureId === task.featureId),
       pullRequestIds: (pullRequestsByTask.get(task.id) ?? []).map(({ pullRequestId }) => pullRequestId),
     })),
     pullRequests: [...pullRequestIds].sort().map((id) => store.getPullRequest(id)!),
     links: [...links.values()].map(({ link, otherId }) => ({ link, other: store.getIssue(otherId)! })),
+    affected:
+      start.kind === "decision" || start.kind === "note"
+        ? affectedBy(store, entries.find(({ id }) => id === start.id)!, allTasks, (ids, features) => readOnce(store, allTasks, [...ids, ...features]))
+        : null,
   };
 }

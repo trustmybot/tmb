@@ -580,6 +580,37 @@ export class IssueRepository {
     return row ? toIssue(row, this.linked([row.id])) : null;
   }
 
+  /** The issues of these ids that the record holds, oldest first. */
+  issuesById(ids: readonly string[]): Issue[] {
+    const rows = this.log.db.query(`SELECT ${ISSUE_COLUMNS} FROM ${ISSUES_FROM} WHERE issues.id IN (SELECT value FROM json_each(?)) ORDER BY issues.id`).all(JSON.stringify(ids)) as IssueRow[];
+    const linked = this.linked(rows.map(({ id }) => id));
+    return rows.map((row) => toIssue(row, linked));
+  }
+
+  /** The issues below one by live parent links, at any depth, each with the issue right above it and when it was opened; never the issue itself. */
+  subIssuesOf(issueId: string): { id: string; parentId: string; openedAt: string }[] {
+    return this.log.db
+      .query(
+        `WITH RECURSIVE below(id, parentId) AS (
+           SELECT issue_id, target_id FROM issue_links WHERE kind = 'parent' AND removed_at IS NULL AND target_id = ?1
+           UNION SELECT issue_id, target_id FROM issue_links JOIN below ON target_id = below.id WHERE kind = 'parent' AND removed_at IS NULL
+         ) SELECT below.id, parentId, ${ISSUE_OPENED} AS openedAt FROM below JOIN issues ON issues.id = below.id WHERE below.id <> ?1 ORDER BY below.id, parentId`,
+      )
+      .all(issueId) as { id: string; parentId: string; openedAt: string }[];
+  }
+
+  /** The title and the body of every issue, with its repo. */
+  issueTexts(): { id: string; repoId: string | null; title: string; body: string }[] {
+    return this.log.db.query("SELECT id, repo_id AS repoId, title, body FROM issues").all() as { id: string; repoId: string | null; title: string; body: string }[];
+  }
+
+  /** The text of every decision and note; `repoId` is the repo of the pull request it is on, null for one on an issue. */
+  entryTexts(): { id: string; issueId: string | null; repoId: string | null; body: string }[] {
+    return this.log.db
+      .query("SELECT comments.id, issue_id AS issueId, pull_requests.repo_id AS repoId, comments.body FROM comments LEFT JOIN pull_requests ON pull_requests.id = comments.pull_request_id WHERE kind IN ('decision', 'note')")
+      .all() as { id: string; issueId: string | null; repoId: string | null; body: string }[];
+  }
+
   /** The issues above one by its live parent links, nearest first: each issue once, at most `depth` levels; empty when it has none. */
   parentsOf(issueId: string, depth: number): Issue[] {
     const parents: Issue[] = [];
