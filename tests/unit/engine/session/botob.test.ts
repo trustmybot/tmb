@@ -67,12 +67,13 @@ test("a session's own name needs its binding of this project and wake_from does 
   expect(own(path.join(record.dir, "other"))).toBeNull();
 });
 
-test("of the names to write to, one that two open sessions share is left out", () => {
+test("a name that moves to another open session is that one's alone", () => {
   expect(save()).toBe(true);
   const other = record.store.openSession({ host: HOST, hostSessionId: "chat-2", role: "planner" });
   const open = () => [sessionId, other].map((id) => record.store.getSession(id)!);
   expect([...botobNames(record.store, open())]).toEqual([[sessionId, "example"]]);
   const binding = { sessionId: other, hostSessionId: "chat-2", name: "example", bindingRef: "other-reference", scope: record.dir, verifiedAt: VERIFIED_AT };
   expect(record.store.botobDelivery.saveBinding(binding)).toBe(true);
-  expect([...botobNames(record.store, open())]).toEqual([]);
+  expect([...botobNames(record.store, open())]).toEqual([[other, "example"]]);
+  expect(botobNameOf(record.store, record.dir, record.store.getSession(sessionId)!)).toBeNull();
 });

@@ -138,6 +138,43 @@ test("new binding evidence for the same name does not change a chosen route", ()
   expect(routes.routesFor(eventId)[0]?.bindingRef).toBe(first.bindingRef);
 });
 
+test("a name belongs to the session with the newest evidence, moves back with newer evidence, and leaves chosen routes alone", () => {
+  const { bindings, routes, first, second, eventId } = setup();
+  routes.addRoute(eventId, eventId, first);
+  const chosen = routes.routesFor(eventId);
+  const held = () => [first, second].map(({ sessionId }) => bindings.getBinding(sessionId));
+
+  const moved = { ...second, name: first.name, verifiedAt: VERIFIED_LATER };
+  expect(bindings.saveBinding(moved)).toBe(true);
+  expect(held()).toEqual([null, moved]);
+  expect(bindings.saveBinding(first)).toBe(false);
+  expect(held()).toEqual([null, moved]);
+
+  const back = { ...first, verifiedAt: "2026-12-30T22:02:00.000Z" };
+  expect(bindings.saveBinding(back)).toBe(true);
+  expect(held()).toEqual([back, null]);
+  expect(routes.routesFor(eventId)).toEqual(chosen);
+});
+
+test("a binding that is not saved takes no name, and one that is refused keeps the session's own", () => {
+  const { bindings, first, second } = setup();
+  const renamed = { ...second, name: "desk-b", verifiedAt: VERIFIED_LATER };
+  expect(bindings.saveBinding(renamed)).toBe(true);
+  expect(bindings.saveBinding({ ...second, name: first.name })).toBe(false);
+  expect(bindings.saveBinding({ ...first, name: "desk-b", verifiedAt: "2026-12-30T22:00:30.000Z" })).toBe(false);
+  expect([first, second].map(({ sessionId }) => bindings.getBinding(sessionId))).toEqual([first, renamed]);
+});
+
+test("at the same time the binding saved last has the name, and upper and lower case make two names", () => {
+  const { bindings, first, second } = setup();
+  const upper = { ...second, name: first.name.toUpperCase(), verifiedAt: VERIFIED_LATER };
+  expect(bindings.saveBinding(upper)).toBe(true);
+  expect(bindings.getBinding(first.sessionId)).toEqual(first);
+  const same = { ...first, name: upper.name, verifiedAt: VERIFIED_LATER };
+  expect(bindings.saveBinding(same)).toBe(true);
+  expect([first, second].map(({ sessionId }) => bindings.getBinding(sessionId))).toEqual([same, null]);
+});
+
 test("worktree planners, child sessions and conflicting event keys cannot add routes", () => {
   const { store, bindings, routes, sender, first, second, eventId } = setup();
   const roleSessions = [

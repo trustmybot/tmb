@@ -157,7 +157,7 @@ export class BotobDeliveryRepository {
     this.comments = new BotobCommentRouteRepository(log, sessions);
   }
 
-  /** The caller supplies evidence from a verified enrollment. A late observation cannot replace a newer one. */
+  /** The caller supplies evidence from a verified enrollment. A late observation cannot replace a newer one, nor take its name from the session that has it since. */
   saveBinding(binding: BotobBinding): boolean {
     const { sessionId, hostSessionId, name, bindingRef, scope, verifiedAt } = binding;
     if (!hostSessionId || !name || !bindingRef || !path.isAbsolute(scope) || path.resolve(scope) !== scope) {
@@ -166,7 +166,8 @@ export class BotobDeliveryRepository {
     const verified = new Date(verifiedAt).toISOString();
     return this.log.write(() => {
       if (!isCurrentPlanner(this.sessions, sessionId, hostSessionId)) return false;
-      return this.log.db.query(`
+      if (this.isNameHeldSince(binding)) return false;
+      const isSaved = this.log.db.query(`
         INSERT INTO botob_bindings (session_id, host_session_id, name, binding_ref, scope, verified_at)
         VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT (session_id) DO UPDATE SET
@@ -174,7 +175,16 @@ export class BotobDeliveryRepository {
           scope = excluded.scope, verified_at = excluded.verified_at
         WHERE excluded.verified_at > botob_bindings.verified_at
       `).run(sessionId, hostSessionId, name, bindingRef, scope, verified).changes === 1;
+      if (isSaved) this.log.db.query("DELETE FROM botob_bindings WHERE name = ? AND session_id <> ?").run(name, sessionId);
+      return isSaved;
     });
+  }
+
+  /** Whether another session has the name by evidence newer than this. */
+  isNameHeldSince({ name, sessionId, verifiedAt }: Pick<BotobBinding, "name" | "sessionId" | "verifiedAt">): boolean {
+    return this.log.db.query(
+      "SELECT 1 FROM botob_bindings WHERE name = ? AND session_id <> ? AND verified_at > ?",
+    ).get(name, sessionId, new Date(verifiedAt).toISOString()) !== null;
   }
 
   getBinding(sessionId: string): BotobBinding | null {
