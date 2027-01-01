@@ -145,21 +145,21 @@ describe("settings: setup", () => {
     expect(readJson(settingsFile.path(project))).toEqual({ hooks: { FileChanged: [mine] } });
   });
 
-  test("only the SessionEnd hook, of 10 seconds, and the BoToB hooks, of 5, carry a timeout", () => {
+  test("only the SessionEnd hook, of 10 seconds, and the BoToB hooks, of 5 and of 12, carry a timeout", () => {
     settingsFile.install(project, BINARY);
     const { hooks } = readJson(settingsFile.path(project)) as { hooks: Record<string, { hooks: { timeout?: number }[] }[]> };
     const timeouts = Object.entries(hooks).flatMap(([event, groups]) => groups.flatMap((group) => group.hooks.filter((hook) => "timeout" in hook).map((hook) => [event, hook.timeout])));
-    expect(timeouts).toEqual([["SessionStart", 5], ["UserPromptSubmit", 5], ["SessionEnd", 10]]);
+    expect(timeouts).toEqual([["SessionStart", 5], ["UserPromptSubmit", 5], ["UserPromptSubmit", 12], ["SessionEnd", 10]]);
   });
 
-  test.each([["SessionStart", 2, "botob-enroll"], ["UserPromptSubmit", 1, "botob-enroll-prompt"]] as const)("a %s without its BoToB hook is a gap that init closes, as a session start's refresh does", (event, at, name) => {
+  test.each([["SessionStart", 2, "botob-enroll"], ["UserPromptSubmit", 1, "botob-enroll-prompt"], ["UserPromptSubmit", 2, "botob-posts"]] as const)("a %s without its BoToB hook at %i, %s, is a gap that init closes, as a session start's refresh does", (event, at, name) => {
     settingsFile.install(project, BINARY);
     const old = tmbHooks(BINARY);
     expect(old[event][at]!.hooks[0]!.command).toBe(hookCommand(BINARY, name));
     writeFileSync(settingsFile.path(project), JSON.stringify({ ...tmbSettings, hooks: { ...old, [event]: old[event].toSpliced(at, 1) } }));
     expect(settingsFile.gaps(project, BINARY)).toEqual([`.claude/settings.local.json lacks tmb's current ${event} hook`]);
     expect(settingsFile.install(project, BINARY).hooksAdded).toEqual([event]);
-    expect(readJson(settingsFile.path(project))).toEqual(tmbSettings);
+    expect(readJson(settingsFile.path(project))).toEqual({ ...tmbSettings, hooks: { ...old, [event]: [...old[event].toSpliced(at, 1), old[event][at]!] } });
   });
 
   test.each([undefined, 5])("a SessionEnd hook wired with timeout %p is a gap that init closes, and another program's hook there stays", (timeout) => {
@@ -202,7 +202,7 @@ describe("hook commands", () => {
   });
 
   test("recognises each of tmb's hooks from a binary and from source, quoted or not", () => {
-    for (const name of ["session-start", "pre-tool-use", "post-tool-use-failure", "subagent-stop", "user-prompt-submit", "stop", "session-end"] as const) {
+    for (const name of ["session-start", "pre-tool-use", "post-tool-use-failure", "subagent-stop", "user-prompt-submit", "stop", "session-end", "botob-posts"] as const) {
       expect(isTmbHookCommand(hookCommand(BINARY, name))).toBe(true);
       expect(isTmbHookCommand(hookCommand(SOURCE, name), name)).toBe(true);
       expect(isTmbHookCommand(`"/opt/bun/bin/bun" /srv/code/tmb/src/cli.ts hook ${name}`)).toBe(true);

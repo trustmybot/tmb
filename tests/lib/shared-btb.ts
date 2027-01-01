@@ -53,7 +53,10 @@ export function compiled(name: string, source: string): string {
   return path.join(folder, name);
 }
 
-/** Logs each call, and of an enrollment what it was given, runs what the test set for its command, then gives the answer the test set; without one it fails.
+/** Those of a BoToB that also gives a chat the unread posts of its groups. */
+export const BTB_CAPABILITIES_GROUPS = [...BTB_CAPABILITIES_EXIT_ZERO, "group_unread"];
+
+/** Logs each call, and of an enrollment or a call for group posts what it was given, runs what the test set for its command, then gives the answer the test set; without one it fails.
  * With `--exit-zero` an enrollment ends quietly and with exit status 0, and a program whose capabilities do not name that refuses the option. */
 const BTB_SOURCE = String.raw`
 #include <stdio.h>
@@ -71,6 +74,8 @@ static int offers(const char *home, const char *capability) {
   fclose(from);
   return strstr(text, capability) != 0;
 }
+static const char *kind(int fd) { struct stat of; return !fstat(fd, &of) && S_ISSOCK(of.st_mode) ? "socket" : "other"; }
+static const char *mode(int fd) { return fcntl(fd, F_GETFL) & O_NONBLOCK ? "nonblocking" : "blocking"; }
 static const char *given(const char *name) { const char *value = getenv(name); return value ? value : ""; }
 int main(int argc, char **argv) {
   if (argc < 2) return 1;
@@ -84,17 +89,17 @@ int main(int argc, char **argv) {
   fprintf(log, "\t%s\t%s\t", store, access(name, F_OK) ? "free" : "locked");
   int byte, exit_zero = 0;
   for (int i = 2; i < argc; i++) if (!strcmp(argv[1], "enroll") && !strcmp(argv[i], "--exit-zero")) exit_zero = 1;
-  if (!strcmp(argv[1], "enroll")) {
+  int takes_place = !strcmp(argv[1], "enroll") || !strcmp(argv[1], "group-unread");
+  if (takes_place) {
     char folder[4096];
-    struct stat in;
-    snprintf(name, sizeof name, "%s/stand-in-btb/given", home);
+    snprintf(name, sizeof name, "%s/stand-in-btb/%s.given", home, argv[1]);
     FILE *seen = fopen(name, "w");
     if (!seen || !getcwd(folder, sizeof folder)) return 1;
-    fprintf(seen, "%d\n%s\n%s\n%s\n%s\n%s\n", getppid(), folder, given("BTB_MAIN_SESSION_ID"), given("BTB_ENROLL_SCOPE"),
-      !fstat(0, &in) && S_ISSOCK(in.st_mode) ? "socket" : "other", fcntl(0, F_GETFL) & O_NONBLOCK ? "nonblocking" : "blocking");
+    fprintf(seen, "%d\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n", getppid(), folder, given("BTB_MAIN_SESSION_ID"), given("BTB_ENROLL_SCOPE"),
+      kind(0), mode(0), kind(1), mode(1), kind(2), mode(2));
     fclose(seen);
   }
-  if (!strncmp(argv[1], "service-", 8) || !strcmp(argv[1], "enroll")) while ((byte = getchar()) != EOF) fputc(byte, log);
+  if (!strncmp(argv[1], "service-", 8) || takes_place) while ((byte = getchar()) != EOF) fputc(byte, log);
   fputc('\n', log);
   fclose(log);
   if (exit_zero && !offers(home, "\"enroll_exit_zero\"")) {
@@ -130,15 +135,30 @@ export function placeSharedBtb(home: string) {
   replace();
   answer("capabilities", capabilitiesAnswer());
   answer("runtime", runtimeAnswer());
+  const givenTo = (command: string) => {
+    const file = path.join(control, `${command}.given`);
+    return existsSync(file) ? readFileSync(file, "utf8").split("\n") : undefined;
+  };
   return {
     program, answer, replace,
     /** What the last enrollment was given; undefined before the first. */
     enrolledWith: () => {
-      const file = path.join(control, "given");
-      if (!existsSync(file)) return undefined;
-      const [parent, cwd, sessionId, scope, input, mode] = readFileSync(file, "utf8").split("\n");
+      const given = givenTo("enroll");
+      if (given === undefined) return undefined;
+      const [parent, cwd, sessionId, scope, input, mode] = given;
       return { parent: Number(parent), cwd, sessionId, scope, input, mode };
     },
+    /** What the last call for group posts was given, its three standard streams included; undefined before the first. */
+    askedForPostsWith: () => {
+      const given = givenTo("group-unread");
+      if (given === undefined) return undefined;
+      const [parent, cwd, sessionId, scope, ...streams] = given;
+      return { parent: Number(parent), cwd, sessionId, scope, streams: [0, 2, 4].map((at) => `${streams[at]} ${streams[at + 1]}`) };
+    },
+    /** Has the program write `text` to its standard error when it is asked for group posts. */
+    complainOnPosts: (text: string) => writeFileSync(path.join(control, "group-unread.sh"), `printf '%s' '${text}' >&2\n`),
+    /** Has the program take `seconds` to answer `command`. */
+    delay: (command: string, seconds: number) => writeFileSync(path.join(control, `${command}.sh`), `exec sleep ${seconds}\n`),
     /** Has the program write `text` to its standard error when it enrolls, as it does for a refusal. */
     complainOnEnroll: (text: string) => writeFileSync(path.join(control, "enroll.sh"), `printf '%s' '${text}' >&2\n`),
     /** Has the program refuse to enroll as the real one does: an error code on standard output, a word on standard error, exit status 1. */

@@ -214,6 +214,21 @@ What a change's line holds, and what the planner may do with a post, depend on w
 - **Edge case 1.** BoToB is missing or cannot be used, or the other chat has no name. Nothing in tmb stands in for it: the planner tells the user.
 - **Edge case 2.** On Linux and Windows BoToB is not available yet, and the session start says so.
 
+### Group posts come with the next prompt
+
+**A Claude Code main chat gets the unread posts of its BoToB groups with the user's next prompt.** It needs a BoToB with groups, one that names the capability `group_unread`, which is not released yet. Until then nothing changes in a chat.
+
+- **Which chats.** A main planner chat that is [registered in BoToB](#an-optional-name-in-botob). One that is not yet gets them only when it passes the checks of a registration at that prompt. Workers, reviewers, headless and unattended runs get nothing. Codex and Antigravity chats get none for now.
+- **When.** Only at a prompt, never at a session's start. Posts wake nobody, so an idle chat reads them at its next prompt.
+- **How much at once.** At most 9,000 bytes, so that Claude Code never cuts them.
+- **What does not fit.** BoToB gives a post whole or leaves it unread. What is left comes with a later prompt.
+- **When it does not work.** The prompt goes on and says nothing of it, and the posts stay unread for the next one. BoToB may take up to 9 seconds to answer.
+- **Without groups** tmb starts nothing of BoToB at a prompt for this.
+- **Example.** Another planner posts twice in a group while this chat is idle. The user's next message brings both posts.
+- **Edge case.** Ten long posts wait, and six fit. The prompt brings those six, and the next one goes on with the rest.
+
+What tmb checks, and in which order, is in [the adapters' page](ADAPTERS.md#group-posts-at-a-prompt).
+
 ## 7. News waits for a turn, and a comment may wake
 
 **tmb writes what a session is to be told to the record first, and marks it told when it hands it over.** So a crash loses none.

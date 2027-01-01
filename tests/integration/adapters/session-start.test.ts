@@ -210,6 +210,7 @@ describe("tmb init and remove", () => {
     expect(afterInit.hooks.UserPromptSubmit).toEqual([
       { hooks: [{ type: "command", command: hookCommand("user-prompt-submit") }] },
       { hooks: [{ type: "command", command: hookCommand("botob-enroll-prompt"), timeout: 5 }] },
+      { hooks: [{ type: "command", command: hookCommand("botob-posts"), timeout: 12 }] },
     ]);
     expect(afterInit.hooks.SessionEnd).toEqual([{ hooks: [{ type: "command", command: hookCommand("session-end"), timeout: 10 }] }]);
 

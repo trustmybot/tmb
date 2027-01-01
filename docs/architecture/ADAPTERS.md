@@ -121,6 +121,23 @@ A subagent can share its main session's identifier. The conditional service path
 - **A plugin's own settings are not read.** They can name an agent too. tmb looks for one only in the user's settings file and the project's two, so a chat that a plugin starts as an agent passes this check.
 - **Limit.** An ordinary interactive chat that a program opens in a terminal looks the same as one the user opened, so tmb cannot tell them apart, and it registers.
 
+#### Group posts at a prompt
+
+**`tmb hook botob-posts` runs at Claude Code's `UserPromptSubmit`, and after tmb's checks BoToB's shared program takes its place and writes the hook's answer itself.** What a user sees of it is in [COMMUNICATION.md](COMMUNICATION.md#group-posts-come-with-the-next-prompt). The checks run in this order, the cheap ones first, and each that fails ends the hook with no output and exit status 0:
+
+1. **The process.** The same as [for a registration](#an-optional-name-in-botob), with a well-formed session id from Claude Code's variable and [the BoToB folder](../flows/1_INSTALL.md#one-botob-folder-for-each-state-folder) this setup uses.
+2. **Groups.** A regular file `groups-in-use` in that folder, which BoToB makes before the first group exists. Without it no process is started, neither `ps` nor `btb`.
+3. **The chat.** An open main planner session of the project. A registration confirmed since the chat last started is enough. Any other chat passes the record and chat checks of a registration, so it was opened in the project's own folder and Claude Code lists it as the user's.
+4. **The program.** The shared one can be used and has `group_unread`.
+
+Then it runs as `btb group-unread --hook --max-bytes 9000`, with the variables of a registration. It takes no `--no-migrate`, as this command never migrates or makes a store.
+
+- **No shell in between.** BoToB proves the chat by its standard output and standard error, so it gets both as Claude Code opened them, and the event unread on standard input. A registration needs a shell, to send the answer to a file.
+- **No writer lock.** A registration may hold it at the same prompt, and BoToB makes the two safe side by side. So tmb does not take it, wait for it or look at it.
+- **Nothing is kept.** A failure leaves the posts unread, so the next prompt asks again, with no wait between tries.
+- **Time.** tmb's own part ends within 2 seconds of the hook's start and BoToB's within 9, so the hook's timeout is 12 seconds.
+- **Never at `SessionStart`.** BoToB would count posts as read there that the desktop app then drops.
+
 ## Where Claude Code finds the tool server
 
 **In a git repo, tmb's tool server is the user's private entry, never in a file the repo may commit. Setup changes that entry only by running `claude`.** A running Claude Code rewrites the file that holds it, so a write of tmb's own could lose the user's data.

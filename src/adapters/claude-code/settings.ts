@@ -61,6 +61,12 @@ const BOTOB_ENROLL_TIMEOUT_SECONDS = 5;
 /** The hooks in which BoToB's shared program takes tmb's place to register the chat: at a session start, and at a prompt when that one came to nothing. */
 export const BOTOB_ENROLL_HOOKS = { start: "botob-enroll", prompt: "botob-enroll-prompt" } as const;
 
+/** The seconds the hook of the group posts may take: 2 for tmb's own part and 9 for the shared program that takes its place, with one to spare. */
+const BOTOB_POSTS_TIMEOUT_SECONDS = 12;
+
+/** The hook in which BoToB's shared program takes tmb's place to give the chat the unread posts of its groups. */
+export const BOTOB_POSTS_HOOK = "botob-posts";
+
 /**
  * Each Claude Code hook tmb wires: the hook event, its matcher, the `tmb hook` name it runs, and its options.
  * A session start is two hooks, so the role and the project's state are two texts, each under
@@ -80,6 +86,8 @@ export const TMB_HOOKS = [
   // Each a hook of its own, as its input is left unread for BoToB, and two names, as nothing else tells the event.
   { hookEvent: "SessionStart", name: BOTOB_ENROLL_HOOKS.start, options: { timeout: BOTOB_ENROLL_TIMEOUT_SECONDS } },
   { hookEvent: "UserPromptSubmit", name: BOTOB_ENROLL_HOOKS.prompt, options: { timeout: BOTOB_ENROLL_TIMEOUT_SECONDS } },
+  // Never at a session start, where BoToB would count posts as read that the desktop app then drops.
+  { hookEvent: "UserPromptSubmit", name: BOTOB_POSTS_HOOK, options: { timeout: BOTOB_POSTS_TIMEOUT_SECONDS } },
 ] as const;
 
 type TmbHook = (typeof TMB_HOOKS)[number];

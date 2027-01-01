@@ -9,7 +9,7 @@ import { startLookWhenDue, unusedBuildsLine, updateNotice, type Updater } from "
 import { connectionsOf } from "./connections.ts";
 import { skillFolderAdvice } from "./skill-advice.ts";
 import { skillReaders } from "./skill-hosts.ts";
-import { botobAtStart, HIDDEN, ParsedCommand, prepareBotobEnrollment, prepareDirectBotobEnrollment, type Runtime, startBotobCompletion } from "../program/index.ts";
+import { botobAtStart, HIDDEN, ParsedCommand, prepareBotobEnrollment, prepareBotobGroupPosts, prepareDirectBotobEnrollment, type Runtime, startBotobCompletion } from "../program/index.ts";
 import { sessionStartLine, startAfterStart } from "./doctor/index.ts";
 
 /** The one event that may tell the Human about the feedback program, or bring the project's host files to this tmb. */
@@ -65,6 +65,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     const { start, prompt } = adapter.botobEnrollment?.hooks ?? {};
     // Before anything reads standard input: BoToB's program, which takes this process's place, reads the host's event from it.
     if (event === start || event === prompt) return this.enrollInBotob(event, adapter);
+    if (event === adapter.botobGroupPosts?.hook) return this.giveGroupPosts(adapter);
     const stdinText = await this.runtime.ports.readStdin();
     if (shared && adapter.sharedHookStaysSilent?.(stdinText) === true) return 0;
     if (inNoProject(adapter, stdinText)) {
@@ -99,6 +100,21 @@ export class HookCommand extends ParsedCommand<HookOptions> {
         process.execve(enrollment.file, enrollment.args, enrollment.env);
       } catch {
         enrollment.abandon();
+      }
+    }
+    return 0;
+  }
+
+  /** Lets BoToB's program take this process's place, its standard streams as the host gave them, when the chat may have unread group posts; else says nothing. */
+  private giveGroupPosts(adapter: HostAdapter): number {
+    if (typeof process.execve !== "function") return 0;
+    const posts = prepareBotobGroupPosts(this.runtime, adapter, performance.timeOrigin);
+    if (posts !== null) {
+      try {
+        for (const stream of [this.runtime.ports.stdout, this.runtime.ports.stderr]) makeBlocking(stream);
+        process.execve(posts.file, posts.args, posts.env);
+      } catch {
+        // The posts stay unread, and the next prompt asks again.
       }
     }
     return 0;
@@ -210,6 +226,14 @@ export class HookCommand extends ParsedCommand<HookOptions> {
       return notice;
     }
   }
+}
+
+/**
+ * Gives a program that takes this process's place the stream as the host opened it. Bun makes a pipe or socket of its own standard
+ * output and error non-blocking once they are used, and that mode outlives the process: the program would lose what the host has not read yet.
+ */
+function makeBlocking(stream: NodeJS.WriteStream): void {
+  (stream as { _handle?: { setBlocking?: (isBlocking: boolean) => number } })._handle?.setBlocking?.(true);
 }
 
 /** Whether the hook's input names a folder with no tmb project; false for an input that names none or that the adapter cannot read. Never throws. */

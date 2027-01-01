@@ -3,11 +3,11 @@
 // Code says in the environment is compared with its own list of sessions and with the processes above the hook.
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import type { BotobChat, DirectBotobEnrollment } from "../host-adapter.ts";
+import type { BotobChat, BotobGroupPosts, DirectBotobEnrollment } from "../host-adapter.ts";
 import { hostFolder, readJsonObject } from "../common/index.ts";
-import { FILES, HOST_COMMAND, HOST_ID } from "./host.ts";
+import { FILES, GROUP_POSTS_MAX_BYTES, HOST_COMMAND, HOST_ID } from "./host.ts";
 import { listedSessions } from "./session-names.ts";
-import { BOTOB_ENROLL_HOOKS } from "./settings.ts";
+import { BOTOB_ENROLL_HOOKS, BOTOB_POSTS_HOOK } from "./settings.ts";
 
 /** What CLAUDE_CODE_ENTRYPOINT says in the desktop app and in a terminal. */
 const DESKTOP = "claude-desktop";
@@ -117,3 +117,5 @@ export const botobEnrollment: DirectBotobEnrollment = {
   openedFolder: (env) => env.CLAUDE_PROJECT_DIR ?? null,
   isUserChat: (chat, timeoutMs) => isUserChat(chat, timeoutMs),
 };
+
+export const botobGroupPosts: BotobGroupPosts = { hook: BOTOB_POSTS_HOOK, maxBytes: GROUP_POSTS_MAX_BYTES };

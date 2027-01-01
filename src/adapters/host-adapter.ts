@@ -146,6 +146,14 @@ export type DirectBotobEnrollment = {
   isUserChat(chat: BotobChat, timeoutMs: number): boolean;
 };
 
+/** The unread posts of a chat's BoToB groups, by a prompt hook of their own, in which BoToB's shared program takes the place of tmb's process and writes the host's hook answer. */
+export type BotobGroupPosts = {
+  /** The `tmb hook` name. */
+  readonly hook: string;
+  /** The most UTF-8 bytes of posts one answer may hold, so that the host gives the model all of it. */
+  readonly maxBytes: number;
+};
+
 export type BotobHookEvidence = { event: "SessionStart" | "UserPromptSubmit"; hostSessionId: string; cwd: string; rollout: string };
 
 /**
@@ -417,6 +425,8 @@ export interface HostAdapter {
   sessionId?(stdinText: string): string | null;
   /** How this host's main chats register in BoToB when the host itself must start the shared program. Absent for a host whose chats register another way, or not at all. */
   readonly botobEnrollment?: DirectBotobEnrollment;
+  /** How this host's main chats get the unread posts of their BoToB groups. Absent for a host whose chats get none. */
+  readonly botobGroupPosts?: BotobGroupPosts;
   botobHookEvidence?(event: string, stdinText: string): BotobHookEvidence | null;
   /** Whether the hook's own transcript is the one the host writes now for a main conversation the user started in `projectDir`. `userFolder` is canonical. Never throws. */
   provesBotobSession?(evidence: BotobHookEvidence, userFolder: string, projectDir: string): boolean;
