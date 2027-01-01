@@ -1,6 +1,6 @@
 // Opening a review: the planner's feature_brief with a review runs the review's tests once, before any reviewer
 // starts, and every brief shows the result. The suite is a stand-in that copies a committed JUnit report and logs each run.
-import { afterAll, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { registerRoleCommand, writeSetting } from "../../../../../src/engine/index.ts";
@@ -192,6 +192,57 @@ describe("opening a review", () => {
       if (original === undefined) delete process.env.PATH;
       else process.env.PATH = original;
     }
+  });
+
+  describe.skipIf(process.platform === "win32")("with a package script as the command", () => {
+    const suiteProgram = () => path.join(scratch, "suite-program");
+    let originalPath: string | undefined;
+    /** A branch whose script logs its run and starts a program on PATH, `rest` after it. */
+    async function scripted(rest = ""): Promise<void> {
+      symlinkSync(Bun.which("true")!, suiteProgram());
+      process.env.PATH = [scratch, originalPath].join(path.delimiter);
+      const test = `cp results.xml out.xml; echo run >> "$${LOG}"; suite-program${rest}`;
+      await branch({ greets: "passed" }, { greets: "passed", waves: "passed" }, false, { "package.json": JSON.stringify({ scripts: { test } }) });
+      writeSetting(store, HUMAN, "pr_tests", { command: "bun run test", report: "out.xml", deep: { command: "bun run test", report: "out.xml", retry: "bun run test {files}" } });
+    }
+    beforeEach(() => {
+      originalPath = process.env.PATH;
+    });
+    afterEach(() => {
+      if (originalPath === undefined) delete process.env.PATH;
+      else process.env.PATH = originalPath;
+    });
+
+    test("an opening, a second one and the pass run each suite once, and a changed program behind the script runs them again", async () => {
+      await scripted();
+      const first = await open("deep");
+      expect(first.reviewLine).toBeDefined();
+      expect(runs()).toBe(2);
+      await open("deep");
+      await hand();
+      expect(runs()).toBe(2);
+      rmSync(suiteProgram());
+      symlinkSync(Bun.which("echo")!, suiteProgram());
+      await open("deep");
+      expect(runs()).toBe(4);
+    });
+
+    test("a second opening while the first one's run goes on waits for it", async () => {
+      const go = path.join(scratch, "go");
+      await scripted(`; while [ ! -e '${go}' ] && [ "$(date +%s)" -lt ${Math.floor(Date.now() / 1000) + 20} ]; do /bin/sleep 0.1; done`);
+      const sleep = Bun.sleep;
+      let waited = false;
+      // A waiting call sleeps between its looks, and nothing else in these calls does.
+      const sleeping = spyOn(Bun, "sleep").mockImplementation(async (ms) => {
+        waited = true;
+        writeFileSync(go, "");
+        await sleep(ms);
+      });
+      const opened = await Promise.all([open("standard"), open("standard")]).finally(() => sleeping.mockRestore());
+      expect(waited).toBe(true);
+      expect(opened.map(({ reviewLine }) => reviewLine !== undefined)).toEqual([true, true]);
+      expect(runs()).toBe(1);
+    });
   });
 
   test("a later tip runs from the last clean one, a test it breaks refuses, and the pass, the waiver and every brief find the result", async () => {

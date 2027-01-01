@@ -9,12 +9,13 @@
 // runs the failed tests' files again first: when every failed test passes then, the tip is clean, and whatever that cannot settle
 // takes the base's whole run. Calls that overlap share a run (suite-runs.ts).
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, opendirSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, opendirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { FAILURE_NAME_CHARS_MAX } from "../record/index.ts";
 import { FILES_IN_RETRY, LOCKFILES, type TestSuite } from "../workspace/index.ts";
 import { checkEnvironment, runCheck } from "./checks.ts";
+import { readSuitePrograms } from "./suite-programs.ts";
 import { markCompared, runOnce, uncomparedRun, writeWhole } from "./suite-runs.ts";
 
 /** One test's outcome in a report: an error counts as failed. */
@@ -244,82 +245,11 @@ export type PrTestRunContext = { scope: string; reuse: boolean };
 
 const prTestProjectScope = (projectDir: string): string => createHash("sha256").update(path.resolve(projectDir)).digest("hex");
 
-const SHELL_BUILTINS = new Set(["[", "done", "echo", "exit", "false", "fi", "printf", "test", "true"]);
-const SHELL_PREFIXES = new Set(["do", "elif", "else", "if", "then", "until", "while"]);
-const SHELL_ASSIGNMENT = /^[a-z][a-z0-9_]*=[0-9]+$/;
-const SHELL_WRAPPERS = new Set([".", "alias", "bash", "builtin", "cd", "command", "dash", "enable", "env", "eval", "exec", "export", "fish", "hash", "ksh", "local", "nice", "read", "readonly", "set", "sh", "source", "time", "timeout", "trap", "typeset", "unalias", "unset", "xargs", "zsh"]);
-const PACKAGE_DISPATCHERS = new Set(["bunx", "corepack", "npm", "npm-cli.js", "npx", "npx-cli.js", "node", "pnpm", "pnpm.cjs", "pnpx", "yarn", "yarn.js", "yarnpkg"]);
-const MACH_O_MAGIC = new Set(["feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe", "bebafeca", "cafebabf", "bfbafeca"]);
-const SHELL_TOKEN = /"(?:[^"`\\]|\\.)*"|'[^']*'|&&|\|\||>>?|<|;|\||[^\s"';&|<>()`\\]+/gy;
-
-type SuiteProgram = { program: string; directTest: boolean };
-
-function suitePrograms(command: string): SuiteProgram[] {
-  const programs: SuiteProgram[] = [];
-  // A literal command substitution has its own runner. More complex expansions fall outside this grammar.
-  const text = command.replace(/\$\(\([a-z][a-z0-9_]*[+-][0-9]+\)\)/g, "0").replace(/\$\(([^()]+)\)/g, (_, nested: string) => {
-    programs.push(...suitePrograms(nested));
-    return "$SUBSTITUTION";
-  }).trim();
-  let atCommand = true;
-  for (let offset = 0; offset < text.length;) {
-    SHELL_TOKEN.lastIndex = offset;
-    const word = SHELL_TOKEN.exec(text)?.[0];
-    if (word === undefined) throw new Error("unknown shell syntax");
-    offset = SHELL_TOKEN.lastIndex;
-    const prefix: boolean = atCommand && (SHELL_PREFIXES.has(word) || SHELL_ASSIGNMENT.test(word));
-    if (atCommand) {
-      if (offset < text.length && !/^[ \t;&|<>]$/.test(text[offset]!)) throw new Error("compound runner word");
-      if (!prefix && !SHELL_BUILTINS.has(word)) {
-        const literal = word.replace(/^(['"])(.*)\1$/, "$2");
-        if (!/^(?:\/)?[\w.+/-]+$/.test(literal) || SHELL_WRAPPERS.has(path.basename(literal))) throw new Error("unknown suite runner");
-        const directTest = /^[ \t]+(?:test|"test"|'test')(?=[ \t;&|<>]|$)/.test(text.slice(offset));
-        programs.push({ program: literal, directTest });
-      }
-    }
-    atCommand = prefix || [";", "&&", "||", "|"].includes(word);
-    while (/^[ \t]$/.test(text[offset] ?? "")) offset++;
-  }
-  if (atCommand) throw new Error("missing suite runner");
-  return programs;
-}
-
-function snapshotSuiteRunners(suite: TestSuite, searchPath: string | undefined, snapshot: (file: string) => void): void {
-  if (process.platform === "win32" || searchPath === undefined) throw new Error("unknown shell or search path");
-  const search = searchPath.split(path.delimiter);
-  const relative = search.findIndex((dir) => !path.isAbsolute(dir));
-  const where = (relative < 0 ? search : search.slice(0, relative)).join(path.delimiter);
-  const runners = new Set<string>();
-  const runner = (program: string, directTest = false): void => {
-    const file = path.isAbsolute(program) ? program : program.includes("/") || where === "" ? null : Bun.which(program, { PATH: where });
-    if (file === null) throw new Error("unknown suite runner");
-    const names = [path.basename(program), path.basename(realpathSync(file))];
-    if (names.some((name) => PACKAGE_DISPATCHERS.has(name) || (!directTest && (name === "bun" || name === "deno")))) {
-      throw new Error("opaque package script runner");
-    }
-    if (runners.has(file)) return;
-    if (runners.size >= DEPENDENCY_DEPTH_MAX || !statSync(file).isFile()) throw new Error("unsupported suite runner");
-    const descriptor = openSync(file, "r");
-    try {
-      const header = Buffer.alloc(4);
-      const size = readSync(descriptor, header);
-      const magic = header.toString("hex");
-      if (size !== header.length || (magic !== "7f454c46" && !(process.platform === "darwin" && MACH_O_MAGIC.has(magic)))) {
-        throw new Error("opaque suite runner");
-      }
-    } finally {
-      closeSync(descriptor);
-    }
-    runners.add(file);
-    snapshot(file);
-  };
-  runner("/bin/sh");
-  for (const command of [suite.command, suite.retry].filter((command) => command !== undefined))
-    for (const { program, directTest } of suitePrograms(command)) runner(program, directTest);
-}
-
-/** Private identities for the suites' known local inputs, with one snapshot of their shared dependencies. */
-export function prTestRunContexts(folder: string, projectDir: string, shared: readonly string[], limitMs: number, hostVariables: readonly string[], suites: readonly (TestSuite | undefined)[]): PrTestRunContext[] {
+/**
+ * Private identities for the suites' known local inputs, with one snapshot of their shared dependencies. `commits` are those
+ * the suites may run at, the tip and the base: a command that starts a package script or a file of the repo is read there.
+ */
+export function prTestRunContexts(folder: string, projectDir: string, shared: readonly string[], limitMs: number, hostVariables: readonly string[], suites: readonly (TestSuite | undefined)[], commits: readonly string[] = []): PrTestRunContext[] {
   const project = prTestProjectScope(projectDir);
   const unverified = (): PrTestRunContext => ({ scope: `${project}:unverified:${randomUUID()}`, reuse: false });
   if (suites.length === 0) return [];
@@ -383,7 +313,8 @@ export function prTestRunContexts(folder: string, projectDir: string, shared: re
       try {
         entries = dependencyEntries;
         const runnerHash = createHmac("sha256", key).update(common);
-        snapshotSuiteRunners(suite, env.PATH, (file) => snapshot(file, 0, (value) => runnerHash.update(JSON.stringify(value)).update("\0")));
+        const record = (value: unknown) => void runnerHash.update(JSON.stringify(value)).update("\0");
+        readSuitePrograms(suite, projectDir, commits, env.PATH, (file) => snapshot(file, 0, record), record);
         return { scope: `${project}:${runnerHash.digest("hex")}`, reuse: true };
       } catch {
         return unverified();
@@ -395,8 +326,8 @@ export function prTestRunContexts(folder: string, projectDir: string, shared: re
 }
 
 /** An unverified context can be displayed after a fresh run. */
-export function prTestRunContext(folder: string, projectDir: string, shared: readonly string[], limitMs: number, hostVariables: readonly string[], suite?: TestSuite): PrTestRunContext {
-  return prTestRunContexts(folder, projectDir, shared, limitMs, hostVariables, [suite])[0]!;
+export function prTestRunContext(folder: string, projectDir: string, shared: readonly string[], limitMs: number, hostVariables: readonly string[], suite?: TestSuite, commits: readonly string[] = []): PrTestRunContext {
+  return prTestRunContexts(folder, projectDir, shared, limitMs, hostVariables, [suite], commits)[0]!;
 }
 
 const retryKey = (suite: TestSuite): string | null => suite.retry === undefined ? null : createHash("sha256").update(suite.retry).digest("hex");

@@ -3,12 +3,13 @@
 // command; and a suite run whose report is missing or unreadable.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { CHECK_TIMEOUT_MS, comparePrTests, JunitParseError, keptCleanResult, keptHistoricalPrTestResult, keptOutcomesAt, missingTests, outcomesOfNames, parseJunit, PR_TESTS_TIMEOUT_MS, prTestRunContext, regressionsText, runChecks, runTestSuite, type SuiteRun, type TestOutcome, type TestOutcomes, type TestReport, testRegressions } from "../../../../src/engine/gates/index.ts";
 import { keepOutcomes, keptOutcomes } from "../../../../src/engine/gates/pr-tests.ts";
 import type { TestSuite } from "../../../../src/engine/workspace/index.ts";
+import { git } from "../../../lib/git.ts";
 
 setDefaultTimeout(30_000);
 
@@ -377,6 +378,144 @@ describe("comparePrTests", () => {
       }
     });
   }
+
+  describe.skipIf(process.platform === "win32")("reads the programs a command starts at the tip and the base", () => {
+    const INSTALL = "([ -e node_modules ] || bun install --frozen-lockfile)";
+    const SCRIPTS = {
+      test: "bun test", "test:changed": "bun scripts/run.ts", nested: "FOO=1 npm run test -- --bail", runs: "suite-program", runtime: "node",
+      loop: "bun run loop", wrapped: "./wrapper.sh", pathed: "PATH=/evil bun test", hooked: "bun test", prehooked: "./wrapper.sh", build: "bun test", own: "packaged",
+    };
+    let repo: string;
+    let bin: string;
+    let originalPath: string | undefined;
+
+    const write = (file: string, text: string) => {
+      mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+      writeFileSync(path.join(repo, file), text);
+    };
+    const commit = (scripts: Record<string, string>, more: Record<string, string> = {}): string => {
+      write("package.json", JSON.stringify({ scripts }));
+      for (const [file, text] of Object.entries(more)) write(file, text);
+      git(repo, "add", "-A");
+      git(repo, "commit", "-q", "--allow-empty", "-m", "scripts");
+      return git(repo, "rev-parse", "HEAD");
+    };
+    const program = (name: string) => {
+      copyFileSync(Bun.which("true")!, path.join(bin, name));
+      chmodSync(path.join(bin, name), 0o755);
+    };
+    const contextOf = (command: string, commits: readonly string[], more: Partial<TestSuite> = {}, shared: readonly string[] = []) => prTestRunContext(folder, repo, shared, 30_000, [], { command, report: "out.xml", ...more }, commits);
+
+    beforeEach(() => {
+      repo = path.join(folder, "repo");
+      bin = path.join(folder, "bin");
+      mkdirSync(repo);
+      mkdirSync(path.join(folder, "lib"));
+      mkdirSync(bin);
+      git(repo, "init", "-q");
+      for (const name of ["bun", "node", "deno", "suite-program", "npx", "bunx", "corepack"]) program(name);
+      for (const [name, file] of [["npm", "npm-cli.js"], ["pnpm", "pnpm.cjs"], ["yarn", "yarn.js"]] as const) {
+        writeFileSync(path.join(folder, "lib", file), "#!/usr/bin/env node\n", { mode: 0o755 });
+        symlinkSync(path.join(folder, "lib", file), path.join(bin, name));
+      }
+      writeFileSync(path.join(folder, "outside.js"), "");
+      originalPath = process.env.PATH;
+      process.env.PATH = [bin, originalPath].join(path.delimiter);
+    });
+    afterEach(() => {
+      if (originalPath === undefined) delete process.env.PATH;
+      else process.env.PATH = originalPath;
+    });
+
+    test("a table of commands: which allow reuse", () => {
+      const at = commit(SCRIPTS, { "scripts/run.ts": "", "scripts/run.sh": "", "wrapper.sh": "" });
+      symlinkSync(path.join(folder, "outside.js"), path.join(repo, "scripts", "link.js"));
+      const commits = [commit(SCRIPTS), at];
+      const table: Record<"true" | "false", string[]> = {
+        true: [
+          `${INSTALL} && TMB_TEST_PARALLEL=4 bun run test:changed {base} {tip} --report .tmb-pr-tests.xml`,
+          `${INSTALL} && TMB_TEST_PARALLEL=4 bun run test:changed {base} {tip} --deep --report .tmb-pr-tests.xml`,
+          `${INSTALL} && bun test --parallel=4 --reporter=junit --reporter-outfile=.tmb-pr-tests.xml`,
+          "npm test", "bun run test", "bun test:changed", "npm run test", "pnpm test", "pnpm run test", "yarn test", "yarn run test", "npm run nested", "bun run runs",
+          "npm ci && npm test", "pnpm install --frozen-lockfile; pnpm test", "yarn install --immutable && yarn test",
+          "bun scripts/run.ts", "bun run ./scripts/run.ts", "node scripts/run.ts a b", "deno run scripts/run.ts", "npm run runtime -- scripts/run.ts", "npm test 2> err.log > out.log",
+          "node OUTSIDE/outside.js", "NODE_ENV=test bun test", "(bun test; (npm test))",
+        ],
+        false: [
+          "PATH=/x bun test", "NODE_OPTIONS=--require=/x.js npm test", "BUN_OPTIONS=x bun test", "LD_PRELOAD=/x bun test", "DYLD_INSERT_LIBRARIES=/x bun test", "ENV=/x bun test", "BASH_ENV=/x bun test", "npm_config_script_shell=/x npm test", "X=$Y bun test", 'X="a b" bun test',
+          "npx vitest", "bunx vitest", "bun x vitest", "corepack pnpm test", "pnpm --filter a test", "pnpm -C a test", "npm --prefix a test", "npm test --workspace a", "npm test $EXTRA", "npm test {a,--prefix=b}", "yarn workspace a test", "bun --cwd a test", "bun run --filter a test", "bun --bun run test",
+          "./wrapper.sh", "bun run wrapped", "npm run wrapped", "bun run pathed", "bun run hooked", "bun run loop", "bun run absent", "npm run absent", "bun build", "bun run own", "unknown-program",
+          "bun install", "npm install", "bun scripts/absent.ts", "bun scripts/run.sh", "node scripts/link.js", "node ../outside.js", "node -e 1", "node $FILE", "node 2>log OUTSIDE/absent.js", "npm run runtime -- OUTSIDE/absent.js", "deno task test", "node --run test",
+          "(bun test", "bun test)", "((bun test))", "() bun test", "bun() { npm test; }", 'echo "$(unknown-program $(echo a))"', "bun test & bun test",
+        ],
+      };
+      const read = (commands: string[]) => commands.map((command) => [command, contextOf(command.replace("OUTSIDE", folder), commits).reuse]);
+      expect(read(table.true)).toEqual(table.true.map((command) => [command, true]));
+      expect(read(table.false)).toEqual(table.false.map((command) => [command, false]));
+      // A retry is read the same way, and a context with no commits reads no script.
+      expect(contextOf("bun test", commits, { retry: "bun run test {files}" }).reuse).toBe(true);
+      expect(contextOf("bun test", commits, { retry: "npx vitest {files}" }).reuse).toBe(false);
+      expect(contextOf("bun run test", []).reuse).toBe(false);
+    });
+
+    test("a script missing at the tip or the base is not reused, whatever the main folder's package.json holds", () => {
+      const without = commit({ other: "bun test" });
+      const held = commit({ test: "bun test" });
+      for (const command of ["bun run test", "npm test"]) {
+        expect(contextOf(command, [held, held]).reuse).toBe(true);
+        expect(contextOf(command, [held, without]).reuse).toBe(false);
+        expect(contextOf(command, [without, held]).reuse).toBe(false);
+      }
+      write("package.json", "not JSON");
+      expect(contextOf("npm test", [held, held]).reuse).toBe(true);
+    });
+
+    test("an install counts the project's own install scripts", () => {
+      const plain = commit({ postinstall: "suite-program" });
+      const wrapped = commit({ prepare: "./wrapper.sh" });
+      expect(contextOf("bun install --frozen-lockfile && bun test", [plain]).reuse).toBe(true);
+      expect(contextOf("bun install --frozen-lockfile && bun test", [wrapped]).reuse).toBe(false);
+    });
+
+    test("a program a package could put first on a script's path is not read", () => {
+      const at = commit({ test: "suite-program" });
+      expect(contextOf("npm test", [at]).reuse).toBe(true);
+      write("node_modules/.bin/suite-program", "");
+      expect(contextOf("npm test", [at]).reuse).toBe(false);
+      expect(contextOf("suite-program", [at]).reuse).toBe(true);
+    });
+
+    test("a change of what the command starts changes the scope", () => {
+      const base = commit({ test: "suite-program" });
+      const same = commit({ test: "suite-program", other: "echo" });
+      const tip = commit({ test: "suite-program" });
+      const changed = commit({ test: "suite-program --all" });
+      write("deps/a", "before");
+      write("bun.lock", "before");
+      const scope = (commits = [tip, base]) => {
+        const context = contextOf("npm test", commits, {}, ["deps"]);
+        expect(context.reuse).toBe(true);
+        return context.scope;
+      };
+      let last = scope();
+      expect(scope()).toBe(last);
+      expect(scope([same, base])).toBe(last);
+      expect(scope([changed, base])).not.toBe(last);
+      expect(scope([tip, changed])).not.toBe(last);
+      const npm = path.join(folder, "lib", "npm-cli.js");
+      for (const change of [
+        () => program("suite-program"), () => program("node"), () => writeFileSync(npm, "#!/usr/bin/env node\n// newer\n"),
+        () => write("deps/a", "after!"), () => write("bun.lock", "after!"),
+      ]) {
+        change();
+        const next = scope();
+        expect(next).not.toBe(last);
+        last = next;
+      }
+      writeFileSync(npm, "#!/bin/sh\n");
+      expect(contextOf("npm test", [base]).reuse).toBe(false);
+    });
+  });
 
   test.skipIf(process.platform === "win32")("keeps direct package-manager test commands and declines opaque dispatch, including retries", () => {
     for (const name of ["bun", "deno", "node", "npm", "npx", "pnpm", "yarn", "corepack"]) {
