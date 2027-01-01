@@ -67,6 +67,28 @@ test.each<[SharedBotobOutcome, string]>([
   })]);
 });
 
+test.each<[string, SharedBotobOutcome, boolean]>([
+  ["an install", { status: "installed", version: NEW }, true],
+  ["an update", { status: "updated", version: NEW, from: OLD }, true],
+  ["a run that changed nothing", { status: "current", version: NEW }, false],
+])("after %s it names another btb that the PATH finds first: %j", async (_, outcome, isNamed) => {
+  const shared = path.join(root, ".local", "bin");
+  const cargo = path.join(root, ".cargo", "bin");
+  for (const folder of [shared, cargo]) {
+    mkdirSync(folder, { recursive: true, mode: 0o755 });
+    writeFileSync(path.join(folder, "btb"), machHeader("arm64"), { mode: 0o755 });
+  }
+  const first = fixture({ outcome, env: { PATH: [shared, cargo].join(path.delimiter) } });
+  expect(await first.run("install")).toBe(0);
+  expect(first.said().out).not.toContain(cargo);
+
+  const second = fixture({ outcome, env: { PATH: [cargo, shared].join(path.delimiter) } });
+  expect(await second.run("install")).toBe(0);
+  const other = path.join(cargo, "btb");
+  const line = `But the first \`btb\` on the PATH is another file, \`${other}\`: commands typed as \`btb\`, and the servers they start, use that one and not tmb's \`~/.local/bin/btb\`. To settle it, put \`~/.local/bin\` before \`${cargo}\` on the PATH, or remove \`${other}\` if you no longer need it.\n`;
+  expect(second.said()).toEqual({ out: first.said().out + (isNamed ? line : ""), err: "" });
+});
+
 test("fails with the reason of a BoToB problem", async () => {
   const install = fixture({ outcome: { status: "problem", code: "gh_signed_out", passes: true, reason: "Run `gh auth login`." } });
   expect(await install.run("install")).toBe(1);

@@ -13,8 +13,8 @@ setUpEachTest(shared);
 
 const HOST = "host-a";
 const CHAT = "chat-1";
-const HOW = "Use BoToB: `btb send <name>` with the text on standard input; `tmb session list` shows the names tmb knows, and `btb --help` the rest.";
-const UNKNOWN = `${BOTOB_HEADING}\n\n${HOW} tmb knows no BoToB name of this chat. If it has not joined, run \`btb join <name>\` only once the user asks for it. A chat that joined by hand gets messages, but tmb does not wake it for comments.`;
+const HOW = "Use BoToB: `~/.local/bin/btb send <name>` with the text on standard input; `tmb session list` shows the names tmb knows, and `~/.local/bin/btb --help` the rest.";
+const UNKNOWN = `${BOTOB_HEADING}\n\n${HOW} tmb knows no BoToB name of this chat. If it has not joined, run \`~/.local/bin/btb join <name>\` only once the user asks for it. A chat that joined by hand gets messages, but tmb does not wake it for comments.`;
 
 beforeEach(() => withStore(onboarded));
 
@@ -41,6 +41,13 @@ test("a planner with a verified binding of this project is told its name, and no
   expect(told).toContain(`${BOTOB_HEADING}\n\n${HOW} This chat's BoToB name is desk-a.\n\n`);
   expect(told).not.toContain("btb join");
   expect(told).not.toContain("private-reference");
+});
+
+test("each command names the shared program by its path, so an agent's PATH does not decide which one runs", () => {
+  const commands = (told: string) => told.match(/`[^`]*\bbtb [^`]*`/g);
+  expect(commands(start())).toEqual(["`~/.local/bin/btb send <name>`", "`~/.local/bin/btb --help`", "`~/.local/bin/btb join <name>`"]);
+  bind("desk-a");
+  expect(commands(start())).toEqual(["`~/.local/bin/btb send <name>`", "`~/.local/bin/btb --help`"]);
 });
 
 test("a binding of another folder gives no name", () => {

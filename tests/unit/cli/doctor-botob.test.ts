@@ -1,6 +1,6 @@
 // What tmb doctor and a planner's session start say of BoToB on this device. The program is a file that nothing can run; a probe stands in for its answers.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { botobCheck, botobEnrollmentCheck, didBotobUpdateFail } from "../../../src/cli/commands/doctor/botob-checks.ts";
@@ -41,7 +41,7 @@ function place(mode = 0o755, arch = "arm64"): void {
   chmodSync(executable, mode);
 }
 
-const env = (over: object = {}) => ({ platform: "darwin", installed: "/bin/tmb-dev", program: { name: "tmb-dev", channel: "dev" }, stateDir, now: () => new Date(), codeGraph: { env: { HOME: home } }, ...over }) as unknown as DoctorEnv;
+const env = (over: object = {}) => ({ platform: "darwin", installed: "/bin/tmb-dev", program: { name: "tmb-dev", channel: "dev" }, stateDir, path: path.dirname(executable), now: () => new Date(), codeGraph: { env: { HOME: home } }, ...over }) as unknown as DoctorEnv;
 const answering = (answer: (command: string) => unknown = (command) => (command === "runtime" ? runtimeAnswer() : capabilitiesAnswer())): RuntimePorts => ({
   arch: "arm64",
   probe: (_file, args) => (probes++, Buffer.from(JSON.stringify(answer(args[0]!)))),
@@ -138,6 +138,59 @@ describe("doctor on the shared program", () => {
       expect(told.map(({ check }) => check)).toEqual(["BoToB", "old BoToB files"]);
       expect(JSON.stringify(told).split("rmdir")).toHaveLength(2);
       expect(JSON.stringify(told[1])).not.toContain(lock());
+    });
+  });
+
+  describe("with the PATH of a shell", () => {
+    const folder = (name: string) => path.join(home, name, "bin");
+    const other = () => path.join(folder(".cargo"), "btb");
+    const ran = () => path.join(home, "ran");
+    const onPath = (...folders: string[]) => botobCheck(env({ path: folders.join(path.delimiter) }), answering());
+    const shared = () => path.dirname(executable);
+
+    beforeEach(() => {
+      mkdirSync(folder(".cargo"), { recursive: true });
+      writeFileSync(other(), `#!/bin/sh\ntouch '${ran()}'\n`, { mode: 0o755 });
+    });
+    afterEach(() => expect(existsSync(ran())).toBe(false));
+
+    test("warns of another copy that comes first, with what it means and both ways to settle it, and leaves it alone", () => {
+      const before = readFileSync(other(), "utf8");
+      expect(onPath(path.join(home, "absent"), folder(".cargo"), shared())).toEqual([{
+        check: "BoToB", scope: "machine", status: "warn",
+        summary: `the first \`btb\` on the PATH is another file, \`${other()}\`: commands typed as \`btb\`, and the servers they start, use that one and not tmb's \`~/.local/bin/btb\``,
+        fix: { say: `put \`~/.local/bin\` before \`${folder(".cargo")}\` on the PATH, or remove \`${other()}\` if you no longer need it` },
+      }]);
+      expect(readFileSync(other(), "utf8")).toBe(before);
+    });
+
+    test("says nothing when the shared one comes first, or a link to it", () => {
+      expect(onPath(shared(), folder(".cargo"))).toEqual([]);
+      mkdirSync(folder("links"), { recursive: true });
+      symlinkSync(executable, path.join(folder("links"), "btb"));
+      expect(onPath(folder("links"), folder(".cargo"))).toEqual([]);
+    });
+
+    test("passes over a file that nobody can run and a folder that cannot be entered, as a shell does", () => {
+      chmodSync(other(), 0o644);
+      expect(onPath(folder(".cargo"), shared())).toEqual([]);
+      chmodSync(folder(".cargo"), 0);
+      try {
+        expect(onPath(folder(".cargo"), shared())).toEqual([]);
+      } finally {
+        chmodSync(folder(".cargo"), 0o755);
+      }
+    });
+
+    test("with none on the PATH it says so without a warning", () => {
+      for (const folders of [[], [path.join(home, "absent")]]) {
+        expect(onPath(...folders)).toEqual([{ check: "BoToB", scope: "machine", status: "ok", summary: "no `btb` is on the PATH, so a shell runs it only by its path, `~/.local/bin/btb`, as tmb does" }]);
+      }
+    });
+
+    test("names only the missing shared program while that is missing", () => {
+      rmSync(executable);
+      for (const folders of [[folder(".cargo")], []]) expect(onPath(...folders)).toMatchObject([{ summary: `tmb cannot use BoToB: ${MISSING}` }]);
     });
   });
 

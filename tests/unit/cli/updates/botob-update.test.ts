@@ -110,6 +110,23 @@ test.each(["current", "failed"] as const)("manual updates bring BoToB when the T
   expect(run.out.join("")).toContain(`Installed BoToB ${botobVersion}`);
 });
 
+test("a typed update names another btb that the PATH finds first once it changed BoToB, and --check and a background look do not", async () => {
+  const shared = path.join(root, ".local", "bin");
+  const cargo = path.join(root, ".cargo", "bin");
+  for (const folder of [shared, cargo]) {
+    mkdirSync(folder, { recursive: true, mode: 0o755 });
+    writeFileSync(path.join(folder, "btb"), "not a program", { mode: 0o755 });
+  }
+  const run = fixture({ env: { PATH: [cargo, shared].join(path.delimiter) } });
+  await run.look();
+  expect(run.calls).toHaveLength(1);
+  expect([...run.out, ...run.err]).toEqual([]);
+  await run.update(["--check"]);
+  expect(run.out.join("")).not.toContain(cargo);
+  await run.update();
+  expect(run.out.join("").split(`But the first \`btb\` on the PATH is another file, \`${path.join(cargo, "btb")}\``)).toHaveLength(2);
+});
+
 test("--check tells that BoToB is newer and writes nothing", async () => {
   const run = fixture();
   expect(await run.update(["--check"])).toBe(0);

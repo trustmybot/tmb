@@ -2,7 +2,7 @@
 // check: the first runs the shared program, to ask, and the start says by itself what it must of it.
 import { realpathSync } from "node:fs";
 import { type Settings, wakeFromNamesSomebody } from "../../../engine/index.ts";
-import { askingCommand, botobFileProblem, botobInstallCommand, botobRepair, botobWriterLockedSince, botobWriterLockPath, comesWithBotob, earlierApproval, enrollmentApproval, type FailedBotobUpdate, inspectBotobRuntime, isSameBotobCause, resolveBotobHome, type RuntimePorts, writerLockRemedy } from "../../program/index.ts";
+import { askingCommand, botobFileProblem, botobInstallCommand, botobOnPath, botobRepair, botobWriterLockedSince, botobWriterLockPath, comesWithBotob, earlierApproval, enrollmentApproval, type FailedBotobUpdate, inspectBotobRuntime, isSameBotobCause, resolveBotobHome, type RuntimePorts, writerLockRemedy } from "../../program/index.ts";
 import { botobStateRoot, type LastSharedBotobOutcome, lastSharedBotobOutcome, readUpdateMode } from "../../updates/index.ts";
 import { finding } from "./program-checks.ts";
 import { finding as projectFinding } from "./record-check.ts";
@@ -78,6 +78,19 @@ function leftLockFindings(env: DoctorEnv): Finding[] {
   })];
 }
 
+/** Names another `btb` that a shell finds before the shared program, or that it finds none. */
+function onPathFindings({ codeGraph, path, platform }: DoctorEnv): Finding[] {
+  const found = botobOnPath(codeGraph?.env?.HOME ?? "", path, platform);
+  switch (found?.state) {
+    case "another":
+      return [finding(BOTOB_CHECK, { status: "warn", summary: found.summary, fix: { say: found.remedy } })];
+    case "none":
+      return [finding(BOTOB_CHECK, { status: "ok", summary: "no `btb` is on the PATH, so a shell runs it only by its path, `~/.local/bin/btb`, as tmb does" })];
+    default:
+      return [];
+  }
+}
+
 const lastOutcome = (env: DoctorEnv) => lastSharedBotobOutcome(botobStateRoot(env.stateDir));
 
 /** Whether the shared BoToB can be used now, told as one cause with what its last install or update came to. */
@@ -86,7 +99,7 @@ export function botobCheck(env: DoctorEnv, ports: RuntimePorts = {}): Finding[] 
   if (env.platform !== "darwin") return [finding(BOTOB_CHECK, { status: "ok", summary: "messaging between planners through BoToB is not available on this system yet" })];
   const last = lastOutcome(env);
   const blocked = blockedState(env, ports);
-  return [...(blocked === null ? lastOutcomeFindings(env, last) : [blockedFinding(env, blocked, last)]), ...leftLockFindings(env)];
+  return [...(blocked === null ? lastOutcomeFindings(env, last) : [blockedFinding(env, blocked, last)]), ...leftLockFindings(env), ...onPathFindings(env)];
 }
 
 /** Whether the last install or update of BoToB failed, for the count of a session start, which runs no btb. */

@@ -9,6 +9,7 @@ import { cleanUpOldBotob } from "./botob-clean-up.ts";
 import { enrollmentMarker, isEnrollmentApproval, materializeBotobEnrollmentHelper } from "./botob-enrollment-helper.ts";
 import { rememberBotobHome, resolveBotobHome } from "./botob-home.ts";
 import { hasBotobRoleMarkers } from "./botob-lifecycle.ts";
+import { botobOnPath } from "./botob-on-path.ts";
 import { askingCommand, botobRepair, earlierApproval, writerLockRemedy } from "./botob-repair.ts";
 import { botobProgramIdentity, botobServiceIdentity, botobWriterLockPath, type BotobRuntime, hasSafeBotobHome, inspectBotobRuntime, type RuntimePorts, takeBotobWriterLock } from "./botob-runtime.ts";
 import { botobCredentialAvailable } from "./botob-service.ts";
@@ -335,6 +336,10 @@ export async function updateManagedBotob(
   if (outcome.status === "skipped") return fail(outcome.reason);
   if (outcome.status === "problem") return fail(`Could not ${checkOnly ? "check for a newer" : "install or update"} BoToB: ${outcome.reason}`);
   say(outcomeLine(outcome, updater.program.name));
+  if (outcome.status === "installed" || outcome.status === "updated") {
+    const found = botobOnPath(env.HOME ?? "", env.PATH ?? "", runtime.ports.platform);
+    if (found?.state === "another") say(`But ${found.summary}. To settle it, ${found.remedy}.`);
+  }
   return 0;
 }
 
