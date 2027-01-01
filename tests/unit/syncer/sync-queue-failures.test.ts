@@ -1,8 +1,10 @@
 // The failed checks of a merge queue's combined commit, through a poll and a listener's fold: read once, tied to every pull request
 // dropped with the commit, and ended by the commit that merged. The answers are small ones in GitHub's GraphQL shape. No network.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { QUEUE_FAILURES_ROW } from "../../../src/syncer/queue-failures.ts";
+import { PASSED_PLACES_KEPT, QUEUE_FAILURES_ROW } from "../../../src/syncer/queue-failures.ts";
+import { DETAILS_BATCH } from "../../../src/syncer/github.ts";
 import { type Answer, type Ask, foldPullRequest, type Request, syncProject } from "../../../src/syncer/index.ts";
+import { takeOutsideChanges } from "../../lib/outside-changes.ts";
 import { allFailedChecks, annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, openedStore, pullRequestNode, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 import { jsonAnswer as json } from "../../lib/sync-answer.ts";
 
@@ -20,7 +22,7 @@ const down: Answer = { sent: true, status: 502, headers: {}, body: JSON.stringif
 type Run = { name?: string; passed?: boolean; at: number };
 /** `running` says a check has not ended, which GitHub's answer shows only as the status of its suite. */
 type QueueCommit = { parents?: string[]; runs: Run[]; checks?: string | null; running?: boolean };
-type Pull = { state: "open" | "closed" | "merged"; changedAt: number; drops: { commit: string; at: number; reason?: string }[]; mergeCommit?: string };
+type Pull = { state: "open" | "closed" | "merged"; changedAt: number; drops: { commit: string; at: number; reason?: string }[]; mergeCommit?: string; checks?: string };
 
 /** The remote: the queue's commits, those that merged included, and the pull requests. A test changes them between polls. */
 let commits: Record<string, QueueCommit>;
@@ -50,7 +52,7 @@ const listed = (number: number, { state, changedAt, mergeCommit = null }: Omit<P
   labels: [], assignees: [], created_at: minute(-100), updated_at: minute(changedAt),
 });
 const node = (pull: Pull) => ({
-  ...pullRequestNode({ state: pull.state === "open" ? "OPEN" : pull.state === "merged" ? "MERGED" : "CLOSED", checks: "SUCCESS" }),
+  ...pullRequestNode({ state: pull.state === "open" ? "OPEN" : pull.state === "merged" ? "MERGED" : "CLOSED", checks: pull.checks ?? "SUCCESS" }),
   queueDrops: { nodes: pull.drops.map(({ commit, at, reason = "failed_checks" }) => ({ reason, createdAt: minute(at), beforeCommit: { id: `C_${commit}`, oid: commit, parents: { nodes: (commits[commit]!.parents ?? []).map((oid) => ({ oid })) }, statusCheckRollup: rollup(commits[commit]!) } })) },
 });
 
@@ -89,6 +91,8 @@ async function fold(number: number) {
   return asked;
 }
 const queued = (...numbers: number[]): void => { for (const number of numbers) pulls[number] = { state: "open", changedAt: -90, drops: [] }; };
+/** A drop as GitHub gives it while nothing else of the pull request changes: no list shows it. */
+const dropQuietly = (number: number, commit: string, at: number): void => void pulls[number]!.drops.push({ commit, at });
 const drop = (number: number, commit: string, at: number, reason?: string): void => { Object.assign(pulls[number]!, { changedAt: at }).drops.push({ commit, at, ...(reason === undefined ? {} : { reason }) }); };
 const end = (number: number, state: "merged" | "closed", at: number, mergeCommit?: string): void => void Object.assign(pulls[number]!, { state, changedAt: at, mergeCommit });
 
@@ -112,6 +116,32 @@ describe("a pull request dropped from a merge queue", () => {
     expect((await poll()).read).toEqual([]);
     expect(allFailedChecks()).toHaveLength(1);
     expect(eventCount()).toBe(events + 1);
+  });
+
+  test("that no list shows as changed, its own checks green, has the queue's failure recorded and told, and a second drop its own", async () => {
+    withStore((store) => {
+      const planner = { kind: "agent", role: "planner", host: "claude-code" } as const;
+      const id = store.createFeature(planner, { name: "feat/7", baseBranch: "dev", baseCommit: "abc1234" });
+      store.updateFeature(planner, id, { prUrl: PR(7), state: "pr_open" });
+    });
+    const told = (): string => withStore((store) => takeOutsideChanges(store));
+    queued(7);
+    await poll();
+    told();
+    commits.q7 = { runs: [{ at: 6 }] };
+    dropQuietly(7, "q7", 7);
+    expect((await poll()).read).toEqual([["q7"]]);
+    expect(held()).toEqual([{ on: "q7", next: null, noPass: false, prs: [7] }]);
+    expect(told()).toContain(`on the merge queue's commit "q7"`);
+    commits.r7 = { runs: [{ at: 11 }] };
+    dropQuietly(7, "r7", 12);
+    expect((await poll()).read).toEqual([["r7"]]);
+    expect(held().map(({ on, prs }) => ({ on, prs })).sort((a, b) => a.on.localeCompare(b.on))).toEqual([{ on: "q7", prs: [7] }, { on: "r7", prs: [7] }]);
+    const second = told();
+    expect(second).toContain(`on the merge queue's commit "r7"`);
+    expect(second).not.toContain(`"q7"`);
+    expect((await poll()).read).toEqual([]);
+    expect(told()).toBe("");
   });
 
   test("with a commit built on others' ties those dropped with these too, not one that merged or one the record lacks", async () => {
@@ -196,6 +226,81 @@ describe("a pull request dropped from a merge queue", () => {
     drop(7, "q7", -9);
     await poll();
     withStore((store) => expect(store.history(allFailedChecks()[0]!.id)[0]!.data.past).toBe(true));
+  });
+});
+
+describe("the open pull requests read again", () => {
+  const idsOf = (batched: readonly Request[]): string[][] => batched.map((request) => request.graphql!.variables.ids as string[]);
+  /** Every request of a poll, by what it asks of: the pull requests whose own commits were read are in `own`. */
+  const pollSeen = async () => {
+    const own: string[] = [];
+    instead = (request) => {
+      if (typeof request.graphql?.variables.id === "string") own.push(request.graphql.variables.id);
+      return null;
+    };
+    const { batched, read } = await poll();
+    return { ids: idsOf(batched), own, read };
+  };
+
+  test("when it passed and nothing changed cost one request, and make no event, no news and no read of its commits", async () => {
+    queued(7, 8);
+    await poll();
+    withStore((store) => takeOutsideChanges(store));
+    const events = eventCount();
+    const rowBefore = withStore((store) => store.mirror.pullRequestAt(PR(7)));
+    for (let time = 0; time < 2; time++) expect(await pollSeen()).toEqual({ ids: [["P7", "P8"]], own: [], read: [] });
+    expect(eventCount()).toBe(events);
+    expect(withStore((store) => store.mirror.pullRequestAt(PR(7)))).toEqual(rowBefore);
+    expect(withStore((store) => takeOutsideChanges(store))).toBe("");
+  });
+
+  test("when it passed and no longer does have its commits read by the next poll", async () => {
+    queued(7);
+    await poll();
+    pulls[7]!.checks = "FAILURE";
+    expect((await pollSeen()).own).toEqual([]);
+    expect((await pollSeen()).own).toEqual(["P7"]);
+  });
+
+  test("when more are open than fit take turns in one batch, those that passed and those that did not", async () => {
+    const passed = Array.from({ length: 90 }, (_, index) => 101 + index);
+    const pending = Array.from({ length: 90 }, (_, index) => 201 + index);
+    queued(...passed, ...pending);
+    for (const number of pending) pulls[number]!.checks = "PENDING";
+    await poll();
+    const left = new Set(passed.map((number) => `P${number}`));
+    for (let time = 0; time < Math.ceil(passed.length / PASSED_PLACES_KEPT); time++) {
+      const { ids } = await pollSeen();
+      expect(ids).toHaveLength(1);
+      expect(ids[0]!.length).toBe(DETAILS_BATCH);
+      for (const id of ids[0]!) left.delete(id);
+    }
+    expect([...left]).toEqual([]);
+    const waiting = new Set(pending.map((number) => `P${number}`));
+    for (let time = 0; time < 20 && waiting.size > 0; time++) for (const id of (await pollSeen()).ids[0]!) waiting.delete(id);
+    expect([...waiting]).toEqual([]);
+  });
+
+  test("keep their place in the turn when the ask fails, and read the commits of none that passed for it", async () => {
+    const numbers = Array.from({ length: DETAILS_BATCH + 10 }, (_, index) => 101 + index);
+    queued(...numbers);
+    await poll();
+    // The commits of new pull requests are read over several polls.
+    while ((await pollSeen()).own.length > 0);
+    const first = (await pollSeen()).ids[0]!;
+    expect(first).toHaveLength(DETAILS_BATCH);
+    instead = (request) => (request.graphql?.variables.ids === undefined ? null : { sent: true, status: 500, headers: {}, body: "{}" });
+    const failed = idsOf((await poll()).batched)[0]!;
+    const next = await pollSeen();
+    expect(next).toEqual({ ids: [failed], own: [], read: [] });
+    expect(new Set([...first, ...failed]).size).toBe(numbers.length);
+  });
+
+  test("start their turn from the first on a row kept by an older tmb", async () => {
+    queued(7, 8);
+    await poll();
+    withStore((store) => store.mirror.putSyncRow({ ...row()!, resume: JSON.stringify({ drops: [], behind: [], merges: {} }) }));
+    expect((await pollSeen()).ids).toEqual([["P7", "P8"]]);
   });
 });
 

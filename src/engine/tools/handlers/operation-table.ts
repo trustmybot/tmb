@@ -30,6 +30,7 @@ import * as roles from "./roles.ts";
 import * as onboard from "./onboard.ts";
 import * as settings from "./settings.ts";
 import * as skillEval from "./skill-eval.ts";
+import * as skillSearch from "./skill-search.ts";
 import * as task from "./tasks.ts";
 import * as taskInputs from "./task-inputs.ts";
 import * as failedReviews from "./failed-reviews.ts";
@@ -610,6 +611,14 @@ const DEFINITIONS = {
     run: graph.graphMiss,
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
+  skill_search: {
+    title: "Find installed skills",
+    permission: "record.read",
+    description: "Find skills by name or topic. Returns ranked names, short descriptions and SKILL.md paths for this host and role. Use it when you do not know which skill to load.",
+    inputSchema: skillSearch.skillSearchSchema,
+    run: skillSearch.skillSearch,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
   skill_eval: {
     title: "Evaluate a skill",
     permission: "skill.eval",
@@ -733,7 +742,7 @@ export function inputFieldsOf(name: string): string[] {
 }
 
 /** Tool-name prefixes, as the prompt lint reads them, plus the former ones no current tool shares (docs/reference/README.md's former names), so a retired tool name such as discussion_append is reported. */
-const TOOL_PREFIXES = ["graph_", "code_graph_", "task_", "feature_", "issue_", "settings_", "run_", "team_role_", "skill_eval", "feedback_", "check_", "branching_strategy_", "rules_", "discussion_", "onboard_", "question_", "session_message"];
+const TOOL_PREFIXES = ["graph_", "code_graph_", "task_", "feature_", "issue_", "settings_", "run_", "team_role_", "skill_eval", "skill_search", "feedback_", "check_", "branching_strategy_", "rules_", "discussion_", "onboard_", "question_", "session_message"];
 
 /** tmb's tools as the rules scan's unknown-tool check reads them: every tool's name and input field. */
 export function toolCatalog(): ToolCatalog {

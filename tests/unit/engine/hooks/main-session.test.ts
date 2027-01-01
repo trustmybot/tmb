@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { decide, decideClaimed, handleEvent, MAIN_AGENT, OPEN_WORK_HEADING, writeSetting } from "../../../../src/engine/index.ts";
-import { OUTSIDE_CHANGES_HEADING } from "../../../../src/engine/session/index.ts";
+import { OUTSIDE_CHANGES_HEADING, sendUserNotice } from "../../../../src/engine/session/index.ts";
 import type { Actor, ModelUsage, Store } from "../../../../src/engine/record/index.ts";
 import { featureStart, issueCreate, OPERATIONS, roleCreate, roleDelete, taskClose, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
@@ -663,6 +663,62 @@ describe("a local planner session", () => {
     expect(session()).toMatchObject({ role: "planner", provider: "local", amountSource: null, endedAt: expect.any(String) });
     expect(session().cost).toEqual([expect.objectContaining({ model: "gpt-oss:20b", inputTokens: 250, outputTokens: 90 })]);
     expect(session().amount).toEqual({ lines: [], missing: [{ model: "gpt-oss:20b", day: usedAt.slice(0, 10), why: "no_price" }] });
+  });
+});
+
+describe("Planner guidance on a turn", () => {
+  const current = (budget: number, updateNotice?: () => string) =>
+    handleEvent({ type: "planner-turn", projectDir: project, host: HOST, hostSessionId: SESSION, prompt: "Continue.", plannerGuidance: { hostNote: "Updated host instructions." }, budget, budgetUnit: "bytes", updateNotice }).context;
+
+  test("a session from before revision tracking keeps its pending notices and receives guidance when it fits", () => {
+    const id = store.openSession({ host: HOST, hostSessionId: SESSION, role: "planner" });
+    const tmbVersion = session().tmbVersion;
+    const notice = "A newer build is ready.";
+    sendUserNotice(store, HUMAN, {}, "Finish what you hold.");
+
+    const small = current(1_000, () => notice);
+    expect(small).toStartWith(notice);
+    expect(small).toContain("Finish what you hold.");
+    expect(small).not.toContain("supersedes earlier tmb Planner guidance");
+    expect(store.sessions.plannerGuidance(id)).toBeNull();
+
+    const roomy = current(10_000);
+    expect(roomy).toContain("supersedes earlier tmb Planner guidance");
+    expect(roomy).toContain("Updated host instructions.");
+    expect(roomy).not.toContain("Finish what you hold.");
+    expect(store.sessions.plannerGuidance(id)?.source).toBe("user-prompt-submit");
+    expect(session().tmbVersion).toBe(tmbVersion);
+    expect(current(10_000)).toBe("");
+  });
+
+  test("refreshed guidance precedes the update notice and pending message once", () => {
+    start(project);
+    const id = session().id;
+    const startup = store.sessions.plannerGuidance(id);
+    expect(startup?.source).toBe("session-start");
+    const notice = "A newer build is ready.";
+    const message = "Finish what you hold.";
+    sendUserNotice(store, HUMAN, {}, message);
+
+    const turn = current(10_000, () => notice);
+    expect(turn).toStartWith("Use the following tmb Planner guidance.");
+    expect(turn).toContain(`Updated host instructions.\n\n${notice}\n\n`);
+    expect(turn).toContain(message);
+    expect(turn.indexOf(notice)).toBeLessThan(turn.indexOf(message));
+    const refreshed = store.sessions.plannerGuidance(id);
+    expect(refreshed?.digest).not.toBe(startup?.digest);
+    expect(refreshed?.source).toBe("user-prompt-submit");
+
+    expect(current(10_000)).toBe("");
+    expect(store.sessions.plannerGuidance(id)).toEqual(refreshed);
+  });
+
+  test("a reviewer host never emits or records Planner guidance", () => {
+    start(project);
+    writeSetting(store, HUMAN, "host_roles", { [HOST]: "reviewer" });
+    const before = store.sessions.plannerGuidance(session().id);
+    expect(current(10_000)).toBe("");
+    expect(store.sessions.plannerGuidance(session().id)).toEqual(before);
   });
 });
 

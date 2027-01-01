@@ -15,8 +15,10 @@ export const SKILL_DESCRIPTION_MAX = 1024;
 export const SKILL_NAME_MAX = 64;
 const FENCE = "---";
 
+export const isFrontmatterEnd = (line: string): boolean => /^---[ \t]*$/u.test(line);
+
 export function frontmatterEnd(lines: readonly string[]): number {
-  return lines.findIndex((line, index) => index > 0 && /^---[ \t]*$/u.test(line));
+  return lines.findIndex((line, index) => index > 0 && isFrontmatterEnd(line));
 }
 
 /** What one check asks beyond the SKILL.md: a test case, and a folder with no link in it, as only files are copied. */

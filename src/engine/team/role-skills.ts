@@ -6,7 +6,9 @@ import { SKILLS } from "./skills.ts";
 /** The file of the skill `name` in the project whose main folder is `projectDir`. */
 type SkillFileOf = (projectDir: string, name: string) => string;
 
-const skillFiles = new Map<string, { file?: SkillFileOf; formerCreatorFile?: (projectDir: string) => string | undefined }>();
+type ProjectSkillFiles = { file: SkillFileOf; hasMark: (text: string) => boolean };
+
+const skillFiles = new Map<string, { file?: SkillFileOf; formerCreatorFile?: (projectDir: string) => string | undefined; projectFiles?: ProjectSkillFiles }>();
 
 export const FORMER_CREATOR = "tmb-skill-creator";
 const FORMER_CREATOR_WORD = /(?<![A-Za-z0-9_-])tmb-skill-creator(?![A-Za-z0-9_-])/u;
@@ -20,8 +22,16 @@ function promptWords(prompt: string): Set<string> {
  * Records where host `id` keeps a project's skills, for a host that looks for them in the folder it runs in alone,
  * so a session in a worktree has none of them. A host can also report the creator kept on a name collision.
  */
-export function registerSkillFile(id: string, file: SkillFileOf | undefined, formerCreatorFile?: (projectDir: string) => string | undefined): void {
-  skillFiles.set(id, { file, formerCreatorFile });
+export function registerSkillFile(id: string, file: SkillFileOf | undefined, formerCreatorFile?: (projectDir: string) => string | undefined, projectFiles?: ProjectSkillFiles): void {
+  skillFiles.set(id, { file, formerCreatorFile, projectFiles });
+}
+
+export function projectSkillFilesOf(): ReadonlyMap<string, ProjectSkillFiles> {
+  const hosts = new Map<string, ProjectSkillFiles>();
+  for (const [id, { projectFiles }] of skillFiles) {
+    if (projectFiles !== undefined) hosts.set(id, projectFiles);
+  }
+  return hosts;
 }
 
 export function keptFormerCreatorFile(projectDir: string, host: string, prompt: string): string | undefined {
