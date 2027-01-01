@@ -510,17 +510,17 @@ describe("a role with a range of models", () => {
     for (const local of [undefined, session]) {
       expect(command({}, local).asked).toEqual({ model: "opus", effort: "medium" });
       expect(command({ model: "sonnet" }, local).local).toBeUndefined();
-      expect(() => command({ model: session.model }, local)).toThrow("outside its range");
+      expect(() => command({ model: session.model }, local)).toThrow("does not know where the model");
       expect(() => command({ server: session.server, model: session.model }, local)).toThrow("takes no --server");
       expect(() => command({ billing: "api" }, local)).toThrow("must use its configured billing");
     }
   });
 
   test.each([
-    ["codex", ["luna:low", "astra:high"], ["gpt-9-sol:max", "gpt-9.9-astra:high", "gpt-9-luna:low"], ["gpt-9-luna:minimal", "gpt-9-astra:xhigh", "gpt-9:medium", "gpt-9-terra:medium"]],
-    ["antigravity", ["helium:medium", "carbon:medium"], ["gemini-9-neon-xhigh", "gemini-4-neon-low", "gemini-helium-medium", "gemini-9-carbon-low"], ["gemini-helium-low", "gemini-4-carbon-high", "gemini-4-hydrogen-high", "gemini-pro-orchestrator", "flash", "pro"]],
-    ["codex", ["haiku:medium", "fable:high"], ["anthropic/claude-opus-9:high", "anthropic/claude-haiku-9:medium"], ["anthropic/claude-haiku-9:low", "gpt-9-sol:high"]],
-  ] as const)("on %s, %j bounds versions tmb has never seen: %j start, %j do not", (host, ends, inside, outside) => {
+    ["codex", ["luna:low", "astra:high"], ["gpt-9-sol:max", "gpt-9.9-astra:high", "gpt-9-luna:low"], ["gpt-9-luna:minimal", "gpt-9-astra:xhigh"], ["gpt-9:medium", "gpt-9-terra:medium"]],
+    ["antigravity", ["helium:medium", "carbon:medium"], ["gemini-9-neon-xhigh", "gemini-4-neon-low", "gemini-helium-medium", "gemini-9-carbon-low"], ["gemini-helium-low", "gemini-4-carbon-high", "gemini-4-hydrogen-high", "flash", "flash:low", "pro:low"], ["gemini-pro-orchestrator"]],
+    ["codex", ["haiku:medium", "fable:high"], ["anthropic/claude-opus-9:high", "anthropic/claude-haiku-9:medium"], ["anthropic/claude-haiku-9:low", "gpt-9-sol:high"], ["anthropic/claude-mythos-9:high"]],
+  ] as const)("on %s, %j bounds versions tmb has never seen: %j start, %j do not, and the place of %j is not known", (host, ends, inside, outside, unknown) => {
     const previous = { PATH: process.env.PATH, CODEX_HOME: process.env.CODEX_HOME };
     Object.assign(process.env, { PATH: path.join(project, "empty"), CODEX_HOME: path.join(project, ".codex") });
     try {
@@ -531,12 +531,60 @@ describe("a role with a range of models", () => {
       const start = (asked: string) => hostStartToRun(store, project, { role: "worker", host, prompt, ...pairOf(asked) });
       for (const asked of inside) expect(start(asked).asked!.model).toBe(pairOf(asked).model);
       for (const asked of outside) expect(() => start(asked)).toThrow(`outside its range, ${ends[0]} to ${ends[1]}`);
+      for (const asked of unknown) expect(() => start(asked)).toThrow(/does not know where the model .* stands in the order .*; name one of these families, or update tmb/);
+      if (host === "antigravity") for (const [word, started] of [["pro", "gemini-helium-medium"], ["pro:high", "gemini-helium-high"]] as const) expect(start(word).asked!.model).toBe(started);
     } finally {
       for (const [name, value] of Object.entries(previous)) {
         if (value === undefined) delete process.env[name];
         else process.env[name] = value;
       }
     }
+  });
+});
+
+describe("the spellings of a model in a range", () => {
+  const SPELLINGS = [["opus", "opus"], ["Opus", "opus"], ["opus[1m]", "opus[1m]"], ["OPUS[1M]", "opus[1m]"], ["anthropic/opus", "opus"]] as const;
+  const MAPPING = "ANTHROPIC_DEFAULT_OPUS_MODEL";
+
+  test("each meet the alias's mapping, by command and natively, and start with their context size kept", () => {
+    const top = { model: "opus", effort: "high" };
+    writeSettings(project, { host_roles: { "claude-code": "planner" }, role_models: { "claude-code": { worker: { ...top, range: [{ model: "haiku" }, top] } } } });
+    claudeCode.setup(project, ["tmb"]);
+    const prompt = `task_id=${openTask()}`;
+    const command = (model: string) => hostStartToRun(store, project, { role: "worker", host: "claude-code", prompt, model, effort: "high" }).argv.join(" ");
+    const native = (model: string) => JSON.stringify(claudeCode.answerHook("pre-tool-use", JSON.stringify({
+      session_id: "session-1", cwd: project, hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: { subagent_type: "worker", prompt, model, effort: "high" },
+    }), { unattended: false }));
+    const map = (model?: string) => writeFileSync(path.join(project, "settings.json"), JSON.stringify({ env: { [MAPPING]: model } }));
+    map("claude-fable-5");
+    for (const [asked] of SPELLINGS) {
+      expect(() => command(asked)).toThrow("a model of another family");
+      expect(native(asked)).toContain("a model of another family");
+    }
+    map("team-large");
+    expect(command("Opus[1m]")).toContain("--model team-large[1m] --effort high");
+    map();
+    for (const [asked, started] of SPELLINGS) {
+      expect(command(asked)).toContain(`--model ${started} --effort high`);
+      expect(native(asked)).toBe('""');
+      expect(store.pageRuns({ role: "worker", limit: 1, offset: 0 }).runs[0]).toMatchObject({ requestedModel: started });
+    }
+  });
+});
+
+describe("the environment of a Claude Code start", () => {
+  const OVERRIDES = ["CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"];
+  const pair = { model: "opus", effort: "medium" };
+
+  test.each([["the host's own billing", {}], ["the API's billing", { billing: "api", max_usd: 2 }]] as const)("loses the variables that override the pair of a role with a range, and keeps them for one without, on %s", (_name, billing) => {
+    const prompt = `task_id=${openTask()}`;
+    const env = (worker: RoleModel) => {
+      writeSettings(project, { host_roles: { "claude-code": "planner" }, role_models: { "claude-code": { worker } } });
+      return hostStartToRun(store, project, { role: "worker", host: "claude-code", prompt }).env ?? {};
+    };
+    const bounded = env({ ...pair, ...billing, range: [pair, pair] });
+    for (const name of OVERRIDES) expect([name, name in bounded, bounded[name]]).toEqual([name, true, undefined]);
+    expect("CLAUDE_CODE_EFFORT_LEVEL" in env({ ...pair, ...billing })).toBe(false);
   });
 });
 
@@ -557,25 +605,67 @@ describe("a stored pair with no range", () => {
     },
   );
 
-  test.each([undefined, "api"] as const)("starts on a Codex ID its default cache leaves out, and not on one the user's own catalog does (billing %s)", (billing) => {
-    const task = openTask();
-    const home = path.join(project, ".codex");
-    mkdirSync(home, { recursive: true });
-    const catalog = JSON.stringify({ models: [{ slug: "gpt-6.3-astra" }] });
-    writeFileSync(path.join(home, "models_cache.json"), catalog);
+  describe("starts on Codex as before its catalogs were read", () => {
+    const levels = (...efforts: string[]) => efforts.map((effort) => ({ effort }));
+    const home = () => path.join(project, ".codex");
+    const PAIR = { model: "gpt-6.2-sol", effort: "medium" };
+    const other = [{ slug: "gpt-6.3-astra" }];
+    const narrow = [{ slug: PAIR.model, supported_reasoning_levels: levels("low", "high") }];
     const previous = process.env.CODEX_HOME;
-    process.env.CODEX_HOME = home;
-    try {
-      writeSettings(project, { host_roles: { codex: "planner" }, role_models: { codex: { worker: { model: "gpt-6.2-sol", effort: "medium", ...(billing === undefined ? {} : { billing, max_usd: 2 }) } } } });
-      const start = () => hostStartToRun(store, project, { role: "worker", host: "codex", prompt: `task_id=${task}` }).argv.join(" ");
-      expect(start()).toContain("-m gpt-6.2-sol -c model_reasoning_effort=medium");
-      writeFileSync(path.join(home, "catalog.json"), catalog);
-      writeFileSync(path.join(home, "config.toml"), 'model_catalog_json = "catalog.json"\n');
-      expect(start).toThrow("does not list the model");
-    } finally {
+    beforeEach(() => { process.env.CODEX_HOME = home(); });
+    afterEach(() => {
       if (previous === undefined) delete process.env.CODEX_HOME;
       else process.env.CODEX_HOME = previous;
+    });
+    const startsWith = (models: unknown, own: boolean, billing?: "api") => {
+      mkdirSync(home(), { recursive: true });
+      writeFileSync(path.join(home(), own ? "own.json" : "models_cache.json"), JSON.stringify({ models }));
+      if (own) writeFileSync(path.join(home(), "config.toml"), 'model_catalog_json = "own.json"\n');
+      writeSettings(project, { host_roles: { codex: "planner" }, role_models: { codex: { worker: { ...PAIR, ...(billing === undefined ? {} : { billing, max_usd: 2 }) } } } });
+      const prompt = `task_id=${openTask()}`;
+      return (options: Partial<RoleStartRequest> = {}) => hostStartToRun(store, project, { role: "worker", host: "codex", prompt, ...options }).argv.join(" ");
+    };
+
+    for (const billing of [undefined, "api"] as const) {
+      for (const own of [false, true]) {
+        const catalog = `${own ? "the user's own catalog" : "the default cache"}, billing ${billing ?? "the host's"}`;
+        test(`on an ID left out of ${catalog}; a word it has no model of is refused`, () => {
+          const start = startsWith(other, own, billing);
+          expect(start()).toContain("-m gpt-6.2-sol -c model_reasoning_effort=medium");
+          expect(() => start({ model: "luna" })).toThrow('does not list the family "luna"');
+        });
+
+        test(`on an ID listed without its stored effort in ${catalog}; an effort named at the start is refused`, () => {
+          const start = startsWith(narrow, own, billing);
+          expect(start()).toContain("-m gpt-6.2-sol -c model_reasoning_effort=medium");
+          expect(() => start({ effort: "medium" })).toThrow('at the effort "medium"; it takes low, high');
+          expect(start({ model: "Sol", effort: "high" })).toContain("-m gpt-6.2-sol -c model_reasoning_effort=high");
+        });
+      }
     }
+  });
+
+  test("starts on Antigravity without the effort stored beside an ID that takes none, and refuses one named for it", () => {
+    writeSettings(project, { host_roles: { antigravity: "planner" }, role_models: { antigravity: { worker: { model: "gemini-pro-orchestrator", effort: "high" } } } });
+    const request = { role: "worker", host: "antigravity", prompt: `task_id=${openTask()}` };
+    for (const list of [() => {}, withoutProgram]) {
+      list();
+      expect(hostStartToRun(store, project, request).options).toEqual({ model: "gemini-pro-orchestrator" });
+      expect(() => hostStartToRun(store, project, { ...request, effort: "high" })).toThrow('at the effort "high"');
+    }
+  });
+
+  test.each(["claude-code", "codex"])("on the session's model gives its stored effort to no model named for one start on %s", (host) => {
+    writeSettings(project, { host_roles: { [host]: "planner" }, role_models: { [host]: { worker: { model: "session", effort: "high" } } } });
+    const { model } = NAMED[host]!;
+    expect(hostStartToRun(store, project, { role: "worker", host, prompt: `task_id=${openTask()}`, model }).options).toEqual({ model });
+  });
+
+  test("starts on Claude Code at a stored effort its list lacks, and refuses it named at the start", () => {
+    writeSettings(project, { host_roles: { "claude-code": "planner" }, role_models: { "claude-code": { worker: { model: "opus", effort: "ultra" } } } });
+    const request = { role: "worker", host: "claude-code", prompt: `task_id=${openTask()}` };
+    expect(hostStartToRun(store, project, request).argv.join(" ")).toContain("--model opus --effort ultra");
+    expect(() => hostStartToRun(store, project, { ...request, effort: "ultra" })).toThrow("does not take the effort");
   });
 
   test.each([[undefined, "gpt-6.3-astra"], ["api", "gpt-6.2-astra"]] as const)("a Codex family skips hidden models, and with billing %s starts on %s", (billing, latest) => {
@@ -617,6 +707,24 @@ describe("a stored pair that names a local server", () => {
     if (previous === undefined) delete process.env.CODEX_HOME;
     else process.env.CODEX_HOME = previous;
   });
+
+  for (const at of ["claude-code", "codex"]) {
+    test.each(HOST_ADAPTERS.map(({ id }) => id))(`on ${at} lends its model's name to no hosted start on %s`, (host) => {
+      writeSettings(project, { host_roles: Object.fromEntries([at, host].map((id) => [id, "planner"])), role_models: { [at]: { worker: LOCAL_PAIR } } });
+      const prompt = `task_id=${openTask()}`;
+      for (const options of [{}, { effort: "high" }, ...(host === "antigravity" ? [] : [{ billing: "api" as const }])]) {
+        for (const model of [LOCAL_PAIR.model, " QWEN3:8b "]) {
+          expect(() => hostStartToRun(store, project, { role: "worker", host, prompt, model, ...options }))
+            .toThrow(`add --server ${SERVER}${at === host ? "" : ` and --host ${at}`}, or leave --model out`);
+        }
+      }
+    });
+
+    test(`on ${at} gives way, like an API-billed one, to a server named for one start from a local planner too`, () => {
+      const named = { server: "http://127.0.0.1:5555", model: "q" };
+      for (const worker of [LOCAL_PAIR, { model: NAMED[at]!.model, billing: "api" as const }]) expect(startOf(at, worker)(named, SESSION).local).toEqual(named);
+    });
+  }
 
   for (const host of ["claude-code", "codex"]) {
     test.each([["the planner's own", undefined], ["a local planner", SESSION]] as const)(`gives ${host}'s API neither its model nor its effort, from %s session`, (_name, session) => {

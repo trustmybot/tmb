@@ -8,7 +8,7 @@ import { hostTakesApiKey, hostTakesServer, isNamedHost } from "./host-models.ts"
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
 import { type Account, ACCOUNT_PATTERN, API_BILLING, type BotobSettings, type DashboardSettings, HOST_BILLINGS, type HostBilling, type HostBillings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, PR_TESTS_PARTS, FILES_IN_RETRY, type TestSuite, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModelPair, type RoleModelRange, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type Settings, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
 import { settledSync, syncOverridden } from "./sync-preset.ts";
-import { EFFORT_ORDER, familyOrderOf, inRange, isRoleModelFamily, orderedFamilies, rangeText, withOwnEffort } from "./role-model-preferences.ts";
+import { EFFORT_ORDER, familyOrderOf, inRange, isRoleModelFamily, orderedFamilies, rangeText, unknownFamilyRefusal, withOwnEffort } from "./role-model-preferences.ts";
 import { tomlComments } from "./toml.ts";
 
 /** A host's id as role_models names it: the adapter's, in lowercase letters, digits and -. */
@@ -339,6 +339,8 @@ function roleModelRange(value: unknown, preferred: RoleModelPair, host: string, 
     throw new SettingError(`${what} has its minimum above its maximum, ${rangeText(range)}; put the lesser first, in the order ${(isOneFamily ? EFFORT_ORDER : order).join(", ")}`, at);
   }
   const pair = withOwnEffort(host, preferred);
+  const unknown = unknownFamilyRefusal(range, pair.model);
+  if (unknown !== undefined) throw new SettingError(`the role ${role}'s preferred pair: ${unknown}`, at);
   if (!inRange(range, pair)) throw new SettingError(`the role ${role}'s preferred pair, ${pair.model} at ${pair.effort ?? "no set"} effort, is outside its range, ${rangeText(range)}; change the pair or the range`, at);
   return range;
 }

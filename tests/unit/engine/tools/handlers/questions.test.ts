@@ -8,11 +8,12 @@ import { processMarkOf, recordHostRun, registerFamilyOrder, registerHostModels, 
 import { mainAgentTurn, ownSessionStart } from "../../../../../src/engine/hooks/main-session.ts";
 import { startableSpawns } from "../../../../../src/engine/hooks/spawn-candidates.ts";
 import type { Actor, StartOptions } from "../../../../../src/engine/record/index.ts";
-import { continueStartPlan, OPERATIONS, type QuestionAnswerResult, questionAnswer, questionAsk, reserveContinuation, runList, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { continueStartPlan, hostStartPlan, OPERATIONS, type QuestionAnswerResult, questionAnswer, questionAsk, reserveContinuation, runList, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
 import type { QuestionText } from "../../../../../src/engine/tools/handlers/questions.ts";
 import { type TaskHistory, taskHistory, taskOrQuestionHistory } from "../../../../../src/engine/tools/handlers/trail.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "../../../../../src/engine/tools/answer-cap.ts";
+import { setHostModelRulesForTest } from "../../../../lib/host-model-rules.ts";
 import { allDone } from "../../../../lib/checklist.ts";
 import { commitWork, context, FEATURE, HUMAN, PLANNER, project, refusal, REVIEWER, spec, store, useTaskProject, WORKER } from "../../../../lib/tasks-fixtures.ts";
 
@@ -195,6 +196,27 @@ describe("a continued start", () => {
     unchanged(resumes, again, "put the answer in it");
     rmSync(task.worktree, { recursive: true });
     unchanged(resumes, "is gone", "reopen its task with task_start");
+  });
+
+  test.each([
+    ["the family that maps to a name tmb cannot read", { model: "team-large", effort: "low" }, "--model m1 --effort low"],
+    ["the pair that ran, where its name says the family", { model: "m1", effort: "medium" }, "--model m1 --effort medium"],
+    ["no pair, where the range no longer takes the one that ran", { model: "team-large", effort: "high" }, ""],
+    ["no server, where the role ran on a local one before its range", { model: "m1", effort: "low", server: "http://127.0.0.1:9" }, ""],
+    ["the limit of the role, where the one kept is above it", { model: "team-large", effort: "low", billing: "api", maxUsd: 9 }, "--model m1 --effort low --billing api --max-usd 2.5"],
+  ] as const)("names, for a role with a range whose conversation is gone, %s, which that role accepts", (_what, options, flags) => {
+    setHostModelRulesForTest(HOST, { takesApiKey: true, modelAlias: (model) => (model === "m1" ? { model: "team-large" } : undefined) });
+    const pair = { model: "m1", effort: "low" };
+    writeSetting(store, HUMAN, "role_models", { [HOST]: { worker: { ...pair, range: [pair, { ...pair, effort: "medium" }], ...("billing" in options ? { billing: "api", max_usd: 2.5 } : {}) } } });
+    const { task, id } = waiting(options);
+    answers(id);
+    held.clear();
+    const start = `role start worker task_id=${task.id} --host ${HOST}${flags === "" ? "" : ` ${flags}`}`;
+    unchanged(() => continueStartPlan(store, project, { role: "worker", resume: id }), `${start}\``);
+    const given = (flag: string) => new RegExp(`${flag} (\\S+)`).exec(flags)?.[1];
+    const limit = given("--max-usd");
+    const named = { model: given("--model"), effort: given("--effort"), ...(limit === undefined ? {} : { billing: "api" as const, maxUsd: Number(limit) }) };
+    expect(hostStartPlan(store, project, { role: "worker", prompt: `task_id=${task.id}`, host: HOST, ...named }).asked).toMatchObject({ model: "team-large" });
   });
 });
 

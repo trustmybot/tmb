@@ -25,7 +25,7 @@ export function claudeModelFamily(model: string): string | undefined {
   return /^claude-([a-z]+)-\d+(?:[.-]\d+)*$/u.exec(name)?.[1] ?? /^claude-\d+(?:[.-]\d+)*-([a-z]+)(?:-\d+)*$/u.exec(name)?.[1];
 }
 
-registerRoleModelFamily(claudeModelFamily, (model) => withoutContextSize(model) !== model);
+registerRoleModelFamily(claudeModelFamily);
 
 /** Anthropic's model families from the least to the most capable, by its own tiers (trustmybot/tmb#1388). A new version needs no change, a new family does. */
 const FAMILY_ORDER = ["haiku", "sonnet", "opus", "fable"] as const;
@@ -126,6 +126,8 @@ export const MODELS = {
   startEffort: "effort",
   /** The agent file's model that runs the subagent on the main conversation's model. */
   inherit: "inherit",
+  /** The environment variables that put another effort or model in place of the one a start names. */
+  overridingEnv: ["CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"],
 } as const;
 
 /** What opens a full model id Claude Code reports a run's model as; an alias, or a cloud provider's own name for a model, opens with something else. */

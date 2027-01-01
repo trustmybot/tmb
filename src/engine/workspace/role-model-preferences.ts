@@ -1,7 +1,7 @@
 // What a role's preference says: the family words of models, and the range of models and efforts a role may run on.
 import { hasKeyShape } from "../platform/index.ts";
-import { modelRulesOf } from "./host-models.ts";
-import type { RoleModelPair, RoleModelRange } from "./setting-types.ts";
+import { modelNameOf, variantEffortOf } from "./host-models.ts";
+import { type RoleModelPair, type RoleModelRange, SESSION_MODEL } from "./setting-types.ts";
 
 export const ROLE_MODEL_FAMILY_PATTERN = "^(?!session$)[a-z][a-z0-9]*(?:-(?!v[0-9]+(?:-|$))[a-z][a-z0-9]*)*$";
 const roleModelFamily = new RegExp(ROLE_MODEL_FAMILY_PATTERN);
@@ -14,25 +14,22 @@ export function sameRoleModelPair(a: RoleModelPair, b: RoleModelPair): boolean {
   return a.model === b.model && a.effort === b.effort;
 }
 
-const familyReaders = new Map<(model: string) => string | undefined, (model: string) => boolean>();
+const familyReaders = new Set<(model: string) => string | undefined>();
 
-/**
- * Registers how an adapter recognizes family keywords in its provider's model IDs. `isQualified` says whether an ID names
- * more than its provider, family, version and date, such as a context size, which its family alone would lose.
- */
-export function registerRoleModelFamily(read: (model: string) => string | undefined, isQualified: (model: string) => boolean = () => false): void {
-  familyReaders.set(read, isQualified);
+/** Registers how an adapter recognizes family keywords in its provider's model IDs, each given as modelNameOf reads its name. */
+export function registerRoleModelFamily(read: (model: string) => string | undefined): void {
+  familyReaders.add(read);
 }
 
-/** The family an adapter's provider names its model IDs by, and whether the name says more than that family's version; undefined for a name of a form no adapter knows. */
+/** The family an adapter's provider names its model IDs by, and whether the name says more than that family's version, such as a context size; undefined for a name of a form no adapter knows. */
 export function readFamily(model: string): { family: string; qualified: boolean } | undefined {
   if (hasKeyShape(model)) return undefined;
-  const name = model.trim().toLowerCase();
-  const [id, ...suffixes] = name.slice(name.lastIndexOf("/") + 1).split(":") as [string, ...string[]];
-  for (const [read, isQualified] of familyReaders) {
+  const { name, context } = modelNameOf(model);
+  const [id, ...suffixes] = name.split(":") as [string, ...string[]];
+  for (const read of familyReaders) {
     const family = read(id);
     // A number after a colon is a version, as in `-v1:0`; anything else, such as `:free`, picks a variant.
-    if (family !== undefined && isRoleModelFamily(family)) return { family, qualified: isQualified(id) || suffixes.some((suffix) => !/^\d+$/u.test(suffix)) };
+    if (family !== undefined && isRoleModelFamily(family)) return { family, qualified: context !== "" || suffixes.some((suffix) => !/^\d+$/u.test(suffix)) };
   }
   return undefined;
 }
@@ -43,7 +40,7 @@ export function knownFamilyOf(model: string): string | undefined {
 
 /** The unversioned family keyword for a hosted model: its known family, or the name itself when it has a keyword's form. */
 export function roleModelFamilyOf(model: string): string | undefined {
-  const name = model.trim().toLowerCase();
+  const { name } = modelNameOf(model);
   return knownFamilyOf(model) ?? (isRoleModelFamily(name) && !hasKeyShape(model) ? name : undefined);
 }
 
@@ -74,7 +71,7 @@ export function familiesBetween([minimum, maximum]: RoleModelRange): readonly st
 }
 
 /** `pair` with the effort its model's ID carries on `host`, when it names none itself. */
-export function withOwnEffort(host: string, { model, effort = modelRulesOf(host).modelVariantEffort?.(model) }: RoleModelPair): RoleModelPair {
+export function withOwnEffort(host: string, { model, effort = variantEffortOf(host, model) }: RoleModelPair): RoleModelPair {
   return effort === undefined ? { model } : { model, effort };
 }
 
@@ -98,6 +95,13 @@ export function inRange(range: RoleModelRange, { model, effort }: RoleModelPair)
   const family = roleModelFamilyOf(model);
   const isListed = family === range[0].model || family === range[1].model || (family !== undefined && familiesBetween(range).includes(family));
   return isListed && effortInRange(range, model, effort) === effort;
+}
+
+/** Why `range` cannot tell whether it allows `model`, whose family no order holds; undefined when one does, or for the session's word, which is no model. */
+export function unknownFamilyRefusal([minimum]: RoleModelRange, model: string): string | undefined {
+  const family = roleModelFamilyOf(model);
+  if (model === SESSION_MODEL || (family !== undefined && familyOrderOf(family) !== undefined)) return undefined;
+  return `tmb does not know where the model "${model}" stands in the order ${familyOrderOf(minimum.model)?.join(", ")}; name one of these families, or update tmb`;
 }
 
 /** The two ends of a range as one text, such as `<family>:<effort> to <family>`. */

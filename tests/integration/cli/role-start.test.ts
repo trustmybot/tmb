@@ -553,12 +553,8 @@ describe.skipIf(!POSIX)("a hosted model named for one start", () => {
     expect(withStore((store) => readSettings(store).role_models)).toEqual(role_models);
 
     const env = { ...process.env, CODEX_HOME: home };
-    const refused = (flags: string[]) => roleStart(["worker", `task_id=${task}`, "--host", "codex", ...flags], env);
-    expect(refused(["--effort", "high"])).toMatchObject({ status: 1, stderr: expect.stringContaining("outside its range") });
-    expect(refused(["--model", "anthropic/claude-opus-4.5", "--effort", "medium"])).toMatchObject({
-      status: 1,
-      stderr: expect.stringContaining('openrouter does not list the model "anthropic/claude-opus-4.5"'),
-    });
+    expect(roleStart(["worker", `task_id=${task}`, "--host", "codex", "--effort", "high"], env)).toMatchObject({ status: 1, stderr: expect.stringContaining("outside its range") });
+    expect(workerOn(codex, task, ["--model", "anthropic/claude-opus-4.5", "--effort", "medium"]).seen.args.join(" ")).toContain("-m anthropic/claude-opus-4.5 -c model_reasoning_effort=medium");
   });
 
   test("--model alone runs at the role's stored effort", () => {

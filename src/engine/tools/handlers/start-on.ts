@@ -67,7 +67,8 @@ export function localSessionPair(
 /**
  * How `role` starts on the host `role_hosts` names, or on the caller's own host when `role_hosts`
  * leaves the role out (or names the caller's host) and the role's pair on that host names a local
- * server or the API's billing (a subagent runs on its session's own server and sign-in, so such a pair starts through `tmb role start`).
+ * server or the API's billing (a subagent runs on its session's own server and sign-in), has a range (the
+ * command checks each pair), or is one the host's agent file cannot name, so that it starts through `tmb role start`.
  * A local planner honors the configured host for API roles and roles with a range. Other roles
  * start on the caller's host, using their own local pair when configured or the planner's pair otherwise.
  * Null when the role runs as the caller's own subagent, when the caller is already that role, or when

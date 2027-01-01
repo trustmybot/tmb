@@ -1,7 +1,7 @@
 // Role model preferences and the host commands that run them.
 import type { Permission } from "../gates/index.ts";
 import { hasKeyShape } from "../platform/index.ts";
-import { type API_BILLING, type HostRoleModels, inRange, isRoleModelFamily, knownFamilyOf, rangeText, readFamily, roleModelFamilyOf, withOwnEffort, type RoleModel, type RoleModelPair, sameRoleModelPair, SESSION_MODEL, type CatalogModel, effortsOf, hostNameOf, modelRulesOf, type ModelSource, RELEASE_DATE } from "../workspace/index.ts";
+import { type API_BILLING, type HostRoleModels, inRange, isRoleModelFamily, knownFamilyOf, rangeText, readFamily, roleModelFamilyOf, withOwnEffort, type RoleModel, type RoleModelPair, sameRoleModelPair, SESSION_MODEL, type CatalogModel, effortsOf, hostNameOf, modelNameOf, modelRulesOf, type ModelSource, RELEASE_DATE, unknownFamilyRefusal, variantEffortOf } from "../workspace/index.ts";
 import type { Capability } from "./prompt-types.ts";
 
 /**
@@ -73,6 +73,8 @@ export type RoleRun = {
   readonly model?: string;
   readonly resolvedModel?: true;
   readonly configuredModel?: true;
+  /** The pair was checked against the role's range, so nothing the host inherits may put another in its place. */
+  readonly inRange?: true;
   readonly effort?: string;
   readonly server?: string;
   readonly billing?: typeof API_BILLING;
@@ -206,28 +208,37 @@ function resolvesToOlder(host: string, family: string, resolved: string, own: st
 
 /**
  * Whether `requested` starts on `host`, and as which model and effort. `bounded` says that its model comes from a role's
- * range or names a family tmb read; any other word can also be a model's own name. An ID that carries its effort runs at that one.
+ * range or names a family tmb read; any other word can also be a model's own name, and one behind a provider's the ID a gateway
+ * gives it. An ID that carries its effort runs at that one. The evidence against a pair is a catalog alone: one that holds no
+ * model of a word; with `effortNamed`, one that lists the ID without that effort; and with `choosing`, for a pair setup is to
+ * store, also the user's own that leaves the ID out. Neither of the last two stops a pair that is stored already.
  */
-export function resolveRoleModel(host: string, requested: RoleModelPair, source: ModelSource, bounded = false): ModelResolution {
+export function resolveRoleModel(host: string, requested: RoleModelPair, source: ModelSource, { bounded = false, choosing = false, effortNamed = bounded || choosing }: { bounded?: boolean; choosing?: boolean; effortNamed?: boolean } = {}): ModelResolution {
   const rules = modelRulesOf(host);
   const { model, effort } = requested;
-  const alias = rules.modelAlias?.(model, source, effort);
+  const { provider, name, context } = modelNameOf(model);
+  const word = provider === "" || bounded ? name : model;
+  const alias = rules.modelAlias?.(word, source, effort);
+  // A word the host resolves itself stays as it was written, except in a range, which judged it as the word alone.
+  const wanted = alias === undefined || (alias.model === word && !bounded) ? model : alias.model;
   const handed = (id: string, verified: boolean, listed?: CatalogModel): ModelResolution => {
-    const level = listed?.effort ?? rules.modelVariantEffort?.(id) ?? effort;
-    return { pair: { model: id, ...(level === undefined ? {} : { effort: level }) }, ...(verified ? {} : { unverified: true as const }) };
+    const level = listed?.effort ?? (rules.modelVariantEffort === undefined ? effort : variantEffortOf(host, id));
+    return { pair: { model: modelNameOf(id).context === "" ? `${id}${context}` : id, ...(level === undefined ? {} : { effort: level }) }, ...(verified ? {} : { unverified: true as const }) };
   };
   if (rules.modelCatalog === undefined) {
     if (alias === undefined && rules.modelAlias === undefined && rules.knownModels?.includes(model) === false) {
       return { error: `${host} does not know the model "${model}"; it knows ${rules.knownModels.join(", ")}` };
     }
-    return handed(alias?.model ?? model, alias === undefined ? rules.knownModels !== undefined : alias.unverified !== true);
+    return handed(wanted, alias === undefined ? rules.knownModels !== undefined : alias.unverified !== true);
   }
   const catalog = rules.modelCatalog(source);
-  const word = alias === undefined && isRoleModelFamily(model) && !rules.knownModels?.includes(model);
-  const matches = word ? latestModels(catalog?.models ?? [], model) : catalog?.models.filter(({ id }) => id === (alias?.model ?? model)) ?? [];
+  const isWord = alias === undefined && isRoleModelFamily(word) && !rules.knownModels?.includes(word);
+  const listed = catalog?.models ?? [];
+  const byId = [wanted, modelNameOf(wanted).name].flatMap((wantedId) => listed.find(({ id }) => id === wantedId) ?? []);
+  const matches = isWord ? latestModels(listed, word) : byId;
   // A family's variants are told apart by their effort; an exact ID runs at its own.
   const supports = (entry: CatalogModel): boolean => {
-    const fixed = word ? entry.effort ?? rules.modelVariantEffort?.(entry.id) : undefined;
+    const fixed = isWord ? entry.effort ?? variantEffortOf(host, entry.id) : undefined;
     if (effort === undefined) return fixed === undefined;
     return (fixed === undefined || fixed === effort) && (entry.efforts === undefined || entry.efforts.includes(effort));
   };
@@ -235,7 +246,8 @@ export function resolveRoleModel(host: string, requested: RoleModelPair, source:
   if (found !== undefined) return handed(found.id, catalog?.origin !== "shipped", found);
   const [incompatible] = matches;
   if (incompatible !== undefined) {
-    const fixed = incompatible.effort ?? rules.modelVariantEffort?.(incompatible.id);
+    if (!isWord && !effortNamed) return handed(incompatible.id, false);
+    const fixed = incompatible.effort ?? variantEffortOf(host, incompatible.id);
     if (effort === undefined) {
       const variants = matches.filter((entry) => releaseId(entry) === releaseId(incompatible)).flatMap((entry) => entry.effort ?? []);
       return { error: `${host} requires an effort for "${model}"; select ${variants.join(", ")}` };
@@ -243,19 +255,19 @@ export function resolveRoleModel(host: string, requested: RoleModelPair, source:
     const detail = fixed === undefined ? `it takes ${incompatible.efforts?.join(", ") || "no effort override"}` : `it would run at "${fixed}"`;
     return { error: `${host} does not run "${incompatible.id}" at the effort "${effort}"; ${detail}` };
   }
-  const family = word && (bounded || knownFamilyOf(model) === model);
-  if (catalog !== undefined && (catalog.origin === "configured" || (family && catalog.origin !== "shipped"))) {
+  const family = isWord && (bounded || knownFamilyOf(word) === word);
+  if (catalog !== undefined && ((catalog.origin === "configured" && (isWord || choosing)) || (family && catalog.origin !== "shipped"))) {
     return { error: `${catalog.provider} does not list the ${family ? "family" : "model"} "${model}" in its model catalog` };
   }
   if (family) {
     return { error: `model discovery is unavailable for ${host}; refresh the provider catalog to resolve the family "${model}", or name a full model ID` };
   }
-  return handed(alias?.model ?? model, false);
+  return handed(wanted, false);
 }
 
 /** resolveRoleModel for a family or an ID of one, which also refuses a model known to be of another family or to run at another effort. */
 function resolveInFamily(host: string, asked: RoleModelPair, source: ModelSource): ModelResolution {
-  const resolved = resolveRoleModel(host, asked, source, true);
+  const resolved = resolveRoleModel(host, asked, source, { bounded: true });
   if ("error" in resolved) return resolved;
   const { model, effort } = resolved.pair;
   const family = knownFamilyOf(model);
@@ -267,11 +279,14 @@ function resolveInFamily(host: string, asked: RoleModelPair, source: ModelSource
 /**
  * Whether a role with the stored `preference` starts on `requested`, by command or natively. Its `range` bounds the pair as asked,
  * and the model that one resolves to is refused only when it is known to be of another family, or to run at another effort.
+ * `effortNamed` says that the start itself named the effort.
  */
-export function startPair(host: string, role: string, preference: RoleModel | undefined, requested: RoleModelPair, source: ModelSource): ModelResolution {
+export function startPair(host: string, role: string, preference: RoleModel | undefined, requested: RoleModelPair, source: ModelSource, effortNamed = false): ModelResolution {
   const range = preference?.range;
-  if (range === undefined) return resolveRoleModel(host, requested, source);
+  if (range === undefined) return resolveRoleModel(host, requested, source, { effortNamed });
   const asked = withOwnEffort(host, requested);
+  const unknown = unknownFamilyRefusal(range, asked.model);
+  if (unknown !== undefined) return { error: unknown };
   if (!inRange(range, asked)) return { error: `the ${role}'s model pair "${asked.model}" at "${asked.effort ?? "default"}" effort is outside its range, ${rangeText(range)}; choose a model and effort within it` };
   return resolveInFamily(host, asked, source);
 }
@@ -305,7 +320,7 @@ export function setupRoleModel(host: string, role: string, configured: RoleModel
       const resolves = family !== undefined && !family.unverified;
       const older = resolves && resolvesToOlder(host, family.pair.model, family.resolved, own.model, source);
       if (resolves && !older) return { pair: family.pair, ...said };
-      const exact = resolveRoleModel(host, own, source);
+      const exact = resolveRoleModel(host, own, source, { choosing: true });
       if (!("error" in exact)) return { pair: own, ...said };
       why = exact.error;
       if (older) return { pair: family!.pair, why };
@@ -315,7 +330,7 @@ export function setupRoleModel(host: string, role: string, configured: RoleModel
     const family = byFamily(choice);
     if (family !== undefined && (!family.unverified || choice.fullId === undefined)) return { pair: family.pair, why };
     const pair = withModel(choice.fullId ?? choice.model, choice);
-    if (!("error" in resolveRoleModel(host, pair, source))) return { pair, why };
+    if (!("error" in resolveRoleModel(host, pair, source, { choosing: true }))) return { pair, why };
   }
   return { why };
 }

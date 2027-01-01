@@ -105,7 +105,7 @@ export const MODEL_IDS: readonly string[] = [
 export const ANTIGRAVITY_MODELS: readonly string[] = [...MODEL_ALIASES.keys(), ...MODEL_IDS];
 export const INHERIT_MODEL = "inherit";
 
-/** The pairs onboarding offers for the worker and the reviewer, the recommended one first, which init writes. The effort is in the id, so none names one. */
+/** The pairs onboarding offers for the worker and reviewer, the fallback recommendation first. The effort is in the id, so none names one here; onboarding stores the family and the effort apart. */
 export const MODEL_OFFERS: readonly ModelChoice[] = [
   {
     model: "gemini-4-neon-medium",
@@ -134,8 +134,8 @@ function familyOfId(model: string): string | undefined {
   return effort !== undefined && EFFORT_LEVELS.includes(effort) ? matched!.slice(0, -effort.length - 1) : matched;
 }
 const KNOWN_FAMILIES: readonly (string | undefined)[] = MODEL_IDS.map(familyOfId);
-/** The family of a model agy names by its id, or the word itself for a family of the ids tmb knows. */
-export const geminiModelFamily = (model: string): string | undefined => (KNOWN_FAMILIES.includes(model) ? model : familyOfId(model));
+/** The family of a model agy names by its id or by one of its agent files' words, or the word itself for a family of the ids tmb knows. */
+export const geminiModelFamily = (model: string): string | undefined => (KNOWN_FAMILIES.includes(model) ? model : familyOfId(MODEL_ALIASES.get(model)?.family ?? model));
 
 registerRoleModelFamily(geminiModelFamily);
 

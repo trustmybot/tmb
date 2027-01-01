@@ -37,8 +37,8 @@ import { AntigravityRoleFiles, commandPair, modelAlias, modelCatalog, nativeMode
 import { AntigravityRunReader } from "./run-stream.ts";
 import { effortOfModel, plainPair, sessionReadingOf } from "./transcript.ts";
 
-// A role's model on this host is one agy knows: a pair naming another is refused where it is read or written.
-// An agent file has no key for an effort, so a start never asks agy for one.
+// agy answers for an id its model list leaves out. An agent file has no key for an effort and takes only agy's two words
+// for a model, so a role on any other pair starts by command, whose model id carries the effort.
 registerHostModels(HOST_ID, { knownModels: ANTIGRAVITY_MODELS, modelAlias, modelCatalog, nativeModelPair, needsCommandForModel: (pair) => pair.model !== SESSION_MODEL && agentModel({ ...pair, name: "", configuredModel: true }) === INHERIT_MODEL, modelVariantEffort: (model) => effortOfModel(model) ?? undefined, takesNoEffort: true, isFullModelId: (model) => !MODEL_ALIASES.has(model) });
 registerCommandPair(HOST_ID, commandPair);
 registerHostConversations(HOST_ID, ONE_SESSION_CONVERSATIONS);

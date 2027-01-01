@@ -344,6 +344,7 @@ export function interactiveCommand(
  * the role's local instruction after a blank line on the prompt. When `role.billing` is set, the run is paid by
  * the API key its starter puts in the process's environment, up to `role.maxUsd`, and takes no other sign-in.
  * The role's turn limit goes on the command, since Claude Code does not hold an agent file's `maxTurns` for `--agent`.
+ * A pair checked against the role's range loses the variables that would put another in its place.
  * With `parts.resumes`, `prompt` is the next turn of that session, which holds the local instruction already.
  */
 export function roleCommand(
@@ -376,6 +377,7 @@ export function roleCommand(
   }
   const { model, effort } = commandPair(role);
   const onApi = role.billing !== undefined;
+  const rangeEnv = role.inRange ? Object.fromEntries(MODELS.overridingEnv.map((name) => [name, undefined])) : {};
   const inline = onApi ? signInsBlanked([...LOCAL_RUN.unsetEnv, ...API_RUN.blankedEnv], API_RUN.env) : {};
   const contextFlags = workspaceOutside
     ? workspaceContextFlags(projectDir, parts.settings ?? new SettingsFile(), parts.toolServer ?? new ToolServer(), inline)
@@ -397,10 +399,10 @@ export function roleCommand(
     ...(onApi ? [API_RUN.editRule] : []),
   ];
   if (!onApi) {
-    const env = inheritedLocalOverrides(process.env);
-    return env === undefined ? { argv } : { argv, env };
+    const env = { ...inheritedLocalOverrides(process.env), ...rangeEnv };
+    return Object.keys(env).length === 0 ? { argv } : { argv, env };
   }
-  return { argv, env: { ...Object.fromEntries(LOCAL_RUN.unsetEnv.map((name) => [name, undefined])), ...API_RUN.env }, unsetEnvPrefixes: LOCAL_RUN.unsetEnvPrefixes };
+  return { argv, env: { ...Object.fromEntries(LOCAL_RUN.unsetEnv.map((name) => [name, undefined])), ...API_RUN.env, ...rangeEnv }, unsetEnvPrefixes: LOCAL_RUN.unsetEnvPrefixes };
 }
 
 /** tmb's agent files in the project's .claude/agents. */

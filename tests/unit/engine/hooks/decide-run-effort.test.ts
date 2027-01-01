@@ -171,8 +171,8 @@ describe("a native start and the role's range", () => {
     if (role === ADVISER) withStore((store) => store.createRole(PLANNER, { name: ADVISER, purpose: "advise", prompt: "You advise." }));
     const pair = { model: "allowed", effort: "high" };
     setModels({ "host-a": { [role]: { ...pair, range: [pair, pair] } } });
-    for (const over of [{ requestedModel: "wrong", effort: "high" }, { requestedModel: "allowed", effort: "low" }]) {
-      expect(startAs(role, task, over)).toMatchObject({ decision: "deny", reason: expect.stringContaining("outside its range") });
+    for (const [over, why] of [[{ requestedModel: "wrong", effort: "high" }, "does not know where the model \"wrong\" stands"], [{ requestedModel: "allowed", effort: "low" }, "outside its range"]] as const) {
+      expect(startAs(role, task, over)).toMatchObject({ decision: "deny", reason: expect.stringContaining(why) });
     }
     expect(latestRun(role)).toBeUndefined();
     expect(startAs(role, task, { requestedModel: "allowed", effort: "high" }).decision).toBe("allow");
@@ -206,10 +206,10 @@ describe("native role model bounds when another setting is invalid", () => {
       'range = [{ model = "allowed", effort = "high" }, { model = "allowed", effort = "high" }]',
     ].join("\n"));
 
-    for (const [model, effort] of [["wrong", "high"], ["allowed", "low"]] as const) {
+    for (const [model, effort, why] of [["wrong", "high", "does not know where the model \"wrong\" stands"], ["allowed", "low", "outside its range"]] as const) {
       expect(startRole(role, task, model, effort)).toMatchObject({
         decision: "deny",
-        reason: expect.stringContaining("outside its range"),
+        reason: expect.stringContaining(why),
       });
     }
     expect(runOf(task)).toBeUndefined();

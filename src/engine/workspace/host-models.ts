@@ -13,9 +13,9 @@ export type ModelSource = {
   billing?: "api";
 };
 /**
- * The models a host can run, as far as tmb can read. `configured`: the user named this catalog, so a model it leaves out does
- * not run. `shipped`: the host's own list could not be read and these are tmb's recommendations. With neither, it is the
- * host's own list, which can be out of date: it resolves a family, and the host answers for an ID it leaves out.
+ * The models a host can run, as far as tmb can read. `configured`: the user named this catalog, so it says which models to offer.
+ * `shipped`: the host's own list could not be read and these are tmb's recommendations. With neither, it is the host's own
+ * list. Any of them can be out of date or cut short, so the host answers for an ID it leaves out.
  */
 export type ModelCatalog = { provider: string; models: readonly CatalogModel[]; origin?: "configured" | "shipped" };
 
@@ -31,6 +31,7 @@ export type HostModelRules = {
   modelAlias?: (family: string, source: ModelSource, effort?: string) => { model: string; unverified?: true } | undefined;
   /** Whether a word of the host's own settings chooses models for a session and is no model a role can run on. */
   isSettingWord?: (model: string) => boolean;
+  /** The effort an ID of the host's carries. A host with this rule takes an effort in the ID alone, so an ID without one takes none. */
   modelVariantEffort?: (model: string) => string | undefined;
   needsCommandForModel?: (pair: { model: string; effort?: string }) => boolean;
   nativeModelPair?: (source: ModelSource, role: string) => { model?: string; effort?: string } | undefined;
@@ -78,6 +79,20 @@ export function isNamedHost(id: string): boolean {
 /** Records the rules of host `id`; a later call for the same id replaces them. */
 export function registerHostModels(id: string, rules: HostModelRules): void {
   hosts.set(id, rules);
+}
+
+/**
+ * A model's name read for its parts, whatever its case: the `provider/` it opens with, the name alone, and the context size
+ * it ends in, such as `[1m]`; each part is empty when the name has none.
+ */
+export function modelNameOf(model: string): { provider: string; name: string; context: string } {
+  const [, provider = "", name = "", context = ""] = /^(.*\/)?(.*?)(\[\d+[km]\])?$/su.exec(model.trim().toLowerCase())!;
+  return { provider, name, context };
+}
+
+/** The effort a model's ID carries on host `id`; undefined when it carries none, or the host's IDs never do. */
+export function variantEffortOf(id: string, model: string): string | undefined {
+  return modelRulesOf(id).modelVariantEffort?.(modelNameOf(model).name);
 }
 
 export function modelRulesOf(id: string): HostModelRules {

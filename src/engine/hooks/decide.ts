@@ -8,7 +8,7 @@
 import { adoptWorktree, agentNameInPrompt, agentStartLine, currentSpawn, featureNameInPrompt, reviewLine, type SpawnCandidate, type SpawnNameKind, type SpawnNamer, takesReview, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
 import { frozenRefusal } from "../gates/index.ts";
 import { deliverInterruptedRun, joinSubagentConversation, unjoinedHostConversation } from "../session/index.ts";
-import { API_BILLING, openProjectStore, billingOf, hostRole, readNativeRoleModels, readSettings, modelRulesOf } from "../workspace/index.ts";
+import { API_BILLING, openProjectStore, billingOf, hostRole, readNativeRoleModels, readSettings, modelNameOf, modelRulesOf } from "../workspace/index.ts";
 import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun, subagentRolesOf, startPair, startsByCommand } from "../team/index.ts";
 import { type Actor, type Billing, IN_PROGRESS, LOCAL_PROVIDER, MAIN_AGENT, mainModelOf, OPEN, OPEN_FEATURE_STATES, type ModelUsage, PLANNER_ROLE, ROLES, UNNAMED_AGENT, type RoleName, type OpenResult, type Question, type Run, type RunUsage, type StartOptions, type StopCause, stopDetailOf, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
 import { spawnParentEnded, spawnWaitsForReply, waitsForReview } from "./spawn-candidates.ts";
@@ -321,7 +321,7 @@ function keepsRuns(store: Store, role: string): boolean {
   return role === WORKER || role === REVIEWER || isCreatedRole(store, role);
 }
 
-/** True for a role the project created and has not deleted (trustmybot/tmb#437): its start line names it alone, and its start is ungated. */
+/** True for a role the project created and has not deleted (trustmybot/tmb#437): its start line names it alone, and only a freeze and its own range gate its start. */
 function isCreatedRole(store: Store, role: string): boolean {
   return store.listRoles().some((created) => created.name === role);
 }
@@ -602,7 +602,7 @@ class EventRules {
     }
     const actual = startPair(host, role, preference, { model, ...(level === undefined ? {} : { effort: level }) }, source);
     if ("error" in actual) return deny(actual.error);
-    if (actual.pair.model !== model && modelRulesOf(host).modelAlias?.(model, source, level) === undefined) {
+    if (actual.pair.model !== model && modelRulesOf(host).modelAlias?.(modelNameOf(model).name, source, level) === undefined) {
       return deny(`The native start must name the resolved model "${actual.pair.model}".`);
     }
     if (requestedModel === undefined) {

@@ -23,7 +23,7 @@ describe("the range of a role's models", () => {
   const start = (role: RoleModel, asked: string) => startPair(HOST, "worker", role, pairOf(asked), { projectDir: "/nowhere" });
 
   test.each([
-    ["haiku:medium fable:high", ["haiku:medium", "haiku:high", "haiku:max", "sonnet:low", "sonnet:max", "sonnet", "opus:high", "opus:max", "fable:low", "fable:high"], ["haiku:low", "haiku", "fable:xhigh", "fable", "luna:high", "sol", "mystery:high", "session"]],
+    ["haiku:medium fable:high", ["haiku:medium", "haiku:high", "haiku:max", "sonnet:low", "sonnet:max", "sonnet", "opus:high", "opus:max", "fable:low", "fable:high"], ["haiku:low", "haiku", "fable:xhigh", "fable", "luna:high", "sol", "session"]],
     ["haiku fable:high", ["haiku", "haiku:minimal", "haiku:max", "opus", "fable:none"], ["fable:xhigh", "fable"]],
     ["sonnet:high opus", ["sonnet:xhigh", "opus", "opus:low", "opus:max"], ["sonnet:medium", "haiku:max", "fable:low"]],
     ["sonnet opus", ["sonnet", "sonnet:low", "opus:max"], ["haiku:max", "fable:low"]],
@@ -38,6 +38,12 @@ describe("the range of a role's models", () => {
     const [minimum, maximum] = range.split(" ");
     for (const asked of allowed) expect([asked, start(role, asked)]).toEqual([asked, { pair: pairOf(asked), unverified: true }]);
     for (const asked of refused) expect([asked, start(role, asked)]).toEqual([asked, { error: expect.stringContaining(`outside its range, ${minimum} to ${maximum}`) }]);
+  });
+
+  test("a model of a family no order holds is refused with the families tmb knows, and not as outside", () => {
+    for (const asked of ["mystery:high", "maker-mystery-4:high", "team-large"]) {
+      expect(start(roleOf("haiku:medium fable:high"), asked)).toEqual({ error: `tmb does not know where the model "${pairOf(asked).model}" stands in the order haiku, sonnet, opus, fable; name one of these families, or update tmb` });
+    }
   });
 
   test.each([
@@ -115,14 +121,33 @@ describe("the pair a start is judged on", () => {
     expect(resolveRoleModel(HOST, { model: hidden.id }, source)).toEqual({ pair: { model: hidden.id } });
   });
 
-  test("an ID is refused by a catalog the user configured, and else is the host's to answer for", () => {
+  test("an ID that a catalog leaves out is the host's to answer for, and a word of it is refused", () => {
     const pair = { model: "maker-opus-4-7", effort: "high" };
-    const models = [entry("maker-opus-4-6")];
-    withCatalog({ provider: "maker", models, origin: "configured" });
-    expect(resolveRoleModel(HOST, pair, source)).toEqual({ error: 'maker does not list the model "maker-opus-4-7" in its model catalog' });
-    for (const catalog of [{ provider: "maker", models }, undefined]) {
+    const models = [entry("maker-sonnet-4-6")];
+    for (const catalog of [{ provider: "maker", models, origin: "configured" } as const, { provider: "maker", models }, undefined]) {
       withCatalog(catalog);
       expect(resolveRoleModel(HOST, pair, source)).toEqual({ pair, unverified: true });
+    }
+    withCatalog({ provider: "maker", models, origin: "configured" });
+    expect(resolveRoleModel(HOST, { model: "mystery" }, source)).toEqual({ error: 'maker does not list the model "mystery" in its model catalog' });
+  });
+
+  test("an ID listed without an effort keeps a stored one, and is refused one that the start names or a range asks for", () => {
+    withCatalog(catalogOf(entry("maker-opus-4-7", { efforts: ["low", "high"] })));
+    const pair = { model: "maker-opus-4-7", effort: "medium" };
+    const refusal = { error: expect.stringContaining('at the effort "medium"; it takes low, high') };
+    expect(startPair(HOST, "worker", pair, pair, source)).toEqual({ pair, unverified: true });
+    expect(startPair(HOST, "worker", pair, pair, source, true)).toEqual(refusal);
+    const ends = { model: "opus" };
+    expect(startPair(HOST, "worker", { ...pair, range: [ends, ends] }, pair, source)).toEqual(refusal);
+  });
+
+  test("a name is read without its case, its provider and its context size, which stays in what the host gets", () => {
+    withCatalog(catalogOf(entry("maker-opus-4-7")));
+    const ends = { model: "opus" };
+    const role: RoleModel = { ...ends, range: [ends, ends] };
+    for (const [asked, started] of [["Opus", "maker-opus-4-7"], ["cloud/OPUS", "maker-opus-4-7"], ["opus[1m]", "maker-opus-4-7[1m]"], ["Maker-Opus-4-7[1M]", "maker-opus-4-7[1m]"], ["cloud/maker-opus-9", "cloud/maker-opus-9"]] as const) {
+      expect([asked, startPair(HOST, "worker", role, { model: asked }, source)]).toMatchObject([asked, { pair: { model: started } }]);
     }
   });
 

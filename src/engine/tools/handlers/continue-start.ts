@@ -2,13 +2,13 @@
 // prompt. All else is read from the run that asked (ADAPTERS.md, "A role that asks a question").
 import { existsSync } from "node:fs";
 import { isProcessGone, type ProcessMark, processStateOf } from "../../platform/index.ts";
-import { resumeOf, type RoleRun, subagentRolesOf } from "../../team/index.ts";
+import { resumeOf, type RoleRun, startPair, subagentRolesOf } from "../../team/index.ts";
 import { type Question, REVIEWER, type Run, type StartOptions, type Store, WORKER } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 import { askedQuestion, type Conversation, conversationOf, overText } from "./questions.ts";
 import { reviewLine } from "./review-brief.ts";
 import { DEFAULT_MAX_USD, type HostStart } from "./role-start.ts";
-import { readSettings } from "../../workspace/index.ts";
+import { familiesBetween, readSettings } from "../../workspace/index.ts";
 import { agentStartLine, roleHostOf, startOnOf } from "./start-on.ts";
 import { taskStartLine } from "./task-brief.ts";
 
@@ -34,9 +34,34 @@ function startFlags(host: string, { model, effort, server, billing, maxUsd, revi
   return given.flatMap(([flag, value]) => (value === undefined ? [] : [flag, value]));
 }
 
+/**
+ * `options` as the role takes them now: in a role with a range, its configured billing, and the pair that ran while the range
+ * takes it, under the family that stands for it where tmb cannot read the model's own name; else none, for the preferred pair.
+ */
+function optionsAgain(store: Store, projectDir: string, role: string, { host, folder, options }: Conversation): StartOptions {
+  const preference = readSettings(store).role_models?.[host]?.[role];
+  if (preference?.range === undefined) return options;
+  const { range, billing, max_usd: cap = DEFAULT_MAX_USD } = preference;
+  const { model, effort, server, maxUsd, review } = options;
+  const source = { projectDir, folder, ...(billing === undefined ? {} : { billing }) };
+  const startsAs = (asked: string): string | undefined => {
+    const started = startPair(host, role, preference, { model: asked, ...(effort === undefined ? {} : { effort }) }, source);
+    return "error" in started ? undefined : started.pair.model;
+  };
+  const families = [preference.model, range[0].model, ...familiesBetween(range), range[1].model];
+  const asked = model === undefined || server !== undefined ? undefined
+    : startsAs(model) !== undefined ? model : families.find((family) => startsAs(family) === model);
+  return {
+    ...(review === undefined ? {} : { review }),
+    ...(asked === undefined ? {} : { model: asked, ...(effort === undefined ? {} : { effort }) }),
+    ...(billing === undefined ? {} : { billing, maxUsd: Math.min(maxUsd ?? cap, cap) }),
+  };
+}
+
 /** The ordinary start of the work of `run`, and where the answer goes in it. */
-function startAgain(store: Store, run: Run, { host, folder, options }: Conversation): string {
-  const { command } = startOnOf(host, run.role, startLineOf(store, { ...run, taskId: run.role === WORKER ? run.taskId : null }), folder, startFlags(host, options));
+function startAgain(store: Store, projectDir: string, run: Run, conversation: Conversation): string {
+  const { host, folder } = conversation;
+  const { command } = startOnOf(host, run.role, startLineOf(store, { ...run, taskId: run.role === WORKER ? run.taskId : null }), folder, startFlags(host, optionsAgain(store, projectDir, run.role, conversation)));
   const answer = run.role === WORKER || run.role === REVIEWER ? "put the answer in it: the brief of the new run shows the question with its answer" : "put its instructions and the answer in it, as further words after the start line";
   return `Start the ${run.role} again with \`${command}\` and ${answer}`;
 }
@@ -46,7 +71,7 @@ const processList = (processes: readonly ProcessMark[]): string => `process ${pr
 /** The ordinary start of the work of `run`, also when its host cannot go on with its conversation. */
 function ordinaryStart(store: Store, projectDir: string, run: Run): string {
   const conversation = conversationOf(store, projectDir, run);
-  return conversation === null ? `Start the ${run.role} again with the answer in its instructions` : startAgain(store, run, conversation);
+  return conversation === null ? `Start the ${run.role} again with the answer in its instructions` : startAgain(store, projectDir, run, conversation);
 }
 
 /** What to do besides waiting when tmb cannot tell any of the `running` processes from a stranger that took its id; empty when it can. */
@@ -92,7 +117,7 @@ export function continueStartPlan(store: Store, projectDir: string, { role, resu
   if (maxUsd !== undefined && kept.billing === undefined) throw refused("--max-usd limits a start on the API, and the run that asked was not paid by an API key; leave it out");
   if (!existsSync(folder)) throw refused(`the folder the ${role} asked in, ${folder}, is gone, so its conversation does not go on; ${run.taskId === null ? "open its review again with feature_brief" : "reopen its task with task_start"}, which makes the folder again, then start the ${role} again`);
   const resume = resumeOf(host)!;
-  if (!resume.holds(hostSessionId)) throw refused(`the host no longer has the conversation of run ${run.id}, so it does not go on. ${startAgain(store, run, conversation)}`);
+  if (!resume.holds(hostSessionId)) throw refused(`the host no longer has the conversation of run ${run.id}, so it does not go on. ${startAgain(store, projectDir, run, conversation)}`);
   const preference = readSettings(store).role_models?.[host]?.[role];
   const cap = preference?.range === undefined ? Infinity : preference.max_usd ?? DEFAULT_MAX_USD;
   if (maxUsd !== undefined && !(Number.isFinite(maxUsd) && maxUsd > 0)) throw refused("--max-usd must be a positive number of US dollars");
@@ -101,7 +126,7 @@ export function continueStartPlan(store: Store, projectDir: string, { role, resu
   const { model, effort, server, billing } = options;
   const { model: _model, effort: _effort, ...withoutPair } = own;
   const { review: _review, ...pair } = options;
-  const target: RoleRun = { ...withoutPair, ...pair, ...(model === undefined ? {} : { resolvedModel: true }) };
+  const target: RoleRun = { ...withoutPair, ...pair, ...(model === undefined ? {} : { resolvedModel: true }), ...(preference?.range === undefined ? {} : { inRange: true }) };
   return {
     host,
     ...resume.command(target, hostSessionId, answerPrompt(question), folder, projectDir),
