@@ -93,6 +93,7 @@ const HELPERS = "tests/lib/";
 
 /** Any other file is text or data, which a test reads by path or imports as text. */
 const CODE = /\.tsx?$/;
+const SCRIPT_CODE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 
 /** Run or read by path and never imported, so `--changed` cannot narrow by one. */
 const SHELL_SCRIPT = /\.(sh|ps1)$/;
@@ -196,12 +197,17 @@ const transpilers = {
   tsx: new Bun.Transpiler({ loader: "tsx", trimUnusedImports: true }),
 };
 
+function transpilerFor(file: string): Bun.Transpiler | undefined {
+  if (!SCRIPT_CODE.test(file)) return undefined;
+  return file.endsWith("sx") ? transpilers.tsx : transpilers.ts;
+}
+
 /** The relative paths `file` imports, as written. Throws when it does not parse. */
 function relativeImports(file: string): string[] {
-  const loader = /\.tsx?$/.exec(file)?.[0].slice(1) as "ts" | "tsx" | undefined;
-  if (!loader) return [];
-  return transpilers[loader]
-    .scanImports(readFileSync(file, "utf8"))
+  const transpiler = transpilerFor(file);
+  if (!transpiler) return [];
+  return transpiler
+    .scanImports(readFileSync(file, "utf8").replace(/^#![^\r\n]*/, ""))
     .map((found) => found.path)
     .filter((found) => found.startsWith("."));
 }
@@ -216,45 +222,55 @@ function once<Answer>(read: (file: string) => Answer): (file: string) => Answer 
 }
 
 /** The files `file` imports. One that is not there, as one a build makes or one the change deleted, is named by its path: the others still count. */
-const importsOf = once((file: string): string[] => {
-  let found: string[];
-  try {
-    found = relativeImports(file);
-  } catch {
-    return [];
-  }
-  return found.map((each) => {
+const resolvedImports = once((file: string): string[] =>
+  relativeImports(file).map((each) => {
     try {
       return Bun.resolveSync(each, path.dirname(file));
     } catch {
       return path.resolve(path.dirname(file), each);
     }
-  });
+  }));
+
+const importsOf = once((file: string): string[] => {
+  try {
+    return resolvedImports(file);
+  } catch {
+    return [];
+  }
 });
 
-/** The code of `file` without its comments, which name files without using them; empty when it is not a .ts or .tsx file. */
+/** The code of `file` without its comments, which name files without using them. */
 const codeOf = once((file: string): string => {
-  const loader = /\.tsx?$/.exec(file)?.[0].slice(1) as "ts" | "tsx" | undefined;
-  if (!loader || !existsSync(file)) return "";
+  const transpiler = transpilerFor(file);
+  if (!transpiler || !existsSync(file)) return "";
   const text = readFileSync(file, "utf8");
   try {
-    return transpilers[loader].transformSync(text);
+    return transpiler.transformSync(text);
   } catch {
     // A file that does not parse: its comments count too, which only adds tests.
     return text;
   }
 });
 
-/** The files `file` imports, and the helpers under tests/lib that a string in it names, to start or read by path: those there, and the `changed` ones, which may be deleted. */
-function usesOf(file: string, root: string, changed: string[] = []): string[] {
-  const code = codeOf(file);
-  if (!code) return [];
-  const helpers = [...new Bun.Glob("**/*.{ts,tsx}").scanSync(path.join(root, HELPERS))].map((helper) => HELPERS + helper);
-  const named = [...helpers, ...changed].filter((helper) => {
+function helperFiles(root: string): string[] {
+  const folder = path.join(root, HELPERS);
+  if (!existsSync(folder)) return [];
+  return [...new Bun.Glob("**/*.{ts,tsx}").scanSync(folder)].map((helper) => HELPERS + helper);
+}
+
+function namedHelpers(code: string, helpers: string[]): string[] {
+  return helpers.filter((helper) => {
     const name = path.basename(helper).replaceAll(".", "\\.");
     // The name starts a string, or follows lib/, ./, ../ or ${...}/. Another folder means another file.
     return new RegExp(`(?:(?<=["'\`])|(?<=(?<![\\w-])(?:lib|\\.|\\.\\.|[^/"'\`]*\\})/))${name}(?![\\w-])`).test(code);
   });
+}
+
+/** The files `file` imports, and the helpers under tests/lib that a string in it names, to start or read by path: those there, and the `changed` ones, which may be deleted. */
+function usesOf(file: string, root: string, changed: string[] = []): string[] {
+  const code = codeOf(file);
+  if (!code) return [];
+  const named = namedHelpers(code, [...helperFiles(root), ...changed]);
   return [...importsOf(file), ...named.map((helper) => path.join(root, helper))];
 }
 
@@ -646,32 +662,45 @@ function testsAdded(changes: Change[], tree: string, direct: boolean, afterMerge
 
 /** The same CLI selection for deep reviews, after a merge, and the required queue check. */
 function reasonForCli(changes: Change[], tests: string[], tree: string, shared?: string): string | undefined {
-  if (tests.length === 0) return undefined;
+  if (tests.length === 0 || changes.length === 0) return undefined;
   if (shared) return shared;
   const runtime = changes.find(({ file }) => inside(file, CLI_RUNTIME_PATHS) || (inside(file, [`${UNIT}/cli`]) && !TEST_FILE.test(file)));
   if (runtime) return `${runtime.file} is a CLI input`;
 
-  const changed = new Set<string>();
+  const changed = new Map<string, string>();
   for (const { file, deleted } of changes) {
     const full = path.join(tree, file);
-    changed.add(full);
-    if (deleted && CODE.test(file)) {
-      changed.add(full.replace(CODE, ""));
-      if (/^index\.tsx?$/.test(path.basename(file))) changed.add(path.dirname(full));
+    changed.set(full, file);
+    if (deleted && SCRIPT_CODE.test(file)) {
+      changed.set(full.replace(SCRIPT_CODE, ""), file);
+      if (path.basename(full.replace(SCRIPT_CODE, "")) === "index") changed.set(path.dirname(full), file);
     }
   }
-  const entry = path.join(tree, "src/cli/index.ts");
-  if (reachesChange(entry, changed)) return "the CLI entry point imports a changed file";
-
-  const helpers = helpersIn(changes);
-  const read = once((file) => helpers.length > 0 && inside(path.relative(tree, file), ["tests"]) ? usesOf(file, tree, helpers) : importsOf(file));
-  const importer = tests.find((test) => reachesChange(path.join(tree, test), changed, read));
-  if (importer) return `${importer} uses a changed file`;
+  // A test can start these files by path, so an import graph rooted at the test misses them.
+  const fixtures = [CLI, `${UNIT}/cli`].filter((folder) => existsSync(path.join(tree, folder))).flatMap((folder) =>
+    [...new Bun.Glob("**/*").scanSync(path.join(tree, folder))]
+      .filter((file) => SCRIPT_CODE.test(file) && !file.replace(SCRIPT_CODE, "").endsWith(".test"))
+      .map((file) => `${folder}/${file}`));
+  const reached = new Set(["src/cli/index.ts", ...tests, ...fixtures].map((file) => path.join(tree, file)));
+  const helpers = [...new Set([...helperFiles(tree), ...helpersIn(changes)])];
   const paths = changes.map(({ file }) => file).filter((file) => file.includes("/"));
-  if (paths.length === 0) return undefined;
-  const named = namePattern(paths);
-  const reader = testsWhoseCode((code) => named.test(code), tests, tree)[0];
-  return reader ? `${reader} names a changed file` : undefined;
+  const named = paths.length > 0 ? namePattern(paths) : undefined;
+  for (const file of reached) {
+    const match = changed.get(file);
+    if (match) return `${match} is in the CLI dependency graph`;
+    if (!file.startsWith(tree + path.sep) || !existsSync(file)) continue;
+    const relative = path.relative(tree, file);
+    try {
+      for (const used of resolvedImports(file)) reached.add(used);
+    } catch {
+      return `${relative} could not be read for CLI dependency selection`;
+    }
+    if (!relative.startsWith("tests/")) continue;
+    const code = codeOf(file);
+    if (named?.test(code)) return `${relative} names a changed file`;
+    for (const helper of namedHelpers(code, helpers)) reached.add(path.join(tree, helper));
+  }
+  return undefined;
 }
 
 /** Why script changes select all non-CLI deep tests. */

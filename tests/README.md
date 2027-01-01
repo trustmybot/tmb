@@ -160,10 +160,12 @@ The table describes the unit and lint selection. A file that is not code is any 
 |---|---|
 | Anything, or nothing | `tests/workflow` and the test files directly under `tests/integration` |
 | A file of `src/<module>` or of `tests/integration/<module>` | The module's integration folder. The CLI uses the dependency rule below. |
-| A CLI input | All of `tests/integration/cli`. Inputs include CLI source and tests, the engine and adapters, role, rule and skill prompts, CLI fixtures, helpers those tests use, and files imported by the CLI entry point or its tests. Both paths of a rename count. |
+| A CLI input | All of `tests/integration/cli`. Inputs include CLI source and tests, the engine and adapters, role, rule and skill prompts, and files reached through the CLI entry point, CLI integration tests or CLI fixtures. Both paths of a rename count. |
 | A shared helper | The CLI suite if it uses the helper. Other deep suites continue to follow the module rules above. |
 | What runs all of `tests/unit` in the table above | All of `tests/integration` and `tests/workflow`. |
 | A file under `scripts/` that a non-CLI deep test uses | All non-CLI integration and workflow tests. A script used by CLI tests also selects the CLI suite. |
+
+Both `--deep` and `--cli` follow imports from non-test JavaScript and TypeScript files in `tests/integration/cli` and `tests/unit/cli`, including nested fixtures started by path. They also check paths named in test and fixture code. If reachable code cannot be parsed, they run the CLI suite because its dependencies are unknown.
 
 A line names the folders left out, which run at the rc tag.
 

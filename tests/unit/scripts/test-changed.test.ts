@@ -638,6 +638,40 @@ test(project, async () => {
       expect(local).toMatchObject({ code: 0, ran: ["lint"] });
       expect(queue).toMatchObject({ code: 0, ran: expect.arrayContaining(["botob-hook", "lint"]) });
     });
+
+    const fixture = "tests/integration/cli/fixtures/engine.js";
+    const helper = "tests/lib/fixture-value.ts";
+    test.each<[string, () => void, boolean]>([
+      ["edit", () => write(helper, "export const value = 2;\n"), false],
+      ["deletion", () => rmSync(path.join(repo, helper)), false],
+      ["rename", () => renameSync(path.join(repo, helper), path.join(repo, "tests/lib/renamed-value.ts")), false],
+      ["edit behind an unparseable dependency", () => write(helper, "export const value = 2;\n"), true],
+    ])("selects CLI in both modes for a spawned fixture dependency %s", (_, change, malformed) => {
+      const chain = "tests/lib/fixture-chain.ts";
+      try {
+        write(helper, "export const value = 1;\n");
+        write(chain, malformed ? "export const value = ;\n" : 'export { value } from "./fixture-value";\n');
+        write(fixture, '#!/usr/bin/env bun\nimport { value } from "../../../lib/fixture-chain.ts";\nconsole.log(value);\n');
+        stub("tests/integration/cli/front.test.ts", "front", 'import path from "node:path";',
+          'Bun.spawnSync([process.execPath, path.join(import.meta.dir, "fixtures", "engine.js")]);');
+        git(repo, "add", "-A");
+        git(repo, "commit", "-qm", "spawned fixture");
+        const from = git(repo, "rev-parse", "HEAD");
+        change();
+        const queue = spawnSync(process.execPath, [SCRIPT, from, "--cli"], { cwd: repo, encoding: "utf8" });
+        git(repo, "add", "-A");
+        git(repo, "commit", "-qm", "change fixture dependency");
+        const deep = spawnSync(process.execPath, [SCRIPT, from, "HEAD", "--deep"], { cwd: repo, encoding: "utf8" });
+        for (const run of [queue, deep]) {
+          expect(run.status).toBe(0);
+          expect(run.stdout).toContain(`running tests/integration/cli: ${malformed ? `${chain} could not be read` : helper}`);
+          expect(run.stdout + run.stderr).toContain("RAN front");
+        }
+      } finally {
+        git(repo, "reset", "-q", "--hard", "base");
+        git(repo, "clean", "-qfd");
+      }
+    });
   });
 
   describe("given both commits", () => {
