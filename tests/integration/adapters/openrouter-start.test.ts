@@ -36,8 +36,8 @@ const generationId = (answer: Answer) => `gen-1798839638-${ANSWERS[answer]}`;
 const heldId = (host: HostId, answer: Answer) => (host === "codex" ? generationId(answer) : `msg_${ANSWERS[answer]}`);
 /** `waits`: the host goes on for longer than the test after its first answer. */
 type Behaviour = { asks?: true; subagent?: true; waits?: true; says?: string; exitCode?: number };
-/** What OpenRouter reports that each request cost, `lost` having no report, or the status it answers a lookup with. */
-type Lookup = { usd: number; lost?: Answer } | { status: number };
+/** What OpenRouter reports that each request cost, null when its report states none, `lost` having no report, or the status it answers a lookup with. */
+type Lookup = { usd: number | null; lost?: Answer } | { status: number };
 type Seen = { args: string[]; env: Record<string, string>; pid: number };
 
 const seenFile = () => path.join(project, "seen.json");
@@ -300,13 +300,20 @@ describe.skipIf(process.platform === "win32")("a role on OpenRouter", () => {
     expect(joined(lastRun().id)).toEqual([reportOf(host, "first", 10, 2.5)]);
   });
 
-  test.each(["claude-code", "codex"] as const)("on %s is ended as failed when OpenRouter refuses the key, and says how many requests have no report", async (host) => {
+  test.each(["claude-code", "codex"] as const)("on %s is ended as failed when OpenRouter refuses the key, and says how many requests have no cost", async (host) => {
     const ended = await start(onOpenRouter(host), { waits: true }, { status: 401 });
     expect(ended).toMatchObject({ status: 1, stdout: "" });
     expect(ended.stderr).toContain(`OpenRouter refused the key in ${VARIABLE}`);
-    expect(ended.stderr).toContain("OpenRouter gave no report of 1 of the run's 1 requests");
+    expect(ended.stderr).toContain("OpenRouter reported no cost for 1 of the run's 1 requests");
     expect(lastRun()).toMatchObject({ ...RECORDED, stopCause: "failed" });
     expect(joined(lastRun().id)).toEqual([]);
+  });
+
+  test("that ends well with a report that states no cost says so in one line, and keeps the report", async () => {
+    const ended = await start(onOpenRouter("claude-code"), {}, { usd: null });
+    expect(ended).toMatchObject({ status: 0, stdout: "last words\n" });
+    expect(ended.stderr.trim()).toBe("tmb role start: OpenRouter reported no cost for 1 of the run's 1 requests, so the record lacks what they really cost");
+    expect(joined(lastRun().id)).toMatchObject([{ providerRequestId: generationId("first"), usd: null }]);
   });
 
   test.each([
@@ -328,7 +335,7 @@ describe.skipIf(process.platform === "win32")("a role on OpenRouter", () => {
     const { stderr } = await ended();
     expect(lookups().length).toBeLessThanOrEqual(atSignal + 1);
     expect(child.signalCode).toBeNull();
-    expect(stderr).toContain("OpenRouter gave no report of 1 of the run's 2 requests");
+    expect(stderr).toContain("OpenRouter reported no cost for 1 of the run's 2 requests");
     const run = store["log"].db.query("SELECT id, outcome, stop_cause FROM runs WHERE role = 'lead'").get() as { id: string };
     expect(run).toMatchObject(recorded);
     expect(joined(run.id)).toEqual([reportOf("claude-code", "first")]);

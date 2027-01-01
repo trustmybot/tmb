@@ -210,7 +210,7 @@ export class RoleStarter {
     const reading = this.stoppedReading(read, plan, stop);
     if (stop !== undefined) this.error(paid === undefined ? stop.detail : withoutApiKey(stop.detail, paid.key));
     else if (reading.report.error !== null) this.error(`${adapter.name} reported: ${reading.report.error}`);
-    if (realCost !== undefined && realCost.missing > 0) this.error(`OpenRouter gave no report of ${realCost.missing} of the run's ${realCost.requests} requests, so the record lacks what they really cost`);
+    if (realCost !== undefined && realCost.missing > 0) this.error(`OpenRouter reported no cost for ${realCost.missing} of the run's ${realCost.requests} requests, so the record lacks what they really cost`);
     let asks: string | null = null;
     try {
       const run = recordHostRun(

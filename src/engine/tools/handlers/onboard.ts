@@ -423,7 +423,7 @@ function storeAnswers(store: Store, actor: Actor, input: unknown, context: Opera
     ...askAgainLines(store, refused.flatMap(({ id }) => id ?? []), context),
     ...(localIds.length === 0 ? [] : [`Nothing is stored yet for a role to run on a local model: call settings_questions with ask ${JSON.stringify(localIds)}${asTextAgain(context)}, which asks which one.`]),
     ...(askMentions ? ["Call settings_questions again: its `recommended` now holds whose mentions count."] : []),
-    ...unservedModelLines(answers, context, (role) => stored.includes(byId.get(onboardQuestionId("role_model", role))!.topic)),
+    ...unservedModelLines(store, answers, context, (role) => stored.includes(byId.get(onboardQuestionId("role_model", role))!.topic)),
   ];
   return {
     stored,
@@ -555,14 +555,15 @@ function storeTogether(store: Store, actor: Actor, checked: Answers, { settings,
 }
 
 /**
- * A line for each model newly stored with no server that nothing shows the host to have, on a host that also takes
+ * A line for each model newly stored with no server and no provider that nothing shows the host to have, on a host that also takes
  * local ones: it may be a local model's name, which would start on a model the host lacks.
  */
-function unservedModelLines(answers: OnboardAnswers, context: OperationContext, isNew: (role: string) => boolean): string[] {
+function unservedModelLines(store: Store, answers: OnboardAnswers, context: OperationContext, isNew: (role: string) => boolean): string[] {
   const { host } = context;
   if (host === undefined || !hostTakesServer(host)) return [];
+  const pairs = readSettings(store).role_models?.[host];
   return Object.entries(answers.role_models).flatMap(([role, pair]) => {
-    if (pair === null || pair.server !== undefined || isSessionModel(pair) || !isNew(role)) return [];
+    if (pair === null || pair.server !== undefined || isSessionModel(pair) || !isNew(role) || pairs?.[role]?.provider !== undefined) return [];
     if (knownModelsOf(host)?.includes(pair.model) || context.modelAdvice?.choices(role).some((choice) => choice.model === pair.model)) return [];
     return [`The ${role}'s model is stored as ${roleModelText(pair)} with no server, so ${hostNameOf(host)} itself must have it. Tell the user; if it is a model of a local server, answer again with <model> at <server>, such as qwen3:8b at http://127.0.0.1:11434.`];
   });

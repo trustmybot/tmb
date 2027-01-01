@@ -64,9 +64,9 @@ export class RealCost {
     return this.waiting.size + this.found.size;
   }
 
-  /** How many of them have no report. */
+  /** How many of them have no known cost: no report, or one that names none. */
   get missing(): number {
-    return this.waiting.size;
+    return this.waiting.size + this.uncostedEndedAt.length;
   }
 
   get reports(): readonly HeldReport[] {

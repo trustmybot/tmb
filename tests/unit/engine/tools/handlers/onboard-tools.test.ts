@@ -557,6 +557,21 @@ describe("the model of a role that the user's own key pays for", () => {
       registerHostModels("host-a", {});
     }
   });
+
+  test.each<[string, RoleModel, boolean]>([
+    ["is not said to have no server while OpenRouter serves it", ON_OPENROUTER, false],
+    ["is said to have no server with no provider", { model: "model-a" }, true],
+  ])("another model typed for it %s", (_, before, isSaid) => {
+    registerHostModels("host-a", { takesApiKey: true, takesServer: true });
+    try {
+      writeSetting(store, HUMAN, "role_models", { "host-a": { worker: before } });
+      const { stored, next = "" } = onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "qwen/qwen4-35b" } }, { ...context({ ui: false }), modelAdvice: ADVICE });
+      expect(stored).toEqual(["Worker model"]);
+      expect(next.includes("is stored as qwen/qwen4-35b with no server")).toBe(isSaid);
+    } finally {
+      registerHostModels("host-a", {});
+    }
+  });
 });
 
 describe("the account", () => {

@@ -159,7 +159,14 @@ test("reports that name no cost are kept and not asked for again, and end the ru
   expect(await after(MINUTE - 1)).toBeUndefined();
   expect(await after(1)).toEqual(BLIND);
   expect(asked).toEqual(["found", "gen-1", "gen-2"]);
-  expect(realCost).toMatchObject({ usd: 1, missing: 0, reports: [{ costUsd: 1 }, { costUsd: null }, { costUsd: null }] });
+  expect(realCost).toMatchObject({ usd: 1, requests: 3, missing: 2, reports: [{ costUsd: 1 }, { costUsd: null }, { costUsd: null }] });
+});
+
+test("counts a request with no report and one whose report names no cost alike as missing its cost", async () => {
+  const { run, after, realCost } = runOf((id) => (id === "lost" ? { status: 404 } : { usd: id === "found" ? 1 : null }));
+  await after(0, ["found", "lost", "uncosted"]);
+  await run.settle();
+  expect(realCost).toMatchObject({ usd: 1, requests: 3, missing: 2 });
 });
 
 test("a late report of an older answer gives the newer ones no more time", async () => {
