@@ -180,6 +180,7 @@ test("uses the verified absolute executable for bounded, credential-free probes 
   expect(result).toEqual({
     status: "ready",
     integrationNoMigrate: false,
+    resumeDelivery: false,
     executable: f.executable,
     managedDir: f.managedDir,
     buildId: BUILD,
@@ -209,6 +210,17 @@ test("records only the exact advertised no-migration capability without changing
   expect(f.inspect({ capabilities: [...CAPABILITIES, "integration_no_migrate_v1"] })).toMatchObject({
     status: "ready", integrationNoMigrate: true,
   });
+});
+
+test("tells whether the client can resume delivery, which neither read readiness nor an active build needs", () => {
+  const f = fixture();
+  writeFileSync(pinFile(f), JSON.stringify(activePin(f)), { mode: 0o600 });
+  for (const active of [false, true]) {
+    const resumes = (...extra: string[]) => f.inspect({ active, capabilities: [...strictCapabilities, ...extra] });
+    expect(resumes()).toMatchObject({ status: "ready", resumeDelivery: false });
+    expect(resumes("resume_delivery_v2")).toMatchObject({ status: "ready", resumeDelivery: false });
+    expect(resumes("resume_delivery")).toMatchObject({ status: "ready", resumeDelivery: true });
+  }
 });
 
 test("does not probe when disabled or when the platform is unsupported", () => {

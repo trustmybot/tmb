@@ -141,6 +141,40 @@ test("retries an exact result while its native writer still holds the lock", asy
   expect(existsSync(resultFile)).toBe(false);
 });
 
+/** Holds the writer's lock until `action`, which runs once `heldMs` have passed on a clock that moves in big steps. */
+function busyWriter(heldMs: number, action: () => void) {
+  mkdirSync(botobHome + ".tmb-writer.lock", { mode: 0o700 });
+  let now = occurredMs;
+  let isHeld = true;
+  return { now: () => now, sleep: async () => {
+    expect(binding()).toBeNull();
+    now += 5_000;
+    if (!isHeld || now < occurredMs + heldMs) return;
+    isHeld = false;
+    action();
+  } };
+}
+const releaseWriter = () => rmSync(botobHome + ".tmb-writer.lock", { recursive: true });
+
+test.each([20_000, 55_000])("stores a result that arrived in time once a writer that held the lock for %d ms is done", async heldMs => {
+  writeResult();
+  expect(await completeBotobEnrollment(request(), busyWriter(heldMs, releaseWriter))).toBe(true);
+  expect(binding()?.bindingRef).toBe(reference);
+  expect(existsSync(resultFile)).toBe(false);
+});
+
+test.each([
+  ["the writer is busy for 60 seconds", 60_000, () => undefined, 60_000],
+  ["the project is switched off", 20_000, () => { project.set("botob", { enabled: false }); releaseWriter(); }, 20_000],
+  ["another process took the result", 20_000, () => { rmSync(resultFile); releaseWriter(); }, 20_000],
+])("stops storing an arrived result when %s", async (_name, heldMs, action, endsMs) => {
+  writeResult();
+  const clock = busyWriter(heldMs, action);
+  expect(await completeBotobEnrollment(request(), clock)).toBe(false);
+  expect(clock.now()).toBe(occurredMs + endsMs);
+  expect(binding()).toBeNull();
+});
+
 test("stops waiting when the bounded completion window expires", async () => {
   let now = occurredMs;
   let sleeps = 0;

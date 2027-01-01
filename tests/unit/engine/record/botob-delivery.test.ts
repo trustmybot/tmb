@@ -207,6 +207,25 @@ test("delayed replies and receipts cannot undo newer dispatch or terminal eviden
   expect(routes.pendingReceipts()).toEqual([]);
 });
 
+test("only a claimed route without any result is removed, and its session may then be claimed for the same key again", () => {
+  const { routes, first, second, eventId } = setup();
+  const remove = ({ sessionId }: BotobBinding) => routes.removeUnsubmitted(eventId, sessionId);
+  expect(remove(first)).toBe(false);
+  for (const recipient of [first, second]) routes.addRoute(eventId, eventId, recipient);
+  expect(remove(first)).toBe(false);
+  for (const recipient of [first, second]) routes.claimDispatch(eventId, recipient.sessionId);
+  expect(remove(first)).toBe(true);
+  expect(routes.routesFor(eventId).map(({ sessionId }) => sessionId)).toEqual([second.sessionId]);
+  expect(routes.addRoute(eventId, eventId, first)).toBe(true);
+  expect(routes.claimDispatch(eventId, first.sessionId)).toMatchObject({ eventKey: eventId, enqueue: null });
+
+  routes.recordReceipt(eventId, first.sessionId, "dispatching");
+  routes.settleEnqueue(eventId, second.sessionId, "unknown");
+  const kept = routes.routesFor(eventId);
+  expect([remove(first), remove(second)]).toEqual([false, false]);
+  expect(routes.routesFor(eventId)).toEqual(kept);
+});
+
 test("version 79 upgrades to an empty table of comment routes, with bindings, message routes and events as they were", () => {
   const { store, sender, first } = setup();
   requestWithRoutes(store, sender, first);

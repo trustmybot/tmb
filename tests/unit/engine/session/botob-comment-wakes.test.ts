@@ -31,6 +31,7 @@ let issueId: string;
 let connected: readonly string[];
 let sends: Parameters<BotobService["notify"]>[];
 let receipts: Parameters<BotobService["receipt"]>[];
+let resumed: string[];
 let reserved: number;
 let released: number;
 let notify: BotobService["notify"];
@@ -53,6 +54,7 @@ function providerOf(changes: Partial<BotobServiceProvider> = {}): BotobServicePr
   return Object.assign(() => service, {
     reserveWriter: () => (reserved++, { service, release: () => void released++ }),
     receiptLookup: () => service,
+    resumeDelivery: (scope: string) => void resumed.push(scope),
     ...changes,
   });
 }
@@ -99,7 +101,7 @@ beforeEach(() => {
   }
   connected = NAMES;
   routeOutsideChanges(store, ids.unbound, signs);
-  [sends, receipts, reserved, released, woken] = [[], [], 0, 0, new Map()];
+  [sends, receipts, resumed, reserved, released, woken] = [[], [], [], 0, 0, new Map()];
   notify = (_, targets) => targets.map(({ name }) => ({ recipient: name, status: "queued", delivery: "waiting_for_idle" }));
   receipt = (_, targets) => targets.map((recipient) => ({ recipient, status: "recorded", delivery: "host_accepted" }));
   for (const name of ["first", "second"] as const) bind(name);
@@ -301,6 +303,25 @@ test("an uncertain send is never sent again: it counts as a wake, and only its r
   expect(takeOutsideChanges(store, ids.second)).toContain(SECRET);
 });
 
+test("an uncertain send ends the sends of its pass, and the next pass sends the other wake", () => {
+  const submit = notify;
+  notify = (_, targets) => targets.map(({ name }) => ({ recipient: name, status: "unknown" }));
+  for (const name of ["first", "second"] as const) store.sessions.setName(HUMAN, ids[name], `name-${name}`, "user");
+  const event = comment("bro:name-first look");
+  const next = comment("bro:name-second look");
+  check();
+  expect(sends).toEqual([sendTo(event, "first")]);
+  expect(routesOf(event)).toMatchObject([{ sessionId: ids.first, enqueue: "unknown" }]);
+  expect(routesOf(next)).toEqual([]);
+  expect(woken.get(ids.first)).toMatchObject([{ comment: event }]);
+  expect(released).toBe(reserved);
+
+  notify = submit;
+  check();
+  check();
+  expect(sends).toEqual([sendTo(event, "first"), sendTo(next, "second")]);
+});
+
 test("no receipt is looked up once the comment was told to the session", () => {
   const event = comment();
   check();
@@ -333,6 +354,116 @@ test("a crash between the claim and the result leaves a wake that counts and is 
   check();
   expect(sends).toEqual([]);
   expect(receipts).toEqual([[event, [nameOf("second")]]]);
+});
+
+const WAITING_WAKES: [string, (event: string) => void][] = [
+  ["a queued result", () => check()],
+  ["an unknown result", () => {
+    const submit = notify;
+    notify = () => { throw new Error("timed out"); };
+    check();
+    notify = submit;
+  }],
+  ["no result", (event) => {
+    routeOutsideChanges(store, ids.unbound, signs);
+    const routes = store.botobDelivery.comments;
+    store.transaction(() => {
+      routes.addRoute(event, event, store.botobDelivery.getBinding(ids.second)!);
+      routes.claimDispatch(event, ids.second);
+    });
+  }],
+];
+test.each(WAITING_WAKES)("a pass asks BoToB once to resume delivery while a wake with %s waits, after its receipt and before the writer is reserved", (_, leaveWaiting) => {
+  leaveWaiting(comment());
+  expect(resumed).toEqual([]);
+  const reservedBefore = reserved;
+  receipt = (_key, names) => names.map((recipient) => ({ recipient, status: "unknown" }));
+  const resumeDelivery = (scope: string) => {
+    expect({ receipts: receipts.length, reserved }).toEqual({ receipts: 1, reserved: reservedBefore });
+    resumed.push(scope);
+  };
+  check({ provider: providerOf({ resumeDelivery }), now: later(WAKE_NEXT_AFTER_MS + 1000) });
+  expect(resumed).toEqual([project]);
+  expect(reserved).toBe(reservedBefore + 1);
+});
+
+test("a pass asks for one resumption however many wakes wait, also when no receipt can be looked up", () => {
+  const event = comment();
+  check();
+  check({ now: later(WAKE_NEXT_AFTER_MS + 1000) });
+  expect(routesOf(event)).toHaveLength(2);
+  resumed = [];
+  check({ provider: providerOf({ receiptLookup: () => undefined }) });
+  expect(resumed).toEqual([project]);
+});
+
+test("no resumption is asked for when no wake waits, or once the receipt just looked up is final", () => {
+  const event = comment();
+  check();
+  check();
+  expect(receipts).toHaveLength(1);
+  expect(routesOf(event)).toMatchObject([{ delivery: "host_accepted" }]);
+  check();
+  expect(resumed).toEqual([]);
+});
+
+test("a resumption that fails changes no stored result, sends the waiting wake no second time and lets the pass wake another session", () => {
+  const event = comment();
+  check();
+  const kept = routesOf(event);
+  receipt = (_, names) => names.map((recipient) => ({ recipient, status: "unknown" }));
+  let asked = 0;
+  check({ provider: providerOf({ resumeDelivery: () => { asked++; throw new Error("no server"); } }), now: later(WAKE_NEXT_AFTER_MS + 1000) });
+  expect(asked).toBe(1);
+  expect(sends).toEqual([sendTo(event, "second"), sendTo(event, "first")]);
+  expect(routesOf(event).filter(({ sessionId }) => sessionId === ids.second)).toEqual(kept);
+});
+
+const refuseToSubmit: BotobService["notify"] = (_, targets) => targets.map(({ name }) => ({ recipient: name, status: "not_submitted" }));
+
+test("a wake BoToB did not record leaves no route and no offer, ends the sends of the pass, and a later pass sends the same key to the same session", () => {
+  const submit = notify;
+  notify = refuseToSubmit;
+  store.sessions.setName(HUMAN, ids.unbound, "name-unbound", "user");
+  const event = comment("bro:name-unbound look");
+  const next = comment("bro:name-unbound look again");
+  check();
+  expect(sends).toEqual([sendTo(event, "second")]);
+  expect([...routesOf(event), ...routesOf(next)]).toEqual([]);
+  for (const each of [event, next]) expect(offersOf(each)).toEqual([{ sessionId: ids.unbound, toldAt: null }]);
+  expect(woken.size).toBe(0);
+  expect(released).toBe(reserved);
+
+  notify = submit;
+  check();
+  check();
+  expect(sends).toEqual([sendTo(event, "second"), sendTo(event, "second")]);
+  expect(routesOf(event)).toMatchObject([{ sessionId: ids.second, enqueue: "queued" }]);
+});
+
+test("a wake BoToB did not record keeps the offer that the routing made", () => {
+  notify = refuseToSubmit;
+  const event = comment();
+  routeOutsideChanges(store, ids.unbound, signs);
+  const routed = offersOf(event);
+  check();
+  expect(sends).toHaveLength(1);
+  expect(offersOf(event)).toEqual(routed);
+});
+
+const KEPT_CLAIMS: [string, (event: string) => void, object][] = [
+  ["the removal fails", () => { store.botobDelivery.comments.removeUnsubmitted = () => { throw new Error("database is locked"); }; }, { delivery: null }],
+  ["a receipt came meanwhile", (event) => void store.botobDelivery.comments.recordReceipt(event, ids.second, "dispatching"), { delivery: "dispatching" }],
+];
+test.each(KEPT_CLAIMS)("a claim BoToB says it did not record stays and counts as a wake when %s", (_, meanwhile, kept) => {
+  notify = (...args) => (meanwhile(args[0]), refuseToSubmit(...args));
+  receipt = (_key, names) => names.map((recipient) => ({ recipient, status: "unknown" }));
+  const event = comment();
+  check();
+  check({ memory: new Map() });
+  expect(sends).toEqual([sendTo(event, "second")]);
+  expect(routesOf(event)).toMatchObject([{ claimedAt: expect.any(String), enqueue: null, ...kept }]);
+  expect(isUntold("second", event)).toBe(true);
 });
 
 test("after a restart no further session is woken while one woken through BoToB holds the comment, and the next one is after 10 minutes", () => {
@@ -376,6 +507,67 @@ test("a second process that wrote the route while this one reserved the writer k
   });
   check({ provider });
   expect(sends).toEqual([sendTo(event, "second")]);
+});
+
+/** One pass whose send BoToB answers with `not_submitted`, while another listener, with `memory` of its own, checks before the claim is withdrawn. */
+function withdrawWhileRead(memory: WokenFor, now = new Date()): void {
+  const submit = notify;
+  receipt = (_key, names) => names.map((recipient) => ({ recipient, status: "unknown" }));
+  notify = (...args) => {
+    const other = reopen();
+    try {
+      check({ on: other, memory, now, provider: providerOf({ reserveWriter: () => undefined }) });
+    } finally {
+      other.close();
+    }
+    return refuseToSubmit(...args);
+  };
+  check({ memory: new Map(), now });
+  notify = submit;
+}
+
+test.each([[["second"]], [["first", "second"]]])("a claim withdrawn after another listener read it is tried again by that listener at its next pass, with %j open", (open) => {
+  connected = open;
+  const memory: WokenFor = new Map();
+  const event = comment();
+  withdrawWhileRead(memory);
+  expect(sends).toEqual([sendTo(event, "second")]);
+  expect(memory.has(ids.second)).toBe(true);
+  expect(routesOf(event)).toEqual([]);
+  sends = [];
+  check({ memory });
+  check({ memory });
+  expect(sends).toEqual([sendTo(event, "second")]);
+  expect(routesOf(event)).toMatchObject([{ sessionId: ids.second, enqueue: "queued" }]);
+});
+
+test("a withdrawn claim leaves the wake before it as it was: its 10 minutes, its newest comment, and no second send", () => {
+  connected = ["second"];
+  const memory: WokenFor = new Map();
+  const [event] = [comment(), comment()];
+  check({ memory });
+  expect(sends).toEqual([sendTo(event, "second")]);
+  const next = comment();
+  withdrawWhileRead(memory, later(WAKE_NEXT_AFTER_MS + 1000));
+  sends = [];
+  check({ memory, now: later(WAKE_NEXT_AFTER_MS - 5000) });
+  expect(sends).toEqual([]);
+  check({ memory, now: later(WAKE_NEXT_AFTER_MS + 1000) });
+  expect(sends).toEqual([sendTo(next, "second")]);
+});
+
+test("a claim made again after it was withdrawn is a wake of its own to a listener that read the first one", () => {
+  connected = ["second"];
+  const memory: WokenFor = new Map();
+  const event = comment();
+  withdrawWhileRead(memory);
+  comment();
+  Bun.sleepSync(2);
+  check();
+  sends = [];
+  check({ memory, now: later(WAKE_NEXT_AFTER_MS + 1000) });
+  expect(routesOf(event)).toHaveLength(1);
+  expect(sends).toEqual([]);
 });
 
 test("a claim of the comment by a session leaves nobody to wake", () => {
