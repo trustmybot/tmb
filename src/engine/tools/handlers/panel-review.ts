@@ -393,7 +393,7 @@ export function panelStartsOf(store: Store, actor: Actor & { kind: "agent" }, co
   const on = (part: PanelPart, host: string, folder: (host: string) => string): PanelStart => {
     const preference = models?.[host]?.[REVIEWER];
     const needsCommand = preference !== undefined && (
-      preference.billing !== undefined || preference.server !== undefined || preference.choices !== undefined ||
+      preference.billing !== undefined || preference.server !== undefined || preference.range !== undefined ||
       modelRulesOf(host).needsCommandForModel?.(preference) === true
     );
     return host === actor.host && !needsCommand

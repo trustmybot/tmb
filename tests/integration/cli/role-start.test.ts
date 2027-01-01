@@ -390,7 +390,7 @@ describe.skipIf(!POSIX)("a host named with --host for one start", () => {
       store.appendTask(PLANNER, { issueId: issue, featureId, title: "done", spec: "{}", state: "done", commitSha: tip, baseCommit });
     });
     if (host.id === "codex") {
-      writeSettings(project, { host_roles: { codex: "planner" }, role_models: { codex: { reviewer: { model: "astra", effort: "medium", choices: [{ model: "astra", effort: "medium" }] } } } });
+      writeSettings(project, { host_roles: { codex: "planner" }, role_models: { codex: { reviewer: { model: "astra", effort: "medium", range: [{ model: "astra", effort: "medium" }, { model: "astra", effort: "medium" }] } } } });
       mkdirSync(path.join(project, ".codex"), { recursive: true });
       writeFileSync(path.join(project, ".codex", "models_cache.json"), JSON.stringify({ models: [{ slug: "gpt-6.3-astra", supported_reasoning_levels: [{ effort: "medium" }] }] }));
     }
@@ -405,7 +405,7 @@ describe.skipIf(!POSIX)("a host named with --host for one start", () => {
         expect(brief.isError).toBeFalsy();
         const shown = JSON.parse((brief.content[0] as { text: string }).text);
         const pair = { model: "astra", effort: "medium" };
-        expect(shown.startOn).toMatchObject({ host: "codex", modelChoices: { preferred: pair, minimum: pair, maximum: pair, eligible: [pair] } });
+        expect(shown.startOn).toMatchObject({ host: "codex", modelRange: { preferred: pair, minimum: pair, maximum: pair, between: [] } });
       } finally {
         session.close();
       }
@@ -511,10 +511,10 @@ describe.skipIf(!POSIX)("a hosted model named for one start", () => {
     expect(withStore((store) => store.listTaskRuns(task))[0]).toMatchObject({ requestedModel: "gpt-6.3-astra", effort: "medium" });
   });
 
-  test("the planner's task brief carries ordered choices and the command on its own host", async () => {
+  test("the planner's task brief carries the range and the command on its own host", async () => {
     const task = setUp();
-    const choices = [{ model: "astra", effort: "medium" }, { model: "sol", effort: "high" }];
-    writeSettings(project, { host_roles: { codex: "planner" }, role_models: { codex: { worker: { ...choices[0]!, choices } } } });
+    const range = [{ model: "luna", effort: "medium" }, { model: "astra", effort: "high" }] as const;
+    writeSettings(project, { host_roles: { codex: "planner" }, role_models: { codex: { worker: { model: "astra", effort: "medium", range } } } });
     const session = new ToolSession(project, "codex");
     try {
       const brief = await session.call("task_brief", { id: task });
@@ -523,7 +523,7 @@ describe.skipIf(!POSIX)("a hosted model named for one start", () => {
       expect(shown.title).toBe("task");
       expect(shown.startOn).toMatchObject({
         host: "codex",
-        modelChoices: { preferred: choices[0], minimum: choices[0], maximum: choices[1], eligible: choices },
+        modelRange: { preferred: { model: "astra", effort: "medium" }, minimum: range[0], maximum: range[1], between: ["sol"] },
       });
       expect(shown.startOn.argv.slice(-3)).toEqual([`task_id=${task}`, "--host", "codex"]);
     } finally {
@@ -533,8 +533,8 @@ describe.skipIf(!POSIX)("a hosted model named for one start", () => {
 
   test("resolves the newest available Opus on a configured OpenRouter catalog and refuses an out-of-range effort-only override", () => {
     const task = setUp();
-    const choices = [{ model: "sonnet", effort: "medium" }, { model: "opus", effort: "medium" }];
-    const role_models = { codex: { worker: { ...choices[0]!, choices } } };
+    const range = [{ model: "sonnet", effort: "medium" }, { model: "opus", effort: "medium" }] as const;
+    const role_models = { codex: { worker: { model: "opus", effort: "medium", range } } };
     writeSettings(project, { host_roles: { codex: "planner" }, role_models });
     const home = path.join(project, ".codex");
     mkdirSync(home, { recursive: true });
@@ -554,7 +554,7 @@ describe.skipIf(!POSIX)("a hosted model named for one start", () => {
 
     const env = { ...process.env, CODEX_HOME: home };
     const refused = (flags: string[]) => roleStart(["worker", `task_id=${task}`, "--host", "codex", ...flags], env);
-    expect(refused(["--effort", "high"])).toMatchObject({ status: 1, stderr: expect.stringContaining("outside its allowed choices") });
+    expect(refused(["--effort", "high"])).toMatchObject({ status: 1, stderr: expect.stringContaining("outside its range") });
     expect(refused(["--model", "anthropic/claude-opus-4.5", "--effort", "medium"])).toMatchObject({
       status: 1,
       stderr: expect.stringContaining('openrouter does not list the model "anthropic/claude-opus-4.5"'),
@@ -1668,7 +1668,7 @@ process.exit(37);
     expect(helpOut).toContain("Codex");
     expect(helpOut).toContain('approval_policy="on-request"');
     expect(helpOut.replace(/\s+/g, " ")).toContain("it leaves out only the definitions: the planner reaches each one its role may use by name with tool_call");
-    expect(helpOut).toContain("local server, bounded hosted preference or API billing takes priority");
+    expect(helpOut).toContain("local server, range or API billing takes priority");
     expect(helpOut).not.toMatch(/not built/i);
 
     const serverDown = await runPlanner(["--host", "claude-code", "--server", "http://127.0.0.1:1", "--model", "qwen3:8b"]);
@@ -1886,7 +1886,7 @@ if (process.argv.includes("-p")) process.stdout.write(readFileSync(${JSON.string
     }
 
     const bounded = { model: "opus", effort: "medium" };
-    withStore((store) => writeSetting(store, HUMAN, "role_models", { "claude-code": { worker: { ...bounded, choices: [bounded] } } }));
+    withStore((store) => writeSetting(store, HUMAN, "role_models", { "claude-code": { worker: { ...bounded, range: [bounded, bounded] } } }));
     const hostedFromLocal = await runWithCapture(["worker", `task_id=${task}`], {
       ...Object.fromEntries(LISTED_SCRUBBED.map((name) => [name, ""])),
       ...localSessionEnvironment({ server: serverUrl(), model: "qwen3:8b" }),

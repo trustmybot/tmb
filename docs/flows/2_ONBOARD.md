@@ -290,7 +290,7 @@ Init fills missing preferences from the user’s host settings, with the adapter
 
 | Question | Its options, at most four |
 |---|---|
-| A role's model, `role_model:<role>` | The stored pair, the recommended one, the others the host offers, "Same as this session" while there is room, and last "A local model" when this machine has one a role can use. A role with `choices` instead shows its allowed pairs. |
+| A role's model, `role_model:<role>` | The stored pair, the recommended one, the others the host offers, "Same as this session" while there is room, and last "A local model" when this machine has one a role can use. A role with a `range` shows only the pairs within it, and neither the session nor a local model. |
 | Which local model, `local_model:<role>`, only after "A local model" was picked | The stored one, then those found, in the order of the search. The question names the others as text to type, and the models left out with why |
 
 - **"A local model" stores nothing.** The `next` of `settings_answer` names the second question to ask, one a role. Its answer is stored with [its server](../architecture/ADAPTERS.md#a-role-on-a-local-model).
@@ -315,7 +315,7 @@ Init fills missing preferences from the user’s host settings, with the adapter
 - **Reading a local model back.** Its label is its value, `<model> at <server>`, so `settings_answer` reads it with no search, and stores the same pair after the server stopped. An answer names the option whose value or label it matches exactly, and with none it matches in any case. A local model takes only the exact text, as another case may be another model of that server.
 - **A local model's effort is written in words.** In a text that names a server, all before the effort is the model's name, tags included: `phi3:medium at <server>` is the model `phi3:medium`, and `phi3:medium, high effort at <server>` is that model at high effort. A colon starts an effort only with no server, as in `opus:high`. When a start refuses a model that its server does not list and whose name ends in an effort word, the refusal says how to write the effort.
 - **A typed name with no server.** It names a hosted model. The adapter’s suggestions are examples. You can type another family or a full model ID supported by the host. For a model served locally, include its server address.
-- **A role with ordered choices.** Picking an allowed pair changes the preferred model and effort and keeps the ordered choices, billing and spending limit. Edit `choices` in `.tmb/config.toml` to change the allowed pairs.
+- **A role with a range.** Picking or typing a pair within it changes the preferred model and effort and keeps the range, billing and spending limit. A pair outside it is refused. Edit `range` in `.tmb/config.toml` to change the two ends.
 
 ## The repo's checks
 

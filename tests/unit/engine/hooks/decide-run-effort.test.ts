@@ -3,12 +3,13 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { configFilePath, decide, registerHostModels, SESSION_MODEL, type TmbEvent, writeSetting } from "../../../../src/engine/index.ts";
+import { configFilePath, decide, registerFamilyOrder, registerHostModels, SESSION_MODEL, type TmbEvent, writeSetting } from "../../../../src/engine/index.ts";
 import type { Run } from "../../../../src/engine/record/index.ts";
 import { setHostModelRulesForTest } from "../../../lib/host-model-rules.ts";
 import { createRecord, event, project, useDecideProject, withStore } from "./decide-fixtures.ts";
 
 setDefaultTimeout(30_000);
+registerFamilyOrder(["allowed"]);
 
 useDecideProject();
 
@@ -160,7 +161,7 @@ describe("the effort a start asks for", () => {
   });
 });
 
-describe("a native start and the role's choices", () => {
+describe("a native start and the role's range", () => {
   const ADVISER = "adviser";
   const startAs = (role: string, task: string, over: Partial<TmbEvent> = {}) => decide(event({ type: "before-agent-start", role, action: `task_id=${task}`, ...over }));
   const latestRun = (role: string) => withStore((store) => store.pageRuns({ role, limit: 1, offset: 0 }).runs[0]);
@@ -169,9 +170,9 @@ describe("a native start and the role's choices", () => {
     const task = openTask();
     if (role === ADVISER) withStore((store) => store.createRole(PLANNER, { name: ADVISER, purpose: "advise", prompt: "You advise." }));
     const pair = { model: "allowed", effort: "high" };
-    setModels({ "host-a": { [role]: { ...pair, choices: [pair] } } });
+    setModels({ "host-a": { [role]: { ...pair, range: [pair, pair] } } });
     for (const over of [{ requestedModel: "wrong", effort: "high" }, { requestedModel: "allowed", effort: "low" }]) {
-      expect(startAs(role, task, over)).toMatchObject({ decision: "deny", reason: expect.stringContaining("outside its allowed choices") });
+      expect(startAs(role, task, over)).toMatchObject({ decision: "deny", reason: expect.stringContaining("outside its range") });
     }
     expect(latestRun(role)).toBeUndefined();
     expect(startAs(role, task, { requestedModel: "allowed", effort: "high" }).decision).toBe("allow");
@@ -181,7 +182,7 @@ describe("a native start and the role's choices", () => {
   test.each([
     ["missing", undefined],
     ["edited", { model: "another", effort: "low" }],
-  ])("a role with no choices starts with its agent file %s, whatever its catalog lists", (_state, file) => {
+  ])("a role with no range starts with its agent file %s, whatever its catalog lists", (_state, file) => {
     setHostModelRulesForTest("host-a", { nativeModelPair: () => file, modelCatalog: () => ({ provider: "maker", models: [], origin: "configured" }), needsCommandForModel: () => true });
     const task = openTask();
     setModels({ "host-a": { worker: { model: "x", effort: "high" } } });
@@ -202,13 +203,13 @@ describe("native role model bounds when another setting is invalid", () => {
       `[role_models.host-a.${role}]`,
       'model = "allowed"',
       'effort = "high"',
-      'choices = [{ model = "allowed", effort = "high" }]',
+      'range = [{ model = "allowed", effort = "high" }, { model = "allowed", effort = "high" }]',
     ].join("\n"));
 
     for (const [model, effort] of [["wrong", "high"], ["allowed", "low"]] as const) {
       expect(startRole(role, task, model, effort)).toMatchObject({
         decision: "deny",
-        reason: expect.stringContaining("outside its allowed choices"),
+        reason: expect.stringContaining("outside its range"),
       });
     }
     expect(runOf(task)).toBeUndefined();

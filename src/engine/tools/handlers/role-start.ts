@@ -2,9 +2,9 @@
 // the record when it starts and not taken from whoever typed it (ADAPTERS.md, "A worker or reviewer on another host").
 import { existsSync } from "node:fs";
 import { effectivePermissions, mayTake } from "../../gates/index.ts";
-import { choicesRefusal, commandPairOf, type HostCommand, interactiveCommandOf, isReviewerHost, type LocalSession, roleCommandOf, roleModelFamilyOf, type RoleRun, SESSION_MODEL, startPair, subagentRolesOf } from "../../team/index.ts";
+import { commandPairOf, type HostCommand, interactiveCommandOf, isReviewerHost, type LocalSession, roleCommandOf, type RoleRun, SESSION_MODEL, startPair, subagentRolesOf } from "../../team/index.ts";
 import { IN_PROGRESS, isConsultant, PLANNER_ROLE, REVIEWER, type RoleName, type StartOptions, type Store, WORKER } from "../../record/index.ts";
-import { API_BILLING, effortsOf, hostNameOf, hostTakesApiKey, hostTakesServer, readSettings, type RoleModel, SettingError, validateServerUrl, type ModelSource, modelRulesOf } from "../../workspace/index.ts";
+import { API_BILLING, effortInRange, effortsOf, hostNameOf, hostTakesApiKey, hostTakesServer, readSettings, type RoleModel, SettingError, validateServerUrl, type ModelSource, modelRulesOf, withOwnEffort } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { PANEL_REVIEW, type ReviewStrategy } from "./common.ts";
 import { endReplacedRuns, reviewFolderOn } from "./panel-review.ts";
@@ -98,25 +98,13 @@ function validateLocalOptions(host: string, server: string | undefined, model: s
   return { server: validatedServer, model: trimmedModel, ...(trimmedEffort === undefined ? {} : { effort: trimmedEffort }) };
 }
 
-/** The effort a stored pair gives a start on `model`: that of its one choice of the model, by the name as written on a local server and by family on a hosted one, else its own. */
-function storedEffort(stored: RoleModel, model: string | undefined): string | undefined {
-  const name = model === undefined || stored.server !== undefined ? model : roleModelFamilyOf(model);
-  const named = stored.choices?.filter((choice) => choice.model === name) ?? [];
-  return named.length === 1 ? named[0]!.effort : stored.effort;
-}
-
 /**
  * The local server and model a start runs on: the ones its options name, else the role's local `role_models` pair on that
- * host, or in a local planner session `localSession` when it has no local pair or bounded hosted preference.
+ * host, or in a local planner session `localSession` when it has neither a local pair nor a range, which holds hosted models alone.
  * Throws a refusal on invalid options, a host that takes no server, or a hosted override of the planner's local pair.
  */
 function localStartOf(host: string, role: string, { server, model, effort }: RoleStartRequest, settings: ReturnType<typeof readSettings>, localSession?: LocalSession): LocalStart | undefined {
-  const stored = settings.role_models?.[host]?.[role];
-  if (stored?.choices !== undefined) {
-    if (stored.server === undefined) return undefined;
-    const chosenEffort = effort === "default" ? undefined : effort ?? storedEffort(stored, model?.trim());
-    return validateLocalOptions(host, server ?? stored.server, model ?? stored.model, chosenEffort);
-  }
+  if (settings.role_models?.[host]?.[role]?.range !== undefined) return undefined;
   if (server !== undefined) return validateLocalOptions(host, server, model, effort);
   if (model !== undefined) {
     if (localSession === undefined) return undefined;
@@ -141,10 +129,10 @@ function hostedRun(host: string, run: RoleRun, request: RoleStartRequest, prefer
   }
   const variant = override === undefined ? undefined : modelRulesOf(host).modelVariantEffort?.(override) ??
     commandPairOf(host, { name: run.name, model: override, resolvedModel: true }).effort;
-  // A model named in place of a local pair replaces it whole, so no effort comes with it.
-  const inherited = stored !== undefined ? storedEffort(stored, override) : replacesLocal && override !== undefined ? undefined : run.effort;
-  const effort = effortOverride === "default" && stored?.choices !== undefined ? undefined
-    : effortOverride ?? variant ?? inherited;
+  // A model named in place of a local pair replaces it whole, so no effort comes with it. One named in a range takes the nearest effort it is allowed.
+  const inherited = stored === undefined ? (replacesLocal && override !== undefined ? undefined : run.effort)
+    : stored.range !== undefined && override !== undefined ? effortInRange(stored.range, override, withOwnEffort(host, stored).effort) : stored.effort;
+  const effort = effortOverride ?? variant ?? inherited;
   const efforts = effortsOf(host);
   if (effort !== undefined && efforts !== null && !efforts.includes(effort)) {
     throw refused(`${hostLabel(host)} does not take the effort ${JSON.stringify(effort)}; it takes ${efforts.join(", ")}`);
@@ -228,25 +216,22 @@ export function hostStartToRun(store: Store, projectDir: string, request: RoleSt
   const run = subagentRolesOf(store, host).find(({ name }) => name === role);
   if (run === undefined) throw refused(`this project has no role ${role}`);
   const stored = settings.role_models?.[host]?.[role];
-  if (stored?.choices !== undefined) {
-    if (request.server !== undefined && request.server.replace(/\/+$/u, "") !== stored.server) throw refused("a model choice must use the role's configured server");
-    if (request.billing !== undefined && stored.server !== undefined) throw refused(`the ${role} cannot start with --billing ${API_BILLING}: its choices allow only models of its local server ${stored.server}, which takes no API key`);
-    if (request.billing !== undefined && request.billing !== stored.billing) throw refused("a model choice must use the role's configured billing");
-    if (request.maxUsd !== undefined && request.maxUsd > (stored.max_usd ?? DEFAULT_MAX_USD)) throw refused("a model choice cannot raise the role's spending limit");
+  if (stored?.range !== undefined) {
+    if (request.server !== undefined) throw refused(`the ${role} has a range of hosted models, so it takes no --server`);
+    if (request.billing !== undefined && request.billing !== stored.billing) throw refused("a start within the role's range must use its configured billing");
+    if (request.maxUsd !== undefined && request.maxUsd > (stored.max_usd ?? DEFAULT_MAX_USD)) throw refused("a start within the role's range cannot raise the role's spending limit");
   }
   const api = apiStartOf(host, request, stored, localSession);
   const local = api === undefined ? localStartOf(host, role, request, settings, localSession) : undefined;
   const folder = folderOf(store, projectDir, host, request);
   const { effort: _effort, ...withoutEffort } = run;
-  const outside = local === undefined ? undefined : choicesRefusal(role, stored, local);
-  if (outside !== undefined) throw refused(outside);
   const target = local === undefined
     ? hostedRun(host, run, request, stored, { projectDir, folder, ...(api === undefined ? {} : { billing: API_BILLING }) })
     : { ...withoutEffort, model: local.model, ...(local.effort === undefined ? {} : { effort: local.effort }), server: local.server };
   const paid: RoleRun = api === undefined ? target : { ...target, billing: API_BILLING, maxUsd: api.maxUsd };
   const pair = commandPairOf(host, paid, paid.model === undefined || paid.model === SESSION_MODEL ? {} : { model: paid.model, ...(paid.effort === undefined ? {} : { effort: paid.effort }) });
   const ordinaryModel = commandPairOf(host, run, run.model === undefined ? {} : { model: run.model }).model;
-  const namesSelectedModel = request.model !== undefined || api !== undefined || stored?.choices !== undefined ||
+  const namesSelectedModel = request.model !== undefined || api !== undefined || stored?.range !== undefined ||
     (stored !== undefined && (pair.model !== ordinaryModel || modelRulesOf(host).needsCommandForModel?.(stored) === true));
   const told = local !== undefined ? undefined : namesSelectedModel ? pair :
     request.effort !== undefined && pair.effort !== undefined ? { effort: pair.effort } : undefined;

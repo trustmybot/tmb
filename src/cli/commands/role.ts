@@ -122,10 +122,10 @@ export class RoleCommand extends RecordCommand {
                             --host <id> names the host for this start alone, winning over role_hosts
                             and writing no setting, on the user's word.
                             --model <model> and --effort <effort>, together or either alone, run
-                            the role on an eligible model and effort for this start alone. A family
+                            the role on that model and effort for this start alone. A family
                             such as opus uses the selected provider's latest available model or its
-                            native alias. A brief with modelChoices lists the allowed pairs. Use
-                            --effort default for a listed pair with no specified effort.
+                            native alias. A brief with modelRange gives the two ends the pair
+                            must lie within.
                             The start writes no setting and reports a different model if the
                             host ran one.
                             With --server <url>, --model names a model of that local model server
@@ -154,7 +154,7 @@ export class RoleCommand extends RecordCommand {
                             Open an interactive planner session on a local model server on a host
                             whose adapter supports it, with optional first words as its opening
                             prompt. Roles default to the session's local server. A role's own
-                            local server, bounded hosted preference or API billing takes priority.
+                            local server, range or API billing takes priority.
                             Local starts send no credentials. Leaves out other MCP servers where
                             the host allows it, and built-in tools outside the host's core set. Of tmb's own tools
                             outside the planner's short list (such as doc, rules, paper, skill_eval,

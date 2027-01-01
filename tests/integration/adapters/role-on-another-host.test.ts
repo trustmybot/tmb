@@ -13,6 +13,7 @@ import { appendOpenTask } from "../../lib/task-fixtures.ts";
 import { useParentClimb } from "../../lib/test-flag.ts";
 import { type LocalSession, readSettings, resolveRoleModel, type RoleModel, subagentRolesOf, writeSetting } from "../../../src/engine/index.ts";
 import { hostStartPlan, hostStartToRun, type RoleStartRequest, taskStart } from "../../../src/engine/tools/handlers/index.ts";
+import type { RoleModelPair } from "../../../src/engine/workspace/index.ts";
 import { context, HUMAN, PLANNER, project, spec, store, useTaskProject } from "../../lib/tasks-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -102,7 +103,7 @@ test("Codex's generated and direct paid starts use the OpenAI catalog from a loc
   writeFileSync(path.join(home, "reseller.json"), JSON.stringify({ models: [{ slug: "gpt-6.9-astra" }] }));
   writeFileSync(path.join(home, "models_cache.json"), JSON.stringify({ models: [{ slug: "gpt-6.3-astra", supported_reasoning_levels: [{ effort: "medium" }] }] }));
   const pair = { model: "astra", effort: "medium" };
-  writeSettings(project, { host_roles: { codex: "planner" }, role_models: { codex: { worker: { ...pair, choices: [pair], billing: "api", max_usd: 2.5 } } } });
+  writeSettings(project, { host_roles: { codex: "planner" }, role_models: { codex: { worker: { ...pair, range: [pair, pair], billing: "api", max_usd: 2.5 } } } });
   const previous = process.env.CODEX_HOME;
   process.env.CODEX_HOME = home;
   try {
@@ -140,7 +141,7 @@ test.each([
   writeSettings(project, {
     host_roles: { "claude-code": "planner", codex: "planner" },
     ...(planner === host ? {} : { role_hosts: { worker: host } }),
-    role_models: { [host]: { worker: { ...pair, choices: [pair] } } },
+    role_models: { [host]: { worker: { ...pair, range: [pair, pair] } } },
   });
   const previous = process.env.CODEX_HOME;
   process.env.CODEX_HOME = home;
@@ -151,7 +152,7 @@ test.each([
     expect(brief).toMatchObject({
       host,
       argv: ["tmb", "role", "start", "worker", prompt, "--host", host],
-      modelChoices: { preferred: pair, eligible: [pair] },
+      modelRange: { preferred: pair, minimum: pair, maximum: pair, between: [] },
     });
     for (const chosen of [{}, { model: pair.model, effort: "medium" }]) {
       const plan = hostStartToRun(store, project, { role: "worker", host, prompt, ...chosen }, local);
@@ -195,7 +196,7 @@ test("a Claude Code user's gateway settings supply and validate the effective al
   try {
     const request = { role: "worker", host: "claude-code", prompt: `task_id=${task}` };
     const pair = { model: "opus", effort: "medium" };
-    writeSettings(project, { host_roles: { "claude-code": "planner" }, role_models: { "claude-code": { worker: { ...pair, choices: [pair] } } } });
+    writeSettings(project, { host_roles: { "claude-code": "planner" }, role_models: { "claude-code": { worker: { ...pair, range: [pair, pair] } } } });
     const settings = (model?: string) => writeFileSync(path.join(project, "settings.json"), JSON.stringify({
       env: { ANTHROPIC_BASE_URL: "https://gateway.invalid", ANTHROPIC_DEFAULT_OPUS_MODEL: model },
     }));
@@ -208,8 +209,8 @@ test("a Claude Code user's gateway settings supply and validate the effective al
     const command = () => hostStartToRun(store, project, request);
     expect(command()).toMatchObject({ asked: { model: "anthropic/claude-opus-4.7", effort: "medium" } });
     settings("anthropic/claude-sonnet-4.7");
-    expect(() => command()).toThrow("outside its allowed choices");
-    expect(JSON.stringify(native())).toContain("outside its allowed choices");
+    expect(() => command()).toThrow("a model of another family");
+    expect(JSON.stringify(native())).toContain("a model of another family");
     settings("anthropic/claude-opus-4.7");
     expect(native()).toBe("");
     expect(store.listTaskRuns(task)[0]).toMatchObject({ requestedModel: "anthropic/claude-opus-4.7", effort: "medium" });
@@ -243,7 +244,7 @@ describe("Claude Code gateway settings in nested directories", () => {
 
   test("a Claude Code gateway alias from a nested primary directory is validated for native starts", () => {
     const pair = { model: "opus", effort: "medium" };
-    writeSettings(project, { host_roles: { "claude-code": "planner" }, role_models: { "claude-code": { worker: { ...pair, choices: [pair] } } } });
+    writeSettings(project, { host_roles: { "claude-code": "planner" }, role_models: { "claude-code": { worker: { ...pair, range: [pair, pair] } } } });
     const task = openTask();
     claudeCode.setup(project, ["tmb"]);
 
@@ -264,7 +265,7 @@ describe("Claude Code gateway settings in nested directories", () => {
     try {
       const denied = native(nested);
       expect(denied).toContain("claude-sonnet-4-7");
-      expect(denied).toContain("outside its allowed choices");
+      expect(denied).toContain("a model of another family");
       const command = hostStartToRun(store, project, { role: "worker", host: "claude-code", prompt });
       expect(command.argv.join(" ")).toContain("--model opus --effort medium");
       expect(native()).toBe(denied);
@@ -279,7 +280,7 @@ describe("Claude Code gateway settings in nested directories", () => {
 
   test("a Claude Code gateway alias in a home repository uses local settings beside the primary directory", () => {
     const pair = { model: "opus", effort: "medium" };
-    writeSettings(project, { host_roles: { "claude-code": "planner" }, role_models: { "claude-code": { worker: { ...pair, choices: [pair] } } } });
+    writeSettings(project, { host_roles: { "claude-code": "planner" }, role_models: { "claude-code": { worker: { ...pair, range: [pair, pair] } } } });
     const task = openTask();
     claudeCode.setup(project, ["tmb"]);
     const nested = path.join(project, "nested");
@@ -319,7 +320,7 @@ describe("Claude Code gateway settings in nested directories", () => {
   test.skipIf(process.platform === "win32")("Claude Code gateway settings follow the primary directory and linked checkout local precedence", () => {
     writeSettings(project, { host_roles: { "claude-code": "planner" } });
     const pair = { model: "opus", effort: "medium" };
-    writeSetting(store, HUMAN, "role_models", { "claude-code": { worker: { ...pair, choices: [pair] } } });
+    writeSetting(store, HUMAN, "role_models", { "claude-code": { worker: { ...pair, range: [pair, pair] } } });
     const { id, brief } = taskStart(store, { kind: "agent", role: "planner", host: "claude-code" }, spec(), context());
     const request = { role: "worker", host: "claude-code", prompt: `task_id=${id}` };
     claudeCode.setup(project, ["tmb"]);
@@ -358,9 +359,9 @@ describe("Claude Code gateway settings in nested directories", () => {
       }
     };
 
-    expect(() => command()).toThrow("outside its allowed choices");
+    expect(() => command()).toThrow("a model of another family");
     for (const cwd of [project, nested, worktree, worktreeNested, unrelated]) {
-      expect(JSON.stringify(native(cwd))).toContain("outside its allowed choices");
+      expect(JSON.stringify(native(cwd))).toContain("a model of another family");
     }
 
     const worker = subagentRolesOf(store, "claude-code").find(({ name }) => name === "worker")!;
@@ -391,7 +392,7 @@ describe("Claude Code gateway settings in nested directories", () => {
       expect(store.listTaskRuns(id).map(({ requestedModel }) => requestedModel)).toContain("opus");
     }
 
-    writeSetting(store, HUMAN, "role_models", { "claude-code": { worker: { ...pair, choices: [pair], billing: "api", max_usd: 2.5 } } });
+    writeSetting(store, HUMAN, "role_models", { "claude-code": { worker: { ...pair, range: [pair, pair], billing: "api", max_usd: 2.5 } } });
     const paid = command();
     expect(paid).toMatchObject({ asked: pair, api: { maxUsd: 2.5 } });
     const inline = JSON.parse(paid.argv[paid.argv.indexOf("--settings") + 1]!);
@@ -408,13 +409,13 @@ test.skipIf(process.platform === "win32")("Antigravity starts on the installed c
   process.env.PATH = `${project}${path.delimiter}${previous ?? ""}`;
   try {
     const pair = { model: "neon", effort: "medium" };
-    writeSettings(project, { host_roles: { antigravity: "planner" }, role_models: { antigravity: { worker: { ...pair, choices: [pair] } } } });
+    writeSettings(project, { host_roles: { antigravity: "planner" }, role_models: { antigravity: { worker: { ...pair, range: [pair, pair] } } } });
     {
       const request = { role: "worker", host: "antigravity", prompt: `task_id=${task}` };
       const preferred = hostStartToRun(store, project, request);
       expect(preferred.asked).toEqual({ model: "gemini-5-neon-medium", effort: "medium" });
       expect(hostStartToRun(store, project, { ...request, model: "gemini-5-neon-medium" }).argv).toEqual(preferred.argv);
-      expect(() => hostStartToRun(store, project, { ...request, model: "gemini-6-neon-low" })).toThrow("outside its allowed choices");
+      expect(() => hostStartToRun(store, project, { ...request, model: "gemini-6-neon-low" })).toThrow("outside its range");
       const worker = subagentRolesOf(store, "antigravity").find(({ name }) => name === "worker")!;
       expect(antigravity.roleCommand(worker, request.prompt, project).argv.join(" ")).toContain("--model gemini-5-neon-medium --effort medium");
     }
@@ -424,7 +425,7 @@ test.skipIf(process.platform === "win32")("Antigravity starts on the installed c
   }
 });
 
-describe("a role with choices behind a mapped provider", () => {
+describe("a role with a range behind a mapped provider", () => {
   const PAIR = { model: "opus", effort: "medium" };
   const map = (model: string) => writeFileSync(path.join(project, "settings.json"), JSON.stringify({ env: { CLAUDE_CODE_USE_BEDROCK: "1", ANTHROPIC_DEFAULT_OPUS_MODEL: model } }));
   const spawn = (role: string, prompt: string, over: Record<string, string> = {}) => JSON.stringify(claudeCode.answerHook("pre-tool-use", JSON.stringify({
@@ -435,7 +436,7 @@ describe("a role with choices behind a mapped provider", () => {
   test.each(["worker", "adviser"])("starts the %s inside them on a Bedrock-style or unknown ID, and refuses it outside them, by command and natively", (role) => {
     if (role !== "worker") store.createRole(PLANNER, { name: role, purpose: "Advises.", prompt: "You advise." });
     const task = openTask();
-    writeSettings(project, { host_roles: { "claude-code": "planner" }, role_models: { "claude-code": { [role]: { ...PAIR, choices: [PAIR] } } } });
+    writeSettings(project, { host_roles: { "claude-code": "planner" }, role_models: { "claude-code": { [role]: { ...PAIR, range: [PAIR, PAIR] } } } });
     claudeCode.setup(project, ["tmb"]);
     claudeCode.writeRoles(project, subagentRolesOf(store, "claude-code"));
     const prompt = role === "worker" ? `task_id=${task}` : agentStartLine(role);
@@ -448,17 +449,98 @@ describe("a role with choices behind a mapped provider", () => {
       expect(requested()).toBe(id);
     }
     map("us.anthropic.claude-sonnet-5-6-v1:0");
-    expect(() => command()).toThrow("outside its allowed choices");
-    expect(spawn(role, prompt)).toContain("outside its allowed choices");
+    expect(() => command()).toThrow("a model of another family");
+    expect(spawn(role, prompt)).toContain("a model of another family");
     map("team-large");
     for (const over of [{ model: "sonnet" }, { effort: "high" }] as Record<string, string>[]) {
-      expect(() => command(over)).toThrow("outside its allowed choices");
-      expect(spawn(role, prompt, over)).toContain("outside its allowed choices");
+      expect(() => command(over)).toThrow("outside its range");
+      expect(spawn(role, prompt, over)).toContain("outside its range");
     }
   });
 });
 
-describe("a stored pair with no choices", () => {
+describe("a role with a range of models", () => {
+  const stored = { model: "opus", effort: "medium", range: [{ model: "haiku", effort: "medium" }, { model: "fable", effort: "high" }] } as const;
+  const starts = (worker: RoleModel = stored) => {
+    writeSettings(project, { host_roles: { "claude-code": "planner" }, role_models: { "claude-code": { worker } } });
+    claudeCode.setup(project, ["tmb"]);
+    const task = openTask();
+    const prompt = `task_id=${task}`;
+    return {
+      command: (over: Partial<RoleStartRequest> = {}, session?: LocalSession) => hostStartToRun(store, project, { role: "worker", host: "claude-code", prompt, ...over }, session),
+      native: (over: Record<string, string> = {}) => claudeCode.answerHook("pre-tool-use", JSON.stringify({
+        session_id: "session-1", cwd: project, hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: { subagent_type: "worker", prompt, ...over },
+      }), { unattended: false }),
+      newest: () => store.pageRuns({ role: "worker", limit: 1, offset: 0 }).runs[0],
+    };
+  };
+
+  test("starts every model between its ends natively and by command on the same pair, refuses the rest naming both ends, and stays as saved", () => {
+    const { command, native, newest } = starts();
+    for (const pair of [{ model: "opus", effort: "high" }, { model: "sonnet", effort: "max" }, { model: "haiku", effort: "high" }, { model: "fable", effort: "low" }]) {
+      expect(command(pair).asked).toEqual(pair);
+      expect(command(pair).argv.join(" ")).toContain(`--model ${pair.model} --effort ${pair.effort}`);
+      expect(native(pair)).toBe("");
+      expect(newest()).toMatchObject({ requestedModel: pair.model, effort: pair.effort });
+    }
+    const runs = store.pageRuns({ role: "worker", limit: 50, offset: 0 }).runs.length;
+    for (const pair of [{ model: "haiku", effort: "low" }, { model: "fable", effort: "xhigh" }]) {
+      expect(() => command(pair)).toThrow("outside its range, haiku:medium to fable:high");
+      expect(native(pair)).toContain("outside its range, haiku:medium to fable:high");
+    }
+    expect(store.pageRuns({ role: "worker", limit: 50, offset: 0 }).runs).toHaveLength(runs);
+    expect(readSettings(store).role_models).toEqual({ "claude-code": { worker: stored } });
+  });
+
+  test("a model named alone by command takes the preferred effort, moved to the nearest its end allows; a native start, whose effort tmb cannot move, is refused there", () => {
+    const high = starts({ ...stored, effort: "max" });
+    expect(high.command({ model: "fable" }).asked).toEqual({ model: "fable", effort: "high" });
+    expect(high.command({ model: "claude-fable-5" }).asked).toEqual({ model: "claude-fable-5", effort: "high" });
+    expect(high.command({ model: "haiku" }).asked).toEqual({ model: "haiku", effort: "max" });
+    expect(high.native({ model: "fable" })).toContain("outside its range");
+    expect(high.native({ model: "sonnet" })).toBe("");
+    const low = starts({ ...stored, effort: "low" });
+    expect(low.command({ model: "haiku" }).asked).toEqual({ model: "haiku", effort: "medium" });
+    expect(low.command({ model: "fable" }).asked).toEqual({ model: "fable", effort: "low" });
+  });
+
+  test("runs hosted models alone, from a local planner too, on the billing it is configured with", () => {
+    const { command } = starts();
+    const session = { server: "http://127.0.0.1:4444", model: "gpt-oss:20b", effort: "low" };
+    for (const local of [undefined, session]) {
+      expect(command({}, local).asked).toEqual({ model: "opus", effort: "medium" });
+      expect(command({ model: "sonnet" }, local).local).toBeUndefined();
+      expect(() => command({ model: session.model }, local)).toThrow("outside its range");
+      expect(() => command({ server: session.server, model: session.model }, local)).toThrow("takes no --server");
+      expect(() => command({ billing: "api" }, local)).toThrow("must use its configured billing");
+    }
+  });
+
+  test.each([
+    ["codex", ["luna:low", "astra:high"], ["gpt-9-sol:max", "gpt-9.9-astra:high", "gpt-9-luna:low"], ["gpt-9-luna:minimal", "gpt-9-astra:xhigh", "gpt-9:medium", "gpt-9-terra:medium"]],
+    ["antigravity", ["helium:medium", "carbon:medium"], ["gemini-9-neon-xhigh", "gemini-4-neon-low", "gemini-helium-medium", "gemini-9-carbon-low"], ["gemini-helium-low", "gemini-4-carbon-high", "gemini-4-hydrogen-high", "gemini-pro-orchestrator", "flash", "pro"]],
+    ["codex", ["haiku:medium", "fable:high"], ["anthropic/claude-opus-9:high", "anthropic/claude-haiku-9:medium"], ["anthropic/claude-haiku-9:low", "gpt-9-sol:high"]],
+  ] as const)("on %s, %j bounds versions tmb has never seen: %j start, %j do not", (host, ends, inside, outside) => {
+    const previous = { PATH: process.env.PATH, CODEX_HOME: process.env.CODEX_HOME };
+    Object.assign(process.env, { PATH: path.join(project, "empty"), CODEX_HOME: path.join(project, ".codex") });
+    try {
+      const pairOf = (text: string) => { const [model, effort] = text.split(":") as [string, string?]; return { model, ...(effort === undefined ? {} : { effort }) }; };
+      const [minimum, maximum] = ends.map(pairOf) as [RoleModelPair, RoleModelPair];
+      writeSettings(project, { host_roles: { [host]: "planner" }, role_models: { [host]: { worker: { ...minimum, range: [minimum, maximum] } } } });
+      const prompt = `task_id=${openTask()}`;
+      const start = (asked: string) => hostStartToRun(store, project, { role: "worker", host, prompt, ...pairOf(asked) });
+      for (const asked of inside) expect(start(asked).asked!.model).toBe(pairOf(asked).model);
+      for (const asked of outside) expect(() => start(asked)).toThrow(`outside its range, ${ends[0]} to ${ends[1]}`);
+    } finally {
+      for (const [name, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+});
+
+describe("a stored pair with no range", () => {
   const withoutProgram = () => { process.env.PATH = path.join(project, "empty"); };
 
   test.each([["pro", undefined, "gemini-helium-xhigh"], ["pro", "medium", "gemini-helium-medium"], ["pro", "max", "gemini-helium-xhigh"], ["gemini-4-neon-medium", "high", "gemini-4-neon-medium"], ["gemini-4-neon-low", undefined, "gemini-4-neon-low"]])(
@@ -554,35 +636,12 @@ describe("a stored pair that names a local server", () => {
       }
     });
 
-    test(`with choices is refused the API's billing on ${host}, as only its server's models are allowed`, () => {
-      const choice = { model: "qwen", effort: "high" };
-      const start = startOf(host, { ...choice, server: SERVER, choices: [choice] });
-      for (const options of [{}, { effort: "high" }, { model: NAMED[host]!.model }]) {
-        for (const session of [undefined, SESSION]) {
-          expect(() => start({ billing: "api", ...options }, session)).toThrow(`its choices allow only models of its local server ${SERVER}`);
-        }
-      }
-    });
-
     test(`is not in the way of a hosted or an API-billed pair on ${host}, which keeps its model and effort`, () => {
       const { model } = NAMED[host]!;
       for (const more of [{}, { billing: "api", max_usd: 2 }] as const) {
         const start = startOf(host, { model, effort: "high", ...more });
         expect(start({ billing: "api" }).options).toMatchObject({ model, effort: "high", billing: "api" });
         expect(start({ billing: "api", effort: "low" }).options).toMatchObject({ model, effort: "low", billing: "api" });
-      }
-    });
-
-    test(`with choices runs --model alone at that choice's own effort on ${host}, else at the stored one`, () => {
-      const choices = [{ model: "gemma", effort: "low" }, { model: "qwen", effort: "high" }, { model: "llama" }, { model: "phi", effort: "low" }, { model: "phi", effort: "high" }];
-      const start = startOf(host, { ...choices[1]!, server: SERVER, choices });
-      for (const session of [undefined, SESSION]) {
-        for (const [model, effort] of [["gemma", "low"], [" gemma ", "low"], ["qwen", "high"], ["llama", undefined], ["phi", "high"]] as const) {
-          expect(start({ model }, session).local).toEqual({ server: SERVER, model: model.trim(), ...(effort === undefined ? {} : { effort }) });
-        }
-        expect(start({}, session).local).toEqual({ server: SERVER, ...choices[1]! });
-        expect(start({ model: "phi", effort: "low" }, session).local).toMatchObject({ model: "phi", effort: "low" });
-        expect(() => start({ model: "gemma", effort: "high" }, session)).toThrow("outside its allowed choices");
       }
     });
   }

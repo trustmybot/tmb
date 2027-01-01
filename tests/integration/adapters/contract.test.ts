@@ -275,9 +275,9 @@ for (const harness of HARNESSES) {
         const workerFile = path.join(project, ".agents", "agents", "worker.md");
         expect(readFileSync(workerFile, "utf8")).toContain("model: inherit");
         const pair = { model: "neon", effort: "medium" };
-        writeSettings(project, { role_models: { antigravity: { worker: { ...pair, choices: [pair] } } } });
-        expect(raise(project, start).deny).toContain('"gemini-helium-low" at "low" effort is outside its allowed choices');
-        expect(raise(project, { ...start, sessionModel: "gemini-4-neon-low" }).deny).toContain('"gemini-4-neon-low" at "low" effort is outside its allowed choices');
+        writeSettings(project, { role_models: { antigravity: { worker: { ...pair, range: [pair, pair] } } } });
+        expect(raise(project, start).deny).toContain('"gemini-helium-low" at "low" effort is outside its range');
+        expect(raise(project, { ...start, sessionModel: "gemini-4-neon-low" }).deny).toContain('"gemini-4-neon-low" at "low" effort is outside its range');
         const savedFile = `${workerFile}.saved`;
         renameSync(workerFile, savedFile);
         try {
@@ -375,7 +375,7 @@ for (const harness of HARNESSES) {
       });
       if (adapter.id === "antigravity") {
         const pair = { model: "helium", effort: "low" };
-        writeSettings(project, { role_models: { antigravity: { reviewer: { ...pair, choices: [pair] } } } });
+        writeSettings(project, { role_models: { antigravity: { reviewer: { ...pair, range: [pair, pair] } } } });
       }
       expect(raise(project, { type: "before-agent-start", role: "reviewer", prompt: `feature=${title}\nReview the branch.`, spawnName }).deny).toBeNull();
       const open = withStore(project, (store) => store.openRuns("reviewer"));

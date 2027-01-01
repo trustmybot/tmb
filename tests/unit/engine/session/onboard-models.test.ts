@@ -2,7 +2,7 @@
 // the host adapter offers.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { onboardAnswer } from "../../../../src/engine/tools/handlers/index.ts";
-import { type ModelAdvice, onboardQuestionnaire, readSettings, registerHostModels, type Settings, type SubagentRole, subagentRolesOf, writeSetting } from "../../../../src/engine/index.ts";
+import { type ModelAdvice, onboardQuestionnaire, readSettings, registerFamilyOrder, registerHostModels, type Settings, type SubagentRole, subagentRolesOf, writeSetting } from "../../../../src/engine/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { ADVICE, context, HUMAN, PLANNER, project, questions, refusal, setUpEachTest, store } from "../../../lib/onboard-fixtures.ts";
 
@@ -104,18 +104,20 @@ describe("the questions on each role's model", () => {
     }
   });
 
-  test("onboarding changes the preferred pair within ordered choices and keeps billing and its cap", () => {
+  test("onboarding changes the preferred pair within its range and keeps billing and its cap", () => {
     registerHostModels("host-a", { takesApiKey: true });
     try {
-      const choices = [{ model: "astra" }, { model: "opus", effort: "high" }];
-      const preference = { model: "astra", choices, billing: "api" as const, max_usd: 3 };
+      registerFamilyOrder(["model-small", "model-b", "model-large"]);
+      const range = [{ model: "model-small" }, { model: "model-large", effort: "high" }] as const;
+      const preference = { model: "model-large", effort: "low", range, billing: "api" as const, max_usd: 3 };
       writeSetting(store, HUMAN, "role_models", { "host-a": { worker: preference } });
-      expect(modelQuestion("worker").options.map(({ value }) => value)).toEqual(["astra", "opus:high"]);
+      expect(modelQuestion("worker").options.map(({ value }) => value)).toEqual(["model-large:low", "model-b"]);
+      expect(modelQuestion("worker")).toMatchObject({ other: "a model, or model:effort, within the role's range, model-small to model-large:high" });
       const answer = (value: string) => onboardAnswer(store, PLANNER, { answers: { "role_model:worker": value } }, { ...context({ ui: false }), modelAdvice: ADVICE });
-      expect(answer("astra").unchanged).toEqual(["Worker model"]);
-      expect(answer("opus:high").stored).toEqual(["Worker model"]);
-      expect(() => answer("model-b")).toThrow();
-      expect(readSettings(store).role_models).toEqual({ "host-a": { worker: { ...preference, model: "opus", effort: "high" } } });
+      expect(answer("model-large:low").unchanged).toEqual(["Worker model"]);
+      expect(answer("model-small:max").stored).toEqual(["Worker model"]);
+      for (const outside of ["model-a:mid", "model-large:max", "session", "host-default", "qwen3:8b at http://127.0.0.1:11434"]) expect(() => answer(outside)).toThrow();
+      expect(readSettings(store).role_models).toEqual({ "host-a": { worker: { ...preference, model: "model-small", effort: "max" } } });
     } finally {
       registerHostModels("host-a", {});
     }

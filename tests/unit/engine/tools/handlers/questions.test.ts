@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { rmSync } from "node:fs";
 import path from "node:path";
 import { needsAttention, stalledRuns } from "../../../../../src/engine/session/index.ts";
-import { processMarkOf, recordHostRun, registerHostModels, registerResume, registerRoleCommand, type RoleStart, writeSetting } from "../../../../../src/engine/index.ts";
+import { processMarkOf, recordHostRun, registerFamilyOrder, registerHostModels, registerResume, registerRoleCommand, type RoleStart, writeSetting } from "../../../../../src/engine/index.ts";
 import { mainAgentTurn, ownSessionStart } from "../../../../../src/engine/hooks/main-session.ts";
 import { startableSpawns } from "../../../../../src/engine/hooks/spawn-candidates.ts";
 import type { Actor, StartOptions } from "../../../../../src/engine/record/index.ts";
@@ -17,6 +17,7 @@ import { allDone } from "../../../../lib/checklist.ts";
 import { commitWork, context, FEATURE, HUMAN, PLANNER, project, refusal, REVIEWER, spec, store, useTaskProject, WORKER } from "../../../../lib/tasks-fixtures.ts";
 
 setDefaultTimeout(30_000);
+registerFamilyOrder(["m1"]);
 useTaskProject();
 
 const HOST = "host-resumes";
@@ -158,10 +159,10 @@ describe("a continued start", () => {
     expect(continueStartPlan(store, project, { role: "worker", resume: id, maxUsd: 7 })).toMatchObject({ options: { ...PAID, maxUsd: 7 }, api: { maxUsd: 7 } });
   });
 
-  test("keeps resumed API spending inside the role's model choice limit", () => {
+  test("keeps resumed API spending inside the limit of a role with a range", () => {
     registerHostModels(HOST, { takesApiKey: true });
     const pair = { model: "m1", effort: "low" };
-    writeSetting(store, HUMAN, "role_models", { [HOST]: { worker: { ...pair, billing: "api", max_usd: 2.5, choices: [pair] } } });
+    writeSetting(store, HUMAN, "role_models", { [HOST]: { worker: { ...pair, billing: "api", max_usd: 2.5, range: [pair, pair] } } });
     const { id } = waiting({ ...PAID, maxUsd: 2.5 });
     answers(id);
     unchanged(() => continueStartPlan(store, project, { role: "worker", resume: id, maxUsd: 10 }), "cannot raise the role's spending limit");

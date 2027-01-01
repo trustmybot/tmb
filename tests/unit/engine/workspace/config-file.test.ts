@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Actor, type Store } from "../../../../src/engine/record/index.ts";
-import { completeConfigFile, CONFIG_FILE_HEADER, configFileContents, configFilePath, defaultSettings, DEFAULT_LABEL_LIST, labelListInForce, modelRulesOf, openProjectStore, readProjectSettings, readSettings, registerHostName, SETTING_NAMES, SettingError, type Settings, settingsOf, unsetSetting, writeSetting } from "../../../../src/engine/workspace/index.ts";
+import { completeConfigFile, CONFIG_FILE_HEADER, configFileContents, configFilePath, defaultSettings, DEFAULT_LABEL_LIST, labelListInForce, modelRulesOf, openProjectStore, readProjectSettings, registerFamilyOrder, readSettings, registerHostName, SETTING_NAMES, SettingError, type Settings, settingsOf, unsetSetting, writeSetting } from "../../../../src/engine/workspace/index.ts";
 import { isSyncList, type RepoPolicies, type RepoPolicy, MENTIONS_FROM, SYNC_PRESETS, SYNC_VALUES, type SyncSettings } from "../../../../src/engine/workspace/setting-types.ts";
 import { writeConfigFile } from "../../../../src/engine/workspace/config-file.ts";
 import { oldRoleModelsHost } from "../../../../src/engine/workspace/host-models.ts";
@@ -19,6 +19,7 @@ import { emitToml } from "./toml.ts";
 import { WRITTEN_DEFAULTS } from "../../../lib/values.ts";
 
 setDefaultTimeout(30_000);
+registerFamilyOrder(["haiku", "sonnet", "opus", "fable"]);
 
 const HUMAN: Actor = { kind: "human" };
 
@@ -190,8 +191,7 @@ describe("writes go through tmb", () => {
         'host_roles.claude-code = "planner" # each host: planner | reviewer',
         "# host_billing = {} # not set: each host: subscription | api | unknown",
         "role_hosts = {} # each role: the id of the host that runs it",
-        "# not set: each role: model, effort, choices, server or billing",
-        "# role_models = {}",
+        "# role_models = {} # not set: each role: model, effort, range, server or billing",
         "",
         "# Dashboard: its Theme settings",
         "[dashboard]",
@@ -521,7 +521,7 @@ describe("the comment of each key", () => {
         docs: { git: false },
       },
     }) as Settings;
-  const ROLE_MODELS = "# each role: model, effort, choices, server or billing";
+  const ROLE_MODELS = "# each role: model, effort, range, server or billing";
   const keyed = (line: string): boolean => /^[^#[]/.test(line);
   /** The setting or dotted key a line belongs to: a map's lines share the map's. */
   const owner = (line: string): string => {
@@ -586,7 +586,7 @@ describe("the comment of each key", () => {
     const text = configFileContents({ role_models: {}, host_roles: {}, sync: {} });
     expect(text).toContain("\n# its keys: enabled, preset, mentions_from, issues, pull_requests, labels, milestones, releases\nsync = {}\n");
     expect(text).toContain("\nhost_roles = {} # each host: planner | reviewer\n");
-    expect(text).toContain("\nrole_models = {} # each role: model, effort, choices, server or billing\n");
+    expect(text).toContain("\nrole_models = {} # each role: model, effort, range, server or billing\n");
     expect(text).not.toMatch(/^# (sync|host_roles|role_models)/m);
     expect(Bun.TOML.parse(text)).toMatchObject({ sync: {}, host_roles: {}, role_models: {} });
   });
@@ -1108,11 +1108,11 @@ describe("role_models, one table per host", () => {
     expect(configText()).toBe(text);
   });
 
-  test("reports malformed choices at the role's TOML line", () => {
+  test("reports a malformed range at the role's TOML line", () => {
     mkdirSync(tmbDir, { recursive: true });
-    const lines = [CONFIG_FILE_HEADER, "[role_models.host-listed]", 'reviewer = { model = "session" }', 'worker = { model = "opus", choices = [{ model = "opus-5" }] }', ""];
+    const lines = [CONFIG_FILE_HEADER, "[role_models.host-listed]", 'reviewer = { model = "session" }', 'worker = { model = "opus", range = [{ model = "opus-5" }, { model = "fable" }] }', ""];
     writeFileSync(configFilePath(tmbDir), lines.join("\n"));
-    expect(() => readSettings(store)).toThrow(`${configFilePath(tmbDir)}:4: the role worker's choices entry 1's model must be an unversioned family keyword`);
+    expect(() => readSettings(store)).toThrow(`${configFilePath(tmbDir)}:4: the role worker's range's minimum's model must be a family keyword with no version`);
   });
 });
 
@@ -1155,7 +1155,7 @@ describe("TOML", () => {
         "empty.policy": {},
       },
       sync: { issues: { enabled: true, direction: "bidirectional", push: ["fields"], state: "closed", filter: ["assigned"] }, pull_requests: { filter: ["assigned", "review-requested"] }, labels: { enabled: false }, milestones: {} },
-      role_models: { "claude-code": { worker: { model: "opus", effort: "high", choices: [{ model: "haiku" }, { model: "opus", effort: "high" }] }, "my-role": { model: "session" } }, codex: {} },
+      role_models: { "claude-code": { worker: { model: "opus", effort: "high", range: [{ model: "haiku" }, { model: "opus", effort: "high" }] }, "my-role": { model: "session" } }, codex: {} },
       labels: {
         groups: {
           status: { at_most: 1, labels: { "status/triage": "Not triaged yet." } },

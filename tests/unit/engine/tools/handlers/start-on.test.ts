@@ -1,7 +1,7 @@
 // A role that role_hosts gives to another host starts as a tmb command, which the briefs carry in place of the
 // hints for a subagent, and what that command runs on the host. Runs against a real git repository, with stand-in host commands.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type LocalSession, registerCommandPair, registerHostModels, registerInteractiveCommand, registerRoleCommand, type Settings, subagentRolesOf, writeSetting } from "../../../../../src/engine/index.ts";
+import { type LocalSession, registerCommandPair, registerFamilyOrder, registerHostModels, registerInteractiveCommand, registerRoleCommand, type Settings, subagentRolesOf, writeSetting } from "../../../../../src/engine/index.ts";
 import { configFilePath, readSettings } from "../../../../../src/engine/workspace/index.ts";
 import { hostStartPlan, OPERATIONS, roleCreate, roleList, type RoleStartRequest, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { localSessionPair } from "../../../../../src/engine/tools/handlers/start-on.ts";
@@ -12,6 +12,8 @@ import { commitWork, context, expectNothingWritten, FEATURE, HUMAN, PLANNER, pro
 import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
+registerFamilyOrder(["haiku", "sonnet", "opus", "fable"]);
+registerFamilyOrder(["m1"]);
 
 useTaskProject();
 
@@ -122,12 +124,13 @@ describe("a created role on another host", () => {
     expect(roleList(store, PLANNER, {}, hostContext()).filter((view) => "startOn" in view).map(({ role }) => role)).toEqual(["designer"]);
   });
 
-  test("with choices, its instructions say how to start another pair and where what it is to do goes", () => {
+  test("with a range, its instructions say how to start another pair and where what it is to do goes", () => {
     roleHosts({ designer: OTHER });
-    const choices = [{ model: "opus" }, { model: "fable", effort: "high" }];
-    writeSetting(store, HUMAN, "role_models", { [OTHER]: { designer: { ...choices[0]!, choices } } });
-    const { instructions } = designer().startOn!;
-    for (const part of ["append --model <model> and --effort <effort>", "--effort default", "What the agent is to do goes after this command", "A lone - among those words"]) expect(instructions).toContain(part);
+    const range = [{ model: "haiku" }, { model: "fable", effort: "high" }];
+    writeSetting(store, HUMAN, "role_models", { [OTHER]: { designer: { model: "opus", range } } });
+    const { instructions, modelRange } = designer().startOn!;
+    expect(modelRange).toEqual({ preferred: { model: "opus" }, minimum: { model: "haiku" }, maximum: { model: "fable", effort: "high" }, between: ["sonnet", "opus"] });
+    for (const part of ["append --model <model> and --effort <effort>", "A model between the ends takes any effort", "What the agent is to do goes after this command", "A lone - among those words"]) expect(instructions).toContain(part);
   });
 
   test("unset, naming the caller's host, or asked by the Human leaves the answer as it was", () => {
@@ -329,7 +332,7 @@ describe("a role on the user's own API key", () => {
     const session: LocalSession = { server: "http://127.0.0.1:11434", model: "q" };
     const request = { role: "worker", prompt: `task_id=${id}`, host: PAID };
     const pair = { model: "m1", effort: "low" };
-    pairOf({ ...pair, choices: [pair], billing: "api", max_usd: 2.5 });
+    pairOf({ ...pair, range: [pair, pair], billing: "api", max_usd: 2.5 });
     const { id: fromBrief, brief } = taskStart(store, ON_PAID, spec(), { ...hostContext(), localSession: session });
     expect(brief.startOn).toMatchObject({ host: PAID, argv: [...TMB, "role", "start", "worker", `task_id=${fromBrief}`, "--host", PAID] });
     expect(hostStartPlan(store, project, request, session)).toMatchObject({ api: { maxUsd: 2.5 }, argv: ["m1", "low", "-", "api", "2.5"] });

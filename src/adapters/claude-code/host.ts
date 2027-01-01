@@ -1,7 +1,7 @@
 // Everything Claude Code-specific that tmb names: the host, its files, tmb's marker, its caps.
 // One place, so no other file spells a Claude Code path or number of its own.
 import path from "node:path";
-import { PROJECT_DIR_NAME, registerRoleModelFamily } from "../../engine/index.ts";
+import { PROJECT_DIR_NAME, registerFamilyOrder, registerRoleModelFamily } from "../../engine/index.ts";
 import { MARKERS as SHARED_MARKERS, SERVER_KEY } from "../common/index.ts";
 import type { StartWay } from "../host-adapter.ts";
 
@@ -26,6 +26,11 @@ export function claudeModelFamily(model: string): string | undefined {
 }
 
 registerRoleModelFamily(claudeModelFamily, (model) => withoutContextSize(model) !== model);
+
+/** Anthropic's model families from the least to the most capable, by its own tiers (trustmybot/tmb#1388). A new version needs no change, a new family does. */
+const FAMILY_ORDER = ["haiku", "sonnet", "opus", "fable"] as const;
+registerFamilyOrder(FAMILY_ORDER);
+
 /** The model family the planner's attribution line names when the session start names no model. */
 export const MODEL_FAMILY = "Claude";
 export const HOST_NAME = "Claude Code";

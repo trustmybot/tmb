@@ -558,7 +558,7 @@ class EventRules {
 
   /**
    * A created role's agent may start on any work (trustmybot/tmb#437): only a freeze denies it here, like any
-   * agent start, and the role's `choices`, when it has them, before this. Its start is recorded as a run of that role, naming the task of its
+   * agent start, and the role's `range`, when it has one, before this. Its start is recorded as a run of that role, naming the task of its
    * prompt's task_id= line when that task is open.
    */
   private createdStart(role: RoleName, event = this.event): Decision {
@@ -582,15 +582,15 @@ class EventRules {
     return taskId === null ? null : this.store.getTask(taskId);
   }
 
-  /** The start as its host makes it, with the pair it was judged on when the role's `choices` bound it; a role with none is the host's to judge. */
+  /** The start as its host makes it, with the pair it was judged on when the role's `range` bounds it; a role with none is the host's to judge. */
   private nativeStart(): TmbEvent | Decision {
     const event = this.event;
     const { host, role, projectDir, folder, hostProjectDir, requestedModel, effort, sessionModel } = event;
     const requiresSettings = event.fromLocalSession || (event.billing ?? ownBillingOf(this.store, this.session)) === API_BILLING;
     const models = requiresSettings ? readSettings(this.store).role_models : readNativeRoleModels(this.store);
     const preference = models?.[host]?.[role];
-    if (preference?.choices === undefined) return event;
-    const command = `Use the brief's startOn command or \`tmb role start ${role} --host ${host}\` with its start line and an allowed pair.`;
+    if (preference?.range === undefined) return event;
+    const command = `Use the brief's startOn command or \`tmb role start ${role} --host ${host}\` with its start line and a pair within the role's range.`;
     const deny = (reason: string): Decision => ({ decision: "deny", reason: `${reason} ${command}` });
     if (startsByCommand(preference) || event.fromLocalSession) return deny(`The configured ${role} must start in its own host session to keep its model, effort, server and billing.`);
     const source = { projectDir, folder, hostProjectDir, sessionModel };

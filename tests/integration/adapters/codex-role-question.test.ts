@@ -216,7 +216,7 @@ describe.skipIf(process.platform === "win32")("a role on Codex that asks a quest
     const preferred = { model: "luna", effort: "low" };
     writeSetting(store, HUMAN, "host_billing", { codex: "subscription" });
     writeSetting(store, HUMAN, "role_hosts", { worker: "codex" });
-    writeSetting(store, HUMAN, "role_models", { codex: { worker: { ...preferred, choices: [preferred] } } });
+    writeSetting(store, HUMAN, "role_models", { codex: { worker: { ...preferred, range: [preferred, preferred] } } });
     writeFileSync(path.join(codexHome(), "models_cache.json"), JSON.stringify({
       models: [{ slug: MODEL, supported_reasoning_levels: [{ effort: "low" }] }],
     }));

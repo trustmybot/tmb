@@ -1,7 +1,7 @@
 // Role model preferences and the host commands that run them.
 import type { Permission } from "../gates/index.ts";
 import { hasKeyShape } from "../platform/index.ts";
-import { type API_BILLING, type HostRoleModels, isRoleModelFamily, type RoleModel, type RoleModelPair, sameRoleModelPair, SESSION_MODEL, type CatalogModel, effortsOf, hostNameOf, modelRulesOf, type ModelSource, RELEASE_DATE } from "../workspace/index.ts";
+import { type API_BILLING, type HostRoleModels, inRange, isRoleModelFamily, knownFamilyOf, rangeText, readFamily, roleModelFamilyOf, withOwnEffort, type RoleModel, type RoleModelPair, sameRoleModelPair, SESSION_MODEL, type CatalogModel, effortsOf, hostNameOf, modelRulesOf, type ModelSource, RELEASE_DATE } from "../workspace/index.ts";
 import type { Capability } from "./prompt-types.ts";
 
 /**
@@ -59,39 +59,6 @@ export type ModelAdvice = {
   /** A pair in the host's plain form, without what does not change its run: two pairs with one plain form run alike. Absent when every pair is its own. */
   plainPair?(pair: RoleModel): RoleModel;
 };
-
-const familyReaders = new Map<(model: string) => string | undefined, (model: string) => boolean>();
-
-/**
- * Registers how an adapter recognizes family keywords in its provider's model IDs. `isQualified` says whether an ID names
- * more than its provider, family, version and date, such as a context size, which its family alone would lose.
- */
-export function registerRoleModelFamily(read: (model: string) => string | undefined, isQualified: (model: string) => boolean = () => false): void {
-  familyReaders.set(read, isQualified);
-}
-
-/** The family an adapter's provider names its model IDs by, and whether the name says more than that family's version; undefined for a name of a form no adapter knows. */
-function readFamily(model: string): { family: string; qualified: boolean } | undefined {
-  if (hasKeyShape(model)) return undefined;
-  const name = model.trim().toLowerCase();
-  const [id, ...suffixes] = name.slice(name.lastIndexOf("/") + 1).split(":") as [string, ...string[]];
-  for (const [read, isQualified] of familyReaders) {
-    const family = read(id);
-    // A number after a colon is a version, as in `-v1:0`; anything else, such as `:free`, picks a variant.
-    if (family !== undefined && isRoleModelFamily(family)) return { family, qualified: isQualified(id) || suffixes.some((suffix) => !/^\d+$/u.test(suffix)) };
-  }
-  return undefined;
-}
-
-function knownFamilyOf(model: string): string | undefined {
-  return readFamily(model)?.family;
-}
-
-/** The unversioned family keyword for a hosted model: its known family, or the name itself when it has a keyword's form. */
-export function roleModelFamilyOf(model: string): string | undefined {
-  const name = model.trim().toLowerCase();
-  return knownFamilyOf(model) ?? (isRoleModelFamily(name) && !hasKeyShape(model) ? name : undefined);
-}
 
 /** The model and effort read from the user's own host settings, as written; undefined when they name no model. */
 export function configuredRoleModel(model: unknown, effort: unknown): RoleModelPair | undefined {
@@ -194,21 +161,6 @@ export function resumeOf(id: string): HostResume | null {
   return resumes.get(id) ?? null;
 }
 
-/** The endpoints of the role's choices in configured order. A single preference supplies both. */
-export function roleModelBounds(preference: RoleModel): { minimum: RoleModelPair; maximum: RoleModelPair } {
-  const { model, effort, choices } = preference;
-  const pair = effort === undefined ? { model } : { model, effort };
-  return { minimum: choices?.[0] ?? pair, maximum: choices?.at(-1) ?? pair };
-}
-
-/** Selects an allowed pair while keeping the role's server, billing and spending limit. */
-export function selectRoleModel(preference: RoleModel, requested: RoleModelPair = preference): RoleModel | undefined {
-  if (preference.choices !== undefined && !preference.choices.some((choice) => choice.effort === requested.effort && choice.model === (roleModelFamilyOf(requested.model) ?? requested.model))) return undefined;
-  const { effort: _effort, ...settings } = preference;
-  const { model, effort } = requested;
-  return { ...settings, model, ...(effort === undefined ? {} : { effort }) };
-}
-
 /**
  * Whether a pair starts on a host: `pair` is what the host is handed, `unverified` when nothing tmb can read says the host
  * runs it, so that the host answers, and `error` is the evidence that it cannot start.
@@ -254,7 +206,7 @@ function resolvesToOlder(host: string, family: string, resolved: string, own: st
 
 /**
  * Whether `requested` starts on `host`, and as which model and effort. `bounded` says that its model comes from a role's
- * `choices`, which hold families alone; any other word can also be a model's own name. An ID that carries its effort runs at that one.
+ * range or names a family tmb read; any other word can also be a model's own name. An ID that carries its effort runs at that one.
  */
 export function resolveRoleModel(host: string, requested: RoleModelPair, source: ModelSource, bounded = false): ModelResolution {
   const rules = modelRulesOf(host);
@@ -301,36 +253,27 @@ export function resolveRoleModel(host: string, requested: RoleModelPair, source:
   return handed(alias?.model ?? model, false);
 }
 
-/** The refusal of a pair for a role with `choices`, naming the pairs it allows. */
-function outsideChoices(role: string, choices: readonly RoleModelPair[], pair: RoleModelPair): string {
-  const options = choices.map(({ model, effort }) => `${model} (${effort ?? "default"} effort)`).join(", ");
-  return `the ${role}'s model pair "${pair.model}" at "${pair.effort ?? "default"}" effort is outside its allowed choices; choose ${options}`;
-}
-
-/** Why the role's `choices` leave out the pair as asked; undefined when they hold it, or when the role has none. */
-export function choicesRefusal(role: string, preference: RoleModel | undefined, asked: RoleModelPair): string | undefined {
-  if (preference?.choices === undefined || selectRoleModel(preference, asked) !== undefined) return undefined;
-  return outsideChoices(role, preference.choices, asked);
+/** resolveRoleModel for a family or an ID of one, which also refuses a model known to be of another family or to run at another effort. */
+function resolveInFamily(host: string, asked: RoleModelPair, source: ModelSource): ModelResolution {
+  const resolved = resolveRoleModel(host, asked, source, true);
+  if ("error" in resolved) return resolved;
+  const { model, effort } = resolved.pair;
+  const family = knownFamilyOf(model);
+  if (family !== undefined && family !== roleModelFamilyOf(asked.model)) return { error: `${host} runs "${asked.model}" as "${model}", a model of another family; correct the host's model settings, or name a model of the family "${family}"` };
+  if (asked.effort !== undefined && effort !== asked.effort) return { error: `"${model}" runs at ${effort === undefined ? "the host's own" : `"${effort}"`} effort, not "${asked.effort}"` };
+  return resolved;
 }
 
 /**
- * Whether a role with the stored `preference` starts on `requested`, by command or natively. `choices` bound the pair as asked:
- * the model it resolves to is refused only when it is known to be of another family, or to run at another effort.
+ * Whether a role with the stored `preference` starts on `requested`, by command or natively. Its `range` bounds the pair as asked,
+ * and the model that one resolves to is refused only when it is known to be of another family, or to run at another effort.
  */
 export function startPair(host: string, role: string, preference: RoleModel | undefined, requested: RoleModelPair, source: ModelSource): ModelResolution {
-  const choices = preference?.choices;
-  if (choices === undefined) return resolveRoleModel(host, requested, source);
-  const rules = modelRulesOf(host);
-  const effort = requested.effort ?? rules.modelVariantEffort?.(requested.model);
-  const asked = { model: requested.model, ...(effort === undefined ? {} : { effort }) };
-  const refusal = choicesRefusal(role, preference, asked);
-  if (refusal !== undefined) return { error: refusal };
-  const resolved = resolveRoleModel(host, asked, source, true);
-  if ("error" in resolved) return resolved;
-  const family = knownFamilyOf(resolved.pair.model);
-  // A word the host itself lists, such as an alias of its own, names its model whatever that model's family.
-  const otherFamily = family !== undefined && family !== roleModelFamilyOf(asked.model) && !rules.knownModels?.includes(asked.model);
-  return otherFamily || (effort !== undefined && resolved.pair.effort !== effort) ? { error: outsideChoices(role, choices, resolved.pair) } : resolved;
+  const range = preference?.range;
+  if (range === undefined) return resolveRoleModel(host, requested, source);
+  const asked = withOwnEffort(host, requested);
+  if (!inRange(range, asked)) return { error: `the ${role}'s model pair "${asked.model}" at "${asked.effort ?? "default"}" effort is outside its range, ${rangeText(range)}; choose a model and effort within it` };
+  return resolveInFamily(host, asked, source);
 }
 
 /** The pair setup stores for a role, and why it is not the user's own default as written; `pair` is missing when nothing can start. */
@@ -347,7 +290,7 @@ export function setupRoleModel(host: string, role: string, configured: RoleModel
     const family = knownFamilyOf(pair.model);
     if (family === undefined) return undefined;
     const wanted = withModel(family, pair);
-    const resolved = startPair(host, role, { ...wanted, choices: [wanted] }, wanted, source);
+    const resolved = resolveInFamily(host, wanted, source);
     return "error" in resolved ? undefined : { ...resolved, pair: wanted, resolved: resolved.pair.model };
   };
   let why = "its settings name no default model tmb can read";

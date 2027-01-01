@@ -7,7 +7,7 @@ import path from "node:path";
 import { git } from "../../../../lib/git.ts";
 import { OPERATIONS, settingsGet, settingsSet } from "../../../../../src/engine/tools/handlers/index.ts";
 import { settingsSetSchema } from "../../../../../src/engine/tools/handlers/settings.ts";
-import { configFilePath, keepBackfillAccount, readSettings, registerHostModels, type RepoPolicies, settingLines, writeSetting } from "../../../../../src/engine/index.ts";
+import { configFilePath, keepBackfillAccount, readSettings, registerFamilyOrder, registerHostModels, type RepoPolicies, settingLines, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 import { refusal } from "../../../../lib/refusal.ts";
@@ -322,12 +322,13 @@ describe("settings_set role_hosts", () => {
 });
 
 describe("settings_set role_models", () => {
-  test("round-trips ordered choices between settings tools and TOML across hosts", () => {
+  test("round-trips a range between settings tools and TOML across hosts", () => {
+    registerFamilyOrder(["haiku", "sonnet", "opus", "fable"]);
     registerHostModels("host-range-a", { knownModels: ["full-model-1"], takesApiKey: true });
     registerHostModels("host-range-b", { knownModels: ["another-model-2"] });
     try {
-      const choices = [{ model: "haiku" }, { model: "opus", effort: "high" }, { model: "family2-max", effort: "low" }];
-      const worker = { model: "opus", effort: "high", choices };
+      const range = [{ model: "haiku" }, { model: "fable", effort: "high" }] as const;
+      const worker = { model: "opus", effort: "high", range };
       const role_models = {
         "host-range-a": { worker: { ...worker, billing: "api" as const, max_usd: 2.5 } },
         "host-range-b": { worker },
@@ -337,12 +338,13 @@ describe("settings_set role_models", () => {
       expect(saved.settings.role_models).toEqual(role_models);
       expect(settingsGet(store, PLANNER, {}, context()).settings.role_models).toEqual(role_models);
       const file = readFileSync(configFilePath(path.join(project, ".tmb")), "utf8");
-      expect(file).toContain('choices = [{ model = "haiku" }, { model = "opus", effort = "high" }, { model = "family2-max", effort = "low" }]');
+      expect(file).toContain('range = [{ model = "haiku" }, { model = "fable", effort = "high" }]');
       expect(settingsSet(store, PLANNER, { role_models }, context()).changed).toEqual([]);
 
-      const error = refusal(() => settingsSet(store, PLANNER, { role_models: { "host-range-b": { worker: { ...worker, effort: "medium" } } } }, context()));
+      const error = refusal(() => settingsSet(store, PLANNER, { role_models: { "host-range-b": { worker: { ...worker, model: "fable", effort: "max" } } } }, context()));
       expect(error.code).toBe("invalid_input");
-      expect(error.message).toContain("preferred model and effort must match");
+      expect(error.message).toContain("preferred pair, fable at max effort, is outside its range, haiku to fable:high");
+      expect(refusal(() => settingsSet(store, PLANNER, { role_models: { "host-range-b": { worker: { ...worker, range: [range[0]] } } } }, context())).message).toContain("exactly two model and effort pairs");
       expect(settingsGet(store, PLANNER, {}, context()).settings.role_models).toEqual(role_models);
     } finally {
       registerHostModels("host-range-a", {});

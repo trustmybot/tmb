@@ -127,7 +127,7 @@ host_billing.claude-code = "subscription"
 host_billing.codex = "api"
 role_hosts.worker = "codex" # each role: the id of the host that runs it
 
-# each role: model, effort, choices, server or billing
+# each role: model, effort, range, server or billing
 [role_models.claude-code]
 worker = { model = "claude-sonnet-5-5", effort = "medium" }
 
@@ -472,17 +472,21 @@ Every comment comes in with its item, whoever wrote it, and what the record hold
 
 ### `role_models`
 
-- **Type:** One `[role_models.<host>]` table per host, each role: model, effort, choices, server or billing. The `model` string is required. API billing can also set `max_usd`.
+- **Type:** One `[role_models.<host>]` table per host, each role: model, effort, range, server or billing. The `model` string is required. API billing can also set `max_usd`.
 - **Default** — `tmb init` writes [each host's default pair](#the-default-models) for the worker and reviewer. A role without a stored model uses its header's default pair or the host's counterpart. A role with no header model uses the session's pair. An old curator entry is still read and is dropped at the next write of the setting.
 - **Set by** — The user can edit the file or ask the planner to use `settings_set`, which replaces the role maps of the hosts it names. `tmb init` fills unset role preferences.
 
 Use a family keyword such as `opus` to express a preference for the latest available model in that family. Existing model IDs remain readable as stored. The host's recommendations are suggestions. tmb resolves a family at launch where the host does not ([how](ADAPTERS.md#each-role-runs-on-its-own-model)), and the host determines which models and efforts it can run.
 
-`model` and optional `effort` are the preferred pair. Supply `choices` to list the exact pairs the role allows. Each entry uses an unversioned family keyword and can include an effort. The first and last entries are the inclusive bounds, and only the listed pairs are eligible. The order comes from the file and is independent of provider prices. The preference must match one entry, including whether an effort is set. A one-entry list fixes the choice to that pair. When a pair leaves effort unset, the host picks the effort.
+`model` and optional `effort` are the preferred pair, which a start runs on when it names no other. An optional `range` of exactly two pairs, the minimum and then the maximum, bounds what one start may name, and every model between the two is allowed without being listed. Each end is a family keyword and may leave its effort out. The example below allows `opus` at `high`.
+
+- **Order.** tmb holds each vendor's families from the least to the most capable: `haiku`, `sonnet`, `opus`, `fable`; `luna`, `sol`, `astra`; `hydrogen`, `helium`, `neon`, `carbon`. Efforts go `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. A family is found by its name, so a Claude range also works through another provider. A new version of a family needs no change.
+- **Effort.** A model between the ends takes any effort its host does. The minimum's own model takes the minimum's effort or a higher one, and the maximum's own model the maximum's effort or a lower one. An end without an effort leaves that side open. With one family at both ends, both efforts bound it. A model that an end's effort bounds needs an effort: without one, the host would pick it.
+- **Refused when saved.** A list of any other length, an end that is no family or one in no order above, an end's effort that is none of those above, ends of two vendors, a minimum above the maximum, a preferred pair outside the range, and a range beside a `server`, whose models have no order.
 
 ```toml
 [role_models.claude-code]
-worker = { model = "opus", effort = "medium", choices = [{ model = "haiku" }, { model = "opus", effort = "medium" }, { model = "fable", effort = "high" }] }
+worker = { model = "opus", effort = "medium", range = [{ model = "haiku", effort = "medium" }, { model = "fable", effort = "high" }] }
 reviewer = { model = "opus", effort = "high" }
 ```
 
@@ -490,12 +494,12 @@ reviewer = { model = "opus", effort = "high" }
 
 `server` gives the base `http` or `https` address of a local model server. The address cannot include a username, password, query or fragment. The host must support local servers. A role with a server runs through `tmb role start`. See [local model roles](ADAPTERS.md#a-role-on-a-local-model).
 
-`billing = "api"` runs the role through `tmb role start` using the user's API key, up to `max_usd` US dollars per run or $5 when that field is omitted. Billing and the limit apply to every choice for the role. API billing requires a host that supports it and a hosted model. With billing omitted, the run uses the host's billing. See [API-billed roles](ADAPTERS.md#a-role-on-the-users-own-api-key).
+`billing = "api"` runs the role through `tmb role start` using the user's API key, up to `max_usd` US dollars per run or $5 when that field is omitted. Billing and the limit apply to the whole range of the role. API billing requires a host that supports it and a hosted model. With billing omitted, the run uses the host's billing. See [API-billed roles](ADAPTERS.md#a-role-on-the-users-own-api-key).
 
 With a local server on a host whose adapter takes one:
 
 ```toml
-# each role: model, effort, choices, server or billing
+# each role: model, effort, range, server or billing
 [role_models.claude-code]
 worker = { model = "qwen3:8b", server = "http://127.0.0.1:11434" }
 ```
@@ -503,7 +507,7 @@ worker = { model = "qwen3:8b", server = "http://127.0.0.1:11434" }
 With the user's own API key paying for the worker, up to $2.50 a run:
 
 ```toml
-# each role: model, effort, choices, server or billing
+# each role: model, effort, range, server or billing
 [role_models.claude-code]
 worker = { model = "opus", effort = "medium", billing = "api", max_usd = 2.5 }
 
@@ -523,7 +527,7 @@ A model that [is known not to start](ADAPTERS.md#one-start-on-a-model-of-its-own
 | Codex | `sol` at `medium` effort |
 | Antigravity | `neon` at `medium` effort |
 
-Later init runs keep each stored preference, including its ordered choices, billing and spending limit. To change a preference, ask the planner or edit `role_models` in `.tmb/config.toml`.
+Later init runs keep each stored preference, including its range, billing and spending limit. To change a preference, ask the planner or edit `role_models` in `.tmb/config.toml`.
 
 ## Dashboard
 
@@ -820,7 +824,7 @@ An old `branching_strategy` line is ignored; a write keeps a string value and th
 | `TMB_START_BILLING`, `TMB_START_OPTIONS`, `TMB_START_RESUMES` | Set beside them, never by hand, and read by tmb's hooks in the started host: `api` when the user's API key pays for the start, the options its command was built from, as JSON, and the id of the question whose answer it goes on with. Each is set only when it applies. |
 | `TMB_ANTHROPIC_API_KEY` | Set by the user: the Claude API key that pays for a role on Claude Code with `billing = "api"`. Read by `tmb`, which takes it out of its own environment as it starts, and handed to the started Claude Code alone ([ADAPTERS.md](ADAPTERS.md#a-role-on-the-users-own-api-key)). |
 | `TMB_OPENAI_API_KEY` | Set by the user: the OpenAI API key that pays for a role on Codex with `billing = "api"`. Read by `tmb`, which takes it out of its own environment as it starts, and handed to the started Codex alone, under the same name ([ADAPTERS.md](ADAPTERS.md#a-role-on-the-users-own-api-key)). |
-| `TMB_LOCAL_SERVER`, `TMB_LOCAL_MODEL`, `TMB_LOCAL_EFFORT` | Set by `tmb role start planner --server`, never by hand, and read by that session's tool server, hooks and `tmb` commands: the local server, the model and, when one was named, the effort that every role it starts runs on, except one with a server, hosted `choices` or API billing of its own ([ADAPTERS.md](ADAPTERS.md#a-role-on-a-local-model)). |
+| `TMB_LOCAL_SERVER`, `TMB_LOCAL_MODEL`, `TMB_LOCAL_EFFORT` | Set by `tmb role start planner --server`, never by hand, and read by that session's tool server, hooks and `tmb` commands: the local server, the model and, when one was named, the effort that every role it starts runs on, except one with a server, a `range` or API billing of its own ([ADAPTERS.md](ADAPTERS.md#a-role-on-a-local-model)). |
 | `TMB_UNATTENDED=1` | Marks the run as one where no one can answer. Only `1` counts. |
 | `TMB_NO_UPDATE=1` | Turns self-update, whatever the update mode, and the [daily price copy](TRAJECTORY.md#prices-are-copied-once-a-day) off. |
 | `TMB_NO_BOTOB_INSTALL=1` | Skips all [managed BoToB release checks, downloads and probes](../flows/1_INSTALL.md#managed-botob-releases), including when running `tmb-dev botob install`, and [activation](../flows/1_INSTALL.md#activate-the-selected-botob-build). An already active build stays in use. |

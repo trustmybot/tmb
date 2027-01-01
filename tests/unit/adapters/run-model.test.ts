@@ -166,15 +166,16 @@ describe("a run's effort on Claude Code", () => {
 });
 
 describe("native starts with a model preference", () => {
-  const choices = [{ model: "astra", effort: "medium" }, { model: "sol", effort: "high" }] as const;
+  const preferred = { model: "astra", effort: "medium" };
+  const range = [{ model: "sol", effort: "high" }, preferred] as const;
 
   for (const role of ["worker", "reviewer"] as const) {
     test(`routes a titled native Codex ${role} start, records its Astra pair and denies an out-of-range full ID`, () => {
       const target = role === "worker" ? { taskId: openTask() } : {
-        featureId: withStore((store) => store.createFeature(PLANNER, { name: "feat/model-choices", baseBranch: "main", baseCommit: "0".repeat(40) })),
+        featureId: withStore((store) => store.createFeature(PLANNER, { name: "feat/model-range", baseBranch: "main", baseCommit: "0".repeat(40) })),
       };
       const { taskId } = target;
-      const taskName = taskId === undefined ? "feat_model_choices" : withStore((store) => codexWorkerName(store, taskId));
+      const taskName = taskId === undefined ? "feat_model_range" : withStore((store) => codexWorkerName(store, taskId));
       const home = process.env.CODEX_HOME;
       const codexDir = path.join(project, ".codex");
       mkdirSync(codexDir, { recursive: true });
@@ -185,7 +186,7 @@ describe("native starts with a model preference", () => {
           { slug: "gpt-6.3-astra", supported_reasoning_levels: [{ effort: "medium" }] },
           { slug: "gpt-6.2-sol", supported_reasoning_levels: [{ effort: "medium" }, { effort: "high" }] },
         ] }));
-        writeSettings(project, { role_models: { codex: { [role]: { ...choices[0], choices } } } });
+        writeSettings(project, { role_models: { codex: { [role]: { ...preferred, range } } } });
         codex.setup(project, ["tmb"]);
         const file = readFileSync(path.join(codexDir, "agents", `${role}.toml`), "utf8");
         expect(Bun.TOML.parse(file)).toMatchObject({ model: "gpt-6.3-astra", model_reasoning_effort: "medium" });
@@ -193,7 +194,7 @@ describe("native starts with a model preference", () => {
           tool_name: "collaborationspawn_agent",
           tool_input: { agent_type: role, task_name: taskName, ...(model === undefined ? {} : { model }), message: "" },
         }), ATTENDED);
-        expect(JSON.stringify(spawn("gpt-6.2-sol"))).toContain("outside its allowed choices");
+        expect(JSON.stringify(spawn("gpt-6.2-sol"))).toContain("outside its range");
         expect(spawn()).toBe("");
         withStore((store) => {
           const { runs } = store.pageRuns({ role, limit: 5, offset: 0 });
@@ -207,7 +208,7 @@ describe("native starts with a model preference", () => {
     });
   }
 
-  test("leaves a native Codex start to the host when its pair has no choices, whatever its agent file names, and denies it with choices", () => {
+  test("leaves a native Codex start to the host when its pair has no range, whatever its agent file names, and denies it with one", () => {
     const task = openTask();
     const home = process.env.CODEX_HOME;
     const codexDir = path.join(project, ".codex");
@@ -215,7 +216,7 @@ describe("native starts with a model preference", () => {
     process.env.CODEX_HOME = codexDir;
     try {
       const pair = { model: "sol", effort: "medium" };
-      writeSettings(project, { role_models: { codex: { worker: { ...pair, choices: [pair, { model: "luna", effort: "medium" }] } } } });
+      writeSettings(project, { role_models: { codex: { worker: { ...pair, range: [{ model: "luna", effort: "medium" }, pair] } } } });
       codex.setup(project, ["tmb"]);
       const file = path.join(codexDir, "agents", "worker.toml");
       const current = readFileSync(file, "utf8");
@@ -244,13 +245,13 @@ describe("native starts with a model preference", () => {
   test("refuses a Claude Code effort-only override outside the configured pair", () => {
     const task = openTask();
     const choice = { model: "opus", effort: "medium" };
-    writeSettings(project, { role_models: { "claude-code": { worker: { ...choice, choices: [choice] } } } });
+    writeSettings(project, { role_models: { "claude-code": { worker: { ...choice, range: [choice, choice] } } } });
     claudeCode.setup(project, ["tmb"]);
     const spawn = (effort: string) => claudeCode.answerHook("pre-tool-use", hook("PreToolUse", {
       tool_name: "Agent",
       tool_input: { subagent_type: "worker", effort, prompt: `task_id=${task}` },
     }), ATTENDED);
-    expect(JSON.stringify(spawn("high"))).toContain("outside its allowed choices");
+    expect(JSON.stringify(spawn("high"))).toContain("outside its range");
     expect(spawn("medium")).toBe("");
     expect(runOf(task)).toMatchObject({ requestedModel: "opus", effort: "medium" });
   });

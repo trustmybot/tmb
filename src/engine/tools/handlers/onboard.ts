@@ -38,7 +38,7 @@ import {
   setupGroups,
   signedInLogins,
 } from "../../session/index.ts";
-import { type FoundLocalServer, isSessionModel, mergedRoleModels, sameRoleModel, selectRoleModel, withStoredBilling } from "../../team/index.ts";
+import { type FoundLocalServer, isSessionModel, mergedRoleModels, sameRoleModel, withStoredBilling } from "../../team/index.ts";
 import {
   ACCOUNT_PATTERN,
   changedSync,
@@ -501,12 +501,10 @@ function writeRoleModels(store: Store, actor: Actor, next: HostRoleModels | null
   }
 }
 
+/** The answered pair with the billing and the range its role keeps; a pair outside that range is refused as it is written. */
 function preferredOnboardModel(pair: RoleModel | null, stored: RoleModel | undefined, id: string, question: Question): RoleModel | null {
-  if (stored?.choices === undefined) return pair === null ? null : withStoredBilling(pair, stored);
-  if (pair !== null && pair.server === stored.server) {
-    const selected = selectRoleModel(stored, pair);
-    if (selected !== undefined) return selected;
-  }
+  if (pair !== null) return { ...withStoredBilling(pair, stored), ...(stored?.range === undefined ? {} : { range: stored.range }) };
+  if (stored?.range === undefined) return null;
   throw new UnstorableAnswer(id, refusedAnswer(question).message);
 }
 

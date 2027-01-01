@@ -1,36 +1,70 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { configuredRoleModel, isSessionModel, mergedRoleModels, parseRoleModel, registerRoleModelFamily, resolveRoleModel, roleModelBounds, roleModelText, sameRoleModelPair, selectRoleModel, SESSION_MODEL } from "../../../../src/engine/index.ts";
+import { configuredRoleModel, isSessionModel, mergedRoleModels, parseRoleModel, registerRoleModelFamily, resolveRoleModel, type RoleModel, roleModelText, sameRoleModelPair, SESSION_MODEL } from "../../../../src/engine/index.ts";
 import { startPair } from "../../../../src/engine/team/index.ts";
-import type { CatalogModel, ModelCatalog, ModelSource } from "../../../../src/engine/workspace/index.ts";
+import { type CatalogModel, effortInRange, familiesBetween, type ModelCatalog, type ModelSource, registerFamilyOrder, type RoleModelPair } from "../../../../src/engine/workspace/index.ts";
 import { setHostModelRulesForTest } from "../../../lib/host-model-rules.ts";
 
 setDefaultTimeout(30_000);
 
-describe("role model preferences", () => {
-  const minimum = { model: "haiku", effort: "high" };
-  const preferred = { model: "opus", effort: "medium" };
-  const maximum = { model: "fable" };
-  const choices = [minimum, preferred, maximum];
-  const preference = { ...preferred, choices, billing: "api" as const, max_usd: 2.5 };
+const ORDER = ["haiku", "sonnet", "opus", "fable"];
+registerFamilyOrder(ORDER);
+registerFamilyOrder(["luna", "sol", "astra"]);
 
-  test("uses the configured endpoints and selects exact in-range pairs", () => {
-    expect(roleModelBounds(preference)).toEqual({ minimum, maximum });
-    expect(selectRoleModel(preference)).toEqual(preference);
-    expect(selectRoleModel(preference, minimum)).toEqual({ ...preference, ...minimum });
-    expect(selectRoleModel(preference, maximum)).toEqual({ ...maximum, choices, billing: "api", max_usd: 2.5 });
-    expect(selectRoleModel(preference, { model: "sonnet", effort: "medium" })).toBeUndefined();
-    expect(selectRoleModel(preference, { model: preferred.model })).toBeUndefined();
-    expect(selectRoleModel(preference, { ...minimum, effort: "low" })).toBeUndefined();
-    expect(sameRoleModelPair(preference, preferred)).toBe(true);
+describe("the range of a role's models", () => {
+  const HOST = "host-range";
+  const pairOf = (text: string): RoleModelPair => {
+    const [model, effort] = text.split(":") as [string, string?];
+    return effort === undefined ? { model } : { model, effort };
+  };
+  const roleOf = (range: string, preferred = range.split(" ")[0]!): RoleModel => {
+    const [minimum, maximum] = range.split(" ") as [string, string];
+    return { ...pairOf(preferred), range: [pairOf(minimum), pairOf(maximum)] };
+  };
+  const start = (role: RoleModel, asked: string) => startPair(HOST, "worker", role, pairOf(asked), { projectDir: "/nowhere" });
+
+  test.each([
+    ["haiku:medium fable:high", ["haiku:medium", "haiku:high", "haiku:max", "sonnet:low", "sonnet:max", "sonnet", "opus:high", "opus:max", "fable:low", "fable:high"], ["haiku:low", "haiku", "fable:xhigh", "fable", "luna:high", "sol", "mystery:high", "session"]],
+    ["haiku fable:high", ["haiku", "haiku:minimal", "haiku:max", "opus", "fable:none"], ["fable:xhigh", "fable"]],
+    ["sonnet:high opus", ["sonnet:xhigh", "opus", "opus:low", "opus:max"], ["sonnet:medium", "haiku:max", "fable:low"]],
+    ["sonnet opus", ["sonnet", "sonnet:low", "opus:max"], ["haiku:max", "fable:low"]],
+    ["opus:medium opus:xhigh", ["opus:medium", "opus:high", "opus:xhigh"], ["opus:low", "opus:max", "opus", "sonnet:medium", "fable:medium"]],
+    ["opus:medium opus:medium", ["opus:medium"], ["opus:low", "opus:high", "opus"]],
+    ["opus:medium opus", ["opus:medium", "opus:max"], ["opus:low", "opus"]],
+    ["opus opus:medium", ["opus:low", "opus:medium"], ["opus:high", "opus"]],
+    ["opus opus", ["opus", "opus:low", "opus:max"], ["sonnet", "fable"]],
+    ["luna:low astra:medium", ["luna:low", "sol:max", "astra:medium"], ["luna:minimal", "astra:high", "opus:medium"]],
+  ])("%s allows %j and refuses %j", (range, allowed, refused) => {
+    const role = roleOf(range);
+    const [minimum, maximum] = range.split(" ");
+    for (const asked of allowed) expect([asked, start(role, asked)]).toEqual([asked, { pair: pairOf(asked), unverified: true }]);
+    for (const asked of refused) expect([asked, start(role, asked)]).toEqual([asked, { error: expect.stringContaining(`outside its range, ${minimum} to ${maximum}`) }]);
   });
 
-  test("exposes a fixed bound for single choices and preserves legacy single-pair selection", () => {
-    const fixed = { ...preferred, choices: [preferred] };
-    expect(roleModelBounds(fixed)).toEqual({ minimum: preferred, maximum: preferred });
-    expect(selectRoleModel(fixed, minimum)).toBeUndefined();
-    const legacy = { model: "qwen3:8b", effort: "low", server: "http://127.0.0.1:11434" };
-    expect(roleModelBounds(legacy)).toEqual({ minimum: { model: "qwen3:8b", effort: "low" }, maximum: { model: "qwen3:8b", effort: "low" } });
-    expect(selectRoleModel(legacy, { model: "llama3" })).toEqual({ model: "llama3", server: legacy.server });
+  test.each([
+    ["haiku:medium fable:high", "haiku", "low", "medium"],
+    ["haiku:medium fable:high", "haiku", "max", "max"],
+    ["haiku:medium fable:high", "haiku", undefined, "medium"],
+    ["haiku:medium fable:high", "opus", "max", "max"],
+    ["haiku:medium fable:high", "opus", undefined, undefined],
+    ["haiku:medium fable:high", "fable", "max", "high"],
+    ["haiku:medium fable:high", "fable", "low", "low"],
+    ["haiku:medium fable:high", "fable", undefined, "high"],
+    ["haiku fable", "fable", "max", "max"],
+    ["opus:medium opus:high", "opus", "low", "medium"],
+    ["opus:medium opus:high", "opus", "max", "high"],
+  ] as const)("in %s, %s with the preferred effort %s runs at %s", (range, model, preferred, effort) => {
+    expect(effortInRange(roleOf(range).range!, model, preferred)).toBe(effort);
+  });
+
+  test("the families between the ends are in order, without the ends", () => {
+    expect(familiesBetween(roleOf("haiku fable").range!)).toEqual(["sonnet", "opus"]);
+    expect(familiesBetween(roleOf("sonnet opus").range!)).toEqual([]);
+    expect(familiesBetween(roleOf("opus opus").range!)).toEqual([]);
+  });
+
+  test("a role without a range takes any model, and a pair is compared without its range", () => {
+    expect(start({ model: "opus", effort: "high" }, "mystery:deep")).toEqual({ pair: { model: "mystery", effort: "deep" }, unverified: true });
+    expect(sameRoleModelPair(roleOf("haiku fable", "opus:high"), pairOf("opus:high"))).toBe(true);
   });
 });
 
@@ -92,17 +126,18 @@ describe("the pair a start is judged on", () => {
     }
   });
 
-  test("an ID that carries its effort runs at that one, and is no choice at another", () => {
+  test("an ID that carries its effort runs at that one, and at no other in a range", () => {
     setHostModelRulesForTest(HOST, { modelCatalog: () => undefined, modelVariantEffort: (model) => /-(low|high)$/.exec(model)?.[1] });
     const asked = { model: "maker-opus-4-low", effort: "high" };
     expect(startPair(HOST, "worker", asked, asked, source)).toEqual({ pair: { model: asked.model, effort: "low" }, unverified: true });
     const choice = { model: "opus", effort: "high" };
-    expect(startPair(HOST, "worker", { ...choice, choices: [choice] }, asked, source)).toEqual({ error: expect.stringContaining("outside its allowed choices") });
+    expect(startPair(HOST, "worker", { ...choice, range: [choice, choice] }, asked, source)).toEqual({ error: expect.stringContaining('runs at "low" effort, not "high"') });
+    expect(startPair(HOST, "worker", { ...choice, range: [choice, choice] }, { model: asked.model }, source)).toEqual({ error: expect.stringContaining('at "low" effort is outside its range, opus:high to opus:high') });
   });
 
-  test("a choice is judged as asked, and then refused only for a model known to be of another family", () => {
+  test("a start is judged as asked, and then refused only for a model known to be of another family, even one in the range", () => {
     const pair = { model: "opus", effort: "medium" };
-    const preference = { ...pair, choices: [pair] };
+    const preference: RoleModel = { ...pair, range: [{ model: "sonnet" }, pair] };
     const start = (mapped: string, asked = pair) => {
       setHostModelRulesForTest(HOST, { modelAlias: (model) => (model === "opus" ? { model: mapped } : undefined) });
       return startPair(HOST, "worker", preference, asked, source);
@@ -110,9 +145,9 @@ describe("the pair a start is judged on", () => {
     for (const id of ["maker-opus-5-6", "cloud/maker-opus-5-6:0", "arn:cloud:profile/ab12cd", "team-large"]) {
       expect(start(id)).toEqual({ pair: { model: id, effort: "medium" } });
     }
-    for (const id of ["maker-sonnet-5-6", "maker-3-5-sonnet-20241022"]) expect(start(id)).toEqual({ error: expect.stringContaining("outside its allowed choices") });
-    expect(start("team-large", { model: "sonnet", effort: "medium" })).toEqual({ error: expect.stringContaining("outside its allowed choices") });
-    expect(start("team-large", { model: "opus", effort: "high" })).toEqual({ error: expect.stringContaining("outside its allowed choices") });
+    for (const id of ["maker-sonnet-5-6", "maker-3-5-sonnet-20241022"]) expect(start(id)).toEqual({ error: expect.stringContaining("a model of another family") });
+    expect(start("team-large", { model: "haiku", effort: "medium" })).toEqual({ error: expect.stringContaining("outside its range, sonnet to opus:medium") });
+    expect(start("team-large", { model: "opus", effort: "high" })).toEqual({ error: expect.stringContaining("outside its range, sonnet to opus:medium") });
     expect(start("team-large", { model: "maker-opus-5-6", effort: "medium" })).toMatchObject({ pair: { model: "maker-opus-5-6" } });
   });
 });

@@ -166,7 +166,7 @@ describe("the default pairs tmb init writes", () => {
       { slug: "gpt-6.2-sol", supported_reasoning_levels: [{ effort: "low" }] },
       { slug: "gpt-6-luna", supported_reasoning_levels: [{ effort: "medium" }] },
     ] }));
-    const worker = { model: "sol", effort: "high", choices: [{ model: "sol", effort: "high" }] };
+    const worker = { model: "sol", effort: "high", range: [{ model: "sol", effort: "high" }, { model: "sol", effort: "high" }] as const };
     writeSetting(store, { kind: "human" }, "role_models", { codex: { worker } });
     await init(["codex"]);
     expect(readSettings(store).role_models).toEqual({ codex: { worker, reviewer: { model: "luna", effort: "medium" } } });
@@ -324,7 +324,7 @@ describe("the default pairs tmb init writes", () => {
 
   for (const [kind, pair] of [
     ["a hosted pair", { model: "claude-opus-5-5", effort: "high" }],
-    ["an ordered and capped role preference", { model: "opus", effort: "high", choices: [{ model: "sonnet" }, { model: "opus", effort: "high" }], billing: "api", max_usd: 2 }],
+    ["a capped role preference with a range", { model: "opus", effort: "high", range: [{ model: "sonnet" }, { model: "opus", effort: "high" }], billing: "api", max_usd: 2 }],
     ["the session's word", { model: "session" }],
     ["a pair with a local server", { model: "qwen3:8b", server: "http://127.0.0.1:11434" }],
   ] as const) {

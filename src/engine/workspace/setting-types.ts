@@ -166,13 +166,16 @@ void REPO_POLICY_FIELDS_COMPLETE;
 /** A model name and optional effort, independent of the run's server and billing. */
 export type RoleModelPair = { model: string; effort?: string };
 
+/** The least and the most a role may run on, each a model family with an optional effort that bounds that family alone. */
+export type RoleModelRange = readonly [minimum: RoleModelPair, maximum: RoleModelPair];
+
 /**
- * The preferred model family and effort, optionally within an ordered list of allowed pairs.
+ * The preferred model family and effort, optionally within a range that allows every model between its two ends.
  * A single preference can also hold an existing model ID, the session model, or a local model.
  * `billing` says that the user's own API key pays for the role's runs, each up to `max_usd` US dollars.
  */
 export type RoleModel = RoleModelPair & {
-  choices?: readonly RoleModelPair[];
+  range?: RoleModelRange;
   server?: string;
   billing?: typeof API_BILLING;
   max_usd?: number;

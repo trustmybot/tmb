@@ -2,7 +2,7 @@
 // One place, so no other file spells an Antigravity path or key of its own. The formats are agy 1.6.1's,
 // as real runs showed them (trustmybot/tmb#785).
 import path from "node:path";
-import { type Capability, type ModelChoice, PROJECT_DIR_NAME, registerRoleModelFamily, runningName } from "../../engine/index.ts";
+import { type Capability, type ModelChoice, PROJECT_DIR_NAME, registerFamilyOrder, registerRoleModelFamily, runningName } from "../../engine/index.ts";
 import { SERVER_KEY } from "../common/index.ts";
 import type { StartWay } from "../host-adapter.ts";
 
@@ -138,6 +138,13 @@ const KNOWN_FAMILIES: readonly (string | undefined)[] = MODEL_IDS.map(familyOfId
 export const geminiModelFamily = (model: string): string | undefined => (KNOWN_FAMILIES.includes(model) ? model : familyOfId(model));
 
 registerRoleModelFamily(geminiModelFamily);
+
+/**
+ * Google's model families from the least to the most capable. No source ranks all four, so the order follows their list prices,
+ * the aliases above (`flash` is Hydrogen, `pro` is Helium) and Google's description of Carbon (trustmybot/tmb#1388). A new version needs no change, a new family does.
+ */
+const FAMILY_ORDER = ["hydrogen", "helium", "neon", "carbon"] as const;
+registerFamilyOrder(FAMILY_ORDER);
 
 /**
  * What a role runs on when its header names a model agy does not know, by the name in tmb's shipped role headers:

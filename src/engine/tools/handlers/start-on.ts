@@ -2,9 +2,9 @@
 // briefs, and team_role_list for a role the project created, carry the tmb command that runs the role there, in place of the hints for starting a subagent
 // (ADAPTERS.md, "A worker or reviewer on another host"). role-start.ts says what that command runs.
 import { runningName } from "../../platform/index.ts";
-import { type LocalSession, roleCommandOf, roleModelBounds, shellWord, startsByCommand } from "../../team/index.ts";
+import { type LocalSession, roleCommandOf, shellWord, startsByCommand } from "../../team/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
-import { hostsSetUp, readSettings, roleHostRefusal, type RoleModel, type RoleModelPair, modelRulesOf } from "../../workspace/index.ts";
+import { familiesBetween, hostsSetUp, readSettings, roleHostRefusal, type RoleModel, type RoleModelPair, modelRulesOf } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 
 /** The line a created role's prompt opens with on another host, which makes that host's main session its agent. */
@@ -23,7 +23,7 @@ export function agentNameInPrompt(prompt: string): string | null {
 
 /**
  * The command that starts a role on another host: `command` is `argv` quoted for a shell, and `folder` where it runs.
- * `instructions` says how to start another of the role's `choices`, when it has them, and for a role the project created, where in the prompt what the agent is to do goes.
+ * `instructions` says how to start on another pair in the role's `range`, when it has one, and for a role the project created, where in the prompt what the agent is to do goes.
  */
 export type StartOn = {
   host: string;
@@ -31,7 +31,8 @@ export type StartOn = {
   argv: string[];
   folder: string;
   instructions?: string;
-  modelChoices?: { preferred: RoleModelPair; minimum: RoleModelPair; maximum: RoleModelPair; eligible: readonly RoleModelPair[] };
+  /** The role's range: its preferred pair, its two ends, and the model families between them in order. */
+  modelRange?: { preferred: RoleModelPair; minimum: RoleModelPair; maximum: RoleModelPair; between: readonly string[] };
 };
 
 /** The start of one role on its own host, for the record its start line names, in `folder`, with the review picked for the reviewer. */
@@ -67,7 +68,7 @@ export function localSessionPair(
  * How `role` starts on the host `role_hosts` names, or on the caller's own host when `role_hosts`
  * leaves the role out (or names the caller's host) and the role's pair on that host names a local
  * server or the API's billing (a subagent runs on its session's own server and sign-in, so such a pair starts through `tmb role start`).
- * A local planner honors the configured host for API roles and bounded hosted roles. Other roles
+ * A local planner honors the configured host for API roles and roles with a range. Other roles
  * start on the caller's host, using their own local pair when configured or the planner's pair otherwise.
  * Null when the role runs as the caller's own subagent, when the caller is already that role, or when
  * the caller is no agent. Refuses a host that is not set up or has no adapter.
@@ -86,11 +87,10 @@ export function hostStartOf(
   if (localSession !== undefined) {
     if (actor.role === role) return null;
     const namedPair = named === undefined ? undefined : settings.role_models?.[named]?.[role];
-    const host = named !== undefined && (namedPair?.billing !== undefined ||
-      (namedPair?.choices !== undefined && namedPair.server === undefined)) ? named : actor.host;
+    const host = named !== undefined && (namedPair?.billing !== undefined || namedPair?.range !== undefined) ? named : actor.host;
     roleHostOf(store, role, host);
     const configured = settings.role_models?.[host]?.[role];
-    if (configured?.billing !== undefined || configured?.choices !== undefined) {
+    if (configured?.billing !== undefined || configured?.range !== undefined) {
       return (startLine, folder, review) =>
         startOnOf(host, role, startLine, folder, [...(review === undefined ? [] : ["--review", review]), "--host", host], tmbCommand, configured);
     }
@@ -109,7 +109,7 @@ export function hostStartOf(
   }
   const host = named ?? actor.host;
   const pair = settings.role_models?.[host]?.[role];
-  if (host === actor.host && (actor.role === role || pair === undefined || (!startsByCommand(pair) && pair.choices === undefined && modelRulesOf(host).needsCommandForModel?.(pair) !== true))) return null;
+  if (host === actor.host && (actor.role === role || pair === undefined || (!startsByCommand(pair) && pair.range === undefined && modelRulesOf(host).needsCommandForModel?.(pair) !== true))) return null;
   roleHostOf(store, role, host);
   return (startLine, folder, review) =>
     startOnOf(host, role, startLine, folder, [...(review === undefined ? [] : ["--review", review]), ...(named === undefined ? ["--host", host] : [])], tmbCommand, pair);
@@ -133,15 +133,16 @@ export function continueArgv(role: string, questionId: string, tmbCommand: reado
 export function startOnOf(host: string, role: string, startLine: string, folder: string, flags: readonly string[], tmbCommand: readonly string[] = [runningName()], preference?: RoleModel): StartOn {
   const argv = [...tmbCommand, ...ROLE_START_WORDS, role, startLine, ...flags];
   const start = { host, command: argv.map(shellWord).join(" "), argv, folder };
-  if (preference?.choices === undefined) return start;
-  const { model, effort, choices } = preference;
+  if (preference?.range === undefined) return start;
+  const { model, effort, range } = preference;
   return {
     ...start,
-    modelChoices: {
+    modelRange: {
       preferred: { model, ...(effort === undefined ? {} : { effort }) },
-      ...roleModelBounds(preference),
-      eligible: choices,
+      minimum: range[0],
+      maximum: range[1],
+      between: familiesBetween(range),
     },
-    instructions: "Run the command for the preferred pair. For another eligible pair append --model <model> and --effort <effort>. Use --effort default for a pair with no specified effort.",
+    instructions: "Run the command for the preferred pair. For another pair in modelRange append --model <model> and --effort <effort>. A model between the ends takes any effort its host does; the minimum's own model takes its effort or a higher one, the maximum's own model its effort or a lower one.",
   };
 }

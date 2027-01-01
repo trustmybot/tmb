@@ -94,9 +94,9 @@ export function continueStartPlan(store: Store, projectDir: string, { role, resu
   const resume = resumeOf(host)!;
   if (!resume.holds(hostSessionId)) throw refused(`the host no longer has the conversation of run ${run.id}, so it does not go on. ${startAgain(store, run, conversation)}`);
   const preference = readSettings(store).role_models?.[host]?.[role];
-  const cap = preference?.choices === undefined ? Infinity : preference.max_usd ?? DEFAULT_MAX_USD;
+  const cap = preference?.range === undefined ? Infinity : preference.max_usd ?? DEFAULT_MAX_USD;
   if (maxUsd !== undefined && !(Number.isFinite(maxUsd) && maxUsd > 0)) throw refused("--max-usd must be a positive number of US dollars");
-  if (maxUsd !== undefined && maxUsd > cap) throw refused("a model choice cannot raise the role's spending limit");
+  if (maxUsd !== undefined && maxUsd > cap) throw refused("a start within the role's range cannot raise the role's spending limit");
   const options: StartOptions = kept.billing === undefined ? kept : { ...kept, maxUsd: Math.min(maxUsd ?? kept.maxUsd ?? DEFAULT_MAX_USD, cap) };
   const { model, effort, server, billing } = options;
   const { model: _model, effort: _effort, ...withoutPair } = own;

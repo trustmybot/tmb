@@ -7,7 +7,7 @@ import path from "node:path";
 import { issueRemoteOf, settingsOf, loginsOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, roleModelText, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
-import { billingOf, botobDeliversRequests, botobOn, botobOnIn, configFilePath, configFileText, hostsWithNoBilling, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_PRESETS, syncAnswered, syncPresetOf, type SyncSettings, changedSync } from "../../../../src/engine/workspace/index.ts";
+import { registerFamilyOrder, registerRoleModelFamily, billingOf, botobDeliversRequests, botobOn, botobOnIn, configFilePath, configFileText, hostsWithNoBilling, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_PRESETS, syncAnswered, syncPresetOf, type SyncSettings, changedSync } from "../../../../src/engine/workspace/index.ts";
 import type { PrTests, TestSuite } from "../../../../src/engine/workspace/setting-types.ts";
 import { setHostModelRulesForTest } from "../../../lib/host-model-rules.ts";
 import { copyEmptyRecord } from "../../../lib/record.ts";
@@ -16,6 +16,8 @@ import { WRITTEN_DEFAULTS } from "../../../lib/values.ts";
 setDefaultTimeout(30_000);
 
 const HUMAN: Actor = { kind: "human" };
+registerFamilyOrder(["haiku", "sonnet", "opus", "fable"]);
+registerFamilyOrder(["luna", "sol", "astra"]);
 
 let dir: string;
 /** The lines of the config file that set a key of sync. */
@@ -238,7 +240,7 @@ describe("validation", () => {
     expect(() => validateSetting("role_models", { "host-a": "m" })).toThrow(/models of host-a must map each role/);
     expect(() => validateSetting("role_models", { "host-a": { Worker: { model: "m" } } })).toThrow(/a role is named in lowercase/);
     expect(() => validateSetting("role_models", { "host-a": { worker: "m" } })).toThrow(/must be an object with model and effort/);
-    expect(() => validateSetting("role_models", { "host-a": { worker: { model: "m", speed: "fast" } } })).toThrow(/takes model, effort, server, billing, max_usd and choices, not speed/);
+    expect(() => validateSetting("role_models", { "host-a": { worker: { model: "m", speed: "fast" } } })).toThrow(/takes model, effort, server, billing, max_usd and range, not speed/);
     expect(() => validateSetting("role_models", { "host-a": { worker: { model: " " } } })).toThrow(SettingError);
     expect(() => validateSetting("role_models", { "host-a": { worker: { effort: "mid" } } })).toThrow(SettingError);
     expect(() => validateSetting("role_models", { "host-a": { worker: { model: "m", effort: "" } } })).toThrow(SettingError);
@@ -252,20 +254,45 @@ describe("validation", () => {
     expect(readSettings(store).role_models).toEqual(models);
   });
 
-  test("validates each configured family and effort and requires the preferred pair", () => {
-    const preferred = { model: "opus", effort: "high" };
-    const worker = (settings: object) => ({ "host-a": { worker: { ...preferred, ...settings } } });
-    expect(validateSetting("role_models", worker({ choices: [preferred] }))).toEqual(worker({ choices: [preferred] }));
-    expect(() => validateSetting("role_models", worker({ choices: [] }))).toThrow(/non-empty ordered array/);
-    expect(() => validateSetting("role_models", worker({ choices: [preferred, "fable"] }))).toThrow(/entry 2 must be an object/);
-    expect(() => validateSetting("role_models", worker({ choices: [preferred, { model: "fable", billing: "api" }] }))).toThrow(/entry 2 must be an object/);
-    expect(() => validateSetting("role_models", worker({ choices: [preferred, { model: "fable", effort: "" }] }))).toThrow(/entry 2's effort/);
-    expect(() => validateSetting("role_models", worker({ choices: [preferred, { model: " opus ", effort: "high" }] }))).toThrow(/entry 2 repeats/);
-    for (const model of ["opus-5.5", "opus-5-5", "opus-v5", "provider/opus", "provider:opus", "session"]) {
-      expect(() => validateSetting("role_models", worker({ choices: [preferred, { model }] }))).toThrow(/entry 2's model must be an unversioned family/);
+  test("keeps a range as given, with the preferred pair at an end, between them or named by its ID", () => {
+    registerRoleModelFamily((model) => /^maker-([a-z]+)-\d/.exec(model)?.[1]);
+    setHostModelRulesForTest("host-a", { modelVariantEffort: (model) => /-(low|high)$/.exec(model)?.[1] });
+    const range = [{ model: "haiku", effort: "medium" }, { model: "fable", effort: "high" }] as const;
+    for (const preferred of [range[0]!, range[1]!, { model: "opus" }, { model: "opus", effort: "max" }, { model: "maker-fable-5-high" }]) {
+      const models = { "host-a": { worker: { ...preferred, range } } };
+      expect(validateSetting("role_models", models)).toEqual(models);
     }
-    expect(() => validateSetting("role_models", worker({ choices: [{ model: "opus" }] }))).toThrow(/preferred model and effort must match an entry/);
-    expect(() => validateSetting("role_models", worker({ model: "session", choices: [preferred] }))).toThrow(/preferred model and effort must match an entry/);
+    expect(() => validateSetting("role_models", { "host-a": { worker: { model: "maker-haiku-5-low", range } } })).toThrow(/maker-haiku-5-low at low effort, is outside its range/);
+    for (const ends of [[{ model: "opus" }, { model: "opus" }], [{ model: "opus", effort: "high" }, { model: "opus", effort: "high" }]] as const) {
+      const models = { "host-a": { worker: { ...ends[0]!, range: ends } } };
+      expect(validateSetting("role_models", models)).toEqual(models);
+    }
+  });
+
+  const [LOW, HIGH] = [{ model: "haiku", effort: "medium" }, { model: "fable", effort: "high" }];
+  test.each([
+    ["no end", { range: [] }, /range must be a list of exactly two model and effort pairs, the minimum and then the maximum/],
+    ["one end", { range: [LOW] }, /exactly two/],
+    ["three pairs", { range: [LOW, { model: "opus" }, HIGH] }, /exactly two/],
+    ["no list", { range: { minimum: LOW, maximum: HIGH } }, /exactly two/],
+    ["an end that is no pair", { range: [LOW, "fable"] }, /range's maximum must be an object with a model and optional effort/],
+    ["an end with billing", { range: [LOW, { model: "fable", billing: "api" }] }, /range's maximum must be an object/],
+    ["a blank effort", { range: [LOW, { model: "fable", effort: "" }] }, /range's maximum's effort/],
+    ["an effort of no known level", { range: [{ model: "haiku", effort: "deep" }, HIGH] }, /range's minimum's effort must be one of none, minimal, low, medium, high, xhigh, max, or left out; got "deep"/],
+    ...["opus-5.5", "opus-5-5", "opus-v5", "provider/opus", "provider:opus", "session", "mystery"].map((model) => [`the model ${model}`, { range: [{ model }, HIGH] }, /range's minimum's model must be a family keyword with no version, one of (.*, )?haiku, sonnet, opus, fable(, .*)?; got/] as const),
+    ["ends of two vendors", { range: [LOW, { model: "astra" }] }, /must name two models of one vendor; haiku goes with haiku, sonnet, opus, fable, not with astra/],
+    ["the minimum above the maximum", { range: [HIGH, LOW] }, /minimum above its maximum, fable:high to haiku:medium; put the lesser first, in the order haiku, sonnet, opus, fable/],
+    ["one family with its efforts swapped", { range: [{ model: "opus", effort: "high" }, { model: "opus", effort: "low" }] }, /minimum above its maximum, opus:high to opus:low/],
+    ["a preferred model outside", { model: "sonnet", range: [{ model: "opus" }, HIGH] }, /preferred pair, sonnet at high effort, is outside its range, opus to fable:high; change the pair or the range/],
+    ["a preferred effort below the minimum's", { model: "haiku", effort: "low", range: [LOW, HIGH] }, /preferred pair, haiku at low effort, is outside/],
+    ["a preferred effort above the maximum's", { model: "fable", effort: "max", range: [LOW, HIGH] }, /preferred pair, fable at max effort, is outside/],
+    ["a preferred end without the effort it needs", { model: "haiku", effort: undefined, range: [LOW, HIGH] }, /preferred pair, haiku at no set effort, is outside/],
+    ["the session's word", { model: "session", effort: undefined, range: [LOW, HIGH] }, /preferred pair, session at no set effort, is outside/],
+    ["a local server", { server: "http://127.0.0.1:11434", range: [LOW, HIGH] }, /range cannot be set beside a server: a local server's models have no order; leave one of them out/],
+    ["the list of choices it replaced", { choices: [LOW, HIGH] }, /takes model, effort, server, billing, max_usd and range, not choices/],
+  ] as const)("refuses a range with %s, recording nothing", (_what, settings, says) => {
+    setHostModelRulesForTest("host-a", { takesServer: true });
+    expect(() => writeSetting(store, HUMAN, "role_models", { "host-a": { worker: { model: "opus", effort: "high", ...settings } } })).toThrow(says);
     expect(store.listSettingChanges()).toHaveLength(0);
   });
 
@@ -377,10 +404,9 @@ describe("settingLines", () => {
     ]);
     const none = { account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, botob: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, labels: null, types: null, fields: null, required: null } as const;
     expect(settingLines({ ...none, role_models: { "host-a": { worker: { model: "m", effort: "e" }, reviewer: { model: "n" } }, "host-b": { worker: { model: "o" } }, "host-c": {} } }).at(-12)).toBe("role models: host-a: worker m:e, reviewer n; host-b: worker o");
-    const choices = [{ model: "haiku" }, { model: "opus", effort: "medium" }, { model: "fable", effort: "high" }];
-    const server = "http://127.0.0.1:11434";
-    expect(settingLines({ ...none, role_models: { "host-a": { worker: { ...choices[1]!, choices }, reviewer: { model: "qwen", effort: "low", server, choices: [{ model: "qwen", effort: "low" }, { model: "gemma" }] } } } }).at(-12))
-      .toBe(`role models: host-a: worker opus:medium (choices haiku, opus:medium, fable:high), reviewer qwen, low effort at ${server} (choices qwen:low, gemma)`);
+    const range = [{ model: "haiku" }, { model: "fable", effort: "high" }] as const;
+    expect(settingLines({ ...none, role_models: { "host-a": { worker: { model: "opus", effort: "medium", range }, reviewer: { model: "qwen", effort: "low", server: "http://127.0.0.1:11434" } } } }).at(-12))
+      .toBe("role models: host-a: worker opus:medium (range haiku to fable:high), reviewer qwen, low effort at http://127.0.0.1:11434");
     expect(settingLines({ ...none, role_models: {} }).at(-12)).toBe("role models: each role on its own default");
     expect(settingLines({ account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, botob: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: null, checks: [], shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null })).toEqual([
       "host roles: (not set)",

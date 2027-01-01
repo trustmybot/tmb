@@ -1,7 +1,7 @@
 // Everything Codex-specific that tmb names: the host, its files and keys, tmb's marker.
 // One place, so no other file spells a Codex path or key of its own.
 import path from "node:path";
-import { type ModelChoice, PROJECT_DIR_NAME, registerRoleModelFamily, type SpawnCandidate, type SpawnNameKind, type Store } from "../../engine/index.ts";
+import { type ModelChoice, PROJECT_DIR_NAME, registerFamilyOrder, registerRoleModelFamily, type SpawnCandidate, type SpawnNameKind, type Store } from "../../engine/index.ts";
 import { SERVER_KEY } from "../common/index.ts";
 import type { StartWay } from "../host-adapter.ts";
 
@@ -157,6 +157,10 @@ const KNOWN_FAMILIES: readonly (string | undefined)[] = ["gpt", ...CODEX_MODELS.
 export const codexModelFamily = (model: string): string | undefined => (KNOWN_FAMILIES.includes(model) ? model : familyOfId(model));
 
 registerRoleModelFamily(codexModelFamily);
+
+/** OpenAI's model families from the least to the most capable, by its own tiers (trustmybot/tmb#1388). A new version needs no change, a new family does. */
+const FAMILY_ORDER = ["luna", "sol", "astra"] as const;
+registerFamilyOrder(FAMILY_ORDER);
 
 /** The pairs onboarding offers for the worker and reviewer, the fallback recommendation first. */
 export const MODEL_OFFERS: readonly ModelChoice[] = [

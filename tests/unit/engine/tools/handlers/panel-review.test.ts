@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { handleEvent, registerHostModels, registerRoleCommand, unsetSetting, writeSetting } from "../../../../../src/engine/index.ts";
+import { handleEvent, registerFamilyOrder, registerHostModels, registerRoleCommand, unsetSetting, writeSetting } from "../../../../../src/engine/index.ts";
 import { reviewHolding } from "../../../../../src/engine/hooks/task-folder.ts";
 import { type Actor, PANEL_REPORT } from "../../../../../src/engine/record/index.ts";
 import { beginHostStart, coveredCommits, endedReviewWorktrees, featureBrief, featureDrop, featureWaive, history, hostStartPlan, reviewRecord, reviewWorktreePath, reviewWorktreesOf, runList, taskClose, taskDrop } from "../../../../../src/engine/tools/handlers/index.ts";
@@ -17,6 +17,7 @@ import { allDone, doneMarks } from "../../../../lib/checklist.ts";
 import { asyncRefusal, commitFile, context, FEATURE, featureWithWork, HUMAN, mergeInto, PLANNER, passFeature, preparedProject, project, refusal, scratch, startTask, store, tip, useFeatureProject, verdictItems, WORKER } from "./feature-branch-fixtures.ts";
 
 setDefaultTimeout(30_000);
+registerFamilyOrder(["m"]);
 
 useFeatureProject();
 
@@ -172,14 +173,14 @@ describe("the starts of a panel", () => {
       registerHostModels(A, {});
     }
     const choice = { model: "m", effort: "medium" };
-    writeSetting(store, HUMAN, "role_models", { [B]: { reviewer: { ...choice, choices: [choice] } } });
+    writeSetting(store, HUMAN, "role_models", { [B]: { reviewer: { ...choice, range: [choice, choice] } } });
     expect(status().starts).toEqual([
       { part: "report", ...own },
       {
         part: "report",
         startOn: {
           ...on("report", B).startOn,
-          modelChoices: { preferred: choice, minimum: choice, maximum: choice, eligible: [choice] },
+          modelRange: { preferred: choice, minimum: choice, maximum: choice, between: [] },
           instructions: expect.stringContaining("--model <model> and --effort <effort>"),
         },
       },
