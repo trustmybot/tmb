@@ -11,6 +11,8 @@ import { git } from "../../lib/git.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
+/** How long a test's waits may take together: short of the limit above, so that the one that runs out says what it waited for. */
+const WAITS_LIMIT_MS = 25_000;
 
 const PROGRAM = path.join(import.meta.dir, "dashboard-program.ts");
 const OLD = "1.0.0";
@@ -29,20 +31,26 @@ let record: TestRecord;
 let scratch: string;
 let installed: string;
 let running: ChildProcess | null = null;
+/** The exit code of `running`, once what it said is read to the end: `exit` comes before that, `close` after it. */
+let closed: Promise<number | null>;
 let said = "";
+let waitsEndAt = 0;
 
 beforeEach(() => {
   record = openRecord();
   scratch = mkdtempSync(path.join(tmpdir(), "tmb-dashboard-update-"));
   installed = path.join(scratch, "tmb-dev");
   said = "";
+  waitsEndAt = Date.now() + WAITS_LIMIT_MS;
 });
 
 afterEach(async () => {
-  if (running !== null && running.exitCode === null && running.signalCode === null) {
-    const ended = new Promise((resolve) => running!.once("exit", resolve));
+  if (running !== null) {
     running.kill("SIGKILL");
-    await ended;
+    // Nothing reads the output from here on: with the pipes dropped, `close` comes even while another process holds one.
+    running.stdout!.destroy();
+    running.stderr!.destroy();
+    await closed;
   }
   running = null;
   record.close();
@@ -70,13 +78,22 @@ const calls = (version: string) => {
   return existsSync(file) ? readFileSync(file, "utf8").trim().split("\n") : [];
 };
 
+/** Resolves as `waited` does, or fails at the end of the test's waits with what it waited for. */
+async function within<T>(what: string, waited: T | Promise<T>): Promise<T> {
+  const late = Promise.withResolvers<never>();
+  const timer = setTimeout(() => late.reject(new Error(`timed out waiting until ${what}; the terminal says: ${said}`)), waitsEndAt - Date.now());
+  try {
+    return await Promise.race([waited, late.promise]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function until<T>(what: string, read: () => T | Promise<T>): Promise<NonNullable<T>> {
-  const limit = Date.now() + 50_000;
   for (;;) {
-    const found = await read();
+    const found = await within(what, read());
     if (found) return found;
-    if (Date.now() > limit) throw new Error(`timed out waiting until ${what}; the terminal says: ${said}`);
-    await Bun.sleep(50);
+    await within(what, Bun.sleep(50));
   }
 }
 
@@ -87,6 +104,7 @@ async function start(env: Record<string, string> = {}): Promise<string> {
     env: { ...process.env, TMB_STATE_DIR: path.join(scratch, "state"), TMB_UPDATE_FILE: installed, TMB_NO_UPDATE: "1", STAND_IN_LOOK_MS: String(LOOK_MS), STAND_IN_READY_MS: String(READY_MS), ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  closed = new Promise((resolve) => running!.once("close", resolve));
   for (const stream of [running.stdout!, running.stderr!]) stream.on("data", (chunk) => (said += String(chunk)));
   return until("the dashboard serves", () => /: (http:\/\/127\.0\.0\.1:\d+)\/$/m.exec(said)?.[1]);
 }
@@ -103,19 +121,27 @@ const entries = () => {
     .sort((a, b) => a.pid - b.pid);
 };
 
-/** Stops the dashboard as Ctrl+C does; resolves to its exit code. */
+/** Writes the entry of a dashboard whose process ended, in the file of `name`; returns the dashboards' folder. */
+function endedEntry(pid: number, name = pid): string {
+  const dashboards = path.join(scratch, "state", "dashboards");
+  mkdirSync(dashboards, { recursive: true });
+  writeFileSync(path.join(dashboards, `${name}.json`), JSON.stringify({ pid, project: record.dir, port: 1, startedAt: "", build: OLD, stays: null }));
+  return dashboards;
+}
+
+/**
+ * Stops the dashboard as Ctrl+C does; resolves to its exit code once what it said is read to the end. No
+ * process a dashboard starts inherits its pipes; if one did and outlived it, this wait would fail at the waits' limit.
+ */
 function stop(): Promise<number | null> {
-  const ended = new Promise<number | null>((resolve) => running!.once("exit", resolve));
   running!.kill("SIGINT");
-  return ended;
+  return within("the dashboard ends and its output is read to the end", closed);
 }
 
 describe.skipIf(process.platform === "win32")("an update installed while a dashboard runs", () => {
   test("the dashboard moves to it on the same port, project and process id, and still stops on Ctrl+C", async () => {
     install(OLD);
-    const dashboards = path.join(scratch, "state", "dashboards");
-    mkdirSync(dashboards, { recursive: true });
-    writeFileSync(path.join(dashboards, "99999999.json"), JSON.stringify({ pid: 99999999, project: record.dir, port: 1, startedAt: "", build: OLD, stays: null }));
+    endedEntry(99999999);
     const url = await start({ TMB_HANDED_OVER: "", TMB_INSTALLED_FILE: "elsewhere" });
     const port = Number(new URL(url).port);
     const pid = running!.pid!;
@@ -133,6 +159,52 @@ describe.skipIf(process.platform === "win32")("an update installed while a dashb
 
     expect(await stop()).toBe(0);
     expect(entries()).toEqual([]);
+  });
+
+  describe.skipIf(process.getuid?.() === 0)("with a folder whose entries cannot be removed", () => {
+    test("the dashboard starts, serves, moves and stops, and says only that doctor cannot name it", async () => {
+      install(OLD);
+      const dashboards = endedEntry(99999999);
+      chmodSync(dashboards, 0o500);
+      try {
+        const url = await start();
+        await until("the dashboard says that it has no entry", () => said.includes("doctor cannot name this dashboard"));
+        expect(said).not.toContain("99999999");
+        install(NEW);
+        await servedBy(url, NEW);
+        expect(await stop()).toBe(0);
+        expect(readdirSync(dashboards)).toEqual(["99999999.json"]);
+      } finally {
+        chmodSync(dashboards, 0o700);
+      }
+    });
+
+    test("the dashboard stops without an error when its own entry is there", async () => {
+      install(OLD);
+      await start();
+      await until("the dashboard keeps its entry", () => existsSync(path.join(scratch, "state", "dashboards")) && entries().length === 1);
+      const dashboards = path.join(scratch, "state", "dashboards");
+      chmodSync(dashboards, 0o500);
+      try {
+        expect(await stop()).toBe(0);
+        expect(readdirSync(dashboards)).toEqual([`${running!.pid}.json`]);
+        expect(said.match(/doctor cannot name this dashboard/g)).toHaveLength(1);
+      } finally {
+        chmodSync(dashboards, 0o700);
+      }
+    });
+  });
+
+  test("an ended dashboard's entry that cannot be removed does not keep the others from being cleared", async () => {
+    install(OLD);
+    // The first entry names a folder, which is not removed as a file is.
+    const dashboards = endedEntry(99999998, 1);
+    mkdirSync(path.join(dashboards, "99999998.json"));
+    endedEntry(99999999);
+    await start();
+    await until("the other entry is cleared", () => !existsSync(path.join(dashboards, "99999999.json")));
+    expect(existsSync(path.join(dashboards, "99999998.json"))).toBe(true);
+    expect(await stop()).toBe(0);
   });
 
   test("a build installed while the dashboard starts, or while it starts again after a move, is moved to", async () => {
@@ -291,10 +363,10 @@ describe.skipIf(process.platform === "win32")("where a process cannot be replace
       onStays: told.resolve,
       onNoEntry: () => {},
     });
-    expect(await told.promise).toEqual({ installed: NEW, reason: "this system cannot replace a running process" });
+    expect(await within("the dashboard says that it stays", told.promise)).toEqual({ installed: NEW, reason: "this system cannot replace a running process" });
     expect(isStopped).toBe(false);
     stopped.resolve();
-    await served;
+    await within("the dashboard ends", served);
     expect(isStopped).toBe(true);
   });
 });

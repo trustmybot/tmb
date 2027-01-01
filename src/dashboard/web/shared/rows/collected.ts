@@ -1,7 +1,6 @@
-// The changes chosen for the selected rows of a list and not saved yet, for each row its own. They live in the page's memory only.
+// The changes chosen for the selected rows of a list and not saved yet, for each row its own. They live in the page's memory only, and only while rows are being selected, which keeps the page from reloading itself.
 import { useState } from 'react';
 import type { AnyChange, RowChanges } from '../../api/index.ts';
-import { useUnsavedWork } from '../newBuild.ts';
 import { rowId } from './selection.ts';
 
 /** Each changed row's changes, by the row's id. */
@@ -16,7 +15,6 @@ export interface Collected<Change extends AnyChange> {
 
 export function useCollected<Change extends AnyChange>(): Collected<Change> {
   const [changes, setChanges] = useState<CollectedChanges<Change>>(new Map());
-  useUnsavedWork(changes.size > 0);
   return {
     changes,
     update: setChanges,
