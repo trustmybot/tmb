@@ -29,7 +29,7 @@ test("a held request has no route after the upgrade, and a route an earlier buil
   const [rows, before] = [peek(rowsOf), events()];
 
   const s = (store = openedStore(openStore(dbPath, { create: false })));
-  expect(peek(rowsOf)).toEqual({ ...rows, sessions: rows.sessions!.map(besidesUsage) });
+  expect(peek(rowsOf)).toEqual({ ...rows, sessions: rows.sessions!.map(besidesUsage), decision_links: [] });
   expect(events()).toEqual(before);
   expect(peek((held) => held.query("SELECT (SELECT count(*) FROM message_routes) AS routes, (SELECT user_version FROM pragma_user_version) AS version").get())).toEqual({ routes: 0, version: SCHEMA_VERSION });
 

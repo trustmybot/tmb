@@ -5,6 +5,8 @@ import ts from "typescript5";
 export type EntryRead =
   /** One field by its name: `json_extract(data, '$.state')`. `field` is a name, or `${NAME}` for a constant's value. */
   | { form: "field"; field: string; sql: string }
+  /** Only whether an entry has the field: `json_type(data, '$.body') IS NOT NULL`. Packing keeps the answer, as the mark holds the field's place. */
+  | { form: "presence"; field: string; sql: string }
   /** Any other read of `data`. */
   | { form: "data"; sql: string }
   /** Every column of the log, or of a table this cannot tell. */
@@ -14,6 +16,8 @@ const FIELD_NAME = String.raw`([A-Za-z_]\w*|\$\{\w+\})`;
 const COLUMN = String.raw`(?:\w+\.|\$\{\w+\}\.)?data\b`;
 /** One function, one column and one path, which starts with a plain name and holds no quote, or `->` with such a name. */
 const SAFE = new RegExp(String.raw`\bjson_(?:extract|type)\(\s*${COLUMN}\s*,\s*'\$\.${FIELD_NAME}(?:[.[][^'"]*)?'\s*\)|(?<![\w.])${COLUMN}\s*->>?\s*'(?:\$\.)?${FIELD_NAME}'`, "g");
+/** `json_type` of one field by its plain name, compared with NULL alone. A path into the field is no such read: a mark has nothing inside it. */
+const PRESENCE = new RegExp(String.raw`\bjson_type\(\s*${COLUMN}\s*,\s*'\$\.([A-Za-z_]\w*)'\s*\)\s+IS\s+(?:NOT\s+)?NULL\b`, "g");
 /** `data` as a column: with a table before it, or as an argument, a selected column or an operand. */
 const QUALIFIED = /(?:\b\w+|\$\{\w+\})\.["`[]?data\b(?!\()/;
 const BARE = /(?<![\w.$:@/-])["`[]?data\b(?![\w(:/-])/;
@@ -71,8 +75,10 @@ function takesWholeEntries(sql: string): boolean {
 /** Every read of an entry's `data`, or of a whole entry, in a source file's SQL. */
 export function entryReadsIn(source: string): EntryRead[] {
   return stringsOf(source).flatMap((sql): EntryRead[] => {
-    const fields = [...sql.matchAll(SAFE)].map((match): EntryRead => ({ form: "field", field: (match[1] ?? match[2])!, sql }));
-    const rest = sql.replace(SAFE, "").replace(WRITTEN_COLUMNS, "");
+    const present = [...sql.matchAll(PRESENCE)].map((match): EntryRead => ({ form: "presence", field: match[1]!, sql }));
+    const others = sql.replace(PRESENCE, "");
+    const fields = [...present, ...[...others.matchAll(SAFE)].map((match): EntryRead => ({ form: "field", field: (match[1] ?? match[2])!, sql }))];
+    const rest = others.replace(SAFE, "").replace(WRITTEN_COLUMNS, "");
     const readsData = (isSql(sql) || fields.length > 0 ? QUALIFIED.test(rest) : /\b(?:e|events)\.data\b/.test(rest)) || (/\bevents\b/.test(rest) && isSql(rest) && BARE.test(rest)) || READS_BARE.test(rest);
     return [...fields, ...(readsData ? [{ form: "data", sql } as const] : []), ...(takesWholeEntries(rest) ? [{ form: "whole", sql } as const] : [])];
   });

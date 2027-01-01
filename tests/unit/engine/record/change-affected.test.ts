@@ -1,7 +1,9 @@
 // What rests on a decision before it is changed: only rows of the record confirm an entry, each with the row that is its reason, and
 // a mention in text stays apart as a possible connection, with where it is.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import type { Actor, DecisionLinkKind, Store } from "../../../../src/engine/record/index.ts";
+import { PACKED_MARK } from "../../../../src/engine/record/packed-entries.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "../../../../src/engine/tools/answer-cap.ts";
 import { type ChangeTraceAnswer, changeTraceRead, UNTRUSTED_COMMENTS_NOTE } from "../../../../src/engine/tools/handlers/index.ts";
 import { mirrorRow } from "../../../lib/mirrored-rows.ts";
@@ -239,6 +241,23 @@ describe("a mention in text", () => {
     store.updateIssue(HUMAN, early.issue, { body: "after o/r#12" });
     store.updateIssue(HUMAN, readLate, { title: "Changed" });
     expect(listed(decision)).toEqual({ ...NOTHING, possible: [readLate, early.issue, early.task] });
+  });
+
+  test("counts in a long body changed after the decision, whose entry in the log is packed", () => {
+    const filler = "A line of a long body.\n".repeat(40);
+    const [changed, untouched] = [openIssue("Changed", `${filler}o/r#12`), openIssue("Untouched", `${filler}o/r#12`)];
+    const decision = decide(onRemote(12));
+    expect(listed(decision)).toEqual(NOTHING);
+    store.updateIssue(HUMAN, changed, { body: `${filler}after o/r#12` });
+    store.updateIssue(HUMAN, untouched, { priority: "high" });
+    const db = new Database(record.path, { readonly: true });
+    try {
+      const entry = db.query("SELECT data, packed IS NOT NULL AS packed FROM events WHERE record_id = ? AND type = 'updated' ORDER BY id DESC LIMIT 1").get(changed);
+      expect(entry).toEqual({ data: JSON.stringify({ body: PACKED_MARK }), packed: 1 });
+    } finally {
+      db.close();
+    }
+    expect(listed(decision)).toEqual({ ...NOTHING, possible: [changed] });
   });
 
   test("of the decision comes before one of its issue alone, each says which, and none is on the decision's own issue", () => {

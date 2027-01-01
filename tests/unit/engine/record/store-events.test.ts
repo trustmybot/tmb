@@ -52,8 +52,11 @@ describe("events", () => {
     const other = s.createIssue(PLANNER, { title: "Other" });
     s.updateIssue(PLANNER, issueId, { body: "events and projections" });
     s.updateIssue(HUMAN, other, { state: "closed", milestone: null });
-    s.appendComment(HUMAN, { issueId, kind: "decision", body: "keep history as events" });
-    s.appendComment(PLANNER, { issueId, kind: "note", body: "a note" });
+    const decision = s.appendComment(HUMAN, { issueId, kind: "decision", body: "keep history as events" });
+    const note = s.appendComment(PLANNER, { issueId, kind: "note", body: "a note" });
+    s.decisionLinks.add(HUMAN, decision, { kind: "applies_to", targetId: issueId, reason: "the store it is about" });
+    s.decisionLinks.add(PLANNER, note, { kind: "waits_on", targetId: other, reason: "the other comes first" });
+    s.decisionLinks.remove(HUMAN, note, "waits_on", other);
     const featureId = s.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: "abc1234" });
     const taskId = s.appendTask(PLANNER, { issueId, title: "Build the store", spec: "## Goal", branch: "tmb/x", featureId, kind: "code" });
     s.updateTask(WORKER, taskId, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: "def5678", reviewMode: "agile", pushResult: "skipped", pushDetail: "no origin" });
@@ -125,11 +128,13 @@ describe("events", () => {
 
     const before = peek(snapshot);
     for (const table of PROJECTION_TABLES) expect(before[table]!.length).toBeGreaterThan(0);
+    expect(peek((db) => db.query("SELECT kind, removed_at IS NOT NULL AS removed FROM decision_links ORDER BY kind").all())).toEqual([{ kind: "applies_to", removed: 0 }, { kind: "waits_on", removed: 1 }]);
 
     // Damage the projections behind the store's back: the rebuild must restore them from the events alone.
     const db = new Database(dbPath);
     db.run("UPDATE issues SET title = 'tampered'");
     db.run("DELETE FROM review_marks");
+    db.run("DELETE FROM decision_links");
     db.run("UPDATE setting_changes SET new_value = NULL");
     db.run("DELETE FROM search");
     db.close();
