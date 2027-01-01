@@ -4,30 +4,37 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { HOST_ADAPTERS } from "../../adapters/index.ts";
 import { readProjectSettings, UNATTENDED_VARIABLE, wakeFromNamesSomebody } from "../../engine/index.ts";
-import { botobStateRoot, PLACE_BOTOB_VARIABLE, type SharedBotobOutcome, type Updater, updateSharedBotob } from "../updates/index.ts";
+import { botobStateRoot, isSharedBotobPaused, PLACE_BOTOB_VARIABLE, type SharedBotobOutcome, type Updater, updateSharedBotob } from "../updates/index.ts";
 import { cleanUpOldBotob } from "./botob-clean-up.ts";
 import { enrollmentMarker, isEnrollmentApproval, materializeBotobEnrollmentHelper } from "./botob-enrollment-helper.ts";
 import { rememberBotobHome, resolveBotobHome } from "./botob-home.ts";
 import { hasBotobRoleMarkers } from "./botob-lifecycle.ts";
-import { botobProgramIdentity, botobServiceIdentity, type BotobRuntime, inspectBotobRuntime, type RuntimePorts, withBotobWriterLock } from "./botob-runtime.ts";
+import { askingCommand, botobRepair, earlierApproval, writerLockRemedy } from "./botob-repair.ts";
+import { botobProgramIdentity, botobServiceIdentity, botobWriterLockPath, type BotobRuntime, hasSafeBotobHome, inspectBotobRuntime, type RuntimePorts, takeBotobWriterLock } from "./botob-runtime.ts";
 import { botobCredentialAvailable } from "./botob-service.ts";
 import { projectAt } from "./project-home.ts";
 import type { Runtime } from "./runtime.ts";
 
 const SYSTEM_PATH = "/usr/bin:/bin";
 const GRANT_TIMEOUT_MS = 125_000;
+/** What ends this process while a prompt is open: Ctrl-C, a stop and a closed terminal. */
+const ENDING_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 const BOTOB_INSTALL = ["botob", "install"];
 
 type SetupRuntime = Pick<Runtime, "env" | "cwd" | "compiled" | "installed" | "attended" | "out" | "err"> & {
   ports: Pick<Runtime["ports"], "platform" | "pid">;
 };
 type SetupUpdater = Pick<Updater, "active"> & {
-  program: Pick<Updater["program"], "channel">;
+  program: Pick<Updater["program"], "name" | "channel">;
   options: Pick<Updater["options"], "stateDir">;
 };
-type SetupOptions = { checkOnly?: boolean };
+type SetupOptions = {
+  checkOnly?: boolean;
+  /** For `botob install`, which asks for the enrollment also where no comment wake waits for it. */
+  asked?: boolean;
+};
 type GrantOptions = { cwd: string; env: NodeJS.ProcessEnv };
-type Grant = (file: string, args: readonly string[], options: GrantOptions) => boolean;
+type Grant = (file: string, args: readonly string[], options: GrantOptions, stop: AbortSignal) => boolean | Promise<boolean>;
 type SetupPorts = {
   foreground?: (pid: number) => boolean;
   runtimePorts?: RuntimePorts;
@@ -45,12 +52,46 @@ function inForeground(pid: number): boolean {
   return match !== null && match[1] === match[2];
 }
 
-const runGrant: Grant = (executable, args, options) => {
-  const reply = spawnSync(executable, args, {
-    ...options, timeout: GRANT_TIMEOUT_MS, killSignal: "SIGKILL", stdio: ["ignore", "ignore", "inherit"],
+const runGrant: Grant = (executable, args, options, stop) => new Promise((resolve) => {
+  const child = spawn(executable, args, {
+    ...options, signal: stop, timeout: GRANT_TIMEOUT_MS, killSignal: "SIGKILL", stdio: ["ignore", "ignore", "inherit"],
   });
-  return reply.error === undefined && reply.status === 0;
-};
+  child.once("error", () => resolve(false));
+  child.once("close", status => resolve(status === 0));
+});
+
+/**
+ * Runs `fn` under the writer lock; false when another process holds it. A signal that ends this process stops what
+ * `fn` waits for and frees the lock first. `fn` must wait for a prompt without blocking, or no signal is heard.
+ */
+async function underWriterLock(botobHome: string, fn: (stop: AbortSignal) => Promise<void>): Promise<boolean> {
+  const stop = new AbortController();
+  let release: (() => void) | undefined;
+  const stopListening = () => {
+    for (const signal of ENDING_SIGNALS) process.off(signal, end);
+  };
+  const end = (signal: NodeJS.Signals) => {
+    stop.abort();
+    try {
+      release?.();
+    } finally {
+      stopListening();
+      process.kill(process.pid, signal);
+    }
+  };
+  for (const signal of ENDING_SIGNALS) process.on(signal, end);
+  try {
+    release = takeBotobWriterLock(botobHome);
+    if (release === undefined) return false;
+    await fn(stop.signal);
+    return true;
+  } finally {
+    release?.();
+    // A signal that came during a blocking step is heard only at the next turn.
+    await new Promise(resolve => setImmediate(resolve));
+    stopListening();
+  }
+}
 
 function eligibleUpdate(runtime: SetupRuntime, updater: SetupUpdater, checkOnly: boolean): boolean {
   const { env } = runtime;
@@ -103,11 +144,25 @@ function rememberEnrollment(file: string, runtime: SetupRuntime): boolean {
 
 type VerifiedRuntime = Extract<BotobRuntime, { status: "ready" | "empty" }>;
 
-function offerBotobGrants(
-  runtime: SetupRuntime, managedDir: string, scope: string, input: Parameters<typeof inspectBotobRuntime>[0],
-  report: VerifiedRuntime, ports: SetupPorts,
-): void {
+type Offer = {
+  runtime: SetupRuntime;
+  program: SetupUpdater["program"];
+  stateDir: string;
+  scope: string;
+  asked: boolean;
+  ports: SetupPorts;
+};
+
+async function offerBotobGrants(
+  { runtime, program, stateDir, scope, asked, ports }: Offer, input: Parameters<typeof inspectBotobRuntime>[0],
+  report: VerifiedRuntime, stop: AbortSignal,
+): Promise<void> {
+  const wakesSomebody = wakeFromNamesSomebody(readProjectSettings(scope));
+  if (!wakesSomebody && !asked) return;
+  const managedDir = botobStateRoot(stateDir);
   const { home, botobHome } = input;
+  const earlier = (kind: "enrollment" | "service") =>
+    `If you did not decline it, ${earlierApproval(kind, { env: { ...runtime.env, HOME: home }, stateDir }, scope, askingCommand(program.name, wakesSomebody))}`;
   const grant = ports.grant ?? runGrant;
   const identity = botobServiceIdentity(managedDir, scope, botobHome);
   if (identity === null) {
@@ -137,8 +192,8 @@ function offerBotobGrants(
       return;
     }
     runtime.out(`BoToB will request owner approval to enroll eligible Codex main sessions in ${JSON.stringify(scope)}.`);
-    if (!grant(report.executable, ["enrollment-authorize", scope, helper, "--no-migrate"], grantOptions)) {
-      runtime.err("BoToB did not confirm owner authorization for Codex enrollment. Service approval was skipped.");
+    if (!await grant(report.executable, ["enrollment-authorize", scope, helper, "--no-migrate"], grantOptions, stop)) {
+      runtime.err(`BoToB did not confirm owner authorization for Codex enrollment. Service approval was skipped. ${earlier("enrollment")}`);
       return;
     }
     runtime.out("BoToB confirmed the owner's Codex enrollment authorization.");
@@ -146,7 +201,7 @@ function offerBotobGrants(
   }
 
   // Only comment wakes use the service.
-  if (!wakeFromNamesSomebody(readProjectSettings(scope))) return;
+  if (!wakesSomebody) return;
   const credential = lstatSync(identity.credentialFile, { throwIfNoEntry: false });
   if (credential !== undefined) {
     if (!botobCredentialAvailable(identity.credentialFile)) runtime.err("BoToB service setup paused because the existing service credential is unsafe.");
@@ -164,8 +219,8 @@ function offerBotobGrants(
   if (!stillForeground()) return;
   runtime.out(`BoToB will separately request owner approval for a service account that lets the syncer wake the planners of ${JSON.stringify(scope)} through BoToB for GitHub comments that wake_from allows.`);
   const args = ["service-enroll", identity.service, identity.credentialFile, "--directory", scope, "--no-migrate"];
-  if (!grant(current.executable, args, grantOptions)) {
-    runtime.err("BoToB did not confirm authorization for TMB wake delivery.");
+  if (!await grant(current.executable, args, grantOptions, stop)) {
+    runtime.err(`BoToB did not confirm authorization for TMB wake delivery. ${earlier("service")}`);
     return;
   }
   if (!botobCredentialAvailable(identity.credentialFile)) {
@@ -175,7 +230,8 @@ function offerBotobGrants(
   runtime.out("BoToB confirmed the owner's authorization for TMB wake delivery.");
 }
 
-function setupSharedProgram(runtime: SetupRuntime, stateDir: string, scope: string, ports: SetupPorts): void {
+async function setupSharedProgram(offer: Offer): Promise<void> {
+  const { runtime, program, stateDir, ports } = offer;
   const home = runtime.env.HOME || homedir();
   const folder = resolveBotobHome(runtime.env, stateDir);
   if ("reason" in folder) {
@@ -184,26 +240,32 @@ function setupSharedProgram(runtime: SetupRuntime, stateDir: string, scope: stri
   }
   const { botobHome } = folder;
   const input = { enabled: true, home, botobHome };
-  const acquired = withBotobWriterLock(botobHome, () => {
-    if (!(ports.foreground ?? inForeground)(runtime.ports.pid)) return true;
+  if (!hasSafeBotobHome(botobHome)) {
+    runtime.err(`BoToB setup paused. To go on, ${botobRepair("folders_unsafe", program.name)}.`);
+    return;
+  }
+  const acquired = await underWriterLock(botobHome, async (stop) => {
+    if (!(ports.foreground ?? inForeground)(runtime.ports.pid)) return;
     const report = inspectBotobRuntime(input, ports.runtimePorts);
-    if (report.status === "disabled") return true;
+    if (report.status === "disabled") return;
     sayRuntime(runtime, report);
     if (report.status === "blocked") {
       runtime.err(`BoToB setup paused. ${report.reason}`);
-      return true;
+      return;
     }
     const remembered = rememberBotobHome(stateDir, botobHome);
     if ("reason" in remembered) runtime.err(`${remembered.reason} ${remembered.fix}`);
-    else offerBotobGrants(runtime, botobStateRoot(stateDir), scope, input, report, ports);
-    return true;
+    else await offerBotobGrants(offer, input, report, stop);
   });
-  if (acquired === undefined) runtime.err("BoToB setup paused because a writer holds the shared-home lock.");
+  if (!acquired) {
+    runtime.err(`BoToB setup paused because another tmb process holds BoToB's writer lock, ${JSON.stringify(botobWriterLockPath(botobHome))}. If the lock stays, ${writerLockRemedy(botobHome)}.`);
+  }
 }
 
 type UpdateOptions = {
   checkOnly?: boolean;
-  quiet?: boolean;
+  /** A look with nobody watching: it prints nothing, and pauses after a problem that only the owner can settle. */
+  unattended?: boolean;
   /** For `botob install`, which says why this tmb may not. */
   asked?: boolean;
 };
@@ -212,6 +274,7 @@ type UpdateOptions = {
 export type BotobUpdatePorts = {
   update?: typeof updateSharedBotob;
   runtimePorts?: RuntimePorts;
+  setup?: SetupPorts;
   /** Runs this program with `args` for `updateBotobAlone`. */
   run?: typeof runAlone;
 };
@@ -247,13 +310,13 @@ function outcomeLine(outcome: Exclude<SharedBotobOutcome, { status: "problem" }>
  * 1 when that failed or this tmb may not; only `botob install` passes it on.
  */
 export async function updateManagedBotob(
-  updater: Updater, runtime: Runtime, { checkOnly = false, quiet = false, asked = false }: UpdateOptions = {},
+  updater: Updater, runtime: Runtime, { checkOnly = false, unattended = false, asked = false }: UpdateOptions = {},
   { update = updateSharedBotob, runtimePorts }: BotobUpdatePorts = {},
 ): Promise<number> {
   const { env } = runtime;
-  const say = quiet ? () => {} : runtime.out;
+  const say = unattended ? () => {} : runtime.out;
   const fail = (reason: string): number => {
-    if (!quiet) runtime.err(reason);
+    if (!unattended) runtime.err(reason);
     return 1;
   };
   const why = whyNoBotobUpdate(updater, runtime);
@@ -263,10 +326,12 @@ export async function updateManagedBotob(
   const folder = resolveBotobHome(env, stateDir);
   if ("reason" in folder) return fail(`${folder.reason} ${folder.fix}`);
   const { botobHome } = folder;
-  const outcome = await update({ stateRoot: botobStateRoot(stateDir), channel: updater.channel, platform: runtime.ports.platform, env, botobHome, checkOnly });
+  const stateRoot = botobStateRoot(stateDir);
+  const outcome = unattended && isSharedBotobPaused(stateRoot) ? null : await update({ stateRoot, channel: updater.channel, platform: runtime.ports.platform, env, botobHome, checkOnly });
   const left = checkOnly ? [] : cleanUpOldBotob({ stateDir, home: env.HOME ?? "", botobHome }, runtimePorts);
 
   if (left.length > 0) fail(`TMB could not remove what an earlier version kept of BoToB: ${left.map(file => JSON.stringify(file)).join(", ")}. \`${updater.program.name} doctor\` says why.`);
+  if (outcome === null) return 1;
   if (outcome.status === "skipped") return fail(outcome.reason);
   if (outcome.status === "problem") return fail(`Could not ${checkOnly ? "check for a newer" : "install or update"} BoToB: ${outcome.reason}`);
   say(outcomeLine(outcome, updater.program.name));
@@ -302,8 +367,11 @@ export async function updateBotobAlone(updater: Updater, runtime: Runtime, { run
   }
 }
 
-export function setupBotobForTerminal(runtime: SetupRuntime, updater: SetupUpdater, options: SetupOptions = {}, ports: SetupPorts = {}): void {
-  if (!eligibleUpdate(runtime, updater, options.checkOnly === true)) return;
+/** Asks the owner for the approvals that the project of this folder still lacks, when a person is at a terminal. */
+export async function setupBotobForTerminal(
+  runtime: SetupRuntime, updater: SetupUpdater, { checkOnly = false, asked = false }: SetupOptions = {}, ports: SetupPorts = {},
+): Promise<void> {
+  if (!eligibleUpdate(runtime, updater, checkOnly)) return;
   try {
     if (!(ports.foreground ?? inForeground)(runtime.ports.pid)) return;
     const project = projectAt(realpathSync(runtime.cwd()));
@@ -311,7 +379,7 @@ export function setupBotobForTerminal(runtime: SetupRuntime, updater: SetupUpdat
     const scope = realpathSync(project);
     // Throws on settings tmb cannot read, before BoToB asks for anything.
     readProjectSettings(scope);
-    setupSharedProgram(runtime, updater.options.stateDir, scope, ports);
+    await setupSharedProgram({ runtime, program: updater.program, stateDir: updater.options.stateDir, scope, asked, ports });
   } catch {
     runtime.err("TMB could not finish BoToB setup. Check the project settings and private managed state.");
   }

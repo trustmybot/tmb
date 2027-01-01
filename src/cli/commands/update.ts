@@ -74,7 +74,7 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
     if (!staged) {
       out(`${name} ${version} is the newest on the ${updater.channel} channel.`);
       await this.updateCodeGraph(updater, checkOnly);
-      if (checked.outcome === "current") setupBotobForTerminal(this.runtime, updater, { checkOnly });
+      if (checked.outcome === "current") await setupBotobForTerminal(this.runtime, updater, { checkOnly }, this.botob.setup);
       return 0;
     }
     if (checkOnly) {
@@ -92,7 +92,7 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
       for (const line of waitingLines(waiting)) out(line);
       const unused = unusedBuildsLine(updater);
       if (unused !== null) out(unused);
-      setupBotobForTerminal(this.runtime, updater, { checkOnly });
+      await setupBotobForTerminal(this.runtime, updater, { checkOnly }, this.botob.setup);
       return 0;
     }
     if (!applied.byAnother) await updateManagedBotob(updater, this.runtime, {}, this.botob);

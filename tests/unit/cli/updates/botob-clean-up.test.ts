@@ -98,7 +98,7 @@ describe("nothing is removed", () => {
     ["while the program is missing", () => rmSync(program), "There is no BoToB program"],
     ["while the program cannot use the store", () => { runtime = { store: { state: "present", schema: 9 } }; }, "schema differs"],
     ["while an older updater holds the selection", () => write(at("selection.lock"), String(process.pid)), "Another tmb is changing"],
-    ["while a writer holds the data folder", () => mkdirSync(`${botobHome}.tmb-writer.lock`), ".tmb-writer.lock"],
+    ["while a writer holds the data folder", () => mkdirSync(`${botobHome}.tmb-writer.lock`), "holds BoToB's writer lock"],
   ])("%s, and the next run removes it", (_, hinder, obstacle) => {
     leaveOldCopies();
     const program0 = readFileSync(program);

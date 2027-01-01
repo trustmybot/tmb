@@ -6,6 +6,7 @@ import path from "node:path";
 import { botobCheck } from "../../../../src/cli/commands/doctor/botob-checks.ts";
 import { oldBotobCheck, updateCheck } from "../../../../src/cli/commands/doctor/update-checks.ts";
 import { SLOW_CHECKS } from "../../../../src/cli/commands/doctor/types.ts";
+import { BotobCommand } from "../../../../src/cli/commands/botob.ts";
 import { LookForUpdateCommand } from "../../../../src/cli/commands/look-for-update.ts";
 import { PlaceCodeGraphCommand } from "../../../../src/cli/commands/place-code-graph.ts";
 import { UpdateCommand } from "../../../../src/cli/commands/update.ts";
@@ -157,6 +158,37 @@ test.each(["current", "failed"] as const)("a due auto look reports a BoToB failu
   expect(readJson(path.join(run.stateDir, "last-check.json"))).toMatchObject({ outcome, codeGraphError: expect.any(String) });
   const findings = [...updateCheck(run.runtime.doctorEnvironment(root)), ...botobCheck(run.runtime.doctorEnvironment(root))];
   expect(findings).toContainEqual(expect.objectContaining({ check: "BoToB", status: "warn", summary: expect.stringContaining(failure) }));
+});
+
+describe("after a problem that does not pass", () => {
+  const MINUTE = 60_000;
+  const failed = (passes: boolean, minutesAgo: number) => {
+    const run = fixture();
+    writeJson(path.join(run.stateDir, "botob-releases", "shared-btb.json"), {
+      status: "problem", code: passes ? "release_unavailable" : "data_upgrade_failed", passes, reason: "The reason.", at: new Date(Date.now() - minutesAgo * MINUTE).toISOString(),
+    });
+    return run;
+  };
+
+  test.each([
+    ["is left alone within the hour", false, 59, 0],
+    ["is tried again after the hour", false, 61, 1],
+    ["is tried when the outcome is dated in the future", false, -5, 1],
+    ["is tried at once when the problem can pass", true, 1, 1],
+  ])("in a look BoToB %s", async (_, passes, minutesAgo, tries) => {
+    const run = failed(passes, minutesAgo);
+    await run.look();
+    expect(run.calls).toHaveLength(tries);
+  });
+
+  test("a typed command and the step of an install try at once", async () => {
+    const run = failed(false, 1);
+    await run.update();
+    expect(run.calls).toHaveLength(1);
+    expect(run.out.join("")).toContain(`Installed BoToB ${botobVersion}`);
+    expect(await new BotobCommand(run.runtime, { update: async (request) => (run.calls.push(request), { status: "current", version: botobVersion }) }).run(["install"])).toBe(0);
+    expect(run.calls).toHaveLength(2);
+  });
 });
 
 test("a foreground BoToB failure leaves a successful update successful", async () => {

@@ -55,11 +55,11 @@ export class LookForUpdateCommand extends ParsedCommand<void> {
       // The program just installed brings its own components.
       const applied = applyUpdate(updater, { trustVerified: true }, this.runtime.env);
       if (applied.outcome !== "applied" && !applied.byAnother) {
-        await updateManagedBotob(updater, this.runtime, { quiet: true }, this.botob);
+        await updateManagedBotob(updater, this.runtime, { unattended: true }, this.botob);
       }
       return installOutcome(applied);
     }
-    await updateManagedBotob(updater, this.runtime, { quiet: true }, this.botob);
+    await updateManagedBotob(updater, this.runtime, { unattended: true }, this.botob);
     try {
       const { problem } = await placeCodeGraph(updater.options, { ...this.runtime.codeGraphPorts(), ...this.codeGraph }, { newest: true });
       return { ...checked, ...codeGraphError(problem) };

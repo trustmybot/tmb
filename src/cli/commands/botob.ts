@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { type BotobUpdatePorts, listed, ParsedCommand, type Runtime, updateManagedBotob, UsageError } from "../program/index.ts";
+import { type BotobUpdatePorts, listed, ParsedCommand, type Runtime, setupBotobForTerminal, updateManagedBotob, UsageError } from "../program/index.ts";
 
 export class BotobCommand extends ParsedCommand<void> {
   readonly name = "botob";
@@ -18,7 +18,8 @@ export class BotobCommand extends ParsedCommand<void> {
   usage(): string {
     return `  tmb-dev botob install     Install the newest BoToB release at ~/.local/bin/btb, or have
                             the one there update itself. Every project on this Mac uses
-                            that one. Available on macOS`;
+                            that one. In a project's folder it then asks you to approve
+                            that tmb registers its Codex chats there. Available on macOS`;
   }
 
   protected parse(args: readonly string[]): void {
@@ -29,7 +30,10 @@ export class BotobCommand extends ParsedCommand<void> {
     if (more.length > 0) throw new UsageError(`botob install takes no version, as BoToB always moves to its newest release; got ${more.join(" ")}`);
   }
 
-  protected execute(): Promise<number> {
-    return updateManagedBotob(this.runtime.updater(), this.runtime, { asked: true }, this.botob);
+  protected async execute(): Promise<number> {
+    const updater = this.runtime.updater();
+    const exitCode = await updateManagedBotob(updater, this.runtime, { asked: true }, this.botob);
+    await setupBotobForTerminal(this.runtime, updater, { asked: true }, this.botob.setup);
+    return exitCode;
   }
 }

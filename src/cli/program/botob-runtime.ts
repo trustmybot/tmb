@@ -257,7 +257,7 @@ function isSafeBotobHome(home: string): boolean {
   return true;
 }
 
-function hasSafeBotobHome(botobHome: string): boolean {
+export function hasSafeBotobHome(botobHome: string): boolean {
   try {
     return isSafeBotobHome(botobHome);
   } catch {
@@ -266,6 +266,15 @@ function hasSafeBotobHome(botobHome: string): boolean {
 }
 
 export const botobWriterLockPath = (botobHome: string): string => botobHome + ".tmb-writer.lock";
+
+/** Since when the writer lock is held; undefined when it is free or cannot be looked at. */
+export function botobWriterLockedSince(botobHome: string): Date | undefined {
+  try {
+    return lstatSync(botobWriterLockPath(botobHome), { throwIfNoEntry: false })?.mtime;
+  } catch {
+    return undefined;
+  }
+}
 
 export function takeBotobWriterLock(botobHome: string): (() => void) | undefined {
   if (!isSafeBotobHome(botobHome)) return undefined;
@@ -293,13 +302,16 @@ export function withBotobWriterLock<T>(botobHome: string, fn: () => T): T | unde
   }
 }
 
+const serviceDigest = (scope: string, botobHome: string): string => botobSha256(JSON.stringify([scope, botobHome]));
+
+/** The name under which BoToB knows the service account of the project at `scope`. */
+export const botobServiceName = (scope: string, botobHome: string): string => "tmb-" + serviceDigest(scope, botobHome).slice(0, 60);
+
 export function botobServiceIdentity(managedDir: string, scope: string, botobHome: string): { service: string; credentialFile: string } | null {
   try {
     assertPrivateDirectory(managedDir);
     if (!canonicalPath(scope) || !lstatSync(scope).isDirectory() || !isSafeBotobHome(botobHome)) return null;
-    const digest = botobSha256(JSON.stringify([scope, botobHome]));
-    const service = "tmb-" + digest.slice(0, 60);
-    return { service, credentialFile: path.join(managedDir, "services", digest + ".key") };
+    return { service: botobServiceName(scope, botobHome), credentialFile: path.join(managedDir, "services", serviceDigest(scope, botobHome) + ".key") };
   } catch {
     return null;
   }

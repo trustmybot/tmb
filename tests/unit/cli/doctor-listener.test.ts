@@ -212,7 +212,8 @@ describe("the service credential is read from disk", () => {
     const found = look();
     expect(found.status).toBe("warn");
     expect(found.summary).toStartWith(`${LEAD}a BoToB service credential file is on disk, but it is not a private file of yours with a credential in it, so this tmb can send no wake; `);
-    expect(found.fix!.say).toBe(`move \`${credentialFile}\` out of its folder, as setup asks for no new credential while it is there. Then run \`tmb-dev update\` in a terminal in the project's folder, which asks you to let tmb wake its sessions`);
+    expect(found.fix!.say).toStartWith(`move \`${credentialFile}\` out of its folder, as setup asks for no new credential while it is there. Then run \`tmb-dev update\` in a terminal in the project's folder, which asks you to let tmb wake its sessions. `);
+    expect(found.fix!.say).toContain(`~/.local/bin/btb service-revoke tmb-${path.basename(credentialFile).slice(0, 60)}\``);
     expect(JSON.stringify(found)).not.toContain(SECRET);
     rmSync(credentialFile);
     expect(look().summary).toStartWith(`${LEAD}no BoToB service credential is on disk, so this tmb can send no wake; `);
@@ -273,11 +274,12 @@ describe("with delivery on and a planner open, doctor warns when no comment can 
 
   test("as no service credential is on disk, also beside a missing name", () => {
     const [found] = waking(WAKE_FROM, { bound: ["a"], credential: false });
-    expect(found).toMatchObject({ status: "warn", fix: { say: AUTHORIZE } });
+    expect(found).toMatchObject({ status: "warn", fix: { say: expect.stringContaining(`${AUTHORIZE}. If that is not confirmed, BoToB may hold an earlier approval`) } });
     expect(found!.summary).toStartWith(`${LEAD}${NO_CREDENTIAL}; the session listener`);
     const [both] = waking(WAKE_FROM, { elsewhere: ["b"], credential: false });
     expect(both!.summary).toStartWith(`${LEAD}${NO_CREDENTIAL}; the one open planner session has no usable BoToB name; `);
-    expect(both!.fix!.say).toStartWith(`${AUTHORIZE}. Then open a Codex main chat`);
+    expect(both!.fix!.say).toStartWith(AUTHORIZE);
+    expect(both!.fix!.say).toContain(". Then open a Codex main chat");
   });
 
   test.each([["a stable build", { channel: "stable" }], ["a run from source", { installed: null }]] as const)("as %s has no BoToB provider", (_, install) => {

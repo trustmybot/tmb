@@ -3,8 +3,11 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { BotobCommand } from "../../../../src/cli/commands/botob.ts";
+import type { BotobUpdatePorts } from "../../../../src/cli/program/index.ts";
 import { type ProcessPorts, Runtime } from "../../../../src/cli/program/runtime.ts";
 import { type SharedBotobOptions, type SharedBotobOutcome, Updater, type UpdaterOptions } from "../../../../src/cli/updates/index.ts";
+import { openRecord } from "../../../lib/record.ts";
+import { capabilitiesAnswer, machHeader, runtimeAnswer } from "../../../lib/shared-btb.ts";
 
 setDefaultTimeout(30_000);
 
@@ -17,8 +20,8 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-function fixture({ env = {}, outcome = { status: "installed", version: NEW }, compiled = true, platform = "darwin", channel = "dev" }: {
-  env?: NodeJS.ProcessEnv; outcome?: SharedBotobOutcome; compiled?: boolean; platform?: NodeJS.Platform; channel?: "dev" | "rc";
+function fixture({ env = {}, outcome = { status: "installed", version: NEW }, compiled = true, platform = "darwin", channel = "dev", attended = false }: {
+  env?: NodeJS.ProcessEnv; outcome?: SharedBotobOutcome; compiled?: boolean; platform?: NodeJS.Platform; channel?: "dev" | "rc"; attended?: boolean;
 } = {}) {
   const stateDir = path.join(root, "state");
   const out: string[] = [];
@@ -34,12 +37,20 @@ function fixture({ env = {}, outcome = { status: "installed", version: NEW }, co
   }
   const runtime = new FixtureRuntime({
     env: { HOME: root, ...env },
-    stdout: { write: (value: string) => out.push(value) },
+    stdin: { isTTY: attended },
+    stdout: { isTTY: attended, write: (value: string) => out.push(value) },
     stderr: { write: (value: string) => err.push(value) },
     execPath: install.target, cwd: () => root, platform, main: compiled ? "/$bunfs/root/tmb" : "/src/main.ts",
   } as unknown as ProcessPorts);
-  const command = new BotobCommand(runtime, { update: async (request) => (requests.push(request), outcome) });
-  return { stateDir, requests, command, run: (...args: string[]) => command.run(args), said: () => ({ out: out.join(""), err: err.join("") }) };
+  const grants: string[] = [];
+  const setup: BotobUpdatePorts["setup"] = {
+    foreground: () => true,
+    runtimePorts: { platform: "darwin", arch: "arm64", probe: (_, [operation]) => Buffer.from(JSON.stringify(operation === "runtime" ? runtimeAnswer() : capabilitiesAnswer())) },
+    helper: () => path.join(root, "helper"),
+    grant: (_, args) => (grants.push(args[0]!), true),
+  };
+  const command = new BotobCommand(runtime, { update: async (request) => (requests.push(request), outcome), setup });
+  return { grants, stateDir, requests, command, run: (...args: string[]) => command.run(args), said: () => ({ out: out.join(""), err: err.join("") }) };
 }
 
 test.each<[SharedBotobOutcome, string]>([
@@ -95,4 +106,18 @@ test("a version is not taken, as BoToB always moves to its newest release", asyn
   }
   expect(install.requests).toEqual([]);
   expect(install.command.usage()).not.toContain("version>");
+});
+
+test.each([
+  ["typed in a terminal asks for the enrollment though wake_from names nobody", true, ["enrollment-authorize"]],
+  ["that tmb starts itself, without a terminal, asks for nothing", false, []],
+])("in a project, an install %s", async (_, attended, grants) => {
+  openRecord({}, root).close();
+  mkdirSync(path.join(root, ".local", "bin"), { recursive: true, mode: 0o755 });
+  writeFileSync(path.join(root, ".local", "bin", "btb"), machHeader("arm64"), { mode: 0o755 });
+  mkdirSync(path.join(root, "state", "botob-releases"), { recursive: true, mode: 0o700 });
+  const install = fixture({ attended });
+  expect(await install.run("install")).toBe(0);
+  expect(install.grants).toEqual([...grants]);
+  expect(install.said().err).toBe("");
 });

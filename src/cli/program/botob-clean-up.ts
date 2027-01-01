@@ -115,10 +115,8 @@ export function leftOldBotob(env: NodeJS.ProcessEnv, stateDir: string, ports: Ru
     const report = inspectBotobRuntime({ enabled: true, home: env.HOME ?? "", botobHome: folder.botobHome }, ports);
     if (report.status === "blocked") return report.reason;
     if (isLocked(selectionLock(stateDir))) return "Another tmb is changing its BoToB selection.";
-    const writerLock = botobWriterLockPath(folder.botobHome);
-    if (statOf(writerLock) !== undefined) {
-      return `A writer holds ${JSON.stringify(writerLock)}. If it stays, stop every tmb process that uses BoToB, then remove that empty folder.`;
-    }
+    // Doctor's check of BoToB names a lock that stays, with its remedy.
+    if (statOf(botobWriterLockPath(folder.botobHome)) !== undefined) return "Another tmb process holds BoToB's writer lock.";
     const foreign = copies.filter(({ removable }) => !removable).map(({ file }) => JSON.stringify(file));
     return foreign.length === 0 ? null : `TMB removes only plain files and folders of yours, so look at ${foreign.join(", ")} and remove it yourself.`;
   };

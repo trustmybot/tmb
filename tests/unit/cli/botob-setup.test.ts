@@ -7,8 +7,9 @@ import path from "node:path";
 import { resolveBotobHome } from "../../../src/cli/program/botob-home.ts";
 import { setupBotobForTerminal, updateManagedBotob } from "../../../src/cli/program/botob-setup.ts";
 import { botobServiceIdentity } from "../../../src/cli/program/botob-runtime.ts";
+import { isProcessRunning } from "../../../src/cli/updates/index.ts";
 import { openRecord } from "../../lib/record.ts";
-import { BTB_CAPABILITIES, capabilitiesAnswer, machHeader } from "../../lib/shared-btb.ts";
+import { BTB_CAPABILITIES, capabilitiesAnswer, machHeader, placeSharedBtb } from "../../lib/shared-btb.ts";
 
 setDefaultTimeout(30_000);
 
@@ -63,7 +64,7 @@ function fixture(wakeFrom = ["octo"]) {
   };
   const updater: Parameters<typeof setupBotobForTerminal>[1] = {
     active: true,
-    program: { channel: "dev" },
+    program: { name: "tmb-dev", channel: "dev" },
     options: { stateDir: root },
   };
   const ready: Report = { version, buildId, storeSchema: 14, server: { state: "absent" } };
@@ -103,7 +104,7 @@ function fixture(wakeFrom = ["octo"]) {
       return true;
     },
   };
-  const run = (checkOnly = false) => setupBotobForTerminal(runtime, updater, { checkOnly }, ports);
+  const run = (options: Parameters<typeof setupBotobForTerminal>[2] = {}) => setupBotobForTerminal(runtime, updater, options, ports);
   const memory = path.join(managedDir, "botob-home.json");
   return { run, memory, runtime, updater, ports, ready, empty, reports, calls, output, errors, executable, place, helper, root, botobHome, managedDir, scope, unrelated, identity, recordFile };
 }
@@ -111,58 +112,58 @@ function fixture(wakeFrom = ["octo"]) {
 type Fixture = ReturnType<typeof fixture>;
 const callNames = (f: Fixture) => f.calls.map(call => call[0]);
 
-test("without the shared program setup names what is missing, asks nothing and remembers no folder", () => {
+test("without the shared program setup names what is missing, asks nothing and remembers no folder", async () => {
   const f = fixture();
   rmSync(f.executable);
-  f.run();
+  await f.run();
   expect(f.calls).toEqual([]);
   expect(f.errors).toEqual(["BoToB setup paused. There is no BoToB program at `~/.local/bin/btb`."]);
   expect(existsSync(f.memory)).toBe(false);
   f.errors.length = 0;
   f.place();
-  f.run();
+  await f.run();
   expect(callNames(f)).toEqual(["probe", "helper", "grant", "probe", "grant"]);
   expect(f.errors).toEqual([]);
 });
 
-test("a program replaced before the first prompt gets no grant, and the next update asks through the new one", () => {
+test("a program replaced before the first prompt gets no grant, and the next update asks through the new one", async () => {
   const f = fixture();
   const { helper } = f.ports;
   f.ports.helper = (dir) => { f.place(); return helper!(dir); };
-  f.run();
+  await f.run();
   expect(callNames(f)).toEqual(["probe", "helper"]);
   expect(f.errors).toEqual(["BoToB setup paused because the BoToB program changed. Run the update again."]);
   f.ports.helper = helper!;
   f.calls.length = f.errors.length = 0;
-  f.run();
+  await f.run();
   expect(callNames(f)).toEqual(["probe", "helper", "grant", "probe", "grant"]);
   expect(f.errors).toEqual([]);
 });
 
-test("a program replaced during the first prompt gets no service grant, and the next update asks for it alone", () => {
+test("a program replaced during the first prompt gets no service grant, and the next update asks for it alone", async () => {
   const f = fixture();
   const { grant } = f.ports;
   f.ports.grant = (...args) => { f.place(); return grant!(...args); };
-  f.run();
+  await f.run();
   expect(callNames(f)).toEqual(["probe", "helper", "grant", "probe"]);
   expect(f.errors.join("\n")).toContain("the BoToB program changed");
   expect(existsSync(f.identity.credentialFile)).toBe(false);
   f.ports.grant = grant!;
   f.calls.length = f.errors.length = 0;
-  f.run();
+  await f.run();
   expect(callNames(f)).toEqual(["probe", "helper", "probe", "grant"]);
   expect(f.errors).toEqual([]);
 });
 
-test("withholds fixture grants when the runtime does not advertise the strict contract", () => {
+test("withholds fixture grants when the runtime does not advertise the strict contract", async () => {
   const f = fixture();
   f.reports.push({ ...f.empty, strict: false });
-  f.run();
+  await f.run();
   expect(f.calls.map(call => call[0])).toEqual(["probe"]);
   expect(f.errors).toEqual([expect.stringContaining("BoToB setup paused. The BoToB at `~/.local/bin/btb` is too old")]);
 });
 
-test("does not retry without protection when a legacy store appears during an owner prompt", () => {
+test("does not retry without protection when a legacy store appears during an owner prompt", async () => {
   const f = fixture();
   const storeFile = path.join(f.root, "simulated-store-schema");
   f.reports.push(f.empty);
@@ -173,25 +174,25 @@ test("does not retry without protection when a legacy store appears during an ow
     writeFileSync(storeFile, "14");
     return true;
   };
-  f.run();
+  await f.run();
   expect(readFileSync(storeFile, "utf8")).toBe("9");
   expect(f.calls.map(call => call[0])).toEqual(["probe", "helper", "grant"]);
   expect(f.calls.at(-1)).toEqual(["grant", ["enrollment-authorize", f.scope, f.helper, "--no-migrate"]]);
   expect(f.errors.join("\n")).toContain("did not confirm owner authorization");
 });
 
-test("does not offer service approval when the strict capability disappears after enrollment", () => {
+test("does not offer service approval when the strict capability disappears after enrollment", async () => {
   const f = fixture();
   f.reports.push(f.ready, { ...f.ready, strict: false });
-  f.run();
+  await f.run();
   expect(f.calls.map(call => call[0])).toEqual(["probe", "helper", "grant", "probe"]);
   expect(f.errors.join("\n")).toContain("is no longer verified");
 });
 
-test("requests the two owner approvals separately through the shared program and canonical project", () => {
+test("requests the two owner approvals separately through the shared program and canonical project", async () => {
   const f = fixture();
   f.reports.push(f.empty, f.ready);
-  f.run();
+  await f.run();
   const env = { HOME: f.root, BTB_HOME: f.botobHome, PATH: "/usr/bin:/bin" };
   const probe = ["probe", { file: f.executable, home: f.root, botobHome: f.botobHome }];
   expect(f.calls).toEqual([
@@ -212,12 +213,12 @@ test("requests the two owner approvals separately through the shared program and
   );
 });
 
-test("skips prior approvals while acknowledging that revocation can invalidate them", () => {
+test("skips prior approvals while acknowledging that revocation can invalidate them", async () => {
   const f = fixture();
-  f.run();
+  await f.run();
   f.calls.length = 0;
   f.output.length = 0;
-  f.run();
+  await f.run();
   expect(f.calls.map(call => call[0])).toEqual(["probe", "helper"]);
   const marker = lstatSync(f.identity.credentialFile + ".enrollment");
   expect(marker.mode & 0o7777).toBe(0o600);
@@ -229,7 +230,7 @@ test("skips prior approvals while acknowledging that revocation can invalidate t
 
 test.each(["read-only", "executable", "public", "hard-linked", "symbolic link", "nonempty"] as const)(
   "refuses the %s enrollment approval record before requesting service authorization",
-  kind => {
+  async kind => {
     const f = fixture();
     const marker = f.identity.credentialFile + ".enrollment";
     const other = f.identity.credentialFile + ".fixture";
@@ -245,7 +246,7 @@ test.each(["read-only", "executable", "public", "hard-linked", "symbolic link", 
     }
     const before = lstatSync(marker);
     const contents = readFileSync(marker);
-    f.run();
+    await f.run();
     expect(f.calls.filter(call => call[0] === "grant")).toEqual([]);
     expect(f.errors.join("\n")).toContain("local enrollment approval record is unsafe");
     expect(lstatSync(marker)).toMatchObject({ ino: before.ino, mode: before.mode, nlink: before.nlink });
@@ -254,7 +255,7 @@ test.each(["read-only", "executable", "public", "hard-linked", "symbolic link", 
   },
 );
 
-test("keeps separate owner approvals and credentials for stores A and B", () => {
+test("keeps separate owner approvals and credentials for stores A and B", async () => {
   const f = fixture();
   const legacyDir = path.dirname(f.identity.credentialFile);
   mkdirSync(legacyDir, { mode: 0o700 });
@@ -267,7 +268,7 @@ test("keeps separate owner approvals and credentials for stores A and B", () => 
   const secondHome = path.join(f.root, "other-store");
   const secondIdentity = botobServiceIdentity(f.managedDir, f.scope, secondHome)!;
   const grants = () => f.calls.filter(call => call[0] === "grant").map(call => call[2]);
-  f.run();
+  await f.run();
   expect(grants()).toEqual([
     ["enrollment-authorize", f.scope, f.helper, "--no-migrate"],
     ["service-enroll", f.identity.service, f.identity.credentialFile, "--directory", f.scope, "--no-migrate"],
@@ -276,7 +277,7 @@ test("keeps separate owner approvals and credentials for stores A and B", () => 
   f.calls.length = 0;
   f.runtime.env.BTB_HOME = secondHome;
   rmSync(f.memory);
-  f.run();
+  await f.run();
   expect(grants()).toEqual([
     ["enrollment-authorize", f.scope, f.helper, "--no-migrate"],
     ["service-enroll", secondIdentity.service, secondIdentity.credentialFile, "--directory", f.scope, "--no-migrate"],
@@ -286,7 +287,7 @@ test("keeps separate owner approvals and credentials for stores A and B", () => 
   f.calls.length = 0;
   f.runtime.env.BTB_HOME = f.botobHome;
   rmSync(f.memory);
-  f.run();
+  await f.run();
   expect(grants()).toEqual([]);
   expect(readFileSync(f.identity.credentialFile, "utf8")).toBe(credentialContents);
   expect(readFileSync(secondIdentity.credentialFile, "utf8")).toBe(credentialContents);
@@ -294,57 +295,152 @@ test("keeps separate owner approvals and credentials for stores A and B", () => 
   expect(readFileSync(legacyMarker, "utf8")).toBe("");
 });
 
-test("leaves setup unconfirmed when enrollment is denied or interrupted", () => {
+test("leaves setup unconfirmed when enrollment is denied or interrupted", async () => {
   const f = fixture();
   f.ports.grant = (_, args) => {
     f.calls.push([args[0]]);
     return false;
   };
-  f.run();
+  await f.run();
   expect(f.calls.map(call => call[0])).toEqual(["probe", "helper", "enrollment-authorize"]);
   expect(f.errors.join("\n")).toContain("did not confirm owner authorization for Codex enrollment");
   expect(f.output.join("\n")).not.toContain("confirmed the owner's");
 });
 
-test("retries only service approval after the owner accepts enrollment and declines delivery", () => {
+test("retries only service approval after the owner accepts enrollment and declines delivery", async () => {
   const f = fixture();
   f.ports.grant = (_, args) => {
     f.calls.push([args[0]]);
     return args[0] === "enrollment-authorize";
   };
-  f.run();
+  await f.run();
   expect(f.calls.map(call => call[0])).toEqual(["probe", "helper", "enrollment-authorize", "probe", "service-enroll"]);
   expect(f.output.join("\n")).toContain("confirmed the owner's Codex enrollment authorization");
   expect(f.errors.join("\n")).toContain("did not confirm authorization for TMB wake delivery");
   f.calls.length = 0;
-  f.run();
+  await f.run();
   expect(f.calls.map(call => call[0])).toEqual(["probe", "helper", "probe", "service-enroll"]);
 });
 
-test("reports an incompatible schema and server without running grant operations", () => {
+describe("an approval that BoToB does not confirm", () => {
+  const refuse = (f: Fixture, refused: string) => {
+    f.ports.grant = (_, args) => args[0] !== refused;
+  };
+
+  test("names how to take back an earlier enrollment, with a quoted path, and the command that asks anew", async () => {
+    const f = fixture();
+    renameSync(f.scope, path.join(f.root, "it's here"));
+    const scope = path.join(f.root, "it's here");
+    f.runtime.cwd = () => scope;
+    delete f.runtime.env.BTB_HOME;
+    refuse(f, "enrollment-authorize");
+    await f.run();
+    expect(f.errors).toEqual([
+      "BoToB did not confirm owner authorization for Codex enrollment. Service approval was skipped. If you did not decline it, BoToB may hold an earlier approval, which it does not replace: "
+      + `run \`~/.local/bin/btb enrollment-revoke '${f.root}/it'\\''s here'\` in a terminal to take it back, then \`tmb-dev update\` in the project's folder asks anew. `
+      + "That also ends the approval for any other tmb setup that uses it; names already registered stay.",
+    ]);
+  });
+
+  test("names `botob install` as the command that asks anew with nobody in wake_from, and a data folder of its own", async () => {
+    const f = fixture([]);
+    refuse(f, "enrollment-authorize");
+    await f.run({ asked: true });
+    expect(f.errors).toEqual([expect.stringContaining(`\`BTB_HOME=${f.botobHome} ~/.local/bin/btb enrollment-revoke ${f.scope}\` in a terminal to take it back, then \`tmb-dev botob install\``)]);
+  });
+
+  test("names how to take back an earlier service, and that its waiting wakes end", async () => {
+    const f = fixture();
+    refuse(f, "service-enroll");
+    await f.run();
+    expect(f.errors).toEqual([expect.stringContaining(`~/.local/bin/btb service-revoke ${f.identity.service}\``)]);
+    expect(f.errors[0]).toContain("cancels its wakes that are not sent yet");
+  });
+});
+
+test("a held writer lock stops setup, which names it and its remedy and leaves it", async () => {
+  const f = fixture();
+  const lock = `${f.botobHome}.tmb-writer.lock`;
+  mkdirSync(lock);
+  await f.run();
+  expect(f.calls).toEqual([]);
+  expect(f.errors).toEqual([
+    `BoToB setup paused because another tmb process holds BoToB's writer lock, ${JSON.stringify(lock)}. If the lock stays, stop every tmb process that uses BoToB, then remove that empty folder with \`rmdir ${lock}\`.`,
+  ]);
+  expect(existsSync(lock)).toBe(true);
+});
+
+test("an unsafe data folder is named as such, not as a held lock", async () => {
+  const f = fixture();
+  mkdirSync(f.botobHome, { mode: 0o755 });
+  await f.run();
+  expect(f.calls).toEqual([]);
+  expect(f.errors).toEqual([expect.stringContaining("only you can open (mode 0700)")]);
+});
+
+describe.skipIf(process.platform !== "darwin")("a signal while an approval prompt is open", () => {
+  test.each([["SIGINT", "the group"], ["SIGTERM", "the group"], ["SIGHUP", "the group"], ["SIGTERM", "tmb alone"]] as const)("%s to %s ends the prompt, frees the writer lock and ends setup by that signal", async (signal, target) => {
+    const f = fixture();
+    placeSharedBtb(f.root);
+    const asked = path.join(f.root, "asked");
+    writeFileSync(path.join(f.root, "stand-in-btb", "enrollment-authorize.sh"), `echo $PPID > '${asked}.next'; mv '${asked}.next' '${asked}'; exec sleep 20\n`);
+    const script = path.join(f.root, "setup.ts");
+    writeFileSync(script, `
+      import { setupBotobForTerminal } from ${JSON.stringify(path.resolve(import.meta.dir, "../../../src/cli/program/botob-setup.ts"))};
+      const runtime = { env: process.env, cwd: () => ${JSON.stringify(f.scope)}, compiled: true, installed: "/tmb-dev", attended: true, out() {}, err: console.error, ports: { platform: "darwin", pid: process.pid } };
+      const updater = { active: true, program: { name: "tmb-dev", channel: "dev" }, options: { stateDir: ${JSON.stringify(f.root)} } };
+      await setupBotobForTerminal(runtime as never, updater as never, {}, { foreground: () => true, helper: () => ${JSON.stringify(f.helper)} });
+    `);
+    const setup = Bun.spawn([process.execPath, script], {
+      detached: true, stderr: "pipe",
+      env: { HOME: f.root, BTB_HOME: f.botobHome, TMB_STATE_DIR: f.root, CODEX_HOME: path.join(f.root, ".codex"), PATH: "/usr/bin:/bin" },
+    });
+    const lock = `${f.botobHome}.tmb-writer.lock`;
+    try {
+      while (!existsSync(asked) && setup.exitCode === null) await Bun.sleep(10);
+      expect(existsSync(lock)).toBe(true);
+      process.kill(target === "the group" ? -setup.pid : setup.pid, signal);
+      await setup.exited;
+      expect(setup.signalCode).toBe(signal);
+      expect(existsSync(lock)).toBe(false);
+      expect(await Promise.race([new Response(setup.stderr).text(), Bun.sleep(100).then(() => "")])).toBe("");
+      const prompt = Number(readFileSync(asked, "utf8"));
+      while (isProcessRunning(prompt)) await Bun.sleep(10);
+    } finally {
+      try { process.kill(-setup.pid, "SIGKILL"); } catch { /* The whole group has ended. */ }
+    }
+  });
+});
+
+test("reports an incompatible schema and server without running grant operations", async () => {
   const f = fixture();
   f.reports.push({
     ...f.ready, storeSchema: 9,
     server: { state: "active", pid: 22, schema: 9, version: "0.1.0", buildId: null },
   });
-  f.run();
+  await f.run();
   expect(f.calls.map(call => call[0])).toEqual(["probe"]);
   expect(f.output.join("\n")).toContain("store schema 9, server 0.1.0, build unreported, schema 9, PID 22");
   expect(f.errors.join("\n")).toContain("schema differs from the one the program supports");
 });
 
-test("asks for both grants while a server of another version serves a compatible store", () => {
+test("asks for both grants while a server of another version serves a compatible store", async () => {
   const f = fixture();
   const server = { state: "active", pid: 22, schema: 14, version: "0.1.0", buildId: null } as const;
   f.reports.push({ ...f.ready, server }, { ...f.ready, server });
-  f.run();
+  await f.run();
   expect(callNames(f)).toEqual(["probe", "helper", "grant", "probe", "grant"]);
   expect(f.errors).toEqual([]);
 });
 
-test("with nobody in wake_from it asks for the enrollment alone, and for the service once somebody is named", () => {
+test("with nobody in wake_from an update asks for nothing, `botob install` for the enrollment alone, and an update for the service once somebody is named", async () => {
   const f = fixture([]);
-  f.run();
+  await f.run();
+  expect(callNames(f)).toEqual(["probe"]);
+  expect(f.errors).toEqual([]);
+
+  f.calls.length = 0;
+  await f.run({ asked: true });
   expect(callNames(f)).toEqual(["probe", "helper", "grant"]);
   expect(f.output.join("\n")).toContain("confirmed the owner's Codex enrollment authorization");
   expect(existsSync(f.identity.credentialFile)).toBe(false);
@@ -352,7 +448,7 @@ test("with nobody in wake_from it asks for the enrollment alone, and for the ser
 
   f.calls.length = 0;
   writeFileSync(path.join(path.dirname(f.recordFile), "config.toml"), 'wake_from = ["octo"]\n');
-  f.run();
+  await f.run();
   expect(f.calls.flatMap(([name, , args]) => (name === "grant" ? [(args as string[])[0]] : []))).toEqual(["service-enroll"]);
   expect(f.errors).toEqual([]);
 });
@@ -360,15 +456,15 @@ test("with nobody in wake_from it asks for the enrollment alone, and for the ser
 test.each([
   "[botob]\nenabled = false\ndeliver_requests = false\n",
   "[botob]\nenabled = false\n",
-])("the dropped table %j holds neither approval back", (table) => {
+])("the dropped table %j holds neither approval back", async (table) => {
   const f = fixture();
   writeFileSync(path.join(path.dirname(f.recordFile), "config.toml"), `wake_from = ["octo"]\n\n${table}`);
-  f.run();
+  await f.run();
   expect(callNames(f)).toEqual(["probe", "helper", "grant", "probe", "grant"]);
   expect(f.errors).toEqual([]);
 });
 
-test("preserves an older TMB record during setup", () => {
+test("preserves an older TMB record during setup", async () => {
   const f = fixture();
   const old = new Database(f.recordFile);
   try {
@@ -379,7 +475,7 @@ test("preserves an older TMB record during setup", () => {
   const recordDir = path.dirname(f.recordFile);
   const filesBefore = readdirSync(recordDir).sort();
   const bytesBefore = filesBefore.map(file => readFileSync(path.join(recordDir, file)));
-  f.run();
+  await f.run();
   expect(readdirSync(recordDir).sort()).toEqual(filesBefore);
   expect(filesBefore.map(file => readFileSync(path.join(recordDir, file)))).toEqual(bytesBefore);
   const kept = new Database(f.recordFile, { readonly: true });
@@ -392,26 +488,26 @@ test("preserves an older TMB record during setup", () => {
   expect(f.errors).toEqual([]);
 });
 
-test("skips BoToB entirely for a folder with no project", () => {
+test("skips BoToB entirely for a folder with no project", async () => {
   const f = fixture();
-  setupBotobForTerminal({ ...f.runtime, cwd: () => f.unrelated }, f.updater, {}, f.ports);
+  await setupBotobForTerminal({ ...f.runtime, cwd: () => f.unrelated }, f.updater, {}, f.ports);
   expect(f.calls).toEqual([]);
   expect(f.output).toEqual([]);
   expect(f.errors).toEqual([]);
 });
 
-test("requires readable owner configuration before probing BoToB", () => {
+test("requires readable owner configuration before probing BoToB", async () => {
   const f = fixture();
   const config = path.join(path.dirname(f.recordFile), "config.toml");
   writeFileSync(config, "[repos", "utf8");
-  f.run();
+  await f.run();
   expect(f.calls).toEqual([]);
   expect(f.errors).toEqual([expect.stringContaining("Check the project settings")]);
 });
 
-test("skips check-only, unattended, background, host agents, roles, Linux, source and opt-outs", () => {
+test("skips check-only, unattended, background, host agents, roles, Linux, source and opt-outs", async () => {
   const f = fixture();
-  f.run(true);
+  await f.run({ checkOnly: true });
   const withEnv = (name: string) => ({ env: { ...f.runtime.env, [name]: "1" } });
   const runtimeOverrides: Partial<typeof f.runtime>[] = [
     withEnv("TMB_UNATTENDED"),
@@ -426,34 +522,34 @@ test("skips check-only, unattended, background, host agents, roles, Linux, sourc
     { installed: null },
   ];
   for (const override of runtimeOverrides) {
-    setupBotobForTerminal({ ...f.runtime, ...override }, f.updater, {}, f.ports);
+    await setupBotobForTerminal({ ...f.runtime, ...override }, f.updater, {}, f.ports);
   }
-  setupBotobForTerminal(f.runtime, { ...f.updater, active: false }, {}, f.ports);
-  setupBotobForTerminal(f.runtime, { ...f.updater, program: { channel: "stable" } }, {}, f.ports);
-  setupBotobForTerminal(f.runtime, f.updater, {}, { ...f.ports, foreground: () => false });
+  await setupBotobForTerminal(f.runtime, { ...f.updater, active: false }, {}, f.ports);
+  await setupBotobForTerminal(f.runtime, { ...f.updater, program: { name: "tmb", channel: "stable" } }, {}, f.ports);
+  await setupBotobForTerminal(f.runtime, f.updater, {}, { ...f.ports, foreground: () => false });
   expect(f.calls).toEqual([]);
   expect(f.errors).toEqual([]);
 });
 
-test("preserves an existing credential and refuses unsafe service state", () => {
+test("preserves an existing credential and refuses unsafe service state", async () => {
   const f = fixture();
   const serviceDir = path.dirname(f.identity.credentialFile);
   mkdirSync(serviceDir, { mode: 0o700 });
   const target = path.join(f.unrelated, "credential");
   writeFileSync(target, credentialContents);
   symlinkSync(target, f.identity.credentialFile);
-  f.run();
+  await f.run();
   expect(f.calls.map(call => call[0])).toEqual(["probe", "helper", "grant"]);
   expect(f.errors.join("\n")).toContain("existing service credential is unsafe");
   expect(readFileSync(target, "utf8")).toBe(credentialContents);
   chmodSync(serviceDir, 0o755);
   f.calls.length = 0;
-  f.run();
+  await f.run();
   expect(f.calls.map(call => call[0])).toEqual(["probe", "helper"]);
   expect(f.errors.join("\n")).toContain("private managed state");
 });
 
-test("skips service approval if the command leaves the terminal foreground after enrollment", () => {
+test("skips service approval if the command leaves the terminal foreground after enrollment", async () => {
   const f = fixture();
   let foreground = true;
   f.ports.foreground = () => foreground;
@@ -462,14 +558,14 @@ test("skips service approval if the command leaves the terminal foreground after
     foreground = false;
     return true;
   };
-  f.run();
+  await f.run();
   expect(f.calls.map(call => call[0])).toEqual(["probe", "helper", "enrollment-authorize"]);
 });
 
-test("does not report confirmed delivery setup when the private credential is missing", () => {
+test("does not report confirmed delivery setup when the private credential is missing", async () => {
   const f = fixture();
   f.ports.grant = () => true;
-  f.run();
+  await f.run();
   expect(f.output.join("\n")).not.toContain("confirmed the owner's authorization for TMB wake delivery");
   expect(f.errors.join("\n")).toContain("could not verify a private service credential");
 });
@@ -479,10 +575,10 @@ const tracesOf = (home: string) => ["", ".tmb-writer.lock"].filter(end => exists
 const serviceFiles = (f: Fixture) => (existsSync(path.dirname(f.identity.credentialFile)) ? readdirSync(path.dirname(f.identity.credentialFile)).sort() : []);
 
 describe("the BoToB folder a state folder was set up with", () => {
-  const setUp = (home?: string) => {
+  const setUp = async (home?: string) => {
     const f = fixture();
     if (home === "default") delete f.runtime.env.BTB_HOME;
-    f.run();
+    await f.run();
     expect(f.errors).toEqual([]);
     expect(JSON.parse(readFileSync(f.memory, "utf8"))).toEqual({ botobHome: f.runtime.env.BTB_HOME ?? path.join(f.root, ".btb") });
     f.calls.length = f.output.length = f.errors.length = 0;
@@ -501,8 +597,8 @@ describe("the BoToB folder a state folder was set up with", () => {
     ["BTB_HOME names another folder", "separate", "other", false],
     ["TMB_STATE_DIR is missing, so the user's own state meets a separate folder", "default", "other", false],
     ["an earlier build set the user's own state up and it met a separate folder", "default", "other", true],
-  ])("is kept when %s", (_name, first, second, earlierBuild) => {
-    const f = setUp(first);
+  ])("is kept when %s", async (_name, first, second, earlierBuild) => {
+    const f = await setUp(first);
     const ours = f.runtime.env.BTB_HOME ?? path.join(f.root, ".btb");
     const other = second === undefined ? path.join(f.root, ".btb") : path.join(f.root, second);
     if (earlierBuild) asEarlierBuild(f, ours);
@@ -510,7 +606,7 @@ describe("the BoToB folder a state folder was set up with", () => {
     else f.runtime.env.BTB_HOME = other;
     const services = serviceFiles(f);
 
-    f.run();
+    await f.run();
     expect(f.errors).toHaveLength(1);
     for (const part of [ours, other, "BTB_HOME", "tmb-dev update"]) expect(f.errors[0]).toContain(part);
     expect(f.calls).toEqual([]);
@@ -518,8 +614,8 @@ describe("the BoToB folder a state folder was set up with", () => {
     expect(serviceFiles(f)).toEqual(services);
   });
 
-  test("moves on purpose once the files the refusal names are removed", () => {
-    const f = setUp();
+  test("moves on purpose once the files the refusal names are removed", async () => {
+    const f = await setUp();
     asEarlierBuild(f, f.botobHome);
     writeFileSync(f.memory, JSON.stringify({ botobHome: f.botobHome }), { mode: 0o600 });
     const other = path.join(f.root, "other");
@@ -528,14 +624,14 @@ describe("the BoToB folder a state folder was set up with", () => {
     const named = readdirSync(f.managedDir).map(name => path.join(f.managedDir, name)).filter(file => refused.includes(JSON.stringify(file).slice(1, -1)));
     expect(named.sort()).toEqual([f.memory, activationFile(f)].sort());
     for (const file of named) rmSync(file);
-    f.run();
+    await f.run();
     expect(f.errors).toEqual([]);
     expect(refusalOf(f)).toEqual({ botobHome: other });
     expect(refusalOf(f, { BTB_HOME: f.botobHome })).toHaveProperty("reason");
   });
 
-  test("is the same through a link, with a trailing slash, and before and after the folder is made", () => {
-    const f = setUp();
+  test("is the same through a link, with a trailing slash, and before and after the folder is made", async () => {
+    const f = await setUp();
     const link = path.join(f.root, "btb-link");
     const parentLink = path.join(f.root, "parent-link");
     symlinkSync(f.root, parentLink);
@@ -546,38 +642,38 @@ describe("the BoToB folder a state folder was set up with", () => {
     for (const BTB_HOME of [...same, link, link + "/"]) expect(refusalOf(f, { BTB_HOME })).toEqual({ botobHome: f.botobHome });
     rmSync(path.dirname(f.identity.credentialFile), { recursive: true });
     f.runtime.env.BTB_HOME = link + "/";
-    f.run();
+    await f.run();
     const grants = f.calls.filter(call => call[0] === "grant");
     expect(grants).toHaveLength(2);
     for (const [, , , options] of grants) expect(options).toMatchObject({ env: { BTB_HOME: f.botobHome } });
   });
 
-  test.each(["", "relative/btb", "."])("is never taken from BTB_HOME=%j", value => {
+  test.each(["", "relative/btb", "."])("is never taken from BTB_HOME=%j", async value => {
     const f = fixture();
     f.runtime.env.BTB_HOME = value;
-    f.run();
+    await f.run();
     expect(f.errors).toEqual([expect.stringContaining("absolute")]);
     expect(f.calls).toEqual([]);
     expect(existsSync(f.memory)).toBe(false);
   });
 
-  test("is remembered privately by setup, also from a state folder that only an earlier build set up", () => {
+  test("is remembered privately by setup, also from a state folder that only an earlier build set up", async () => {
     const f = fixture();
     asEarlierBuild(f, f.botobHome);
     expect(refusalOf(f, { BTB_HOME: path.join(f.root, "other") })).toHaveProperty("reason");
-    f.run();
+    await f.run();
     expect(lstatSync(f.memory).mode & 0o7777).toBe(0o600);
     expect(f.calls.filter(call => call[0] === "grant")).toHaveLength(2);
     rmSync(activationFile(f));
     expect(refusalOf(f, { BTB_HOME: path.join(f.root, "other") })).toHaveProperty("reason");
   });
 
-  test("is not remembered from an earlier build that only waited, nor by a setup that cannot use the program", () => {
+  test("is not remembered from an earlier build that only waited, nor by a setup that cannot use the program", async () => {
     const f = fixture();
     asEarlierBuild(f, f.botobHome, "waiting");
     expect(refusalOf(f, { BTB_HOME: path.join(f.root, "other") })).toEqual({ botobHome: path.join(f.root, "other") });
     f.reports.push({ ...f.ready, strict: false });
-    f.run();
+    await f.run();
     expect(existsSync(f.memory)).toBe(false);
   });
 
@@ -588,13 +684,13 @@ describe("the BoToB folder a state folder was set up with", () => {
     ["others can read", file => chmodSync(file, 0o644)],
     ["is a link to nothing", file => { rmSync(file); symlinkSync(file + ".gone", file); }],
     ["is a folder", file => { rmSync(file); mkdirSync(file); }],
-  ])("counts as another one when its record %s", (_name, spoil) => {
-    const f = setUp();
+  ])("counts as another one when its record %s", async (_name, spoil) => {
+    const f = await setUp();
     spoil(f.memory);
     const services = serviceFiles(f);
     expect(refusalOf(f)).toMatchObject({ reason: expect.stringContaining(f.memory) });
     expect(JSON.stringify(refusalOf(f))).toContain(f.botobHome);
-    f.run();
+    await f.run();
     expect(f.calls).toEqual([]);
     expect(serviceFiles(f)).toEqual(services);
   });
@@ -610,8 +706,8 @@ describe("the BoToB folder a state folder was set up with", () => {
       chmodSync(activation, 0);
       return { at: activation };
     }],
-  ])("is refused with what to repair, and nothing to remove, when %s", (_name, spoil) => {
-    const f = setUp();
+  ])("is refused with what to repair, and nothing to remove, when %s", async (_name, spoil) => {
+    const f = await setUp();
     const { at, undo } = spoil(f);
     try {
       for (const BTB_HOME of [f.botobHome, path.join(f.root, "other")]) {
@@ -624,8 +720,8 @@ describe("the BoToB folder a state folder was set up with", () => {
     }
   });
 
-  test.each([false, true])("is refused when the recorded folder cannot be examined, also for an earlier build: %s", earlierBuild => {
-    const f = setUp();
+  test.each([false, true])("is refused when the recorded folder cannot be examined, also for an earlier build: %s", async earlierBuild => {
+    const f = await setUp();
     const closed = path.join(f.root, "closed");
     mkdirSync(closed);
     const record = earlierBuild ? activationFile(f) : f.memory;
@@ -641,7 +737,7 @@ describe("the BoToB folder a state folder was set up with", () => {
     }
   });
 
-  test("stays the one value when another process remembers its own first", () => {
+  test("stays the one value when another process remembers its own first", async () => {
     const f = fixture();
     const other = path.join(f.root, "other");
     const { probe } = f.ports.runtimePorts!;
@@ -649,7 +745,7 @@ describe("the BoToB folder a state folder was set up with", () => {
       writeFileSync(f.memory, JSON.stringify({ botobHome: other }), { mode: 0o600 });
       return probe!(...args);
     };
-    f.run();
+    await f.run();
     expect(callNames(f)).toEqual(["probe"]);
     expect(f.errors).toEqual([expect.stringContaining(other)]);
     expect(JSON.parse(readFileSync(f.memory, "utf8"))).toEqual({ botobHome: other });
@@ -686,12 +782,12 @@ describe("an install or update of the shared BoToB", () => {
     ["a check with an older one", { status: "available", version: "0.2.0", from: "0.1.0" }, true, ["BoToB 0.2.0 is available; this is 0.1.0; `tmb-dev update` installs it."], []],
     ["a check with data to upgrade", { status: "available", version: "0.2.0", from: "0.2.0" }, true, ["BoToB 0.2.0 is installed, and its data is still to be upgraded; `tmb-dev update` finishes it."], []],
     ["a failed check", problem, true, [], ["Could not check for a newer BoToB: The reason."]],
-  ])("says %s in one line; a quiet run says nothing", async (_, outcome, checkOnly, out, err) => {
+  ])("says %s in one line; an unattended run says nothing", async (_, outcome, checkOnly, out, err) => {
     const f = updating(outcome);
     const exitCode = outcome.status === "problem" ? 1 : 0;
     expect(await f.update({ checkOnly })).toBe(exitCode);
     expect([f.output, f.errors]).toEqual([out, err]);
-    expect(await f.update({ checkOnly, quiet: true })).toBe(exitCode);
+    expect(await f.update({ checkOnly, unattended: true })).toBe(exitCode);
     expect([f.output, f.errors]).toEqual([out, err]);
     expect(f.requests).toEqual(Array(2).fill(expect.objectContaining({ checkOnly, botobHome: f.botobHome, stateRoot: f.managedDir })));
   });
@@ -700,7 +796,15 @@ describe("an install or update of the shared BoToB", () => {
     const f = updating(problem);
     await f.update({ checkOnly: true });
     expect(f.old()).toHaveLength(2);
-    await f.update({ quiet: true });
+    await f.update({ unattended: true });
+    expect(f.old()).toEqual([]);
+  });
+
+  test("a look that pauses after a problem still removes the old pin and builds", async () => {
+    const f = updating();
+    writeFileSync(path.join(f.managedDir, "shared-btb.json"), JSON.stringify({ ...problem, at: new Date().toISOString() }));
+    await f.update({ unattended: true });
+    expect(f.requests).toEqual([]);
     expect(f.old()).toEqual([]);
   });
 
@@ -725,10 +829,10 @@ describe("an install or update of the shared BoToB", () => {
     expect(f.old()).toHaveLength(2);
   });
 
-  test("a refused data folder stops it before anything runs, with the reason and the fix unless it is quiet", async () => {
+  test("a refused data folder stops it before anything runs, with the reason and the fix unless it is unattended", async () => {
     const f = updating();
     f.runtime.env.BTB_HOME = "relative";
-    await f.update({ quiet: true });
+    await f.update({ unattended: true });
     expect(f.errors).toEqual([]);
     await f.update();
     expect(f.errors).toEqual([expect.stringMatching(/"relative".*Set BTB_HOME/)]);

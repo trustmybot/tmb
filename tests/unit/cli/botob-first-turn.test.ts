@@ -107,7 +107,7 @@ test("expired and mismatched results bind nothing, but a fresh result can after 
   expect(enrolls(FIRST)).toBe(true);
 });
 
-test.each([{ TMB_START_ID: "" }, { TMB_START_UNKNOWN_ROLE: "" }])("role marker %o stops hooks and setup before any checks", (env) => {
+test.each([{ TMB_START_ID: "" }, { TMB_START_UNKNOWN_ROLE: "" }])("role marker %o stops hooks and setup before any checks", async (env) => {
   const touched: string[] = [];
   const runtime = {
     env, compiled: true, installed: "/tmp/tmb-dev", attended: true, ports: { platform: "darwin", pid: 10 },
@@ -116,7 +116,7 @@ test.each([{ TMB_START_ID: "" }, { TMB_START_UNKNOWN_ROLE: "" }])("role marker %
   } as unknown as Runtime;
   const codex = HOST_ADAPTERS.find(adapter => adapter.id === "codex")!;
   expect(prepareBotobEnrollment(runtime, codex, "UserPromptSubmit", "{}", Date.now())).toBeNull();
-  setupBotobForTerminal(runtime, { active: true, program: { channel: "dev" }, options: { stateDir: scratch } }, {},
+  await setupBotobForTerminal(runtime, { active: true, program: { name: "tmb-dev", channel: "dev" }, options: { stateDir: scratch } }, {},
     { foreground: () => { touched.push("foreground"); return false; } });
   expect(touched).toEqual([]);
 });

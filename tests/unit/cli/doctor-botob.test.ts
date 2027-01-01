@@ -1,12 +1,13 @@
 // What tmb doctor and a planner's session start say of BoToB on this device. The program is a file that nothing can run; a probe stands in for its answers.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { botobCheck, botobEnrollmentCheck, didBotobUpdateFail } from "../../../src/cli/commands/doctor/botob-checks.ts";
+import { oldBotobCheck } from "../../../src/cli/commands/doctor/update-checks.ts";
 import { type DoctorEnv, SLOW_CHECKS } from "../../../src/cli/commands/doctor/types.ts";
-import { botobAtStart, type RuntimePorts } from "../../../src/cli/program/index.ts";
-import { botobServiceIdentity } from "../../../src/cli/program/botob-runtime.ts";
+import { botobAtStart, earlierApproval, type RuntimePorts } from "../../../src/cli/program/index.ts";
+import { botobServiceIdentity, botobServiceName } from "../../../src/cli/program/botob-runtime.ts";
 import { setUpdateMode, type SharedBotobOutcome, updateSharedBotob, writeJson } from "../../../src/cli/updates/index.ts";
 import type { Settings } from "../../../src/engine/index.ts";
 import { BTB_CAPABILITIES, capabilitiesAnswer, machHeader, runtimeAnswer } from "../../lib/shared-btb.ts";
@@ -40,7 +41,7 @@ function place(mode = 0o755, arch = "arm64"): void {
   chmodSync(executable, mode);
 }
 
-const env = (over: object = {}) => ({ platform: "darwin", installed: "/bin/tmb-dev", program: { name: "tmb-dev", channel: "dev" }, stateDir, codeGraph: { env: { HOME: home } }, ...over }) as unknown as DoctorEnv;
+const env = (over: object = {}) => ({ platform: "darwin", installed: "/bin/tmb-dev", program: { name: "tmb-dev", channel: "dev" }, stateDir, now: () => new Date(), codeGraph: { env: { HOME: home } }, ...over }) as unknown as DoctorEnv;
 const answering = (answer: (command: string) => unknown = (command) => (command === "runtime" ? runtimeAnswer() : capabilitiesAnswer())): RuntimePorts => ({
   arch: "arm64",
   probe: (_file, args) => (probes++, Buffer.from(JSON.stringify(answer(args[0]!)))),
@@ -108,6 +109,38 @@ describe("doctor on the shared program", () => {
     ]);
   });
 
+  describe("with a writer lock", () => {
+    const lock = () => path.join(home, ".btb.tmb-writer.lock");
+    const hold = (minutes: number) => {
+      const since = new Date(Date.now() - minutes * 60_000);
+      mkdirSync(lock());
+      utimesSync(lock(), since, since);
+      return since.toISOString();
+    };
+
+    test("names one older than 10 minutes with its path and remedy, removes nothing, and leaves a young one out", () => {
+      hold(9);
+      expect(botobCheck(env(), answering())).toEqual([]);
+      rmSync(lock(), { recursive: true });
+      const since = hold(11);
+      expect(botobCheck(env(), answering())).toEqual([{
+        check: "BoToB", scope: "machine", status: "warn",
+        summary: `BoToB's writer lock ${JSON.stringify(lock())} has been held since ${since}, and tmb sends and registers nothing through BoToB while it is there`,
+        fix: { say: `stop every tmb process that uses BoToB, then remove that empty folder with \`rmdir ${lock()}\`` },
+      }]);
+      expect(existsSync(lock())).toBe(true);
+    });
+
+    test("names it once beside old copies", () => {
+      hold(11);
+      writeFileSync(path.join(home, ".btb.tmb-active.json"), "{}");
+      const told = [...botobCheck(env(), answering()), ...oldBotobCheck(env())];
+      expect(told.map(({ check }) => check)).toEqual(["BoToB", "old BoToB files"]);
+      expect(JSON.stringify(told).split("rmdir")).toHaveLength(2);
+      expect(JSON.stringify(told[1])).not.toContain(lock());
+    });
+  });
+
   test("is left out of a session start, which counts a failed install from its file alone", () => {
     expect([SLOW_CHECKS.has("BoToB"), SLOW_CHECKS.has("BoToB enrollment")]).toEqual([true, true]);
     expect(didBotobUpdateFail(env())).toBe(false);
@@ -121,11 +154,13 @@ describe("doctor on the approval of enrollment", () => {
   const look = (wakeFrom: string[] | null, over: object = {}) => botobEnrollmentCheck(env(over), home, { wake_from: wakeFrom } as Settings);
   const marker = () => `${botobServiceIdentity(path.join(stateDir, "botob-releases"), home, path.join(home, ".btb"))!.credentialFile}.enrollment`;
 
-  test.each([["warn", ["octo"]], ["ok", []], ["ok", null]] as const)("a project without it gets a %s finding with wake_from %j, and the way to give it", (status, wakeFrom) => {
+  const earlier = (command: string) => `BoToB may hold an earlier approval, which it does not replace: run \`~/.local/bin/btb enrollment-revoke ${home}\` in a terminal to take it back, then \`${command}\` in the project's folder asks anew. That also ends the approval for any other tmb setup that uses it; names already registered stay.`;
+
+  test.each([["warn", ["octo"], "tmb-dev update"], ["ok", [], "tmb-dev botob install"], ["ok", null, "tmb-dev botob install"]] as const)("a project without it gets a %s finding with wake_from %j, and the command that asks for it: %s", (status, wakeFrom, command) => {
     expect(look(wakeFrom === null ? null : [...wakeFrom])).toEqual([{
       check: "BoToB enrollment", scope: "project", status,
       summary: "tmb has no record that you approved BoToB enrollment for this project, so it registers no chat of this project in BoToB. This is only what this tmb recorded, not what BoToB holds",
-      fix: { say: "run `tmb-dev update` in a terminal in the project's folder, which asks you to approve it" },
+      fix: { say: `run \`${command}\` in a terminal in the project's folder, which asks you to approve it. If that is not confirmed, ${earlier(command)}` },
     }]);
   });
 
@@ -133,7 +168,12 @@ describe("doctor on the approval of enrollment", () => {
     writeFileSync(marker(), "", { mode: 0o600 });
     expect(look(["octo"])).toEqual([]);
     chmodSync(marker(), 0o644);
-    expect(look(["octo"])).toMatchObject([{ status: "warn", fix: { say: expect.stringContaining(`move \`${marker()}\` out of its folder`) } }]);
+    expect(look(["octo"])).toMatchObject([{ status: "warn", fix: { say: expect.stringContaining(`move \`${marker()}\` out of its folder. Then run \`tmb-dev update\``) } }]);
+    expect(look(["octo"])[0]!.fix!.say).toContain(earlier("tmb-dev update"));
+  });
+
+  test("the service's repair names its own earlier approval", () => {
+    expect(earlierApproval("service", { env: { HOME: home }, stateDir }, home, "tmb-dev update")).toContain(`\`~/.local/bin/btb service-revoke ${botobServiceName(home, path.join(home, ".btb"))}\``);
   });
 
   test("folders that are not private are named as such, not as a missing approval", () => {

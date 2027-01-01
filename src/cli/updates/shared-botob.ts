@@ -30,6 +30,9 @@ const LIMITS = { change: 10 * 60_000, check: 60_000, question: 5_000 };
 /** The longest a whole install or update takes: beside the change itself, the questions, the download and the checks. */
 export const SHARED_BOTOB_LIMIT_MS = LIMITS.change + 3 * 60_000;
 
+/** How long an unattended look leaves BoToB alone after a problem that only the owner can settle. */
+const PAUSE_MS = 60 * 60_000;
+
 /** What `gh` reads for its sign-in and its network. */
 const GH_VARIABLES = [
   "GH_TOKEN", "GITHUB_TOKEN", "GH_CONFIG_DIR", "XDG_CONFIG_HOME",
@@ -320,6 +323,14 @@ export async function updateSharedBotob(options: SharedBotobOptions, ports: Shar
 /** The last outcome that was not a check, for doctor. */
 export function lastSharedBotobOutcome(stateRoot: string): LastSharedBotobOutcome | null {
   return readJson<LastSharedBotobOutcome>(path.join(stateRoot, OUTCOME_FILE));
+}
+
+/** Whether an unattended look leaves BoToB alone now: each try downloads the release again and may stop all sends meanwhile. */
+export function isSharedBotobPaused(stateRoot: string): boolean {
+  const last = lastSharedBotobOutcome(stateRoot);
+  if (last?.status !== "problem" || last.passes) return false;
+  const age = Date.now() - Date.parse(last.at);
+  return age >= 0 && age < PAUSE_MS;
 }
 
 /** A problem is the same one while its code and the release it came up with stay, whenever it was met. */
