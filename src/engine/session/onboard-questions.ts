@@ -10,7 +10,6 @@ import type { FoundLocalServer, ModelAdvice } from "../team/index.ts";
 import type { FromRemote, IssueFields, IssueTypes, LabelList, RepoPolicies, Settings } from "../workspace/index.ts";
 import { ONBOARD, type OnboardKind, onboardQuestionId, onboardQuestionOf } from "./onboard-question-ids.ts";
 import { listsQuestion, type ListsRead } from "./onboard-lists.ts";
-import { hostBillingQuestions } from "./onboard-billing-questions.ts";
 import { accountQuestion, issueSyncQuestion, mentionsQuestion, syncUnset } from "./onboard-mode-questions.ts";
 import { roleModelQuestions } from "./onboard-model-questions.ts";
 import { type AskedHook, baseBranchQuestion, checksQuestion, hookFound, namesHook, pushGateQuestion, sharedFoldersQuestion } from "./onboard-repo-questions.ts";
@@ -89,7 +88,7 @@ export function onboardQuestionnaire(projectDir: string, settings: Settings, inp
   const lists = listsQuestion(inputs.lists ?? []);
   const mentions = mentionsQuestion(settings.sync, inputs.accountBelongs ?? null);
   const account = settings.account === null ? accountQuestion(inputs.logins ?? []) : null;
-  questions.push(...(account === null ? [] : [account]), issueSyncQuestion(settings.sync), ...(mentions === null ? [] : [mentions]), ...(lists === null ? [] : [lists]), ...roleModelQuestions(inputs.models, inputs.host === undefined ? null : (settings.role_models?.[inputs.host] ?? null), { host: inputs.host, localModels: inputs.localModels, answering: inputs.answering }), ...(inputs.answering === true ? hostBillingQuestions(settings) : []));
+  questions.push(...(account === null ? [] : [account]), issueSyncQuestion(settings.sync), ...(mentions === null ? [] : [mentions]), ...(lists === null ? [] : [lists]), ...roleModelQuestions(inputs.models, inputs.host === undefined ? null : (settings.role_models?.[inputs.host] ?? null), { host: inputs.host, localModels: inputs.localModels, answering: inputs.answering }));
   const hooks = inputs.answered === undefined ? hooksToAsk(projectDir, repos) : hooksAnswered(projectDir, repos, inputs.answered);
   if (hooks.length > 0) questions.push(pushGateQuestion(hooks));
   return { name: ONBOARD, questions };

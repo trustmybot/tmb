@@ -31,7 +31,8 @@ describe("init and remove", () => {
     const settings = readJson(settingsFile);
     expect(settings.permissions).toEqual(originalSettings.permissions);
     expect(settings.enabledMcpjsonServers).toEqual(["other"]);
-    expect(settings.hooks.SessionStart).toEqual(["session-start-role", "session-start"].map((name) => ({ hooks: [{ type: "command", command: `"${process.execPath}" "${CLI}" hook ${name}` }] })));
+    expect(settings.hooks.SessionStart).toEqual([["session-start-role"], ["session-start"], ["botob-enroll", 5]].map(([name, timeout]) =>
+      ({ hooks: [{ type: "command", command: `"${process.execPath}" "${CLI}" hook ${name}`, ...(timeout === undefined ? {} : { timeout }) }] })));
     // The Human made .mcp.json, so it stays tracked and gets no line; tmb's own files are kept out of git, with no .gitignore.
     expect(existsSync(path.join(project, ".gitignore"))).toBe(false);
     expect(excludeLines(project)).toContain("/.claude/settings.local.json");

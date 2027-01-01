@@ -9,7 +9,7 @@ import { startLookWhenDue, unusedBuildsLine, updateNotice, type Updater } from "
 import { connectionsOf } from "./connections.ts";
 import { skillFolderAdvice } from "./skill-advice.ts";
 import { skillReaders } from "./skill-hosts.ts";
-import { botobAtStart, HIDDEN, ParsedCommand, prepareBotobEnrollment, type Runtime, startBotobCompletion } from "../program/index.ts";
+import { botobAtStart, HIDDEN, ParsedCommand, prepareBotobEnrollment, prepareDirectBotobEnrollment, type Runtime, startBotobCompletion } from "../program/index.ts";
 import { sessionStartLine, startAfterStart } from "./doctor/index.ts";
 
 /** The one event that may tell the Human about the feedback program, or bring the project's host files to this tmb. */
@@ -62,6 +62,9 @@ export class HookCommand extends ParsedCommand<HookOptions> {
   protected async execute({ event, host, shared }: HookOptions): Promise<number> {
     const occurredMs = Date.now();
     const adapter = adapterById(host ?? DEFAULT_HOST_ID);
+    const { start, prompt } = adapter.botobEnrollment?.hooks ?? {};
+    // Before anything reads standard input: BoToB's program, which takes this process's place, reads the host's event from it.
+    if (event === start || event === prompt) return this.enrollInBotob(event, adapter);
     const stdinText = await this.runtime.ports.readStdin();
     if (shared && adapter.sharedHookStaysSilent?.(stdinText) === true) return 0;
     if (inNoProject(adapter, stdinText)) {
@@ -85,6 +88,20 @@ export class HookCommand extends ParsedCommand<HookOptions> {
       }
     }
     return exitCode;
+  }
+
+  /** Lets BoToB's program take this process's place when the chat may be registered; else says nothing. */
+  private async enrollInBotob(event: string, adapter: HostAdapter): Promise<number> {
+    if (typeof process.execve !== "function") return 0;
+    const enrollment = await prepareDirectBotobEnrollment(this.runtime, adapter, event, performance.timeOrigin);
+    if (enrollment !== null) {
+      try {
+        process.execve(enrollment.file, enrollment.args, enrollment.env);
+      } catch {
+        enrollment.abandon();
+      }
+    }
+    return 0;
   }
 
   /** Whether tmb itself started the session's host for a role, whose start brings in, refreshes and starts nothing. Never throws. */

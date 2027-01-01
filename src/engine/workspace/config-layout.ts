@@ -3,8 +3,7 @@
 // takes (CONFIG.md, "Project settings live in a config file").
 import { DEFAULT_RESOLUTION_STRATEGY, RESOLUTION_STRATEGIES } from "../graph/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
-import type { IgnoredLines } from "./retired-keys.ts";
-import { DEFAULT_ATTRIBUTION, DEFAULT_PR_MERGER, DEFAULT_TMB_FILES, FROM_REMOTE, HOST_BILLINGS, HOST_ROLES, PR_MERGERS, PR_TESTS_PARTS, type PrTests, type PrTestsPart, type TestSuite, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type RepoPolicy, type SettingName, type Settings, type SettingValues, SYNC_DEFAULTS, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncSettings, TMB_FILES_VALUES } from "./setting-types.ts";
+import { DEFAULT_ATTRIBUTION, DEFAULT_PR_MERGER, DEFAULT_TMB_FILES, FROM_REMOTE, HOST_ROLES, PR_MERGERS, PR_TESTS_PARTS, type PrTests, type PrTestsPart, type TestSuite, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type RepoPolicy, type SettingName, type Settings, type SettingValues, SYNC_DEFAULTS, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncSettings, TMB_FILES_VALUES } from "./setting-types.ts";
 import { presetCovers, presetValues, syncPresetOf } from "./sync-preset.ts";
 import { type TomlTable, type TomlValue, tomlComments, tomlInlineTableBlock, tomlLines, tomlTableBlock } from "./toml.ts";
 
@@ -41,7 +40,6 @@ export const VALUE_COMMENTS: Readonly<Record<Exclude<SettingName | keyof RepoPol
   attribution: ON_OR_OFF,
   tmb_files: oneOf(TMB_FILES_VALUES),
   host_roles: `each host: ${oneOf(HOST_ROLES)}`,
-  host_billing: `each host: ${oneOf(HOST_BILLINGS)}`,
   role_hosts: "each role: the id of the host that runs it",
   role_models: "each role: model, effort, range, server or billing",
   // Read when a line is written, not as this module loads: the list is undefined when code-graph did not
@@ -128,7 +126,7 @@ function notSetLines(comment: string | null, line: string): string[] {
 const GROUPS: readonly { heading: string; names: readonly SettingName[] }[] = [
   { heading: "Workflow", names: ["pr_merger", "base_branch", "checks", "shared_folders"] },
   { heading: "Remote", names: ["account", "wake_from", "attribution", "sync"] },
-  { heading: "Hosts", names: ["tmb_files", "host_roles", "host_billing", "role_hosts", "role_models"] },
+  { heading: "Hosts", names: ["tmb_files", "host_roles", "role_hosts", "role_models"] },
 ];
 
 /** The settings a group writes as tables after its scalar keys, so no key after them lands inside one. */
@@ -196,7 +194,6 @@ const WHEN_UNSET: { readonly [N in SettingName]: { readonly written: () => Setti
   sync: { notSet: () => syncLines(null, true) },
   tmb_files: { written: () => DEFAULT_TMB_FILES },
   host_roles: notSetAs("host_roles", {}),
-  host_billing: notSetAs("host_billing", {}),
   role_hosts: { written: () => ({}) },
   role_models: notSetAs("role_models", {}),
   dashboard: { written: () => Object.fromEntries(THEME_SETTING_NAMES.map((name) => [name, THEME_SETTINGS[name].fallback])) },
@@ -249,9 +246,9 @@ function roleModelBlocks(settings: Partial<Settings>): string[][] {
 }
 
 /** One repo's policy as a table: its fields in a fixed order, each with its comment, `sync` last, as its parts have headings no other key belongs under. */
-function repoBlock(name: string, policy: Record<string, unknown>, ignored: readonly string[] = []): string[] {
+function repoBlock(name: string, policy: Record<string, unknown>): string[] {
   const fields = REPO_POLICY_FIELDS.flatMap((field) => (field === "sync" || !isSet(policy[field]) ? [] : keyLines(field, policy[field])));
-  return [...tomlTableBlock(["repos", name], {}), ...fields, ...ignored, ...(isSet(policy.sync) ? syncLines(policy.sync as SyncSettings, false) : [])];
+  return [...tomlTableBlock(["repos", name], {}), ...fields, ...(isSet(policy.sync) ? syncLines(policy.sync as SyncSettings, false) : [])];
 }
 
 /** The `[dashboard]` table: each Theme setting, with its values. */
@@ -264,13 +261,10 @@ function dashboardBlock(dashboard: NonNullable<Settings["dashboard"]>): string[]
  * tables (one `[role_models.<host>]` per host) after its keys, then the `[dashboard]` table, the
  * `[repo_defaults]` table and one `[repos.<name>]` table per repo in name order.
  * An unset setting is shown as WHEN_UNSET says; a repo's table holds only what the repo sets.
- * `ignored` is the old file's ignored keys, each written back in its table.
  */
-export function configFileContents(settings: Partial<Settings>, ignored: IgnoredLines = { top: [], defaults: [], repos: {} }): string {
+export function configFileContents(settings: Partial<Settings>): string {
   const shown = withWrittenDefaults(settings);
   const sections: string[][] = [[CONFIG_FILE_HEADER, ...CONFIG_FILE_POINTERS]];
-  // Before any table header, so they stay top-level keys.
-  if (ignored.top.length > 0) sections.push(ignored.top);
   for (const group of GROUPS) {
     const block = settingBlock(shown, group.names);
     const tables = group.names.includes("role_models") ? roleModelBlocks(shown) : [];
@@ -279,10 +273,10 @@ export function configFileContents(settings: Partial<Settings>, ignored: Ignored
     sections.push([`# ${group.heading}`, ...block, ...empty, ...tables.flatMap((table) => ["", ...table])]);
   }
   sections.push(["# Dashboard: its Theme settings", ...dashboardBlock(shown.dashboard!)]);
-  sections.push(["# Repo defaults: what a repo follows when it sets none", `[${REPO_DEFAULTS_KEY}]`, ...settingBlock(shown, REPO_DEFAULT_NAMES), ...ignored.defaults]);
+  sections.push(["# Repo defaults: what a repo follows when it sets none", `[${REPO_DEFAULTS_KEY}]`, ...settingBlock(shown, REPO_DEFAULT_NAMES)]);
   const repos = (shown.repos ?? {}) as Record<string, Record<string, unknown>>;
   const names = Object.keys(repos).sort();
-  const tables = names.flatMap((name, at) => [...(at === 0 ? [] : [""]), ...repoBlock(name, repos[name]!, ignored.repos[name])]);
+  const tables = names.flatMap((name, at) => [...(at === 0 ? [] : [""]), ...repoBlock(name, repos[name]!)]);
   sections.push(["# Repos", ...(!isSet(shown.repos) ? unsetLines("repos") : names.length === 0 ? ["[repos]"] : tables)]);
   return `${sections.map((section) => section.join("\n")).join("\n\n")}\n`;
 }

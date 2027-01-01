@@ -1,10 +1,10 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
-import { type BotobBinding, type BotobCommentRoute, PLANNER_ROLE, type Session, type Store } from "../record/index.ts";
+import { type BotobBinding, type BotobCommentRoute, PLANNER_ROLE, type Session, type SessionFacts, type Store } from "../record/index.ts";
 import { hostRole, projectDbPath, readSettings, wakeFromNamesSomebody } from "../workspace/index.ts";
 import type { ListedSession } from "./addresses.ts";
 
-export const isOpenMainPlanner = (store: Store, session: Session): boolean =>
+export const isOpenMainPlanner = (store: Store, session: SessionFacts): boolean =>
   hostRole(store, session.host) === PLANNER_ROLE && session.endedAt === null && session.parentId === null && store.sessions.isPlannerSession(session.id);
 
 /** The project's own directory, resolved, when the store is this project's; else null. */

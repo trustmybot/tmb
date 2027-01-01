@@ -562,14 +562,12 @@ describe("a main session its host says was started as a role, which claimed no r
     expect(gateDecisionsOf(store)).toEqual([]);
   });
 
-  test("opens a subagent's run as paid by the key when the session was started so, and by the host's setting otherwise", () => {
-    writeSetting(store, HUMAN, "host_roles", { [HOST]: "planner" });
-    writeSetting(store, HUMAN, "host_billing", { [HOST]: "subscription" });
+  test("opens a subagent's run as paid by the key when the session was started so, and as its session otherwise", () => {
     roleCreate(store, PLANNER, { name: "designer", purpose: "Draws.", prompt: "You draw.", permissions: [] });
     const task = startTask();
     const billedIn = (options: { billing?: "api" }) => {
       const hostSessionId = `session-${options.billing ?? "plain"}`;
-      const session = store.openSession({ host: HOST, hostSessionId, role: "worker", billing: "api" });
+      const session = store.openSession({ host: HOST, hostSessionId, role: "worker", billing: options.billing ?? "subscription" });
       const actor: Actor = { kind: "agent", role: "worker", host: HOST, session };
       store.bindRunAgent(actor, store.appendRun(actor, { role: "worker", taskId: task.id, billing: "api" }), hostSessionId, `start-${hostSessionId}`, options);
       return ["reviewer", "designer", "worker"].map((role) => {

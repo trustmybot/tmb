@@ -4,11 +4,11 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import { agentStartLine, reviewLine, taskStartLine } from "../tools/handlers/index.ts";
-import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, type LocalSession, NO_VERDICT, projectSkillsOf, roleSkillsText, SUBAGENT_ROLES } from "../team/index.ts";
+import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, type LocalSession, NO_VERDICT, projectSkillsOf, roleSkillsText, startBilling, SUBAGENT_ROLES, takesDetectedBilling } from "../team/index.ts";
 import { type ActivityProbe, goOnInHostConversation, joinHostConversation, keepHostName, mayStartBesideAnother, plannerTurnOn, type ProjectConnections, signsOf, textSize, type TextUnit } from "../session/index.ts";
-import { type API_BILLING, billingOf, hostRole, openProjectStore } from "../workspace/index.ts";
+import { type API_BILLING, hostRole, openProjectStore } from "../workspace/index.ts";
 import { type Billing, costUnderModel, LOCAL_PROVIDER, MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type StartOptions, type Store, type ToolUse, WORKER } from "../record/index.ts";
-import { answeredRunOf, decideClaimed, decideOn, type EndedAgentReader, endRunsOfEndedProcess, type HostSubagent, measureEndedRuns, startLineInRecord, startLineRole, takesDetectedBilling, type TmbEvent } from "./decide.ts";
+import { answeredRunOf, decideClaimed, decideOn, type EndedAgentReader, endRunsOfEndedProcess, type HostSubagent, measureEndedRuns, startLineInRecord, startLineRole, type TmbEvent } from "./decide.ts";
 import { type RequestReading, requestsUnderModel } from "./model-request.ts";
 import { openTaskHolding, reviewHolding } from "./task-folder.ts";
 import { type PlannerGuidanceOptions, takePlannerGuidance } from "./planner-guidance.ts";
@@ -207,7 +207,7 @@ function openOwnSession(store: Store, session: MainSession): void {
     const start = ownStart(store, session);
     // Only a planner's start goes on in its host's conversation after this, which opens the session the host names as current.
     const starting = ownText(store, session) !== null || mayStartBesideAnother(host, hostSessionId);
-    store.openSession({ host, hostSessionId, role: openingRole(store, { ...session, host }), parentId: parentOf(store, start), launchFolder: launchFolderOf(session), billing: start?.billing ?? billingOf(store, host), starting, ...startedIn(store, session) });
+    store.openSession({ host, hostSessionId, role: openingRole(store, { ...session, host }), parentId: parentOf(store, start), launchFolder: launchFolderOf(session), billing: startBilling(store, host, { own: start?.billing }), starting, ...startedIn(store, session) });
     if (session.localSession !== undefined || start?.local === true) saveProvider(store, session, LOCAL_PROVIDER);
   } catch {
     // The claim below opens the row itself.

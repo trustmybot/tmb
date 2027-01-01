@@ -1,6 +1,6 @@
 // Reads of the record's trail: agent runs, and one task's history from its start to its end, so an
 // agent answers "what ran" and "why did this task fail" with a tool and never with a query of its own.
-import type { Actor, AmountLine, AnsweredBy, CandidateTask, CheckPass, CheckRun, FailedCheckEnding, FailedCheckPlace, FailedCheckWork, FailedCheckWorkWithoutRepeats, MissingAmount, ModelUsage, Question, Run, RunState, StoredEvent, Store, Task } from "../../record/index.ts";
+import type { Actor, AmountLine, AnsweredBy, Billing, CandidateTask, CheckPass, CheckRun, FailedCheckEnding, FailedCheckPlace, FailedCheckWork, FailedCheckWorkWithoutRepeats, MissingAmount, ModelUsage, Question, Run, RunState, StoredEvent, Store, Task } from "../../record/index.ts";
 import { ABANDONED, APPROVED, DONE, failedChecksOfTask, pageFailedCheckWork, RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_STATES } from "../../record/index.ts";
 import { stalledAmong, type StallJudgment } from "../../session/index.ts";
 import { IN_REVIEW, type OperationContext } from "./common.ts";
@@ -13,7 +13,7 @@ import { questionText, type QuestionText, questionView, type QuestionView, shown
 import { requireTask } from "./task-brief.ts";
 import { marksOf, storedSpec } from "./task-checklist.ts";
 import { TextWithholder } from "./withhold.ts";
-import { type HostBilling, loginsByRepo } from "../../workspace/index.ts";
+import { loginsByRepo } from "../../workspace/index.ts";
 
 // --- run_list -----------------------------------------------------------------------------
 
@@ -79,8 +79,8 @@ export type RunView = {
   requestedModel: string | null;
   /** The configured agent that ran it, as its host named it; null when the host named none (trustmybot/tmb#411). */
   runner: string | null;
-  /** How it was billed: as its host's own session file says, else as tmb's own start or the Human's answer said when it started; `unknown` with none (trustmybot/tmb#838). */
-  billing: HostBilling;
+  /** How it was billed: as its host's own session file says, else as it started; `unknown` with none (trustmybot/tmb#838). */
+  billing: Billing | "unknown";
   /** Who served its model, in the host's own word; `unknown` when the host names none. */
   provider: string;
   /** Only in the stale list, on a run past its role's threshold: whether it still shows signs of life. */

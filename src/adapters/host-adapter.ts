@@ -130,6 +130,23 @@ export type HookRun = {
   updateNotice?: () => string | null;
 };
 
+/** The chat a BoToB hook runs in, from its process alone: the hook's input stays unread, as BoToB reads the host's event from it. */
+export type BotobChat = { hostSessionId: string; projectDir: string; env: NodeJS.ProcessEnv; parentPid: number };
+
+/** Registration by hooks of their own, in which BoToB's shared program takes the place of tmb's process, so the host stays its parent. */
+export type DirectBotobEnrollment = {
+  /** The `tmb hook` names: at a session start, and at a prompt. */
+  readonly hooks: { readonly start: string; readonly prompt: string };
+  /** What the shared program must be able to do to register this host's chats, besides all that tmb needs of it anyway. */
+  readonly capability: string;
+  /** The host as BoToB names it. */
+  readonly hostApp: string;
+  /** The name BoToB gives the chat. */
+  nameOf(hostSessionId: string): string;
+  /** Whether the host started this hook for a main chat the user opened and answers; false for whatever `timeoutMs` leaves unproven. Never throws. */
+  isUserChat(chat: BotobChat, timeoutMs: number): boolean;
+};
+
 export type BotobHookEvidence = { event: "SessionStart" | "UserPromptSubmit"; hostSessionId: string; cwd: string; rollout: string };
 
 /**
@@ -399,6 +416,8 @@ export interface HostAdapter {
   sessionProject?(stdinText: string): string | null;
   /** The host's own id for the session a hook's input comes from; null when the input names none or cannot be read. Never throws. */
   sessionId?(stdinText: string): string | null;
+  /** How this host's main chats register in BoToB when the host itself must start the shared program. Absent for a host whose chats register another way, or not at all. */
+  readonly botobEnrollment?: DirectBotobEnrollment;
   botobHookEvidence?(event: string, stdinText: string): BotobHookEvidence | null;
   /** Whether the hook's own transcript is the one the host writes now for a main conversation the user started in `projectDir`. `userFolder` is canonical. Never throws. */
   provesBotobSession?(evidence: BotobHookEvidence, userFolder: string, projectDir: string): boolean;

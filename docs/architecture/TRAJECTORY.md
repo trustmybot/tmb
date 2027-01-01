@@ -2187,7 +2187,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `tools` | TEXT | nullable | JSON `{name: {calls, resultChars}}`: per tool, the calls and the characters of their results. CHECK `tools IS NULL OR json_valid(tools)` |  |
 | `host_report` | TEXT | nullable | JSON `{vendorReportedCost: {amount, currency}}`: the cost the host itself reports for this run alone, when [`tmb role start`](ADAPTERS.md#a-worker-or-reviewer-on-another-host) started that host; set once its process ended, and never tmb's `amount`. A run gives it with its [source](#an-amount-is-at-list-prices-not-the-bill), `vendor_reported`. NULL when the host names no cost, and on every other run. Until version 81 it held the whole report, which the events keep. CHECK `host_report IS NULL OR json_valid(host_report)` |  |
 | `missing_requests` | TEXT | nullable | JSON `{cause: count}`: how many agents may have been started inside the run whose [requests](#model_requests) its last reading did not give, per [cause](ADAPTERS.md#each-model-request), `starter_unknown` or `unreadable`. An agent with a run of its own is not counted. NULL when none is known to be missing, also on a run whose host gives no requests. CHECK `missing_requests IS NULL OR json_valid(missing_requests)` |  |
-| `billing` | TEXT | nullable | How the run was billed: `subscription` or `api`, checked by the engine. Written with the row from the user's answer in [`host_billing`](CONFIG.md#host_billing), or as `api` when tmb started it [on the user's API key](ADAPTERS.md#a-role-on-the-users-own-api-key), which nothing changes. Else set again once the host's session file says it ([which host does](ADAPTERS.md#how-a-run-was-billed)), and a later reading that does not say keeps it. NULL is unknown: the host did not say and the user gave no answer or "Not sure", or a row from before version 65 whose host said nothing since |  |
+| `billing` | TEXT | nullable | How the run was billed: `subscription` or `api`, checked by the engine. Written with the row when [the start knows it](#how-a-run-was-billed-and-by-whom-its-model-was-served): as `api` when tmb started it [on the user's API key](ADAPTERS.md#a-role-on-the-users-own-api-key), which nothing changes. Else set again once the host's session file says it ([which host does](ADAPTERS.md#how-a-run-was-billed)), and a later reading that does not say keeps it. NULL is unknown: neither the start nor the host said it, or a row from before version 65 whose host said nothing since |  |
 | `provider` | TEXT | nullable | Who served the model, in the host's own word, word for word ([which host gives one](ADAPTERS.md#who-served-the-model)). Set once the host names it, and a later reading that names none keeps it. One host may have two words for the same provider, as Claude Code has `anthropic` and `firstParty`. NULL is unknown: the host named none, or the row is from before version 65 |  |
 | `tmb_version` | TEXT | nullable | The tmb program that served it, written when the run opens. NULL on a run from before version 24 |  |
 | `created_by` | TEXT | NOT NULL |  |  |
@@ -2197,7 +2197,7 @@ What the host reported on its own output also fills `model`, `provider`, the run
 
 ##### How a run was billed and by whom its model was served
 
-**`billing` is what the host's own session file says, else the user's answer, and `provider` is the host's word. tmb guesses neither: not from a model's name, a login, an environment variable or a key.** `run_list` gives both, with `unknown` for NULL. The `amount` is at list prices whatever they say; `provider` decides [whose](#whose-prices-make-an-amount), and `billing` decides [the source it names](#an-amount-is-at-list-prices-not-the-bill): `computed` for `api`, else `estimate`.
+**`billing` is what the host's own session file says, else what the start knew, and `provider` is the host's word. tmb guesses neither: not from a model's name, a login, an environment variable or a key.** `run_list` gives both, with `unknown` for NULL. The `amount` is at list prices whatever they say; `provider` decides [whose](#whose-prices-make-an-amount), and `billing` decides [the source it names](#an-amount-is-at-list-prices-not-the-bill): `computed` for `api`, else `estimate`.
 
 What decides `billing`, the first that says it:
 
@@ -2205,18 +2205,16 @@ What decides `billing`, the first that says it:
 |---|---|---|
 | 1 | tmb's own start [on the user's API key](ADAPTERS.md#a-role-on-the-users-own-api-key): `api` for the run, its session and the subagents in it | At the start, and nothing changes it |
 | 2 | [The host's session file](ADAPTERS.md#how-a-run-was-billed), but for a run or a session on [a local model](ADAPTERS.md#a-role-on-a-local-model) | With `provider`: at the session's next prompt and its end, at the end of a turn that ends a claimed run, and at a subagent's stop |
-| 3 | The user's answer in [`host_billing`](CONFIG.md#host_billing) | At the start |
+| 3 | For a run opened inside a session of the same host: what that session holds, unless the session is on a local model | At the start |
+| 4 | What the host's adapter registered for a host whose files never say it: [`subscription` for Antigravity](ADAPTERS.md#how-a-run-was-billed) | At the start |
+| 5 | Nothing: NULL | At the start |
 
-- **Example.** The user answered nothing, and signed in to Claude Code with a plan. The planner's session starts with `billing` NULL and holds `subscription` from its next prompt on.
-- **Example.** The user answered `subscription` for Codex, then moved it to an API key. The next run starts with `subscription` and holds `api` once its session file is read.
-
-Where the host's file does not say:
-
-- **Example.** The user answers `subscription` for Claude Code and `api` for Codex. A planner on Claude Code starts a worker on Codex: its session holds `subscription`, and the worker's run and session hold `api`.
-- **Example.** The user changes Codex's answer to `subscription`. The next run holds it; every earlier one keeps `api`.
-- **Example.** The worker's pair in `role_models` has `billing = "api"`, and the user answered `subscription` for its host. The worker's run and session hold `api`; the planner's session holds `subscription`. A subagent that this worker starts inside its session is paid by the same key, so its run holds `api` too.
+- **Example.** The user signed in to Claude Code with a plan. The planner's session starts with `billing` NULL and holds `subscription` from its next prompt on. A worker it then starts as its subagent holds `subscription` from its start, and keeps it when it is killed before its stop.
+- **Example.** A planner on Claude Code starts a worker on Codex. The worker runs in a Codex session of its own, so both start with NULL, whatever the planner's session holds, until Codex's session file is read.
+- **Example.** A worker on Antigravity: its run and session hold `subscription` from the start, and nothing changes that. So do those of a user who pays Antigravity with an API key, which is an accepted limit.
+- **Example.** The worker's pair in `role_models` has `billing = "api"`. The worker's run and session hold `api`; the planner's session keeps `subscription`. A subagent that this worker starts inside its session is paid by the same key, so its run holds `api` too.
+- **Edge case.** The planner's session is on a local model. Its subagents' runs take no billing from it and hold NULL.
 - **Edge case.** A later reading of the file does not say. The run keeps what it holds.
-- **Edge case.** The settings cannot be read when a run starts. It starts, with `billing` NULL.
 
 ##### Examples and edge cases of a run
 

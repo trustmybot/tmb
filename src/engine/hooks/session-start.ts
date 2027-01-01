@@ -12,11 +12,11 @@ import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownS
 import { DOCTOR_NOT_RUN_LINE, DOCTOR_SHORT_LINE, graphShortLine, notComparedShortLine, onboardingShortLine, type OpenPoints } from "./short-lines.ts";
 import { briefToReview } from "./spawn-candidates.ts";
 import { hostNoteSection, plannerRole, type PlannerGuidanceOptions, recordStartupGuidance } from "./planner-guidance.ts";
-import { ensureHostReviewerRun, REVIEWER_FILE, withRules } from "../team/index.ts";
+import { ensureHostReviewerRun, REVIEWER_FILE, startBilling, withRules } from "../team/index.ts";
 import { type ActivityProbe, askedReads, backfillsSection, botobNameOf, continueCleared, cutNote, fitted, frozenLine, goOnInHostConversation, groupPastSessions, hasWithheldTitle, isOpenMainPlanner, joined, keepHostName, type ListSizes, listSizes, listsReads, markClaimNewsTold, markOutsideChangesTold, mayStartBesideAnother, memoisedTipOf, type ClaimNewsPlan, type FreeClaims, missingRequiredSection, oneLineText, OPEN_WORK_MAX, openWorkAt, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapAt, readClaimNews, readFreeClaims, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, syncUnset, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
-import { attributionOn, billingOf, DEFAULT_SYNC_PRESET, hostNameOf, hostRole, loginsByRepo, NAMED_PRESETS, readSettings, reposByValue, type Settings } from "../workspace/index.ts";
+import { attributionOn, DEFAULT_SYNC_PRESET, hostNameOf, hostRole, loginsByRepo, NAMED_PRESETS, readSettings, reposByValue, type Settings } from "../workspace/index.ts";
 import { type Actor, attributionLines, CLOSED, MERGED, type Store, type StoreOpenError, type Task, PLANNER_ROLE } from "../record/index.ts";
 
 export const AWAITING_REVIEW_HEADING = "## Feature branches waiting for your review";
@@ -126,7 +126,7 @@ function awaitingReview(store: Store, projectDir: string): string {
 function startedSession(store: Store, host: string | undefined, hostSessionId: string | undefined, launchFolder: string | null): string | null {
   if (host === undefined || hostSessionId === undefined || hostSessionId.trim() === "") return null;
   try {
-    return store.openSession({ host, hostSessionId, role: hostRole(store, host), launchFolder, billing: billingOf(store, host), starting: mayStartBesideAnother(host, hostSessionId) });
+    return store.openSession({ host, hostSessionId, role: hostRole(store, host), launchFolder, billing: startBilling(store, host), starting: mayStartBesideAnother(host, hostSessionId) });
   } catch {
     return null;
   }
@@ -207,7 +207,7 @@ const BOTOB_UNAVAILABLE_LINE = "Messaging another planner through BoToB is not a
 
 /**
  * How an open main planner writes to another one with BoToB, and its own name there as the record holds it, after what is wrong with BoToB
- * on this device; empty for any other session. Joining waits for the user's word, as tmb registers no chat by itself.
+ * on this device; empty for any other session. Joining by hand waits for the user's word: a chat that tmb registers by itself needs none, and has its name in the record soon after.
  */
 function botobSection(store: Store, projectDir: string, sessionId: string | null, found: BotobAtStart | null, platform: NodeJS.Platform = process.platform): string {
   const session = sessionId === null ? null : store.getSession(sessionId);

@@ -116,6 +116,9 @@ export class HookTranslator {
     "user-prompt-submit": (input, run) => this.userPromptSubmit(input, run),
     stop: (input) => this.stop(input),
     "session-end": (input, run) => this.sessionEnd(input, run),
+    // The command line answers these two before it reads any input.
+    "botob-enroll": () => "",
+    "botob-enroll-prompt": () => "",
   };
 
   constructor(

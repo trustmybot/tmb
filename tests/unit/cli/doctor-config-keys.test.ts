@@ -1,10 +1,12 @@
-// `tmb doctor` and the config file's retired and unknown keys: a retired key is warned about with its
-// replacement and removed by --fix with every other line kept; an unknown key is reported and kept.
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+// `tmb doctor` and the config file's retired and unknown keys: one warning names every retired key, and
+// --fix removes them with every other line kept; an unknown key is reported and kept.
+import { Database } from "bun:sqlite";
+import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { runChecks, runDoctorCommand } from "../../../src/cli/commands/doctor/index.ts";
-import { answering, env, io, of, project, setUpEachTest } from "./doctor-fixtures.ts";
+import { makeOlderRecord } from "../../lib/older-record.ts";
+import { answering, env, HUMAN, io, of, project, record, setUpEachTest, withStore } from "./doctor-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -21,8 +23,9 @@ describe("retired and unknown config keys", () => {
     writeFileSync(file(), `host = "claude-code"\n${readFileSync(file(), "utf8")}`);
     const findings = keysFindings();
     expect(findings.map((finding) => finding.status)).toEqual(["warn"]);
-    expect(findings[0]!.summary).toContain("retired key host: replaced by host_roles");
-    expect(findings[0]!.summary).toContain("host_roles names every host set up");
+    expect(findings[0]!.summary).toEndWith("still sets the retired key host");
+    expect(findings[0]!.details).toEqual(["host: replaced by host_roles; host_roles names every host set up, where host named one"]);
+    expect(findings[0]!.fix!.say).toContain("tmb doctor --fix");
     expect(findings[0]!.fix!.apply).toBeDefined();
     expect(findings[0]!.fix!.confirm).toBe(false);
   });
@@ -122,9 +125,87 @@ describe("retired and unknown config keys", () => {
     expect(keysFindings().map((finding) => finding.summary.includes("retired"))).toEqual([true, false]);
   });
 
-  test("the old names a file may still hold, and [repo_defaults], are not unknown", () => {
-    writeFileSync(file(), `graph_links = "built-in"\nreview_mode = "agile"\n${readFileSync(file(), "utf8")}`);
+  const PAIR = '{ model = "opus", effort = "high" }';
+  const KEPT = ['base_branch = "main" # mine', "# my note", "[role_models.claude-code]", `worker = ${PAIR}`, "[repo_defaults]", 'issue_remote = "up"', "[repos.app]", 'base_branch = "dev"', "[repos.web]", 'base_branch = "main"'];
+  /** A file with an old setting at each place, and the lines of KEPT between them. */
+  const OLD = [
+    'host_billing.codex = "old-value"', 'review_mode = "old-value"', ...KEPT.slice(0, 3), `curator = ${PAIR.replace("opus", "old-value")}`, ...KEPT.slice(3, 5),
+    'branching_strategy = "old-value"', ...KEPT.slice(5, 8), 'branching_strategy = "old-value" # old', ...KEPT.slice(8), 'branching_strategy = "old-value"', 'review_mode = "old-value"',
+  ];
+  const NAMES = ["repo_defaults.branching_strategy", "repos.app.branching_strategy", "repos.web.branching_strategy", "review_mode", "repos.web.review_mode", "host_billing", "role_models.claude-code.curator"];
+
+  test("one warning names every retired key by its path and no value, and --fix removes them all without asking", async () => {
+    writeFileSync(file(), `${OLD.join("\n")}\n`);
+    const findings = keysFindings();
+    expect(findings.map(({ status, summary }) => [status, summary])).toEqual([["warn", `${file()} still sets the retired keys ${NAMES.join(", ")}`]]);
+    expect(JSON.stringify(findings)).not.toContain("old-value");
+    const { ask, asked } = answering();
+    const run = io(ask);
+    await runDoctorCommand(["--fix"], env(), run.io);
+    expect(asked).toEqual([]);
+    expect([...run.out, ...run.err].join("\n")).not.toContain("old-value");
+    expect(readFileSync(file(), "utf8")).toBe(`${KEPT.join("\n")}\n`);
     expect(keysFindings().map((finding) => finding.status)).toEqual(["ok"]);
+  });
+
+  test("--fix removes the retired keys beside an unknown one, which stays and is still reported", async () => {
+    writeFileSync(file(), 'nope = 1 # mine\nreview_mode = "agile"\ngraph_links = "built-in"\n');
+    expect(keysFindings().map(({ summary }) => summary.replace(file(), ""))).toEqual([" still sets the retired keys graph_links, review_mode", " sets a key tmb does not know: nope"]);
+    await runDoctorCommand(["--fix"], env(), io(answering().ask).io);
+    expect(readFileSync(file(), "utf8")).toBe('nope = 1 # mine\ngraph_resolution = "name-based"\n');
+    expect(keysFindings().map(({ summary }) => summary.replace(file(), ""))).toEqual([" sets a key tmb does not know: nope"]);
+  });
+
+  test("a curator pair is left alone when the project created that role, or when the record cannot tell", async () => {
+    const text = `base_branch = "main"\n[role_models.claude-code]\ncurator = ${PAIR}\n`;
+    writeFileSync(file(), text);
+    expect(keysFindings().map((finding) => finding.status)).toEqual(["warn"]);
+    withStore(project, (store) => store.createRole(HUMAN, { name: "curator", purpose: "Keeps the graph.", prompt: "Keep it." }));
+    expect(keysFindings().map((finding) => finding.status)).toEqual(["ok"]);
+    await runDoctorCommand(["--fix"], env(), io(answering().ask).io);
+    expect(readFileSync(file(), "utf8")).toBe(text);
+    record.store.close();
+    writeFileSync(path.join(project, ".tmb", "trajectory.db"), "not a database");
+    expect(keysFindings().map((finding) => finding.status)).toEqual(["ok"]);
+  });
+
+  describe("on a record of an older shape", () => {
+    /** The config file's retired keys, and the curator's pair, which only a readable record tells from a created role's. */
+    const TEXT = `review_mode = "agile"\nhost_billing.codex = "api"\n[role_models.claude-code]\ncurator = ${PAIR}\n`;
+    let older: { path: string; version: number };
+
+    beforeEach(() => {
+      record.store.close();
+      for (const suffix of ["", "-wal", "-shm"]) rmSync(path.join(project, ".tmb", `trajectory.db${suffix}`), { force: true });
+      older = makeOlderRecord(project);
+      writeFileSync(file(), TEXT);
+    });
+
+    const shape = (): number => {
+      const db = new Database(older.path, { readonly: true });
+      try {
+        return (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
+      } finally {
+        db.close();
+      }
+    };
+
+    test.each([[[]], [["--json"]], [["--quick"]], [["--fix", "--plan"]]])("doctor %j leaves the record as it was and names the retired keys but the curator's", async (args) => {
+      const before = readFileSync(older.path);
+      const run = io(null);
+      await runDoctorCommand(args, env(), run.io);
+      expect(shape()).toBe(older.version);
+      expect(readFileSync(older.path).equals(before)).toBe(true);
+      const said = run.out.join("\n");
+      expect(said).toContain("review_mode, host_billing");
+      expect(said).not.toContain("curator");
+    });
+
+    test("doctor --fix removes the retired keys but the curator's, and does not upgrade the record", async () => {
+      await runDoctorCommand(["--fix", "--apply", "none"], env(), io(null).io);
+      expect(readFileSync(file(), "utf8")).toBe(TEXT.split("\n").slice(2).join("\n"));
+      expect(shape()).toBe(older.version);
+    });
   });
 
   test("a file that does not parse gives no finding here", () => {

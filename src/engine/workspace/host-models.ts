@@ -20,8 +20,9 @@ export type ModelSource = {
 export type ModelCatalog = { provider: string; models: readonly CatalogModel[]; origin?: "configured" | "shipped" };
 
 // What the engine is told about each host and its models, by the host's adapter when it loads: the host's name, the models
-// a host knows, whether its agent files take an effort, and whether it is the host an old `role_models` of roles straight to pairs belonged
+// a host knows, whether its agent files take an effort, how it is billed when its files never say it, and whether it is the host an old `role_models` of roles straight to pairs belonged
 // to. The engine names no host and no model: an adapter registers its own.
+import type { Billing } from "../record/index.ts";
 
 export type HostModelRules = {
   /** Model IDs or aliases known by the adapter. Dynamic catalogs may include further IDs. */
@@ -47,6 +48,8 @@ export type HostModelRules = {
   efforts?: readonly string[];
   /** Whether a model's name is a full id, which a run's reported model can be compared with, and not an alias. Left out, every name is one. */
   isFullModelId?: (model: string) => boolean;
+  /** How the host is billed, for a host whose own files never say it. Left out, its session file is to say it. */
+  billedAs?: Billing;
 };
 
 const hosts = new Map<string, HostModelRules>();
@@ -69,11 +72,6 @@ export function registerHostName(id: string, name: string): void {
 /** The display name of host `id`, or its id while no adapter gave one. */
 export function hostNameOf(id: string): string {
   return names.get(id) ?? id;
-}
-
-/** Whether an adapter gave host `id` a name. */
-export function isNamedHost(id: string): boolean {
-  return names.has(id);
 }
 
 /** Records the rules of host `id`; a later call for the same id replaces them. */
@@ -117,6 +115,11 @@ export function hostTakesServer(id: string): boolean {
 /** Whether tmb can start host `id` on the user's own API key; false for a host that says nothing of it. */
 export function hostTakesApiKey(id: string): boolean {
   return hosts.get(id)?.takesApiKey === true;
+}
+
+/** How host `id` is billed as its adapter registered it; null for a host that says nothing of it. */
+export function billedAs(id: string): Billing | null {
+  return hosts.get(id)?.billedAs ?? null;
 }
 
 /** The efforts host `id` takes, or null while it lists none. */

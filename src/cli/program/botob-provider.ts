@@ -206,7 +206,9 @@ export function managedBotobProvider(
     });
   };
   provider.consumeEnrollment = (store, session, scope) => {
-    if (session.host !== "codex" || !isProviderScope(scope)) return;
+    // tmb wakes no other host's chat for a comment, also one registered in BoToB; a throw keeps the wake for another session.
+    if (session.host !== "codex") throw new Error(`tmb wakes no ${session.host} chat through BoToB`);
+    if (!isProviderScope(scope)) return;
     const botobHome = usableHome();
     if (botobHome !== undefined) {
       consumeBotobEnrollmentResult(store, { managedDir, projectDir: scope, hostSessionId: session.hostSessionId, botobHome });

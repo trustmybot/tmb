@@ -123,7 +123,7 @@ export { wakeForComments, type WokenFor } from "./session/index.ts";
 export type { HostConversation } from "./record/index.ts";
 export { type HostConversations, registerHostConversations } from "./session/index.ts";
 export { commentMayWake, type ListedSession, listSessions, oneWordName, ownLogins, plannerSessionsNow, readHostNames, renameSession, type SessionNames, type SessionSigns, signsOf } from "./session/index.ts";
-export { BOTOB_DELIVERY_STATES, BOTOB_EVENT_KEY, type Message, type MessageState, type Session } from "./record/index.ts";
+export { BOTOB_DELIVERY_STATES, BOTOB_EVENT_KEY, type Message, type MessageState, type Session, type SessionFacts } from "./record/index.ts";
 export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, routeOutsideChanges, takeOutsideChanges } from "./session/index.ts";
 export { type ConnectionReader, type Connections, type LiveSignal, type ProjectConnections, type RunSigns, runSigns, sessionLiveness } from "./session/index.ts";
 export { PENDING_NEWS_HEADING, PENDING_NEWS_MAX, takePendingNews } from "./session/index.ts";
@@ -185,7 +185,7 @@ export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerm
 export { bareIdRefusal, createIdFactory, findBareIds } from "./platform/index.ts";
 export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, programName, programOf, programOfCommand, programStateDir, runningName, runningProgram, runningProgramOf } from "./platform/index.ts";
 export { INIT_CONFLICTS_LOG_NAME, isTestRun, PROJECT_DIR_NAME } from "./platform/index.ts";
-export { completeConfigFile, configFileContents, configFilePath, configFileText, defaultSettings, isKnownKey, keyCommentLines, readProjectSettings, removeRetiredKey, restoreConfigFile, RETIRED_KEYS, type RetiredKey, retiredKey } from "./workspace/index.ts";
+export { completeConfigFile, configFileContents, configFilePath, configFileText, defaultSettings, createdRoles, isKnownKey, keyCommentLines, readProjectSettings, removeRetiredSettings, restoreConfigFile, type CreatedRoles, type RetiredSetting, retiredSettings, withoutRetiredSettings } from "./workspace/index.ts";
 export { closeIssuesIfDone, followBody, isCloseDue, isMovedTo, isSameBody, isTextField, keepsText, loginsOfText, loginsOnIssue, mayBeOthers, MERGED_FIELDS, mergeOnto, type PostKind, postsNotSent, sentBody, issuesNoLongerKeptOpen, pendingIssueClose, featureStateAfterPullRequest, type PullRequestEnd, refreshPullRequestStates, settleFeatureByPullRequest, settleTaskByPullRequest, userLogins, fetchDeliveryBases } from "./tools/handlers/index.ts";
 export { type AnsweredRemoteEdit, type ConfirmedTicks, issueAnswerEdits, issueConfirmTicks, keptTextBlocked, type ListedRemoteEdit, type ListedTicks, listRemoteEdits, listTicksToConfirm, REMOTE_EDITS_NOTE, type RemoteEditAnswers, remoteEditsOfIssue, remoteEditsOfPullRequest, type ShownRemoteEdit, type ShownTicks, settleRemoteEdit, ticksToConfirm } from "./tools/handlers/index.ts";
 export { askedSinceLeft, dropPostsNotNamed, issuesLeft, kindLeft, type ListedPendingChange, listPending, listPosts, moveIssues, OPENED_WITHOUT, type PendingItem, type PendingPostItem, postCounts, type PushedMarksOptions, sendPendingChanges, sendPushedMarks, shownPending, trySendPendingMarks, type WaitingMarks, writtenOut } from "./tools/handlers/index.ts";

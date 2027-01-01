@@ -48,7 +48,7 @@ Each step, who takes it and what it leaves in the record.
 | Whose mentions count | [Set only under participating](#whose-mentions-count): anyone's or members'. Anyone's while unset. | the planner | `mentions_from` in the [`sync`](../architecture/CONFIG.md#sync) setting |
 | The issue lists | [The project's own lists on the remote where it has them](#the-issue-lists-follow-the-project), else tmb's: labels, issue types and issue fields. | the planner | each repo's `labels`, `types` and `fields` |
 | The models | A model and an effort for the worker and the reviewer. Init fills missing preferences from [the user’s host settings or the adapter’s recommendation](../architecture/CONFIG.md#the-default-models). | init | each role's model and effort |
-| The billing | Nothing. A run's billing is [what the host's own session file says](../architecture/ADAPTERS.md#how-a-run-was-billed), else a [`host_billing`](../architecture/CONFIG.md#host_billing) the user set, else unknown. | nobody | nothing |
+| The billing | Nothing: it is no setting. tmb works out [how a run was billed](../architecture/TRAJECTORY.md#how-a-run-was-billed-and-by-whom-its-model-was-served) by itself. | nobody | nothing |
 
 Any of these values the user can also set by editing `.tmb/config.toml`, or by asking the planner.
 
@@ -65,9 +65,9 @@ Any of these values the user can also set by editing `.tmb/config.toml`, or by a
 
 ## Init shows little and leaves the rest to the planner
 
-**The least a successful init gives is that a planner can read its prompt. The screen shows only the steps to that; the planner settles everything else.**
+**The least a successful init gives is that a planner can read its prompt. The screen shows the steps to that and, in one line each, what needs a look; the planner settles everything else.**
 
-The screen, on a terminal or not, holds which hosts tmb is set up for, the numbered [first-session steps](../architecture/ADAPTERS.md#what-a-host-needs-before-its-first-session) of each host set up in the project, one line when some things are left, one line that says that the feedback program is on and how to turn it off, and the log's path. That line comes at each run while the program is on, and with it off init says nothing of it. The first run of a program on a terminal adds one more line, on [what a report holds](1_INSTALL.md#bug-reports). Every detail and each problem is in `.tmb/init.log`, written anew at each run with the time and tmb's version at the top, and with no key in it.
+The screen, on a terminal or not, holds which hosts tmb is set up for, the numbered [first-session steps](../architecture/ADAPTERS.md#what-a-host-needs-before-its-first-session) of each host set up in the project, one line that names the [retired keys](../architecture/CONFIG.md#retired-keys) it removed, one line when some things are left, one line for each finding of [doctor's quick checks](1_INSTALL.md#debugging) except settings still empty, one line that says that the feedback program is on and how to turn it off, and the log's path. That line comes at each run while the program is on, and with it off init says nothing of it. The first run of a program on a terminal adds one more line, on [what a report holds](1_INSTALL.md#bug-reports). Every detail and each problem is in `.tmb/init.log`, written anew at each run with the time and tmb's version at the top, and with no key in it.
 
 | What goes wrong | What init does |
 |---|---|
@@ -150,7 +150,7 @@ The ranking:
 | Workspace | 2 | Which commands must pass before work is accepted? | The commands the project's files name | Broken work passes as done |
 | Workspace | 3 | Which folders should each copy of the code share? | None: the planner names them from the install step | Each piece of work installs its dependencies again |
 
-The models and how a host is billed are never listed. [The models are asked about when the user wants others](#models-on-request).
+The models are never listed. [The models are asked about when the user wants others](#models-on-request).
 
 **`settings_questions` takes two calls.** Called plain, it lays out no card: it gives `recommended`, the values to apply with `settings_set`, and `may_ask`, each question with no stored answer, by group and in rank order, with its id, what tmb sets and what it found. Called with `ask`, the ids the planner picked, it lays those questions out for the host. An id that is neither in `may_ask` nor [a model's](#models-on-request) is refused.
 
@@ -301,7 +301,7 @@ Init fills missing preferences from the user’s host settings, with the adapter
 
 ### How a model's answer is stored
 
-**A session from an older tmb may still show its cards. `settings_answer` takes an answer under each of their ids**: `account`, `issue_sync`, `mentions_from`, `lists`, `role_model:<role>` and `host_billing:<host>`, beside `base_branch`, `checks` and `shared_folders`, each with `:<repo>` in a workspace. A model's answer stores this for the role, under the session's host:
+**A session from an older tmb may still show its cards. `settings_answer` takes an answer under each of their ids**: `account`, `issue_sync`, `mentions_from`, `lists` and `role_model:<role>`, beside `base_branch`, `checks` and `shared_folders`, each with `:<repo>` in a workspace. An answer to its card on how a host is billed is refused as an unknown id. A model's answer stores this for the role, under the session's host:
 
 | Answer | What is stored |
 |---|---|
@@ -349,7 +349,7 @@ flowchart TD
 
 **The planner asks through the host's question UI, and only for what has no good default. A person who has never used tmb must be able to answer from the card alone.**
 
-- **Example 1.** With several logins known, the account gets a card. The models, the billing and the areas get none.
+- **Example 1.** With several logins known, the account gets a card. The models and the areas get none.
 - **Edge case 1.** A card that asks for consent, or which of several known logins is the user's, recommends nothing.
 
 **tmb writes the card, not the planner.** Onboarding's questions are one set: `settings_questions` lays out those the planner picks of what [setup may ask](#what-setup-may-ask), and `settings_answer` stores the answers ([the reference](../reference/README.md#onboarding-by-itself)). Beside the questions it gives the values tmb recommends for the unset settings; the planner applies and shows them ([The planner onboards by itself](#the-planner-onboards-by-itself)).
@@ -372,7 +372,7 @@ Every card follows these rules (trustmybot/tmb#441, shortened by the user's deci
 - **A key pasted into an answer** is refused and never repeated.
 - **Picks and a typed text that cannot be told apart** are refused, never guessed ([how they are read](../architecture/ADAPTERS.md#questions-reach-the-user-the-hosts-way)).
 - **Edge case 1.** No answer can be stored. The call is an error, and nothing changed.
-- **Edge case 2.** Nobody can answer in the run. An account, a host's billing or the push hook's question is then refused with the whole call.
+- **Edge case 2.** Nobody can answer in the run. An account or the push hook's question is then refused with the whole call.
 
 **Claude Code, Antigravity and Codex have a question UI that tmb lays the cards out for ([ADAPTERS.md](../architecture/ADAPTERS.md#questions-reach-the-user-the-hosts-way)). On a host with none, the same questions come as one text the engine words, with each option numbered.** So does a group with a question that the host's tool cannot take, such as one to pick several of on Codex, and a call of `settings_questions` with `as_text`, for a session whose question tool is missing, refused, cancelled or not answered. The planner shows the text as it is, and the user answers with a number, a label or typed text.
 

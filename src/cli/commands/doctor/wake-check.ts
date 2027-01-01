@@ -75,13 +75,13 @@ function credentialLack({ program, stateDir, codeGraph }: DoctorEnv, scope: stri
   }
 }
 
-/** Only a host whose adapter reads its hook's evidence for BoToB has its main chats registered. */
+/** Only a host whose adapter reads its hook's evidence for BoToB has main chats that tmb wakes. */
 function nameLack({ adapters }: DoctorEnv, planners: readonly Session[], obstacles: Iterable<WakeObstacle>): Lack {
-  const namesOf = (isRegistered: boolean): string => adapters.filter(({ botobHookEvidence }) => (botobHookEvidence !== undefined) === isRegistered).map(({ name }) => name).join(" or ");
+  const namesOf = (isWoken: boolean): string => adapters.filter(({ botobHookEvidence }) => (botobHookEvidence !== undefined) === isWoken).map(({ name }) => name).join(" or ");
   const shared = [...obstacles].includes("shared_name") ? "; of open sessions that share a BoToB name, close all but one" : "";
   return {
     why: planners.length === 1 ? "the one open planner session has no usable BoToB name" : `none of the ${planners.length} open planner sessions has a usable BoToB name`,
-    fix: `open a ${namesOf(true)} main chat in the project's folder, as tmb registers those alone${shared}. A ${namesOf(false)} chat cannot be woken, also when it joined BoToB itself: with those alone, nothing can be done yet`,
+    fix: `open a ${namesOf(true)} main chat in the project's folder, as tmb wakes those alone${shared}. A ${namesOf(false)} chat cannot be woken, also when it is registered in BoToB: with those alone, nothing can be done yet`,
   };
 }
 
@@ -100,7 +100,9 @@ export function wakeCheck(env: DoctorEnv, projectDir: string, store: Store, sett
   const runs = rows.some((row) => row.list === LISTENER_ROW && listenerRuns(row, env.now()));
   const read = rows.flatMap(({ list, syncedAt }) => ((LISTENED_COMMENT_LISTS as readonly string[]).includes(list) && syncedAt !== null ? [syncedAt] : [])).toSorted().at(-1);
   const obstacles = wakeObstacles(store, projectDir, open);
-  const canWake = obstacles === null ? 0 : open.length - obstacles.size;
+  const unwokenHosts = new Set(env.adapters.filter(({ botobEnrollment }) => botobEnrollment !== undefined).map(({ id }) => id));
+  const unwoken = open.filter(({ id, host }) => unwokenHosts.has(host) && obstacles?.has(id) === false);
+  const canWake = obstacles === null ? 0 : open.length - obstacles.size - unwoken.length;
   const planners = open.filter((session) => isOpenMainPlanner(store, session));
   // A file on disk does not show that BoToB still honours it.
   const scope = realpathSync(projectDir);
@@ -121,7 +123,7 @@ export function wakeCheck(env: DoctorEnv, projectDir: string, store: Store, sett
     ...(ofNames === null ? [`${canWake} of ${open.length} open session${open.length === 1 ? "" : "s"} ${canWake === 1 ? "has" : "have"} a usable BoToB name`] : []),
     ...(ofProject.length === 0 ? [] : [`${ofProject.join(", ")} of the list ${ofProject.length === 1 ? "is" : "are"} the project's own account, whose comments wake nobody`]),
   ];
-  const unreachable = [...(obstacles ?? [])].map(([id, why]) => `${heldAddress(store, id)} cannot be woken: ${OBSTACLES[why]}`);
+  const unreachable = [...(obstacles ?? [])].map(([id, why]) => `${heldAddress(store, id)} cannot be woken: ${OBSTACLES[why]}`).concat(unwoken.map(({ id }) => `${heldAddress(store, id)} cannot be woken: tmb wakes no chat of its host through BoToB`));
   const shown = details([...unreachable, ...history]);
   if (!needsLook) return [finding(COMMENT_WAKES_CHECK, { status: "ok", summary: `${names}: ${facts.join("; ")}`, ...shown })];
   return [finding(COMMENT_WAKES_CHECK, {

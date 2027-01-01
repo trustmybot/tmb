@@ -2,7 +2,7 @@
 // stopping the rest (trustmybot/tmb#160). The checks themselves live beside this file.
 import path from "node:path";
 import { projectRootOf, runningName, projectElsewhereLine } from "../../../engine/index.ts";
-import { botobEnrollmentCheck } from "./botob-checks.ts";
+import { botobEnrollmentCheck, unregisteredChatsCheck } from "./botob-checks.ts";
 import { accountCheck } from "./account-check.ts";
 import { ghCheck, otherRecordsCheck } from "./place-checks.ts";
 import { extensionsCheck } from "./extensions-check.ts";
@@ -51,7 +51,7 @@ const RECORD_CHECKS: readonly Check<RecordContext>[] = [
   { name: "review worktrees", run: ({ env, projectDir, store }) => reviewWorktreeChecks(env, projectDir, store) },
   { name: "code graph", run: ({ env, projectDir, settings }) => graphChecks(env, projectDir, settings) },
   { name: "remote sync", run: ({ env, projectDir, store, settings }) => remoteSyncCheck(env, projectDir, store, settings) },
-  { name: BOTOB_ENROLLMENT_CHECK, run: ({ env, projectDir, settings }) => botobEnrollmentCheck(env, projectDir, settings) },
+  { name: BOTOB_ENROLLMENT_CHECK, run: ({ env, projectDir, store, settings }) => [...botobEnrollmentCheck(env, projectDir, settings), ...unregisteredChatsCheck(env, projectDir, store)] },
   { name: COMMENT_WAKES_CHECK, run: ({ env, projectDir, store, settings }) => wakeCheck(env, projectDir, store, settings) },
   { name: PENDING_CHANGES_CHECK, run: ({ env, store, settings }) => pendingChangesCheck(env, store, settings) },
   { name: OPEN_EDITS_CHECK, run: ({ env, store }) => openEditsCheck(env, store) },
@@ -77,7 +77,7 @@ const PLACE_CHECKS: readonly Check<ProjectPlace>[] = [
   { name: "gh", run: ({ env }) => ghCheck(env) },
   { name: "other records", run: ({ projectDir }) => otherRecordsCheck(projectDir) },
   // Reads the file alone, so a file the loader refuses for an unknown key is still reported.
-  { name: "config keys", run: ({ projectDir }) => retiredKeysCheck(projectDir) },
+  { name: "config keys", run: ({ env, projectDir }) => retiredKeysCheck(projectDir, env.program.name) },
 ];
 
 /** The project's checks, in the order they print; `skip` names checks to leave out. */

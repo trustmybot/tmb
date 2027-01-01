@@ -400,9 +400,6 @@ function storeAnswers(store: Store, actor: Actor, input: unknown, context: Opera
   }
   if (context.unattended === true) {
     const ids = [...Object.keys(checked), ...refused.flatMap(({ id }) => id ?? [])];
-    if (ids.some((id) => onboardQuestionOf(id)!.kind === "host_billing")) {
-      throw new HandlerError("refused", "only the user answers host_billing, and no one can answer in this run. Nothing was stored.");
-    }
     if (ids.some((id) => onboardQuestionOf(id)!.kind === "push_gate")) {
       throw new HandlerError("refused", "only the user says yes to tmb's line in another tool's pre-push hook, and no one can answer in this run. Nothing was stored.");
     }
@@ -532,8 +529,6 @@ function storeTogether(store: Store, actor: Actor, checked: Answers, { settings,
     const after = readSettings(store).role_models;
     // Before the preset, which may need it.
     const accountStored = answers.account !== undefined && answers.account.length > 0 && forAnswer("account", () => writeSetting(store, actor, "account", answers.account!));
-    // Only a host with no answer is asked about, so each answer here is a new one.
-    if (Object.keys(answers.host_billing).length > 0) writeSetting(store, actor, "host_billing", { ...readSettings(store).host_billing, ...answers.host_billing });
     const repoWrites = writeRepoAnswers(store, actor, answers);
     const listsChanged = answers.lists === undefined ? false : writeLists(store, actor, listsGiven(settings, listsReads(store, context.projectDir, settings), answers.lists));
     const roleChanged = (role: string) => {
@@ -542,13 +537,13 @@ function storeTogether(store: Store, actor: Actor, checked: Answers, { settings,
       return was === undefined ? now !== undefined : now === undefined || !sameRoleModel(was, now);
     };
     const wrote = (id: string): boolean => {
-      const { kind, about } = onboardQuestionOf(id)!;
+      const { about } = onboardQuestionOf(id)!;
       if (id === "account") return accountStored;
       if (id === "issue_sync") return forAnswer(id, () => writePreset(store, actor, answers.issue_sync!));
       if (id === "mentions_from") return forAnswer(id, () => writeSetting(store, actor, "sync", changedSync(readSettings(store).sync, { mentions_from: answers.mentions_from! })));
       if (id === "lists") return listsChanged;
       if (isModelQuestion(id)) return roleChanged(about!);
-      return kind === "host_billing" || repoWrites.has(id);
+      return repoWrites.has(id);
     };
     for (const [id, answer] of Object.entries(checked)) {
       const { kind } = onboardQuestionOf(id)!;

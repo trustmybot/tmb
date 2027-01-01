@@ -102,7 +102,7 @@ At a first contact the planner sets the base branch, the checks, the shared fold
 | macOS, any other tmb: stable, rc, a `tmb-<version>` or a run from source | Not installed or used yet (trustmybot/tmb#1406) |
 | Linux and Windows | Not available yet. `tmb-dev doctor` and the session start say so, and tmb looks for no `btb` there |
 
-Required means installed and working. It lets nobody in by itself: what BoToB may do in a project waits for [your approval](#authorize-botob-for-a-project), and a project without one works, with no wakes.
+Required means installed and working. Your Claude Code main chats of a tmb project get [a name in it by themselves](#claude-code-chats-register-by-themselves). All else BoToB may do in a project waits for [your approval](#authorize-botob-for-a-project), and a project without one works, with no wakes.
 
 - **When tmb installs or updates it.** At tmb's own install, at `tmb-dev update`, at `tmb-dev botob install`, and at [an open session's look](#an-open-session-looks-for-updates) in mode `auto`, also when tmb itself has nothing newer or its channel cannot be reached. In the modes `notify` and `off` only the commands you type do. `tmb-dev update --check` names a newer one and changes nothing.
 - **How the first one comes.** tmb downloads the newest release for the Mac's processor with the signed-in GitHub CLI (`gh`), prereleases included, and checks it against its published checksum. The release then installs itself. A `btb` too old to update itself is replaced in the same way, when a newer release is there.
@@ -177,11 +177,14 @@ Required means installed and working. It lets nobody in by itself: what BoToB ma
 | Its log, and the problems it leaves to the planner | `.tmb/init.log` and `.tmb/init-problems.json` ([2_ONBOARD.md](2_ONBOARD.md#init-shows-little-and-leaves-the-rest-to-the-planner)) |
 | Each host's project files | The project |
 | The user’s default model and effort for the worker and reviewer, or the adapter’s recommendation when it cannot start or, as on Antigravity, no default is read | `role_models` in `.tmb/config.toml` ([CONFIG.md](../architecture/CONFIG.md#the-default-models)) |
+| A line for every setting the file lacks, and no [retired key](../architecture/CONFIG.md#retired-keys): init takes each one out, and its screen and its log say which | `.tmb/config.toml` |
 | The tool server for Claude Code, and the tool server and hooks for Codex | The user's own files of that host ([ADAPTERS.md](../architecture/ADAPTERS.md#where-codex-finds-the-tool-server-and-the-hooks)) |
 | git's pre-push hook | Each repo tmb works in |
 | Lines that keep tmb's files out of git | the repo's `.git/info/exclude`, never `.gitignore`, in a section between two comment lines that name tmb; tmb adds and removes lines only there, so a line of yours that reads the same stays; with `tmb_files = "shared"` in `.tmb/config.toml`, none for the agent and skill files, which git then shows ([CONFIG.md](../architecture/CONFIG.md#tmb_files)) |
 
 The limits on each are in [ENGINE.md](../architecture/ENGINE.md).
+
+**Init ends with [doctor's quick checks](#debugging).** Its screen shows each warning and failure in one line, with its fix, and nothing more when there is none. Settings still empty are left out, as the planner fills them at its first session; `tmb doctor` shows them. The same run keeps the count for the next session start. A check that fails does not fail init.
 
 - **Example 1.** Init leaves the base branch and the checks empty. Its log says so and how they get filled ([2_ONBOARD.md](2_ONBOARD.md)).
 - **Example 2.** Only Codex is installed. Init sets it up and asks Codex whether tmb's hooks are trusted. They are not yet, so its first step is to trust them in Codex's command line, before the desktop app is used. The planner settles the sandbox folders.
@@ -204,7 +207,7 @@ What else a session start does:
 |---|---|
 | Which record | The nearest record in the session's folder or a folder above it. |
 | The remote afterwards | The start answers from the record at once, asks no remote, and says in one line when the issues and pull requests were last synced, unless a poll read them in the last two minutes. Then one process of its own reads what changed on the remote and fetches the base branches that work waits on. The planner hears of what changed at its next prompt; on Antigravity, which has no prompt hook, before its next model call ([COMMUNICATION.md](../architecture/COMMUNICATION.md#when-the-syncer-runs)). |
-| One line per finding | The engine states, in one line each: a host-file refresh, how many things `tmb doctor`'s quick checks last found, with when they ran ("N things need a look", after a newer code-graph this tmb refused and why), each pull request that ended since the last session, and a repo whose push gate is off. The start runs no check: the process that reads the remote runs the quick ones after it, with git and not GitHub, and so does `tmb doctor`. It says nothing when there is nothing to say, but a start whose text is cut to fit shows "Not checked yet: run it." in the `tmb doctor` section while doctor has not run in the project. Each line is a fact; the planner's role says to tell the user in one line, or to name it in its answer in an unattended run. |
+| One line per finding | The engine states, in one line each: a host-file refresh, each [retired](../architecture/CONFIG.md#retired-keys) and each unknown key of `.tmb/config.toml`, how many other things `tmb doctor`'s quick checks last found, with when they ran ("N things need a look", which leaves out the empty settings the start names itself, after a newer code-graph this tmb refused and why), each pull request that ended since the last session, and a repo whose push gate is off. The keys are read from the file at the start itself, so the first start on a new build names them, by path and never by value, with the command that fixes them, and every start does until they are fixed. The start runs no other check: the process that reads the remote runs the quick ones after it, with git and not GitHub, and so do `tmb init`, `tmb update` and `tmb doctor`. It says nothing when there is nothing to say, but a start whose text is cut to fit shows "Not checked yet: run it." in the `tmb doctor` section while doctor has not run in the project. Each line is a fact; the planner's role says to tell the user in one line, or to name it in its answer in an unattended run. |
 | Open tasks | For each task in progress, in review, approved or failed, one line when something changed since its newest run: the base moved, its worktree or branch is gone, or tmb's version changed. Each line says what the planner may do. At most 5 lines, then "and N more: tmb doctor", which gives them all. It reads only ([3_TASKS.md](3_TASKS.md#debugging-a-stuck-task)). |
 | Runs that may have stalled | The open work names each run past its role's usual time that is quiet or unknown, at most 5 (fewer when the text still does not fit the host's budget with the other lists at none) and then a count ([TRAJECTORY.md](../architecture/TRAJECTORY.md#10-stuck-work-is-listed-never-ended)). |
 | It tidies | With no task in progress, tmb tries again to remove the worktrees that done and abandoned tasks kept. |
@@ -236,16 +239,29 @@ flowchart TD
 
 **tmb's state folder remembers the BoToB data folder it was set up with, and tmb uses no other.** `BTB_HOME` names that folder, and without it tmb takes `~/.btb`. A process that lost the variable is refused, not sent to `~/.btb`: it makes no BoToB call, and wakes nobody.
 
-- **When it is remembered.** When `tmb-dev update` in a terminal first finds a BoToB it can use, before it asks for an approval, when `tmb-dev botob install` does, or when an eligible Codex main chat first gets that far. So it is remembered also when you decline the approval. A setup from an older build goes by the folder that build last used until then. If you used its state folder with one BoToB folder, there is nothing to do. If you used it with two, tmb may refuse the one you use every day, as it cannot tell which you meant. The message then says how to keep one or move to the other.
+- **When it is remembered.** When `tmb-dev update` in a terminal first finds a BoToB it can use, before it asks for an approval, when `tmb-dev botob install` does, or when an eligible main chat first gets that far. So it is remembered also when you decline the approval. A setup from an older build goes by the folder that build last used until then. If you used its state folder with one BoToB folder, there is nothing to do. If you used it with two, tmb may refuse the one you use every day, as it cannot tell which you meant. The message then says how to keep one or move to the other.
 - **What is compared.** Real paths, so a link or a trailing slash makes no difference. An empty or relative `BTB_HOME` is refused. So is a record that cannot be read, or a folder that tmb cannot examine. The message names it and what to do. For example, when tmb cannot enter `botob-releases`, repair its owner or mode.
 - **Who tells.** `tmb-dev update` and `tmb-dev doctor` name both folders and the likely cause. Hooks, the tool server, the listener and the dashboard stay silent.
 - **To move on purpose.** Remove the files that the message names. Then run `tmb-dev update` in the project, with `BTB_HOME` set to the new folder.
 - **Limit.** A process that lost both `BTB_HOME` and `TMB_STATE_DIR` looks like the user's own, so tmb cannot notice it.
 - **Example.** A test setup uses its own `BTB_HOME` and `TMB_STATE_DIR`. A hook starts without `BTB_HOME`. It leaves `~/.btb` alone.
 
+### Claude Code chats register by themselves
+
+**A main chat you open in Claude Code, in the desktop app or a terminal, gets its BoToB name at its start, with no command and no prompt for your approval.** The name is `cc-<session id>`, and other planners write to it with `btb send`. `tmb-dev session list` shows it, and so does the chat's next session start.
+
+- **Which chats.** Those opened in the project's own folder, with an installed `tmb-dev` on macOS. Workers, reviewers, subagents, headless and unattended runs never register, nor does a chat opened in a subfolder or a worktree, or [with an option tmb does not know](../architecture/ADAPTERS.md#which-command-lines-register).
+- **What BoToB must be able to do.** Its capability `claude_enrollment_v2`, which came with 0.1.0-dev.34. With an older one tmb does not try, and `tmb-dev doctor` says so. tmb's next update of BoToB brings it.
+- **When it did not work.** The chat goes on, and its next prompt tries again. After two tries in a row that did not succeed, tmb tries at most once an hour. When BoToB refuses, nothing shows in the chat from 0.1.0-dev.35 on. With an older BoToB, Claude Code shows a notice of a failed hook, at most two in a row and then one an hour. A new start of the chat or another version of BoToB allows a try at once. `tmb-dev doctor` names an open chat that is not registered, with the reason of the last try and when the next one comes.
+- **A fork or `/clear`.** The new session gets a name of its own, and the old name stays with the old one. Resuming or compacting a chat keeps its name. A fork, and a chat you go back to with `/resume` in a running Claude Code, joins at its first prompt and not at its start.
+- **A name you joined by hand** stays, beside the new one.
+- **Example.** You open a chat in the project's folder and type `/clear` an hour later. Another planner that writes to the name from before the clear does not reach the new session, which has its own name in `tmb-dev session list`.
+
+What tmb checks first is in [the adapters' page](../architecture/ADAPTERS.md#an-optional-name-in-botob).
+
 ### Authorize BoToB for a project
 
-**BoToB is there without your approval, and uses nothing of a project until you give it.** Two commands ask for it, in the project's folder in a terminal on macOS: `tmb-dev update` when [`wake_from`](../architecture/CONFIG.md#wake_from) names somebody, and `tmb-dev botob install` in any case. A background update, tmb's own install, a hook, a chat, an unattended run and `--check` never do.
+**Codex chats register, and comments wake a chat, only once you approve it.** Two commands ask for it, in the project's folder in a terminal on macOS: `tmb-dev update` when [`wake_from`](../architecture/CONFIG.md#wake_from) names somebody, and `tmb-dev botob install` in any case. A background update, tmb's own install, a hook, a chat, an unattended run and `--check` never do.
 
 | Approval | What it allows | When it is asked |
 |---|---|---|
@@ -256,7 +272,7 @@ flowchart TD
 2. **Approve in BoToB's own prompt.** When the first approval is not given, the second is not asked.
 3. **Check the result.** Open a Codex main chat in the project's folder. `tmb session list` shows its BoToB name and when it was last verified, and `tmb doctor` shows whether it can be woken and [what became of the last wakes](../architecture/COMMUNICATION.md#a-comments-wake-may-go-through-botob).
 
-`tmb-dev doctor` names a project whose enrollment you have not approved, and the command that asks for it. It is a warning only when `wake_from` names somebody, as nothing else waits for it. It knows what this tmb recorded, not what BoToB holds: it does not notice an approval you took back in BoToB.
+`tmb-dev doctor` names a project whose enrollment you have not approved, which keeps its Codex chats out of BoToB, and the command that asks for it. It is a warning only when `wake_from` names somebody, as nothing else waits for it. It knows what this tmb recorded, not what BoToB holds: it does not notice an approval you took back in BoToB.
 
 - **Example.** `wake_from` is empty, so `tmb-dev update` asks for nothing. You run `tmb-dev botob install` and approve the enrollment. You add a login to `wake_from` later, and the next `tmb-dev update` in a terminal asks for the service.
 - **Edge case.** You approved once, and then tmb's state folder was deleted. BoToB still holds that approval and refuses a second one. Take it back with the command that setup and doctor name, `btb enrollment-revoke <folder>` or `btb service-revoke <service>`, then run the command that asks again. This also ends the approval for any other tmb setup that shares the BoToB data folder, and taking back the service cancels its wakes that are not sent yet. Names already registered stay, but such a chat needs the new approval once its Codex has restarted.
@@ -300,6 +316,9 @@ The mode is one value per machine for each channel's program. The user tells the
 **An update installs as soon as an open session's look finds it in mode `auto`, or on `tmb update`, whatever is running.** A build kept in mode `auto` and not installed, as by `tmb update --check`, is installed by the next look or at a session's end.
 
 `tmb update` prints each stage to stderr as it starts, with a byte bar for the download only when stderr is a terminal.
+
+**After a typed `tmb update` installed a build inside a project, that build runs [doctor's quick checks](#debugging) there**, and each warning and failure is printed in one line, with its fix. Outside a project nothing runs. A build that does not know the quick checks, fails or takes longer than 30 seconds is not mentioned, and the update still succeeds. An install with nobody watching runs no check: the next session start does.
+
 In the chart, `<channel>` is the program's own channel (stable, rc or dev), `<version>` the newer build and `<program>` the program's name.
 
 ```mermaid
@@ -314,6 +333,7 @@ flowchart TD
     E -- no --> F["Installing…: no second hash"]
     F --> G["Updated &lt;program&gt; to &lt;version&gt;; the new program brings the newest code-graph it takes"]
     G --> H["The waiting sessions, and the old builds it could not delete"]
+    H --> I["In a project: what the new build's quick checks find"]
 ```
 
 - **Example 1.** `tmb update --check` downloads and verifies a newer build and keeps it for the next run, but does not install it.
@@ -496,11 +516,14 @@ flowchart TD
 
 ## Debugging
 
-**`tmb doctor` checks the machine and the project and names the fix for each finding.** It only reads; `--fix` asks before each change.
+**`tmb doctor` checks the machine and the project and names the fix for each finding.** It only reads; `--fix` asks before each change that loses anything in use.
+
+**`tmb doctor --quick` runs only the quick checks: those that are fast and ask no remote.** It prints one line per warning and failure, with its fix, or nothing, and exits 0 whatever it finds. `tmb init`, `tmb update` and the process after a session start run the same checks.
 
 - **Example 1.** The record is broken. Every check that does not need the record still runs, and the others say why they were skipped.
 - **Example 2.** Leftovers. Doctor lists what tmb left on disk: old builds no session uses, entries of ended sessions, and the worktrees of done and abandoned tasks, with their branches. `--fix` removes each on the user's yes.
-- **Edge case 1.** Doctor never touches a file tmb did not write, and deletes nothing without the user's yes. A worktree holding work nobody committed stays. A tracked repo file is deleted through a task, like any other change.
+- **Example 3.** `.tmb/config.toml` still holds settings tmb no longer has. Doctor names them all in one warning, and `--fix` removes them without asking, as tmb uses none of them ([CONFIG.md](../architecture/CONFIG.md#retired-keys)).
+- **Edge case 1.** Doctor never touches a file tmb did not write, and deletes nothing but [retired keys](../architecture/CONFIG.md#retired-keys) without the user's yes. A worktree holding work nobody committed stays. A tracked repo file is deleted through a task, like any other change.
 - **Edge case 2.** A check that fails by itself looks like tmb's own bug. Its line says so and names the bug report command.
 
 | Symptom | Cause | Fix |

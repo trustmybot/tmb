@@ -67,7 +67,7 @@ function verifiedArtifact(executable: string, expected: string): boolean {
   }
 }
 
-function removeFile(file: string): void {
+export function removeFile(file: string): void {
   try { unlinkSync(file); } catch { /* Another process may have consumed it. */ }
 }
 
@@ -97,14 +97,19 @@ export function materializeBotobEnrollmentHelper(managedDir: string): string | n
   }
 }
 
-function enrollmentResultsDirectory(managedDir: string): string {
-  privateDirectory(managedDir);
+function enrollmentDirectory(managedDir: string, name: string, create: boolean): string {
+  privateDirectory(managedDir, create);
   const authority = path.join(managedDir, "enrollment");
-  privateDirectory(authority);
-  const results = path.join(authority, "results");
-  privateDirectory(results);
-  return results;
+  privateDirectory(authority, create);
+  const folder = path.join(authority, name);
+  privateDirectory(folder, create);
+  return folder;
 }
+
+export const enrollmentResultsDirectory = (managedDir: string, create = false): string => enrollmentDirectory(managedDir, "results", create);
+
+/** Where tmb keeps the registrations that did not succeed and when each chat last started, one file a chat for each. */
+export const enrollmentRefusalsDirectory = (managedDir: string, create = false): string => enrollmentDirectory(managedDir, "refusals", create);
 
 /** The empty file by which tmb remembers that the owner approved enrollment, beside the project's service credential. */
 export const enrollmentMarker = (credentialFile: string): string => credentialFile + ".enrollment";
@@ -181,14 +186,11 @@ export function hasBotobEnrollmentResult(address: EnrollmentAddress, attempt: Bo
   }
 }
 
-function readEnrollmentResult(file: string, { sessionId, scope, botobHome }: EnrollmentAddress): EnrollmentResult | null {
-  let fd: number;
+/** The text of a small file that only this user can read, and when it was last written; null for any other file. */
+export function readPrivateResult(file: string): { text: string; writtenAt: Date } | null {
+  let fd: number | undefined;
   try {
     fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  } catch {
-    return null;
-  }
-  try {
     const info = fstatSync(fd);
     if (!info.isFile() || info.uid !== process.geteuid?.() || (info.mode & 0o7777) !== 0o600 ||
         info.nlink !== 1 || info.size > MAX_RESULT_BYTES) return null;
@@ -199,8 +201,19 @@ function readEnrollmentResult(file: string, { sessionId, scope, botobHome }: Enr
       if (count === 0) break;
       length += count;
     }
-    if (length !== info.size) return null;
-    const value = JSON.parse(bytes.toString("utf8", 0, length)) as EnrollmentResult;
+    return length === info.size ? { text: bytes.toString("utf8", 0, length), writtenAt: info.mtime } : null;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+function readEnrollmentResult(file: string, { sessionId, scope, botobHome }: EnrollmentAddress): EnrollmentResult | null {
+  try {
+    const held = readPrivateResult(file);
+    if (held === null) return null;
+    const value = JSON.parse(held.text) as EnrollmentResult;
     const age = Date.now() - value?.occurredMs;
     if (value?.version !== 2 || value.sessionId !== sessionId || value.scope !== scope || value.botobHome !== botobHome ||
         value.name !== `codex-${sessionId}` || !isBotobEnrollmentNonce(value.bindingRef) ||
@@ -209,8 +222,6 @@ function readEnrollmentResult(file: string, { sessionId, scope, botobHome }: Enr
     return value;
   } catch {
     return null;
-  } finally {
-    closeSync(fd);
   }
 }
 
