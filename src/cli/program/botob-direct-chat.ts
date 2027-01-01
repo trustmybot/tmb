@@ -12,8 +12,8 @@ export const HOOK_LIMIT_MS = 2_000;
 /** What Codex sets in the programs its sessions run; its adapter names no session variable. */
 const CODEX_VARIABLES = ["CODEX_THREAD_ID", "CODEX_CI"];
 
-/** What takes the place of the hook's process. */
-export type HandOver = { file: string; args: string[]; env: Record<string, string> };
+/** What takes the place of the hook's process; `abandon` removes what was left for it when it cannot. */
+export type HandOver = { file: string; args: string[]; env: Record<string, string>; abandon?: () => void };
 
 /** The user's home folder when the process may act for a chat of its own host; null below a Codex session or without an absolute home. */
 export function homeOfDirectChat({ env }: Runtime): string | null {

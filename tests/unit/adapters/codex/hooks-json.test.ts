@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { CodexHooksFile, hookCommand, HooksJson, isTmbHookCommand } from "../../../../src/adapters/codex/hooks-json.ts";
+import { CODEX_POSTS_HOOK, CodexHooksFile, hookCommand, HooksJson, isTmbHookCommand } from "../../../../src/adapters/codex/hooks-json.ts";
 
 setDefaultTimeout(30_000);
 
@@ -25,10 +25,12 @@ afterEach(() => {
 const file = () => path.join(project, ".codex", "hooks.json");
 const read = () => JSON.parse(readFileSync(file(), "utf8")) as { hooks: Record<string, { hooks: { type: string; command: string }[] }[]> } & Record<string, unknown>;
 
-/** tmb's hooks as setup writes them with `command`, one group per event. */
+const postsGroup = (command: readonly string[], shared = false) => ({ hooks: [{ type: "command", command: hookCommand(command, CODEX_POSTS_HOOK, shared), timeout: 12 }] });
+
+/** tmb's hooks as setup writes them with `command`, one group for each. */
 function tmbHooks(command: readonly string[]) {
   const group = (name: Parameters<typeof hookCommand>[1]) => [{ hooks: [{ type: "command", command: hookCommand(command, name) }] }];
-  return { SessionStart: group("session-start"), UserPromptSubmit: group("user-prompt-submit"), PreToolUse: group("pre-tool-use"), SubagentStart: group("subagent-start"), SubagentStop: group("subagent-stop"), SessionEnd: group("session-end"), Stop: group("stop") };
+  return { SessionStart: group("session-start"), UserPromptSubmit: [...group("user-prompt-submit"), postsGroup(command)], PreToolUse: group("pre-tool-use"), SubagentStart: group("subagent-start"), SubagentStop: group("subagent-stop"), SessionEnd: group("session-end"), Stop: group("stop") };
 }
 
 /** The Human's own hooks file. */
@@ -64,7 +66,7 @@ describe("the hook lines", () => {
 });
 
 describe("setup", () => {
-  test("on a project with no hooks file creates it with tmb's seven hooks, and a second setup changes nothing", () => {
+  test("on a project with no hooks file creates it with tmb's eight hooks, and a second setup changes nothing", () => {
     const result = hooksFile.install(project, COMMAND);
     expect(result).toMatchObject({ hooksAdded: ["SessionStart", "UserPromptSubmit", "PreToolUse", "SubagentStart", "SubagentStop", "SessionEnd", "Stop"], created: true });
     expect(read()).toEqual({ hooks: tmbHooks(COMMAND) });
@@ -112,6 +114,26 @@ describe("setup", () => {
     hooksFile.install(project, SOURCE);
     expect(hooksFile.install(project, COMMAND).hooksAdded).toEqual(["SessionStart", "UserPromptSubmit", "PreToolUse", "SubagentStart", "SubagentStop", "SessionEnd", "Stop"]);
     expect(read()).toEqual({ hooks: tmbHooks(COMMAND) });
+  });
+
+  test("a file wired by a tmb without the hook of the group posts lacks it, and a refresh adds that one alone, with its timeout", () => {
+    for (const shared of [false, true]) {
+      const hooks = new HooksJson(file(), shared);
+      const earlier = { hooks: { ...tmbHooks(COMMAND), UserPromptSubmit: tmbHooks(COMMAND).UserPromptSubmit.slice(0, 1) } };
+      writeHuman(JSON.parse(JSON.stringify(earlier).replaceAll("--host codex ", shared ? "--host codex --shared " : "--host codex ")));
+      expect(hooks.missing()).toEqual(["UserPromptSubmit"]);
+      expect(hooks.put(COMMAND).hooksAdded).toEqual(["UserPromptSubmit"]);
+      expect(hooks.missing()).toEqual([]);
+      expect(read().hooks.UserPromptSubmit).toEqual([{ hooks: [{ type: "command", command: hookCommand(COMMAND, "user-prompt-submit", shared) }] }, postsGroup(COMMAND, shared)]);
+    }
+  });
+
+  test("the hook of the group posts is put right when its timeout is another, and is at no other event", () => {
+    hooksFile.install(project, COMMAND);
+    writeFileSync(file(), readFileSync(file(), "utf8").replace('"timeout": 12', '"timeout": 600'));
+    expect(hooksFile.install(project, COMMAND).hooksAdded).toEqual(["UserPromptSubmit"]);
+    expect(read()).toEqual({ hooks: tmbHooks(COMMAND) });
+    expect(readFileSync(file(), "utf8").split(CODEX_POSTS_HOOK)).toHaveLength(2);
   });
 
   test("a tmb hook under an event it does not belong to is taken out", () => {

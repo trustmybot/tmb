@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, type Stats, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, type Stats, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { sharedBotobProgram } from "../updates/index.ts";
 import { botobProgramIdentity, botobServiceIdentity, withBotobWriterLock } from "./botob-runtime.ts";
@@ -17,6 +17,8 @@ type EnrollmentHandoff = EnrollmentAddress & {
   event: "SessionStart" | "UserPromptSubmit";
   occurredMs: number;
 };
+/** `maxBytes` is the most UTF-8 bytes of posts BoToB may give. */
+type GroupPostsHandoff = Omit<EnrollmentHandoff, "event"> & { maxBytes: number };
 type EnrollmentResult = BotobEnrollmentAttempt & {
   version: 2;
   botobHome: string;
@@ -34,6 +36,11 @@ const MAX_RESULT_BYTES = 16 * 1024;
 const HEX_REFERENCE = /^[0-9a-f]{32}$/;
 const MAX_ARTIFACT_BYTES = 512 * 1024;
 const MAX_HANDOFF_BYTES = 16 * 1024;
+const HANDOFF_FILE = /^[0-9a-f]{32}\.handoff(?:\.claimed)?$/;
+/** Well past the 10 seconds for which the helper takes a handoff. */
+const HANDOFF_KEPT_MS = 60_000;
+/** What makes an invocation of the helper and its handoff one for group posts. native/botob-enrollment/main.m has the same word; a registration has none. */
+const GROUP_POSTS_PURPOSE = "group-posts";
 
 export const isBotobEnrollmentSession = (id: string): boolean => SESSION.test(id);
 export const isBotobEnrollmentNonce = (value: unknown): value is string =>
@@ -120,7 +127,8 @@ export function isEnrollmentApproval(info: Stats): boolean {
     && info.nlink === 1 && info.size === 0;
 }
 
-function enrollmentApproved(managedDir: string, scope: string, botobHome: string): boolean {
+/** Whether the owner approved that Codex chats of the project at `scope` register. */
+export function isEnrollmentApproved(managedDir: string, scope: string, botobHome: string): boolean {
   const identity = botobServiceIdentity(managedDir, scope, botobHome);
   if (!identity) return false;
   privateDirectory(path.dirname(identity.credentialFile));
@@ -142,30 +150,55 @@ function writeEnrollmentHandoff(file: string, data: string): void {
   }
 }
 
-/** Preserve the verified hook's process lineage on exec. */
-export function botobEnrollmentHandoff(
-  input: EnrollmentHandoff, materialize = materializeBotobEnrollmentHelper,
-): { helper: string; args: string[] } | null {
+/** Removes the handoffs that no helper took while it still could, such as when the hook was stopped. */
+function removeStaleHandoffs(folder: string): void {
+  for (const name of readdirSync(folder)) {
+    if (!HANDOFF_FILE.test(name)) continue;
+    const file = path.join(folder, name);
+    const info = lstatSync(file, { throwIfNoEntry: false });
+    if (info !== undefined && Date.now() - info.mtimeMs > HANDOFF_KEPT_MS) removeFile(file);
+  }
+}
+
+/** `posts` makes it a handoff for group posts, which the helper refuses as one for a registration, and the other way round. */
+function handoffTo(
+  input: EnrollmentHandoff, materialize: typeof materializeBotobEnrollmentHelper, posts?: { maxBytes: number },
+): { helper: string; args: string[]; file: string } | null {
   const { managedDir, executable, scope, sessionId, occurredMs, event, home, botobHome, rollout } = input;
   try {
     if (!isBotobEnrollmentSession(sessionId) || !isFreshBotobEnrollment(occurredMs) ||
         (event !== "SessionStart" && event !== "UserPromptSubmit") ||
         !samePath(rollout) || executable !== sharedBotobProgram(home) || botobProgramIdentity(home) === null ||
-        !enrollmentApproved(managedDir, scope, botobHome)) return null;
+        !isEnrollmentApproved(managedDir, scope, botobHome)) return null;
 
-    const data = JSON.stringify({ event, sessionId, scope, executable, occurredMs, botobHome, rollout });
+    const data = JSON.stringify({ event, sessionId, scope, executable, occurredMs, botobHome, rollout, ...(posts && { purpose: GROUP_POSTS_PURPOSE, maxBytes: posts.maxBytes }) });
     if (Buffer.byteLength(data) > MAX_HANDOFF_BYTES) return null;
     const helper = materialize(managedDir);
     if (helper !== path.join(managedDir, "enrollment", EXECUTABLE) ||
         !samePath(helper) || !isFreshBotobEnrollment(occurredMs)) return null;
 
     const nonce = randomBytes(16).toString("hex");
-    writeEnrollmentHandoff(path.join(enrollmentResultsDirectory(managedDir), nonce + ".handoff"), data);
-    return { helper, args: [helper, event, sessionId, scope, executable, String(occurredMs), nonce] };
+    const folder = enrollmentResultsDirectory(managedDir);
+    removeStaleHandoffs(folder);
+    const file = path.join(folder, nonce + ".handoff");
+    writeEnrollmentHandoff(file, data);
+    return { helper, file, args: [helper, event, sessionId, scope, executable, String(occurredMs), nonce, ...(posts ? [GROUP_POSTS_PURPOSE, String(posts.maxBytes)] : [])] };
   } catch {
     return null;
   }
 }
+
+/** Preserve the verified hook's process lineage on exec. */
+export function botobEnrollmentHandoff(
+  input: EnrollmentHandoff, materialize = materializeBotobEnrollmentHelper,
+): { helper: string; args: string[] } | null {
+  const next = handoffTo(input, materialize);
+  return next && { helper: next.helper, args: next.args };
+}
+
+/** As botobEnrollmentHandoff, for the helper to start BoToB for the chat's unread group posts at a prompt; `file` is the handoff, to remove when the helper never starts. */
+export const botobGroupPostsHandoff = ({ maxBytes, ...input }: GroupPostsHandoff, materialize = materializeBotobEnrollmentHelper) =>
+  handoffTo({ ...input, event: "UserPromptSubmit" }, materialize, { maxBytes });
 
 function enrollmentResultFile({ managedDir, sessionId, scope, botobHome }: EnrollmentAddress): string {
   const dir = enrollmentResultsDirectory(managedDir);

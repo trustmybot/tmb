@@ -263,7 +263,7 @@ What tmb checks first is in [the adapters' page](../architecture/ADAPTERS.md#an-
 
 | Approval | What it allows | When it is asked |
 |---|---|---|
-| Enrollment | tmb may register your Codex main chats of this project in BoToB, so that other planners can write to them | By either command, until you approve it |
+| Enrollment | tmb may register your Codex main chats of this project in BoToB, so that other planners can write to them, and get [the posts of their groups](../architecture/COMMUNICATION.md#group-posts-come-with-the-next-prompt) | By either command, until you approve it |
 | Service | The syncer may wake those chats for comments on GitHub | By either command after the first approval, and only when `wake_from` names somebody, until you approve it |
 
 1. **Read what tmb found.** The command shows the program, its version, its store and its server. When tmb cannot use them, it says why and asks for nothing.

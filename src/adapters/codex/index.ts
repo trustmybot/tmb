@@ -5,16 +5,16 @@ import { existsSync, readdirSync, rmdirSync } from "node:fs";
 import path from "node:path";
 import { type ActivityTarget, type ModelAdvice, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostConversations, registerHostModels, registerSkillFile, releaseFromGit, type SessionReading, SKILLS, type SubagentRole, type TeamFilesHost, configuredRoleModel, SESSION_MODEL } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, modelAdviceOf, ONE_SESSION_CONVERSATIONS, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
-import type { ApiKeyRule, AskHuman, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, HostStart, Leftover, MachineWiring, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
+import type { ApiKeyRule, AskHuman, BotobGroupPosts, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, HostStart, Leftover, MachineWiring, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
 import { lastActivityOf, rolloutOf } from "./activity.ts";
 import { requestUserInput } from "./ask-user.ts";
 import { isCurrentUserRollout } from "./botob-rollout.ts";
 import { CodexConfigFile } from "./config-toml.ts";
 import { clearCreated, forgetWiringFiles, readCreated, recordCreated } from "./created-marker.ts";
 import { CODEX_EVENTS, CodexHookTranslator, isSubagentMeta, sessionIdOfMeta, sessionStartInputOf } from "./hook.ts";
-import { CodexHooksFile, type HookName } from "./hooks-json.ts";
+import { CODEX_POSTS_HOOK, CodexHooksFile, type HookName } from "./hooks-json.ts";
 import { tmbHookStates } from "./hooks-trust.ts";
-import { API_KEY, API_RUN, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOOK_TEXT_CAP_BYTES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, KEY_REFUSED, MODEL_FAMILY, MODEL_OFFERS, LISTENER_LEASE_MS, MARKERS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET_BYTES, spawnNameOf, START_NOTES, startWaysOf, trustHooks, turnOnHooks, USER_FOLDER, codexModelFamily } from "./host.ts";
+import { API_KEY, API_RUN, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, CODEX_POSTS_MAX_BYTES, HOOK_TEXT_CAP_BYTES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, KEY_REFUSED, MODEL_FAMILY, MODEL_OFFERS, LISTENER_LEASE_MS, MARKERS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET_BYTES, spawnNameOf, START_NOTES, startWaysOf, trustHooks, turnOnHooks, USER_FOLDER, codexModelFamily } from "./host.ts";
 import { codexModelCatalog } from "./model-catalog.ts";
 import { appFolders, codexProgram, typedCommand } from "./program.ts";
 import { projectHooksAct } from "./project-hooks.ts";
@@ -359,7 +359,7 @@ export class CodexAdapter implements HostAdapter {
   async startNow(projectDir: string): Promise<HostStart> {
     const program = this.program();
     const states = program === null ? null : await tmbHookStates(program, projectDir);
-    const untrusted = states?.filter(({ trusted }) => !trusted).map(({ event }) => event);
+    const untrusted = states === null ? undefined : [...new Set(states.filter(({ trusted }) => !trusted).map(({ event }) => event))];
     const ways = startWaysOf(this.typedCommand(), untrusted?.length === 0);
     if (untrusted === undefined) return { ways, said: "Codex did not say whether tmb's hooks are trusted." };
     return { ways, said: untrusted.length === 0 ? "Codex says that tmb's hooks are trusted." : `Codex says that these hooks of tmb's are not trusted: ${listed(untrusted)}.` };
@@ -412,6 +412,7 @@ export class CodexAdapter implements HostAdapter {
   }
 
   readonly provesBotobSession = isCurrentUserRollout;
+  readonly botobGroupPosts: BotobGroupPosts = { hook: CODEX_POSTS_HOOK, maxBytes: CODEX_POSTS_MAX_BYTES };
 
   userFolder(env: Readonly<Record<string, string | undefined>>, home: string): string | null {
     const folder = env[USER_FOLDER.variable] ?? path.join(home, USER_FOLDER.name);

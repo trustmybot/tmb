@@ -146,7 +146,7 @@ export type DirectBotobEnrollment = {
   isUserChat(chat: BotobChat, timeoutMs: number): boolean;
 };
 
-/** The unread posts of a chat's BoToB groups, by a prompt hook of their own, in which BoToB's shared program takes the place of tmb's process and writes the host's hook answer. */
+/** The unread posts of a chat's BoToB groups, by a prompt hook of their own, in which BoToB's shared program writes the host's hook answer. It takes the place of tmb's process on a host with `botobEnrollment`; on another, tmb's native helper does and starts it. */
 export type BotobGroupPosts = {
   /** The `tmb hook` name. */
   readonly hook: string;

@@ -12,13 +12,13 @@ const HOOKS = path.join(".codex", "hooks.json");
 
 type Hooks = { hooks?: Record<string, { hooks?: { command?: unknown }[] }[]> };
 
-/** The one tmb command setup wired for the Codex hook event. */
+/** One shell command that runs each tmb hook setup wired for the Codex hook event on the same input, as Codex runs them all. */
 function wiredCommand(hookEvent: string): string {
   const content = JSON.parse(readFileSync(path.join(process.env.CODEX_HOME!, "hooks.json"), "utf8")) as Hooks;
   const commands = (content.hooks?.[hookEvent] ?? []).flatMap((group) => (group.hooks ?? []).map((hook) => hook.command));
   const wired = commands.filter((candidate): candidate is string => typeof candidate === "string" && isTmbHookCommand(candidate));
-  if (wired.length !== 1) throw new Error(`setup wired ${wired.length} tmb hooks for ${hookEvent}, not one`);
-  return wired[0]!;
+  if (wired.length === 0) throw new Error(`setup wired no tmb hook for ${hookEvent}`);
+  return wired.length === 1 ? wired[0]! : `input=$(cat); ${wired.map((command) => `printf '%s' "$input" | ${command}`).join("; ")}`;
 }
 
 /** Codex's input for a hook, as codex-cli 0.179.0 sends it; `cwd` is the session's folder. SessionEnd names no model. */

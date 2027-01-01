@@ -157,6 +157,8 @@ export function placeSharedBtb(home: string) {
     },
     /** Has the program write `text` to its standard error when it is asked for group posts. */
     complainOnPosts: (text: string) => writeFileSync(path.join(control, "group-unread.sh"), `printf '%s' '${text}' >&2\n`),
+    /** Has the program end before it answers `command`, by the shell line `how`, such as an exit status or a signal. */
+    breakOff: (command: string, how: string) => writeFileSync(path.join(control, `${command}.sh`), `${how}\n`),
     /** Has the program take `seconds` to answer `command`. */
     delay: (command: string, seconds: number) => writeFileSync(path.join(control, `${command}.sh`), `exec sleep ${seconds}\n`),
     /** Has the program write `text` to its standard error when it enrolls, as it does for a refusal. */
@@ -184,39 +186,68 @@ export function builtEnrollmentHelper(): string {
   return path.join(folder, "helper");
 }
 
-/** Reads a program and its arguments, one a line, and runs it as its own child, since the helper trusts only a parent named codex. */
+/**
+ * Reads a program and its arguments, one a line, and runs it as its own child, since the helper trusts only a parent named codex. What follows
+ * an empty line is the child's standard input. As Codex does, it gives the child a pipe for standard output. It passes that on after the
+ * child's process id, and more slowly than a program writes, so a long answer has to wait for its reader.
+ */
 const CODEX_SOURCE = String.raw`
+#include <fcntl.h>
 #include <spawn.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/wait.h>
+#include <unistd.h>
 extern char **environ;
 int main(void) {
-  static char lines[16][4096];
+  static char lines[16][4096], event[32768], part[4096];
   char *args[17] = {0};
-  int count = 0, status = 0;
+  int count = 0, status = 0, in[2], out[2];
   pid_t child;
   puts("ready");
   fflush(stdout);
   while (count < 16 && fgets(lines[count], sizeof lines[count], stdin)) {
     lines[count][strcspn(lines[count], "\n")] = 0;
+    if (!lines[count][0]) break;
     args[count] = lines[count];
     count++;
   }
-  if (!count || posix_spawn(&child, args[0], 0, 0, args, environ)) return 1;
+  size_t length = fread(event, 1, sizeof event, stdin);
+  if (!count || pipe(in) || pipe(out)) return 1;
+  for (int end = 0; end < 2; end++) { fcntl(in[end], F_SETFD, FD_CLOEXEC); fcntl(out[end], F_SETFD, FD_CLOEXEC); }
+  write(in[1], event, length);
+  close(in[1]);
+  posix_spawn_file_actions_t actions;
+  posix_spawn_file_actions_init(&actions);
+  posix_spawn_file_actions_adddup2(&actions, in[0], 0);
+  posix_spawn_file_actions_adddup2(&actions, out[1], 1);
+  if (posix_spawn(&child, args[0], &actions, 0, args, environ)) return 1;
+  close(in[0]); close(out[1]);
+  printf("%d\n", child);
+  for (ssize_t size; (size = read(out[0], part, sizeof part)) > 0; usleep(1000)) fwrite(part, 1, size, stdout);
+  fflush(stdout);
   return waitpid(child, &status, 0) < 0 || status;
 }
 `;
 
-/** Starts the stand-in Codex; a hook's time must be later than this start. `run` then runs the helper once. */
+/** Starts the stand-in Codex; a hook's time must be later than this start. `run` then runs the helper or a hook once. */
 export async function startCodex(cwd: string, env: Record<string, string>) {
   const child = Bun.spawn([compiled("codex", CODEX_SOURCE)], { cwd, env: { PATH: "/usr/bin:/bin", ...env }, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
-  await child.stdout.getReader().read();
+  const reader = child.stdout.getReader();
+  await reader.read();
   return {
-    async run(args: readonly string[]): Promise<void> {
-      child.stdin.write(args.join("\n") + "\n");
+    /** The child's process id and what it wrote, once it ended with exit status 0; throws for another status. */
+    async run(args: readonly string[], input = ""): Promise<{ pid: number; out: string; err: string }> {
+      child.stdin.write(`${args.join("\n")}\n${input === "" ? "" : `\n${input}`}`);
       await child.stdin.end();
-      if (await child.exited !== 0) throw new Error(await new Response(child.stderr).text());
+      const errors = new Response(child.stderr).text();
+      const parts: Uint8Array[] = [];
+      for (let next = await reader.read(); !next.done; next = await reader.read()) parts.push(next.value);
+      const err = await errors;
+      if (await child.exited !== 0) throw new Error(`the child of the stand-in Codex did not end with exit status 0: ${err}`);
+      const text = Buffer.concat(parts).toString("utf8");
+      const end = text.indexOf("\n");
+      return { pid: Number(text.slice(0, end)), out: text.slice(end + 1), err };
     },
     stop: () => child.kill(),
   };

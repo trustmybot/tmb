@@ -1,5 +1,5 @@
-// Gives a main chat the unread posts of its BoToB groups at a prompt: after tmb's checks BoToB's shared program takes the place of the
-// hook's process and writes the host's hook answer itself. Whatever a check leaves open gives nothing and is kept nowhere, as the posts
+// Gives a main chat the unread posts of its BoToB groups at a prompt: after tmb's checks BoToB's shared program, or on Codex tmb's
+// native helper that starts it, takes the place of the hook's process, and BoToB writes the host's hook answer itself. Whatever a check leaves open gives nothing and is kept nowhere, as the posts
 // stay unread and the next prompt asks again.
 import { lstatSync } from "node:fs";
 import path from "node:path";
@@ -7,15 +7,19 @@ import type { HostAdapter } from "../../adapters/index.ts";
 import { botobStateRoot } from "../updates/index.ts";
 import { readDirectChat } from "./botob-direct-answer.ts";
 import { type HandOver, handOverEnvironment, HOOK_LIMIT_MS, homeOfDirectChat, openedProject } from "./botob-direct-chat.ts";
-import { isBotobEnrollmentSession } from "./botob-enrollment-helper.ts";
+import { botobGroupPostsHandoff, isBotobEnrollmentSession, isEnrollmentApproved, removeFile } from "./botob-enrollment-helper.ts";
 import { resolveBotobHome } from "./botob-home.ts";
-import { enrollingStateDir } from "./botob-lifecycle.ts";
-import { inspectBotobRuntime } from "./botob-runtime.ts";
+import { enrollingStateDir, withProvenCodexChat } from "./botob-lifecycle.ts";
+import { type BotobRuntime, inspectBotobRuntime } from "./botob-runtime.ts";
 import type { Runtime } from "./runtime.ts";
 
 /** What BoToB makes in its data folder before the first group exists. */
 const GROUPS_MARK = "groups-in-use";
 const CAPABILITY = "group_unread";
+
+const hasGroups = (botobHome: string): boolean => lstatSync(path.join(botobHome, GROUPS_MARK), { throwIfNoEntry: false })?.isFile() === true;
+const canGivePosts = (selected: BotobRuntime): selected is Extract<BotobRuntime, { status: "ready" }> =>
+  selected.status === "ready" && selected.capabilities.includes(CAPABILITY);
 
 type PostsPorts = { inspect?: typeof inspectBotobRuntime; now?: () => number };
 
@@ -41,7 +45,7 @@ export function prepareBotobGroupPosts(
     const folder = resolveBotobHome(env, stateDir);
     if ("reason" in folder) return null;
     const { botobHome } = folder;
-    if (lstatSync(path.join(botobHome, GROUPS_MARK), { throwIfNoEntry: false })?.isFile() !== true) return null;
+    if (!hasGroups(botobHome)) return null;
 
     const opened = openedProject(runtime, adapter);
     if (opened === null) return null;
@@ -55,12 +59,45 @@ export function prepareBotobGroupPosts(
 
     if (now() >= deadline) return null;
     const selected = inspect({ enabled: true, home, botobHome }, { deadline });
-    if (selected.status !== "ready" || !selected.capabilities.includes(CAPABILITY) || now() >= deadline) return null;
+    if (!canGivePosts(selected) || now() >= deadline) return null;
     return {
       file: selected.executable,
       args: [selected.executable, "group-unread", "--hook", "--max-bytes", String(botobGroupPosts.maxBytes)],
       env: handOverEnvironment(runtime, { home, botobHome, hostSessionId, projectDir }),
     };
+  } catch {
+    return null;
+  }
+}
+
+type CodexPostsPorts = PostsPorts & { trustedParent?: (ppid: number) => boolean; handoff?: typeof botobGroupPostsHandoff };
+
+/**
+ * As prepareBotobGroupPosts, for Codex, whose chat BoToB proves by tmb's approved native helper as its parent: that helper takes the place
+ * of the hook's process. `stdinText` is the hook's event, and `shared` marks the hook all projects share. Never throws.
+ */
+export function prepareCodexGroupPosts(
+  runtime: Runtime, adapter: HostAdapter, stdinText: string, shared: boolean, startedMs: number,
+  { inspect = inspectBotobRuntime, now = Date.now, trustedParent, handoff = botobGroupPostsHandoff }: CodexPostsPorts = {},
+): HandOver | null {
+  const { botobGroupPosts } = adapter;
+  if (botobGroupPosts === undefined) return null;
+  // The helper counts its own limit from this time too, so its proofs are within tmb's part.
+  const occurredMs = Math.floor(startedMs);
+  const deadline = occurredMs + HOOK_LIMIT_MS;
+  const mayAct = (botobHome: string) => hasGroups(botobHome) && !(shared && adapter.sharedHookStaysSilent?.(stdinText) === true);
+  try {
+    return withProvenCodexChat(runtime, adapter, botobGroupPosts.hook, stdinText, ({ stateDir, home, botobHome, hook, helperEnv, isStillProven, projectDir, hostSessionId }) => {
+      const managedDir = botobStateRoot(stateDir);
+      if (!isEnrollmentApproved(managedDir, projectDir, botobHome) || now() >= deadline) return null;
+      const selected = inspect({ enabled: true, home, botobHome }, { deadline });
+      if (!canGivePosts(selected) || !isStillProven() || now() >= deadline) return null;
+      const next = handoff({
+        managedDir, home, executable: selected.executable, scope: projectDir, botobHome,
+        sessionId: hostSessionId, occurredMs, rollout: hook.rollout, maxBytes: botobGroupPosts.maxBytes,
+      });
+      return next && { file: next.helper, args: next.args, env: helperEnv, abandon: () => removeFile(next.file) };
+    }, { trustedParent, mayAct });
   } catch {
     return null;
   }

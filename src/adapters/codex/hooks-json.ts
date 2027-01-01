@@ -9,8 +9,13 @@ import { programOfCommand } from "../../engine/index.ts";
 import { readCreated, recordCreated } from "./created-marker.ts";
 import { FILES, HOST_ID } from "./host.ts";
 
+/** The hook in which BoToB gives the chat the unread posts of its groups. */
+export const CODEX_POSTS_HOOK = "botob-posts";
+/** The seconds that hook may take: 2 for tmb's own part, the native helper's proofs included, and 9 for BoToB, with one to spare. */
+const POSTS_HOOK_TIMEOUT_SECONDS = 12;
+
 /**
- * Each Codex hook tmb wires: the hook event and the `tmb hook` name it runs. Codex runs a hook on
+ * Each Codex hook tmb wires: the hook event, the `tmb hook` name it runs, and its options. Codex runs a hook on
  * every tool call, since a matcher is not proven, so the translator picks tmb's tools from the input.
  */
 export const TMB_HOOKS = [
@@ -24,11 +29,15 @@ export const TMB_HOOKS = [
   { hookEvent: "SessionEnd", name: "session-end" },
   // The end of the main agent's turn, which ends the run its session claimed. Last, where a refresh of a project wired without it adds it.
   { hookEvent: "Stop", name: "stop" },
+  // A hook of its own, as BoToB writes its answer. Never at a session start: posts come with the user's prompt alone.
+  { hookEvent: "UserPromptSubmit", name: CODEX_POSTS_HOOK, options: { timeout: POSTS_HOOK_TIMEOUT_SECONDS } },
 ] as const;
 
 type TmbHook = (typeof TMB_HOOKS)[number];
 export type HookName = TmbHook["name"];
 export type HookEvent = TmbHook["hookEvent"];
+
+const optionsOf = (hook: TmbHook) => ("options" in hook ? hook.options : undefined);
 
 /** The words a Codex hook line puts between `hook` and the hook's name, so `tmb hook` answers as Codex. */
 const HOST_WORDS = ["--host", HOST_ID] as const;
@@ -171,10 +180,10 @@ export class HooksJson {
     return [...new Set(commands.map((command) => programOfCommand([QUOTED_PROGRAM.exec(command as string)![1]!])))];
   }
 
-  /** The hook events the file wires no hook of tmb's for. Throws when the file cannot be read. */
+  /** The hook events for which the file lacks a hook of tmb's, each once. Throws when the file cannot be read. */
   missing(): string[] {
     const { hooks } = this.read();
-    return TMB_HOOKS.filter((hook) => !groupsOf(hooks, hook.hookEvent).some((group) => hooksOf(group).some(isTmbHookOf(hook.name)))).map((hook) => hook.hookEvent);
+    return [...new Set(TMB_HOOKS.filter((hook) => !groupsOf(hooks, hook.hookEvent).some((group) => hooksOf(group).some(isTmbHookOf(hook.name)))).map((hook) => hook.hookEvent))];
   }
 
   /** Wires each of tmb's hooks once, running `tmbCommand`; `newMode` is for a file not there yet. */
@@ -182,14 +191,15 @@ export class HooksJson {
     const existed = existsSync(this.file);
     const { content, hooks } = this.read();
     const strayEvents = removeTmbHooks(content, hooks, (name, event) => !wiredUnder(name, event));
-    const hooksAdded: string[] = [];
+    const added = new Set<string>();
     for (const hook of TMB_HOOKS) {
       const command = hookCommand(tmbCommand, hook.name, this.shared);
       const groups = groupsOf(hooks, hook.hookEvent);
-      if (wiredOnce(groups, isTmbHookOf(hook.name), command)) continue;
-      hooks[hook.hookEvent] = [...withoutHooks(groups, isTmbHookOf(hook.name)), commandGroup(command)];
-      hooksAdded.push(hook.hookEvent);
+      if (wiredOnce(groups, isTmbHookOf(hook.name), command, undefined, optionsOf(hook))) continue;
+      hooks[hook.hookEvent] = [...withoutHooks(groups, isTmbHookOf(hook.name)), commandGroup(command, undefined, optionsOf(hook))];
+      added.add(hook.hookEvent);
     }
+    const hooksAdded = [...added];
     if (hooksAdded.length > 0 || strayEvents.length > 0) {
       content.hooks = hooks;
       writeWhole(this.file, textOf(content), newMode);

@@ -123,7 +123,7 @@ A subagent can share its main session's identifier. The conditional service path
 
 #### Group posts at a prompt
 
-**`tmb hook botob-posts` runs at Claude Code's `UserPromptSubmit`, and after tmb's checks BoToB's shared program takes its place and writes the hook's answer itself.** What a user sees of it is in [COMMUNICATION.md](COMMUNICATION.md#group-posts-come-with-the-next-prompt). The checks run in this order, the cheap ones first, and each that fails ends the hook with no output and exit status 0:
+**`tmb hook botob-posts` runs at the `UserPromptSubmit` of Claude Code and of Codex, and after tmb's checks BoToB's shared program writes the hook's answer itself.** On Claude Code that program takes the hook's place. On Codex tmb's native helper does, [as shown below](#group-posts-on-codex). What a user sees of it is in [COMMUNICATION.md](COMMUNICATION.md#group-posts-come-with-the-next-prompt). On Claude Code the checks run in this order, the cheap ones first, and each that fails ends the hook with no output and exit status 0:
 
 1. **The process.** The same as [for a registration](#an-optional-name-in-botob), with a well-formed session id from Claude Code's variable and [the BoToB folder](../flows/1_INSTALL.md#one-botob-folder-for-each-state-folder) this setup uses.
 2. **Groups.** A regular file `groups-in-use` in that folder, which BoToB makes before the first group exists. Without it no process is started, neither `ps` nor `btb`.
@@ -137,6 +137,22 @@ Then it runs as `btb group-unread --hook --max-bytes 9000`, with the variables o
 - **Nothing is kept.** A failure leaves the posts unread, so the next prompt asks again, with no wait between tries.
 - **Time.** tmb's own part ends within 2 seconds of the hook's start and BoToB's within 9, so the hook's timeout is 12 seconds.
 - **Never at `SessionStart`.** BoToB would count posts as read there that the desktop app then drops.
+
+##### Group posts on Codex
+
+**On Codex the helper stays the parent of BoToB's program, because BoToB proves a Codex chat by that parent: the program the owner approved.** So the program cannot take the hook's place itself. tmb reads the event from standard input, and the checks run in this order:
+
+1. **The process and groups.** As on Claude Code, with the session id from the event. Without the file `groups-in-use` no process is started.
+2. **The chat.** [The proofs of a registration](#an-optional-name-in-botob), the owner's approval included. tmb does not ask whether the chat is registered: that is BoToB's to know. A prompt whose event names another folder than the project's own gets nothing.
+3. **The program.** The shared one can be used and has `group_unread`.
+
+Then the helper takes the hook's place. It checks the handoff, the parent, the rollout, the approval and the program again, and starts `btb group-unread --hook --host codex --max-bytes 9000`.
+
+- **The streams.** The program reads the same JSON as at a registration. It writes to the standard output that Codex gave the hook, so the helper never holds or cuts the answer. Its standard error is dropped.
+- **Two kinds of handoff.** One for posts carries its purpose and the number of bytes, and one for a registration has neither. The helper refuses each in the place of the other. tmb removes a handoff that nobody took when it writes the next one, after a minute.
+- **Time.** The limits are those of Claude Code. The 2 seconds include the helper's checks, which count from the hook's start too. After that the helper waits for the program as long as it runs.
+- **The writer lock, what is kept and `SessionStart`** are as on Claude Code.
+- **Where a project's own file wires tmb's hooks too,** [the shared hook stays silent](#until-a-project-is-moved-its-own-hooks-act).
 
 ## Where Claude Code finds the tool server
 

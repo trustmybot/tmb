@@ -1,14 +1,17 @@
-// `tmb hook botob-posts`: whether BoToB's shared program takes the hook's place to give a Claude Code chat its unread group posts.
+// `tmb hook botob-posts`: whether BoToB's shared program takes the hook's place to give a Claude Code chat its unread group posts, and
+// whether tmb's native helper does to give them to a Codex chat.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapterById } from "../../../src/adapters/index.ts";
-import { ChatRefusal, prepareBotobGroupPosts, type Runtime } from "../../../src/cli/program/index.ts";
+import { ChatRefusal, prepareBotobGroupPosts, prepareCodexGroupPosts, type Runtime } from "../../../src/cli/program/index.ts";
 import type { BotobRuntime } from "../../../src/cli/program/botob-runtime.ts";
 import { openRecord, withRecordAt } from "../../lib/record.ts";
-import { BTB_CAPABILITIES_EXIT_ZERO, BTB_CAPABILITIES_GROUPS, capabilitiesAnswer, placeSharedBtb, runtimeAnswer } from "../../lib/shared-btb.ts";
+import { BTB_CAPABILITIES_EXIT_ZERO, BTB_CAPABILITIES_GROUPS, builtEnrollmentHelper, capabilitiesAnswer, enrollmentAnswer, placeSharedBtb, runtimeAnswer, startCodex } from "../../lib/shared-btb.ts";
 import { type ClaudeHook, standInClaude } from "../../lib/stand-in-claude.ts";
+import { executableIn, until } from "../../lib/stand-in-process.ts";
 
 setDefaultTimeout(30_000);
 
@@ -279,5 +282,232 @@ describe("before it hands over", () => {
       expect(readdirSync(f.stateDir)).toEqual([]);
     }
     expect(fixture().prepare()).not.toBeNull();
+  });
+});
+
+describe("on Codex", () => {
+  const args = "group-unread --hook --host codex --max-bytes 9000";
+  const answer = (text = "a post") => ({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: text } });
+  const openCodex = (over: object = {}) => withRecordAt(project, (store) => store.openSession({ host: "codex", hostSessionId: chat, role: "planner", launchFolder: ".", ...over }));
+
+  /** The user's Codex folder with the chat's rollout, tmb's state folder, and the owner's approval, as they are once a chat can register. */
+  function place({ meta = {}, approved = true }: { meta?: object; approved?: boolean } = {}) {
+    const stateDir = path.join(home, "state");
+    const managedDir = path.join(stateDir, "botob-releases");
+    const services = path.join(managedDir, "services");
+    const results = path.join(managedDir, "enrollment", "results");
+    const sessions = path.join(home, ".codex", "sessions");
+    for (const folder of [services, results, sessions]) mkdirSync(folder, { recursive: true, mode: 0o700 });
+    const marker = path.join(services, `${createHash("sha256").update(JSON.stringify([project, botobHome])).digest("hex")}.key.enrollment`);
+    if (approved) writeFileSync(marker, "", { mode: 0o600 });
+    const rollout = path.join(sessions, `rollout-first-${chat}.jsonl`);
+    writeFileSync(rollout, `${JSON.stringify({ type: "session_meta", payload: { id: chat, cwd: project, originator: "codex-tui", source: "cli", thread_source: "user", ...meta } })}\n`, { mode: 0o600 });
+    return { stateDir, results, rollout, event: { session_id: chat, turn_id: "t", transcript_path: rollout, cwd: project, hook_event_name: "UserPromptSubmit", prompt: "hi" } };
+  }
+
+  describe.skipIf(process.platform !== "darwin")("in a real process below a stand-in Codex", () => {
+    function fixture({ capabilities = BTB_CAPABILITIES_GROUPS, ...given }: { capabilities?: readonly string[]; meta?: object; approved?: boolean } = {}) {
+      const at = place(given);
+      const shared = placeSharedBtb(home);
+      shared.answer("capabilities", capabilitiesAnswer(capabilities));
+      shared.answer("group-unread", answer());
+      // A built tmb carries the helper; the stand-in for an installed one gets it before it starts.
+      const bytes = readFileSync(builtEnrollmentHelper());
+      const carried = path.join(scratch, "carried-helper.ts");
+      writeFileSync(carried, `globalThis.TMB_BOTOB_ENROLLMENT_HELPER = ${JSON.stringify({ data: bytes.toString("base64"), sha256: createHash("sha256").update(bytes).digest("hex") })};\n`);
+      const installed = path.resolve(import.meta.dir, "../../lib/installed-tmb.ts");
+      const tmb = executableIn(path.join(scratch, "tmb-bin"), "tmb-dev", `#!/bin/sh\nTMB_STAND_IN_FILE="$0" exec '${process.execPath}' --preload '${carried}' '${installed}' "$@"\n`);
+      const env = { HOME: home, TMB_STATE_DIR: at.stateDir, CLAUDE_CONFIG_DIR: path.join(home, ".claude"), CODEX_HOME: path.join(home, ".codex"), BTB_HOME: botobHome, CODEX_THREAD_ID: chat, TMB_TEST: "1", TMB_NO_UPDATE: "1", TMB_NO_FEEDBACK: "1" };
+      const run = async ({ name = "botob-posts", cwd = project, env: over = {}, event = {} }: { name?: string; cwd?: string; env?: Record<string, string>; event?: object } = {}) =>
+        (await startCodex(cwd, { ...env, ...over })).run([tmb, "hook", "--host", "codex", "--shared", name], JSON.stringify({ ...at.event, ...event }));
+      const posts = () => shared.calls().filter((call) => call.args.startsWith("group-unread"));
+      return { ...at, shared, run, posts };
+    }
+
+    test("the helper takes the hook's own process and starts the program as its child, whose answer is the hook's, and nothing is kept", async () => {
+      openCodex();
+      useGroups();
+      const f = fixture();
+      f.shared.complainOnPosts("a word on standard error");
+      const { pid, out, err } = await f.run();
+      expect({ out, err }).toEqual({ out: JSON.stringify(answer()), err: "" });
+      expect(f.posts()).toMatchObject([{ args, botobHome, locked: false }]);
+      expect(JSON.parse(f.posts()[0]!.input)).toEqual({ version: 1, event: "UserPromptSubmit", session_id: chat, role: "main", cwd: project, occurred_ms: expect.any(Number) });
+      expect(f.shared.askedForPostsWith()).toMatchObject({ parent: pid, cwd: project, streams: Array(3).fill("other blocking") });
+      expect(readdirSync(f.results)).toEqual([]);
+      expect(withRecordAt(project, (store) => store.botobDelivery.getBinding(store.sessionOf("codex", chat)!.id))).toBeNull();
+    });
+
+    test("an answer longer than 16,384 bytes and later than 2 seconds arrives whole", async () => {
+      openCodex();
+      useGroups();
+      const f = fixture();
+      const long = answer("a".repeat(200_000));
+      f.shared.answer("group-unread", long);
+      f.shared.delay("group-unread", 3);
+      expect((await f.run()).out).toBe(JSON.stringify(long));
+    });
+
+    test.each<[string, Parameters<typeof fixture>[0], (shared: ReturnType<typeof placeSharedBtb>) => void, string[]]>([
+      ["no file", {}, () => rmSync(path.join(botobHome, "groups-in-use")), []],
+      ["no approval", { approved: false }, () => {}, []],
+      ["no program", {}, ({ program }) => unlinkSync(program), []],
+      ["a program others can write", {}, ({ program }) => chmodSync(program, 0o777), []],
+      ["a program without the capability", { capabilities: BTB_CAPABILITIES_EXIT_ZERO }, () => {}, ["capabilities --json", "runtime --json"]],
+      ["a program that breaks off", {}, ({ breakOff }) => breakOff("group-unread", "exit 1"), ["capabilities --json", "runtime --json", args]],
+    ])("with %s the hook says nothing and ends well", async (_name, given, spoil, calls) => {
+      openCodex();
+      useGroups();
+      const f = fixture(given);
+      spoil(f.shared);
+      expect(await f.run()).toMatchObject({ out: "", err: "" });
+      expect(f.shared.calls().map((call) => call.args)).toEqual(calls);
+      expect(readdirSync(f.results)).toEqual([]);
+    });
+
+    test("a registration at the same prompt, which holds the writer lock, and the posts do not disturb each other", async () => {
+      openCodex();
+      useGroups();
+      const f = fixture();
+      f.shared.answer("enroll", enrollmentAnswer(chat, "b".repeat(32)));
+      f.shared.delay("enroll", 1);
+      const [posts] = await Promise.all([f.run(), f.run({ name: "user-prompt-submit" })]);
+      expect(posts.out).toBe(JSON.stringify(answer()));
+      expect(f.posts()).toHaveLength(1);
+      expect(f.shared.calls().filter((call) => call.args.startsWith("enroll"))).toMatchObject([{ args: "enroll --json --host codex --binding-ref --no-migrate", locked: true }]);
+      const binding = () => withRecordAt(project, (store) => store.botobDelivery.getBinding(store.sessionOf("codex", chat)!.id));
+      await until(() => binding() !== null);
+      expect(binding()).toMatchObject({ hostSessionId: chat, bindingRef: "b".repeat(32) });
+    });
+
+    test.each<[string, Parameters<ReturnType<typeof fixture>["run"]>[0], object?]>([
+      ["a subagent", { event: { agent_id: "a", agent_type: "worker" } }],
+      ["a worker", {}, { role: "worker" }],
+      ["a chat below Claude Code", { env: { CLAUDE_CODE_SESSION_ID: other } }],
+      ["an unattended run", { env: { TMB_UNATTENDED: "1" } }],
+    ])("%s gets nothing and runs nothing of BoToB", async (_name, over, row = {}) => {
+      openCodex(row);
+      useGroups();
+      const f = fixture();
+      expect(await f.run(over)).toMatchObject({ out: "", err: "" });
+      expect(f.shared.calls()).toEqual([]);
+    });
+  });
+
+  describe("before the helper takes over", () => {
+    const adapter = adapterById("codex");
+
+    function fixture({ env = {}, event = {}, meta, approved, cwd = project, compiled = true, channel = "dev", platform = "darwin", trusted = true, silent: isSilent = false, shared = true, parentMs = 0, programMs = 0, status = "ready", capabilities = BTB_CAPABILITIES_GROUPS, handsOver = true }: {
+      env?: Record<string, string | undefined>; event?: object; meta?: object; approved?: boolean; cwd?: string; compiled?: boolean; channel?: string; platform?: string; trusted?: boolean; silent?: boolean; shared?: boolean; parentMs?: number; programMs?: number; status?: string; capabilities?: readonly string[]; handsOver?: boolean;
+    } = {}) {
+      const at = place({ meta, approved });
+      const program = path.join(home, ".local", "bin", "btb");
+      const helper = path.join(at.stateDir, "botob-releases", "enrollment", "tmb-codex-enrollment");
+      const file = path.join(at.results, "handoff");
+      const asked = { parents: 0, programs: 0 };
+      const handoffs: unknown[] = [];
+      const clock = { ms: Date.now() };
+      const started = clock.ms + 0.5;
+      const runtime = {
+        env: { HOME: home, CODEX_THREAD_ID: chat, ...env }, compiled, installed: compiled ? "/bin/tmb-dev" : null,
+        ports: { platform, ppid: 42 }, cwd: () => cwd, updaterOptions: () => ({ program: { channel }, stateDir: at.stateDir }),
+      } as unknown as Runtime;
+      const host = new Proxy(adapter, { get: (target, name) => {
+        if (name === "sharedHookStaysSilent") return () => isSilent;
+        const value = Reflect.get(target, name, target) as unknown;
+        return typeof value === "function" ? value.bind(target) : value;
+      } });
+      const prepare = () => prepareCodexGroupPosts(runtime, host, JSON.stringify({ ...at.event, ...event }), shared, started, {
+        trustedParent: () => (asked.parents++, clock.ms += parentMs, trusted),
+        inspect: () => (asked.programs++, clock.ms += programMs, { status, capabilities, executable: program } as unknown as BotobRuntime),
+        now: () => clock.ms,
+        handoff: (input) => (handoffs.push(input), writeFileSync(file, ""), handsOver ? { helper, file, args: [helper, "posts"] } : null),
+      });
+      return { ...at, prepare, asked, handoffs, program, helper, file, occurredMs: Math.floor(started) };
+    }
+
+    test("hands over what the helper needs, counted from the hook's start, and can take it back", () => {
+      openCodex();
+      useGroups();
+      const f = fixture({ env: { OPENAI_API_KEY: "excluded-test-value" } });
+      const given = f.prepare();
+      expect(given).toEqual({ file: f.helper, args: [f.helper, "posts"], env: { HOME: home, CODEX_HOME: path.join(home, ".codex"), BTB_HOME: botobHome, CODEX_THREAD_ID: chat }, abandon: expect.any(Function) });
+      expect(f.handoffs).toEqual([{ managedDir: path.join(f.stateDir, "botob-releases"), home, executable: f.program, scope: project, botobHome, sessionId: chat, occurredMs: f.occurredMs, rollout: f.rollout, maxBytes: 9_000 }]);
+      given!.abandon!();
+      expect(existsSync(f.file)).toBe(false);
+      expect(existsSync(path.join(f.stateDir, "botob-releases", "botob-home.json"))).toBe(false);
+    });
+
+    test.each<[string, Parameters<typeof fixture>[0], object?]>([
+      ["a source run", { compiled: false }],
+      ["another channel", { channel: "stable" }],
+      ["another system", { platform: "linux" }],
+      ["an unattended run", { env: { TMB_UNATTENDED: "1" } }],
+      ["a role's start", { env: { TMB_START_ID: "start-1" } }],
+      ["a local model's session", { env: { TMB_LOCAL_SERVER: "http://127.0.0.1:1" } }],
+      ["a chat below another host", { env: { CLAUDE_CODE_SESSION_ID: other } }],
+      ["another thread's process", { env: { CODEX_THREAD_ID: other } }],
+      ["a BoToB folder that is no absolute path", { env: { BTB_HOME: "btb" } }],
+      ["a subagent", { event: { agent_id: "a", agent_type: "worker" } }],
+      ["the event of a session start", { event: { hook_event_name: "SessionStart" } }],
+      ["an event without a rollout", { event: { transcript_path: null } }],
+      ["a prompt in another folder", { event: { cwd: tmpdir() } }],
+      ["a hook run in another folder", { cwd: tmpdir() }],
+      ["a session with no row", { event: { session_id: other }, env: { CODEX_THREAD_ID: other } }],
+      ["a worker", {}, { role: "worker" }],
+      ["a reviewer", {}, { role: "reviewer" }],
+      ["a chat in a worktree of a task", {}, { startedInTask: "01ARZ3NDEKTSV4RRFFQ69G5FAV" }],
+      ["a chat first opened in a subfolder", {}, { launchFolder: "src" }],
+      ["a project whose own file wires the hook too", { silent: true }],
+    ])("%s is refused before any process is asked", (_name, given, row = {}) => {
+      openCodex(row);
+      useGroups();
+      const f = fixture(given);
+      expect(f.prepare()).toBeNull();
+      expect([f.asked, f.handoffs]).toEqual([{ parents: 0, programs: 0 }, []]);
+    });
+
+    test("without the file nothing is asked, not even which files wire the hook", () => {
+      openCodex();
+      mkdirSync(botobHome, { mode: 0o700 });
+      const f = fixture();
+      expect(f.prepare()).toBeNull();
+      expect([f.asked, f.handoffs]).toEqual([{ parents: 0, programs: 0 }, []]);
+    });
+
+    test("the project's own hook answers where the shared one stays silent", () => {
+      openCodex();
+      useGroups();
+      expect(fixture({ silent: true, shared: false }).prepare()).not.toBeNull();
+    });
+
+    test.each<[string, Parameters<typeof fixture>[0], object]>([
+      ["a parent that is not Codex", { trusted: false }, { parents: 1, programs: 0 }],
+      ["a fork's rollout", { meta: { id: other } }, { parents: 1, programs: 0 }],
+      ["a subagent's rollout", { meta: { thread_source: "subagent" } }, { parents: 1, programs: 0 }],
+      ["an exec run's rollout", { meta: { originator: "codex_exec", source: "exec" } }, { parents: 1, programs: 0 }],
+      ["a project without the owner's approval", { approved: false }, { parents: 1, programs: 0 }],
+      ["a proof that took the time there is", { parentMs: 2_000 }, { parents: 1, programs: 0 }],
+      ["a program that took the time there is", { programMs: 2_000 }, { parents: 1, programs: 1 }],
+      ["a blocked program", { status: "blocked" }, { parents: 1, programs: 1 }],
+      ["a store that is not made yet", { status: "empty" }, { parents: 1, programs: 1 }],
+      ["a program without the capability", { capabilities: BTB_CAPABILITIES_EXIT_ZERO }, { parents: 1, programs: 1 }],
+    ])("%s gives nothing, and the next prompt asks again", (_name, given, asked) => {
+      openCodex();
+      useGroups();
+      for (let prompt = 0; prompt < 3; prompt++) {
+        const f = fixture(given);
+        expect(f.prepare()).toBeNull();
+        expect(f.asked).toEqual(asked as typeof f.asked);
+        expect([f.handoffs, readdirSync(f.results)]).toEqual([[], []]);
+      }
+      expect(fixture().prepare()).not.toBeNull();
+    });
+
+    test("no handoff gives nothing", () => {
+      openCodex();
+      useGroups();
+      expect(fixture({ handsOver: false }).prepare()).toBeNull();
+    });
   });
 });

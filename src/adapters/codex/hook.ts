@@ -4,7 +4,7 @@ import { costUnderModel, type Decision, decide, type EndedAgentReader, handleEve
 import type { BotobHookEvidence, HookReply, HookRun, Leftover } from "../host-adapter.ts";
 import { calledTool, isObject, type JsonObject, leftoversTexts, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES, TOOL_CALL_TOOL } from "../common/index.ts";
 import { rolloutOf } from "./activity.ts";
-import type { HookName } from "./hooks-json.ts";
+import { CODEX_POSTS_HOOK, type HookName } from "./hooks-json.ts";
 import { projectHooksAct } from "./project-hooks.ts";
 import { agentModel, nativeModelPair } from "./role-files.ts";
 import { openCardsOf, readRollout, sessionReadingOf, spawnOfRollout, turnTimesOf } from "./rollout.ts";
@@ -198,6 +198,8 @@ export class CodexHookTranslator {
     "subagent-stop": (input, run) => this.subagentStop(input, run),
     stop: (input, run) => this.stop(input, run),
     "session-end": (input, run) => this.sessionEnd(input, run),
+    // The command line answers it, as BoToB writes its text.
+    [CODEX_POSTS_HOOK]: () => "",
   };
 
   private plannerGuidance(run: HookRun): { opening?: string; hostNote?: string } {
@@ -426,7 +428,7 @@ export class CodexHookTranslator {
   }
 
   botobHookEvidence(event: string, stdinText: string): BotobHookEvidence | null {
-    const name = event === "session-start" ? "SessionStart" : event === "user-prompt-submit" ? "UserPromptSubmit" : null;
+    const name = event === "session-start" ? "SessionStart" : event === "user-prompt-submit" || event === CODEX_POSTS_HOOK ? "UserPromptSubmit" : null;
     if (name === null) return null;
     try {
       const input = this.parsed(stdinText);
