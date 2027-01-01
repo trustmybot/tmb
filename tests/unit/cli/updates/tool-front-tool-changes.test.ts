@@ -42,7 +42,7 @@ for (const protocol of ["initialize", "server/discover"] as const) {
   const modern = protocol === "server/discover";
 
   /** An open session on build OWN; each build lists the pages of tools, or stays silent, as `before` and `after` say. */
-  async function session(before: unknown[][] | "silent", after: unknown[][] | "silent") {
+  async function session(before: unknown[][] | "silent", after: unknown[][] | "silent", expireOnMove = false) {
     const tools = path.join(scratch, "tools.json");
     writeFileSync(tools, JSON.stringify({ [OWN]: before, [INSTALLED]: after }));
     const input = new PassThrough();
@@ -53,6 +53,13 @@ for (const protocol of ["initialize", "server/discover"] as const) {
     const log = path.join(scratch, "ended.log");
     writeFileSync(log, "");
     let installed = OWN;
+    const expirations = new Set<() => void>();
+    const expireCursors = () => {
+      for (const expire of expirations) {
+        expirations.delete(expire);
+        expire();
+      }
+    };
     let successorChecks = 0;
     let replacements = 0;
     const engine = (version: string) => [process.execPath, STAND_IN, version, ...(modern ? [MODERN] : [])];
@@ -61,7 +68,13 @@ for (const protocol of ["initialize", "server/discover"] as const) {
       installedEngine: engine(INSTALLED),
       installedVersion: () => installed,
       env: { ...process.env, STALL_ENGINE_TOOLS: tools, STALL_ENGINE_LOG: log },
-      onVersion: () => {},
+      onVersion: (version) => {
+        if (version === INSTALLED && expireOnMove) expireCursors();
+      },
+      scheduleToolCursorExpiry: (expire) => {
+        expirations.add(expire);
+        return () => void expirations.delete(expire);
+      },
       onWait: () => {},
       onMoveFailed: (reason) => failures.push(reason),
       restartHost: "restart it",
@@ -81,7 +94,8 @@ for (const protocol of ["initialize", "server/discover"] as const) {
       input,
       output,
     });
-    ends.push(() => (input.end(), front));
+    const close = () => (input.end(), front);
+    ends.push(close);
     const send = (message: Record<string, unknown>) => void input.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
     const request = (id: number, method: string, params: Record<string, unknown>) =>
       send({ id, method, params: modern ? { ...params, _meta: META } : params });
@@ -98,7 +112,7 @@ for (const protocol of ["initialize", "server/discover"] as const) {
     const list = async (id: number, cursor?: string) => (await ask(id, "tools/list", cursor === undefined ? {} : { cursor })).result;
     await ask(1, protocol, modern ? {} : { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
     const cancel = (id: number) => send({ method: "notifications/cancelled", params: { requestId: id } });
-    return { request, ask, call, list, cancel, failures, successorChecks: () => successorChecks, replacements: () => replacements, install: () => void (installed = INSTALLED), ended: () => readFileSync(log, "utf8").split("\n").filter(Boolean) };
+    return { request, ask, call, list, cancel, close, expirations, seen, failures, successorChecks: () => successorChecks, replacements: () => replacements, install: () => void (installed = INSTALLED), ended: () => readFileSync(log, "utf8").split("\n").filter(Boolean) };
   }
 
   describe(`the line of a move (${protocol})`, () => {
@@ -129,6 +143,24 @@ for (const protocol of ["initialize", "server/discover"] as const) {
       expect(await host.call(9, "new")).toEqual([INSTALLED]);
     });
 
+    test("honors a continuation received before its cursor expires during the move", async () => {
+      const oldPage = tool("old_page");
+      const host = await session([[tool("old")], [oldPage]], [[tool("new")]], true);
+      const old = await host.list(2);
+      const abandoned = await host.list(3);
+      host.install();
+      const fresh = host.list(4);
+      const next = host.list(5, old!.nextCursor!);
+      host.request(6, "tools/list", { cursor: old!.nextCursor! });
+      host.cancel(6);
+      const duplicate = host.ask(7, "tools/list", { cursor: old!.nextCursor! });
+      expect(await fresh).toEqual({ tools: [tool("new")] });
+      expect(await next).toEqual({ tools: [oldPage] });
+      expect((await duplicate).error?.code).toBe(-32602);
+      expect((await host.ask(8, "tools/list", { cursor: abandoned!.nextCursor! })).error?.code).toBe(-32602);
+      await until("the old engine retires after the reserved page", () => host.ended().includes(OWN));
+    });
+
     test("retires the old engine when its abandoned cursor is evicted", async () => {
       const host = await session([[tool("old")], []], [[tool("new")], []]);
       const abandoned = await host.list(2);
@@ -148,6 +180,19 @@ for (const protocol of ["initialize", "server/discover"] as const) {
       host.cancel(4);
       await until("the old engine retires after continuation cancellation", () => host.ended().includes(OWN));
       expect((await host.ask(5, "tools/list", { cursor: old!.nextCursor! })).error?.code).toBe(-32602);
+      expect(host.seen.some((message) => message.id === 4 || message.method === "notifications/message")).toBe(false);
+      expect(host.expirations.size).toBe(0);
+    });
+
+    test("clears cursor expirations and retires both engines when the host closes", async () => {
+      const host = await session([[tool("old")], []], [[tool("new")], []]);
+      expect((await host.list(2))?.nextCursor).toBeString();
+      host.install();
+      expect((await host.list(3))?.nextCursor).toBeString();
+      expect(host.expirations.size).toBe(2);
+      expect(await host.close()).toBe(0);
+      expect(host.expirations.size).toBe(0);
+      expect(host.ended().sort()).toEqual([OWN, INSTALLED]);
     });
 
     test("waits to look for a successor until a tool result carries the discovery notice", async () => {
