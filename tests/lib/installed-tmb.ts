@@ -10,8 +10,12 @@ process.env.TMB_UPDATE_FILE = execPath;
 const runtime = new Runtime({
   env: process.env,
   stdin: process.stdin,
-  stdout: process.stdout,
-  stderr: process.stderr,
+  get stdout() {
+    return process.stdout;
+  },
+  get stderr() {
+    return process.stderr;
+  },
   execPath,
   pid: process.pid,
   ppid: process.ppid,

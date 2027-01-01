@@ -4,6 +4,7 @@ import path from "node:path";
 import { lateFront, OLDER_FRONT_STAYS, sessionEntries, wiredProgram } from "../../updates/index.ts";
 import { type HostAdapter, isKeptGap } from "../../../adapters/index.ts";
 import { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, hostsSetUp, programOfCommand, pushGateGaps, type ProgramTie, type Settings, sharedFoldersOf, type Store, tiedProgram, unnamedRepos, unnamedReposFix } from "../../../engine/index.ts";
+import { withGroupPostsGap } from "./group-posts-check.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 
@@ -73,7 +74,7 @@ export function hostFilesChecks(env: DoctorEnv, projectDir: string, state: { sto
       findings.push(finding("host files", { status: "ok", summary: `${adapter.name}: this tmb cannot check its files` }));
       continue;
     }
-    const gaps = adapter.wiringGaps(projectDir, command, sharedFoldersOf(settings, null));
+    const gaps = withGroupPostsGap(env, adapter, projectDir, adapter.wiringGaps(projectDir, command, sharedFoldersOf(settings, null)));
     findings.push(
       gaps.length === 0
         ? finding("host files", { status: "ok", summary: `${adapter.name}'s files match what this tmb wires` })

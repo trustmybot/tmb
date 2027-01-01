@@ -29,8 +29,13 @@ const ports: ProcessPorts = {
   env: process.env,
   apiKeys,
   stdin: process.stdin,
-  stdout: process.stdout,
-  stderr: process.stderr,
+  // Read only to write: Bun makes a pipe or socket non-blocking at the first use, also for a program that later takes this process's place.
+  get stdout() {
+    return process.stdout;
+  },
+  get stderr() {
+    return process.stderr;
+  },
   execPath: process.execPath,
   pid: process.pid,
   ppid: process.ppid,

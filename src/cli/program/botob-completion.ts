@@ -51,10 +51,10 @@ async function completeDirectEnrollment(answer: EnrollmentAnswer, refusal: ChatR
         return false;
       }
       if (found.state === "bound") {
-        const saved = hasRecord(projectDir) ? recordEnrollmentAnswer(projectDir, answer, found) : false;
-        if (saved === true) refusal.clear();
-        else fail("not_recorded");
-        if (saved !== "busy") return saved;
+        const saved = hasRecord(projectDir) ? recordEnrollmentAnswer(projectDir, answer, found) : "not_recorded";
+        if (saved === "saved") refusal.clear();
+        else fail(saved === "busy" ? "not_recorded" : saved);
+        if (saved !== "busy") return saved === "saved";
       }
       await sleep(Math.min(COMPLETION_POLL_MS, remaining));
     }

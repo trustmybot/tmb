@@ -305,6 +305,23 @@ describe("managed Codex enrollment", () => {
     expect(withRecordAt(project, store => consumeBotobEnrollmentResult(store, { managedDir: f.managedDir, projectDir: project, hostSessionId: sessionId, botobHome: path.join(f.home, ".btb") }))).toBe(false);
   });
 
+  test("the name of a result is recorded as BoToB gives it, and moves to a newer chat and back", () => {
+    const otherChat = "00000000-0000-4000-8000-000000000002";
+    const name = `codex-${otherChat}`;
+    const register = (chatId: string) => {
+      const f = fixture({ chatId });
+      f.writeResult({ name });
+      expect(f.outcome()).not.toBeNull();
+      return f;
+    };
+    const first = register(sessionId);
+    expect(first.binding()).toMatchObject({ hostSessionId: sessionId, name });
+    const second = register(otherChat);
+    expect([first.binding(), second.binding()?.name]).toEqual([null, name]);
+    register(sessionId);
+    expect([first.binding()?.name, second.binding()]).toEqual([name, null]);
+  });
+
   test("a missing config file holds no enrollment back", () => {
     const f = fixture();
     f.writeResult();
@@ -682,6 +699,50 @@ describe("Claude Code enrollment", () => {
       expect([f.enrollments().length, f.claude.lists()]).toEqual([1, lists]);
     });
 
+    test.each([["a subfolder", "project/src/deep"], ["a repo below the project", "project/shop"], ["a task's worktree", "project/.tmb/worktrees/one"], ["a worktree beside the project", "beside"]])("a prompt whose agent works in %s registers the chat for the project's own folder, with the event unread and its standard error kept", async (_name, place) => {
+      open();
+      const f = fixture();
+      const folder = path.join(scratch, place);
+      mkdirSync(folder, { recursive: true });
+      f.shared.complainOnEnroll("a word on standard error");
+      const input = { ...f.input, cwd: folder };
+      const { pid, out, err, status } = f.run({ cwd: folder, input });
+      expect({ out, err, status }).toEqual({ out: "", err: "a word on standard error", status: 0 });
+      expect(f.shared.enrolledWith()).toEqual({ parent: pid, cwd: folder, sessionId: chat, scope: project, input: "socket", mode: "blocking" });
+      expect(f.enrollments().map((call) => call.input)).toEqual([JSON.stringify(input)]);
+      await until(() => bindingOf() !== null);
+      expect(bindingOf()).toMatchObject({ name: `cc-${chat}`, scope: project });
+    });
+
+    test.each([
+      ["a chat opened in a subfolder", "src", "src"],
+      ["a chat opened in a task's worktree", ".tmb/worktrees/one", ".tmb/worktrees/one"],
+      ["a session first opened in the project's own folder and resumed from a subfolder", "src", "."],
+      ["a session first opened in the project's own folder and resumed from a worktree", ".tmb/worktrees/one", "."],
+      ["a session a prompt recorded in a chat opened in a subfolder", "src", null],
+    ])("%s never registers, also when its agent works in the project's own folder", (_name, place, launchFolder) => {
+      open({ launchFolder });
+      const f = fixture();
+      const opened = path.join(project, place);
+      mkdirSync(opened, { recursive: true });
+      // Without the test flag tmb finds the project above the folder the chat was opened in, as an installed one does.
+      const env = { CLAUDE_PROJECT_DIR: opened, TMB_TEST: "0" };
+      for (const event of ["botob-enroll", "botob-enroll-prompt"]) for (const cwd of [opened, project]) expect(f.run({ event, cwd, input: { ...f.input, cwd }, env })).toMatchObject({ out: "", err: "", status: 0 });
+      expect([f.shared.calls(), f.claude.lists()]).toEqual([[], 0]);
+      expect(bindingOf()).toBeNull();
+    });
+
+    test("a session that a prompt from a subfolder recorded first registers, as its Claude Code was opened in the project's own folder", async () => {
+      const f = fixture();
+      const folder = path.join(project, "src");
+      mkdirSync(folder);
+      await claudePrompt(chat, { folder, env: f.env });
+      expect(withRecordAt(project, (store) => store.sessionOf("claude-code", chat)!.launchFolder)).toBeNull();
+      expect(f.run({ cwd: folder, input: { ...f.input, cwd: folder } })).toMatchObject({ out: "", err: "", status: 0 });
+      await until(() => bindingOf() !== null);
+      expect(bindingOf()).toMatchObject({ name: `cc-${chat}`, bindingRef: reference, scope: project });
+    });
+
     test("each source of a session start registers the chat, and a new session id gets a name of its own beside the old one", async () => {
       const f = fixture();
       const next = { clear: "00000000-0000-4000-8000-000000000002", fork: "00000000-0000-4000-8000-000000000003" };
@@ -696,6 +757,39 @@ describe("Claude Code enrollment", () => {
       }
       expect(f.enrollments().map(({ input }) => JSON.parse(input).source)).toEqual(sources.map(([source]) => source));
       expect([chat, next.clear, next.fork].map((id) => bindingOf(id)?.name)).toEqual([`cc-${chat}`, `cc-${next.clear}`, `cc-${next.fork}`]);
+    });
+
+    test("a name BoToB gives is the one shown, and when it moves to a newer chat the older one asks again at its next prompt", async () => {
+      const other = "00000000-0000-4000-8000-000000000002";
+      const name = `cc-${other}`;
+      const f = fixture();
+      const register = async (id: string) => {
+        f.shared.answer("enroll", claudeEnrollmentAnswer(id, reference, name));
+        expect(f.run({ sessionId: id, input: { ...f.input, session_id: id } })).toMatchObject({ out: "", err: "", status: 0 });
+        await until(() => bindingOf(id) !== null && f.answers().length === 0);
+      };
+      for (const id of [chat, other]) open({ hostSessionId: id });
+
+      await register(chat);
+      expect(bindingOf()).toMatchObject({ hostSessionId: chat, name });
+      expect(await tmb(["session", "list"], project)).toContain(`BoToB: ${name}, verified at `);
+      await register(other);
+      expect([bindingOf(), bindingOf(other)?.name]).toEqual([null, name]);
+      await register(chat);
+      expect([bindingOf()?.name, bindingOf(other)]).toEqual([name, null]);
+      expect(f.enrollments()).toHaveLength(3);
+    });
+
+    test.each<[string, object]>([
+      ["a name of a wrong form", { name: "desk a" }],
+      ["another session", { session_id: "00000000-0000-4000-8000-000000000002" }],
+    ])("an answer with %s is refused", async (_name, over) => {
+      open();
+      const f = fixture();
+      f.shared.answer("enroll", { ...claudeEnrollmentAnswer(chat, reference), ...over });
+      expect(f.run()).toMatchObject({ out: "", err: "", status: 0 });
+      await until(() => f.kept().reason === "refused" && f.answers().length === 0);
+      expect(bindingOf()).toBeNull();
     });
 
     test("a program that cannot register Claude Code's chats for tmb is asked what it can do and never to enroll", () => {
@@ -873,7 +967,7 @@ describe("Claude Code enrollment", () => {
       const clock = { ms: Date.now() + laterMs, slept: 0 };
       const asked = { chats: 0, programs: 0, completions: [] as object[] };
       const runtime = {
-        env: { HOME: home, CLAUDE_CODE_SESSION_ID: id, ...env }, compiled, installed: compiled ? "/bin/tmb-dev" : null,
+        env: { HOME: home, CLAUDE_CODE_SESSION_ID: id, CLAUDE_PROJECT_DIR: project, ...env }, compiled, installed: compiled ? "/bin/tmb-dev" : null,
         ports: { platform, ppid: 42 }, cwd: () => cwd, updaterOptions: () => ({ program: { channel }, stateDir }),
       } as unknown as Runtime;
       const host = { ...adapter, sessionIdVariable: adapter.sessionIdVariable, sessionProject: () => project, id: adapter.id,
@@ -901,7 +995,7 @@ describe("Claude Code enrollment", () => {
       const given = await f.prepare();
       const [file] = f.files();
       expect(given).toMatchObject({
-        file: "/bin/sh", args: ["/bin/sh", "-c", expect.stringMatching(/^exec "\$0" enroll --json --binding-ref --no-migrate > "\$1"$/), f.program, path.join(f.results, file!)],
+        file: "/bin/sh", args: ["/bin/sh", "-c", 'exec "$0" enroll --json --binding-ref --no-migrate > "$1"', f.program, path.join(f.results, file!)],
         env: { HOME: f.home, BTB_HOME: path.join(f.home, ".btb"), BTB_MAIN_SESSION_ID: chat, BTB_ENROLL_SCOPE: project, CLAUDE_CODE_SESSION_ID: chat, KEPT: "yes" },
       });
       expect(given!.env).not.toHaveProperty("TMB_HANDED_OVER");
@@ -925,7 +1019,9 @@ describe("Claude Code enrollment", () => {
       ["a worker", {}, { role: "worker" }],
       ["a reviewer", {}, { role: "reviewer" }],
       ["a chat opened in a subfolder", {}, { launchFolder: "src" }],
-      ["a chat whose folder is not known", {}, { launchFolder: null }],
+      ["a chat whose Claude Code does not name the folder it was opened in", { env: { CLAUDE_PROJECT_DIR: undefined } }],
+      ["a chat whose Claude Code names an empty folder", { env: { CLAUDE_PROJECT_DIR: "" } }],
+      ["a chat whose Claude Code names a folder that is gone", { env: { CLAUDE_PROJECT_DIR: "/nonexistent/project" } }],
       ["a chat in a worktree of a task", {}, { startedInTask: "01ARZ3NDEKTSV4RRFFQ69G5FAV" }],
     ])("%s is refused before anything is asked", async (_name, given, row = {}) => {
       open(row);
@@ -935,11 +1031,9 @@ describe("Claude Code enrollment", () => {
       expect(f.files()).toEqual([]);
     });
 
-    test("so are a folder that is not the project's own, an ended session, a child session and a host set up as the reviewer", async () => {
+    test("so are an ended session, a child session and a host set up as the reviewer", async () => {
       const id = open();
-      mkdirSync(path.join(project, "src"));
       const refused = async (given = {}) => { const f = fixture(given); expect(await f.prepare()).toBeNull(); expect(f.asked.chats).toBe(0); };
-      await refused({ cwd: path.join(project, "src") });
       withRecordAt(project, (store) => store.openSession({ host: "claude-code", hostSessionId: "00000000-0000-4000-8000-000000000002", role: "planner", launchFolder: ".", parentId: id }));
       await refused({ id: "00000000-0000-4000-8000-000000000002" });
       withRecordAt(project, (store) => store.sessions.endSession("claude-code", chat));
@@ -1214,10 +1308,11 @@ describe("Claude Code enrollment", () => {
         for (let time = 0; time < 2; time++) await fixture().prepare();
         expect(await fixture().prepare()).toBeNull();
         await Bun.sleep(2);
-        const start = fixture({ event: "botob-enroll", cwd: scratch });
+        const start = fixture({ event: "botob-enroll", env: { CODEX_CI: "1" } });
         expect(await start.prepare()).toBeNull();
         const moment = start.keptStart();
-        expect([moment, start.kept()]).toMatchObject([{ started: expect.any(Number) }, { count: 2 }]);
+        expect(moment.started).toBeNumber();
+        expect(start.kept()).toMatchObject({ count: 2 });
         expect(await fixture().prepare()).not.toBeNull();
         expect([start.keptStart(), start.kept()]).toMatchObject([moment, { count: 1 }]);
       });

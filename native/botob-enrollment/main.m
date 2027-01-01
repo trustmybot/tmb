@@ -38,6 +38,12 @@ static BOOL matches(NSString *value, NSString *pattern) {
     return range.location == 0 && range.length == value.length;
 }
 
+// Whether BoToB can give a chat this name. src/cli/program/botob-service.ts has the same rule in `isBotobName`, so a change to
+// one needs the same change to the other.
+static BOOL botobName(NSString *value) {
+    return matches(value, @"[A-Za-z0-9][A-Za-z0-9._-]{0,63}") && [value caseInsensitiveCompare:@"btb"] != NSOrderedSame;
+}
+
 static BOOL privateDirectory(NSString *path) {
     struct stat info;
     return path && lstat(path.fileSystemRepresentation, &info) == 0 &&
@@ -283,29 +289,43 @@ static NSString *digestOf(int fd) {
     return hexadecimal(digest);
 }
 
-// The one BoToB program this helper runs, `.local/bin/btb` below HOME, as its file identity and contents digest; nil when it
-// is another path or not safe to run. The folders above it may be links. src/cli/program/botob-runtime.ts makes the same
-// file checks, so a change to one needs the same change to the other.
-static NSString *sharedProgram(NSString *home, NSString *candidate) {
+// Opens the one BoToB program this helper runs, `.local/bin/btb` below HOME; -1 when it is another path or not safe to run.
+// The folders above it may be links. src/cli/program/botob-runtime.ts makes the same file checks, so a change to one needs
+// the same change to the other.
+static int openSharedProgram(NSString *home, NSString *candidate, struct stat *info) {
     NSString *program = [home stringByAppendingPathComponent:@".local/bin/btb"];
     NSString *folder = canonical(program.stringByDeletingLastPathComponent);
-    struct stat info;
-    if (!folder || ![candidate isEqual:program] || lstat(folder.fileSystemRepresentation, &info) != 0 ||
-        !S_ISDIR(info.st_mode) || info.st_uid != geteuid() || (info.st_mode & 022)) return nil;
+    if (!folder || ![candidate isEqual:program] || lstat(folder.fileSystemRepresentation, info) != 0 ||
+        !S_ISDIR(info->st_mode) || info->st_uid != geteuid() || (info->st_mode & 022)) return -1;
     int fd = open(program.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
-    if (fd < 0) return nil;
-    NSString *identity = nil;
+    if (fd < 0) return -1;
     struct mach_header_64 header;
-    if (fstat(fd, &info) == 0 && S_ISREG(info.st_mode) && info.st_uid == geteuid() && !(info.st_mode & 022) &&
-        (info.st_mode & S_IXUSR) && pread(fd, &header, sizeof(header), 0) == sizeof(header) &&
-        header.magic == MH_MAGIC_64 && header.cputype == architecture && header.filetype == MH_EXECUTE) {
-        NSString *digest = digestOf(fd);
-        if (digest) identity = [NSString stringWithFormat:@"%lld:%llu:%lld:%lld.%09ld:%@", (long long)info.st_dev,
-            (unsigned long long)info.st_ino, (long long)info.st_size, (long long)info.st_mtimespec.tv_sec,
-            info.st_mtimespec.tv_nsec, digest];
-    }
+    if (fstat(fd, info) == 0 && S_ISREG(info->st_mode) && info->st_uid == geteuid() && !(info->st_mode & 022) &&
+        (info->st_mode & S_IXUSR) && pread(fd, &header, sizeof(header), 0) == sizeof(header) &&
+        header.magic == MH_MAGIC_64 && header.cputype == architecture && header.filetype == MH_EXECUTE) return fd;
+    close(fd);
+    return -1;
+}
+
+// The shared program's file identity and contents digest, which tell it from one that replaced it; nil when it may not run.
+static NSString *sharedProgram(NSString *home, NSString *candidate) {
+    struct stat info;
+    int fd = openSharedProgram(home, candidate, &info);
+    if (fd < 0) return nil;
+    NSString *digest = digestOf(fd), *identity = nil;
+    if (digest) identity = [NSString stringWithFormat:@"%lld:%llu:%lld:%lld.%09ld:%@", (long long)info.st_dev,
+        (unsigned long long)info.st_ino, (long long)info.st_size, (long long)info.st_mtimespec.tv_sec,
+        info.st_mtimespec.tv_nsec, digest];
     close(fd);
     return identity;
+}
+
+static BOOL mayRunSharedProgram(NSString *home, NSString *candidate) {
+    struct stat info;
+    int fd = openSharedProgram(home, candidate, &info);
+    if (fd < 0) return NO;
+    close(fd);
+    return YES;
 }
 
 static BOOL safeFolders(NSString *root, NSString *botobHome) {
@@ -401,6 +421,25 @@ static NSDictionary *invoke(NSString *executable, NSString *scope, NSDictionary 
     return jsonObject(output);
 }
 
+// Starts BoToB as this helper's child, as it proves the chat by its parent, and waits for its end. It writes its answer straight
+// to the standard output that Codex gave the hook, so neither a size nor a time limit here can cut it; BoToB limits itself.
+static void giveGroupPosts(NSString *executable, NSString *scope, NSDictionary *environment, NSString *maxBytes, NSData *input) {
+    NSPipe *inPipe = [NSPipe pipe];
+    // The input is smaller than a pipe holds. Written while this process still has the reading end, it can raise no SIGPIPE.
+    BOOL wrote = [inPipe.fileHandleForWriting writeData:input error:NULL];
+    [inPipe.fileHandleForWriting closeFile];
+    if (!wrote) return;
+    NSTask *task = [NSTask new];
+    task.executableURL = [NSURL fileURLWithPath:executable];
+    task.arguments = @[@"group-unread", @"--hook", @"--host", @"codex", @"--max-bytes", maxBytes];
+    task.currentDirectoryURL = [NSURL fileURLWithPath:scope];
+    task.environment = environment;
+    task.standardInput = inPipe;
+    task.standardOutput = NSFileHandle.fileHandleWithStandardOutput;
+    task.standardError = NSFileHandle.fileHandleWithNullDevice;
+    if ([task launchAndReturnError:NULL]) [task waitUntilExit];
+}
+
 static NSDictionary *enrollWithoutMigration(NSString *executable, NSString *scope, NSDictionary *environment,
                                               NSData *input, __typeof__(&invoke) invokeClient, BOOL (^stillTrusted)(void)) {
     NSDictionary *reply = invokeClient(executable, scope, environment, @[@"capabilities", @"--json"], nil);
@@ -436,15 +475,14 @@ static NSString *enrollmentResultPath(NSString *results, NSString *session, NSSt
 }
 
 static BOOL publishEnrollmentResult(NSString *results, NSString *session, NSString *scope, NSString *botobHome,
-                                    NSString *nonce, long long occurred, NSString *bindingRef) {
+                                    NSString *nonce, long long occurred, NSString *name, NSString *bindingRef) {
     if (!privateDirectory(results) || ![canonical(results) isEqual:results]) return NO;
     NSString *file = enrollmentResultPath(results, session, scope, botobHome);
     NSDictionary *previous = jsonObject(readOwnedFile(file, 16384, NO, YES, 0600));
     id previousTime = previous[@"occurredMs"];
-    NSString *name = [@"codex-" stringByAppendingString:session];
     if ([previous[@"version"] isEqual:@2] && [previous[@"sessionId"] isEqual:session] &&
         [previous[@"scope"] isEqual:scope] && [previous[@"botobHome"] isEqual:botobHome] &&
-        [previous[@"name"] isEqual:name] && matches(previous[@"bindingRef"], @"[0-9a-f]{32}") &&
+        botobName(previous[@"name"]) && matches(previous[@"bindingRef"], @"[0-9a-f]{32}") &&
         matches(previous[@"nonce"], @"[0-9a-f]{32}") && positiveInteger(previousTime) &&
         [previousTime longLongValue] >= occurred && [previousTime longLongValue] <= nowMs()) return NO;
     NSData *result = [NSJSONSerialization dataWithJSONObject:@{@"version": @2, @"scope": scope, @"sessionId": session,
@@ -453,12 +491,20 @@ static BOOL publishEnrollmentResult(NSString *results, NSString *session, NSStri
     return result.length > 0 && result.length <= 16384 && [result writeToFile:file options:NSDataWritingAtomic error:NULL];
 }
 
+// What makes an invocation and its handoff one for group posts; those of a registration have no purpose.
+// src/cli/program/botob-enrollment-helper.ts writes both.
+static NSString *const groupPostsPurpose = @"group-posts";
+// How long after the hook's start BoToB may still be started for group posts: tmb's own part of the hook's timeout.
+static const long long groupPostsLimitMs = 2000;
+
 static void run(NSArray<NSString *> *args) {
-    if (args.count != 7) return;
+    BOOL givesPosts = args.count == 9 && [args[7] isEqual:groupPostsPurpose];
+    if (args.count != 7 && !givesPosts) return;
     NSString *event = args[1], *session = args[2], *scope = args[3], *candidate = args[4], *timestamp = args[5], *nonce = args[6];
     if (![@[@"SessionStart", @"UserPromptSubmit"] containsObject:event] ||
         !matches(session, @"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}") ||
-        !matches(timestamp, @"[0-9]{13}")) return;
+        !matches(timestamp, @"[0-9]{13}") ||
+        (givesPosts && (![event isEqual:@"UserPromptSubmit"] || !matches(args[8], @"[1-9][0-9]{0,8}")))) return;
     long long occurred = timestamp.longLongValue;
     if (!isFresh(occurred) || !trustedParent(occurred) || ![canonical(scope) isEqualToString:scope] ||
         ![canonical(NSFileManager.defaultManager.currentDirectoryPath) isEqual:scope]) return;
@@ -474,8 +520,10 @@ static void run(NSArray<NSString *> *args) {
     NSString *root = managedRoot();
     NSString *results = [[root stringByAppendingPathComponent:@"enrollment"] stringByAppendingPathComponent:@"results"];
     NSString *botobHome = env[@"BTB_HOME"] ?: [home stringByAppendingPathComponent:@".btb"];
-    NSString *rollout = consumeHandoff(results, nonce, @{@"event": event, @"sessionId": session, @"scope": scope,
-            @"executable": candidate, @"occurredMs": @(occurred), @"botobHome": botobHome});
+    NSMutableDictionary *expected = [@{@"event": event, @"sessionId": session, @"scope": scope,
+        @"executable": candidate, @"occurredMs": @(occurred), @"botobHome": botobHome} mutableCopy];
+    if (givesPosts) [expected addEntriesFromDictionary:@{@"purpose": groupPostsPurpose, @"maxBytes": @(args[8].longLongValue)}];
+    NSString *rollout = consumeHandoff(results, nonce, expected);
     if (!mainRollout(codexHome, session, scope, rollout)) return;
     NSMutableDictionary *childEnv = [@{@"PATH": @"/usr/bin:/bin", @"HOME": home, @"CODEX_HOME": codexHome,
         @"BTB_HOME": botobHome} mutableCopy];
@@ -483,6 +531,11 @@ static void run(NSArray<NSString *> *args) {
     NSData *input = [NSJSONSerialization dataWithJSONObject:@{@"version": @1, @"event": event, @"session_id": session,
         @"role": @"main", @"cwd": scope, @"occurred_ms": @(occurred)} options:0 error:NULL];
     if (!input.length || input.length > 4096) return;
+    if (givesPosts) {
+        if (safeFolders(root, botobHome) && approvedEnrollment(root, scope, botobHome) && mayRunSharedProgram(home, candidate) &&
+            nowMs() - occurred < groupPostsLimitMs) giveGroupPosts(candidate, scope, childEnv, args[8], input);
+        return;
+    }
     withWriterLock(botobHome, ^{
         NSString *program = sharedProgram(home, candidate);
         BOOL (^stillTrusted)(void) = ^BOOL{
@@ -493,11 +546,10 @@ static void run(NSArray<NSString *> *args) {
         if (!program || !stillTrusted() ||
             !runtimeReady(invoke(candidate, scope, childEnv, @[@"runtime", @"--json"], nil)) || !stillTrusted()) return;
         NSDictionary *reply = enrollWithoutMigration(candidate, scope, childEnv, input, invoke, stillTrusted);
-        NSString *name = [@"codex-" stringByAppendingString:session];
         if (![reply[@"version"] isEqual:@2] || ![reply[@"result"] isEqual:@"enrollment"] || ![reply[@"host_app"] isEqual:@"codex"] ||
-            ![reply[@"session_id"] isEqual:session] || ![reply[@"name"] isEqual:name] || reply[@"bound"] != (__bridge id)kCFBooleanTrue ||
+            ![reply[@"session_id"] isEqual:session] || !botobName(reply[@"name"]) || reply[@"bound"] != (__bridge id)kCFBooleanTrue ||
             !matches(reply[@"binding_ref"], @"[0-9a-f]{32}")) return;
-        publishEnrollmentResult(results, session, scope, botobHome, nonce, occurred, reply[@"binding_ref"]);
+        publishEnrollmentResult(results, session, scope, botobHome, nonce, occurred, reply[@"name"], reply[@"binding_ref"]);
     });
 }
 

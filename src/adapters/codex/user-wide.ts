@@ -28,6 +28,12 @@ export function resolved(dir: string): string {
 
 export const hooksNamed = (events: readonly string[]) => `the ${listed(events)} hook${events.length > 1 ? "s" : ""}`;
 
+/** What to say of a hooks file that lacks hooks of tmb's; null when it has them all. Throws when the file cannot be read. */
+export function missingHooksLine(hooks: HooksJson): string | null {
+  const missing = hooks.missing();
+  return missing.length === 0 ? null : `${hooks.file} does not wire ${hooksNamed(missing)} of tmb's`;
+}
+
 /** tmb's entry in the user's Codex folder, which each call finds anew from the environment. */
 export class UserWideWiring {
   /** The folder CODEX_HOME names, else .codex in the user's home folder. */
@@ -194,11 +200,11 @@ export class UserWideWiring {
       if (!this.lists(projectDir)) return [];
       const { config, hooks } = this;
       config.check();
-      const missing = hooks.missing();
+      const missing = missingHooksLine(hooks);
       const split = this.splitPrograms();
       return [
         ...(config.registers() ? [] : [`${config.file} does not register the tmb tool server`]),
-        ...(missing.length === 0 ? [] : [`${hooks.file} does not wire ${hooksNamed(missing)} of tmb's`]),
+        ...(missing === null ? [] : [missing]),
         ...(split === null ? [] : [split]),
       ];
     } catch (error) {

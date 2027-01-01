@@ -21,6 +21,9 @@ export type StartWay = {
   readonly greetWhere?: string;
 };
 
+/** Hooks of tmb's that the host does not run as the user has not trusted them, or the one for group posts as the user turned it off: the host's events they are wired at, each once, and what the user does, in words that follow "fix: ". */
+export type SkippedHooks = { readonly why: "untrusted" | "turned_off"; readonly events: readonly string[]; readonly fix: string };
+
 /** How to start the host in the project as it stands now, and the log's line on what the host answered when asked. */
 export type HostStart = { readonly ways: readonly StartWay[]; readonly said: string };
 
@@ -141,10 +144,18 @@ export type DirectBotobEnrollment = {
   readonly capability: string;
   /** The host as BoToB names it. */
   readonly hostApp: string;
-  /** The name BoToB gives the chat. */
-  nameOf(hostSessionId: string): string;
+  /** The folder the running host was opened in, from the hook's environment, wherever its agent works by now; null when the host does not name it. */
+  openedFolder(env: NodeJS.ProcessEnv): string | null;
   /** Whether the host started this hook for a main chat the user opened and answers; false for whatever `timeoutMs` leaves unproven. Never throws. */
   isUserChat(chat: BotobChat, timeoutMs: number): boolean;
+};
+
+/** The unread posts of a chat's BoToB groups, by a prompt hook of their own, in which BoToB's shared program writes the host's hook answer. It takes the place of tmb's process on a host with `botobEnrollment`; on another, tmb's native helper does and starts it. */
+export type BotobGroupPosts = {
+  /** The `tmb hook` name. */
+  readonly hook: string;
+  /** The most UTF-8 bytes of posts one answer may hold, so that the host gives the model all of it. */
+  readonly maxBytes: number;
 };
 
 export type BotobHookEvidence = { event: "SessionStart" | "UserPromptSubmit"; hostSessionId: string; cwd: string; rollout: string };
@@ -289,6 +300,19 @@ export interface HostAdapter {
    * Never throws. Absent when the host never skips a hook unsaid. With it comes the method below.
    */
   hooksNotRun?(projectDir: string): Promise<string | null>;
+  /**
+   * What keeps tmb's wired hooks in the project from running, one entry for each cause: those the user has not trusted as they are now, and the
+   * hook of the group posts when it is trusted and turned off. None when nothing does, when the host is not wired here or not on this
+   * machine, or when it does not say in time. It asks the host itself, so it takes a few seconds at most. Never throws. Absent when the
+   * host needs no such trust.
+   */
+  skippedHooks?(projectDir: string): Promise<SkippedHooks[]>;
+  /**
+   * The line of `wiringGaps`'s kind that names the hooks file acting in the project when it lacks the hook for group posts, as one an earlier
+   * tmb wrote; null when the hook is there, the host is not wired here or the file cannot be read. Reads only. Never throws. Absent when
+   * `wiringGaps` tells of every such file.
+   */
+  groupPostsGap?(projectDir: string): string | null;
   /** The stdin the host's session start hook would have had for the session of the tool call whose `params._meta` is `meta`, in `folder`. */
   sessionStartInput?(meta: unknown, folder: string): string;
   /**
@@ -418,6 +442,8 @@ export interface HostAdapter {
   sessionId?(stdinText: string): string | null;
   /** How this host's main chats register in BoToB when the host itself must start the shared program. Absent for a host whose chats register another way, or not at all. */
   readonly botobEnrollment?: DirectBotobEnrollment;
+  /** How this host's main chats get the unread posts of their BoToB groups. Absent for a host whose chats get none. */
+  readonly botobGroupPosts?: BotobGroupPosts;
   botobHookEvidence?(event: string, stdinText: string): BotobHookEvidence | null;
   /** Whether the hook's own transcript is the one the host writes now for a main conversation the user started in `projectDir`. `userFolder` is canonical. Never throws. */
   provesBotobSession?(evidence: BotobHookEvidence, userFolder: string, projectDir: string): boolean;

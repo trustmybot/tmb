@@ -9,7 +9,7 @@ import { startLookWhenDue, unusedBuildsLine, updateNotice, type Updater } from "
 import { connectionsOf } from "./connections.ts";
 import { skillFolderAdvice } from "./skill-advice.ts";
 import { skillReaders } from "./skill-hosts.ts";
-import { botobAtStart, HIDDEN, ParsedCommand, prepareBotobEnrollment, prepareDirectBotobEnrollment, type Runtime, startBotobCompletion } from "../program/index.ts";
+import { botobAtStart, HIDDEN, ParsedCommand, prepareBotobEnrollment, prepareBotobGroupPosts, prepareCodexGroupPosts, prepareDirectBotobEnrollment, type Runtime, startBotobCompletion } from "../program/index.ts";
 import { sessionStartLine, startAfterStart } from "./doctor/index.ts";
 
 /** The one event that may tell the Human about the feedback program, or bring the project's host files to this tmb. */
@@ -65,6 +65,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     const { start, prompt } = adapter.botobEnrollment?.hooks ?? {};
     // Before anything reads standard input: BoToB's program, which takes this process's place, reads the host's event from it.
     if (event === start || event === prompt) return this.enrollInBotob(event, adapter);
+    if (event === adapter.botobGroupPosts?.hook) return this.giveGroupPosts(adapter, shared);
     const stdinText = await this.runtime.ports.readStdin();
     if (shared && adapter.sharedHookStaysSilent?.(stdinText) === true) return 0;
     if (inNoProject(adapter, stdinText)) {
@@ -99,6 +100,24 @@ export class HookCommand extends ParsedCommand<HookOptions> {
         process.execve(enrollment.file, enrollment.args, enrollment.env);
       } catch {
         enrollment.abandon();
+      }
+    }
+    return 0;
+  }
+
+  /** Lets BoToB's program, or the helper that starts it, take this process's place, its standard output as the host gave it, when the chat may have unread group posts; else says nothing. */
+  private async giveGroupPosts(adapter: HostAdapter, shared: boolean): Promise<number> {
+    if (typeof process.execve !== "function") return 0;
+    // A host that starts the shared program itself leaves its event for the program to read; on another one tmb proves the chat from it.
+    const posts = adapter.botobEnrollment !== undefined
+      ? prepareBotobGroupPosts(this.runtime, adapter, performance.timeOrigin)
+      : prepareCodexGroupPosts(this.runtime, adapter, await this.runtime.ports.readStdin(), shared, performance.timeOrigin);
+    if (posts !== null) {
+      try {
+        process.execve(posts.file, posts.args, posts.env);
+      } catch {
+        // The posts stay unread, and the next prompt asks again.
+        posts.abandon?.();
       }
     }
     return 0;
