@@ -277,6 +277,18 @@ export class MirrorRepository {
     return rows.map((row) => row.remoteId);
   }
 
+  /** The remote ids of the other open pull requests on one remote, whose checks all passed: first those after the record id `after`, then the rest, each the oldest first. */
+  openPullRequestsPassed(remote: string, after = ""): string[] {
+    const rows = this.log.db
+      .query(
+        `SELECT pull_requests.remote_id AS remoteId FROM pull_requests JOIN remotes ON remotes.id = pull_requests.remote
+         WHERE remotes.url = ? AND pull_requests.remote_id IS NOT NULL AND pull_requests.remote_gone_at IS NULL
+           AND pull_requests.state = 'open' AND pull_requests.checks = 'success' ORDER BY pull_requests.id <= ?, pull_requests.id`,
+      )
+      .all(remote, after) as { remoteId: string }[];
+    return rows.map((row) => row.remoteId);
+  }
+
   /**
    * The issues and pull requests of one repo, not gone from their remote, whose fields that only the syncer's
    * batched ask gives were never read, the newest pull requests first and then the newest issues, each with who
