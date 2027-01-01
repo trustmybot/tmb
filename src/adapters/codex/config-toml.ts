@@ -4,7 +4,7 @@
 // Bun's built-in parser reads the file; tmb takes no TOML package.
 import { existsSync, readdirSync, readFileSync, rmdirSync, rmSync } from "node:fs";
 import path from "node:path";
-import { tomlTableBlock, withTomlKey } from "../../engine/index.ts";
+import { BYTE_ORDER_MARK, tomlTableBlock, withTomlKey } from "../../engine/index.ts";
 import { gitVersionOf, isObject, type JsonObject, writeWhole } from "../common/index.ts";
 import { clearCreated, readCreated, recordCreated } from "./created-marker.ts";
 import { APPROVAL_KEY, APPROVAL_NONE_PER_CALL, FILES, HOST_ID, SERVER_KEY, SERVERS_TABLE } from "./host.ts";
@@ -146,8 +146,6 @@ function withNewTable(text: string, entry: ServerEntry): string {
 /** The keys of `entry` that the table there does not hold with tmb's value. */
 const outdatedKeys = (current: unknown, entry: ServerEntry) =>
   Object.entries(entry).filter(([key, value]) => !isObject(current) || JSON.stringify(current[key]) !== JSON.stringify(value));
-
-const BYTE_ORDER_MARK = "\uFEFF";
 
 /** The text without tmb's table, and without the blank line setup put before it; a byte order mark stays first. */
 function withoutTable(text: string, region: { start: number; end: number }): string {

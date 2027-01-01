@@ -58,7 +58,7 @@ export function tomlInlineTableBlock(path: readonly string[], table: TomlTable):
   return [`[${path.map(tomlKey).join(".")}]`, ...Object.keys(table).map((key) => `${tomlKey(key)} = ${inline(tomlKey(key), table[key]!)}`)];
 }
 
-const BYTE_ORDER_MARK = "\uFEFF";
+export const BYTE_ORDER_MARK = "\uFEFF";
 const BARE_KEY_CHAR = /[A-Za-z0-9_-]/;
 
 /** A quoted key's text: a basic string's escapes read as JSON's, which they are but for a few. */
