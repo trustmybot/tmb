@@ -1422,7 +1422,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 83` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 84` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -1430,7 +1430,7 @@ The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of t
 
 - **Events** — `events`, append-only. Every write to the record is one event; nothing else is the source of truth.
 - **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `conversations`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `failed_check_pull_requests`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `messages`, `questions`, `pending_posts`, `remote_edits`, `local_runs`.
-- **Search** — `search`, one full-text index.
+- **Search** — `search`, one full-text index, with `search_entries`, which names each entry. The index keeps no text: [it reads them](#search) from the projections.
 - **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, `message_routes`, the first directed BoToB routes, `botob_bindings`, `botob_wake_routes` and `botob_comment_routes`, verified enrollment and per-recipient BoToB service wakes for messages and for comments, `prices` and `exchange_rates`, copied from the public price file and append-only, `models` and `model_builds`, the models that ran and the exact builds of the local ones, `model_requests`, `usage_groups` and `request_sources`, [the requests models answered](#model_requests), and `pending_gate_calls` and `allowed_gate_calls`, [the gate's calls](#7-a-gate-decision-is-a-refusal-or-an-allow-kept-for-its-reason) not answered yet and the newest allowed one of each kind. A rebuild leaves them alone.
 
 ```mermaid
@@ -2623,6 +2623,17 @@ One row per remote repository and list. It is not folded from events: a poll tha
 - **Example.** The record's facts apart from its history: which tmb wrote its shape, the newest event up to which the changes made outside the planners' chats and the user's changes that GitHub did not take were routed to their sessions (`routed_through`, [ENGINE.md](ENGINE.md#tmbs-own-events)), how the last [price copy](#prices-are-copied-once-a-day) went, when the [checks after a session start](COMMUNICATION.md#when-the-syncer-runs) were last started and how many things they last found (`start_checks`), which base commits of each repo [count as compared for which areas](../reference/README.md#updating-areas-and-concepts) (`compared_commits`), and how much usage of sessions with no tmb work [was not carried over](#usage-held-as-totals) (`usage_left_out`). Writing one is not an event.
 - **Edge case.** A record from an older tmb has no `routed_through` and up to two positions of its own: `planner_told_through`, the newest outside change it told any planner of, and `pending_told_through`, the same for the user's changes that GitHub did not take. The first routing starts each kind where its own position stopped. In the write that keeps the deliveries it sets `routed_through` and removes both old keys, so nothing is told twice and nothing untold is lost. Where the older tmb never told any of the user's changes that GitHub did not take, all of them are routed.
 
+#### `search_entries`
+
+One row per entry of the full-text index ([Search](#search)). It is not a projection, and a rebuild makes it again with the index.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `entry` | INTEGER | PK | The entry's key in `search`. Two hits with the same score come in its order |
+| `record_kind` | TEXT | NOT NULL | `issue`, `comment`, `task`, `doc` or `pull_request_review`. Unique with `record_id` |
+| `record_id` | TEXT | NOT NULL | The record whose texts are searched |
+| `issue_id` | TEXT | nullable | The issue it is on; NULL for a doc, a review and a comment on a pull request |
+
 #### `prices`
 
 One row per price copied from the [published price file](../contributing/PRICE_LIST.md#4-the-fields), whose fields its columns are. It is not folded from events, and rows are only added ([Prices are copied once a day](#prices-are-copied-once-a-day)).
@@ -2850,13 +2861,19 @@ Each is a table the plugin had or a split that was weighed.
 
 ### Search
 
-One FTS5 virtual table.
+One FTS5 virtual table, which keeps the words and where they stand but no copy of a text.
 
 | Index | Indexed columns | Unindexed columns | Tokenizer |
 |---|---|---|---|
 | `search` | `title`, `body` | `record_kind`, `record_id`, `issue_id` | `porter unicode61 remove_diacritics 2` |
 
-It covers issues, comments, and a task's title and spec, with the task's issue in `issue_id`; the upgrade to version 24 indexed every task it found. A doc's title is its `title` and its purpose and body its `body`, with `issue_id` NULL (trustmybot/tmb#302). A comment on a pull request has `issue_id` NULL, and its hit names its pull request (trustmybot/tmb#411). A mirrored comment is searched like any comment. A pull request review is searched by its body, with an empty `title` and `issue_id` NULL: the search finds its issue when it reads, the oldest of the issues whose `pullRequests` in issue_get hold its pull request, since a pull request can be linked after its review is written. Its hit names its pull request, its writer and that account's role, and leaves the text out when the writer is on [row 4](ISSUES.md#who-wrote-a-post-decides-what-the-planner-does-with-it). A review marked gone from the remote has no entry, and gets one again if it returns. The upgrade to version 62 indexed every review it found, and asked the remote for nothing. There are no embedding tables: search is ranked word search plus the code graph.
+**Where the texts are.** `search` is an [external content table](https://www.sqlite.org/fts5.html#external_content_tables): FTS5 reads an entry's columns from the view `search_texts`, by its `entry`. The view takes what an entry names from [`search_entries`](#search_entries), and its `title` and `body` from the row of its issue, comment, task, doc or pull request review. So each text stands in its own table alone, and a snippet is cut from there.
+
+**How it stays in step.** FTS5 is given an entry's old words to take them out, and the view gives those only until the row changes. So the fold takes an entry out before its row changes and puts it back after, in the transaction of the event; an event that changes none of the texts leaves the index alone. A rebuild empties the index and the entries and makes them again from the events. Nothing outside the fold changes an indexed column, and a write that did would leave wrong words in the index with no error. [store-search-index.test.ts](../../tests/unit/engine/record/store-search-index.test.ts) compares the index with one built fresh from the rows after each kind of change.
+
+**A schema step that drops or renames a table or a column the view reads** drops the view first and makes it again. Else SQLite refuses the change or leaves the view broken, by how it was built.
+
+It covers issues, comments, and a task's title and spec, with the task's issue in `issue_id`; the upgrade to version 24 indexed every task it found. A doc's title is its `title` and its purpose and body its `body`, with `issue_id` NULL (trustmybot/tmb#302). A comment on a pull request has `issue_id` NULL, and its hit names its pull request (trustmybot/tmb#411). A mirrored comment is searched like any comment. A pull request review is searched by its body, with an empty `title` and `issue_id` NULL: the search finds its issue when it reads, the oldest of the issues whose `pullRequests` in issue_get hold its pull request, since a pull request can be linked after its review is written. Its hit names its pull request, its writer and that account's role, and leaves the text out when the writer is on [row 4](ISSUES.md#who-wrote-a-post-decides-what-the-planner-does-with-it). A review marked gone from the remote has no entry, and gets one again if it returns. The upgrade to version 62 indexed every review it found, and asked the remote for nothing. The upgrade to version 84 took the texts out of the index, and each entry kept its place. There are no embedding tables: search is ranked word search plus the code graph.
 
 A search takes one or more phrasings of a question, and its words, each repeat counted once, make one query: an entry matches when it holds any of them. Each word is quoted, so no text is read as FTS5 query syntax, and a query with no word finds nothing. FTS5's `bm25` ranks the matches, so an entry holding more of the words, or rarer ones, comes first, with a match in `title` weighted 10 and one in `body` 1. The result is one list with at most one hit per issue: the best-ranked of its matching entries, the issue's own row, its comments, its tasks and the reviews of its pull requests, in the order of those best entries. Each hit's `more` counts the other entries of its issue that matched. An entry with no issue, a doc, or a comment or a review on a pull request that is on no issue, is a hit of its own with `more` 0. The list is cut at the limit after this grouping, so it counts issues: 10 by default, 50 at most. `issue_search` takes the phrasings as `query`, `queries` (1 to 8) or both.
 
