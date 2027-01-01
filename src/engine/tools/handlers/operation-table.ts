@@ -149,7 +149,7 @@ const DEFINITIONS = {
     title: "Link a decision to what it concerns",
     permission: "issue.note",
     description:
-      "Add or remove a link on a decision or note already recorded, so change_trace can say which decisions still apply. Use it when a later decision replaces, narrows or contradicts an earlier one, or one waits on an issue; issue_note links a new entry as it records it. Only the user's entry replaces or narrows the user's, and none replaces a later one. Links stay in tmb's record.",
+      "Add or remove a link on a decision or note already recorded, so change_trace can say which decisions still apply. Use it when a later decision replaces, narrows or contradicts an earlier one, or one waits on an issue; issue_note links a new entry as it records it. Only the user's entry replaces or narrows the user's, such a link is never removed, and none replaces a later one. Links stay in tmb's record.",
     inputSchema: decisionLinks.decisionLinkSchema,
     run: decisionLinks.decisionLink,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -351,7 +351,7 @@ const DEFINITIONS = {
     title: "Trace a change through the record",
     permission: "record.read",
     description:
-      "Follow one change from an issue, task, pull request or decision: its goal, decisions with who made each and whether a later one replaced it, tasks with their sessions, agents and pull requests, what still waits, and linked issues. From a decision also what it affects, each with its reason; possible only mentions it. Use it when you take up work other sessions did, before a decision changes, or the user asks why or by whom a change was made.",
+      "Follow one change from an issue, task, pull request or decision: its goal, decisions with who made each and whether a later one replaced it, tasks with their sessions, agents, pull requests and whether their work is merged, by a merged pull request too, what still waits, and linked issues. From a decision also what it affects, each with its reason; possible only mentions it. Use it when you take up work other sessions did, before a decision changes, or the user asks why or by whom a change was made.",
     inputSchema: changeTraces.changeTraceSchema,
     run: changeTraces.changeTraceRead,
     annotations: { readOnlyHint: true, openWorldHint: false },

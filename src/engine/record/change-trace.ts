@@ -4,14 +4,14 @@
 import { type Affected, affectedBy } from "./change-affected.ts";
 import { type DecisionLink, type StatusLink, statusLinks, statusOf } from "./decision-links.ts";
 import { type IssueProgress, issueProgress } from "./issue-progress.ts";
-import { taskWorkDelivered } from "./issue-work.ts";
+import { mergedTaskIds } from "./issue-work.ts";
 import type { Comment, Issue, IssueLink, IssueMilestone } from "./issues.ts";
 import type { StoredEvent } from "./projections.ts";
 import type { PullRequest } from "./pull-requests.ts";
 import type { BranchAgent, TaskAgent, TaskSession } from "./session-work.ts";
 import type { Store } from "./store.ts";
 import type { Task } from "./tasks.ts";
-import { type DecisionStatus, OPEN } from "./values.ts";
+import { ABANDONED, type DecisionStatus, OPEN } from "./values.ts";
 
 /** What a trace starts from, by its record id. */
 export type TraceStart = { kind: "issue" | "task" | "pull_request" | "decision" | "note"; id: string };
@@ -100,12 +100,17 @@ export function changeTrace(store: Store, start: TraceStart, parentDepth: number
   const taskIds = tasks.map(({ id }) => id);
   const featureIds = [...new Set(tasks.flatMap(({ featureId }) => (featureId === null ? [] : [featureId])))];
   const once = readOnce(store, allTasks, [...taskIds, ...featureIds]);
+  const mergedIds = mergedTaskIds(once, tasks);
+  const isIssueMerged = (issueId: string): boolean => {
+    const worked = tasks.filter((task) => task.issueId === issueId && task.state !== ABANDONED);
+    return worked.length > 0 && worked.every(({ id }) => mergedIds.has(id));
+  };
 
   const issues = issueIds.map((id): TracedIssue => ({
     issue: store.getIssue(id)!,
     parents: store.parentsOf(id, parentDepth),
     milestone: store.milestoneOf(id),
-    progress: issueProgress(once, id)!,
+    progress: issueProgress(once, id, isIssueMerged(id))!,
   }));
   const familyIds = [...new Set(issues.flatMap(({ issue, parents }) => [issue.id, ...parents.map(({ id }) => id)]))];
 
@@ -129,7 +134,7 @@ export function changeTrace(store: Store, start: TraceStart, parentDepth: number
     tasks: tasks.map((task) => ({
       task,
       featureBranch: task.featureId === null ? null : (featureNames.get(task.featureId) ?? null),
-      merged: taskWorkDelivered(once, task),
+      merged: mergedIds.has(task.id),
       sessions: sessions.get(task.id) ?? [],
       agents: agents.get(task.id) ?? [],
       branchAgents: branchAgents.filter(({ featureId }) => featureId === task.featureId),

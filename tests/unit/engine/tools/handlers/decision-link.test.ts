@@ -101,6 +101,16 @@ describe("decision_link", () => {
     expect(store.decisionLinks.touching([old, users.id])).toEqual([]);
   });
 
+  test("refuses to remove what makes one decision of the user's replace or narrow another, says what to do, and writes nothing", async () => {
+    const [older, newer] = [await note(`Auto${USERS_LINE}`), await note(`Dark${USERS_LINE}`)];
+    for (const kind of ["replaces", "narrows"]) {
+      await link({ action: "add", id: newer.id, kind, target: older.id, reason: "they said so" });
+      const before = store.decisionLinks.touching([newer.id]);
+      await expect(link({ action: "remove", id: newer.id, kind, target: older.id })).rejects.toThrow(/both the user's.*Ask the user, record the user's answer as a new decision with their line and link that/);
+      expect(store.decisionLinks.touching([newer.id])).toEqual(before);
+    }
+  });
+
   test("shows a link the user's signature overtook as written, with what it reads as", async () => {
     const a = mirrorRow(store, REMOTE, "comment", "D1", { issue_id: issue, kind: "decision", body: "A", decided_by: "planner", agent_family: "Claude" });
     const b = await note("B");

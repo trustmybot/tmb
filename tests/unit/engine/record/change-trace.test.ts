@@ -1,8 +1,9 @@
 // change_trace follows one change through the record by its recorded links alone: the same answer from an issue, a
 // task, a pull request or a decision, whichever session and host did the work, and nothing for work that only shares
 // a session, an area or a milestone. Who decided is said only where the record holds it.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import type { Actor, DecisionLinkKind, Store } from "../../../../src/engine/record/index.ts";
+import { taskWorkDelivered } from "../../../../src/engine/record/issue-work.ts";
 import { type ChangeTraceAnswer, changeTraceRead, UNTRUSTED_COMMENTS_NOTE } from "../../../../src/engine/tools/handlers/index.ts";
 import { mirrorRow } from "../../../lib/mirrored-rows.ts";
 import { openRecord, type TestRecord } from "../../../lib/record.ts";
@@ -251,6 +252,180 @@ test("merged work, finished work not merged, open tasks and unticked outcomes ar
     { id: again, state: "done", merged: false, replaces: dropped },
   ]);
   expect(waiting).toEqual({ openTasks: [open], issues: [{ issueId: issue, merged: false, acceptance: expect.stringContaining("1 required outcome is unmet"), outcomes: [{ status: "unmet", evidence: "it ends" }] }] });
+});
+
+describe("work merged by a pull request", () => {
+  const [EARLY, LATE] = ["2020-01-01T00:00:00Z", "2100-01-01T00:00:00Z"];
+  let issue: string;
+  let pulls: number;
+  beforeEach(() => {
+    issue = store.createIssue(HUMAN, { title: "The change" });
+    pulls = 20;
+  });
+  /** A pull request the record holds as merged at `at`. */
+  const mergedPull = (at: string | null, data: Record<string, unknown> = {}) =>
+    mirrorRow(store, REMOTE, "pull_request", `P${++pulls}`, { url: `https://${REMOTE}/pull/${pulls}`, state: "merged", closes: [], assignees: [], remote_merged_at: at, ...data });
+  const start = (featureId?: string): string => store.appendTask(HUMAN, { issueId: issue, title: "t", state: "in_progress", ...(featureId === undefined ? {} : { featureId }) });
+  const finish = (task: string, cause: "folded" | "passed_no_remote" = "passed_no_remote", commitSha?: string) => store.updateTask(HUMAN, task, { state: "done", ...(commitSha === undefined ? {} : { commitSha }), move: { cause, causeRef: null } });
+  const reopen = (task: string) => store.updateTask(HUMAN, task, { state: "in_progress", move: { cause: "reopened", causeRef: null, note: "again" } });
+  const branch = (name = "feat/x"): string => store.createFeature(HUMAN, { name, baseBranch: "main", baseCommit: "b0" });
+  const isMerged = (task: string): boolean => {
+    const { merged } = trace(issue).work.tasks.find(({ id }) => id === task)!;
+    const decision = store.appendComment(HUMAN, { issueId: store.createIssue(HUMAN, { title: "Elsewhere" }), kind: "decision", body: "Settled" });
+    store.decisionLinks.add(HUMAN, decision, { kind: "applies_to", targetId: task, reason: "why" });
+    const { affected } = trace(decision);
+    expect([affected!.merged, affected!.openWork].map((list) => list.map(({ id }) => id))).toEqual(merged ? [[task], []] : [[], [task]]);
+    return merged;
+  };
+
+  test("holds its own task and each task it is linked to, though the record learned of the work only after the merge", () => {
+    const [own, linked, neither] = [start(), start(), start()];
+    for (const task of [own, linked, neither]) finish(task);
+    mergedPull(EARLY, { task_id: own });
+    store.pullRequestTasks.recordTasks(SYNCER, mergedPull(EARLY), [{ task: linked, linkSource: "commit" }]);
+    expect([own, linked, neither].map(isMerged)).toEqual([true, true, false]);
+    for (const task of [own, linked]) expect(taskWorkDelivered(store, store.getTask(task)!)).toBe(false);
+  });
+
+  test("holds no task while it is open or was closed without a merge", () => {
+    const [open, closed] = [start(), start()];
+    for (const [task, state] of [[open, "open"], [closed, "closed"]] as const) {
+      finish(task);
+      mergedPull(null, { task_id: task, state });
+    }
+    expect([open, closed].map(isMerged)).toEqual([false, false]);
+  });
+
+  test("holds the tasks folded into its feature branch before the merge, and none folded or started after it", () => {
+    const [before, after] = [branch(), branch("feat/y")];
+    const [held, notDone, folded, started] = [start(before), start(before), start(after), start(after)];
+    finish(held, "folded");
+    finish(folded, "folded");
+    finish(started);
+    mergedPull(LATE, { feature_id: before });
+    mergedPull(EARLY, { feature_id: after });
+    expect([held, notDone, folded, started].map(isMerged)).toEqual([true, false, false, false]);
+  });
+
+  test("does not hold a task whose commit the record names as left out of the merge", () => {
+    const feature = branch();
+    const [held, left] = [start(feature), start(feature)];
+    finish(held, "folded", "c1");
+    finish(left, "folded", "c2");
+    mergedPull(new Date().toISOString(), { feature_id: feature });
+    Bun.sleepSync(5);
+    store.updateFeature(HUMAN, feature, { state: "open" }, { merged_head: "c1b", tip: "c2", undelivered: ["c2"] });
+    expect([held, left].map(isMerged)).toEqual([true, false]);
+  });
+
+  test.each([["its own", null], ["its feature branch's", "feat/x"]] as const)("work done again after the merge of %s pull request is open until a later merge holds it", (_, name) => {
+    const feature = name === null ? undefined : branch(name);
+    const task = start(feature);
+    const fold = (): void => finish(task, feature === undefined ? undefined : "folded");
+    const holder = feature === undefined ? { task_id: task } : { feature_id: feature };
+    fold();
+    Bun.sleepSync(5);
+    mergedPull(new Date().toISOString(), holder);
+    expect(isMerged(task)).toBe(true);
+    Bun.sleepSync(5);
+    reopen(task);
+    expect(isMerged(task)).toBe(false);
+    fold();
+    expect(isMerged(task)).toBe(false);
+    mergedPull(LATE, holder);
+    expect(isMerged(task)).toBe(true);
+  });
+
+  test("a task reopened before the merge is held by it, and a merge with no time counts from when the record learned of it", () => {
+    const task = start();
+    finish(task);
+    reopen(task);
+    finish(task);
+    Bun.sleepSync(5);
+    mergedPull(null, { task_id: task });
+    expect(isMerged(task)).toBe(true);
+    Bun.sleepSync(5);
+    reopen(task);
+    finish(task);
+    expect(isMerged(task)).toBe(false);
+  });
+
+  test("makes the issue's waiting outcomes say that its work is merged", () => {
+    store.updateIssue(HUMAN, issue, { body: "## Required outcomes\n\n- [ ] it ends\n" });
+    const task = start();
+    finish(task);
+    mergedPull(EARLY, { task_id: task });
+    expect(trace(issue).waiting.issues).toMatchObject([{ merged: true, acceptance: expect.stringContaining("the work is merged, but") }]);
+  });
+
+  test("is read once for all the tasks, however many there are", () => {
+    const count = (): number => {
+      const read = spyOn(store.sessionWork, "mergesHolding");
+      trace(issue);
+      const { length } = read.mock.calls;
+      read.mockRestore();
+      return length;
+    };
+    for (let n = 0; n < 20; n++) finish(start());
+    expect(count()).toBe(1);
+  });
+});
+
+describe("the handoff: two goals in one session and one area", () => {
+  test("a trace from any record of the first goal shows all of it, and the other goal's work only where its text names the first, as possible", () => {
+    const [shared, later] = [agent("host-a", "planner"), agent("host-b", "planner")];
+    const labels = ["area/engine"];
+    const onRemote = (number: number, title: string, body = "") => {
+      const id = mirrorRow(store, REMOTE, "issue", `I${number}`, { title, body, state: "open", remote_url: `https://${REMOTE}/issues/${number}` });
+      store.updateIssue(HUMAN, id, { labels });
+      return id;
+    };
+    const work = (by: Actor, issueId: string, featureId: string, title: string, spec = "") => {
+      const task = store.appendTask(by, { issueId, title, state: "in_progress", featureId, spec });
+      store.appendRun(by, { taskId: task, role: "worker", requestedModel: `model of ${title}` });
+      return task;
+    };
+    const branch = (by: Actor, name: string, number: number) => {
+      const feature = store.createFeature(by, { name, baseBranch: "main", baseCommit: "b0" });
+      return { feature, pullRequest: mirrorRow(store, REMOTE, "pull_request", `P${number}`, { url: `https://${REMOTE}/pull/${number}`, title: name, state: "open", feature_id: feature, link_source: "tmb" }) };
+    };
+
+    const goal = onRemote(1, "First goal");
+    const parts = [onRemote(2, "First part"), onRemote(3, "Second part")];
+    for (const part of parts) store.linkIssues(part, "parent", goal, HUMAN);
+    const decision = store.appendComment(shared, { issueId: goal, kind: "decision", body: "Aim here", attribution: { decidedBy: "human", family: null } });
+    const first = branch(shared, "feat/first", 40);
+    const tasks = [work(shared, parts[0]!, first.feature, "one"), work(later, parts[1]!, first.feature, "two")];
+    for (const part of parts) store.decisionLinks.add(shared, decision, { kind: "applies_to", targetId: part, reason: "it is a part of it" });
+
+    const other = onRemote(11, "Other goal");
+    const naming = onRemote(12, "Other part", "Much like o/r#1.");
+    store.linkIssues(naming, "parent", other, HUMAN);
+    const otherDecision = store.appendComment(shared, { issueId: other, kind: "decision", body: "Aim elsewhere" });
+    const second = branch(shared, "feat/second", 41);
+    const otherTasks = [work(shared, other, second.feature, "three"), work(shared, naming, second.feature, "four")];
+    const strangers = [other, otherDecision, second.feature, second.pullRequest, ...otherTasks];
+
+    // The pull request and the decision reach every part of the goal; an issue or a task its own part, with the goal and the decision above it.
+    for (const start of [first.pullRequest, decision, ...parts, ...tasks]) {
+      const { affected, ...confirmed } = trace(start);
+      for (const stranger of [...strangers, naming, "Other"]) expect(JSON.stringify(confirmed)).not.toContain(stranger);
+      expect(confirmed.decisions.map(({ id }) => id)).toContain(decision);
+      expect(JSON.stringify(confirmed)).toContain(goal);
+      const own = new Set(confirmed.start.issues.map(({ id }) => id));
+      expect(ids(confirmed.work.tasks)).toEqual([...new Set([...tasks.filter((id) => own.has(store.getTask(id)!.issueId))])].sort());
+      if (start === decision) {
+        expect(ids(affected!.openWork)).toEqual([...parts, ...tasks].sort());
+        expect([...affected!.merged, ...affected!.followUps]).toEqual([]);
+        expect(affected!.possible).toMatchObject([{ id: naming, where: { names: "issue", field: "body", line: 1, mention: "o/r#1" } }]);
+        for (const stranger of strangers) expect(JSON.stringify(affected)).not.toContain(stranger);
+      } else expect(affected).toBeUndefined();
+    }
+    const whole = trace(first.pullRequest);
+    expect(ids(whole.work.tasks)).toEqual([...tasks].sort());
+    expect(ids(whole.work.sessions)).toEqual([shared.session, later.session].sort());
+    expect(whole.work.tasks.flatMap(({ agents }) => agents.map(({ host, requestedModel }) => [host, requestedModel]))).toEqual([["host-a", "model of one"], ["host-b", "model of two"]]);
+  });
 });
 
 describe("links", () => {

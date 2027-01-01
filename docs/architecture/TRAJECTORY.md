@@ -85,7 +85,7 @@ When the syncer reads the remote, and how the listener waits for its events, is 
 
 - **The same repo.** Each step compares only with work of the pull request's own repo. A branch name counts only when `head_remote` is a remote of that repo, since a fork may name a branch anything.
 - **Never guessed.** The first step that matches decides. One that names several tasks, or several feature branches, links none. A task and its own feature branch are one match. `tmb sync backfill pull-request-links` names each such pull request.
-- **It only traces.** A link by evidence, `commit` or `branch_name`, says which feature branch or task a pull request or a failed check belongs to, and no more. It never counts as the work's own delivery: it moves no feature branch, task or issue, and is never the feature branch's current pull request. It takes nothing away from the pull request tmb linked. It is never a reason to tell the planner something, nor to leave out what the planner would be told without it. Only a `tmb` link delivers work, and nothing changes one. One linked by evidence becomes `tmb` if it later meets the delivery rule. The dashboard shows a task under a pull request linked by evidence only when that pull request goes into the branch's own base branch.
+- **It only traces.** A link by evidence, `commit` or `branch_name`, says which feature branch or task a pull request or a failed check belongs to, and no more. A [trace](#when-a-trace-calls-work-merged) reads a merge by it. It never counts as the work's own delivery: it moves no feature branch, task or issue, and is never the feature branch's current pull request. It takes nothing away from the pull request tmb linked. It is never a reason to tell the planner something, nor to leave out what the planner would be told without it. Only a `tmb` link delivers work, and nothing changes one. One linked by evidence becomes `tmb` if it later meets the delivery rule. The dashboard shows a task under a pull request linked by evidence only when that pull request goes into the branch's own base branch.
 - **When.** The syncer applies it, whoever the author is, when a fold brings in a pull request with no link or changes one, and only while the `sync` setting takes pull requests. The delivery link of step 0 does not depend on that setting. One held from before waits for the [backfill](#a-backfill-runs-only-on-the-users-yes).
 - **Example.** Someone merges a pull request by hand from `feat/login` into `release`. Its head is the last task's commit, so it is linked to `feat/login` by `commit`, and the branch stays open.
 - **Edge case.** A pull request says "Closes #12" and nothing else ties it. It is shown with issue 12 through `closes`, and has no task.
@@ -1434,7 +1434,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 | `decisions` | Every decision on those issues and their parents, and each note there with a link, newest first, so an answer that is too long loses the oldest. Each with its `kind`, who decided (`user`, `planner`, or `not recorded`), its [`status`](#a-decision-links-to-what-it-concerns), in `because` each link that gives it one, and in `appliesTo` the work it is linked to |
 | `linkedEntries` | The decisions and notes elsewhere that a link joins to one of these, or to an issue, a task or a pull request of the trace, each with its issue, its own status and the link |
 | `noRecordedRationale` | The issues that have a task and no decision of their own |
-| `work` | Each task with its state, whether its work is merged, its feature branch, sessions, agents and pull requests, and the task it replaced. An agent marked `"of": "branch"` ran on the feature branch for no task |
+| `work` | Each task with its state, whether its work is [merged](#when-a-trace-calls-work-merged), its feature branch, sessions, agents and pull requests, and the task it replaced. An agent marked `"of": "branch"` ran on the feature branch for no task |
 | `waiting` | The open tasks, and each issue's required outcomes that are not ticked |
 | `affected` | Only from a decision, or a note with a link: [what rests on it](#what-rests-on-a-decision) |
 | `linked` | The issues joined by `blocked_by`, `parent` or `duplicate_of`, each with that kind |
@@ -1444,6 +1444,17 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 - **Example.** One session decides and starts a task on Claude Code; another finishes the second task on Codex. Asked from either task, the trace shows the decision, both tasks and both sessions.
 - **Edge case.** A pull request delivers the tasks of two issues. Asked from it, the trace holds both issues; asked from one of them, that issue's work alone.
 - **Edge case.** A review of a feature branch is a run of the branch and of no task. Its agent stands after the agents of each task on that branch, marked as of the branch, so it is not taken for the task's own.
+- **One row per conversation.** Under a task the Trace page lists each conversation once, with every role and host its sessions ran as. An agent's own session counts for the conversation that started it, as on the page's other lists. The tool lists every session.
+
+#### When a trace calls work merged
+
+**A finished task's work is merged when the record shows it on the base branch in any of three ways:** the task's close says so, its feature branch's history does, or a merged pull request holds the task. A pull request holds its own task, the tasks of its feature branch and its [linked tasks](#a-pull-request-is-linked-to-its-work-by-evidence). `work`, `waiting` and `affected` all read this one answer. Many tasks from before feature branches have only the pull request.
+
+- **Work done after the merge is not in it.** A task taken up again after the merge is open work, once finished too, until a later merge holds it. The same goes for one folded into the feature branch, or started on it, after the merge, and for one whose commit the record names as left out of the merge.
+- **A time the record learned late proves nothing.** The merge counts from the time the remote gives. A task whose close was only recorded after it stays merged.
+- **Closing an issue takes stricter proof.** tmb closes an issue, and orders feature branches, by the first two ways alone ([ISSUES.md](ISSUES.md)).
+- **Example.** A task was finished in November, and its pull request #29 merged three minutes later. The task has no feature branch and its close names no merge, so its pull request alone makes it merged.
+- **Edge case.** A pull request merges at an older commit than the feature branch's tip. The tasks folded in up to that commit are merged, and the task folded in after it is not.
 
 ### A decision links to what it concerns
 
@@ -1471,10 +1482,11 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 - **A replaced entry's own links no longer count**, but for what it replaced: where C replaces B and B replaced A, A stays `replaced`.
 - **Only the user's entry replaces or narrows the user's.** One signed as the planner's, or with no recorded author, that would is refused. When the user made the decision that has no recorded author, the planner records it again with the user's line and links the new entry. Where the target has no recorded author, the link is taken and the answer says so in `authorNotRecorded`.
 - **The rule holds on each read too.** An entry can become the user's after the link was written, as when the user edits it on GitHub. A link the rule would refuse now no longer replaces or narrows: both entries read `in conflict`, with the link's reason, until the user settles it. The row keeps its kind, and a tool that gives the link itself, such as `issue_get`, adds `"readsAs": "conflicts_with"`.
+- **A `replaces` or `narrows` link between two of the user's entries is never removed.** Without it, the user's decisions would say something else, so the removal is refused and writes nothing. When the user changed their mind, the planner asks, records their answer as a new decision with the user's line and links that. Any other link may be removed, one that reads as a conflict included.
 - **An entry never replaces one recorded after it.** That link is refused. Narrowing goes either way.
 - **Also refused:** a target the record lacks or of the wrong type for the kind, a link to itself, a `replaces` link that closes a circle, and any link by a [consultant](ROLES.md). A refused link refuses the whole note.
 - **Example.** The user decides "default to dark" and the planner records it with a `replaces` link to "default to Auto", which then reads `replaced`, by which decision and why. A third decision, on fonts, keeps `no later link recorded`.
-- **Edge case.** A decision replaces another by mistake. `decision_link` removes the link, the earlier one reads as before, and the history keeps both steps.
+- **Edge case.** A decision of the planner's replaces another by mistake. `decision_link` removes the link, the earlier one reads as before, and the history keeps both steps.
 
 ### What rests on a decision
 
@@ -1483,7 +1495,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 | List | What it holds |
 |---|---|
 | `openWork` | Open issues, tasks whose work is not on the base branch yet, a done one included, and open pull requests that no task stands for |
-| `merged` | Tasks whose work is merged, with their pull requests, and merged pull requests that no task stands for: changes worth another look. Also what the decision applies to that was closed or given up, as below |
+| `merged` | Tasks whose work is [merged](#when-a-trace-calls-work-merged), with their pull requests, and merged pull requests that no task stands for: changes worth another look. Also what the decision applies to that was closed or given up, as below |
 | `followUps` | The decisions and notes that narrow it, conflict with it or replace it, those it narrows or replaces, those that wait on the listed work, and the open issues blocked by an issue whose work is listed |
 | `possible` | What only mentions it in text, written or changed after it. What names the decision itself comes before what names only its issue |
 

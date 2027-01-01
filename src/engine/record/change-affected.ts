@@ -1,7 +1,7 @@
 // What rests on a decision, for who is about to change it: open work, merged changes and follow-ups, each confirmed by a row of the record
 // that is its reason; and apart from them, what only mentions the decision or its issue in text, found at the read and never stored.
 import type { DecisionLink } from "./decision-links.ts";
-import { taskWorkDelivered } from "./issue-work.ts";
+import { mergedTaskIds } from "./issue-work.ts";
 import { type Comment, type Issue, issueRefOf } from "./issues.ts";
 import type { PullRequest } from "./pull-requests.ts";
 import type { Store } from "./store.ts";
@@ -204,11 +204,12 @@ export function affectedBy(store: Store, entry: Comment, tasks: readonly Task[],
     return store.issues.issuesById([...new Set([...ofTasks, ...store.sessionWork.issuesOfPullRequest(pullRequestId)])]).some(({ state }) => state === OPEN);
   };
 
+  const mergedIds = mergedTaskIds(once, listedTasks.map(({ task }) => task));
   const openWork: [string, AffectedWork][] = [];
   const merged: [string, AffectedWork][] = [];
   for (const { task, because } of listedTasks) {
     const issue = named.get(task.issueId)!;
-    const isOpenWork = task.state === ABANDONED ? issue.state === OPEN : !taskWorkDelivered(once, task);
+    const isOpenWork = task.state === ABANDONED ? issue.state === OPEN : !mergedIds.has(task.id);
     (isOpenWork ? openWork : merged).push([task.id, { kind: "task", task, issue, pullRequests: pullRequestsOf(task.id), because }]);
   }
   for (const [id, because] of issueReasons.byId) {

@@ -81,6 +81,23 @@ describe("what confirms an entry", () => {
     expect(affected(byLoose)).toMatchObject({ openWork: [], merged: [{ kind: "pull_request", id: loose, because: [{ relation: "applies_to", to: loose }] }] });
   });
 
+  test("a finished task that a merged pull request holds is merged work, and open work once done again after that merge", () => {
+    const work = openIssue("From before feature branches");
+    const [held, again, loose] = [startTask(work), startTask(work), startTask(work)];
+    const done = (task: string) => store.updateTask(HUMAN, task, { state: "done", move: { cause: "passed_no_remote", causeRef: null } });
+    for (const task of [held, again, loose]) done(task);
+    for (const [number, task] of [[8, held], [9, again]] as const) {
+      mirrorRow(store, REMOTE, "pull_request", `P${number}`, { url: `https://${REMOTE}/pull/${number}`, state: "merged", closes: [], assignees: [], remote_merged_at: "2020-01-01T00:00:00Z", task_id: task });
+    }
+    const decision = decide(openIssue());
+    for (const task of [held, again, loose]) link(decision, "applies_to", task);
+    expect(listed(decision)).toEqual({ ...NOTHING, openWork: [loose], merged: [again, held] });
+    expect(affected(decision).merged).toMatchObject([{ id: again, pullRequests: [{ state: "merged" }] }, { id: held, pullRequests: [{ state: "merged" }] }]);
+    store.updateTask(HUMAN, again, { state: "in_progress", move: { cause: "reopened", causeRef: null, note: "once more" } });
+    done(again);
+    expect(listed(decision)).toEqual({ ...NOTHING, openWork: [loose, again], merged: [held] });
+  });
+
   test("the decision's own issue and its sub-issues, at any depth, give what started after the decision", () => {
     const own = openIssue();
     const below = openIssue("Opened before");

@@ -28,8 +28,11 @@ type LinkRow = { id: string; comment_id: string; kind: DecisionLinkKind; target_
 type EntryRow = { kind: string; decided_by: string | null; agent_family: string | null };
 type HeldLink = { id: string; reason: string; removed_at: string | null };
 
+/** Whether a link of this kind says that its target no longer applies as written. */
+const changesTarget = (kind: DecisionLinkKind): boolean => kind === "replaces" || kind === "narrows";
+
 /** Whether an entry by `by` may have a link of this kind to one by `targetBy`: only the user's replaces or narrows the user's. Null is no recorded author. */
-const mayLink = (kind: DecisionLinkKind, by: DecidedBy | null, targetBy: DecidedBy | null): boolean => !(kind === "replaces" || kind === "narrows") || targetBy !== "human" || by === "human";
+const mayLink = (kind: DecisionLinkKind, by: DecidedBy | null, targetBy: DecidedBy | null): boolean => !changesTarget(kind) || targetBy !== "human" || by === "human";
 
 const toLink = (row: LinkRow): DecisionLink => ({
   id: row.id,
@@ -70,13 +73,16 @@ export class DecisionLinkRepository {
     });
   }
 
-  /** Removes a live link; its row stays, with the time it was removed. Throws ValueError where there is none. */
+  /** Removes a live link; its row stays, with the time it was removed. Throws ValueError where there is none, and for one by which the user's entry changes another of theirs. */
   remove(actor: Actor, entryId: string, kind: DecisionLinkKind, targetId: string): void {
     assertOneOf("a decision link's kind", DECISION_LINK_KINDS, kind);
     this.log.transaction(() => {
-      this.requireEntry(entryId);
+      const entry = this.requireEntry(entryId);
       const held = this.held(entryId, kind, targetId);
       if (held === null || held.removed_at !== null) throw new ValueError(`${entryId} has no live ${kind} link to ${targetId}`);
+      if (changesTarget(kind) && [entry, this.requireEntry(targetId)].every((each) => attributionOf(each)?.decidedBy === "human")) {
+        throw new ValueError(`${entryId} and ${targetId} are both the user's, so the ${kind} link between them stays: removing it would change what the user's decisions say. Ask the user, record the user's answer as a new decision with their line and link that`);
+      }
       this.log.update(actor, "decision_link", held.id, { removed_at: this.log.now() });
     });
   }

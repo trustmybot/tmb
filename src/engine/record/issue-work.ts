@@ -2,6 +2,7 @@
 // closed by a merge, or a task delivered by a feature branch merge (trustmybot/tmb#438). Automatic
 // closure (tools/handlers/issue-close.ts) and the session start's exceptions both read it.
 import type { StoredEvent } from "./projections.ts";
+import type { HoldingMerge } from "./session-work.ts";
 import type { Store } from "./store.ts";
 import type { Task } from "./tasks.ts";
 import { ABANDONED, DONE, MERGED } from "./values.ts";
@@ -31,6 +32,55 @@ function taskDeliveredAt(store: Store, task: Task): StoredEvent | null {
 /** Whether the record shows that the task's latest completed work reached the base branch. */
 export function taskWorkDelivered(store: Store, task: Task): boolean {
   return taskDeliveredAt(store, task) !== null;
+}
+
+/** A time to the whole second, as the remote keeps it. */
+const secondOf = (at: string): number => Math.floor(Date.parse(at) / 1000);
+
+/** The event that last took the task up again after it had ended, or sent its work back; null when none did. */
+function takenUpAgain(history: readonly StoredEvent[]): StoredEvent | null {
+  let state: unknown;
+  let again: StoredEvent | null = null;
+  for (const event of history) {
+    const next = event.data.state;
+    if (typeof next !== "string") continue;
+    if (next !== DONE && (event.data.cause === "reopened" || state === DONE || state === "failed" || state === ABANDONED)) again = event;
+    state = next;
+  }
+  return again;
+}
+
+/**
+ * Whether a merged pull request that holds the finished `task` has its latest work. Only an event that dates the work itself shows that it came
+ * after the merge: taken up again, folded, or started on the feature branch. Any other close may only have been recorded late.
+ */
+function holdsLatestWork(store: Store, task: Task, { mergedAt, hasCommit }: HoldingMerge): boolean {
+  const history = store.history(task.id);
+  const closed = history.findLast((event) => event.data.state === DONE);
+  const again = takenUpAgain(history);
+  // The remote's times have whole seconds: work taken up again within the merge's second counts as after it, a fold within it as before.
+  if (again !== null && Date.parse(again.at) >= Date.parse(mergedAt)) return false;
+  if (closed?.data.cause === "folded" && secondOf(closed.at) > secondOf(mergedAt)) return false;
+  if (hasCommit || task.featureId === null || closed === undefined) return true;
+  const [created] = history;
+  if (created!.data.state !== DONE && secondOf(created!.at) > secondOf(mergedAt)) return false;
+  // A merge at an older commit of the branch than its tip names what it left out.
+  return !store.history(task.featureId).some(({ id, at, data }) => {
+    if (id <= closed.id || !Array.isArray(data.undelivered) || Date.parse(at) < Date.parse(mergedAt)) return false;
+    return Array.isArray(data.delivered_tasks) ? !data.delivered_tasks.includes(task.id) : data.undelivered.includes(task.commitSha);
+  });
+}
+
+/**
+ * The ids of those `tasks` whose latest completed work the record shows on the base branch, for a trace: as taskWorkDelivered reads it, or by a
+ * merged pull request that holds the task. An issue closes on taskWorkDelivered alone.
+ */
+export function mergedTaskIds(store: Store, tasks: readonly Task[]): Set<string> {
+  const merged = new Set(tasks.filter((task) => taskWorkDelivered(store, task)).map(({ id }) => id));
+  const others = new Map(tasks.flatMap((task) => (task.state === DONE && !merged.has(task.id) ? [[task.id, task]] : [])));
+  if (others.size === 0) return merged;
+  for (const merge of store.sessionWork.mergesHolding([...others.keys()])) if (holdsLatestWork(store, others.get(merge.taskId)!, merge)) merged.add(merge.taskId);
+  return merged;
 }
 
 /**

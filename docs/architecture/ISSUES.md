@@ -60,7 +60,7 @@ flowchart LR
 
 ## Closing an issue
 
-tmb closes an issue when every task on it that is not abandoned is merged, and its required outcomes are listed with none unmet. Those outcomes are the issue's checklist: the planner writes it with the issue and ticks an item once the task items that serve it are ticked ([PRINCIPLES.md](PRINCIPLES.md#the-chain-of-checklists)); an abandoned task leaves its outcome open unless another task covers it or the user removes it.
+tmb closes an issue when every task on it that is not abandoned is merged, by the task's close or its feature branch's history ([a trace also reads the pull request](TRAJECTORY.md#when-a-trace-calls-work-merged)), and its required outcomes are listed with none unmet. Those outcomes are the issue's checklist: the planner writes it with the issue and ticks an item once the task items that serve it are ticked ([PRINCIPLES.md](PRINCIPLES.md#the-chain-of-checklists)); an abandoned task leaves its outcome open unless another task covers it or the user removes it.
 
 **Automatic closure waits on the issue's required outcomes** (IP-10): at least one listed, and none unmet. They are a `## Required outcomes` heading in the issue's body, written exactly so, followed by a Markdown task list. The section ends at the next heading of level one or two. A body should hold one such section; when it holds more, every one is read, so an unmet item in any section holds the issue open, and issue_get flags the extra sections as an ambiguity to merge into one.
 

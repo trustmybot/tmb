@@ -105,6 +105,32 @@ describe("a refused link writes nothing", () => {
   });
 });
 
+describe("a link that says what the user's decisions are", () => {
+  test.each(["replaces", "narrows"] as const)("one that %s the user's entry from another of theirs is never removed, and the refusal says what to do", (kind) => {
+    const [older, newer] = [entry("user"), entry("user")];
+    const id = add(newer, kind, older);
+    for (const actor of [PLANNER, HUMAN]) refused(() => store.decisionLinks.remove(actor, newer, kind, older), "record the user's answer as a new decision with their line and link that");
+    expect(rows()).toEqual([{ id, removed: 0, reason: "because" }]);
+  });
+
+  test("every other link is removed as before", () => {
+    const [users, others] = [entry("user"), entry("user")];
+    add(others, "conflicts_with", users);
+    add(others, "waits_on", issue);
+    remove(others, "conflicts_with", users);
+    remove(others, "waits_on", issue);
+    for (const kind of ["replaces", "narrows"] as const) {
+      for (const [by, target] of [["user", "planner"], ["user", "nobody"], ["planner", "planner"], ["nobody", "planner"]] as const) {
+        const [older, newer] = [entry(target), entry(by)];
+        add(newer, kind, older);
+        remove(newer, kind, older);
+        expect(store.decisionLinks.touching([newer])).toEqual([]);
+        refused(() => remove(newer, kind, older), "no live");
+      }
+    }
+  });
+});
+
 describe("a link the rule on authors would refuse now", () => {
   const SYNCER: Actor = { kind: "tmb", source: "syncer" };
   let posts = 0;
@@ -112,7 +138,7 @@ describe("a link the rule on authors would refuse now", () => {
   const posted = (by: "planner" | "nobody"): string => mirrorRow(store, REMOTE, "comment", `D${++posts}`, { issue_id: issue, kind: "decision", body: "An entry", ...(by === "planner" ? { decided_by: "planner", agent_family: "Claude" } : {}) });
   const sign = (id: string) => store.mirror.takeEditedText(SYNCER, "comment", id, { body: "Signed", decided_by: "human", agent_family: null }, null);
 
-  test.each([["replaces", "planner"], ["replaces", "nobody"], ["narrows", "planner"], ["narrows", "nobody"]] as const)("one that %s, from an entry by %s, reads as a conflict once the user signs its target, and as written once they sign both", (kind, by) => {
+  test.each([["replaces", "planner"], ["replaces", "nobody"], ["narrows", "planner"], ["narrows", "nobody"]] as const)("one that %s, from an entry by %s, reads as a conflict once the user signs its target, and may be removed until they sign both", (kind, by) => {
     const [target, from] = [posted("planner"), posted(by)];
     const id = add(from, kind, target);
     expect(store.decisionLinks.counting([target])).toMatchObject([{ id, kind }]);
@@ -120,8 +146,19 @@ describe("a link the rule on authors would refuse now", () => {
     sign(target);
     for (const end of [target, from]) expect(store.decisionLinks.counting([end])).toMatchObject([{ id, kind: "conflicts_with", entryId: from, targetId: target, reason: "because" }]);
     expect(store.decisionLinks.touching([target])).toMatchObject([{ id, kind, readsAs: "conflicts_with" }]);
+    remove(from, kind, target);
+    expect(store.decisionLinks.touching([target])).toEqual([]);
     sign(from);
-    expect(store.decisionLinks.counting([target])).toMatchObject([{ id, kind }]);
+    add(from, kind, target);
+    refused(() => remove(from, kind, target), "new decision");
+  });
+
+  test("reads as written once the user signs both ends", () => {
+    const [target, from] = [posted("planner"), posted("planner")];
+    const id = add(from, "replaces", target);
+    sign(target);
+    sign(from);
+    expect(store.decisionLinks.counting([target])).toMatchObject([{ id, kind: "replaces" }]);
   });
 
   test("leaves its target's own links counting, and stops once the user's own entry replaces either end", () => {
