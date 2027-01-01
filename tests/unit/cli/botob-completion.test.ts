@@ -1,13 +1,13 @@
-import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { BotobCompletionCommand } from "../../../src/cli/commands/botob-completion.ts";
 import type { Runtime } from "../../../src/cli/program/runtime.ts";
 import { completeBotobEnrollment, startBotobCompletion } from "../../../src/cli/program/botob-completion.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
-import { placeSharedBtb } from "../../lib/shared-btb.ts";
+import { claudeEnrollmentAnswer, placeSharedBtb } from "../../lib/shared-btb.ts";
 
 setDefaultTimeout(30_000);
 
@@ -272,4 +272,68 @@ test("the hidden command persists a valid result and ignores an unknown role mar
 
   expect(await new BotobCompletionCommand(completion).run(args)).toBe(0);
   expect(binding()).toMatchObject({ hostSessionId, bindingRef: reference });
+});
+
+describe("the answer a shared program in place of a Claude Code hook writes", () => {
+  let answerFile: string;
+  const claudeBinding = () => project.store.botobDelivery.getBinding(project.store.sessionOf("claude-code", hostSessionId)!.id);
+  const answer = (over: object = {}) => writeFileSync(answerFile, JSON.stringify({ ...claudeEnrollmentAnswer(hostSessionId, reference), ...over }));
+
+  beforeEach(() => {
+    project.set("host_roles", { codex: "planner", "claude-code": "planner" });
+    project.store.openSession({ host: "claude-code", hostSessionId, role: "planner", launchFolder: "." });
+    answerFile = path.join(path.dirname(resultFile), `claude-code-${hostSessionId}-${nonce}.json`);
+    writeFileSync(answerFile, "", { mode: 0o600 });
+  });
+
+  test("is waited for while it is empty or half written, then recorded at the time it was written, and removed", async () => {
+    const clock = fastClock();
+    let waits = 0;
+    let writtenAt = "";
+    expect(await completeBotobEnrollment(request(), { ...clock, sleep: async (ms) => {
+      if (++waits === 1) writeFileSync(answerFile, '{"version":2,');
+      else {
+        answer();
+        writtenAt = statSync(answerFile).mtime.toISOString();
+      }
+      await clock.sleep(ms);
+    } })).toBe(true);
+    expect(claudeBinding()).toMatchObject({ hostSessionId, name: `cc-${hostSessionId}`, bindingRef: reference, scope: project.dir, verifiedAt: writtenAt });
+    expect(binding()).toBeNull();
+    expect(existsSync(answerFile)).toBe(false);
+  });
+
+  test.each<[string, object]>([
+    ["another version", { version: 1 }],
+    ["a refusal", { result: "error" }],
+    ["another host", { host_app: "codex" }],
+    ["another session", { session_id: "00000000-0000-4000-8000-000000000002" }],
+    ["another name", { name: "desk-a" }],
+    ["no binding", { bound: false }],
+    ["no reference", { binding_ref: undefined }],
+    ["a reference of another shape", { binding_ref: "B".repeat(32) }],
+  ])("is dropped at once for %s", async (_name, over) => {
+    answer(over);
+    const clock = fastClock();
+    expect(await completeBotobEnrollment(request(), clock)).toBe(false);
+    expect([claudeBinding(), existsSync(answerFile), clock.now()]).toEqual([null, false, occurredMs]);
+  });
+
+  test("is dropped when others can read it, when nothing came in time, and when the chat is no planner any more", async () => {
+    answer();
+    chmodSync(answerFile, 0o644);
+    expect(await completeBotobEnrollment(request(), fastClock())).toBe(false);
+    expect(existsSync(answerFile)).toBe(false);
+
+    writeFileSync(answerFile, "", { mode: 0o600 });
+    const clock = fastClock();
+    expect(await completeBotobEnrollment(request(), clock)).toBe(false);
+    expect([existsSync(answerFile), clock.now()]).toEqual([false, occurredMs + 15_000]);
+
+    writeFileSync(answerFile, "", { mode: 0o600 });
+    answer();
+    project.set("host_roles", { codex: "planner", "claude-code": "reviewer" });
+    expect(await completeBotobEnrollment(request(), fastClock())).toBe(false);
+    expect([claudeBinding(), existsSync(answerFile)]).toEqual([null, false]);
+  });
 });

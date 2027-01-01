@@ -562,7 +562,7 @@ describe("roleCommand", () => {
     expect(Object.keys(parsedSettings)).toEqual(["hooks"]);
     const hooks = parsedSettings.hooks as Record<string, { matcher?: string; hooks: { command: string }[] }[]>;
     expect(hooks.Notification).toBeUndefined();
-    expect(hooks.SessionStart).toHaveLength(2);
+    expect(hooks.SessionStart).toHaveLength(3);
     expect(hooks.PreToolUse).toHaveLength(1);
     expect(hooks.PreToolUse![0]!.matcher).toBe(raw.hooks.PreToolUse![0]!.matcher);
     expect(hooks.PreToolUse![0]!.hooks).toHaveLength(1);

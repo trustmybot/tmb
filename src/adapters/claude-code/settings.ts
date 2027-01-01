@@ -53,6 +53,12 @@ export const GUARDED_TOOLS = ["Agent", "Task", ...TASK_NAMING_TOOLS, ...RUN_TOOL
  */
 const SESSION_END_TIMEOUT_SECONDS = 10;
 
+/** The seconds tmb's BoToB hooks may take: tmb itself ends within 2, and the rest is for the shared program that takes its place. */
+const BOTOB_ENROLL_TIMEOUT_SECONDS = 5;
+
+/** The hooks in which BoToB's shared program takes tmb's place to register the chat: at a session start, and at a prompt when that one came to nothing. */
+export const BOTOB_ENROLL_HOOKS = { start: "botob-enroll", prompt: "botob-enroll-prompt" } as const;
+
 /**
  * Each Claude Code hook tmb wires: the hook event, its matcher, the `tmb hook` name it runs, and its options.
  * A session start is two hooks, so the role and the project's state are two texts, each under
@@ -67,8 +73,11 @@ export const TMB_HOOKS = [
   // Before the main agent's turn: what changed outside its chat, such as the Human's issue changes on the dashboard.
   { hookEvent: "UserPromptSubmit", name: "user-prompt-submit" },
   { hookEvent: "SessionEnd", name: "session-end", options: { timeout: SESSION_END_TIMEOUT_SECONDS } },
-  // The end of the main agent's turn, which ends the run its session claimed. Last, where a refresh of a project wired without it adds it.
+  // The end of the main agent's turn, which ends the run its session claimed. After the others, where a refresh of a project wired without it adds it.
   { hookEvent: "Stop", name: "stop" },
+  // Each a hook of its own, as its input is left unread for BoToB, and two names, as nothing else tells the event.
+  { hookEvent: "SessionStart", name: BOTOB_ENROLL_HOOKS.start, options: { timeout: BOTOB_ENROLL_TIMEOUT_SECONDS } },
+  { hookEvent: "UserPromptSubmit", name: BOTOB_ENROLL_HOOKS.prompt, options: { timeout: BOTOB_ENROLL_TIMEOUT_SECONDS } },
 ] as const;
 
 type TmbHook = (typeof TMB_HOOKS)[number];

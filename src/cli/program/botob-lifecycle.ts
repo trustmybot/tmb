@@ -2,14 +2,14 @@ import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import { HOST_ADAPTERS, type HostAdapter } from "../../adapters/index.ts";
-import { isOpenMainPlanner, LOCAL_SESSION_VARIABLES, openProjectStore, projectDbPath, type Store, UNATTENDED_VARIABLE } from "../../engine/index.ts";
+import { isOpenMainPlanner, LOCAL_SESSION_VARIABLES, openProjectStore, projectDbPath, type Session, type Store, UNATTENDED_VARIABLE } from "../../engine/index.ts";
 import { botobStateRoot } from "../updates/index.ts";
 import { botobEnrollmentHandoff, isBotobEnrollmentNonce, isBotobEnrollmentSession, type BotobEnrollmentAttempt, isFreshBotobEnrollment, takeBotobEnrollmentResult } from "./botob-enrollment-helper.ts";
 import { rememberBotobHome, resolveBotobHome } from "./botob-home.ts";
 import { inspectBotobRuntime } from "./botob-runtime.ts";
 import type { Runtime } from "./runtime.ts";
 
-type EnrollmentContext = { projectDir: string; hostSessionId: string };
+export type EnrollmentContext = { projectDir: string; hostSessionId: string };
 type LifecyclePorts = {
   trustedParent?: typeof codexParent;
   inspect?: typeof inspectBotobRuntime;
@@ -37,17 +37,20 @@ function codexParent(ppid: number): boolean {
   return host !== null && CODEX_PROGRAMS.includes(path.basename(host.command));
 }
 
-function eligibleSession(store: Store, { projectDir, hostSessionId }: EnrollmentContext) {
+/** The open main planner session of `host` launched in the project's own folder; `hasOtherProof` takes one whose launch folder the record does not know. */
+export function eligibleSession(store: Store, { projectDir, hostSessionId }: EnrollmentContext, host: string, hasOtherProof = false): Session | null {
   if (!isBotobEnrollmentSession(hostSessionId) || !path.isAbsolute(projectDir) || realpathSync(projectDir) !== projectDir ||
       realpathSync(store.folder) !== path.dirname(projectDbPath(projectDir))) return null;
-  const session = store.sessionOf("codex", hostSessionId);
-  return session !== null && (session.launchFolder === "." || session.launchFolder === null) &&
+  const session = store.sessionOf(host, hostSessionId);
+  return session !== null && (session.launchFolder === "." || (hasOtherProof && session.launchFolder === null)) &&
     isOpenMainPlanner(store, session) ? session : null;
 }
 
+const eligibleCodexSession = (store: Store, context: EnrollmentContext) => eligibleSession(store, context, "codex", true);
+
 export function consumeBotobEnrollmentResult(store: Store, options: EnrollmentContext & { managedDir: string; botobHome: string }, attempt?: BotobEnrollmentAttempt): boolean {
   try {
-    const session = eligibleSession(store, options);
+    const session = eligibleCodexSession(store, options);
     if (session === null) return false;
     const result = takeBotobEnrollmentResult({ managedDir: options.managedDir, scope: options.projectDir, sessionId: options.hostSessionId, botobHome: options.botobHome }, attempt);
     return result !== null && store.botobDelivery.saveBinding({
@@ -64,19 +67,25 @@ export function hasBotobRoleMarkers(env: NodeJS.ProcessEnv): boolean {
     || LOCAL_SESSION_VARIABLES.some(name => env[name] !== undefined);
 }
 
+/** The state folder of the installed tmb-dev when its process may register a chat of `adapter`'s host; null on another system or program, and in a process with a role's, an unattended run's or another host's variables. */
+export function enrollingStateDir(runtime: Runtime, adapter: HostAdapter): string | null {
+  const { env } = runtime;
+  if (!runtime.compiled || runtime.installed === null || runtime.ports.platform !== "darwin" ||
+      env[UNATTENDED_VARIABLE] === "1" || hasBotobRoleMarkers(env) ||
+      HOST_ADAPTERS.some(({ id, sessionIdVariable }) => id !== adapter.id && sessionIdVariable !== undefined && env[sessionIdVariable] !== undefined)) return null;
+  const { program, stateDir } = runtime.updaterOptions();
+  return program?.channel === "dev" ? stateDir : null;
+}
+
 export function prepareBotobEnrollment(
   runtime: Runtime, adapter: HostAdapter, event: string, stdinText: string, occurredMs: number,
   { trustedParent = codexParent, inspect = inspectBotobRuntime, handoff = botobEnrollmentHandoff, onPrepared }: LifecyclePorts = {},
 ): { helper: string; args: string[]; env: Record<string, string> } | null {
-  if (adapter.id !== "codex" || !runtime.compiled || runtime.installed === null || runtime.ports.platform !== "darwin" ||
-      !isFreshBotobEnrollment(occurredMs)) return null;
+  if (adapter.id !== "codex" || !isFreshBotobEnrollment(occurredMs)) return null;
   const { env } = runtime;
-  if (env[UNATTENDED_VARIABLE] === "1" ||
-      hasBotobRoleMarkers(env) ||
-      HOST_ADAPTERS.some(({ id, sessionIdVariable }) => id !== adapter.id && sessionIdVariable !== undefined && env[sessionIdVariable] !== undefined)) return null;
   try {
-    const { program, stateDir } = runtime.updaterOptions();
-    if (program?.channel !== "dev") return null;
+    const stateDir = enrollingStateDir(runtime, adapter);
+    if (stateDir === null) return null;
     const hook = adapter.botobHookEvidence?.(event, stdinText);
     const projectDir = adapter.sessionProject?.(stdinText);
     if (!hook || !projectDir || !isBotobEnrollmentSession(hook.hostSessionId) || !path.isAbsolute(hook.cwd) ||
@@ -88,7 +97,7 @@ export function prepareBotobEnrollment(
     const { store } = opened;
     try {
       const context = { projectDir, hostSessionId: hook.hostSessionId };
-      if (!eligibleSession(store, context) || !trustedParent(runtime.ports.ppid) || !env.HOME || !path.isAbsolute(env.HOME)) return null;
+      if (!eligibleCodexSession(store, context) || !trustedParent(runtime.ports.ppid) || !env.HOME || !path.isAbsolute(env.HOME)) return null;
       const home = realpathSync(env.HOME);
       const codexHome = adapter.userFolder?.(env, home);
       if (!codexHome) return null;
@@ -98,7 +107,7 @@ export function prepareBotobEnrollment(
       if ("reason" in folder) return null;
       const { botobHome } = folder;
       const selected = inspect({ enabled: true, home, botobHome });
-      if (selected.status === "disabled" || selected.status === "blocked" || !eligibleSession(store, context) || !provesSession() || !isFreshBotobEnrollment(occurredMs)) return null;
+      if (selected.status === "disabled" || selected.status === "blocked" || !eligibleCodexSession(store, context) || !provesSession() || !isFreshBotobEnrollment(occurredMs)) return null;
       if ("reason" in rememberBotobHome(stateDir, botobHome) || selected.status === "empty") return null;
 
       const managedDir = botobStateRoot(stateDir);

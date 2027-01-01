@@ -7,6 +7,7 @@ import type { AskHuman, HookReply, HookRun, HostAdapter, HostDetection, HostFile
 import { lastActivityOf, transcriptOf } from "./activity.ts";
 import { HOST_CONVERSATION_VARIABLE, registerAppChats } from "./app-chats.ts";
 import { askUserQuestion, inSession } from "./ask-user-question.ts";
+import { botobEnrollment } from "./botob-chat.ts";
 import { HookTranslator } from "./hook.ts";
 import { API_KEY, FILES, FULL_MODEL_ID_PREFIX, HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, MODEL_FAMILY, MODELS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET, START_WAYS, WRITE_MARKERS } from "./host.ts";
 import { claudeCodeModels } from "./models.ts";
@@ -93,6 +94,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
     this.teamFiles = { skillFolders: (projectDir) => parts.skillFiles.folderNames(projectDir), agentFiles: (projectDir) => parts.roleFiles.agentFiles(projectDir) };
   }
 
+  readonly botobEnrollment = botobEnrollment;
   readonly sessionIdVariable = "CLAUDE_CODE_SESSION_ID";
   readonly conversationIdVariable = HOST_CONVERSATION_VARIABLE;
 

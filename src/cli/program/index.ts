@@ -5,6 +5,7 @@ export { count, isParseArgsError, noArguments, only, parseWithJson, words } from
 export { type Approved, type Command, GROUP_HEADINGS, HIDDEN, REMOVED, HIDDEN_HEADING, listed, type Output, ParsedCommand, UsageError } from "./command.ts";
 export { leftOldBotob } from "./botob-clean-up.ts";
 export { BOTOB_COMPLETION_COMMAND, completeBotobEnrollment, startBotobCompletion } from "./botob-completion.ts";
+export { prepareDirectBotobEnrollment } from "./botob-direct-enrollment.ts";
 export { resolveBotobHome } from "./botob-home.ts";
 export { botobOnPath } from "./botob-on-path.ts";
 export { askingCommand, botobAtStart, botobInstallCommand, botobRepair, comesWithBotob, earlierApproval, type FailedBotobUpdate, isSameBotobCause, writerLockRemedy } from "./botob-repair.ts";

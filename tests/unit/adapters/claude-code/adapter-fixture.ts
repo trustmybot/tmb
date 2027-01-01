@@ -53,11 +53,15 @@ export const tmbHooks = (tmbCommand: readonly string[]) => ({
   SessionStart: [
     { hooks: [{ type: "command", command: hookCommand(tmbCommand, "session-start-role") }] },
     { hooks: [{ type: "command", command: hookCommand(tmbCommand, "session-start") }] },
+    { hooks: [{ type: "command", command: hookCommand(tmbCommand, "botob-enroll"), timeout: 5 }] },
   ],
   PreToolUse: [{ matcher: GUARDED_MATCHER, hooks: [{ type: "command", command: hookCommand(tmbCommand, "pre-tool-use") }] }],
   PostToolUseFailure: [{ matcher: "Agent|Task", hooks: [{ type: "command", command: hookCommand(tmbCommand, "post-tool-use-failure") }] }],
   SubagentStop: [{ hooks: [{ type: "command", command: hookCommand(tmbCommand, "subagent-stop") }] }],
-  UserPromptSubmit: [{ hooks: [{ type: "command", command: hookCommand(tmbCommand, "user-prompt-submit") }] }],
+  UserPromptSubmit: [
+    { hooks: [{ type: "command", command: hookCommand(tmbCommand, "user-prompt-submit") }] },
+    { hooks: [{ type: "command", command: hookCommand(tmbCommand, "botob-enroll-prompt"), timeout: 5 }] },
+  ],
   SessionEnd: [{ hooks: [{ type: "command", command: hookCommand(tmbCommand, "session-end"), timeout: 10 }] }],
   Stop: [{ hooks: [{ type: "command", command: hookCommand(tmbCommand, "stop") }] }],
 });

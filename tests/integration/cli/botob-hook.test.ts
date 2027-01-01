@@ -6,12 +6,14 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapterById } from "../../../src/adapters/index.ts";
-import { Runtime, consumeBotobEnrollmentResult, managedBotobProvider, prepareBotobEnrollment } from "../../../src/cli/program/index.ts";
+import { Runtime, consumeBotobEnrollmentResult, managedBotobProvider, prepareBotobEnrollment, prepareDirectBotobEnrollment } from "../../../src/cli/program/index.ts";
 import { botobEnrollmentHandoff } from "../../../src/cli/program/botob-enrollment-helper.ts";
 import { botobServiceIdentity, type BotobRuntime } from "../../../src/cli/program/botob-runtime.ts";
 import { CLI_ENTRY } from "../../lib/paths.ts";
 import { openRecord, type TestRecord, withRecordAt } from "../../lib/record.ts";
-import { BTB_BUILD, BTB_VERSION, builtEnrollmentHelper, enrollmentAnswer, placeSharedBtb, startCodex } from "../../lib/shared-btb.ts";
+import { BTB_BUILD, BTB_CAPABILITIES, BTB_CAPABILITIES_V2, BTB_VERSION, builtEnrollmentHelper, capabilitiesAnswer, claudeEnrollmentAnswer, enrollmentAnswer, placeSharedBtb, startCodex } from "../../lib/shared-btb.ts";
+import { type ClaudeHook, standInClaude } from "../../lib/stand-in-claude.ts";
+import { until } from "../../lib/stand-in-process.ts";
 import { type StandInBtb, standInBtb } from "../../lib/stand-in-btb.ts";
 
 setDefaultTimeout(30_000);
@@ -151,7 +153,7 @@ describe("managed Codex enrollment", () => {
     const occurredMs = Date.now() - age;
     const source = JSON.stringify({ session_id: chatId, cwd: dir, transcript_path: rollout, hook_event_name: event, ...hook });
     const usable: BotobRuntime = {
-      status: "ready", executable, identity: "fixture", version: BTB_VERSION, buildId: BTB_BUILD, resumeDelivery: false,
+      status: "ready", executable, identity: "fixture", version: BTB_VERSION, buildId: BTB_BUILD, resumeDelivery: false, capabilities: BTB_CAPABILITIES,
       supportedSchema: 14, storeSchema: 14, server: { state: "absent" },
     };
     const calls = { probes: 0, handoffs: [] as unknown[], completions: 0 };
@@ -632,6 +634,255 @@ function sharedClientFixture() {
   };
   return { botobHome, resolve, place };
 }
+
+describe("Claude Code enrollment", () => {
+  const chat = "5dc26009-2d7d-45f6-b08b-6130dbec0311";
+  const reference = "b".repeat(32);
+
+  const open = (over: object = {}) => withRecordAt(project, (store) => store.openSession({ host: "claude-code", hostSessionId: chat, role: "planner", launchFolder: ".", ...over }));
+  const bindingOf = (id = chat) => withRecordAt(project, (store) => {
+    const session = store.sessionOf("claude-code", id);
+    return session === null ? null : store.botobDelivery.getBinding(session.id);
+  });
+
+  describe.skipIf(process.platform !== "darwin")("in a real process below a stand-in Claude Code", () => {
+    function fixture() {
+      const home = path.join(scratch, "home");
+      mkdirSync(path.join(home, ".claude"), { recursive: true });
+      const env = { HOME: home, TMB_STATE_DIR: path.join(home, "state"), CLAUDE_CONFIG_DIR: path.join(home, ".claude"), CODEX_HOME: path.join(home, ".codex"), BTB_HOME: path.join(home, ".btb"), CLAUDE_PROJECT_DIR: project, TMB_TEST: "1", TMB_NO_UPDATE: "1", TMB_NO_FEEDBACK: "1" };
+      const claude = standInClaude(scratch);
+      const shared = placeSharedBtb(home);
+      shared.answer("capabilities", capabilitiesAnswer(BTB_CAPABILITIES_V2));
+      shared.answer("enroll", claudeEnrollmentAnswer(chat, reference));
+      const answers = () => readdirSync(scratch, { recursive: true }).filter((name) => /claude-code-.*\.json$/.test(String(name)));
+      const input = { session_id: chat, cwd: project, hook_event_name: "UserPromptSubmit", prompt: "hi" };
+      const run = (over: Partial<ClaudeHook> = {}) => claude.run({ event: "botob-enroll-prompt", sessionId: chat, cwd: project, input, ...over, env: { ...env, ...over.env } });
+      const enrollments = () => shared.calls().filter(({ args }) => args.startsWith("enroll"));
+      return { claude, shared, run, answers, enrollments, input, home, env };
+    }
+
+    test.each([["the desktop app", false], ["a terminal", true]])("in %s the shared program is Claude Code's own child, gets the event unread, and its answer reaches the record and not the chat", async (_name, terminal) => {
+      open();
+      const f = fixture();
+      f.shared.complainOnEnroll("a word on standard error");
+      const { ms: _ms, pid, ...told } = f.run({ terminal });
+      expect(told).toEqual({ out: "", err: "a word on standard error", status: 0 });
+      expect(f.shared.enrolledWith()).toEqual({ parent: pid, cwd: project, sessionId: chat, scope: project, input: "socket", mode: "blocking" });
+      expect(f.enrollments()).toEqual([{ args: "enroll --json --binding-ref --no-migrate", botobHome: f.env.BTB_HOME, locked: false, input: JSON.stringify(f.input) }]);
+      await until(() => bindingOf() !== null);
+      expect(bindingOf()).toMatchObject({ hostSessionId: chat, name: `cc-${chat}`, bindingRef: reference, scope: project });
+      await until(() => f.answers().length === 0);
+      expect(await tmb(["session", "list"], project)).toContain(`BoToB: cc-${chat}, verified at `);
+
+      const lists = f.claude.lists();
+      expect(f.run({ terminal })).toMatchObject({ out: "", err: "", status: 0 });
+      expect([f.enrollments().length, f.claude.lists()]).toEqual([1, lists]);
+    });
+
+    test("each source of a session start registers the chat, and a new session id gets a name of its own beside the old one", async () => {
+      const f = fixture();
+      const next = { clear: "00000000-0000-4000-8000-000000000002", fork: "00000000-0000-4000-8000-000000000003" };
+      const sources: [string, string][] = [["startup", chat], ["resume", chat], ["compact", chat], ["clear", next.clear], ["fork", next.fork]];
+      for (const [index, [source, id]] of sources.entries()) {
+        if (source === "resume" || source === "clear") withRecordAt(project, (store) => store.sessions.endSession("claude-code", chat));
+        open({ hostSessionId: id });
+        const own = String(index).repeat(32);
+        f.shared.answer("enroll", claudeEnrollmentAnswer(id, own));
+        expect(f.run({ event: "botob-enroll", sessionId: id, input: { session_id: id, cwd: project, hook_event_name: "SessionStart", source } })).toMatchObject({ out: "", err: "", status: 0 });
+        await until(() => bindingOf(id)?.bindingRef === own);
+      }
+      expect(f.enrollments().map(({ input }) => JSON.parse(input).source)).toEqual(sources.map(([source]) => source));
+      expect([chat, next.clear, next.fork].map((id) => bindingOf(id)?.name)).toEqual([`cc-${chat}`, `cc-${next.clear}`, `cc-${next.fork}`]);
+    });
+
+    test("a program that cannot register Claude Code's chats for tmb is asked what it can do and never to enroll", () => {
+      open();
+      const f = fixture();
+      f.shared.answer("capabilities", capabilitiesAnswer());
+      for (const event of ["botob-enroll", "botob-enroll-prompt"]) expect(f.run({ event })).toMatchObject({ out: "", err: "", status: 0 });
+      expect(f.shared.calls().map(({ args }) => args)).toEqual(["capabilities --json", "runtime --json", "capabilities --json", "runtime --json"]);
+      expect(f.answers()).toEqual([]);
+    });
+
+    test("a refusal leaves the chat its exit code and standard error alone, binds nothing, and the next prompt tries again", async () => {
+      open();
+      const f = fixture();
+      f.shared.refuse("enroll");
+      f.shared.complainOnEnroll("not now");
+      expect(f.run()).toMatchObject({ out: "", err: "not now", status: 1 });
+      f.shared.answer("enroll", { version: 2, result: "error" });
+      f.run();
+      expect(bindingOf()).toBeNull();
+      f.shared.answer("enroll", claudeEnrollmentAnswer(chat, reference));
+      f.run();
+      await until(() => bindingOf() !== null);
+      expect(f.enrollments()).toHaveLength(3);
+    });
+
+    test.each<[string, (f: ReturnType<typeof fixture>) => Partial<ClaudeHook>]>([
+      ["a headless run started in the chat", () => ({ options: ["-p"] })],
+      ["a Claude Code started by another one", () => ({ nested: true })],
+      ["a background session", () => ({ kind: "background" })],
+      ["a headless run", () => ({ env: { CLAUDE_CODE_ENTRYPOINT: "sdk-cli" } })],
+      ["a terminal's chat without a terminal", () => ({ env: { CLAUDE_CODE_ENTRYPOINT: "cli" } })],
+      ["a role's start", () => ({ env: { TMB_START_ID: "start-1" } })],
+      ["an unattended run", () => ({ env: { TMB_UNATTENDED: "1" } })],
+      ["another host's session", () => ({ env: { CODEX_THREAD_ID: "other" } })],
+    ])("%s never runs the program's enrollment", (_name, over) => {
+      open();
+      const f = fixture();
+      expect(f.run(over(f))).toMatchObject({ out: "", err: "", status: 0 });
+      expect(f.shared.calls()).toEqual([]);
+      expect(f.answers()).toEqual([]);
+    });
+
+    test("a start with no row ends by itself, and a chat with no program says nothing", () => {
+      const f = fixture();
+      const waited = f.run({ event: "botob-enroll" });
+      expect(waited).toMatchObject({ out: "", err: "", status: 0 });
+      expect(waited.ms).toBeGreaterThan(1_500);
+      open();
+      unlinkSync(f.shared.program);
+      expect(f.run()).toMatchObject({ out: "", err: "", status: 0 });
+      expect(f.shared.calls()).toEqual([]);
+    });
+  });
+
+  describe("before it hands over", () => {
+    const adapter = adapterById("claude-code");
+
+    function fixture({ cwd = project, env = {}, isUserChat = true, compiled = true, channel = "dev", platform = "darwin", event = "botob-enroll-prompt", id = chat, status = "ready", capabilities = BTB_CAPABILITIES_V2, slowMs = 0, starts = true }: {
+      cwd?: string; env?: Env; isUserChat?: boolean; compiled?: boolean; channel?: string; platform?: string; event?: string; id?: string; status?: string; capabilities?: readonly string[]; slowMs?: number; starts?: boolean;
+    } = {}) {
+      const home = path.join(scratch, "home");
+      const stateDir = path.join(home, "state");
+      const program = path.join(home, ".local", "bin", "btb");
+      mkdirSync(path.dirname(program), { recursive: true, mode: 0o700 });
+      mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+      if (!existsSync(program)) writeFileSync(program, "", { mode: 0o700 });
+      const clock = { ms: Date.now(), slept: 0 };
+      const asked = { chats: 0, programs: 0, completions: [] as object[] };
+      const runtime = {
+        env: { HOME: home, CLAUDE_CODE_SESSION_ID: id, ...env }, compiled, installed: compiled ? "/bin/tmb-dev" : null,
+        ports: { platform, ppid: 42 }, cwd: () => cwd, updaterOptions: () => ({ program: { channel }, stateDir }),
+      } as unknown as Runtime;
+      const host = { ...adapter, sessionIdVariable: adapter.sessionIdVariable, sessionProject: () => project, id: adapter.id,
+        botobEnrollment: { ...adapter.botobEnrollment!, isUserChat: () => (asked.chats++, clock.ms += slowMs, isUserChat) } } as unknown as typeof adapter;
+      const started = clock.ms;
+      const prepare = (onSleep = () => {}) => prepareDirectBotobEnrollment(runtime, host, event, started, {
+        inspect: () => (asked.programs++, { status, capabilities, executable: program } as unknown as BotobRuntime),
+        complete: (_file, completion) => (asked.completions.push(completion), starts),
+        now: () => clock.ms,
+        sleep: async (ms) => { clock.ms += ms; clock.slept += ms; onSleep(); },
+      });
+      const results = path.join(stateDir, "botob-releases", "enrollment", "results");
+      return { prepare, asked, clock, home, stateDir, program, files: () => (existsSync(results) ? readdirSync(results) : []), results };
+    }
+
+    test("hands over the shared program with its folders and one private answer file", async () => {
+      open();
+      const f = fixture({ env: { TMB_HANDED_OVER: "1", KEPT: "yes" } });
+      const given = await f.prepare();
+      const [file] = f.files();
+      expect(given).toMatchObject({
+        file: "/bin/sh", args: ["/bin/sh", "-c", expect.stringMatching(/^exec "\$0" enroll --json --binding-ref --no-migrate > "\$1"$/), f.program, path.join(f.results, file!)],
+        env: { HOME: f.home, BTB_HOME: path.join(f.home, ".btb"), BTB_MAIN_SESSION_ID: chat, BTB_ENROLL_SCOPE: project, CLAUDE_CODE_SESSION_ID: chat, KEPT: "yes" },
+      });
+      expect(given!.env).not.toHaveProperty("TMB_HANDED_OVER");
+      expect(lstatSync(path.join(f.results, file!)).mode & 0o777).toBe(0o600);
+      expect(f.asked.completions).toMatchObject([{ projectDir: project, hostSessionId: chat, nonce: expect.stringMatching(/^[0-9a-f]{32}$/) }]);
+      given!.abandon();
+      expect(f.files()).toEqual([]);
+    });
+
+    test.each<[string, Parameters<typeof fixture>[0], object?]>([
+      ["a source run", { compiled: false }],
+      ["another channel", { channel: "stable" }],
+      ["another system", { platform: "linux" }],
+      ["an unattended run", { env: { TMB_UNATTENDED: "1" } }],
+      ["a role's start", { env: { TMB_START_ANYTHING: "" } }],
+      ["a local model's session", { env: { TMB_LOCAL_SERVER: "http://127.0.0.1:1" } }],
+      ["another host's session", { env: { CODEX_THREAD_ID: "other" } }],
+      ["a program a Codex session runs", { env: { CODEX_CI: "1" } }],
+      ["a session with no row", { id: "00000000-0000-4000-8000-000000000009" }],
+      ["a session id that is none", { id: "../../x" }],
+      ["a worker", {}, { role: "worker" }],
+      ["a reviewer", {}, { role: "reviewer" }],
+      ["a chat opened in a subfolder", {}, { launchFolder: "src" }],
+      ["a chat whose folder is not known", {}, { launchFolder: null }],
+      ["a chat in a worktree of a task", {}, { startedInTask: "01ARZ3NDEKTSV4RRFFQ69G5FAV" }],
+    ])("%s is refused before anything is asked", async (_name, given, row = {}) => {
+      open(row);
+      const f = fixture(given);
+      expect(await f.prepare()).toBeNull();
+      expect(f.asked).toEqual({ chats: 0, programs: 0, completions: [] });
+      expect(f.files()).toEqual([]);
+    });
+
+    test("so are a folder that is not the project's own, an ended session, a child session and a host set up as the reviewer", async () => {
+      const id = open();
+      mkdirSync(path.join(project, "src"));
+      const refused = async (given = {}) => { const f = fixture(given); expect(await f.prepare()).toBeNull(); expect(f.asked.chats).toBe(0); };
+      await refused({ cwd: path.join(project, "src") });
+      withRecordAt(project, (store) => store.openSession({ host: "claude-code", hostSessionId: "00000000-0000-4000-8000-000000000002", role: "planner", launchFolder: ".", parentId: id }));
+      await refused({ id: "00000000-0000-4000-8000-000000000002" });
+      withRecordAt(project, (store) => store.sessions.endSession("claude-code", chat));
+      await refused();
+      open();
+      expect(await fixture().prepare()).not.toBeNull();
+      openRecord({ host_roles: { "claude-code": "reviewer", codex: "planner" } }, project).close();
+      await refused();
+    });
+
+    test.each<[string, Parameters<typeof fixture>[0], (f: ReturnType<typeof fixture>) => void]>([
+      ["a chat the host does not show as the user's", { isUserChat: false }, () => {}],
+      ["a blocked program", { status: "blocked" }, () => {}],
+      ["a program that cannot register Claude Code's chats", { capabilities: BTB_CAPABILITIES }, () => {}],
+      ["a store that is not made yet", { status: "empty" }, () => {}],
+      ["a check that took the time there is", { slowMs: 2_000 }, () => {}],
+      ["a program that is missing", {}, ({ program }) => rmSync(program)],
+      ["a program others can write", {}, ({ program }) => chmodSync(program, 0o777)],
+      ["another tmb that writes to BoToB", {}, ({ home }) => mkdirSync(path.join(home, ".btb.tmb-writer.lock"))],
+      ["a completion that did not start", { starts: false }, () => {}],
+    ])("%s leaves no file, and a later prompt tries again", async (_name, given, prepare) => {
+      open();
+      const f = fixture(given);
+      prepare(f);
+      expect(await f.prepare()).toBeNull();
+      expect(f.files()).toEqual([]);
+      rmSync(path.join(f.home, ".btb.tmb-writer.lock"), { recursive: true, force: true });
+      rmSync(f.program, { force: true });
+      expect(await fixture().prepare()).not.toBeNull();
+    });
+
+    test("a start waits for the row at most 2 seconds, and a prompt does not wait", async () => {
+      const late = fixture({ event: "botob-enroll" });
+      expect(await late.prepare()).toBeNull();
+      expect(late.clock.slept).toBe(2_000);
+      const prompt = fixture();
+      expect(await prompt.prepare()).toBeNull();
+      expect(prompt.clock.slept).toBe(0);
+      const soon = fixture({ event: "botob-enroll" });
+      expect(await soon.prepare(() => { if (soon.clock.slept === 500) open(); })).not.toBeNull();
+      expect(soon.clock.slept).toBe(500);
+    });
+
+    test("a prompt asks nothing while the binding is newer than the chat's last start, and a start or a resume registers again", async () => {
+      const sessionId = open();
+      const bind = () => withRecordAt(project, (store) => store.botobDelivery.saveBinding({ sessionId, hostSessionId: chat, name: `cc-${chat}`, bindingRef: reference, scope: project, verifiedAt: new Date().toISOString() }));
+      expect(bind()).toBe(true);
+      const held = fixture();
+      expect(await held.prepare()).toBeNull();
+      expect(held.asked).toEqual({ chats: 0, programs: 0, completions: [] });
+      expect(await fixture({ event: "botob-enroll" }).prepare()).not.toBeNull();
+      await Bun.sleep(2);
+      withRecordAt(project, (store) => store.sessions.endSession("claude-code", chat));
+      await Bun.sleep(2);
+      open();
+      expect(await fixture().prepare()).not.toBeNull();
+    });
+  });
+});
 
 describe("production BoToB dispatch", () => {
   let record: TestRecord;

@@ -3,14 +3,15 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { botobCheck, botobEnrollmentCheck, didBotobUpdateFail } from "../../../src/cli/commands/doctor/botob-checks.ts";
+import { botobCheck, botobEnrollmentCheck, didBotobUpdateFail, unregisteredChatsCheck } from "../../../src/cli/commands/doctor/botob-checks.ts";
 import { oldBotobCheck } from "../../../src/cli/commands/doctor/update-checks.ts";
 import { type DoctorEnv, SLOW_CHECKS } from "../../../src/cli/commands/doctor/types.ts";
 import { botobAtStart, earlierApproval, type RuntimePorts } from "../../../src/cli/program/index.ts";
 import { botobServiceIdentity, botobServiceName } from "../../../src/cli/program/botob-runtime.ts";
 import { setUpdateMode, type SharedBotobOutcome, updateSharedBotob, writeJson } from "../../../src/cli/updates/index.ts";
 import type { Settings } from "../../../src/engine/index.ts";
-import { BTB_CAPABILITIES, capabilitiesAnswer, machHeader, runtimeAnswer } from "../../lib/shared-btb.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
+import { BTB_CAPABILITIES, BTB_CAPABILITIES_V2, BTB_VERSION, capabilitiesAnswer, machHeader, runtimeAnswer } from "../../lib/shared-btb.ts";
 
 setDefaultTimeout(30_000);
 
@@ -212,7 +213,7 @@ describe("doctor on the approval of enrollment", () => {
   test.each([["warn", ["octo"], "tmb-dev update"], ["ok", [], "tmb-dev botob install"], ["ok", null, "tmb-dev botob install"]] as const)("a project without it gets a %s finding with wake_from %j, and the command that asks for it: %s", (status, wakeFrom, command) => {
     expect(look(wakeFrom === null ? null : [...wakeFrom])).toEqual([{
       check: "BoToB enrollment", scope: "project", status,
-      summary: "tmb has no record that you approved BoToB enrollment for this project, so it registers no chat of this project in BoToB. This is only what this tmb recorded, not what BoToB holds",
+      summary: "tmb has no record that you approved BoToB enrollment for this project, so it registers no Codex chat of this project in BoToB. This is only what this tmb recorded, not what BoToB holds",
       fix: { say: `run \`${command}\` in a terminal in the project's folder, which asks you to approve it. If that is not confirmed, ${earlier(command)}` },
     }]);
   });
@@ -234,6 +235,51 @@ describe("doctor on the approval of enrollment", () => {
     expect(look(["octo"])).toMatchObject([{ summary: expect.stringContaining("is not a private folder of yours"), fix: { say: expect.stringContaining("mode 0700") } }]);
     chmodSync(path.join(stateDir, "botob-releases"), 0o755);
     expect(look(["octo"])).toMatchObject([{ summary: expect.stringContaining("could not check") }]);
+  });
+});
+
+describe("doctor on main chats that tmb registers by itself", () => {
+  let record: TestRecord;
+  beforeEach(() => void (record = openRecord({ host_roles: { loud: "planner", quiet: "planner" } })));
+  afterEach(() => record.close());
+
+  const open = (hostSessionId: string, over: object = {}) => record.store.openSession({ host: "loud", hostSessionId, role: "planner", launchFolder: ".", ...over });
+  const look = (ids: readonly string[], over: object = {}, capabilities = BTB_CAPABILITIES_V2) => {
+    const adapters = [{ id: "loud", name: "Loud", botobEnrollment: { capability: "claude_enrollment_v2" }, toolCallSessionId: () => null }, { id: "quiet", name: "Quiet", toolCallSessionId: () => null }];
+    const sessions = ids.flatMap((id) => adapters.map(({ id: host }) => ({ host, id })));
+    return unregisteredChatsCheck(env({ adapters, connections: () => ({ sessions, unnamed: false }), ...over }), record.dir, record.store, answering((command) => (command === "runtime" ? runtimeAnswer() : capabilitiesAnswer(capabilities))));
+  };
+  const BY_HAND = "joins BoToB by hand, with `~/.local/bin/btb join <name>` run in the chat";
+
+  test("names an open one that is not registered in one line, with when it will be, and none once it is", () => {
+    const id = open("a");
+    open("other", { host: "quiet" });
+    open("worker", { role: "worker" });
+    expect(look(["a", "other", "worker"])).toEqual([{
+      check: "BoToB enrollment", scope: "project", status: "ok",
+      summary: `tmb has not registered this open main chat in BoToB: ${id}`,
+      fix: { say: `a chat opened in the project's own folder registers at its next prompt, or ${BY_HAND}` },
+    }]);
+    for (const over of [{ platform: "linux" }, { installed: null }, { program: { name: "tmb", channel: "stable" } }]) expect(look(["a"], over)).toEqual([]);
+    record.store.botobDelivery.saveBinding({ sessionId: id, hostSessionId: "a", name: "cc-a", bindingRef: "r", scope: realpathSync(record.dir), verifiedAt: AT });
+    expect(look(["a"])).toEqual([]);
+  });
+
+  test("names a BoToB that cannot register them as the cause, and the update that brings one that can", () => {
+    const id = open("a");
+    expect(look(["a"], {}, BTB_CAPABILITIES)).toMatchObject([{
+      status: "ok",
+      summary: `tmb has not registered this open main chat in BoToB: ${id}, as BoToB ${BTB_VERSION} lacks \`claude_enrollment_v2\`, which tmb's next update of BoToB brings`,
+      fix: { say: `a chat opened in the project's own folder registers at the first prompt after tmb's next update of BoToB, which \`tmb-dev update\` does now, or ${BY_HAND}` },
+    }]);
+    expect(botobCheck(env(), answering())).toEqual([]);
+  });
+
+  test("tells a chat of another folder, which only joins by hand", () => {
+    open("b", { launchFolder: "src" });
+    expect(look(["b"])[0]!.fix!.say).toBe(`one opened in another folder ${BY_HAND}`);
+    open("a");
+    expect(look(["a", "b"])[0]).toMatchObject({ summary: expect.stringContaining("these open main chats"), fix: { say: expect.stringMatching(/next prompt.*; one opened in another folder only joins by hand$/) } });
   });
 });
 

@@ -25,7 +25,8 @@ type Operation = "capabilities" | "runtime";
 type RuntimeInputs = { enabled: boolean; home: string; botobHome: string };
 type ProbeOptions = { cwd: string; env: NodeJS.ProcessEnv; timeout: number; maxBuffer: number };
 type Probe = (executable: string, args: readonly [Operation, "--json"], options: ProbeOptions) => Buffer;
-export type RuntimePorts = { platform?: NodeJS.Platform; arch?: string; user?: number; probe?: Probe };
+/** `deadline` is the time, in milliseconds since the epoch, by which every answer must be there; the program's usual limit without it. */
+export type RuntimePorts = { platform?: NodeJS.Platform; arch?: string; user?: number; probe?: Probe; deadline?: number };
 
 type ActiveServer = { state: "active"; pid: number; version: string; buildId: string | null; schema: number };
 type Server = { state: "absent" } | ActiveServer;
@@ -52,8 +53,8 @@ export type BotobProblemCode = keyof typeof PROBLEMS;
 export type BotobRuntime =
   | { status: "disabled" }
   | ({ status: "blocked"; code: BotobProblemCode; reason: string } & Partial<Client & Diagnostics>)
-  | (Client & { status: "ready"; resumeDelivery: boolean; supportedSchema: number; storeSchema: number; server: Server })
-  | (Client & { status: "empty"; resumeDelivery: boolean; supportedSchema: number; storeSchema: null; server: { state: "absent" } });
+  | (Client & { status: "ready"; resumeDelivery: boolean; capabilities: readonly string[]; supportedSchema: number; storeSchema: number; server: Server })
+  | (Client & { status: "empty"; resumeDelivery: boolean; capabilities: readonly string[]; supportedSchema: number; storeSchema: null; server: { state: "absent" } });
 
 const blocked = (code: BotobProblemCode, known: Partial<Client & Diagnostics> = {}): Extract<BotobRuntime, { status: "blocked" }> =>
   ({ ...known, status: "blocked", code, reason: PROBLEMS[code] });
@@ -174,7 +175,8 @@ function observedServer(value: unknown): ObservedServer {
   return { state: "unknown" };
 }
 
-function interpretRuntime(file: Pick<Client, "executable" | "identity">, runtime: JsonObject, resumeDelivery: boolean): BotobRuntime {
+function interpretRuntime(file: Pick<Client, "executable" | "identity">, runtime: JsonObject, capabilities: readonly string[]): BotobRuntime {
+  const offers = { resumeDelivery: capabilities.includes(RESUME_DELIVERY_CAPABILITY), capabilities };
   const { version, build_id: buildId, supported_schema: supportedSchema } = jsonObject(runtime.client);
   if (!isBotobVersion(version) || (buildId !== null && !isBuildId(buildId)) || !positiveInt(supportedSchema)) {
     return blocked("program_unanswered", file);
@@ -189,14 +191,14 @@ function interpretRuntime(file: Pick<Client, "executable" | "identity">, runtime
 
   if (store.state === "absent" && server.state === "absent"
       && compatibility.client_store === "not_applicable" && compatibility.server_store === "not_applicable") {
-    return { ...client, status: "empty", resumeDelivery, supportedSchema, storeSchema: null, server };
+    return { ...client, status: "empty", ...offers, supportedSchema, storeSchema: null, server };
   }
   if (storeSchema === null || storeSchema !== supportedSchema || compatibility.client_store !== "compatible") {
     return blocked("store_unusable", diagnostics);
   }
   if ((server.state === "absent" && compatibility.server_store === "not_applicable")
     || (server.state === "active" && compatibility.server_store === "compatible" && server.schema === storeSchema)) {
-    return { ...client, status: "ready", resumeDelivery, supportedSchema, storeSchema, server };
+    return { ...client, status: "ready", ...offers, supportedSchema, storeSchema, server };
   }
   return blocked("server_unusable", diagnostics);
 }
@@ -206,12 +208,14 @@ function macArchitecture(ports: RuntimePorts): BotobMacArchitecture | undefined 
   return (ports.platform ?? process.platform) === "darwin" && (arch === "arm64" || arch === "x64") ? arch : undefined;
 }
 
-function askProgram(file: Pick<Client, "executable" | "identity">, { home, botobHome }: RuntimeInputs, run: Probe): BotobRuntime {
+function askProgram(file: Pick<Client, "executable" | "identity">, { home, botobHome }: RuntimeInputs, { probe: run = runProbe, deadline = Infinity }: RuntimePorts): BotobRuntime {
   const probe = (operation: Operation): JsonObject => {
+    const left = deadline - Date.now();
+    if (left <= 0) throw new Error("No time left to ask the program");
     const stdout = run(file.executable, [operation, "--json"], {
       cwd: home,
       env: { HOME: home, BTB_HOME: botobHome, PATH: "/usr/bin:/bin" },
-      timeout: RUNTIME_PROBE_TIMEOUT_MS,
+      timeout: Math.min(RUNTIME_PROBE_TIMEOUT_MS, left),
       maxBuffer: BOTOB_MAX_JSON_BYTES,
     });
     if (stdout.length > BOTOB_MAX_JSON_BYTES) throw new Error("Unbounded probe reply");
@@ -223,7 +227,7 @@ function askProgram(file: Pick<Client, "executable" | "identity">, { home, botob
     const { capabilities } = probe("capabilities");
     if (!Array.isArray(capabilities)) return blocked("program_unanswered", file);
     if (!CAPABILITIES.every(name => capabilities.includes(name))) return blocked("program_outdated", file);
-    return interpretRuntime(file, probe("runtime"), capabilities.includes(RESUME_DELIVERY_CAPABILITY));
+    return interpretRuntime(file, probe("runtime"), capabilities);
   } catch {
     return blocked("program_unanswered", file);
   }
@@ -242,7 +246,7 @@ export function inspectBotobRuntime(input: RuntimeInputs, ports: RuntimePorts = 
   if (!hasBotobArchitecture(found.header, arch)) return blocked("program_architecture");
 
   const file = { executable, identity: found.identity };
-  const report = askProgram(file, input, ports.probe ?? runProbe);
+  const report = askProgram(file, input, ports);
   const after = examineProgram(executable, ports.user);
   return typeof after === "string" || after.identity !== file.identity ? blocked("program_changed") : report;
 }
