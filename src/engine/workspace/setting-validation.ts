@@ -634,6 +634,13 @@ function testSuite(fields: Record<string, unknown>, name: string, at: readonly s
   return { command, report, retry };
 }
 
+const subscriptionHosts = new Set<string>();
+
+/** Only hosts with a quota source can enforce subscription limits. */
+export function registerSubscriptionHost(id: string): void {
+  subscriptionHosts.add(id);
+}
+
 function workBalancer(value: unknown): SettingValues["work_balancer"] {
   const checkedTable = (path: string[], input: unknown, keys: string[]) => {
     const name = path.join(".");
@@ -649,7 +656,7 @@ function workBalancer(value: unknown): SettingValues["work_balancer"] {
   if (typeof table.enabled !== "boolean") throw new SettingError("work_balancer.enabled must be true or false", ["work_balancer", "enabled"]);
   if (!Object.hasOwn(table, "limits")) return { enabled: table.enabled };
 
-  const limits = checkedTable(["work_balancer", "limits"], table.limits, ["codex", "claude-code"]);
+  const limits = checkedTable(["work_balancer", "limits"], table.limits, [...subscriptionHosts]);
   for (const [host, input] of Object.entries(limits)) {
     const path = ["work_balancer", "limits", host];
     const windows = checkedTable(path, input, ["five_hour", "weekly"]);

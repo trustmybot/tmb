@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { readSubscriptionQuota, recordClaudeQuota } from "../../../src/adapters/index.ts";
+import { validateSetting } from "../../../src/engine/index.ts";
 
 setDefaultTimeout(30_000);
 
@@ -69,6 +70,20 @@ test("unknown accounts, invalid limits and unsupported hosts yield only safe rea
     expect(JSON.stringify(result)).not.toContain("private");
   }
   expect(await readSubscriptionQuota("other", env)).toHaveProperty("reason");
+});
+
+test("only hosts with quota sources accept subscription limits", () => {
+  const value = { enabled: true, limits: { codex: { weekly: 50 }, "claude-code": { five_hour: 90 } } };
+  expect(validateSetting("work_balancer", value)).toEqual(value);
+  expect(() => validateSetting("work_balancer", { enabled: true, limits: { antigravity: {} } })).toThrow("work_balancer.limits");
+});
+
+test("Claude Team and Ultra logins can record and read usage", async () => {
+  for (const subscriptionType of ["team", "ultra"]) {
+    const login = { ...env, AUTH: JSON.stringify({ ...auth, subscriptionType }) };
+    await recordClaudeQuota(status, login);
+    expect(await readSubscriptionQuota("claude-code", login)).toHaveProperty("weekly.used", 42.5);
+  }
 });
 
 test("statusLine stores only normalized private usage and matches the current login", async () => {

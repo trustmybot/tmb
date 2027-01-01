@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { issueRemoteOf, settingsOf, loginsOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, roleModelText, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
+import { issueRemoteOf, settingsOf, loginsOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, registerSubscriptionHost, readSettings, roleModelText, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { registerFamilyOrder, registerRoleModelFamily, configFilePath, configFileText, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_PRESETS, syncAnswered, syncPresetOf, type SyncSettings, changedSync } from "../../../../src/engine/workspace/index.ts";
@@ -23,6 +23,9 @@ let dir: string;
 /** The lines of the config file that set a key of sync. */
 const syncKeysSet = (): string[] => readFileSync(configFilePath(dir), "utf8").split("\n").filter((line) => line.startsWith("sync."));
 let store: Store;
+
+registerSubscriptionHost("codex");
+registerSubscriptionHost("claude-code");
 
 beforeEach(() => {
   dir = mkdtempSync(path.join(tmpdir(), "tmb-settings-"));

@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Actor, type Store } from "../../../../src/engine/record/index.ts";
-import { completeConfigFile, CONFIG_FILE_HEADER, configFileContents, configFilePath, defaultSettings, DEFAULT_LABEL_LIST, isKnownKey, labelListInForce, modelRulesOf, openProjectStore, readProjectSettings, registerFamilyOrder, readSettings, registerHostName, removeRetiredSettings, retiredSettings, SETTING_NAMES, SettingError, type Settings, settingsOf, unsetSetting, writeSetting } from "../../../../src/engine/workspace/index.ts";
+import { completeConfigFile, CONFIG_FILE_HEADER, configFileContents, configFilePath, defaultSettings, DEFAULT_LABEL_LIST, isKnownKey, labelListInForce, modelRulesOf, openProjectStore, readProjectSettings, registerFamilyOrder, registerSubscriptionHost, readSettings, registerHostName, removeRetiredSettings, retiredSettings, SETTING_NAMES, SettingError, type Settings, settingsOf, unsetSetting, writeSetting } from "../../../../src/engine/workspace/index.ts";
 import { isSyncList, type RepoPolicies, type RepoPolicy, MENTIONS_FROM, SYNC_PRESETS, SYNC_VALUES, type SyncSettings } from "../../../../src/engine/workspace/setting-types.ts";
 import { writeConfigFile } from "../../../../src/engine/workspace/config-file.ts";
 import { oldRoleModelsHost } from "../../../../src/engine/workspace/host-models.ts";
@@ -26,6 +26,9 @@ const HUMAN: Actor = { kind: "human" };
 let projectDir: string;
 let tmbDir: string;
 let store: Store;
+
+registerSubscriptionHost("codex");
+registerSubscriptionHost("claude-code");
 
 beforeEach(() => {
   projectDir = mkdtempSync(path.join(tmpdir(), "tmb-config-file-"));

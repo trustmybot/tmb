@@ -3,9 +3,9 @@
 import { adapter as antigravity } from "./antigravity/index.ts";
 import { adapter as claudeCode } from "./claude-code/index.ts";
 import { adapter as codex } from "./codex/index.ts";
-import { registerHostName, registerInteractiveCommand, registerNewsAtStartOnly, registerResume, registerRoleCommand } from "../engine/index.ts";
+import { registerHostName, registerInteractiveCommand, registerNewsAtStartOnly, registerResume, registerRoleCommand, registerSubscriptionHost } from "../engine/index.ts";
 import type { ActivityProbe, SessionNames } from "../engine/index.ts";
-import type { HostAdapter } from "./host-adapter.ts";
+import { type HostAdapter, statusLineOf } from "./host-adapter.ts";
 import { recordStatusLine } from "./subscription.ts";
 import { HostRegistry } from "./registry.ts";
 
@@ -28,6 +28,7 @@ for (const host of HOST_ADAPTERS) {
   }
   if (host.resume !== undefined) registerResume(host.id, host.resume);
   registerHostName(host.id, host.name);
+  if (host.id === codex.id || statusLineOf(host.id)) registerSubscriptionHost(host.id);
   if (host.newsAtStartOnly === true) registerNewsAtStartOnly(host.id);
 }
 

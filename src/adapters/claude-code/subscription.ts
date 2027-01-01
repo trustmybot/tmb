@@ -14,7 +14,7 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
     const auth = await probe(program, ["auth", "status", "--json"], env);
     if (!isObject(auth) || auth.loggedIn !== true || auth.authMethod !== "claude.ai" || auth.apiProvider !== "firstParty" ||
         (auth.apiKeySource != null && auth.apiKeySource !== "none") ||
-        typeof auth.subscriptionType !== "string" || !["pro", "max", "team", "enterprise"].includes(auth.subscriptionType) ||
+        typeof auth.subscriptionType !== "string" || !["pro", "max", "team", "ultra", "enterprise"].includes(auth.subscriptionType) ||
         typeof auth.email !== "string" || !auth.email.trim() || typeof auth.orgId !== "string" || !auth.orgId.trim()) {
       throw new Error("Unverified subscription");
     }

@@ -7,7 +7,7 @@ import path from "node:path";
 import { git } from "../../../../lib/git.ts";
 import { OPERATIONS, settingsGet, settingsSet } from "../../../../../src/engine/tools/handlers/index.ts";
 import { settingsSetSchema } from "../../../../../src/engine/tools/handlers/settings.ts";
-import { configFilePath, keepBackfillAccount, readSettings, registerFamilyOrder, registerHostModels, type RepoPolicies, settingLines, writeSetting } from "../../../../../src/engine/index.ts";
+import { configFilePath, keepBackfillAccount, registerSubscriptionHost, readSettings, registerFamilyOrder, registerHostModels, type RepoPolicies, settingLines, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 import { refusal } from "../../../../lib/refusal.ts";
@@ -20,6 +20,9 @@ const WORKER: Actor = { kind: "agent", role: "worker", host: "test" };
 
 let project: string;
 let store: Store;
+
+registerSubscriptionHost("codex");
+registerSubscriptionHost("claude-code");
 
 beforeEach(() => {
   project = mkdtempSync(path.join(tmpdir(), "tmb-settings-"));
