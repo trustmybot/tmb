@@ -4,7 +4,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
-import { isProcessRunning, lastSharedBotobOutcome, type SharedBotobOptions, type SharedBotobPorts, updateSharedBotob } from "../../../../src/cli/updates/index.ts";
+import { isProcessRunning, lastSharedBotobOutcome, rememberToldProblem, type SharedBotobOptions, type SharedBotobPorts, updateSharedBotob, wasProblemTold } from "../../../../src/cli/updates/index.ts";
 
 setDefaultTimeout(30_000);
 
@@ -178,6 +178,17 @@ describe("without a program at the shared place", () => {
     expect(installs).toHaveLength(0);
     expect(existsSync(program)).toBe(false);
     expect(readdirSync(stateRoot)).toEqual(["shared-btb.json"]);
+  });
+
+  test("a problem the owner was told of stays told while it lasts, and is a new one after a success", async () => {
+    const told = { code: "unavailable", version: NEW } as const;
+    const fails = { exitCode: 1, places: null };
+    await updateSharedBotob(options, { release: published().run, client: installer(fails).client });
+    rememberToldProblem(stateRoot, told);
+    await updateSharedBotob(options, { release: published().run, client: installer(fails).client });
+    expect(wasProblemTold(stateRoot, told)).toBe(true);
+    expect(await updateSharedBotob(options, { release: published().run, client: installer().client })).toMatchObject({ status: "installed" });
+    expect(wasProblemTold(stateRoot, told)).toBe(false);
   });
 
   test("a missing GitHub CLI passes by itself", async () => {
