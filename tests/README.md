@@ -75,13 +75,15 @@ One more folder runs beside the layers:
 | When | Layers |
 |---|---|
 | Every standard review of a feature branch in this repo, as it opens | On the developer's machine: Lint and the Unit tests of [the modules it changes](#what-a-change-runs), by `test:changed`. A later round runs only [the tests its fix touches directly](#a-later-review-round) |
-| Every deep review of a feature branch in this repo, as it opens | On the developer's machine: what a standard review runs, then Workflow simulation, the Integration tests of the command line and those of the modules it changes, and the Unit tests of the engine's other parts that the change reaches, by [`test:changed --deep`](#the-deep-form) |
+| Every deep review of a feature branch in this repo, as it opens | On the developer's machine: what a standard review runs, then Workflow simulation, the selected Integration tests of the command line and those of the modules it changes, and the Unit tests of the engine's other parts that the change reaches, by [`test:changed --deep`](#the-deep-form) |
 | Every pull request | On Linux: the static checks and Lint |
-| Every group in the merge queue | On Linux, on the combined result: the static checks, Lint, the Unit tests of [the modules it changes](#what-a-change-runs), and all the Integration tests of the command line, whatever it changes, each tried once more if it fails. A break in another module that the type check does not see shows after the merge, or at the rc, unless a command line test sees it. |
+| Every group in the merge queue | On Linux, on the combined result: the static checks, Lint, the Unit tests of [the modules it changes](#what-a-change-runs), and the Integration tests of the command line when the combined diff reaches the CLI or its dependencies. A failing CLI test is tried once more. A break in another module that the type check does not see shows after the merge, or at the rc, unless a command line test sees it. |
 | Every push to `dev` | On Linux: the static checks and Lint |
-| Every push to `dev` that changes more than docs, prompts, Markdown or images | On Linux, with nothing waiting for it: Workflow simulation, the Integration tests of the command line and those of the modules it changes, and the affected Unit tests across modules, by [`test:changed --deep --after-merge`](#the-form-after-a-merge). A run still going after 50 minutes is stopped, and the job summary names each test file that was stuck |
+| Every push to `dev` that changes more than docs, prompts, Markdown or images | On Linux, with nothing waiting for it: Workflow simulation, the selected Integration tests of the command line and those of the modules it changes, and the affected Unit tests across modules, by [`test:changed --deep --after-merge`](#the-form-after-a-merge). A run still going after 50 minutes is stopped, and the job summary names each test file that was stuck |
 | Every push to `dev`, every 6 hours, and a pull request that touches how tmb uses code-graph | On Linux: the type check and the Unit, Integration and Workflow simulation tests that use code-graph, on its newest release ([RELEASE.md](../docs/contributing/RELEASE.md#9-a-new-code-graph-reaches-users-without-a-tmb-release)) |
-| Every rc or stable tag | Everything `bun test` runs (Lint, Unit, Integration, Workflow simulation) on macOS and on Linux, the whole chain's steps that use no model, the update scenario on macOS and Windows, the pre-push hook line's test on Windows, and Install after the publish |
+| Every rc tag | Everything `bun test` runs (Lint, Unit, Integration, Workflow simulation) on macOS and Linux. |
+| Every stable tag | The release requires passing evidence from an rc of the same version and commit. |
+| Every rc or stable tag | The whole chain's steps that use no model, the update scenario on macOS and Windows, the pre-push hook line's test on Windows, and Install after the publish. |
 | On request | Agent run, Agent chain, the whole chain with its session steps, [the whole suite in a Linux container](#the-whole-suite-in-a-linux-container) |
 | On a release candidate only, by the maintainer | The [hot-update run](agent-run/README.md) (`bun run test:hot-update`): a real Claude Code session with a scripted model, so it needs no login |
 | Before `dev` becomes an rc | The prompt cases, and the whole chain, session steps included, run by the user on their own machine with their own login. It must pass there first; the run on GitHub comes after ([contributing](../docs/contributing/README.md)). |
@@ -89,9 +91,11 @@ One more folder runs beside the layers:
 
 ## What a change runs
 
-**A review tests the modules a branch changes on the developer's machine, the merge queue tests them once more, and so can you: `bun run test:changed <base ref>`.** The pull request itself does not run them. A module is a folder under `src/`, tested by `tests/unit/<module>`; `scripts/` and `prompts/` pair with their `tests/unit` folder the same way. Each folder directly under `src/engine` is a module of its own, tested by `tests/unit/engine/<part>` and the test files directly under `tests/unit/engine`, which run with any part. [scripts/test-changed.ts](../scripts/test-changed.ts) takes the files changed since the merge base with that ref, committed or not. Without `--deep` it never runs Integration or Workflow simulation, and `TMB_TEST_PARALLEL=<n>` lowers its number of workers on a busy machine. With both commits, `bun run test:changed <base> <tip> --report <path>`, it picks the tests from the tip's files whatever is checked out, runs those that exist there without stopping at a failure, and writes their JUnit XML report, so a checkout of either commit reports the same tests: a command for `pr_tests` ([CONFIG.md](../docs/architecture/CONFIG.md#pr_tests)). A test file that did not load is in that report once, as a failing test named `the test file did not load`, whatever bun's version.
+**A review tests the modules a branch changes on the developer's machine, the merge queue tests them once more, and so can you: `bun run test:changed <base ref>`.** The pull request itself does not run them. A module is a folder under `src/`, tested by `tests/unit/<module>`; `scripts/` and `prompts/` pair with their `tests/unit` folder the same way. Each folder directly under `src/engine` is a module of its own, tested by `tests/unit/engine/<part>` and the test files directly under `tests/unit/engine`, which run with any part. [scripts/test-changed.ts](../scripts/test-changed.ts) takes the files changed since the merge base with that ref, committed or not. `TMB_TEST_PARALLEL=<n>` lowers the number of workers for the standard run on a busy machine. With both commits, `bun run test:changed <base> <tip> --report <path>`, it picks the tests from the tip's files whatever is checked out, runs those that exist there without stopping at a failure, and writes their JUnit XML report, so a checkout of either commit reports the same tests: a command for `pr_tests` ([CONFIG.md](../docs/architecture/CONFIG.md#pr_tests)). A test file that did not load is in that report once, as a failing test named `the test file did not load`, whatever bun's version.
 
-The table says what the command without `--deep` runs. A file that is not code is any but `.ts` and `.tsx`.
+To reproduce the merge queue selection locally, check out the combined result and run `bun run test:changed <queue base SHA> --cli`. The selector compares the working tree with the merge base of the supplied ref and HEAD. It runs the lint and affected unit tests first, then runs the CLI integration suite when [the diff reaches it](#the-deep-form), with four workers, a 60-second timeout and one retry.
+
+The table describes the unit and lint selection. A file that is not code is any but `.ts` and `.tsx`.
 
 | Changed | Runs |
 |---|---|
@@ -112,7 +116,7 @@ The table says what the command without `--deep` runs. A file that is not code i
 - **Example.** A change in `src/engine/tools` runs unit tests of `tests/unit/engine/tools` and those directly under `tests/unit/engine`. The other parts' and the CLI's, which import the tools, run in [the deep form](#the-deep-form) and [after the merge](#the-form-after-a-merge).
 - **Edge case.** A test of one part that imports only other parts of the engine still counts as one that imports its module: it runs when it imports the changed file, directly or not.
 - **Edge case.** A test that imports one file of its module and starts or reads another by path is not selected by a change to that other file.
-- **Edge case.** A docs page that no unit test names changes. The review and the merge queue run the lint tests and no unit test. The queue still runs the Integration tests of the command line.
+- **Edge case.** A docs page that no unit test names changes. The review and merge queue run the lint tests. If the page also has no CLI dependency, the queue skips the CLI integration tests.
 - **Example.** A skill's text changes. A test that names `SKILLS`, which the engine builds from the skill files, is selected, though it never names the skill's path.
 - **Edge case.** A test that sees a prompt's words only in the output of a function is not selected by a change to that prompt's text, since functions that use the values are not followed.
 - **Edge case.** A file at the repo's top, such as `README.md`, selects no test by its name, since many unit tests write a file of that name in a project of their own. A unit test that reads the repo's own is not selected by a change to it, unless the table names the file, as it does `package.json`.
@@ -146,20 +150,24 @@ The table says what the command without `--deep` runs. A file that is not code i
 - **Edge case.** A test that fails only beside others can hide a real race. The merge queue runs the unit tests of the changed modules again on another machine.
 - **Edge case.** A timer throws between tests, in a file whose own tests pass. bun 1.4 tells such an error only in its output, so the script adds a failing test named `(unhandled error)` for that file to the report, and the file is tried again alone like any other that failed. When the output names no file, the run fails whatever passes alone.
 - **Edge case.** A file whose lone run did not pass always leaves a failing test in the report.
-- **Edge case.** A run without `--report`, or one that a signal ended, tries nothing again.
+- **Edge case.** The per-file retry applies to runs with `--report` that ended without a signal. The one-ref `--cli` form uses Bun's CLI test retry.
 
 ### The deep form
 
-**`bun run test:changed <base> <tip> --deep --report <path>` runs the Integration tests of the changed modules, those of the command line, Workflow simulation and the Unit tests of the engine's other parts, and nothing else.** Integration and workflow tests start the whole program, so imports cannot narrow them and the folder decides. It takes both commits. A deep review runs the command without `--deep` first, then this one, so no test file runs twice.
+**`bun run test:changed <base> <tip> --deep --report <path>` runs the Integration tests of the changed modules, the selected CLI integration suite, Workflow simulation and the Unit tests of the engine's other parts.** Integration and workflow tests start the whole program, so selected folders run in full. It takes both commits. A deep review runs the command without `--deep` first, then this one, so no test file runs twice.
 
 | Changed | Runs |
 |---|---|
-| Anything, or nothing | `tests/integration/cli`, `tests/workflow` and the test files directly under `tests/integration` |
-| A file of `src/<module>` or of `tests/integration/<module>` | Also all of `tests/integration/<module>` |
-| A helper under `tests/lib`, or one directly under `tests/integration` | Nothing more: its users in the changed modules and in the folders that always run are in already |
-| What runs all of `tests/unit` in the table above, or a file under `scripts/` that one of these tests uses | All of `tests/integration` and `tests/workflow`, with a line that says why |
+| Anything, or nothing | `tests/workflow` and the test files directly under `tests/integration` |
+| A file of `src/<module>` or of `tests/integration/<module>` | The module's integration folder. The CLI uses the dependency rule below. |
+| A CLI input | All of `tests/integration/cli`. Inputs include CLI source and tests, the engine and adapters, role, rule and skill prompts, and files reached through the CLI entry point, CLI integration tests or CLI fixtures. Both paths of a rename count. |
+| A shared helper | The CLI suite if it uses the helper. Other deep suites continue to follow the module rules above. |
+| What runs all of `tests/unit` in the table above | All of `tests/integration` and `tests/workflow`. |
+| A file under `scripts/` that a non-CLI deep test uses | All non-CLI integration and workflow tests. A script used by CLI tests also selects the CLI suite. |
 
-A line names the folders left out, which run at a version tag.
+Both `--deep` and `--cli` follow imports from non-test JavaScript and TypeScript files in `tests/integration/cli` and `tests/unit/cli`, including nested fixtures started by path. They also check paths named in test and fixture code. If reachable code cannot be parsed, they run the CLI suite because its dependencies are unknown.
+
+A line names the folders left out, which run at the rc tag.
 
 It also runs the unit tests that the command without `--deep` would add if the engine were one module: those of its other parts that the change reaches. In [a later review round](#a-later-review-round) that command's pick is narrow, and so is what this one adds to it. A line says how many files that is.
 

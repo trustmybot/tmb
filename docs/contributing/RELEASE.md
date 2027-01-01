@@ -48,11 +48,11 @@ flowchart TD
 
 ## 3. A tag run tests what it publishes; a dev run only publishes
 
-**The tag run (`.github/workflows/release.yml`) names the version, tests, builds, publishes, then tests what it published. The dev run does the same without the tests, so a dev build is out minutes after its merge.**
+**The tag run (`.github/workflows/release.yml`) runs the full suite on macOS and Linux for an rc. A stable tag reuses those results from a passed rc on the same commit. Both tag runs build, publish, and test what they published.**
 
 ```mermaid
 flowchart TD
-    V["name the version"] --> B["build: bun test (tag run only), then compile"]
+    V["name the version"] --> B["build: bun test (rc only), then compile"]
     B --> P["publish to the release repo"]
     P --> I["install test, 3 systems (tag run only)"]
     P --> U["update test, 3 systems (tag run only)"]
@@ -62,7 +62,7 @@ flowchart TD
 | Step | What it does |
 |---|---|
 | Name the version | Dev: the name in section 2. Tag: the tag without its `v`. |
-| Build | Dev: one macOS runner builds and signs the native Codex enrollment helper for arm64 and x64. The Linux runner bundles it into the two macOS dev executables and builds all five programs. Bun signs `darwin-arm64` ad hoc as it compiles it, and `darwin-x64` ships unsigned. Tag: a macOS runner builds `darwin-arm64` and `darwin-x64` and signs them ad hoc, and a Linux runner builds `linux-x64`, `linux-arm64` and `windows-x64`. On a tag run each runs `bun test` first, so the suite runs on macOS and on Linux; a failing test stops the publish. |
+| Build | Dev: one macOS runner builds and signs the native Codex enrollment helper for arm64 and x64. The Linux runner bundles it into the two macOS dev executables and builds all five programs. Bun signs `darwin-arm64` ad hoc as it compiles it, and `darwin-x64` ships unsigned. Tag: a macOS runner builds `darwin-arm64` and `darwin-x64` and signs them ad hoc, and a Linux runner builds `linux-x64`, `linux-arm64` and `windows-x64`. Each runner runs `bun test` before compiling an rc. A failing test stops the rc publish. Stable builds require the passed rc described in section 8. |
 | Publish | Uploads the five programs, a `<program>.gz` copy of each, `install.sh`, `install.ps1`, a `VERSION` file and `SHA256SUMS`, which lists the programs and their `.gz` copies. Dev deletes and recreates its one release. |
 | Install test | Tag run only. Installs the published release with the real installer on macOS, Linux and Windows. |
 | Update test | Tag run only. Checks an install updating itself on the same three systems. |
@@ -129,12 +129,12 @@ flowchart LR
 
 **A stable tag sits on a commit that passed rc, and `main` moves to it. The version comes from the tag alone. `scripts/release-rules.ts` holds each rule, and `release.yml` runs it.**
 
-**Passed rc.** A commit passed rc when an rc tag `vX.Y.Z-rc.N` of the stable tag's version points at it, its prerelease is published in `trustmybot/tmb-releases`, and every workflow the push of that rc tag started in `trustmybot/tmb` (section 4) concluded success. The release run's `check-stable` reads those runs through GitHub's actions API with the workflow's own token (`TMB_RUNS_TOKEN`, from `actions: read` on the version job), and the prerelease with `TMB_RELEASES_TOKEN`; it reads every page before choosing the newest run of each workflow on the tag. An incomplete or failed read refuses the stable tag.
+**Passed rc.** A commit passed rc when an rc tag `vX.Y.Z-rc.N` of the stable tag's version points at it, its prerelease is published in `trustmybot/tmb-releases`, and `.github/workflows/release.yml` and every other workflow started by that rc tag push on the same commit (section 4) concluded success. The release run's `check-stable` reads those runs through GitHub's actions API with the workflow's own token (`TMB_RUNS_TOKEN`, from `actions: read` on the version job), and the prerelease with `TMB_RELEASES_TOKEN`. It reads every page before choosing the newest run of each workflow on the tag. An incomplete or failed read, or a missing release workflow run, refuses the stable tag.
 
 - **Example 1.** `v1.2.0-rc.2` passed. The maintainer tags `v1.2.0` on that same commit. The version job's `check-stable` finds `v1.2.0-rc.2` on the commit, with its prerelease in `trustmybot/tmb-releases` and every tag workflow of `v1.2.0-rc.2` green, before anything builds. After the publish, the `move-main` job fast-forwards `main` to the commit.
 - **Example 2.** A release's notes are the ones GitHub generates from its pull requests, since the newest earlier tag of the same kind: `v1.2.0` since `v1.1.0`, `v1.2.0-rc.2` since `v1.2.0-rc.1`. tmb keeps no changelog file.
 - **Example 3.** The version job sets the version from the tag name; no step reads `package.json`'s version. A unit test checks `release.yml` for it.
-- **Edge case.** A stable tag is pushed on a commit no rc passed. The release run refuses it before any build, and names what is missing: no rc tag of that version, an rc tag of that version on another commit only, an rc tag on the commit with no published prerelease, or an rc whose tag workflow run is red or unfinished, named with its link. An rc tag is never refused this way.
+- **Edge case.** A stable tag is pushed on a commit no rc passed. The release run refuses it before any build, and names what is missing: no rc tag of that version, an rc tag of that version on another commit only, an rc tag on the commit with no published prerelease, an rc with no matching release workflow run, or an rc whose tag workflow run is red or unfinished, named with its link. An rc tag is never refused this way.
 - **Edge case.** The generate-notes API fails. The release gets the one-line note instead: `tmb X.Y.Z (stable) from trustmybot/tmb@<sha>.`
 - **Edge case.** `main` has commits the stable tag does not. The `move-main` job cannot fast-forward, fails with that message and pushes nothing; the release stays published, and the maintainer settles `main` by hand.
 - **Edge case.** `main` is protected, so GitHub refuses the workflow's push. The `move-main` job fails with a message saying `main` is protected and pushes nothing; the release stays published, and the maintainer settles `main` by hand.
