@@ -2869,7 +2869,13 @@ One FTS5 virtual table, which keeps the words and where they stand but no copy o
 
 **Where the texts are.** `search` is an [external content table](https://www.sqlite.org/fts5.html#external_content_tables): FTS5 reads an entry's columns from the view `search_texts`, by its `entry`. The view takes what an entry names from [`search_entries`](#search_entries), and its `title` and `body` from the row of its issue, comment, task, doc or pull request review. So each text stands in its own table alone, and a snippet is cut from there.
 
-**How it stays in step.** FTS5 is given an entry's old words to take them out, and the view gives those only until the row changes. So the fold takes an entry out before its row changes and puts it back after, in the transaction of the event; an event that changes none of the texts leaves the index alone. A rebuild empties the index and the entries and makes them again from the events. Nothing outside the fold changes an indexed column, and a write that did would leave wrong words in the index with no error. [store-search-index.test.ts](../../tests/unit/engine/record/store-search-index.test.ts) compares the index with one built fresh from the rows after each kind of change.
+**How it stays in step.** FTS5 is given an entry's old words to take them out, and the view gives those only until the row changes. So the fold takes an entry out before its row changes and puts it back after, in the transaction of the event; an event that changes none of the texts leaves the index alone. A rebuild empties the index and the entries and makes them again from the events. Nothing outside the fold changes an indexed column. [store-search-index.test.ts](../../tests/unit/engine/record/store-search-index.test.ts) compares the index with one built fresh from the rows after each kind of change.
+
+**A write outside the fold would put the index out of step.** It never stops a change of the record.
+
+- **FTS5 notices**, as when a text grew past the count of words the index holds. The next change of that text makes the whole index again from the rows, in its own transaction, and goes on. Any other error fails the change.
+- **FTS5 does not notice**, which is the usual case. The change goes on, and a search still finds the entry by its old words until the index is made again, as a rebuild does.
+- **Neither is damage to the record.** `tmb doctor` finds the record sound, as SQLite's own check does not compare the index with the texts.
 
 **A schema step that drops or renames a table or a column the view reads** drops the view first and makes it again. Else SQLite refuses the change or leaves the view broken, by how it was built.
 

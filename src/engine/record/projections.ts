@@ -1,6 +1,6 @@
 // Current state is a fold over the events. The live write path and the rebuild both call
 // applyEvent, so a rebuilt projection matches the live one by construction.
-import type { Database, SQLQueryBindings } from "bun:sqlite";
+import { type Database, type SQLQueryBindings, SQLiteError } from "bun:sqlite";
 import type { Actor } from "./actor.ts";
 import type { ProjectionTable } from "./schema.ts";
 import { ACCOUNT_ROLES, ANSWERED_BY, BILLINGS, COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, FAILED_CHECK_PLACES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, ISSUE_STATUSES, MARK_KINDS, MARK_STATES, MESSAGE_KINDS, MESSAGE_STATES, MILESTONE_STATES, PENDING_CHANGE_STATES, PENDING_POST_STATES, PULL_REQUEST_LINK_SOURCES, PULL_REQUEST_STATES, REMOTE_EDIT_STATES, REVIEW_STRATEGIES, ROLE_CHANGE_KINDS, ROLE_STATES, SESSION_NAME_SOURCES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_VALUES, USAGE_SOURCES, EFFORT_SOURCES, ValueError, assertOneOf } from "./values.ts";
@@ -615,11 +615,22 @@ function withVendorCostAlone(event: StoredEvent): StoredEvent {
 }
 
 // The index holds no text, so FTS5 must be given the exact words it indexed when an entry changes or goes: `search_texts` still gives them
-// until the record's row changes. An entry taken out after that leaves its old words in the index, with no error.
+// until the record's row changes. An entry taken out after that leaves its old words in the index, mostly with no error.
 
-/** Takes a record's words out of the full-text index, before its row changes; one with no entry has none. */
+/**
+ * Takes a record's words out of the full-text index, before its row changes; one with no entry has none. Where FTS5 finds that the index
+ * does not match the texts, the index is made again from the rows, so it never stops a change of the record.
+ */
 function takeOutOfSearch(db: Database, kind: RecordKind, id: string): void {
-  db.query("INSERT INTO search (search, rowid, title, body) SELECT 'delete', entry, title, body FROM search_texts WHERE record_kind = ? AND record_id = ?").run(kind, id);
+  const takeOut = () => db.query("INSERT INTO search (search, rowid, title, body) SELECT 'delete', entry, title, body FROM search_texts WHERE record_kind = ? AND record_id = ?").run(kind, id);
+  try {
+    takeOut();
+  } catch (error) {
+    // The code of a fault in a virtual table, and the index is the record's only one: a fault of the file itself has another.
+    if (!(error instanceof SQLiteError) || error.code !== "SQLITE_CORRUPT_VTAB") throw error;
+    db.run("INSERT INTO search (search) VALUES ('rebuild')");
+    takeOut();
+  }
 }
 
 /** Puts a record's words into the full-text index, after its row changed, under the entry it has or a new one. */

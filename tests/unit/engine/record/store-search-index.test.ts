@@ -3,7 +3,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
-import { dbPath, downgradeSearchIndexToV83, HUMAN, openTestStore, peek, PLANNER, useStoreFixture } from "../../../lib/store-fixtures.ts";
+import { dbPath, downgradeSearchIndexToV83, eventCount, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -110,6 +110,65 @@ test("a change that fails leaves the index as it was", () => {
     s.updateIssue(HUMAN, issue, { title: "badger" });
     throw new Error("stopped");
   })).toThrow("stopped"), { gone: ["badger"], here: ["aardvark"], kind: "issue" });
+});
+
+/** Writes past the store, as no tmb does, so the full-text index no longer matches the texts. */
+function pastTheStore(sql: string, ...values: string[]): void {
+  const db = new Database(dbPath);
+  db.query(sql).run(...values);
+  db.close();
+}
+
+/** Expects FTS5 to refuse to take this record's entry out of the index, as the index holds fewer words than its texts have now. */
+function expectRefused(id: string): void {
+  const db = new Database(dbPath);
+  try {
+    expect(() => db.query("INSERT INTO search (search, rowid, title, body) SELECT 'delete', entry, title, body FROM search_texts WHERE record_id = ?").run(id)).toThrow(expect.objectContaining({ code: "SQLITE_CORRUPT_VTAB" }));
+  } finally {
+    db.close();
+  }
+}
+
+const LONGER = "zebra ".repeat(500);
+
+test("a title, a body and a spec altered past the store until FTS5 refuses them are changed through it, and the index is in step again", () => {
+  const s = (store = openTestStore());
+  const issue = s.createIssue(PLANNER, { title: "aardvark", body: "badger" });
+  const task = s.appendTask(PLANNER, { issueId: issue, title: "caracal", spec: { intent: "dingo" } as never });
+  const cases = [
+    { id: issue, sql: "UPDATE issues SET title = ? WHERE id = ?", change: () => s.updateIssue(HUMAN, issue, { title: "echidna" }), gone: ["aardvark", "zebra"], here: ["echidna", "badger"], kind: "issue" },
+    { id: issue, sql: "UPDATE issues SET body = ? WHERE id = ?", change: () => s.updateIssue(HUMAN, issue, { body: "ferret" }), gone: ["badger", "zebra"], here: ["echidna", "ferret"], kind: "issue" },
+    { id: task, sql: "UPDATE tasks SET spec = ? WHERE id = ?", change: () => s.updateTask(PLANNER, task, { spec: { intent: "gibbon" } as never }), gone: ["dingo", "zebra"], here: ["caracal", "gibbon"], kind: "task" },
+  ];
+  for (const { id, sql, change, ...words } of cases) {
+    pastTheStore(sql, LONGER, id);
+    expectRefused(id);
+    changes(change, words);
+  }
+  expectRebuildEqual(s);
+  expectInStep();
+});
+
+test("an index made again in a change that then fails goes back with it, and the next change makes it again", () => {
+  const s = (store = openTestStore());
+  const issue = s.createIssue(PLANNER, { title: "aardvark", body: "" });
+  pastTheStore("UPDATE issues SET title = ? WHERE id = ?", LONGER, issue);
+  expect(() => s.transaction(() => {
+    s.updateIssue(HUMAN, issue, { title: "badger" });
+    throw new Error("stopped");
+  })).toThrow("stopped");
+  expectRefused(issue);
+  changes(() => s.updateIssue(HUMAN, issue, { title: "caracal" }), { gone: ["aardvark", "badger", "zebra"], here: ["caracal"], kind: "issue" });
+});
+
+test("another error of the index still fails the change, which then changes nothing", () => {
+  const s = (store = openTestStore());
+  const issue = s.createIssue(PLANNER, { title: "aardvark", body: "" });
+  pastTheStore("DROP VIEW search_texts");
+  const events = eventCount();
+  expect(() => s.updateIssue(HUMAN, issue, { title: "badger" })).toThrow("no such table: search_texts");
+  expect(s.getIssue(issue)!.title).toBe("aardvark");
+  expect(eventCount()).toBe(events);
 });
 
 /** A record with an entry of each kind, one of them edited, and a review that left and came back, so its entry is newer than its review. */
