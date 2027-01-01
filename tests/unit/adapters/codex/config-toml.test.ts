@@ -126,6 +126,23 @@ describe(".codex/config.toml", () => {
     expect(read()).toBe(`${before}${after}`);
   });
 
+  test("a byte order mark before tmb's header stays first through register and remove", () => {
+    const table = (command: string) => `\uFEFF[mcp_servers.tmb]\ncommand = "${command}"\nargs = ["mcp", "--host", "codex"]\ndefault_tools_approval_mode = "approve"\nenv_vars = ["GH_TOKEN"]\n\n[other]\na = 1\n`;
+    seed(table("/old/tmb"));
+    expect(config.register(project, COMMAND)).toMatchObject({ changed: true, created: false });
+    expect(read()).toBe(table(COMMAND[0]!));
+    expect(config.register(project, COMMAND)).toMatchObject({ changed: false, created: false });
+    expect(read()).toBe(table(COMMAND[0]!));
+    expect(config.unregister(project)).toMatchObject({ removed: true, fileDeleted: false });
+    expect(read()).toBe("\uFEFF[other]\na = 1\n");
+  });
+
+  test("remove keeps a byte order mark alone on the line above tmb's table", () => {
+    seed(`\uFEFF\n[mcp_servers.tmb]\ncommand = "/opt/tmb/bin/tmb"\n\n[other]\na = 1\n`);
+    expect(config.unregister(project).removed).toBe(true);
+    expect(read()).toBe("\uFEFF\n[other]\na = 1\n");
+  });
+
   test("a quoted header names tmb's table too", () => {
     seed(`[mcp_servers."tmb"]\ncommand = "/old/tmb"\n\n[other]\na = 1\n`);
     config.register(project, COMMAND);

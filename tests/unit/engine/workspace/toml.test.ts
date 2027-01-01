@@ -1,6 +1,6 @@
 // Setting one key of a TOML text, with every byte that is not its value kept.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { withTomlKey } from "../../../../src/engine/workspace/toml.ts";
+import { tomlComments, tomlKeyLines, withoutTomlKey, withTomlKey } from "../../../../src/engine/workspace/toml.ts";
 
 setDefaultTimeout(30_000);
 
@@ -35,5 +35,39 @@ describe("withTomlKey", () => {
 
   test("refuses a key whose table has no header", () => {
     expect(() => withTomlKey("z = 1\n", PATH, "new")).toThrow("a.b has no [a.b] header");
+  });
+});
+
+describe("a text that starts with a byte order mark", () => {
+  const MARK = "\uFEFF";
+
+  test("a key and a header on the first line are found there, and a comment is read", () => {
+    expect(tomlKeyLines(`${MARK}key = 1\n`)(["key"])).toBe(1);
+    expect(tomlKeyLines(`${MARK}key = 1\n`, { recover: true })(["key"])).toBe(1);
+    expect(tomlKeyLines(`${MARK}[a.b]\nkey = 1\n`)(PATH)).toBe(2);
+    expect(tomlKeyLines(`${MARK}[a.b]\nkey = 1\n`)(["a", "b"])).toBe(1);
+    expect(tomlComments(`${MARK}# why\nkey = 1\n`)).toEqual([{ line: 1, text: " why" }]);
+  });
+
+  test.each([
+    ["a first-line key", ["key"], `key = 1 # why\nz = 1\n`, `key = "new" # why\nz = 1\n`],
+    ["a key under a first-line header", PATH, `[a.b]\nkey = 1\nz = 1\n`, `[a.b]\nkey = "new"\nz = 1\n`],
+    ["a missing key under a first-line header", PATH, `[a.b]\n[c]\n`, `[a.b]\nkey = "new"\n[c]\n`],
+    ["a missing key after a first-line key", ["key"], `z = 1\n`, `z = 1\nkey = "new"\n`],
+  ])("sets %s and keeps the mark first", (_name, path, before, after) => {
+    expect(withTomlKey(MARK + before, path, "new")).toBe(MARK + after);
+  });
+
+  test.each([
+    ["a first-line key", ["key"], `key = 1\nz = 1\n`, `z = 1\n`],
+    ["the only key", ["key"], `key = 1\n`, ``],
+    ["a first-line header and its table", ["a"], `[a]\nkey = 1\n[c]\nz = 1\n`, `[c]\nz = 1\n`],
+  ])("removes %s and keeps the mark first", (_name, path, before, after) => {
+    expect(withoutTomlKey(MARK + before, path)).toBe(MARK + after);
+  });
+
+  test("a mark anywhere else is not skipped", () => {
+    expect(tomlKeyLines(`z = 1\n${MARK}key = 1\n`)(["key"])).toBeNull();
+    expect(tomlKeyLines(`${MARK}${MARK}key = 1\n`)(["key"])).toBeNull();
   });
 });

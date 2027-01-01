@@ -147,9 +147,12 @@ function withNewTable(text: string, entry: ServerEntry): string {
 const outdatedKeys = (current: unknown, entry: ServerEntry) =>
   Object.entries(entry).filter(([key, value]) => !isObject(current) || JSON.stringify(current[key]) !== JSON.stringify(value));
 
-/** The text without tmb's table, and without the blank line setup put before it. */
+const BYTE_ORDER_MARK = "\uFEFF";
+
+/** The text without tmb's table, and without the blank line setup put before it; a byte order mark stays first. */
 function withoutTable(text: string, region: { start: number; end: number }): string {
-  const lines = text.split("\n");
+  const mark = text.startsWith(BYTE_ORDER_MARK) ? BYTE_ORDER_MARK : "";
+  const lines = text.slice(mark.length).split("\n");
   lines.splice(region.start, region.end - region.start);
   const at = region.start;
   if (at === 0) {
@@ -157,7 +160,7 @@ function withoutTable(text: string, region: { start: number; end: number }): str
   } else if (isBlank(lines[at - 1]) && (at >= lines.length || isBlank(lines[at]))) {
     lines.splice(at - 1, 1);
   }
-  return lines.join("\n");
+  return mark + lines.join("\n");
 }
 
 export type RegisterResult = { file: string; changed: boolean; created: boolean };
