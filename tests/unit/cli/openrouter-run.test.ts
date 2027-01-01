@@ -16,8 +16,8 @@ const ENDED = { report: { error: null } } as unknown as HostRunReading;
 const ended = (id: string): SessionRequest => ({ id: `held-${id}`, providerRequestId: id, isEnded: true });
 const streaming = (id: string): SessionRequest => ({ ...ended(id), isEnded: false });
 
-/** What the stand-in says of a request: its real cost, or the status it answers with. */
-type Said = { usd: number } | { status: number };
+/** What the stand-in says of a request: its real cost, null for a report that names none, or the status it answers with. */
+type Said = { usd: number | null } | { status: number };
 
 /** A run on Codex's provider `p`, or on Claude Code, which names none; each `after` lets time pass, shows what the host's file then holds and ticks. */
 function runOf(says: (id: string, now: number) => Said | Promise<Said>, { provider = "p", since }: { provider?: string | null; since?: string } = {}) {
@@ -148,6 +148,18 @@ test("lost answers do not count towards the two that end the run", async () => {
   await after(0, ["lost-1", "lost-2", "found", "gen-1", "gen-2"]);
   expect(await after(MINUTE - 1)).toBeUndefined();
   expect(await after(1)).toEqual(BLIND);
+});
+
+test("reports that name no cost are kept and not asked for again, and end the run as answers with no report do", async () => {
+  const { after, asked, realCost } = runOf((id) => ({ usd: id === "found" ? 1 : null }));
+  await after(0, ["found"]);
+  await after(SECOND, ["found", "gen-1"]);
+  expect(await after(10 * MINUTE)).toBeUndefined();
+  await after(0, ["found", "gen-1", "gen-2"]);
+  expect(await after(MINUTE - 1)).toBeUndefined();
+  expect(await after(1)).toEqual(BLIND);
+  expect(asked).toEqual(["found", "gen-1", "gen-2"]);
+  expect(realCost).toMatchObject({ usd: 1, missing: 0, reports: [{ costUsd: 1 }, { costUsd: null }, { costUsd: null }] });
 });
 
 test("a late report of an older answer gives the newer ones no more time", async () => {

@@ -9,7 +9,7 @@ import { OPERATIONS, onboardAnswer, onboardQuestions, settingsSet } from "../../
 import { DEFAULT_LABEL_LIST, keepBackfillAccount, type Question, type TextLayout, readSettings, type RemoteLists, syncerRuns, syncOf, writeSetting } from "../../../../../src/engine/index.ts";
 import { emptyRepo } from "../../../../lib/project.ts";
 import { LOGINS, olderSessionQuestions, severalLogins, type Shown, signedIn as signedInTo } from "../../../../lib/setup-questions.ts";
-import { configFilePath, registerHostModels } from "../../../../../src/engine/workspace/index.ts";
+import { configFilePath, registerHostModels, type RoleModel } from "../../../../../src/engine/workspace/index.ts";
 import { ADVICE, type CardLayout, context, HUMAN, PLANNER, project, questionUi, refusal, setUpEachTest, store, WORKER } from "../../../../lib/onboard-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -532,6 +532,31 @@ describe("how each host is billed, which only an older session's card asks", () 
     expect(readSettings(store).role_models?.["host-listing"]?.worker).toEqual({ model: "astra", effort: "high" });
   });
 
+});
+
+describe("the model of a role that the user's own key pays for", () => {
+  const ON_OPENROUTER = { model: "z-ai/glm-5", provider: "openrouter", served_by: "coreweave", quantization: "fp8", billing: "api", max_usd: 3 } as const;
+  const { served_by: _company, quantization: _weights, ...UNPINNED } = ON_OPENROUTER;
+  const { billing: _billing, max_usd: _limit, ...UNBILLED } = ON_OPENROUTER;
+
+  test.each<[string, RoleModel, string, RoleModel]>([
+    ["the host's own model leaves OpenRouter with all that came with it", ON_OPENROUTER, "model-b", { model: "model-b" }],
+    ["an own model with its effort does too", UNBILLED, "model-a:mid", { model: "model-a", effort: "mid" }],
+    ["another OpenRouter model keeps all but the pin", ON_OPENROUTER, "qwen/qwen4-35b", { ...UNPINNED, model: "qwen/qwen4-35b" }],
+    ["another OpenRouter model keeps the provider, and the billing it implies, of a pair that says none", UNBILLED, "qwen/qwen4-35b", { model: "qwen/qwen4-35b", provider: "openrouter", billing: "api" }],
+    ["the same OpenRouter model at another effort keeps the pin", ON_OPENROUTER, "z-ai/glm-5:high", { ...ON_OPENROUTER, effort: "high" }],
+    ["billing on the API with no provider stays with any model", { model: "model-a", billing: "api", max_usd: 3 }, "model-b", { model: "model-b", billing: "api", max_usd: 3 }],
+  ])("%s", (_, before, typed, after) => {
+    registerHostModels("host-a", { takesApiKey: true });
+    try {
+      writeSetting(store, HUMAN, "role_models", { "host-a": { worker: before } });
+      const { stored } = onboardAnswer(store, PLANNER, { answers: { "role_model:worker": typed } }, { ...context({ ui: false }), modelAdvice: ADVICE });
+      expect(stored).toEqual(["Worker model"]);
+      expect(readSettings(store).role_models).toEqual({ "host-a": { worker: after } });
+    } finally {
+      registerHostModels("host-a", {});
+    }
+  });
 });
 
 describe("the account", () => {

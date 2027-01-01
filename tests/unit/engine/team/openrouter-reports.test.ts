@@ -13,7 +13,7 @@ const DATA = {
   id: "gen-1", created_at: "2026-12-31T10:00:00.123456789Z", model: DATED, provider_name: "Morph", upstream_id: "up-1", service_tier: "flex",
   finish_reason: "tool_calls", native_finish_reason: "tool_use", data_region: "global", latency: 310.4, generation_time: 2_000,
   native_tokens_prompt: 1_000, native_tokens_completion: 200, native_tokens_reasoning: 50, native_tokens_cached: 0, total_cost: 0.00125,
-  cache_discount: null, upstream_inference_cost: 0.001, is_byok: false, session_id: "s", api_type: "completions", provider_responses: ATTEMPTS,
+  cache_discount: null, upstream_inference_cost: 0.0025, is_byok: true, session_id: "s", api_type: "completions", provider_responses: ATTEMPTS,
 };
 
 type Asked = { url: string; init: RequestInit };
@@ -32,14 +32,24 @@ describe("the report of a request", () => {
     expect(await reports.reportOf("gen-1")).toEqual({
       is: "report",
       report: {
-        provider: "openrouter", providerRequestId: "gen-1", servedBy: "Morph", model: DATED, upstreamId: "up-1", tier: "flex", region: "global", costUsd: 0.00125,
+        provider: "openrouter", providerRequestId: "gen-1", servedBy: "Morph", model: DATED, upstreamId: "up-1", tier: "flex", region: "global", costUsd: 0.00375,
         inputTokens: 1_000, outputTokens: 200, reasoningTokens: 50, cacheReadTokens: 0, firstTokenMs: 310, generationMs: 2_000,
         finishReason: "tool_calls", nativeFinishReason: "tool_use", attempts: 2, madeAt: "2026-12-31T10:00:00.123Z",
-        details: { cache_discount: null, upstream_inference_cost: 0.001, is_byok: false, session_id: "s", api_type: "completions", provider_responses: ATTEMPTS },
+        details: { total_cost: 0.00125, cache_discount: null, upstream_inference_cost: 0.0025, is_byok: true, session_id: "s", api_type: "completions", provider_responses: ATTEMPTS },
       },
     });
     expect(asked.map(({ url }) => url)).toEqual(["https://openrouter.ai/api/v1/generation?id=gen-1"]);
     expect(asked[0]!.init).toMatchObject({ method: "GET", redirect: "manual", headers: { authorization: `Bearer ${KEY}` } });
+  });
+
+  test.each([
+    ["the normal cost alone on OpenRouter's credit, whose parts are not added", { total_cost: 0.00134955, usage: 0.00134955, is_byok: false, upstream_inference_cost: 0, upstream_inference_prompt_cost: 0.00131805, upstream_inference_completions_cost: 0.0000315 }, 0.00134955],
+    ["the total when nothing is said of the company's charge", { total_cost: 0.5, upstream_inference_cost: null }, 0.5],
+    ["the company's charge when OpenRouter's is 0", { total_cost: 0, upstream_inference_cost: 0.25 }, 0.25],
+    ["null with no total, whatever the company charged", { upstream_inference_cost: 0.25 }, null],
+  ])("costs %s", async (_, costs, costUsd) => {
+    const { reports } = client(() => Response.json({ data: costs }));
+    expect(await reports.reportOf("gen-1")).toMatchObject({ report: { costUsd, details: costs } });
   });
 
   test("reads attempts given as a JSON text, and leaves null what is null, absent or no value of its kind", async () => {
@@ -49,7 +59,7 @@ describe("the report of a request", () => {
     const answer = await bare.reports.reportOf("gen-1");
     if (answer.is !== "report") throw new Error(answer.is);
     const { provider, providerRequestId, details, ...fields } = answer.report;
-    expect([provider, providerRequestId, details]).toEqual(["openrouter", "gen-1", {}]);
+    expect([provider, providerRequestId, details]).toEqual(["openrouter", "gen-1", { total_cost: null }]);
     expect(new Set(Object.values(fields))).toEqual(new Set([null]));
   });
 

@@ -17,7 +17,7 @@ export type RequestReportFields = {
   upstreamId: string | null;
   tier: string | null;
   region: string | null;
-  /** What was really charged for it. */
+  /** What it really cost: all that was charged for it, by the provider and by the serving company. */
   costUsd: number | null;
   /** The four counts are the provider's, each as it defines it; `ModelRequest` may split the same tokens in another way. */
   inputTokens: number | null;

@@ -1,7 +1,7 @@
 // Role model preferences and the host commands that run them.
 import type { Permission } from "../gates/index.ts";
 import { hasKeyShape } from "../platform/index.ts";
-import { type API_BILLING, type OPENROUTER, type HostRoleModels, inRange, isRoleModelFamily, knownFamilyOf, rangeText, readFamily, roleModelFamilyOf, withOwnEffort, type RoleModel, type RoleModelPair, sameRoleModelPair, SESSION_MODEL, type CatalogModel, effortsOf, hostNameOf, modelNameOf, modelRulesOf, type ModelSource, RELEASE_DATE, unknownFamilyRefusal, variantEffortOf } from "../workspace/index.ts";
+import { type API_BILLING, type OPENROUTER, type HostRoleModels, inRange, isRoleModelFamily, knownFamilyOf, rangeText, readFamily, roleModelFamilyOf, withOwnEffort, type RoleModel, type RoleModelPair, sameRoleModelPair, SESSION_MODEL, type CatalogModel, effortsOf, hostNameOf, modelNameOf, modelRulesOf, type ModelSource, RELEASE_DATE, unknownFamilyRefusal, variantEffortOf, openRouterModelRefusal } from "../workspace/index.ts";
 import type { Capability } from "./prompt-types.ts";
 
 /**
@@ -29,13 +29,19 @@ export function withoutBilling({ billing: _billing, max_usd: _max, provider: _pr
   return pair;
 }
 
-/** `answer`, a hosted model picked for a role, with the billing its stored pair has: a question about the model does not change who pays. */
+/**
+ * `answer`, a hosted model picked for a role, with the billing its stored pair has: a question about the model does not change who pays.
+ * The exception is a pair on OpenRouter, which serves no model of the host's own, so an answer that names one leaves it with all that came with it.
+ */
 export function withStoredBilling(answer: RoleModel, stored: RoleModel | undefined): RoleModel {
-  if (stored?.billing === undefined || answer.server !== undefined || isSessionModel(answer)) return answer;
-  const { billing, max_usd, provider, served_by, quantization } = stored;
+  if (stored === undefined || answer.server !== undefined || isSessionModel(answer)) return answer;
+  const { billing, max_usd, provider } = stored;
+  if (provider !== undefined && openRouterModelRefusal(answer.model) !== null) return answer;
+  // A company or quantization chosen for one model may not serve another.
+  const { served_by, quantization }: Partial<RoleModel> = answer.model === stored.model ? stored : {};
   return {
     ...answer,
-    billing,
+    ...(billing === undefined ? {} : { billing }),
     ...(max_usd === undefined ? {} : { max_usd }),
     ...(provider === undefined ? {} : { provider }),
     ...(served_by === undefined ? {} : { served_by }),

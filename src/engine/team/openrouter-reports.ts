@@ -46,10 +46,19 @@ function attemptsIn(value: unknown): unknown[] | null {
   }
 }
 
+/**
+ * What a request really cost: OpenRouter's own charge, and what the serving company charges the user's own key with it, which is 0 on
+ * OpenRouter's credit. Null when OpenRouter's charge is not said.
+ */
+function costOf({ total_cost, upstream_inference_cost }: Record<string, unknown>): number | null {
+  const charged = amountOf(total_cost);
+  return charged === null ? null : charged + (amountOf(upstream_inference_cost) ?? 0);
+}
+
 function reportOf(providerRequestId: string, data: Record<string, unknown>): OpenRouterReport {
   const {
     id: _id, created_at, model, provider_name, upstream_id, service_tier, finish_reason, native_finish_reason, data_region, latency, generation_time,
-    native_tokens_prompt, native_tokens_completion, native_tokens_reasoning, native_tokens_cached, total_cost, provider_responses, ...others
+    native_tokens_prompt, native_tokens_completion, native_tokens_reasoning, native_tokens_cached, provider_responses, ...others
   } = data;
   const attempts = attemptsIn(provider_responses);
   return {
@@ -60,7 +69,7 @@ function reportOf(providerRequestId: string, data: Record<string, unknown>): Ope
     upstreamId: textOf(upstream_id),
     tier: textOf(service_tier),
     region: textOf(data_region),
-    costUsd: amountOf(total_cost),
+    costUsd: costOf(data),
     inputTokens: wholeOf(native_tokens_prompt),
     outputTokens: wholeOf(native_tokens_completion),
     reasoningTokens: wholeOf(native_tokens_reasoning),
@@ -95,12 +104,15 @@ export class OpenRouterReports {
   readonly #key: string;
   readonly #fetch: LocalServerFetch;
   readonly #requestMs: number;
+  readonly #stop: AbortSignal | undefined;
   readonly #endpoints = new Map<string, Promise<Endpoint[] | null>>();
 
-  constructor(key: string, options: { readonly fetch?: LocalServerFetch; readonly requestMs?: number } = {}) {
+  /** `stop` ends the requests under way and lets no later one reach OpenRouter. */
+  constructor(key: string, options: { readonly fetch?: LocalServerFetch; readonly requestMs?: number; readonly stop?: AbortSignal } = {}) {
     this.#key = key;
     this.#fetch = options.fetch ?? fetch;
     this.#requestMs = options.requestMs ?? OPENROUTER_REQUEST_MS;
+    this.#stop = options.stop;
   }
 
   /** The report of the request OpenRouter itself names `providerRequestId`, its generation id, its quantization not looked up. */
@@ -136,8 +148,9 @@ export class OpenRouterReports {
   /** One answer; `body` is undefined when it is no JSON. A redirect is not followed, so the key goes to OpenRouter alone. */
   async #ask(path: string, headers: Record<string, string> = {}): Promise<Reply> {
     const limit = timeLimit(this.#requestMs);
+    const signal = this.#stop === undefined ? limit.signal : AbortSignal.any([limit.signal, this.#stop]);
     const answer = async (): Promise<Reply> => {
-      const response = await this.#fetch(`${API}${path}`, { method: "GET", headers, redirect: "manual", signal: limit.signal });
+      const response = await this.#fetch(`${API}${path}`, { method: "GET", headers, redirect: "manual", signal });
       if (response.status !== 200) return { status: response.status, body: undefined };
       return { status: 200, body: jsonIn(this.#withoutKey(await response.text())) };
     };

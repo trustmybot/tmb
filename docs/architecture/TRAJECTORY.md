@@ -2752,7 +2752,7 @@ Where a request's id is unique: at its host, or in one transcript of a host whos
 | `model` | TEXT | nullable | The exact model that answered, with its date |
 | `upstream_id` | TEXT | nullable | The serving company's own id of the request |
 | `tier`, `region` | TEXT | nullable | In the provider's words: its `default` is `standard` in the price file's |
-| `cost_usd` | REAL | nullable | What was really charged, in US dollars |
+| `cost_usd` | REAL | nullable | What the request really cost, in US dollars: OpenRouter's `total_cost` plus `upstream_inference_cost`, which is what the serving company charges when the user gave OpenRouter a key of their own for it, and else 0. `details` keeps both. NULL when the report has no `total_cost` |
 | `input_tokens`, `output_tokens`, `reasoning_tokens`, `cache_read_tokens` | INTEGER | nullable | The provider's own counts, each as it defines it. They are not added to those of `model_requests`, whose input leaves out the cache. OpenRouter does not report cache writes |
 | `first_token_ms`, `generation_ms` | INTEGER | nullable | The time to the first token and that of the generation |
 | `finish_reason`, `native_finish_reason` | TEXT | nullable | Why it ended, in the provider's words and in the serving company's |

@@ -27,7 +27,7 @@ export type RoleStartPorts = {
   /** Reads all of stdin. */
   readonly readStdin: () => Promise<string>;
   readonly once: (signal: NodeJS.Signals, listener: () => void) => void;
-  /** Registers and removes a repeated signal listener (used for SIGINT during an interactive session); defaults to `process`. */
+  /** Registers and removes a repeated signal listener (used for SIGINT during an interactive session, and for each stop signal during the last lookups of a run on OpenRouter); defaults to `process`. */
   readonly on?: (signal: NodeJS.Signals, listener: () => void) => void;
   readonly off?: (signal: NodeJS.Signals, listener: () => void) => void;
   /** Reaches a local model server, or OpenRouter for the reports of a run there; defaults to global fetch. */
@@ -203,6 +203,7 @@ export class RoleStarter {
       this.error(`${adapter.name} could not start: ${ended.problem}`);
       return notStarted();
     }
+    const endListening = realCost === undefined ? undefined : this.onStopSignals(() => realCost.stopLookups());
     await paidRun?.settle();
     const read = reader.end();
     const stop = paidRun?.atEnd(ended.exitCode, read);
@@ -228,12 +229,28 @@ export class RoleStarter {
       }
     } catch (error) {
       this.error(`the run was not recorded: ${messageOf(error)}`);
+    } finally {
+      endListening?.();
     }
     if (stop?.cause === "failed") return notStarted();
     if (plan.asked?.model !== undefined) this.tellOtherModel(adapter, plan.asked.model, reading, plan.resumes === undefined ? undefined : startedAt);
     if (asks !== null) return { exitCode: 0, answer: asks };
     if (stop !== undefined) return notStarted();
     return { exitCode: ended.exitCode, answer: reading.answer?.trimEnd() ?? null };
+  }
+
+  /** Calls `stopped` on each stop signal, none of which then ends tmb, until the function it returns is called. */
+  private onStopSignals(stopped: () => void): () => void {
+    for (const signal of STOP_SIGNALS) this.listen(signal, stopped);
+    return () => STOP_SIGNALS.forEach((signal) => this.unlisten(signal, stopped));
+  }
+
+  private listen(signal: NodeJS.Signals, listener: () => void): void {
+    (this.ports.on ?? ((name, heard) => void process.on(name, heard)))(signal, listener);
+  }
+
+  private unlisten(signal: NodeJS.Signals, listener: () => void): void {
+    (this.ports.off ?? ((name, heard) => void process.off(name, heard)))(signal, listener);
   }
 
   /** Asks the local server how it served the run and stores its details; a failure costs the run nothing but them. */
@@ -403,18 +420,16 @@ export class RoleStarter {
     // A nested local planner keeps no TMB_LOCAL_* of an outer local session; its own `variables` set what this start asked for.
     const env = this.childEnv(withoutLocalSessionVariables(withoutHandOverVariables(this.ports.env)), variables, commandEnv, unsetEnvPrefixes);
     const child = spawn(program!, args, { cwd: folder, env, stdio: "inherit" });
-    const on = this.ports.on ?? ((signal, listener) => void process.on(signal, listener));
-    const off = this.ports.off ?? ((signal, listener) => void process.off(signal, listener));
     const ignoreSigint = () => {};
-    on("SIGINT", ignoreSigint);
+    this.listen("SIGINT", ignoreSigint);
     this.ports.once("SIGTERM", () => child.kill("SIGTERM"));
     return new Promise((resolve) => {
       child.on("error", (error) => {
-        off("SIGINT", ignoreSigint);
+        this.unlisten("SIGINT", ignoreSigint);
         if (child.pid === undefined) resolve({ problem: startProblem(program!, error) });
       });
       onceEnded(child, (code, signal) => {
-        off("SIGINT", ignoreSigint);
+        this.unlisten("SIGINT", ignoreSigint);
         resolve({ exitCode: exitCodeOf(code, signal) });
       });
     });

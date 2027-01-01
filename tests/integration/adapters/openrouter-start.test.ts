@@ -36,15 +36,17 @@ const generationId = (answer: Answer) => `gen-1798839638-${ANSWERS[answer]}`;
 const heldId = (host: HostId, answer: Answer) => (host === "codex" ? generationId(answer) : `msg_${ANSWERS[answer]}`);
 /** `waits`: the host goes on for longer than the test after its first answer. */
 type Behaviour = { asks?: true; subagent?: true; waits?: true; says?: string; exitCode?: number };
-/** What OpenRouter reports that each request cost, or the status it answers a lookup with. */
-type Lookup = { usd: number } | { status: number };
-type Seen = { args: string[]; env: Record<string, string> };
+/** What OpenRouter reports that each request cost, `lost` having no report, or the status it answers a lookup with. */
+type Lookup = { usd: number; lost?: Answer } | { status: number };
+type Seen = { args: string[]; env: Record<string, string>; pid: number };
 
 const seenFile = () => path.join(project, "seen.json");
 const seen = () => JSON.parse(readFileSync(seenFile(), "utf8")) as Seen;
 const askedFile = () => path.join(project, "asked.txt");
 /** The ids the last start looked up at OpenRouter, each once. */
-const asked = () => [...new Set(readFileSync(askedFile(), "utf8").trim().split("\n"))];
+const asked = () => [...new Set(lookups())];
+/** Every lookup of the last start so far, by its id. */
+const lookups = () => (existsSync(askedFile()) ? readFileSync(askedFile(), "utf8").trim().split("\n") : []);
 const DATED = `${MODEL}-20261201`;
 const claudeHome = () => path.join(project, "claude-home");
 
@@ -73,7 +75,7 @@ const answer = resumed ? "resumed" : "first";
 /** An answer as Claude Code writes it: one line per part, each with both ids, the last with why it stopped. */
 const answerLines = (name, usage) => [["thinking", null], ["text", "end_turn"]].map(([type, stop_reason]) => ({ type: "assistant", sessionId: "${SESSION}", requestId: generations[name], message: { id: messages[name], type: "message", role: "assistant", model, stop_reason, usage, content: [{ type, [type]: "part" }] } }));
 const prompt = isCodex ? readFileSync(0, "utf8") : args[args.indexOf("-p") + 1];
-writeFileSync(${JSON.stringify(seenFile())}, JSON.stringify({ args, env: process.env }));
+writeFileSync(${JSON.stringify(seenFile())}, JSON.stringify({ args, env: process.env, pid: process.pid }));
 mkdirSync(path.dirname(file), { recursive: true });
 const keep = (line) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), ...line }) + "\\n");
 const say = (line) => process.stdout.write(JSON.stringify(line) + "\\n");
@@ -151,7 +153,7 @@ globalThis.fetch = (async (url, init) => {
   if (pathname === ${JSON.stringify(`/api/v1/models/${DATED}/endpoints`)}) return Response.json({ data: { endpoints: [{ provider_name: "Morph", tag: "morph/fp8", quantization: "fp8" }] } });
   if (pathname !== "/api/v1/generation" || init.headers.authorization !== ${JSON.stringify(`Bearer ${MADE_UP}`)}) return new Response(null, { status: 401 });
   appendFileSync(${JSON.stringify(askedFile())}, searchParams.get("id") + "\\n");
-  if (!${JSON.stringify((Object.keys(ANSWERS) as Answer[]).map(generationId))}.includes(searchParams.get("id"))) return new Response(null, { status: 404 });
+  if (!${JSON.stringify((Object.keys(ANSWERS) as Answer[]).filter((answer) => !("lost" in lookup && lookup.lost === answer)).map(generationId))}.includes(searchParams.get("id"))) return new Response(null, { status: 404 });
   return ${"status" in lookup ? `new Response(null, { status: ${lookup.status} })` : `Response.json({ data: ${JSON.stringify(report)} })`};
 }) as typeof fetch;
 `,
@@ -161,10 +163,30 @@ globalThis.fetch = (async (url, init) => {
 
 /** Runs the command itself. Its environment always holds the key, so it never asks the Keychain. */
 async function start(args: string[], behaviour: Behaviour = {}, lookup: Lookup = { usd: 0.5 }) {
+  return begin(args, behaviour, lookup).ended();
+}
+
+/** As `start`, for a test that acts while the command goes on. */
+function begin(args: string[], behaviour: Behaviour, lookup: Lookup) {
   for (const file of [seenFile(), askedFile()]) rmSync(file, { force: true });
   const child = Bun.spawn([process.execPath, "--preload", openRouterStandIn(lookup), CLI_ENTRY, "role", "start", ...args], { cwd: project, env: envOf(behaviour, { [VARIABLE]: MADE_UP }), stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-  const [status, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
-  return { status, stdout, stderr };
+  const ended = async () => {
+    const [status, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    return { status, stdout, stderr };
+  };
+  return { child, ended };
+}
+
+async function until(isSo: () => boolean): Promise<void> {
+  while (!isSo()) await Bun.sleep(20);
+}
+
+function isGone(pid: number): boolean {
+  try {
+    return !process.kill(pid, 0);
+  } catch {
+    return true;
+  }
 }
 
 /** Runs the start in this process, with no key in its environment and `readKeychain` in place of the Keychain. */
@@ -287,6 +309,31 @@ describe.skipIf(process.platform === "win32")("a role on OpenRouter", () => {
     expect(joined(lastRun().id)).toEqual([]);
   });
 
+  test.each([
+    ["the first ended the host", true, [], { outcome: "finished", stop_cause: null }],
+    ["tmb ended the host at the limit", false, ["--max-usd", "0.4"], { outcome: "stopped", stop_cause: "max_budget" }],
+  ] as const)("a stop signal during the last lookups ends them and records the run with the reports found so far, when %s", async (_, isInterrupted, limit, recorded) => {
+    store.createRole(PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." });
+    store.createRole(PLANNER, { name: "lead", purpose: "Leads.", prompt: "You lead." });
+    const args = ["lead", "agent=lead", "Lead.", "--host", "claude-code", "--provider", "openrouter", "--model", MODEL, ...limit];
+    const { child, ended } = begin(args, { subagent: true, waits: true }, { usd: 0.5, lost: "subagent" });
+    const lost = generationId("subagent");
+    await until(() => lookups().includes(lost));
+    if (isInterrupted) child.kill("SIGINT");
+    await until(() => isGone(seen().pid));
+    const before = lookups().length;
+    await until(() => lookups().length >= before + 2);
+    const atSignal = lookups().length;
+    child.kill("SIGINT");
+    const { stderr } = await ended();
+    expect(lookups().length).toBeLessThanOrEqual(atSignal + 1);
+    expect(child.signalCode).toBeNull();
+    expect(stderr).toContain("OpenRouter gave no report of 1 of the run's 2 requests");
+    const run = store["log"].db.query("SELECT id, outcome, stop_cause FROM runs WHERE role = 'lead'").get() as { id: string };
+    expect(run).toMatchObject(recorded);
+    expect(joined(run.id)).toEqual([reportOf("claude-code", "first")]);
+  }, SEVERAL_STARTS_MS);
+
   test("gives its provider and billing to a subagent started inside it, whose requests are looked up with the run's own", async () => {
     store.createRole(PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." });
     store.createRole(PLANNER, { name: "lead", purpose: "Leads.", prompt: "You lead." });
@@ -313,12 +360,16 @@ describe.skipIf(process.platform === "win32")("a role on OpenRouter", () => {
     const none: KeychainReader = (item) => (items.push(item), null);
     for (const host of ["claude-code", "codex"] as const) {
       const mac = await startKeyless(host, "darwin", none);
-      expect(mac).toMatchObject({ status: 1, out: [], err: [expect.stringContaining(`neither ${VARIABLE} nor the Keychain item tmb-adapter-openrouter holds an OpenRouter key`)] });
+      expect(mac).toMatchObject({ status: 1, out: [] });
+      expect(mac.err).toHaveLength(1);
+      expect(mac.err[0]).toContain(`neither ${VARIABLE} nor the Keychain item tmb-adapter-openrouter holds an OpenRouter key`);
       expect(mac.err[0]).toContain("An OPENROUTER_API_KEY in the environment is not used by itself");
     }
     expect(items).toEqual(["tmb-adapter-openrouter", "tmb-adapter-openrouter"]);
     const linux = await startKeyless("codex", "linux", none);
-    expect(linux).toMatchObject({ status: 1, err: [expect.stringContaining(`${VARIABLE} holds no OpenRouter key`)] });
+    expect(linux.status).toBe(1);
+    expect(linux.err).toHaveLength(1);
+    expect(linux.err[0]).toContain(`${VARIABLE} holds no OpenRouter key`);
     expect(linux.err[0]).not.toContain("Keychain");
     expect(items).toHaveLength(2);
     expect(existsSync(seenFile())).toBe(false);

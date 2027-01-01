@@ -36,8 +36,11 @@ export class RealCost {
   private readonly found = new Map<string, HeldReport>();
   private readonly working = new Set<Promise<void>>();
   private asking = 0;
-  /** When the newest answer with a report ended. An answer that ended no later and has none is lost, not late. */
+  /** When the newest answer whose report names its cost ended. An answer that ended no later and has none is lost, not late. */
   private newestReportedEndedAt = -Infinity;
+  /** When each answer whose report names no cost ended: to the limit it is an answer with no report. */
+  private readonly uncostedEndedAt: number[] = [];
+  private readonly stop = new AbortController();
   private isLast = false;
   private refused = false;
   private readonly client: OpenRouterReports;
@@ -46,7 +49,7 @@ export class RealCost {
 
   /** `key` is the one the run's requests were made with. */
   constructor(key: string, ports: RealCostPorts = {}) {
-    this.client = new OpenRouterReports(key, { fetch: ports.fetch });
+    this.client = new OpenRouterReports(key, { fetch: ports.fetch, stop: this.stop.signal });
     this.now = ports.now ?? (() => performance.now());
     this.wait = ports.wait ?? ((ms) => Bun.sleep(ms));
   }
@@ -77,7 +80,8 @@ export class RealCost {
   /** Whether nothing now tells what the run spends. A single answer without a report never makes it so, as the run has spent at most that one since. */
   get isBlind(): boolean {
     const now = this.now();
-    const late = [...this.waiting.values()].filter(({ endedAt }) => endedAt !== undefined && endedAt > this.newestReportedEndedAt && now - endedAt >= BLIND_WAIT_MS);
+    const withoutCost = [...[...this.waiting.values()].map(({ endedAt }) => endedAt), ...this.uncostedEndedAt];
+    const late = withoutCost.filter((endedAt) => endedAt !== undefined && endedAt > this.newestReportedEndedAt && now - endedAt >= BLIND_WAIT_MS);
     return late.length >= BLIND_ANSWERS;
   }
 
@@ -107,7 +111,7 @@ export class RealCost {
     }
   }
 
-  /** Looks up what is still missing and can be, until nothing is or the time for it is over. */
+  /** Looks up what is still missing and can be, until nothing is, the time for it is over or `stopLookups` was called. */
   async finish(): Promise<void> {
     const until = this.now() + LAST_LOOKUPS_MS;
     this.isLast = true;
@@ -116,9 +120,14 @@ export class RealCost {
       this.ask();
       const canFindMore = !this.refused && [...this.waiting.values()].some(({ providerRequestId }) => providerRequestId !== null);
       if (!canFindMore && this.working.size === 0) return;
-      if (this.now() >= until) return;
+      if (this.stop.signal.aborted || this.now() >= until) return;
       await this.wait(LAST_CHECK_MS);
     }
+  }
+
+  /** Ends the lookups under way and has `finish` return with the reports found so far. */
+  stopLookups(): void {
+    this.stop.abort();
   }
 
   private keepWorking(work: Promise<void>): void {
@@ -139,7 +148,9 @@ export class RealCost {
     const report = { ...answer.report, requestId: id };
     this.waiting.delete(id);
     this.found.set(id, report);
-    this.newestReportedEndedAt = Math.max(this.newestReportedEndedAt, request.endedAt ?? this.now());
+    const endedAt = request.endedAt ?? this.now();
+    if (report.costUsd === null) this.uncostedEndedAt.push(endedAt);
+    else this.newestReportedEndedAt = Math.max(this.newestReportedEndedAt, endedAt);
     this.found.set(id, { ...report, quantization: await this.client.quantizationOf(report) });
   }
 }
