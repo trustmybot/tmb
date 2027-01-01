@@ -50,7 +50,7 @@ export function recordSizeCheck(projectDir: string, store: Store, { limit = LARG
     details: [
       ...(estimated ? ["the sizes below are an estimate from the length of the data, as this SQLite cannot count them exactly"] : []),
       ...tables.slice(0, NAMED).map(({ name, bytes }) => `${groupName(name)}: ${about}${formatBytes(bytes)} (${percent(bytes, size)})${name === "events" && kinds.length > 0 ? `, the kinds of entry that take most of it: ${kinds.join(", ")}` : ""}`),
-      ...(freeBytes >= size * LARGE_SHARE ? [`free space in the file: ${formatBytes(freeBytes)} (${percent(freeBytes, size)}), which new entries fill first`] : []),
+      ...(freeBytes >= size * LARGE_SHARE ? [`free space in the file: ${formatBytes(freeBytes)} (${percent(freeBytes, size)}), which new entries fill, or tmb gives back to the disk at a later start`] : []),
       ...(walBytes >= size * LARGE_SHARE ? [`the record's -wal file: ${formatBytes(walBytes)} (${percent(walBytes, size)}), which holds the newest changes until SQLite moves them into the record`] : []),
       ...copiesLine(copies),
     ],

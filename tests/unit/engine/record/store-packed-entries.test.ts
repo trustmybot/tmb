@@ -8,7 +8,8 @@ import type { Store } from "../../../../src/engine/record/index.ts";
 import { PACKED_FIELDS, PACKED_MARK, PACKED_OVER, entryColumns, entryData } from "../../../../src/engine/record/packed-entries.ts";
 import { SRC } from "../../../lib/paths.ts";
 import { randomFrom } from "../../../lib/random.ts";
-import { dbPath, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, useStoreFixture } from "../../../lib/store-fixtures.ts";
+import { filesHoldingText, recordTexts } from "../../../lib/record-texts.ts";
+import { dbPath, dir, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -104,6 +105,17 @@ test("an entry whose packed values cannot be read fails by its name, and never s
   expect(s.getIssue(id)!.body).toBe(LONG);
   write(entryColumns({ spec: LONG }).packed!);
   expect(() => s.history(id)).toThrow(`entry ${event} of the record's log cannot be read`);
+});
+
+test("the tests' search for a text finds one that only a packed value holds", () => {
+  const s = (store = openTestStore());
+  const text = "made-up-secret";
+  expect(filesHoldingText(dir, text)).toEqual([]);
+  // A refresh is kept in its entry alone, in no column of its own.
+  s.recordSettingChange(HUMAN, { key: "program", oldValue: null, newValue: null, detail: { refresh: { from: text, filler: "a".repeat(PACKED_OVER) } } });
+  expect(readFileSync(dbPath).includes(text) || readFileSync(`${dbPath}-wal`).includes(text)).toBe(false);
+  expect(filesHoldingText(dir, text)).toEqual([dbPath]);
+  expect(peek(recordTexts)).toContain(`"from":"${text}"`);
 });
 
 describe("the source", () => {

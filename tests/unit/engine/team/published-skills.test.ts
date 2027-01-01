@@ -21,6 +21,7 @@ import {
 } from "../../../../src/engine/team/index.ts";
 import { openCopiedProjectStore, usingStore } from "../../../lib/record.ts";
 import { git } from "../../../lib/git.ts";
+import { recordTexts } from "../../../lib/record-texts.ts";
 import { addTestCase, filesHashOf } from "../../../lib/skill-folder.ts";
 import { installSkill, removeSkill } from "./skill-yes.ts";
 
@@ -188,8 +189,8 @@ describe("a published skill at an address with credentials", () => {
     expect(vet.draft).toContain("--from https://example.com/o/r.git ");
     const installed = withStore((store) => draftAndInstall(store, project, "pdf-forms", ["worker"], { ...from, commit: tagged }));
     expect(installed.source).toBe(`https://example.com/o/r.git#skills/pdf-forms@${tagged}`);
-    const events = withStore((store) => JSON.stringify(store["log"].db.query("SELECT * FROM events").all()));
-    expect(JSON.stringify([vet, installed, skillRows()]) + events).not.toContain(SECRET);
+    const held = withStore((store) => recordTexts(store["log"].db));
+    expect(JSON.stringify([vet, installed, skillRows()]) + held).not.toContain(SECRET);
   });
 
   const CLEAN = "https://example.com/o/r.git";

@@ -1,6 +1,7 @@
 // `tmb doctor` gives the record's size, and past a size says what fills it.
 import { Database } from "bun:sqlite";
 import { expect, setDefaultTimeout, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { LEFT_OUT_OF_QUICK_CHECKS, runChecks } from "../../../src/cli/commands/doctor/index.ts";
@@ -14,10 +15,10 @@ setUpEachTest();
 const KB = 1024;
 const SMALL = { limit: 100 * KB };
 
-/** A record whose log is mostly issues: each body is in the log, the issues table and the search. */
+/** A record whose log is mostly issues: each body is in the log, the issues table and the search. Its words repeat nothing, so that packing leaves the log large. */
 function filledRecord(): TestRecord {
   const made = newRecord();
-  for (let n = 0; n < 20; n++) made.store.createIssue(HUMAN, { title: `issue ${n}`, body: `word${n} `.repeat(3_000) });
+  for (let n = 0; n < 20; n++) made.store.createIssue(HUMAN, { title: `issue ${n}`, body: Array.from({ length: 400 }, (_, word) => createHash("sha256").update(`${n} ${word}`).digest("hex")).join(" ") });
   return made;
 }
 /** The same record with its -wal file moved into it, so the file alone holds everything. */
@@ -82,7 +83,7 @@ test("free space is named when it is a large share of the file", () => {
   db.run("INSERT INTO filler VALUES (zeroblob(4000000))");
   db.run("DROP TABLE filler");
   db.close();
-  expect(check(made).details!.find((line) => line.startsWith("free space"))).toMatch(/^free space in the file: 3\.8 MB \(\d+%\), which new entries fill first$/);
+  expect(check(made).details!.find((line) => line.startsWith("free space"))).toMatch(/^free space in the file: 3\.8 MB \(\d+%\), which new entries fill, or tmb gives back to the disk at a later start$/);
 });
 
 test("the -wal file is named when it is a large share of the size", () => {

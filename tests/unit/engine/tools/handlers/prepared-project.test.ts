@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { projectDbPath, readSettings, writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
+import { recordTexts } from "../../../../lib/record-texts.ts";
 import { closeFeatureProject, commitFile, FEATURE, featureWithWork, HUMAN, issueId, openFeatureProject, preparedProject, project, scratch, startTask, store, tip, useFeatureProject } from "./feature-branch-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -102,10 +103,28 @@ test("a copy names its own folder where the record holds a path, and its events 
   expect(scratch).not.toBe(madeIn);
   const db = new Database(projectDbPath(project));
   try {
-    const events = JSON.stringify(db.query("SELECT * FROM events").all());
-    expect(events).toContain(path.join(project, ".tmb", "worktrees"));
-    expect(events).not.toContain(madeIn);
+    const held = recordTexts(db);
+    expect(held).toContain(path.join(project, ".tmb", "worktrees"));
+    expect(held).not.toContain(madeIn);
     expect(() => db.run("UPDATE events SET data = '{}'")).toThrow("append-only");
+  } finally {
+    db.close();
+  }
+});
+
+test("a copy names its own folder inside a value the log packs too", async () => {
+  const prepare = () => preparedProject("a packed scratch path", [], async () => {
+    return store.appendComment(HUMAN, { issueId, kind: "note", body: `${scratch} `.repeat(20) });
+  });
+  const madeIn = scratch;
+  const id = await prepare();
+  nextProject();
+  expect(await prepare()).toBe(id);
+  expect(store.history(id)[0]!.data.body).toBe(`${scratch} `.repeat(20));
+  const db = new Database(projectDbPath(project), { readonly: true });
+  try {
+    expect(db.query("SELECT packed IS NOT NULL AS packed FROM events WHERE record_id = ?").get(id)).toEqual({ packed: 1 });
+    expect(recordTexts(db)).not.toContain(madeIn);
   } finally {
     db.close();
   }

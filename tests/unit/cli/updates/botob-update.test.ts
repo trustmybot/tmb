@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { botobCheck } from "../../../../src/cli/commands/doctor/botob-checks.ts";
 import { oldBotobCheck, updateCheck } from "../../../../src/cli/commands/doctor/update-checks.ts";
-import { SLOW_CHECKS } from "../../../../src/cli/commands/doctor/types.ts";
+import { LEFT_OUT_OF_QUICK_CHECKS } from "../../../../src/cli/commands/doctor/types.ts";
 import { BotobCommand } from "../../../../src/cli/commands/botob.ts";
 import { LookForUpdateCommand } from "../../../../src/cli/commands/look-for-update.ts";
 import { PlaceCodeGraphCommand } from "../../../../src/cli/commands/place-code-graph.ts";
@@ -347,7 +347,7 @@ describe("doctor", () => {
       status: "warn", details: [pin, build], summary: expect.stringContaining("~/.local/bin/btb"), fix: { say: expect.stringContaining("`tmb-dev update` removes them") },
     })]);
     expect(found({ platform: "linux" })).toEqual([]);
-    expect(SLOW_CHECKS.has(found()[0]!.check)).toBe(true);
+    expect(LEFT_OUT_OF_QUICK_CHECKS.has(found()[0]!.check)).toBe(true);
   });
 });
 

@@ -14,7 +14,7 @@ export type RecordFill = {
   tables: NamedBytes[];
   /** The data of the events by their record kind, as kinds are named today, the largest first. */
   eventKinds: NamedBytes[];
-  /** The pages that hold nothing now, which SQLite fills again. */
+  /** The pages that hold nothing now, which new entries fill or a later open gives back to the disk. */
   freeBytes: number;
   /** The copies of the record in its folder, whoever made them, each with its `-wal` and `-shm`, the largest first. */
   copies: NamedBytes[];
@@ -27,10 +27,10 @@ function hasDbstat(db: Database): boolean {
 
 const quoted = (name: string): string => `"${name.replaceAll('"', '""')}"`;
 
-/** The length of a row's values in SQL, each column as many times as `times` says. Columns are read from the table, so one added later counts. */
+/** The length of a row's values in bytes, in SQL an older SQLite knows too, each column as many times as `times` says. Columns are read from the table, so one added later counts. */
 function rowLength(db: Database, table: string, times: (column: string) => number = () => 1): string {
   const columns = db.query("SELECT name FROM pragma_table_info(?)").all(table) as { name: string }[];
-  return columns.map(({ name }) => `${times(name)} * coalesce(octet_length(${quoted(name)}), 0)`).join(" + ");
+  return columns.map(({ name }) => `${times(name)} * coalesce(length(CAST(${quoted(name)} AS BLOB)), 0)`).join(" + ");
 }
 
 function tablePages(db: Database): NamedBytes[] {

@@ -1,6 +1,6 @@
 // Claude Code's session hooks: start and end as the reviewer, the planner's session start, and UserPromptSubmit.
 import { workIn } from "../../../lib/model-requests.ts";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { adapter, settingsFile } from "../../../../src/adapters/claude-code/index.ts";
@@ -10,6 +10,7 @@ import { SettingsFile } from "../../../../src/adapters/claude-code/settings.ts";
 import { routeOfTranscriptFile, sessionTranscriptFile, subagentTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
 import { ATTENDED, breakRecord, createRecord, project, useTempProject } from "./hook-fixture.ts";
 import { openRecord } from "../../../lib/record.ts";
+import { filesHoldingText } from "../../../lib/record-texts.ts";
 
 /** The engine's headings these tests look for. */
 const AWAITING_REVIEW_HEADING = "## Feature branches waiting for your review";
@@ -199,9 +200,7 @@ const route = (provider: string) => JSON.stringify({ type: "api-request-route", 
 
 /** The files under the project's .tmb folder, its record and any log, that hold `text`. */
 function tmbFilesHolding(text: string): string[] {
-  const folder = path.join(project, ".tmb");
-  const files = readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name));
-  return files.filter((file) => readFileSync(file).includes(text));
+  return filesHoldingText(path.join(project, ".tmb"), text);
 }
 
 test.each(["user-prompt-submit", "session-end"])("the main transcript's route line names the session's provider at its %s, and tmb stores its credential nowhere (trustmybot/tmb#838)", (event) => {
