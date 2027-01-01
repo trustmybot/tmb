@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useIssueCreate, type IssueOptions } from '../../api/index.ts';
-import { FIELD, hrefFor, repoRead, showsRepoMenu, Subhead, useAccountRead, useRepoFilter } from '../../shared/index.ts';
+import { FIELD, hrefFor, repoRead, showsRepoMenu, Subhead, useAccountRead, useRepoFilter, useUnsavedWork } from '../../shared/index.ts';
 import { Button, type Choice, ChoiceMenu, Flash } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { CAPTION, FormFields, Required } from './FormFields.tsx';
@@ -85,6 +85,9 @@ export function NewIssue({ onCancel }: { onCancel: () => void }) {
   const [priority, setPriority] = useState('');
   const [labels, setLabels] = useState<string[]>([]);
   const create = useIssueCreate();
+  const isAnswered = Object.values(answers).some((form) => Object.values(form).some((answer) => answer.length > 0));
+  const isChosen = repo !== filter.chosen || formFile !== undefined || priority !== '' || labels.length > 0 || spelled(type) !== '' || spelled(milestone) !== '';
+  useUnsavedWork(isChosen || isAnswered || body !== '');
 
   const answersKey = `${repo ?? ''}/${form?.file ?? ''}`;
   const draft: Draft = {

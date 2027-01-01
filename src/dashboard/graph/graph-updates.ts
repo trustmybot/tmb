@@ -77,6 +77,10 @@ export class GraphUpdates {
     private readonly now: () => number = Date.now,
   ) {}
 
+  get isUpdating(): boolean {
+    return this.current !== null;
+  }
+
   /** Every repo the dashboard can update, each with its update. */
   list(): GraphUpdate[] {
     return graphRepos(this.store, this.projectDir).map((repo) => this.updates.get(repoKey(repo)) ?? { repo: repo.name, state: "idle" });

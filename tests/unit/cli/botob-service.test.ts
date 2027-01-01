@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { botobReceiptLookup, botobService, type BotobServiceOptions } from "../../../src/cli/program/botob-service.ts";
+import { botobReceiptLookup, botobResumeDelivery, botobService, type BotobServiceOptions, RECEIPT_TIMEOUT_MS, SEND_TIMEOUT_MS } from "../../../src/cli/program/botob-service.ts";
 
 setDefaultTimeout(30_000);
 
@@ -79,7 +79,7 @@ test("runs the absolute client in the exact scope and confines authentication to
     process.env.PATH = staleBin;
     process.env.TMB_TEST_SERVICE_PARENT_VALUE = "ambient secret";
     expect(botobService(options).notify(eventKey, [alice])).toEqual([
-      { recipient: "alice", status: "queued", delivery: "queued", serverReady: true },
+      { recipient: "alice", status: "queued", delivery: "queued" },
     ]);
   } finally {
     if (oldPath === undefined) delete process.env.PATH;
@@ -108,8 +108,8 @@ test("separates conditional enqueue outcomes, delivery and server startup", () =
     ] }));
   `);
   expect(botobService(options).notify(eventKey, [alice, bob, { name: "charlie", bindingRef }, { name: "dana", bindingRef }])).toEqual([
-    { recipient: "alice", status: "queued", delivery: "host_written", serverReady: false },
-    { recipient: "bob", status: "duplicate", delivery: "dispatching", serverReady: false },
+    { recipient: "alice", status: "queued", delivery: "host_written" },
+    { recipient: "bob", status: "duplicate", delivery: "dispatching" },
     { recipient: "charlie", status: "target_changed" },
     { recipient: "dana", status: "not_enrolled" },
   ]);
@@ -211,9 +211,67 @@ test("recognizes revoked credentials even with exit zero and returns no secret",
   ]);
 });
 
+test("tells a request BoToB did not record apart from an uncertain one, for a notification alone", () => {
+  installFixture('console.log(JSON.stringify({ version: request.version, error: "not_submitted" }));');
+  const client = botobService(options);
+  expect(client.notify(eventKey, [alice, bob])).toEqual([
+    { recipient: "alice", status: "not_submitted" },
+    { recipient: "bob", status: "not_submitted" },
+  ]);
+  expect(client.receipt(eventKey, ["alice"])).toEqual([{ recipient: "alice", status: "unknown" }]);
+});
+
+function installResumeFixture(body: string): void {
+  writeFileSync(options.executable, `#!/bin/sh
+printf '%s|%s|%s|%s|%s|%s' "$*" "$PWD" "$HOME" "$BTB_HOME" "$PATH" "$(/bin/cat)" > "$HOME/resumed"
+/usr/bin/env > "$HOME/resume-env"
+${body}
+`, { mode: 0o700 });
+}
+
+test("asks to resume delivery without migration, input or credential", () => {
+  installResumeFixture(`echo '{"version":1,"result":"delivery","server":"started"}'`);
+  botobResumeDelivery(options);
+  expect(readFileSync(path.join(root, "resumed"), "utf8")).toBe(`resume-delivery --json --no-migrate|${scope}|${root}|${options.botobHome}|/usr/bin:/bin|`);
+  expect(readFileSync(path.join(root, "resume-env"), "utf8")).not.toContain(credential);
+});
+
+test.each([
+  ["unavailable", `echo '{"version":1,"result":"delivery","server":"unavailable"}'; exit 1`],
+  ["a malformed answer", "echo nonsense"],
+  ["a timeout", "exec /bin/sleep 20"],
+])("a resumption that ends in %s is over within its time limit, without an error", (_, body) => {
+  installResumeFixture(body);
+  const start = performance.now();
+  expect(botobResumeDelivery(options, 1_000)).toBeUndefined();
+  expect(performance.now() - start).toBeLessThan(10_000);
+  expect(existsSync(path.join(root, "resumed"))).toBe(true);
+});
+
+test("a send ends after 20 seconds, which outlives BoToB's waits for a store it cannot use, and a receipt lookup after 5", () => {
+  expect(SEND_TIMEOUT_MS).toBe(20_000);
+  expect(RECEIPT_TIMEOUT_MS).toBe(5_000);
+  writeFileSync(options.executable, `#!/bin/sh
+/bin/sleep 1.5
+case "$1" in
+  service-notify) echo '{"version":2,"error":"not_submitted"}' ;;
+  *) echo '{"version":1,"error":"unauthorized"}' ;;
+esac
+`, { mode: 0o700 });
+  const scale = 5;
+  const client = botobService(options, SEND_TIMEOUT_MS / scale, RECEIPT_TIMEOUT_MS / scale);
+  expect(client.notify(eventKey, [alice])).toEqual([{ recipient: "alice", status: "not_submitted" }]);
+  expect(client.receipt(eventKey, ["alice"])).toEqual([{ recipient: "alice", status: "unknown" }]);
+});
+
 test.each([
   ["malformed output", 'console.log(request.credential)'],
   ["a zero-exit store error", 'console.log(JSON.stringify({ version: 2, error: "store_unavailable" }))'],
+  ["a submission error with results", 'console.log(JSON.stringify({ version: 2, error: "not_submitted", results: [] }))'],
+  ["a submission error with readiness", 'console.log(JSON.stringify({ version: 2, error: "not_submitted", server_ready: false }))'],
+  ["a submission error of another version", 'console.log(JSON.stringify({ version: 1, error: "not_submitted" }))'],
+  ["a submission error with a nonzero exit", 'console.log(JSON.stringify({ version: 2, error: "not_submitted" })); process.exit(1)'],
+  ["an error it does not know", 'console.log(JSON.stringify({ version: 2, error: "not_submitted_yet" }))'],
   ["wrong version", 'console.log(JSON.stringify({ version: 1, results: [] }))'],
   ["missing result", 'console.log(JSON.stringify({ version: 2, results: [{recipient: "alice", enqueue: "not_enrolled"}] }))'],
   ["wrong recipient order", 'console.log(JSON.stringify({ version: 2, results: names.reverse().map(recipient => ({recipient, enqueue: "not_enrolled"})) }))'],

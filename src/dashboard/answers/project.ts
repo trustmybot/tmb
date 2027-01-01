@@ -1,7 +1,13 @@
 // The project's own lists and settings: its labels, its issue types, what it sends to GitHub and whose it is; and what the page needs to follow and change the record.
 
-/** GET /api/version: changes whenever another connection commits to the record. */
-export type RecordVersion = { data_version: number };
+/** Why a dashboard stays on its build although another is installed: that one's version where it is known, and the command that starts it again on its port. */
+export type OlderBuild = { installed: string | null; reason: string; command: string };
+
+/** The build that serves the dashboard, and `stays` when it is not the installed one and will not move to it. */
+export type ServingBuild = { build: string; stays: OlderBuild | null };
+
+/** GET /api/version: `data_version` changes whenever another connection commits to the record. */
+export type RecordVersion = { data_version: number } & ServingBuild;
 
 /** GET /api/token: the token a change must carry. */
 export type WriteToken = { token: string };

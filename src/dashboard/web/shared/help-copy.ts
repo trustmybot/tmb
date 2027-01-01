@@ -136,7 +136,7 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
     {
       target: 'menu-Model',
       title: 'Models, tokens and money',
-      text: 'The Model menu, which says [All models], filters the charts by vendor, family, model, model ID or effort. On Cost, the Measure menu beside it switches the charts between [Tokens] and [Amount], what the tokens come to at list prices, not what was paid.',
+      text: 'The Model menu, which says [All models], filters the charts by vendor, family, model, model ID or effort. On Summary, while you compare periods, the Measure menu beside it switches the charts between [Tokens] and [Amount], what the tokens come to at list prices, not what was paid.',
     },
   ],
   code: [

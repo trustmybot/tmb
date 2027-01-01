@@ -1581,7 +1581,8 @@ describe("runListener wakes the sessions a listed login's comment is for (trustm
     onWake = (id) => {
       if (id === "a") throw new Error("the send failed");
     };
-    expect(await read({ body: "bro:name-a and bro:name-b" })).toEqual(["a", "b"]);
+    expect(await read({ body: "bro:name-a and bro:name-b" })).toEqual(["a"]);
+    expect(await read()).toEqual(["b"]);
     expect(await read()).toEqual([]);
     await end();
   });

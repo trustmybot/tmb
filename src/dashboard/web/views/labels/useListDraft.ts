@@ -1,6 +1,7 @@
 // The state of an edit of a list saved whole, the labels or the types: the draft, the rows open as
 // fields, and a save that is refused, waits for the user's yes, or was made.
 import type { LabelList, ProjectLabels } from '../../api/index.ts';
+import { useUnsavedWork } from '../../shared/index.ts';
 import { type CarriedChange, carriedChanges, changeText, type Draft, duplicateOf, isChanged, nameOf, refusedEntry, restored, startDraft, withEntry, withNewEntry, withNewLabel, withoutEntry } from './draft.ts';
 import type { RowActions } from './LabelGroup.tsx';
 import type { SaveBarProps } from './SaveBar.tsx';
@@ -49,6 +50,7 @@ const newId = () => `new ${crypto.randomUUID()}`;
 export function useListDraft({ noun, list, start, data, editing, setEditing, busy, send }: ListDraftOptions): ListDraft {
   const draft = editing.draft ?? startDraft(list, start);
   const { open, refusal } = editing;
+  useUnsavedWork(editing.draft !== null);
   const edit = (next: Draft, nextOpen: readonly string[] = open) =>
     setEditing({ ...IDLE, draft: isChanged(next) || nextOpen.length > 0 ? next : null, open: nextOpen });
   const closing = (id: string) => open.filter((other) => other !== id);

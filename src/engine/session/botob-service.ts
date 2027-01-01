@@ -14,12 +14,12 @@ export type BotobServiceUnavailable = {
 
 export type BotobEnqueueResult = BotobServiceUnavailable | {
   readonly recipient: string;
-  readonly status: "not_enrolled" | "target_changed";
+  /** `not_submitted`: BoToB recorded nothing of the request and takes the same one again, with the same event key. */
+  readonly status: "not_enrolled" | "target_changed" | "not_submitted";
 } | {
   readonly recipient: string;
   readonly status: "queued" | "duplicate";
   readonly delivery: BotobServiceDelivery;
-  readonly serverReady?: boolean;
 };
 
 export type BotobReceiptResult = BotobServiceUnavailable | {
@@ -38,6 +38,8 @@ type ReservedWriter = { service: BotobService; release: () => void };
 export type BotobServiceProvider = ((scope: string) => BotobService | undefined) & {
   reserveWriter?: (scope: string) => ReservedWriter | undefined;
   receiptLookup?: (scope: string) => Pick<BotobService, "receipt"> | undefined;
+  /** Asks BoToB to start its server again for the wakes that wait. Never sends one; only a receipt tells what became of it. */
+  resumeDelivery?: (scope: string) => void;
   consumeEnrollment?: (store: Store, session: Session, scope: string) => void;
 };
 
@@ -72,6 +74,7 @@ export function withReservedWriter<T>(provider: BotobServiceProvider | undefined
   };
   scoped.consumeEnrollment = provider?.consumeEnrollment;
   scoped.receiptLookup = provider?.receiptLookup;
+  scoped.resumeDelivery = provider?.resumeDelivery;
   try {
     return action(scoped);
   } finally {

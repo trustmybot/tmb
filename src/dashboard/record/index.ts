@@ -12,7 +12,6 @@ export {
   type ComparedWith,
   namesComparedWith,
   parseComparedWith,
-  comparedGranularity,
   FILTER_NONE,
   INSIGHT_DIMENSIONS,
   INSIGHT_RANGES,

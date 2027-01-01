@@ -7,7 +7,6 @@ import { periodKey, periodLabel, seriesOfPeriod, valueWords, withPeriodColours }
 import { bucketName, exactCount, NOT_MEASURED, NOT_PRICED, measuredWords, percentileBasis, plural, RUNS, sampleWords, TOO_FEW, typeName } from './format.ts';
 import { type CardModel, pullRequestName } from './mappings.ts';
 import { amountState, grouped } from './measure.ts';
-import { dayWords, localToday } from './period.ts';
 
 export const PIVOT_MEASURE_PARAM = 'pivot_measure';
 export const PIVOT_AGGREGATE_PARAM = 'pivot_aggregate';
@@ -257,6 +256,3 @@ function pivotTable({ group, split, ...rest }: Pivot, periods: readonly Days[], 
     rows: rows.map((row) => [nameOf(group, row.group), ...(split === null ? [] : [nameOf(split, row.split)]), ...row.cells.flatMap((held): Cell[] => (held === undefined ? ['', '', ''] : [held.value === null && held.measured > 0 ? TOO_FEW : written(held.value), held.measured, held.runs]))]),
   });
 }
-
-/** The local day of an instant, in words. */
-export const instantDay = (at: string) => dayWords(localToday(new Date(at)));

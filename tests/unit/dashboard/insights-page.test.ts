@@ -1120,6 +1120,7 @@ describe("compare periods", () => {
   const today = "2026-12-21";
   const none = { role: [], model: [], effort: [] };
   const params = (query: string) => new URLSearchParams(query);
+  const summaryText = (...chosen: unknown[]): string => compare.periodSummaryParts(...chosen).map(({ words }: { words: string }) => words).join("");
 
   const dropped = (...places: number[]) => Object.fromEntries(places.flatMap((n) => [`p${n}_days`, `p${n}_from`, `p${n}_to`]).map((name) => [name, null]));
   const NO_COMPARED = dropped(1, 3, 4, 5, 6);
@@ -1379,23 +1380,23 @@ describe("compare periods", () => {
     ["compare", { preset: "custom", from: "2026-12-15", to: "2026-12-21" }, "Compare: 15 Dec to 21 Dec 2026 with the 7 days before"],
     ["compare", { preset: "all" }, "Compare: all time with 8 Dec to 14 Dec 2026"],
   ])("the collapsed button in %s says %o as %s", (mode, chosen, words) => {
-    expect(compare.periodSummary(chosen, mode === "single" ? [] : [period.baselineOf(params(""), today), chosen], today)).toBe(words);
+    expect(summaryText(chosen, mode === "single" ? [] : [period.baselineOf(params(""), today), chosen], today)).toBe(words);
   });
 
   test("the collapsed button names every saved preset by its name, and other days by their dates", () => {
     const saved = (picked: object) => period.periodOfPick(picked, today);
-    const words = (picked: object) => compare.periodSummary(saved(picked), [], today);
+    const words = (picked: object) => summaryText(saved(picked), [], today);
     for (const { key, label } of period.presetRanges(today, null)) expect(words({ preset: key })).toBe(label);
     expect(words({ from: "2026-10-01", to: today, quarter: true })).toBe("Q4 2026");
     expect(words({ from: "2026-12-14", to: "2026-12-20" })).toBe("14 Dec to 20 Dec 2026");
-    expect(compare.periodSummary(saved({ preset: "last-week" }), [saved({ preset: "two-weeks-ago" }), saved({ preset: "last-week" })], today)).toBe("Compare: last week with two weeks ago");
+    expect(summaryText(saved({ preset: "last-week" }), [saved({ preset: "two-weeks-ago" }), saved({ preset: "last-week" })], today)).toBe("Compare: last week with two weeks ago");
   });
 
   test("the collapsed button names three periods or more in words, and counts them once the names are too long", () => {
     const [week, month, all] = [{ preset: "7" }, { preset: "30" }, { preset: "all" }];
     const custom = { preset: "custom", from: "2025-12-29", to: "2026-01-04" };
-    expect(compare.periodSummary(week, [month, week, all], today)).toBe("Compare: last 7 days and all time with last 30 days");
-    expect(compare.periodSummary(week, [month, week, custom, all], today)).toBe("Compare: 3 periods with last 30 days");
+    expect(summaryText(week, [month, week, all], today)).toBe("Compare: last 7 days and all time with last 30 days");
+    expect(summaryText(week, [month, week, custom, all], today)).toBe("Compare: 3 periods with last 30 days");
   });
 
   test("a baseline of one day, of another length, or not just before Period 2 is named by what it is", () => {

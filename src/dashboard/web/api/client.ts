@@ -97,7 +97,8 @@ export const refetchRecordReads = (client: QueryClient) => client.invalidateQuer
 /** Refetches the graph reads. */
 export const refetchGraphReads = (client: QueryClient) => client.invalidateQueries({ predicate: (q) => graphRefreshes(q.queryKey) });
 
-export function useLiveRefresh(): void {
+/** Follows the record; the poll's last answer, which also names the build that serves the page. */
+export function useLiveRefresh(): RecordVersion | undefined {
   const client = useQueryClient();
   const seen = useRef<number | null>(null);
   const { data } = useQuery({
@@ -110,6 +111,7 @@ export function useLiveRefresh(): void {
     if (seen.current !== null && seen.current !== data.data_version) void refetchRecordReads(client);
     seen.current = data.data_version;
   }, [data, client]);
+  return data;
 }
 
 /**

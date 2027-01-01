@@ -7,6 +7,7 @@ import { get } from "node:http";
 import page from "./web/index.html";
 import { type ActivityProbe, type Actor, openProjectStore, projectDbPath, type RecordReadListener, type RemoteIssueWriter, type Store, HUMAN, BUSY_TIMEOUT_MS } from "../engine/index.ts";
 import { DEFAULT_PORT, HOST, MAX_BODY_BYTES, fail, failure, RequestGuard } from "./http/index.ts";
+import type { ServingBuild } from "./answers/index.ts";
 import { GraphReads } from "./graph/index.ts";
 import { type ConnectionReader, PullRequestRefresher, RecordQueries, type SubscriptionVendors } from "./record/index.ts";
 import { DashboardRoutes, themedPage } from "./routes/index.ts";
@@ -14,7 +15,17 @@ import { DashboardRoutes, themedPage } from "./routes/index.ts";
 export { DEFAULT_PORT } from "./http/index.ts";
 
 
-export type Dashboard = { url: string; port: number; stop(): Promise<void> };
+export type { OlderBuild, ServingBuild } from "./answers/index.ts";
+
+export type Dashboard = {
+  url: string;
+  port: number;
+  /** Whether a change is being served, or a code graph build or update it started runs. */
+  isBusy(): boolean;
+  stop(): Promise<void>;
+};
+
+export const dashboardUrl = (port: number) => `http://${HOST}:${port}/`;
 
 /** Where the server answers the page as Bun bundled it, for its own use: Bun gives a bundled page's HTML only through a route. */
 const BUNDLED_PAGE_PATH = "/bundled-page";
@@ -43,6 +54,7 @@ function bundledPage(port: number): Promise<string> {
  * `connections` reads the sessions whose tool server runs on this machine for the project, for the Live page; without it a session is live by its record alone.
  * `subscriptionVendors` names the vendor each host's subscription signs in with, which served a subscription run whose provider is not recorded.
  * `onRecordRead` is told before a page's data is read, so a poll of the remote may refresh the record first.
+ * `serving` names the build that serves it, and why it stays on one older than the installed; without it, this build.
  */
 export function startDashboard(options: {
   projectDir: string;
@@ -52,6 +64,7 @@ export function startDashboard(options: {
   activity?: ActivityProbe;
   connections?: ConnectionReader;
   onRecordRead?: RecordReadListener;
+  serving?: () => ServingBuild;
 }): Dashboard {
   const opened = openProjectStore(options.projectDir, { create: false });
   if (!opened.ok) throw opened.error;
@@ -70,6 +83,7 @@ export function startDashboard(options: {
     { projectDir: options.projectDir, remoteIssues: options.remoteIssues, activity: options.activity },
     options.onRecordRead,
     options.connections,
+    options.serving,
   );
 
   const servePage = async () => {
@@ -93,8 +107,9 @@ export function startDashboard(options: {
   guard.listenOn(server.port!);
 
   return {
-    url: `http://${HOST}:${server.port}/`,
+    url: dashboardUrl(server.port!),
     port: server.port!,
+    isBusy: () => routes.isChanging || graph.builds.isBuilding || graph.updates.isUpdating,
     async stop() {
       await server.stop(true);
       await graph.updates.close();

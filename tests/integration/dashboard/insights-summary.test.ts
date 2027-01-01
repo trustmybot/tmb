@@ -5,10 +5,13 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { InsightCompare } from "../../../src/dashboard/answers/insights.ts";
 import { FILTER_NONE, TRIAGE_LABEL } from "../../../src/dashboard/record/index.ts";
+import { COMPARE_MEASURES } from "../../../src/dashboard/record/insights.ts";
 import { type Actor, openProjectStore, writeSetting } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { gitRepo } from "../../lib/project.ts";
+import { readApi } from "./api-fixtures.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
 
@@ -92,6 +95,52 @@ describe("the compare read", () => {
     const res = await compared("days=7&p1_from=2026-13-01&p1_to=2026-12-01");
     expect(res.status).toBe(400);
     expect(((await res.json()) as Compared).message).toContain("Period 1");
+  });
+});
+
+describe("the compare read on an empty record", () => {
+  let folder: string;
+  let empty: RunningDashboard;
+
+  beforeAll(async () => {
+    folder = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-dashboard-insights-empty-")));
+    gitRepo(folder, { "README.md": "empty\n" });
+    const opened = openProjectStore(folder, { create: true });
+    if (!opened.ok) throw opened.error;
+    opened.store.close();
+    empty = await spawnDashboard(folder);
+  }, 60_000);
+
+  afterAll(() => {
+    empty?.process.kill("SIGTERM");
+    rmSync(folder, { recursive: true, force: true });
+  });
+
+  /** The measures that count rows, whose value over no rows is a true zero; any other has no value then. */
+  const ROW_COUNTS = ["agentRuns", "closedTasks"];
+
+  test.each([
+    ["two periods", "p1_days=30&days=7", 2],
+    ["three periods", "p1_days=30&days=7&p3_days=90", 3],
+    ["All time as Period 1", "p1_days=all&days=7", 2],
+    ["All time as Period 2", "p1_days=7&days=all", 2],
+    ["All time as Period 3", "p1_days=30&days=7&p3_days=all", 3],
+  ])("%s: every measure of every period has nothing to measure and no change", async (_, query, count) => {
+    const read = await readApi<InsightCompare>(new URL(`api/insights/compare?${query}`, empty.url));
+    expect(read.heldFrom).toBeNull();
+    expect(read.periods).toHaveLength(count);
+    for (const period of read.periods) {
+      expect(period).toMatchObject({ hasData: false, runs: 0, notMeasured: 0, conversations: 0, conversationsNotMeasured: 0, amount: { totals: [] } });
+      expect(period.buckets.length).toBeGreaterThan(0);
+      for (const bucket of period.buckets) expect(bucket).toMatchObject({ outputTokens: null, runs: null, conversations: null, amount: null });
+    }
+    expect(read.measures.map(({ key }) => key)).toEqual(COMPARE_MEASURES.map(({ key }) => key));
+    for (const { key, periods } of read.measures) {
+      expect([key, periods.map(({ value, basis, interval, change }) => ({ value, basis, interval, change }))]).toEqual([
+        key,
+        Array.from({ length: count }, (_, place) => ({ value: ROW_COUNTS.includes(key) ? 0 : null, basis: 0, interval: null, change: place === 0 ? null : { kind: "no_baseline" } })),
+      ]);
+    }
   });
 });
 

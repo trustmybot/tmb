@@ -2515,7 +2515,7 @@ One service wake route per message and recipient, as older builds wrote it. Noth
 
 #### `botob_comment_routes`
 
-One service wake route per comment on the remote and session, for a [comment's wake through BoToB](COMMUNICATION.md#a-comments-wake-may-go-through-botob). The route is written and claimed in one transaction before the send, under the same state rules as `botob_wake_routes`. Version 80 adds this table empty. It is not folded from events, and its rows survive a projection rebuild. UNIQUE on `event_key` with `scope` and `name`.
+One service wake route per comment on the remote and session, for a [comment's wake through BoToB](COMMUNICATION.md#a-comments-wake-may-go-through-botob). The route is written and claimed in one transaction before the send, under the same state rules as `botob_wake_routes`. A row is removed when BoToB says it did not record the wake, by [step 8 of a comment's wake](COMMUNICATION.md#a-comments-wake-may-go-through-botob). Version 80 adds this table empty. It is not folded from events, and its rows survive a projection rebuild. UNIQUE on `event_key` with `scope` and `name`.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
