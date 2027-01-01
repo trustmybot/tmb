@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type ChatPorts, type HostProcess, isUserChat } from "../../../../src/adapters/claude-code/botob-chat.ts";
+import { botobEnrollment, type ChatPorts, type HostProcess, isUserChat } from "../../../../src/adapters/claude-code/botob-chat.ts";
 import { executableIn } from "../../../lib/stand-in-process.ts";
 
 setDefaultTimeout(30_000);
@@ -39,6 +39,10 @@ function proves({ entry = "claude-desktop", env = {}, processes = entry === "cli
 
 test("a listed interactive chat of the desktop app or of a terminal is the user's", () => {
   expect([proves(), proves({ entry: "cli" }), proves({ env: { CLAUDE_CODE_SESSION_ATTENDED: "1" } })]).toEqual([true, true, true]);
+});
+
+test("the folder a chat was opened in is the project dir Claude Code names, and none without it", () => {
+  expect([botobEnrollment.openedFolder({ CLAUDE_PROJECT_DIR: "/a/project", PWD: "/a/project/src" }), botobEnrollment.openedFolder({ PWD: "/a/project" })]).toEqual(["/a/project", null]);
 });
 
 test.each<[string, Case]>([

@@ -714,16 +714,33 @@ describe("Claude Code enrollment", () => {
       expect(bindingOf()).toMatchObject({ name: `cc-${chat}`, scope: project });
     });
 
-    test.each([["a subfolder", "src"], ["a task's worktree", ".tmb/worktrees/one"]])("a chat opened in %s never registers, also when its agent works in the project's own folder", (_name, place) => {
-      open({ launchFolder: place });
+    test.each([
+      ["a chat opened in a subfolder", "src", "src"],
+      ["a chat opened in a task's worktree", ".tmb/worktrees/one", ".tmb/worktrees/one"],
+      ["a session first opened in the project's own folder and resumed from a subfolder", "src", "."],
+      ["a session first opened in the project's own folder and resumed from a worktree", ".tmb/worktrees/one", "."],
+      ["a session a prompt recorded in a chat opened in a subfolder", "src", null],
+    ])("%s never registers, also when its agent works in the project's own folder", (_name, place, launchFolder) => {
+      open({ launchFolder });
       const f = fixture();
       const opened = path.join(project, place);
       mkdirSync(opened, { recursive: true });
       // Without the test flag tmb finds the project above the folder the chat was opened in, as an installed one does.
       const env = { CLAUDE_PROJECT_DIR: opened, TMB_TEST: "0" };
-      for (const cwd of [opened, project]) expect(f.run({ cwd, input: { ...f.input, cwd }, env })).toMatchObject({ out: "", err: "", status: 0 });
+      for (const event of ["botob-enroll", "botob-enroll-prompt"]) for (const cwd of [opened, project]) expect(f.run({ event, cwd, input: { ...f.input, cwd }, env })).toMatchObject({ out: "", err: "", status: 0 });
       expect([f.shared.calls(), f.claude.lists()]).toEqual([[], 0]);
       expect(bindingOf()).toBeNull();
+    });
+
+    test("a session that a prompt from a subfolder recorded first registers, as its Claude Code was opened in the project's own folder", async () => {
+      const f = fixture();
+      const folder = path.join(project, "src");
+      mkdirSync(folder);
+      await claudePrompt(chat, { folder, env: f.env });
+      expect(withRecordAt(project, (store) => store.sessionOf("claude-code", chat)!.launchFolder)).toBeNull();
+      expect(f.run({ cwd: folder, input: { ...f.input, cwd: folder } })).toMatchObject({ out: "", err: "", status: 0 });
+      await until(() => bindingOf() !== null);
+      expect(bindingOf()).toMatchObject({ name: `cc-${chat}`, bindingRef: reference, scope: project });
     });
 
     test("each source of a session start registers the chat, and a new session id gets a name of its own beside the old one", async () => {
@@ -950,7 +967,7 @@ describe("Claude Code enrollment", () => {
       const clock = { ms: Date.now() + laterMs, slept: 0 };
       const asked = { chats: 0, programs: 0, completions: [] as object[] };
       const runtime = {
-        env: { HOME: home, CLAUDE_CODE_SESSION_ID: id, ...env }, compiled, installed: compiled ? "/bin/tmb-dev" : null,
+        env: { HOME: home, CLAUDE_CODE_SESSION_ID: id, CLAUDE_PROJECT_DIR: project, ...env }, compiled, installed: compiled ? "/bin/tmb-dev" : null,
         ports: { platform, ppid: 42 }, cwd: () => cwd, updaterOptions: () => ({ program: { channel }, stateDir }),
       } as unknown as Runtime;
       const host = { ...adapter, sessionIdVariable: adapter.sessionIdVariable, sessionProject: () => project, id: adapter.id,
@@ -1002,7 +1019,9 @@ describe("Claude Code enrollment", () => {
       ["a worker", {}, { role: "worker" }],
       ["a reviewer", {}, { role: "reviewer" }],
       ["a chat opened in a subfolder", {}, { launchFolder: "src" }],
-      ["a chat whose folder is not known", {}, { launchFolder: null }],
+      ["a chat whose Claude Code does not name the folder it was opened in", { env: { CLAUDE_PROJECT_DIR: undefined } }],
+      ["a chat whose Claude Code names an empty folder", { env: { CLAUDE_PROJECT_DIR: "" } }],
+      ["a chat whose Claude Code names a folder that is gone", { env: { CLAUDE_PROJECT_DIR: "/nonexistent/project" } }],
       ["a chat in a worktree of a task", {}, { startedInTask: "01ARZ3NDEKTSV4RRFFQ69G5FAV" }],
     ])("%s is refused before anything is asked", async (_name, given, row = {}) => {
       open(row);

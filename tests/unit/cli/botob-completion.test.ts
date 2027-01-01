@@ -314,6 +314,14 @@ describe("the answer a shared program in place of a Claude Code hook writes", ()
     expect(claudeBinding()).toMatchObject({ hostSessionId, name: given, bindingRef: reference });
   });
 
+  test.each([["is recorded for a session with no launch folder, as a prompt recorded it first", null, true], ["is not recorded for a session with a subfolder as its launch folder", "src", false]])("%s", async (_name, launchFolder, isRecorded) => {
+    const other = "00000000-0000-4000-8000-000000000003";
+    const session = project.store.openSession({ host: "claude-code", hostSessionId: other, role: "planner", launchFolder });
+    writeFileSync(path.join(path.dirname(answerFile), `claude-code-${other}-${nonce}.json`), JSON.stringify(claudeEnrollmentAnswer(other, reference)), { mode: 0o600 });
+    expect(await completeBotobEnrollment({ ...request(), hostSessionId: other }, fastClock())).toBe(isRecorded);
+    expect(project.store.botobDelivery.getBinding(session)?.name).toBe(isRecorded ? `cc-${other}` : undefined);
+  });
+
   test.each<[string, object, KeptRefusal["reason"]]>([
     ["a code of BoToB", { error: "binding_conflict" }, "binding_conflict"],
     ["words of its own", { error: "no, /Users/somebody" }, "refused"],

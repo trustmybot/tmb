@@ -114,5 +114,6 @@ export const botobEnrollment: DirectBotobEnrollment = {
   hooks: BOTOB_ENROLL_HOOKS,
   capability: "claude_enrollment_v2",
   hostApp: HOST_ID,
+  openedFolder: (env) => env.CLAUDE_PROJECT_DIR ?? null,
   isUserChat: (chat, timeoutMs) => isUserChat(chat, timeoutMs),
 };

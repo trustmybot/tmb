@@ -140,6 +140,8 @@ export type DirectBotobEnrollment = {
   readonly capability: string;
   /** The host as BoToB names it. */
   readonly hostApp: string;
+  /** The folder the running host was opened in, from the hook's environment, wherever its agent works by now; null when the host does not name it. */
+  openedFolder(env: NodeJS.ProcessEnv): string | null;
   /** Whether the host started this hook for a main chat the user opened and answers; false for whatever `timeoutMs` leaves unproven. Never throws. */
   isUserChat(chat: BotobChat, timeoutMs: number): boolean;
 };

@@ -60,6 +60,12 @@ export function directEnrollmentAnswers(managedDir: string, hostSessionId: strin
   return adapters.flatMap(({ id, botobEnrollment }) => (botobEnrollment === undefined ? [] : [new EnrollmentAnswer(managedDir, { id, botobEnrollment }, hostSessionId, nonce)]));
 }
 
+/**
+ * The session a try is for. The hook makes a try only when the running host was opened in the project's own folder, which is the other
+ * proof for a session that a prompt recorded with no launch folder.
+ */
+const eligibleDirectSession = (store: Store, context: EnrollmentContext, host: string) => eligibleSession(store, context, host, true);
+
 /** The chat as the record holds it now, read only, so a record that is busy or of another shape is no wait and no upgrade; null when it holds no eligible session. */
 export function readDirectChat(context: EnrollmentContext, host: string, managedDir: string): ReturnType<typeof registrationOf> | null {
   let db: Database | undefined;
@@ -67,7 +73,7 @@ export function readDirectChat(context: EnrollmentContext, host: string, managed
     db = new Database(projectDbPath(context.projectDir), { readonly: true });
     if ((db.query("PRAGMA user_version").get() as { user_version: number }).user_version !== SCHEMA_VERSION) return null;
     const store = new Store(db);
-    const session = eligibleSession(store, context, host);
+    const session = eligibleDirectSession(store, context, host);
     return session === null ? null : registrationOf(store, session, context.projectDir, managedDir);
   } catch {
     return null;
@@ -83,7 +89,7 @@ export function recordEnrollmentAnswer(projectDir: string, { host, hostSessionId
     if (!opened.ok) return "not_recorded";
     const { store } = opened;
     try {
-      const session = eligibleSession(store, { projectDir, hostSessionId }, host.id);
+      const session = eligibleDirectSession(store, { projectDir, hostSessionId }, host.id);
       if (session === null) return "not_recorded";
       const binding = { sessionId: session.id, hostSessionId, name, bindingRef, scope: projectDir, verifiedAt };
       if (store.botobDelivery.saveBinding(binding)) return "saved";
