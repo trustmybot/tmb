@@ -2,7 +2,7 @@
 // check: the first runs the shared program, to ask, and the start says by itself what it must of it.
 import { realpathSync } from "node:fs";
 import { activityProbeOf } from "../../../adapters/index.ts";
-import { heldAddress, isOpenMainPlanner, plannerSessionsNow, type Session, type Settings, signsOf, type Store, wakeFromNamesSomebody } from "../../../engine/index.ts";
+import { heldAddress, isOpenMainPlanner, plannerSessionsNow, type SessionFacts, type Settings, signsOf, type Store, wakeFromNamesSomebody } from "../../../engine/index.ts";
 import { connectionsOf } from "../connections.ts";
 import { askingCommand, botobFileProblem, botobInstallCommand, botobOnPath, botobProgramIdentity, botobRepair, botobWriterLockedSince, botobWriterLockPath, ChatRefusal, comesWithBotob, earlierApproval, enrollmentApproval, type FailedBotobUpdate, inspectBotobRuntime, isSameBotobCause, type KeptRefusal, refusalText, registrationOf, resolveBotobHome, type RuntimePorts, waitsUntil, writerLockRemedy } from "../../program/index.ts";
 import { botobStateRoot, type LastSharedBotobOutcome, lastSharedBotobOutcome, readUpdateMode } from "../../updates/index.ts";
@@ -154,7 +154,7 @@ function versionLacking(env: DoctorEnv, needed: readonly string[], ports: Runtim
 }
 
 /** The last try to register `session` that did not succeed, and until when tmb makes no other at a prompt; null without one. */
-function lastRefusal({ codeGraph, stateDir, now }: DoctorEnv, session: Session, startedAt: string): { kept: KeptRefusal; until: number | null } | null {
+function lastRefusal({ codeGraph, stateDir, now }: DoctorEnv, session: SessionFacts, startedAt: string): { kept: KeptRefusal; until: number | null } | null {
   const kept = new ChatRefusal(botobStateRoot(stateDir), session.host, session.hostSessionId).read();
   if (kept === null) return null;
   const program = botobProgramIdentity(codeGraph?.env?.HOME ?? "");
@@ -168,7 +168,7 @@ export function unregisteredChatsCheck(env: DoctorEnv, projectDir: string, store
   if (!comesWithBotob(env) || env.platform !== "darwin" || capabilityOf.size === 0) return [];
   const scope = realpathSync(projectDir);
   const signs = signsOf(projectDir, { activity: activityProbeOf(adapters), ...(connections === undefined ? {} : { connections: connectionsOf({ connections }, adapters) }) });
-  const registration = (session: Session) => registrationOf(store, session, scope, botobStateRoot(env.stateDir));
+  const registration = (session: SessionFacts) => registrationOf(store, session, scope, botobStateRoot(env.stateDir));
   const missing = plannerSessionsNow(store, null, signs).open
     .filter((session) => isOpenMainPlanner(store, session) && capabilityOf.has(session.host) && !registration(session).isConfirmed);
   if (missing.length === 0) return [];
