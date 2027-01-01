@@ -58,6 +58,10 @@ async function main(): Promise<void> {
     await client.refetchQueries({ queryKey: ["__version"] });
     await Bun.sleep(waits);
   };
+  /** Ends at the reload, or once the page has looked again without one. */
+  const looked = async () => {
+    for (const until = Date.now() + LOOKS_MS; reloads === 0 && Date.now() < until; ) await Bun.sleep(20);
+  };
   const note = (step: string) => {
     report[step] = { reloads, notice: document.querySelector("[data-older-build]")?.textContent ?? null };
   };
@@ -79,7 +83,7 @@ async function main(): Promise<void> {
     note(step);
     if (focused) held.blur();
     else held.remove();
-    await Bun.sleep(LOOKS_MS);
+    await looked();
     note(`${step}, ended`);
     held.remove();
   };
@@ -105,7 +109,7 @@ async function main(): Promise<void> {
     await poll({ build: "2.0.0", stays: null });
     note(step);
     await end();
-    await Bun.sleep(LOOKS_MS);
+    await looked();
     note(`${step}, ended`);
   };
 

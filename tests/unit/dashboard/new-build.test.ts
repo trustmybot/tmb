@@ -4,7 +4,7 @@ import { beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import type { NewBuildReport } from "./new-build-render.ts";
 
-setDefaultTimeout(60_000);
+setDefaultTimeout(30_000);
 
 let report: NewBuildReport;
 
@@ -13,7 +13,7 @@ beforeAll(async () => {
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   if (code !== 0) throw new Error(err);
   report = JSON.parse(out) as NewBuildReport;
-});
+}, 60_000);
 
 test("the page reloads once when another build serves it, and never for the same one", () => {
   expect(report["the same build"]).toMatchObject({ reloads: 0, notice: null });
