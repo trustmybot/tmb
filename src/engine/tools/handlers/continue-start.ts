@@ -2,12 +2,12 @@
 // prompt. All else is read from the run that asked (ADAPTERS.md, "A role that asks a question").
 import { existsSync } from "node:fs";
 import { isProcessGone, type ProcessMark, processStateOf } from "../../platform/index.ts";
-import { resumeOf, type RoleRun, startPair, subagentRolesOf } from "../../team/index.ts";
+import { type CommandPair, resumeOf, type RoleRun, subagentRolesOf } from "../../team/index.ts";
 import { type Question, REVIEWER, type Run, type StartOptions, type Store, WORKER } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 import { askedQuestion, type Conversation, conversationOf, overText } from "./questions.ts";
 import { reviewLine } from "./review-brief.ts";
-import { DEFAULT_MAX_USD, type HostStart } from "./role-start.ts";
+import { DEFAULT_MAX_USD, hostedPairOf, type HostStart } from "./role-start.ts";
 import { familiesBetween, readSettings } from "../../workspace/index.ts";
 import { agentStartLine, roleHostOf, startOnOf } from "./start-on.ts";
 import { taskStartLine } from "./task-brief.ts";
@@ -35,27 +35,35 @@ function startFlags(host: string, { model, effort, server, billing, maxUsd, revi
 }
 
 /**
- * `options` as the role takes them now: in a role with a range, its configured billing, and the pair that ran while the range
- * takes it, under the family that stands for it where tmb cannot read the model's own name; else none, for the preferred pair.
+ * `options` as the role takes them now. A hosted start names the model and the effort that ran only where they differ from what
+ * the role runs on by itself, and neither when the role no longer takes them: a stored pair may start where the same pair named
+ * for one start is refused. In a role with a range the billing is its configured one, and a model whose own name tmb cannot read
+ * goes by the family that stands for it.
  */
 function optionsAgain(store: Store, projectDir: string, role: string, { host, folder, options }: Conversation): StartOptions {
-  const preference = readSettings(store).role_models?.[host]?.[role];
-  if (preference?.range === undefined) return options;
-  const { range, billing, max_usd: cap = DEFAULT_MAX_USD } = preference;
-  const { model, effort, server, maxUsd, review } = options;
-  const source = { projectDir, folder, ...(billing === undefined ? {} : { billing }) };
-  const startsAs = (asked: string): string | undefined => {
-    const started = startPair(host, role, preference, { model: asked, ...(effort === undefined ? {} : { effort }) }, source);
-    return "error" in started ? undefined : started.pair.model;
-  };
-  const families = [preference.model, range[0].model, ...familiesBetween(range), range[1].model];
-  const asked = model === undefined || server !== undefined ? undefined
-    : startsAs(model) !== undefined ? model : families.find((family) => startsAs(family) === model);
-  return {
-    ...(review === undefined ? {} : { review }),
-    ...(asked === undefined ? {} : { model: asked, ...(effort === undefined ? {} : { effort }) }),
-    ...(billing === undefined ? {} : { billing, maxUsd: Math.min(maxUsd ?? cap, cap) }),
-  };
+  const stored = readSettings(store).role_models?.[host]?.[role];
+  const range = stored?.range;
+  const { model, effort, server, review } = options;
+  if (range === undefined && server !== undefined) return options;
+  const { billing, maxUsd } = range === undefined ? options : { billing: stored?.billing, maxUsd: Math.min(options.maxUsd ?? Infinity, stored?.max_usd ?? DEFAULT_MAX_USD) };
+  const paid = billing === undefined ? {} : { billing, ...(maxUsd === undefined ? {} : { maxUsd }) };
+  const again = { ...(review === undefined ? {} : { review }), ...paid };
+  if (model === undefined || server !== undefined) return again;
+  const startsOn = (named: CommandPair) => hostedPairOf(store, projectDir, folder, host, { role, prompt: "", ...paid, ...named });
+  const own = startsOn({});
+  const ran = { model: model === stored?.model ? own?.model ?? model : model, effort };
+  const atEffort = effort === undefined ? {} : { effort };
+  const names = [model, ...(range === undefined ? [] : [stored!.model, range[0].model, ...familiesBetween(range), range[1].model])];
+  const choices: CommandPair[] = [{}, atEffort, ...names.flatMap((name) => [{ model: name }, { model: name, ...atEffort }])];
+  const same = choices.find((named) => {
+    const pair = startsOn(named);
+    return pair !== undefined && pair.model === ran.model && pair.effort === ran.effort;
+  });
+  const named = own?.model === ran.model ? {} : { model };
+  const whole = { ...named, ...atEffort };
+  const nearest = same ?? [whole, named, {}].find((pair) => startsOn(pair) !== undefined);
+  // With none left, a stored server takes the start with no pair named, and anywhere else it is refused whatever it names.
+  return { ...again, ...(nearest ?? (stored?.server === undefined ? whole : {})) };
 }
 
 /** The ordinary start of the work of `run`, and where the answer goes in it. */

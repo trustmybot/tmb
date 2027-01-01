@@ -69,8 +69,9 @@ export function localSessionPair(
  * leaves the role out (or names the caller's host) and the role's pair on that host names a local
  * server or the API's billing (a subagent runs on its session's own server and sign-in), has a range (the
  * command checks each pair), or is one the host's agent file cannot name, so that it starts through `tmb role start`.
- * A local planner honors the configured host for API roles and roles with a range. Other roles
- * start on the caller's host, using their own local pair when configured or the planner's pair otherwise.
+ * In a local planner session (`localSession` given), a role with a range starts on its hosted models, on the host `role_hosts`
+ * names. Every other role gets `startOn` on the caller's own host with `--server`, `--model` and optional `--effort` from its own
+ * local `role_models` pair on that host when it has one, else from `localSession`, whatever its hosted pair's billing.
  * Null when the role runs as the caller's own subagent, when the caller is already that role, or when
  * the caller is no agent. Refuses a host that is not set up or has no adapter.
  * `tmbCommand` runs this tmb; its name when not given.
@@ -87,11 +88,10 @@ export function hostStartOf(
   const named = settings.role_hosts?.[role];
   if (localSession !== undefined) {
     if (actor.role === role) return null;
-    const namedPair = named === undefined ? undefined : settings.role_models?.[named]?.[role];
-    const host = named !== undefined && (namedPair?.billing !== undefined || namedPair?.range !== undefined) ? named : actor.host;
+    const host = named !== undefined && settings.role_models?.[named]?.[role]?.range !== undefined ? named : actor.host;
     roleHostOf(store, role, host);
     const configured = settings.role_models?.[host]?.[role];
-    if (configured?.billing !== undefined || configured?.range !== undefined) {
+    if (configured?.range !== undefined) {
       return (startLine, folder, review) =>
         startOnOf(host, role, startLine, folder, [...(review === undefined ? [] : ["--review", review]), "--host", host], tmbCommand, configured);
     }

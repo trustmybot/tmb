@@ -12,7 +12,7 @@ import { git } from "../../lib/git.ts";
 import { appendOpenTask } from "../../lib/task-fixtures.ts";
 import { useParentClimb } from "../../lib/test-flag.ts";
 import { type LocalSession, readSettings, resolveRoleModel, type RoleModel, subagentRolesOf, writeSetting } from "../../../src/engine/index.ts";
-import { hostStartPlan, hostStartToRun, type RoleStartRequest, taskStart } from "../../../src/engine/tools/handlers/index.ts";
+import { continueStartPlan, hostStartPlan, hostStartToRun, questionAnswer, questionAsk, type RoleStartRequest, taskStart } from "../../../src/engine/tools/handlers/index.ts";
 import type { RoleModelPair } from "../../../src/engine/workspace/index.ts";
 import { context, HUMAN, PLANNER, project, spec, store, useTaskProject } from "../../lib/tasks-fixtures.ts";
 
@@ -146,7 +146,7 @@ test.each([
   const previous = process.env.CODEX_HOME;
   process.env.CODEX_HOME = home;
   try {
-    const local = { server: "http://127.0.0.1:4444", model, effort: "medium" };
+    const local = { server: "http://127.0.0.1:4444", model: "qwen3:8b", effort: "medium" };
     const prompt = `task_id=${task}`;
     const brief = hostStartOf(store, { kind: "agent", role: "planner", host: planner }, "worker", ["tmb"], local)!(prompt, project);
     expect(brief).toMatchObject({
@@ -510,10 +510,18 @@ describe("a role with a range of models", () => {
     for (const local of [undefined, session]) {
       expect(command({}, local).asked).toEqual({ model: "opus", effort: "medium" });
       expect(command({ model: "sonnet" }, local).local).toBeUndefined();
-      expect(() => command({ model: session.model }, local)).toThrow("does not know where the model");
+      expect(() => command({ model: session.model }, local)).toThrow(local === undefined ? "does not know where the model" : "names this session's model on the local server");
       expect(() => command({ server: session.server, model: session.model }, local)).toThrow("takes no --server");
       expect(() => command({ billing: "api" }, local)).toThrow("must use its configured billing");
     }
+  });
+
+  test("takes no name of the local planner session's own model, one within its ends included", () => {
+    const { command } = starts();
+    const session = { server: "http://127.0.0.1:4444", model: "Sonnet" };
+    for (const model of ["sonnet", " SONNET "]) expect(() => command({ model }, session)).toThrow(`names this session's model on the local server ${session.server}`);
+    expect(command({ model: "sonnet" }).asked).toEqual({ model: "sonnet", effort: "medium" });
+    expect(command({}, session).asked).toEqual({ model: "opus", effort: "medium" });
   });
 
   test.each([
@@ -685,6 +693,61 @@ describe("a stored pair with no range", () => {
   });
 });
 
+describe("the command that starts a role again once its conversation is gone", () => {
+  const SOL = "gpt-6.2-sol";
+  const previous = process.env.CODEX_HOME;
+  beforeEach(() => {
+    process.env.CODEX_HOME = path.join(project, ".codex");
+    mkdirSync(process.env.CODEX_HOME, { recursive: true });
+    writeFileSync(path.join(process.env.CODEX_HOME, "models_cache.json"), JSON.stringify({ models: [
+      { slug: SOL, supported_reasoning_levels: [{ effort: "low" }, { effort: "high" }] }, { slug: "gpt-6-luna", supported_reasoning_levels: [{ effort: "low" }] },
+    ] }));
+  });
+  afterEach(() => {
+    if (previous === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = previous;
+  });
+  const LOCAL = { model: SOL, server: "http://127.0.0.1:4444" };
+
+  test.each([
+    ["the stored pair, whose effort the cache leaves out", "codex", { model: SOL, effort: "medium" }, {}, [], ""],
+    ["the stored family", "codex", { model: "sol", effort: "high" }, {}, [], ""],
+    ["the stored pair on the API", "codex", { model: SOL, effort: "medium", billing: "api", max_usd: 2 }, {}, [], "--billing api --max-usd 2"],
+    ["the header's pair", "codex", undefined, {}, [], ""],
+    ["another effort", "codex", { model: SOL, effort: "medium" }, { effort: "high" }, [], "--effort high"],
+    ["another model at the stored effort, which it does not list", "codex", { model: SOL, effort: "medium" }, { model: "gpt-6-luna" }, [], "--model gpt-6-luna"],
+    ["another pair", "codex", { model: SOL, effort: "medium" }, { model: "gpt-6-luna", effort: "low" }, [], "--model gpt-6-luna --effort low"],
+    ["the stored pair beside a local model of its name", "codex", { model: SOL, effort: "high" }, { model: SOL }, ["claude-code"], ""],
+    ["a family's model beside a local model of its name", "codex", { model: "sol", effort: "high", range: [{ model: "sol" }, { model: "astra" }] }, {}, ["claude-code"], ""],
+    ["the stored pair on Claude Code", "claude-code", { model: "opus", effort: "ultra" }, {}, [], ""],
+  ] as const)("names what differs from the role's own pair, so it is accepted and runs on the same one: %s", (_what, host, worker, options, localOn, flags) => {
+    writeSettings(project, {
+      host_roles: { "claude-code": "planner", codex: "planner" },
+      role_models: { ...Object.fromEntries(localOn.map((id) => [id, { worker: LOCAL }])), ...(worker === undefined ? {} : { [host]: { worker: worker as RoleModel } }) },
+    });
+    const task = openTask();
+    const request = { role: "worker", host, prompt: `task_id=${task}` };
+    const first = hostStartToRun(store, project, { ...request, ...options });
+    const session = store.openSession({ host, hostSessionId: "gone", role: "worker", launchFolder: path.relative(project, first.folder) });
+    const actor = { kind: "agent", role: "worker", host, session } as const;
+    const run = store.appendRun(actor, { role: "worker", host, taskId: task });
+    store.bindRunAgent(actor, run, "gone", `start-${run}`, first.options);
+    const { id } = questionAsk(store, actor, { question: "A or B?" }, context());
+    store.endRun(actor, run, { outcome: "stopped", stopCause: "input_required", stopDetail: "A or B?" });
+    questionAnswer(store, PLANNER, { id, answer: "A", answered_by: "planner" }, context());
+    let said = "";
+    try {
+      continueStartPlan(store, project, { role: "worker", resume: id });
+    } catch (error) {
+      said = (error as Error).message;
+    }
+    expect(said).toContain(`role start worker task_id=${task} --host ${host}${flags === "" ? "" : ` ${flags}`}\``);
+    const given = (flag: string) => new RegExp(`${flag} (\\S+)`).exec(flags)?.[1];
+    const again = { model: given("--model"), effort: given("--effort"), ...(given("--billing") === undefined ? {} : { billing: "api" as const, maxUsd: Number(given("--max-usd")) }) };
+    expect(hostStartToRun(store, project, { ...request, ...again }).options).toEqual(first.options);
+  });
+});
+
 describe("a stored pair that names a local server", () => {
   const SERVER = "http://127.0.0.1:4444";
   const SESSION = { server: SERVER, model: "gpt-oss:20b", effort: "low" };
@@ -720,6 +783,18 @@ describe("a stored pair that names a local server", () => {
       }
     });
 
+    test(`on ${at} leaves the other host's stored hosted model of its name to that host`, () => {
+      const host = at === "codex" ? "claude-code" : "codex";
+      const { model } = NAMED[host]!;
+      const start = (stored: string, options: Partial<RoleStartRequest>) => {
+        writeSettings(project, { host_roles: { [at]: "planner", [host]: "planner" }, role_models: { [at]: { worker: { ...LOCAL_PAIR, model } }, [host]: { worker: { model: stored, effort: "high" } } } });
+        return hostStartToRun(store, project, { role: "worker", host, prompt: `task_id=${openTask()}`, ...options });
+      };
+      expect(start(model, { model }).options).toEqual({ model, effort: "high" });
+      expect(start(model, { model, effort: "low" }).options).toEqual({ model, effort: "low" });
+      expect(() => start(MODELS[host]!, { model })).toThrow(`names the worker's model on the local server ${SERVER}`);
+    });
+
     test(`on ${at} gives way, like an API-billed one, to a server named for one start from a local planner too`, () => {
       const named = { server: "http://127.0.0.1:5555", model: "q" };
       for (const worker of [LOCAL_PAIR, { model: NAMED[at]!.model, billing: "api" as const }]) expect(startOf(at, worker)(named, SESSION).local).toEqual(named);
@@ -727,7 +802,7 @@ describe("a stored pair that names a local server", () => {
   }
 
   for (const host of ["claude-code", "codex"]) {
-    test.each([["the planner's own", undefined], ["a local planner", SESSION]] as const)(`gives ${host}'s API neither its model nor its effort, from %s session`, (_name, session) => {
+    test(`gives ${host}'s API neither its model nor its effort`, () => {
       const start = startOf(host, LOCAL_PAIR);
       for (const [options, model, effort] of [
         [{}, HEADER[host]!, "medium"],
@@ -735,12 +810,26 @@ describe("a stored pair that names a local server", () => {
         [{ model: NAMED[host]!.model }, NAMED[host]!.model, undefined],
         [{ model: NAMED[host]!.model, effort: "low" }, NAMED[host]!.model, "low"],
       ] as const) {
-        const plan = start({ billing: "api", ...options }, session);
+        const plan = start({ billing: "api", ...options });
         expect(plan.argv.join(" ")).toContain(WORDS[host]!(model, effort));
         expect(plan.options).toEqual({ model, ...(effort === undefined ? {} : { effort }), billing: "api", maxUsd: 5 });
         expect(plan.asked).toEqual({ model, ...(effort === undefined ? {} : { effort }) });
         expect(plan.local).toBeUndefined();
         expect(JSON.stringify(plan)).not.toContain(LOCAL_PAIR.model);
+      }
+    });
+
+    test(`on ${host} or the session's own serves every role without a range in a local planner's session, an API-billed one too, and no key pays there`, () => {
+      const { model } = NAMED[host]!;
+      for (const [worker, local] of [[undefined, SESSION], [{ model, billing: "api", max_usd: 2 }, SESSION], [LOCAL_PAIR, LOCAL_PAIR]] as const) {
+        const start = startOf(host, worker);
+        const plan = start({}, SESSION);
+        expect(plan).toMatchObject({ local, options: local });
+        expect([plan.api, plan.paidProvider, plan.options.billing]).toEqual([undefined, undefined, undefined]);
+        expect(() => start({ billing: "api" }, SESSION)).toThrow("runs on that session's server, so --billing api does not go with it");
+        expect(() => start({ model }, SESSION)).toThrow("names a hosted model");
+        const brief = hostStartOf(store, { kind: "agent", role: "planner", host }, "worker", ["tmb"], SESSION)!("task_id=x", project);
+        expect(brief.argv.slice(5)).toEqual(["--host", host, "--server", local.server, "--model", local.model, "--effort", local.effort]);
       }
     });
 

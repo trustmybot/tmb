@@ -2,7 +2,7 @@
 // the record when it starts and not taken from whoever typed it (ADAPTERS.md, "A worker or reviewer on another host").
 import { existsSync } from "node:fs";
 import { effectivePermissions, mayTake } from "../../gates/index.ts";
-import { commandPairOf, type HostCommand, interactiveCommandOf, isReviewerHost, type LocalSession, roleCommandOf, type RoleRun, SESSION_MODEL, startPair, subagentRolesOf } from "../../team/index.ts";
+import { type CommandPair, commandPairOf, type HostCommand, interactiveCommandOf, isReviewerHost, type LocalSession, roleCommandOf, type RoleRun, SESSION_MODEL, startPair, subagentRolesOf } from "../../team/index.ts";
 import { IN_PROGRESS, isConsultant, PLANNER_ROLE, REVIEWER, type RoleName, type StartOptions, type Store, WORKER } from "../../record/index.ts";
 import { API_BILLING, effortInRange, effortsOf, hostNameOf, hostTakesApiKey, hostTakesServer, readSettings, type RoleModel, SettingError, validateServerUrl, type ModelSource, modelRulesOf, variantEffortOf, withOwnEffort } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
@@ -114,10 +114,18 @@ function localStartOf(host: string, role: string, { server, model, effort }: Rol
   return pair?.server === undefined ? undefined : validateLocalOptions(host, pair.server, pair.model, effort ?? pair.effort);
 }
 
-/** Refuses a `--model` that is the one a local server serves the role on any host: no hosted run may take its name to a vendor. */
-function refuseLocalModel(role: string, host: string, { model }: RoleStartRequest, models: ReturnType<typeof readSettings>["role_models"]): void {
+/**
+ * Refuses a `--model` that is the one a local server serves the role on any host, or serves the local planner session the start is
+ * made in: no hosted run may take its name to a vendor. A name that the role's own pair on `host` gives a hosted model is that model's.
+ */
+function refuseLocalModel(role: string, host: string, { model }: RoleStartRequest, models: ReturnType<typeof readSettings>["role_models"], localSession?: LocalSession): void {
   const named = model?.trim().toLowerCase();
   if (named === undefined) return;
+  if (localSession?.model.toLowerCase() === named) {
+    throw refused(`--model ${JSON.stringify(model)} names this session's model on the local server ${localSession.server}, and this start runs on a hosted model; name another model, or leave --model out`);
+  }
+  const own = models?.[host]?.[role];
+  if (own !== undefined && own.server === undefined && own.model.toLowerCase() === named) return;
   for (const [at, roles] of Object.entries(models ?? {})) {
     const pair = roles[role];
     if (pair?.server === undefined || pair.model.toLowerCase() !== named) continue;
@@ -167,9 +175,12 @@ function hostedRun(host: string, run: RoleRun, request: RoleStartRequest, prefer
  * How the user's own API key pays for a start: as its options say, else as the role's stored pair on the host does. Undefined
  * for a start that is paid as its host is, as one on a local server always is. Throws a refusal on options that do not fit.
  */
-function apiStartOf(host: string, { server, billing, maxUsd }: RoleStartRequest, stored: RoleModel | undefined): ApiStart | undefined {
+function apiStartOf(host: string, { server, billing, maxUsd }: RoleStartRequest, stored: RoleModel | undefined, localSession?: LocalSession): ApiStart | undefined {
   if (billing !== undefined && server !== undefined) throw refused(`--billing ${API_BILLING} and --server do not go together: a local server takes no key`);
-  const onApi = billing !== undefined || (server === undefined && stored?.billing !== undefined);
+  // A range names hosted models, so its role never runs on the session's server.
+  const onSessionServer = localSession !== undefined && stored?.range === undefined;
+  if (billing !== undefined && onSessionServer) throw refused(`a role started in a local planner session runs on that session's server, so --billing ${API_BILLING} does not go with it`);
+  const onApi = billing !== undefined || (server === undefined && !onSessionServer && stored?.billing !== undefined);
   if (!onApi) {
     if (maxUsd !== undefined) throw refused(`--max-usd needs --billing ${API_BILLING}: it limits what a start may spend on the API`);
     return undefined;
@@ -177,6 +188,29 @@ function apiStartOf(host: string, { server, billing, maxUsd }: RoleStartRequest,
   if (!hostTakesApiKey(host)) throw refused(`${hostLabel(host)} takes no API key from tmb yet, so no role starts there with --billing ${API_BILLING}`);
   if (maxUsd !== undefined && !(Number.isFinite(maxUsd) && maxUsd > 0)) throw refused("--max-usd must be a positive number of US dollars");
   return { maxUsd: maxUsd ?? stored?.max_usd ?? DEFAULT_MAX_USD };
+}
+
+/** The model and effort that `host`'s command names for `run`. */
+function pairOfRun(host: string, run: RoleRun): CommandPair {
+  const { model, effort } = run;
+  return commandPairOf(host, run, model === undefined || model === SESSION_MODEL ? {} : { model, ...(effort === undefined ? {} : { effort }) });
+}
+
+/** The pair that a hosted start of `request` on `host` runs on now, for work in `folder`; undefined when it is refused, or runs on a local server. */
+export function hostedPairOf(store: Store, projectDir: string, folder: string, host: string, request: RoleStartRequest): CommandPair | undefined {
+  const settings = readSettings(store);
+  const stored = settings.role_models?.[host]?.[request.role];
+  const run = subagentRolesOf(store, host).find(({ name }) => name === request.role);
+  if (run === undefined) return undefined;
+  try {
+    const api = apiStartOf(host, request, stored);
+    if (api === undefined && localStartOf(host, request.role, request, settings) !== undefined) return undefined;
+    refuseLocalModel(request.role, host, request, settings.role_models);
+    return pairOfRun(host, hostedRun(host, run, request, stored, { projectDir, folder, ...(api === undefined ? {} : { billing: API_BILLING }) }));
+  } catch (error) {
+    if (error instanceof HandlerError) return undefined;
+    throw error;
+  }
 }
 
 /** How the planner starts interactively on a local model server. Throws a refusal naming what is missing or unsupported. */
@@ -231,16 +265,16 @@ export function hostStartToRun(store: Store, projectDir: string, request: RoleSt
     if (request.billing !== undefined && request.billing !== stored.billing) throw refused("a start within the role's range must use its configured billing");
     if (request.maxUsd !== undefined && request.maxUsd > (stored.max_usd ?? DEFAULT_MAX_USD)) throw refused("a start within the role's range cannot raise the role's spending limit");
   }
-  const api = apiStartOf(host, request, stored);
+  const api = apiStartOf(host, request, stored, localSession);
   const local = api === undefined ? localStartOf(host, role, request, settings, localSession) : undefined;
-  if (local === undefined) refuseLocalModel(role, host, request, settings.role_models);
+  if (local === undefined) refuseLocalModel(role, host, request, settings.role_models, localSession);
   const folder = folderOf(store, projectDir, host, request);
   const { effort: _effort, ...withoutEffort } = run;
   const target = local === undefined
     ? hostedRun(host, run, request, stored, { projectDir, folder, ...(api === undefined ? {} : { billing: API_BILLING }) })
     : { ...withoutEffort, model: local.model, ...(local.effort === undefined ? {} : { effort: local.effort }), server: local.server };
   const paid: RoleRun = api === undefined ? target : { ...target, billing: API_BILLING, maxUsd: api.maxUsd };
-  const pair = commandPairOf(host, paid, paid.model === undefined || paid.model === SESSION_MODEL ? {} : { model: paid.model, ...(paid.effort === undefined ? {} : { effort: paid.effort }) });
+  const pair = pairOfRun(host, paid);
   const ordinaryModel = commandPairOf(host, run, run.model === undefined ? {} : { model: run.model }).model;
   const namesSelectedModel = request.model !== undefined || api !== undefined || stored?.range !== undefined ||
     (stored !== undefined && (pair.model !== ordinaryModel || modelRulesOf(host).needsCommandForModel?.(stored) === true));

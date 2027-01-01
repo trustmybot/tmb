@@ -18,6 +18,7 @@ import { allDone } from "../../../../lib/checklist.ts";
 import { commitWork, context, FEATURE, HUMAN, PLANNER, project, refusal, REVIEWER, spec, store, useTaskProject, WORKER } from "../../../../lib/tasks-fixtures.ts";
 
 setDefaultTimeout(30_000);
+registerFamilyOrder(["q1", "q2"]);
 registerFamilyOrder(["m1"]);
 useTaskProject();
 
@@ -199,15 +200,17 @@ describe("a continued start", () => {
   });
 
   test.each([
-    ["the family that maps to a name tmb cannot read", { model: "team-large", effort: "low" }, "--model m1 --effort low"],
-    ["the pair that ran, where its name says the family", { model: "m1", effort: "medium" }, "--model m1 --effort medium"],
-    ["no pair, where the range no longer takes the one that ran", { model: "team-large", effort: "high" }, ""],
-    ["no server, where the role ran on a local one before its range", { model: "m1", effort: "low", server: "http://127.0.0.1:9" }, ""],
-    ["the limit of the role, where the one kept is above it", { model: "team-large", effort: "low", billing: "api", maxUsd: 9 }, "--model m1 --effort low --billing api --max-usd 2.5"],
+    ["nothing of its stored pair, under the name it maps to", { model: "team-large", effort: "low" }, ""],
+    ["the effort alone, on its stored model", { model: "q1", effort: "medium" }, "--effort medium"],
+    ["the family that maps to a name tmb cannot read, at the stored effort", { model: "team-huge", effort: "low" }, "--model q2"],
+    ["that family with its effort, which is not the stored one", { model: "team-huge", effort: "medium" }, "--model q2 --effort medium"],
+    ["no pair, where the range no longer takes the one that ran", { model: "team-large", effort: "none" }, ""],
+    ["no server, where the role ran on a local one before its range", { model: "q1", effort: "low", server: "http://127.0.0.1:9" }, ""],
+    ["the limit of the role, where the one kept is above it", { model: "team-large", effort: "low", billing: "api", maxUsd: 9 }, "--billing api --max-usd 2.5"],
   ] as const)("names, for a role with a range whose conversation is gone, %s, which that role accepts", (_what, options, flags) => {
-    setHostModelRulesForTest(HOST, { takesApiKey: true, modelAlias: (model) => (model === "m1" ? { model: "team-large" } : undefined) });
-    const pair = { model: "m1", effort: "low" };
-    writeSetting(store, HUMAN, "role_models", { [HOST]: { worker: { ...pair, range: [pair, { ...pair, effort: "medium" }], ...("billing" in options ? { billing: "api", max_usd: 2.5 } : {}) } } });
+    setHostModelRulesForTest(HOST, { takesApiKey: true, modelAlias: (model) => (model === "q1" ? { model: "team-large" } : model === "q2" ? { model: "team-huge" } : undefined) });
+    const pair = { model: "q1", effort: "low" };
+    writeSetting(store, HUMAN, "role_models", { [HOST]: { worker: { ...pair, range: [pair, { model: "q2", effort: "medium" }], ...("billing" in options ? { billing: "api", max_usd: 2.5 } : {}) } } });
     const { task, id } = waiting(options);
     answers(id);
     held.clear();
@@ -216,7 +219,7 @@ describe("a continued start", () => {
     const given = (flag: string) => new RegExp(`${flag} (\\S+)`).exec(flags)?.[1];
     const limit = given("--max-usd");
     const named = { model: given("--model"), effort: given("--effort"), ...(limit === undefined ? {} : { billing: "api" as const, maxUsd: Number(limit) }) };
-    expect(hostStartPlan(store, project, { role: "worker", prompt: `task_id=${task.id}`, host: HOST, ...named }).asked).toMatchObject({ model: "team-large" });
+    expect(hostStartPlan(store, project, { role: "worker", prompt: `task_id=${task.id}`, host: HOST, ...named }).asked).toMatchObject({ model: options.model === "team-huge" ? "team-huge" : "team-large" });
   });
 });
 

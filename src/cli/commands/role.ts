@@ -153,8 +153,8 @@ export class RoleCommand extends RecordCommand {
   tmb role start planner --host <id> --server <url> --model <name> [--effort <effort>] [<first words>...]
                             Open an interactive planner session on a local model server on a host
                             whose adapter supports it, with optional first words as its opening
-                            prompt. Roles default to the session's local server. A role's own
-                            local server, range or API billing takes priority.
+                            prompt. Roles run on the session's local server, whatever their
+                            billing. A role's own local server or range takes priority.
                             Local starts send no credentials. Leaves out other MCP servers where
                             the host allows it, and built-in tools outside the host's core set. Of tmb's own tools
                             outside the planner's short list (such as doc, rules, paper, skill_eval,

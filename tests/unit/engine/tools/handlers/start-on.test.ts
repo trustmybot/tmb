@@ -327,7 +327,22 @@ describe("a role on the user's own API key", () => {
     expect(store.listTaskRuns(id)).toEqual([]);
   });
 
-  test("a local planner can start an API role through the brief or directly", () => {
+  test("a local planner's session refuses it, and its roles run on the session's server whatever the pair's billing", () => {
+    const { id } = taskStart(store, ON_PAID, spec(), hostContext());
+    const session: LocalSession = { server: "http://127.0.0.1:11434", model: "q" };
+    const request = { role: "worker", prompt: `task_id=${id}`, host: PAID };
+    expect(refusal(() => hostStartPlan(store, project, { ...request, billing: "api" }, session)).message).toContain("runs on that session's server");
+    pairOf({ model: "m1", billing: "api" });
+    expect(hostStartPlan(store, project, request, session)).toMatchObject({ local: session, argv: ["q", "-", session.server, "-", "undefined"] });
+    expect(hostStartPlan(store, project, request, session).api).toBeUndefined();
+    const flags = (host: string) => ["--host", host, "--server", session.server, "--model", session.model];
+    expect(taskStart(store, ON_PAID, spec(), { ...hostContext(), localSession: session }).brief.startOn?.argv.slice(-6)).toEqual(flags(PAID));
+    writeSetting(store, HUMAN, "host_roles", { [OTHER]: "planner", [PAID]: "planner" });
+    writeSetting(store, HUMAN, "role_hosts", { worker: PAID });
+    expect(taskStart(store, { ...ON_PAID, host: OTHER }, spec(), { ...hostContext(), localSession: session }).brief.startOn?.argv.slice(-6)).toEqual(flags(OTHER));
+  });
+
+  test("a local planner can start an API role with a range through the brief or directly", () => {
     const { id } = taskStart(store, ON_PAID, spec(), hostContext());
     const session: LocalSession = { server: "http://127.0.0.1:11434", model: "q" };
     const request = { role: "worker", prompt: `task_id=${id}`, host: PAID };
