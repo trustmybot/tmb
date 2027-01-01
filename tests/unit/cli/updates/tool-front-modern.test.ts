@@ -42,7 +42,7 @@ type Message = {
   id?: unknown;
   method?: string;
   params?: { notifications?: Record<string, unknown>; _meta?: Record<string, unknown> };
-  result?: { isError?: boolean; capabilities?: { tools?: { listChanged?: boolean } }; content?: { text: string }[]; _meta?: Record<string, unknown> };
+  result?: { isError?: boolean; capabilities?: { tools?: { listChanged?: boolean } }; content?: { text: string }[]; tools?: unknown[]; _meta?: Record<string, unknown> };
   error?: unknown;
 };
 
