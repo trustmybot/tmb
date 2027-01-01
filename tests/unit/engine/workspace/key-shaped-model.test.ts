@@ -250,7 +250,6 @@ const TAKEN: [SettingName, string, unknown][] = [
   ["host_roles", "a name in host_roles", { [KEY]: "planner" }],
   ["role_hosts", "role_hosts.worker", { worker: KEY }],
   ["dashboard", "dashboard.theme", { theme: KEY }],
-  ["botob", "botob.enabled", { enabled: KEY }],
   ["sync", "sync.issues.filter", { issues: { filter: [KEY] } }],
   ["graph_resolution", "graph_resolution", KEY],
   ["attribution", "attribution", KEY],

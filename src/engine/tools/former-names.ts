@@ -1,6 +1,7 @@
 // The names tmb's own tools and inputs had before, so a session open during an update, which still
 // lists them, calls the renamed ones. The tool server reads a call through this table before anything
 // else judges it, the permission check included. tools/list never shows an old name.
+import { BOTOB_COMMAND } from "../platform/index.ts";
 import { SEND_NEW } from "../session/index.ts";
 import { FORMER_TOOLS } from "../team/index.ts";
 import { HandlerError } from "./errors.ts";
@@ -9,7 +10,7 @@ import { HandlerError } from "./errors.ts";
 export { FORMER_TOOLS };
 
 const REMOVED_TOOLS: Readonly<Record<string, string>> = {
-  session_message: "session_message is gone: claim an outside change with change_claim, and write to another planner session with BoToB (btb send)",
+  session_message: `session_message is gone: claim an outside change with change_claim, and write to another planner session with BoToB (${BOTOB_COMMAND} send)`,
 };
 
 /** By the tool's name now, each former input name with the name the input has now. */

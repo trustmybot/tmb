@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { botobEnrollmentHandoff } from "../../../src/cli/program/botob-enrollment-helper.ts";
 import { completeBotobEnrollment } from "../../../src/cli/program/botob-completion.ts";
 import { prepareBotobEnrollment } from "../../../src/cli/program/botob-lifecycle.ts";
 import { setupBotobForTerminal } from "../../../src/cli/program/botob-setup.ts";
@@ -10,6 +11,7 @@ import type { Runtime } from "../../../src/cli/program/runtime.ts";
 import { managedBotobProvider } from "../../../src/cli/program/botob-provider.ts";
 import { botobServiceIdentity } from "../../../src/cli/program/botob-runtime.ts";
 import { HOST_ADAPTERS, openRecord, type TestRecord } from "../../lib/record.ts";
+import { builtEnrollmentHelper, enrollmentAnswer, placeSharedBtb, startCodex } from "../../lib/shared-btb.ts";
 
 setDefaultTimeout(30_000);
 const HOST_SESSIONS = [
@@ -18,7 +20,6 @@ const HOST_SESSIONS = [
   "00000000-0000-4000-8000-000000000003",
 ] as const;
 const [, FIRST, SECOND] = HOST_SESSIONS;
-const settings = { enabled: true, deliver_requests: true };
 const bindingRef = "1".repeat(32);
 let project: TestRecord;
 let scratch: string;
@@ -26,7 +27,7 @@ let managedDir: string;
 let ids: Map<string, string>;
 
 beforeEach(() => {
-  project = openRecord({ host_roles: { codex: "planner" }, botob: settings });
+  project = openRecord({ host_roles: { codex: "planner" }, wake_from: ["octo"] });
   scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-botob-first-turn-")));
   managedDir = path.join(scratch, "botob-releases");
   for (const dir of ["", "enrollment", "enrollment/results", "services"]) {
@@ -64,6 +65,28 @@ test("a session consumes its own matching result only", () => {
   expect(files.map(existsSync)).toEqual([true, false, true]);
 });
 
+test.skipIf(process.platform !== "darwin")("the built helper enrolls a session through the shared program, and only that session is bound", async () => {
+  const botobHome = path.join(scratch, ".btb");
+  const btb = placeSharedBtb(scratch);
+  btb.answer("enroll", enrollmentAnswer(FIRST, bindingRef));
+  writeFileSync(botobServiceIdentity(managedDir, project.dir, botobHome)!.credentialFile + ".enrollment", "", { mode: 0o600 });
+  const helper = path.join(managedDir, "enrollment", "tmb-codex-enrollment");
+  copyFileSync(builtEnrollmentHelper(), helper);
+  chmodSync(helper, 0o700);
+  const sessions = path.join(scratch, ".codex", "sessions");
+  mkdirSync(sessions, { recursive: true, mode: 0o700 });
+  const rollout = path.join(sessions, `rollout-first-${FIRST}.jsonl`);
+  writeFileSync(rollout, JSON.stringify({ type: "session_meta", payload: { id: FIRST, cwd: project.dir, originator: "codex-tui", source: "cli", thread_source: "user" } }) + "\n", { mode: 0o600 });
+
+  const codex = await startCodex(project.dir, { HOME: scratch, BTB_HOME: botobHome });
+  const handoff = botobEnrollmentHandoff({
+    managedDir, home: scratch, executable: btb.program, scope: project.dir, botobHome, sessionId: FIRST, event: "UserPromptSubmit", occurredMs: Date.now(), rollout,
+  }, () => helper);
+  await codex.run(handoff!.args);
+  expect(HOST_SESSIONS.map(enrolls)).toEqual([false, true, false]);
+  expect(btb.calls().map(({ args }) => args)).toEqual(["runtime --json", "capabilities --json", "enroll --json --host codex --binding-ref --no-migrate"]);
+});
+
 test("a completed enrollment stays bound after six idle minutes", async () => {
   const occurredMs = Date.now();
   writeResult(FIRST, { occurredMs });
@@ -84,7 +107,7 @@ test("expired and mismatched results bind nothing, but a fresh result can after 
   expect(enrolls(FIRST)).toBe(true);
 });
 
-test.each([{ TMB_START_ID: "" }, { TMB_START_UNKNOWN_ROLE: "" }])("role marker %o stops hooks and setup before any checks", (env) => {
+test.each([{ TMB_START_ID: "" }, { TMB_START_UNKNOWN_ROLE: "" }])("role marker %o stops hooks and setup before any checks", async (env) => {
   const touched: string[] = [];
   const runtime = {
     env, compiled: true, installed: "/tmp/tmb-dev", attended: true, ports: { platform: "darwin", pid: 10 },
@@ -93,7 +116,7 @@ test.each([{ TMB_START_ID: "" }, { TMB_START_UNKNOWN_ROLE: "" }])("role marker %
   } as unknown as Runtime;
   const codex = HOST_ADAPTERS.find(adapter => adapter.id === "codex")!;
   expect(prepareBotobEnrollment(runtime, codex, "UserPromptSubmit", "{}", Date.now())).toBeNull();
-  setupBotobForTerminal(runtime, { active: true, program: { channel: "dev" }, options: { stateDir: scratch } }, {},
+  await setupBotobForTerminal(runtime, { active: true, program: { name: "tmb-dev", channel: "dev" }, options: { stateDir: scratch } }, {},
     { foreground: () => { touched.push("foreground"); return false; } });
   expect(touched).toEqual([]);
 });

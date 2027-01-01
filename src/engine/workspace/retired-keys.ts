@@ -28,6 +28,7 @@ export const RETIRED_KEYS: readonly RetiredKey[] = [
   { key: "branching_strategy", places: REPO_PLACES, replacement: null, why: "the planner groups the tasks into pull requests" },
   { key: "review_mode", places: REPO_PLACES, replacement: null, why: "every task is reviewed with its feature branch" },
   { key: "host_billing", places: REPO_PLACES, replacement: null, why: "tmb works out how a run was billed by itself" },
+  { key: "botob", places: ["top level"], replacement: null, why: "BoToB is a required part of tmb, so it has no switch" },
   { key: "curator", places: ["role_models", "role_hosts"], replacement: null, why: "tmb no longer has this role; what a role the project created under this name has stays" },
 ];
 

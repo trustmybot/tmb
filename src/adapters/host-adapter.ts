@@ -1,6 +1,6 @@
 // What the command line asks of a host, whichever it is. An adapter implements this and keeps its
 // host's files, formats and numbers to itself: nothing outside src/adapters names them.
-import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, HostCommand, HostResume, HostRunReading, LocalSession, ModelAdvice, ModelUsage, ProjectConnections, ProjectSkillHost, QuestionUi, RoleRun, RoleStart, SessionReading, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TextUnit, TmbEventType } from "../engine/index.ts";
+import type { ActivityProbe, ActivityTarget, BotobAtStart, FeedbackEnv, GitTarget, HostCommand, HostResume, HostRunReading, LocalSession, ModelAdvice, ModelUsage, ProjectConnections, ProjectSkillHost, QuestionUi, RoleRun, RoleStart, SessionReading, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TextUnit, TmbEventType } from "../engine/index.ts";
 
 /** Whether the host is installed on this machine, and its version when it says. */
 export type HostDetection = { readonly installed: boolean; readonly version?: string };
@@ -119,6 +119,8 @@ export type HookRun = {
    * start opened, which it does not count as unfinished work. Never throws.
    */
   doctor?: (projectDir: string, startingSession: string | null) => string | null;
+  /** At a planner's session start: what is wrong with BoToB on this device, or that it does not run on this system; null for nothing. Never throws. */
+  botob?: () => BotobAtStart | null;
   /** At a session start and a prompt: when an agent of any host last did something, for judging the runs that may have stalled and the sessions that are open. */
   activity?: ActivityProbe;
   /** At a session start and a prompt: the project's running tool servers, for judging the sessions that are open. */

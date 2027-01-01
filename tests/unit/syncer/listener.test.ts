@@ -250,7 +250,6 @@ describe("startListener and renewListener", () => {
 });
 
 describe("a listener that failed, while a comment may wake a session", () => {
-  beforeEach(() => set("botob", { deliver_requests: true }));
   const failed = (fields: Partial<SyncRow> = {}) => putListenerRow({ claimedBy: null, claimUntil: null, syncedAt: new Date(T0.getTime() - 3_600_000).toISOString(), lastError: `${PR(3)}: not in the preview`, ...fields });
   const renew = (fake: Pick<ListenerControlOptions, "spawn">, ms = 0) => renewListener(dir, { leaseMs: LEASE_MS, now: () => new Date(T0.getTime() + ms), spawn: fake.spawn, command: ["/bin/tmb"], alive: () => false });
 
@@ -263,14 +262,11 @@ describe("a listener that failed, while a comment may wake a session", () => {
     expect(renew(fake)).toEqual({ started: true, pid: 4243 });
   });
 
-  test("with wake_from empty, or no wake through BoToB, only a session start tries again", () => {
+  test("with wake_from empty only a session start tries again", () => {
     const fake = fakeSpawn();
     failed();
     expect(renew(fake)).toMatchObject({ started: false, why: "last_failed" });
     set("wake_from", []);
-    expect(renew(fake)).toMatchObject({ started: false, why: "last_failed" });
-    set("wake_from", ["octo"]);
-    set("botob", { deliver_requests: false });
     expect(renew(fake)).toMatchObject({ started: false, why: "last_failed" });
     expect(fake.spawned).toEqual([]);
   });
@@ -848,8 +844,7 @@ describe("runListener while wake_from names someone (trustmybot/tmb#1198)", () =
    * A listener that a start hook gave `leaseMs`, whose comment reads and looks at the connections are counted.
    * One planner session is in the record; `connected` says whether its tool server is running, and nothing else can tell.
    */
-  function listenForWake(wakeFrom: string[] | null, { leaseMs = LEASE_MS, connected = true, botob = { deliver_requests: true }, ...options }: Omit<Partial<RunListenerOptions>, "botob"> & { leaseMs?: number; connected?: boolean; botob?: { enabled?: boolean; deliver_requests?: boolean } } = {}) {
-    set("botob", botob);
+  function listenForWake(wakeFrom: string[] | null, { leaseMs = LEASE_MS, connected = true, ...options }: Partial<RunListenerOptions> & { leaseMs?: number; connected?: boolean } = {}) {
     if (wakeFrom !== null) set("wake_from", wakeFrom);
     withStore((store) => store.openSession({ ...SESSION, role: "planner" }));
     startListener(dir, { leaseMs, now: () => T0, spawn: fakeSpawn().spawn, command: ["/bin/tmb"], alive: () => true });
@@ -950,15 +945,6 @@ describe("runListener while wake_from names someone (trustmybot/tmb#1198)", () =
     expect(listenerRow()).toMatchObject({ claimedBy: null, claimUntil: null, lastError: `${PR(3)}: not in the preview` });
   });
 
-  test("with every stream failed it ends once the project stops the syncer from waking through BoToB", async () => {
-    withStore((store) => featureWithPullRequest(store, "feat/first", PR(2)));
-    const listener = listenForWake(["octo"], { gh: noStream().gh });
-    await listener.readsAt(2 * MINUTE);
-    set("botob", { deliver_requests: false });
-    listener.tickAt(3 * MINUTE);
-    expect(await listener.run).toMatchObject({ end: "no_child" });
-  });
-
   test("a pull request opened after every stream failed gets one, and its stream is then what keeps the listener", async () => {
     withStore((store) => featureWithPullRequest(store, "feat/first", PR(2)));
     const listener = listenForWake(["octo"]);
@@ -989,12 +975,9 @@ describe("runListener while wake_from names someone (trustmybot/tmb#1198)", () =
       expect(await listener.run).toMatchObject({ end: "off" });
     });
 
-    test("it does not start with wake_from empty, nor with no comments synced, nor with no wake through BoToB", () => {
+    test("it does not start with wake_from empty, nor with no comments synced", () => {
       const start = () => startListener(dir, { leaseMs: LEASE_MS, now: () => T0, spawn: fakeSpawn().spawn, command: ["/bin/tmb"], alive: () => true });
       set("sync", { pull_requests: { enabled: false } });
-      set("wake_from", ["octo"]);
-      expect(start()).toEqual({ started: false, why: "off", detail: "pull requests are not synced" });
-      set("botob", { deliver_requests: true });
       set("wake_from", []);
       expect(start()).toEqual({ started: false, why: "off", detail: "pull requests are not synced" });
       set("wake_from", ["octo"]);
@@ -1013,31 +996,27 @@ describe("runListener while wake_from names someone (trustmybot/tmb#1198)", () =
     expect(listenerRow()!.claimedBy).toBe(other);
   });
 
-  const ON = { deliver_requests: true };
-  for (const [what, wakeFrom, connected, botob] of [
-    ["wake_from unset", null, true, ON],
-    ["wake_from empty", [], true, ON],
-    ["no planner session open", ["octo"], false, ON],
-    ["delivery off", ["octo"], true, { deliver_requests: false }],
-    ["delivery unset", ["octo"], true, {}],
-    ["BoToB off", ["octo"], true, { enabled: false, deliver_requests: true }],
+  for (const [what, wakeFrom, connected] of [
+    ["wake_from unset", null, true],
+    ["wake_from empty", [], true],
+    ["no planner session open", ["octo"], false],
   ] as const) {
     test(`with ${what} it ends in each of the three cases`, async () => {
       withStore((store) => featureWithPullRequest(store, "feat/mirror", PR(2)));
       const given = wakeFrom === null ? null : [...wakeFrom];
 
-      const leased = listenForWake(given, { botob, connected });
+      const leased = listenForWake(given, { connected });
       leased.tickAt(LEASE_MS - 1);
       expect(listenerRow()!.claimUntil).toBe(at(LEASE_MS).toISOString());
       leased.tickAt(LEASE_MS);
       expect(await leased.run).toMatchObject({ end: "lease" });
 
-      const old = listenForWake(given, { botob, connected, leaseMs: 3 * LISTENER_MAX_MS });
+      const old = listenForWake(given, { connected, leaseMs: 3 * LISTENER_MAX_MS });
       old.tickAt(LISTENER_MAX_MS);
       expect(await old.run).toMatchObject({ end: "max_age" });
       expect(old.gh.children).toHaveLength(1);
 
-      const streamless = listenForWake(given, { botob, connected, gh: noStream().gh });
+      const streamless = listenForWake(given, { connected, gh: noStream().gh });
       expect(await streamless.run).toMatchObject({ end: "no_child" });
       expect(listenerRow()).toMatchObject({ claimedBy: null, lastError: `${PR(2)}: not in the preview` });
     });
@@ -1081,7 +1060,6 @@ describe("runListener wakes the sessions a listed login's comment is for (trustm
   function start(wakeFrom: string[] = ["Octo"], provider: BotobServiceProvider = botob) {
     set("account", ["zax", "zax-bot"]);
     set("wake_from", wakeFrom);
-    set("botob", { enabled: true, deliver_requests: true });
     [connected, looks, woken, onWake] = [["a", "b", "c"], 0, [], () => undefined];
     withStore((store) => {
       new Folder(store, ".", false, settings()).fold(changes());

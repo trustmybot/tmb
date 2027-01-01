@@ -1,11 +1,10 @@
 // Whether a comment on GitHub can wake a session of this project (trustmybot/tmb#1198), while `wake_from` names a login: what must
 // hold for it, as it is now, and what became of the last wakes. Reads the record and files alone: it wakes nobody, sends nothing and runs no btb.
 import { realpathSync } from "node:fs";
-import path from "node:path";
 import { activityProbeOf } from "../../../adapters/index.ts";
-import { botobOn, botobWakesPlanners, type CommentWakeShown, configFilePath, countSkippedComments, DAY_MS, heldAddress, isOpenMainPlanner, ownLogins, plannerSessionsNow, recentCommentWakes, type Session, type Settings, signsOf, type Store, type WakeObstacle, wakeObstacles } from "../../../engine/index.ts";
+import { type CommentWakeShown, countSkippedComments, DAY_MS, heldAddress, isOpenMainPlanner, ownLogins, plannerSessionsNow, recentCommentWakes, type Session, type Settings, signsOf, type Store, type WakeObstacle, wakeObstacles } from "../../../engine/index.ts";
 import { LISTENED_COMMENT_LISTS, LISTENER_ROW, listenerRuns } from "../../../syncer/index.ts";
-import { type ServiceCredential, serviceCredential } from "../../program/index.ts";
+import { askingCommand, earlierApproval, type ServiceCredential, serviceCredential } from "../../program/index.ts";
 import { connectionsOf } from "../connections.ts";
 import { finding } from "./record-check.ts";
 import { COMMENT_WAKES_CHECK, type DoctorEnv, type Finding } from "./types.ts";
@@ -51,19 +50,20 @@ const providerLack = ({ installed, program }: DoctorEnv): Lack | null =>
   };
 
 /** What keeps the service credential from being used. Setup (`setupBotobForTerminal`) asks for a new one only when no file is at its path, in a private folder. */
-function credentialLack({ program }: DoctorEnv, credential: ServiceCredential): Lack | null {
-  const update = `run \`${program.name} update\` in a terminal in the project's folder`;
-  const authorize = `${update}, which asks you to let tmb wake its sessions`;
+function credentialLack({ program, stateDir, codeGraph }: DoctorEnv, scope: string, credential: ServiceCredential): Lack | null {
+  const command = askingCommand(program.name, true);
+  const update = `run \`${command}\` in a terminal in the project's folder`;
+  const authorize = () => `${update}, which asks you to let tmb wake its sessions. If that is not confirmed, ${earlierApproval("service", { env: codeGraph?.env ?? process.env, stateDir }, scope, command)}`;
   const noWake = "so this tmb can send no wake";
   switch (credential.state) {
     case "usable":
       return null;
     case "missing":
-      return { why: `no BoToB service credential is on disk, ${noWake}`, fix: authorize };
+      return { why: `no BoToB service credential is on disk, ${noWake}`, fix: authorize() };
     case "unsafe_file":
       return {
         why: `a BoToB service credential file is on disk, but it is not a private file of yours with a credential in it, ${noWake}`,
-        fix: `move \`${credential.at}\` out of its folder, as setup asks for no new credential while it is there. Then ${authorize}`,
+        fix: `move \`${credential.at}\` out of its folder, as setup asks for no new credential while it is there. Then ${authorize()}`,
       };
     case "unsafe_folder":
       return {
@@ -96,15 +96,6 @@ export function wakeCheck(env: DoctorEnv, projectDir: string, store: Store, sett
   const { open } = plannerSessionsNow(store, null, signs);
   const history = historyLines(store, projectDir, open, env.now());
   const details = (lines: readonly string[]) => (lines.length === 0 ? {} : { details: [...lines] });
-  if (!botobWakesPlanners(settings)) {
-    const keys = [...(botobOn(settings) ? [] : ["enabled = true"]), "deliver_requests = true"].join(" and ");
-    return [finding(COMMENT_WAKES_CHECK, {
-      status: "warn",
-      summary: `${names}, but no comment can wake a session: ${botobOn(settings) ? "deliver_requests is off" : "BoToB is off"} under [botob]`,
-      ...details(history),
-      fix: { say: `set ${keys} under [botob] in ${path.relative(projectDir, configFilePath(store.folder))} yourself, or empty wake_from` },
-    })];
-  }
   const rows = store.mirror.syncRows();
   const runs = rows.some((row) => row.list === LISTENER_ROW && listenerRuns(row, env.now()));
   const read = rows.flatMap(({ list, syncedAt }) => ((LISTENED_COMMENT_LISTS as readonly string[]).includes(list) && syncedAt !== null ? [syncedAt] : [])).toSorted().at(-1);
@@ -112,9 +103,10 @@ export function wakeCheck(env: DoctorEnv, projectDir: string, store: Store, sett
   const canWake = obstacles === null ? 0 : open.length - obstacles.size;
   const planners = open.filter((session) => isOpenMainPlanner(store, session));
   // A file on disk does not show that BoToB still honours it.
-  const credential = serviceCredential({ stateDir: env.stateDir, env: env.codeGraph?.env ?? process.env }, realpathSync(projectDir));
+  const scope = realpathSync(projectDir);
+  const credential = serviceCredential({ stateDir: env.stateDir, env: env.codeGraph?.env ?? process.env }, scope);
   const ofProvider = providerLack(env);
-  const ofInstall = ofProvider ?? credentialLack(env, credential);
+  const ofInstall = ofProvider ?? credentialLack(env, scope, credential);
   const ofNames = planners.length > 0 && canWake === 0 ? nameLack(env, planners, obstacles?.values() ?? []) : null;
   const lacks = [ofInstall, ofNames].filter((lack) => lack !== null);
   // With no planner open there is nobody to wake, whatever else is missing.

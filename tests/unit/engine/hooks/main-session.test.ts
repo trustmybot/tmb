@@ -726,10 +726,6 @@ describe("planner context after BoToB lifecycle enrollment", () => {
   const asked = (folder: string, extra: { hostSessionId?: string; prompt?: string; runner?: string; budget?: number; updateNotice?: () => string } = {}) =>
     handleEvent({ type: "planner-turn", projectDir: project, host: HOST, hostSessionId: SESSION, folder, prompt: "hi", ...extra }).context;
 
-  beforeEach(() => {
-    writeSetting(store, HUMAN, "botob", { enabled: true });
-  });
-
   test("keeps the update notice and never asks the model to join", () => {
     const notice = "A newer build is ready.";
     expect(asked(project, { updateNotice: () => notice, budget: 200 })).toBe(notice);

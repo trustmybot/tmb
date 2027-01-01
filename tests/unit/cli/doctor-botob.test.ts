@@ -1,0 +1,316 @@
+// What tmb doctor and a planner's session start say of BoToB on this device. The program is a file that nothing can run; a probe stands in for its answers.
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { botobCheck, botobEnrollmentCheck, failedBotobUpdateFinding } from "../../../src/cli/commands/doctor/botob-checks.ts";
+import { oldBotobCheck } from "../../../src/cli/commands/doctor/update-checks.ts";
+import { type DoctorEnv, SLOW_CHECKS } from "../../../src/cli/commands/doctor/types.ts";
+import { botobAtStart, earlierApproval, type RuntimePorts } from "../../../src/cli/program/index.ts";
+import { botobServiceIdentity, botobServiceName } from "../../../src/cli/program/botob-runtime.ts";
+import { setUpdateMode, type SharedBotobOutcome, updateSharedBotob, writeJson } from "../../../src/cli/updates/index.ts";
+import type { Settings } from "../../../src/engine/index.ts";
+import { BTB_CAPABILITIES, capabilitiesAnswer, machHeader, runtimeAnswer } from "../../lib/shared-btb.ts";
+
+setDefaultTimeout(30_000);
+
+const AT = "2026-12-31T00:00:00.000Z";
+const INSTALL = "run `tmb-dev botob install` in a terminal";
+const THEN_RUNTIME = `${INSTALL}. If that does not help, look at what \`~/.local/bin/btb runtime --json\` says`;
+const MISSING = "There is no BoToB program at `~/.local/bin/btb`.";
+
+let home: string;
+let stateDir: string;
+let executable: string;
+let probes: number;
+
+beforeEach(() => {
+  home = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-doctor-botob-")));
+  stateDir = path.join(home, "state");
+  executable = path.join(home, ".local", "bin", "btb");
+  mkdirSync(path.dirname(executable), { recursive: true, mode: 0o755 });
+  mkdirSync(path.join(stateDir, "botob-releases", "services"), { recursive: true, mode: 0o700 });
+  place();
+  probes = 0;
+});
+
+afterEach(() => rmSync(home, { recursive: true, force: true }));
+
+function place(mode = 0o755, arch = "arm64"): void {
+  writeFileSync(executable, machHeader(arch));
+  chmodSync(executable, mode);
+}
+
+const env = (over: object = {}) => ({ platform: "darwin", installed: "/bin/tmb-dev", program: { name: "tmb-dev", channel: "dev" }, stateDir, path: path.dirname(executable), now: () => new Date(), codeGraph: { env: { HOME: home } }, ...over }) as unknown as DoctorEnv;
+const answering = (answer: (command: string) => unknown = (command) => (command === "runtime" ? runtimeAnswer() : capabilitiesAnswer())): RuntimePorts => ({
+  arch: "arm64",
+  probe: (_file, args) => (probes++, Buffer.from(JSON.stringify(answer(args[0]!)))),
+});
+const silent: RuntimePorts = { arch: "arm64", probe: () => { throw new Error("no answer"); } };
+const ended = (outcome: SharedBotobOutcome) => writeJson(path.join(stateDir, "botob-releases", "shared-btb.json"), { ...outcome, at: AT });
+const failure = (over: Partial<Extract<SharedBotobOutcome, { status: "problem" }>> = {}): SharedBotobOutcome => ({ status: "problem", code: "program_unusable", passes: false, reason: "The release does not fit.", ...over });
+
+describe("doctor on the shared program", () => {
+  const old = (answer: object) => answering((command) => (command === "runtime" ? runtimeAnswer(answer) : capabilitiesAnswer()));
+
+  test.each<[string, () => RuntimePorts, string]>([
+    ["a missing program", () => (rmSync(executable), answering()), INSTALL],
+    ["one that others can write", () => (chmodSync(executable, 0o777), answering()), `correct the owner and the permissions of \`~/.local/bin/btb\` and of its folder, or move the file away. Then ${INSTALL}`],
+    ["one for another processor", () => (place(0o755, "x64"), answering()), `move \`~/.local/bin/btb\` away. Then ${INSTALL}`],
+    ["an outdated one", () => answering(() => capabilitiesAnswer(BTB_CAPABILITIES.slice(0, 1))), INSTALL],
+    ["one that gives no answer", () => silent, `${INSTALL}. If it still gives no answer, move \`~/.local/bin/btb\` away and run that again`],
+    ["a store that does not fit", () => old({ store: { state: "present", schema: 9 }, compatibility: { client_store: "incompatible", server_store: "not_applicable" } }), THEN_RUNTIME],
+    ["a server that does not fit", () => old({ server: { state: "active", pid: 2, version: "0.1.0", build_id: null, schema: 9 }, compatibility: { client_store: "compatible", server_store: "incompatible" } }), THEN_RUNTIME],
+  ])("names %s and what the owner does", (_, prepare, say) => {
+    const found = botobCheck(env(), prepare());
+    expect(found).toEqual([{ check: "BoToB", scope: "machine", status: "warn", summary: expect.stringMatching(/^tmb cannot use BoToB: \S.*\.$/), fix: { say } }]);
+  });
+
+  test("tells a failed install of the same cause once, and one of another cause beside the state", () => {
+    chmodSync(executable, 0o777);
+    ended(failure({ code: "place_unusable", reason: "The place cannot be used." }));
+    expect(JSON.stringify(botobCheck(env(), answering()))).not.toContain("The place cannot be used.");
+
+    rmSync(executable);
+    ended(failure());
+    const found = botobCheck(env(), answering());
+    expect(found).toHaveLength(1);
+    expect(found[0]!.summary).toBe(`tmb cannot use BoToB: ${MISSING} Also, the last install or update of BoToB, at ${AT}, failed: The release does not fit.`);
+    expect(found[0]!.fix!.say).toBe(`do what the reason of that failure says. Then ${INSTALL}`);
+  });
+
+  test("runs no program while the BoToB folder is refused, and still looks at the file", () => {
+    const refused = env({ codeGraph: { env: { HOME: home, BTB_HOME: "relative" } } });
+    expect(botobCheck(refused, answering())).toEqual([]);
+    rmSync(executable);
+    expect(botobCheck(refused, answering())).toMatchObject([{ status: "warn", fix: { say: INSTALL } }]);
+    expect(probes).toBe(0);
+  });
+
+  test.each<[SharedBotobOutcome, string]>([
+    [{ status: "installed", version: "0.2.0" }, `BoToB 0.2.0 was installed at ${AT}`],
+    [{ status: "updated", version: "0.2.0", from: "0.1.0" }, `BoToB was updated from 0.1.0 to 0.2.0 at ${AT}`],
+    [{ status: "current", version: "0.2.0" }, `BoToB 0.2.0 was up to date at ${AT}`],
+  ])("of a usable one names the version and the time of the last run: %j", (outcome, summary) => {
+    expect(botobCheck(env(), answering())).toEqual([]);
+    ended(outcome);
+    expect(botobCheck(env(), answering())).toEqual([{ check: "BoToB", scope: "machine", status: "ok", summary }]);
+  });
+
+  test.each([
+    [true, "auto", "TMB tries again at its next look"],
+    [true, "notify", "the update mode is notify, so `tmb-dev update` tries again"],
+    [false, "auto", "does not pass by itself"],
+  ])("says of a failure that passes by itself (%p), in mode %s: %s", (passes, mode, say) => {
+    setUpdateMode(stateDir, mode);
+    ended(failure({ passes }));
+    expect(botobCheck(env(), answering())).toEqual([
+      expect.objectContaining({ status: "warn", summary: `the last install or update of BoToB, at ${AT}, failed: The release does not fit.`, fix: { say: expect.stringContaining(say) } }),
+    ]);
+  });
+
+  describe("with a writer lock", () => {
+    const lock = () => path.join(home, ".btb.tmb-writer.lock");
+    const hold = (minutes: number) => {
+      const since = new Date(Date.now() - minutes * 60_000);
+      mkdirSync(lock());
+      utimesSync(lock(), since, since);
+      return since.toISOString();
+    };
+
+    test("names one older than 10 minutes with its path and remedy, removes nothing, and leaves a young one out", () => {
+      hold(9);
+      expect(botobCheck(env(), answering())).toEqual([]);
+      rmSync(lock(), { recursive: true });
+      const since = hold(11);
+      expect(botobCheck(env(), answering())).toEqual([{
+        check: "BoToB", scope: "machine", status: "warn",
+        summary: `BoToB's writer lock ${JSON.stringify(lock())} has been held since ${since}, and tmb sends and registers nothing through BoToB while it is there`,
+        fix: { say: `stop every tmb process that uses BoToB, then remove that empty folder with \`rmdir ${lock()}\`` },
+      }]);
+      expect(existsSync(lock())).toBe(true);
+    });
+
+    test("names it once beside old copies", () => {
+      hold(11);
+      writeFileSync(path.join(home, ".btb.tmb-active.json"), "{}");
+      const told = [...botobCheck(env(), answering()), ...oldBotobCheck(env(), answering())];
+      expect(told.map(({ check }) => check)).toEqual(["BoToB", "old BoToB files"]);
+      expect(JSON.stringify(told).split("rmdir")).toHaveLength(2);
+      expect(JSON.stringify(told[1])).not.toContain(lock());
+    });
+  });
+
+  describe("with the PATH of a shell", () => {
+    const folder = (name: string) => path.join(home, name, "bin");
+    const other = () => path.join(folder(".cargo"), "btb");
+    const ran = () => path.join(home, "ran");
+    const onPath = (...folders: string[]) => botobCheck(env({ path: folders.join(path.delimiter) }), answering());
+    const shared = () => path.dirname(executable);
+
+    beforeEach(() => {
+      mkdirSync(folder(".cargo"), { recursive: true });
+      writeFileSync(other(), `#!/bin/sh\ntouch '${ran()}'\n`, { mode: 0o755 });
+    });
+    afterEach(() => expect(existsSync(ran())).toBe(false));
+
+    test("warns of another copy that comes first, with what it means and both ways to settle it, and leaves it alone", () => {
+      const before = readFileSync(other(), "utf8");
+      expect(onPath(path.join(home, "absent"), folder(".cargo"), shared())).toEqual([{
+        check: "BoToB", scope: "machine", status: "warn",
+        summary: `the first \`btb\` on the PATH is another file, \`${other()}\`: commands typed as \`btb\`, and the servers they start, use that one and not tmb's \`~/.local/bin/btb\``,
+        fix: { say: `put \`~/.local/bin\` before \`${folder(".cargo")}\` on the PATH, or remove \`${other()}\` if you no longer need it` },
+      }]);
+      expect(readFileSync(other(), "utf8")).toBe(before);
+    });
+
+    test("says nothing when the shared one comes first, or a link to it", () => {
+      expect(onPath(shared(), folder(".cargo"))).toEqual([]);
+      mkdirSync(folder("links"), { recursive: true });
+      symlinkSync(executable, path.join(folder("links"), "btb"));
+      expect(onPath(folder("links"), folder(".cargo"))).toEqual([]);
+    });
+
+    test("passes over a file that nobody can run and a folder that cannot be entered, as a shell does", () => {
+      chmodSync(other(), 0o644);
+      expect(onPath(folder(".cargo"), shared())).toEqual([]);
+      chmodSync(folder(".cargo"), 0);
+      try {
+        expect(onPath(folder(".cargo"), shared())).toEqual([]);
+      } finally {
+        chmodSync(folder(".cargo"), 0o755);
+      }
+    });
+
+    test("with none on the PATH it says so without a warning", () => {
+      for (const folders of [[], [path.join(home, "absent")]]) {
+        expect(onPath(...folders)).toEqual([{ check: "BoToB", scope: "machine", status: "ok", summary: "no `btb` is on the PATH, so a shell runs it only by its path, `~/.local/bin/btb`, as tmb does" }]);
+      }
+    });
+
+    test("names only the missing shared program while that is missing", () => {
+      rmSync(executable);
+      for (const folders of [[folder(".cargo")], []]) expect(onPath(...folders)).toMatchObject([{ summary: `tmb cannot use BoToB: ${MISSING}` }]);
+    });
+  });
+
+  test("is left out of a session start, which counts a failed install from its file alone", () => {
+    expect([SLOW_CHECKS.has("BoToB"), SLOW_CHECKS.has("BoToB enrollment")]).toEqual([true, true]);
+    expect(failedBotobUpdateFinding(env())).toEqual([]);
+    ended(failure());
+    expect(failedBotobUpdateFinding(env())).toMatchObject([{ status: "warn" }]);
+    expect(failedBotobUpdateFinding(env({ platform: "linux" }))).toEqual([]);
+  });
+});
+
+describe("doctor on the approval of enrollment", () => {
+  const look = (wakeFrom: string[] | null, over: object = {}) => botobEnrollmentCheck(env(over), home, { wake_from: wakeFrom } as Settings);
+  const marker = () => `${botobServiceIdentity(path.join(stateDir, "botob-releases"), home, path.join(home, ".btb"))!.credentialFile}.enrollment`;
+
+  const earlier = (command: string) => `BoToB may hold an earlier approval, which it does not replace: run \`~/.local/bin/btb enrollment-revoke ${home}\` in a terminal to take it back, then \`${command}\` in the project's folder asks anew. That also ends the approval for any other tmb setup that uses it; names already registered stay.`;
+
+  test.each([["warn", ["octo"], "tmb-dev update"], ["ok", [], "tmb-dev botob install"], ["ok", null, "tmb-dev botob install"]] as const)("a project without it gets a %s finding with wake_from %j, and the command that asks for it: %s", (status, wakeFrom, command) => {
+    expect(look(wakeFrom === null ? null : [...wakeFrom])).toEqual([{
+      check: "BoToB enrollment", scope: "project", status,
+      summary: "tmb has no record that you approved BoToB enrollment for this project, so it registers no chat of this project in BoToB. This is only what this tmb recorded, not what BoToB holds",
+      fix: { say: `run \`${command}\` in a terminal in the project's folder, which asks you to approve it. If that is not confirmed, ${earlier(command)}` },
+    }]);
+  });
+
+  test("a recorded one gives no finding, and a record that others can read does not count", () => {
+    writeFileSync(marker(), "", { mode: 0o600 });
+    expect(look(["octo"])).toEqual([]);
+    chmodSync(marker(), 0o644);
+    expect(look(["octo"])).toMatchObject([{ status: "warn", fix: { say: expect.stringContaining(`move \`${marker()}\` out of its folder. Then run \`tmb-dev update\``) } }]);
+    expect(look(["octo"])[0]!.fix!.say).toContain(earlier("tmb-dev update"));
+  });
+
+  test("the service's repair names its own earlier approval", () => {
+    expect(earlierApproval("service", { env: { HOME: home }, stateDir }, home, "tmb-dev update")).toContain(`\`~/.local/bin/btb service-revoke ${botobServiceName(home, path.join(home, ".btb"))}\``);
+  });
+
+  test("folders that are not private are named as such, not as a missing approval", () => {
+    chmodSync(path.dirname(marker()), 0o755);
+    expect(look(["octo"])).toMatchObject([{ summary: expect.stringContaining("is not a private folder of yours"), fix: { say: expect.stringContaining("mode 0700") } }]);
+    chmodSync(path.join(stateDir, "botob-releases"), 0o755);
+    expect(look(["octo"])).toMatchObject([{ summary: expect.stringContaining("could not check") }]);
+  });
+});
+
+describe("a planner's session start", () => {
+  const start = (over: object = {}) => botobAtStart(env(over), home);
+
+  test("says nothing of a usable program, and of a missing one each time, without running it", () => {
+    expect(start()).toBeNull();
+    rmSync(executable);
+    for (let n = 0; n < 2; n += 1) expect(start()).toEqual({ state: "unusable", problem: `Tell the user: ${MISSING} To repair it, ${INSTALL}.` });
+  });
+
+  test("names an unsafe program once as one cause, though the last install failed of it too", () => {
+    rmSync(executable);
+    symlinkSync(path.join(home, "elsewhere"), executable);
+    ended(failure({ code: "place_unusable", reason: "The place cannot be used." }));
+    expect(start()).toMatchObject({ state: "unusable", problem: expect.stringContaining("or move the file away. Then run `tmb-dev botob install`") });
+    expect(JSON.stringify(start())).not.toContain("The place cannot be used.");
+  });
+
+  test("tells the owner's problem until it was told, and again only when it is another one", () => {
+    const tell = () => {
+      const found = start();
+      if (found !== null && found.state !== "unavailable") found.markTold?.();
+      return found;
+    };
+    ended(failure());
+    expect(start()).toMatchObject({ state: "usable", problem: `Tell the user: The last install or update of BoToB failed: The release does not fit. After that, ${INSTALL}.` });
+    expect(tell()).not.toBeNull();
+    expect(tell()).toBeNull();
+    ended(failure({ version: "0.3.0" }));
+    expect(tell()).not.toBeNull();
+    ended(failure({ version: "0.3.0", code: "checksum_mismatch", reason: "The file differs." }));
+    expect(tell()).toMatchObject({ problem: expect.stringContaining("The file differs.") });
+    expect(tell()).toBeNull();
+  });
+
+  test("and doctor both say of a program without a readable answer to move it away and then install", async () => {
+    const outcome = await updateSharedBotob(
+      { stateRoot: path.join(stateDir, "botob-releases"), channel: "dev", platform: "darwin", arch: "arm64", env: { HOME: home }, botobHome: path.join(home, ".btb") },
+      { client: async () => ({ stdout: "", exitCode: 1, timedOut: false }), release: () => { throw new Error("looked for a release"); } },
+    );
+    expect(outcome).toMatchObject({ code: "answer_unreadable" });
+    const inOrder = /try again, and if it still gives none, move `~\/\.local\/bin\/btb` away .*run `tmb-dev botob install` in a terminal/;
+    expect(start()).toMatchObject({ state: "usable", problem: expect.stringMatching(inOrder) });
+    expect(botobCheck(env(), silent)).toMatchObject([{
+      summary: "tmb cannot use BoToB: The BoToB at `~/.local/bin/btb` gave no runtime diagnostics that TMB can read.",
+      fix: { say: `${INSTALL}. If it still gives no answer, move \`~/.local/bin/btb\` away and run that again` },
+    }]);
+    const [answersAgain] = botobCheck(env(), answering());
+    expect(`${answersAgain!.summary} ${answersAgain!.fix!.say}`).toMatch(inOrder);
+  });
+
+  test("leaves a problem that passes by itself to doctor", () => {
+    ended(failure({ passes: true }));
+    expect(start()).toBeNull();
+  });
+});
+
+describe("where no BoToB comes with tmb", () => {
+  const nothing = { codeGraph: { env: new Proxy({}, { get: () => { throw new Error("looked for btb"); } }) } };
+
+  test.each(["linux", "win32"])("on %s doctor has one ok finding and the start one state, with no look for btb", (platform) => {
+    rmSync(executable);
+    ended(failure());
+    const there = env({ platform, ...nothing });
+    expect(botobCheck(there, silent)).toEqual([{ check: "BoToB", scope: "machine", status: "ok", summary: "messaging between planners through BoToB is not available on this system yet" }]);
+    expect(botobEnrollmentCheck(there, home, { wake_from: ["octo"] } as Settings)).toEqual([]);
+    expect(botobAtStart(there, home)).toEqual({ state: "unavailable" });
+    expect(existsSync(path.join(stateDir, "botob-releases", "shared-btb-told.json"))).toBe(false);
+  });
+
+  test.each([["rc", { program: { name: "tmb-rc", channel: "rc" } }], ["stable", { program: { name: "tmb", channel: "stable" } }], ["a source run", { installed: null }]])("%s says nothing of it", (_, over) => {
+    rmSync(executable);
+    for (const platform of ["darwin", "linux"]) {
+      const there = env({ ...over, platform });
+      expect([botobCheck(there, silent), botobEnrollmentCheck(there, home, { wake_from: ["octo"] } as Settings), botobAtStart(there, home)]).toEqual([[], [], null]);
+    }
+  });
+});

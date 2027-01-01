@@ -34,7 +34,6 @@ export type BotobServiceOptions = {
   readonly scope: string;
   readonly home: string;
   readonly botobHome: string;
-  readonly integrationNoMigrate?: boolean;
 };
 
 function privateCredential(file: string): string | null {
@@ -210,9 +209,8 @@ export function botobResumeDelivery(options: BotobServiceOptions, timeout = RESU
 export function botobService(options: BotobServiceOptions, sendTimeout = SEND_TIMEOUT_MS, receiptTimeout = RECEIPT_TIMEOUT_MS): BotobService {
   const run = botobServiceRunner(options, sendTimeout);
   return {
-    notify: (eventKey, targets) => options.integrationNoMigrate === true
-      ? run("service-notify", 2, eventKey, targets.map(({ name, bindingRef }) => ({ name, expected_binding_ref: bindingRef })), ENQUEUE_ANSWER)
-      : unavailable(targets.map(({ name }) => name), "not_sent"),
+    notify: (eventKey, targets) =>
+      run("service-notify", 2, eventKey, targets.map(({ name, bindingRef }) => ({ name, expected_binding_ref: bindingRef })), ENQUEUE_ANSWER),
     ...botobReceiptLookup(options, receiptTimeout),
   };
 }

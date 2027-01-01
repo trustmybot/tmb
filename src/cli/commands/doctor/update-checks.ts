@@ -3,10 +3,10 @@
 // (trustmybot/tmb#160). Each reads only; a fix runs only after the Human's yes.
 import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
-import { botobSelectionLine, botobStateRoot, formatBytes, keptBuilds, lastBotobUpdate, type LastLook, readBotobSelection, readUpdateMode, restoreBotobSelection, sessionEntries, stagedBotobProblem, updateModeText } from "../../updates/index.ts";
+import { formatBytes, keptBuilds, type LastLook, readUpdateMode, sessionEntries, updateModeText } from "../../updates/index.ts";
 import { finding, readdirSafe } from "./program-checks.ts";
-import type { DoctorEnv, Finding } from "./types.ts";
-import { homeOfActiveSelection, lastBotobActivation, resolveBotobHome } from "../../program/index.ts";
+import { type DoctorEnv, type Finding, OLD_BOTOB_CHECK } from "./types.ts";
+import { leftOldBotob, resolveBotobHome, type RuntimePorts } from "../../program/index.ts";
 import { cleanMessageOf, DAY_MS, takeLock } from "../../../engine/index.ts";
 
 const UPDATE_LOCK = "update.lock";
@@ -142,6 +142,22 @@ export function howFarBehind(installed: string, newer: string, installedFile: st
   return parts.length === 0 ? null : `${parts.join(" and ")} behind`;
 }
 
+/** A BoToB build or pin of tmb's own that an earlier version left. It asks the shared program, so a session start leaves it out. */
+export function oldBotobCheck(env: DoctorEnv, ports: RuntimePorts = {}): Finding[] {
+  const variables = env.codeGraph?.env;
+  // Without the variables of the run it would ask the program of whoever runs this process.
+  if (variables === undefined || env.installed === null || env.program.channel !== "dev" || env.platform !== "darwin") return [];
+  const left = leftOldBotob(variables, env.stateDir, { ...ports, platform: env.platform });
+  if (left === null) return [];
+  const summary = "an earlier TMB left BoToB files of its own, which this version does not use";
+  return [finding(OLD_BOTOB_CHECK, {
+    status: "warn",
+    summary: left.obstacle === null ? summary : `${summary}, and TMB cannot remove them yet: ${left.obstacle}`,
+    details: left.files,
+    fix: { say: left.obstacle === null ? `the next \`${env.program.name} update\` removes them` : `once that is solved, the next \`${env.program.name} update\` removes them` },
+  })];
+}
+
 export function updateCheck(env: DoctorEnv): Finding[] {
   const name = env.program.name;
   if (env.installed === null || env.program.channel === null) {
@@ -178,34 +194,8 @@ export function updateCheck(env: DoctorEnv): Finding[] {
     }));
   }
   if (env.program.channel === "dev") {
-    const stateRoot = botobStateRoot(env.stateDir);
-    const selection = readBotobSelection(stateRoot);
-    const problem = selection && stagedBotobProblem(stateRoot, selection.version);
-    if (selection) {
-      findings.push(finding("BoToB selection", problem
-        ? { status: "warn", summary: `BoToB ${selection.version} remains selected. ${problem}`, fix: { say: restoreBotobSelection } }
-        : { status: "ok", summary: botobSelectionLine(selection) }));
-    }
-    const variables = env.codeGraph?.env ?? process.env;
-    const folder = resolveBotobHome(variables, env.stateDir);
+    const folder = resolveBotobHome(env.codeGraph?.env ?? process.env, env.stateDir);
     if (env.platform === "darwin" && "reason" in folder) findings.push(finding("BoToB folder", { status: "warn", summary: folder.reason, fix: { say: folder.fix } }));
-    const activation = lastBotobActivation(env.stateDir);
-    if (!problem && selection && activation?.version === selection.version) {
-      // A process that lost the race to activate may record its wait after the winner recorded success.
-      const alreadyActive = activation.status === "waiting" && homeOfActiveSelection(variables, env.stateDir, { platform: env.platform }) === activation.botobHome;
-      findings.push(finding("BoToB activation", activation.status === "activated"
-        ? { status: "ok", summary: `BoToB ${activation.version} became active for ${activation.botobHome} at ${activation.at}` }
-        : alreadyActive ? { status: "ok", summary: `BoToB ${activation.version} is active for ${activation.botobHome}` }
-        : { status: "warn", summary: `BoToB ${activation.version} was not active for ${activation.botobHome} at ${activation.at}: ${activation.reason}`, fix: { say: "TMB tries again at the next eligible Codex session start or prompt, or at the next update from a project with BoToB enabled" } }));
-    }
-    const botob = lastBotobUpdate(env.stateDir);
-    if (!problem && botob?.status === "staged" && typeof botob.version === "string") {
-      findings.push(finding("BoToB update", { status: "ok", summary: `last verified and staged BoToB ${botob.version} at ${botob.at}; TMB activates it automatically in projects with BoToB enabled` }));
-    } else if (!problem && botob?.status === "held" && typeof botob.version === "string") {
-      findings.push(finding("BoToB update", { status: "ok", summary: `last found BoToB ${botob.version} at ${botob.at}. The named selection still applies.` }));
-    } else if (botob?.status === "problem" && typeof botob.reason === "string") {
-      findings.push(finding("BoToB update", { status: "warn", summary: `the last managed release check at ${botob.at} failed: ${botob.reason}`, fix: { say: "`tmb-dev update` looks again now" } }));
-    }
   }
   const waiting = findings.length === 0 ? "no downloaded update is waiting; " : "";
   findings.push(finding("update", { status: "ok", summary: `${waiting}the update mode is ${updateModeText(env.stateDir)}; ${lastLookText(last)}` }));

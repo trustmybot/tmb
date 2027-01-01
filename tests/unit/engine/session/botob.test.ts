@@ -15,7 +15,7 @@ const HOST_SESSION = "chat-1";
 const VERIFIED_AT = "2026-01-02T03:05:00.000Z";
 
 beforeEach(() => {
-  record = openRecord({ botob: { enabled: true } });
+  record = openRecord();
   sessionId = record.store.openSession({ host: HOST, hostSessionId: HOST_SESSION, role: "planner" });
 });
 
@@ -33,20 +33,12 @@ test("exposes only the name, snapshot state and timestamp for the current planne
   expect(withStanding()).toEqual([{ ...listed()[0]!, botob: { state: "verified", name: "example", verified_at: VERIFIED_AT } }]);
 });
 
-test("shows the snapshot when enabled is left out, and hides it once disabled", () => {
-  expect(save()).toBe(true);
-  record.set("botob", {});
-  expect(withStanding()[0]).toHaveProperty("botob");
-  record.set("botob", { enabled: false });
-  expect(withStanding()).toEqual(listed());
-});
-
-test("hides a stale snapshot while the config file is missing, and shows it again once a valid file leaves the setting unset", () => {
+test("no old switch of the config file hides the snapshot, nor does a missing file", () => {
   expect(save()).toBe(true);
   const file = configFilePath(record.store.folder);
+  writeFileSync(file, `[host_roles]\n${HOST} = "planner"\n\n[botob]\nenabled = false\ndeliver_requests = false\n`);
+  expect(withStanding()[0]).toHaveProperty("botob");
   rmSync(file);
-  expect(withStanding()).toEqual(listed());
-  writeFileSync(file, `[host_roles]\n${HOST} = "planner"\n`);
   expect(withStanding()[0]).toHaveProperty("botob");
 });
 
@@ -65,14 +57,14 @@ test("a current host role change hides the snapshot", () => {
   expect(withStanding()).toEqual(listed());
 });
 
-test("a session's own name needs its binding of this project with BoToB on, and delivery off does not hide it", () => {
+test("a session's own name needs its binding of this project and wake_from does not bear on it", () => {
   const own = (dir = record.dir) => botobNameOf(record.store, dir, record.store.getSession(sessionId)!);
   expect(own()).toBeNull();
   expect(save()).toBe(true);
-  record.set("botob", { deliver_requests: false });
   expect(own()).toBe("example");
-  record.set("botob", { enabled: false });
-  expect(own()).toBeNull();
+  record.set("wake_from", ["octo"]);
+  expect(own()).toBe("example");
+  expect(own(path.join(record.dir, "other"))).toBeNull();
 });
 
 test("of the names to write to, one that two open sessions share is left out", () => {

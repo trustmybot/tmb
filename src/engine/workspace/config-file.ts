@@ -237,13 +237,10 @@ export function settingsOfConfigText(folder: string, text: string): Settings {
 
 /**
  * The settings of the project in `projectDir`, read from its config file alone: for a reader that
- * cannot open the record (CONFIG.md, Example 1). A missing file disables BoToB, as it cannot show
- * whether the user had turned it off. Throws SettingError when the file does not parse.
+ * cannot open the record (CONFIG.md, Example 1). Throws SettingError when the file does not parse.
  */
 export function readProjectSettings(projectDir: string): Settings {
-  const folder = path.join(projectDir, PROJECT_DIR_NAME);
-  const text = configFileText(folder);
-  return text === null ? { ...defaultSettings(), botob: { enabled: false } } : settingsOfConfigText(folder, text);
+  return readConfigFile(path.join(projectDir, PROJECT_DIR_NAME));
 }
 
 /** Whether the config file in `folder`, which holds `settings`, is missing or lacks the line of a setting left unset. */

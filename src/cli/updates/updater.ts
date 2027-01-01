@@ -20,7 +20,7 @@ import { type ActivityProbe, type Channel, channelOf, cleanMessageOf, DAY_MS, is
 /** What ends the name of a hand-over's file, beside the session's entry. */
 const HAND_OVER_SUFFIX = ".hand-over";
 /** Longer than any look takes: a lock older than this was left by an ended process, whoever has its process id now. */
-const LOOK_LIMIT_MS = 30 * 60 * 1000;
+const LOOK_LIMIT_MS = 60 * 60 * 1000;
 
 /** What a look for an update came to. `codeGraphError` says why no newer code-graph was brought beside it. */
 export type LookOutcome = { outcome: "off" | "current" | "staged" | "installed" | "failed"; version?: string; error?: string; codeGraphError?: string };

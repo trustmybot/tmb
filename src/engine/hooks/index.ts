@@ -8,6 +8,7 @@ export { judgePush, NO_RECORD, parsePushRefs, type PushRef } from "./push-gate.t
 export {
   ATTRIBUTION_HEADING,
   AWAITING_REVIEW_HEADING,
+  type BotobAtStart,
   CLOSED_ISSUE_TASKS_HEADING,
   DOCTOR_HEADING,
   EMPTY_SETTINGS_HEADING,

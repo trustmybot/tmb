@@ -3,8 +3,9 @@
 // not move to the one in use. Only a missing, damaged or unusable one of
 // tmb's own is put back; another program's or the user's is named and left alone.
 import { type CodeGraphStanding, codeGraphStanding, codeGraphState, type CodeGraphState, placeCodeGraph, whereItLeads } from "../../code-graph-command/index.ts";
+import { real, whichOn } from "../../program/index.ts";
 import { sessionEntries } from "../../updates/index.ts";
-import { finding, real, whichOn } from "./program-checks.ts";
+import { finding } from "./program-checks.ts";
 import { CODE_GRAPH_COMMAND_CHECK, type DoctorEnv, type Finding } from "./types.ts";
 
 type Installed = Exclude<CodeGraphState, { state: "not-installed-by-this-tmb" }>;

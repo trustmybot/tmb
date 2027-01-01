@@ -2,6 +2,7 @@
 // the quick checks are run after a start, by `tmb init`, by `tmb update` or by `tmb doctor`, never by the start that says the line.
 import { Database } from "bun:sqlite";
 import { type CreatedRoles, createdRoles, openProjectStore, projectDbPath, projectRootOf, readSettings, SCHEMA_VERSION, type StartChecksState, Store, unnamedRepos } from "../../../engine/index.ts";
+import { failedBotobUpdateFinding } from "./botob-checks.ts";
 import { refusedCodeGraphFinding, refusedCodeGraphLine } from "./code-graph-command-check.ts";
 import { UNFINISHED_CHECK } from "./project.ts";
 import { configKeysLine } from "./retired-keys-check.ts";
@@ -22,7 +23,8 @@ function quickFindings(env: DoctorEnv, justStarted: JustStarted): Finding[] {
   const { mergedPulls: _asked, ...quick } = env;
   const unfinished = fromRecord<Finding[]>(env, [], (store) => [unfinishedCheck(env, projectRootOf(env.cwd), store, { ...justStarted, slowRuns: false })]);
   // The check of the code-graph command is skipped here, as a start puts a missing one back; a refusal stays.
-  return [...runChecks(quick, new Set([...SLOW_CHECKS, UNFINISHED_CHECK])), ...unfinished, ...refusedCodeGraphFinding(env)].filter((finding) => finding.status !== "ok");
+  // BoToB's check is skipped, as it runs the shared program; a failed install or update stays.
+  return [...runChecks(quick, new Set([...SLOW_CHECKS, UNFINISHED_CHECK])), ...unfinished, ...refusedCodeGraphFinding(env), ...failedBotobUpdateFinding(env)].filter((finding) => finding.status !== "ok");
 }
 
 /**

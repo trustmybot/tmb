@@ -3,7 +3,7 @@
 // layout from the code graph as it was last indexed.
 import { lstatSync, rmSync } from "node:fs";
 import path from "node:path";
-import { namingProgram, PROJECT_DIR_NAME, RepoRefs, runningName } from "../platform/index.ts";
+import { BOTOB_COMMAND, namingProgram, PROJECT_DIR_NAME, RepoRefs, runningName } from "../platform/index.ts";
 import { explanationSection } from "../explain/index.ts";
 import { firstRunSection, markFirstRunTold } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
@@ -16,7 +16,7 @@ import { ensureHostReviewerRun, REVIEWER_FILE, startBilling, withRules } from ".
 import { type ActivityProbe, askedReads, backfillsSection, botobNameOf, continueCleared, cutNote, fitted, frozenLine, goOnInHostConversation, groupPastSessions, hasWithheldTitle, isOpenMainPlanner, joined, keepHostName, type ListSizes, listSizes, listsReads, markClaimNewsTold, markOutsideChangesTold, mayStartBesideAnother, memoisedTipOf, type ClaimNewsPlan, type FreeClaims, missingRequiredSection, oneLineText, OPEN_WORK_MAX, openWorkAt, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapAt, readClaimNews, readFreeClaims, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, syncUnset, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
-import { attributionOn, botobOnIn, DEFAULT_SYNC_PRESET, hostNameOf, hostRole, loginsByRepo, NAMED_PRESETS, readSettings, reposByValue, type Settings } from "../workspace/index.ts";
+import { attributionOn, DEFAULT_SYNC_PRESET, hostNameOf, hostRole, loginsByRepo, NAMED_PRESETS, readSettings, reposByValue, type Settings } from "../workspace/index.ts";
 import { type Actor, attributionLines, CLOSED, MERGED, type Store, type StoreOpenError, type Task, PLANNER_ROLE } from "../record/index.ts";
 
 export const AWAITING_REVIEW_HEADING = "## Feature branches waiting for your review";
@@ -197,17 +197,30 @@ function attributionSection(store: Store, projectDir: string, { hostFamily, mode
 }
 
 /**
- * How an open main planner writes to another one with BoToB, and its own name there as the record holds it; empty for any other session,
- * while BoToB is off for the project, and on a system other than macOS. Joining waits for the user's word, as tmb registers no chat by itself.
+ * What the program found of BoToB on this device before the start: that no tmb runs it on this system yet, or the line
+ * on what is wrong with it. With an `unusable` program nobody can write through it. `markTold` is called once the line
+ * is in the text the session gets.
  */
-function botobSection(store: Store, projectDir: string, sessionId: string | null, platform: NodeJS.Platform = process.platform): string {
+export type BotobAtStart = { state: "unavailable" } | { state: "usable" | "unusable"; problem: string; markTold?: () => void };
+
+const BOTOB_UNAVAILABLE_LINE = "Messaging another planner through BoToB is not available on this system yet.";
+
+/**
+ * How an open main planner writes to another one with BoToB, and its own name there as the record holds it, after what is wrong with BoToB
+ * on this device; empty for any other session. Joining waits for the user's word, as tmb registers no chat by itself.
+ */
+function botobSection(store: Store, projectDir: string, sessionId: string | null, found: BotobAtStart | null, platform: NodeJS.Platform = process.platform): string {
   const session = sessionId === null ? null : store.getSession(sessionId);
-  if (platform !== "darwin" || session === null || !isOpenMainPlanner(store, session) || !botobOnIn(store)) return "";
+  if (session === null || !isOpenMainPlanner(store, session)) return "";
+  if (found?.state === "unavailable") return `${BOTOB_HEADING}\n\n${BOTOB_UNAVAILABLE_LINE}`;
+  if (platform !== "darwin") return "";
+  if (found?.state === "unusable") return `${BOTOB_HEADING}\n\n${found.problem}`;
+  const problem = found === null ? "" : `${found.problem}\n\n`;
   const name = botobNameOf(store, projectDir, session);
   const own = name === null
-    ? "tmb knows no BoToB name of this chat. If it has not joined, run `btb join <name>` only once the user asks for it. A chat that joined by hand gets messages, but tmb does not wake it for comments."
+    ? `tmb knows no BoToB name of this chat. If it has not joined, run \`${BOTOB_COMMAND} join <name>\` only once the user asks for it. A chat that joined by hand gets messages, but tmb does not wake it for comments.`
     : `This chat's BoToB name is ${name}.`;
-  return `${BOTOB_HEADING}\n\n${namingProgram("Use BoToB: `btb send <name>` with the text on standard input; `tmb session list` shows the names tmb knows, and `btb --help` the rest.")} ${own}`;
+  return `${BOTOB_HEADING}\n\n${problem}${namingProgram(`Use BoToB: \`${BOTOB_COMMAND} send <name>\` with the text on standard input; \`tmb session list\` shows the names tmb knows, and \`${BOTOB_COMMAND} --help\` the rest.`)} ${own}`;
 }
 
 /** The role a session in the project takes: the reviewer's on a host set up as the reviewer, else the planner's; none for a session its own start tells what it is. Reads only; never throws. */
@@ -235,13 +248,13 @@ export function sessionStartContext(
   texts: SessionStartTexts = { withRole: true },
   hostSessionId?: string,
   activity?: ActivityProbe,
-  main: Pick<MainSession, "folder" | "folderIsFallback" | "start" | "localSession"> & MainPrompt & { cleared?: boolean } = {},
+  main: Pick<MainSession, "folder" | "folderIsFallback" | "start" | "localSession"> & MainPrompt & { cleared?: boolean; botob?: () => BotobAtStart | null } = {},
 ): string {
   removeWakeFolder(projectDir);
   const own = ownSessionStart({ projectDir, host, hostSessionId, folder: main.folder, folderIsFallback: main.folderIsFallback, start: main.start, localSession: main.localSession }, { prompt: main.prompt, requestedModel: main.requestedModel });
   if (own !== null) return own;
   const effectiveTexts = main.localSession === undefined ? texts : { ...texts, model: main.localSession.model, local: true };
-  return new SessionStart({ projectDir, unattended, host, feedback, refreshed, doctor, hostSessionId, launchFolder: launchFolderOf({ projectDir, ...main }), activity, connections: main.connections, sessionTitle: main.sessionTitle, cleared: main.cleared === true }).context(effectiveTexts);
+  return new SessionStart({ projectDir, unattended, host, feedback, refreshed, doctor, botob: main.botob, hostSessionId, launchFolder: launchFolderOf({ projectDir, ...main }), activity, connections: main.connections, sessionTitle: main.sessionTitle, cleared: main.cleared === true }).context(effectiveTexts);
 }
 
 /** Removes the folder .tmb/wake an older tmb left in the project, and only there: a link in its place, or in place of .tmb, stays. Never throws: a later session start tries again. */
@@ -408,6 +421,8 @@ type SessionStartOptions = {
   readonly refreshed: string | null;
   /** The one line on what doctor finds; `startingSession` is the record's id of the session this start opened, null when it opened none. */
   readonly doctor: ((projectDir: string, startingSession: string | null) => string | null) | undefined;
+  /** What the program found of BoToB on this device; undefined when the entry point looks for nothing. */
+  readonly botob: (() => BotobAtStart | null) | undefined;
   /** The host's own id for the session that starts, when the host gives one (trustmybot/tmb#63). */
   readonly hostSessionId: string | undefined;
   /** The folder the session was launched in, as its row stores it; null when not known or outside the project. */
@@ -493,6 +508,8 @@ class SessionStart {
   private openedSession: string | null = null;
   /** Marks what the sent text holds of the remote's new names and of the teams the sync could not read as told; null when there is none. */
   private markRemoteNotes: ((store: Store, sent: string) => void) | null = null;
+  /** What the program found of BoToB on this device, once asked. */
+  private botobFound: BotobAtStart | null = null;
   /** The wired host's write markers, from its adapter; none when the start names no host. */
   private writeMarkers: readonly string[] = [];
 
@@ -579,6 +596,7 @@ class SessionStart {
     }
 
     this.markToldNotice(told, sent);
+    this.markBotobProblemTold(sent);
     return { text: sent, pendingTold, outsideTold, claimsTold };
   }
 
@@ -705,6 +723,26 @@ class SessionStart {
     }
   }
 
+  /** Counts the line on what is wrong with BoToB as told only when the budget left it whole in the text sent. Never throws. */
+  private markBotobProblemTold(sent: string): void {
+    const found = this.botobFound;
+    if (found === null || found.state === "unavailable" || !sent.includes(found.problem)) return;
+    try {
+      found.markTold?.();
+    } catch {
+      // A session start must not fail; the line is then told again next time.
+    }
+  }
+
+  private botobSection(store: Store, session: string | null, platform: NodeJS.Platform | undefined): string {
+    try {
+      this.botobFound = this.options.botob?.() ?? null;
+    } catch {
+      this.botobFound = null;
+    }
+    return botobSection(store, this.options.projectDir, session, this.botobFound, platform);
+  }
+
   /** The record's part of the planner's state at each list size; one line naming the problem when it cannot be read, none when there is no record. */
   private recordStates(sizes: readonly ListSizes[], texts: SessionStartTexts): RecordStates {
     const { projectDir, host, hostSessionId, launchFolder, activity, connections, sessionTitle, cleared } = this.options;
@@ -759,7 +797,7 @@ class SessionStart {
       // Read without marking told yet: what does not fit whole spills to the next turn.
       const pending = readPendingNews(opened.store, session, true);
       const pendingFull = pending.fit();
-      const botob = this.options.unattended ? "" : botobSection(opened.store, projectDir, session, texts.platform);
+      const botob = this.options.unattended ? "" : this.botobSection(opened.store, session, texts.platform);
       const head = [frozen, attribution, botob, gaps, pendingFull.text].map((text) => (text === "" ? "" : `${text}\n\n`)).join("");
       // They answer as the git readers of feature_list's order do, so the start and `tmb feature order` agree on each tip.
       const { tipOf: readTip, baseHeldBy } = openFeatureReaders(opened.store, projectDir, refs);
