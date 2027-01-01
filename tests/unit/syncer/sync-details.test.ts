@@ -539,8 +539,8 @@ describe("one poll with the batched ask", () => {
     expect(detailsRow()).toMatchObject({ resume: null, lastError: null, waitUntil: null });
   });
 
-  test("a poll that changed nothing makes no batched ask", async () => {
-    await poll(remoteLists([raw.issue("open", "2026-11-27T00:00:00Z")], [raw.pull("open", "2026-11-27T00:00:00Z")], graphqlStandIn({ P2: pullRequestNode({ checks: "SUCCESS" }) }))).done;
+  test("a poll that changed nothing makes no batched ask when no pull request is open", async () => {
+    await poll(remoteLists([raw.issue("open", "2026-11-27T00:00:00Z")], [raw.pull("merged", "2026-11-27T00:00:00Z")], graphqlStandIn({ P2: pullRequestNode({ checks: "SUCCESS" }) }))).done;
     const before = eventCount();
     const again = poll(nothingChanged());
     expect((await again.done)[0]).toMatchObject({ ok: true, changed: false });

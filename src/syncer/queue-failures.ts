@@ -16,6 +16,9 @@ export const QUEUE_DROPS_KEPT = 500;
 /** The most merge commits one run reads, one request each. */
 export const QUEUE_MERGES_MAX = 5;
 
+/** The places of a poll's batched ask kept for the open pull requests that passed, while there are as many: the others read again never take them. */
+export const PASSED_PLACES_KEPT = 20;
+
 /** One pull request dropped with one of the queue's commits; `isRead` once that commit was read with no check still running, or was given up. */
 type Drop = Omit<QueueDrop, "reason"> & { pullRequest: string; isRead: boolean };
 type QueueState = {
@@ -24,6 +27,8 @@ type QueueState = {
   behind: string[];
   /** The commits that merged and were read to their end, by the record id of the failure they were read for. */
   merges: Record<string, string[]>;
+  /** The record id of the last passed pull request read again, where the next poll goes on; a row without it starts from the first. */
+  turn?: string;
 };
 
 const rowOf = (store: Store, remote: string): SyncRow | undefined => store.mirror.syncRows(remote).find((row) => row.list === QUEUE_FAILURES_ROW);
@@ -37,6 +42,12 @@ function heldState(row: SyncRow | undefined): QueueState {
   }
   return { drops: [], behind: [], merges: {} };
 }
+
+/**
+ * The open pull requests whose checks all passed, in turn. A queue that drops one changes neither its checks nor when it was last updated, so only
+ * asking again tells of the drop.
+ */
+export const passedToReadAgain = (store: Store, remote: string): string[] => store.mirror.openPullRequestsPassed(remote, heldState(rowOf(store, remote)).turn);
 
 const isRed = (checks: string | null): boolean => (FAILED_CONCLUSIONS as readonly string[]).includes(checks ?? "");
 
@@ -58,9 +69,9 @@ function droppedWith(commit: string, drops: readonly Drop[]): string[] {
  * Keeps the drops these details tell of, reads the failures of each red commit among them until none of its checks still runs, for a day at
  * most, and the ends of those whose pull request merged. A poll also reads what an earlier run left; a listener's event only what concerns
  * its own pull request. A failed ask is kept on the row and never thrown. The first poll makes the row, so a failure from before it is
- * recorded as past.
+ * recorded as past. `readAgain` is the last pull request of `passedToReadAgain` that this poll's batched ask was made for.
  */
-export async function askQueueFailures({ store, repo, ask, details, poll, clock }: { store: Store; repo: Repo; ask: Ask; details: ReadonlyMap<string, RemoteDetails>; poll: boolean; clock: () => Date }): Promise<void> {
+export async function askQueueFailures({ store, repo, ask, details, poll, readAgain, clock }: { store: Store; repo: Repo; ask: Ask; details: ReadonlyMap<string, RemoteDetails>; poll: boolean; readAgain?: string; clock: () => Date }): Promise<void> {
   const remote = remoteName(repo);
   const now = clock();
   const before = rowOf(store, remote);
@@ -70,8 +81,10 @@ export async function askQueueFailures({ store, repo, ask, details, poll, clock 
   const seen = dropsIn(store, details);
   const added = seen.filter((drop) => !held.drops.some((each) => isSame(each, drop)));
   const readBefore = new Set(held.drops.filter(({ isRead }) => isRead).map(({ commit }) => commit));
+  const turn = readAgain === undefined ? undefined : store.mirror.findMirrored("pull_request", readAgain)?.id;
   const state: QueueState = {
     ...held,
+    ...(turn === undefined ? {} : { turn }),
     drops: [...seen.map((drop) => ({ ...drop, isRead: readBefore.has(drop.commit) })), ...held.drops.filter((drop) => !seen.some((each) => isSame(each, drop)))].slice(0, QUEUE_DROPS_KEPT),
   };
   let failure: Refusal | null = null;
