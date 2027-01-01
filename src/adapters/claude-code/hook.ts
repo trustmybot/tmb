@@ -30,8 +30,15 @@ function stringField(object: JsonObject, key: string): string | undefined {
  * cwd follows the session into subfolders; from there tmb looks up to the folder holding its record.
  */
 function projectDirOf(input: JsonObject): string {
-  const start = stringField(process.env, "CLAUDE_PROJECT_DIR") ?? stringField(input, "cwd") ?? process.cwd();
-  return projectRootOf(start);
+  return projectRootOf(openedFolderOf(input) ?? process.cwd());
+}
+
+/**
+ * The folder the user opened the session in, which Claude Code's project dir names for as long as the session's process runs. At a
+ * fork, a clear or a compaction the input's cwd is already where the agent works.
+ */
+function openedFolderOf(input: JsonObject): string | undefined {
+  return stringField(process.env, "CLAUDE_PROJECT_DIR") ?? stringField(input, "cwd");
 }
 
 /**
@@ -137,13 +144,13 @@ export class HookTranslator {
     const withRole = !this.settings.wiresHook(projectDir, "session-start-role");
     const refreshed = run.refresh?.(projectDir) ?? null;
     const texts = { withRole, budget: SESSION_TEXT_BUDGET, budgetUnit: "characters" as const, splitRoleBudget: HOOK_TEXT_CAP, hostNote: PLANNER_HOST_NOTE, writeMarkers: WRITE_MARKERS, hostFamily: MODEL_FAMILY, model: stringField(input, "model"), leftovers: () => leftoversTexts(projectDir, run.unattended) };
-    const answer = handleEvent({ type: "session-start", projectDir, unattended: run.unattended, host: HOST_ID, feedback: run.feedback, refreshed, doctor: run.doctor, botob: run.botob, activity: run.activity, connections: run.connections, sessionTitle: stringField(input, "session_title"), texts, hostSessionId: hostSessionIdOf(input), folder: stringField(input, "cwd"), start: run.start, localSession: run.localSession, cleared: input.source === "clear" });
+    const answer = handleEvent({ type: "session-start", projectDir, unattended: run.unattended, host: HOST_ID, feedback: run.feedback, refreshed, doctor: run.doctor, botob: run.botob, activity: run.activity, connections: run.connections, sessionTitle: stringField(input, "session_title"), texts, hostSessionId: hostSessionIdOf(input), folder: openedFolderOf(input), start: run.start, localSession: run.localSession, cleared: input.source === "clear" });
     return addedText(answer.context);
   }
 
   /** The role, its own text. Claude Code runs it beside the state's hook, so it only reads. */
   private sessionStartRole(input: JsonObject, run: HookRun): string {
-    return addedText(handleEvent({ type: "session-role", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), folder: stringField(input, "cwd"), start: run.start }).context);
+    return addedText(handleEvent({ type: "session-role", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), folder: openedFolderOf(input), start: run.start }).context);
   }
 
   /**

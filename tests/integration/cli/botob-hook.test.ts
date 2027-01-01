@@ -699,6 +699,33 @@ describe("Claude Code enrollment", () => {
       expect([f.enrollments().length, f.claude.lists()]).toEqual([1, lists]);
     });
 
+    test.each([["a subfolder", "project/src/deep"], ["a repo below the project", "project/shop"], ["a task's worktree", "project/.tmb/worktrees/one"], ["a worktree beside the project", "beside"]])("a prompt whose agent works in %s registers the chat for the project's own folder, with the event unread and its standard error kept", async (_name, place) => {
+      open();
+      const f = fixture();
+      const folder = path.join(scratch, place);
+      mkdirSync(folder, { recursive: true });
+      f.shared.complainOnEnroll("a word on standard error");
+      const input = { ...f.input, cwd: folder };
+      const { pid, out, err, status } = f.run({ cwd: folder, input });
+      expect({ out, err, status }).toEqual({ out: "", err: "a word on standard error", status: 0 });
+      expect(f.shared.enrolledWith()).toEqual({ parent: pid, cwd: folder, sessionId: chat, scope: project, input: "socket", mode: "blocking" });
+      expect(f.enrollments().map((call) => call.input)).toEqual([JSON.stringify(input)]);
+      await until(() => bindingOf() !== null);
+      expect(bindingOf()).toMatchObject({ name: `cc-${chat}`, scope: project });
+    });
+
+    test.each([["a subfolder", "src"], ["a task's worktree", ".tmb/worktrees/one"]])("a chat opened in %s never registers, also when its agent works in the project's own folder", (_name, place) => {
+      open({ launchFolder: place });
+      const f = fixture();
+      const opened = path.join(project, place);
+      mkdirSync(opened, { recursive: true });
+      // Without the test flag tmb finds the project above the folder the chat was opened in, as an installed one does.
+      const env = { CLAUDE_PROJECT_DIR: opened, TMB_TEST: "0" };
+      for (const cwd of [opened, project]) expect(f.run({ cwd, input: { ...f.input, cwd }, env })).toMatchObject({ out: "", err: "", status: 0 });
+      expect([f.shared.calls(), f.claude.lists()]).toEqual([[], 0]);
+      expect(bindingOf()).toBeNull();
+    });
+
     test("each source of a session start registers the chat, and a new session id gets a name of its own beside the old one", async () => {
       const f = fixture();
       const next = { clear: "00000000-0000-4000-8000-000000000002", fork: "00000000-0000-4000-8000-000000000003" };
@@ -985,11 +1012,9 @@ describe("Claude Code enrollment", () => {
       expect(f.files()).toEqual([]);
     });
 
-    test("so are a folder that is not the project's own, an ended session, a child session and a host set up as the reviewer", async () => {
+    test("so are an ended session, a child session and a host set up as the reviewer", async () => {
       const id = open();
-      mkdirSync(path.join(project, "src"));
       const refused = async (given = {}) => { const f = fixture(given); expect(await f.prepare()).toBeNull(); expect(f.asked.chats).toBe(0); };
-      await refused({ cwd: path.join(project, "src") });
       withRecordAt(project, (store) => store.openSession({ host: "claude-code", hostSessionId: "00000000-0000-4000-8000-000000000002", role: "planner", launchFolder: ".", parentId: id }));
       await refused({ id: "00000000-0000-4000-8000-000000000002" });
       withRecordAt(project, (store) => store.sessions.endSession("claude-code", chat));
@@ -1264,7 +1289,7 @@ describe("Claude Code enrollment", () => {
         for (let time = 0; time < 2; time++) await fixture().prepare();
         expect(await fixture().prepare()).toBeNull();
         await Bun.sleep(2);
-        const start = fixture({ event: "botob-enroll", cwd: scratch });
+        const start = fixture({ event: "botob-enroll", env: { CODEX_CI: "1" } });
         expect(await start.prepare()).toBeNull();
         const moment = start.keptStart();
         expect([moment, start.kept()]).toMatchObject([{ started: expect.any(Number) }, { count: 2 }]);

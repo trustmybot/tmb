@@ -37,11 +37,13 @@ type DirectPorts = {
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
 };
-/** The project whose own folder the chat works in, by its real path; null for a subfolder, a worktree or no project. */
-function ownProject(runtime: Runtime, adapter: HostAdapter): string | null {
-  const folder = realpathSync(runtime.cwd());
-  const project = adapter.sessionProject?.(JSON.stringify({ cwd: folder })) ?? null;
-  return project !== null && path.isAbsolute(project) && realpathSync(project) === folder ? folder : null;
+/**
+ * The project the chat belongs to, by its real path; null for none. The hook runs where the agent works now, which the host's own
+ * word for the project overrides; whether the chat was opened in the project's own folder is the record's to say.
+ */
+function projectOf(runtime: Runtime, adapter: HostAdapter): string | null {
+  const project = adapter.sessionProject?.(JSON.stringify({ cwd: runtime.cwd() })) ?? null;
+  return project !== null && path.isAbsolute(project) ? realpathSync(project) : null;
 }
 
 /**
@@ -67,7 +69,7 @@ export async function prepareDirectBotobEnrollment(
     // Before any check that can end the hook: whatever becomes of this start, a registration from before it counts as confirmed no more.
     if (isStart) refusal.keepStart(Math.floor(startedMs));
     if (CODEX_VARIABLES.some((name) => env[name] !== undefined) || !env.HOME || !path.isAbsolute(env.HOME)) return null;
-    const projectDir = ownProject(runtime, adapter);
+    const projectDir = projectOf(runtime, adapter);
     if (projectDir === null) return null;
     const context = { projectDir, hostSessionId };
 

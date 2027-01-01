@@ -1,7 +1,7 @@
 // Claude Code's session hooks: start and end as the reviewer, the planner's session start, and UserPromptSubmit.
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { adapter, settingsFile } from "../../../../src/adapters/claude-code/index.ts";
 import { HookTranslator } from "../../../../src/adapters/claude-code/hook.ts";
 import { START_ON_ANOTHER_MODEL } from "../../../../src/adapters/claude-code/models.ts";
@@ -225,20 +225,54 @@ test.each(["user-prompt-submit", "session-end"])("the main transcript's route li
   expect(tmbFilesHolding(CREDENTIAL)).toEqual([]);
 });
 
-test("the session start records the input's cwd as the folder the session was launched in, relative to the project Claude Code names", () => {
-  createRecord();
-  const repo = path.join(project, "shop");
-  mkdirSync(repo);
-  process.env.CLAUDE_PROJECT_DIR = project;
-  for (const [session_id, cwd] of [["root", project], ["repo", repo], ["outside", path.dirname(project)], ["none", undefined]] as const) {
-    adapter.answerHook("session-start", JSON.stringify({ hook_event_name: "SessionStart", session_id, cwd }), ATTENDED);
-  }
-  const { store, close } = openRecord({}, project);
-  try {
-    expect(["root", "repo", "outside", "none"].map((id) => store.sessionOf("claude-code", id)!.launchFolder)).toEqual([".", "shop", null, null]);
-  } finally {
-    close();
-  }
+describe("the folder a session was opened in", () => {
+  const names = ["TMB_TEST", "HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"] as const;
+  const saved = names.map((name) => [name, process.env[name]] as const);
+  beforeEach(() => {
+    const home = folderAt("home");
+    Object.assign(process.env, { HOME: home, CLAUDE_CONFIG_DIR: path.join(home, ".claude"), CODEX_HOME: path.join(home, ".codex") });
+    // Without the flag tmb finds the project above a subfolder, as an installed one does.
+    delete process.env.TMB_TEST;
+  });
+  afterEach(() => {
+    for (const [name, value] of saved) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+  });
+
+  const folderAt = (...parts: string[]) => {
+    const folder = path.join(project, ...parts);
+    mkdirSync(folder, { recursive: true });
+    return folder;
+  };
+  const started = (session_id: string, cwd: string | undefined, source = "startup") =>
+    adapter.answerHook("session-start", JSON.stringify({ hook_event_name: "SessionStart", session_id, cwd, source }), ATTENDED);
+  const launchFolders = (...ids: string[]) => {
+    const { store, close } = openRecord({}, project);
+    try {
+      return ids.map((id) => store.sessionOf("claude-code", id)!.launchFolder);
+    } finally {
+      close();
+    }
+  };
+
+  test("is the input's cwd while Claude Code names no project dir", () => {
+    createRecord();
+    started("root", project);
+    started("repo", folderAt("shop"));
+    expect(launchFolders("root", "repo")).toEqual([".", "shop"]);
+  });
+
+  test.each(["startup", "clear", "fork", "resume", "compact"])("is the project dir Claude Code names at a start by %s, wherever the agent works", (source) => {
+    createRecord();
+    const shop = folderAt("shop");
+    const worktree = folderAt(".tmb", "worktrees", "one");
+    process.env.CLAUDE_PROJECT_DIR = project;
+    for (const [id, cwd] of [["in-root", project], ["in-repo", shop], ["in-worktree", worktree], ["outside", path.dirname(project)], ["none", undefined]] as const) started(id, cwd, source);
+    process.env.CLAUDE_PROJECT_DIR = shop;
+    started("moved-up", project, source);
+    process.env.CLAUDE_PROJECT_DIR = worktree;
+    started("left-worktree", project, source);
+    expect(launchFolders("in-root", "in-repo", "in-worktree", "outside", "none", "moved-up", "left-worktree")).toEqual([".", ".", ".", ".", ".", "shop", ".tmb/worktrees/one"]);
+  });
 });
 
 test("the session-start hook runs the run's refresh for its project and passes the line on", () => {
