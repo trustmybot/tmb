@@ -54,26 +54,29 @@ export async function prepareDirectBotobEnrollment(
   const deadline = Math.floor(startedMs) + HOOK_LIMIT_MS;
   let answer: EnrollmentAnswer | undefined;
   try {
-    if (botobEnrollment === undefined || sessionIdVariable === undefined || CODEX_VARIABLES.some((name) => env[name] !== undefined)) return null;
+    if (botobEnrollment === undefined || sessionIdVariable === undefined) return null;
     const stateDir = enrollingStateDir(runtime, adapter);
     const hostSessionId = env[sessionIdVariable];
-    if (stateDir === null || hostSessionId === undefined || !isBotobEnrollmentSession(hostSessionId) || !env.HOME || !path.isAbsolute(env.HOME)) return null;
+    if (stateDir === null || hostSessionId === undefined || !isBotobEnrollmentSession(hostSessionId)) return null;
+    const isStart = event === botobEnrollment.hooks.start;
+    const managedDir = botobStateRoot(stateDir);
+    const refusal = new ChatRefusal(managedDir, adapter.id, hostSessionId);
+    // Before any check that can end the hook: whatever becomes of this start, a registration from before it counts as confirmed no more.
+    if (isStart) refusal.keepStart(Math.floor(startedMs));
+    if (CODEX_VARIABLES.some((name) => env[name] !== undefined) || !env.HOME || !path.isAbsolute(env.HOME)) return null;
     const projectDir = ownProject(runtime, adapter);
     if (projectDir === null) return null;
     const context = { projectDir, hostSessionId };
 
-    const isStart = event === botobEnrollment.hooks.start;
-    let recorded = readDirectChat(context, adapter.id);
+    let recorded = readDirectChat(context, adapter.id, managedDir);
     // The host runs its start hooks side by side, so the one that records the chat may not be done.
     while (isStart && recorded === null && now() < deadline) {
       await sleep(Math.min(RECORD_POLL_MS, Math.max(1, deadline - now())));
-      recorded = readDirectChat(context, adapter.id);
+      recorded = readDirectChat(context, adapter.id, managedDir);
     }
     if (recorded === null || (!isStart && recorded.isConfirmed)) return null;
 
     const home = realpathSync(env.HOME);
-    const managedDir = botobStateRoot(stateDir);
-    const refusal = new ChatRefusal(managedDir, adapter.id, hostSessionId);
     const kept = isStart ? null : refusal.read();
     const program = botobProgramIdentity(home);
     const standing = { program, startedAt: recorded.startedAt, now: now() };
@@ -111,7 +114,7 @@ export async function prepareDirectBotobEnrollment(
     enrollmentResultsDirectory(managedDir, true);
     if ("reason" in rememberBotobHome(stateDir, botobHome)) return null;
     if (selected.status === "empty") return failed("store_missing", occurredMs);
-    if (readDirectChat(context, adapter.id) === null) return null;
+    if (readDirectChat(context, adapter.id, managedDir) === null) return null;
 
     const nonce = randomBytes(16).toString("hex");
     answer = new EnrollmentAnswer(managedDir, { id: adapter.id, botobEnrollment }, hostSessionId, nonce);

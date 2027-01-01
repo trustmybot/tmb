@@ -6,7 +6,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapterById } from "../../../src/adapters/index.ts";
-import { Runtime, consumeBotobEnrollmentResult, managedBotobProvider, prepareBotobEnrollment, prepareDirectBotobEnrollment } from "../../../src/cli/program/index.ts";
+import { Runtime, completeBotobEnrollment, consumeBotobEnrollmentResult, managedBotobProvider, prepareBotobEnrollment, prepareDirectBotobEnrollment } from "../../../src/cli/program/index.ts";
 import { botobEnrollmentHandoff } from "../../../src/cli/program/botob-enrollment-helper.ts";
 import { botobServiceIdentity, type BotobRuntime } from "../../../src/cli/program/botob-runtime.ts";
 import { CLI_ENTRY } from "../../lib/paths.ts";
@@ -658,7 +658,9 @@ describe("Claude Code enrollment", () => {
       const input = { session_id: chat, cwd: project, hook_event_name: "UserPromptSubmit", prompt: "hi" };
       const run = (over: Partial<ClaudeHook> = {}) => claude.run({ event: "botob-enroll-prompt", sessionId: chat, cwd: project, input, ...over, env: { ...env, ...over.env } });
       const enrollments = () => shared.calls().filter(({ args }) => args.startsWith("enroll"));
-      return { claude, shared, run, answers, enrollments, input, home, env };
+      const refusals = path.join(env.TMB_STATE_DIR, "botob-releases", "enrollment", "refusals");
+      const kept = (id = chat) => JSON.parse(readFileSync(path.join(refusals, `${id}.claude-code.json`), "utf8"));
+      return { claude, shared, run, answers, enrollments, input, home, env, refusals, kept };
     }
 
     test.each([["the desktop app", false], ["a terminal", true]])("in %s the shared program is Claude Code's own child, gets the event unread, and its answer reaches the record and not the chat", async (_name, terminal) => {
@@ -710,8 +712,7 @@ describe("Claude Code enrollment", () => {
     test("a refusal leaves the chat its exit code and standard error alone, after the second one a prompt starts no process, and another btb or a resume tries at once", async () => {
       open();
       const f = fixture();
-      const refusals = path.join(f.env.TMB_STATE_DIR, "botob-releases", "enrollment", "refusals");
-      const kept = () => JSON.parse(readFileSync(path.join(refusals, `${chat}.claude-code.json`), "utf8"));
+      const { refusals, kept } = f;
       f.shared.refuseEnroll("session_unverified", "not now");
       for (const count of [1, 2]) {
         expect(f.run()).toMatchObject({ out: "", err: "not now", status: 1 });
@@ -749,10 +750,38 @@ describe("Claude Code enrollment", () => {
       const started = f.run({ event: "botob-enroll", sessionId: fork, listedId: chat, input: { session_id: fork, cwd: project, hook_event_name: "SessionStart", source: "fork" } });
       expect(started).toMatchObject({ out: "", err: "", status: 0 });
       expect([f.shared.calls(), f.claude.lists()]).toEqual([[], 1]);
-      expect(readdirSync(f.home, { recursive: true }).filter((name) => String(name).includes(fork))).toEqual([]);
+      expect(f.kept(fork)).toEqual({ sessionId: fork, started: expect.any(Number) });
       expect(f.run({ sessionId: fork, input: { ...f.input, session_id: fork } })).toMatchObject({ out: "", err: "", status: 0 });
       await until(() => bindingOf(fork) !== null);
       expect([bindingOf(fork)?.name, bindingOf()]).toEqual([`cc-${fork}`, null]);
+    });
+
+    test.each<[string, (f: ReturnType<typeof fixture>) => Partial<ClaudeHook>, number]>([
+      ["that the host does not list yet", () => ({ listedId: "00000000-0000-4000-8000-000000000003" }), 0],
+      ["that BoToB refuses", (f) => (f.shared.refuseEnroll("session_unverified", "not now"), {}), 1],
+    ])("a registered chat killed with no end and started again in a way %s registers at its first prompt, and then runs no btb", async (_name, over, tried) => {
+      open();
+      const f = fixture();
+      const start = { event: "botob-enroll", input: { session_id: chat, cwd: project, hook_event_name: "SessionStart", source: "resume" } };
+      f.run(start);
+      await until(() => bindingOf() !== null && f.answers().length === 0);
+      const before = bindingOf()!.verifiedAt;
+
+      open();
+      f.run({ ...start, ...over(f) });
+      await until(() => f.answers().length === 0);
+      expect([bindingOf()!.verifiedAt, f.enrollments().length]).toEqual([before, 1 + tried]);
+      const startedAt = new Date(f.kept().started).toISOString();
+      expect(before < startedAt).toBe(true);
+
+      f.shared.allowEnroll();
+      const renewed = "c".repeat(32);
+      f.shared.answer("enroll", claudeEnrollmentAnswer(chat, renewed));
+      expect(f.run()).toMatchObject({ out: "", err: "", status: 0 });
+      await until(() => bindingOf()!.bindingRef === renewed && f.answers().length === 0);
+      expect(bindingOf()!.verifiedAt > startedAt).toBe(true);
+      expect(f.run()).toMatchObject({ out: "", err: "", status: 0 });
+      expect(f.enrollments()).toHaveLength(2 + tried);
     });
 
     test.each<[string, (f: ReturnType<typeof fixture>) => Partial<ClaudeHook>]>([
@@ -966,7 +995,7 @@ describe("Claude Code enrollment", () => {
         await tries(2);
         const start = fixture({ event: "botob-enroll", isUserChat: false });
         expect(await start.prepare()).toBeNull();
-        expect([start.asked.programs, start.clock.slept, start.kept()]).toEqual([0, 0, null]);
+        expect([start.asked.programs, start.clock.slept, start.kept()]).toEqual([0, 0, { sessionId: chat, started: expect.any(Number) }]);
         expect([await isTried(), await isTried(), await isTried()]).toEqual([true, true, false]);
       });
 
@@ -1028,12 +1057,73 @@ describe("Claude Code enrollment", () => {
       expect(held.asked).toEqual({ chats: 0, programs: 0, completions: [] });
       const started = fixture({ event: "botob-enroll" });
       expect(await started.prepare()).not.toBeNull();
-      expect(started.kept()).toBeNull();
+      expect(started.kept()).toMatchObject({ started: expect.any(Number), count: 1, reason: "no_answer" });
+      await Bun.sleep(2);
+      expect(bind()).toBe(true);
+      const since = fixture();
+      expect(await since.prepare()).toBeNull();
+      expect(since.asked.chats).toBe(0);
       await Bun.sleep(2);
       withRecordAt(project, (store) => store.sessions.endSession("claude-code", chat));
       await Bun.sleep(2);
       open();
       expect(await fixture().prepare()).not.toBeNull();
+    });
+
+    describe("a start that the record does not show, as after a crash", () => {
+      const registered = async () => {
+        const sessionId = open();
+        withRecordAt(project, (store) => store.botobDelivery.saveBinding({ sessionId, hostSessionId: chat, name: `cc-${chat}`, bindingRef: reference, scope: project, verifiedAt: new Date().toISOString() }));
+        expect(await fixture().prepare()).toBeNull();
+        await Bun.sleep(2);
+        open();
+      };
+
+      test.each<[string, Parameters<typeof fixture>[0], (f: ReturnType<typeof fixture>) => void]>([
+        ["is not proven", { isUserChat: false }, () => {}],
+        ["runs out of time", { slowMs: 2_000 }, () => {}],
+        ["finds another tmb that writes", {}, ({ home }) => mkdirSync(path.join(home, ".btb.tmb-writer.lock"))],
+        ["ends at its first check", { env: { CODEX_CI: "1" } }, () => {}],
+      ])("and that %s leaves the registration to the first prompt", async (_name, given, prepare) => {
+        await registered();
+        const start = fixture({ event: "botob-enroll", ...given });
+        prepare(start);
+        expect(await start.prepare()).toBeNull();
+        expect(lstatSync(start.keptFile).mode & 0o777).toBe(0o600);
+        rmSync(path.join(start.home, ".btb.tmb-writer.lock"), { recursive: true, force: true });
+        expect(await fixture().prepare()).not.toBeNull();
+      });
+
+      test("counts a refusal that BoToB gives since as a failure, though an older registration is recorded", async () => {
+        await registered();
+        await fixture({ event: "botob-enroll", isUserChat: false }).prepare();
+        const prompt = fixture();
+        expect(await prompt.prepare()).not.toBeNull();
+        const [file] = prompt.files();
+        writeFileSync(path.join(prompt.results, file!), JSON.stringify({ version: 2, result: "error", error: "session_unverified" }));
+        expect(await completeBotobEnrollment(prompt.asked.completions[0] as Parameters<typeof completeBotobEnrollment>[0])).toBe(false);
+        expect(prompt.kept()).toMatchObject({ started: expect.any(Number), count: 1, reason: "session_unverified" });
+      });
+
+      test("and whose moment cannot be kept holds nothing back", async () => {
+        await registered();
+        const start = fixture({ event: "botob-enroll" });
+        mkdirSync(start.keptFile, { recursive: true, mode: 0o700 });
+        for (const folder of [start.refusals, path.dirname(start.refusals), path.dirname(path.dirname(start.refusals))]) chmodSync(folder, 0o700);
+        expect(await start.prepare()).not.toBeNull();
+      });
+
+      test("ends a row of failures and stays kept when they are forgotten", async () => {
+        open();
+        for (let time = 0; time < 2; time++) await fixture().prepare();
+        expect(await fixture().prepare()).toBeNull();
+        await Bun.sleep(2);
+        const start = fixture({ event: "botob-enroll", cwd: scratch });
+        expect(await start.prepare()).toBeNull();
+        expect(start.kept()).toMatchObject({ started: expect.any(Number), count: 2 });
+        expect(await fixture().prepare()).not.toBeNull();
+        expect(fixture().kept()).toMatchObject({ started: start.kept().started, count: 1 });
+      });
     });
   });
 });

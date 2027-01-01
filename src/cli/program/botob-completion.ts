@@ -32,10 +32,10 @@ function isCanonicalFile(file: string): boolean {
 const hasRecord = (projectDir: string): boolean => isCanonicalFile(projectDbPath(projectDir));
 
 /** Waits for what the shared program writes into its own answer file, records the binding or why there is none, and removes the file. The hook kept the try as one without an answer. */
-async function completeDirectEnrollment(answer: EnrollmentAnswer, refusal: ChatRefusal, projectDir: string, occurredMs: number, { now, sleep }: Required<CompletionClock>): Promise<boolean> {
+async function completeDirectEnrollment(answer: EnrollmentAnswer, refusal: ChatRefusal, { projectDir, managedDir, occurredMs }: { projectDir: string; managedDir: string; occurredMs: number }, { now, sleep }: Required<CompletionClock>): Promise<boolean> {
   // BoToB can refuse a prompt of a chat that it registered a moment before, which is no failure of that chat.
   const fail = (reason: RefusalReason) => {
-    if (readDirectChat({ projectDir, hostSessionId: answer.hostSessionId }, answer.host.id)?.isConfirmed === true) refusal.clear();
+    if (readDirectChat({ projectDir, hostSessionId: answer.hostSessionId }, answer.host.id, managedDir)?.isConfirmed === true) refusal.clear();
     else refusal.explain(occurredMs, reason);
   };
   try {
@@ -76,7 +76,7 @@ export async function completeBotobEnrollment(
     const managedDir = botobStateRoot(stateDir);
     // The hook made the answer file before it started this process, so the file tells which way the chat registers.
     const direct = directEnrollmentAnswers(managedDir, hostSessionId, nonce, HOST_ADAPTERS).find((answer) => answer.exists());
-    if (direct !== undefined) return await completeDirectEnrollment(direct, new ChatRefusal(managedDir, direct.host.id, hostSessionId), projectDir, occurredMs, { now, sleep });
+    if (direct !== undefined) return await completeDirectEnrollment(direct, new ChatRefusal(managedDir, direct.host.id, hostSessionId), { projectDir, managedDir, occurredMs }, { now, sleep });
     const address = { managedDir, sessionId: hostSessionId, scope: projectDir, botobHome };
     const attempt = { nonce, occurredMs };
     for (let attempts = STORE_WINDOW_MS / COMPLETION_POLL_MS; attempts > 0; attempts--) {

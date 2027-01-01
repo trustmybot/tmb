@@ -257,11 +257,11 @@ describe("doctor on main chats that tmb registers by itself", () => {
     open("worker", { role: "worker" });
     expect(look(["a", "other", "worker"])).toEqual([{
       check: "BoToB enrollment", scope: "project", status: "ok",
-      summary: `tmb has not registered this open main chat in BoToB: ${id}`,
+      summary: `tmb has not registered this open main chat in BoToB since it last started: ${id}`,
       fix: { say: `a chat opened in the project's own folder registers at its next prompt, or ${BY_HAND}` },
     }]);
     for (const over of [{ platform: "linux" }, { installed: null }, { program: { name: "tmb", channel: "stable" } }]) expect(look(["a"], over)).toEqual([]);
-    record.store.botobDelivery.saveBinding({ sessionId: id, hostSessionId: "a", name: "cc-a", bindingRef: "r", scope: realpathSync(record.dir), verifiedAt: AT });
+    record.store.botobDelivery.saveBinding({ sessionId: id, hostSessionId: "a", name: "cc-a", bindingRef: "r", scope: realpathSync(record.dir), verifiedAt: new Date().toISOString() });
     expect(look(["a"])).toEqual([]);
   });
 
@@ -269,7 +269,7 @@ describe("doctor on main chats that tmb registers by itself", () => {
     const id = open("a");
     expect(look(["a"], {}, BTB_CAPABILITIES)).toMatchObject([{
       status: "ok",
-      summary: `tmb has not registered this open main chat in BoToB: ${id}, as BoToB ${BTB_VERSION} lacks \`claude_enrollment_v2\`, which tmb's next update of BoToB brings`,
+      summary: `tmb has not registered this open main chat in BoToB since it last started: ${id}, as BoToB ${BTB_VERSION} lacks \`claude_enrollment_v2\`, which tmb's next update of BoToB brings`,
       fix: { say: `a chat opened in the project's own folder registers at the first prompt after tmb's next update of BoToB, which \`tmb-dev update\` does now, or ${BY_HAND}` },
     }]);
     expect(botobCheck(env(), answering())).toEqual([]);
@@ -283,7 +283,7 @@ describe("doctor on main chats that tmb registers by itself", () => {
     const keep = (over: object = {}) => refusal.keep({ count: 2, at, reason: "binding_conflict", program: botobProgramIdentity(home), ...over });
     const told = (over: object = {}, capabilities = BTB_CAPABILITIES_V2) => { const [found] = look([chat], over, capabilities); return [found!.summary, found!.fix!.say]; };
     const NEXT = `a chat opened in the project's own folder registers at its next prompt, or ${BY_HAND}`;
-    const summary = `tmb has not registered this open main chat in BoToB: ${id}. The last try for ${id}, at ${new Date(at).toISOString()}, failed: The chat's BoToB name is bound to another place, such as an earlier process of the same chat.`;
+    const summary = `tmb has not registered this open main chat in BoToB since it last started: ${id}. The last try for ${id}, at ${new Date(at).toISOString()}, failed: The chat's BoToB name is bound to another place, such as an earlier process of the same chat.`;
 
     keep({ count: 1 });
     expect(told()).toEqual([summary, NEXT]);
@@ -297,6 +297,20 @@ describe("doctor on main chats that tmb registers by itself", () => {
     const [cause, say] = told({}, BTB_CAPABILITIES);
     expect(cause).toEndWith("which tmb's next update of BoToB brings");
     expect(say).toContain("registers at the first prompt after tmb's next update of BoToB");
+  });
+
+  test("names a registered chat that started again since, by the moment its start hook kept, until it is registered again", () => {
+    const chat = "5dc26009-2d7d-45f6-b08b-6130dbec0311";
+    const id = open(chat);
+    const register = (at: number) => record.store.botobDelivery.saveBinding({ sessionId: id, hostSessionId: chat, name: `cc-${chat}`, bindingRef: "r", scope: realpathSync(record.dir), verifiedAt: new Date(at).toISOString() });
+    const now = Date.now();
+    register(now + 1);
+    expect(look([chat])).toEqual([]);
+    open(chat);
+    new ChatRefusal(path.join(stateDir, "botob-releases"), "loud", chat).keepStart(now + 2);
+    expect(look([chat])[0]!.summary).toBe(`tmb has not registered this open main chat in BoToB since it last started: ${id}`);
+    register(now + 2);
+    expect(look([chat])).toEqual([]);
   });
 
   test("tells a chat of another folder, which only joins by hand", () => {

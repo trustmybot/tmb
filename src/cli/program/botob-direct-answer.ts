@@ -7,7 +7,7 @@ import type { HostAdapter } from "../../adapters/index.ts";
 import { openProjectStore, projectDbPath, SCHEMA_VERSION, Store } from "../../engine/index.ts";
 import { enrollmentResultsDirectory, isBotobEnrollmentNonce, isBotobEnrollmentSession, readPrivateResult, removeFile } from "./botob-enrollment-helper.ts";
 import { eligibleSession, type EnrollmentContext } from "./botob-lifecycle.ts";
-import { lastStartOf, type RefusalReason, refusalReasonOf } from "./botob-refusals.ts";
+import { type RefusalReason, refusalReasonOf, registrationOf } from "./botob-refusals.ts";
 
 type DirectHost = Pick<HostAdapter, "id"> & { botobEnrollment: NonNullable<HostAdapter["botobEnrollment"]> };
 type Bound = { state: "bound"; name: string; bindingRef: string; verifiedAt: string };
@@ -61,22 +61,15 @@ export function directEnrollmentAnswers(managedDir: string, hostSessionId: strin
   return adapters.flatMap(({ id, botobEnrollment }) => (botobEnrollment === undefined ? [] : [new EnrollmentAnswer(managedDir, { id, botobEnrollment }, hostSessionId, nonce)]));
 }
 
-/** `isConfirmed`: the record holds a registration made since the chat last started. */
-type DirectChat = { startedAt: string; isConfirmed: boolean };
-
 /** The chat as the record holds it now, read only, so a record that is busy or of another shape is no wait and no upgrade; null when it holds no eligible session. */
-export function readDirectChat(context: EnrollmentContext, host: string): DirectChat | null {
+export function readDirectChat(context: EnrollmentContext, host: string, managedDir: string): ReturnType<typeof registrationOf> | null {
   let db: Database | undefined;
   try {
     db = new Database(projectDbPath(context.projectDir), { readonly: true });
     if ((db.query("PRAGMA user_version").get() as { user_version: number }).user_version !== SCHEMA_VERSION) return null;
     const store = new Store(db);
     const session = eligibleSession(store, context, host);
-    if (session === null) return null;
-    const binding = store.botobDelivery.getBinding(session.id);
-    const startedAt = lastStartOf(store, session);
-    const isConfirmed = binding !== null && binding.hostSessionId === context.hostSessionId && binding.scope === context.projectDir && binding.verifiedAt >= startedAt;
-    return { startedAt, isConfirmed };
+    return session === null ? null : registrationOf(store, session, context.projectDir, managedDir);
   } catch {
     return null;
   } finally {

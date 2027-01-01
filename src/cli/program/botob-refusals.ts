@@ -1,5 +1,6 @@
-// What tmb keeps of a chat's registration in BoToB that did not succeed, so that the next tries are spaced out instead of costing each
-// prompt the same again. One small private file a chat, in tmb's state folder; one that cannot be read or written holds no try back.
+// What tmb keeps of a chat beside the record, in one small private file a chat in tmb's state folder: the moment of its latest start, and
+// its registration in BoToB that did not succeed, so that the next tries are spaced out instead of costing each prompt the same again.
+// A file that cannot be read or written holds no try back.
 import { randomUUID } from "node:crypto";
 import { lstatSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -43,9 +44,21 @@ export const refusalText = ({ reason }: KeptRefusal): string => REASONS[reason];
 /** The reason for an error code BoToB answered; whatever else it wrote is not kept. */
 export const refusalReasonOf = (code: unknown): RefusalReason => (isReason(code) ? code : "refused");
 
-/** When the session last started: its newest event that made it open. */
-export function lastStartOf(store: Store, { id, startedAt }: Session): string {
+/** When the session last started by the record: its newest event that made it open. A start of one still open there, as after a crash, leaves none. */
+function recordedStartOf(store: Store, { id, startedAt }: Session): string {
   return store.history(id).filter(({ data }) => data.ended_at === null).map(({ at }) => at).toSorted().at(-1) ?? startedAt;
+}
+
+/**
+ * When the chat last started, by the record or by what its start hook kept, and whether the record holds a registration of it for the
+ * project at `scope` made since. The prompt hook, the completion and doctor all go by this.
+ */
+export function registrationOf(store: Store, session: Session, scope: string, managedDir: string): { startedAt: string; isConfirmed: boolean } {
+  const recorded = recordedStartOf(store, session);
+  const kept = new ChatRefusal(managedDir, session.host, session.hostSessionId).latestStart() ?? recorded;
+  const startedAt = kept > recorded ? kept : recorded;
+  const binding = store.botobDelivery.getBinding(session.id);
+  return { startedAt, isConfirmed: binding !== null && binding.hostSessionId === session.hostSessionId && binding.scope === scope && binding.verifiedAt >= startedAt };
 }
 
 type Standing = { program: string | null; startedAt: string; now: number };
@@ -65,29 +78,58 @@ export function waitsUntil(kept: KeptRefusal | null, standing: Standing): number
 /** How many failures in a row there are if the try made now fails too. */
 export const failuresWithThis = (kept: KeptRefusal | null, standing: Standing): number => (kept !== null && stillCounts(kept, standing) ? kept.count + 1 : 1);
 
-/** The kept refusal of one chat. No method throws. */
+/** What the file holds; `started` is null when no start hook of the chat kept its moment. */
+type Entry = { started: number | null; refusal: KeptRefusal | null };
+
+const isMoment = (value: unknown): value is number => Number.isSafeInteger(value) && !Number.isNaN(new Date(value as number).getTime());
+
+/** The kept refusal of one chat, and the moment of its latest start. No method throws. */
 export class ChatRefusal {
   constructor(private readonly managedDir: string, private readonly host: string, private readonly sessionId: string) {}
 
   read(): KeptRefusal | null {
-    try {
-      const held = readPrivateResult(this.fileIn(enrollmentRefusalsDirectory(this.managedDir)));
-      if (held === null) return null;
-      const { sessionId, count, at, reason, program } = JSON.parse(held.text) as Record<keyof KeptRefusal, unknown>;
-      return sessionId === this.sessionId && Number.isSafeInteger(count) && (count as number) > 0 && Number.isSafeInteger(at) && isReason(reason) &&
-        (program === null || typeof program === "string") ? { sessionId, count: count as number, at: at as number, reason, program } : null;
-    } catch {
-      return null;
-    }
+    return this.entry().refusal;
+  }
+
+  /** When the chat's start hook last ran, as the record writes times; null when that is not kept. */
+  latestStart(): string | null {
+    const { started } = this.entry();
+    return started === null ? null : new Date(started).toISOString();
+  }
+
+  /** Keeps the moment of a start of the chat, which ends the confirmation of a registration made before it. */
+  keepStart(started: number): void {
+    this.write({ started, refusal: this.read() });
   }
 
   keep(refusal: Omit<KeptRefusal, "sessionId">): void {
+    this.write({ started: this.entry().started, refusal: { sessionId: this.sessionId, ...refusal } });
+  }
+
+  private entry(): Entry {
+    const nothing: Entry = { started: null, refusal: null };
+    try {
+      const held = readPrivateResult(this.fileIn(enrollmentRefusalsDirectory(this.managedDir)));
+      if (held === null) return nothing;
+      const { sessionId, started, count, at, reason, program } = JSON.parse(held.text) as Record<keyof KeptRefusal | "started", unknown>;
+      if (sessionId !== this.sessionId) return nothing;
+      return {
+        started: isMoment(started) ? started : null,
+        refusal: Number.isSafeInteger(count) && (count as number) > 0 && Number.isSafeInteger(at) && isReason(reason) &&
+          (program === null || typeof program === "string") ? { sessionId, count: count as number, at: at as number, reason, program } : null,
+      };
+    } catch {
+      return nothing;
+    }
+  }
+
+  private write({ started, refusal }: Entry): void {
     let temporary: string | undefined;
     try {
       const folder = enrollmentRefusalsDirectory(this.managedDir, true);
       const file = this.fileIn(folder);
       temporary = `${file}.${randomUUID()}`;
-      writeFileSync(temporary, JSON.stringify({ sessionId: this.sessionId, ...refusal }), { flag: "wx", mode: 0o600 });
+      writeFileSync(temporary, JSON.stringify({ sessionId: this.sessionId, ...(started === null ? {} : { started }), ...refusal }), { flag: "wx", mode: 0o600 });
       renameSync(temporary, file);
       temporary = undefined;
       removeOldEntries(folder);
@@ -102,7 +144,10 @@ export class ChatRefusal {
     if (kept?.at === at && kept.reason !== reason) this.keep({ ...kept, reason });
   }
 
+  /** Forgets the refusal; the moment of the latest start stays. */
   clear(): void {
+    const { started } = this.entry();
+    if (started !== null) return this.write({ started, refusal: null });
     try {
       const folder = enrollmentRefusalsDirectory(this.managedDir);
       removeFile(this.fileIn(folder));
