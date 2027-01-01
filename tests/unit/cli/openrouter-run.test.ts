@@ -122,20 +122,61 @@ test.each([[404, []], [500, []], [404, ["found"]], [500, ["found"]]])("ends the 
   expect(await after(1)).toEqual(BLIND);
 });
 
-test.each([[[]], [["found"]]])("ends the run when a single ended answer waits five minutes, after the reports of %p", async (found) => {
+test.each([[[]], [["found"]]])("a single ended answer with no report never ends the run, after the reports of %p", async (found) => {
   const { after } = runOf(missing(404));
   await after(10 * MINUTE, found);
   await after(SECOND, [...found, "gen-1"]);
-  expect(await after(5 * MINUTE - 1)).toBeUndefined();
+  for (let minute = 0; minute < 60; minute += 1) expect(await after(MINUTE)).toBeUndefined();
+});
+
+test.each([[["lost-1"]], [["lost-1", "lost-2"]]])("goes on through an hour's command once an answer newer than %p has its report, and still asks for theirs", async (lost) => {
+  const { after, asked, realCost } = runOf(missing(404));
+  await after(0, lost);
+  await after(30 * SECOND, [...lost, "found"]);
+  const before = asked.length;
+  for (let minute = 0; minute < 60; minute += 1) expect(await after(MINUTE)).toBeUndefined();
+  expect(asked.slice(before)).toEqual(expect.arrayContaining(lost));
+  expect(realCost).toMatchObject({ missing: lost.length, requests: lost.length + 1 });
+});
+
+test("lost answers do not count towards the two that end the run", async () => {
+  const { after } = runOf(missing(404));
+  await after(0, ["lost-1", "lost-2"]);
+  await after(SECOND, ["lost-1", "lost-2", "found"]);
+  await after(SECOND, ["lost-1", "lost-2", "found", "gen-1"]);
+  expect(await after(10 * MINUTE)).toBeUndefined();
+  await after(0, ["lost-1", "lost-2", "found", "gen-1", "gen-2"]);
+  expect(await after(MINUTE - 1)).toBeUndefined();
   expect(await after(1)).toEqual(BLIND);
 });
 
-test("a report that comes gives the answers still waiting their time again", async () => {
-  const { after } = runOf((id, now) => (id === "late" && now >= 50 * SECOND ? { usd: 1 } : { status: 404 }));
-  await after(0, ["gen-1", "gen-2", "late"]);
+test("a late report of an older answer gives the newer ones no more time", async () => {
+  const { after, realCost } = runOf((id, now) => (id === "late" && now >= 50 * SECOND ? { usd: 1 } : { status: 404 }));
+  await after(0, ["late"]);
+  await after(SECOND, ["late", "gen-1", "gen-2"]);
   await after(50 * SECOND);
+  expect(realCost.reports).toHaveLength(1);
+  expect(await after(10 * SECOND - 1)).toBeUndefined();
+  expect(await after(1)).toEqual(BLIND);
+});
+
+test("a subagent's answers are newer or older by when they ended, wherever the host's files list them", async () => {
+  const { after } = runOf(missing(404));
+  const main = ["main-1", "main-2"];
+  await after(0, [...main, streaming("found")]);
+  await after(SECOND, [...main, "found"]);
+  for (let minute = 0; minute < 60; minute += 1) expect(await after(MINUTE)).toBeUndefined();
+  await after(0, [...main, "main-3", "found", "sub-1"]);
   expect(await after(MINUTE - 1)).toBeUndefined();
   expect(await after(1)).toEqual(BLIND);
+});
+
+test("a report found of an answer not yet seen to end makes the answers that ended before it older", async () => {
+  const { after, realCost } = runOf(missing(404));
+  await after(0, ["gen-1", "gen-2"]);
+  await after(SECOND, ["gen-1", "gen-2", streaming("found")]);
+  expect(realCost.reports).toHaveLength(1);
+  expect(await after(10 * MINUTE)).toBeUndefined();
 });
 
 test("an answer that is still streaming never counts as waiting, and does from its end on", async () => {
@@ -160,7 +201,17 @@ test("an answer with no generation id is a request with no report, asked for und
   expect(clock.now() - endedAt).toBeLessThan(SECOND);
   expect(asked).toEqual(["gen-1"]);
   expect(realCost).toMatchObject({ requests: 2, missing: 1, usd: 1 });
-  expect(await after(5 * MINUTE)).toEqual(BLIND);
+});
+
+test("answers with no generation id end the run as those with no report do", async () => {
+  const { after } = runOf(() => ({ usd: 1 }));
+  const unnamed = (id: string): SessionRequest => ({ id, providerRequestId: null, isEnded: true });
+  await after(0, ["gen-1"]);
+  await after(SECOND, ["gen-1", unnamed("held-a")]);
+  expect(await after(10 * MINUTE)).toBeUndefined();
+  await after(0, ["gen-1", unnamed("held-a"), unnamed("held-b")]);
+  expect(await after(MINUTE - 1)).toBeUndefined();
+  expect(await after(1)).toEqual(BLIND);
 });
 
 test("a command that runs for an hour ends nothing, before the first answer or after it", async () => {

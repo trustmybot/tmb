@@ -564,7 +564,7 @@ What holds on both hosts comes first, then what each does its own way. A start c
 - **How far a run can pass its limit.** By the answers whose reports are still being looked up, and the one being written when the host is ended. A run that ended well before tmb could end it is not stopped.
 - **A run whose cost tmb cannot see is ended,** as `failed`, with one line:
   - OpenRouter refuses the key for a report.
-  - At least two answers waited a minute for their reports and none was found in that time, or a single one waited five minutes, as its report may be lost while a long command runs. Each report found starts that time again. An answer waits only from when the host's file shows that it ended: in Claude Code's transcript, once it has a stop reason or a later message follows it, while Codex writes an answer only when it ended. So one that is still streaming ends no run.
+  - At least two ended answers, each newer than the newest answer with a report, waited a minute for theirs. Newer is by when tmb first saw that the answer ended, as the requests of subagents interleave. An answer that is not newer has lost its report: it stays in the count of missing reports and is still asked for, but never ends the run. Nor does a single waiting answer, as the run has spent at most that one since. An answer waits only from when the host's file shows that it ended: in Claude Code's transcript, once it has a stop reason or a later message follows it, while Codex writes an answer only when it ended. So one that is still streaming ends no run.
   - On Codex, the session file names another provider than the start's.
   - For a minute tmb can read no session file, as on [Codex](#on-codex).
 

@@ -8,9 +8,9 @@ const AT_ONCE = 4;
 /** How long after a lookup that found nothing the same request is asked for again: this much longer each time, up to the most. */
 const ASK_AGAIN_MS = 2_000;
 const ASK_AGAIN_MAX_MS = 15_000;
-/** How long ended answers may wait with no report found before the run's limit counts as blind: two or more of them, and a single one, whose report may be lost. */
-const SEVERAL_WAIT_MAX_MS = 60_000;
-const ONE_WAITS_MAX_MS = 5 * 60_000;
+/** The run's limit counts as blind once this many ended answers, each newer than every answer with a report, have waited this long for theirs. */
+const BLIND_ANSWERS = 2;
+const BLIND_WAIT_MS = 60_000;
 /** How long the lookups after the run's end may take in all, how often each is then repeated, and how often their end is checked. */
 export const LAST_LOOKUPS_MS = 3 * OPENROUTER_REQUEST_MS;
 const LAST_ASK_AGAIN_MS = 1_000;
@@ -36,7 +36,8 @@ export class RealCost {
   private readonly found = new Map<string, HeldReport>();
   private readonly working = new Set<Promise<void>>();
   private asking = 0;
-  private lastFoundAt = -Infinity;
+  /** When the newest answer with a report ended. An answer that ended no later and has none is lost, not late. */
+  private newestReportedEndedAt = -Infinity;
   private isLast = false;
   private refused = false;
   private readonly client: OpenRouterReports;
@@ -73,11 +74,11 @@ export class RealCost {
     return this.reports.reduce((sum, { costUsd }) => sum + (costUsd ?? 0), 0);
   }
 
-  /** Whether nothing now tells what the run spends: no report was found for too long while answers that ended waited for theirs. */
+  /** Whether nothing now tells what the run spends. A single answer without a report never makes it so, as the run has spent at most that one since. */
   get isBlind(): boolean {
     const now = this.now();
-    const waits = [...this.waiting.values()].flatMap(({ endedAt }) => (endedAt === undefined ? [] : [now - Math.max(endedAt, this.lastFoundAt)]));
-    return waits.filter((ms) => ms >= SEVERAL_WAIT_MAX_MS).length > 1 || waits.some((ms) => ms >= ONE_WAITS_MAX_MS);
+    const late = [...this.waiting.values()].filter(({ endedAt }) => endedAt !== undefined && endedAt > this.newestReportedEndedAt && now - endedAt >= BLIND_WAIT_MS);
+    return late.length >= BLIND_ANSWERS;
   }
 
   /** Takes the run's requests as the host's file now shows them. */
@@ -138,7 +139,7 @@ export class RealCost {
     const report = { ...answer.report, requestId: id };
     this.waiting.delete(id);
     this.found.set(id, report);
-    this.lastFoundAt = this.now();
+    this.newestReportedEndedAt = Math.max(this.newestReportedEndedAt, request.endedAt ?? this.now());
     this.found.set(id, { ...report, quantization: await this.client.quantizationOf(report) });
   }
 }
