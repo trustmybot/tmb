@@ -4,17 +4,20 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { issueRemoteOf, settingsOf, loginsOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, registerHostModels, roleModelText, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
+import { issueRemoteOf, settingsOf, loginsOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, roleModelText, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
-import { billingOf, botobWakesPlanners, botobOn, botobOnIn, configFilePath, configFileText, hostsWithNoBilling, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_PRESETS, syncAnswered, syncPresetOf, type SyncSettings, changedSync } from "../../../../src/engine/workspace/index.ts";
+import { registerFamilyOrder, registerRoleModelFamily, billingOf, configFilePath, configFileText, hostsWithNoBilling, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_PRESETS, syncAnswered, syncPresetOf, type SyncSettings, changedSync } from "../../../../src/engine/workspace/index.ts";
 import type { PrTests, TestSuite } from "../../../../src/engine/workspace/setting-types.ts";
+import { setHostModelRulesForTest } from "../../../lib/host-model-rules.ts";
 import { copyEmptyRecord } from "../../../lib/record.ts";
 import { WRITTEN_DEFAULTS } from "../../../lib/values.ts";
 
 setDefaultTimeout(30_000);
 
 const HUMAN: Actor = { kind: "human" };
+registerFamilyOrder(["haiku", "sonnet", "opus", "fable"]);
+registerFamilyOrder(["luna", "sol", "astra"]);
 
 let dir: string;
 /** The lines of the config file that set a key of sync. */
@@ -237,93 +240,111 @@ describe("validation", () => {
     expect(() => validateSetting("role_models", { "host-a": "m" })).toThrow(/models of host-a must map each role/);
     expect(() => validateSetting("role_models", { "host-a": { Worker: { model: "m" } } })).toThrow(/a role is named in lowercase/);
     expect(() => validateSetting("role_models", { "host-a": { worker: "m" } })).toThrow(/must be an object with model and effort/);
-    expect(() => validateSetting("role_models", { "host-a": { worker: { model: "m", speed: "fast" } } })).toThrow(/takes model, effort, server, billing and max_usd, not speed/);
+    expect(() => validateSetting("role_models", { "host-a": { worker: { model: "m", speed: "fast" } } })).toThrow(/takes model, effort, server, billing, max_usd and range, not speed/);
     expect(() => validateSetting("role_models", { "host-a": { worker: { model: " " } } })).toThrow(SettingError);
     expect(() => validateSetting("role_models", { "host-a": { worker: { effort: "mid" } } })).toThrow(SettingError);
     expect(() => validateSetting("role_models", { "host-a": { worker: { model: "m", effort: "" } } })).toThrow(SettingError);
     expect(store.listSettingChanges()).toHaveLength(0);
   });
 
-  test("refuses a model a host that lists its models does not know, naming the key, and keeps the session word and an unlisted host's names", () => {
-    registerHostModels("host-listed", { knownModels: ["full-model-1"] });
-    try {
-      expect(validateSetting("role_models", { "host-listed": { worker: { model: "full-model-1", effort: "low" }, reviewer: { model: "Session" } }, "host-other": { worker: { model: "anything" } } })).toEqual({
-        "host-listed": { reviewer: { model: "session" }, worker: { model: "full-model-1", effort: "low" } },
-        "host-other": { worker: { model: "anything" } },
-      });
-      let refused: SettingError | null = null;
-      try {
-        validateSetting("role_models", { "host-listed": { worker: { model: "alias" } } });
-      } catch (error) {
-        refused = error as SettingError;
-      }
-      expect(refused?.message).toMatch(/host-listed does not know the model "alias" for the role worker; it knows full-model-1/);
-      expect(refused?.keyPath).toEqual(["role_models", "host-listed", "worker", "model"]);
-      expect(() => writeSetting(store, HUMAN, "role_models", { "host-listed": { worker: { model: "alias" } } })).toThrow(/does not know the model/);
-      expect(store.listSettingChanges()).toHaveLength(0);
-    } finally {
-      registerHostModels("host-listed", {});
+  test("stores existing IDs and family preferences independently of the host's recommendations", () => {
+    setHostModelRulesForTest("host-listed", { knownModels: ["gpt-6.2-sol"] });
+    const models = { "host-listed": { worker: { model: "gpt-6.3-astra", effort: "low" }, reviewer: { model: "session" } }, "host-other": { worker: { model: "opus" } } };
+    expect(writeSetting(store, HUMAN, "role_models", models)).toBe(true);
+    expect(readSettings(store).role_models).toEqual(models);
+  });
+
+  test("keeps a range as given, with the preferred pair at an end, between them or named by its ID", () => {
+    registerRoleModelFamily((model) => /^maker-([a-z]+)-\d/.exec(model)?.[1]);
+    setHostModelRulesForTest("host-a", { modelVariantEffort: (model) => /-(low|high)$/.exec(model)?.[1] });
+    const range = [{ model: "haiku", effort: "medium" }, { model: "fable", effort: "high" }] as const;
+    for (const preferred of [range[0]!, range[1]!, { model: "opus" }, { model: "opus", effort: "max" }, { model: "maker-fable-5-high" }]) {
+      const models = { "host-a": { worker: { ...preferred, range } } };
+      expect(validateSetting("role_models", models)).toEqual(models);
     }
+    expect(() => validateSetting("role_models", { "host-a": { worker: { model: "maker-haiku-5-low", range } } })).toThrow(/maker-haiku-5-low at low effort, is outside its range/);
+    for (const ends of [[{ model: "opus" }, { model: "opus" }], [{ model: "opus", effort: "high" }, { model: "opus", effort: "high" }]] as const) {
+      const models = { "host-a": { worker: { ...ends[0]!, range: ends } } };
+      expect(validateSetting("role_models", models)).toEqual(models);
+    }
+  });
+
+  const [LOW, HIGH] = [{ model: "haiku", effort: "medium" }, { model: "fable", effort: "high" }];
+  test.each([
+    ["no end", { range: [] }, /range must be a list of exactly two model and effort pairs, the minimum and then the maximum/],
+    ["one end", { range: [LOW] }, /exactly two/],
+    ["three pairs", { range: [LOW, { model: "opus" }, HIGH] }, /exactly two/],
+    ["no list", { range: { minimum: LOW, maximum: HIGH } }, /exactly two/],
+    ["an end that is no pair", { range: [LOW, "fable"] }, /range's maximum must be an object with a model and optional effort/],
+    ["an end with billing", { range: [LOW, { model: "fable", billing: "api" }] }, /range's maximum must be an object/],
+    ["a blank effort", { range: [LOW, { model: "fable", effort: "" }] }, /range's maximum's effort/],
+    ["an effort of no known level", { range: [{ model: "haiku", effort: "deep" }, HIGH] }, /range's minimum's effort must be one of none, minimal, low, medium, high, xhigh, max, or left out; got "deep"/],
+    ...["opus-5.5", "opus-5-5", "opus-v5", "provider/opus", "provider:opus", "session", "mystery"].map((model) => [`the model ${model}`, { range: [{ model }, HIGH] }, /range's minimum's model must be a family keyword with no version, one of (.*, )?haiku, sonnet, opus, fable(, .*)?; got/] as const),
+    ["ends of two vendors", { range: [LOW, { model: "astra" }] }, /must name two models of one vendor; haiku goes with haiku, sonnet, opus, fable, not with astra/],
+    ["the minimum above the maximum", { range: [HIGH, LOW] }, /minimum above its maximum, fable:high to haiku:medium; put the lesser first, in the order haiku, sonnet, opus, fable/],
+    ["one family with its efforts swapped", { range: [{ model: "opus", effort: "high" }, { model: "opus", effort: "low" }] }, /minimum above its maximum, opus:high to opus:low/],
+    ["a preferred model outside", { model: "sonnet", range: [{ model: "opus" }, HIGH] }, /preferred pair, sonnet at high effort, is outside its range, opus to fable:high; change the pair or the range/],
+    ["a preferred effort below the minimum's", { model: "haiku", effort: "low", range: [LOW, HIGH] }, /preferred pair, haiku at low effort, is outside/],
+    ["a preferred effort above the maximum's", { model: "fable", effort: "max", range: [LOW, HIGH] }, /preferred pair, fable at max effort, is outside/],
+    ["a preferred end without the effort it needs", { model: "haiku", effort: undefined, range: [LOW, HIGH] }, /preferred pair, haiku at no set effort, is outside/],
+    ["the session's word", { model: "session", effort: undefined, range: [LOW, HIGH] }, /preferred pair, session at no set effort, is outside/],
+    ["a local server", { server: "http://127.0.0.1:11434", range: [LOW, HIGH] }, /range cannot be set beside a server: a local server's models have no order; leave one of them out/],
+    ["the list of choices it replaced", { choices: [LOW, HIGH] }, /takes model, effort, server, billing, max_usd and range, not choices/],
+  ] as const)("refuses a range with %s, recording nothing", (_what, settings, says) => {
+    setHostModelRulesForTest("host-a", { takesServer: true });
+    expect(() => writeSetting(store, HUMAN, "role_models", { "host-a": { worker: { model: "opus", effort: "high", ...settings } } })).toThrow(says);
+    expect(store.listSettingChanges()).toHaveLength(0);
   });
 
   test("takes the API's billing and a limit on a host that takes a key, writes both to the file, and refuses them elsewhere with the reason", () => {
-    registerHostModels("host-paid", { takesApiKey: true, takesServer: true });
-    try {
-      const models = { "host-paid": { worker: { model: "m", effort: "low", billing: "api" as const, max_usd: 2.5 }, reviewer: { model: "m", billing: "api" as const } } };
-      expect(writeSetting(store, HUMAN, "role_models", models)).toBe(true);
-      expect(readFileSync(configFilePath(store.folder), "utf8")).toContain('worker = { model = "m", effort = "low", billing = "api", max_usd = 2.5 }');
-      expect(readSettings(store).role_models).toEqual(models);
-      const refusalOf = (pair: Record<string, unknown>, host = "host-paid"): SettingError => {
-        try {
-          validateSetting("role_models", { [host]: { worker: { model: "m", ...pair } } });
-        } catch (error) {
-          return error as SettingError;
-        }
-        throw new Error(`${JSON.stringify(pair)} was taken`);
-      };
-      expect(refusalOf({ billing: "api", server: "http://127.0.0.1:11434" }).message).toContain("a local server takes no key");
-      expect(refusalOf({ billing: "api", model: "session" }).message).toContain("a session keeps its own billing");
-      expect(refusalOf({ billing: "api" }, "host-a").message).toContain("cannot be set on host-a: tmb starts no role there on an API key yet");
-      expect(refusalOf({ billing: "subscription" }).message).toContain('must be "api", or left out');
-      expect(refusalOf({ max_usd: 2 }).message).toContain('needs billing = "api" beside it');
-      for (const max_usd of [0, -1, "5", Number.NaN]) expect(refusalOf({ billing: "api", max_usd })).toMatchObject({ message: expect.stringContaining("must be a positive number"), keyPath: ["role_models", "host-paid", "worker", "max_usd"] });
-    } finally {
-      registerHostModels("host-paid", {});
-    }
+    setHostModelRulesForTest("host-paid", { takesApiKey: true, takesServer: true });
+    const models = { "host-paid": { worker: { model: "m", effort: "low", billing: "api" as const, max_usd: 2.5 }, reviewer: { model: "m", billing: "api" as const } } };
+    expect(writeSetting(store, HUMAN, "role_models", models)).toBe(true);
+    expect(readFileSync(configFilePath(store.folder), "utf8")).toContain('worker = { model = "m", effort = "low", billing = "api", max_usd = 2.5 }');
+    expect(readSettings(store).role_models).toEqual(models);
+    const refusalOf = (pair: Record<string, unknown>, host = "host-paid"): SettingError => {
+      try {
+        validateSetting("role_models", { [host]: { worker: { model: "m", ...pair } } });
+      } catch (error) {
+        return error as SettingError;
+      }
+      throw new Error(`${JSON.stringify(pair)} was taken`);
+    };
+    expect(refusalOf({ billing: "api", server: "http://127.0.0.1:11434" }).message).toContain("a local server takes no key");
+    expect(refusalOf({ billing: "api", model: "session" }).message).toContain("a session keeps its own billing");
+    expect(refusalOf({ billing: "api" }, "host-a").message).toContain("cannot be set on host-a: tmb starts no role there on an API key yet");
+    expect(refusalOf({ billing: "subscription" }).message).toContain('must be "api", or left out');
+    expect(refusalOf({ max_usd: 2 }).message).toContain('needs billing = "api" beside it');
+    for (const max_usd of [0, -1, "5", Number.NaN]) expect(refusalOf({ billing: "api", max_usd })).toMatchObject({ message: expect.stringContaining("must be a positive number"), keyPath: ["role_models", "host-paid", "worker", "max_usd"] });
   });
 
   test("accepts a local server on a host that takes one, strips trailing slash, skips knownModels, and refuses bad URLs, session or hosts without takesServer", () => {
-    registerHostModels("host-local", { knownModels: ["known-1"], takesServer: true });
-    registerHostModels("host-no-local", { knownModels: ["known-1"] });
-    try {
-      expect(
-        validateSetting("role_models", {
-          "host-local": {
-            worker: { model: "qwen3:8b", effort: "low", server: "http://127.0.0.1:11434/" },
-            reviewer: { model: "llama3", server: "https://localhost:8443/v0///" },
-          },
-        }),
-      ).toEqual({
+    setHostModelRulesForTest("host-local", { knownModels: ["known-1"], takesServer: true });
+    setHostModelRulesForTest("host-no-local", { knownModels: ["known-1"] });
+    expect(
+      validateSetting("role_models", {
         "host-local": {
-          reviewer: { model: "llama3", server: "https://localhost:8443/v0" },
-          worker: { model: "qwen3:8b", effort: "low", server: "http://127.0.0.1:11434" },
+          worker: { model: "qwen3:8b", effort: "low", server: "http://127.0.0.1:11434/" },
+          reviewer: { model: "llama3", server: "https://localhost:8443/v0///" },
         },
-      });
-      expect(roleModelText({ model: "qwen3:8b", effort: "low", server: "http://127.0.0.1:11434" })).toBe("qwen3:8b, low effort at http://127.0.0.1:11434");
-      expect(roleModelText({ model: "qwen3:8b", server: "http://127.0.0.1:11434" })).toBe("qwen3:8b at http://127.0.0.1:11434");
+      }),
+    ).toEqual({
+      "host-local": {
+        reviewer: { model: "llama3", server: "https://localhost:8443/v0" },
+        worker: { model: "qwen3:8b", effort: "low", server: "http://127.0.0.1:11434" },
+      },
+    });
+    expect(roleModelText({ model: "qwen3:8b", effort: "low", server: "http://127.0.0.1:11434" })).toBe("qwen3:8b, low effort at http://127.0.0.1:11434");
+    expect(roleModelText({ model: "qwen3:8b", server: "http://127.0.0.1:11434" })).toBe("qwen3:8b at http://127.0.0.1:11434");
 
-      expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "ftp://127.0.0.1:11434" } } })).toThrow(/must be an http or https address/);
-      expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "not-a-url" } } })).toThrow(/must be an http or https address/);
-      expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "http://user:pass@127.0.0.1:11434" } } })).toThrow(/must not hold a user or password/);
-      expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "http://127.0.0.1:11434?a=1" } } })).toThrow(/no query or hash/);
-      expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "http://127.0.0.1:11434?" } } })).toThrow(/no query or hash/);
-      expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "http://127.0.0.1:11434#frag" } } })).toThrow(/no query or hash/);
-      expect(() => validateSetting("role_models", { "host-local": { worker: { model: "Session", server: "http://127.0.0.1:11434" } } })).toThrow(/cannot be set beside the session model/);
-      expect(() => validateSetting("role_models", { "host-no-local": { worker: { model: "qwen3:8b", server: "http://127.0.0.1:11434" } } })).toThrow(/host-no-local takes no local server/);
-    } finally {
-      registerHostModels("host-local", {});
-      registerHostModels("host-no-local", {});
-    }
+    expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "ftp://127.0.0.1:11434" } } })).toThrow(/must be an http or https address/);
+    expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "not-a-url" } } })).toThrow(/must be an http or https address/);
+    expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "http://user:pass@127.0.0.1:11434" } } })).toThrow(/must not hold a user or password/);
+    expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "http://127.0.0.1:11434?a=1" } } })).toThrow(/no query or hash/);
+    expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "http://127.0.0.1:11434?" } } })).toThrow(/no query or hash/);
+    expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "http://127.0.0.1:11434#frag" } } })).toThrow(/no query or hash/);
+    expect(() => validateSetting("role_models", { "host-local": { worker: { model: "Session", server: "http://127.0.0.1:11434" } } })).toThrow(/cannot be set beside the session model/);
+    expect(() => validateSetting("role_models", { "host-no-local": { worker: { model: "qwen3:8b", server: "http://127.0.0.1:11434" } } })).toThrow(/host-no-local takes no local server/);
   });
 
   test("takes a model for the worker, the reviewer and a role the project created, not the planner, the Human or an unknown role", () => {
@@ -360,7 +381,7 @@ describe("validation", () => {
 
 describe("settingLines", () => {
   test("shows one line per setting, quoting each check and naming what is unset", () => {
-    expect(settingLines({ account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, botob: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: { "host-a": "planner", "host-b": "reviewer" }, base_branch: "main", checks: ["bun run lint", "go test ./..."], shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null })).toEqual([
+    expect(settingLines({ account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: { "host-a": "planner", "host-b": "reviewer" }, base_branch: "main", checks: ["bun run lint", "go test ./..."], shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null })).toEqual([
         "host roles: host-a planner, host-b reviewer",
       "role hosts: each role a subagent of the planner's own host (not set)",
       "base branch: main",
@@ -379,12 +400,14 @@ describe("settingLines", () => {
       "tmb files: private (not set)",
       "dashboard: each Theme setting on its default (not set)",
       "host billing: unknown for each host (not set)",
-      "botob: on (not set)",
     ]);
-    const none = { account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, botob: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, labels: null, types: null, fields: null, required: null } as const;
-    expect(settingLines({ ...none, role_models: { "host-a": { worker: { model: "m", effort: "e" }, reviewer: { model: "n" } }, "host-b": { worker: { model: "o" } }, "host-c": {} } }).at(-12)).toBe("role models: host-a: worker m:e, reviewer n; host-b: worker o");
-    expect(settingLines({ ...none, role_models: {} }).at(-12)).toBe("role models: each role on its own default");
-    expect(settingLines({ account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, botob: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: null, checks: [], shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null })).toEqual([
+    const none = { account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, labels: null, types: null, fields: null, required: null } as const;
+    expect(settingLines({ ...none, role_models: { "host-a": { worker: { model: "m", effort: "e" }, reviewer: { model: "n" } }, "host-b": { worker: { model: "o" } }, "host-c": {} } }).at(-11)).toBe("role models: host-a: worker m:e, reviewer n; host-b: worker o");
+    const range = [{ model: "haiku" }, { model: "fable", effort: "high" }] as const;
+    expect(settingLines({ ...none, role_models: { "host-a": { worker: { model: "opus", effort: "medium", range }, reviewer: { model: "qwen", effort: "low", server: "http://127.0.0.1:11434" } } } }).at(-11))
+      .toBe("role models: host-a: worker opus:medium (range haiku to fable:high), reviewer qwen, low effort at http://127.0.0.1:11434");
+    expect(settingLines({ ...none, role_models: {} }).at(-11)).toBe("role models: each role on its own default");
+    expect(settingLines({ account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: null, checks: [], shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null })).toEqual([
       "host roles: (not set)",
       "role hosts: each role a subagent of the planner's own host (not set)",
       "base branch: (not set)",
@@ -403,7 +426,6 @@ describe("settingLines", () => {
       "tmb files: private (not set)",
       "dashboard: each Theme setting on its default (not set)",
       "host billing: unknown for each host (not set)",
-      "botob: on (not set)",
     ]);
   });
 });
@@ -489,7 +511,7 @@ describe("pr_merger (trustmybot/tmb#570)", () => {
     expect(validateSetting("pr_merger", "human")).toBe("human");
     expect(validateSetting("pr_merger", "planner")).toBe("planner");
     expect(() => validateSetting("pr_merger", "reviewer")).toThrow('pr_merger must be human or planner, got "reviewer"');
-    const none = { account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, botob: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null } as const;
+    const none = { account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null } as const;
     expect(settingLines(none)).toContain("pull request merger: human (not set)");
     expect(settingLines({ ...none, pr_merger: "planner" })).toContain("pull request merger: planner");
   });
@@ -521,62 +543,6 @@ describe("dashboard", () => {
     writeSetting(store, HUMAN, "dashboard", { font: "system", color_mode: "dark" });
     expect(themeOf(readSettings(store))).toEqual({ ...defaults, color_mode: "dark", font: "system" });
     expect(settingLines(readSettings(store))).toContain("dashboard: color_mode dark, background static, font system, docks shown, identity shown");
-  });
-});
-
-describe("botob", () => {
-  const edit = (text: string) => writeFileSync(configFilePath(dir), `${text}\n`);
-
-  test("is off for the store while the file is missing, which reads as unset, and on again once a write recreates it", () => {
-    edit("[botob]\nenabled = false");
-    expect(botobOnIn(store)).toBe(false);
-    rmSync(configFilePath(dir));
-    expect(botobOnIn(store)).toBe(false);
-    expect(readSettings(store).botob).toBeNull();
-    writeSetting(store, HUMAN, "base_branch", "main");
-    expect(readSettings(store).botob).toBeNull();
-    expect(botobOnIn(store)).toBe(true);
-  });
-
-  test("is on unless enabled = false, and the syncer wakes planners through it only when it is on and deliver_requests = true", () => {
-    for (const [text, value, on, delivers, line] of [
-      ['base_branch = "main"', null, true, false, "botob: on (not set)"],
-      ["# [botob]\n# enabled = false # not set: true | false", null, true, false, "botob: on (not set)"],
-      ["[botob]", {}, true, false, "botob: on"],
-      ["[botob]\nenabled = false", { enabled: false }, false, false, "botob: off"],
-      ["[botob]\nenabled = true", { enabled: true }, true, false, "botob: on"],
-      ["[botob]\nenabled = true\ndeliver_requests = false", { enabled: true, deliver_requests: false }, true, false, "botob: on"],
-      ["[botob]\ndeliver_requests = true", { deliver_requests: true }, true, true, "botob: on, the syncer wakes planners through BoToB for GitHub comments that wake_from allows"],
-      ["[botob]\nenabled = false\ndeliver_requests = true", { enabled: false, deliver_requests: true }, false, false, "botob: off"],
-      ["[botob]\nenabled = true\ndeliver_requests = true", { enabled: true, deliver_requests: true }, true, true, "botob: on, the syncer wakes planners through BoToB for GitHub comments that wake_from allows"],
-    ] as const) {
-      edit(text);
-      const settings = readSettings(store);
-      expect(settings.botob).toEqual(value);
-      expect(botobOn(settings)).toBe(on);
-      expect(botobWakesPlanners(settings)).toBe(delivers);
-      expect(settingLines(settings)).toContain(line);
-    }
-  });
-
-  test("refuses a value that is no boolean, an unknown key and a value that is no table, naming the key and its line", () => {
-    for (const bad of ["true", "", 1, [true]]) {
-      edit(`[botob]\nenabled = ${JSON.stringify(bad)}`);
-      expect(() => readSettings(store)).toThrow(`:2: botob's enabled must be true or false, got ${JSON.stringify(bad)}`);
-      edit(`[botob]\nenabled = true\ndeliver_requests = ${JSON.stringify(bad)}`);
-      expect(() => readSettings(store)).toThrow(`:3: botob's deliver_requests must be true or false, got ${JSON.stringify(bad)}`);
-    }
-    edit("[botob]\nenabled = true\nname = \"x\"");
-    expect(() => readSettings(store)).toThrow(":3: botob takes enabled and deliver_requests, not name");
-    for (const bad of [true, "on", [true]]) {
-      edit(`botob = ${JSON.stringify(bad)}`);
-      expect(() => readSettings(store)).toThrow(`:1: botob must be a table of enabled and deliver_requests, got ${JSON.stringify(bad)}`);
-    }
-  });
-
-  test("a repo's policy does not take it", () => {
-    edit('repos.web = { base_branch = "main", botob = { enabled = true } }');
-    expect(() => readSettings(store)).toThrow("not botob");
   });
 });
 
@@ -1208,7 +1174,7 @@ describe("sync", () => {
 });
 
 
-const NO_SETTINGS = { account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, botob: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null } as const;
+const NO_SETTINGS = { account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null } as const;
 
 describe("shared folders (trustmybot/tmb#286)", () => {
   test("are folders inside the repo, cleaned and named once", () => {

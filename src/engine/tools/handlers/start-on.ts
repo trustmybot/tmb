@@ -4,7 +4,7 @@
 import { runningName } from "../../platform/index.ts";
 import { type LocalSession, roleCommandOf, shellWord, startsByCommand } from "../../team/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
-import { hostsSetUp, readSettings, roleHostRefusal } from "../../workspace/index.ts";
+import { familiesBetween, hostsSetUp, readSettings, roleHostRefusal, type RoleModel, type RoleModelPair, modelRulesOf } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 
 /** The line a created role's prompt opens with on another host, which makes that host's main session its agent. */
@@ -23,9 +23,17 @@ export function agentNameInPrompt(prompt: string): string | null {
 
 /**
  * The command that starts a role on another host: `command` is `argv` quoted for a shell, and `folder` where it runs.
- * `instructions`, for a role the project created, says where in the prompt what the agent is to do goes.
+ * `instructions` says how to start on another pair in the role's `range`, when it has one, and for a role the project created, where in the prompt what the agent is to do goes.
  */
-export type StartOn = { host: string; command: string; argv: string[]; folder: string; instructions?: string };
+export type StartOn = {
+  host: string;
+  command: string;
+  argv: string[];
+  folder: string;
+  instructions?: string;
+  /** The role's range: its preferred pair, its two ends, and the model families between them in order. */
+  modelRange?: { preferred: RoleModelPair; minimum: RoleModelPair; maximum: RoleModelPair; between: readonly string[] };
+};
 
 /** The start of one role on its own host, for the record its start line names, in `folder`, with the review picked for the reviewer. */
 export type HostStart = (startLine: string, folder: string, review?: string) => StartOn;
@@ -59,11 +67,11 @@ export function localSessionPair(
 /**
  * How `role` starts on the host `role_hosts` names, or on the caller's own host when `role_hosts`
  * leaves the role out (or names the caller's host) and the role's pair on that host names a local
- * server or the API's billing (a subagent runs on its session's own server and sign-in, so such a pair starts through `tmb role start`).
- * In a local planner session (`localSession` given), always gives `startOn` on the caller's own host
- * with `--server`, `--model` and optional `--effort` from the role's own local `role_models` pair on
- * that host when it has a server, else from `localSession`, so `role_hosts` never sends a role to a
- * hosted model.
+ * server or the API's billing (a subagent runs on its session's own server and sign-in), has a range (the
+ * command checks each pair), or is one the host's agent file cannot name, so that it starts through `tmb role start`.
+ * In a local planner session (`localSession` given), a role with a range starts on its hosted models, on the host `role_hosts`
+ * names. Every other role gets `startOn` on the caller's own host with `--server`, `--model` and optional `--effort` from its own
+ * local `role_models` pair on that host when it has one, else from `localSession`, whatever its hosted pair's billing.
  * Null when the role runs as the caller's own subagent, when the caller is already that role, or when
  * the caller is no agent. Refuses a host that is not set up or has no adapter.
  * `tmbCommand` runs this tmb; its name when not given.
@@ -77,10 +85,17 @@ export function hostStartOf(
 ): HostStart | null {
   if (actor.kind !== "agent") return null;
   const settings = readSettings(store);
+  const named = settings.role_hosts?.[role];
   if (localSession !== undefined) {
     if (actor.role === role) return null;
-    roleHostOf(store, role, actor.host);
-    const pair = localSessionPair(settings.role_models, actor.host, role, localSession);
+    const host = named !== undefined && settings.role_models?.[named]?.[role]?.range !== undefined ? named : actor.host;
+    roleHostOf(store, role, host);
+    const configured = settings.role_models?.[host]?.[role];
+    if (configured?.range !== undefined) {
+      return (startLine, folder, review) =>
+        startOnOf(host, role, startLine, folder, [...(review === undefined ? [] : ["--review", review]), "--host", host], tmbCommand, configured);
+    }
+    const pair = localSessionPair(settings.role_models, host, role, localSession);
     const localFlags = [
       "--host",
       actor.host,
@@ -93,16 +108,13 @@ export function hostStartOf(
     return (startLine, folder, review) =>
       startOnOf(actor.host, role, startLine, folder, [...(review === undefined ? [] : ["--review", review]), ...localFlags], tmbCommand);
   }
-  const named = settings.role_hosts?.[role];
-  if (named !== undefined && named !== actor.host) {
-    roleHostOf(store, role, named);
-    return (startLine, folder, review) => startOnOf(named, role, startLine, folder, review === undefined ? [] : ["--review", review], tmbCommand);
-  }
-  const pair = settings.role_models?.[actor.host]?.[role];
-  if (actor.role === role || pair === undefined || !startsByCommand(pair)) return null;
-  roleHostOf(store, role, actor.host);
+  const host = named ?? actor.host;
+  const pair = settings.role_models?.[host]?.[role];
+  if (host === actor.host && (actor.role === role || pair === undefined || (!startsByCommand(pair) && pair.range === undefined && modelRulesOf(host).needsCommandForModel?.(pair) !== true))) return null;
+  roleHostOf(store, role, host);
   return (startLine, folder, review) =>
-    startOnOf(actor.host, role, startLine, folder, [...(review === undefined ? [] : ["--review", review]), ...(named === undefined ? ["--host", actor.host] : [])], tmbCommand);
+    startOnOf(host, role, startLine, folder, [...(review === undefined ? [] : ["--review", review]), ...(named === undefined ? ["--host", host] : [])], tmbCommand, pair);
+
 }
 
 /** The fixed subcommand words every `startOn` command puts after the tmb program. */
@@ -119,7 +131,19 @@ export function continueArgv(role: string, questionId: string, tmbCommand: reado
 }
 
 /** The command that starts `role` on `host` in `folder`: `flags` follow its start line. */
-export function startOnOf(host: string, role: string, startLine: string, folder: string, flags: readonly string[], tmbCommand: readonly string[] = [runningName()]): StartOn {
+export function startOnOf(host: string, role: string, startLine: string, folder: string, flags: readonly string[], tmbCommand: readonly string[] = [runningName()], preference?: RoleModel): StartOn {
   const argv = [...tmbCommand, ...ROLE_START_WORDS, role, startLine, ...flags];
-  return { host, command: argv.map(shellWord).join(" "), argv, folder };
+  const start = { host, command: argv.map(shellWord).join(" "), argv, folder };
+  if (preference?.range === undefined) return start;
+  const { model, effort, range } = preference;
+  return {
+    ...start,
+    modelRange: {
+      preferred: { model, ...(effort === undefined ? {} : { effort }) },
+      minimum: range[0],
+      maximum: range[1],
+      between: familiesBetween(range),
+    },
+    instructions: "Run the command for the preferred pair. For another pair in modelRange append --model <model> and --effort <effort>. A model between the ends takes any effort its host does; the minimum's own model takes its effort or a higher one, the maximum's own model its effort or a lower one.",
+  };
 }

@@ -4,7 +4,7 @@
 import { DEFAULT_RESOLUTION_STRATEGY, RESOLUTION_STRATEGIES } from "../graph/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
 import type { IgnoredLines } from "./retired-keys.ts";
-import { DEFAULT_ATTRIBUTION, DEFAULT_BOTOB, DEFAULT_PR_MERGER, DEFAULT_TMB_FILES, FROM_REMOTE, HOST_BILLINGS, HOST_ROLES, PR_MERGERS, PR_TESTS_PARTS, type PrTests, type PrTestsPart, type TestSuite, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type RepoPolicy, type SettingName, type Settings, type SettingValues, SYNC_DEFAULTS, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncSettings, TMB_FILES_VALUES } from "./setting-types.ts";
+import { DEFAULT_ATTRIBUTION, DEFAULT_PR_MERGER, DEFAULT_TMB_FILES, FROM_REMOTE, HOST_BILLINGS, HOST_ROLES, PR_MERGERS, PR_TESTS_PARTS, type PrTests, type PrTestsPart, type TestSuite, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type RepoPolicy, type SettingName, type Settings, type SettingValues, SYNC_DEFAULTS, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncSettings, TMB_FILES_VALUES } from "./setting-types.ts";
 import { presetCovers, presetValues, syncPresetOf } from "./sync-preset.ts";
 import { type TomlTable, type TomlValue, tomlComments, tomlInlineTableBlock, tomlLines, tomlTableBlock } from "./toml.ts";
 
@@ -24,7 +24,7 @@ const oneOf = (values: readonly string[]): string => values.join(" | ");
 const ON_OR_OFF = oneOf(["true", "false"]);
 
 /** The settings written key by key, each key under its own comment. */
-type KeyedSetting = "sync" | "dashboard" | "botob" | "repos" | "pr_tests";
+type KeyedSetting = "sync" | "dashboard" | "repos" | "pr_tests";
 
 /**
  * What each setting and repo policy field takes, as its comment says it: the values of a fixed set,
@@ -43,7 +43,7 @@ export const VALUE_COMMENTS: Readonly<Record<Exclude<SettingName | keyof RepoPol
   host_roles: `each host: ${oneOf(HOST_ROLES)}`,
   host_billing: `each host: ${oneOf(HOST_BILLINGS)}`,
   role_hosts: "each role: the id of the host that runs it",
-  role_models: "each role: a model, and an effort, server or billing if any",
+  role_models: "each role: model, effort, range, server or billing",
   // Read when a line is written, not as this module loads: the list is undefined when code-graph did not
   // load, and tmb must still start to say so.
   get graph_resolution() {
@@ -93,9 +93,6 @@ const ATTRIBUTION_RISK = [
   "# RISK when false: the user and the planner share one remote account,",
   "# so a reader cannot tell which of them a post speaks for.",
 ];
-
-/** What stands above `deliver_requests`: what it lets tmb do. */
-const COMMENT_WAKES = ["# Lets the syncer wake this project's planners through BoToB, for GitHub", "# comments that wake_from allows."];
 
 /** What stands above `sync.issues.push`: what its values send, and the risk of the ones that post. */
 const PUSH_RISK = [
@@ -179,13 +176,6 @@ function prTestsNotSet(): string[] {
   return [`# pr_tests needs command and report; its parts ${PR_TESTS_PARTS.join(" and ")} take the same keys.`, ...keys];
 }
 
-/** The keys of `[botob]`, each commented out with the value in force when `botob` leaves it out. */
-const botobKeyLines = (botob: NonNullable<Settings["botob"]>): string[] =>
-  (["enabled", "deliver_requests"] as const).flatMap((key) => [
-    ...(key === "deliver_requests" ? COMMENT_WAKES : []),
-    ...(botob[key] === undefined ? notSetLines(ON_OR_OFF, tomlLines({ [key]: DEFAULT_BOTOB[key] })[0]!) : commented(ON_OR_OFF, tomlLines({ [key]: botob[key] }))),
-  ]);
-
 /** One commented-out line for a setting, holding `example`. */
 const notSetAs = (name: Exclude<SettingName, KeyedSetting>, example: TomlValue) => ({ notSet: () => notSetLines(VALUE_COMMENTS[name], tomlLines({ [name]: example })[0]!) });
 
@@ -210,7 +200,6 @@ const WHEN_UNSET: { readonly [N in SettingName]: { readonly written: () => Setti
   role_hosts: { written: () => ({}) },
   role_models: notSetAs("role_models", {}),
   dashboard: { written: () => Object.fromEntries(THEME_SETTING_NAMES.map((name) => [name, THEME_SETTINGS[name].fallback])) },
-  botob: { notSet: () => [...notSetLines(null, "[botob]"), ...botobKeyLines({})] },
   graph_resolution: { written: () => DEFAULT_RESOLUTION_STRATEGY },
   issue_remote: notSetAs("issue_remote", ""),
   pr_tests: { notSet: prTestsNotSet },
@@ -235,7 +224,7 @@ function unsetLines(name: SettingName): string[] {
 }
 
 /** The lines of one setting or repo policy field with its comment; `pr_tests` has one for each of its keys. */
-function keyLines(name: Exclude<SettingName | keyof RepoPolicy, "sync" | "dashboard" | "botob" | "repos">, value: unknown): string[] {
+function keyLines(name: Exclude<SettingName | keyof RepoPolicy, "sync" | "dashboard" | "repos">, value: unknown): string[] {
   if (name === "pr_tests") return prTestsLines(value as PrTests);
   return [...(name === "attribution" ? ATTRIBUTION_RISK : []), ...commented(VALUE_COMMENTS[name], tomlLines({ [name]: asToml(value) }))];
 }
@@ -273,7 +262,7 @@ function dashboardBlock(dashboard: NonNullable<Settings["dashboard"]>): string[]
 /**
  * The config file's text for `settings`: the header, then each setting in its group, a group's
  * tables (one `[role_models.<host>]` per host) after its keys, then the `[dashboard]` table, the
- * `[botob]` table, the `[repo_defaults]` table and one `[repos.<name>]` table per repo in name order.
+ * `[repo_defaults]` table and one `[repos.<name>]` table per repo in name order.
  * An unset setting is shown as WHEN_UNSET says; a repo's table holds only what the repo sets.
  * `ignored` is the old file's ignored keys, each written back in its table.
  */
@@ -290,7 +279,6 @@ export function configFileContents(settings: Partial<Settings>, ignored: Ignored
     sections.push([`# ${group.heading}`, ...block, ...empty, ...tables.flatMap((table) => ["", ...table])]);
   }
   sections.push(["# Dashboard: its Theme settings", ...dashboardBlock(shown.dashboard!)]);
-  sections.push(["# BoToB: a local messenger planner sessions may join", ...(isSet(shown.botob) ? ["[botob]", ...botobKeyLines(shown.botob!)] : unsetLines("botob"))]);
   sections.push(["# Repo defaults: what a repo follows when it sets none", `[${REPO_DEFAULTS_KEY}]`, ...settingBlock(shown, REPO_DEFAULT_NAMES), ...ignored.defaults]);
   const repos = (shown.repos ?? {}) as Record<string, Record<string, unknown>>;
   const names = Object.keys(repos).sort();
@@ -300,7 +288,7 @@ export function configFileContents(settings: Partial<Settings>, ignored: Ignored
 }
 
 /** The commented-out lines of a config file's text, without what stands before the key. */
-const notSetIn = (text: string): string[] => tomlComments(text).map((comment) => comment.text.trim()).filter((comment) => /^(?:[a-z_.]+ = |\[repos\.|\[botob\])/.test(comment));
+const notSetIn = (text: string): string[] => tomlComments(text).map((comment) => comment.text.trim()).filter((comment) => /^(?:[a-z_.]+ = |\[repos\.)/.test(comment));
 
 /** Whether `text`, the config file that holds `settings`, lacks a line configFileContents writes for a setting or key left unset. A line that sets a key counts however it is written. */
 export function lacksUnsetLines(text: string, settings: Settings): boolean {
@@ -310,4 +298,4 @@ export function lacksUnsetLines(text: string, settings: Settings): boolean {
 }
 
 /** Every setting in the order the file writes them; CONFIG.md's key headings follow it. */
-export const CONFIG_FILE_SETTING_ORDER: readonly SettingName[] = [...GROUPS.flatMap((group) => group.names), "dashboard", "botob", ...REPO_DEFAULT_NAMES, "repos"];
+export const CONFIG_FILE_SETTING_ORDER: readonly SettingName[] = [...GROUPS.flatMap((group) => group.names), "dashboard", ...REPO_DEFAULT_NAMES, "repos"];

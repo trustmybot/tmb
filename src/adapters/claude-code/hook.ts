@@ -30,8 +30,7 @@ function stringField(object: JsonObject, key: string): string | undefined {
  * cwd follows the session into subfolders; from there tmb looks up to the folder holding its record.
  */
 function projectDirOf(input: JsonObject): string {
-  const projectDir = process.env.CLAUDE_PROJECT_DIR;
-  const start = projectDir && projectDir.trim() !== "" ? projectDir : (stringField(input, "cwd") ?? process.cwd());
+  const start = stringField(process.env, "CLAUDE_PROJECT_DIR") ?? stringField(input, "cwd") ?? process.cwd();
   return projectRootOf(start);
 }
 
@@ -135,7 +134,7 @@ export class HookTranslator {
     const withRole = !this.settings.wiresHook(projectDir, "session-start-role");
     const refreshed = run.refresh?.(projectDir) ?? null;
     const texts = { withRole, budget: SESSION_TEXT_BUDGET, budgetUnit: "characters" as const, splitRoleBudget: HOOK_TEXT_CAP, hostNote: PLANNER_HOST_NOTE, writeMarkers: WRITE_MARKERS, hostFamily: MODEL_FAMILY, model: stringField(input, "model"), leftovers: () => leftoversTexts(projectDir, run.unattended) };
-    const answer = handleEvent({ type: "session-start", projectDir, unattended: run.unattended, host: HOST_ID, feedback: run.feedback, refreshed, doctor: run.doctor, activity: run.activity, connections: run.connections, sessionTitle: stringField(input, "session_title"), texts, hostSessionId: hostSessionIdOf(input), folder: stringField(input, "cwd"), start: run.start, localSession: run.localSession, cleared: input.source === "clear" });
+    const answer = handleEvent({ type: "session-start", projectDir, unattended: run.unattended, host: HOST_ID, feedback: run.feedback, refreshed, doctor: run.doctor, botob: run.botob, activity: run.activity, connections: run.connections, sessionTitle: stringField(input, "session_title"), texts, hostSessionId: hostSessionIdOf(input), folder: stringField(input, "cwd"), start: run.start, localSession: run.localSession, cleared: input.source === "clear" });
     return addedText(answer.context);
   }
 
@@ -194,7 +193,13 @@ export class HookTranslator {
     if (!tool) return "";
     const role = tool.roleField === undefined ? roleOf(input) : (stringField(toolInput, tool.roleField) ?? DEFAULT_SUBAGENT);
     const facts = this.startFacts(tool.roleField, role, toolInput, run);
-    const event = { ...eventOf(input, tool.type, stringField(toolInput, tool.actionField) ?? "", role), ...facts };
+    const event = {
+      ...eventOf(input, tool.type, stringField(toolInput, tool.actionField) ?? "", role),
+      folder: stringField(input, "cwd"),
+      hostProjectDir: stringField(process.env, "CLAUDE_PROJECT_DIR"),
+      ...(run.localSession === undefined ? {} : { fromLocalSession: true as const }),
+      ...facts,
+    };
     return denyOutput(decide(event));
   }
 

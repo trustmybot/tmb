@@ -9,7 +9,7 @@ import { HAND_OVER_VARIABLES, runGit, withoutHandOverVariables } from "../../../
 
 setDefaultTimeout(30_000);
 
-const SET = { TMB_HANDED_OVER: "1", TMB_INSTALLED_FILE: "/opt/tmb/installed", TMB_TEST_KEPT: "kept" };
+const SET = { TMB_HANDED_OVER: "1", TMB_INSTALLED_FILE: "/opt/tmb/installed", TMB_MOVED_FROM: "1.0.0", TMB_TEST_KEPT: "kept" };
 let saved: Record<string, string | undefined>;
 let repo: string;
 
@@ -35,14 +35,15 @@ function envGitGives(extra?: Record<string, string>): Record<string, string> {
 }
 
 describe("the env runGit gives git", () => {
-  test("names the two hand-over variables", () => {
-    expect([...HAND_OVER_VARIABLES].sort()).toEqual(["TMB_HANDED_OVER", "TMB_INSTALLED_FILE"]);
+  test("names the three hand-over variables", () => {
+    expect([...HAND_OVER_VARIABLES].sort()).toEqual(["TMB_HANDED_OVER", "TMB_INSTALLED_FILE", "TMB_MOVED_FROM"]);
   });
 
   test("drops the hand-over variables when the call adds none", () => {
     const env = envGitGives();
     expect(env.TMB_HANDED_OVER).toBeUndefined();
     expect(env.TMB_INSTALLED_FILE).toBeUndefined();
+    expect(env.TMB_MOVED_FROM).toBeUndefined();
     expect(env.TMB_TEST_KEPT).toBe("kept");
     // git puts its own exec path first; the rest is the engine's PATH.
     expect(env.PATH).toEndWith(process.env.PATH!);
@@ -52,6 +53,7 @@ describe("the env runGit gives git", () => {
     const env = envGitGives({ GIT_COMMITTER_NAME: "tmb pusher" });
     expect(env.TMB_HANDED_OVER).toBeUndefined();
     expect(env.TMB_INSTALLED_FILE).toBeUndefined();
+    expect(env.TMB_MOVED_FROM).toBeUndefined();
     expect(env.GIT_COMMITTER_NAME).toBe("tmb pusher");
     expect(env.TMB_TEST_KEPT).toBe("kept");
   });

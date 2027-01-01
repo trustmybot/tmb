@@ -2,10 +2,10 @@
 import { listRepos } from "./kept-lists.ts";
 import { labelListInForce, type LabelListInForce } from "./label-list.ts";
 import type { ListsInForce } from "./lists-in-force.ts";
-import { CONFIG_FILE_NAME } from "./project.ts";
+import { rangeText } from "./role-model-preferences.ts";
 import { roleModelText } from "./role-model-text.ts";
-import { type Account, type DashboardSettings, DEFAULT_ATTRIBUTION, DEFAULT_PR_MERGER, FROM_REMOTE, type FromRemote, DEFAULT_TMB_FILES, type HostBillings, type HostRoles, type RoleHosts, type IssueFields, type IssueTypes, type LabelList, PR_TESTS_PARTS, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, SETTING_NAMES, type SettingName, type Settings, SYNC_KINDS, type SyncSettings } from "./setting-types.ts";
-import { botobWakesPlanners, botobOn, syncOf } from "./settings.ts";
+import { type Account, type DashboardSettings, DEFAULT_ATTRIBUTION, DEFAULT_PR_MERGER, FROM_REMOTE, type FromRemote, DEFAULT_TMB_FILES, type HostBillings, type HostRoles, type RoleHosts, type IssueFields, type IssueTypes, type LabelList, PR_TESTS_PARTS, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, SETTING_NAMES, type SettingName, type Settings, SYNC_KINDS, type SyncSettings } from "./setting-types.ts";
+import { syncOf } from "./settings.ts";
 
 const LABELS: Record<SettingName, string> = {
   host_roles: "host roles",
@@ -30,7 +30,6 @@ const LABELS: Record<SettingName, string> = {
   required: "required on issues and pull requests",
   dashboard: "dashboard",
   host_billing: "host billing",
-  botob: "botob",
 };
 
 const FOLLOWS = "follows the remote";
@@ -136,8 +135,13 @@ function syncText(sync: SyncSettings | null): string {
   return [...own, ...kinds].join(", ");
 }
 
-/** One line per setting, as the command line shows them. `configFileFound` false shows BoToB as off, as botobOnIn reads it. */
-export function settingLines(settings: Settings, listsOf?: (repo: string | null) => ListsInForce, configFileFound = true): string[] {
+/** A role's preferred pair, then the two ends of its range, when it has one. */
+function roleModelLine(pair: RoleModel): string {
+  return `${roleModelText(pair)}${pair.range === undefined ? "" : ` (range ${rangeText(pair.range)})`}`;
+}
+
+/** One line per setting, as the command line shows them. */
+export function settingLines(settings: Settings, listsOf?: (repo: string | null) => ListsInForce): string[] {
   // repos shows only in a workspace, where it is set; a single-repo project never has it.
   return SETTING_NAMES.map((name): string | null => {
     const value = settings[name];
@@ -163,8 +167,6 @@ export function settingLines(settings: Settings, listsOf?: (repo: string | null)
       const entries = Object.entries((value ?? {}) as RoleHosts);
       return `${LABELS[name]}: ${entries.length === 0 ? "each role a subagent of the planner's own host" : entries.map(([role, host]) => `${role} ${host}`).join(", ")}${value === null ? " (not set)" : ""}`;
     }
-    if (name === "botob" && !configFileFound) return `${LABELS[name]}: off (${CONFIG_FILE_NAME} is missing)`;
-    if (name === "botob") return `${LABELS[name]}: ${botobOn(settings) ? "on" : "off"}${botobWakesPlanners(settings) ? ", the syncer wakes planners through BoToB for GitHub comments that wake_from allows" : ""}${value === null ? " (not set)" : ""}`;
     if (name === "sync") return `${LABELS[name]}: ${syncText(value as SyncSettings | null)}${value === null ? " (not set)" : ""}`;
     if (name === "account" && value === null) return `${LABELS[name]}: (not set; every issue is the user's)`;
     if (name === "account") return `${LABELS[name]}: ${(value as Account).join(", ")}`;
@@ -184,7 +186,7 @@ export function settingLines(settings: Settings, listsOf?: (repo: string | null)
     if (name === "required") return value === null ? null : `${LABELS[name]}: ${requiredText(value as RequiredMetadata)}`;
     if (name === "role_models") {
       const hosts = Object.entries((value ?? {}) as HostRoleModels).filter(([, roles]) => Object.keys(roles).length > 0);
-      const shown = hosts.map(([host, roles]) => `${host}: ${Object.entries(roles).map(([role, pair]) => `${role} ${roleModelText(pair)}`).join(", ")}`).join("; ");
+      const shown = hosts.map(([host, roles]) => `${host}: ${Object.entries(roles).map(([role, pair]) => `${role} ${roleModelLine(pair)}`).join(", ")}`).join("; ");
       return `${LABELS[name]}: ${hosts.length === 0 ? "each role on its own default" : shown}${value === null ? " (not set)" : ""}`;
     }
     if (name === "dashboard") {

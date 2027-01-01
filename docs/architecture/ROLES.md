@@ -196,8 +196,8 @@ Two sessions may both be planners.
 - **Example 1.** The planner creates `designer` to draw a screen. Init and every later setup keep its file, and the planner starts it like a worker.
 - **Example 2.** A designer agent calls tmb's tools with its role. The calls are checked against the permissions the designer holds, and its work passes the same gates.
 - **Edge case.** The name is one of tmb's own, such as planner, bro, worker or reviewer. The create is refused: it would shadow the workflow's backbone.
-- **On another host or a local model.** When `role_hosts` names another host for it, or its pair in `role_models` names a `server` (on the planner's own host as well), `team_role_list` carries `startOn` with the command that starts it, and its run is recorded the same way ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host), [A role on a local model](ADAPTERS.md#a-role-on-a-local-model)).
-- **Runs.** A created agent's start is not gated; its runs are recorded like a worker's, each naming its role and the agent extension that ran it. Its skills are the project skills attached to it, recorded with each skill's row and listed in its agent file.
+- **On another host or a local model.** When `role_hosts` names another host for it, or it [starts by command there too](ADAPTERS.md#a-role-that-starts-by-command-on-the-planners-own-host), `team_role_list` carries `startOn` with the command that starts it, and its run is recorded the same way ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host), [A role on a local model](ADAPTERS.md#a-role-on-a-local-model)).
+- **Runs.** A created agent's start is refused during a freeze and, when it has a [`range`](CONFIG.md#role_models), outside it ([what a range allows](ADAPTERS.md#each-role-runs-on-its-own-model)); its runs are recorded like a worker's, each naming its role and, in `runner`, the agent that ran it. Its skills are the project skills attached to it, recorded with each skill's row and listed in its agent file.
 
 A consultant is one kind of created agent, created with `team_role_create`'s `consultant` flag. It keeps three rules:
 

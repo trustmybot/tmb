@@ -295,7 +295,7 @@ describe("role files", () => {
     for (const model of ["session", "gemini-3-pro", "constructor", "inherit", undefined]) expect(agentParts(agentFileText(role({ model }))).frontmatter.model).toBe("inherit");
   });
 
-  test("with no role_models the worker and the reviewer run on pro; a pair the Human set wins, the session's included, and a model agy does not know is refused", () => {
+  test("configured aliases and session inheritance replace the shipped agent-file model", () => {
     adapter.setup(dir, COMMAND);
     for (const name of ["worker", "reviewer"]) expect(agentParts(readFileSync(agentFile(name), "utf8")).frontmatter.model).toBe("pro");
     const opened = openRecord({}, dir);
@@ -303,9 +303,6 @@ describe("role files", () => {
       opened.set("role_models", { antigravity: { worker: { model: "flash" }, reviewer: { model: "session" } } });
       opened.set("role_models", { antigravity: { worker: { model: "flash" }, reviewer: { model: "gemini-4-neon-low" } } });
       opened.set("role_models", { antigravity: { worker: { model: "flash" }, reviewer: { model: "session" } } });
-      for (const model of ["gemini-3-pro", "opus"]) {
-        expect(() => opened.set("role_models", { antigravity: { reviewer: { model } } })).toThrow(`antigravity does not know the model "${model}"`);
-      }
     } finally {
       opened.store.close();
     }

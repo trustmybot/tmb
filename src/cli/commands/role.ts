@@ -122,10 +122,12 @@ export class RoleCommand extends RecordCommand {
                             --host <id> names the host for this start alone, winning over role_hosts
                             and writing no setting, on the user's word.
                             --model <model> and --effort <effort>, together or either alone, run
-                            the role on that model of the host's own and at that effort for this
-                            start alone, winning over role_models and writing no setting. A pair
-                            the host is known not to take is refused; when the host ran another
-                            model than the full id named, tmb says so.
+                            the role on that model and effort for this start alone. A family
+                            such as opus uses the selected provider's latest available model or its
+                            native alias. A brief with modelRange gives the two ends the pair
+                            must lie within.
+                            The start writes no setting and reports a different model if the
+                            host ran one.
                             With --server <url>, --model names a model of that local model server
                             instead, and is required. All need a host from --host or role_hosts.
                             --billing api runs this start alone on the user's own API key, read from
@@ -151,10 +153,10 @@ export class RoleCommand extends RecordCommand {
   tmb role start planner --host <id> --server <url> --model <name> [--effort <effort>] [<first words>...]
                             Open an interactive planner session on a local model server on a host
                             whose adapter supports it, with optional first words as its opening
-                            prompt. Every role started from it runs on the session's server unless
-                            its own role_models pair names another local server, with no
-                            credentials sent. Leaves out other MCP servers where the host allows
-                            it, and built-in tools outside the host's core set. Of tmb's own tools
+                            prompt. Roles run on the session's local server, whatever their
+                            billing. A role's own local server or range takes priority.
+                            Local starts send no credentials. Leaves out other MCP servers where
+                            the host allows it, and built-in tools outside the host's core set. Of tmb's own tools
                             outside the planner's short list (such as doc, rules, paper, skill_eval,
                             feedback and most code-graph tools) it leaves out only the definitions:
                             the planner reaches each one its role may use by name with tool_call.

@@ -1,13 +1,13 @@
 // The entry point to git, GitHub and the tmb program itself. Other engine folders import this folder only through this file.
 export { cleanMessageOf, DAMAGED, HandlerError, type HandlerErrorCode, messageOf, stackOf } from "./errors.ts";
 export { addExcludeLine, excludeFileOf, ExcludeError, excludeLineOf, type GitTarget, keepOutOfGit, readRepoPrefix, trackedTargets, releaseFromGit, removeExcludeLine } from "./git-exclude.ts";
-export { baseCommit, type Git, gitFailure, HAND_OVER_VARIABLES, HANDED_OVER_VARIABLE, hasNoCommit, INSTALLED_FILE_VARIABLE, keepFromChildren, mergeFile, resolveCommit, rootCommit, runGit, SYSTEM_GIT, withoutHandOverVariables } from "./git.ts";
+export { baseCommit, type Git, gitFailure, HAND_OVER_VARIABLES, HANDED_OVER_VARIABLE, hasNoCommit, INSTALLED_FILE_VARIABLE, keepFromChildren, mergeFile, MOVED_FROM_VARIABLE, resolveCommit, rootCommit, runGit, SYSTEM_GIT, withoutHandOverVariables } from "./git.ts";
 export { ancestry, type AncestryAsk, mergesChangeNothing, type MergeAsk, RepoRefs } from "./git-batch.ts";
 export { fetchedRefs, ghApi, type GhResult, type GithubRepo, githubRepoOf, issueRepoOf, parseRemoteUrl, setCommitStatus, upstreamRemotesOf } from "./github.ts";
 export { hasKeyShape, REMOVED, withoutCredentials, withoutKeys } from "./key-shapes.ts";
 export { bareIdRefusal, createIdFactory, findBareIds, isId, newId } from "./ids.ts";
 export { INIT_CONFLICTS_LOG_NAME, isTestRun, PROJECT_DIR_NAME, TEST_FLAG_ENV } from "./project-dir.ts";
-export { type Channel, channelOf, CHANNELS, isCompiledEntry, namingProgram, type Program, programName, programOf, programOfCommand, programStateDir, runningName, runningProgram, runningProgramOf, upgradeAdvice } from "./program.ts";
+export { BOTOB_COMMAND, type Channel, channelOf, CHANNELS, isCompiledEntry, namingProgram, type Program, programName, programOf, programOfCommand, programStateDir, runningName, runningProgram, runningProgramOf, upgradeAdvice } from "./program.ts";
 export { similarNames, typingDistance } from "./similar-names.ts";
 export { version, versionLine } from "./version.ts";
 export { notWritableParts, unwritableOf } from "./writable.ts";

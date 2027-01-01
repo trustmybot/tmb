@@ -15,7 +15,7 @@ export type ContractEvent =
   | { type: "main-agent-prompt"; prompt: string; folder: string }
   /** The end of the main agent's turn in `folder`. */
   | { type: "main-agent-stop"; folder: string }
-  | { type: "before-agent-start"; role: string; prompt: string; spawnName?: string }
+  | { type: "before-agent-start"; role: string; prompt: string; spawnName?: string; sessionModel?: string }
   /** An agent start that failed after tmb allowed it, so no agent runs (trustmybot/tmb#285). */
   | { type: "agent-start-failed"; role: string; prompt: string }
   | { type: "after-agent-stop"; role: string; spawnName?: string }

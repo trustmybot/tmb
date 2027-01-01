@@ -124,7 +124,11 @@ describe("tmb hook session-start", () => {
     await afterStartDone(project);
     const attended = contextWith({});
     expect(attended).not.toContain(UNATTENDED_SECTION);
-    expect(contextWith({ TMB_UNATTENDED: "1" })).toBe(`${UNATTENDED_SECTION}\n\n${attended}`);
+    // No one waits for another planner's message in an unattended run. A run from source has the section on macOS alone.
+    const sections = attended.split(/^(?=## )/m);
+    const withoutBotob = sections.filter((section) => !section.startsWith("## Writing to another planner\n"));
+    expect(sections.length - withoutBotob.length).toBe(process.platform === "darwin" ? 1 : 0);
+    expect(contextWith({ TMB_UNATTENDED: "1" })).toBe(`${UNATTENDED_SECTION}\n\n${withoutBotob.join("")}`);
     expect(contextWith({ TMB_UNATTENDED: "0" })).toBe(attended);
     expect(contextWith({ TMB_UNATTENDED: "" })).toBe(attended);
     for (const value of ["true", "yes", " 1", "1 "]) expect(contextWith({ TMB_UNATTENDED: value })).toBe(attended);

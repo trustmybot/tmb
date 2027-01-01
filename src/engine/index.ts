@@ -1,7 +1,7 @@
 import type { FeedbackEnv } from "./feedback/index.ts";
 import type { Billing, ModelUsage } from "./record/index.ts";
 import type { LocalSession } from "./team/index.ts";
-import { type EndedAgentReader, mainAgentStop, mainAgentTurn, mainSessionEnd, type PlannerGuidanceOptions, recordTurnUsage, type RequestReading, type RoleStart, sessionInUse, type SessionReader, type SessionReading, type SessionStartTexts, sessionRole, sessionStartContext } from "./hooks/index.ts";
+import { type BotobAtStart, type EndedAgentReader, mainAgentStop, mainAgentTurn, mainSessionEnd, type PlannerGuidanceOptions, recordTurnUsage, type RequestReading, type RoleStart, sessionInUse, type SessionReader, type SessionReading, type SessionStartTexts, sessionRole, sessionStartContext } from "./hooks/index.ts";
 export { postRow, repoOfPost } from "./session/index.ts";
 export { commitsLeft, type ComparedCommits, holdsBaseCommit, type IndexLine, type IndexOutcome, namedCommits, oneLineText, type OutdatedEntries, outdatedEntries, type OutdatedEntry, rememberCompared, storeStart } from "./session/index.ts";
 import type { ActivityProbe, ProjectConnections, TextUnit } from "./session/index.ts";
@@ -34,7 +34,7 @@ import type { ActivityProbe, ProjectConnections, TextUnit } from "./session/inde
  * A `cost` comes with the `requests` it is the sum of.
  */
 export type EngineEvent =
-  | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string, startingSession: string | null) => string | null; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; texts?: SessionStartTexts; hostSessionId?: string; folder?: string; folderIsFallback?: boolean; prompt?: string; requestedModel?: string; start?: RoleStart; localSession?: LocalSession; cleared?: boolean }
+  | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string, startingSession: string | null) => string | null; botob?: () => BotobAtStart | null; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; texts?: SessionStartTexts; hostSessionId?: string; folder?: string; folderIsFallback?: boolean; prompt?: string; requestedModel?: string; start?: RoleStart; localSession?: LocalSession; cleared?: boolean }
   | { type: "session-role"; projectDir: string; host?: string; hostSessionId?: string; folder?: string; start?: RoleStart }
   | ({ type: "planner-turn"; projectDir: string; host?: string; hostSessionId?: string; cost?: ModelUsage[] | null; folder?: string; prompt?: string; requestedModel?: string; runner?: string; provider?: string | null; billing?: Billing | null; start?: RoleStart; localSession?: LocalSession; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; plannerGuidance?: PlannerGuidanceOptions; updateNotice?: () => string | null; budget?: number; budgetUnit?: TextUnit; endedAgents?: EndedAgentReader } & RequestReading)
   | { type: "main-agent-stop"; projectDir: string; host: string; hostSessionId?: string; read: SessionReader; endedAgents?: EndedAgentReader }
@@ -79,7 +79,7 @@ export { draftCommandOf, draftInstalledSkill, draftPublishedSkill, installSkill,
 export { type BrokenExtension, type DriftFile, type ExtensionDiskHost, type ExtensionDrift, extensionDrift, type HostAgentFile, foldersWithoutSkillFile, isMissingDetail, markMissingProjectSkills, skillFolderStanding, type MissingProjectSkills, noDrift, type TeamFilesHost, undecidedSkills } from "./team/index.ts";
 export { BULK_MEMBERS, LOCAL_DETAILS_ROUND_MS, LocalServerDetails, SERVER_ANSWER_MAX_BYTES } from "./team/index.ts";
 export { checkLocalModel, type ExcludedLocalModel, findLocalModels, type FindLocalModelsOptions, type FoundLocalModel, type FoundLocalServer, isLoopbackServerUrl, LOCAL_DISCOVERY_TIMEOUT_MS, LOCAL_ROLE_TOOLS, LOCAL_SERVER_CANDIDATES, LOCAL_SERVER_TIMEOUT_MS, LOCAL_SESSION_VARIABLES, type LocalModelsFinder, localRoleInstruction, localRoleTools, type LocalServerCandidate, localServerCandidates, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, TOOL_CALL, withoutLocalSessionVariables } from "./team/index.ts";
-export { type CommandPair, defaultRoleModel, type HostCommand, type HostResume, interactiveCommandOf, isSessionModel, mergedRoleModels, type ModelAdvice, type ModelChoice, registerCommandPair, registerInteractiveCommand, registerResume, registerRoleCommand, registerSkillFile, type RoleCommand, roleCommandOf, type RoleRun, sameRoleModel, SESSION_MODEL, SESSION_ROLE_MODEL } from "./team/index.ts";
+export { type CommandPair, configuredRoleModel, type HostCommand, type HostResume, interactiveCommandOf, isSessionModel, mergedRoleModels, type ModelAdvice, type ModelChoice, registerCommandPair, registerInteractiveCommand, registerResume, registerRoleCommand, registerSkillFile, type RoleCommand, roleCommandOf, resolveRoleModel, type RoleRun, sameRoleModel, SESSION_MODEL, SESSION_ROLE_MODEL, type SetupRoleModel, setupRoleModel } from "./team/index.ts";
 export { type Skill, SKILLS, skillOf } from "./team/index.ts";
 export { LOADED_FILES, parseRoleFolder, ROLE_RULES_HEADING, RULE_FILES, RULES, RULES_HEADING, rulesFor, withRules } from "./team/index.ts";
 export { parseRuleFile, parseRuleFolder, parseSkillFolder } from "./team/index.ts";
@@ -100,6 +100,7 @@ export {
   PULL_REQUESTS_ENDED_HEADING,
   plannerRole,
   reviewerRole,
+  type BotobAtStart,
   type SessionStartTexts,
   UNATTENDED_SECTION,
   UNATTENDED_VARIABLE,
@@ -138,16 +139,16 @@ export { detectBaseBranch, FALLBACK_BASE_BRANCH } from "./workspace/index.ts";
 export { type ProgramTie, recordProgramMove, tiedProgram, tieProgram } from "./record/index.ts";
 export { type Pin, PIN_KINDS, PIN_LISTS, type PinKind, type PinList, pinsByRepo, pinsIn, PINS_PER_LIST, type RepoPins } from "./record/index.ts";
 export { detectChecks } from "./gates/index.ts";
-export { parseRoleModel, roleModelText, settingLines } from "./workspace/index.ts";
+export { isRoleModelFamily, parseRoleModel, registerFamilyOrder, registerRoleModelFamily, ROLE_MODEL_FAMILY_PATTERN, roleModelFamilyOf, roleModelText, sameRoleModelPair, settingLines } from "./workspace/index.ts";
 export { AREA_GROUP, checkIssueLabels, DEFAULT_LABEL_LIST, type IssueLabelFacts, type LabelCheck, type LabelGroup, type LabelList, type LabelListInForce, labelsInForce, listsInForce, type ListsInForce, unreadLists, type ListName, FROM_REMOTE } from "./workspace/index.ts";
 export { API_BILLING, hearsAtTurns, type HostModelRules, hostTakesServer, isAnotherModel, registerHostModels, registerHostName, registerNewsAtStartOnly } from "./workspace/index.ts";
 export { accountTeams, keepTeams, TEAMS_ROW, teamsReadDue, teamsReadFailed } from "./workspace/index.ts";
 export { LISTS_EVERY_MS, listRepos, listsReadDue, listsReadFailed, listsSource, triageMarks, keepRemoteLists, type KeptLists, keptRemoteLists, REMOTE_LISTS_ROW } from "./workspace/index.ts";
 export { type RemoteLists, type RemoteListsReader, type RemoteSettings, type RepoKind, settingsFromRemoteLists } from "./workspace/index.ts";
-export { DEFAULT_HOST_ROLE, HOST_ROLES, type HostRole, type HostRoles, type IssueSyncPush, type SyncFilter, type SyncInForce, type SyncState, SYNC_VALUES, type HostRoleModels, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./workspace/index.ts";
+export { DEFAULT_HOST_ROLE, HOST_ROLES, type HostRole, type HostRoles, type IssueSyncPush, type SyncFilter, type SyncInForce, type SyncState, SYNC_VALUES, type HostRoleModels, type RoleModel, type RoleModelPair, type RoleModels, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./workspace/index.ts";
 export { validateHostRole, SettingError, validateSetting } from "./workspace/index.ts";
 export { appliedTmbFiles, configuredTmbFiles, markTmbFilesApplied, tmbFilesChanged, tmbFilesOf, type TmbFiles } from "./workspace/index.ts";
-export { botobOn, botobOnIn, botobWakesPlanners, hostRole, hostsSetUp, issueRemoteOf, settingsOf, settingsSynced, syncDeciders, syncNoEffect, loginsByRepo, loginsOf, remoteNamed, reposByValue, setsItsOwn, syncTakesMore, syncerRuns, syncOf, prTestsOf, fieldsOf, requiredOf, typesOf, readSettings, readSettingsWithSource, sharedFoldersOf, themeOf, unsetSetting, writeSetting } from "./workspace/index.ts";
+export { hostRole, hostsSetUp, issueRemoteOf, settingsOf, settingsSynced, syncDeciders, syncNoEffect, loginsByRepo, loginsOf, remoteNamed, reposByValue, setsItsOwn, syncTakesMore, syncerRuns, syncOf, prTestsOf, fieldsOf, requiredOf, typesOf, readSettings, sharedFoldersOf, themeOf, unsetSetting, wakeFromNamesSomebody, writeSetting } from "./workspace/index.ts";
 export { detectBaseBranchWithEvidence } from "./workspace/index.ts";
 export { type Answer, AnswerError, type Answers, checkAnswer, foundSentence, NO, type Question, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, refusedAnswer, YES } from "./session/index.ts";
 export { feedbackQuestionnaire, SEND_NEW, SEND_NOTHING } from "./session/index.ts";
@@ -160,7 +161,7 @@ export { checkOnboardAnswer, type OnboardAnswers, onboardAnswers, type RepoAnswe
 export { feedbackExplanation } from "./feedback/index.ts";
 export { addToMatch, BareIdError, channelFor, type Draft, draftReport, draftText, GH_FEEDBACK_GITHUB, keepLastError, matchLine, recentLastError, sendDraft, setFeedback, skippedLine, statusOf } from "./feedback/index.ts";
 export { DEFAULT_EXPLANATION_STYLE, EXPLANATION_HEADING, EXPLANATION_STYLES, type ExplanationStyle, readExplanationStyle, setExplanationStyle } from "./explain/index.ts";
-export { baseCommit, gitFailure, HANDED_OVER_VARIABLE, hasNoCommit, INSTALLED_FILE_VARIABLE, resolveCommit, rootCommit, runGit, withoutHandOverVariables } from "./platform/index.ts";
+export { baseCommit, gitFailure, HANDED_OVER_VARIABLE, hasNoCommit, INSTALLED_FILE_VARIABLE, MOVED_FROM_VARIABLE, resolveCommit, rootCommit, runGit, withoutHandOverVariables } from "./platform/index.ts";
 export { keepOutOfGit, releaseFromGit, trackedTargets, type GitTarget } from "./platform/index.ts";
 export { ghApi, type GhResult, type GithubRepo, githubRepoOf, issueRepoOf, parseRemoteUrl } from "./platform/index.ts";
 export { areasOf, baseLanguages, BASE_LAYER, CALL_EDGES, type CallCounts, type CallState, codeGraphLoadFailure, countsOf, EXTRACTOR_VERSION, FUNCTION_KINDS, GRAPH_SCHEMA_VERSION, graphDbPath, hasOlderSchema, type Hit, type InstallOptions, installsOff, installTool, isLeftToNewerReader, type LanguageCount, LANGUAGES, languageCounts, languageNamed, layerNoteText, layerRow, listAreas, listConcepts, machinePlaces, type MapResult, MINIFIED, missingTools, newerGraphRefusal, notReadSummary, openGraphDb, openGraphDbReadOnly, type ScopeResult, symbolCard, NODE_LABELS, type SymbolCard, TOO_LARGE, toolLine, type ToolRow, toolRows, unplacedFiles } from "./graph/index.ts";
@@ -219,3 +220,5 @@ export { TRIAGE_LABEL } from "./workspace/index.ts";
 export { SYNTHETIC_MODEL } from "./record/index.ts";
 export { BUSY_TIMEOUT_MS } from "./record/index.ts";
 export { SETTING_LABELS } from "./workspace/index.ts";
+
+export type { CatalogModel, ModelCatalog, ModelSource } from "./workspace/index.ts";

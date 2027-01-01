@@ -95,7 +95,6 @@ describe("a claim", () => {
   });
 
   describe("with BoToB bindings in the record", () => {
-    beforeEach(() => writeSetting(store, HUMAN, "botob", {}));
 
     const bind = (sessionId: string, hostSessionId: string, name: string): void =>
       void store.botobDelivery.saveBinding({ sessionId, hostSessionId, name, bindingRef: `reference-${hostSessionId}`, scope: realpathSync(project), verifiedAt: "2026-01-02T03:04:05.000Z" });
@@ -103,11 +102,11 @@ describe("a claim", () => {
     test("the lead is given each name beside the address, and is sent to the user for a session without one", () => {
       bind(a, "a", "desk-a");
       const note = (change: string): string => claimsOf(b).claim(change).note;
-      expect(note(knownChange())).toBe(`You lead this change, which went to alpha (BoToB name desk-a), gamma (tmb knows no BoToB name of it) too: tell each of them whose part the work touches with BoToB (btb send <BoToB name>), and tell the user what one without a BoToB name needs to know. ${POST_RULES}`);
+      expect(note(knownChange())).toBe(`You lead this change, which went to alpha (BoToB name desk-a), gamma (tmb knows no BoToB name of it) too: tell each of them whose part the work touches with BoToB (~/.local/bin/btb send <BoToB name>), and tell the user what one without a BoToB name needs to know. ${POST_RULES}`);
       bind(c, "c", "desk-c");
       const second = outsideChange("Another one");
       for (const id of [a, b, c]) ask(id);
-      expect(note(second)).toStartWith("You lead this change, which went to alpha (BoToB name desk-a), gamma (BoToB name desk-c) too: tell each of them whose part the work touches with BoToB (btb send <BoToB name>). GitHub");
+      expect(note(second)).toStartWith("You lead this change, which went to alpha (BoToB name desk-a), gamma (BoToB name desk-c) too: tell each of them whose part the work touches with BoToB (~/.local/bin/btb send <BoToB name>). GitHub");
     });
 
     test("a refusal names the holder's BoToB name, and none that another open session shares", () => {
@@ -115,7 +114,7 @@ describe("a claim", () => {
       const change = knownChange();
       claimsOf(b).claim(change);
       const refusal = () => claimsOf(c).claim(change);
-      expect(refusal).toThrow(`the change ${change} is claimed by beta, so leave the work to that session; write to it with BoToB (btb send desk-b) if you have something for it`);
+      expect(refusal).toThrow(`the change ${change} is claimed by beta, so leave the work to that session; write to it with BoToB (~/.local/bin/btb send desk-b) if you have something for it`);
       bind(a, "a", "desk-b");
       expect(refusal).toThrow("tmb knows no BoToB name of it, so tell the user");
     });

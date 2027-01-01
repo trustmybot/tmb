@@ -7,7 +7,8 @@ import path from "node:path";
 import { hasKeyShape, withoutCredentials, withoutKeys } from "../../../../src/engine/platform/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
-import { configFilePath, readProjectSettings, readSettings, registerHostModels, removeRetiredKey, SETTING_NAMES, type SettingName, settingsFromRemoteLists, validateSetting, writeSetting } from "../../../../src/engine/workspace/index.ts";
+import { configFilePath, readProjectSettings, readSettings, removeRetiredKey, SETTING_NAMES, type SettingName, settingsFromRemoteLists, validateSetting, writeSetting } from "../../../../src/engine/workspace/index.ts";
+import { setHostModelRulesForTest } from "../../../lib/host-model-rules.ts";
 import { processorMs } from "../../../lib/processor-time.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
@@ -142,7 +143,7 @@ describe("a key typed as a role's model", () => {
   });
 
   test("is refused for a host that lists its models, without the list naming it", () => {
-    registerHostModels("host-listed", { knownModels: ["model-a"] });
+    setHostModelRulesForTest("host-listed", { knownModels: ["model-a"] });
     let message = "";
     try {
       validateSetting("role_models", { "host-listed": { worker: { model: KEY } } });
@@ -252,7 +253,6 @@ const TAKEN: [SettingName, string, unknown][] = [
   ["role_hosts", "role_hosts.worker", { worker: KEY }],
   ["host_billing", "a name in host_billing", { [KEY.toLowerCase()]: "api" }],
   ["dashboard", "dashboard.theme", { theme: KEY }],
-  ["botob", "botob.enabled", { enabled: KEY }],
   ["sync", "sync.issues.filter", { issues: { filter: [KEY] } }],
   ["graph_resolution", "graph_resolution", KEY],
   ["attribution", "attribution", KEY],

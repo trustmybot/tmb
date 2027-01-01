@@ -31,6 +31,8 @@ export type SubagentRole = {
    * session word, or no model, runs it on the session's model and effort.
    */
   model?: string;
+  configuredModel?: true;
+  resolvedModel?: true;
   /** The effort: the project's when it set one, else the role header's when the model is the header's too; absent, the host's own choice. */
   effort?: string;
   /** The skills the role starts with, by name; absent or empty, none. */
@@ -212,7 +214,7 @@ export function withRoleModels(roles: readonly SubagentRole[], models: HostRoleM
     if (pair === undefined || startsByCommand(pair)) return own;
     const { effort: _header, ...withoutEffort } = own;
     if (isSessionModel(pair)) return { ...withoutEffort, model: SESSION_MODEL };
-    return { ...withoutEffort, model: pair.model, ...(pair.effort === undefined ? {} : { effort: pair.effort }) };
+    return { ...withoutEffort, model: pair.model, configuredModel: true, ...(pair.effort === undefined ? {} : { effort: pair.effort }) };
   });
 }
 

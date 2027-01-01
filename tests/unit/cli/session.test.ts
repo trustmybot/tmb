@@ -39,8 +39,8 @@ test("rename gives a new address, and a taken one is refused naming who has it",
   expect(run("rename", "release-desk")).rejects.toBeInstanceOf(UsageError);
 });
 
-test("list shows only a verified binding snapshot for the current project while enabled", async () => {
-  record.set("botob", { enabled: true });
+test("list shows only a verified binding snapshot for the current project, also with nobody in wake_from", async () => {
+  record.set("wake_from", []);
   const { id } = record.store.sessionOf("host-a", "two")!;
   const verifiedAt = "2026-01-02T03:05:00.000Z";
   const proofDir = path.join(record.store.folder, "botob");
@@ -56,8 +56,4 @@ test("list shows only a verified binding snapshot for the current project while 
   expect(record.store.botobDelivery.saveBinding({ ...binding, scope: record.dir, verifiedAt })).toBe(true);
   expect((await run("list")).out).toEndWith(`BoToB: example-binding, verified at ${verifiedAt}`);
   expect((await listed()).map(({ botob }) => botob)).toEqual([undefined, { state: "verified", name: "example-binding", verified_at: verifiedAt }]);
-
-  record.set("botob", { enabled: false, deliver_requests: true });
-  expect((await listed())[1]).not.toHaveProperty("botob");
-  expect((await run("list")).out).not.toContain("BoToB");
 });

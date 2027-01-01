@@ -4,9 +4,9 @@
 // the Human edited since. An agent file cannot set the sandbox, the approval policy or the tool servers:
 // those come from the parent session, so the role's capabilities are not written.
 import { randomBytes } from "node:crypto";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { type CommandPair, type HostAgentFile, type HostCommand, LOCAL_SESSION_VARIABLES, localRoleInstruction, localRoleTools, ROLE_START_VARIABLES, type RoleRun, type SubagentRole } from "../../engine/index.ts";
+import { type CommandPair, HandlerError, type HostAgentFile, type HostCommand, type ModelSource, resolveRoleModel, SESSION_MODEL, LOCAL_SESSION_VARIABLES, localRoleInstruction, localRoleTools, ROLE_START_VARIABLES, type RoleRun, type SubagentRole } from "../../engine/index.ts";
 import { isObject, type JsonObject, MarkedFiles, TmbMark } from "../common/index.ts";
 import { rolloutOf } from "./activity.ts";
 import { CodexConfigFile, type ConfigTable, tomlString } from "./config-toml.ts";
@@ -14,14 +14,14 @@ import { foldersRead, outsideProjectWarning, projectRootOverride } from "./proje
 import { isInlineProviderId, readRollout } from "./rollout.ts";
 import { commitRootsOverride } from "./sandbox.ts";
 import { UserWideWiring } from "./user-wide.ts";
-import { AGENT_KEYS, API_KEY, API_RUN, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOST_COMMAND, LOCAL_RUN, LOCAL_WORKER_EDIT_NOTE, MARKERS, MODEL_COUNTERPARTS, NO_SUBAGENTS, ROLE_RUN, SERVER_KEY, SERVERS_TABLE, toolName } from "./host.ts";
+import { AGENT_KEYS, API_KEY, API_RUN, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOST_COMMAND, HOST_ID, LOCAL_RUN, LOCAL_WORKER_EDIT_NOTE, MARKERS, MODEL_COUNTERPARTS, NO_SUBAGENTS, ROLE_RUN, SERVER_KEY, SERVERS_TABLE, toolName } from "./host.ts";
 
 /** tmb's mark on Codex's agent files: the marker is the file's first line, a TOML comment, and the checksum line follows it. */
 export const AGENT_FILE_MARK = new TmbMark({ opening: [], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
 
 /** The model the role's agent file names: the role's when it is one of `codexModels`, else its Codex counterpart; undefined, the session's word included, runs it on the parent session's model. */
 export function agentModel(role: RoleRun, codexModels: readonly string[] = CODEX_MODELS): string | undefined {
-  if (role.model === undefined) return undefined;
+  if (role.model === undefined || role.model === SESSION_MODEL) return undefined;
   return codexModels.includes(role.model) ? role.model : MODEL_COUNTERPARTS.get(role.model);
 }
 
@@ -44,7 +44,7 @@ function tomlMultiline(text: string): string {
  */
 export function agentFileText(role: SubagentRole, codexModels: readonly string[] = CODEX_MODELS): string {
   const lines = [...AGENT_FILE_MARK.head, `${AGENT_KEYS.name} = ${tomlString(role.name)}`, `${AGENT_KEYS.description} = ${tomlString(role.description)}`];
-  const model = agentModel(role, codexModels);
+  const model = role.resolvedModel ? role.model : agentModel(role, codexModels);
   if (model !== undefined) {
     lines.push(`${AGENT_KEYS.model} = ${tomlString(model)}`);
     if (role.effort !== undefined && role.effort.trim() !== "") lines.push(`${AGENT_KEYS.effort} = ${tomlString(role.effort)}`);
@@ -55,7 +55,7 @@ export function agentFileText(role: SubagentRole, codexModels: readonly string[]
 
 /** The model and effort the role's command names; with no model Codex knows, neither. */
 export function commandPair(role: RoleRun): CommandPair {
-  const model = agentModel(role);
+  const model = role.model === SESSION_MODEL ? undefined : role.resolvedModel ? role.model : agentModel(role);
   const effort = role.effort?.trim();
   return model === undefined ? {} : { model, ...(effort ? { effort } : {}) };
 }
@@ -212,6 +212,11 @@ function localPrompt(roleName: string, prompt: string): string {
  */
 export function roleCommand(role: RoleRun, prompt: string, folder: string, projectDir?: string, resumes?: string): HostCommand {
   const local = role.server !== undefined;
+  if (!local && role.configuredModel && !role.resolvedModel && role.model !== undefined && role.model !== SESSION_MODEL) {
+    const resolved = resolveRoleModel(HOST_ID, { model: role.model, ...(role.effort === undefined ? {} : { effort: role.effort }) }, { projectDir: projectDir ?? folder, folder, ...(role.billing === undefined ? {} : { billing: role.billing }) });
+    if ("error" in resolved) throw new HandlerError("refused", resolved.error);
+    role = { ...role, ...resolved.pair, resolvedModel: true };
+  }
   const { model, effort } = local
     ? { model: role.model, effort: role.effort?.trim() || undefined }
     : commandPair(role);
@@ -267,8 +272,15 @@ export class CodexRoleFiles extends MarkedFiles<SubagentRole> {
     });
   }
 
-  protected override textOf(): (role: SubagentRole) => string {
-    return (role) => agentFileText(role, this.codexModels);
+  protected override textOf(projectDir: string): (role: SubagentRole) => string {
+    return (role) => {
+      if (!role.configuredModel || role.model === undefined || role.model === SESSION_MODEL) {
+        return agentFileText(role, this.codexModels);
+      }
+      const resolved = resolveRoleModel(HOST_ID, { model: role.model, ...(role.effort === undefined ? {} : { effort: role.effort }) }, { projectDir });
+      if ("error" in resolved) return agentFileText(role, this.codexModels);
+      return agentFileText({ ...role, ...resolved.pair, resolvedModel: true }, this.codexModels);
+    };
   }
 
   protected override isOurs(file: string): boolean {
@@ -292,5 +304,20 @@ export class CodexRoleFiles extends MarkedFiles<SubagentRole> {
       .filter((entry) => entry.isFile() && entry.name.endsWith(FILES.agentFileExtension))
       .map((entry) => entry.name)
       .sort((a, b) => a.localeCompare(b));
+  }
+}
+
+export function nativeModelPair({ projectDir, folder }: ModelSource, role: string): CommandPair | undefined {
+  const files = new CodexRoleFiles();
+  const own = folder === undefined ? undefined : files.filePath(folder, role);
+  const file = own !== undefined && existsSync(own) ? own : files.filePath(projectDir, role);
+  try {
+    const data = Bun.TOML.parse(readFileSync(file, "utf8"));
+    if (!isObject(data) || data[AGENT_KEYS.name] !== role) return undefined;
+    const model = data[AGENT_KEYS.model];
+    const effort = data[AGENT_KEYS.effort];
+    return { ...(typeof model === "string" ? { model } : {}), ...(typeof effort === "string" ? { effort } : {}) };
+  } catch {
+    return undefined;
   }
 }

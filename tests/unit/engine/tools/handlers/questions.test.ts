@@ -4,19 +4,22 @@ import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { rmSync } from "node:fs";
 import path from "node:path";
 import { needsAttention, stalledRuns } from "../../../../../src/engine/session/index.ts";
-import { processMarkOf, recordHostRun, registerResume, registerRoleCommand, type RoleStart, writeSetting } from "../../../../../src/engine/index.ts";
+import { processMarkOf, recordHostRun, registerFamilyOrder, registerHostModels, registerResume, registerRoleCommand, type RoleStart, writeSetting } from "../../../../../src/engine/index.ts";
 import { mainAgentTurn, ownSessionStart } from "../../../../../src/engine/hooks/main-session.ts";
 import { startableSpawns } from "../../../../../src/engine/hooks/spawn-candidates.ts";
 import type { Actor, StartOptions } from "../../../../../src/engine/record/index.ts";
-import { continueStartPlan, OPERATIONS, type QuestionAnswerResult, questionAnswer, questionAsk, reserveContinuation, runList, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { continueStartPlan, hostStartPlan, OPERATIONS, type QuestionAnswerResult, questionAnswer, questionAsk, reserveContinuation, runList, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
 import type { QuestionText } from "../../../../../src/engine/tools/handlers/questions.ts";
 import { type TaskHistory, taskHistory, taskOrQuestionHistory } from "../../../../../src/engine/tools/handlers/trail.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "../../../../../src/engine/tools/answer-cap.ts";
+import { setHostModelRulesForTest } from "../../../../lib/host-model-rules.ts";
 import { allDone } from "../../../../lib/checklist.ts";
 import { commitWork, context, FEATURE, HUMAN, PLANNER, project, refusal, REVIEWER, spec, store, useTaskProject, WORKER } from "../../../../lib/tasks-fixtures.ts";
 
 setDefaultTimeout(30_000);
+registerFamilyOrder(["q1", "q2"]);
+registerFamilyOrder(["m1"]);
 useTaskProject();
 
 const HOST = "host-resumes";
@@ -158,6 +161,16 @@ describe("a continued start", () => {
     expect(continueStartPlan(store, project, { role: "worker", resume: id, maxUsd: 7 })).toMatchObject({ options: { ...PAID, maxUsd: 7 }, api: { maxUsd: 7 } });
   });
 
+  test("keeps resumed API spending inside the limit of a role with a range", () => {
+    registerHostModels(HOST, { takesApiKey: true });
+    const pair = { model: "m1", effort: "low" };
+    writeSetting(store, HUMAN, "role_models", { [HOST]: { worker: { ...pair, billing: "api", max_usd: 2.5, range: [pair, pair] } } });
+    const { id } = waiting({ ...PAID, maxUsd: 2.5 });
+    answers(id);
+    unchanged(() => continueStartPlan(store, project, { role: "worker", resume: id, maxUsd: 10 }), "cannot raise the role's spending limit");
+    expect(continueStartPlan(store, project, { role: "worker", resume: id, maxUsd: 2 })).toMatchObject({ api: { maxUsd: 2 } });
+  });
+
   test("keeps a local server, and takes no --max-usd where no key pays", () => {
     const { id } = waiting({ server: "http://127.0.0.1:9", model: "qwen3" });
     answers(id);
@@ -184,6 +197,29 @@ describe("a continued start", () => {
     unchanged(resumes, again, "put the answer in it");
     rmSync(task.worktree, { recursive: true });
     unchanged(resumes, "is gone", "reopen its task with task_start");
+  });
+
+  test.each([
+    ["nothing of its stored pair, under the name it maps to", { model: "team-large", effort: "low" }, ""],
+    ["the effort alone, on its stored model", { model: "q1", effort: "medium" }, "--effort medium"],
+    ["the family that maps to a name tmb cannot read, at the stored effort", { model: "team-huge", effort: "low" }, "--model q2"],
+    ["that family with its effort, which is not the stored one", { model: "team-huge", effort: "medium" }, "--model q2 --effort medium"],
+    ["no pair, where the range no longer takes the one that ran", { model: "team-large", effort: "none" }, ""],
+    ["no server, where the role ran on a local one before its range", { model: "q1", effort: "low", server: "http://127.0.0.1:9" }, ""],
+    ["the limit of the role, where the one kept is above it", { model: "team-large", effort: "low", billing: "api", maxUsd: 9 }, "--billing api --max-usd 2.5"],
+  ] as const)("names, for a role with a range whose conversation is gone, %s, which that role accepts", (_what, options, flags) => {
+    setHostModelRulesForTest(HOST, { takesApiKey: true, modelAlias: (model) => (model === "q1" ? { model: "team-large" } : model === "q2" ? { model: "team-huge" } : undefined) });
+    const pair = { model: "q1", effort: "low" };
+    writeSetting(store, HUMAN, "role_models", { [HOST]: { worker: { ...pair, range: [pair, { model: "q2", effort: "medium" }], ...("billing" in options ? { billing: "api", max_usd: 2.5 } : {}) } } });
+    const { task, id } = waiting(options);
+    answers(id);
+    held.clear();
+    const start = `role start worker task_id=${task.id} --host ${HOST}${flags === "" ? "" : ` ${flags}`}`;
+    unchanged(() => continueStartPlan(store, project, { role: "worker", resume: id }), `${start}\``);
+    const given = (flag: string) => new RegExp(`${flag} (\\S+)`).exec(flags)?.[1];
+    const limit = given("--max-usd");
+    const named = { model: given("--model"), effort: given("--effort"), ...(limit === undefined ? {} : { billing: "api" as const, maxUsd: Number(limit) }) };
+    expect(hostStartPlan(store, project, { role: "worker", prompt: `task_id=${task.id}`, host: HOST, ...named }).asked).toMatchObject({ model: options.model === "team-huge" ? "team-huge" : "team-large" });
   });
 });
 

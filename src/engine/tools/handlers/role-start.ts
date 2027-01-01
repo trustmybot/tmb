@@ -2,9 +2,9 @@
 // the record when it starts and not taken from whoever typed it (ADAPTERS.md, "A worker or reviewer on another host").
 import { existsSync } from "node:fs";
 import { effectivePermissions, mayTake } from "../../gates/index.ts";
-import { commandPairOf, type HostCommand, interactiveCommandOf, isReviewerHost, type LocalSession, roleCommandOf, type RoleRun, SESSION_MODEL, subagentRolesOf } from "../../team/index.ts";
+import { type CommandPair, commandPairOf, type HostCommand, interactiveCommandOf, isReviewerHost, type LocalSession, roleCommandOf, type RoleRun, SESSION_MODEL, startPair, subagentRolesOf } from "../../team/index.ts";
 import { IN_PROGRESS, isConsultant, PLANNER_ROLE, REVIEWER, type RoleName, type StartOptions, type Store, WORKER } from "../../record/index.ts";
-import { API_BILLING, effortsOf, hostNameOf, hostTakesApiKey, hostTakesServer, knownModelsOf, readSettings, type RoleModel, SettingError, validateServerUrl } from "../../workspace/index.ts";
+import { API_BILLING, effortInRange, effortsOf, hostNameOf, hostTakesApiKey, hostTakesServer, readSettings, type RoleModel, SettingError, validateServerUrl, type ModelSource, modelRulesOf, variantEffortOf, withOwnEffort } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { PANEL_REVIEW, type ReviewStrategy } from "./common.ts";
 import { endReplacedRuns, reviewFolderOn } from "./panel-review.ts";
@@ -100,11 +100,11 @@ function validateLocalOptions(host: string, server: string | undefined, model: s
 
 /**
  * The local server and model a start runs on: the ones its options name, else the role's local `role_models` pair on that
- * host, or in a local planner session `localSession` when it has none, at the effort the start names. Undefined for a hosted
- * start, as one that names a model and no server is. Throws a refusal on invalid options, a host that takes no server, or a
- * hosted model in a local planner session.
+ * host, or in a local planner session `localSession` when it has neither a local pair nor a range, which holds hosted models alone.
+ * Throws a refusal on invalid options, a host that takes no server, or a hosted override of the planner's local pair.
  */
 function localStartOf(host: string, role: string, { server, model, effort }: RoleStartRequest, settings: ReturnType<typeof readSettings>, localSession?: LocalSession): LocalStart | undefined {
+  if (settings.role_models?.[host]?.[role]?.range !== undefined) return undefined;
   if (server !== undefined) return validateLocalOptions(host, server, model, effort);
   if (model !== undefined) {
     if (localSession === undefined) return undefined;
@@ -115,36 +115,60 @@ function localStartOf(host: string, role: string, { server, model, effort }: Rol
 }
 
 /**
- * The role as a hosted start runs it: `run`, with the model and effort the start names in place of its own. A named model
- * keeps the role's effort, which the host's command drops where the model does not take it, unless the role's stored pair
- * is a local server's, as that pair is replaced whole. Throws a refusal for a pair `role_models` could not hold on the host,
- * the session's model, or an effort the host's command would not run it at.
+ * Refuses a `--model` that is the one a local server serves the role on any host, or serves the local planner session the start is
+ * made in: no hosted run may take its name to a vendor. A name that the role's own pair on `host` gives a hosted model is that model's.
  */
-function hostedRun(host: string, run: RoleRun, request: RoleStartRequest, storedServer: string | undefined): { target: RoleRun; asked?: AskedPair } {
-  const model = namedOption("--model", "model name", request.model);
-  const effort = namedOption("--effort", "effort", request.effort);
-  if (model === undefined && effort === undefined) return { target: run };
-  if (model !== undefined) {
-    if (model.toLowerCase() === SESSION_MODEL) throw refused(`--model names a model, not ${SESSION_MODEL}: this start runs in a session of its own`);
-    const known = knownModelsOf(host);
-    if (known !== null && !known.includes(model)) throw refused(`${hostLabel(host)} does not know the model ${JSON.stringify(model)}; it knows ${known.join(", ")}`);
+function refuseLocalModel(role: string, host: string, { model }: RoleStartRequest, models: ReturnType<typeof readSettings>["role_models"], localSession?: LocalSession): void {
+  const named = model?.trim().toLowerCase();
+  if (named === undefined) return;
+  if (localSession?.model.toLowerCase() === named) {
+    throw refused(`--model ${JSON.stringify(model)} names this session's model on the local server ${localSession.server}, and this start runs on a hosted model; name another model, or leave --model out`);
   }
-  const { effort: ownEffort, ...withoutEffort } = run;
-  const kept = effort ?? (model !== undefined && storedServer !== undefined ? undefined : ownEffort);
-  const target: RoleRun = { ...withoutEffort, ...(model === undefined ? {} : { model }), ...(kept === undefined ? {} : { effort: kept }) };
-  const pair = commandPairOf(host, target);
-  if (effort !== undefined) {
-    const efforts = effortsOf(host);
-    if (efforts !== null && !efforts.includes(effort)) throw refused(`${hostLabel(host)} does not take the effort ${JSON.stringify(effort)}; it takes ${efforts.join(", ")}`);
-    if (pair.effort !== effort) {
-      throw refused(
-        pair.model === undefined
-          ? `the ${run.name} names no model on ${hostLabel(host)}, so it takes no effort there; name one with --model`
-          : `${hostLabel(host)} does not run ${JSON.stringify(target.model)} at the effort ${JSON.stringify(effort)}; ${pair.effort === undefined ? "it takes none" : `it would run at ${JSON.stringify(pair.effort)}`}`,
-      );
-    }
+  const own = models?.[host]?.[role];
+  if (own !== undefined && own.server === undefined && own.model.toLowerCase() === named) return;
+  for (const [at, roles] of Object.entries(models ?? {})) {
+    const pair = roles[role];
+    if (pair?.server === undefined || pair.model.toLowerCase() !== named) continue;
+    throw refused(`--model ${JSON.stringify(model)} names the ${role}'s model on the local server ${pair.server}, and this start runs on a hosted model; add --server ${pair.server}${at === host ? "" : ` and --host ${at}`}, or leave --model out`);
   }
-  return { target, asked: { ...(model === undefined ? {} : { model }), ...(pair.effort === undefined ? {} : { effort: pair.effort }) } };
+}
+
+/** The role's run on a hosted model. A stored pair that names a server describes a model of that server alone, and one on the session's model no effort of its own, so neither gives this start its model or its effort. */
+function hostedRun(host: string, run: RoleRun, request: RoleStartRequest, preference: RoleModel | undefined, source: ModelSource): RoleRun {
+  const replacesLocal = preference?.server !== undefined;
+  const stored = replacesLocal || preference?.model === SESSION_MODEL ? undefined : preference;
+  const override = namedOption("--model", "model name", request.model);
+  const effortOverride = namedOption("--effort", "effort", request.effort);
+  if (override?.toLowerCase() === SESSION_MODEL) throw refused(`--model names a model, not ${SESSION_MODEL}: this start runs in a session of its own`);
+  if (stored === undefined && override === undefined && effortOverride === undefined) return run;
+  const model = override ?? stored?.model ?? run.model;
+  if (model === undefined || model === SESSION_MODEL) {
+    if (effortOverride !== undefined) throw refused(`the ${run.name} names no model on ${hostLabel(host)}, so it takes no effort there; name one with --model`);
+    return run;
+  }
+  const variant = override === undefined ? undefined : variantEffortOf(host, override) ??
+    commandPairOf(host, { name: run.name, model: override, resolvedModel: true }).effort;
+  // A model named in place of a local pair replaces it whole, so no effort comes with it. One named in a range takes the nearest effort it is allowed.
+  const inherited = stored === undefined ? (replacesLocal && override !== undefined ? undefined : run.effort)
+    : stored.range !== undefined && override !== undefined ? effortInRange(stored.range, override, withOwnEffort(host, stored).effort) : stored.effort;
+  const effort = effortOverride ?? variant ?? inherited;
+  const efforts = effortsOf(host);
+  if ((effortOverride !== undefined || stored?.range !== undefined) && effort !== undefined && efforts !== null && !efforts.includes(effort)) {
+    throw refused(`${hostLabel(host)} does not take the effort ${JSON.stringify(effort)}; it takes ${efforts.join(", ")}`);
+  }
+  const selection = { model, ...(effort === undefined ? {} : { effort }) };
+  const resolved = override === undefined && stored === undefined ? { pair: selection } : startPair(host, run.name, stored, selection, source, effortOverride !== undefined);
+  if ("error" in resolved) throw refused(resolved.error);
+  const { effort: _effort, ...withoutEffort } = run;
+  const target: RoleRun = { ...withoutEffort, ...resolved.pair, ...(override === undefined && stored === undefined ? {} : { resolvedModel: true }), ...(stored?.range === undefined ? {} : { inRange: true }) };
+  const pair = commandPairOf(host, target, resolved.pair);
+  // An effort named for this start is run or refused; a stored one gives way to the effort the model's own ID names.
+  const wanted = effortOverride === undefined ? target.effort : effort;
+  if ((target.resolvedModel && pair.model !== target.model) || (wanted !== undefined && pair.effort !== wanted)) {
+    const reason = pair.model === target.model && pair.effort !== undefined ? `it would run at "${pair.effort}"` : "choose a pair the host supports";
+    throw refused(`${hostLabel(host)} does not run "${target.model}" at the effort "${wanted ?? "default"}"; ${reason}`);
+  }
+  return target;
 }
 
 /**
@@ -153,8 +177,10 @@ function hostedRun(host: string, run: RoleRun, request: RoleStartRequest, stored
  */
 function apiStartOf(host: string, { server, billing, maxUsd }: RoleStartRequest, stored: RoleModel | undefined, localSession?: LocalSession): ApiStart | undefined {
   if (billing !== undefined && server !== undefined) throw refused(`--billing ${API_BILLING} and --server do not go together: a local server takes no key`);
-  if (billing !== undefined && localSession !== undefined) throw refused(`a role started in a local planner session runs on that session's server, so --billing ${API_BILLING} does not go with it`);
-  const onApi = billing !== undefined || (server === undefined && localSession === undefined && stored?.billing !== undefined);
+  // A range names hosted models, so its role never runs on the session's server.
+  const onSessionServer = localSession !== undefined && stored?.range === undefined;
+  if (billing !== undefined && onSessionServer) throw refused(`a role started in a local planner session runs on that session's server, so --billing ${API_BILLING} does not go with it`);
+  const onApi = billing !== undefined || (server === undefined && !onSessionServer && stored?.billing !== undefined);
   if (!onApi) {
     if (maxUsd !== undefined) throw refused(`--max-usd needs --billing ${API_BILLING}: it limits what a start may spend on the API`);
     return undefined;
@@ -164,11 +190,27 @@ function apiStartOf(host: string, { server, billing, maxUsd }: RoleStartRequest,
   return { maxUsd: maxUsd ?? stored?.max_usd ?? DEFAULT_MAX_USD };
 }
 
-/** `run` on its stored pair when that names the API's billing, which its host's agent files leave out. */
-function withApiPair(run: RoleRun, stored: RoleModel | undefined): RoleRun {
-  if (stored?.billing === undefined) return run;
-  const { effort: _effort, ...withoutEffort } = run;
-  return { ...withoutEffort, model: stored.model, ...(stored.effort === undefined ? {} : { effort: stored.effort }) };
+/** The model and effort that `host`'s command names for `run`. */
+function pairOfRun(host: string, run: RoleRun): CommandPair {
+  const { model, effort } = run;
+  return commandPairOf(host, run, model === undefined || model === SESSION_MODEL ? {} : { model, ...(effort === undefined ? {} : { effort }) });
+}
+
+/** The pair that a hosted start of `request` on `host` runs on now, for work in `folder`; undefined when it is refused, or runs on a local server. */
+export function hostedPairOf(store: Store, projectDir: string, folder: string, host: string, request: RoleStartRequest): CommandPair | undefined {
+  const settings = readSettings(store);
+  const stored = settings.role_models?.[host]?.[request.role];
+  const run = subagentRolesOf(store, host).find(({ name }) => name === request.role);
+  if (run === undefined) return undefined;
+  try {
+    const api = apiStartOf(host, request, stored);
+    if (api === undefined && localStartOf(host, request.role, request, settings) !== undefined) return undefined;
+    refuseLocalModel(request.role, host, request, settings.role_models);
+    return pairOfRun(host, hostedRun(host, run, request, stored, { projectDir, folder, ...(api === undefined ? {} : { billing: API_BILLING }) }));
+  } catch (error) {
+    if (error instanceof HandlerError) return undefined;
+    throw error;
+  }
 }
 
 /** How the planner starts interactively on a local model server. Throws a refusal naming what is missing or unsupported. */
@@ -218,19 +260,28 @@ export function hostStartToRun(store: Store, projectDir: string, request: RoleSt
   const run = subagentRolesOf(store, host).find(({ name }) => name === role);
   if (run === undefined) throw refused(`this project has no role ${role}`);
   const stored = settings.role_models?.[host]?.[role];
+  if (stored?.range !== undefined) {
+    if (request.server !== undefined) throw refused(`the ${role} has a range of hosted models, so it takes no --server`);
+    if (request.billing !== undefined && request.billing !== stored.billing) throw refused("a start within the role's range must use its configured billing");
+    if (request.maxUsd !== undefined && request.maxUsd > (stored.max_usd ?? DEFAULT_MAX_USD)) throw refused("a start within the role's range cannot raise the role's spending limit");
+  }
   const api = apiStartOf(host, request, stored, localSession);
   const local = api === undefined ? localStartOf(host, role, request, settings, localSession) : undefined;
+  if (local === undefined) refuseLocalModel(role, host, request, settings.role_models, localSession);
   const folder = folderOf(store, projectDir, host, request);
   const { effort: _effort, ...withoutEffort } = run;
-  const { target, asked } =
-    local === undefined
-      ? hostedRun(host, withApiPair(run, stored), request, stored?.server)
-      : { target: { ...withoutEffort, model: local.model, ...(local.effort === undefined ? {} : { effort: local.effort }), server: local.server } };
+  const target = local === undefined
+    ? hostedRun(host, run, request, stored, { projectDir, folder, ...(api === undefined ? {} : { billing: API_BILLING }) })
+    : { ...withoutEffort, model: local.model, ...(local.effort === undefined ? {} : { effort: local.effort }), server: local.server };
   const paid: RoleRun = api === undefined ? target : { ...target, billing: API_BILLING, maxUsd: api.maxUsd };
-  // The host's agent files name no pair of an API start, so what its command asks for is told whole.
-  const told = api === undefined ? asked : commandPairOf(host, paid);
+  const pair = pairOfRun(host, paid);
+  const ordinaryModel = commandPairOf(host, run, run.model === undefined ? {} : { model: run.model }).model;
+  const namesSelectedModel = request.model !== undefined || api !== undefined || stored?.range !== undefined ||
+    (stored !== undefined && (pair.model !== ordinaryModel || modelRulesOf(host).needsCommandForModel?.(stored) === true));
+  const told = local !== undefined ? undefined : namesSelectedModel ? pair :
+    request.effort !== undefined && pair.effort !== undefined ? { effort: pair.effort } : undefined;
   const options: StartOptions = {
-    ...(local ?? commandPairOf(host, paid)),
+    ...(local ?? pair),
     ...(api === undefined ? {} : { billing: API_BILLING, maxUsd: api.maxUsd }),
     ...(review === undefined ? {} : { review }),
   };

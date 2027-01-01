@@ -1,11 +1,11 @@
 // Claude Code reads subagent definitions from the project's .claude/agents/<name>.md. tmb
 // writes one file per subagent role, marks it as its own, and never touches an agent file
 // it did not write, nor one of its own the Human edited since.
-import { existsSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, type HostAgentFile, type HostCommand, inGitWorkTree, localRoleInstruction, localRoleTools, OPERATIONS, type RoleRun, servedCodeGraphToolNames, SESSION_MODEL, startOnCommandPrefix, type SubagentRole, toolsByToolCall, toolsOutOfReach } from "../../engine/index.ts";
-import { type JsonObject, MarkedFiles, TmbMark } from "../common/index.ts";
-import { API_RUN, CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, HOST_COMMAND, LOCAL_RUN, MARKERS, MODELS, pluginToolName, ROLE_RUN, SERVER_KEY, SKILL_EVAL } from "./host.ts";
+import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, HandlerError, type HostAgentFile, type HostCommand, type ModelSource, inGitWorkTree, localRoleInstruction, localRoleTools, localSessionOf, OPERATIONS, resolveRoleModel, type RoleRun, servedCodeGraphToolNames, SESSION_MODEL, startOnCommandPrefix, type SubagentRole, toolsByToolCall, toolsOutOfReach } from "../../engine/index.ts";
+import { isObject, type JsonObject, MarkedFiles, TmbMark } from "../common/index.ts";
+import { ANTHROPIC_API_ORIGIN, API_RUN, CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, HOST_COMMAND, HOST_ID, LOCAL_RUN, MARKERS, MODELS, pluginToolName, ROLE_RUN, SERVER_KEY, SKILL_EVAL } from "./host.ts";
 import { SettingsFile } from "./settings.ts";
 import { ToolServer } from "./tool-server.ts";
 
@@ -185,6 +185,24 @@ function localDisallowedTmbTools(role: RoleRun): string[] {
     .flatMap((tool) => tmbToolNames(tool, { kind: "project" }));
 }
 
+const localModelEnvironment = (server: string): Record<string, string> => ({
+  ANTHROPIC_BASE_URL: server,
+  ANTHROPIC_AUTH_TOKEN: LOCAL_RUN.authToken,
+  ANTHROPIC_API_KEY: "",
+  CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(LOCAL_RUN.autoCompactWindow),
+  CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: String(LOCAL_RUN.autoCompactPct),
+  CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(LOCAL_RUN.maxOutputTokens),
+});
+
+function inheritedLocalOverrides(env: NodeJS.ProcessEnv): Record<string, undefined> | undefined {
+  const session = localSessionOf(env);
+  if (session === undefined || env.ANTHROPIC_BASE_URL !== session.server || env.ANTHROPIC_AUTH_TOKEN !== LOCAL_RUN.authToken) return undefined;
+  const planner: Record<string, string> = { ...localModelEnvironment(session.server), [LOCAL_RUN.simpleSystemPromptVar]: "1" };
+  const inherited = Object.keys(planner).filter((name) => env[name] === planner[name]);
+  const blanked = LOCAL_RUN.unsetEnv.filter((name) => env[name] === "");
+  return Object.fromEntries([...inherited, ...blanked].map((name) => [name, undefined]));
+}
+
 /** Shared environment, inline settings, MCP entry, disallowed tools and instruction for a Claude Code run on a local model server. */
 function localSetup(
   role: RoleRun & { readonly server: string },
@@ -194,15 +212,7 @@ function localSetup(
   toolServer: ToolServer,
   extraEnv: Readonly<Record<string, string>> = {},
 ) {
-  const localEnv: Record<string, string> = {
-    ANTHROPIC_BASE_URL: role.server,
-    ANTHROPIC_AUTH_TOKEN: LOCAL_RUN.authToken,
-    ANTHROPIC_API_KEY: "",
-    CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(LOCAL_RUN.autoCompactWindow),
-    CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: String(LOCAL_RUN.autoCompactPct),
-    CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(LOCAL_RUN.maxOutputTokens),
-    ...extraEnv,
-  };
+  const localEnv = { ...localModelEnvironment(role.server), ...extraEnv };
   const env: Record<string, string | undefined> = {
     ...Object.fromEntries(LOCAL_RUN.unsetEnv.map((name) => [name, undefined])),
     ...localEnv,
@@ -334,6 +344,7 @@ export function interactiveCommand(
  * the role's local instruction after a blank line on the prompt. When `role.billing` is set, the run is paid by
  * the API key its starter puts in the process's environment, up to `role.maxUsd`, and takes no other sign-in.
  * The role's turn limit goes on the command, since Claude Code does not hold an agent file's `maxTurns` for `--agent`.
+ * A pair checked against the role's range loses the variables that would put another in its place.
  * With `parts.resumes`, `prompt` is the next turn of that session, which holds the local instruction already.
  */
 export function roleCommand(
@@ -355,8 +366,18 @@ export function roleCommand(
       parts.resumes,
     );
   }
+  if (role.configuredModel && !role.resolvedModel && role.model !== undefined && role.model !== SESSION_MODEL) {
+    const selection = resolveRoleModel(HOST_ID, { model: role.model, ...(role.effort === undefined ? {} : { effort: role.effort }) }, {
+      projectDir: projectDir ?? folder ?? process.cwd(),
+      ...(folder === undefined ? {} : { folder }),
+      ...(role.billing === undefined ? {} : { billing: role.billing }),
+    });
+    if ("error" in selection) throw new HandlerError("refused", selection.error);
+    role = { ...role, ...selection.pair, resolvedModel: true };
+  }
   const { model, effort } = commandPair(role);
   const onApi = role.billing !== undefined;
+  const rangeEnv = role.inRange ? Object.fromEntries(MODELS.overridingEnv.map((name) => [name, undefined])) : {};
   const inline = onApi ? signInsBlanked([...LOCAL_RUN.unsetEnv, ...API_RUN.blankedEnv], API_RUN.env) : {};
   const contextFlags = workspaceOutside
     ? workspaceContextFlags(projectDir, parts.settings ?? new SettingsFile(), parts.toolServer ?? new ToolServer(), inline)
@@ -377,8 +398,11 @@ export function roleCommand(
     ...ROLE_RUN.permissions,
     ...(onApi ? [API_RUN.editRule] : []),
   ];
-  if (!onApi) return { argv };
-  return { argv, env: { ...Object.fromEntries(LOCAL_RUN.unsetEnv.map((name) => [name, undefined])), ...API_RUN.env }, unsetEnvPrefixes: LOCAL_RUN.unsetEnvPrefixes };
+  if (!onApi) {
+    const env = { ...inheritedLocalOverrides(process.env), ...rangeEnv };
+    return Object.keys(env).length === 0 ? { argv } : { argv, env };
+  }
+  return { argv, env: { ...Object.fromEntries(LOCAL_RUN.unsetEnv.map((name) => [name, undefined])), ...API_RUN.env, ...rangeEnv }, unsetEnvPrefixes: LOCAL_RUN.unsetEnvPrefixes };
 }
 
 /** tmb's agent files in the project's .claude/agents. */
@@ -453,4 +477,41 @@ export class RoleFiles extends MarkedFiles<SubagentRole> {
       .map((entry) => path.join(dir, entry.name))
       .filter((file) => only(file) && isTmbFile(file));
   }
+}
+
+export function nativeModelPair({ projectDir, folder }: ModelSource, role: string): CommandPair | undefined {
+  const files = new RoleFiles();
+  const own = folder === undefined ? undefined : files.filePath(folder, role);
+  const file = own !== undefined && existsSync(own) ? own : files.filePath(projectDir, role);
+  try {
+    const text = readFileSync(file, "utf8");
+    const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(text)?.[1];
+    if (frontmatter === undefined) return undefined;
+    const data: unknown = Bun.YAML.parse(frontmatter);
+    if (!isObject(data) || data.name !== role) return undefined;
+    return { ...(typeof data.model === "string" && data.model !== MODELS.inherit ? { model: data.model } : {}), ...(typeof data.effort === "string" ? { effort: data.effort } : {}) };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether a base address leads to another server than Anthropic's own API, which the Claude desktop app names to every command it runs. */
+function isGateway(address: string | undefined): boolean {
+  if (address === undefined || address.trim() === "") return false;
+  const url = URL.parse(address.trim());
+  return url === null || url.origin !== ANTHROPIC_API_ORIGIN;
+}
+
+/** The model an alias stands for: the ID the user's settings map it to, else the alias itself, which Claude Code resolves; behind another provider only Claude Code can tell to what. */
+export function claudeAlias(model: string, source: ModelSource): { model: string; unverified?: true } | undefined {
+  if (!MODELS.aliases.some((alias) => alias === model)) return undefined;
+  if (source.billing === "api") return { model };
+  const settings = new SettingsFile().modelEnvironment(source);
+  const env = { ...process.env, ...inheritedLocalOverrides(process.env) };
+  const variable = (name: string): string | undefined => settings[name] ?? env[name];
+  const selected = variable(`ANTHROPIC_DEFAULT_${model.toUpperCase()}_MODEL`)?.trim();
+  if (selected && selected !== model) return { model: selected };
+  const elsewhere = ["ANTHROPIC_BASE_URL", "CLAUDE_CODE_API_BASE_URL"].some((name) => isGateway(variable(name))) ||
+    ["BEDROCK", "VERTEX", "FOUNDRY", "GATEWAY", "ANTHROPIC_AWS", "ANTHROPIC_GOOGLE_CLOUD"].some((provider) => variable(`CLAUDE_CODE_USE_${provider}`) === "1");
+  return elsewhere ? { model, unverified: true } : { model };
 }

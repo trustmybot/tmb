@@ -4,7 +4,7 @@ import type { ResolutionStrategy } from "../graph/index.ts";
 import { BILLINGS, type Role } from "../record/index.ts";
 import type { ThemeValues } from "../../theme-settings.ts";
 
-export const SETTING_NAMES = ["host_roles", "role_hosts", "base_branch", "checks", "shared_folders", "graph_resolution", "repos", "sync", "role_models", "labels", "account", "wake_from", "attribution", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "dashboard", "host_billing", "botob"] as const;
+export const SETTING_NAMES = ["host_roles", "role_hosts", "base_branch", "checks", "shared_folders", "graph_resolution", "repos", "sync", "role_models", "labels", "account", "wake_from", "attribution", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "dashboard", "host_billing"] as const;
 export type SettingName = (typeof SETTING_NAMES)[number];
 
 /**
@@ -163,15 +163,23 @@ export const REPO_POLICY_FIELDS = ["base_branch", "checks", "shared_folders", "g
 const REPO_POLICY_FIELDS_COMPLETE: Exclude<keyof RepoPolicy, (typeof REPO_POLICY_FIELDS)[number]> extends never ? true : false = true;
 void REPO_POLICY_FIELDS_COMPLETE;
 
+/** A model name and optional effort, independent of the run's server and billing. */
+export type RoleModelPair = { model: string; effort?: string };
+
+/** The least and the most a role may run on, each a model family with an optional effort that bounds that family alone. */
+export type RoleModelRange = readonly [minimum: RoleModelPair, maximum: RoleModelPair];
+
 /**
- * The model, the effort when one is named, and the local server's base address when a local server
- * serves it, that a role runs on. A model is a full model ID, such as `claude-sonnet-5-5`; the
- * host's adapter offers them, and a host that lists the models it knows has a pair with no server
- * checked against that list (host-models.ts). A name the Human types for a host that lists none,
- * or beside a server, is kept as typed. `billing` says that the user's own API key pays for the role's
- * runs, each up to `max_usd` US dollars; left out, a run is paid as its host is.
+ * The preferred model family and effort, optionally within a range that allows every model between its two ends.
+ * A single preference can also hold an existing model ID, the session model, or a local model.
+ * `billing` says that the user's own API key pays for the role's runs, each up to `max_usd` US dollars.
  */
-export type RoleModel = { model: string; effort?: string; server?: string; billing?: typeof API_BILLING; max_usd?: number };
+export type RoleModel = RoleModelPair & {
+  range?: RoleModelRange;
+  server?: string;
+  billing?: typeof API_BILLING;
+  max_usd?: number;
+};
 /** The one billing a role takes of its own: the user's API key. */
 export const API_BILLING = "api";
 /**
@@ -229,10 +237,6 @@ export type RequiredMetadata = Partial<RequiredInForce>;
 /** The dashboard's Theme settings the project sets; one left out reads as its default (src/theme-settings.ts). */
 export type DashboardSettings = Partial<ThemeValues>;
 
-/** `enabled` allows trusted BoToB enrollment; `deliver_requests` lets the syncer wake this project's planners through BoToB for GitHub comments that `wake_from` allows. An omitted key reads as in DEFAULT_BOTOB. */
-export type BotobSettings = { enabled?: boolean; deliver_requests?: boolean };
-export const DEFAULT_BOTOB: Readonly<Required<BotobSettings>> = { enabled: true, deliver_requests: false };
-
 export type SettingValues = {
   host_roles: HostRoles;
   /** The host that runs each role; a role left out is the planner's own subagent. */
@@ -269,8 +273,6 @@ export type SettingValues = {
   dashboard: DashboardSettings;
   /** How the user says each host is billed; a host left out has no answer. */
   host_billing: HostBillings;
-  /** Unset, off. Only the user sets it, in the file. */
-  botob: BotobSettings;
 };
 /** Each setting's current value, null while it has never been set. */
 export type Settings = { [N in SettingName]: SettingValues[N] | null };

@@ -3,7 +3,7 @@
 // POST /api/show (trustmybot/tmb#1089).
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
-import type { HostRoleModels } from "../workspace/index.ts";
+import { EFFORT_ORDER, type HostRoleModels } from "../workspace/index.ts";
 
 /** How long each request to the local server waits before timing out. */
 export const LOCAL_SERVER_TIMEOUT_MS = 3_000;
@@ -330,16 +330,13 @@ async function readModelCapabilities(fetcher: LocalServerFetch, base: string, mo
   }
 }
 
-/** The efforts models commonly take, to tell an effort written as a tag in the refusal of a model a server does not list. */
-const COMMON_EFFORTS: ReadonlySet<string> = new Set(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
-
 /**
  * How to write the effort that an unlisted model's name seems to end in, after its last colon: a
  * common effort's word, or any word when the server lists the name before it. Empty for another name.
  */
 function effortAdvice(model: string, listed: readonly string[], base: string): string {
   const { name, word } = /^(?<name>.+):(?<word>[a-z][a-z-]*)$/i.exec(model)?.groups ?? {};
-  if (name === undefined || word === undefined || !(COMMON_EFFORTS.has(word.toLowerCase()) || matchesListedModel(listed, name))) return "";
+  if (name === undefined || word === undefined || !(EFFORT_ORDER.includes(word.toLowerCase()) || matchesListedModel(listed, name))) return "";
   return `; if ${word} is an effort, write it apart from the name: "${name}, ${word} effort at ${base}" as the role's model, or --model ${name} --effort ${word}`;
 }
 

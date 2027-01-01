@@ -1,6 +1,6 @@
 import { lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { botobOn, configFilePath, openProjectStore, projectDbPath, readProjectSettings } from "../../engine/index.ts";
+import { openProjectStore, projectDbPath } from "../../engine/index.ts";
 import { botobStateRoot, startAlone } from "../updates/index.ts";
 import { hasBotobEnrollmentResult, isBotobEnrollmentNonce, isBotobEnrollmentSession, type BotobEnrollmentAttempt } from "./botob-enrollment-helper.ts";
 import { consumeBotobEnrollmentResult } from "./botob-lifecycle.ts";
@@ -26,11 +26,7 @@ function isCanonicalFile(file: string): boolean {
   return lstatSync(file, { throwIfNoEntry: false })?.isFile() === true && realpathSync(file) === file;
 }
 
-function enabledProject(projectDir: string): boolean {
-  const record = projectDbPath(projectDir);
-  return isCanonicalFile(record) && isCanonicalFile(configFilePath(path.dirname(record))) &&
-    botobOn(readProjectSettings(projectDir));
-}
+const hasRecord = (projectDir: string): boolean => isCanonicalFile(projectDbPath(projectDir));
 
 export async function completeBotobEnrollment(
   { stateDir, projectDir, hostSessionId, occurredMs, nonce, botobHome }: Completion,
@@ -40,7 +36,7 @@ export async function completeBotobEnrollment(
       occurredMs + STORE_WINDOW_MS <= now() || !path.isAbsolute(stateDir) || !path.isAbsolute(projectDir)) return false;
 
   try {
-    if (!enabledProject(projectDir)) return false;
+    if (!hasRecord(projectDir)) return false;
     const managedDir = botobStateRoot(stateDir);
     const address = { managedDir, sessionId: hostSessionId, scope: projectDir, botobHome };
     const attempt = { nonce, occurredMs };
@@ -49,7 +45,7 @@ export async function completeBotobEnrollment(
       const remaining = occurredMs + (hasArrived ? STORE_WINDOW_MS : RESULT_WINDOW_MS) - now();
       if (remaining <= 0) return false;
       if (hasArrived) {
-        if (!enabledProject(projectDir)) return false;
+        if (!hasRecord(projectDir)) return false;
         const opened = openProjectStore(projectDir, { create: false });
         if (!opened.ok) return false;
         try {

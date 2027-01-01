@@ -1,5 +1,5 @@
 // `tmb config`: print the project's settings.
-import { listsInForce, openProjectStore, projectRootOf, readSettingsWithSource, runningName, settingLines, projectElsewhereLine } from "../../engine/index.ts";
+import { listsInForce, openProjectStore, projectRootOf, readSettings, runningName, settingLines, projectElsewhereLine } from "../../engine/index.ts";
 import { listed, type Output, ParsedCommand, parseWithJson, UsageError } from "../program/index.ts";
 
 type ConfigOptions = { readonly json: boolean };
@@ -43,11 +43,11 @@ export class ConfigCommand extends ParsedCommand<ConfigOptions> {
       return 1;
     }
     try {
-      const { settings, configFileFound } = readSettingsWithSource(opened.store);
+      const settings = readSettings(opened.store);
       // A single-repo project has no repos, and prints its settings as it always has.
       const { repos, ...rest } = settings;
       const printed = repos === null ? rest : settings;
-      output.out(json ? JSON.stringify(printed, null, 2) : settingLines(settings, (repo) => listsInForce(opened.store, settings, repo), configFileFound).join("\n"));
+      output.out(json ? JSON.stringify(printed, null, 2) : settingLines(settings, (repo) => listsInForce(opened.store, settings, repo)).join("\n"));
       return 0;
     } finally {
       opened.store.close();

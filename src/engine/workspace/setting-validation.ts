@@ -4,10 +4,11 @@ import { RESOLUTION_STRATEGIES, type ResolutionStrategy } from "../graph/index.t
 import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/index.ts";
 import { hasKeyShape, withoutKeys } from "../platform/index.ts";
 import { renamedHint } from "./setting-renames.ts";
-import { hostTakesApiKey, hostTakesServer, isNamedHost, knownModelsOf } from "./host-models.ts";
+import { hostTakesApiKey, hostTakesServer, isNamedHost } from "./host-models.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
-import { type Account, ACCOUNT_PATTERN, API_BILLING, type BotobSettings, type DashboardSettings, HOST_BILLINGS, type HostBilling, type HostBillings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, PR_TESTS_PARTS, FILES_IN_RETRY, type TestSuite, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type Settings, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
+import { type Account, ACCOUNT_PATTERN, API_BILLING, type DashboardSettings, HOST_BILLINGS, type HostBilling, type HostBillings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, PR_TESTS_PARTS, FILES_IN_RETRY, type TestSuite, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModelPair, type RoleModelRange, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type Settings, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
 import { settledSync, syncOverridden } from "./sync-preset.ts";
+import { EFFORT_ORDER, familyOrderOf, inRange, isRoleModelFamily, orderedFamilies, rangeText, unknownFamilyRefusal, withOwnEffort } from "./role-model-preferences.ts";
 import { tomlComments } from "./toml.ts";
 
 /** A host's id as role_models names it: the adapter's, in lowercase letters, digits and -. */
@@ -38,13 +39,13 @@ export class SettingError extends Error {
 }
 
 /** The fields a role's pair takes in role_models. */
-const ROLE_MODEL_FIELDS = ["model", "effort", "server", "billing", "max_usd"] as const satisfies readonly (keyof RoleModel)[];
+const ROLE_MODEL_FIELDS = ["model", "effort", "server", "billing", "max_usd", "range"] as const satisfies readonly (keyof RoleModel)[];
 
 /** What sits at `keyPath`, in a refusal's words. A host's name under host_billing may be a key of no known shape, so it is left out. */
 function placeOf(keyPath: readonly string[]): string {
   const field = keyPath.at(-1);
   // role_models.<host>.<role>.model, or role_models.<role>.model in an old file.
-  if (keyPath[0] === "role_models" && keyPath.length > 2 && ROLE_MODEL_FIELDS.some((each) => each === field)) return `the role ${keyPath.at(-2)}'s ${field}`;
+  if (keyPath[0] === "role_models" && (keyPath.length === 3 || keyPath.length === 4) && ROLE_MODEL_FIELDS.some((each) => each === field)) return `the role ${keyPath.at(-2)}'s ${field}`;
   return keyPath[0] === "host_billing" ? "host_billing" : keyPath.join(".");
 }
 
@@ -309,11 +310,45 @@ function roleBilling(host: string, role: string, { billing, max_usd }: Record<st
   return { billing, max_usd };
 }
 
-/** Checks one host's role models: each role a role's name, each pair a non-empty model and, when given, effort and server; the session word is stored in lowercase and takes no server, a server needs a host that takes one, billing a host that takes a key, and any other model with no server must be one the host knows, when it lists them. Throws SettingError. */
+/** Checks one end of a range: a family some vendor's order holds, with an effort of a known level or none. Throws SettingError. */
+function rangeEnd(value: unknown, what: string, at: readonly string[]): RoleModelPair {
+  if (typeof value !== "object" || value === null || Array.isArray(value) || Object.keys(value).some((key) => key !== "model" && key !== "effort")) {
+    throw new SettingError(`${what} must be an object with a model and optional effort`, at);
+  }
+  const { model: rawModel, effort: rawEffort } = value as Record<string, unknown>;
+  const model = atKey([...at, "model"], () => nonEmptyText(`${what}'s model`, rawModel));
+  if (!isRoleModelFamily(model) || familyOrderOf(model) === undefined) {
+    throw new SettingError(`${what}'s model must be a family keyword with no version, one of ${orderedFamilies().join(", ")}; got ${JSON.stringify(model)}`, [...at, "model"]);
+  }
+  if (rawEffort === undefined) return { model };
+  const effort = atKey([...at, "effort"], () => nonEmptyText(`${what}'s effort`, rawEffort));
+  if (!EFFORT_ORDER.includes(effort)) throw new SettingError(`${what}'s effort must be one of ${EFFORT_ORDER.join(", ")}, or left out; got ${JSON.stringify(effort)}`, [...at, "effort"]);
+  return { model, effort };
+}
+
+/** Checks a role's range: two ends of one vendor, the minimum first, with the preferred pair between them. Throws SettingError. */
+function roleModelRange(value: unknown, preferred: RoleModelPair, host: string, role: string, at: readonly string[]): RoleModelRange {
+  const what = `the role ${role}'s range`;
+  if (!Array.isArray(value) || value.length !== 2) throw new SettingError(`${what} must be a list of exactly two model and effort pairs, the minimum and then the maximum`, at);
+  const range: RoleModelRange = [rangeEnd(value[0], `${what}'s minimum`, [...at, "0"]), rangeEnd(value[1], `${what}'s maximum`, [...at, "1"])];
+  const [minimum, maximum] = range;
+  const order = familyOrderOf(minimum.model)!;
+  const isOneFamily = minimum.model === maximum.model;
+  if (!order.includes(maximum.model)) throw new SettingError(`${what} must name two models of one vendor; ${minimum.model} goes with ${order.join(", ")}, not with ${maximum.model}`, at);
+  if (order.indexOf(minimum.model) > order.indexOf(maximum.model) || (isOneFamily && minimum.effort !== undefined && maximum.effort !== undefined && EFFORT_ORDER.indexOf(minimum.effort) > EFFORT_ORDER.indexOf(maximum.effort))) {
+    throw new SettingError(`${what} has its minimum above its maximum, ${rangeText(range)}; put the lesser first, in the order ${(isOneFamily ? EFFORT_ORDER : order).join(", ")}`, at);
+  }
+  const pair = withOwnEffort(host, preferred);
+  const unknown = unknownFamilyRefusal(range, pair.model);
+  if (unknown !== undefined) throw new SettingError(`the role ${role}'s preferred pair: ${unknown}`, at);
+  if (!inRange(range, pair)) throw new SettingError(`the role ${role}'s preferred pair, ${pair.model} at ${pair.effort ?? "no set"} effort, is outside its range, ${rangeText(range)}; change the pair or the range`, at);
+  return range;
+}
+
+/** Checks a host's role preferences, including its existing session, server and billing rules. */
 function hostRoleModels(host: string, value: unknown): RoleModels {
   const base = ["role_models", host];
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`the models of ${host} must map each role to its model and effort, got ${JSON.stringify(value)}`, base);
-  const known = knownModelsOf(host);
   const models: RoleModels = {};
   for (const role of Object.keys(value).sort()) {
     const at = [...base, role];
@@ -334,14 +369,15 @@ function hostRoleModels(host: string, value: unknown): RoleModels {
     if (server !== undefined && !hostTakesServer(host)) {
       throw new SettingError(`${host} takes no local server for the role ${role}`, [...at, "server"]);
     }
-    if (!onSession && server === undefined && known !== null && !known.includes(model)) {
-      throw new SettingError(`${host} does not know the model ${JSON.stringify(model)} for the role ${role}; it knows ${known.join(", ")}, or ${SESSION_MODEL} for the session's own`, [...at, "model"]);
-    }
     const billing = roleBilling(host, role, fields, { onSession, server }, at);
     const pair: RoleModel = { model: onSession ? SESSION_MODEL : model };
     if (effort !== undefined) pair.effort = effort;
     if (server !== undefined) pair.server = server;
     Object.assign(pair, billing);
+    if (fields.range !== undefined) {
+      if (server !== undefined) throw new SettingError(`the role ${role}'s range cannot be set beside a server: a local server's models have no order; leave one of them out`, [...at, "range"]);
+      pair.range = roleModelRange(fields.range, pair, host, role, [...at, "range"]);
+    }
     models[role] = pair;
   }
   return models;
@@ -376,7 +412,7 @@ export function withoutStalePairs(store: Store, before: HostRoleModels | null, m
     kept[host] = {};
     for (const [role, pair] of Object.entries(pairs)) {
       const was = before[host]?.[role];
-      const stale = !takesRoleModel(role, created) && was !== undefined && ROLE_MODEL_FIELDS.every((field) => was[field] === pair[field]);
+      const stale = !takesRoleModel(role, created) && was !== undefined && Bun.deepEquals(was, pair, true);
       if (!stale) kept[host]![role] = pair;
     }
   }
@@ -642,24 +678,6 @@ function dashboardSettings(value: unknown): DashboardSettings {
   return settings as DashboardSettings;
 }
 
-/** The keys of the botob setting, each true or false. */
-const BOTOB_KEYS = ["enabled", "deliver_requests"] as const;
-
-/** Checks the botob setting: its two keys, each true or false. Throws SettingError. */
-function botobSettings(value: unknown): BotobSettings {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`botob must be a table of ${BOTOB_KEYS.join(" and ")}, got ${JSON.stringify(value)}`);
-  const unknown = Object.keys(value).filter((key) => !(BOTOB_KEYS as readonly string[]).includes(key));
-  if (unknown.length > 0) throw new SettingError(`botob takes ${BOTOB_KEYS.join(" and ")}, not ${unknown.join(", ")}`, ["botob", unknown[0]!]);
-  const settings: BotobSettings = {};
-  for (const key of BOTOB_KEYS) {
-    const given = (value as Record<string, unknown>)[key];
-    if (given === undefined) continue;
-    if (typeof given !== "boolean") throw new SettingError(`botob's ${key} must be true or false, got ${JSON.stringify(given)}`, ["botob", key]);
-    settings[key] = given;
-  }
-  return settings;
-}
-
 /** What a kind's key takes, in a refusal's words. */
 function syncTakes(key: string, allowed: readonly string[]): string {
   if (!isSyncList(key)) return `must be ${listed(allowed, "or")}`;
@@ -813,8 +831,6 @@ export function validateShape<N extends SettingName>(name: N, value: unknown): S
       return dashboardSettings(value) as SettingValues[N];
     case "host_billing":
       return hostBillings(value) as SettingValues[N];
-    case "botob":
-      return botobSettings(value) as SettingValues[N];
   }
   throw new SettingError(`unknown setting ${JSON.stringify(name)}; the settings are ${SETTING_NAMES.join(", ")}`);
 }

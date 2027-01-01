@@ -54,6 +54,7 @@ import {
   listsSource,
   NOT_REPEATED,
   type RemoteListsReader,
+  type RoleModel,
   readSettings,
   repoDirOf,
   reposWithNoLabels,
@@ -488,17 +489,23 @@ function forAnswer<T>(id: string, write: () => T): T {
   }
 }
 
-/** Writes the answered roles' models. A model the host does not know is what the Human typed, so the refusal is the question's own. */
+/** Writes the answered roles' models. A refused setting is attributed to the question that supplied it. */
 function writeRoleModels(store: Store, actor: Actor, next: HostRoleModels | null, checked: Answers, byId: ReadonlyMap<string, Question>): void {
   try {
     writeSetting(store, actor, "role_models", next);
   } catch (error) {
-    const [setting, host, role] = error instanceof SettingError ? (error.keyPath ?? []) : [];
+    const [setting, , role] = error instanceof SettingError ? (error.keyPath ?? []) : [];
     const id = setting !== "role_models" || role === undefined ? undefined : (["local_model", "role_model"] as const).map((kind) => onboardQuestionId(kind, role)).find((each) => each in checked);
     if (id === undefined) throw error;
-    const known = knownModelsOf(host!);
-    throw new UnstorableAnswer(id, `${refusedAnswer(byId.get(id)!).message}${known === null ? "" : ` ${host} knows the models ${known.join(", ")}.`}`);
+    throw new UnstorableAnswer(id, refusedAnswer(byId.get(id)!).message);
   }
+}
+
+/** The answered pair with the billing and the range its role keeps; a pair outside that range is refused as it is written. */
+function preferredOnboardModel(pair: RoleModel | null, stored: RoleModel | undefined, id: string, question: Question): RoleModel | null {
+  if (pair !== null) return { ...withStoredBilling(pair, stored), ...(stored?.range === undefined ? {} : { range: stored.range }) };
+  if (stored?.range === undefined) return null;
+  throw new UnstorableAnswer(id, refusedAnswer(question).message);
 }
 
 function storeTogether(store: Store, actor: Actor, checked: Answers, { settings, byId, context }: Storing): Stored {
@@ -515,7 +522,11 @@ function storeTogether(store: Store, actor: Actor, checked: Answers, { settings,
     const changes = Object.fromEntries(
       Object.entries(answers.role_models)
         .filter(([role, pair]) => pair !== null || before?.[host]?.[role] !== undefined)
-        .map(([role, pair]) => [role, pair === null ? null : withStoredBilling(pair, before?.[host]?.[role])]),
+        .map(([role, pair]) => {
+          const localId = onboardQuestionId("local_model", role);
+          const id = localId in checked ? localId : onboardQuestionId("role_model", role);
+          return [role, preferredOnboardModel(pair, before?.[host]?.[role], id, byId.get(id)!)];
+        }),
     );
     if (Object.keys(changes).length > 0) writeRoleModels(store, actor, mergedRoleModels(before, host, changes), checked, byId);
     const after = readSettings(store).role_models;
@@ -554,11 +565,10 @@ function storeTogether(store: Store, actor: Actor, checked: Answers, { settings,
  */
 function unservedModelLines(answers: OnboardAnswers, context: OperationContext, isNew: (role: string) => boolean): string[] {
   const { host } = context;
-  // A host that lists its models has already refused one it lacks.
-  if (host === undefined || !hostTakesServer(host) || knownModelsOf(host) !== null) return [];
+  if (host === undefined || !hostTakesServer(host)) return [];
   return Object.entries(answers.role_models).flatMap(([role, pair]) => {
     if (pair === null || pair.server !== undefined || isSessionModel(pair) || !isNew(role)) return [];
-    if (context.modelAdvice?.choices(role).some((choice) => choice.model === pair.model)) return [];
+    if (knownModelsOf(host)?.includes(pair.model) || context.modelAdvice?.choices(role).some((choice) => choice.model === pair.model)) return [];
     return [`The ${role}'s model is stored as ${roleModelText(pair)} with no server, so ${hostNameOf(host)} itself must have it. Tell the user; if it is a model of a local server, answer again with <model> at <server>, such as qwen3:8b at http://127.0.0.1:11434.`];
   });
 }

@@ -1442,6 +1442,7 @@ describe("the model a subagent's start asks for", () => {
     const task = openTask();
     withStore((store) => store.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: "0".repeat(40) }));
     if (set !== undefined) openRecord({ role_models: { codex: { [role]: set } } }, project).store.close();
+    writeAgentFiles();
     const name = role === "worker" ? taskName(task) : "feat_x";
     beforeStart();
     expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: role, task_name: name, ...(model === undefined ? {} : { model }) }), run)).toBe("");
@@ -1449,9 +1450,9 @@ describe("the model a subagent's start asks for", () => {
     expect(started.model).toBeNull();
     return started.requestedModel;
   }
-  /** The model the role's agent file names, once tmb wrote it for this project. */
+  const writeAgentFiles = () => adapter.writeRoles(project, withStore((store) => subagentRolesOf(store, "codex")));
+  /** The model the role's agent file names, as tmb wrote it for this project. */
   function fileModel(role: string): unknown {
-    adapter.writeRoles(project, withStore((store) => subagentRolesOf(store, "codex")));
     return (Bun.TOML.parse(readFileSync(path.join(project, ".codex", "agents", `${role}.toml`), "utf8")) as Record<string, unknown>).model;
   }
 
@@ -1486,8 +1487,8 @@ describe("the model a subagent's start asks for", () => {
     expect(askedModel("worker", undefined, undefined, RUN, breakSettings)).toBeNull();
   });
 
-  test("is the session's own in a local session", () => {
-    expect(askedModel("worker", { model: "gpt-6-luna" }, undefined, { unattended: false, localSession: { server: "http://127.0.0.1:11434", model: "gpt-oss:20b" } })).toBe("gpt-oss:20b");
+  test("is the session's own in a local session, for a role with no setting", () => {
+    expect(askedModel("worker", undefined, undefined, { unattended: false, localSession: { server: "http://127.0.0.1:11434", model: "gpt-oss:20b" } })).toBe("gpt-oss:20b");
   });
 });
 

@@ -32,6 +32,7 @@ import {
   keyShapeRefusal,
   NOT_REPEATED,
   REPOS_SHAPE,
+  ROLE_MODEL_FAMILY_PATTERN,
   SettingError,
   type SettingName,
   validateSetting,
@@ -135,7 +136,7 @@ export const settingsSetSchema: InputSchema = {
     },
     role_models: {
       type: "object",
-      description: "Only the user's answer: per host id, the full model ID, optional effort and optional local server base address per subagent role; billing api, with max_usd per run, pays from the user's own API key. A host named here has its roles replaced; the other hosts keep theirs.",
+      description: "Only the user's answer: per host id and subagent role, the preferred model family (such as opus) and optional effort. A range of two pairs, the minimum and then the maximum, allows every model between them at any effort; an end's effort bounds that end's own model. The preferred pair lies within it, and it takes no server. A preference without a range can also hold a model ID, session or a local model with its server address. Billing api, with max_usd per run, pays from the user's own API key. A host named here has its roles replaced; the other hosts keep theirs.",
       additionalProperties: {
         type: "object",
         additionalProperties: {
@@ -146,6 +147,20 @@ export const settingsSetSchema: InputSchema = {
             server: { type: "string", pattern: NOT_BLANK },
             billing: { type: "string", enum: [API_BILLING] },
             max_usd: { type: "number", exclusiveMinimum: 0 },
+            range: {
+              type: "array",
+              minItems: 2,
+              maxItems: 2,
+              items: {
+                type: "object",
+                properties: {
+                  model: { type: "string", pattern: ROLE_MODEL_FAMILY_PATTERN },
+                  effort: { type: "string", pattern: NOT_BLANK },
+                },
+                required: ["model"],
+                additionalProperties: false,
+              },
+            },
           },
           required: ["model"],
           additionalProperties: false,
@@ -447,7 +462,7 @@ export class SettingsService {
             : values[name];
         }
         // Written together, so settings checked with one another are judged by what the whole call leaves behind.
-        const wrote: SetName[] = writeSettings(this.store, this.actor, given).filter((name) => name !== "host_roles" && name !== "wake_from" && name !== "botob");
+        const wrote: SetName[] = writeSettings(this.store, this.actor, given).filter((name) => name !== "host_roles" && name !== "wake_from");
         if (areaChange !== null && this.store.setSessionAreas(this.actor, areaChange.session, areaChange.areas)) wrote.push("session_areas");
         changed = named.filter((name) => wrote.includes(name));
       });

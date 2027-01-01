@@ -116,6 +116,9 @@ export function namingProgram(text: string, name: string = runningName()): strin
   return name === "tmb" ? text : text.replace(/`tmb (?=[a-z])/g, `\`${name} `);
 }
 
+/** How every text for an agent names BoToB's shared program: by its path, as the PATH may find another `btb` first. */
+export const BOTOB_COMMAND = "~/.local/bin/btb";
+
 const INSTALLER_BASE = "https://github.com/trustmybot/tmb-releases/releases/download/dev";
 
 /**

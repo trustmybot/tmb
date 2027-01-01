@@ -4,22 +4,18 @@ import { randomUUID } from "node:crypto";
 import { linkSync, lstatSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { botobStateRoot, readJson } from "../updates/index.ts";
+import { botobStateRoot } from "../updates/index.ts";
 import { readOwnedJson } from "./botob-runtime.ts";
 
 /** Why no BoToB folder may be used, and what the user can do. */
 export type BotobHomeRefusal = { reason: string; fix: string };
-/** `activatedBefore`: no folder is remembered yet, but this state folder made a build active for this one. */
-export type BotobHome = { botobHome: string; activatedBefore: boolean } | BotobHomeRefusal;
+export type BotobHome = { botobHome: string } | BotobHomeRefusal;
 
-export type LastActivation = { status: "activated" | "waiting"; version: string; botobHome: string; at: string; reason?: string };
+/** What an earlier build, which kept a BoToB of its own, wrote when it made one active for a folder. */
+type LastActivation = { status: "activated" | "waiting"; botobHome: string };
 
 export const lastActivationFile = (stateDir: string) => path.join(botobStateRoot(stateDir), "last-activation.json");
 const rememberedFile = (stateDir: string) => path.join(botobStateRoot(stateDir), "botob-home.json");
-
-export function lastBotobActivation(stateDir: string): LastActivation | null {
-  return readJson<LastActivation>(lastActivationFile(stateDir));
-}
 
 const isMissing = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === "ENOENT";
 
@@ -102,6 +98,18 @@ function namesAnotherFolder(folder: string, botobHome: string): boolean {
   }
 }
 
+/** Whether the last activation has nothing left to tell: the folder it names is the one remembered for good. */
+export function isActivationRemembered(stateDir: string, botobHome: string): boolean {
+  try {
+    const remembered = rememberedRecord(stateDir)?.folder ?? null;
+    const activated = activatedRecord(stateDir)?.folder ?? null;
+    return remembered !== null && !namesAnotherFolder(remembered, botobHome)
+      && (activated === null || !namesAnotherFolder(activated, botobHome));
+  } catch {
+    return false;
+  }
+}
+
 const repair = (at: string): string =>
   `Repair ${JSON.stringify(at)}, such as its owner or mode: TMB must be able to read a record, and a folder must be a real one that TMB can enter.`;
 
@@ -119,7 +127,7 @@ function howToMove(stateDir: string, botobHome: string): string {
 
 /**
  * The BoToB folder of this environment as a real path, when this state folder may use it: the one function every caller
- * asks before it calls btb, publishes a build, writes a grant or takes the writer lock. It writes nothing and never throws.
+ * asks before it calls btb, writes a grant or takes the writer lock. It writes nothing and never throws.
  */
 export function resolveBotobHome(env: NodeJS.ProcessEnv, stateDir: string): BotobHome {
   let named = env.BTB_HOME ?? "~/.btb";
@@ -135,7 +143,6 @@ export function resolveBotobHome(env: NodeJS.ProcessEnv, stateDir: string): Boto
     };
   }
   const refusal = `TMB does not use the BoToB folder ${JSON.stringify(botobHome)}`;
-  let remembered: string | undefined;
   let expected: string | undefined;
   try {
     const record = rememberedRecord(stateDir);
@@ -145,8 +152,7 @@ export function resolveBotobHome(env: NodeJS.ProcessEnv, stateDir: string): Boto
         fix: `Check BTB_HOME. ${howToMove(stateDir, botobHome)}`,
       };
     }
-    remembered = record && recordedFolder(record.folder);
-    expected = remembered ?? activatedHome(stateDir);
+    expected = record === undefined ? activatedHome(stateDir) : recordedFolder(record.folder);
   } catch (error) {
     const at = obstacleOf(error, stateDir);
     return {
@@ -160,7 +166,7 @@ export function resolveBotobHome(env: NodeJS.ProcessEnv, stateDir: string): Boto
       fix: `To keep this setup, set BTB_HOME to ${JSON.stringify(expected)}. ${howToMove(stateDir, botobHome)}`,
     };
   }
-  return { botobHome, activatedBefore: remembered === undefined && expected !== undefined };
+  return { botobHome };
 }
 
 /** Remembers `botobHome` for this state folder unless a folder is remembered already, then answers as resolveBotobHome does for it. Throws when it cannot be written. */
