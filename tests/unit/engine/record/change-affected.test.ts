@@ -147,6 +147,35 @@ describe("what confirms an entry", () => {
   });
 });
 
+describe("what stands for an issue the decision applies to, and what waits on its work", () => {
+  test("a closed issue with no task stands under merged itself, with its pull requests", () => {
+    const decision = decide(openIssue());
+    const work = onRemote(7);
+    const pullRequest = mirrorRow(store, REMOTE, "pull_request", "P8", { url: `https://${REMOTE}/pull/8`, state: "merged", closes: [7], assignees: [] });
+    link(decision, "applies_to", work);
+    expect(affected(decision).openWork).toMatchObject([{ kind: "issue", id: work }]);
+    store.mirror.updateMirrored(SYNCER, "issue", work, { state: "closed" });
+    const because = [{ relation: "applies_to" as const, from: decision, to: work, reason: "why applies_to" }];
+    const closed = { kind: "issue" as const, id: work, ref: "o/r#7", title: "Issue 7", state: "closed" as const, pullRequests: [{ id: pullRequest, url: `https://${REMOTE}/pull/8`, state: "merged" }], because };
+    expect(affected(decision)).toMatchObject({ openWork: [], merged: [closed] });
+    store.appendTask(HUMAN, { issueId: work, title: "Dropped", state: "abandoned" });
+    expect(listed(decision)).toEqual({ ...NOTHING, merged: [work] });
+    const task = startTask(work);
+    expect(listed(decision)).toEqual({ ...NOTHING, openWork: [task] });
+  });
+
+  test("an entry that waits on an issue whose work is listed is a follow-up; one that waits apart from it is not", () => {
+    const [work, apart] = [openIssue("The work"), openIssue("Apart")];
+    const decision = decide(openIssue());
+    const [waiting, elsewhere] = [write("note", apart), write("note", apart)];
+    link(waiting, "waits_on", work);
+    link(elsewhere, "waits_on", openIssue("Another"));
+    expect(listed(decision)).toEqual(NOTHING);
+    link(decision, "applies_to", work);
+    expect(affected(decision).followUps).toMatchObject([{ kind: "note", id: waiting, issue: { id: apart }, because: [{ relation: "waits_on", from: waiting, to: work, reason: "why waits_on" }] }]);
+  });
+});
+
 describe("a mention in text", () => {
   test("is a possible connection with the field, the line and the words, and no list confirms it", () => {
     const decision = decide(openIssue());
@@ -161,10 +190,10 @@ describe("a mention in text", () => {
     const relation = "possible connection" as const;
     const issue = { id: other, ref: null, title: "Other", state: "open" as const };
     expect(possible).toEqual([
-      { kind: "task", id: plain, title: "A task", state: "in_progress", issue, relation, where: { field: "spec", line: 2, mention: decision } },
-      { kind: "task", id: task, title: "A task", state: "in_progress", issue, relation, where: { field: "spec.criteria[1]", line: 2, mention: decision } },
-      { kind: "note", id: note, issue, relation, where: { field: "body", line: 1, mention: decision } },
-      { kind: "issue", id: body, ref: null, title: "In a body", state: "open", relation, where: { field: "body", line: 3, mention: decision.toLowerCase() } },
+      { kind: "task", id: plain, title: "A task", state: "in_progress", issue, relation, where: { names: "decision", field: "spec", line: 2, mention: decision } },
+      { kind: "task", id: task, title: "A task", state: "in_progress", issue, relation, where: { names: "decision", field: "spec.criteria[1]", line: 2, mention: decision } },
+      { kind: "note", id: note, issue, relation, where: { names: "decision", field: "body", line: 1, mention: decision } },
+      { kind: "issue", id: body, ref: null, title: "In a body", state: "open", relation, where: { names: "decision", field: "body", line: 3, mention: decision.toLowerCase() } },
     ]);
   });
 
@@ -196,6 +225,33 @@ describe("a mention in text", () => {
     expect(listed(decision)).toEqual({ ...NOTHING, openWork: [task, work], followUps: [note] });
   });
 
+  test("counts only in a text written, or changed as the record says, after the decision", () => {
+    const own = onRemote(12);
+    const early = { task: startTask(openIssue(), { spec: "o/r#12" }), note: write("note", openIssue(), "o/r#12"), issue: openIssue("Early", "o/r#12"), other: openIssue("Early too", "o/r#12") };
+    const decision = decide(own);
+    // Read from the remote only now, but opened there long before.
+    const readLate = onRemote(13, { body: "#12", remote_created_at: "2020-01-01T00:00:00Z" });
+    expect(listed(decision)).toEqual(NOTHING);
+    store.updateIssue(HUMAN, early.other, { priority: "high" });
+    store.updateTask(HUMAN, early.task, { title: "Another title" });
+    expect(listed(decision)).toEqual(NOTHING);
+    store.updateTask(HUMAN, early.task, { spec: "after o/r#12" });
+    store.updateIssue(HUMAN, early.issue, { body: "after o/r#12" });
+    store.updateIssue(HUMAN, readLate, { title: "Changed" });
+    expect(listed(decision)).toEqual({ ...NOTHING, possible: [readLate, early.issue, early.task] });
+  });
+
+  test("of the decision comes before one of its issue alone, each says which, and none is on the decision's own issue", () => {
+    const own = onRemote(12);
+    const decision = decide(own);
+    const other = openIssue("Other");
+    const both = write("note", other, `o/r#12 and ${decision}`);
+    const issueOnly = write("note", other, "o/r#12");
+    for (const body of ["#12", decision]) write("note", own, body);
+    store.appendTask(HUMAN, { issueId: own, title: "Dropped", state: "abandoned", spec: decision });
+    expect(affected(decision).possible.map(({ id, where }) => [id, where.names, where.mention])).toEqual([[both, "decision", decision], [issueOnly, "issue", "o/r#12"]]);
+  });
+
   test("is found in a long text without reading it over and over", () => {
     const decision = decide(onRemote(12));
     const long = openIssue("Long", `${"https://github.com/o/r/issues/1 o/r#1 #1 ".repeat(50_000)}\n${decision}`);
@@ -214,7 +270,7 @@ describe("a mention in text", () => {
   });
 });
 
-test("the vendor case: the filter is found from the decision, and the assumption that waited from the issue that closed", () => {
+test("the vendor case: the filter and the assumption that waited are found from the decision, and from the issue that closed", () => {
   const meaning = openIssue("What vendor means");
   const data = openIssue("Record the vendor");
   const filter = openIssue("Filter by vendor");
@@ -229,7 +285,8 @@ test("the vendor case: the filter is found from the decision, and the assumption
   expect(trace(data).linkedEntries).toMatchObject([{ id: assumption, status: "waiting" }]);
   link(decision, "applies_to", filter);
   close(data);
-  expect(affected(decision)).toMatchObject({ openWork: [], merged: [{ id: built, issue: { id: filter }, because: [{ relation: "applies_to", from: decision, to: filter, reason: "why applies_to" }] }], followUps: [], possible: [] });
+  expect(affected(decision)).toMatchObject({ openWork: [], merged: [{ id: built, issue: { id: filter }, because: [{ relation: "applies_to", from: decision, to: filter, reason: "why applies_to" }] }], possible: [] });
+  expect(affected(decision).followUps).toMatchObject([{ kind: "note", id: assumption, issue: { id: filter }, because: [{ relation: "waits_on", from: assumption, to: data, reason: "why waits_on" }] }]);
   const fromData = trace(data);
   expect(fromData.linkedEntries).toMatchObject([{ id: assumption, kind: "note", status: "due another look", issue: { id: filter, title: "Filter by vendor" }, link: { kind: "waits_on", targetId: data, reason: "why waits_on" } }]);
   expect(fromData).not.toHaveProperty("affected");
@@ -263,8 +320,9 @@ test("only a decision, or a note with a link, gets the lists", () => {
 test("an answer over the cap loses possible connections first", () => {
   const own = openIssue();
   const decision = decide(own);
+  const mentioning = openIssue("Mentions it");
   const tasks = Array.from({ length: 5 }, () => startTask(own));
-  for (let index = 0; index < 120; index++) write("note", own, `${index} ${decision}`);
+  for (let index = 0; index < 120; index++) write("note", mentioning, `${index} ${decision}`);
   const cut = capAnswer(JSON.stringify(trace(decision)), ["id"]);
   expect(cut.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
   const answer = JSON.parse(cut) as ChangeTraceAnswer & { answer_cut: string };

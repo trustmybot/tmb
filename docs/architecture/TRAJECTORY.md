@@ -1480,25 +1480,27 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 |---|---|
 | `openWork` | Open issues, and tasks whose work is not on the base branch yet, a done one included |
 | `merged` | Tasks whose work is merged, with their pull requests: changes worth another look |
-| `followUps` | The decisions and notes that narrow it, conflict with it or replace it, those it narrows or replaces, those that wait on its issue, and the open issues blocked by an issue whose work is listed |
-| `possible` | What only mentions it in text. An answer that is too long loses these first |
+| `followUps` | The decisions and notes that narrow it, conflict with it or replace it, those it narrows or replaces, those that wait on the listed work, and the open issues blocked by an issue whose work is listed |
+| `possible` | What only mentions it in text, written or changed after it. What names the decision itself comes before what names only its issue |
 
 Only a row of the record confirms an entry of the first three, and `because` names each such row: its `relation`, the record it goes `from` and the one it goes `to`, and the `reason` a decision link gives.
 
 | `relation` | Confirms |
 |---|---|
-| `applies_to` | The issue it applies to, while open, with each of its tasks; the task; or the pull request's tasks, and the pull request itself where it has none |
+| `applies_to` | The issue it applies to with each of its tasks: an open one under `openWork`, a closed one only where it has no task, under `merged` with its pull requests; the task; or the pull request's tasks, and the pull request itself where it has none |
 | `own_issue` | A task of the decision's own issue, started after the decision was recorded |
 | `parent` | A sub-issue of that issue, at any depth: itself, when it is open and was opened after the decision, and its tasks started after it |
 | `narrows`, `conflicts_with`, `replaces` | The entry at the link's other end, as [`change_trace` counts links](#a-decision-links-to-what-it-concerns) |
-| `waits_on` | The entry that waits on the decision's issue |
+| `waits_on` | The entry that waits on the decision's issue or on an issue whose work is listed, and the one on such an issue that waits on any other |
 | `blocked_by` | The open issue that an issue with listed work blocks |
 
-- **A mention is a possible connection, never a link.** It is the decision's record id, or its issue's address or `owner/repo#N`, in an issue's title or body, a note, a decision or a task's spec, code fences included. A bare `#N` counts only in a text of the same repo. `where` gives the field, its line and the words found. tmb looks for mentions at each read and stores none.
+- **A mention is a possible connection, never a link.** It is the decision's record id, or its issue's address or `owner/repo#N`, in an issue's title or body, a note, a decision or a task's spec, code fences included. A bare `#N` counts only in a text of the same repo. `where` gives which of the two it `names`, the field, its line and the words found. tmb looks for mentions at each read and stores none.
+- **A possible connection is later than the decision.** What was written before it cannot rest on it, so an older text counts only where the record shows that it changed since. Entries on the decision's own issue are left out, as the trace shows that issue.
 - **Listed once.** Work that a row confirms is not repeated under `possible`. Abandoned tasks are in no list, and neither is work that only shares a session, a conversation, an area, a label or a milestone.
 - **After the decision is replaced**, what it applies to stays listed: that is the work the change concerns.
-- **Example.** One issue settles what vendor means. A filter by vendor is built and merged under a second issue, whose note assumes a vendor until a third issue records it: the note has a `waits_on` link to the third. The filter's spec names the decision, so from the decision its task is under `possible`. Once an `applies_to` link joins the decision to the filter's issue, the task is under `merged`, with that link as its reason. When the third issue closes, a trace from it shows the note in `linkedEntries` as `due another look`, with the filter's issue.
-- **Edge case.** A task of the decision's issue started before the decision is not confirmed; if its spec names the decision, it is under `possible`.
+- **Example.** One issue settles what vendor means. A filter by vendor is built and merged under a second issue, whose note assumes a vendor until a third issue records it: the note has a `waits_on` link to the third. The filter's spec names the decision, so from the decision its task is under `possible`. Once an `applies_to` link joins the decision to the filter's issue, the task is under `merged`, with that link as its reason, and the note is a follow-up, with its `waits_on` link. When the third issue closes, a trace from it shows the note in `linkedEntries` as `due another look`, with the filter's issue.
+- **Edge case.** A task of the decision's issue started before the decision is not confirmed, and it is not under `possible` either: `work` shows it.
+- **Edge case.** An answer over the limit of 20,000 characters loses `possible` first, then all but the first line of the other decisions and of the parents' bodies, then its other lists. Confirmed entries go last, and `answer_cut` then counts those left out.
 
 ## Details: schema
 

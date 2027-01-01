@@ -49,13 +49,14 @@ export type TracedWork = {
   /** The ids of its pull requests, as `pullRequests` lists them. */
   pullRequests: string[];
 };
+type NamedPullRequest = { id: string; url: string; state: string };
 /** A record the answer names: an issue, or a task, a decision or a note with its issue, or a pull request. */
 type NamedRecord =
-  | ({ kind: "issue" } & NamedIssue)
-  | { kind: "task"; id: string; title: string; state: string; issue: NamedIssue; pullRequests?: { id: string; url: string; state: string }[] }
+  | ({ kind: "issue"; pullRequests?: NamedPullRequest[] } & NamedIssue)
+  | { kind: "task"; id: string; title: string; state: string; issue: NamedIssue; pullRequests?: NamedPullRequest[] }
   | { kind: "decision" | "note"; id: string; issue: NamedIssue | null; pullRequestId?: string }
   | ({ kind: "pull_request" } & TracedPullRequest);
-/** What rests on the decision the trace starts from, each list newest first; `possible` only mentions it or its issue, in `where`. */
+/** What rests on the decision the trace starts from, each list newest first; `possible` only mentions it or, after those, its issue, as `where` says. */
 export type AffectedAnswer = Record<"openWork" | "merged" | "followUps", (NamedRecord & { because: AffectedReason[] })[]> & {
   possible: (NamedRecord & { relation: "possible connection"; where: Mention })[];
 };
@@ -157,12 +158,12 @@ function workView({ task, featureBranch, merged, sessions, agents, branchAgents,
 type AffectedRecord = Affected[keyof Affected][number];
 
 function namedRecord(found: AffectedRecord, named: (issue: Issue) => NamedIssue, withholder: TextWithholder): NamedRecord {
-  if (found.kind === "issue") return { kind: "issue", ...named(found.issue) };
+  const pullRequests = "pullRequests" in found && found.pullRequests !== undefined ? { pullRequests: found.pullRequests.map(({ id, url, state }) => ({ id, url, state })) } : {};
+  if (found.kind === "issue") return { kind: "issue", ...named(found.issue), ...pullRequests };
   if (found.kind === "pull_request") return { kind: "pull_request", ...pullRequestView(found.pullRequest, withholder) };
   if (found.kind === "task") {
     const { task, issue } = found;
-    const pullRequests = "pullRequests" in found ? found.pullRequests.map(({ id, url, state }) => ({ id, url, state })) : undefined;
-    return { kind: "task", id: task.id, title: task.title, state: task.state, issue: named(issue), ...(pullRequests === undefined ? {} : { pullRequests }) };
+    return { kind: "task", id: task.id, title: task.title, state: task.state, issue: named(issue), ...pullRequests };
   }
   const { entry, issue } = found;
   return { kind: entry.kind as "decision" | "note", id: entry.id, issue: issue === null ? null : named(issue), ...(entry.pullRequestId === null ? {} : { pullRequestId: entry.pullRequestId }) };
