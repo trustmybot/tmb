@@ -2,9 +2,6 @@
 import type { ModelUsage, ToolUse } from "./usage.ts";
 import type { AmountSource, StopCause } from "./values.ts";
 
-/** One kind of event of the host's output: how many came, and those kept as read, with long texts cut. */
-export type HostEvents = { count: number; kept: unknown[] };
-
 /** The cost the host itself names for the run; never tmb's own figure, which is the run's `amount`. */
 export type VendorReportedCost = { amount: number; currency: string };
 
@@ -17,31 +14,16 @@ export function vendorReportedCostOf(hostReport: string | null): SourcedVendorCo
   return cost ? { source: "vendor_reported", amount: cost.amount, currency: cost.currency } : null;
 }
 
-/** The host's report as `runs.host_report` holds it. A field the host does not name is null. */
+/** What the host said of the run as a whole; the run keeps only the cost of it. What the host does not name is null. */
 export type HostReport = {
   hostSessionId: string | null;
-  /** Every model the host says answered. */
-  models: string[];
-  /** Per model, the tokens in every class the host names, under the host's own names; `model` is null when the host names none. */
-  tokens: ({ model: string | null } & Record<string, unknown>)[];
   vendorReportedCost: VendorReportedCost | null;
-  turns: number | null;
-  durationMs: number | null;
-  timeToFirstTokenMs: number | null;
-  stopReason: string | null;
-  /** How the host says the run ended, in its own word. */
-  status: string | null;
   isError: boolean | null;
   error: string | null;
-  serviceTier: string | null;
-  /** Where the host says the API key it signed in with came from, in its own word; absent when its output says nothing of it. */
-  apiKeySource?: string | null;
-  /** The host's events by kind; prompts, answers and tool results are counted and not kept. */
-  events: Record<string, HostEvents>;
 };
 
 /** What the process that ran the host saw of it. */
-export type HostProcess = { exitCode: number; signal: string | null; wallMs: number };
+export type HostProcess = { exitCode: number; signal: string | null };
 
 export type HostToolCounts = { toolCalls: number; tools: Record<string, ToolUse> };
 

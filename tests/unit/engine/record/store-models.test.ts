@@ -38,13 +38,6 @@ describe("a model ID gets its row", () => {
     expect(s.models.get("gpt-6-luna")).toEqual({ id: "gpt-6-luna", family: "GPT", model: "Luna", version: "6" });
   });
 
-  test("from a flat cost that names a model, and not from one that names none", () => {
-    const s = (store = openTestStore());
-    s.appendRun(PLANNER, { role: "worker", cost: { tokens_in: 1, tokens_out: 1, model: "claude-fable-5" } });
-    s.appendRun(PLANNER, { role: "worker", cost: { tokens_in: 1, tokens_out: 1 } });
-    expect(ids(s)).toEqual(["claude-fable-5"]);
-  });
-
   test("but <synthetic> gets none", () => {
     const s = (store = openTestStore());
     s.endRun(WORKER, newRun(s), { cost: [usage("<synthetic>"), usage("gpt-6-luna")] });

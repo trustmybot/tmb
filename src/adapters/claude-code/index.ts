@@ -1,7 +1,7 @@
 // The Claude Code adapter: one class over small collaborators, each owning one of the host's files
 // or formats. Its names, paths and caps are in host.ts.
 import path from "node:path";
-import { type ActivityTarget, type HostCommand, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, registerSkillFile, releaseFromGit, type RoleRun, type SkillEvaluator, SKILLS, type SubagentRole, type TeamFilesHost, TMB_EVENT_TYPES, type EndedUsage } from "../../engine/index.ts";
+import { type ActivityTarget, type HostCommand, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, registerSkillFile, releaseFromGit, type RoleRun, type SkillEvaluator, SKILLS, type SubagentRole, type TeamFilesHost, TMB_EVENT_TYPES } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, releaseHostFromGit, setUpRecord, shown, LISTENER_LEASE_MS } from "../common/index.ts";
 import type { AskHuman, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
 import { lastActivityOf, transcriptOf } from "./activity.ts";
@@ -18,7 +18,6 @@ import { type HookName, SettingsFile } from "./settings.ts";
 import { SkillFiles } from "./skill-files.ts";
 import { PluginEval } from "./skill-eval.ts";
 import { ToolServer } from "./tool-server.ts";
-import { splitsOf } from "./splits.ts";
 import { routeOfTranscriptFile, sessionTranscriptFile, subagentTranscriptFile, usageOfTranscriptFile } from "./usage.ts";
 import { WorktreeLinks } from "./worktree-links.ts";
 
@@ -122,7 +121,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
   readonly resume: NonNullable<HostAdapter["resume"]> = {
     command: (role, hostSessionId, prompt, folder, projectDir) => roleCommand(role, prompt, folder, projectDir, { ...this.parts, resumes: hostSessionId }),
     holds: (hostSessionId) => transcriptOf(hostSessionId) !== undefined,
-    readSession: (hostSessionId, since) => this.parts.hooks.readingOf(transcriptOf(hostSessionId), since),
+    readSession: (hostSessionId, since) => this.parts.hooks.readingOf(transcriptOf(hostSessionId), since, undefined, true),
   };
   readonly runReader = (continues?: boolean) => new ClaudeRunReader(continues);
 
@@ -281,10 +280,6 @@ export class ClaudeCodeAdapter implements HostAdapter {
 
   readUsage(transcriptFile: string | undefined): ModelUsage[] | null {
     return usageOfTranscriptFile(transcriptFile);
-  }
-
-  splitsOf(waiting: readonly EndedUsage[], split: readonly EndedUsage[]): Map<string, ModelUsage[]> {
-    return splitsOf(waiting, split);
   }
 
   /** The last write of the subagent's own transcript, or of any of the session's. */

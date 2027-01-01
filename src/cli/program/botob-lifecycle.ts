@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import { HOST_ADAPTERS, type HostAdapter } from "../../adapters/index.ts";
-import { isOpenMainPlanner, LOCAL_SESSION_VARIABLES, openProjectStore, projectDbPath, type Session, type Store, UNATTENDED_VARIABLE } from "../../engine/index.ts";
+import { isOpenMainPlanner, LOCAL_SESSION_VARIABLES, openProjectStore, projectDbPath, type SessionFacts, type Store, UNATTENDED_VARIABLE } from "../../engine/index.ts";
 import { botobStateRoot } from "../updates/index.ts";
 import { botobEnrollmentHandoff, isBotobEnrollmentNonce, isBotobEnrollmentSession, type BotobEnrollmentAttempt, isFreshBotobEnrollment, takeBotobEnrollmentResult } from "./botob-enrollment-helper.ts";
 import { rememberBotobHome, resolveBotobHome } from "./botob-home.ts";
@@ -38,10 +38,10 @@ function codexParent(ppid: number): boolean {
 }
 
 /** The open main planner session of `host` launched in the project's own folder; `hasOtherProof` takes one whose launch folder the record does not know. */
-export function eligibleSession(store: Store, { projectDir, hostSessionId }: EnrollmentContext, host: string, hasOtherProof = false): Session | null {
+export function eligibleSession(store: Store, { projectDir, hostSessionId }: EnrollmentContext, host: string, hasOtherProof = false): SessionFacts | null {
   if (!isBotobEnrollmentSession(hostSessionId) || !path.isAbsolute(projectDir) || realpathSync(projectDir) !== projectDir ||
       realpathSync(store.folder) !== path.dirname(projectDbPath(projectDir))) return null;
-  const session = store.sessionOf(host, hostSessionId);
+  const session = store.sessions.factsOf(host, hostSessionId);
   return session !== null && (session.launchFolder === "." || (hasOtherProof && session.launchFolder === null)) &&
     isOpenMainPlanner(store, session) ? session : null;
 }

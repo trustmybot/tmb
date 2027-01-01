@@ -51,6 +51,6 @@ export { RowFigure, RowFigures } from './RowFigure.tsx';
 export { PROGRESS_RINGS, StatusCircle } from './StatusCircle.tsx';
 export { statusLook, type Tone, TONES, toneClass } from './status.ts';
 export { capitalized, statusText, taskState } from './taskState.ts';
-export { hasRuns, runTokenTotal, runUsage, TaskTokens, TokenFigure, UsageBreakdown } from './usage.tsx';
+export { AgentRunsOnly, hasRuns, MissingRequests, runTokenTotal, runUsage, TaskTokens, TokenFigure, UsageBreakdown } from './usage.tsx';
 export { type PinnedRows, type PinnedShape, pinnedIn, unpinned, usePinnedRows } from './pins.ts';
 export { type Changing, type CollectedChanges, heldBy, ListRows, Named, pinButtons, pinnedAfter, pinWord, rowId, type RowParts, type SelectedRows, sentence, useCollected, useKeptPlaces, usePinChanging, usePinSelecting, useSelecting, useSelection } from './rows/index.ts';

@@ -4,7 +4,8 @@ import { appendFileSync, chmodSync, copyFileSync, mkdirSync, mkdtempSync, rename
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { rolloutOf } from "../../../../src/adapters/codex/activity.ts";
-import { openCardsOf, readRollout, totalBefore, turnTimesOf, watchThread } from "../../../../src/adapters/codex/rollout.ts";
+import { usageOf } from "../../../../src/adapters/common/index.ts";
+import { openCardsOf, readRollout, sessionReadingOf, totalBefore, turnTimesOf, watchThread } from "../../../../src/adapters/codex/rollout.ts";
 import { ASK_WAIT_MS, holdReason } from "../../../../src/adapters/codex/host.ts";
 import type { UsagePart } from "../../../../src/engine/index.ts";
 import { isolateCodexHome } from "../../../lib/codex-home.ts";
@@ -39,7 +40,7 @@ describe("readRollout", () => {
       turn({ model: "gpt-5-codex", effort: "high" }),
       tokens({ total_token_usage: total, last_token_usage: {}, model_context_window: 272000 }),
     );
-    expect(readRollout(file)).toEqual({ model: "gpt-5-codex", effort: "high", providerId: null, provider: null, billing: null, usage: [{ model: "gpt-5-codex", inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0, firstUsedAt: "2026-12-01T00:00:01.000Z", lastUsedAt: "2026-12-01T00:00:01.000Z", parts: unknownRange({ inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0 }) }], tools: { toolCalls: 0, tools: {} } });
+    expect(readRollout(file)).toEqual({ model: "gpt-5-codex", effort: "high", providerId: null, provider: null, billing: null, requests: [expect.objectContaining({ isTotal: true }), expect.objectContaining({ isTotal: true })], usage: [{ model: "gpt-5-codex", inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0, firstUsedAt: "2026-12-01T00:00:01.000Z", lastUsedAt: "2026-12-01T00:00:01.000Z", parts: unknownRange({ inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0 }) }], tools: { toolCalls: 0, tools: {} } });
   });
 
   test("a token_count with a null info is skipped, and the earlier total stays", () => {
@@ -60,20 +61,20 @@ describe("readRollout", () => {
   });
 
   test("a rollout with no turn_context gives no usage, as there is no model to put it under", () => {
-    expect(readRollout(rollout(tokens({ total_token_usage: total })))).toEqual({ model: null, effort: null, providerId: null, provider: null, billing: null, usage: null, tools: { toolCalls: 0, tools: {} } });
+    expect(readRollout(rollout(tokens({ total_token_usage: total })))).toEqual({ model: null, effort: null, providerId: null, provider: null, billing: null, usage: null, requests: [], tools: { toolCalls: 0, tools: {} } });
   });
 
   test("a rollout with a model and no token_count gives the model with no usage", () => {
-    expect(readRollout(rollout(turn({ model: "m", effort: "low" })))).toEqual({ model: "m", effort: "low", providerId: null, provider: null, billing: null, usage: null, tools: { toolCalls: 0, tools: {} } });
+    expect(readRollout(rollout(turn({ model: "m", effort: "low" })))).toEqual({ model: "m", effort: "low", providerId: null, provider: null, billing: null, usage: null, requests: [], tools: { toolCalls: 0, tools: {} } });
   });
 
   test("a bad line and unknown fields are skipped without an error", () => {
     const file = rollout("not json", "[1]", JSON.stringify({ type: "turn_context" }), turn({ model: "m", extra: { a: 1 } }), tokens({ total_token_usage: { input_tokens: "x" } }));
-    expect(readRollout(file)).toEqual({ model: "m", effort: null, providerId: null, provider: null, billing: null, usage: null, tools: { toolCalls: 0, tools: {} } });
+    expect(readRollout(file)).toEqual({ model: "m", effort: null, providerId: null, provider: null, billing: null, usage: null, requests: [], tools: { toolCalls: 0, tools: {} } });
   });
 
   test("a missing file, a null path and an undefined path give nothing", () => {
-    const nothing = { model: null, effort: null, providerId: null, provider: null, billing: null, usage: null, tools: null };
+    const nothing = { model: null, effort: null, providerId: null, provider: null, billing: null, usage: null, requests: [], tools: null };
     expect(readRollout(path.join(folder, "absent.jsonl"))).toEqual(nothing);
     expect(readRollout(null)).toEqual(nothing);
     expect(readRollout(undefined)).toEqual(nothing);
@@ -202,7 +203,7 @@ describe("the part of a resumed thread's rollout from a time on", () => {
   });
 
   test("is empty when nothing was written since, and the total before is empty when there was none, and unknown with no file", () => {
-    expect(readRollout(rollout(...FIRST), SINCE)).toMatchObject({ usage: null, tools: { toolCalls: 0, tools: {} } });
+    expect(readRollout(rollout(...FIRST), SINCE)).toMatchObject({ usage: null, requests: [], tools: { toolCalls: 0, tools: {} } });
     expect(totalBefore(rollout(FIRST[0]!, totals("11:00:04", 30, 2)), SINCE)).toEqual({});
     expect(totalBefore(path.join(folder, "absent.jsonl"), SINCE)).toBeNull();
     expect(totalBefore(null, SINCE)).toBeNull();
@@ -218,7 +219,7 @@ describe("the part of a resumed thread's rollout from a time on", () => {
     expect(part).toMatchObject({ model: "m", effort: "high", usage: [{ model: "m", inputTokens: 30, outputTokens: 2 }], tools: { toolCalls: 1 } });
     expect(readRollout(file, undefined, UNTIL)).toMatchObject({ model: "m", effort: "high", usage: [{ model: "m", inputTokens: 130, outputTokens: 7 }], tools: { toolCalls: 2 } });
     expect(readRollout(file, undefined, "2026-12-01T11:00:04.000Z").usage).toMatchObject([{ inputTokens: 130, outputTokens: 7 }]);
-    expect(readRollout(file, "2026-12-01T12:00:00.000Z", UNTIL)).toMatchObject({ usage: null, tools: { toolCalls: 0 } });
+    expect(readRollout(file, "2026-12-01T12:00:00.000Z", UNTIL)).toMatchObject({ usage: null, requests: [], tools: { toolCalls: 0 } });
   });
 });
 
@@ -540,5 +541,99 @@ describe("the open question cards of a turn", () => {
     const call = (fields: Record<string, unknown>) => line(1, "response_item", { type: "function_call", name: "request_user_input_async", call_id: "c1", ...fields });
     for (const other of [call({ arguments: "{" }), call({ arguments: '{"questions":"one"}' }), call({ arguments: '{"questions":[]}' }), call({ call_id: 7 }), "not json", "null"]) expect(cardsIn(other, output(2, "c1"))).toEqual([]);
     expect(cardsIn(...asked, line(3, "response_item", { type: "message", role: "user", content: 7 }))).toEqual([]);
+  });
+});
+
+describe("the model requests of a rollout", () => {
+  isolateCodexHome();
+  const RUN = "0198c0de-0000-7000-8000-000000000011";
+  const CHILD = "0198c0de-0000-7000-8000-000000000012";
+  const GRANDCHILD = "0198c0de-0000-7000-8000-000000000013";
+  const OTHER = "0198c0de-0000-7000-8000-000000000014";
+  type Counts = [input: number, output: number];
+  const counts = ([input, output]: Counts) => ({ input_tokens: input, cached_input_tokens: 0, cache_write_input_tokens: 0, output_tokens: output });
+  const at = (time: string, type: string, payload: Record<string, unknown>) => JSON.stringify({ timestamp: `2026-12-01T${time}Z`, type, payload });
+  const model = at("10:00:00", "turn_context", { model: "m" });
+  const meta = (id: string, more: Record<string, unknown> = {}) => at("10:00:00", "session_meta", { id, session_id: RUN, ...more });
+  const startedBy = (parent: string | null) => ({ source: { subagent: parent === null ? "review" : { thread_spawn: { parent_thread_id: parent, depth: 1 } } } });
+  const counted = (time: string, total: Counts, last?: Counts) =>
+    at(time, "event_msg", { type: "token_count", info: { total_token_usage: counts(total), ...(last === undefined ? {} : { last_token_usage: counts(last) }) } });
+  const recorded = (time: string, thread: string, response: string, usage: Counts) => at(time, "token_usage_record", { thread_id: thread, response_id: response, usage: counts(usage) });
+  const shown = (file: string, since?: string) => readRollout(file, since).requests.map(({ id, isTotal, request }) => [id, request.inputTokens, request.outputTokens, ...(isTotal ? ["total"] : [])]);
+  const mark = (thread: string, [input, output]: Counts) => `${thread}/${input}-0-${output}-0`;
+
+  function write(thread: string, ...lines: string[]): string {
+    const file = path.join(process.env.CODEX_HOME!, "sessions", "2026", "12", "01", `rollout-2026-12-01T10-00-00-${thread}.jsonl`);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, `${lines.join("\n")}\n`);
+    return file;
+  }
+
+  test("go by the response id Codex records before a token_count of the same tokens, else by the thread and its total", () => {
+    const file = write(RUN, meta(RUN), model, recorded("10:00:01", RUN, "resp_1", [10, 1]), counted("10:00:01", [10, 1], [10, 1]), counted("10:00:02", [30, 3], [20, 2]), recorded("10:00:03", RUN, "resp_3", [9, 9]), counted("10:00:03", [35, 4], [5, 1]));
+    expect(shown(file)).toEqual([["resp_1", 10, 1], [mark(RUN, [30, 3]), 20, 2], [mark(RUN, [35, 4]), 5, 1]]);
+    expect(shown(file)).toEqual(shown(file));
+    expect(shown(file, "2026-12-01T10:00:02.000Z")).toEqual(shown(file).slice(1));
+  });
+
+  test("hold what the total grew by beyond the last request, or with none to tell, as a total, and add up to the usage", () => {
+    const file = write(RUN, meta(RUN), model, counted("10:00:01", [100, 10], [40, 4]), counted("10:00:02", [110, 11], [50, 5]), counted("10:00:03", [130, 13]), counted("10:00:04", [130, 13], [20, 2]));
+    expect(shown(file)).toEqual([
+      [mark(RUN, [100, 10]), 40, 4],
+      [`${mark(RUN, [100, 10])}/total`, 60, 6, "total"],
+      [`${mark(RUN, [110, 11])}/total`, 10, 1, "total"],
+      [`${mark(RUN, [130, 13])}/total`, 20, 2, "total"],
+    ]);
+    const { usage, requests } = readRollout(file);
+    expect(usage).toMatchObject([{ inputTokens: 130, outputTokens: 13 }]);
+    expect(usageOf(requests)).toEqual(usage);
+  });
+
+  test("leave out the copy that opens a fork's rollout, whether it holds the first thread's metadata and turn_context or not", () => {
+    write(RUN, meta(RUN), model, counted("10:00:01", [10, 1], [10, 1]), counted("10:00:02", [30, 3], [20, 2]));
+    const copy = [counted("11:00:00", [10, 1], [10, 1]), counted("11:00:00", [30, 3], [20, 2])];
+    const own = [at("11:00:01", "event_msg", { type: "thread_settings_applied", thread_id: CHILD }), at("11:00:01", "turn_context", { model: "m" }), counted("11:00:02", [35, 4], [5, 1])];
+    for (const copiedMeta of [[], [meta(RUN)], [model], [meta(RUN), model]]) {
+      const fork = write(CHILD, meta(CHILD, { forked_from_id: RUN }), ...copiedMeta, ...copy, ...own);
+      expect(shown(fork)).toEqual([[mark(CHILD, [35, 4]), 5, 1]]);
+      // The copy's lines have the fork's time, so a time alone does not tell them.
+      expect(shown(fork, "2026-12-01T10:30:00.000Z")).toEqual([[mark(CHILD, [35, 4]), 5, 1]]);
+      expect(readRollout(fork).usage).toMatchObject([{ inputTokens: 5, outputTokens: 1 }]);
+    }
+  });
+
+  test("that no line tells from the copy are told by the first thread's rollout, and without it say that they may be copies", () => {
+    const first = write(RUN, meta(RUN), model, counted("10:00:01", [10, 1], [10, 1]));
+    const fork = write(CHILD, meta(CHILD, { forked_from_id: RUN }), model, counted("11:00:00", [10, 1], [10, 1]), counted("11:00:02", [35, 4], [25, 3]));
+    expect(shown(fork)).toEqual([[mark(RUN, [35, 4]), 25, 3]]);
+    rmSync(first);
+    expect(readRollout(fork).requests.map(({ id, mayBeCopy }) => [id, mayBeCopy])).toEqual([[mark(RUN, [10, 1]), true], [mark(RUN, [35, 4]), true]]);
+  });
+
+  test("of a fork that builds on its parent's page are all its own", () => {
+    const fork = write(CHILD, meta(CHILD, { forked_from_id: RUN, history_base: { thread_id: RUN } }), model, counted("11:00:02", [35, 4], [5, 1]), at("11:00:03", "event_msg", { type: "thread_settings_applied", thread_id: CHILD }));
+    expect(shown(fork)).toEqual([[mark(CHILD, [35, 4]), 5, 1]]);
+  });
+
+  test("are told apart when a thread that went back reaches a total again, from its start and from later on", () => {
+    write(RUN, meta(RUN), model, counted("10:00:01", [10, 1], [10, 1]), counted("10:00:02", [30, 3], [20, 2]));
+    const file = write(`${RUN}_0198c0df-0000-7000-8000-000000000011`, at("11:00:00", "session_meta", { id: RUN, history_base: { thread_id: RUN } }), counted("11:00:01", [15, 2], [5, 1]), counted("11:00:02", [30, 3], [15, 1]));
+    const all = shown(file).map(([id]) => id);
+    expect(new Set(all).size).toBe(4);
+    expect(shown(file, "2026-12-01T11:00:00.000Z").map(([id]) => id)).toEqual(all.slice(2));
+  });
+
+  test("of a run hold those of the threads started inside it, at two levels, and say which thread names no starter", () => {
+    const run = write(RUN, meta(RUN), model, counted("10:00:01", [1, 1], [1, 1]));
+    write(CHILD, meta(CHILD, startedBy(RUN)), model, counted("10:01:00", [20, 1], [20, 1]));
+    write(GRANDCHILD, meta(GRANDCHILD, startedBy(CHILD)), model, counted("10:02:00", [300, 1], [300, 1]));
+    write(OTHER, meta(OTHER, startedBy(null)), model, counted("10:02:00", [4_000, 1], [4_000, 1]));
+    write("0198c0de-0000-7000-8000-000000000015", meta("0198c0de-0000-7000-8000-000000000015", { ...startedBy(null), session_id: "another" }), model);
+    const { cost, requests, missingRequests } = sessionReadingOf(run, undefined, true);
+    expect(requests!.map(({ agentId, request }) => [agentId, request.inputTokens])).toEqual([[undefined, 1], [CHILD, 20], [GRANDCHILD, 300]]);
+    expect(missingRequests).toEqual([{ agentId: OTHER, cause: "starter_unknown" }]);
+    expect(cost).toMatchObject([{ inputTokens: 1 }]);
+    expect(sessionReadingOf(run, "2026-12-01T10:02:00.000Z", true).requests!.map(({ agentId }) => agentId)).toEqual([GRANDCHILD]);
+    expect(sessionReadingOf(run).requests).toHaveLength(1);
   });
 });

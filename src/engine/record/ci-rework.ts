@@ -5,7 +5,6 @@ import type { FailedCheck } from "./failed-checks.ts";
 import type { MirroredRow } from "./mirror.ts";
 import type { LinkedTask } from "./pull-request-tasks.ts";
 import type { Review } from "./reviews.ts";
-import type { Run } from "./runs.ts";
 import type { Store } from "./store.ts";
 import type { Task } from "./tasks.ts";
 
@@ -46,10 +45,8 @@ export class SharedReads {
   readonly pullRequest: (id: string) => MirroredRow;
   readonly history: (recordId: string) => StoredEvent[];
   readonly task: (id: string) => Task;
-  readonly taskRuns: (taskId: string) => Run[];
   readonly tasksHeldBy: (pullRequestId: string) => LinkedTask[];
   readonly review: (id: string) => Review | null;
-  readonly run: (id: string) => Run | null;
   private tied: Map<string, string[]> | undefined;
 
   constructor(private readonly store: Store, private readonly checks: readonly FailedCheck[]) {
@@ -58,10 +55,8 @@ export class SharedReads {
     this.pullRequest = oncePerKey((id) => store.mirror.rowOf("pull_request", id)!);
     this.history = oncePerKey((id) => store.history(id));
     this.task = oncePerKey((id) => store.getTask(id)!);
-    this.taskRuns = oncePerKey((id) => store.listTaskRuns(id));
     this.tasksHeldBy = oncePerKey((id) => store.pullRequestTasks.list(id));
     this.review = oncePerKey((id) => store.getReview(id));
-    this.run = oncePerKey((id) => store.getRun(id));
   }
 
   /** The pull requests tied to one of the checks, the last merged first; read for all of them at the first. */

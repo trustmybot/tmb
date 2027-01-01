@@ -135,7 +135,7 @@ const Fact = ({ name, icon: FactIcon, children }: { name: string; icon: Icon; ch
 );
 
 const TOKENS: Column = { key: 'tokens', header: 'Tokens', title: 'Tokens of every kind the agent run used' };
-const AMOUNT = amountColumn({ title: "What an agent run's tokens cost at the vendors' list prices", cell: runAmountCell });
+const AMOUNT = amountColumn({ title: "What an agent run's tokens come to at the vendors' list prices", cell: runAmountCell });
 
 /** What an agent run used. A press on its amount opens the prices, and never selects the row. */
 const Usage = ({ run }: { run: Row }) => (

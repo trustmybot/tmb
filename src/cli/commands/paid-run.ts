@@ -18,7 +18,7 @@ export type NeededPrices = { readonly copiesPrices: boolean; readonly copy?: Cop
 const dollars = (usd: number): string => `$${Number(usd.toFixed(6))}`;
 
 /** The project's prices of `models` as `provider` serves them. Throws when the record does not open. */
-function heldPrices(projectDir: string, models: readonly string[], provider: string): PriceRow[] {
+function heldPrices(projectDir: string, models: readonly string[], provider: string): readonly PriceRow[] {
   const opened = openProjectStore(projectDir, { create: false });
   if (!opened.ok) throw opened.error;
   try {
@@ -77,7 +77,7 @@ export class PaidRun {
   private stop: PaidStop | undefined;
   private use: PaidUse = { provider: null, cost: null };
   private readUse: (() => SessionLook) | undefined;
-  private prices: PriceRow[] = [];
+  private prices: readonly PriceRow[] = [];
   /** Whether the last look could read a session that names who serves it. */
   private isSeen = false;
   /** When it last could, or the run's first tick. */

@@ -4,11 +4,12 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { runChecks } from "../../../src/cli/commands/doctor/index.ts";
 import { workAroundCheck } from "../../../src/cli/commands/doctor/use.ts";
-import { costCheck } from "../../../src/cli/commands/doctor/whole-record-checks.ts";
+import { costCheck, HOST_COST_DIFFERENCE, hostCostCheck } from "../../../src/cli/commands/doctor/whole-record-checks.ts";
 import type { RunEnd } from "../../../src/engine/record/index.ts";
 import { COMMAND, commit, env, git, HUMAN, LATER, lineAfterChecks, newRecord, PLANNER, repo, root, setUpEachTest, withStore } from "./doctor-use-fixtures.ts";
 import { testHost } from "./doctor-host.ts";
 import { writeImport } from "../../lib/record-rows.ts";
+import { PRICED_AT } from "../../lib/prices.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -246,5 +247,52 @@ describe("runs and sessions with a measure missing", () => {
     expect(finding.status).toBe("warn");
     expect(finding.summary).toStartWith("1 of 1 run and 0 main sessions");
     expect(finding.details!.at(-1)).toBe("before the last 30 days: 2 runs and 0 sessions with a measure missing, runs migrated from the plugin included");
+  });
+});
+
+describe("the host's own cost of a run", () => {
+  const NOW = new Date("2026-12-22T12:00:00.000Z");
+  const AMOUNT = 3;
+  const tokens = { inputTokens: 1_000_000, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+  const part = { firstUsedAt: "2026-12-21T10:00:00.000Z", tier: "standard", region: null, promptOver: null, promptUpTo: null, ...tokens };
+  let project: string;
+  beforeEach(() => {
+    project = newRecord().dir;
+  });
+
+  /** A run of USD 3 at list prices, whose host says it cost `cost`; of `priced` false, one whose tokens have no day and so no price. */
+  const runOf = (cost: number, { endedAt = "2026-12-21T11:00:00.000Z", priced = true } = {}): string =>
+    withStore(project, (store) => {
+      const id = store.appendRun(PLANNER, { role: "worker", startedAt: "2026-10-21T09:00:00.000Z" });
+      store.endRun(PLANNER, id, { endedAt, cost: [{ model: "a", ...tokens, ...(priced ? { parts: [part] } : {}) }], usage: { usageSource: "transcript" } });
+      store.setRunProvider(PLANNER, id, "anthropic");
+      store.prices.addPrices({ prices: [{ vendor: "anthropic", model: "a", kind: "input", cacheTtl: null, tier: "standard", promptOver: null, promptUpTo: null, region: null, amount: AMOUNT, currency: "USD", validFrom: PRICED_AT, validFromBasis: "first_seen", fetchedAt: PRICED_AT, source: "https://example.test/prices" }], days: [] }, store.modelRequests.modelsByProvider());
+      const report = { hostSessionId: null, vendorReportedCost: { amount: cost, currency: "USD" }, isError: false, error: null };
+      store.setHostReport(PLANNER, id, { model: null, provider: null, usage: null, tools: null, nestedTools: null, answer: null, report }, { exitCode: 0, signal: null });
+      return id;
+    });
+  const check = () => withStore(project, (store) => hostCostCheck(store, NOW));
+  const within = AMOUNT * (1 - HOST_COST_DIFFERENCE * 0.9);
+  const over = AMOUNT * (1 - HOST_COST_DIFFERENCE * 1.1);
+
+  test("is quiet while every run is within the part they may differ by, older or not to be compared", () => {
+    expect(check()).toEqual([]);
+    runOf(within);
+    runOf(AMOUNT);
+    runOf(AMOUNT * 2, { priced: false });
+    runOf(AMOUNT * 2, { endedAt: "2026-11-01T10:00:00.000Z" });
+    expect(check()).toEqual([]);
+  });
+
+  test("names each run off by more, in one line with their count and the largest", () => {
+    runOf(within);
+    const [near, far] = [runOf(over), runOf(AMOUNT * 2)];
+    const [finding, ...others] = check();
+    expect(others).toEqual([]);
+    expect(finding).toMatchObject({
+      status: "warn",
+      summary: "2 of 3 runs that ended in the last 30 days have an amount more than 2% from the cost their hosts reported, the largest USD 3 where the host says USD 6 (50%)",
+      details: [`runs, the largest difference first: ${far}, ${near}`],
+    });
   });
 });

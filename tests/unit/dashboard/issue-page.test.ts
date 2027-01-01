@@ -389,8 +389,8 @@ describe("an issue's tasks", () => {
       const tasks_usage = { tokens: { total: 12_000_000, runs: 2, notMeasured: left.notMeasured }, amount: { totals: [{ currency: "USD", low: 10.43, high: 10.43 }], partial: false, runs: 2, priced: left.priced, estimates: 1 } };
       return totalOf(container(page(id, { tasks_usage }), "Tasks")).replaceAll(/\s+/g, " ");
     };
-    expect(headedBy({ notMeasured: 1, priced: 1 })).toBe("0 of 1 done · 12M tokens (1 of 2 runs not measured) · USD 10.43 est. estimate (1 of 2 runs, 1 not priced)");
-    expect(headedBy({ notMeasured: 0, priced: 2 })).toBe("0 of 1 done · 12M tokens · USD 10.43 est. estimate");
+    expect(headedBy({ notMeasured: 1, priced: 1 })).toBe("0 of 1 done · 12M tokens (1 of 2 runs not measured) · USD 10.43 est. estimate (1 of 2 runs, 1 not priced) · agent runs only");
+    expect(headedBy({ notMeasured: 0, priced: 2 })).toBe("0 of 1 done · 12M tokens · USD 10.43 est. estimate · agent runs only");
   });
 
   test("with none, it says so", () => {

@@ -122,20 +122,20 @@ describe("the sentence", () => {
   });
 
   test("pairs the amount with the results only when both changed clearly", () => {
-    expect(said({ amountPerPullRequest: "worse", firstCheckPassed: "may_be_worse" }).words).toBe("Something is wrong. A merged pull request costs more than usual. Worth a look. Tasks may pass their first check less often than usual.");
-    expect(said({ amountPerPullRequest: "may_be_worse", firstCheckPassed: "worse" }).words).toBe("Something is wrong. Tasks pass their first check less often than usual. Worth a look. A merged pull request may cost more than usual.");
+    expect(said({ amountPerPullRequest: "worse", firstCheckPassed: "may_be_worse" }).words).toBe("Something is wrong. The amount per merged pull request is higher than usual. Worth a look. Tasks may pass their first check less often than usual.");
+    expect(said({ amountPerPullRequest: "may_be_worse", firstCheckPassed: "worse" }).words).toBe("Something is wrong. Tasks pass their first check less often than usual. Worth a look. The amount per merged pull request may be higher than usual.");
     expect(said({ amountPerPullRequest: "worse", firstCheckPassed: "may_be_better" }).tone).toBe("worse");
     expect(said({ amountPerPullRequest: "may_be_worse", firstCheckPassed: "better" }).tone).toBe("may_be_worse");
     expect(said({ amountPerPullRequest: "worse", firstCheckPassed: "better", tasksReopened: "may_be_worse" })).toEqual({
       tone: "trade_off",
-      words: "Costs more and works better: tasks pass their first check more often than usual. Worth a look. Tasks may be reopened more often than usual.",
+      words: "A higher amount and better results: tasks pass their first check more often than usual. Worth a look. Tasks may be reopened more often than usual.",
     });
   });
 
   test("reads the amount with the results: worse with any worse one, a trade-off with better ones, and by itself an alert", () => {
-    expect(said({ amountPerPullRequest: "worse", firstCheckPassed: "worse", timeToMerge: "better" })).toMatchObject({ tone: "worse", words: expect.stringMatching(/^Something is wrong\. Costs more and works worse: tasks pass/) });
-    expect(said({ amountPerPullRequest: "worse", firstCheckPassed: "better" })).toEqual({ tone: "trade_off", words: "Costs more and works better: tasks pass their first check more often than usual." });
-    expect(said({ amountPerPullRequest: "worse" })).toEqual({ tone: "worse", words: "Something is wrong. A merged pull request costs more than usual." });
+    expect(said({ amountPerPullRequest: "worse", firstCheckPassed: "worse", timeToMerge: "better" })).toMatchObject({ tone: "worse", words: expect.stringMatching(/^Something is wrong\. A higher amount and worse results: tasks pass/) });
+    expect(said({ amountPerPullRequest: "worse", firstCheckPassed: "better" })).toEqual({ tone: "trade_off", words: "A higher amount and better results: tasks pass their first check more often than usual." });
+    expect(said({ amountPerPullRequest: "worse" })).toEqual({ tone: "worse", words: "Something is wrong. The amount per merged pull request is higher than usual." });
     const { rows } = words.signalsModel(read({ amountPerPullRequest: "worse", firstCheckPassed: "better" }));
     expect(rows.at(-1)).toMatchObject({ tone: "trade_off", state: "Trade-off" });
   });
@@ -150,13 +150,13 @@ describe("the sentence", () => {
       [{ remoteFailedAfterReview: "worse" }, "Something is wrong. Remote checks fail more often after a passed review than in the days before."],
       [{ tasksReopened: "worse" }, "Something is wrong. Tasks are reopened more often than in the days before."],
       [{ timeToMerge: "worse" }, "Something is wrong. Pull requests take longer to merge than in the days before."],
-      [{ amountPerPullRequest: "worse" }, "Something is wrong. A merged pull request costs more than in the days before."],
+      [{ amountPerPullRequest: "worse" }, "Something is wrong. The amount per merged pull request is higher than in the days before."],
       [{ firstCheckPassed: "worse", firstReviewPassed: "worse", tasksReopened: "worse" }, "Something is wrong. Tasks pass their first check less often and pull requests pass their first review less often than in the days before, and 1 more key figure is worse."],
-      [{ amountPerPullRequest: "worse", tasksReopened: "worse" }, "Something is wrong. Costs more and works worse: tasks are reopened more often than in the days before."],
-      [{ amountPerPullRequest: "worse", tasksReopened: "better" }, "Costs more and works better: tasks are reopened less often than in the days before."],
+      [{ amountPerPullRequest: "worse", tasksReopened: "worse" }, "Something is wrong. A higher amount and worse results: tasks are reopened more often than in the days before."],
+      [{ amountPerPullRequest: "worse", tasksReopened: "better" }, "A higher amount and better results: tasks are reopened less often than in the days before."],
       [{ tasksReopened: "may_be_worse" }, "Worth a look. Tasks may be reopened more often than in the days before."],
       [{ timeToMerge: "better" }, "Better than in the days before: pull requests take less time to merge."],
-      [{ amountPerPullRequest: "may_be_better" }, "May be better than in the days before: a merged pull request costs less."],
+      [{ amountPerPullRequest: "may_be_better" }, "May be better than in the days before: the amount per merged pull request is lower."],
     ];
     for (const [states, sentence] of forms) expect(said(states, split).words).toBe(sentence);
     expect(words.signalsModel(read({}, split)).rows[0]).toMatchObject({ latest: { label: "Picked days" }, usual: { label: "Days before" } });

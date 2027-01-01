@@ -83,7 +83,7 @@ Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
 | `actor_role` | `reviewer` | The agent that judges a branch or a task it did not write |
 | `actor_role` | a created role's name | An agent of a role the project created, in lowercase letters, digits and `-` |
 
-The engine checks it. `runs.role` takes the same values. A `tmb` actor has no role and names its source in `actor_source`: `syncer`, `upgrade`, or `lifecycle`, for what tmb writes on its own: a move it makes after another one, such as closing an issue whose work is all on the base branch, and an amount it computes again when prices arrive. Only the syncer's events may name a remote account in `actor_remote`, and only an agent's may name its session in `actor_session`.
+The engine checks it. `runs.role` takes the same values. A `tmb` actor has no role and names its source in `actor_source`: `syncer`, `upgrade`, or `lifecycle`, for what tmb writes on its own: a move it makes after another one, such as closing an issue whose work is all on the base branch. An amount is no event of its own: it is worked out from the requests, at the prices the record holds, each time it is read. Only the syncer's events may name a remote account in `actor_remote`, and only an agent's may name its session in `actor_session`.
 
 ### `issues.state` — issue lifecycle
 
@@ -510,7 +510,7 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it. A Codex
 | `subscription` | The host is signed in with a plan |
 | `api` | The host is billed by use, through an API key |
 
-Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL is unknown: [the host's own session file did not say](../architecture/ADAPTERS.md#how-a-run-was-billed), and the user gave no answer, or answered `unknown`, in the setting [`host_billing`](../architecture/CONFIG.md#host_billing). So is a row from before version 65 whose host said nothing since (trustmybot/tmb#838).
+Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL is unknown: [the host's own session file did not say](../architecture/ADAPTERS.md#how-a-run-was-billed), and [nothing was known at the start](../architecture/TRAJECTORY.md#how-a-run-was-billed-and-by-whom-its-model-was-served). So is a row from before version 65 whose host said nothing since (trustmybot/tmb#838).
 
 ### `conversations.name_source` — where a conversation's name came from
 

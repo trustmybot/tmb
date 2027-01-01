@@ -175,7 +175,7 @@ Then the helper takes the hook's place. It checks the handoff, the parent, the r
 
 | File in the Codex folder | What is tmb's |
 |---|---|
-| `config.toml` | The table `[mcp_servers.tmb]`. It names no `cwd`, as Codex starts the server in the session's folder |
+| `config.toml` | The table `[mcp_servers.tmb]`, and in it the keys `command`, `args` and `default_tools_approval_mode`. Any other key or sub-table there, such as `env_vars` or `[mcp_servers.tmb.env]`, is the user's and stays until the table is removed. The table names no `cwd`, as Codex starts the server in the session's folder |
 | `hooks.json` | The hooks that run `tmb hook --host codex --shared <event>`. The word `--shared` tells them from the hooks in a project's own file |
 | `tmb-projects.json` | The whole file: the list of the projects that use the entry, by resolved path |
 
@@ -404,7 +404,7 @@ Otherwise a session with a pasted line stays what its host's role says. One that
 - The run names the host and the session that did the work, so a task planned on Claude Code and written on Codex says so ([TRAJECTORY.md](TRAJECTORY.md#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent)).
 - A second claim on the same task ends the first run as stopped, as a second subagent start does.
 - The run ends at each stop of the session's turn, or at the session's end, and reopens at its next prompt or tool call. Its tokens, tool calls, model and effort go on the run and not on the session's row, so nothing is counted twice.
-- **What the host reports of the run is kept whole in the run's `host_report`** ([TRAJECTORY.md](TRAJECTORY.md#runs)): the table below. It also fills each of the run's own columns that the host's hooks and transcript left empty, and nothing they filled.
+- **Of what the host reports of the run, the record keeps what something reads.** The cost the host names goes in the run's `host_report` ([TRAJECTORY.md](TRAJECTORY.md#runs)). The rest of the table below fills each of the run's own columns that the host's hooks and transcript left empty, and nothing they filled.
 - **A close removes the folder a worker's session runs in, and Codex runs no hook there after.** So `tmb role start` reads that session's rollout once Codex has ended, and the run gets the model, effort, provider, billing, tokens and tool calls its stop hook would have given.
 - **A host that exits well with the work still open leaves a run that says so**: a worker's whose task is in progress, or a reviewer's with no verdict, has `stuck` as its stop cause and the agent's final answer as the detail, cut to 1,000 characters. A run a newer start took over has none.
 - **A host that exits closes nothing and passes nothing.** A task is done only by `task_close` with its checklist ticked and its checks passing, and a branch passes only by `feature_review`. A worker that exits without closing leaves its task in progress, for the planner to recover.
@@ -419,16 +419,15 @@ Otherwise a session with a pasted line stays what its host's role says. One that
 | Tokens | Per model, `model_usage_since_last_result`, shaped as `modelUsage`: input, output, thinking, cache read, cache write by lifetime | One total: input, cached, cache write, output, reasoning | One total: input, output, thinking, cache read |
 | Cost | `costUSD` per model in `model_usage_since_last_result` | Not named | Not named |
 | Tool calls | `tool_use` blocks | `exec`, and each call of a tool server its script made | Steps of type `tool` |
-| Turns, duration, time to first token | All three | Turns | Turns and duration |
-| End | `stop_reason`, `subtype`, `is_error`, service tier | `turn.completed` or `turn.failed` | `status` |
+| End | `subtype`, `is_error` | `turn.completed` or `turn.failed` | `status` |
 
-- **The reader is tolerant.** An event or a field it does not know is kept in `host_report` and is never an error. A line that is no event goes to stderr. Output that ends early still ends the run, with the exit code.
+- **The reader is tolerant.** An event or a field it does not know is passed over and is never an error. A line that is no event goes to stderr. Output that ends early still ends the run, with the exit code.
 - **The cost a host reports is not tmb's amount.** It is stored as `vendorReportedCost` in `host_report` and read back with the source `vendor_reported`. The run's `amount` stays tmb's own figure at list prices, `computed` or `estimate`; neither replaces the other ([TRAJECTORY.md](TRAJECTORY.md#an-amount-is-at-list-prices-not-the-bill)). It says whose figure it is, not that it was charged.
-- **A Claude Code run's report holds only what its own process used.** `total_cost_usd` and `modelUsage` are running totals of the conversation: after `claude -p --resume` they count the earlier runs again, and a process that writes several `result` lines, as when a background command's end starts another turn, repeats them in each. So tmb adds up `model_usage_since_last_result` over the process's result lines, with their turns and durations; the time to first token is the first one's, and the end is the last one's.
+- **A Claude Code run's report holds only what its own process used.** `total_cost_usd` and `modelUsage` are running totals of the conversation: after `claude -p --resume` they count the earlier runs again, and a process that writes several `result` lines, as when a background command's end starts another turn, repeats them in each. So tmb adds up `model_usage_since_last_result` over the process's result lines; the end is the last one's.
   - **Example.** Measured on 2.1.353: a first run cost $0.005025065. The run that continued it reported `total_cost_usd` 0.00707796 and 1,628 output tokens, of which its own were $0.002052895 and 886, and those are recorded.
-  - **Edge case.** A Claude Code that does not write the field: a first run takes `total_cost_usd` and `modelUsage` of the last result, which are its own. A continued run's report has no cost and no tokens, since a missing number is better than one counted twice. `runs.cost` still comes from the transcript.
+  - **Edge case.** A Claude Code that does not write the field: a first run takes `total_cost_usd` and `modelUsage` of the last result, which are its own. A continued run's report has no cost and no tokens, since a missing number is better than one counted twice. The run's tokens still come from the transcript.
 - **A Codex run's report holds only its own tokens too.** The `usage` of `turn.completed` counts the whole thread, so for a run that goes on with one tmb takes off the last total in the thread's rollout from before the run. With no rollout to read, the report has no tokens, for the same reason.
-- **Codex's output names no model**, so its tokens go to the model its rollout names. With no rollout read, they stay in `host_report` alone.
+- **Codex's output names no model**, so its tokens go to the model its rollout names. With no rollout read, the run's tokens are not measured.
 - **Codex's nested calls of a tool server are added to the run's count.** The rollout counts a script as one call of `exec`; the output also names the tools of a tool server the script called, and those are added. A command the script ran is in the output as a `command_execution` item inside the `exec` item: that is the `exec` call seen again, as a file change or a web search there is, so it is not counted. A run whose rollout holds four calls of `exec`, the last of which ran one command, has 4 tool calls.
 
 What real runs showed (codex-cli 0.179.0 and Claude Code 2.1.353, 2026-12-23, in a linked worktree under `.tmb/worktrees`):
@@ -551,7 +550,7 @@ What holds on both hosts comes first, then what each does its own way.
 - **Setting and options.** [`role_models`](CONFIG.md#role_models) takes `billing = "api"` and `max_usd` beside a role's `model` and `effort`. For one start, `tmb role start` takes `--billing api` and `--max-usd <amount>`, which apply only to that start. The limit is $5 when neither names one. For a role with a `range`, its billing and spending limit hold for the whole range, for new starts and resumes. A subagent has its session's sign-in, so an API-billed role starts through `tmb role start` on the planner's own host too, and the brief's `startOn` carries it. `--billing api` is refused with `--server`, for the planner, and in a local planner's session for a role without a `range`. There, a role with a `range` keeps its configured billing, and any other runs on a local server, which takes no key. A key is spent only on the user's word.
 - **The key** is read from the variable in the table alone. When it is missing or blank, the start is refused in one line, before the host runs and before the record changes; an `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in the environment is not used by itself. tmb checks nothing of the key's shape. Its value is in no argument, setting, record or line of output of tmb: in what the host writes, `<API key>` stands for the key, for a masked form or a piece of 8 characters or more of it, and for a word shaped like an OpenAI key, as a vendor's refusal quotes the key. What the vendor's keys all open with, such as `sk-proj-`, is public and counts as no piece, so `task-proj-list` stays as written.
 - **Nothing else tmb starts has it.** tmb takes the variable out of its own environment as it starts, so no check of a task, other role's start, `git` or `gh` call inherits it. Inside a role paid by the key, tmb's hooks and tool server drop the host's variable too. What the planner's own shell starts without tmb still inherits what the user exported there.
-- **Record.** The run and its session hold `billing` `api`, whatever [`host_billing`](CONFIG.md#host_billing) or [the host's session file](#how-a-run-was-billed) says, so the run's amount is [`computed`](TRAJECTORY.md#an-amount-is-at-list-prices-not-the-bill). So does the run of a subagent started inside that session. The planner's session keeps its own. A Codex run's provider is `openai`, whatever id tmb gave the inline provider, so OpenAI's price list applies.
+- **Record.** The run and its session hold `billing` `api`, whatever [the host's session file](#how-a-run-was-billed) says, so the run's amount is [`computed`](TRAJECTORY.md#an-amount-is-at-list-prices-not-the-bill). So does the run of a subagent started inside that session. The planner's session keeps its own. A Codex run's provider is `openai`, whatever id tmb gave the inline provider, so OpenAI's price list applies.
 
 ### On Claude Code
 
@@ -807,7 +806,7 @@ The run ends when the stop comes, as Codex writes `task_complete` just after it.
 
 **Codex gives its hooks no token use, so the adapter reads it from the agent's rollout, the JSON lines file Codex keeps for each thread.** A subagent's stop names its own rollout as `agent_transcript_path`, and the session's end names the main agent's as `transcript_path`. The adapter takes the last `turn_context` line's `model` and `effort`. It attributes each advance of the session's cumulative `total_token_usage` to the model active at that measurement; repeated totals add nothing. For a run that [goes on with an answer](#a-role-that-asks-a-question), the lines from before it only set the total its own advances start from. The timestamps of advances give each model's first and last usage times when present. Codex counts cached and cache write tokens inside its input and reasoning tokens inside its output, so tmb records input less both as input, cached input as cache read, and output as it is; `cache_write_input_tokens` is cache write when present. The [parts](TRAJECTORY.md#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent) take their prompt range from `last_token_usage`, the one request an event reports; a rollout names no tier, region or cache lifetime.
 
-- **Example.** A reviewer's stop names a rollout whose last turn ran `gpt-6-luna` at `high` effort. The run ends with that model as its resolved model, `high` as its effort whatever its start asked for, that usage, and the usage source `transcript`. The main session's prompt hook reads the previous turn's rollout usage, and its end reconciles the final reading. The session row holds the cumulative cost; each advance also records `usage_delta` on the update event.
+- **Example.** A reviewer's stop names a rollout whose last turn ran `gpt-6-luna` at `high` effort. The run ends with that model as its resolved model, `high` as its effort whatever its start asked for, that usage, and the usage source `transcript`. The main session's prompt hook reads the previous turn's rollout usage, and its end reconciles the final reading. Each advance is one [request](TRAJECTORY.md#model_requests) of the session, and no event is written for it.
 - **Edge case 1.** `agent_transcript_path` is null, or the file is missing or unreadable. The run ends with no cost and the usage source not measured, no model is guessed, and its effort stays as its start left it.
 - **Edge case 2.** A `token_count` line's `info` is null. The line is skipped, and the last total before it stands. A rollout with a total and no `turn_context` records no usage, as there is no model to put it under.
 - **Edge case 3.** A `turn_context` has no `effort`. The run's effort stays as its start left it.
@@ -837,6 +836,45 @@ The run ends when the stop comes, as Codex writes `task_complete` just after it.
 - **Edge case 2.** A forked Codex subagent's rollout opens with a copy of its parent's history. Its calls count from the first line that names its own thread.
 - **Edge case 3.** A transcript holds no call. The run has 0 calls. With no line tmb can read, the count stays empty.
 
+### Each model request
+
+**Every reading that gives a usage also gives the requests it is the sum of.** Each request has an id, its model, its tokens and the conditions it ran in, and the time of its last line. The id is unique on the host, and the same at every reading and in a copy of the line, so a request read again, or from a forked session's transcript, can be told and counted once. The usage of a run or session stays the sum of its own requests.
+
+| Host | A request's id | What is one request |
+|---|---|---|
+| Claude Code | The message id | The `assistant` lines with that id |
+| Codex | The `response_id` of the `token_usage_record` line before the `token_count`, when both give the same tokens. Else the id of the thread that wrote it and the total it brought that thread to: `<thread id>/<input>-<cached input>-<output>-<cache write>`, with `/2` and so on when the thread went back and reached the same total again | A `token_count` whose total grew, with the tokens of its `last_token_usage` |
+| Antigravity | The response's `response_id`. Else the conversation's id and the step: `<conversation id>/step <step_index>` | A model response |
+
+**A Codex row marked as a total is no single request.** The thread's total can grow by more than the last request says. The request is then one row and the rest a second one, marked as a total, with `/total` at the end of its id. When the total grew by less than the request, or the line names no request, the whole growth is one such row. So the rows always add up to what the total grew by, and nothing is lost or counted twice.
+
+- **Example.** A total goes from 0 to 110 input tokens, and `last_token_usage` says 44. One row is the request with 44, and the other is a total with 66.
+- **Edge case 1.** A forked Codex thread's rollout opens with a copy of the first thread's lines. None of them is a request of the fork, whose own begin at the first line that names it. Where no line does, the requests that the first thread's own rollout holds are left out, and each of the others is marked `mayBeCopy`, so the [record](TRAJECTORY.md#model_requests) moves none that the session holds.
+- **Edge case 2.** A Codex thread older than `token_usage_record` lines is copied by a version that leaves the first thread out of the fork's metadata. Nothing says whose the lines are, so they get the fork's ids.
+- **Edge case 3.** An Antigravity response without a `response_id` that is copied into another conversation gets a new id, as the line does not name its first conversation. In a subagent's transcript it is still told from its own, by the step, time, model and tokens it shares with a line of its starter's.
+- **Edge case 4.** A subagent's transcript on Claude Code or Antigravity opens with its starter's lines. The requests that the starter's own transcript holds are left out at the subagent's stop. When that transcript cannot be read, each request is marked `mayBeCopy`.
+
+**The record holds the requests of each reading in the transaction that writes its usage.** [TRAJECTORY.md](TRAJECTORY.md#model_requests) says which run or session holds one, and what a session with no tmb work keeps.
+
+**A run's reading also gives the requests of the agents started inside it, at any depth.** Each names its agent in `agentId`, and the run's usage leaves it out, as the usage says which model the run itself ran on, and such an agent can have a run of its own. A request that an agent's transcript copied from its starter's stays the starter's. A main session that claimed no run gives only its own requests.
+
+| Host | What says who started an agent |
+|---|---|
+| Claude Code | `parentAgentId` in the agent's `meta.json`, or `spawnDepth` 1 for one the main agent started. The subagents of a session are all in one folder, whatever their depth |
+| Codex | `session_meta.source.subagent.thread_spawn.parent_thread_id`, in the first line of the agent's rollout. The rollouts from the day the run's thread began are looked through |
+| Antigravity | The result of the `invoke_subagent` call in the starter's transcript, which names the new conversation |
+
+**Where the host does not say, the reading says that something is missing instead of guessing.** Each entry of `missingRequests` names the agent, when known, and one of two causes, which the run keeps as [`missing_requests`](TRAJECTORY.md#runs):
+
+- `starter_unknown`: an agent of the same session names no starter, so it may be one of the run's. On Claude Code, its `meta.json` is missing, damaged or has neither field, or it left no files and another agent names it as its starter. On Codex, its rollout is a subagent's and names no parent, as a review's does.
+- `unreadable`: an agent was started inside the run, and its transcript is gone or cannot be read. On Antigravity, this is also a start whose result names no conversation, which may have failed.
+
+What cannot be told:
+
+- A Codex rollout whose first line cannot be read, or that is no longer in the sessions folder, is not found, and nothing says that it is missing.
+- An agent that still works when the run stops has only the requests written so far.
+- The output of a run [tmb started](#a-worker-or-reviewer-on-another-host) gives requests on Antigravity alone, one for each step with tokens. They have no time and go by conversation and step, not by the transcript's `response_id`, so requests from the output and from the transcript are not to be put together. Claude Code's and Codex's outputs give only totals. The record takes the transcript's requests, or without a readable transcript the output's [totals](TRAJECTORY.md#usage-held-as-totals), on every host.
+
 ### Who served the model
 
 **A run's and a session's `provider` is the word the host itself gives for it, never derived from a model's name, a login, the environment or a key ([TRAJECTORY.md](TRAJECTORY.md#runs)).**
@@ -861,13 +899,17 @@ The run ends when the stop comes, as Codex writes `task_complete` just after it.
 | Codex | A `token_count` line of the thread names a plan in `rate_limits.plan_type`, and none names a plan billed by use or `unknown` | The provider is `openai`, a line has a token total, and the lines have a `rate_limits` object and name no plan | A plan billed by use, the plan `unknown`, another provider with no plan, no `rate_limits` object, or no tokens used yet |
 | Antigravity | Never | Never | Always: its hooks, transcript and output name neither, so the start's value stays |
 
+**Before the file says it, a run or a session starts with a value tmb already knows.** A run opened inside a session starts with what that session holds, so one that is killed before its stop keeps it. Else the value is what the host's adapter registered (`billedAs` in `registerHostModels`): `subscription` for Antigravity, nothing for Claude Code and Codex, which start as unknown. [The whole order](TRAJECTORY.md#how-a-run-was-billed-and-by-whom-its-model-was-served).
+
+- **Accepted limit.** Antigravity on the user's own API key is recorded as `subscription`, as nothing it writes tells the two apart.
+
 - **Only the kind is kept.** Of the credential tmb takes which kind it is, and of the plan whether one is named and whether it proves a subscription. Neither word is stored, logged or shown, nor is anything else in those lines about the account.
 - **Example 1.** The user signs in to Claude Code with a plan. Its route line has `login`, so the session and its subagents' runs hold `subscription`.
 - **Example 2.** Codex runs on an OpenAI API key. Its token lines have `rate_limits` with no plan, so the run holds `api`.
-- **Edge case 1.** Codex runs on a provider the user configured. No plan is named, and that does not say who bills it, so the user's answer stays.
+- **Edge case 1.** Codex runs on a provider the user configured. No plan is named, and that does not say who bills it, so the start's value stays.
 - **Edge case 2.** A forked Codex subagent's rollout opens with a copy of its parent's lines. Only its own count; when they cannot be told apart, it says nothing.
 - **Edge case 3.** Claude Code is signed in with a Claude Console account, which is billed by use. Which word it writes then was not seen. If it is `login`, the run reads as a subscription, though it is not one.
-- **Edge case 4.** Codex names the plan `self_serve_business_usage_based`, `enterprise_cbp_usage_based` or `hc_consumption`, which are billed by use, or `unknown`, its word for a plan it does not recognise. None of the four proves a subscription or an API key. The file says nothing, and the user's answer stays.
+- **Edge case 4.** Codex names the plan `self_serve_business_usage_based`, `enterprise_cbp_usage_based` or `hc_consumption`, which are billed by use, or `unknown`, its word for a plan it does not recognise. None of the four proves a subscription or an API key. The file says nothing, and the start's value stays.
 
 ## When an agent last did something
 

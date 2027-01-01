@@ -57,13 +57,6 @@ describe("team_role_create signs its agent", () => {
     expect(rows[0]!.createdBy).toMatchObject({ kind: "agent", role: "planner", host: "claude-code" });
   });
 
-  test("a run whose runner names the created agent gets its extension id", async () => {
-    await session.call("team_role_create", DESIGNER);
-    const agent = store.findExtension("agent", "designer", null)!;
-    const run = store.appendRun({ kind: "agent", role: "worker", host: "claude-code" }, { role: "worker", runner: "designer" });
-    expect(store.getRun(run)!.extensionId).toBe(agent.id);
-  });
-
   test.each([
     ["a reserved name", { ...DESIGNER, name: "worker" }],
     ["a bad name", { ...DESIGNER, name: "Designer!" }],

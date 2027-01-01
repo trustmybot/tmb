@@ -7,9 +7,10 @@ import path from "node:path";
 import { adapter as antigravity } from "../../../src/adapters/antigravity/index.ts";
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
 import { adapter as codex } from "../../../src/adapters/codex/index.ts";
+import { usageOf } from "../../../src/adapters/common/index.ts";
 import type { HookRun, HostAdapter } from "../../../src/adapters/index.ts";
 import type { HostRunReading } from "../../../src/engine/index.ts";
-import type { PublishedPrice, Store } from "../../../src/engine/record/index.ts";
+import type { ModelUsage, PublishedPrice, Store } from "../../../src/engine/record/index.ts";
 import { agyTranscript, withHome, writeConversation } from "../../lib/agy-conversation.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { hostRunLines } from "../../lib/host-runs/index.ts";
@@ -20,7 +21,7 @@ import { appendOpenTask, codexWorkerName, codexWorkerRollout } from "../../lib/t
 
 setDefaultTimeout(30_000);
 
-useTempProject();
+useTempProject({ checkRequests: true });
 useParentClimb();
 
 const PLANNER = { kind: "agent", role: "planner", host: "test" } as const;
@@ -141,7 +142,7 @@ function addPrices(store: Store, model: string): void {
     vendor: "v", model, kind, cacheTtl: null, tier: "standard", promptOver: null, promptUpTo: null, region: null, amount: 3, currency: "USD",
     validFrom: "2026-01-01T00:00:00.000Z", validFromBasis: "first_seen", fetchedAt: "2026-01-01T00:00:00.000Z", source: "https://example.test/prices",
   });
-  store.prices.addPrices({ prices: [row("input"), row("output")], days: [] });
+  store.prices.addPrices({ prices: [row("input"), row("output")], days: [] }, store.modelRequests.modelsByProvider());
 }
 
 const raise = (host: Host, hooks: readonly Hook[], run: HookRun = ATTENDED) => hooks.map(([name, input]) => host.adapter.answerHook(name, JSON.stringify(input), run));
@@ -157,13 +158,14 @@ function recordedReading({ adapter }: Host): HostRunReading {
   return reader.end();
 }
 
-/** The only run of the task, as its row holds it. */
+/** The only run of the task, as its row holds it, with the cost and the amount of its requests. */
 function rowOf(task: string): Record<string, unknown> {
   const db = new Database(path.join(project, ".tmb", "trajectory.db"), { readonly: true });
   try {
     const rows = db.query("SELECT * FROM runs WHERE task_id = ?").all(task) as Record<string, unknown>[];
     expect(rows).toHaveLength(1);
-    return rows[0]!;
+    const { cost, amount } = withStore((store) => store.getRun(String(rows[0]!.id))!);
+    return { ...rows[0]!, cost, amount };
   } finally {
     db.close();
   }
@@ -174,13 +176,16 @@ const unnamed = (hooks: readonly Hook[]) => hooks.map(([name, { model: _model, m
 
 const filled = (row: Record<string, unknown>) => Object.keys(row).filter((column) => row[column] !== null).sort();
 
+/** The host's transcript in a file of its own; each `name` gives other requests of the same tokens. */
+function transcriptOf(host: Host, name = "transcript"): string {
+  const file = path.join(project, `${name}.jsonl`);
+  writeFileSync(file, host.transcript.map((line) => JSON.stringify(line)).join("\n").replaceAll('"m-1"', `"m-${name}"`));
+  return file;
+}
+
 for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
   describe(`a claimed run on ${host.adapter.name}`, () => {
-    function transcript(): string {
-      const file = path.join(project, "transcript.jsonl");
-      writeFileSync(file, host.transcript.map((line) => JSON.stringify(line)).join("\n"));
-      return file;
-    }
+    const transcript = () => transcriptOf(host);
 
     test("sets every column a subagent's run sets, once, with none of its usage on the session", () => {
       // Both runs start before the transcript's usage, so each keeps the times the transcript gives.
@@ -188,7 +193,7 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
       const file = transcript();
       const [task, other] = withStore((store) => [appendOpenTask(store, project, PLANNER), appendOpenTask(store, project, PLANNER)]);
       // One folder per task: the subagent's task leaves the shared one to the claimed task.
-      raise(host, host.subagent(other!, file));
+      raise(host, host.subagent(other!, transcriptOf(host, "subagent")));
       withStore((store) => store.updateTask(PLANNER, other!, { state: "failed", move: { cause: "environment_broken", causeRef: null, note: "test" } }));
 
       const claimed = `${SESSION.slice(0, -1)}f`;
@@ -202,7 +207,7 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
       const [row, subagentRow] = [rowOf(task!), rowOf(other!)];
       expect(filled(subagentRow).filter((column) => row[column] === null)).toEqual([]);
       for (const column of ["session_id", "host", "role", "task_id", "model", "effort", "cost", "amount", "usage_source", "tool_calls", "tools", "started_at", "ended_at", "outcome"]) expect({ column, set: row[column] !== null }).toEqual({ column, set: true });
-      expect(row).toMatchObject({ runner: subagentRow.runner, extension_id: subagentRow.extension_id, requested_model: host.asked, model: host.model, usage_source: "transcript", outcome: "stopped", cost: subagentRow.cost, tools: subagentRow.tools, tool_calls: subagentRow.tool_calls });
+      expect(row).toMatchObject({ runner: subagentRow.runner, requested_model: host.asked, model: host.model, usage_source: "transcript", outcome: "stopped", cost: subagentRow.cost, tools: subagentRow.tools, tool_calls: subagentRow.tool_calls });
       expect(withStore((store) => store.sessionOf(host.adapter.id, claimed))).toMatchObject({ id: row.session_id, role: "worker", cost: null });
     });
 
@@ -215,8 +220,8 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
       const row = rowOf(task);
       const session = withStore((store) => store.sessionOf(host.adapter.id, SESSION))!;
       expect(JSON.parse(String(row.created_by))).toMatchObject({ kind: "agent", role: "worker", host: host.adapter.id, session: session.id });
-      expect(session).toMatchObject({ role: "worker", createdBy: { kind: "agent", role: "worker", host: host.adapter.id }, endedAt: expect.any(String) });
-      const used = (JSON.parse(String(row.cost)) as { lastUsedAt?: string }[]).map((usage) => Date.parse(usage.lastUsedAt ?? AT));
+      expect(session).toMatchObject({ role: "worker", endedAt: expect.any(String) });
+      const used = (row.cost as ModelUsage[]).map((usage) => Date.parse(usage.lastUsedAt ?? AT));
       expect(Date.parse(String(row.ended_at))).toBeGreaterThanOrEqual(Math.max(...used));
     });
 
@@ -226,20 +231,19 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
       expect(rowOf(task)).toMatchObject({ requested_model: host.commanded, effort: "medium", effort_source: "asked", runner: "worker" });
     });
 
-    test("of a role the project created leaves none of the model asked for, effort, runner and extension null, from the main folder", () => {
+    test("of a role the project created leaves none of the model asked for, effort and runner null, from the main folder", () => {
       const file = transcript();
-      const { task, extensionId } = withStore((store) => {
+      const task = withStore((store) => {
         store.createRole(PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." });
-        const extensionId = store.recordExtensionInstall({ kind: "agent", name: "designer", source: null }, HUMAN).id;
         writeSettings(project, { role_models: { [host.adapter.id]: { designer: { model: host.pair, effort: "low" } } } });
-        return { task: appendOpenTask(store, project, PLANNER), extensionId };
+        return appendOpenTask(store, project, PLANNER);
       });
       const inProject = (hooks: Hook[]) => JSON.parse(JSON.stringify(hooks).replaceAll(worktree(), project).replaceAll('"agent_type":"worker"', '"agent_type":"designer"')) as Hook[];
       const claim = unnamed(inProject(host.claim(`agent=designer\ntask_id=${task}\nDraw it.`, file)));
       const told = String(raise(host, claim).at(-1));
       expect(told).toContain("You draw screens.");
       expect(told).not.toContain("You are bro");
-      const asked = { role: "designer", host: host.adapter.id, runner: "designer", extension_id: extensionId, requested_model: host.pair };
+      const asked = { role: "designer", host: host.adapter.id, runner: "designer", requested_model: host.pair };
       expect(rowOf(task)).toMatchObject({ ...asked, effort: "low", effort_source: "asked", ended_at: null });
       raise(host, inProject(host.stop(file)));
       expect(rowOf(task)).toMatchObject({ ...asked, model: host.model, effort: expect.any(String), effort_source: "transcript", usage_source: "transcript", ended_at: expect.any(String) });
@@ -272,11 +276,7 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
     const REPORTED = { projectDir: "", host: host.adapter.id, startId: "start-1" };
     const PROMPT = "Do the work.";
 
-    function transcript(): string {
-      const file = path.join(project, "transcript.jsonl");
-      writeFileSync(file, host.transcript.map((line) => JSON.stringify(line)).join("\n"));
-      return file;
-    }
+    const transcript = () => transcriptOf(host);
 
     test("claims its task at its session start from the environment, whatever its prompt says", () => {
       const task = withStore((store) => appendOpenTask(store, project, PLANNER));
@@ -322,17 +322,17 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
       expect(raise(host, elsewhere, { ...ATTENDED, start: { line: "task_id=01MAB0000000000000000000AB", id: "start-2" } }).join("")).toContain("You are bro");
     });
 
-    test("has every column a subagent's run fills, and the host's report, once its process ends", () => {
+    test("has every column a subagent's run fills, and the cost its host names, once its process ends", () => {
       const file = transcript();
       const [task, other] = withStore((store) => [appendOpenTask(store, project, PLANNER), appendOpenTask(store, project, PLANNER)]);
-      raise(host, host.subagent(other!, file));
+      raise(host, host.subagent(other!, transcriptOf(host, "subagent")));
       withStore((store) => store.updateTask(PLANNER, other!, { state: "failed", move: { cause: "environment_broken", causeRef: null, note: "test" } }));
       const claimed = `${SESSION.slice(0, -1)}f`;
       raise(host, asSession(host.claim(PROMPT, file), claimed), started(`task_id=${task}`));
       raise(host, asSession(host.stop(file), claimed));
       const before = rowOf(task!);
       const reading = recordedReading(host);
-      expect(recordHostRun({ ...REPORTED, projectDir: project }, reading, { exitCode: 0, signal: null, wallMs: 5 })).toBe(before.id as string);
+      expect(recordHostRun({ ...REPORTED, projectDir: project }, reading, { exitCode: 0, signal: null })).toBe(before.id as string);
 
       withStore((store) => addPrices(store, host.model));
       const [row, subagentRow] = [rowOf(task!), rowOf(other!)];
@@ -340,14 +340,15 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
       // The transcript's own reading stands; only calls it does not count are added.
       const nested = reading.nestedTools?.toolCalls ?? 0;
       expect(row).toMatchObject({ model: before.model, cost: before.cost, usage_source: "transcript", tool_calls: (before.tool_calls as number) + nested });
-      expect(JSON.parse(row.host_report as string)).toEqual({ exitCode: 0, signal: null, wallMs: 5, ...reading.report });
+      const { vendorReportedCost } = reading.report;
+      expect(row.host_report).toEqual(vendorReportedCost === null ? null : JSON.stringify({ vendorReportedCost }));
     });
 
     test("whose host raised no stop and left no transcript has its run and session ended, with what the output says", () => {
       const task = withStore((store) => appendOpenTask(store, project, PLANNER));
       raise(host, host.claim(PROMPT, path.join(project, "none.jsonl")), started(`task_id=${task}`));
       const reading = recordedReading(host);
-      recordHostRun({ ...REPORTED, projectDir: project }, reading, { exitCode: 2, signal: null, wallMs: 5 });
+      recordHostRun({ ...REPORTED, projectDir: project }, reading, { exitCode: 2, signal: null });
       expect(rowOf(task)).toMatchObject({ ended_at: expect.any(String), outcome: "stopped", stop_cause: "failed", stop_detail: "the host exited with code 2", tool_calls: reading.tools!.toolCalls, tools: JSON.stringify(reading.tools!.tools) });
       if (reading.model !== null) expect(rowOf(task)).toMatchObject({ model: reading.model, usage_source: "host_report" });
       expect(withStore((store) => store.sessionOf(host.adapter.id, SESSION))?.endedAt).not.toBeNull();
@@ -362,6 +363,63 @@ function skillInMainFolder(name: string): string {
   writeFileSync(file, "# A skill\n");
   return file;
 }
+
+describe("the reading of a session's run", () => {
+  const lines = (...entries: object[]) => entries.map((entry) => JSON.stringify(entry)).join("\n");
+  const write = (file: string, text: string) => {
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, text);
+  };
+  /** Runs `use` with the environment's `name` set to a folder of the project's. */
+  function withFolder<T>(name: string, use: (folder: string) => T): T {
+    const saved = process.env[name];
+    const folder = path.join(project, "host-home");
+    process.env[name] = folder;
+    try {
+      return use(folder);
+    } finally {
+      if (saved === undefined) delete process.env[name];
+      else process.env[name] = saved;
+    }
+  }
+
+  const claudeRequest = (id: string, input: number) => ({ type: "assistant", timestamp: AT, message: { id, model: "m", usage: { ...usage, input_tokens: input } } });
+  const codexThread = (id: string, input: number, source: unknown) => {
+    const tokens = { input_tokens: input, cached_input_tokens: 0, output_tokens: 1 };
+    return lines(
+      { timestamp: AT, type: "session_meta", payload: { id, session_id: SESSION, source } },
+      { timestamp: AT, type: "turn_context", payload: { model: "m" } },
+      { timestamp: AT, type: "event_msg", payload: { type: "token_count", info: { total_token_usage: tokens, last_token_usage: tokens } } },
+    );
+  };
+  const agyRequest = (id: string, input: number, tool_calls: object[] = []) => ({ step_index: 1, type: "PLANNER_RESPONSE", created_at: AT, model: "m", input_tokens: input, output_tokens: 1, response_id: id, tool_calls });
+
+  test.each([
+    ["Claude Code", () => withFolder("CLAUDE_CONFIG_DIR", (home) => {
+      const session = path.join(home, "projects", "p", SESSION);
+      write(`${session}.jsonl`, lines(claudeRequest("own", 1)));
+      write(path.join(session, "subagents", `agent-${SUBAGENT}.jsonl`), lines(claudeRequest("nested", 20)));
+      write(path.join(session, "subagents", `agent-${SUBAGENT}.meta.json`), JSON.stringify({ agentType: "Explore", spawnDepth: 1 }));
+      return claudeCode.resume!.readSession(SESSION);
+    })],
+    ["Codex", () => withFolder("CODEX_HOME", (home) => {
+      const file = (id: string) => path.join(home, "sessions", "2026", "12", "21", `rollout-2026-12-21T10-00-00-${id}.jsonl`);
+      write(file(SESSION), codexThread(SESSION, 1, "cli"));
+      write(file(SUBAGENT), codexThread(SUBAGENT, 20, { subagent: { thread_spawn: { parent_thread_id: SESSION, depth: 1 } } }));
+      return codex.readSession(SESSION);
+    })],
+    ["Antigravity", () => withFolder("HOME", (home) => {
+      const result = { step_index: 2, type: "GENERIC", content: `Created the following subagent:\n${JSON.stringify({ conversationId: SUBAGENT })}` };
+      writeConversation(home, SESSION, lines(agyRequest("own", 1, [{ name: "invoke_subagent", args: {} }]), result));
+      writeConversation(home, SUBAGENT, lines(agyRequest("nested", 20)));
+      return antigravity.readSession(SESSION);
+    })],
+  ])("on %s gives its requests, which add up to its usage, and those of an agent started inside it apart", (_, read) => {
+    const { cost, requests } = read();
+    expect(requests!.map(({ agentId, request }) => [agentId, request.inputTokens])).toEqual([[undefined, 1], [SUBAGENT, 20]]);
+    expect(usageOf(requests!.filter(({ agentId }) => agentId === undefined))).toEqual(cost);
+  });
+});
 
 describe("the skills of a role in a worktree", () => {
   test("come with their files' paths on Codex, which finds none there: the role's own, and those its prompt names", () => {
@@ -392,7 +450,7 @@ describe("the skills of a role in a worktree", () => {
 });
 
 describe("a run tmb's own start ends", () => {
-  const ENDED = { exitCode: 0, signal: null, wallMs: 5 };
+  const ENDED = { exitCode: 0, signal: null };
 
   /** Runs `use` with `lines` as the rollout Codex keeps for the session. */
   function withRollout(lines: readonly unknown[], use: () => void): void {
@@ -427,7 +485,7 @@ describe("a run tmb's own start ends", () => {
     withRollout(CODEX.transcript, () => {
       const task = closedCodexTask();
       recordHostRun({ ...codexStart, projectDir: project }, recordedReading(CODEX), ENDED);
-      expect(rowOf(task)).toMatchObject({ outcome: "finished", stop_cause: null, model: "gpt-6-luna", effort: "high", usage_source: "transcript", cost: expect.any(String) });
+      expect(rowOf(task)).toMatchObject({ outcome: "finished", stop_cause: null, model: "gpt-6-luna", effort: "high", usage_source: "transcript", cost: expect.any(Array) });
       expect(withStore((store) => store.sessionOf("codex", SESSION))).toMatchObject({ cost: null, endedAt: expect.any(String) });
     });
   });
@@ -468,7 +526,7 @@ describe("a run tmb's own start ends", () => {
     return rowOf(task);
   }
   const AGY_USAGE = agyTranscript([{ at: AT, model: ANTIGRAVITY.model, input: 100, output: 20 }]);
-  const parts = (row: Record<string, unknown>) => (JSON.parse(String(row.cost)) as { parts?: { inputTokens: number }[] }[]).map((each) => each.parts?.map(({ inputTokens }) => inputTokens));
+  const parts = (row: Record<string, unknown>) => (row.cost as ModelUsage[]).map((each) => each.parts?.map(({ inputTokens }) => inputTokens));
 
   test("on Antigravity takes the split of its session's kept transcript when its stop read none", async () => {
     writeConversation(path.join(project, "home"), SESSION, AGY_USAGE);
@@ -482,14 +540,14 @@ describe("a run tmb's own start ends", () => {
     const row = await endedAgyRun("/none");
     expect(row).toMatchObject({ provider: null, usage_source: "host_report" });
     expect(parts(row)).toEqual([undefined]);
-    expect(JSON.parse(String(row.amount))).toEqual({ lines: [], missing: [{ model: "gemini-4-hydrogen-low", why: "not_split" }] });
+    expect(row.amount).toEqual({ lines: [], missing: [{ model: "gemini-4-hydrogen-low", why: "not_split" }] });
   });
 
   test("on Antigravity never puts its output's totals over the split its stop recorded", async () => {
     const file = path.join(project, "transcript.jsonl");
     writeFileSync(file, AGY_USAGE);
     const row = await endedAgyRun(file);
-    expect(row).toMatchObject({ model: ANTIGRAVITY.model, usage_source: "transcript", host_report: expect.any(String) });
+    expect(row).toMatchObject({ model: ANTIGRAVITY.model, usage_source: "transcript" });
     expect(parts(row)).toEqual([[100]]);
   });
 

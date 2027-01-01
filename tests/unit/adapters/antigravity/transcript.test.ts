@@ -1,9 +1,11 @@
 // The reader of an agy transcript: the tokens per model of its model responses and its tool calls, from invented lines with the
 // shape of real agy 1.6.1 transcripts.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { runRequestsOf } from "../../../../src/adapters/antigravity/conversations.ts";
+import { usageOf } from "../../../../src/adapters/common/index.ts";
 import { effortOfUsage, plainPair, readTranscript, toolsOfTranscript, usageOfTranscript } from "../../../../src/adapters/antigravity/transcript.ts";
 
 setDefaultTimeout(30_000);
@@ -146,12 +148,62 @@ describe("readTranscript", () => {
   test("reads the file at the path", () => {
     const file = path.join(folder, "transcript.jsonl");
     writeFileSync(file, `${response(1)}\n`);
-    expect(readTranscript(file)).toEqual({ usage: [usage("m", 10, 4, 2)], effort: null, tools: { toolCalls: 0, tools: {} } });
+    expect(readTranscript(file)).toEqual({ usage: [usage("m", 10, 4, 2)], requests: [expect.objectContaining({ id: `${file}/step 1`.slice(folder.length + 1), model: "m" })], started: [], effort: null, tools: { toolCalls: 0, tools: {} } });
   });
 
   test("a missing path, a missing or empty file and a folder give null", () => {
     const empty = path.join(folder, "empty.jsonl");
     writeFileSync(empty, "");
-    for (const file of [undefined, path.join(folder, "absent.jsonl"), empty, folder]) expect(readTranscript(file)).toEqual({ usage: null, effort: null, tools: null });
+    for (const file of [undefined, path.join(folder, "absent.jsonl"), empty, folder]) expect(readTranscript(file)).toEqual({ usage: null, requests: [], started: [], effort: null, tools: null });
+  });
+});
+
+describe("the model requests of a conversation", () => {
+  let brain: string;
+  beforeEach(() => {
+    brain = mkdtempSync(path.join(tmpdir(), "tmb-agy-brain-"));
+  });
+  afterEach(() => {
+    rmSync(brain, { recursive: true, force: true });
+  });
+
+  function conversation(id: string, ...lines: string[]): string {
+    const file = path.join(brain, id, ".system_generated", "logs", "transcript_full.jsonl");
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, lines.join("\n"));
+    return file;
+  }
+  /** The two steps of a start: the response that calls for it, with `tokens` of input, and the result. */
+  const starts = (step: number, result: string, tokens = 1) => [
+    response(step, { response_id: `r${step}-${result.length}-${tokens}`, input_tokens: tokens, tool_calls: [{ name: "invoke_subagent", args: { TypeName: "worker", Prompt: "go" } }] }),
+    JSON.stringify({ step_index: step + 1, type: "GENERIC", content: result }),
+  ];
+  const created = (id: string) => `Created the following subagent:\n${JSON.stringify({ conversationId: id })}\nIt will send a message.`;
+  const runOf = (file: string) => runRequestsOf(file, readTranscript(file));
+
+  test("go by the response's own id, which a copy keeps, else by the conversation and the step, and add up to the usage", () => {
+    const file = conversation("c1", response(1, { response_id: "r1" }), response(1, { response_id: "r1", output_tokens: 9 }), response(2));
+    const { usage: used, requests } = readTranscript(file);
+    expect(requests.map(({ id }) => id)).toEqual(["r1", "c1/step 2"]);
+    expect(usageOf(requests)).toEqual(used);
+    expect(readTranscript(file).requests).toEqual(requests);
+    const copy = path.join(path.dirname(conversation("c2")), "transcript_full.jsonl");
+    copyFileSync(file, copy);
+    expect(readTranscript(copy).requests[0]).toEqual(requests[0]!);
+  });
+
+  test("of a run hold those of the agents started inside it, at two levels, each under its agent", () => {
+    conversation("child", ...starts(1, created("grandchild"), 20));
+    conversation("grandchild", response(1, { response_id: "deep", input_tokens: 300 }));
+    conversation("other", response(1, { response_id: "other" }));
+    const { requests, missingRequests } = runOf(conversation("run", ...starts(1, created("child"), 4_000)));
+    expect(requests!.map(({ agentId, request }) => [agentId, request.inputTokens])).toEqual([[undefined, 4_000], ["child", 20], ["grandchild", 300]]);
+    expect(missingRequests).toBeUndefined();
+  });
+
+  test("of a run say what is missing for a start that names no conversation, or one whose transcript is gone", () => {
+    const { requests, missingRequests } = runOf(conversation("run", ...starts(1, created("gone")), ...starts(3, "no such agent")));
+    expect(requests).toHaveLength(2);
+    expect(missingRequests).toEqual([{ agentId: "gone", cause: "unreadable" }, { agentId: null, cause: "unreadable" }]);
   });
 });

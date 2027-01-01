@@ -1,7 +1,7 @@
 // `tmb sync`: poll every repo's remote now, at the Human's request (trustmybot/tmb#70). The request
 // skips the two-minute floor between polls, never another poll's live claim or the remote's own wait.
 import { parseArgs } from "node:util";
-import { activityProbeOf, HOST_ADAPTERS, splitReaderOf } from "../../adapters/index.ts";
+import { activityProbeOf, HOST_ADAPTERS } from "../../adapters/index.ts";
 import { counted, openProjectStore, projectRootOf, type PushedMarksOptions, type RemoteIssueWriter, type Store, runningName, sendPushedMarks, withoutKeys } from "../../engine/index.ts";
 import { BACKFILL_KINDS, type BackfillOutcome, type LinkCount, copyPrices, type CopyPricesOptions, declineBackfill, listBackfills, remoteIssueWriter, runBackfill, runListener, type RunListenerOptions, type SyncOptions, type SyncOutcome, syncerActor, syncProject } from "../../syncer/index.ts";
 import { listed, managedBotobProvider, ParsedCommand, parseWithJson, type Runtime, UsageError } from "../program/index.ts";
@@ -55,10 +55,11 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
                             the outcomes somebody else ticked, to confirm before tmb closes
                             their issue
   tmb sync prices           Copy what is new in tmb's public price file into the record now, for
-                            the models your runs and sessions used, and split older usage stored
-                            as totals only from the host's transcripts, so it can be priced. tmb
-                            does it by itself once a day, and once a model is first used. Prints
-                            one line; exits 1 when the prices could not be copied
+                            the models your runs and sessions used. An amount is worked out from
+                            the prices held when it is read, so older usage a price now covers
+                            shows one at once. tmb does it by itself once a day, and once a model
+                            is first used. Prints one line; exits 1 when the prices could not be
+                            copied
   tmb sync backfill [<kind>] [--author <login>]... [--dry-run | --decline]
                             Fill past data the record lacks, for this folder's repo and the items
                             your own account wrote, and those of each --author. No backfill starts
@@ -115,13 +116,12 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
 
   /** Copies the price file, whatever the time of the last copy: TMB_NO_UPDATE stops only the copies tmb starts by itself. */
   private async copyPrices(): Promise<number> {
-    const copy = await copyPrices(projectRootOf(this.runtime.cwd()), { splitsOf: splitReaderOf(HOST_ADAPTERS), ...this.options.prices });
+    const copy = await copyPrices(projectRootOf(this.runtime.cwd()), this.options.prices);
     if (!copy.ok) {
       this.runtime.out(`prices: not copied: ${withoutKeys(copy.why)}`);
       return 1;
     }
-    const failed = copy.splitFailure === undefined ? "" : `; ${withoutKeys(copy.splitFailure)}`;
-    this.runtime.out(`prices: rows added: ${copy.added.rows}, exchange days added: ${copy.added.days}, runs and sessions split: ${copy.split}${failed}`);
+    this.runtime.out(`prices: rows added: ${copy.added.rows}, exchange days added: ${copy.added.days}`);
     return 0;
   }
 

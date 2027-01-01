@@ -5,7 +5,7 @@ tmb's settings: where each one lives, who may set it and what it does. The user'
 ```mermaid
 flowchart LR
     subgraph P["Per project, in the workspace"]
-        S["The twenty-three keys"]
+        S["The twenty-one keys"]
     end
     subgraph M["Per machine, in the home folder"]
         F["The feedback program"]
@@ -20,14 +20,14 @@ flowchart LR
 
 **A setting lives where its owner is: the project, the person's machine, or one run.**
 
-- **Project settings** are the twenty-three [keys](#keys). They belong to the workspace and are the same for every session in it.
+- **Project settings** are the twenty-one [keys](#keys). They belong to the workspace and are the same for every session in it.
 - **Machine settings** belong to the person, not the project ([Kept per machine](#kept-per-machine-not-in-the-record)).
 - **Environment variables** hold for one run ([Environment variables](#environment-variables)).
 - **A session's areas** are no key of the file: they live in the record, on the row of the session's conversation ([`conversations`](TRAJECTORY.md#conversations)), though `settings_set` takes them as `session_areas`.
 
 ## Project settings live in a config file
 
-**The twenty-three project keys live in one TOML file, `.tmb/config.toml`, in the workspace, beside the record. tmb reads a setting from that file and never from the record. The record holds only the history of the work.**
+**The twenty-one project keys live in one TOML file, `.tmb/config.toml`, in the workspace, beside the record. tmb reads a setting from that file and never from the record. The record holds only the history of the work.**
 
 ```mermaid
 flowchart LR
@@ -45,7 +45,7 @@ The planner reads them with `settings_get`. Hooks only read them. Every key is s
 - **Example 1.** The record cannot be read. tmb still reads the base branch and the checks from the file: `readProjectSettings` takes the project folder alone. Planned: a caller that falls back to it when the record cannot be opened, such as the session start or a hook.
 - **Example 2.** The planner sets `base_branch` to the value already in force. Nothing is written or recorded.
 - **Example 3.** A write names an unknown key, a blank text or a value of the wrong shape. tmb refuses it.
-- **Example 4.** Every write goes through tmb, which also records it as a setting change. That history says who changed what. No reader takes a setting's value from it. When `tmb init` adds the settings an older file does not show, no value changes, so it records nothing. The dashboard's pins are not a setting in this file: they are kept as setting changes in the record, and read from there ([TRAJECTORY.md](TRAJECTORY.md)).
+- **Example 4.** Every write goes through tmb, which also records it as a setting change. That history says who changed what. No reader takes a setting's value from it. When `tmb init` adds the settings an older file does not show, or removes [retired keys](#retired-keys), no value changes, so it records nothing. The dashboard's pins are not a setting in this file: they are kept as setting changes in the record, and read from there ([TRAJECTORY.md](TRAJECTORY.md)).
 - **Example 5.** The file is local. git ignores tmb's folder, so the file is never committed.
 - **Example 6.** The file's first line is a comment that says who may edit it: the user, or an agent with the user's approval. That line is the whole fence. No guard watches the file.
 - **Example 7.** A project made before the file holds its settings in the record. The first read writes the file once from the newest setting changes, and records nothing, since no value changes. After that no read takes a value from the record.
@@ -62,7 +62,7 @@ tmb writes the file whole, through a temp file it renames over the old one, for 
 - **Any other key** says in a few words what it takes, such as `# a branch name`: the words of its Type line under [Keys](#keys).
 - **A setting that is a map**, such as `labels` or `host_roles`, has one comment for all its lines, above the first. When it is one line, the comment stands as any other key's does. `role_models` has its comment above its first table.
 - **Lines above** stand over `attribution` as well, saying its risk, and over each of the two groups of `sync` keys, saying whether the preset sets them.
-- **An [ignored key](#retired-keys)** gets no comment from tmb, and keeps the one behind its value. A write drops every other comment you add by hand.
+- **Your own comments** do not survive a write: tmb drops each one you add by hand.
 
 ```toml
 # Only the user edits this file, or an agent with the user's approval.
@@ -122,9 +122,6 @@ tmb_files = "private" # private | shared
 # each host: planner | reviewer
 host_roles.claude-code = "planner"
 host_roles.codex = "planner"
-# each host: subscription | api | unknown
-host_billing.claude-code = "subscription"
-host_billing.codex = "api"
 role_hosts.worker = "codex" # each role: the id of the host that runs it
 
 # each role: model, effort, range, server or billing
@@ -178,7 +175,7 @@ base_branch = "main" # a branch name
 
 **Text with the shape of a key is refused in every setting, as a value or as a name, at any depth. A key belongs in the operating system's credential store, such as the macOS Keychain, or in an environment variable, never in a file of the project.**
 
-- **On every way in:** `settings_set`, onboarding's cards, the dashboard, the command line and a read of `config.toml`, whose old names and [ignored keys](#retired-keys) count too. Nothing is stored, in the file or the record.
+- **On every way in:** `settings_set`, onboarding's cards, the dashboard, the command line and a read of `config.toml`, whose [retired keys](#retired-keys) count too. Nothing is stored, in the file or the record.
 - **The refusal** names the setting, and the line for the file, says where a key belongs and never repeats it: `/home/ana/shop/.tmb/config.toml:4: checks has the shape of a key`. A card's refusal names its question.
 - **The shape** is a vendor's prefix, such as `sk-`, `AIza`, `gsk_`, `xai-`, `ghp_`, `github_pat_` or `AKIA`, followed by enough characters, never a length alone, so a commit hash or a long branch name is taken. Names such as `sk-llama-3-8b-instruct` start with `sk-` too, so it counts only before a vendor's word, as in `sk-ant-`, or before one run of 32 characters or more that holds a digit and no hyphen: the branch `users/sk-add_retry_to_uploader` is taken. After a vendor's word, two or more plain words joined by `-` or `_` are a name and are taken, each of 1 to 15 small letters or a number of 1 or 2 digits: `sk-admin-dashboard-redesign` is. Any other 16 characters or more there are refused: with a capital or with letters and digits in one word, as in `sk-admin-dashboard-a1b2c3d4`, or with a longer run of letters or digits, a single run of small letters included, as in `sk-admin-internationalization`. `sk-` and a commit's whole hash, 40 or 64 characters of `0-9a-f`, is a name and is taken. **Limit:** where a name and a key cannot be told apart, the key wins: `sk-` and any other such run is refused, 32 characters of `0-9a-f` included, as some vendors' keys have that form.
 - **A private key** counts once the key itself follows its header line. The header alone is taken, so a check may scan for it: `! git grep -e '-----BEGIN RSA PRIVATE KEY-----'`.
@@ -340,7 +337,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **GitHub Projects need a scope.** While `gh`'s sign-in lacks `read:project`, the sync leaves the issues' Projects out, and `tmb doctor` warns and names the command that grants it ([GITHUB_FIELDS.md](GITHUB_FIELDS.md#github-projects)). A session start does not count that warning.
 - **Set a filter before the first sync.** A filter set or narrowed later removes nothing the record already holds.
 - **Older builds:** a tmb from before `sync` refuses a config file that has it, and one from before `enabled`, `preset` and `mentions_from` a file that has any of them, so update every tmb on the project before setting it.
-- **A file from before:** `issue_sync` is read when `sync` is not set: `open` as `sync.issues.state = "open"`, `all` and the older `on` as `sync.issues.state = "all"`, and `off` as `enabled = false` on the four kinds that are on by default. The next write of the file stores `sync` and drops `issue_sync`.
+- **A file from before:** `issue_sync` is read when `sync` is not set: `open` as `sync.issues.state = "open"`, `all` and the older `on` as `sync.issues.state = "all"`, and `off` as `enabled = false` on the four kinds that are on by default. `issue_sync` is a [retired key](#retired-keys): what removes it stores `sync` in its place.
 
 #### Dotted keys or tables
 
@@ -447,16 +444,7 @@ Every comment comes in with its item, whoever wrote it, and what the record hold
 - **Type:** object: `{"<host id>": "planner" | "reviewer"}`, each host: `planner` | `reviewer`
 - **Default:** unset: a host not in it is the `planner`
 - **Set by:** `tmb init`, which keeps a host's stored role unless `--role` names another
-- **Effect:** Every host set up in the project, each with the role its main agent takes, by host id. The retired `host` key still loads and is removed by `tmb doctor --fix` ([Retired keys](#retired-keys)); a write tmb makes for another reason also drops it, once the host is in `host_roles`.
-
-### `host_billing`
-
-- **Type:** object: `{"<host id>": "subscription" | "api" | "unknown"}`, each host: `subscription` | `api` | `unknown`
-- **Default:** unset: a host not in it reads as `unknown`
-- **Set by:** the user alone, by hand or through the planner's `settings_set` on their word, which keeps the values of the hosts it leaves out. tmb asks for it nowhere. An unattended run sets none
-- **Effect:** Each run and session starts with the value of the host it runs on, and keeps it unless [the host's own session file](ADAPTERS.md#how-a-run-was-billed) says how it was billed, which wins ([TRAJECTORY.md](TRAJECTORY.md#how-a-run-was-billed-and-by-whom-its-model-was-served)). A later change changes no earlier run or session. Only a host set up in the project, a key of [`host_roles`](#host_roles), can be named.
-- **A role's own `billing`** in [`role_models`](#role_models), or `--billing api` on `tmb role start`, wins for that role's runs and their sessions, which record `api`. The other sessions on the host, the planner's among them, are billed as said above.
-- **It holds no key.** tmb writes an API key nowhere, reads one only from [the variable of a role paid by it](ADAPTERS.md#a-role-on-the-users-own-api-key), and looks at no login, credential file or environment variable to find out how a host is billed: it reads only [what the host wrote of it in its own session file](ADAPTERS.md#how-a-run-was-billed). [No setting takes one](#no-setting-holds-a-key). Here no text is free, so the refusal is stricter. A value or a host's name that tmb refuses here is not repeated in the refusal, as it may be a key pasted by mistake: a refusal of the file gives its line. A host tmb does not know, neither set up in the project nor one it supports, is refused when the file is read. Nor does any refusal of an answer to onboarding's cards repeat what was typed.
+- **Effect:** Every host set up in the project, each with the role its main agent takes, by host id. The [retired](#retired-keys) `host` key still loads, as a set-up host in the `planner` role when `host_roles` lacks it.
 
 ### `role_hosts`
 
@@ -468,7 +456,7 @@ Every comment comes in with its item, whoever wrote it, and what the record hold
 ### `role_models`
 
 - **Type:** One `[role_models.<host>]` table per host, each role: model, effort, range, server or billing. The `model` string is required. API billing can also set `max_usd`.
-- **Default** — `tmb init` writes [each host's default pair](#the-default-models) for the worker and reviewer. A role without a stored model uses its header's default pair or the host's counterpart. A role with no header model uses the session's pair. An old curator entry is still read and is dropped at the next write of the setting.
+- **Default** — `tmb init` writes [each host's default pair](#the-default-models) for the worker and reviewer. A role without a stored model uses its header's default pair or the host's counterpart. A role with no header model uses the session's pair. An entry for the curator, a role earlier versions had, still loads and runs nothing: it is a [retired key](#retired-keys).
 - **Set by** — The user can edit the file or ask the planner to use `settings_set`, which replaces the role maps of the hosts it names. `tmb init` fills unset role preferences.
 
 A family keyword such as `opus` stands for the latest available model of that family, which tmb resolves at launch where the host does not ([how](ADAPTERS.md#each-role-runs-on-its-own-model)). A full model ID runs as stored.
@@ -708,7 +696,7 @@ A repo is named by its path inside the workspace, relative and with forward slas
 - **Where it holds.** Every reader takes the value in force for the repo it acts on: a poll, a backfill, the listener, a change to a mirrored issue, whose post an issue, a comment or a pull request is, what the planner is told, and `tmb doctor`. A login of one repo's `account` is a stranger in a repo whose `account` does not hold it.
 - **An item with no repo in the record,** or whose repo is not in `repos`, as after a rename, goes by the workspace's values. What is sent to its remote needs [the repo that decides for that remote](#a-repos-own-sync) to allow it too, or every repo whose sync is on when tmb cannot tell which one decides.
 - **What the planner is told.** Its session start names the repos where `attribution` differs, and the news names who merges in each repo where `pr_merger` differs. A workspace whose repos do not differ reads the same text as a project of one repo.
-- **What a repo cannot set.** `host_roles`, `host_billing`, `role_hosts`, `role_models`, `tmb_files` and `dashboard` are the workspace's alone, because one session works across its repos: it runs on one host, billed one way, with one set of role models and one dashboard.
+- **What a repo cannot set.** `host_roles`, `role_hosts`, `role_models`, `tmb_files` and `dashboard` are the workspace's alone, because one session works across its repos: it runs on one host, with one set of role models and one dashboard.
 
 ### A repo's own `sync`
 
@@ -748,15 +736,30 @@ sync.issues.direction = "pull" # pull | bidirectional
 
 ## Retired keys
 
-**A retired key is one tmb no longer writes. `RETIRED_KEYS`, in `src/engine/workspace/retired-keys.ts`, lists each with the key that replaced it and why it went.** The loader still reads a retired key, so an old file keeps working. `tmb doctor` warns once for each one in the file, naming its replacement. `tmb doctor --fix` removes a retired key with a replacement (such as `host`) without asking after folding its value into the replacement, keeping every other line and comment; a retired key with no replacement still asks for the user's yes. A key tmb does not know at all is reported apart, as unknown, and is never removed: it may be a typo the user wants to fix.
+**A retired key is one tmb removed from the file. `RETIRED_KEYS`, in `src/engine/workspace/retired-keys.ts`, is the one list of them, and the table below repeats it.** An old file keeps loading: a replaced key is read under its new name, and one with no replacement loads with any value but [text with the shape of a key](#no-setting-holds-a-key) and does nothing.
 
-An old `branching_strategy` line is ignored; a write keeps a string value and the comment behind it. <!-- doc-review-ignore: retired_name -->
+| Key | Where | Replaced by | Why |
+|---|---|---|---|
+| `host` | top level | `host_roles` | `host_roles` names every host set up, where `host` named one. |
+| `graph_links` | top level, `repo_defaults`, `repos` | `graph_resolution` | the setting took the field's own term, and its values did too. |
+| `issue_sync` | top level | `sync` | `sync` says what comes in for each kind, where `issue_sync` covered issues alone. |
+| `branching_strategy` | top level, `repo_defaults`, `repos` | nothing | the planner groups the tasks into pull requests. <!-- doc-review-ignore: retired_name --> |
+| `review_mode` | top level, `repo_defaults`, `repos` | nothing | every task is reviewed with its feature branch. |
+| `host_billing` | top level, `repo_defaults`, `repos` | nothing | tmb works out [how a run was billed](TRAJECTORY.md#how-a-run-was-billed-and-by-whom-its-model-was-served) by itself. <!-- doc-review-ignore: retired_name --> |
+| `botob` | top level | nothing | BoToB is a required part of tmb, so it has no switch. <!-- doc-review-ignore: retired_name --> |
+| `curator` | `role_models`, `role_hosts` | nothing | tmb no longer has this role; what a role the project created under this name has stays. |
 
-An old `[botob]` table is ignored, whatever it holds, and dropped at the next write. So a project that had BoToB off has it on, and after that write an older tmb goes by its own defaults: BoToB on, and no wakes for comments. <!-- doc-review-ignore: retired_name -->
+What removes them keeps the value of a replaced key under its new name, and records no setting change, as no value in force changes:
 
-| Key | Replaced by | Why |
-|---|---|---|
-| `host` | `host_roles` | `host_roles` names every host set up, where `host` named one. A file that still holds `host = "claude-code"` reads it as a set-up host in the `planner` role when `host_roles` lacks it. |
+- **`tmb doctor`** names them all in one warning, each with its path, such as `repos.web.review_mode`, and never with its value. `tmb doctor --fix` removes them without asking. Every other line and comment stays; a comment on a removed line goes with it.
+- **`tmb init`** removes them the same way, and its screen and its log say which.
+- **Every other write of the file** leaves them out.
+
+An update by itself changes no config file. A planner's session start names each retired and each unknown key in one line, with the command, until it is fixed ([1_INSTALL.md](../flows/1_INSTALL.md#session-start)).
+
+- **Edge case 1.** A key tmb never had is reported apart, as unknown, and is never removed: it may be a typo the user wants to fix.
+- **Edge case 2.** The record cannot be read, so tmb cannot tell whether the project created a role named `curator`. Doctor leaves that role's pair and host alone and does not name them.
+- **Edge case 3.** A project that had BoToB off in an old `[botob]` table has it on. Once the table is gone, an older tmb goes by its own defaults: BoToB on, and no wakes for comments. <!-- doc-review-ignore: retired_name -->
 
 ## Unset means not set
 

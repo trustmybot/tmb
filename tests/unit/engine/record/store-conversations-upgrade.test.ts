@@ -6,7 +6,7 @@ import { newId } from "../../../../src/engine/platform/index.ts";
 import { type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { openedStore } from "../../../lib/record.ts";
-import { besidesConversation, dbPath, EVENTS_SQL, expectRebuildEqual, peek, PLANNER, useStoreFixture } from "../../../lib/store-fixtures.ts";
+import { besidesConversation, besidesUsage, dbPath, EVENTS_SQL, expectRebuildEqual, peek, PLANNER, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -68,7 +68,7 @@ function upgraded(write: (older: Older) => void): Store {
     db.close();
   }
   const read = (held: Database) => ({
-    sessions: held.query("SELECT * FROM sessions ORDER BY id").all().map(besidesConversation),
+    sessions: held.query("SELECT * FROM sessions ORDER BY id").all().map(besidesConversation).map(besidesUsage),
     messages: held.query("SELECT * FROM messages ORDER BY id").all(),
     deliveries: held.query("SELECT * FROM deliveries ORDER BY event_id").all(),
     events: held.query(EVENTS_SQL).all(),

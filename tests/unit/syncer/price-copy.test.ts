@@ -6,9 +6,8 @@ import path from "node:path";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type PriceCopyState } from "../../../src/engine/index.ts";
 import { copyPrices, startPriceCopy } from "../../../src/syncer/index.ts";
-import { forgetAmounts, totals } from "../../lib/older-usage.ts";
 import { openSplitSession, price, priceFetch, splitUsage } from "../../lib/prices.ts";
-import { dir, eventCount, setUpEachTest, withStore, dbPath } from "../../lib/sync-fixtures.ts";
+import { dir, setUpEachTest, withStore, dbPath } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -20,9 +19,6 @@ const now = () => T0;
 const useModel = (model = "a"): void => withStore((store) => openSplitSession(store, model));
 /** What a copy notes it looked for once these models were used, with no provider named. */
 const lookedFor = (...models: string[]) => [{ vendor: null, models }];
-/** An ended run that used these input tokens of model `a`, not split. */
-const olderRun = (inputTokens: number): string =>
-  withStore((store) => store.appendRun({ kind: "tmb", source: "lifecycle" }, { role: "worker", startedAt: "2026-12-21T09:00:00.000Z", endedAt: "2026-12-21T11:00:00.000Z", cost: [totals("a", inputTokens)] }));
 const state = (): PriceCopyState => withStore((store) => store.prices.copyState());
 const setState = (over: Partial<PriceCopyState>): void => withStore((store) => store.prices.setCopyState({ readAt: null, triedAt: null, failure: null, lookedFor: [], dueFor: [], ...over }));
 const amounts = (): (number | null)[] => withStore((store) => store.prices.pricesOf(["a"]).map((row) => row.amount));
@@ -31,7 +27,7 @@ describe("copyPrices", () => {
   test("stores what is new and notes the time, clearing an earlier failure", async () => {
     useModel();
     setState({ triedAt: before(HOUR), failure: "down" });
-    expect(await copyPrices(dir, { now, fetch: priceFetch({ prices: [price(), price({ model: "unused" })] }) })).toEqual({ ok: true, added: { rows: 1, days: 1 }, split: 0 });
+    expect(await copyPrices(dir, { now, fetch: priceFetch({ prices: [price(), price({ model: "unused" })] }) })).toEqual({ ok: true, added: { rows: 1, days: 1 } });
     expect(amounts()).toEqual([3]);
     expect(state()).toEqual({ readAt: T0.toISOString(), triedAt: T0.toISOString(), failure: null, lookedFor: lookedFor("a"), dueFor: [] });
   });
@@ -64,7 +60,7 @@ describe("copyPrices", () => {
     }) as unknown as typeof fetch;
     const answers = [priceFetch(null), lost, priceFetch(null), priceFetch({ prices: [price()] })];
     const next = ((...args: Parameters<typeof fetch>) => answers.shift()!(...args)) as unknown as typeof fetch;
-    expect(await copyPrices(dir, { now, fetch: next, wait: async () => undefined })).toEqual({ ok: true, added: { rows: 1, days: 1 }, split: 0 });
+    expect(await copyPrices(dir, { now, fetch: next, wait: async () => undefined })).toEqual({ ok: true, added: { rows: 1, days: 1 } });
     expect(amounts()).toEqual([3]);
     expect(state()).toMatchObject({ readAt: T0.toISOString(), failure: null });
   });
@@ -78,70 +74,6 @@ describe("copyPrices", () => {
     expect(await copyPrices(dir, { now, fetch: down, wait: async () => undefined })).toEqual({ ok: false, why });
     expect({ asks, amounts: amounts() }).toEqual({ asks: 4, amounts: [3] });
     expect(state()).toEqual({ readAt: before(HOUR), triedAt: T0.toISOString(), failure: why, lookedFor: lookedFor("a"), dueFor: [] });
-  });
-
-  test("splits older usage before the file is read, so its model's prices come in, and searches for each once", async () => {
-    const [found, lost] = [olderRun(5), olderRun(6)];
-    forgetAmounts(dbPath());
-    let searches = 0;
-    const splitsOf = () => {
-      searches += 1;
-      // Another writer is free while the transcripts are read.
-      withStore((store) => store.createIssue({ kind: "human" }, { title: "Written meanwhile" }));
-      return new Map([[found, [splitUsage("a")]]]);
-    };
-    const fetch = priceFetch({ prices: [price()] });
-    expect(await copyPrices(dir, { now, fetch, splitsOf })).toEqual({ ok: true, added: { rows: 1, days: 1 }, split: 1 });
-    withStore((store) => {
-      expect(store.getRun(found)).toMatchObject({ cost: [splitUsage("a")], amount: { lines: [{ model: "a", day: "2026-12-21" }], missing: [] } });
-      expect(store.getRun(lost)).toMatchObject({ cost: [totals("a", 6)], amount: { lines: [], missing: [{ model: "a", why: "not_split" }] } });
-    });
-    const events = eventCount();
-    expect(await copyPrices(dir, { now, fetch, splitsOf })).toEqual({ ok: true, added: { rows: 0, days: 0 }, split: 0 });
-    expect({ searches, events: eventCount() }).toEqual({ searches: 1, events });
-  });
-
-  test("a search that breaks is noted, the prices are still copied, and the next copy searches again", async () => {
-    useModel();
-    const run = olderRun(5);
-    forgetAmounts(dbPath());
-    const why = "could not split the older usage: broken";
-    const breaks = () => {
-      throw new Error("broken");
-    };
-    const fetch = priceFetch({ prices: [price()] });
-    expect(await copyPrices(dir, { now, fetch, splitsOf: breaks })).toEqual({ ok: true, added: { rows: 1, days: 1 }, split: 0, splitFailure: why });
-    expect(amounts()).toEqual([3]);
-    expect(state()).toEqual({ readAt: T0.toISOString(), triedAt: T0.toISOString(), failure: why, lookedFor: lookedFor("a"), dueFor: [] });
-
-    expect(await copyPrices(dir, { now, fetch, splitsOf: () => new Map([[run, [splitUsage("a")]]]) })).toEqual({ ok: true, added: { rows: 0, days: 0 }, split: 1 });
-    expect(state().failure).toBeNull();
-  });
-
-  test("a split that cannot be written still lets the prices in, with the splits written before it counted", async () => {
-    useModel();
-    const runs = Array.from({ length: 51 }, () => olderRun(5));
-    forgetAmounts(dbPath());
-    // The search's order is the record's own, so the fault is on whichever comes after the first transaction's 50.
-    const last = withStore((store) => store.prices.unsplitUsages().at(-1)!.id);
-    const db = new Database(dbPath());
-    db.run(`CREATE TRIGGER broken BEFORE UPDATE ON runs WHEN OLD.id = '${last}' BEGIN SELECT RAISE(ABORT, 'disk trouble'); END`);
-    db.close();
-    const splitsOf = () => new Map(runs.map((id) => [id, [splitUsage("a")]]));
-    const splitFailure = "could not split the older usage: disk trouble";
-    expect(await copyPrices(dir, { now, fetch: priceFetch({ prices: [price()] }), splitsOf })).toEqual({ ok: true, added: { rows: 1, days: 1 }, split: 50, splitFailure });
-    expect(state()).toEqual({ readAt: T0.toISOString(), triedAt: T0.toISOString(), failure: splitFailure, lookedFor: lookedFor("a"), dueFor: [] });
-  });
-
-  test("when the search breaks and the file cannot be read either, the file's reason is noted", async () => {
-    olderRun(5);
-    forgetAmounts(dbPath());
-    const splitsOf = () => {
-      throw new Error("broken");
-    };
-    const why = expect.stringContaining("could not read the price file");
-    expect(await copyPrices(dir, { now, fetch: priceFetch(null), wait: async () => undefined, splitsOf })).toEqual({ ok: false, why });
-    expect(state()).toEqual({ readAt: null, triedAt: T0.toISOString(), failure: why, lookedFor: [], dueFor: [] });
   });
 
   test("holds no lock on the record while the file is read", async () => {
@@ -295,8 +227,8 @@ describe("startPriceCopy", () => {
   /** Stores a host's report that names the run's provider, or that a local server served it as `localModel`. */
   const report = (run: string, { provider = null, localModel }: { provider?: string | null; localModel?: string }): void =>
     withStore((store) => {
-      const none = { hostSessionId: null, models: [], tokens: [], vendorReportedCost: null, turns: null, durationMs: null, timeToFirstTokenMs: null, stopReason: null, status: null, isError: false, error: null, serviceTier: null, events: {} };
-      store.runs.setHostReport(TMB, run, { report: none, answer: null, model: null, provider, usage: null, tools: null, nestedTools: null }, { exitCode: 0, signal: null, wallMs: 1 }, false, localModel);
+      const none = { hostSessionId: null, vendorReportedCost: null, isError: false, error: null };
+      store.runs.setHostReport(TMB, run, { report: none, answer: null, model: null, provider, usage: null, tools: null, nestedTools: null }, { exitCode: 0, signal: null }, false, localModel);
     });
 
   /** The provider a run holds at its stop, at each start, what its host's report then says, and how many copies all the starts make. */
@@ -433,16 +365,6 @@ describe("startPriceCopy", () => {
     expect(state().triedAt).toBeNull();
     rmSync(path.dirname(dbPath()), { recursive: true, force: true });
     expect(start()).toEqual({ started: false, spawned: [] });
-  });
-
-  test("starts when nothing is split yet but a run waits for its split, and not once it was searched for", async () => {
-    olderRun(5);
-    forgetAmounts(dbPath());
-    expect(start().started).toBe(true);
-    setState({});
-    await copyPrices(dir, { now, fetch: priceFetch(null), wait: async () => undefined, splitsOf: () => new Map() });
-    setState({});
-    expect(start().started).toBe(false);
   });
 
   test("a process that does not start never throws, and is noted as the failure", () => {

@@ -11,7 +11,6 @@ import { hostRunLines } from "../../lib/host-runs/index.ts";
 import { CLI_ENTRY } from "../../lib/paths.ts";
 import { gitRepo, OWN_IDENTITY } from "../../lib/project.ts";
 import { withRecordAt } from "../../lib/record.ts";
-import { hostReportOf } from "../../lib/record-rows.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
 import { askToolServer } from "../../lib/tool-server.ts";
 import { appendOpenTask } from "../../lib/task-fixtures.ts";
@@ -48,7 +47,7 @@ const seenFile = () => path.join(project, "seen.json");
 const seen = () => JSON.parse(readFileSync(seenFile(), "utf8")) as Seen;
 const openTask = () => withStore((store) => appendOpenTask(store, project, PLANNER));
 const settings = (more: Parameters<typeof writeSettings>[1] = {}) =>
-  writeSettings(project, { host_roles: { "claude-code": "planner", codex: "planner" }, host_billing: { "claude-code": "subscription" }, ...more });
+  writeSettings(project, { host_roles: { "claude-code": "planner", codex: "planner" }, ...more });
 
 /** The recorded run's lines, its first event naming `source` for the key, or left out when null, and its end replaced by `result` when given. */
 function runLines(source: string | null, result?: Record<string, unknown>): string[] {
@@ -107,6 +106,7 @@ describe.skipIf(process.platform === "win32")("a role on the user's own API key"
     const task = openTask();
     settings({ role_models: { "claude-code": { worker: { ...PAIR, billing: "api", max_usd: 2.5 } } } });
     spawnSync(process.execPath, [CLI_ENTRY, "hook", "session-start", "--host", "claude-code"], { cwd: project, env: userEnv(), encoding: "utf8", input: JSON.stringify({ session_id: "planner", cwd: project, hook_event_name: "SessionStart", source: "startup" }) });
+    withStore((store) => store.setSessionBilling("claude-code", "planner", "subscription"));
 
     const ended = start(["worker", `task_id=${task}`, "--host", "claude-code"], { session: "paid", lines: runLines(HOST_VARIABLE) });
     expect(ended).toEqual({ status: 0, stdout: "<final answer>\n", stderr: "" });
@@ -120,7 +120,6 @@ describe.skipIf(process.platform === "win32")("a role on the user's own API key"
     expect(lastRun(task)).toMatchObject({ role: "worker", billing: "api", requestedModel: PAIR.model, effort: PAIR.effort });
     expect(sessionOf("paid").billing).toBe("api");
     expect(sessionOf("planner").billing).toBe("subscription");
-    expect(withStore((store) => hostReportOf(store, lastRun(task).id))).toMatchObject({ apiKeySource: HOST_VARIABLE });
   });
 
   test("a different family in the range keeps the API source and configured spending cap", () => {
@@ -152,8 +151,8 @@ describe.skipIf(process.platform === "win32")("a role on the user's own API key"
     // The user's own environment is theirs, but tmb's variable goes nowhere.
     expect(env).toMatchObject(OTHER_SIGN_INS);
     expect(env).not.toHaveProperty(VARIABLE);
-    expect(lastRun(task)).toMatchObject({ billing: "subscription" });
-    expect(sessionOf("plain").billing).toBe("subscription");
+    expect(lastRun(task)).toMatchObject({ billing: null });
+    expect(sessionOf("plain").billing).toBeNull();
   });
 
   test("whose stored pair names a local server runs on the role header's pair with --billing api", () => {
@@ -256,7 +255,6 @@ describe.skipIf(process.platform === "win32")("a role on the user's own API key"
     expect(ended.stderr).toContain('Claude Code signed in with "none" and not with the key');
     const run = lastRun(task);
     expect(run).toMatchObject({ outcome: "stopped", stopCause: "failed", stopDetail: expect.stringContaining('signed in with "none"'), endedAt: expect.any(String) });
-    expect(withStore((store) => hostReportOf(store, run.id))).toMatchObject({ apiKeySource: "none" });
   });
 
   test("that ends well and never says how it signed in is taken as failed", () => {

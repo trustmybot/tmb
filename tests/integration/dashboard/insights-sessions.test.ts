@@ -7,10 +7,11 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { Database } from "bun:sqlite";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type Actor, type AmountLine, type MissingAmount, openProjectStore, type PublishedPrice, projectDbPath, writeSetting } from "../../../src/engine/index.ts";
+import { type Actor, type ModelUsage, openProjectStore, projectDbPath, type UsageOwner, writeSetting } from "../../../src/engine/index.ts";
 import type { ComparedMeasure, InsightCompare, InsightFilterOptions, InsightTokens, Row } from "../../../src/dashboard/web/api/index.ts";
 import { parseFilters, RecordQueries } from "../../../src/dashboard/record/index.ts";
 import { gitRepo } from "../../lib/project.ts";
+import { addPrices, giveAmount } from "../../lib/priced-usage.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
@@ -50,7 +51,8 @@ beforeAll(async () => {
     const session = (hostSessionId: string, daysAgo: number, cost: ReturnType<typeof usage>[] | null, options: { role?: string; endedDaysAgo?: number } = {}) => {
       const id = store.backdated(noon(daysAgo), () => store.openSession({ host: "claude-code", hostSessionId, role: options.role ?? "planner" }));
       const { endedDaysAgo } = options;
-      if (endedDaysAgo !== undefined) store.backdated(noon(endedDaysAgo), () => store.endSession("claude-code", hostSessionId, cost));
+      // It used all its tokens on the day it ended.
+      if (endedDaysAgo !== undefined) store.backdated(noon(endedDaysAgo), () => store.endSession("claude-code", hostSessionId, cost && cost.map((used) => ({ ...used, firstUsedAt: noon(endedDaysAgo), lastUsedAt: noon(endedDaysAgo) }))));
       times.push([noon(daysAgo), options.endedDaysAgo === undefined ? null : noon(options.endedDaysAgo), id]);
       return id;
     };
@@ -66,7 +68,7 @@ beforeAll(async () => {
 
     const run = (actor: Actor, role: string, cost: ReturnType<typeof usage>[] | null) => {
       const id = store.appendRun({ ...actor, session: long } as Actor, { role, taskId, startedAt: noon(1), effort: "high" });
-      store.endRun(actor, id, { endedAt: new Date(Date.parse(noon(1)) + 60_000).toISOString(), outcome: "finished", model: "opus", cost, usage: { usageSource: "transcript", toolCalls: 2, tools: { Read: { calls: 2, resultChars: 1 } } } });
+      store.endRun(actor, id, { endedAt: new Date(Date.parse(noon(1)) + 60_000).toISOString(), outcome: "finished", model: "opus", cost, usage: { usageSource: cost === null ? "not_measured" : "transcript", toolCalls: 2, tools: { Read: { calls: 2, resultChars: 1 } } } });
     };
     run(WORKER, "worker", [usage("opus", 100, 50, 300, 10)]);
     run(REVIEWER, "reviewer", [usage("sonnet", 20, 4, 30, 1)]);
@@ -117,7 +119,7 @@ describe("with no repo filter", () => {
     expect(tokens).toMatchObject({ runs: 3, notMeasured: 1, conversations: 2, conversationsNotMeasured: 3, conversationsLeftOut: [] });
   });
 
-  test("a session's usage is in the bucket it was observed in, not the one it started in, and the synthetic entry is no model", async () => {
+  test("a session's usage is in the bucket it was used in, not the one it started in, and the synthetic entry is no model", async () => {
     const { buckets } = await read<InsightTokens>("tokens?days=7");
     const on = (daysAgo: number) => buckets.find((b) => b.from === dayBack(daysAgo))!;
     expect(on(2)).toMatchObject({ runs: 0, conversations: 1, models: [], mainModels: [{ role: "planner", model: "haiku", output: 7, conversations: 1 }, { role: "planner", model: "opus", output: 1000, conversations: 1 }] });
@@ -338,8 +340,8 @@ describe("a conversation of several sessions", () => {
       const hostSessionId = `session-${(made += 1)}`;
       const id = record.store.backdated(at, () => record.store.openSession({ host: "claude-code", hostSessionId, role }));
       record.store.backdated(at, () => record.store.endSession("claude-code", hostSessionId, output === undefined ? null : [usage(MODELS[model], 0, output, 0, 0)]));
-      const amount = price === undefined ? null : JSON.stringify({ lines: [{ model: MODELS[model], day, currency: "USD", low: price, high: price, prices: [1] }], missing: [] });
-      db.query("UPDATE sessions SET started_at = ?, ended_at = ?, amount = ?, billing = 'api' WHERE id = ?").run(at, at, amount, id);
+      db.query("UPDATE sessions SET started_at = ?, ended_at = ?, billing = 'api' WHERE id = ?").run(at, at, id);
+      if (price !== undefined) giveAmount(db, { of: "session", id }, { lines: [{ model: MODELS[model], day, currency: "USD", low: price, high: price, prices: [] }], missing: [] });
       return id;
     };
     const joined = Object.values(CONVERSATIONS).map((sessions) => sessions.map(session));
@@ -402,10 +404,12 @@ describe("a conversation of several sessions", () => {
 });
 
 describe("the days a session's tokens and amount stand on", () => {
-  type Counts = [input: number, output: number];
-  type Part = [at: string, ...Counts];
-  const part = ([firstUsedAt, inputTokens, outputTokens]: Part) => ({ firstUsedAt, tier: null, region: null, promptOver: null, promptUpTo: null, inputTokens, outputTokens, cacheReadTokens: 0, cacheWriteTokens: 0 });
-  const costOf = (parts: Part[]) => ({ ...usage("opus", parts.reduce((sum, [, input]) => sum + input, 0), parts.reduce((sum, [, , output]) => sum + output, 0), 0, 0), firstUsedAt: parts[0]![0], parts: parts.map(part) });
+  type Price = number | [low: number, high: number];
+  /** What one request, or one part of a total, used, and what that costs; it has no price when none is given. */
+  type Use = [at: string, input: number, output: number, price?: Price];
+  const part = ([firstUsedAt, inputTokens, outputTokens]: Use) => ({ firstUsedAt, tier: null, region: null, promptOver: null, promptUpTo: null, inputTokens, outputTokens, cacheReadTokens: 0, cacheWriteTokens: 0 });
+  const costOf = (parts: Use[]) => ({ ...usage("opus", parts.reduce((sum, [, input]) => sum + input, 0), parts.reduce((sum, [, , output]) => sum + output, 0), 0, 0), firstUsedAt: parts[0]![0], parts: parts.map(part) });
+  const CONDITIONS = { host: "claude-code", provider: null, billing: null };
 
   let record: TestRecord;
   let db: Database;
@@ -415,22 +419,42 @@ describe("the days a session's tokens and amount stand on", () => {
     record = openRecord();
     db = new Database(record.path);
     queries = new RecordQueries(db);
-    session("2026-02-20T12:00:00.000Z", null, {});
+    session("2026-02-20T12:00:00.000Z", []);
   });
   afterEach(() => {
     db.close();
     record.close();
   });
 
-  /** A session with this cost, a price for each UTC day, and what each reading added. */
-  function session(startedAt: string, cost: object | null, prices: Record<string, number>, readings: Part[] = []): void {
-    const hostSessionId = `days-${startedAt}`;
-    const id = record.store.backdated(startedAt, () => record.store.openSession({ host: "claude-code", hostSessionId, role: "planner" }));
-    const lines = Object.entries(prices).map(([day, price]) => ({ model: "opus", day, currency: "USD", low: price, high: price, prices: [1] }));
-    db.query("UPDATE sessions SET started_at = ?, cost = ?, amount = ? WHERE id = ?").run(startedAt, cost && JSON.stringify([cost]), cost && JSON.stringify({ lines, missing: [] }), id);
-    for (const [at, input, output] of readings) {
-      db.query("INSERT INTO events (at, data, record_kind, record_id, type, actor_kind) SELECT ?, ?, record_kind, record_id, 'updated', 'human' FROM events WHERE record_id = ? LIMIT 1").run(at, JSON.stringify({ usage_delta: [usage("opus", input, output, 0, 0)] }), id);
-    }
+  const price = ([at, input, output, amount]: Use, tier: string, model: string) => {
+    if (amount === undefined) return;
+    const [low, high] = typeof amount === "number" ? [amount, amount] : amount;
+    addPrices(db, { model, day: at.slice(0, 10), currency: "USD", low, high }, tier, [input, output, 0, 0]);
+  };
+  function open(startedAt: string): UsageOwner {
+    const id = record.store.backdated(startedAt, () => record.store.openSession({ host: "claude-code", hostSessionId: `days-${startedAt}`, role: "planner" }));
+    db.query("UPDATE sessions SET started_at = ? WHERE id = ?").run(startedAt, id);
+    return { of: "session", id };
+  }
+  /** Gives a session these requests. */
+  function make(owner: UsageOwner, uses: Use[], model: string): UsageOwner {
+    const tierOf = (i: number) => `${owner.id}-${model}-${i}`;
+    record.store.modelRequests.record(owner, CONDITIONS, uses.map((use, i) => ({ id: tierOf(i), model, request: { ...part(use), tier: tierOf(i) }, last: use[0] })));
+    uses.forEach((use, i) => price(use, tierOf(i), model));
+    return owner;
+  }
+  const session = (startedAt: string, uses: Use[], model = "opus") => make(open(startedAt), uses, model);
+  const holdTotal = (owner: UsageOwner, cost: ModelUsage, until: string) => record.store.modelRequests.recordTotal(owner, CONDITIONS, [cost], until);
+  /** A session with a total alone, as an upgraded record holds the usage of an older one, last used at `until` when the cost does not say. */
+  function carried(startedAt: string, cost: ModelUsage, until = startedAt): UsageOwner {
+    const owner = open(startedAt);
+    holdTotal(owner, cost, until);
+    return owner;
+  }
+  /** A session with a total split into these parts. */
+  function split(startedAt: string, parts: Use[]): void {
+    carried(startedAt, costOf(parts), parts.at(-1)![0]);
+    for (const use of parts) price(use, "standard", "opus");
   }
 
   const read = (from: string | null, to: string, tzOffset = 0, granularity?: "hour" | "day") => queries.insights.insightTokens({ period: { from, to }, filters: parseFilters(() => []), tzOffset, granularity });
@@ -442,117 +466,111 @@ describe("the days a session's tokens and amount stand on", () => {
       return output === 0 && price === 0 ? [] : [[from, [output, price]]];
     }));
 
-  const LONG: Part[] = [["2026-03-02T03:00:00.000Z", 1, 100], ["2026-03-04T20:00:00.000Z", 2, 200], ["2026-03-06T12:00:00.000Z", 3, 400]];
-  const LONG_PRICES = { "2026-03-02": 1, "2026-03-04": 2, "2026-03-06": 4 };
+  const LONG: Use[] = [["2026-03-02T03:00:00.000Z", 1, 100, 1], ["2026-03-04T20:00:00.000Z", 2, 200, 2], ["2026-03-06T12:00:00.000Z", 3, 400, 4]];
 
-  test("a session with no reading has each day's tokens and amount on the reader's day they were used", () => {
-    session("2026-03-02T02:00:00.000Z", costOf(LONG), LONG_PRICES);
-    expect(shown("2026-03-01", "2026-03-10")).toEqual({ "2026-03-02": [100, 1], "2026-03-04": [200, 2], "2026-03-06": [400, 4] });
-    expect(shown("2026-03-01", "2026-03-10", -300)).toEqual({ "2026-03-01": [100, 1], "2026-03-04": [200, 2], "2026-03-06": [400, 4] });
-    expect(shown("2026-03-01", "2026-03-10", 480)).toEqual({ "2026-03-02": [100, 1], "2026-03-05": [200, 2], "2026-03-06": [400, 4] });
+  describe.each([["requests", session], ["a split total", split]] as const)("with %s", (_, add) => {
+    test("a session has each day's tokens and amount on the reader's day they were used", () => {
+      add("2026-03-02T02:00:00.000Z", LONG);
+      expect(shown("2026-03-01", "2026-03-10")).toEqual({ "2026-03-02": [100, 1], "2026-03-04": [200, 2], "2026-03-06": [400, 4] });
+      expect(shown("2026-03-01", "2026-03-10", -300)).toEqual({ "2026-03-01": [100, 1], "2026-03-04": [200, 2], "2026-03-06": [400, 4] });
+      expect(shown("2026-03-01", "2026-03-10", 480)).toEqual({ "2026-03-02": [100, 1], "2026-03-05": [200, 2], "2026-03-06": [400, 4] });
+    });
+
+    test("by the hour each part is on the hour it was first used in", () => {
+      add("2026-03-02T02:00:00.000Z", LONG);
+      expect(shown("2026-03-02", "2026-03-06", 480, "hour")).toEqual({ "2026-03-02T11": [100, 1], "2026-03-05T04": [200, 2], "2026-03-06T20": [400, 4] });
+    });
+
+    test("a session started before the period counts there with what it used in it, and not on days it used nothing", () => {
+      add("2026-03-02T02:00:00.000Z", LONG);
+      expect(shown("2026-03-05", "2026-03-10")).toEqual({ "2026-03-06": [400, 4] });
+      expect(read("2026-03-05", "2026-03-10")).toMatchObject({ conversations: 1, conversationsNotMeasured: 0 });
+      expect(read("2026-03-08", "2026-03-10")).toMatchObject({ conversations: 0, conversationsNotMeasured: 0 });
+    });
+
+    test("use from before the record began is on the session's start, so all time holds every token", () => {
+      add("2026-03-02T02:00:00.000Z", [["2026-01-05T03:00:00.000Z", 1, 100, 1], ["2026-03-03T03:00:00.000Z", 1, 50, 2]]);
+      expect(shown(null, "2026-03-10", 0, "day")).toEqual({ "2026-03-02": [100, 1], "2026-03-03": [50, 2] });
+      expect(shown("2026-03-03", "2026-03-10")).toEqual({ "2026-03-03": [50, 2] });
+    });
   });
 
-  test("by the hour each part is on the hour it was first used in", () => {
-    session("2026-03-02T02:00:00.000Z", costOf(LONG), LONG_PRICES);
-    expect(shown("2026-03-02", "2026-03-06", 480, "hour")).toEqual({ "2026-03-02T11": [100, 1], "2026-03-05T04": [200, 2], "2026-03-06T20": [400, 4] });
+  test("use from before the session started, once the record had begun, is in a period that ends before the start", () => {
+    session("2026-03-05T02:00:00.000Z", [["2026-03-02T03:00:00.000Z", 0, 100, 1]]);
+    expect(shown("2026-03-01", "2026-03-03", 0, "day")).toEqual({ "2026-03-02": [100, 1] });
   });
 
-  test("a session started before the period counts there with what it used in it, and not on days it used nothing", () => {
-    session("2026-03-02T02:00:00.000Z", costOf(LONG), LONG_PRICES);
-    expect(shown("2026-03-05", "2026-03-10")).toEqual({ "2026-03-06": [400, 4] });
-    expect(read("2026-03-05", "2026-03-10")).toMatchObject({ conversations: 1, conversationsNotMeasured: 0 });
-    expect(read("2026-03-08", "2026-03-10")).toMatchObject({ conversations: 0, conversationsNotMeasured: 0 });
-  });
-
-  test("the parts give only what the readings do not account for, the oldest first", () => {
-    session("2026-03-02T02:00:00.000Z", costOf(LONG), LONG_PRICES, [["2026-03-05T12:00:00.000Z", 1, 150], ["2026-03-06T13:00:00.000Z", 3, 400]]);
+  test("each request is on its own day, however many a day has", () => {
+    session("2026-03-02T02:00:00.000Z", [["2026-03-02T03:00:00.000Z", 1, 100, 1], ["2026-03-04T20:00:00.000Z", 1, 50, 0.504950495], ["2026-03-05T12:00:00.000Z", 1, 150, 1.495049505], ["2026-03-06T12:00:00.000Z", 1, 150, 1.5], ["2026-03-06T13:00:00.000Z", 2, 250, 2.5]]);
     expect(shown("2026-03-01", "2026-03-10")).toEqual({ "2026-03-02": [100, 1], "2026-03-04": [50, 0.504950495], "2026-03-05": [150, 1.495049505], "2026-03-06": [400, 4] });
   });
 
-  test("a negative reading comes off the tokens it corrects, and off the nearest day's when its own has too few", () => {
-    const cost = costOf([["2026-03-02T03:00:00.000Z", 0, 100], ["2026-03-04T03:00:00.000Z", 0, 50]]);
-    const readings: Part[] = [["2026-03-02T04:00:00.000Z", 0, 700], ["2026-03-02T04:00:00.000Z", 0, -600], ["2026-03-04T04:00:00.000Z", 0, 80], ["2026-03-05T04:00:00.000Z", 0, -30]];
-    session("2026-03-02T02:00:00.000Z", cost, { "2026-03-02": 1, "2026-03-04": 2 }, readings);
+  test("a request read again counts once, on the day it began", () => {
+    const uses: Use[] = [["2026-03-02T03:00:00.000Z", 0, 100, 1], ["2026-03-04T03:00:00.000Z", 0, 50, 2]];
+    const owner = session("2026-03-02T02:00:00.000Z", uses);
+    const again = uses.map((use, i) => ({ id: `${owner.id}-opus-${i}`, model: "opus", request: { ...part(use), tier: `${owner.id}-opus-${i}` }, last: "2026-03-05T04:00:00.000Z" }));
+    record.store.modelRequests.record(owner, CONDITIONS, again);
     expect(shown("2026-03-01", "2026-03-10")).toEqual({ "2026-03-02": [100, 1], "2026-03-04": [50, 2] });
   });
 
-  test("an amount of a day with no tokens is on the nearest day the session used that model", () => {
-    session("2026-03-02T02:00:00.000Z", costOf(LONG), LONG_PRICES, [["2026-03-05T12:00:00.000Z", 6, 700]]);
+  test("an amount is on the day of its tokens and on no other", () => {
+    session("2026-03-02T02:00:00.000Z", [["2026-03-05T12:00:00.000Z", 6, 700, 7]]);
     expect(shown("2026-03-01", "2026-03-10")).toEqual({ "2026-03-05": [700, 7] });
     expect(shown("2026-03-02", "2026-03-04")).toEqual({});
   });
 
-  test("usage with no part is at its model's first use, else at the session's start, and an amount of a model with no tokens at the start", () => {
-    session("2026-03-02T02:00:00.000Z", { ...usage("opus", 1, 10, 0, 0), firstUsedAt: "2026-03-03T02:00:00.000Z" }, {});
-    session("2026-03-05T02:00:00.000Z", usage("opus", 1, 20, 0, 0), {});
-    session("2026-03-07T02:00:00.000Z", usage("haiku", 1, 0, 0, 0), { "2026-03-09": 3 });
+  test("usage with no part is at its model's first use, else at the session's start, and an amount from before the record at the start", () => {
+    carried("2026-03-02T02:00:00.000Z", { ...usage("opus", 1, 10, 0, 0), firstUsedAt: "2026-03-03T02:00:00.000Z" });
+    carried("2026-03-05T02:00:00.000Z", usage("opus", 1, 20, 0, 0));
+    session("2026-03-07T02:00:00.000Z", [["2026-01-09T02:00:00.000Z", 1, 0, 3]], "haiku");
     expect(shown("2026-03-01", "2026-03-10")).toEqual({ "2026-03-03": [10, 0], "2026-03-05": [20, 0], "2026-03-07": [0, 3] });
-  });
-
-  test("use from before the record began is on the session's start, so all time holds every token", () => {
-    session("2026-03-02T02:00:00.000Z", costOf([["2026-01-05T03:00:00.000Z", 1, 100], ["2026-03-03T03:00:00.000Z", 1, 50]]), { "2026-01-05": 1, "2026-03-03": 2 });
-    expect(shown(null, "2026-03-10", 0, "day")).toEqual({ "2026-03-02": [100, 1], "2026-03-03": [50, 2] });
   });
 
   describe("one UTC day on several places", () => {
     const START = "2026-03-02T09:00:00.000Z";
     const MORNING = "2026-03-02T10:00:00.000Z";
     const EVENING = "2026-03-02T20:00:00.000Z";
-    const UTC_DAY = "2026-03-02";
-    const line = (price: number, options: Partial<AmountLine> = {}): AmountLine => ({ model: "opus", day: UTC_DAY, currency: "USD", low: price, high: price, prices: [], ...options });
-    const setAmount = (lines: AmountLine[], missing: MissingAmount[] = []) => db.query("UPDATE sessions SET amount = ? WHERE started_at = ?").run(JSON.stringify({ lines, missing }), START);
     const partialOn = (...scope: Parameters<typeof read>) => read(...scope).buckets.filter(({ amount }) => amount.partial).map(({ from }) => from);
-    /** Adds a price of each kind for opus, and gives their ids. */
-    const addPrices = (prices: Array<[kind: PublishedPrice["kind"], amount: number, tier?: string]>): number[] => {
-      const row = { vendor: "anthropic", model: "opus", cacheTtl: null, promptOver: null, promptUpTo: null, region: null, currency: "USD", validFrom: "2026-01-01T00:00:00Z", validFromBasis: "published", fetchedAt: "2026-03-01T00:00:00.000Z", source: "https://example.test/prices" };
-      record.store.prices.addPrices({ prices: prices.map(([kind, amount, tier = "standard"]) => ({ ...row, kind, amount, tier })), days: [] });
-      return record.store.prices.pricesOf(["opus"]).map(({ id }) => id);
-    };
 
     test("is on each local day that holds its tokens, with no day partly priced", () => {
-      session(START, costOf([[MORNING, 0, 100], [EVENING, 0, 50]]), { [UTC_DAY]: 3 });
+      session(START, [[MORNING, 0, 100, 2], [EVENING, 0, 50, 1]]);
       expect(shown("2026-03-01", "2026-03-10", 480)).toEqual({ "2026-03-02": [100, 2], "2026-03-03": [50, 1] });
       expect(partialOn("2026-03-01", "2026-03-10", 480)).toEqual([]);
       expect(shown("2026-03-01", "2026-03-10", -300)).toEqual({ "2026-03-02": [150, 3] });
-      session("2026-03-05T01:00:00.000Z", costOf([["2026-03-05T02:00:00.000Z", 0, 30], ["2026-03-05T12:00:00.000Z", 0, 10]]), { "2026-03-05": 4 });
+      session("2026-03-05T01:00:00.000Z", [["2026-03-05T02:00:00.000Z", 0, 30, 3], ["2026-03-05T12:00:00.000Z", 0, 10, 1]]);
       expect(shown("2026-03-03", "2026-03-10", -300)).toEqual({ "2026-03-04": [30, 3], "2026-03-05": [10, 1] });
       expect(partialOn("2026-03-01", "2026-03-10", -300)).toEqual([]);
       expect(read("2026-03-01", "2026-03-10", 480).amount).toMatchObject({ totals: [{ low: 7, high: 7 }], partial: false });
     });
 
-    test("is on each hour that holds its tokens, with readings too, and one read after midnight is of the day before", () => {
-      const readings: Part[] = [[MORNING, 0, 100], ["2026-03-02T10:30:00.000Z", 0, 100], [EVENING, 0, 150], ["2026-03-03T00:05:00.000Z", 0, 50]];
-      session(START, costOf([[MORNING, 0, 400]]), { [UTC_DAY]: 4 }, readings);
+    test("is on each hour that holds its tokens, and a request after midnight is of its own day", () => {
+      session(START, [[MORNING, 0, 100, 1], ["2026-03-02T10:30:00.000Z", 0, 100, 1], [EVENING, 0, 150, 1.5], ["2026-03-03T00:05:00.000Z", 0, 50, 0.5]]);
       expect(shown("2026-03-02", "2026-03-03", 0, "hour")).toEqual({ "2026-03-02T10": [200, 2], "2026-03-02T20": [150, 1.5], "2026-03-03T00": [50, 0.5] });
       expect(partialOn("2026-03-02", "2026-03-03", 0, "hour")).toEqual([]);
     });
 
-    test("is shared by the line's own prices for each kind of token, low and high alike, the mean of a kind with several", () => {
-      session(START, costOf([[MORNING, 100, 0], [EVENING, 0, 100]]), {});
-      const prices = addPrices([["input", 1], ["output", 3], ["output", 5, "batch"]]);
-      setAmount([line(5, { high: 10, prices })]);
+    test("has the amount of each kind of token on the day that used it, low and high alike", () => {
+      session(START, [[MORNING, 100, 0, [1, 2]], [EVENING, 0, 100, [4, 8]]]);
       const { buckets } = read("2026-03-02", "2026-03-03", 480, "day");
       expect(buckets.map(({ amount }) => amount.totals)).toEqual([[{ currency: "USD", low: 1, high: 2 }], [{ currency: "USD", low: 4, high: 8 }]]);
+      expect(shown("2026-03-02", "2026-03-03", 480, "day")).toEqual({ "2026-03-02": [0, 1], "2026-03-03": [100, 4] });
     });
 
-    test("is shared by all tokens when the record no longer holds the prices", () => {
-      session(START, costOf([[MORNING, 100, 0], [EVENING, 0, 100]]), {});
-      setAmount([line(5, { prices: [987654] })]);
-      expect(shown("2026-03-02", "2026-03-03", 480, "day")).toEqual({ "2026-03-02": [0, 2.5], "2026-03-03": [100, 2.5] });
-    });
-
-    test("adds up to the line when it does not divide evenly", () => {
-      session(START, costOf([[MORNING, 0, 1], ["2026-03-02T12:00:00.000Z", 0, 1], [EVENING, 0, 1]]), { [UTC_DAY]: 1 });
+    test("adds up to the whole amount over its hours", () => {
+      session(START, [[MORNING, 0, 1, 0.3333333333], ["2026-03-02T12:00:00.000Z", 0, 1, 0.3333333334], [EVENING, 0, 1, 0.3333333333]]);
       expect(shown("2026-03-02", "2026-03-02", 0, "hour")).toEqual({ "2026-03-02T10": [1, 0.3333333333], "2026-03-02T12": [1, 0.3333333334], "2026-03-02T20": [1, 0.3333333333] });
       expect(read("2026-03-02", "2026-03-02", 0, "hour").amount.totals).toEqual([{ currency: "USD", low: 1, high: 1 }]);
     });
 
-    test("a part with no price is on each place of its day and on no other", () => {
-      session(START, costOf([[MORNING, 0, 100], [EVENING, 0, 50], ["2026-03-05T10:00:00.000Z", 0, 20]]), {});
-      setAmount([line(3), line(2, { day: "2026-03-05" })], [{ model: "opus", day: UTC_DAY, why: "no_price" }]);
+    test("is partly priced on each place that holds tokens of a model with a price and of one with none, and on no other", () => {
+      const owner = session(START, [[MORNING, 0, 50, 2], [EVENING, 0, 25, 1], ["2026-03-05T10:00:00.000Z", 0, 20, 2]]);
+      make(owner, [[MORNING, 0, 50], [EVENING, 0, 25]], "haiku");
       expect(partialOn("2026-03-01", "2026-03-10", 480)).toEqual(["2026-03-02", "2026-03-03"]);
       expect(partialOn("2026-03-01", "2026-03-10")).toEqual(["2026-03-02"]);
-      setAmount([line(2, { day: "2026-03-05" })], [{ model: "opus", day: UTC_DAY, why: "no_price" }]);
+    });
+
+    test("with no price is a gap there, and leaves the other days wholly priced", () => {
+      session(START, [[MORNING, 0, 100], [EVENING, 0, 50], ["2026-03-05T10:00:00.000Z", 0, 20, 2]]);
       expect(partialOn("2026-03-05", "2026-03-10", 480)).toEqual([]);
       expect(shown("2026-03-01", "2026-03-10", 480)).toEqual({ "2026-03-02": [100, 0], "2026-03-03": [50, 0], "2026-03-05": [20, 2] });
     });
@@ -560,49 +578,42 @@ describe("the days a session's tokens and amount stand on", () => {
 
   describe("a session with a total alone that went on past the place it stands on", () => {
     const TOTAL = usage("opus", 1, 100, 0, 0);
-    const endAt = (startedAt: string, endedAt: string) => db.query("UPDATE sessions SET ended_at = ? WHERE started_at = ?").run(endedAt, startedAt);
     const undated = (from: string | null, to: string, options: { granularity?: "hour" | "day" | "week"; tzOffset?: number; filters?: string } = {}) => {
       const params = new URLSearchParams(options.filters);
       return queries.insights.insightTokens({ period: { from, to }, filters: parseFilters((name) => params.getAll(name)), tzOffset: options.tzOffset ?? 0, granularity: options.granularity ?? "day" }).undatedSessions;
     };
     const TUESDAY = "2026-03-03T10:00:00.000Z";
 
-    test("is counted, not one that ended on its day, one with parts or one its readings account for", () => {
-      session("2026-03-02T02:00:00.000Z", costOf(LONG), LONG_PRICES);
-      endAt("2026-03-02T02:00:00.000Z", "2026-03-06T13:00:00.000Z");
-      session("2026-03-04T10:00:00.000Z", TOTAL, {});
-      endAt("2026-03-04T10:00:00.000Z", "2026-03-04T10:30:00.000Z");
-      session("2026-03-05T10:00:00.000Z", TOTAL, {}, [["2026-03-07T10:00:00.000Z", 1, 100]]);
-      endAt("2026-03-05T10:00:00.000Z", "2026-03-08T10:00:00.000Z");
+    test("is counted, not one that ended on its day, one with parts or one whose requests hold its total", () => {
+      carried("2026-03-02T02:00:00.000Z", costOf(LONG), "2026-03-06T13:00:00.000Z");
+      carried("2026-03-04T10:00:00.000Z", TOTAL, "2026-03-04T10:30:00.000Z");
+      holdTotal(session("2026-03-05T10:00:00.000Z", [["2026-03-07T10:00:00.000Z", 1, 100]]), TOTAL, "2026-03-08T10:00:00.000Z");
       expect(undated("2026-03-01", "2026-03-10")).toBe(0);
-      session(TUESDAY, TOTAL, {});
+      const owner = carried(TUESDAY, TOTAL);
       expect(undated("2026-03-01", "2026-03-10")).toBe(0);
-      endAt(TUESDAY, "2026-03-05T10:00:00.000Z");
+      holdTotal(owner, TOTAL, "2026-03-05T10:00:00.000Z");
       expect(undated("2026-03-01", "2026-03-10")).toBe(1);
     });
 
     test("goes by its last use where the cost says it, not by its end", () => {
-      session(TUESDAY, { ...TOTAL, firstUsedAt: TUESDAY, lastUsedAt: "2026-03-03T11:00:00.000Z" }, {});
-      endAt(TUESDAY, "2026-03-05T10:00:00.000Z");
+      carried(TUESDAY, { ...TOTAL, firstUsedAt: TUESDAY, lastUsedAt: "2026-03-03T11:00:00.000Z" }, "2026-03-05T10:00:00.000Z");
       expect(undated("2026-03-01", "2026-03-10")).toBe(0);
       expect(undated("2026-03-01", "2026-03-10", { granularity: "hour" })).toBe(1);
     });
 
     test("is counted by the hour, the day or the week it went past, on the reader's clock", () => {
-      session(TUESDAY, TOTAL, {});
-      endAt(TUESDAY, "2026-03-03T20:00:00.000Z");
+      const owner = carried(TUESDAY, TOTAL, "2026-03-03T20:00:00.000Z");
       expect((["hour", "day", "week"] as const).map((granularity) => undated("2026-03-01", "2026-03-10", { granularity }))).toEqual([1, 0, 0]);
       expect(undated("2026-03-01", "2026-03-10", { tzOffset: 480 })).toBe(1);
-      endAt(TUESDAY, "2026-03-08T20:00:00.000Z");
+      holdTotal(owner, TOTAL, "2026-03-08T20:00:00.000Z");
       expect(undated("2026-03-01", "2026-03-10", { granularity: "week" })).toBe(0);
       expect(undated("2026-03-02", "2026-03-04", { granularity: "week" })).toBe(0);
-      endAt(TUESDAY, "2026-03-09T00:00:00.000Z");
+      holdTotal(owner, TOTAL, "2026-03-09T00:00:00.000Z");
       expect(undated("2026-03-01", "2026-03-10", { granularity: "week" })).toBe(1);
     });
 
     test("is counted only in a period that holds its total, and under filters that keep it", () => {
-      session(TUESDAY, TOTAL, {});
-      endAt(TUESDAY, "2026-03-05T10:00:00.000Z");
+      carried(TUESDAY, TOTAL, "2026-03-05T10:00:00.000Z");
       expect([undated("2026-03-03", "2026-03-03"), undated("2026-03-04", "2026-03-10"), undated(null, "2026-03-10")]).toEqual([1, 0, 1]);
       expect(["model_id=opus", "model_id=haiku", "role=planner", "role=worker", "effort=high"].map((filters) => undated("2026-03-01", "2026-03-10", { filters }))).toEqual([1, 0, 1, 0, 0]);
     });

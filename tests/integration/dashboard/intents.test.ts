@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { InsightCompare, InsightExplore, InsightFilterOptions, InsightFlow, InsightThroughput, InsightTokens, Row, RunListPage } from "../../../src/dashboard/web/api/index.ts";
 import { type Actor, type Amount, openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
+import { giveAmount } from "../../lib/priced-usage.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { readApi, renderSteps } from "./api-fixtures.ts";
 import type { RenderStep } from "./render-page.ts";
@@ -84,7 +85,7 @@ beforeAll(async () => {
     store.close();
   }
   const db = new Database(projectDbPath(scratch));
-  for (const [id, amount] of amounts) db.run("UPDATE runs SET amount = ? WHERE id = ?", [JSON.stringify(amount), id]);
+  for (const [id, amount] of amounts) giveAmount(db, { of: "run", id }, amount);
   db.close();
   dashboard = await spawnDashboard(scratch);
 }, 60_000);

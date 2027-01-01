@@ -1,6 +1,6 @@
 // The connection every read of the dashboard goes through: its read helpers, the condition that narrows a read to one repo, and the clock and the cache a read of git goes by.
 import type { Database } from "bun:sqlite";
-import { type FeatureTipOf, featureTipReader, readSettings, type SessionSigns, SettingError, type Settings, Store } from "../../engine/index.ts";
+import { costOfRun, type FeatureTipOf, featureTipReader, readSettings, type SessionSigns, SettingError, type Settings, Store, type UsageSource } from "../../engine/index.ts";
 import type { Row } from "../answers/index.ts";
 import { type DimensionValues, ModelList, NO_MODEL_LEVELS, placeAt, RUN_DIMENSIONS, type RunDimension } from "./insights.ts";
 import { NamedSessions } from "./named-sessions.ts";
@@ -78,6 +78,8 @@ const dimensionValues = (row: Row, subscriptionVendors: SubscriptionVendors, mod
 /** The values of a JSON list given as a parameter. */
 export const LISTED = "(SELECT value FROM json_each(?))";
 
+const ownersOf = (runs: readonly Row[]) => runs.map(({ id }) => ({ of: "run" as const, id: String(id) }));
+
 /** The read-only connection to the record, held once for all the dashboard's reads. */
 export class RecordReader {
   /** The engine's reads over the same read-only connection, for the derivations the dashboard shows as the engine computes them. */
@@ -97,6 +99,8 @@ export class RecordReader {
     readonly subscriptionVendors: SubscriptionVendors = new Map(),
   ) {
     this.store = new Store(db);
+    // The reads of one page ask for the same runs.
+    this.store.modelRequests.holdMeasures();
   }
 
   /** The names of the conversations as they are now, for one read of a page. */
@@ -121,6 +125,27 @@ export class RecordReader {
   allIn(repo: string | undefined, select: string, inRepo: RepoCondition, conditions: string[], tail: string, ...params: (string | number)[]): Row[] {
     const read = narrowed(repo, select, inRepo, conditions, tail);
     return this.all(read.sql, ...read.params, ...params);
+  }
+
+  /** The runs given, by their `id` and `usage_source`, each with the `cost` and the `amount` of its requests, all in one read. */
+  withUsage<T extends Row>(runs: readonly T[]): T[] {
+    const measures = this.store.modelRequests.measuresOf(ownersOf(runs));
+    return runs.map((run) => {
+      const measure = measures.get(String(run.id));
+      return { ...run, cost: costOfRun(measure?.cost, run.usage_source as UsageSource | null), amount: measure?.amount ?? null };
+    });
+  }
+
+  /** As withUsage, without the amounts, which take longer. */
+  withCost<T extends Row>(runs: readonly T[]): T[] {
+    const usages = this.store.modelRequests.usagesOf(ownersOf(runs));
+    return runs.map((run) => ({ ...run, cost: costOfRun(usages.get(String(run.id)), run.usage_source as UsageSource | null) }));
+  }
+
+  /** As withUsage, for one of the runs given at a time: what they used is read once, when the first is asked for. */
+  usageReader(runs: readonly Row[]): (run: Row) => Row {
+    let held: Map<unknown, Row> | undefined;
+    return (run) => (held ??= new Map(this.withUsage(runs).map((each) => [each.id, each]))).get(run.id)!;
   }
 
   /** How many rows `from` holds where `conditions` hold, in `repo` when it names one. */

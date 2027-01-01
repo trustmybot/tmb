@@ -42,13 +42,21 @@ describe("the author's role on the remote", () => {
 /** What a poll itself writes beside the rows it reads: the events, and where each list was read to. */
 const POLLS_OWN = ["events", "sync_state"];
 
+/** A table's rows in the same order at each read: by rowid, or by the primary key of a table made WITHOUT ROWID. */
+function rowsInOrder(db: Database, table: string): unknown[] {
+  const { wr: withoutRowid } = db.query("SELECT wr FROM pragma_table_list WHERE schema = 'main' AND name = ?").get(table) as { wr: number };
+  const key = db.query("SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk").all(table) as { name: string }[];
+  const order = withoutRowid ? key.map(({ name }) => `"${name}"`).join(", ") : "rowid";
+  return db.query(`SELECT * FROM "${table}" ORDER BY ${order}`).all();
+}
+
 /** Every table but `comments`, `accounts`, the search index and the poll's own, and the kinds of the events after `after`. */
 function outsideComments(after: string): { tables: Record<string, unknown[]>; events: { record_kind: string; type: string }[] } {
   const db = new Database(dbPath(), { readonly: true });
   try {
     const tables: Record<string, unknown[]> = {};
     const names = db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%search%' ORDER BY name").all() as { name: string }[];
-    for (const { name } of names) if (name !== "comments" && name !== "accounts" && !POLLS_OWN.includes(name)) tables[name] = db.query(`SELECT * FROM "${name}" ORDER BY rowid`).all();
+    for (const { name } of names) if (name !== "comments" && name !== "accounts" && !POLLS_OWN.includes(name)) tables[name] = rowsInOrder(db, name);
     return { tables, events: db.query("SELECT record_kind, type FROM events WHERE id > ? ORDER BY id").all(after) as { record_kind: string; type: string }[] };
   } finally {
     db.close();

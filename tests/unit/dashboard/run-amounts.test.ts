@@ -1,4 +1,4 @@
-// What agent runs and tasks cost, from the amounts the record holds: the reads that turn a stored
+// What agent runs and tasks cost, from their requests and the prices held: the reads that turn an
 // amount into totals, prices and reasons, and what Runs & Gates, Tasks and a task's page show of it.
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -8,8 +8,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ShownAmount, TaskAmountTotal } from "../../../src/dashboard/answers/index.ts";
 import { RecordQueries } from "../../../src/dashboard/record/index.ts";
 import { NO_RUN_FILTERS } from "../../../src/dashboard/record/run-filters.ts";
-import type { Actor, Amount, AmountLine, PublishedPrice, Store } from "../../../src/engine/index.ts";
+import type { Actor, Amount, AmountLine, ModelUsage, PublishedPrice, Store, UsagePart } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
+import { giveAmount } from "../../lib/priced-usage.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { appendProgressTask, appendPassReview, foldTask } from "./record-fixtures.ts";
 
@@ -84,10 +85,10 @@ afterEach(() => {
 
 const feature = (name: string) => store.createFeature(PLANNER, { name, baseBranch: "main", baseCommit: COMMIT });
 const task = (featureId?: string) => appendProgressTask(store, PLANNER, issueId, featureId);
-/** A run with this amount stored as it is, so what the pages show can come from nowhere else. */
-function run(amount: Amount | null, taskId?: string, actor: Actor = WORKER): string {
-  const id = store.appendRun(actor, { ...(taskId === undefined ? {} : { taskId }), role: actor.kind === "agent" ? actor.role : "worker", startedAt: STARTED });
-  db.query("UPDATE runs SET amount = ? WHERE id = ?").run(amount === null ? null : JSON.stringify(amount), id);
+/** A run whose requests come to this amount, or one that was not measured. */
+function run(amount: Amount | null, taskId?: string, actor: Actor = WORKER, input?: number): string {
+  const id = store.appendRun(actor, { ...(taskId === undefined ? {} : { taskId }), role: actor.kind === "agent" ? actor.role : "worker", startedAt: STARTED, ...(input === undefined ? {} : { cost: [{ model: "opus", inputTokens: input, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }] }) });
+  if (amount !== null) giveAmount(db, { of: "run", id }, amount);
   return id;
 }
 const review = (target: { taskId?: string; featureId?: string }, runId: string) => appendPassReview(store, REVIEWER, target.featureId === undefined ? COMMIT : tip, target, runId);
@@ -98,10 +99,15 @@ const folded = (featureId: string) => {
   tip = `fold${++folds}`;
   return foldTask(store, PLANNER, task(featureId), tip);
 };
-const shown = (amount: Amount | null) => {
-  const id = run(amount);
-  return queries.runs(100).find((row) => row.id === id)!.amount as ShownAmount | null;
+const amountOfRun = (id: string) => queries.runs(100).find((row) => row.id === id)!.amount as ShownAmount | null;
+const shown = (amount: Amount | null) => amountOfRun(run(amount));
+/** What `opus` used on the day the prices start, priced by the rows above. */
+const used = (parts: Partial<UsagePart>[] = []): ModelUsage => {
+  const split = parts.map((part) => ({ firstUsedAt: "2026-12-22T12:00:00.000Z", tier: "standard", region: null, promptOver: null, promptUpTo: null, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, ...part }));
+  const sum = (key: "inputTokens" | "outputTokens" | "cacheWriteTokens") => split.reduce((total, part) => total + part[key], 0);
+  return { model: "opus", inputTokens: parts.length === 0 ? 5 : sum("inputTokens"), outputTokens: sum("outputTokens"), cacheReadTokens: 0, cacheWriteTokens: sum("cacheWriteTokens"), ...(parts.length === 0 ? {} : { parts: split }) };
 };
+const usingRun = (parts: Partial<UsagePart>[], taskId?: string) => store.appendRun(WORKER, { role: "worker", startedAt: STARTED, cost: [used(parts)], ...(taskId === undefined ? {} : { taskId }) });
 const listed = (id: string) => queries.tasks().find((row) => row.id === id)!.amount as TaskAmountTotal;
 const pageOf = (id: string): string => renderToStaticMarkup(createElement(TaskPage, { detail: queries.taskDetail(id) }));
 
@@ -118,10 +124,10 @@ const amountCells = (rows: Row[], columns: Array<{ key: string }>, desc?: boolea
 const textOf = (html: string) => html.replace(/<span class="sr-only"> estimate<\/span>/g, "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 /** What stands at the right of a run's row in Runs & Gates: its tokens, then its amount. */
 const sideOf = (row: Row) => renderToStaticMarkup(createElement("div", null, runRow(row).side)).replaceAll("&#x27;", "'");
-const amountIn = (row: Row) => textOf(sideOf(row)).replace(/^not measured /, "");
+const amountIn = (row: Row) => textOf(sideOf(row)).replace(/^(not measured|[\d.]+M) /, "");
 const runAmounts = () => (runsAndChecks(queries.runs(100), []) as Row[]).map(amountIn);
 
-describe("a stored amount as the reads answer it", () => {
+describe("an amount as the reads answer it", () => {
   test("adds the lines of one currency, keeps both ends of a range, and never adds two currencies", () => {
     expect(shown(whole(line(0.1), line(0.2, { high: 0.5 }), line(7, { model: "qwen", currency: "CNY", prices: [4] })))).toMatchObject({
       totals: [{ currency: "CNY", low: 7, high: 7 }, { currency: "USD", low: 0.3, high: 0.6 }],
@@ -137,17 +143,20 @@ describe("a stored amount as the reads answer it", () => {
   });
 
   test("says each gap's day and reason in words", () => {
-    const missing: Amount["missing"] = [EARLY, { ...EARLY, model: "gone" }, { model: "opus", day: "2026-12-22", why: "no_price" }, { model: "opus", why: "not_split" }];
+    const missing: Amount["missing"] = [EARLY, { ...EARLY, model: "gone", why: "no_price" }, { model: "opus", day: "2026-12-22", why: "no_price" }];
     expect(shown({ lines: [], missing })!.gaps).toEqual([
+      { day: "10 Dec 2026", reason: "no published price fits the tokens gone used" },
       { day: "10 Dec 2026", reason: "no price published before 22 Dec 2026 for opus" },
-      { day: "10 Dec 2026", reason: "no price published yet for gone" },
       { day: "22 Dec 2026", reason: "no published price fits the tokens opus used" },
-      { day: null, reason: "the record does not say on which days opus used its tokens, so no day's price applies" },
     ]);
+    const unsplit = store.appendRun(WORKER, { role: "worker", startedAt: STARTED, cost: [used()] });
+    expect(amountOfRun(unsplit)!.gaps).toEqual([{ day: null, reason: "the record does not say on which days opus used its tokens, so no day's price applies" }]);
   });
 
   test("names the price rows its lines used and no other, each with what it holds for", () => {
-    expect(shown(whole(line(1, { prices: [2, 3] })))!.prices).toEqual([
+    const conditions = { tier: "fast", region: "us", promptOver: 200_000 };
+    const id = usingRun([{ cacheWriteTokens: 2_000_000, cacheWrites: { "1h": 2_000_000 } }, { ...conditions, outputTokens: 5, firstUsedAt: "2026-12-24T12:00:00.000Z" }]);
+    expect(amountOfRun(id)!.prices).toEqual([
       { model: "opus", kind: "cache write", conditions: "kept 1h", amount: 0.075, currency: "USD", validFrom: "22 Dec 2026" },
       { model: "opus", kind: "output", conditions: "fast tier, prompts over 200,000 tokens, region us", amount: 20, currency: "USD", validFrom: "24 Dec 2026" },
     ]);
@@ -156,22 +165,22 @@ describe("a stored amount as the reads answer it", () => {
 
 describe("an amount of a run whose provider is known", () => {
   const insertRouted = () => db.run("INSERT INTO prices (vendor, model, kind, tier, amount, currency, valid_from, valid_from_basis, fetched_at, source) VALUES ('openrouter', 'maker/opus', 'input', 'standard', 6, 'USD', '2026-12-21T00:00:00Z', 'first_seen', '2026-12-22', 'https://example.test/prices')");
-  const servedBy = (provider: string, amount: Amount) => {
-    const id = run(amount);
-    db.query("UPDATE runs SET provider = ? WHERE id = ?").run(provider, id);
+  const servedBy = (provider: string, at: string) => {
+    const id = usingRun([{ inputTokens: 1_000_000, firstUsedAt: at }]);
+    store.setRunProvider(WORKER, id, provider);
     return queries.runs(100).find((row) => row.id === id)!;
   };
 
   test("is explained with the rows that made it, also when the vendor writes the model another way", () => {
     insertRouted();
-    const row = servedBy("openrouter", whole(line(6, { prices: [5] })));
+    const row = servedBy("openrouter", "2026-12-22T12:00:00.000Z");
     expect((row.amount as ShownAmount).prices).toEqual([{ model: "opus", kind: "input", conditions: "", amount: 6, currency: "USD", validFrom: "21 Dec 2026" }]);
     expect(row).not.toHaveProperty("provider");
   });
 
   test("names the first price of that vendor, not of another", () => {
     insertRouted();
-    expect((servedBy("openrouter", NOTHING_PRICED).amount as ShownAmount).gaps[0]!.reason).toBe("no price published before 21 Dec 2026 for opus");
+    expect((servedBy("openrouter", "2026-12-10T12:00:00.000Z").amount as ShownAmount).gaps[0]!.reason).toBe("no price published before 21 Dec 2026 for opus");
   });
 });
 
@@ -225,17 +234,14 @@ describe("a task's amount", () => {
 });
 
 describe("the reviews of a task's feature branch", () => {
-  const measured = (runId: string, input: number) =>
-    db.query("UPDATE runs SET cost = ? WHERE id = ?").run(JSON.stringify([{ model: "opus", inputTokens: input, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }]), runId);
   /** Two tasks of one branch, whose review used 9M tokens and USD 90, and a task on no branch that used more than either alone. */
   const seed = () => {
     const branch = feature("feat/one");
     const [small, large, alone] = [folded(branch), folded(branch), task()] as const;
-    measured(run(whole(line(1)), small), 1_000_000);
-    measured(run(whole(line(3)), large), 3_000_000);
-    measured(run(whole(line(5)), alone), 5_000_000);
-    const reviewer = run(whole(line(90)), undefined, REVIEWER);
-    measured(reviewer, 9_000_000);
+    run(whole(line(1)), small, WORKER, 1_000_000);
+    run(whole(line(3)), large, WORKER, 3_000_000);
+    run(whole(line(5)), alone, WORKER, 5_000_000);
+    const reviewer = run(whole(line(90)), undefined, REVIEWER, 9_000_000);
     review({ featureId: branch }, reviewer);
     return { small, alone, branch };
   };
@@ -255,7 +261,7 @@ describe("the reviews of a task's feature branch", () => {
     const { small, alone, branch } = seed();
     const page = pageOf(small);
     const top = textOf(page.slice(0, page.indexOf("Tasks are written by the planner")));
-    expect(top).toEndWith("10M tokens USD 91.00 est.");
+    expect(top).toEndWith("10M tokens USD 91.00 est. agent runs only");
     expect(textOf(/<li[^>]*data-timeline="review".*?<\/summary>/s.exec(page)![0])).toMatch(/review covering 2 tasks.*9M tokens · USD 90\.00/);
     for (const id of [alone, task(branch)]) expect(pageOf(id)).not.toContain("review covering");
   });
@@ -266,7 +272,7 @@ describe("the reviews of a task's feature branch", () => {
     run(whole(line(1)), id);
     review({ featureId: branch }, run(null, undefined, REVIEWER));
     expect(amountCells(queries.tasks(), TASK_COLUMNS)).toEqual(["USD 1.00 est. 1 of 2 runs, 1 not priced"]);
-    expect(columnCells(queries.tasks(), TASK_COLUMNS, "tokens")).toEqual(["2 of 2 runs not measured"]);
+    expect(columnCells(queries.tasks(), TASK_COLUMNS, "tokens")).toEqual(["1M 1 of 2 runs not measured"]);
     expect(pageOf(id)).toContain("tokens not measured");
   });
 });
@@ -274,7 +280,7 @@ describe("the reviews of a task's feature branch", () => {
 describe("the amount of a run in Runs & Gates", () => {
   test("stands right after its tokens, and a pinned run holds the same amount", () => {
     const id = run(whole(line(1)));
-    expect(textOf(sideOf(runsAndChecks(queries.runs(1), [])[0]))).toBe("not measured USD 1.00 est.");
+    expect(textOf(sideOf(runsAndChecks(queries.runs(1), [])[0]))).toBe("1M USD 1.00 est.");
     store.recordSettingChange({ kind: "human" }, { key: "pins.runs", repo: null, oldValue: null, newValue: JSON.stringify([{ kind: "run", id, at: STARTED }]) });
     expect(queries.pins("runs").pins.map((pin) => pin.row.amount)).toEqual([queries.runs(1)[0]!.amount]);
   });
@@ -312,6 +318,34 @@ describe("the amount of a run in Runs & Gates", () => {
   });
 });
 
+describe("what a run's and a task's figures cover", () => {
+  const AGENTS_LEFT_OUT = "The tokens and the amount may leave out 3 agents started inside this run";
+  const missing = (id: string) => db.query("UPDATE runs SET missing_requests = ? WHERE id = ?").run(JSON.stringify({ starter_unknown: 2, unreadable: 1 }), id);
+
+  test("a task's say that they are of its agent runs, and where what the planner used stands", () => {
+    const id = task();
+    expect(textOf(pageOf(id))).not.toContain("agent runs only");
+    run(whole(line(1)), id);
+    expect(textOf(pageOf(id))).toContain("USD 1.00 est. agent runs only");
+    expect(pageOf(id)).toMatch(/data-covers="true" title="[^"]*What the planner used is not in them: it stands with its conversation, under Conversations on Runs &amp; Gates/);
+    const titles = TASK_SORT_COLUMNS.filter(({ key }: { key: string }) => key === "tokens" || key === "amount").map(({ title }: { title: string }) => title);
+    expect(titles).toEqual([expect.stringContaining("What the planner used is in no task"), expect.stringContaining("What the planner used is in no task")]);
+  });
+
+  test("a run with missing requests says so after its total in its row, on its task's timeline and in its details, and one with none says nothing", () => {
+    const id = task();
+    const short = run(whole(line(1)), id);
+    const sides = () => (runsAndChecks(queries.runs(100), []) as Row[]).map(sideOf);
+    expect(sides()[0]).not.toContain("data-missing-requests");
+    expect(pageOf(id)).not.toContain("some requests missing");
+    missing(short);
+    expect(queries.runs(1)[0]).toMatchObject({ missing_requests: 3 });
+    expect(textOf(sides()[0]!)).toContain("(some requests missing)");
+    expect(sides()[0]).toContain(AGENTS_LEFT_OUT);
+    expect(textOf(pageOf(id)).match(/\(some requests missing\)/g)).toHaveLength(2);
+  });
+});
+
 describe("where an amount comes from", () => {
   const LIST_PRICES = "these tokens at the vendor's list prices.";
   const billed = (id: string, billing: "api" | "subscription") => db.query("UPDATE runs SET billing = ? WHERE id = ?").run(billing, id);
@@ -327,7 +361,7 @@ describe("where an amount comes from", () => {
     const id = run(whole(line(3.07)));
     const cases = [
       { billing: null, cell: "USD 3.07 est.", source: `An estimate: ${LIST_PRICES} How this run was billed is not known.` },
-      { billing: "subscription", cell: "USD 3.07 est.", source: `An estimate: ${LIST_PRICES} The run was on a subscription.` },
+      { billing: "subscription", cell: "USD 3.07 est.", source: `An estimate: ${LIST_PRICES} The run was on a subscription, so this is not what was paid.` },
       { billing: "api", cell: "USD 3.07", source: `Computed: ${LIST_PRICES} The run was billed by the token.` },
     ] as const;
     for (const { billing, cell, source } of cases) {
@@ -393,7 +427,7 @@ describe("where an amount comes from", () => {
     const [first, second] = [run(whole(line(1)), id), run(whole(line(2)), id)];
     billed(first, "api");
     expect(amountCells(queries.tasks(), TASK_COLUMNS)).toEqual(["USD 3.00 est."]);
-    expect(pageOf(id)).toContain("An estimate: 1 of 2 priced runs is an estimate");
+    expect(pageOf(id)).toContain("An estimate at list prices, not what was paid: 1 of 2 priced runs is an estimate");
     billed(second, "api");
     expect(amountCells(queries.tasks(), TASK_COLUMNS)).toEqual(["USD 3.00"]);
   });
@@ -406,39 +440,45 @@ describe("where an amount comes from", () => {
 });
 
 describe("the amount of each token kind", () => {
-  const COST = [{ model: "opus", inputTokens: 500_000, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 2_000_000 }];
-  const breakdown = (amount: Amount, cost: unknown = COST) => textOf(renderToStaticMarkup(createElement(AmountBreakdown, { amount: shown(amount), cost })));
+  const breakdown = (amount: unknown, cost: unknown) => textOf(renderToStaticMarkup(createElement(AmountBreakdown, { amount, cost })));
   const NOT_KNOWN = "The amount of each token kind is not known";
+  const priced = () => {
+    const id = usingRun([{ inputTokens: 500_000, cacheWriteTokens: 2_000_000, cacheWrites: { "1h": 2_000_000 } }]);
+    const { amount, cost } = queries.runs(100).find((row) => row.id === id)!;
+    return { amount, cost: cost as ModelUsage[] };
+  };
 
   test("is its tokens at its price, and the kinds add up to the run's amount", () => {
-    const text = breakdown(whole(line(2.15, { prices: [1, 2] })));
+    const { amount, cost } = priced();
+    const text = breakdown(amount, cost);
     expect(text).toContain("opus input USD 2.00 USD 4.00 22 Dec 2026");
     expect(text).toContain("opus cache write, kept 1h USD 0.15 USD 0.075 22 Dec 2026");
     expect(text).not.toContain(NOT_KNOWN);
   });
 
   test("is said to be not known, with no figure, when the kinds do not add up to the run's amount or the tokens are not held", () => {
-    for (const text of [breakdown(whole(line(9, { prices: [1, 2] }))), breakdown(whole(line(2.15, { prices: [1, 2] })), null)]) {
+    const { amount, cost } = priced();
+    for (const text of [breakdown(amount, cost.map((usage) => ({ ...usage, inputTokens: 1 }))), breakdown(amount, null)]) {
       expect(text).toContain("opus input USD 4.00 22 Dec 2026");
       expect(text).toContain(NOT_KNOWN);
     }
   });
 
   test("reads not priced above the reasons when nothing was priced", () => {
-    expect(breakdown(NOTHING_PRICED)).toBe("not priced 10 Dec 2026: no price published before 22 Dec 2026 for opus");
+    expect(breakdown(shown(NOTHING_PRICED), null)).toBe("not priced 10 Dec 2026: no price published before 22 Dec 2026 for opus");
   });
 });
 
 describe("a task's page", () => {
   test("shows the total at its top and each run's amount on its line, with the prices and the reasons in its detail", () => {
     const id = task();
-    run({ lines: [line(3.7095988, { prices: [1, 2] })], missing: [EARLY] }, id);
+    usingRun([{ inputTokens: 927_399, cacheWriteTokens: 37, cacheWrites: { "1h": 37 } }, { inputTokens: 1, firstUsedAt: "2026-12-10T12:00:00.000Z" }], id);
     run(null, id);
     const page = pageOf(id);
     expect(textOf(page.slice(0, page.indexOf("Tasks are written by the planner")))).toContain("USD 3.71 est. (partial, 1 of 2 runs, 1 not priced)");
-    expect(page).toContain('title="USD 3.7095988\nAn estimate: these tokens at the vendor&#x27;s list prices. How this run was billed is not known.\n10 Dec 2026: no price published before 22 Dec 2026 for opus"');
+    expect(page).toContain('title="USD 3.709598775\nAn estimate: these tokens at the vendor&#x27;s list prices. How this run was billed is not known.\n10 Dec 2026: no price published before 22 Dec 2026 for opus"');
     const [first, second] = [...page.matchAll(/<li[^>]*data-timeline="work".*?<\/details>/gs)].map(([entry]) => entry);
-    expect(textOf(/<summary.*?<\/summary>/s.exec(first!)![0])).toEndWith("tokens not measured · USD 3.71 est. (partial)");
+    expect(textOf(/<summary.*?<\/summary>/s.exec(first!)![0])).toEndWith("927k tokens · USD 3.71 est. (partial)");
     expect([...first!.matchAll(/<tr data-price.*?<\/tr>/gs)].map(([row]) => textOf(row))).toEqual(["opus input USD 4.00 22 Dec 2026", "opus cache write, kept 1h USD 0.075 22 Dec 2026"]);
     expect(first).toContain("10 Dec 2026: no price published before 22 Dec 2026 for opus</li>");
     expect(second).not.toContain("USD");

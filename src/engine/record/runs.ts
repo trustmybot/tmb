@@ -1,20 +1,19 @@
 // Agent runs and check runs: what ran, when, and how it ended.
-import { type Amount, amountSourceOf, type ListPriceSource, storedAmountOf } from "./amounts.ts";
-import type { PriceRepository } from "./prices.ts";
+import { type Amount, amountSourceOf, type ListPriceSource } from "./amounts.ts";
+import type { Measure, ModelRequestRepository } from "./model-requests.ts";
 import { type Actor, PLANNER_ROLE, ROLES, type RoleName, sessionOfActor } from "./actor.ts";
 import { sessionsOfPlanner } from "./conversations.ts";
 import { type ProcessMark, version } from "../platform/index.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 import { type UsualDuration, usualDurationOf, windowStart } from "./run-durations.ts";
-import { installedAgentOf } from "./extensions.ts";
+import { HOST_AGENT_ID } from "./run-agents.ts";
+import type { MissingCounts, RequestReading, UsageRecorder } from "./usage-recorder.ts";
 import { type HostProcess, type HostReport, type HostRunReading, type HostToolCounts, type SourcedVendorCost, vendorReportedCostOf } from "./host-report.ts";
-import { addedUsage, mainModelOf, type ModelUsage, runCostOf, type ToolUse } from "./usage.ts";
+import { addedUsage, mainModelOf, type ModelUsage, type ToolUse } from "./usage.ts";
 import { type Billing, type EffortSource, type StopCause, type UsageSource, ValueError } from "./values.ts";
 
 /** What a run's stop says of its usage: where its tokens came from, and its tool calls when the host's transcript gave them. */
 export type RunUsage = { usageSource: UsageSource; toolCalls?: number | null; tools?: Record<string, ToolUse> | null };
-/** The event data key that names the host's subagent whose stop ended a run (trustmybot/tmb#736). */
-const HOST_AGENT_ID = "host_agent_id";
 /** The event data key that marks a subagent named on a run by its start's bind (bindRunAgent), not by a stop. */
 const BOUND_AT_START = "bound_at_start";
 /** The event data key that names the subagent a host resumed, on the event that reopened its run. */
@@ -56,9 +55,9 @@ export type Run = {
   startedAt: string;
   endedAt: string | null;
   outcome: string | null;
-  /** One entry per model, or null when the host gave none. */
+  /** The tokens of its requests, those of the agents started inside it included: one entry per model, none when its reading gave the record no request of its own, and null when the host gave no reading. */
   cost: ModelUsage[] | null;
-  /** What `cost` comes to at the vendors' list prices; null when not measured, or not priced yet. */
+  /** What `cost` comes to at the vendors' list prices held now; null when not measured. */
   amount: Amount | null;
   /** `computed` when the run was billed by the token, else `estimate`; null when `amount` holds no figure (trustmybot/tmb#949). */
   amountSource: ListPriceSource | null;
@@ -84,12 +83,12 @@ export type Run = {
   requestedModel: string | null;
   /** The name of the configured agent that ran it, as its host named it at its start; null when the host gave none (trustmybot/tmb#411). */
   runner: string | null;
-  /** The installed agent extension its runner names, when it opened; null for a shipped role (trustmybot/tmb#468). */
-  extensionId: string | null;
   /** How it was billed: as its host's own session file says, else as tmb's own start or the Human's answer said when it started; null for unknown (trustmybot/tmb#838). */
   billing: Billing | null;
   /** The provider that served its model, in its host's own word; null when the host names none (trustmybot/tmb#838). */
   provider: string | null;
+  /** How many agents may have been started inside it whose requests the record does not hold, per cause; null when none is known to be missing. */
+  missingRequests: MissingCounts | null;
   /** The tmb that served it, when the record has it (trustmybot/tmb#406). */
   tmbVersion: string | null;
   createdBy: Actor;
@@ -99,9 +98,10 @@ export type Run = {
  * A run's end; its `model`, when given, is the one its host reported it ran on (trustmybot/tmb#834), and
  * its `effort` the one the host's transcript says it ran at. `hostAgentId`
  * is the host's own id for the subagent whose stop ended it, kept in the end's event data so a resumed
- * subagent finds its run again (trustmybot/tmb#736).
+ * subagent finds its run again (trustmybot/tmb#736). `requests` are those `cost` is the sum of, with those of the agents started inside
+ * the run; a cost with none is held as totals.
  */
-export type RunEnd = { endedAt?: string; outcome?: string | null; cost?: ModelUsage[] | null; stopCause?: StopCause; stopDetail?: string; usage?: RunUsage; model?: string | null; effort?: string | null; hostAgentId?: string };
+export type RunEnd = RequestReading & { endedAt?: string; outcome?: string | null; cost?: ModelUsage[] | null; stopCause?: StopCause; stopDetail?: string; usage?: RunUsage; model?: string | null; effort?: string | null; hostAgentId?: string };
 export type CheckRun = {
   id: string;
   taskId: string;
@@ -125,6 +125,8 @@ export const RUN_PAGE_DEFAULT = 50;
 export const RUN_PAGE_MAX = 200;
 /** `without` holds the ids of runs the list leaves out, and its total with them. */
 export type RunFilter = { state?: RunState; taskId?: string; role?: string; without?: readonly string[]; limit: number; offset: number };
+/** What tells a run apart where what it used is not asked for. */
+export type RunRef = Pick<Run, "id" | "taskId" | "role" | "outcome">;
 /** One page of runs, newest first, and how many the filter matches in all. */
 export type RunPage = { runs: Run[]; total: number };
 
@@ -155,7 +157,7 @@ export type NewRun = {
   startedAt?: string;
   endedAt?: string | null;
   outcome?: string | null;
-  cost?: ModelUsage[] | Record<string, unknown> | null;
+  cost?: ModelUsage[] | null;
   featureId?: string | null;
   /** The host it runs on; the agent actor's host when not given. */
   host?: string | null;
@@ -190,8 +192,6 @@ type RunRow = {
   started_at: string;
   ended_at: string | null;
   outcome: string | null;
-  cost: string | null;
-  amount: string | null;
   host: string | null;
   effort: string | null;
   effort_source: EffortSource | null;
@@ -204,10 +204,10 @@ type RunRow = {
   model: string | null;
   requested_model: string | null;
   runner: string | null;
-  extension_id: string | null;
   billing: Billing | null;
   provider: string | null;
   host_report: string | null;
+  missing_requests: string | null;
   tmb_version: string | null;
   created_by: string;
 };
@@ -222,8 +222,17 @@ type CheckRunRow = {
   created_by: string;
 };
 
-function toRun(row: RunRow): Run {
-  const amount = storedAmountOf(row.amount);
+export const NOT_MEASURED: UsageSource = "not_measured";
+/** Whether run `runs` has a reading of its own. One from before a stop named its source shows it by the totals held for it; requests alone may come from the reading of the run that started its agent. */
+const IS_MEASURED = `(coalesce(runs.usage_source, '${NOT_MEASURED}') <> '${NOT_MEASURED}' OR EXISTS (
+  SELECT 1 FROM usage_groups JOIN model_requests ON model_requests.group_id = usage_groups.id WHERE usage_groups.run_id = runs.id AND model_requests.total IN ('split', 'unsplit')))`;
+
+/** What a run used, by its requests: none when its reading gave the record no request of its own, null when it has no reading. */
+export const costOfRun = (held: ModelUsage[] | undefined, usageSource: UsageSource | null): ModelUsage[] | null => held ?? (usageSource === null || usageSource === NOT_MEASURED ? null : []);
+
+function toRun(row: RunRow, measure: Measure | undefined): Run {
+  const amount = measure?.amount ?? null;
+  const cost = costOfRun(measure?.cost, row.usage_source);
   return {
     id: row.id,
     sessionId: row.session_id,
@@ -233,7 +242,8 @@ function toRun(row: RunRow): Run {
     startedAt: row.started_at,
     endedAt: row.ended_at,
     outcome: row.outcome,
-    cost: row.cost === null ? null : (runCostOf(row.cost) as ModelUsage[]),
+    // A host may say a request began just before the start tmb wrote.
+    cost: cost && costNotBefore(cost, row.started_at),
     amount,
     amountSource: amountSourceOf(amount, row.billing),
     vendorReportedCost: vendorReportedCostOf(row.host_report),
@@ -249,9 +259,9 @@ function toRun(row: RunRow): Run {
     model: row.model,
     requestedModel: row.requested_model ?? null,
     runner: row.runner,
-    extensionId: row.extension_id,
     billing: row.billing,
     provider: row.provider,
+    missingRequests: row.missing_requests === null ? null : (JSON.parse(row.missing_requests) as MissingCounts),
     tmbVersion: row.tmb_version ?? null,
     createdBy: actorOf(row.created_by),
   };
@@ -295,9 +305,7 @@ function modelData(model: string | null | undefined): { model?: string } {
 
 /** The latest time `cost` says a model was used, as the record writes a time; null when it names none. */
 function lastUsedAt(cost: readonly ModelUsage[] | null | undefined): string | null {
-  // A run the old plugin's migration brought over holds one flat object, which names no time.
-  if (!Array.isArray(cost)) return null;
-  const times = (cost as readonly ModelUsage[]).map((usage) => (usage.lastUsedAt === undefined ? Number.NaN : Date.parse(usage.lastUsedAt))).filter((time) => !Number.isNaN(time));
+  const times = (cost ?? []).map((usage) => (usage.lastUsedAt === undefined ? Number.NaN : Date.parse(usage.lastUsedAt))).filter((time) => !Number.isNaN(time));
   return times.length === 0 ? null : new Date(Math.max(...times)).toISOString();
 }
 
@@ -307,13 +315,12 @@ function notBefore(time: string | undefined, startedAt: string, startMs: number)
   return !Number.isNaN(ms) && ms < startMs ? startedAt : time;
 }
 
-/** A run's cost with no `firstUsedAt` or `lastUsedAt` earlier than its start; a cost that is not an array is left as it is. */
-function costNotBefore<T extends NonNullable<NewRun["cost"]>>(cost: T, startedAt: string | null): T {
-  // A run the old plugin's migration brought over holds one flat object, which names no time.
-  if (startedAt === null || !Array.isArray(cost)) return cost;
+/** A run's cost with no `firstUsedAt` or `lastUsedAt` earlier than its start. */
+function costNotBefore(cost: ModelUsage[], startedAt: string | null): ModelUsage[] {
+  if (startedAt === null) return cost;
   const startMs = Date.parse(startedAt);
   if (Number.isNaN(startMs)) return cost;
-  return (cost as readonly ModelUsage[]).map((usage) => {
+  return cost.map((usage) => {
     const firstUsedAt = notBefore(usage.firstUsedAt, startedAt, startMs);
     const lastUsedAt = notBefore(usage.lastUsedAt, startedAt, startMs);
     if (firstUsedAt === usage.firstUsedAt && lastUsedAt === usage.lastUsedAt) return usage;
@@ -322,7 +329,7 @@ function costNotBefore<T extends NonNullable<NewRun["cost"]>>(cost: T, startedAt
       ...(firstUsedAt === undefined ? {} : { firstUsedAt }),
       ...(lastUsedAt === undefined ? {} : { lastUsedAt }),
     };
-  }) as unknown as T;
+  });
 }
 
 /** The event data that sets a run's effort and where it came from, always the two together: none when no effort is given, so the run keeps what it had. */
@@ -376,48 +383,62 @@ function unfinishedDetail(answer: string | null): string {
 }
 
 export class RunRepository {
-  constructor(private readonly log: EventLog, private readonly prices: PriceRepository) {}
+  constructor(
+    private readonly log: EventLog,
+    private readonly requests: ModelRequestRepository,
+    private readonly usage: UsageRecorder,
+  ) {}
 
-  /** The event data a measured cost sets, its amount with it. Read under the lock the event is written in, so a price copied meanwhile is not missed. */
-  private costData(cost: NonNullable<NewRun["cost"]>, provider: string | null): Record<string, unknown> {
-    return { cost, amount: this.prices.amountFor(cost, provider) };
+  /** The runs of these rows, each with what its requests add up to, in one read. */
+  private toRuns(rows: readonly RunRow[]): Run[] {
+    const measures = this.requests.measuresOf(rows.map(({ id }) => ({ of: "run", id })));
+    return rows.map((row) => toRun(row, measures.get(row.id)));
+  }
+
+  private toRunOrNull(row: RunRow | null): Run | null {
+    return row === null ? null : this.toRuns([row])[0]!;
+  }
+
+  /** Whether the run has a reading of its own, whatever requests it holds. */
+  isMeasured(id: string): boolean {
+    return this.log.db.query(`SELECT 1 FROM runs WHERE id = ? AND ${IS_MEASURED}`).get(id) !== null;
   }
 
   /**
    * Opens a run; it names the session its starter acted in, when there is one (trustmybot/tmb#63), the
    * tmb that serves it (trustmybot/tmb#406), its host and effort, the stopped run it resumes (trustmybot/tmb#256),
-   * the configured agent its host named (trustmybot/tmb#411) and the model it was asked for (trustmybot/tmb#834), with the installed agent
-   * extension that agent is (trustmybot/tmb#468).
+   * the configured agent its host named (trustmybot/tmb#411) and the model it was asked for (trustmybot/tmb#834).
    */
   appendRun(actor: Actor, run: NewRun): string {
     this.assertRunRole(run.role);
     assertName("requested model", run.requestedModel);
     assertName("runner", run.runner);
     const session = sessionOfActor(actor);
-    // A created agent's host agent name is its extension's name; a shipped role's runner names none (trustmybot/tmb#468).
-    const extensionId = installedAgentOf(this.log, run.runner);
     const host = run.host ?? (actor.kind === "agent" ? actor.host : null);
     const resumedFrom = run.resumedFrom === undefined ? this.stoppedRunBefore(run.role, run.taskId ?? null, run.featureId ?? null) : run.resumedFrom;
     const startedAt = run.startedAt ?? nowIso();
-    return this.log.transaction(() => this.log.create(actor, "run", {
-      ...(host === null ? {} : { host }),
-      ...effortData(run.effort, "asked"),
-      ...(run.requestedModel === undefined || run.requestedModel === null ? {} : { requested_model: run.requestedModel }),
-      ...(run.runner === undefined || run.runner === null ? {} : { runner: run.runner }),
-      ...(run.spawnName === undefined ? {} : { [SPAWN_NAME]: run.spawnName }),
-      ...(extensionId === null ? {} : { extension_id: extensionId }),
-      ...(run.billing == null ? {} : { billing: run.billing }),
-      ...(resumedFrom === null ? {} : { resumed_from: resumedFrom }),
-      ...(session === null ? {} : { session_id: session }),
-      task_id: run.taskId ?? null,
-      role: run.role,
-      started_at: startedAt,
-      ended_at: run.endedAt ?? null,
-      outcome: run.outcome ?? null,
-      ...(run.cost === undefined || run.cost === null ? { cost: null } : this.costData(costNotBefore(run.cost, startedAt), null)),
-      feature_id: run.featureId ?? null,
-      tmb_version: version,
-    }, run.id));
+    const cost = run.cost === undefined || run.cost === null ? null : costNotBefore(run.cost, startedAt);
+    return this.log.transaction(() => {
+      const id = this.log.create(actor, "run", {
+        ...(host === null ? {} : { host }),
+        ...effortData(run.effort, "asked"),
+        ...(run.requestedModel === undefined || run.requestedModel === null ? {} : { requested_model: run.requestedModel }),
+        ...(run.runner === undefined || run.runner === null ? {} : { runner: run.runner }),
+        ...(run.spawnName === undefined ? {} : { [SPAWN_NAME]: run.spawnName }),
+        ...(run.billing == null ? {} : { billing: run.billing }),
+        ...(resumedFrom === null ? {} : { resumed_from: resumedFrom }),
+        ...(session === null ? {} : { session_id: session }),
+        task_id: run.taskId ?? null,
+        role: run.role,
+        started_at: startedAt,
+        ended_at: run.endedAt ?? null,
+        outcome: run.outcome ?? null,
+        feature_id: run.featureId ?? null,
+        tmb_version: version,
+      }, run.id);
+      if (cost !== null) this.usage.record({ of: "run", id }, cost, {});
+      return id;
+    });
   }
 
   /** Refuses a run's role that is neither a shipped agent role nor an active role the project created (trustmybot/tmb#437). */
@@ -464,14 +485,15 @@ export class RunRepository {
       this.log.update(actor, "run", id, {
         ended_at: usedAt !== null && Date.parse(usedAt) > Date.parse(endedAt) ? usedAt : endedAt,
         outcome,
-        ...(cost === null ? {} : this.costData(cost, run?.provider ?? null)),
         ...(end.stopCause === undefined ? {} : { stop_cause: end.stopCause }),
         ...(end.stopDetail === undefined || end.stopCause === undefined ? {} : { stop_detail: end.stopDetail }),
         ...(end.usage === undefined ? {} : usageData(end.usage)),
         ...modelData(end.model),
         ...effortData(end.effort, "transcript"),
         ...(end.hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: end.hostAgentId }),
+        ...this.usage.missingData(id, end),
       });
+      this.usage.record({ of: "run", id }, cost, end);
     });
   }
 
@@ -492,7 +514,7 @@ export class RunRepository {
     if (row === null) return null;
     // The run's latest end must be that subagent's stop: an end after a reopen may be another's.
     const lastEnd = this.log.history(row.id).findLast((event) => "ended_at" in event.data && event.data.ended_at !== null);
-    return lastEnd?.data[HOST_AGENT_ID] === hostAgentId ? toRun(row) : null;
+    return lastEnd?.data[HOST_AGENT_ID] === hostAgentId ? this.toRunOrNull(row) : null;
   }
 
   /**
@@ -506,13 +528,13 @@ export class RunRepository {
 
   /** Every run agentRun may give, by its start, oldest first: a subagent has more than one when it was given follow-up turns. */
   agentRuns(role: RoleName, host: string, hostAgentId: string): Run[] {
-    return (this.log.db
+    return this.toRuns(this.log.db
       .query(
         `SELECT runs.* FROM runs WHERE role = ? AND id IN (
            SELECT record_id FROM events WHERE record_kind = 'run' AND type = 'updated' AND actor_host = ? AND json_extract(data, '$.${HOST_AGENT_ID}') = ?
          ) ORDER BY started_at, id`,
       )
-      .all(role, host, hostAgentId) as RunRow[]).map(toRun);
+      .all(role, host, hostAgentId) as RunRow[]);
   }
 
   /**
@@ -529,7 +551,7 @@ export class RunRepository {
          ) ORDER BY id DESC LIMIT 1`,
       )
       .get(role, host, hostAgentId) as RunRow | null;
-    return row === null ? null : toRun(row);
+    return this.toRunOrNull(row);
   }
 
   /** The run the main agent of the session `sessionId` claimed as its own, open or ended; null when it claimed none. */
@@ -537,7 +559,7 @@ export class RunRepository {
     const row = this.log.db
       .query(`SELECT claimed.* FROM sessions JOIN runs AS claimed ON claimed.id IN (${CLAIMED_RUN_IDS}) WHERE sessions.id = ? ORDER BY claimed.id DESC LIMIT 1`)
       .get(sessionId) as RunRow | null;
-    return row === null ? null : toRun(row);
+    return this.toRunOrNull(row);
   }
 
   /** The subagent named by a start binding on this run, if any. */
@@ -572,7 +594,7 @@ export class RunRepository {
          ORDER BY id DESC LIMIT 1`,
       )
       .get(role, JSON.stringify(sessionIds), host) as RunRow | null;
-    return row === null ? null : toRun(row);
+    return this.toRunOrNull(row);
   }
 
   /**
@@ -595,23 +617,23 @@ export class RunRepository {
   unmeasuredAgentRuns(host: string, sessionId: string): { run: Run; hostAgentId: string }[] {
     const rows = this.log.db.query(
       `SELECT * FROM runs WHERE host = ? AND session_id IN (SELECT value FROM json_each(?))
-       AND ended_at IS NOT NULL AND cost IS NULL AND usage_source IS NULL AND (stop_cause IS NULL OR stop_cause <> 'not_started')
+       AND ended_at IS NOT NULL AND usage_source IS NULL AND NOT ${IS_MEASURED} AND (stop_cause IS NULL OR stop_cause <> 'not_started')
        ORDER BY started_at, id`,
     ).all(host, JSON.stringify(sessionsOfPlanner(this.log, sessionId))) as RunRow[];
-    return rows.flatMap((row) => {
-      const hostAgentId = this.boundAgentId(row.id);
-      return hostAgentId === null ? [] : [{ run: toRun(row), hostAgentId }];
+    return this.toRuns(rows).flatMap((run) => {
+      const hostAgentId = this.boundAgentId(run.id);
+      return hostAgentId === null ? [] : [{ run, hostAgentId }];
     });
   }
 
   /** The runs of `role` that the planner of session `sessionId` started on `host` and that name no subagent, but those that never started; oldest first. */
   unresolvedAgentRuns(role: RoleName, host: string, sessionId: string): Run[] {
-    return (this.log.db.query(
+    return this.toRuns(this.log.db.query(
       `SELECT runs.* FROM runs WHERE role = ? AND host = ? AND session_id IN (SELECT value FROM json_each(?))
        AND (stop_cause IS NULL OR stop_cause <> 'not_started')
        AND id NOT IN (SELECT record_id FROM events WHERE record_kind = 'run' AND json_extract(data, '$.${HOST_AGENT_ID}') IS NOT NULL)
        ORDER BY id`,
-    ).all(role, host, JSON.stringify(sessionsOfPlanner(this.log, sessionId))) as RunRow[]).map(toRun);
+    ).all(role, host, JSON.stringify(sessionsOfPlanner(this.log, sessionId))) as RunRow[]);
   }
 
   /** How tmb started the host whose session claimed the run; null for a run tmb started no host for, or that an older tmb started. */
@@ -652,55 +674,61 @@ export class RunRepository {
     const row = this.log.db
       .query(`SELECT runs.* FROM runs JOIN events ON events.record_id = runs.id WHERE events.record_kind = 'run' AND events.type = 'updated' AND json_extract(events.data, '$.${START_ID}') = ? LIMIT 1`)
       .get(startId) as RunRow | null;
-    return row === null ? null : toRun(row);
+    return this.toRunOrNull(row);
   }
 
   /**
-   * Stores what the host reported of the run it ran, once its process ended (trustmybot/tmb#802): the whole
-   * report, and in each of the run's own columns only what the host's hooks and transcript left NULL. Calls
+   * Stores what the host reported of the run it ran, once its process ended (trustmybot/tmb#802): the cost it
+   * names, and in each of the run's own columns only what the host's hooks and transcript left NULL. Calls
    * made inside another tool's call are added to the counted ones, as no transcript counts them. A stopped run
    * with no cause yet gets one: the reading's own, else `failed` when the host failed, else `stuck` when its work is
    * still open (`workOpen`). A run on no task and no feature branch counts as finished when its agent stops, so the
    * reading's own cause makes it a stopped one.
    * When `localModel` is given (a run served by a local server), every usage entry and the run's model are
-   * stored under `localModel`, its provider is `local` whatever the host called it, and `vendorReportedCost`
-   * is stripped from the stored report.
+   * stored under `localModel`, its provider is `local` whatever the host called it, and the cost it names is
+   * not kept.
    */
   setHostReport(actor: Actor, id: string, reading: HostRunReading, process: HostProcess, workOpen = false, localModel?: string): void {
     this.log.transaction(() => {
       const run = this.getRun(id);
       if (run === null) throw new ValueError(`no run ${id}`);
       const isLocal = localModel !== undefined;
-      const rawCost = run.cost === null ? reportedCost(reading, isLocal ? localModel : run.model) : null;
+      const rawCost = !this.isMeasured(id) ? reportedCost(reading, isLocal ? localModel : run.model) : null;
       const reported = rawCost === null ? null : costNotBefore(isLocal ? costUnderModel(rawCost, localModel) : rawCost, run.startedAt);
-      const relabeled = isLocal && run.cost !== null ? costUnderModel(run.cost, localModel) : null;
-      const cost = reported ?? relabeled;
       const model = isLocal ? localModel : (run.model ?? reading.model ?? (reported === null ? null : mainModelOf(reported)));
       const provider = isLocal ? LOCAL_PROVIDER : (run.provider ?? reading.provider);
       const tools = run.tools === null ? reading.tools : reading.nestedTools === null ? null : addedTools({ toolCalls: run.toolCalls ?? 0, tools: run.tools }, reading.nestedTools);
       const failure = hostFailureOf(reading.report, process);
-      const report: HostReport & HostProcess = { ...process, ...reading.report, ...(isLocal ? { vendorReportedCost: null } : {}) };
+      const { vendorReportedCost } = reading.report;
       const cutShort = reading.stop !== undefined && run.taskId === null && run.featureId === null;
       const stop = reading.stop !== undefined ? { stop_cause: reading.stop.cause, stop_detail: reading.stop.detail } : failure !== null ? { stop_cause: "failed", stop_detail: failure } : workOpen ? { stop_cause: "stuck", stop_detail: unfinishedDetail(reading.answer) } : {};
-      this.log.update(actor, "run", id, {
-        host_report: report,
+      const changes = {
+        ...(isLocal || vendorReportedCost === null ? {} : { host_report: { vendorReportedCost } }),
         ...(isLocal || run.model === null ? modelData(model) : {}),
-        ...(isLocal ? this.prices.providerData(LOCAL_PROVIDER, cost ?? run.cost) : run.provider === null && reading.provider !== null ? this.prices.providerData(reading.provider, run.cost) : {}),
-        ...(reported !== null ? { ...this.costData(reported, provider), usage_source: "host_report" } : relabeled !== null ? this.costData(relabeled, LOCAL_PROVIDER) : {}),
+        ...(provider === run.provider ? {} : { provider }),
+        ...(reported === null ? {} : { usage_source: "host_report" }),
         ...(tools === null ? {} : { tool_calls: tools.toolCalls, tools: tools.tools }),
         ...(cutShort ? { outcome: STOPPED_OUTCOME } : {}),
         ...((cutShort || run.outcome === STOPPED_OUTCOME) && run.stopCause === null ? stop : {}),
-      });
+      };
+      if (Object.keys(changes).length > 0) this.log.update(actor, "run", id, changes);
+      const owner = { of: "run", id } as const;
+      if (isLocal) this.usage.setConditions(owner, { provider: LOCAL_PROVIDER, model: localModel });
+      else if (run.provider === null && reading.provider !== null) this.usage.setConditions(owner, { provider: reading.provider });
+      // The output's own requests, which one host gives, have other ids than the transcript's, so only its totals are held.
+      if (reported !== null) this.usage.record(owner, reported, {});
       this.endAfterUsage(actor, id, reported);
     });
   }
 
-  /** Stores the provider a run's host names for its model, in the host's own word (trustmybot/tmb#838), with the amount of its cost at that provider's prices; writes nothing when it names none, or the one the run has. */
+  /** Stores the provider a run's host names for its model, in the host's own word (trustmybot/tmb#838), which also decides whose prices its tokens take; writes nothing when it names none, or the one the run has. */
   setRunProvider(actor: Actor, id: string, provider: string | null | undefined): void {
     if (provider == null) return;
     this.log.transaction(() => {
       const run = this.getRun(id);
-      if (run?.provider !== provider) this.log.update(actor, "run", id, this.prices.providerData(provider, run?.cost ?? null));
+      if (run?.provider === provider) return;
+      this.log.update(actor, "run", id, { provider });
+      this.usage.setConditions({ of: "run", id }, { provider });
     });
   }
 
@@ -708,7 +736,9 @@ export class RunRepository {
   setRunBilling(actor: Actor, id: string, billing: Billing | null | undefined): void {
     if (billing == null) return;
     this.log.transaction(() => {
-      if (this.getRun(id)?.billing !== billing) this.log.update(actor, "run", id, { billing });
+      if (this.getRun(id)?.billing === billing) return;
+      this.log.update(actor, "run", id, { billing });
+      this.usage.setConditions({ of: "run", id }, { billing });
     });
   }
 
@@ -720,7 +750,7 @@ export class RunRepository {
   /**
    * Opens again a run a subagent's stop ended, when the host resumes that subagent (trustmybot/tmb#736):
    * it is running again, with no end, outcome or stop cause.
-   * Its cost and usage so far stay until the next stop, whose whole-transcript reading replaces them. The reopen is an event of the run
+   * Its requests so far stay, and the next stop's whole-transcript reading adds to them. The reopen is an event of the run
    * that names the subagent.
    */
   reopenRun(actor: Actor, id: string, hostAgentId: string): void {
@@ -747,7 +777,7 @@ export class RunRepository {
 
   getRun(id: string): Run | null {
     const row = this.log.db.query("SELECT * FROM runs WHERE id = ?").get(id) as RunRow | null;
-    return row ? toRun(row) : null;
+    return this.toRunOrNull(row);
   }
 
   /** Runs of a role that have a start and no end, oldest first; only those of `taskId` when given. */
@@ -757,7 +787,7 @@ export class RunRepository {
         ? this.log.db.query("SELECT * FROM runs WHERE role = ? AND ended_at IS NULL ORDER BY id").all(role)
         : this.log.db.query("SELECT * FROM runs WHERE role = ? AND ended_at IS NULL AND task_id = ? ORDER BY id").all(role, taskId)
     ) as RunRow[];
-    return rows.map(toRun);
+    return this.toRuns(rows);
   }
 
   /**
@@ -771,7 +801,7 @@ export class RunRepository {
 
   /** Runs of a role that ended at or after `since`, an ISO time, oldest first. */
   runsEndedSince(role: RoleName, since: string): Run[] {
-    return (this.log.db.query("SELECT * FROM runs WHERE role = ? AND ended_at IS NOT NULL AND ended_at >= ? ORDER BY id").all(role, since) as RunRow[]).map(toRun);
+    return this.toRuns(this.log.db.query("SELECT * FROM runs WHERE role = ? AND ended_at IS NOT NULL AND ended_at >= ? ORDER BY id").all(role, since) as RunRow[]);
   }
 
   /**
@@ -792,21 +822,33 @@ export class RunRepository {
       parameters.push(JSON.stringify(sessionsOfPlanner(this.log, sessionId)));
     }
     const row = this.log.db.query(`SELECT * FROM runs WHERE ${where.join(" AND ")} ORDER BY started_at DESC, id DESC LIMIT 1`).get(...parameters) as RunRow | null;
-    return row ? toRun(row) : null;
+    return this.toRunOrNull(row);
   }
 
   /**
-   * Writes a cost and its amount onto a run, ended or not, with the usage its stop carried; its end and outcome stay
+   * Records what a run used, ended or not, with what its stop said of the reading; its end and outcome stay
    * as they are (trustmybot/tmb#133). A model, when given, is the one its host reported it ran on
-   * (trustmybot/tmb#834), and an effort the one the host's transcript says it ran at.
+   * (trustmybot/tmb#834), and an effort the one the host's transcript says it ran at. `reading` holds the requests of the cost, as RunEnd's do.
    */
-  setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null, hostAgentId?: string, effort?: string | null): void {
+  setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage: RunUsage = { usageSource: "transcript" }, model?: string | null, hostAgentId?: string, effort?: string | null, reading: RequestReading = {}): void {
     assertName("model", model);
     this.log.transaction(() => {
       const run = this.getRun(id);
       const kept = costNotBefore(cost, run?.startedAt ?? null);
-      this.log.update(actor, "run", id, { ...this.costData(kept, run?.provider ?? null), ...(usage === undefined ? {} : usageData(usage)), ...modelData(model), ...effortData(effort, "transcript"), ...(hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: hostAgentId }) });
+      this.log.update(actor, "run", id, { ...usageData(usage), ...modelData(model), ...effortData(effort, "transcript"), ...(hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: hostAgentId }), ...this.usage.missingData(id, reading) });
+      this.usage.record({ of: "run", id }, kept, reading);
       this.endAfterUsage(actor, id, kept);
+    });
+  }
+
+  /** Records the requests of a reading whose tokens the run holds already: they may prove its totals, or be of agents started inside it that went on. */
+  setRunRequests(actor: Actor, id: string, reading: RequestReading): void {
+    this.log.transaction(() => {
+      // A run from before a stop named its source is known as measured by its total alone, which its requests may now replace.
+      const source = this.getRun(id)?.usageSource === null && (reading.requests ?? []).length > 0 ? usageData({ usageSource: "transcript" }) : {};
+      const said = { ...source, ...this.usage.missingData(id, reading) };
+      if (Object.keys(said).length > 0) this.log.update(actor, "run", id, said);
+      this.usage.record({ of: "run", id }, null, reading);
     });
   }
 
@@ -826,7 +868,7 @@ export class RunRepository {
 
   /** Runs of any role that have a start and no end, oldest first: what is stuck, or still running. */
   unendedRuns(): Run[] {
-    return (this.log.db.query(`SELECT * FROM runs WHERE ${UNENDED} ORDER BY id`).all() as RunRow[]).map(toRun);
+    return this.toRuns(this.log.db.query(`SELECT * FROM runs WHERE ${UNENDED} ORDER BY id`).all() as RunRow[]);
   }
 
   /** When the record last gained anything on the run. */
@@ -930,17 +972,25 @@ export class RunRepository {
     const clause = where.length === 0 ? "" : `WHERE ${where.map((part) => `(${part})`).join(" AND ")}`;
     const { n } = this.log.db.query(`SELECT count(*) AS n FROM runs ${clause}`).get(...parameters) as { n: number };
     const rows = this.log.db.query(`SELECT * FROM runs ${clause} ORDER BY runs.id DESC LIMIT ? OFFSET ?`).all(...parameters, filter.limit, filter.offset) as RunRow[];
-    return { runs: rows.map(toRun), total: n };
+    return { runs: this.toRuns(rows), total: n };
   }
 
   /** Every run that names a feature branch, open or ended, oldest first. */
   listFeatureRuns(featureId: string): Run[] {
-    return (this.log.db.query("SELECT * FROM runs WHERE feature_id = ? ORDER BY id").all(featureId) as RunRow[]).map(toRun);
+    return this.toRuns(this.log.db.query("SELECT * FROM runs WHERE feature_id = ? ORDER BY id").all(featureId) as RunRow[]);
+  }
+
+  /** The runs of these tasks, of any role, and those with these ids, oldest first, without what they used; an id of none is left out. */
+  runRefs({ taskIds, ids }: { taskIds: readonly string[]; ids: readonly string[] }): RunRef[] {
+    if (taskIds.length + ids.length === 0) return [];
+    return this.log.db
+      .query("SELECT id, task_id AS taskId, role, outcome FROM runs WHERE task_id IN (SELECT value FROM json_each(?)) OR id IN (SELECT value FROM json_each(?)) ORDER BY id")
+      .all(JSON.stringify(taskIds), JSON.stringify(ids)) as RunRef[];
   }
 
   /** Every run on a task, of any role, oldest first. */
   listTaskRuns(taskId: string): Run[] {
-    return (this.log.db.query("SELECT * FROM runs WHERE task_id = ? ORDER BY id").all(taskId) as RunRow[]).map(toRun);
+    return this.toRuns(this.log.db.query("SELECT * FROM runs WHERE task_id = ? ORDER BY id").all(taskId) as RunRow[]);
   }
 
   /**
@@ -950,13 +1000,18 @@ export class RunRepository {
   measureGaps(since: string): { recent: MeasureGaps; older: MeasureGaps } {
     const query = this.log.db.query(
       `SELECT count(*) AS ended,
-         coalesce(sum(cost IS NULL AND usage_source IS NULL), 0) AS noStop,
-         coalesce(sum(cost IS NULL AND usage_source IS NOT NULL), 0) AS noUsage,
+         coalesce(sum(NOT ${IS_MEASURED} AND usage_source IS NULL), 0) AS noStop,
+         coalesce(sum(NOT ${IS_MEASURED} AND usage_source IS NOT NULL), 0) AS noUsage,
          coalesce(sum(julianday(ended_at) < julianday(started_at)), 0) AS noDuration,
-         coalesce(sum(cost IS NULL OR julianday(ended_at) < julianday(started_at)), 0) AS runs
+         coalesce(sum(NOT ${IS_MEASURED} OR julianday(ended_at) < julianday(started_at)), 0) AS runs
        FROM runs WHERE ended_at IS NOT NULL AND stop_cause IS NOT 'not_started' AND (ended_at >= ?) = ?`,
     );
     return { recent: query.get(since, 1) as MeasureGaps, older: query.get(since, 0) as MeasureGaps };
+  }
+
+  /** The runs ended since `since` whose host named a cost of its own, oldest first. */
+  runsWithHostCost(since: string): Run[] {
+    return this.toRuns(this.log.db.query("SELECT * FROM runs WHERE host_report IS NOT NULL AND ended_at >= ? ORDER BY id").all(since) as RunRow[]).filter((run) => run.vendorReportedCost !== null);
   }
 
   /** The tasks any agent run names. */

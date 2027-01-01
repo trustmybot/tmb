@@ -100,6 +100,15 @@ describe("init", () => {
     expect(read(user("hooks.json"))).not.toContain(COMMAND[0]!);
   });
 
+  test("an entry that runs another program keeps the user's own keys when it is replaced", () => {
+    const dir = newProject("app");
+    adapter.setup(dir, COMMAND);
+    const withUserKeys = `${read(user("config.toml"))}env_vars = ["GH_TOKEN"]\n\n[mcp_servers.tmb.env]\nX = "1"\n`;
+    writeFileSync(user("config.toml"), withUserKeys);
+    expect(adapter.setup(dir, NEWER)).toContain(`Replaced the tmb program in ${user("config.toml")}: every project that uses this entry now runs \`${NEWER[0]}\`, not \`${COMMAND[0]}\`.`);
+    expect(read(user("config.toml"))).toBe(withUserKeys.replace(COMMAND[0]!, NEWER[0]!));
+  });
+
   test.each([
     ["config.toml", "not = = toml"],
     ["hooks.json", "{ not json"],

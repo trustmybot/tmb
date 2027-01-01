@@ -1,6 +1,6 @@
 // How a run and a session were billed and which provider served their model, from each host's own hooks
-// (trustmybot/tmb#838): the billing is the Human's answer for the host the row ran on, when the row was made,
-// where the host's file says nothing of it (detected-billing.test.ts has what it says); the provider is the host's own word, and NULL where it gives none.
+// (trustmybot/tmb#838): the billing a row starts with, before the host's file says it
+// (detected-billing.test.ts has what it says); the provider is the host's own word, and NULL where it gives none.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
@@ -8,9 +8,7 @@ import { adapter as antigravity } from "../../../src/adapters/antigravity/index.
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
 import { adapter as codex } from "../../../src/adapters/codex/index.ts";
 import type { HostAdapter } from "../../../src/adapters/index.ts";
-import type { HostBillings } from "../../../src/engine/workspace/index.ts";
-import type { Run, Session, Store } from "../../../src/engine/record/index.ts";
-import { writeSettings } from "../../lib/config.ts";
+import type { Billing, Run, Session, Store } from "../../../src/engine/record/index.ts";
 import { hostRunLines, hostRunSession } from "../../lib/host-runs/index.ts";
 import { recordHostRun, withRecordAt } from "../../lib/record.ts";
 import { useParentClimb } from "../../lib/test-flag.ts";
@@ -27,8 +25,7 @@ const PLANNER = { kind: "agent", role: "planner", host: "test" } as const;
 const SESSION = "session-1";
 
 const withStore = <T>(use: (store: Store) => T): T => withRecordAt(project, use);
-const answer = (billing: HostBillings) =>
-  writeSettings(project, { host_roles: { "claude-code": "planner", codex: "planner", antigravity: "planner" }, host_billing: billing });
+const openSession = (host: HostAdapter, billing?: Billing) => withStore((store) => store.openSession({ host: host.id, hostSessionId: SESSION, role: "planner", billing }));
 const raise = (host: HostAdapter, name: string, event: string, fields: Record<string, unknown> = {}) =>
   host.answerHook(name, JSON.stringify({ session_id: SESSION, cwd: project, hook_event_name: event, ...fields }), ATTENDED);
 const sessionOf = (host: HostAdapter, id = SESSION): Session => withStore((store) => store.sessionOf(host.id, id)!);
@@ -59,44 +56,45 @@ function startWorker(host: HostAdapter, task: string): void {
 const stopWorker = (host: HostAdapter, file: string) => raise(host, "subagent-stop", "SubagentStop", { agent_id: "agent-1", agent_type: "worker", agent_transcript_path: file });
 
 describe("the billing of a new run and session", () => {
-  test("is unknown with no answer, then the host's answer, and a later answer changes no earlier row", () => {
-    const [before, during, after] = [openTask(), openTask(), openTask()];
-    startWorker(claudeCode, before);
-    expect([sessionOf(claudeCode).billing, runOf(before).billing]).toEqual([null, null]);
-    answer({ "claude-code": "subscription" });
-    startWorker(claudeCode, during);
-    raise(claudeCode, "session-start", "SessionStart", { session_id: "session-2" });
-    answer({ "claude-code": "api" });
-    startWorker(claudeCode, after);
-    raise(claudeCode, "session-start", "SessionStart", { session_id: "session-3" });
-    // The session made before the first answer stays unknown, though runs of it have an answer.
-    raise(claudeCode, "session-start", "SessionStart", { source: "resume" });
-    expect([SESSION, "session-2", "session-3"].map((id) => sessionOf(claudeCode, id).billing)).toEqual([null, "subscription", "api"]);
-    expect([before, during, after].map((task) => runOf(task).billing)).toEqual([null, "subscription", "api"]);
-  });
+  const inWorktree = () => ({ session_id: "worker", conversationId: "worker", rootConversationId: "worker", cwd: worktree(), workspacePaths: [worktree()] });
 
-  test("is the answer of the host the row ran on: a worker on another host than the planner's has that host's", () => {
+  test.each([[claudeCode.name, claudeCode, null], [codex.name, codex, null], [antigravity.name, antigravity, "subscription"]] as const)("on %s, which tmb starts for a task, is %p", (_name, host, billing) => {
     const task = openTask();
-    const own = openTask();
-    answer({ "claude-code": "subscription", codex: "api" });
-    raise(claudeCode, "session-start", "SessionStart");
-    startWorker(claudeCode, own);
-    const inWorktree = { session_id: "worker", cwd: worktree() };
-    raise(codex, "session-start", "SessionStart", { ...inWorktree, source: "startup" });
-    raise(codex, "user-prompt-submit", "UserPromptSubmit", { ...inWorktree, prompt: `task_id=${task}` });
-    expect([sessionOf(claudeCode).billing, runOf(own)]).toMatchObject(["subscription", { host: "claude-code", billing: "subscription" }]);
-    expect([sessionOf(codex, "worker").billing, runOf(task)]).toMatchObject(["api", { host: "codex", billing: "api" }]);
+    raise(host, "session-start", "SessionStart", { ...inWorktree(), lastUserInput: `task_id=${task}` });
+    if (host !== antigravity) raise(host, "user-prompt-submit", "UserPromptSubmit", { ...inWorktree(), prompt: `task_id=${task}` });
+    expect([sessionOf(host, "worker").billing, runOf(task)]).toMatchObject([billing, { host: host.id, billing }]);
   });
 
-  test("is unknown for Not sure, for a host not answered yet, and when the settings cannot be read", () => {
-    answer({ "claude-code": "unknown" });
-    const [unsure, unasked, unread] = [openTask(), openTask(), openTask()];
-    startWorker(claudeCode, unsure);
-    startWorker(codex, unasked);
-    withStore((store) => writeFileSync(path.join(store.folder, "config.toml"), 'host_billing = { claude-code = "sk-made-up" }\n'));
-    startWorker(claudeCode, unread);
-    // Settings tmb cannot read stop no start.
-    expect([unsure, unasked, unread].map((task) => runOf(task))).toMatchObject([{ billing: null }, { billing: null }, { billing: null }]);
+  test.each([[claudeCode.name, claudeCode], [codex.name, codex]] as const)("on %s, a subagent's run starts as its session is billed, and keeps that with no stop", (_name, host) => {
+    for (const billing of ["subscription", "api"] as const) {
+      const task = openTask();
+      openSession(host);
+      withStore((store) => store.setSessionBilling(host.id, SESSION, billing));
+      startWorker(host, task);
+      expect(runOf(task)).toMatchObject({ billing, endedAt: null });
+    }
+  });
+
+  test("is unknown for a subagent of a session whose billing is unknown", () => {
+    const task = openTask();
+    startWorker(claudeCode, task);
+    expect([sessionOf(claudeCode).billing, runOf(task).billing]).toEqual([null, null]);
+  });
+
+  test("is not taken from a session on a local model", () => {
+    const task = openTask();
+    openSession(claudeCode, "subscription");
+    withStore((store) => store.setSessionProvider(claudeCode.id, SESSION, "local"));
+    startWorker(claudeCode, task);
+    expect(runOf(task).billing).toBeNull();
+  });
+
+  test("is not taken from a planner's session on another host", () => {
+    const task = openTask();
+    openSession(claudeCode, "subscription");
+    raise(codex, "session-start", "SessionStart", { ...inWorktree(), source: "startup" });
+    raise(codex, "user-prompt-submit", "UserPromptSubmit", { ...inWorktree(), prompt: `task_id=${task}` });
+    expect([sessionOf(codex, "worker").billing, runOf(task)]).toMatchObject([null, { host: "codex", billing: null }]);
   });
 });
 
@@ -159,7 +157,7 @@ describe("the provider of a run tmb started itself", () => {
     if (host !== antigravity) raise(host, "user-prompt-submit", "UserPromptSubmit", { ...fields, prompt: `task_id=${task}` });
     const reader = host.runReader();
     for (const line of lines) reader.read(line);
-    recordHostRun({ projectDir: project, host: host.id, startId: "none" }, reader.end(), { exitCode: 0, signal: null, wallMs: 1 });
+    recordHostRun({ projectDir: project, host: host.id, startId: "none" }, reader.end(), { exitCode: 0, signal: null });
     return { run: runOf(task).provider, session: sessionOf(host, id).provider };
   }
 

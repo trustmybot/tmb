@@ -1,17 +1,12 @@
 // Schema version 29 (trustmybot/tmb#468): what a project adds to its team is an `extensions` row, one
-// per (kind, name, source), and a run whose runner is an installed agent extension names it.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+// per (kind, name, source).
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { decide, openProjectStore } from "../../../../src/engine/index.ts";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { SCHEMA_VERSION, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { assertValues } from "../../../../src/engine/record/projections.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
-import { HUMAN, PLANNER, WORKER, dbPath, openTestStore, peek, useStoreFixture, EVENTS_SQL, expectRebuildEqual, eventCount } from "../../../lib/store-fixtures.ts";
-import { usingStore } from "../../../lib/record.ts";
+import { besidesUsage, dbPath, eventCount, EVENTS_SQL, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -24,7 +19,7 @@ useStoreFixture(() => {
 const at = (n: number) => `2026-11-01T00:00:${String(n).padStart(2, "0")}.000Z`;
 
 describe("an upgrade from v28 (trustmybot/tmb#468)", () => {
-  test("adds an empty extensions table and runs.extension_id NULL on every run, writes no event, leaves no broken link, and a rebuild gives the same rows", () => {
+  test("adds an empty extensions table, writes no event, leaves no broken link, and a rebuild gives the same rows", () => {
     const old = new Database(dbPath, { create: true });
     old.run("PRAGMA foreign_keys = ON");
     for (const step of SCHEMA_STEPS.slice(0, 28)) runStep(old, step);
@@ -49,7 +44,7 @@ describe("an upgrade from v28 (trustmybot/tmb#468)", () => {
     peek((db) => {
       expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(db.query("SELECT * FROM extensions").all()).toEqual([]);
-      expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, extension_id: null, requested_model: null, amount: null, host_report: null, billing: null, provider: null, effort_source: null })));
+      expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...besidesUsage(row), requested_model: null, host_report: null, missing_requests: null, billing: null, provider: null, effort_source: null })));
       expect(db.query(EVENTS_SQL).all()).toEqual(oldEvents);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
     });
@@ -184,59 +179,5 @@ describe("an install is one row per (kind, name, source) (trustmybot/tmb#468)", 
     expect(() => assertValues("extension", { state: "gone" }, HUMAN)).toThrow(ValueError);
     expect(() => assertValues("extension", { kind: "plugin" }, HUMAN)).toThrow(ValueError);
     expect(() => assertValues("extension", { kind: "agent", state: "installed" }, HUMAN)).not.toThrow();
-  });
-});
-
-describe("a run names the installed agent extension that ran it (trustmybot/tmb#468)", () => {
-  test("a run whose runner is an installed agent extension records its id; a shipped role's, a removed one's and another kind's do not; a rebuild keeps it", () => {
-    const s = (store = openTestStore());
-    const agent = s.recordExtensionInstall({ kind: "agent", name: "designer", source: null }, HUMAN);
-    s.recordExtensionInstall({ kind: "skill", name: "lint-fix", source: null }, HUMAN);
-    // An agent extension that takes a shipped role's name never claims that role's runs.
-    s.recordExtensionInstall({ kind: "agent", name: "worker", source: null }, HUMAN);
-    const ran = s.appendRun(WORKER, { role: "worker", runner: "designer" });
-    expect(s.getRun(ran)!.extensionId).toBe(agent.id);
-    expect(s.getRun(s.appendRun(WORKER, { role: "worker", runner: "worker" }))!.extensionId).toBeNull();
-    expect(s.getRun(s.appendRun(WORKER, { role: "worker" }))!.extensionId).toBeNull();
-    expect(s.getRun(s.appendRun(WORKER, { role: "worker", runner: "lint-fix" }))!.extensionId).toBeNull();
-    s.markExtensionRemoved(agent.id, HUMAN);
-    expect(s.getRun(s.appendRun(WORKER, { role: "worker", runner: "designer" }))!.extensionId).toBeNull();
-    // The earlier run still names the removed row.
-    expect(s.getRun(ran)!.extensionId).toBe(agent.id);
-    expectRebuildEqual(s);
-  });
-});
-
-/** A project folder of its own, for the tests that go through the gate. */
-let project: string;
-const savedProjectDir = process.env.CLAUDE_PROJECT_DIR;
-beforeEach(() => {
-  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-extensions-")));
-  delete process.env.CLAUDE_PROJECT_DIR;
-});
-afterEach(() => {
-  rmSync(project, { recursive: true, force: true });
-  if (savedProjectDir === undefined) delete process.env.CLAUDE_PROJECT_DIR;
-  else process.env.CLAUDE_PROJECT_DIR = savedProjectDir;
-});
-
-function withProject<T>(use: (s: Store) => T, create = false): T {
-  return usingStore(openProjectStore(project, { create }), use);
-}
-
-describe("a run the gate opens (trustmybot/tmb#468)", () => {
-  test("a worker started as an installed agent extension names it; one started as the shipped worker names none", () => {
-    const { taskId, agentId } = withProject((s) => {
-      const agent = s.recordExtensionInstall({ kind: "agent", name: "designer", source: null }, HUMAN);
-      const worktree = mkdtempSync(path.join(project, "wt-"));
-      return { agentId: agent.id, taskId: s.appendTask(PLANNER, { issueId: s.createIssue(PLANNER, { title: "Goal" }), title: "Work", spec: "{}", state: "in_progress", worktree }) };
-    }, true);
-    decide({ type: "before-agent-start", projectDir: project, host: "host-a", role: "worker", runner: "designer", action: `task_id=${taskId}` });
-    withProject((s) => expect(s.listTaskRuns(taskId)[0]).toMatchObject({ runner: "designer", extensionId: agentId }));
-    decide({ type: "before-agent-start", projectDir: project, host: "host-a", role: "worker", runner: "worker", action: `task_id=${taskId}` });
-    withProject((s) => {
-      const runs = s.listTaskRuns(taskId);
-      expect(runs.find((run) => run.runner === "worker")).toMatchObject({ extensionId: null });
-    });
   });
 });

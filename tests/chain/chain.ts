@@ -2,7 +2,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { RECORD_BUGS, type RunRow, strandedRuns } from "./record.ts";
+import { RECORD_BUGS, type RunRow, strandedRuns, withCost } from "./record.ts";
 import { BASE, PROGRAM, REMOTE_REPOS, type World } from "./world.ts";
 
 export type Step = {
@@ -188,7 +188,7 @@ export function recordHoles(world: World): { holes: string[]; stranded: string[]
     const tasks = db.query("SELECT t.id, t.state, t.commit_sha, nullif(r.path, '.') AS repo, t.title, t.kind, t.feature_id, t.review_mode FROM tasks t LEFT JOIN repos r ON r.id = t.repo_id WHERE t.state = 'done'").all() as TaskRow[];
     for (const task of tasks) {
       const name = `done task ${task.id} (${task.title})`;
-      const runs = db.query("SELECT * FROM runs WHERE task_id = ?").all(task.id) as RunRow[];
+      const runs = withCost(db, db.query("SELECT * FROM runs WHERE task_id = ?").all(task.id) as Omit<RunRow, "cost">[]);
       if (task.kind !== "docs" && !runs.some((run) => run.ended_at !== null && run.cost !== null)) (strandedRuns(runs).length > 0 ? stranded : holes).push(`${name} has no run that ended with its tokens`);
       const hasChecks = (config.repos?.[task.repo ?? "."]?.checks ?? ["?"]).length > 0;
       const ran = db.query("SELECT count(*) AS n FROM check_runs WHERE task_id = ? AND result IS NOT NULL").get(task.id) as { n: number };

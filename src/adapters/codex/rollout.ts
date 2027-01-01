@@ -1,17 +1,18 @@
 // What a Codex rollout file holds that tmb records: the model and effort of the last turn_context, the provider, how it is billed,
 // the session's token total from the last token_count with a total, the model's tool calls and its open question cards. A rollout
 // is JSON lines; its shapes may change, so anything unreadable gives null for what is missing and never an error.
-import { closeSync, fstatSync, openSync, readFileSync } from "node:fs";
-import type { Billing, ModelUsage, SessionReading, TmbEvent } from "../../engine/index.ts";
-import { calledTool, isObject, type JsonObject, promptRange, type RequestUsage, type ToolCall, type ToolCounts, toolCountsOf, usageParts } from "../common/index.ts";
+import { closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
+import path from "node:path";
+import type { Billing, NewModelRequest, ModelUsage, RequestReading, SessionReading, TmbEvent } from "../../engine/index.ts";
+import { calledTool, isObject, type JsonObject, ownRequests, promptRange, type RequestUsage, type StartedAgents, type ToolCall, type ToolCounts, toolCountsOf, usageOf, withStartedAgents } from "../common/index.ts";
 import type { SessionLook } from "../host-adapter.ts";
-import { pagesUpTo, rolloutOf } from "./activity.ts";
+import { laterThreads, pagesUpTo, rolloutOf } from "./activity.ts";
 import { API_RUN, ASK_TOOL, HOLD_OPENING, HOOK_PROMPT_TAG, REPLY_TAG } from "./host.ts";
 
-/** What a rollout shows: each field null when the file has no line for it, and `tools` only when it has no line tmb can read. `providerId` is Codex's own id of the thread's provider, and `provider` what the record calls it. */
-export type RolloutReading = { model: string | null; effort: string | null; providerId: string | null; provider: string | null; billing: Billing | null; usage: ModelUsage[] | null; tools: ToolCounts | null };
+/** What a rollout shows: each field null when the file has no line for it, and `tools` only when it has no line tmb can read. `requests` are the ones `usage` is the sum of. `providerId` is Codex's own id of the thread's provider, and `provider` what the record calls it. */
+export type RolloutReading = { model: string | null; effort: string | null; providerId: string | null; provider: string | null; billing: Billing | null; usage: ModelUsage[] | null; requests: NewModelRequest[]; tools: ToolCounts | null };
 
-const NOTHING: RolloutReading = { model: null, effort: null, providerId: null, provider: null, billing: null, usage: null, tools: null };
+const NOTHING: RolloutReading = { model: null, effort: null, providerId: null, provider: null, billing: null, usage: null, requests: [], tools: null };
 
 function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value : null;
@@ -76,15 +77,21 @@ const lacksFirstPage = ([earliest]: readonly RolloutLine[][]): boolean => earlie
 /** Whether the first page of the thread whose rollout is at `file` cannot be found or read, so that its use is not known. */
 export const firstPageMissing = (file: string): boolean => lacksFirstPage(pagesOfRollout(file));
 
+/** The thread whose history the rollout opens with a copy of; null for one that is no fork's, or whose page builds on its parent's and copies nothing. */
+function copiedThread(lines: readonly RolloutLine[]): string | null {
+  const meta = metaOf(lines);
+  return meta === undefined || isObject(meta.history_base) ? null : text(meta.forked_from_id);
+}
+
 /**
- * The lines the rollout's own thread wrote; null when a fork's cannot be told from its parent's. A forked thread's
+ * The index of the first line the rollout's own thread wrote; null when a fork's cannot be told from its parent's. A forked thread's
  * rollout opens with a copy of its parent's history, which names no thread; its own part starts at the first line that names it.
  */
-function ownLines(lines: readonly RolloutLine[]): readonly RolloutLine[] | null {
-  const meta = metaOf(lines);
-  if (meta === undefined || text(meta.forked_from_id) === null) return lines;
-  const start = lines.findIndex(({ payload }) => payload.thread_id !== undefined && payload.thread_id === meta.id);
-  return start === -1 ? null : lines.slice(start);
+function ownStart(lines: readonly RolloutLine[]): number | null {
+  if (copiedThread(lines) === null) return 0;
+  const own = metaOf(lines)!.id;
+  const start = lines.findIndex(({ payload }) => payload.thread_id !== undefined && payload.thread_id === own);
+  return start === -1 ? null : start;
 }
 
 /** The index of the first line whose time `matches`; the number of lines when there is none. */
@@ -171,25 +178,71 @@ function baseOfPage({ info, total }: { info: JsonObject; total: JsonObject }, re
   });
 }
 
+/** The tokens of the four COUNTERS in the record's classes: Codex counts both the cached and the written tokens inside its input. */
+function classesOf([input = 0, cached = 0, output = 0, written = 0]: readonly number[]): Pick<RequestUsage, (typeof CLASSES)[number]> {
+  const cacheRead = Math.min(cached, input);
+  return { inputTokens: Math.max(0, input - cacheRead - written), outputTokens: output, cacheReadTokens: cacheRead, cacheWriteTokens: written };
+}
+const CLASSES = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
+
+/** The four COUNTERS of one request; null when `usage` does not give both its input and its output. */
+function countsOf(usage: unknown): number[] | null {
+  if (!isObject(usage) || !isCount(usage.input_tokens) || !isCount(usage.output_tokens)) return null;
+  return COUNTERS.map((key) => (isCount(usage[key]) ? usage[key] : 0));
+}
+
+/** Codex's own record of one request: a token_usage_record line, which it writes just before the request's token_count. */
+type UsageRecord = { responseId: string; counts: string };
+
+/**
+ * The rows that hold what the thread's total grew by at one token_count, which add up to exactly that. The request it reports
+ * is one, under its response id, or under the thread and the total it brought it to, which a copy of the line keeps while its place in the
+ * file can change. The total can grow by more than that request, as when Codex wrote no token_count for another: the rest is a row of its own,
+ * marked as a total. When it grew by less, or the line does not give the request, the growth is one such row, as nothing says which request it is of.
+ */
+function rowsOf(advances: readonly number[], info: JsonObject, record: UsageRecord | null, mark: string, shared: Omit<NewModelRequest, "id" | "request">, conditions: Omit<RequestUsage, (typeof CLASSES)[number]>): NewModelRequest[] {
+  const grown = classesOf(advances);
+  const counts = countsOf(info.last_token_usage);
+  const request = counts === null ? null : classesOf(counts);
+  const total = (tokens: typeof grown): NewModelRequest => ({ ...shared, id: `${mark}/total`, isTotal: true, request: { ...conditions, ...tokens } });
+  if (request === null || CLASSES.some((key) => request[key] > grown[key]) || CLASSES.every((key) => request[key] === 0)) return [total(grown)];
+  const id = record?.counts === JSON.stringify(counts) ? record.responseId : mark;
+  const rest = Object.fromEntries(CLASSES.map((key) => [key, grown[key] - request[key]])) as typeof grown;
+  return [{ ...shared, id, request: { ...conditions, ...request } }, ...(CLASSES.some((key) => rest[key] > 0) ? [total(rest)] : [])];
+}
+
 /**
  * Read a thread's pages, in order, as one rollout: cumulative advances under the model active when each total was reported.
  * With `since`, only the advances and the calls written then or later count; the lines before say what the thread had used, and the model and effort until a later line names them.
- * With `until`, nothing written after it counts.
+ * With `until`, nothing written after it counts. `unnamed` stands for the thread's id where no line gives it.
+ * What a fork copied from its parent counts for nothing but the totals its own advances start from. Where no line tells the copy, the
+ * parent's own rollout does, and each request left is said to be perhaps a copy. With `countsCopies`, they count like the thread's own.
  */
-function readingOfPages(pages: readonly RolloutLine[][], since?: string, until?: string): RolloutReading {
+function readingOfPages(pages: readonly RolloutLine[][], unnamed: string, since?: string, until?: string, countsCopies = false): RolloutReading {
   let model: string | null = null;
   let effort: string | null = null;
   const previous = new Map<string, number>();
-  const perModel = new Map<string, ModelUsage>();
-  const requests = new Map<string, RequestUsage[]>();
+  const requests: NewModelRequest[] = [];
+  // The thread that wrote the lines: a fork's rollout opens with its own metadata, then a copy of its parent's lines, until a line names the fork again.
+  let thread = unnamed;
+  let record: UsageRecord | null = null;
+  // How often the thread grew to each total: one that went back to an earlier total can reach the same one again, with another request.
+  const timesReached = new Map<string, number>();
   const pagesOnHistory = new Set(pages.filter(buildsOnHistory).map(metaOf));
   const totalsSeen = new Set<string>();
   let awaitsNewTotal = false;
   const everyLine = pages.flat();
   const lines = until === undefined ? everyLine : linesUntil(everyLine, until);
-  const start = since === undefined ? 0 : firstLineSince(lines, since);
+  const ownFrom = countsCopies ? 0 : ownStart(lines);
+  const start = Math.max(ownFrom ?? 0, since === undefined ? 0 : firstLineSince(lines, since));
   for (const [index, entry] of lines.entries()) {
     const { payload } = entry;
+    if (entry.type === "session_meta") thread = (buildsOnHistory([entry]) ? null : text(payload.forked_from_id)) ?? text(payload.id) ?? thread;
+    else thread = text(payload.thread_id) ?? thread;
+    if (entry.type === "token_usage_record") {
+      const [responseId, usage] = [text(payload.response_id), countsOf(payload.usage)];
+      record = responseId === null || usage === null ? null : { responseId, counts: JSON.stringify(usage) };
+    }
     if (entry.type === "turn_context") {
       model = text(payload.model) ?? model;
       effort = text(payload.effort);
@@ -199,6 +252,8 @@ function readingOfPages(pages: readonly RolloutLine[][], since?: string, until?:
     const reported = totalOf(entry);
     if (reported === null) continue;
     const { info, total } = reported;
+    const ownRecord = record;
+    record = null;
     const counts = JSON.stringify(COUNTERS.map((key) => total[key]));
     if (awaitsNewTotal) {
       const repeated = totalsSeen.has(counts);
@@ -213,59 +268,129 @@ function readingOfPages(pages: readonly RolloutLine[][], since?: string, until?:
       previous.set(key, current);
       return current - before;
     });
-    if (index < start || model === null || !advances.some((n) => n > 0)) continue;
-    const [input = 0, cached = 0, output = 0, written = 0] = advances;
-    const cacheRead = Math.min(cached, input);
-    const usage = perModel.get(model) ?? { model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    if (!advances.some((n) => n > 0)) continue;
+    const reached = `${thread}/${COUNTERS.map((key) => total[key] ?? "").join("-")}`;
+    const times = (timesReached.get(reached) ?? 0) + 1;
+    timesReached.set(reached, times);
+    if (index < start || model === null) continue;
     const at = timestamp(entry.timestamp);
-    const request: RequestUsage = {
-      firstUsedAt: at,
-      tier: null,
-      region: null,
-      ...promptRange(promptTokens(info), PROMPT_LIMITS),
-      // Codex counts both the cached and the written tokens inside its input.
-      inputTokens: Math.max(0, input - cacheRead - written),
-      outputTokens: output,
-      cacheReadTokens: cacheRead,
-      cacheWriteTokens: written,
-    };
-    usage.inputTokens += request.inputTokens;
-    usage.outputTokens += request.outputTokens;
-    usage.cacheReadTokens += request.cacheReadTokens;
-    usage.cacheWriteTokens += request.cacheWriteTokens;
-    if (at !== null) {
-      if (usage.firstUsedAt === undefined || at < usage.firstUsedAt) usage.firstUsedAt = at;
-      if (usage.lastUsedAt === undefined || at > usage.lastUsedAt) usage.lastUsedAt = at;
-    }
-    perModel.set(model, usage);
-    const held = requests.get(model);
-    if (held === undefined) requests.set(model, [request]);
-    else held.push(request);
-  }
-  for (const [name, usage] of perModel) {
-    const parts = usageParts(requests.get(name) ?? []);
-    if (parts !== undefined) usage.parts = parts;
+    const conditions = { firstUsedAt: at, tier: null, region: null, ...promptRange(promptTokens(info), PROMPT_LIMITS) };
+    requests.push(...rowsOf(advances, info, ownRecord, times === 1 ? reached : `${reached}/${times}`, { model, last: at }, conditions));
   }
   // Codex's own id of the provider the thread was set to, a custom one of the user's too, word for word (trustmybot/tmb#838), but for the id tmb makes for a start on the user's API key.
   const providerId = text(metaOf(lines)?.model_provider);
   const provider = providerId !== null && isInlineProviderId(API_RUN.providerPrefix, providerId) ? API_RUN.recordedProvider : providerId;
-  const own = since === undefined ? ownLines(lines) : lines.slice(start);
-  const tools = lines.length === 0 ? null : toolsOf(own ?? lines);
-  const billing = own === null ? null : billingOfLines(own, provider);
-  return { model, effort, providerId, provider, billing, usage: perModel.size === 0 ? null : [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model)), tools };
+  const own = lines.slice(start);
+  const tools = lines.length === 0 ? null : toolsOf(own);
+  const billing = ownFrom === null && since === undefined ? null : billingOfLines(own, provider);
+  const made = ownFrom === null ? perhapsCopied(requests, copiedThread(lines)!) : requests;
+  return { model, effort, providerId, provider, billing, usage: usageOf(made), requests: made, tools };
+}
+
+/** The requests of a fork's rollout that the rollout of its parent, the thread `parent`, does not hold, each said to be perhaps a copy. */
+function perhapsCopied(requests: readonly NewModelRequest[], parent: string): NewModelRequest[] {
+  const file = rolloutOf(parent);
+  // What the parent copied from its own parent is in the fork's copy too.
+  const held = file === null ? [] : readingOfPages(pagesOfRollout(file), parent, undefined, undefined, true).requests;
+  return ownRequests(ownRequests(requests, new Set(held.map(({ id }) => id))), null);
 }
 
 /** Reads the text of one rollout file alone, without the other pages of its thread. */
-const readingOfRollout = (rollout: string, since?: string): RolloutReading => readingOfPages([linesOf(rollout)], since);
+const readingOfRollout = (rollout: string, threadId: string, since?: string): RolloutReading => readingOfPages([linesOf(rollout)], threadId, since);
 
 /** Reads the thread whose rollout is at `file`, that page and those before it, from `since` on and up to `until` when they are given; nothing when the path is missing, null or unreadable. */
-export function readRollout(file: string | undefined | null, since?: string, until?: string): RolloutReading {
-  if (file === undefined || file === null || file === "") return NOTHING;
+export const readRollout = (file: string | undefined | null, since?: string, until?: string): RolloutReading => new RunRollout(file).read(since, until);
+
+/** The metadata that opens the rollout at `file`, from its first line alone, as a rollout is megabytes; null when it cannot be read or is none. */
+function openingMetaOf(file: string): JsonObject | null {
+  let opened: number | undefined;
   try {
-    const pages = pagesOfRollout(file);
-    return pages.length === 0 ? NOTHING : readingOfPages(pages, since, until);
+    opened = openSync(file, "r");
+    const read: Buffer[] = [];
+    for (;;) {
+      const chunk = Buffer.alloc(OPENING_BYTES);
+      const size = readSync(opened, chunk, 0, chunk.length, null);
+      const end = chunk.subarray(0, size).indexOf("\n");
+      read.push(chunk.subarray(0, end === -1 ? size : end));
+      if (end !== -1 || size === 0) break;
+    }
+    return metaOf(linesOf(Buffer.concat(read).toString("utf8"))) ?? null;
   } catch {
-    return NOTHING;
+    return null;
+  } finally {
+    if (opened !== undefined) closeSync(opened);
+  }
+}
+const OPENING_BYTES = 64 * 1024;
+
+/** The thread that started the subagent a rollout's metadata is of, null when it names none; undefined for a thread that is no subagent's. */
+function starterOf({ source }: JsonObject): string | null | undefined {
+  if (!isObject(source) || source.subagent === undefined) return undefined;
+  const spawn = isObject(source.subagent) ? source.subagent.thread_spawn : undefined;
+  return isObject(spawn) ? text(spawn.parent_thread_id) : null;
+}
+
+type StartedThreads = { threads: { agentId: string; pages: RolloutLine[][] }[]; missing: StartedAgents["missing"] };
+
+/** The rollout of one run, whose stop may read several parts of it: each file is read once, and the threads started inside it only when their requests are asked for. */
+export class RunRollout {
+  private readonly name: string;
+  private pages: RolloutLine[][] | undefined;
+  private started: StartedThreads | undefined;
+
+  constructor(private readonly file: string | undefined | null) {
+    this.name = path.parse(file ?? "").name;
+  }
+
+  private ownPages(): RolloutLine[][] {
+    return (this.pages ??= this.file ? pagesOfRollout(this.file) : []);
+  }
+
+  /** What the thread's rollout says, from `since` on and up to `until` when they are given. */
+  read(since?: string, until?: string): RolloutReading {
+    try {
+      const pages = this.ownPages();
+      return pages.length === 0 ? NOTHING : readingOfPages(pages, this.name, since, until);
+    } catch {
+      return NOTHING;
+    }
+  }
+
+  /** The `own` requests of that part, with those the threads started inside this one made in the same time. */
+  runRequests(own: readonly NewModelRequest[], since?: string, until?: string): RequestReading {
+    const { threads, missing } = (this.started ??= this.startedThreads());
+    return withStartedAgents(own, { agents: threads.map(({ agentId, pages }) => ({ agentId, requests: readingOfPages(pages, agentId, since, until).requests })), missing });
+  }
+
+  /**
+   * The threads started inside this one, at any depth. A rollout names the thread that started it and none names those it started, so the
+   * first line of each thread that began since is read. A subagent of the same session whose starter is not named may be one of them.
+   */
+  private startedThreads(): StartedThreads {
+    const meta = metaOf(this.ownPages()[0] ?? []);
+    const own = text(meta?.id);
+    if (!this.file || own === null) return { threads: [], missing: [] };
+    const later = laterThreads(this.file);
+    const byStarter = new Map<string, string[]>();
+    const missing: StartedAgents["missing"][number][] = [];
+    for (const [agentId, [firstPage]] of later) {
+      const opening = openingMetaOf(firstPage!);
+      const starter = opening === null ? undefined : starterOf(opening);
+      if (typeof starter === "string") byStarter.set(starter, [...(byStarter.get(starter) ?? []), agentId]);
+      else if (starter === null && text(meta?.session_id) !== null && opening!.session_id === meta!.session_id) missing.push({ agentId, cause: "starter_unknown" });
+    }
+    const threads: StartedThreads["threads"] = [];
+    const seen = new Set([own]);
+    const waiting = [...(byStarter.get(own) ?? [])];
+    for (let agentId = waiting.shift(); agentId !== undefined; agentId = waiting.shift()) {
+      if (seen.has(agentId)) continue;
+      seen.add(agentId);
+      waiting.push(...(byStarter.get(agentId) ?? []));
+      const pages = pagesOfRollout(later.get(agentId)!.at(-1)!);
+      if (pages.length === 0) missing.push({ agentId, cause: "unreadable" });
+      else threads.push({ agentId, pages });
+    }
+    return { threads, missing };
   }
 }
 
@@ -304,7 +429,7 @@ export function watchThread(threadId: string, since?: string): () => SessionLook
     }
     if (found === null || found === "unchanged") return found;
     seen = { identity: found.identity, version: found.version };
-    const { providerId, usage } = readingOfRollout(found.rollout, since);
+    const { providerId, usage } = readingOfRollout(found.rollout, threadId, since);
     return { provider: providerId, cost: usage };
   };
 }
@@ -320,10 +445,11 @@ export function totalBefore(file: string | null, since: string): JsonObject | nu
   return totalOf(last)!.total;
 }
 
-/** What a main session's own rollout at `file` says of it, from `since` on when it is given: its tokens, effort, provider, billing and tool calls. */
-export function sessionReadingOf(file: string | undefined | null, since?: string): SessionReading {
-  const { usage: cost, effort, provider, billing, tools } = readRollout(file, since);
-  return { cost, effort, provider, billing, ...(tools ?? {}) };
+/** What a main session's own rollout at `file` says of it, from `since` on when it is given: its tokens, effort, provider, billing and tool calls. With `ofRun`, the requests of the agents started inside the session are added, as its run's. */
+export function sessionReadingOf(file: string | undefined | null, since?: string, ofRun = false): SessionReading {
+  const rollout = new RunRollout(file);
+  const { usage: cost, requests, effort, provider, billing, tools } = rollout.read(since);
+  return { cost, ...(ofRun ? rollout.runRequests(requests, since) : { requests }), effort, provider, billing, ...(tools ?? {}) };
 }
 
 /** The spawn name and parent thread recorded in a subagent's session metadata. */

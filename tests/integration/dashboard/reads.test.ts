@@ -197,9 +197,11 @@ describe("the API reads the run measures (trustmybot/tmb#256)", () => {
       host: "claude-code",
       tokens: { input: 1050, output: 205, cacheRead: 5000, cacheWrite: 300 },
     });
-    expect(by("worker")!.cost).toEqual(SEED.workerCost);
+    const costOf = (role: string) => by(role)!.cost as Array<{ model: string }>;
+    expect(costOf("worker")).toHaveLength(SEED.workerCost.length);
+    for (const usage of SEED.workerCost) expect(costOf("worker")).toContainEqual(expect.objectContaining(usage));
     // The plugin migration's flat cost reads as one model's usage, a missing count as 0.
-    expect(by("reviewer")!.cost).toEqual([{ model: "sonnet", inputTokens: 400, outputTokens: 40, cacheReadTokens: 4, cacheWriteTokens: 0 }]);
+    expect(costOf("reviewer")).toMatchObject([{ model: "sonnet", inputTokens: 400, outputTokens: 40, cacheReadTokens: 4, cacheWriteTokens: 0 }]);
     expect(by("reviewer")!.tokens).toEqual({ input: 400, output: 40, cacheRead: 4, cacheWrite: 0 });
     // A run with no cost is unmeasured, never zero tokens.
     expect(by("planner")).toMatchObject({ cost: null, tokens: null, model: null, runner: null, tool_calls: null, stop_cause: null });

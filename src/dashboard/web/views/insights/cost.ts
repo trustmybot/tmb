@@ -130,7 +130,7 @@ export function amountPerTask(read: InsightCost, by: TaskCostGrouping): AmountBo
     label: top === undefined ? `No ${words} has enough priced tasks to compare.` : `${nameOf(top.name)} has ${priced.length > 1 ? 'the highest median amount per task of those with enough tasks' : 'a median amount per task of'}, ${format(top.amount.median!)}, over ${plural(top.amount.count, 'task')}.`,
     table: { columns: [heading, ...figureColumns('Tasks')], rows: groups[by].map((group) => [nameOf(group.name), ...figureCells(group.amount, format)]) },
     remarks: remarksOf(
-      `${rule} Its amount is that of all its own runs, whenever they ran; reviews of the whole pull request it is in are not its own.`,
+      `${rule} Its amount is that of all its own runs, whenever they ran; reviews of the whole pull request it is in, and what the planner used, are not its own.`,
       several[by] > 0 && `${plural(several[by], 'task')} with several ${many} ${several[by] === 1 ? 'counts' : 'count'} under each.`,
       drawn.length > 0 && none.length > 0 && `No task with every run priced: ${none.join(', ')}.`,
     ),
@@ -151,14 +151,14 @@ export function amountPerPullRequest(read: InsightCost): AmountBoxModel {
   const { format, ...state } = costState(amount.tally, read.minSample);
   return {
     rows: amount.count === 0 ? [] : [boxOf('merged', 'Merged pull requests', amount, plural(amount.count, 'pull request'))],
-    label: amount.median === null ? 'No merged pull request has every run priced' : `A merged pull request cost ${format(amount.median)} at the median, over ${plural(amount.count, 'pull request')}.`,
+    label: amount.median === null ? 'No merged pull request has every run priced' : `The agent runs of a merged pull request come to ${format(amount.median)} at the median, over ${plural(amount.count, 'pull request')}.`,
     table: {
       columns: ['Pull request', 'Address', 'Merged', 'Tasks', ...AMOUNT_COLUMNS],
       rows: pullRequests.map((pull) => [pull.name, pull.url, pull.mergedOn, pull.tasks, ...amountCells(pull.amount)]),
       rowLinks: pullRequests.map(pullRequestRowLink),
     },
     remarks: remarksOf(
-      'The amount of every own run of the tasks of each pull request merged in this period, whenever they ran. Each task counts in the one pull request it belongs to.',
+      'The amount of every own run of the tasks of each pull request merged in this period, whenever they ran. Each task counts in the one pull request it belongs to. What the planner used is in none.',
       withoutRuns > 0 && `${plural(withoutRuns, 'merged pull request')} whose tasks have no run left out.`,
     ),
     format,

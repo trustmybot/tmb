@@ -33,31 +33,6 @@ export type MissingAmount = { model: string; day?: string; why: "not_split" | "b
 /** What a cost's tokens cost, by day then model. A total of `lines` is complete only when `missing` is empty; otherwise it leaves out the tokens `missing` names. */
 export type Amount = { lines: AmountLine[]; missing: MissingAmount[] };
 
-const isTextOrNone = (value: unknown): boolean => value === undefined || typeof value === "string";
-
-function isAmountLine(value: unknown): value is AmountLine {
-  if (typeof value !== "object" || value === null) return false;
-  const { model, day, currency, low, high, prices } = value as Record<string, unknown>;
-  return [model, day, currency].every((text) => typeof text === "string") && [low, high].every(Number.isFinite) && Array.isArray(prices) && prices.every(Number.isInteger);
-}
-
-function isMissingAmount(value: unknown): value is MissingAmount {
-  if (typeof value !== "object" || value === null) return false;
-  const { model, day, why } = value as Record<string, unknown>;
-  return typeof model === "string" && isTextOrNone(day) && ["not_split", "before_first_price", "no_price"].includes(why as string);
-}
-
-/** An `amount` column's text read back; null for null and for any text that is not an amount. */
-export function storedAmountOf(text: string | null): Amount | null {
-  if (text === null) return null;
-  try {
-    const { lines, missing } = JSON.parse(text) as Record<string, unknown>;
-    return Array.isArray(lines) && lines.every(isAmountLine) && Array.isArray(missing) && missing.every(isMissingAmount) ? { lines, missing } : null;
-  } catch {
-    return null;
-  }
-}
-
 /** The source of a figure tmb works out itself, from tokens at list prices. */
 export type ListPriceSource = Exclude<AmountSource, "vendor_reported">;
 
@@ -201,16 +176,64 @@ export function rowsServing<Row extends Pick<PriceRow, "vendor" | "model">>(rows
   return rows.filter((row) => row.vendor === vendor && dashed(withoutMaker(row.model)) === dashed(model));
 }
 
+/** The rows that may price one model of a provider, with those in force from each time on that a price of them starts. */
+class ModelPrices {
+  private readonly starts: number[];
+  private readonly inForce = new Map<number, InForce>();
+  /** Whether they are of one vendor's one model: any other match is one nothing decides. */
+  readonly isOneModel: boolean;
+
+  constructor(private readonly rows: readonly PriceRow[]) {
+    this.starts = [...new Set(rows.map((row) => Date.parse(row.validFrom)))].sort((a, b) => b - a);
+    this.isOneModel = new Set(rows.map((row) => JSON.stringify([row.vendor, row.model]))).size === 1;
+  }
+
+  /** The rows in force at `at`; null before the first price. */
+  at(at: number): InForce | null {
+    const start = this.starts.find((from) => from <= at);
+    if (start === undefined) return null;
+    const held = this.inForce.get(start) ?? new InForce(rowsInForce(this.rows, start));
+    this.inForce.set(start, held);
+    return held;
+  }
+}
+
+/** The rows in force at one time, with those that fit each condition a part was used under. */
+class InForce {
+  private readonly fitting = new Map<string, PriceRow[]>();
+
+  constructor(readonly rows: readonly PriceRow[]) {}
+
+  fittingTo(part: UsagePart): readonly PriceRow[] {
+    const key = `${part.tier}\n${part.region}\n${part.promptOver}\n${part.promptUpTo}`;
+    const held = this.fitting.get(key) ?? this.rows.filter((row) => fits(row, part));
+    this.fitting.set(key, held);
+    return held;
+  }
+}
+
+/** The ModelPrices of each list of rows given, by provider and model: a page prices thousands of runs with the same few lists. */
+const modelPrices = new WeakMap<readonly PriceRow[], Map<string, ModelPrices>>();
+
+function pricesServing(rows: readonly PriceRow[], model: string, provider: string | null): ModelPrices {
+  const held = modelPrices.get(rows) ?? new Map<string, ModelPrices>();
+  modelPrices.set(rows, held);
+  const key = JSON.stringify([model, provider]);
+  const prices = held.get(key) ?? new ModelPrices(rowsServing(rows, model, provider));
+  held.set(key, prices);
+  return prices;
+}
+
 /** Prices every token one model used on one day, or says why the earliest part without a price has none. */
-function priceDay(parts: readonly UsagePart[], modelRows: readonly PriceRow[]): PricedCount[] | "before_first_price" | "no_price" {
-  if (new Set(modelRows.map((row) => JSON.stringify([row.vendor, row.model]))).size !== 1) return "no_price";
+function priceDay(parts: readonly UsagePart[], prices: ModelPrices): PricedCount[] | "before_first_price" | "no_price" {
+  if (!prices.isOneModel) return "no_price";
   const counts: PricedCount[] = [];
-  for (const part of [...parts].sort((a, b) => Date.parse(a.firstUsedAt) - Date.parse(b.firstUsedAt))) {
-    const at = Date.parse(part.firstUsedAt);
-    if (modelRows.every((row) => Date.parse(row.validFrom) > at)) return "before_first_price";
-    const inForce = rowsInForce(modelRows, at);
-    const fitting = inForce.filter((row) => fits(row, part));
-    for (const count of countsOf(part, inForce)) {
+  const byTime = parts.length === 1 ? parts : [...parts].sort((a, b) => Date.parse(a.firstUsedAt) - Date.parse(b.firstUsedAt));
+  for (const part of byTime) {
+    const inForce = prices.at(Date.parse(part.firstUsedAt));
+    if (inForce === null) return "before_first_price";
+    const fitting = inForce.fittingTo(part);
+    for (const count of countsOf(part, inForce.rows)) {
       const priced = priceCount(count, fitting);
       if (priced === null) return "no_price";
       counts.push(priced);
@@ -230,35 +253,49 @@ function lineOf(model: string, day: string, currency: string, counts: readonly P
   };
 }
 
+const utcDayOf = (at: string): string => (at.endsWith("Z") ? at : new Date(at).toISOString()).slice(0, 10);
+
+/** A cost that one provider served, with the rows that may price it. */
+export type ProvidedCost = { cost: ModelUsage[] | null; rows: readonly PriceRow[]; provider: string | null };
+
 /**
  * Prices a cost at its provider's rows in force when each part was first used; null when it is null or empty, so
  * not measured. A model's day is priced whole or is in `missing`: a line without some of its tokens
  * would read as a smaller cost.
  */
 export function amountOf(cost: ModelUsage[] | null, rows: readonly PriceRow[], provider: string | null = null): Amount | null {
-  if (cost === null || cost.length === 0) return null;
+  return amountOfAll([{ cost, rows, provider }]);
+}
+
+/** One amount of what several providers served, as amountOf gives it for one: a model's day is one line per currency, whoever served it. */
+export function amountOfAll(costs: readonly ProvidedCost[]): Amount | null {
+  if (costs.every(({ cost }) => cost === null || cost.length === 0)) return null;
   const notSplit = new Set<string>();
-  const days = new Map<string, { model: string; day: string; parts: UsagePart[] }>();
-  for (const { model, parts } of cost.filter(hasTokens)) {
-    if (parts === undefined || parts.length === 0) notSplit.add(model);
-    for (const part of parts ?? []) {
-      const day = new Date(part.firstUsedAt).toISOString().slice(0, 10);
-      const key = JSON.stringify([day, model]);
-      const held = days.get(key) ?? { model, day, parts: [] };
-      held.parts.push(part);
-      days.set(key, held);
+  const days = new Map<string, { model: string; day: string; served: Map<ProvidedCost, UsagePart[]> }>();
+  for (const provided of costs) {
+    for (const { model, parts } of (provided.cost ?? []).filter(hasTokens)) {
+      if (parts === undefined || parts.length === 0) notSplit.add(model);
+      for (const part of parts ?? []) {
+        const day = utcDayOf(part.firstUsedAt);
+        const key = JSON.stringify([day, model]);
+        const held = days.get(key) ?? { model, day, served: new Map() };
+        held.served.set(provided, [...(held.served.get(provided) ?? []), part]);
+        days.set(key, held);
+      }
     }
   }
   const lines: AmountLine[] = [];
   const missing: MissingAmount[] = [...notSplit].sort(compare).map((model) => ({ model, why: "not_split" }));
-  for (const { model, day, parts } of [...days.values()].sort((a, b) => compare(a.day, b.day) || compare(a.model, b.model))) {
-    const priced = priceDay(parts, rowsServing(rows, model, provider));
-    if (typeof priced === "string") {
-      missing.push({ model, day, why: priced });
+  for (const { model, day, served } of [...days.values()].sort((a, b) => compare(a.day, b.day) || compare(a.model, b.model))) {
+    const priced = [...served].map(([{ rows, provider }, parts]) => priceDay(parts, pricesServing(rows, model, provider)));
+    const why = priced.find((each) => typeof each === "string");
+    if (why !== undefined) {
+      missing.push({ model, day, why });
       continue;
     }
-    const currencies = [...new Set(priced.map((count) => count.currency))].sort(compare);
-    lines.push(...currencies.map((currency) => lineOf(model, day, currency, priced.filter((count) => count.currency === currency))));
+    const counts = priced.flatMap((each) => (typeof each === "string" ? [] : each));
+    const currencies = [...new Set(counts.map((count) => count.currency))].sort(compare);
+    lines.push(...currencies.map((currency) => lineOf(model, day, currency, counts.filter((count) => count.currency === currency))));
   }
   return { lines, missing };
 }

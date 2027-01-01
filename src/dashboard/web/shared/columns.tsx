@@ -9,7 +9,7 @@ import { exactCount } from './counts.ts';
 import { MUTED_DASH } from './mutedDash.tsx';
 import { PlannerFact, PlannerTerm } from './Planner.tsx';
 import { pageHref } from './route.ts';
-import { runTokenTotal, runUsage, TokenFigure } from './usage.tsx';
+import { MissingRequests, runTokenTotal, runUsage, TokenFigure } from './usage.tsx';
 
 export const SHA_LENGTH = 7;
 
@@ -63,7 +63,10 @@ export function durationText(ms: number): string {
 
 /** A run's total over every kind of token, with each kind in the title, or "not measured". */
 export const RunTokens = ({ run }: { run: Row }) => (
-  <TokenFigure total={runTokenTotal(run)} note={runUsage(run)?.kinds.map(({ kind, tokens }) => `${kind} ${exactCount(tokens)}`).join(', ')} />
+  <>
+    <TokenFigure total={runTokenTotal(run)} note={runUsage(run)?.kinds.map(({ kind, tokens }) => `${kind} ${exactCount(tokens)}`).join(', ')} />
+    <MissingRequests run={run} />
+  </>
 );
 
 export const runTokensCell = (r: Row) => <RunTokens run={r} />;

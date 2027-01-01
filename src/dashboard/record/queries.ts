@@ -10,7 +10,7 @@ import {
   pinsByRepo,
   pinsIn,
   PINS_PER_LIST,
-  runCostOf,
+  type ModelUsage,
   Store,
   ABANDONED,
   WORKER,
@@ -20,7 +20,6 @@ import {
   ticksToConfirm,
 } from "../../engine/index.ts";
 import type { BoundPullRequest, CheckRun, ConversationMeasures, EditedTitle, FailedRemoteCheck, GateDecisionPage, Intent, IssueCount, IssueDetail, IssueOfPullRequest, IssueOptions, IssuePullRequest, LinkedIssue, ListPins, Milestone, MilestoneDetail, PendingChange, PinList, PinnedRow, PullRequestDetail, PullRequestIssue, PullRequestRow, PullRequestTask, ReviewFinding, Row, RunListPage, RunTotals, SummedRuns, TaskAmountTotal, TaskDetail, TaskGroup, TasksUsage, TaskTokenTotal, WorkPlanner } from "../answers/index.ts";
-import { heldAmountOf } from "./amounts.ts";
 import { type WorkIntents, workIntents } from "./intents.ts";
 import { failedRemoteCheckCount, failedRemoteChecks, failedRemoteChecksOfTask, shownEnding } from "./failed-checks.ts";
 import { type AmountUse, type DimensionValues, NO_MODEL_LEVELS, usageAmountOf, useOfRun } from "./insights.ts";
@@ -45,10 +44,8 @@ import {
   RUN_SQL,
   RUN_TASK_MAKER,
   runAmount,
-  runRow,
   RUNS_IN_REPO,
   shape,
-  storedAmount,
   TokensPerModel,
   usageOf,
   usageOfRuns,
@@ -195,9 +192,9 @@ const taskRow = (names: NamedSessions) => (r: Row): Row => {
 const isEveryRun = (repo: string | undefined, filters: RunFilters): boolean => repo === undefined && !hasRunFilters(filters);
 
 const RUN_FILTER_SQL = `
-SELECT r.id, ${dimensionColumns("r")}, r.requested_model, r.runner, r.stop_cause, r.started_at, r.ended_at, r.outcome, r.cost, r.usage_source, r.amount, r.billing, t.title AS task_title, r.session_id, ${RUN_TASK_MAKER}, ${INTENT_ISSUE}${RUN_FROM}`;
-/** A run as the Runs & Gates list shows it: running until it ends, on its own host or else its creator's, its id after its kind. */
-const listedRunOf = (run: Row, dimensions: DimensionValues, intents: WorkIntents, names: NamedSessions): ListedRun => ({
+SELECT r.id, ${dimensionColumns("r")}, r.requested_model, r.runner, r.stop_cause, r.started_at, r.ended_at, r.outcome, r.usage_source, r.billing, t.title AS task_title, r.session_id, ${RUN_TASK_MAKER}, ${INTENT_ISSUE}${RUN_FROM}`;
+/** A run as the Runs & Gates list shows it: running until it ends, on its own host or else its creator's, its id after its kind; `withUsage` gives it what it used, asked for only by a list sorted by it. */
+const listedRunOf = (run: Row, dimensions: DimensionValues, intents: WorkIntents, names: NamedSessions, withUsage: (run: Row) => Row): ListedRun => ({
   kind: "run",
   id: String(run.id),
   title: run.task_title as string | null,
@@ -210,8 +207,8 @@ const listedRunOf = (run: Row, dimensions: DimensionValues, intents: WorkIntents
   planner: () => plannerNameIn(plannersOfRun(names, run.session_id, run.task_created_by)),
   intents: intents.of({ issue: run.intent_issue_id }),
   durationMs: durationMs(run.started_at, run.ended_at),
-  tokens: () => usageOf(run)?.total ?? null,
-  amount: () => runAmount(run).totals,
+  tokens: () => usageOf(withUsage(run))?.total ?? null,
+  amount: () => runAmount(withUsage(run)).totals,
   texts: [`run:${String(run.id)}`, run.task_title, run.run_model, run.requested_model, run.run_role, run.run_host, run.runner, run.stop_cause],
 });
 
@@ -282,7 +279,8 @@ const PIN_REPO_SQL: Record<PagePinKind, string> = {
 const PINNED_ROW: Record<PagePinKind, { sql: string; row: (names: NamedSessions) => (r: Row) => Row }> = {
   issue: { sql: `${ISSUE_LIST_SQL} WHERE i.id IN ${LISTED}`, row: issueRow },
   task: { sql: `${TASK_LIST_SQL} WHERE t.id IN ${LISTED}`, row: taskRow },
-  run: { sql: `${RUN_SQL} WHERE r.id IN ${LISTED}`, row: runRow },
+  // shownRuns shapes it, with what it used.
+  run: { sql: `${RUN_SQL} WHERE r.id IN ${LISTED}`, row: () => (run) => run },
   check: { sql: `${CHECK_RUN_SQL} WHERE c.id IN ${LISTED}`, row: checkRow },
 };
 
@@ -447,7 +445,7 @@ export class RecordQueries {
       const delivery = deliveryOf(String(task.state), boundTo.get(String(task.id)) ?? null);
       return deliveries.length === 0 || (delivery !== null && deliveries.includes(delivery));
     });
-    return this.work.listedTasks(kept, failedRemoteChecks(this.reader.store), closings, boundTo).map(this.work.withIntents((task) => ({ issue: task.issue_id }))).map(this.work.withBillings("task"));
+    return this.work.listedTasks(kept, () => failedRemoteChecks(this.reader.store), closings, boundTo).map(this.work.withIntents((task) => ({ issue: task.issue_id }))).map(this.work.withBillings("task"));
   }
 
   taskDetail(id: string): TaskDetail | null {
@@ -459,7 +457,7 @@ export class RecordQueries {
     return {
       task: this.work.withTotals(withPullRequests([taskRow(names)(task)], this.work.bindings([task], this.work.closingsOf([task]))), branchReviews)[0]!,
       check_runs: this.reader.all(`${CHECK_RUN_SQL} WHERE c.task_id = ? ORDER BY c.id DESC`, id).map(checkRow(names)),
-      runs: this.work.withAmounts(this.reader.all(`${RUN_SQL} WHERE r.task_id = ? ORDER BY r.id DESC`, id).map(runRow(names))),
+      runs: this.work.shownRuns(this.reader.all(`${RUN_SQL} WHERE r.task_id = ? ORDER BY r.id DESC`, id), names),
       reviews: this.reader.all(TASK_REVIEW_SQL, id, JSON.stringify([...sharedWith.keys()])).map((r) => ({ ...(shape(names, r, { findings: [] }) as Row & { findings: ReviewFinding[] }), shared_with: sharedWith.get(String(r.id)) ?? (r.shared_with as number | null), run: this.runById(r.run_id, names) })),
       ...failedRemoteChecksOfTask(this.reader.store, id),
     };
@@ -467,7 +465,7 @@ export class RecordQueries {
 
   private runById(id: unknown, names: NamedSessions): Row | null {
     const run = this.reader.db.query(`${RUN_SQL} WHERE r.id = ?`).get(id as string | null) as Row | null;
-    return run && this.work.withAmounts([runRow(names)(run)])[0]!;
+    return run && this.work.shownRuns([run], names)[0]!;
   }
 
   /** The Pull Requests list, each with the issues it is linked to, once each: those it closes, then those of the tasks bound to it. */
@@ -566,7 +564,7 @@ export class RecordQueries {
     const ids = JSON.stringify(listed.map((task) => task.id));
     const workOf = Map.groupBy(this.reader.all(WORKER_RUNS_SQL, WORKER, ids), (run) => run.task_id);
     const issueStates = new Map(this.reader.all("SELECT i.id, i.state FROM issues i WHERE i.id IN (SELECT t.issue_id FROM tasks t WHERE t.id IN (SELECT value FROM json_each(?)))", ids).map((issue) => [issue.id, String(issue.state)]));
-    const tasks = this.work.listedTasks(listed, [], closings, undefined, branchReviews).map((task): PullRequestTask => {
+    const tasks = this.work.listedTasks(listed, () => [], closings, undefined, branchReviews).map((task): PullRequestTask => {
       const work = workOf.get(task.id) ?? [];
       const newest = work.at(-1);
       const ended = work.filter((run) => run.ended_at !== null);
@@ -603,15 +601,17 @@ export class RecordQueries {
     const names = this.reader.namedSessions();
     const intents = workIntents(this.reader.db);
     const models = this.reader.modelList();
+    const found = this.reader.allIn(repo, RUN_FILTER_SQL, RUN_IN_REPO, [], "");
+    const withUsage = this.reader.usageReader(found);
     const listed = [
-      ...this.reader.allIn(repo, RUN_FILTER_SQL, RUN_IN_REPO, [], "").map((run) => listedRunOf(run, this.reader.dimensionsOf(run, models), intents, names)),
+      ...found.map((run) => listedRunOf(run, this.reader.dimensionsOf(run, models), intents, names, withUsage)),
       ...this.reader.allIn(repo, LISTED_CHECK_SQL, TASK_IN_REPO, [], "").map((check) => listedCheckOf(check, intents, names)),
       ...remoteChecks.map((check) => listedRemoteCheckOf(check, intents)),
     ];
     const { page, ...counts } = pageOfRuns(listed, ask);
     const idsOf = (kind: ListedRun["kind"]) => JSON.stringify(page.filter((row) => row.kind === kind).map((row) => row.id));
     const byId = <T extends Row | FailedRemoteCheck>(rows: T[]) => new Map(rows.map((row) => [row.id, row]));
-    const runs = byId(this.work.withDeliveries(this.work.withAmounts(this.reader.all(`${RUN_SQL} WHERE r.id IN ${LISTED}`, idsOf("run")).map(runRow(names)))));
+    const runs = byId(this.work.withDeliveries(this.work.shownRuns(this.reader.all(`${RUN_SQL} WHERE r.id IN ${LISTED}`, idsOf("run")), names)));
     const checks = byId(this.reader.all(`${CHECK_RUN_SQL} WHERE c.id IN ${LISTED}`, idsOf("check")).map(checkRow(names)));
     const remote = byId(remoteChecks);
     const rows = page.map(({ kind, id }) => (kind === "remote_check" ? { kind, row: remote.get(id)! } : { kind, row: (kind === "run" ? runs : checks).get(id)! }));
@@ -627,7 +627,9 @@ export class RecordQueries {
     const intents = workIntents(this.reader.db);
     const names = this.reader.namedSessions();
     const models = this.reader.modelList();
-    const kept = this.reader.all(RUN_FILTER_SQL).filter((run) => passesRunFilters(listedRunOf(run, this.reader.dimensionsOf(run, models), intents, names), filters));
+    const runs = this.reader.all(RUN_FILTER_SQL);
+    const withUsage = this.reader.usageReader(runs);
+    const kept = runs.filter((run) => passesRunFilters(listedRunOf(run, this.reader.dimensionsOf(run, models), intents, names, withUsage), filters));
     return { conditions: [`r.id IN ${LISTED}`], params: [JSON.stringify(kept.map((run) => run.id))] };
   }
 
@@ -662,10 +664,10 @@ export class RecordQueries {
   conversationMeasures(limit: number, repo?: string, filters: RunFilters = NO_RUN_FILTERS): ConversationMeasures[] {
     const every = isEveryRun(repo, filters);
     const kept = this.keptRuns(filters);
-    const runsOf = Map.groupBy(this.reader.allIn(repo, `SELECT ${RUN_CONVERSATION_SESSION} AS session_id, r.cost, r.amount, r.billing${RUN_FROM}`, RUN_IN_REPO, kept.conditions, "", ...kept.params), (run) => run.session_id);
+    const runsOf = Map.groupBy(this.reader.withUsage(this.reader.allIn(repo, `SELECT r.id, ${RUN_CONVERSATION_SESSION} AS session_id, r.usage_source, r.billing${RUN_FROM}`, RUN_IN_REPO, kept.conditions, "", ...kept.params)), (run) => run.session_id);
     const among = every ? "conversation_id IS NOT NULL" : `conversation_id IN (SELECT conversation_id FROM sessions WHERE id IN ${LISTED})`;
     const members = this.reader.all(
-      `SELECT id, conversation_id, host_session_id, started_at, ended_at, cost, amount, billing FROM sessions WHERE ${among} ORDER BY started_at DESC, id DESC`,
+      `SELECT id, conversation_id, host_session_id, started_at, ended_at, billing FROM sessions WHERE ${among} ORDER BY started_at DESC, id DESC`,
       ...(every ? [] : [JSON.stringify([...runsOf.keys()])]),
     );
     const lastEvents = this.reader.store.sessions.lastEventsAt(members.map((session) => String(session.id)));
@@ -673,14 +675,18 @@ export class RecordQueries {
       .map(([id, sessions]) => ({ id, sessions, last_event_at: sessions.map((session) => lastEvents.get(String(session.id)) ?? String(session.started_at)).reduce((a, b) => (a > b ? a : b)) }))
       .sort((a, b) => b.last_event_at.localeCompare(a.last_event_at) || b.id.localeCompare(a.id))
       .slice(0, limit);
+    const ownMeasures = this.reader.store.modelRequests.measuresOf(every ? lastUsed.flatMap(({ sessions }) => sessions.map((session) => ({ of: "session" as const, id: String(session.id) }))) : []);
     const measuresOf = (sessions: readonly Row[]): SummedRuns => {
       const runs = sessions.flatMap((session) => runsOf.get(session.id) ?? []);
-      const costs = runs.map((run) => runCostOf(run.cost));
-      const ownUsage = every ? sessions.map((session) => ({ session, cost: runCostOf(session.cost) ?? [] })).filter(({ cost }) => cost.length > 0) : [];
+      const costs = runs.map((run) => run.cost as ModelUsage[] | null);
+      const ownUsage = sessions.flatMap((session) => {
+        const measure = ownMeasures.get(String(session.id));
+        return measure === undefined ? [] : [{ cost: measure.cost, use: { conversation: String(session.conversation_id), amount: runAmount({ amount: measure.amount, billing: session.billing }) } }];
+      });
       const tokens = new TokensPerModel();
       for (const { cost } of ownUsage) tokens.add(cost);
       for (const cost of costs) tokens.add(cost);
-      const uses: AmountUse[] = [...ownUsage.map(({ session }) => ({ conversation: String(session.conversation_id), amount: heldAmountOf(storedAmount(session)) })), ...runs.map((run) => useOfRun(runAmount(run)))];
+      const uses: AmountUse[] = [...ownUsage.map(({ use }) => use), ...runs.map((run) => useOfRun(runAmount(run)))];
       return { runs: runs.length, unmeasured: costs.filter((cost) => cost === null).length, tokens: tokens.rows(), amount: usageAmountOf(uses) };
     };
     const names = this.reader.namedSessions();
@@ -702,13 +708,13 @@ export class RecordQueries {
     type Day = { day: string; runs: number; unmeasured: number; tokens: TokensPerModel; duration_ms: number };
     const days = new Map<string, Day>();
     const kept = this.keptRuns(filters);
-    for (const run of this.reader.allIn(repo, `SELECT r.started_at, r.ended_at, r.cost${RUN_FROM}`, RUN_IN_REPO, kept.conditions, "", ...kept.params)) {
+    for (const run of this.reader.withCost(this.reader.allIn(repo, `SELECT r.id, r.started_at, r.ended_at, r.usage_source${RUN_FROM}`, RUN_IN_REPO, kept.conditions, "", ...kept.params))) {
       const day = dayAt(String(run.started_at), tzOffset);
       if (day === null) continue;
       let held = days.get(day);
       if (held === undefined) days.set(day, (held = { day, runs: 0, unmeasured: 0, tokens: new TokensPerModel(), duration_ms: 0 }));
       held.runs += 1;
-      const cost = runCostOf(run.cost);
+      const cost = run.cost as ModelUsage[] | null;
       if (cost === null) held.unmeasured += 1;
       held.tokens.add(cost);
       held.duration_ms += durationMs(run.started_at, run.ended_at) ?? 0;
@@ -771,9 +777,9 @@ export class RecordQueries {
     const names = this.reader.namedSessions();
     const found = this.reader.all(sql, JSON.stringify(ids)).map(row(names));
     const completed: Record<PagePinKind, () => Row[]> = {
-      task: () => this.work.listedTasks(found, failedRemoteChecks(this.reader.store), this.work.closingsOf(found)).map(this.work.withIntents((task) => ({ issue: task.issue_id }))).map(this.work.withBillings("task")),
+      task: () => this.work.listedTasks(found, () => failedRemoteChecks(this.reader.store), this.work.closingsOf(found)).map(this.work.withIntents((task) => ({ issue: task.issue_id }))).map(this.work.withBillings("task")),
       issue: () => this.work.withPlanners(found, names).map(this.withSpelledType()).map(this.withPendingChange()).map(this.work.withIntents((issue) => ({ issue: issue.id }))).map(this.work.withBillings("issue")),
-      run: () => this.work.withDeliveries(this.work.withAmounts(found)),
+      run: () => this.work.withDeliveries(this.work.shownRuns(found, names)),
       check: () => found,
     };
     return new Map(completed[kind]().map((complete) => [String(complete.id), complete]));

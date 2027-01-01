@@ -79,7 +79,7 @@ export function reconcile(store: Store, entries: (Evidence | Error)[], apply: bo
       });
       if (matching.length !== 1) return reject("missing or ambiguous ended run");
       const run = matching[0]!;
-      if (run.cost !== null) return reject("run already measured");
+      if (store.runs.isMeasured(run.id)) return reject("run already measured");
       return { id, target: run.id, kind: "run", evidence: entry, reason: "missing run usage" };
     });
     const ids = new Map<string, number>();

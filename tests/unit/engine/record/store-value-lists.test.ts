@@ -6,7 +6,7 @@ import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Actor, ActorError, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { assertActor } from "../../../../src/engine/record/actor.ts";
 import { PROJECTION_TABLES, SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
-import { HUMAN, PLANNER, atV31, dbPath, dir, openTestStore, peek, useStoreFixture } from "../../../lib/store-fixtures.ts";
+import { atV31, besidesUsage, dbPath, dir, HUMAN, openTestStore, peek, PLANNER, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -111,7 +111,7 @@ describe("value lists in the engine, and tmb as an actor (trustmybot/tmb#404)", 
     const withoutTarget = (rows: unknown[]) => rows.map((row) => Object.fromEntries(Object.entries(row as object).filter(([column]) => column !== "target_kind" && column !== "target")));
     // Version 37 trades each issue's `milestone` title for `milestone_id`, a milestones row.
     const withoutMilestone = (rows: unknown[]) => rows.map((row) => Object.fromEntries(Object.entries(row as object).filter(([column]) => column !== "milestone")));
-    expect(kept(before, upgraded)).toEqual({ ...before, issues: withoutMilestone(before.issues!), features: withoutRepo(before.features!).map((row) => atV31("feature", row as Record<string, unknown>)), tasks: withoutRepo(before.tasks!).map((row) => atV31("task", row as Record<string, unknown>)), reviews: withoutTarget(before.reviews!), search: [...before.search!, {}] });
+    expect(kept(before, upgraded)).toEqual({ ...before, issues: withoutMilestone(before.issues!), features: withoutRepo(before.features!).map((row) => atV31("feature", row as Record<string, unknown>)), tasks: withoutRepo(before.tasks!).map((row) => atV31("task", row as Record<string, unknown>)), reviews: withoutTarget(before.reviews!), runs: before.runs!.map(besidesUsage), search: [...before.search!, {}] });
     // The old waiver is a waivers row now, and the NULL repo is the project folder's repos row,
     // each written as a new event by tmb's upgrade.
     const projectFolder = (upgraded.repos as { id: string; path: string }[]).find((row) => row.path === ".")!;

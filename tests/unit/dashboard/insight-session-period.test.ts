@@ -2,6 +2,7 @@
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { RecordQueries } from "../../../src/dashboard/record/index.ts";
+import { giveAmount } from "../../lib/priced-usage.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -58,7 +59,7 @@ test("the read of session usage answers only the sessions of the days it is give
         ? Reflect.get(target, key)
         : (sql: string) => {
             const statement = target.query(sql);
-            if (!sql.includes("FROM sessions s LEFT JOIN events")) return statement;
+            if (!sql.includes("FROM sessions s WHERE s.started_at")) return statement;
             return { all: (...params: string[]) => { const rows = statement.all(...params) as { started_at: string }[]; read.push(...rows.map((row) => row.started_at)); return rows; } };
           },
   });
@@ -68,20 +69,20 @@ test("the read of session usage answers only the sessions of the days it is give
 });
 
 test("a conversation's amount is an estimate until the record says it was billed by the token", () => {
-  const amount = { lines: [{ model: "opus", day: INSIDE.slice(0, 10), currency: "USD", low: 2, high: 2, prices: [1] }], missing: [] };
   const write = new Database(record.path);
-  const bill = (stored: object | null, billing: string | null) => write.query("UPDATE sessions SET amount = ?, billing = ? WHERE host_session_id = 'inside'").run(stored && JSON.stringify(stored), billing);
+  const { id } = write.query("SELECT id FROM sessions WHERE host_session_id = 'inside'").get() as { id: string };
+  const bill = (billing: string | null) => write.query("UPDATE sessions SET billing = ? WHERE id = ?").run(billing, id);
   const estimated = () => {
     const { pricedConversations, estimatedConversations } = queries.insights.insightTokens(MARCH).amount;
     return { pricedConversations, estimatedConversations };
   };
   try {
-    bill(amount, null);
+    giveAmount(write, { of: "session", id }, { lines: [{ model: "opus", day: INSIDE.slice(0, 10), currency: "USD", low: 2, high: 2, prices: [] }], missing: [] });
     expect(estimated()).toEqual({ pricedConversations: 1, estimatedConversations: 1 });
-    bill(amount, "api");
+    bill("api");
     expect(estimated()).toEqual({ pricedConversations: 1, estimatedConversations: 0 });
   } finally {
-    bill(null, null);
+    bill(null);
     write.close();
   }
 });

@@ -10,10 +10,8 @@ import { updaterOptions } from "../../../src/cli/updates/updater-options.ts";
 import { UnknownActionError, UsageError } from "../../../src/cli/program/command.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import type { Ask, GhListen } from "../../../src/syncer/index.ts";
-import { withHome } from "../../lib/agy-conversation.ts";
-import { forgetAmounts, totals, writeTranscript } from "../../lib/older-usage.ts";
 import { openSplitSession, price, priceFetch } from "../../lib/prices.ts";
-import { dir, emptySyncRow, everyList, graphqlStandIn, issueNode, nothingChanged, recordedAsk, recordFile, REMOTE, set, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
+import { dir, emptySyncRow, everyList, graphqlStandIn, issueNode, nothingChanged, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
 import { routeOutsideChanges, runTool } from "../../lib/record.ts";
 import { IssuesStandIn, refusal } from "../../lib/issues-stand-in.ts";
@@ -156,42 +154,13 @@ describe("tmb sync prices", () => {
     try {
       withStore((store) => openSplitSession(store, "a"));
       const fetch = priceFetch({ prices: [price({ model: "a" }), price({ model: "b" })] });
-      expect(await sync({ prices: { fetch } }, ["prices"])).toEqual({ code: 0, lines: ["prices: rows added: 1, exchange days added: 1, runs and sessions split: 0"] });
-      expect(await sync({ prices: { fetch } }, ["prices"])).toEqual({ code: 0, lines: ["prices: rows added: 0, exchange days added: 0, runs and sessions split: 0"] });
+      expect(await sync({ prices: { fetch } }, ["prices"])).toEqual({ code: 0, lines: ["prices: rows added: 1, exchange days added: 1"] });
+      expect(await sync({ prices: { fetch } }, ["prices"])).toEqual({ code: 0, lines: ["prices: rows added: 0, exchange days added: 0"] });
       expect(priceRows().map((row) => row.model)).toEqual(["a"]);
     } finally {
       if (before === undefined) delete process.env.TMB_NO_UPDATE;
       else process.env.TMB_NO_UPDATE = before;
     }
-  });
-
-  test("splits an older run's usage from its Claude Code transcript, and prints how many it split", async () => {
-    const at = "2026-12-21T10:00:00.000Z";
-    const id = withStore((store) => store.appendRun({ kind: "agent", role: "worker", host: "claude-code" }, { role: "worker", startedAt: at, endedAt: at, cost: [totals("a", 5)] }));
-    forgetAmounts(recordFile());
-    const file = writeTranscript(process.env.CLAUDE_CONFIG_DIR!, { project: "sync-prices", session: "s1", agent: "x" }, [{ at, model: "a", input: 5 }]);
-    try {
-      const fetch = priceFetch({ prices: [price({ model: "a" })] });
-      expect(await withHome(dir, () => sync({ prices: { fetch } }, ["prices"]))).toEqual({ code: 0, lines: ["prices: rows added: 1, exchange days added: 1, runs and sessions split: 1"] });
-      expect(withStore((store) => store.getRun(id)!.amount)).toMatchObject({ lines: [{ model: "a", day: "2026-12-21" }], missing: [] });
-    } finally {
-      rmSync(file);
-    }
-  });
-
-  test("a failed search for older usage's split is told on the line of the copied prices, and exits 0", async () => {
-    withStore((store) => {
-      openSplitSession(store, "a");
-      store.appendRun({ kind: "tmb", source: "lifecycle" }, { role: "worker", startedAt: "2026-12-21T09:00:00.000Z", endedAt: "2026-12-21T11:00:00.000Z", cost: [totals("a", 5)] });
-    });
-    forgetAmounts(recordFile());
-    const splitsOf = () => {
-      throw new Error("broken");
-    };
-    expect(await sync({ prices: { fetch: priceFetch({ prices: [price({ model: "a" })] }), splitsOf } }, ["prices"])).toEqual({
-      code: 0,
-      lines: ["prices: rows added: 1, exchange days added: 1, runs and sessions split: 0; could not split the older usage: broken"],
-    });
   });
 
   test("a file that cannot be read says why on one line and exits 1", async () => {

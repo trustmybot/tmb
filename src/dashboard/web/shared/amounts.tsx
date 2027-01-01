@@ -60,7 +60,7 @@ function AmountFigure({ totals, estimate, origin, leftOut, stacked, inline = fal
 
 const gapText = ({ day, reason }: ShownAmount['gaps'][number]) => (day === null ? reason : `${day}: ${reason}`);
 
-/** A run's stored amount as the record's reads give it; null when it has none. */
+/** A run's amount as the record's reads give it; null when it has none. */
 export const amountOf = (run: Row) => (run['amount'] ?? null) as ShownAmount | null;
 
 type VendorCost = NonNullable<ShownAmount['vendorReported']>;

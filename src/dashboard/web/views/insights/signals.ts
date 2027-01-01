@@ -31,7 +31,7 @@ const CHANGE_WORDS: Record<SignalKey, { better: string; worse: string; may_be_wo
   remoteFailedAfterReview: { better: 'remote checks fail less often after a passed review', worse: 'remote checks fail more often after a passed review', may_be_worse: 'remote checks may fail more often after a passed review' },
   tasksReopened: { better: 'tasks are reopened less often', worse: 'tasks are reopened more often', may_be_worse: 'tasks may be reopened more often' },
   timeToMerge: { better: 'pull requests take less time to merge', worse: 'pull requests take longer to merge', may_be_worse: 'pull requests may take longer to merge' },
-  amountPerPullRequest: { better: 'a merged pull request costs less', worse: 'a merged pull request costs more', may_be_worse: 'a merged pull request may cost more' },
+  amountPerPullRequest: { better: 'the amount per merged pull request is lower', worse: 'the amount per merged pull request is higher', may_be_worse: 'the amount per merged pull request may be higher' },
 };
 
 const AMOUNT: SignalKey = 'amountPerPullRequest';
@@ -73,8 +73,8 @@ export function headlineOf({ signals, split }: Pick<InsightSignals, 'signals' | 
   const isCostlier = worse.includes(AMOUNT);
   const isTradeOff = isCostlier && worseResults.length === 0 && better.length > 0;
   const parts: Headline[] = [];
-  if (isTradeOff) parts.push({ tone: 'trade_off', words: `Costs more and works better: ${changeWords(better, 'better', ` ${than}`)}.` });
-  else if (isCostlier && worseResults.length > 0) parts.push({ tone: 'worse', words: `Something is wrong. Costs more and works worse: ${changeWords(worseResults, 'worse', ` ${than}`)}.` });
+  if (isTradeOff) parts.push({ tone: 'trade_off', words: `A higher amount and better results: ${changeWords(better, 'better', ` ${than}`)}.` });
+  else if (isCostlier && worseResults.length > 0) parts.push({ tone: 'worse', words: `Something is wrong. A higher amount and worse results: ${changeWords(worseResults, 'worse', ` ${than}`)}.` });
   else if (worse.length > 0) parts.push({ tone: 'worse', words: `Something is wrong. ${capital(changeWords(worse, 'worse', ` ${than}`))}.` });
   if (mayBeWorse.length > 0) parts.push({ tone: 'may_be_worse', words: `Worth a look. ${capital(changeWords(mayBeWorse, 'may_be_worse', ` ${than}`))}.` });
   if (better.length > 0 && !isTradeOff) parts.push({ tone: 'better', words: `Better ${than}: ${changeWords(better, 'better')}.` });

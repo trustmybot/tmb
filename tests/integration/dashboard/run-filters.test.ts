@@ -9,6 +9,7 @@ import { type Actor, openProjectStore } from "../../../src/engine/index.ts";
 import { parseRunFilters, parseRunSort, RecordQueries } from "../../../src/dashboard/record/index.ts";
 import type { Row } from "../../../src/dashboard/web/api/index.ts";
 import { gitRepo } from "../../lib/project.ts";
+import { giveAmount } from "../../lib/priced-usage.ts";
 import { continueCleared, openRecord } from "../../lib/record.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
@@ -278,8 +279,8 @@ test("a conversation's amount and each session's cover what its tokens count: th
     const { store } = record;
     const spent = [{ model: "opus", inputTokens: 0, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0 }];
     const priced = (table: "sessions" | "runs", id: string, low: number | null, { billing = "api", isPartial = false } = {}) => {
-      const amount = low === null ? null : JSON.stringify({ lines: [{ model: "opus", day: "2026-01-01", currency: "USD", low, high: low, prices: [1] }], missing: isPartial ? [{ model: "opus", day: "2026-01-02", why: "no_price" }] : [] });
-      db.query(`UPDATE ${table} SET amount = ?, billing = ? WHERE id = ?`).run(amount, billing, id);
+      db.query(`UPDATE ${table} SET billing = ? WHERE id = ?`).run(billing, id);
+      if (low !== null) giveAmount(db, { of: table === "runs" ? "run" : "session", id }, { lines: [{ model: "opus", day: "2026-01-01", currency: "USD", low, high: low, prices: [] }], missing: isPartial ? [{ model: "opus", day: "2026-01-02", why: "no_price" }] : [] });
     };
     const open = (hostSessionId: string) => store.openSession({ host: "codex", hostSessionId, role: "planner" });
     const ran = (session: string, role: string) => {

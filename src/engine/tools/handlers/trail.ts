@@ -1,7 +1,7 @@
 // Reads of the record's trail: agent runs, and one task's history from its start to its end, so an
 // agent answers "what ran" and "why did this task fail" with a tool and never with a query of its own.
-import type { Actor, AmountLine, AnsweredBy, CandidateTask, CheckPass, CheckRun, FailedCheckEnding, FailedCheckPlace, FailedCheckWork, FailedCheckWorkWithoutRepeats, MissingAmount, ModelUsage, Question, Run, RunState, StoredEvent, Store, Task } from "../../record/index.ts";
-import { ABANDONED, APPROVED, DONE, failedChecksOfTask, pageFailedCheckWork, RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_STATES, runCostOf } from "../../record/index.ts";
+import type { Actor, AmountLine, AnsweredBy, Billing, CandidateTask, CheckPass, CheckRun, FailedCheckEnding, FailedCheckPlace, FailedCheckWork, FailedCheckWorkWithoutRepeats, MissingAmount, ModelUsage, Question, Run, RunState, StoredEvent, Store, Task } from "../../record/index.ts";
+import { ABANDONED, APPROVED, DONE, failedChecksOfTask, pageFailedCheckWork, RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_STATES } from "../../record/index.ts";
 import { stalledAmong, type StallJudgment } from "../../session/index.ts";
 import { IN_REVIEW, type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
@@ -13,7 +13,7 @@ import { questionText, type QuestionText, questionView, type QuestionView, shown
 import { requireTask } from "./task-brief.ts";
 import { marksOf, storedSpec } from "./task-checklist.ts";
 import { TextWithholder } from "./withhold.ts";
-import { type HostBilling, loginsByRepo } from "../../workspace/index.ts";
+import { loginsByRepo } from "../../workspace/index.ts";
 
 // --- run_list -----------------------------------------------------------------------------
 
@@ -50,6 +50,8 @@ export type RunView = {
   outcome: string | null;
   /** Each model's totals and times, without the parts they split into, which would only lengthen the answer. */
   cost: Omit<ModelUsage, "parts">[] | null;
+  /** How many agents started inside it have requests that `cost` and `amount` may leave out, per cause; null when none is known. */
+  missingRequests: Run["missingRequests"];
   /** What `cost` comes to at list prices, per model and UTC day, without the ids of the price rows, and the tokens with no price; null when not measured or not priced yet. */
   amount: { lines: Omit<AmountLine, "prices">[]; missing: MissingAmount[] } | null;
   /** `computed` when billed by the token, else `estimate`; null when `amount` holds no figure (trustmybot/tmb#949). */
@@ -77,8 +79,8 @@ export type RunView = {
   requestedModel: string | null;
   /** The configured agent that ran it, as its host named it; null when the host named none (trustmybot/tmb#411). */
   runner: string | null;
-  /** How it was billed: as its host's own session file says, else as tmb's own start or the Human's answer said when it started; `unknown` with none (trustmybot/tmb#838). */
-  billing: HostBilling;
+  /** How it was billed: as its host's own session file says, else as it started; `unknown` with none (trustmybot/tmb#838). */
+  billing: Billing | "unknown";
   /** Who served its model, in the host's own word; `unknown` when the host names none. */
   provider: string;
   /** Only in the stale list, on a run past its role's threshold: whether it still shows signs of life. */
@@ -103,8 +105,7 @@ function stallViews(store: Store, runs: readonly Run[], context: OperationContex
 }
 
 function runView(store: Store, run: Run, tmbCommand?: readonly string[]): RunView {
-  // A run `tmb migrate` brought over from the old plugin holds a flat cost, not the array the type claims.
-  const cost = runCostOf(run.cost);
+  const { cost } = run;
   const question = store.questions.ofRun(run.id);
   return {
     id: run.id,
@@ -117,6 +118,7 @@ function runView(store: Store, run: Run, tmbCommand?: readonly string[]): RunVie
     endedAt: run.endedAt,
     outcome: run.outcome,
     cost: cost?.map(({ parts: _parts, ...totals }) => totals) ?? null,
+    missingRequests: run.missingRequests,
     amount: run.amount === null ? null : { lines: run.amount.lines.map(({ prices: _prices, ...line }) => line), missing: run.amount.missing },
     amountSource: run.amountSource,
     vendorReportedCost: run.vendorReportedCost,
@@ -255,7 +257,7 @@ function isOurs(linked: boolean, authors: readonly (string | null)[], logins: Re
 
 function failedCheckView(work: FailedCheckWork, logins: ReadonlySet<string> | null, withholder: TextWithholder, keptResults: () => readonly TestOutcomes[]): FailedCheckView {
   const { check, pullRequests, linked, mayComeFrom, passedAt, passedReviews, fixedBy, ending, repeats } = work;
-  const runRef = (run: Run): RunRef => ({ id: run.id, outcome: run.outcome });
+  const runRef = (run: CandidateTask["workerRuns"][number]): RunRef => ({ id: run.id, outcome: run.outcome });
   const clipped = (title: string): string => {
     const chars = Array.from(title);
     return chars.length <= CANDIDATE_TITLE_MAX ? title : `${chars.slice(0, CANDIDATE_TITLE_MAX - 1).join("")}…`;

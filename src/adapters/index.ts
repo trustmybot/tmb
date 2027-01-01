@@ -4,7 +4,7 @@ import { adapter as antigravity } from "./antigravity/index.ts";
 import { adapter as claudeCode } from "./claude-code/index.ts";
 import { adapter as codex } from "./codex/index.ts";
 import { registerHostName, registerInteractiveCommand, registerNewsAtStartOnly, registerResume, registerRoleCommand } from "../engine/index.ts";
-import type { ActivityProbe, EndedUsage, SessionNames, SplitReader } from "../engine/index.ts";
+import type { ActivityProbe, SessionNames } from "../engine/index.ts";
 import type { HostAdapter } from "./host-adapter.ts";
 import { HostRegistry } from "./registry.ts";
 
@@ -48,17 +48,6 @@ export function sessionNamesOf(adapters: readonly HostAdapter[]): SessionNames {
 /** The vendor whose subscription each host signs in with, by host id; a host whose adapter states none is left out. */
 export function subscriptionVendorsOf(adapters: readonly HostAdapter[]): ReadonlyMap<string, string> {
   return new Map(adapters.flatMap(({ id, subscriptionVendor }) => (subscriptionVendor === undefined ? [] : [[id, subscriptionVendor] as const])));
-}
-
-/** The split usage each waiting run and session's host finds for it; a run that names no host is asked of every one of `adapters`. */
-export function splitReaderOf(adapters: readonly HostAdapter[]): SplitReader {
-  return (waiting, split) =>
-    new Map(
-      adapters.flatMap((adapter) => {
-        const ofHost = (usages: readonly EndedUsage[]) => usages.filter(({ host }) => host === null || host === adapter.id);
-        return [...(adapter.splitsOf?.(ofHost(waiting), ofHost(split)) ?? [])];
-      }),
-    );
 }
 
 export { type ApiKeys, takeApiKeys, withoutApiKey } from "./api-keys.ts";

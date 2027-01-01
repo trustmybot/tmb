@@ -3,12 +3,12 @@
 // and its hooks in .agents/hooks.json, and writes tmb's subagent roles to .agents/agents and its skills to .agents/skills.
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { type EndedUsage, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostConversations, registerHostModels, registerSkillFile, type SessionReading, SKILLS, type SubagentRole, type TeamFilesHost, type RoleModel, SESSION_MODEL } from "../../engine/index.ts";
+import { type ModelAdvice, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostConversations, registerHostModels, registerSkillFile, type SessionReading, SKILLS, type SubagentRole, type TeamFilesHost, type RoleModel, SESSION_MODEL } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, modelAdviceOf, ONE_SESSION_CONVERSATIONS, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
 import type { AskHuman, HookRun, HostAdapter, HostGitTargets, HostDetection, HostFileConflict, HostLimits, Leftover, SessionListenerHooks } from "../host-adapter.ts";
 import { AntigravityAgentRoles } from "./agent-roles.ts";
 import { askQuestion, inSession } from "./ask-question.ts";
-import { splitsOf, transcriptOf } from "./conversations.ts";
+import { runReadingOf } from "./conversations.ts";
 import { readCreated, recordCreated } from "./created-marker.ts";
 import { ANTIGRAVITY_EVENTS, AntigravityHookTranslator, NOTHING, sessionIdOfMeta } from "./hook.ts";
 import { AntigravityHooksFile, type HookName } from "./hooks-json.ts";
@@ -35,11 +35,12 @@ import { agyLeftovers } from "./leftovers.ts";
 import { AntigravityMcpConfig } from "./mcp-config.ts";
 import { AntigravityRoleFiles, commandPair, modelAlias, modelCatalog, nativeModelPair, roleCommand, agentModel } from "./role-files.ts";
 import { AntigravityRunReader } from "./run-stream.ts";
-import { effortOfModel, plainPair, sessionReadingOf } from "./transcript.ts";
+import { effortOfModel, plainPair } from "./transcript.ts";
 
+// None of agy's files says how it is billed, so its runs are recorded as on a subscription, a user's own API key included.
 // agy answers for an id its model list leaves out. An agent file has no key for an effort and takes only agy's two words
 // for a model, so a role on any other pair starts by command, whose model id carries the effort.
-registerHostModels(HOST_ID, { knownModels: ANTIGRAVITY_MODELS, modelAlias, modelCatalog, nativeModelPair, needsCommandForModel: (pair) => pair.model !== SESSION_MODEL && agentModel({ ...pair, name: "", configuredModel: true }) === INHERIT_MODEL, modelVariantEffort: (model) => effortOfModel(model) ?? undefined, takesNoEffort: true, isFullModelId: (model) => !MODEL_ALIASES.has(model) });
+registerHostModels(HOST_ID, { knownModels: ANTIGRAVITY_MODELS, modelAlias, modelCatalog, nativeModelPair, needsCommandForModel: (pair) => pair.model !== SESSION_MODEL && agentModel({ ...pair, name: "", configuredModel: true }) === INHERIT_MODEL, modelVariantEffort: (model) => effortOfModel(model) ?? undefined, takesNoEffort: true, isFullModelId: (model) => !MODEL_ALIASES.has(model), billedAs: "subscription" });
 registerCommandPair(HOST_ID, commandPair);
 registerHostConversations(HOST_ID, ONE_SESSION_CONVERSATIONS);
 
@@ -116,7 +117,7 @@ export class AntigravityAdapter implements HostAdapter {
   );
   readonly roleCommand = roleCommand;
   readonly runReader = () => new AntigravityRunReader();
-  readonly readSession = (hostSessionId: string): SessionReading => sessionReadingOf(transcriptOf(hostSessionId));
+  readonly readSession = (hostSessionId: string): SessionReading => runReadingOf(hostSessionId);
 
   /** Runs `agy --version`, with no shell, from PATH or from `searchPath` when given. */
   detect(searchPath?: string): HostDetection {
@@ -237,10 +238,6 @@ export class AntigravityAdapter implements HostAdapter {
 
   sessionId(stdinText: string): string | null {
     return this.parts.hooks.sessionIdOf(stdinText);
-  }
-
-  splitsOf(waiting: readonly EndedUsage[], split: readonly EndedUsage[]): Map<string, ModelUsage[]> {
-    return splitsOf(waiting, split);
   }
 
   /** SessionStart starts it; PreInvocation and PreToolUse renew it; nothing stops it, so its 30-minute lease runs out. */

@@ -64,6 +64,16 @@ export function pagesUpTo(file: string): string[] {
   return [...earlier.map((page) => page.file), file];
 }
 
+/** The threads other than the one whose rollout is at `file` that began on its first page's day or later, by id, each with its pages in order; none when `file` is in no sessions folder. */
+export function laterThreads(file: string): Map<string, string[]> {
+  const own = pageAt(file);
+  const sessions = path.resolve(path.dirname(file), "..", "..", "..");
+  if (own === null || path.basename(sessions) !== SESSIONS) return new Map();
+  const firstDay = path.dirname(pagesUpTo(file)[0]!);
+  const pages = pagesOnce(sessions).filter((page) => page.threadId !== own.threadId && path.dirname(page.file) >= firstDay);
+  return new Map([...Map.groupBy(pages, (page) => page.threadId)].map(([id, of]) => [id, of.sort((a, b) => (orderOf(a) < orderOf(b) ? -1 : 1)).map((page) => page.file)]));
+}
+
 /** The newest page of the thread `threadId`, the one Codex writes now; null when none is found. */
 export function rolloutOf(threadId: string, env: HostEnv = process.env): string | null {
   if (!isFileNameId(threadId)) return null;

@@ -20,26 +20,25 @@ function runsOf(role: string): Run[] {
   return withStore((store) => store.pageRuns({ role, limit: 50, offset: 0 }).runs.reverse());
 }
 
-/** A created role with its agent extension installed, an open task and a closed one. */
-function seed(): { extensionId: string; openTask: string; closedTask: string } {
+/** A created role, an open task and a closed one. */
+function seed(): { openTask: string; closedTask: string } {
   createRecord();
   return withStore((store) => {
     store.createRole(PLANNER, { name: ROLE, purpose: "advise", prompt: "You advise." });
-    const extensionId = store.recordExtensionInstall({ kind: "agent", name: ROLE, source: null }, HUMAN).id;
     const issueId = store.createIssue(PLANNER, { title: "goal" });
     const openTask = store.appendTask(PLANNER, { issueId, title: "open", spec: "{}", state: "in_progress" });
     const closedTask = store.appendTask(PLANNER, { issueId, title: "closed", spec: "{}", state: "done" });
-    return { extensionId, openTask, closedTask };
+    return { openTask, closedTask };
   });
 }
 
 describe("a created role's start opens a run", () => {
-  test("the run names the role and the installed agent extension", () => {
-    const { extensionId } = seed();
+  test("the run names the role", () => {
+    seed();
     const answer = start("Advise on the plan.");
     expect(answer.decision).toBe("allow");
     const [run] = runsOf(ROLE);
-    expect(run).toMatchObject({ role: ROLE, extensionId, runner: ROLE, model: null, requestedModel: "m-1", taskId: null, endedAt: null });
+    expect(run).toMatchObject({ role: ROLE, runner: ROLE, model: null, requestedModel: "m-1", taskId: null, endedAt: null });
     expect(answer.reason).toContain(`${ROLE} run ${run!.id} started`);
   });
 

@@ -5,21 +5,7 @@
 // resumed one spent, while `model_usage_since_last_result`, the turns and the duration are of the one result.
 import { type HostRunReading, mainModelOf, SYNTHETIC_MODEL } from "../../engine/index.ts";
 import { BUDGET_REACHED, TURNS_REACHED } from "./host.ts";
-import { isObject, type JsonObject, type KnownFields, StreamCalls, streamCount, StreamEvents, streamEventOf, streamNumber, streamText, toolCountsOf, usageOfTotals } from "../common/index.ts";
-
-const ENVELOPE: KnownFields = { type: true, subtype: true, uuid: true, session_id: true, timestamp: true, written_at: true, request_id: true };
-const MESSAGE: KnownFields = { model: true, id: true, type: true, role: true, content: true, container: true, stop_reason: true, stop_sequence: true, stop_details: true, usage: true, input_transformations: true, diagnostics: true, context_management: true };
-/** The fields left out of the report for each kind of event this reader knows; any other kind is kept as read. */
-const KNOWN: Readonly<Record<string, KnownFields>> = {
-  "system/hook_started": { ...ENVELOPE, hook_id: true, hook_name: true, hook_event: true },
-  "system/hook_response": { ...ENVELOPE, hook_id: true, hook_name: true, hook_event: true, output: true, stdout: true, stderr: true, exit_code: true, outcome: true },
-  "system/commands_changed": { ...ENVELOPE, commands: true },
-  "system/task_summary": { ...ENVELOPE, detail: true },
-  "system/post_turn_summary": { ...ENVELOPE, summarizes_uuid: true, status_category: true, status_detail: true, needs_action: true },
-  assistant: { ...ENVELOPE, message: MESSAGE, parent_tool_use_id: true, wire_tool_inputs: true },
-  user: { ...ENVELOPE, message: MESSAGE, parent_tool_use_id: true, tool_use_result: true, tool_result_meta: true },
-  result: { result: true },
-};
+import { isObject, type JsonObject, StreamCalls, streamCount, streamEventOf, streamNumber, streamText, toolCountsOf, usageOfTotals } from "../common/index.ts";
 
 const blocksOf = (event: JsonObject): JsonObject[] => (isObject(event.message) && Array.isArray(event.message.content) ? event.message.content.filter(isObject) : []);
 
@@ -32,9 +18,6 @@ function errorOf(result: JsonObject): string | null {
   return [status, streamText(result.result)].filter((part) => part !== null).join(": ") || (outOfTurns ? "the run reached its turn limit" : null);
 }
 
-/** The numbers of a model's usage that describe the model, so they do not add up. */
-const MODEL_LIMITS: ReadonlySet<string> = new Set(["contextWindow", "maxOutputTokens"]);
-
 type UsagePerModel = [model: string, usage: JsonObject][];
 
 const perModelOf = (usage: unknown): UsagePerModel => (isObject(usage) ? Object.entries(usage).filter((entry): entry is [string, JsonObject] => isObject(entry[1])) : []);
@@ -42,15 +25,10 @@ const perModelOf = (usage: unknown): UsagePerModel => (isObject(usage) ? Object.
 function addedUsage(held: JsonObject, more: JsonObject): JsonObject {
   const added = Object.entries(more).map(([field, value]) => {
     const before = held[field];
-    return [field, typeof value === "number" && typeof before === "number" && !MODEL_LIMITS.has(field) ? before + value : value];
+    return [field, typeof value === "number" && typeof before === "number" ? before + value : value];
   });
   return { ...held, ...Object.fromEntries(added) };
 }
-
-const sumOf = (values: readonly (number | null)[]): number | null => {
-  const named = values.filter((value) => value !== null);
-  return named.length === 0 ? null : named.reduce((sum, value) => sum + value, 0);
-};
 
 /**
  * What the process that wrote `results` used itself, per model, and what that cost. A Claude Code that does not say what
@@ -69,7 +47,6 @@ function ownUsage(results: readonly JsonObject[], continues: boolean): { perMode
 }
 
 export class ClaudeRunReader {
-  private readonly events = new StreamEvents();
   private readonly calls = new StreamCalls();
   private readonly models = new Set<string>();
   private sessionId: string | null = null;
@@ -88,7 +65,6 @@ export class ClaudeRunReader {
     const type = streamText(event.type) ?? "unnamed";
     const subtype = type === "system" ? streamText(event.subtype) : null;
     const kind = subtype === null ? type : `${type}/${subtype}`;
-    this.events.add(kind, event, KNOWN[kind]);
     this.sessionId = streamText(event.session_id) ?? this.sessionId;
     this.last = this.now().toISOString();
     this.first ??= this.last;
@@ -147,19 +123,9 @@ export class ClaudeRunReader {
     return {
       report: {
         hostSessionId: this.sessionId,
-        models: [...this.models],
-        tokens: perModel.map(([model, tokens]) => ({ ...tokens, model })),
         vendorReportedCost: cost === null ? null : { amount: cost, currency: "USD" },
-        turns: sumOf(this.results.map(({ num_turns }) => streamNumber(num_turns))),
-        durationMs: sumOf(this.results.map(({ duration_ms }) => streamNumber(duration_ms))),
-        timeToFirstTokenMs: this.results.map(({ ttft_ms }) => streamNumber(ttft_ms)).find((time) => time !== null) ?? null,
-        stopReason: streamText(result.stop_reason),
-        status,
         isError: status === TURNS_REACHED ? true : typeof result.is_error === "boolean" ? result.is_error : null,
         error,
-        serviceTier,
-        ...(this.keySource === undefined ? {} : { apiKeySource: this.keySource }),
-        events: this.events.report(),
       },
       answer: streamText(result.result) ?? this.answer,
       model,

@@ -1,13 +1,14 @@
 // Codex's hooks through the adapter: the session start's plain text and the session it opens, the
 // gate on tmb's tool calls answered as Codex reads a deny, the turn's and the end's hooks, and the
 // session a tool call's _meta names. The inputs are Codex's own, as codex-cli 0.179.0 sends them.
+import { expectRequestsAsCostAt, workIn } from "../../../lib/model-requests.ts";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, spyOn, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
 import { ASK_USER_NOTE, ASK_WAIT_MS, HOLD_LIMIT, holdReason, HOOK_TEXT_CAP_BYTES, HOST_NOTE_MAX_BYTES, LOCAL_RUN, SESSION_TEXT_BUDGET_BYTES, START_SUBAGENT_NOTE } from "../../../../src/adapters/codex/host.ts";
-import type { Store } from "../../../../src/engine/index.ts";
+import type { ModelUsage, Store } from "../../../../src/engine/index.ts";
 import { isolateCodexHome } from "../../../lib/codex-home.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
@@ -42,6 +43,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  expectRequestsAsCostAt(project);
   rmSync(project, { recursive: true, force: true });
 });
 
@@ -1076,6 +1078,7 @@ describe("a subagent's start", () => {
 
     test("the session's end records the main rollout's usage on the session row", () => {
       adapter.answerHook("session-start", sessionStart(), RUN);
+      withStore((store) => workIn(store, "codex", SESSION));
       adapter.answerHook("session-end", JSON.stringify({ ...JSON.parse(sessionEnd()), transcript_path: rolloutFile(...FULL) }), RUN);
       expect(withStore((store) => store.sessionOf("codex", SESSION))!.cost).toEqual([{ model: "gpt-5-codex", inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0 }]);
     });
@@ -1489,6 +1492,69 @@ describe("the model a subagent's start asks for", () => {
   });
 });
 
+describe("a worker forked from its planner's session", () => {
+  isolateCodexHome();
+  const PARENT = SESSION;
+  const line = (time: string, type: string, payload: Record<string, unknown>) => JSON.stringify({ timestamp: `2026-12-01T${time}Z`, type, payload });
+  const context = (time: string) => line(time, "turn_context", { model: "m" });
+  const counted = (time: string, total: [number, number], last: [number, number]) => {
+    const counts = ([input_tokens, output_tokens]: [number, number]) => ({ input_tokens, cached_input_tokens: 0, output_tokens });
+    return line(time, "event_msg", { type: "token_count", info: { total_token_usage: counts(total), last_token_usage: counts(last) } });
+  };
+  const parentLines = [counted("10:00:01", [1000, 100], [1000, 100]), counted("10:00:02", [3000, 300], [2000, 200])];
+  /** A rollout in Codex's sessions folder, or beside it, where no look-up finds it. */
+  function rolloutOf(thread: string, isFound: boolean, ...lines: string[]): string {
+    const file = path.join(isFound ? path.join(process.env.CODEX_HOME!, "sessions", "2026", "12", "01") : project, `rollout-2026-12-01T10-00-00-${thread}.jsonl`);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, `${lines.join("\n")}\n`);
+    return file;
+  }
+  type Shape = { hasContext: boolean; isNamed: boolean; isParentFound: boolean };
+
+  /** Plays the worker's stop and its session's reading in this order, then both again, and gives the tokens each holds. */
+  function usageAfter(order: readonly ("stop" | "prompt")[], { hasContext, isNamed, isParentFound }: Shape) {
+    const meta = (id: string, more = {}) => line("10:00:00", "session_meta", { id, ...more });
+    const parent = rolloutOf(PARENT, isParentFound, meta(PARENT), context("10:00:00"), ...parentLines);
+    const task = openTask();
+    const name = taskName(task);
+    const fork = rolloutOf(AGENT_ID, true,
+      meta(AGENT_ID, { forked_from_id: PARENT, source: { subagent: { thread_spawn: { agent_path: `/root/${name}`, parent_thread_id: PARENT } } } }),
+      meta(PARENT), ...(hasContext ? [context("10:00:00")] : []), ...parentLines,
+      ...(isNamed ? [line("11:00:00", "event_msg", { type: "thread_settings_applied", thread_id: AGENT_ID })] : []),
+      context("11:00:01"), counted("11:00:02", [3050, 305], [50, 5]));
+    adapter.answerHook("session-start", sessionStart(), RUN);
+    withStore((store) => workIn(store, "codex", SESSION));
+    adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: name }), RUN);
+    adapter.answerHook("subagent-start", targetedHook("SubagentStart", "worker", name), RUN);
+    const raise = {
+      stop: () => adapter.answerHook("subagent-stop", JSON.stringify({ ...JSON.parse(subagentHook("SubagentStop", "worker")), agent_transcript_path: fork }), RUN),
+      prompt: () => adapter.answerHook("user-prompt-submit", JSON.stringify({ ...JSON.parse(userPrompt()), transcript_path: parent }), RUN),
+    };
+    for (const hook of [...order, ...order]) raise[hook]();
+    const tokens = (cost: ModelUsage[] | null) => (cost ?? []).map(({ inputTokens, outputTokens }) => [inputTokens, outputTokens]);
+    return withStore((store) => ({ session: tokens(store.sessionOf("codex", SESSION)!.cost), run: tokens(store.agentStoppedRun("worker", "codex", AGENT_ID)!.cost) }));
+  }
+
+  const EACH_ITS_OWN = { session: [[3000, 300]], run: [[50, 5]] };
+  const ORDERS = [["prompt", "stop"], ["stop", "prompt"]] as const;
+  for (const order of ORDERS) {
+    for (const hasContext of [true, false]) {
+      const copy = `a copy with ${hasContext ? "a" : "no"} turn_context, the ${order.join(" before the ")}`;
+      test(`leaves the session its requests and has its own alone: ${copy}`, () => {
+        expect(usageAfter(order, { hasContext, isNamed: true, isParentFound: false })).toEqual(EACH_ITS_OWN);
+      });
+
+      test(`tells the copy by the session's rollout when no line names the worker's thread: ${copy}`, () => {
+        expect(usageAfter(order, { hasContext, isNamed: false, isParentFound: true })).toEqual(EACH_ITS_OWN);
+      });
+    }
+  }
+
+  test("leaves the session what it holds when nothing tells the copy", () => {
+    expect(usageAfter(["prompt", "stop"], { hasContext: true, isNamed: false, isParentFound: false })).toEqual(EACH_ITS_OWN);
+  });
+});
+
 describe("two workers open in one session", () => {
   const AGENT_A = "019b4c2e-5f1a-7d30-a8e1-00000000000a";
   const AGENT_B = "019b4c2e-5f1a-7d30-a8e1-00000000000b";
@@ -1729,12 +1795,14 @@ describe("the planner's session start", () => {
   });
 });
 
-test("prompt records rollout increments before end without counting subagents", () => {
+test("a prompt records the rollout's usage before the end, without counting subagents, and writes no event for it", () => {
   adapter.answerHook("session-start", sessionStart(), RUN);
+  withStore((store) => workIn(store, "codex", SESSION));
   const file = path.join(project, "usage.jsonl");
-  const write = (n: number) => writeFileSync(file, [
+  const write = (n: number) => appendFileSync(file, [
     JSON.stringify({ type: "turn_context", payload: { model: "m" } }),
     JSON.stringify({ type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { input_tokens: n, cached_input_tokens: 10, output_tokens: 3 } } } }),
+    "",
   ].join("\n"));
   const prompt = (extra = {}) => adapter.answerHook("user-prompt-submit", JSON.stringify({ ...JSON.parse(userPrompt()), transcript_path: file, ...extra }), RUN);
   write(100);
@@ -1747,7 +1815,7 @@ test("prompt records rollout increments before end without counting subagents", 
   const session = withStore((s) => s.sessionOf("codex", SESSION))!;
   expect(session.endedAt).toBeNull();
   expect(session.cost).toEqual([{ model: "m", inputTokens: 135, cacheReadTokens: 10, outputTokens: 3, cacheWriteTokens: 0 }]);
-  expect(withStore((s) => s.history(session.id).filter((e) => e.data.usage_delta).length)).toBe(2);
+  expect(withStore((s) => s.history(session.id)).map(({ data }) => Object.keys(data)).filter((keys) => ["cost", "amount", "usage_delta"].some((key) => keys.includes(key)))).toEqual([]);
 });
 
 describe("the session start's attribution lines", () => {
@@ -1787,6 +1855,7 @@ describe("a local planner session on Codex", () => {
     );
 
     expect(adapter.answerHook("session-start", sessionStart(), localRun)).toContain("mcp__tmb__code_graph_find, mcp__tmb__question_answer, mcp__tmb__tool_call.");
+    withStore((store) => workIn(store, "codex", SESSION));
     adapter.answerHook("user-prompt-submit", JSON.stringify({ ...JSON.parse(userPrompt()), transcript_path: rollout }), localRun);
     adapter.answerHook("session-end", JSON.stringify({ session_id: SESSION, cwd: project, hook_event_name: "SessionEnd", transcript_path: rollout }), localRun);
 

@@ -1,7 +1,7 @@
 import { ChecklistIcon, CloudIcon } from '@primer/octicons-react';
 import type { ComponentProps, ReactNode } from 'react';
 import type { CheckCommand, FailedRemoteCheck, ReviewFinding, Row, TaskAmountTotal, TaskDetail, TaskReview } from '../../api/index.ts';
-import { agentAuthor, AmountBreakdown, amountOf, type Author, AuthorChip, AuthorName, authorOf, Badge, branchPlace, durationText, endingStatus, EntryRow, Facts, hasFigure, hasRuns, modelAndApi, isExplained, isPlanner, MARKER, MarkerTile, pageHref, RUN_COLUMNS, RunAmount, runAuthor, runTokenTotal, runUsage, Sha, statusText, TaskAmount, TaskTokens, TokenFigure, TRAJECTORY_PAGE_NAME, UsageBreakdown } from '../../shared/index.ts';
+import { agentAuthor, AmountBreakdown, amountOf, type Author, AuthorChip, AuthorName, authorOf, Badge, branchPlace, durationText, endingStatus, EntryRow, Facts, hasFigure, hasRuns, modelAndApi, isExplained, isPlanner, MARKER, MarkerTile, MissingRequests, pageHref, RUN_COLUMNS, RunAmount, runAuthor, runTokenTotal, runUsage, Sha, statusText, TaskAmount, TaskTokens, TokenFigure, TRAJECTORY_PAGE_NAME, UsageBreakdown } from '../../shared/index.ts';
 import { CodeBlock, DescriptionList, Label, Markdown, RelativeTime } from '../../ui/index.ts';
 import { RemoteCheckDetails } from './RemoteChecks.tsx';
 import { InlineCode, Meta, Muted, Section } from './Section.tsx';
@@ -46,7 +46,7 @@ function runDetails(run: Row): ComponentProps<typeof DescriptionList>['items'] {
   const amount = amountOf(run);
   return RUN_COLUMNS.flatMap((c) => {
     if (c.key !== 'tokens') return [{ term: c.header, detail: c.cell?.(run) ?? String(run[c.key] ?? '—') }];
-    const tokens = { term: c.header, detail: <UsageBreakdown usage={runUsage(run)} /> };
+    const tokens = { term: c.header, detail: <><UsageBreakdown usage={runUsage(run)} /><MissingRequests run={run} /></> };
     return isExplained(amount) ? [tokens, { term: 'Amount', detail: <AmountBreakdown amount={amount} cost={run['cost']} /> }] : [tokens];
   });
 }
@@ -229,7 +229,7 @@ function Entry({ entry, taskId, last }: { entry: TimelineEntry; taskId: string; 
           <Meta>
             <Facts facts={[...facts, <RelativeTime value={entry.startedAt} />]} />
             {entry.endedAt ? ` · took ${durationText(Date.parse(entry.endedAt) - Date.parse(entry.startedAt))}` : null}
-            {run ? <> · <TokenFigure total={runTokenTotal(run)} named /></> : null}
+            {run ? <> · <TokenFigure total={runTokenTotal(run)} named /><MissingRequests run={run} /></> : null}
             {amount && hasFigure(amount) ? <> · <RunAmount amount={amount} /></> : null}
           </Meta>
         </>

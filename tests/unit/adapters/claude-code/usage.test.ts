@@ -1,10 +1,12 @@
 // A Claude Code subagent's cost from its transcript (trustmybot/tmb#133): each message counted
 // once by its id, the last line of a message winning, summed per model.
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { effortOfTranscript, firstPromptOfTranscript, requestsOfTranscriptFile, routeOfTranscript, routeOfTranscriptFile, sessionTranscriptFile, subagentTranscriptFile, toolsOfTranscript, usageOfTranscript, usageOfTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
+import { usageOf, withStartedAgents } from "../../../../src/adapters/common/index.ts";
+import { startedAgentsOf } from "../../../../src/adapters/claude-code/subagents.ts";
+import { effortOfTranscript, firstPromptOfTranscript, requestsSince, routeOfTranscript, routeOfTranscriptFile, sessionTranscriptFile, subagentTranscriptFile, toolsOfTranscript, usageOfTranscript, usageOfTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
 
 setDefaultTimeout(30_000);
 
@@ -180,10 +182,10 @@ describe("the provider in a main session's transcript (trustmybot/tmb#838)", () 
       const file = path.join(dir, "main.jsonl");
       const text = [route("anthropic"), JSON.stringify({ type: "assistant", message: { id: "m1", model: "m", usage: { input_tokens: 1, output_tokens: 2 } } })].join("\n");
       writeFileSync(file, text);
-      expect(sessionTranscriptFile(file)).toEqual({ usage: usageOfTranscript(text), provider: "anthropic", billing: "subscription" });
+      expect(sessionTranscriptFile(file)).toEqual({ usage: usageOfTranscript(text), requests: requestsSince(file)!, provider: "anthropic", billing: "subscription" });
       expect(routeOfTranscriptFile(file)).toEqual({ provider: "anthropic", billing: "subscription" });
       for (const missing of [undefined, path.join(dir, "missing.jsonl")]) {
-        expect(sessionTranscriptFile(missing)).toEqual({ usage: null, provider: null, billing: null });
+        expect(sessionTranscriptFile(missing)).toEqual({ usage: null, requests: [], provider: null, billing: null });
         expect(routeOfTranscriptFile(missing)).toEqual({ provider: null, billing: null });
       }
     } finally {
@@ -259,9 +261,10 @@ describe("subagentTranscriptFile", () => {
       const text = [user("task_id=A"), toolCall, toolResult, "not json", ""].join("\n");
       const file = path.join(dir, "agent.jsonl");
       writeFileSync(file, text);
-      expect(subagentTranscriptFile(file)).toEqual({ usage: usageOfTranscript(text), effort: effortOfTranscript(text), provider: null, billing: null, tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) });
+      expect(subagentTranscriptFile(file)).toEqual({ usage: usageOfTranscript(text), requests: requestsSince(file)!, effort: effortOfTranscript(text), provider: null, billing: null, tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) });
       expect(subagentTranscriptFile(file)).toEqual({
         usage: [{ model: "claude-opus-5-5", inputTokens: 5, outputTokens: 6, cacheReadTokens: 0, cacheWriteTokens: 0 }],
+        requests: [{ id: "m1", model: "claude-opus-5-5", last: null, request: { firstUsedAt: null, tier: null, region: null, promptOver: null, promptUpTo: 100_000, inputTokens: 5, outputTokens: 6, cacheReadTokens: 0, cacheWriteTokens: 0 } }],
         effort: "medium",
         provider: null,
         billing: null,
@@ -274,7 +277,7 @@ describe("subagentTranscriptFile", () => {
   });
 
   test("gives none of them for no file, a missing file or an empty one", () => {
-    const none = { usage: null, effort: null, provider: null, billing: null, tools: null, prompt: null };
+    const none = { usage: null, requests: [], effort: null, provider: null, billing: null, tools: null, prompt: null };
     expect(subagentTranscriptFile(undefined)).toEqual(none);
     expect(subagentTranscriptFile("/no/such/transcript.jsonl")).toEqual(none);
     const dir = mkdtempSync(path.join(tmpdir(), "tmb-stop-"));
@@ -384,7 +387,74 @@ describe("the lines another session's transcript was copied from", () => {
   test("all count in a subagent's transcript, which names its parent's session, and in the search for older splits", () => {
     withTranscript([copiedBySession, copiedByRequest, own], (file) => {
       expect(subagentTranscriptFile(file).usage).toEqual(totals(111, 3));
-      expect(requestsOfTranscriptFile(file).map(({ id }) => id)).toEqual(["a", "b", "c"]);
+      expect(requestsSince(file)!.map(({ id }) => id)).toEqual(["a", "b", "c"]);
     });
+  });
+});
+
+describe("the model requests of a run", () => {
+  let session: string;
+  beforeEach(() => {
+    session = path.join(mkdtempSync(path.join(tmpdir(), "tmb-requests-")), "s1");
+    mkdirSync(path.join(session, "subagents"), { recursive: true });
+  });
+  afterEach(() => rmSync(path.dirname(session), { recursive: true, force: true }));
+
+  const at = (time: string, id: string, input: number, output = 1) =>
+    JSON.stringify({ type: "assistant", timestamp: `2026-12-21T${time}Z`, message: { id, model: "m", usage: { input_tokens: input, output_tokens: output } } });
+  /** Writes a subagent's transcript, and its meta file unless `meta` is null. */
+  function subagent(id: string, meta: Record<string, unknown> | null, ...lines: string[]): string {
+    const file = path.join(session, "subagents", `agent-${id}.jsonl`);
+    writeFileSync(file, lines.join("\n"));
+    if (meta !== null) writeFileSync(file.replace(/jsonl$/, "meta.json"), JSON.stringify(meta));
+    return file;
+  }
+  const runOf = (file: string, since?: string) => withStartedAgents(subagentTranscriptFile(file, since).requests, startedAgentsOf(file, since));
+  const shown = (file: string, since?: string) => runOf(file, since).requests!.map(({ id, agentId }) => [id, agentId]);
+
+  test("go by the message id, once over several lines and in a copy of the transcript, and add up to the usage", () => {
+    const file = subagent("a", { spawnDepth: 1 }, at("10:00:00", "m1", 5, 1), at("10:00:01", "m1", 5, 9), at("10:00:02", "m2", 7));
+    const { requests, usage } = subagentTranscriptFile(file);
+    expect(requests.map(({ id, request }) => [id, request.outputTokens])).toEqual([["m1", 9], ["m2", 1]]);
+    expect(usageOf(requests)).toEqual(usage);
+    const copy = path.join(path.dirname(session), "s2.jsonl");
+    copyFileSync(file, copy);
+    expect(sessionTranscriptFile(copy).requests).toEqual(requests);
+  });
+
+  test("hold those of the agents started inside it, at two levels, and of no other agent", () => {
+    const run = subagent("run", { spawnDepth: 1 }, at("10:00:00", "own", 1));
+    subagent("child", { spawnDepth: 2, parentAgentId: "run" }, at("10:01:00", "own", 1), at("10:01:00", "c", 20));
+    subagent("grandchild", { spawnDepth: 3, parentAgentId: "child" }, at("10:02:00", "g", 300));
+    subagent("sibling", { spawnDepth: 1 }, at("10:02:00", "s", 4_000));
+    subagent("nephew", { spawnDepth: 2, parentAgentId: "sibling" }, at("10:02:00", "n", 4_000));
+    // A forked agent's transcript opens with a copy of its starter's request, which stays the starter's.
+    expect(shown(run)).toEqual([["own", undefined], ["c", "child"], ["g", "grandchild"]]);
+    expect(runOf(run)).not.toHaveProperty("missingRequests");
+    expect(shown(run, "2026-12-21T10:02:00.000Z")).toEqual([["g", "grandchild"]]);
+  });
+
+  test("of a main session's own run hold those of every agent under it", () => {
+    writeFileSync(`${session}.jsonl`, at("10:00:00", "own", 1));
+    subagent("child", { spawnDepth: 1 }, at("10:01:00", "c", 20));
+    subagent("grandchild", { spawnDepth: 2, parentAgentId: "child" }, at("10:02:00", "g", 300));
+    expect(shown(`${session}.jsonl`)).toEqual([["own", undefined], ["c", "child"], ["g", "grandchild"]]);
+  });
+
+  test("say what is missing where the starter is not named, or a started agent's transcript is gone", () => {
+    const run = subagent("run", { spawnDepth: 1 }, at("10:00:00", "own", 1));
+    subagent("deep", { spawnDepth: 2 }, at("10:01:00", "d", 1));
+    subagent("old", { agentType: "worker" }, at("10:01:00", "o", 1));
+    subagent("bare", null, at("10:01:00", "b", 1));
+    subagent("orphan", { spawnDepth: 3, parentAgentId: "lost" }, at("10:01:00", "x", 1));
+    rmSync(subagent("gone", { spawnDepth: 2, parentAgentId: "run" }));
+    const { requests, missingRequests } = runOf(run);
+    expect(requests!.map(({ id }) => id)).toEqual(["own"]);
+    expect(missingRequests!.map(({ agentId, cause }) => [agentId, cause]).sort()).toEqual([["bare", "starter_unknown"], ["deep", "starter_unknown"], ["gone", "unreadable"], ["lost", "starter_unknown"], ["old", "starter_unknown"]]);
+  });
+
+  test("are the run's own alone, with nothing missing, where Claude Code keeps no subagents beside it", () => {
+    expect(startedAgentsOf(undefined)).toEqual({ agents: [], missing: [] });
+    expect(startedAgentsOf(path.join(session, "no-folder", "x.jsonl"))).toEqual({ agents: [], missing: [] });
   });
 });

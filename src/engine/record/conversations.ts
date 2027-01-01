@@ -137,6 +137,12 @@ const isOnItsOwn = (log: EventLog, session: Pick<Listed, "id" | "started_at" | "
 export class ConversationRepository {
   constructor(private readonly log: EventLog) {}
 
+  /** When the first session of each conversation started, by the conversation's id, all in one read. */
+  startsOfAll(): Map<string, string> {
+    const rows = this.log.db.query("SELECT conversation_id AS id, min(started_at) AS at FROM sessions WHERE conversation_id IS NOT NULL GROUP BY conversation_id").all() as { id: string; at: string }[];
+    return new Map(rows.map(({ id, at }) => [id, at]));
+  }
+
   /** The conversation with this id; null when the record has none, or none of its sessions is left. */
   get(id: string): Conversation | null {
     const row = this.log.db.query("SELECT * FROM conversations WHERE id = ?").get(id) as ConversationRow | null;

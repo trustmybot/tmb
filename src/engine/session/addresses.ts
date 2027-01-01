@@ -1,7 +1,7 @@
 // The one word each conversation with a planner, and so its current session, is written by (docs/architecture/COMMUNICATION.md, section 3): made once, when it is first needed,
 // from the name its host shows, and changed by the user alone. A worker's or a reviewer's session has no conversation, and so none.
 import { HandlerError, MINUTE_MS, runningName } from "../platform/index.ts";
-import { type Actor, HUMAN, type Session, type Store, TMB } from "../record/index.ts";
+import { type Actor, HUMAN, type SessionFacts, type Store, TMB } from "../record/index.ts";
 import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
 
 /** The most characters of an address. */
@@ -61,7 +61,7 @@ export function continueCleared(store: Store, id: string): void {
 }
 
 /** Keeps the name the host shows for a planner's session now; nothing for any other session or a blank name. */
-export function keepHostName(store: Store, session: Session | null, shown: string): void {
+export function keepHostName(store: Store, session: SessionFacts | null, shown: string): void {
   const name = shown.trim();
   if (session === null || name === "" || session.hostName === name || session.conversationId === null) return;
   store.sessions.setHostName(TMB, session.id, name);
