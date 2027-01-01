@@ -124,12 +124,12 @@ host_roles.claude-code = "planner"
 host_roles.codex = "planner"
 role_hosts.worker = "codex" # each role: the id of the host that runs it
 
-# each role: a model, and an effort, server or billing if any
+# each role: model, effort, range, server or billing
 [role_models.claude-code]
 worker = { model = "claude-sonnet-5-5", effort = "medium" }
 
 [role_models.codex]
-worker = { model = "gpt-6.2-sol", effort = "medium" }
+worker = { model = "sol", effort = "medium" }
 
 # Dashboard: its Theme settings
 [dashboard]
@@ -449,31 +449,40 @@ Every comment comes in with its item, whoever wrote it, and what the record hold
 ### `role_hosts`
 
 - **Type:** object: `{"<role>": "<host id>"}`, each role: the id of the host that runs it; the role is `worker`, `reviewer` or one the project created
-- **Default:** unset: each role is the planner's own subagent, as is a role left out, unless its pair in `role_models` names a [server](ADAPTERS.md#a-role-on-a-local-model) or [the API's billing](ADAPTERS.md#a-role-on-the-users-own-api-key), when `tmb role start` runs it. tmb writes `{}` into the file
+- **Default:** unset: each role is the planner's own subagent, as is a role left out, unless it [starts by command there too](ADAPTERS.md#a-role-that-starts-by-command-on-the-planners-own-host). tmb writes `{}` into the file
 - **Set by:** the planner via `settings_set` only when the user asks for a role on another host, or the user by hand in `config.toml`. The map given replaces the old one; `{}` names no host
-- **Effect:** The host that runs each role ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)). When it is not the calling session's host — or when the role's pair in [`role_models`](#role_models) names a `server` or `billing`, on the planner's own host as well ([a local model](ADAPTERS.md#a-role-on-a-local-model), [the API](ADAPTERS.md#a-role-on-the-users-own-api-key)) — the briefs of `task_start` and `task_brief` (worker) and of `feature_brief` (reviewer) carry `startOn`: the `host`, the `command` that starts it, which is `tmb role start` with the role, its start line and, for the reviewer, the review picked, the same command as a list in `argv`, and the `folder` to run it in. tmb then runs the host's own command, on the role's model and effort on that host, from [`role_models`](#role_models), and records what the host reports. A docs task has no worker, so its brief carries none. No brief starts a created role: `team_role_list` carries its `startOn` under the same rule, with the project's main folder as the `folder`. A host must be set up in the project, a key of [`host_roles`](#host_roles): `settings_set` refuses another, such as `the role worker's host must be a host set up in the project, claude-code or codex, got "cursor"`, and a start refuses one named by hand. To run one start on another host without changing `role_hosts`, pass `--host <id>` to `tmb role start`, only on the user's word: it wins over `role_hosts` for that start alone, writes no setting, and refuses any host not set up in the project.
+- **Effect:** The host that runs each role ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)). When it is not the calling session's host, or the role [starts by command there too](ADAPTERS.md#a-role-that-starts-by-command-on-the-planners-own-host), the briefs of `task_start` and `task_brief` (worker) and of `feature_brief` (reviewer) carry `startOn`: the `host`, the `command` that starts it, which is `tmb role start` with the role, its start line and, for the reviewer, the review picked, the same command as a list in `argv`, and the `folder` to run it in. tmb then runs the host's own command, on the role's model and effort on that host, from [`role_models`](#role_models), and records what the host reports. A docs task has no worker, so its brief carries none. No brief starts a created role: `team_role_list` carries its `startOn` under the same rule, with the project's main folder as the `folder`. A host must be set up in the project, a key of [`host_roles`](#host_roles): `settings_set` refuses another, such as `the role worker's host must be a host set up in the project, claude-code or codex, got "cursor"`, and a start refuses one named by hand. To run one start on another host without changing `role_hosts`, pass `--host <id>` to `tmb role start`, only on the user's word: it wins over `role_hosts` for that start alone, writes no setting, and refuses any host not set up in the project.
 
 ### `role_models`
 
-- **Type:** object: `{"<host id>": {"<role>": {"model": string, "effort"?: string, "server"?: string, "billing"?: "api", "max_usd"?: number}}}`, each role: a model, and an effort, server or billing if any; in the file one `[role_models.<host>]` table per host
-- **Default:** `tmb init` writes [each host's default pair](#the-default-models) for the worker and the reviewer. A pair stored for the curator, a role earlier versions had, still loads and runs nothing: it is a [retired key](#retired-keys). A role with no pair, such as one whose pair was taken out by hand, runs on its header's default pair, or on the host's counterpart when the host does not know the header's model: for `opus`, `gpt-6.2-sol` in Codex and, in Antigravity, `gemini-4-neon` in tmb's own command and `pro` in a subagent started inside agy ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model))
-- **Set by:** `tmb init`, for a role with no pair; the user's answer when they [want another model](../flows/2_ONBOARD.md#models-on-request); the planner via `settings_set` on the user's word, which replaces the maps of the hosts it names and leaves the others
-- **Effect:** The model and effort each role's subagents run on, per host ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)): a host's role files take that host's table alone, so a Codex worker and a Claude Code worker each get a model their host knows. A model is a full model ID, such as `claude-sonnet-5-5`, and what tmb writes for Claude Code is one. A host that lists the models it knows, as Codex and Antigravity do, refuses a pair naming another, at its line; Antigravity knows `flash`, `pro` and the ids `agy models` lists, whose effort is part of the id; Claude Code takes a full ID or an alias, kept as typed. `effort` is optional: a pair without it sets only the model, and the host picks the effort. `server` is optional: the base `http` or `https` address of a local model server, with no user, password, query or hash, stored without a trailing `/`, refused beside `session` and on a host whose adapter takes no server ([ADAPTERS.md](ADAPTERS.md#a-role-on-a-local-model)). A pair with a server is not checked against the host's known models, is left out of the host's agent files (a subagent runs on its session's own server), and runs through `tmb role start`. `billing = "api"` is optional: the user's own API key pays for the role's runs, each up to `max_usd` US dollars, or $5 when the pair has none ([ADAPTERS.md](ADAPTERS.md#a-role-on-the-users-own-api-key)). It is refused beside `server` or `session` and on a host whose adapter takes no key, which today is Antigravity alone, and such a pair too is left out of the agent files and runs through `tmb role start`. Left out, a run is paid as its host is. The model `session` runs the role on the session's model and effort. A role left out runs as the Default line says, or on the session's pair when it has no header. A file written before one table per host, whose `role_models` maps roles straight to pairs, reads as Claude Code's map, and the next write tmb makes moves it under `[role_models.claude-code]`; `tmb doctor` does not warn about it, because a retired key is removed whole and this one only changes shape.
+- **Type:** One `[role_models.<host>]` table per host, each role: model, effort, range, server or billing. The `model` string is required. API billing can also set `max_usd`.
+- **Default** — `tmb init` writes [each host's default pair](#the-default-models) for the worker and reviewer. A role without a stored model uses its header's default pair or the host's counterpart. A role with no header model uses the session's pair. An entry for the curator, a role earlier versions had, still loads and runs nothing: it is a [retired key](#retired-keys).
+- **Set by** — The user can edit the file or ask the planner to use `settings_set`, which replaces the role maps of the hosts it names. `tmb init` fills unset role preferences.
+
+A family keyword such as `opus` stands for the latest available model of that family, which tmb resolves at launch where the host does not ([how](ADAPTERS.md#each-role-runs-on-its-own-model)). A full model ID runs as stored.
+
+`model` and optional `effort` are the preferred pair, which a start runs on when it names no other. An optional `range` of exactly two pairs, the minimum and then the maximum, bounds what one start may name, and every model between the two is allowed without being listed. Each end is a family keyword and may leave its effort out. The example below allows `opus` at `high`.
+
+- **Order.** tmb holds each vendor's families from the least to the most capable: `haiku`, `sonnet`, `opus`, `fable`; `luna`, `sol`, `astra`; `hydrogen`, `helium`, `neon`, `carbon`. Efforts go `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. A family is found by its name, so a Claude range also works through another provider. A new version of a family needs no change.
+- **Effort.** A model between the ends takes any effort its host does. The minimum's own model takes the minimum's effort or a higher one, and the maximum's own model the maximum's effort or a lower one. An end without an effort leaves that side open. With one family at both ends, both efforts bound it. A model that an end's effort bounds needs an effort: without one, the host would pick it. On Antigravity every family needs one, since each variant's ID carries its effort.
+- **Refused when saved.** A list of any other length, an end that is no family or one in no order above, an end's effort that is none of those above, ends of two vendors, a minimum above the maximum, a preferred pair outside the range, and a range beside a `server`, whose models have no order.
 
 ```toml
-# each role: a model, and an effort, server or billing if any
 [role_models.claude-code]
-worker = { model = "claude-sonnet-5-5", effort = "medium" }
-reviewer = { model = "claude-opus-5-5", effort = "high" }
-
-[role_models.codex]
-worker = { model = "gpt-6.2-sol", effort = "medium" }
+worker = { model = "opus", effort = "medium", range = [{ model = "haiku", effort = "medium" }, { model = "fable", effort = "high" }] }
+reviewer = { model = "opus", effort = "high" }
 ```
+
+`session` uses the session's model, effort and billing. It stands alone as the model preference. Older files with flat role entries read as Claude Code's map and move under `[role_models.claude-code]` on the next write.
+
+`server` gives the base `http` or `https` address of a local model server. The address cannot include a username, password, query or fragment. The host must support local servers. A role with a server runs through `tmb role start`. See [local model roles](ADAPTERS.md#a-role-on-a-local-model).
+
+`billing = "api"` runs the role through `tmb role start` using the user's API key, up to `max_usd` US dollars per run or $5 when that field is omitted. API billing requires a host that supports it and a hosted model. With billing omitted, the run uses the host's billing. See [API-billed roles](ADAPTERS.md#a-role-on-the-users-own-api-key).
 
 With a local server on a host whose adapter takes one:
 
 ```toml
-# each role: a model, and an effort, server or billing if any
+# each role: model, effort, range, server or billing
 [role_models.claude-code]
 worker = { model = "qwen3:8b", server = "http://127.0.0.1:11434" }
 ```
@@ -481,27 +490,27 @@ worker = { model = "qwen3:8b", server = "http://127.0.0.1:11434" }
 With the user's own API key paying for the worker, up to $2.50 a run:
 
 ```toml
-# each role: a model, and an effort, server or billing if any
+# each role: model, effort, range, server or billing
 [role_models.claude-code]
-worker = { model = "claude-opus-5-6", effort = "medium", billing = "api", max_usd = 2.5 }
+worker = { model = "opus", effort = "medium", billing = "api", max_usd = 2.5 }
 
 [role_models.codex]
-worker = { model = "gpt-6.2-sol", effort = "medium", billing = "api", max_usd = 2.5 }
+worker = { model = "sol", effort = "medium", billing = "api", max_usd = 2.5 }
 ```
 
 #### The default models
 
-**`tmb init` writes a worker and a reviewer pair for every host set up in the project, one set up earlier included, wherever that host has none for the role.** A host's default is the first pair its adapter recommends.
+**`tmb init` picks defaults for the worker and reviewer of each host where the role has no stored preference.** It prefers the user's own default: Codex's `model` and `model_reasoning_effort` in the user `config.toml` under `CODEX_HOME` or `~/.codex`, and Claude Code's `model` and `effortLevel` in the user `settings.json` under `CLAUDE_CONFIG_DIR` or `~/.claude`. Antigravity's settings hold none tmb can read. Init stores that model's family, such as `astra` or `opus`, when the family resolves to a model no older and the name says nothing more than a provider, version or date. Otherwise it stores the model as written, such as `opusplan` or `opus[1m]`. An effort that is missing, or that tmb does not know for the host, is left unset.
 
-| Host | Default for the worker and the reviewer |
+A model that is known not to start, which here includes one the user's own catalog leaves out, gives way to its family when that resolves, even to an older model. Without one, or for a word that names no model, such as Claude Code's `default`, init stores the first recommendation that can start, by its full ID while no Codex catalog resolves its family. When none can, the preference stays unset. Init's log says what it stored and why, unless that is the user's default as written or by its family, with its effort and on no older model.
+
+| Host | First recommendation for the worker and reviewer |
 |---|---|
-| Claude Code | `claude-opus-5-6` at `medium` effort |
-| Codex | `gpt-6.2-sol` at `medium` effort |
-| Antigravity | `gemini-4-neon-medium`, whose id holds the effort |
+| Claude Code | `opus` at `medium` effort |
+| Codex | `sol` at `medium` effort |
+| Antigravity | `neon` at `medium` effort |
 
-- **To change one,** ask the planner, or edit `role_models` in `.tmb/config.toml`.
-- **A stored pair stays.** Init never changes one, be it a hosted model, `session` or a local model.
-- **A stored default does not move.** When a later tmb recommends another pair, the project keeps the one it has.
+Later init runs keep each stored preference, including its range, billing and spending limit. To change a preference, ask the planner or edit `role_models` in `.tmb/config.toml`.
 
 ## Dashboard
 
@@ -799,7 +808,7 @@ An update by itself changes no config file. A planner's session start names each
 | `TMB_START_BILLING`, `TMB_START_OPTIONS`, `TMB_START_RESUMES` | Set beside them, never by hand, and read by tmb's hooks in the started host: `api` when the user's API key pays for the start, the options its command was built from, as JSON, and the id of the question whose answer it goes on with. Each is set only when it applies. |
 | `TMB_ANTHROPIC_API_KEY` | Set by the user: the Claude API key that pays for a role on Claude Code with `billing = "api"`. Read by `tmb`, which takes it out of its own environment as it starts, and handed to the started Claude Code alone ([ADAPTERS.md](ADAPTERS.md#a-role-on-the-users-own-api-key)). |
 | `TMB_OPENAI_API_KEY` | Set by the user: the OpenAI API key that pays for a role on Codex with `billing = "api"`. Read by `tmb`, which takes it out of its own environment as it starts, and handed to the started Codex alone, under the same name ([ADAPTERS.md](ADAPTERS.md#a-role-on-the-users-own-api-key)). |
-| `TMB_LOCAL_SERVER`, `TMB_LOCAL_MODEL`, `TMB_LOCAL_EFFORT` | Set by `tmb role start planner --server`, never by hand, and read by that session's tool server, hooks and `tmb` commands: the local server, the model and, when one was named, the effort that every role it starts runs on ([ADAPTERS.md](ADAPTERS.md#a-role-on-a-local-model)). |
+| `TMB_LOCAL_SERVER`, `TMB_LOCAL_MODEL`, `TMB_LOCAL_EFFORT` | Set by `tmb role start planner --server`, never by hand, and read by that session's tool server, hooks and `tmb` commands: the local server, the model and, when one was named, the effort that every role it starts runs on, except one with a server or a `range` of its own ([ADAPTERS.md](ADAPTERS.md#a-role-on-a-local-model)). |
 | `TMB_UNATTENDED=1` | Marks the run as one where no one can answer. Only `1` counts. |
 | `TMB_NO_UPDATE=1` | Turns self-update, whatever the update mode, the installs and updates of BoToB and the [daily price copy](TRAJECTORY.md#prices-are-copied-once-a-day) off. |
 | `TMB_NO_BOTOB_INSTALL=1` | Stops tmb from [installing and updating BoToB](../flows/1_INSTALL.md#botob-one-program-for-every-project), `tmb-dev botob install` included. A BoToB that is there stays in use. |

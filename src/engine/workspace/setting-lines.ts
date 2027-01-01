@@ -2,8 +2,9 @@
 import { listRepos } from "./kept-lists.ts";
 import { labelListInForce, type LabelListInForce } from "./label-list.ts";
 import type { ListsInForce } from "./lists-in-force.ts";
+import { rangeText } from "./role-model-preferences.ts";
 import { roleModelText } from "./role-model-text.ts";
-import { type Account, type DashboardSettings, DEFAULT_ATTRIBUTION, DEFAULT_PR_MERGER, FROM_REMOTE, type FromRemote, DEFAULT_TMB_FILES, type HostRoles, type RoleHosts, type IssueFields, type IssueTypes, type LabelList, PR_TESTS_PARTS, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, SETTING_NAMES, type SettingName, type Settings, SYNC_KINDS, type SyncSettings } from "./setting-types.ts";
+import { type Account, type DashboardSettings, DEFAULT_ATTRIBUTION, DEFAULT_PR_MERGER, FROM_REMOTE, type FromRemote, DEFAULT_TMB_FILES, type HostRoles, type RoleHosts, type IssueFields, type IssueTypes, type LabelList, PR_TESTS_PARTS, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, SETTING_NAMES, type SettingName, type Settings, SYNC_KINDS, type SyncSettings } from "./setting-types.ts";
 import { syncOf } from "./settings.ts";
 
 const LABELS: Record<SettingName, string> = {
@@ -133,6 +134,11 @@ function syncText(sync: SyncSettings | null): string {
   return [...own, ...kinds].join(", ");
 }
 
+/** A role's preferred pair, then the two ends of its range, when it has one. */
+function roleModelLine(pair: RoleModel): string {
+  return `${roleModelText(pair)}${pair.range === undefined ? "" : ` (range ${rangeText(pair.range)})`}`;
+}
+
 /** One line per setting, as the command line shows them. */
 export function settingLines(settings: Settings, listsOf?: (repo: string | null) => ListsInForce): string[] {
   // repos shows only in a workspace, where it is set; a single-repo project never has it.
@@ -175,7 +181,7 @@ export function settingLines(settings: Settings, listsOf?: (repo: string | null)
     if (name === "required") return value === null ? null : `${LABELS[name]}: ${requiredText(value as RequiredMetadata)}`;
     if (name === "role_models") {
       const hosts = Object.entries((value ?? {}) as HostRoleModels).filter(([, roles]) => Object.keys(roles).length > 0);
-      const shown = hosts.map(([host, roles]) => `${host}: ${Object.entries(roles).map(([role, pair]) => `${role} ${roleModelText(pair)}`).join(", ")}`).join("; ");
+      const shown = hosts.map(([host, roles]) => `${host}: ${Object.entries(roles).map(([role, pair]) => `${role} ${roleModelLine(pair)}`).join(", ")}`).join("; ");
       return `${LABELS[name]}: ${hosts.length === 0 ? "each role on its own default" : shown}${value === null ? " (not set)" : ""}`;
     }
     if (name === "dashboard") {

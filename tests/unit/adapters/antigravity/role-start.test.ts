@@ -1,7 +1,8 @@
 // A role tmb starts on Antigravity, from the project's record to agy's command: the model it names, the permissions
 // its one run gets, and what a run that agy ended over a refused action says of it.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { readdirSync } from "node:fs";
+import { readdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { adapter } from "../../../../src/adapters/antigravity/index.ts";
 import { openRecord, subagentRolesOf, type TestRecord } from "../../../lib/record.ts";
 
@@ -25,6 +26,22 @@ const flag = (argv: string[], name: string) => (argv.includes(name) ? argv[argv.
 const allowed = (argv: string[]) => JSON.parse(flag(argv, "--settings")!) as unknown;
 
 describe("the model of a role's command", () => {
+  let previousPath: string | undefined;
+  beforeEach(() => {
+    const ids = ["gemini-4-neon-medium", "gemini-4-carbon-high", "gemini-helium-xhigh", "gemini-4-hydrogen-high"];
+    if (process.platform === "win32") {
+      writeFileSync(path.join(record.dir, "agy.cmd"), ["@echo off", 'if not "%~1"=="models" exit /b 9', ...ids.map((id) => `echo ${id}`), ""].join("\r\n"));
+    } else {
+      writeFileSync(path.join(record.dir, "agy"), `#!/bin/sh\n[ "$1" = models ] || exit 9\nprintf '%s\\n' ${ids.join(" ")}\n`, { mode: 0o755 });
+    }
+    previousPath = process.env.PATH;
+    process.env.PATH = record.dir;
+  });
+  afterEach(() => {
+    if (previousPath === undefined) delete process.env.PATH;
+    else process.env.PATH = previousPath;
+  });
+
   test("is gemini-4-neon at medium for the shipped reviewer and worker", () => {
     for (const name of ["reviewer", "worker"]) {
       const argv = argvOf(name);
@@ -37,6 +54,11 @@ describe("the model of a role's command", () => {
       record.set("role_models", { [HOST]: { reviewer: { model } } });
       expect(flag(argvOf("reviewer"), "--model")).toBe(named);
     }
+  });
+
+  test("is the id the project set even when `agy models` leaves it out, for agy to answer", () => {
+    record.set("role_models", { [HOST]: { reviewer: { model: "gemini-4-neon-low" } } });
+    expect(flag(argvOf("reviewer"), "--model")).toBe("gemini-4-neon-low");
   });
 });
 

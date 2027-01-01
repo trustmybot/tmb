@@ -5,7 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { HOST_ADAPTERS, SUPPORTED_HOST_IDS } from "../../../src/adapters/index.ts";
@@ -268,16 +268,36 @@ for (const harness of HARNESSES) {
         const spawnName = adapter.spawnName === undefined ? undefined : nameSpawn(store, adapter.spawnName, { kind: "task", id: task, title });
         return { task, spawnName };
       });
-      const denied = raise(project, { type: "before-agent-start", role: "worker", prompt: "fix the bug" }).deny;
+      const start = { type: "before-agent-start", role: "worker", prompt: `task_id=${task}\n${title}`, spawnName } as const;
+      const antigravity = adapter.id === "antigravity";
+      const guardedStart = { ...start, ...(antigravity ? { sessionModel: "gemini-4-neon-medium" } : {}) };
+      if (antigravity) {
+        const workerFile = path.join(project, ".agents", "agents", "worker.md");
+        expect(readFileSync(workerFile, "utf8")).toContain("model: inherit");
+        const pair = { model: "neon", effort: "medium" };
+        writeSettings(project, { role_models: { antigravity: { worker: { ...pair, range: [pair, pair] } } } });
+        expect(raise(project, start).deny).toContain('"gemini-helium-low" at "low" effort is outside its range');
+        expect(raise(project, { ...start, sessionModel: "gemini-4-neon-low" }).deny).toContain('"gemini-4-neon-low" at "low" effort is outside its range');
+        const savedFile = `${workerFile}.saved`;
+        renameSync(workerFile, savedFile);
+        try {
+          expect(raise(project, guardedStart).deny).toContain("does not establish its model and effort");
+        } finally {
+          renameSync(savedFile, workerFile);
+        }
+        expect(withStore(project, (store) => store.listTaskRuns(task))).toHaveLength(0);
+      }
+      const denied = raise(project, { ...guardedStart, prompt: "fix the bug", spawnName: undefined }).deny;
       if (adapter.spawnName === undefined) expect(denied).toContain("task_id=<id>");
       else {
         expect(denied).toContain("copy the titled `spawnName`");
         expect(denied).toContain(`\`${spawnName}\` (${title})`);
         expect(denied).not.toContain(task);
       }
-      expect(raise(project, { type: "before-agent-start", role: "worker", prompt: `task_id=${task}\n${title}`, spawnName }).deny).toBeNull();
+      expect(raise(project, guardedStart).deny).toBeNull();
+      if (antigravity) expect(withStore(project, (store) => store.listTaskRuns(task)[0])).toMatchObject({ requestedModel: "gemini-4-neon-medium", effort: "medium" });
       const decisions = added();
-      expect(decisions.map((row) => row.decision)).toEqual(["deny", "allow"]);
+      expect(decisions.map((row) => row.decision)).toEqual(antigravity ? ["deny", "deny", "deny", "deny", "allow"] : ["deny", "allow"]);
       expect(decisions.length).toBeGreaterThan(0);
       for (const decision of decisions) expect(decision.createdBy).toMatchObject({ kind: "agent", host: adapter.id });
     });
@@ -353,10 +373,15 @@ for (const harness of HARNESSES) {
         const spawnName = adapter.spawnName === undefined ? undefined : nameSpawn(store, adapter.spawnName, { kind: "feature", id: feature, title });
         return { feature, spawnName };
       });
+      if (adapter.id === "antigravity") {
+        const pair = { model: "helium", effort: "low" };
+        writeSettings(project, { role_models: { antigravity: { reviewer: { ...pair, range: [pair, pair] } } } });
+      }
       expect(raise(project, { type: "before-agent-start", role: "reviewer", prompt: `feature=${title}\nReview the branch.`, spawnName }).deny).toBeNull();
       const open = withStore(project, (store) => store.openRuns("reviewer"));
       expect(open).toHaveLength(1);
       expect(open[0]!.featureId).toBe(feature);
+      if (adapter.id === "antigravity") expect(open[0]).toMatchObject({ requestedModel: "gemini-helium-low", effort: "low" });
       // The harness does not say the payload's session id, so the run names some session of this host (trustmybot/tmb#63).
       expect(open[0]!.createdBy).toEqual({ kind: "agent", role: "reviewer", host: adapter.id, session: expect.any(String) });
       if (adapter.limits.events.includes("after-agent-stop")) {

@@ -2,8 +2,8 @@
 // built-in parser reads the text back (trustmybot/tmb#305), and names no key's line, so the lines
 // come from a scan of the text here; tmb takes no TOML package.
 
-/** A value the settings hold: a text, a flag, a number, a list of texts, or a table of these. */
-export type TomlValue = string | boolean | number | string[] | TomlTable;
+/** A value the settings hold: a text, a flag, a number, a list of texts or inline tables, or a table of these. */
+export type TomlValue = string | boolean | number | readonly string[] | readonly TomlTable[] | TomlTable;
 export type TomlTable = { [key: string]: TomlValue };
 
 const BARE_KEY = /^[A-Za-z0-9_-]+$/;
@@ -23,8 +23,10 @@ function scalarText(key: string, value: Exclude<TomlValue, TomlTable>): string {
   if (typeof value === "boolean") return String(value);
   // String() writes an integer as TOML's integer and any other finite number as a TOML float.
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
-  if (Array.isArray(value) && value.every((item) => typeof item === "string")) return `[${value.map(tomlString).join(", ")}]`;
-  throw new Error(`${key} cannot be written as TOML: a setting holds texts, flags, numbers, lists of texts and tables, got ${JSON.stringify(value)}`);
+  if (Array.isArray(value) && (value.every((item) => typeof item === "string") || value.every((item) => item !== null && isTable(item)))) {
+    return `[${value.map((item) => inline(key, item)).join(", ")}]`;
+  }
+  throw new Error(`${key} cannot be written as TOML: a setting holds texts, flags, numbers, lists of texts or inline tables, and tables, got ${JSON.stringify(value)}`);
 }
 
 function lines(prefix: string, value: TomlValue): string[] {
@@ -67,6 +69,14 @@ function basicStringText(quoted: string): string {
   }
 }
 
+function parsedValue(value: string): unknown {
+  try {
+    return (Bun.TOML.parse("value = " + value) as { value?: unknown }).value;
+  } catch {
+    return undefined;
+  }
+}
+
 /** A comment of a TOML text: its 1-based line, and what follows its `#`. */
 export type TomlComment = { line: number; text: string };
 
@@ -80,10 +90,12 @@ export function tomlComments(text: string): TomlComment[] {
  * a key's own line, and for each table a dotted key or header passes through, the first line that
  * names it, so `repos."apps/web".checks` on line 4 gives ["repos", "apps/web", "checks"] line 4.
  * A key inside an inline table has no line of its own: its table's is the nearest. Meant for a
- * text that parses; it never throws, and a path it did not see reads null.
+ * text that parses, or use `recover` to resume outside complete values when syntax is malformed
+ * and record assignments as written as well as under their apparent table. A path
+ * it did not see reads null.
  */
-export function tomlKeyLines(text: string): (path: readonly string[]) => number | null {
-  const { found } = scanToml(text);
+export function tomlKeyLines(text: string, { recover = false } = {}): (path: readonly string[]) => number | null {
+  const { found } = scanToml(text, recover);
   return (path) => found.get(JSON.stringify(path)) ?? null;
 }
 
@@ -137,8 +149,8 @@ export function withoutTomlKey(text: string, path: readonly string[], instead: T
  */
 type TomlEntry = { kind: "header" | "line" | "inline"; path: string[]; table: string[]; from: number; to: number; within?: number };
 
-/** One pass over a TOML text: the line of each path of keys, the path as JSON, the comments and the entries. */
-function scanToml(text: string): { found: ReadonlyMap<string, number>; comments: TomlComment[]; entries: TomlEntry[] } {
+/** One pass over a TOML text: the line of each path of keys, the path as JSON, the comments and, unless it recovers, the entries. */
+function scanToml(text: string, recover = false): { found: ReadonlyMap<string, number>; comments: TomlComment[]; entries: TomlEntry[] } {
   const comments: TomlComment[] = [];
   const entries: TomlEntry[] = [];
   const found = new Map<string, number>();
@@ -161,37 +173,55 @@ function scanToml(text: string): { found: ReadonlyMap<string, number>; comments:
     skipToLineEnd();
     comments.push({ line, text: text.slice(start, at) });
   };
-  const skipString = (quote: string): void => {
+  const checkedUntil = new Map<string, number>();
+  const skipString = (quote: string, multiline = true): boolean => {
     const triple = quote.repeat(3);
-    if (text.startsWith(triple, at)) {
-      at += 3;
-      while (at < text.length && !text.startsWith(triple, at)) {
-        if (quote === '"' && text[at] === "\\") at++;
-        if (text[at] === "\n") line++;
-        at++;
+    if (multiline && text.startsWith(triple, at)) {
+      if (at < (checkedUntil.get(quote) ?? 0)) {
+        skipToLineEnd();
+        return false;
       }
-      at += 3;
+      let closing = at + 3;
+      let newlines = 0;
+      while (closing < text.length && !text.startsWith(triple, closing)) {
+        if (quote === '"' && text[closing] === "\\") closing++;
+        if (text[closing] === "\n") newlines++;
+        closing++;
+      }
+      let end = closing + 3;
       // Up to two quotes may close the content just before the closing three.
-      for (let extra = 0; extra < 2 && text[at] === quote; extra++) at++;
-      return;
+      for (let extra = 0; extra < 2 && text[end] === quote; extra++) end++;
+      if (recover && (closing >= text.length || parsedValue(text.slice(at, end)) === undefined)) {
+        // The first unescaped closing delimiter bounds this search even if the string is invalid.
+        checkedUntil.set(quote, closing);
+        skipToLineEnd();
+        return false;
+      }
+      at = end;
+      line += newlines;
+      return true;
     }
     at++;
     while (at < text.length && text[at] !== quote && text[at] !== "\n") {
-      if (quote === '"' && text[at] === "\\") at++;
+      if (quote === '"' && text[at] === "\\" && text[at + 1] !== "\n") at++;
       at++;
     }
+    if (text[at] !== quote) return false;
     at++;
+    return true;
   };
   const readKey = (): string[] => {
     const path: string[] = [];
     for (;;) {
       skipBlanks();
       const start = at;
-      if (text[at] === '"') {
-        skipString('"');
+      const quote = text[at];
+      if (recover && (quote === '"' || quote === "'") && text.startsWith(quote.repeat(3), at)) return path;
+      if (quote === '"') {
+        skipString(quote, false);
         path.push(basicStringText(text.slice(start, at)));
-      } else if (text[at] === "'") {
-        skipString("'");
+      } else if (quote === "'") {
+        skipString(quote, false);
         path.push(text.slice(start + 1, at - 1));
       } else {
         while (at < text.length && BARE_KEY_CHAR.test(text[at]!)) at++;
@@ -202,14 +232,16 @@ function scanToml(text: string): { found: ReadonlyMap<string, number>; comments:
       at++;
     }
   };
-  // A value ends at the first line end outside its brackets and strings; one in an inline table, at its comma or brace too.
-  const skipValue = (inline = false): void => {
-    let depth = 0;
+  // Stops at the first line end outside brackets and strings; one in an inline table, at its comma or brace too.
+  const skipValue = ({ collectionProbe = false, inline = false } = {}): boolean => {
+    const ends: string[] = [];
+    let inlineTables = 0;
     while (at < text.length) {
       const char = text[at]!;
-      if (depth === 0 && (char === "\n" || (inline && (char === "," || char === "}")))) return;
+      if (inline && ends.length === 0 && (char === "\n" || char === "," || char === "}")) return false;
+      if (char === "\n" && !collectionProbe && (recover || ends.length === 0)) return false;
       if (char === '"' || char === "'") {
-        skipString(char);
+        if (!skipString(char) && collectionProbe) return false;
         continue;
       }
       if (char === "#") {
@@ -217,10 +249,44 @@ function scanToml(text: string): { found: ReadonlyMap<string, number>; comments:
         continue;
       }
       if (char === "\n") line++;
-      else if (char === "[" || char === "{") depth++;
-      else if (char === "]" || char === "}") depth--;
+      else if (char === "[" || char === "{") {
+        ends.push(char === "[" ? "]" : "}");
+        if (char === "{") inlineTables++;
+      } else if (char === "]" || char === "}") {
+        const expected = ends.pop();
+        if (char === "}") inlineTables--;
+        if (collectionProbe) {
+          if (expected !== char) return false;
+          if (ends.length === 0) {
+            at++;
+            return true;
+          }
+        }
+      } else if (collectionProbe && char === "=" && inlineTables === 0) {
+        // Assignments cannot be array elements. Let recovery consider the next setting.
+        return false;
+      }
       at++;
     }
+    return false;
+  };
+  // A failed lookahead leaves later declarations visible without probing the same span again.
+  let checkedCollectionUntil = 0;
+  const skipCompleteCollection = (): string[] => {
+    if (at < checkedCollectionUntil || (text[at] !== "[" && text[at] !== "{")) return [];
+    const start = at;
+    const startLine = line;
+    const commentsBefore = comments.length;
+    if (skipValue({ collectionProbe: true })) {
+      const value = parsedValue(text.slice(start, at));
+      if (Array.isArray(value)) return [];
+      if (typeof value === "object" && value !== null) return Object.keys(value);
+    }
+    checkedCollectionUntil = at;
+    at = start;
+    line = startLine;
+    comments.length = commentsBefore;
+    return [];
   };
   const skipInlineSpace = (): void => {
     for (; at < text.length; at++) {
@@ -239,7 +305,7 @@ function scanToml(text: string): { found: ReadonlyMap<string, number>; comments:
       if (text[at] === "=") at++;
       skipBlanks();
       if (text[at] === "{") readInlineTable(path);
-      else skipValue(true);
+      else skipValue({ inline: true });
       entry.to = from + text.slice(from, at).trimEnd().length;
       if (at === from) at++;
     }
@@ -260,12 +326,45 @@ function scanToml(text: string): { found: ReadonlyMap<string, number>; comments:
     } else if (char === "\r") {
       skipToLineEnd();
     } else if (char === "[") {
-      at += text[at + 1] === "[" ? 2 : 1;
-      table = readKey();
-      record(table, line);
-      while (at < text.length && text[at] !== "\n" && text[at] !== "#") at++;
-      if (text[at] === "#") skipComment();
-      entries.push({ kind: "header", path: table, table, from, to: endOfLine() });
+      const closing = text[at + 1] === "[" ? "]]" : "]";
+      at += closing.length;
+      const path = readKey();
+      if (recover) {
+        const closed = text.startsWith(closing, at);
+        if (closed) at += closing.length;
+        const end = at;
+        skipBlanks();
+        const suffix = text[at];
+        const arrayValue = (suffix === "," || suffix === "]" || suffix === "}")
+          && Array.isArray(parsedValue(text.slice(start, end) + (closed ? "" : closing)));
+        if (!arrayValue) {
+          record(path, line);
+          if (closed) table = path;
+        }
+        skipValue();
+      } else {
+        record(path, line);
+        table = path;
+        while (at < text.length && text[at] !== "\n" && text[at] !== "#") at++;
+        if (text[at] === "#") skipComment();
+        entries.push({ kind: "header", path, table, from, to: endOfLine() });
+      }
+    } else if (recover) {
+      const path = readKey();
+      skipBlanks();
+      if (text[at] === "=") {
+        const assignmentLine = line;
+        const declaredPath = [...table, ...path];
+        record(declaredPath, assignmentLine);
+        if (table.length > 0) record(path, assignmentLine);
+        at++;
+        skipBlanks();
+        for (const key of skipCompleteCollection()) {
+          record([...declaredPath, key], assignmentLine);
+          if (table.length > 0) record([...path, key], assignmentLine);
+        }
+      }
+      skipValue();
     } else {
       const entry: TomlEntry = { kind: "line", path: [...table, ...readKey()], table, from, to: from };
       entries.push(entry);

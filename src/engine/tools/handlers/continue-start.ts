@@ -2,12 +2,13 @@
 // prompt. All else is read from the run that asked (ADAPTERS.md, "A role that asks a question").
 import { existsSync } from "node:fs";
 import { isProcessGone, type ProcessMark, processStateOf } from "../../platform/index.ts";
-import { resumeOf, type RoleRun, subagentRolesOf } from "../../team/index.ts";
+import { type CommandPair, resumeOf, type RoleRun, subagentRolesOf } from "../../team/index.ts";
 import { type Question, REVIEWER, type Run, type StartOptions, type Store, WORKER } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 import { askedQuestion, type Conversation, conversationOf, overText } from "./questions.ts";
 import { reviewLine } from "./review-brief.ts";
-import type { HostStart } from "./role-start.ts";
+import { DEFAULT_MAX_USD, hostedPairOf, type HostStart } from "./role-start.ts";
+import { familiesBetween, readSettings } from "../../workspace/index.ts";
 import { agentStartLine, roleHostOf, startOnOf } from "./start-on.ts";
 import { taskStartLine } from "./task-brief.ts";
 
@@ -33,9 +34,42 @@ function startFlags(host: string, { model, effort, server, billing, maxUsd, revi
   return given.flatMap(([flag, value]) => (value === undefined ? [] : [flag, value]));
 }
 
+/**
+ * `options` as the role takes them now. A hosted start names the model and the effort that ran only where they differ from what
+ * the role runs on by itself, and neither when the role no longer takes them: a stored pair may start where the same pair named
+ * for one start is refused. In a role with a range the billing is its configured one, and a model whose own name tmb cannot read
+ * goes by the family that stands for it.
+ */
+function optionsAgain(store: Store, projectDir: string, role: string, { host, folder, options }: Conversation): StartOptions {
+  const stored = readSettings(store).role_models?.[host]?.[role];
+  const range = stored?.range;
+  const { model, effort, server, review } = options;
+  if (range === undefined && server !== undefined) return options;
+  const { billing, maxUsd } = range === undefined ? options : { billing: stored?.billing, maxUsd: Math.min(options.maxUsd ?? Infinity, stored?.max_usd ?? DEFAULT_MAX_USD) };
+  const paid = billing === undefined ? {} : { billing, ...(maxUsd === undefined ? {} : { maxUsd }) };
+  const again = { ...(review === undefined ? {} : { review }), ...paid };
+  if (model === undefined || server !== undefined) return again;
+  const startsOn = (named: CommandPair) => hostedPairOf(store, projectDir, folder, host, { role, prompt: "", ...paid, ...named });
+  const own = startsOn({});
+  const ran = { model: model === stored?.model ? own?.model ?? model : model, effort };
+  const atEffort = effort === undefined ? {} : { effort };
+  const names = [model, ...(range === undefined ? [] : [stored!.model, range[0].model, ...familiesBetween(range), range[1].model])];
+  const choices: CommandPair[] = [{}, atEffort, ...names.flatMap((name) => [{ model: name }, { model: name, ...atEffort }])];
+  const same = choices.find((named) => {
+    const pair = startsOn(named);
+    return pair !== undefined && pair.model === ran.model && pair.effort === ran.effort;
+  });
+  const named = own?.model === ran.model ? {} : { model };
+  const whole = { ...named, ...atEffort };
+  const nearest = same ?? [whole, named, {}].find((pair) => startsOn(pair) !== undefined);
+  // With none left, a stored server takes the start with no pair named, and anywhere else it is refused whatever it names.
+  return { ...again, ...(nearest ?? (stored?.server === undefined ? whole : {})) };
+}
+
 /** The ordinary start of the work of `run`, and where the answer goes in it. */
-function startAgain(store: Store, run: Run, { host, folder, options }: Conversation): string {
-  const { command } = startOnOf(host, run.role, startLineOf(store, { ...run, taskId: run.role === WORKER ? run.taskId : null }), folder, startFlags(host, options));
+function startAgain(store: Store, projectDir: string, run: Run, conversation: Conversation): string {
+  const { host, folder } = conversation;
+  const { command } = startOnOf(host, run.role, startLineOf(store, { ...run, taskId: run.role === WORKER ? run.taskId : null }), folder, startFlags(host, optionsAgain(store, projectDir, run.role, conversation)));
   const answer = run.role === WORKER || run.role === REVIEWER ? "put the answer in it: the brief of the new run shows the question with its answer" : "put its instructions and the answer in it, as further words after the start line";
   return `Start the ${run.role} again with \`${command}\` and ${answer}`;
 }
@@ -45,7 +79,7 @@ const processList = (processes: readonly ProcessMark[]): string => `process ${pr
 /** The ordinary start of the work of `run`, also when its host cannot go on with its conversation. */
 function ordinaryStart(store: Store, projectDir: string, run: Run): string {
   const conversation = conversationOf(store, projectDir, run);
-  return conversation === null ? `Start the ${run.role} again with the answer in its instructions` : startAgain(store, run, conversation);
+  return conversation === null ? `Start the ${run.role} again with the answer in its instructions` : startAgain(store, projectDir, run, conversation);
 }
 
 /** What to do besides waiting when tmb cannot tell any of the `running` processes from a stranger that took its id; empty when it can. */
@@ -91,12 +125,16 @@ export function continueStartPlan(store: Store, projectDir: string, { role, resu
   if (maxUsd !== undefined && kept.billing === undefined) throw refused("--max-usd limits a start on the API, and the run that asked was not paid by an API key; leave it out");
   if (!existsSync(folder)) throw refused(`the folder the ${role} asked in, ${folder}, is gone, so its conversation does not go on; ${run.taskId === null ? "open its review again with feature_brief" : "reopen its task with task_start"}, which makes the folder again, then start the ${role} again`);
   const resume = resumeOf(host)!;
-  if (!resume.holds(hostSessionId)) throw refused(`the host no longer has the conversation of run ${run.id}, so it does not go on. ${startAgain(store, run, conversation)}`);
-  const options: StartOptions = maxUsd === undefined ? kept : { ...kept, maxUsd };
+  if (!resume.holds(hostSessionId)) throw refused(`the host no longer has the conversation of run ${run.id}, so it does not go on. ${startAgain(store, projectDir, run, conversation)}`);
+  const preference = readSettings(store).role_models?.[host]?.[role];
+  const cap = preference?.range === undefined ? Infinity : preference.max_usd ?? DEFAULT_MAX_USD;
+  if (maxUsd !== undefined && !(Number.isFinite(maxUsd) && maxUsd > 0)) throw refused("--max-usd must be a positive number of US dollars");
+  if (maxUsd !== undefined && maxUsd > cap) throw refused("a start within the role's range cannot raise the role's spending limit");
+  const options: StartOptions = kept.billing === undefined ? kept : { ...kept, maxUsd: Math.min(maxUsd ?? kept.maxUsd ?? DEFAULT_MAX_USD, cap) };
   const { model, effort, server, billing } = options;
   const { model: _model, effort: _effort, ...withoutPair } = own;
   const { review: _review, ...pair } = options;
-  const target: RoleRun = { ...withoutPair, ...pair };
+  const target: RoleRun = { ...withoutPair, ...pair, ...(model === undefined ? {} : { resolvedModel: true }), ...(preference?.range === undefined ? {} : { inRange: true }) };
   return {
     host,
     ...resume.command(target, hostSessionId, answerPrompt(question), folder, projectDir),

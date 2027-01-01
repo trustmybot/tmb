@@ -1,7 +1,7 @@
 // A role that role_hosts gives to another host starts as a tmb command, which the briefs carry in place of the
 // hints for a subagent, and what that command runs on the host. Runs against a real git repository, with stand-in host commands.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type LocalSession, registerCommandPair, registerHostModels, registerInteractiveCommand, registerRoleCommand, type Settings, subagentRolesOf, writeSetting } from "../../../../../src/engine/index.ts";
+import { type LocalSession, registerCommandPair, registerFamilyOrder, registerHostModels, registerInteractiveCommand, registerRoleCommand, type Settings, subagentRolesOf, writeSetting } from "../../../../../src/engine/index.ts";
 import { configFilePath, readSettings } from "../../../../../src/engine/workspace/index.ts";
 import { hostStartPlan, OPERATIONS, roleCreate, roleList, type RoleStartRequest, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { localSessionPair } from "../../../../../src/engine/tools/handlers/start-on.ts";
@@ -12,6 +12,8 @@ import { commitWork, context, expectNothingWritten, FEATURE, HUMAN, PLANNER, pro
 import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
+registerFamilyOrder(["haiku", "sonnet", "opus", "fable"]);
+registerFamilyOrder(["m1"]);
 
 useTaskProject();
 
@@ -120,6 +122,15 @@ describe("a created role on another host", () => {
     roleHosts({ designer: OTHER, worker: OTHER });
     expect(designer().startOn).toEqual({ host: OTHER, argv: [...TMB, "role", "start", "designer", "agent=designer"], command: "'/opt/my tmb' entry role start designer agent=designer", folder: project, instructions: expect.stringMatching(/as further words.*no line break.*A lone - among those words stands for what the command's standard input holds, which is read only then/u) });
     expect(roleList(store, PLANNER, {}, hostContext()).filter((view) => "startOn" in view).map(({ role }) => role)).toEqual(["designer"]);
+  });
+
+  test("with a range, its instructions say how to start another pair and where what it is to do goes", () => {
+    roleHosts({ designer: OTHER });
+    const range = [{ model: "haiku" }, { model: "fable", effort: "high" }];
+    writeSetting(store, HUMAN, "role_models", { [OTHER]: { designer: { model: "opus", range } } });
+    const { instructions, modelRange } = designer().startOn!;
+    expect(modelRange).toEqual({ preferred: { model: "opus" }, minimum: { model: "haiku" }, maximum: { model: "fable", effort: "high" }, between: ["sonnet", "opus"] });
+    for (const part of ["append --model <model> and --effort <effort>", "A model between the ends takes any effort", "What the agent is to do goes after this command", "A lone - among those words"]) expect(instructions).toContain(part);
   });
 
   test("unset, naming the caller's host, or asked by the Human leaves the answer as it was", () => {
@@ -308,6 +319,14 @@ describe("a role on the user's own API key", () => {
     expect(plan()).toMatchObject({ argv: ["m1", "-", "-", "-", "undefined"], api: undefined, asked: undefined });
   });
 
+  test("refuses an explicit API start when the settings cannot be read", () => {
+    const { id } = taskStart(store, ON_PAID, spec(), hostContext());
+    writeFileSync(configFilePath(store.folder), "not = [toml");
+    expect(() => hostStartPlan(store, project, { role: "worker", prompt: `task_id=${id}`, host: PAID, billing: "api" }))
+      .toThrow(/does not parse as TOML/);
+    expect(store.listTaskRuns(id)).toEqual([]);
+  });
+
   test("a local planner's session refuses it, and its roles run on the session's server whatever the pair's billing", () => {
     const { id } = taskStart(store, ON_PAID, spec(), hostContext());
     const session: LocalSession = { server: "http://127.0.0.1:11434", model: "q" };
@@ -315,6 +334,30 @@ describe("a role on the user's own API key", () => {
     expect(refusal(() => hostStartPlan(store, project, { ...request, billing: "api" }, session)).message).toContain("runs on that session's server");
     pairOf({ model: "m1", billing: "api" });
     expect(hostStartPlan(store, project, request, session)).toMatchObject({ local: session, argv: ["q", "-", session.server, "-", "undefined"] });
+    expect(hostStartPlan(store, project, request, session).api).toBeUndefined();
+    const flags = (host: string) => ["--host", host, "--server", session.server, "--model", session.model];
+    expect(taskStart(store, ON_PAID, spec(), { ...hostContext(), localSession: session }).brief.startOn?.argv.slice(-6)).toEqual(flags(PAID));
+    writeSetting(store, HUMAN, "host_roles", { [OTHER]: "planner", [PAID]: "planner" });
+    writeSetting(store, HUMAN, "role_hosts", { worker: PAID });
+    expect(taskStart(store, { ...ON_PAID, host: OTHER }, spec(), { ...hostContext(), localSession: session }).brief.startOn?.argv.slice(-6)).toEqual(flags(OTHER));
+  });
+
+  test("a local planner can start an API role with a range through the brief or directly", () => {
+    const { id } = taskStart(store, ON_PAID, spec(), hostContext());
+    const session: LocalSession = { server: "http://127.0.0.1:11434", model: "q" };
+    const request = { role: "worker", prompt: `task_id=${id}`, host: PAID };
+    const pair = { model: "m1", effort: "low" };
+    pairOf({ ...pair, range: [pair, pair], billing: "api", max_usd: 2.5 });
+    const { id: fromBrief, brief } = taskStart(store, ON_PAID, spec(), { ...hostContext(), localSession: session });
+    expect(brief.startOn).toMatchObject({ host: PAID, argv: [...TMB, "role", "start", "worker", `task_id=${fromBrief}`, "--host", PAID] });
+    expect(hostStartPlan(store, project, request, session)).toMatchObject({ api: { maxUsd: 2.5 }, argv: ["m1", "low", "-", "api", "2.5"] });
+    expect(refusal(() => hostStartPlan(store, project, { ...request, maxUsd: 10 }, session)).message).toContain("cannot raise the role's spending limit");
+
+    writeSetting(store, HUMAN, "role_hosts", { worker: PAID });
+    const { id: acrossHosts, brief: crossHostBrief } = taskStart(store, PLANNER, spec(), { ...hostContext(), localSession: session });
+    expect(crossHostBrief.startOn).toMatchObject({ host: PAID, argv: [...TMB, "role", "start", "worker", `task_id=${acrossHosts}`, "--host", PAID] });
+    expect(hostStartPlan(store, project, { role: "worker", prompt: `task_id=${acrossHosts}` }, session))
+      .toMatchObject({ host: PAID, api: { maxUsd: 2.5 }, argv: ["m1", "low", "-", "api", "2.5"] });
   });
 });
 

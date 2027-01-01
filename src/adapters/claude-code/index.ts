@@ -8,9 +8,9 @@ import { lastActivityOf, transcriptOf } from "./activity.ts";
 import { HOST_CONVERSATION_VARIABLE, registerAppChats } from "./app-chats.ts";
 import { askUserQuestion, inSession } from "./ask-user-question.ts";
 import { HookTranslator } from "./hook.ts";
-import { API_KEY, FILES, FULL_MODEL_ID_PREFIX, HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, MODEL_FAMILY, MODELS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET, START_WAYS, WRITE_MARKERS } from "./host.ts";
+import { API_KEY, FILES, FULL_MODEL_ID_PREFIX, HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, isSettingWord, MODEL_FAMILY, MODELS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET, START_WAYS, WRITE_MARKERS } from "./host.ts";
 import { claudeCodeModels } from "./models.ts";
-import { commandPair, interactiveCommand, isTmbFile, RoleFiles, roleCommand, TMB_MARK } from "./role-files.ts";
+import { claudeAlias, commandPair, interactiveCommand, isTmbFile, nativeModelPair, RoleFiles, roleCommand, TMB_MARK } from "./role-files.ts";
 import { ClaudeRunReader } from "./run-stream.ts";
 import { sessionNames } from "./session-names.ts";
 import { type HookName, SettingsFile } from "./settings.ts";
@@ -22,7 +22,7 @@ import { routeOfTranscriptFile, sessionTranscriptFile, subagentTranscriptFile, u
 import { WorktreeLinks } from "./worktree-links.ts";
 
 // A role_models of roles straight to pairs is the shape this host's files had before one table per host; it names no model list, as Claude Code takes a full ID or an alias.
-registerHostModels(HOST_ID, { readsOldRoleModels: true, takesServer: true, takesApiKey: true, efforts: MODELS.efforts, isFullModelId: (model) => model.startsWith(FULL_MODEL_ID_PREFIX) });
+registerHostModels(HOST_ID, { readsOldRoleModels: true, modelAlias: claudeAlias, isSettingWord, nativeModelPair, takesServer: true, takesApiKey: true, efforts: MODELS.efforts, isFullModelId: (model) => model.startsWith(FULL_MODEL_ID_PREFIX) });
 registerCommandPair(HOST_ID, commandPair);
 registerAppChats();
 
@@ -81,6 +81,11 @@ export class ClaudeCodeAdapter implements HostAdapter {
   readonly writeMarkers: readonly string[] = WRITE_MARKERS;
   readonly askHuman: AskHuman = { ...askUserQuestion, inSession };
   readonly recommendModels: ModelAdvice = claudeCodeModels;
+
+  defaultRoleModel(): ReturnType<SettingsFile["defaultRoleModel"]> {
+    return this.parts.settings.defaultRoleModel();
+  }
+
   readonly evaluateSkill: SkillEvaluator;
   /** A project skill sits where Claude Code reads tmb's own, .claude/skills/<name>/SKILL.md; tmb's mark is its files' marker. */
   readonly projectSkills: ProjectSkillHost;

@@ -2,7 +2,7 @@
 // One place, so no other file spells an Antigravity path or key of its own. The formats are agy 1.6.1's,
 // as real runs showed them (trustmybot/tmb#785).
 import path from "node:path";
-import { type Capability, type ModelChoice, PROJECT_DIR_NAME, runningName } from "../../engine/index.ts";
+import { type Capability, type ModelChoice, PROJECT_DIR_NAME, registerFamilyOrder, registerRoleModelFamily, runningName } from "../../engine/index.ts";
 import { SERVER_KEY } from "../common/index.ts";
 import type { StartWay } from "../host-adapter.ts";
 
@@ -105,7 +105,7 @@ export const MODEL_IDS: readonly string[] = [
 export const ANTIGRAVITY_MODELS: readonly string[] = [...MODEL_ALIASES.keys(), ...MODEL_IDS];
 export const INHERIT_MODEL = "inherit";
 
-/** The pairs onboarding offers for the worker and the reviewer, the recommended one first, which init writes. The effort is in the id, so none names one. */
+/** The pairs onboarding offers for the worker and reviewer, the fallback recommendation first. The effort is in the id, so none names one here; onboarding stores the family and the effort apart. */
 export const MODEL_OFFERS: readonly ModelChoice[] = [
   {
     model: "gemini-4-neon-medium",
@@ -127,6 +127,24 @@ export const MODEL_OFFERS: readonly ModelChoice[] = [
 
 /** The levels a model's name in an agy transcript ends in, after a `-`: the effort the model ran at, as in `gemini-4-neon-medium`; those `agy models` of 1.6.1 lists. */
 export const EFFORT_LEVELS: readonly string[] = ["low", "medium", "high", "xhigh"];
+
+function familyOfId(model: string): string | undefined {
+  const matched = /^gemini-(?:[0-9]+(?:\.[0-9]+)*-)?([a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)*)$/.exec(model)?.[1];
+  const effort = matched?.split("-").at(-1);
+  return effort !== undefined && EFFORT_LEVELS.includes(effort) ? matched!.slice(0, -effort.length - 1) : matched;
+}
+const KNOWN_FAMILIES: readonly (string | undefined)[] = MODEL_IDS.map(familyOfId);
+/** The family of a model agy names by its id or by one of its agent files' words, or the word itself for a family of the ids tmb knows. */
+export const geminiModelFamily = (model: string): string | undefined => (KNOWN_FAMILIES.includes(model) ? model : familyOfId(MODEL_ALIASES.get(model)?.family ?? model));
+
+registerRoleModelFamily(geminiModelFamily);
+
+/**
+ * Google's model families from the least to the most capable. No source ranks all four, so the order follows their list prices,
+ * the aliases above (`flash` is Hydrogen, `pro` is Helium) and Google's description of Carbon (trustmybot/tmb#1388). A new version needs no change, a new family does.
+ */
+const FAMILY_ORDER = ["hydrogen", "helium", "neon", "carbon"] as const;
+registerFamilyOrder(FAMILY_ORDER);
 
 /**
  * What a role runs on when its header names a model agy does not know, by the name in tmb's shipped role headers:

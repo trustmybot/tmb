@@ -28,7 +28,7 @@ On a finished tip made by a close or a base merge, use `feature_brief` with `rev
 
 Wait for the configured test suites. Retry the call if it times out to join the existing run. On a new failure, retry a suspected flake or fix the failure in a task. Reuse the recorded results. In `tests`, `buildsOn` describes a run reusing an earlier clean result and `noTestsSet` indicates suites absent from config. Check `noCleanResult` for missing or failed suites and `failingSkippedOnBase` for tests skipped at the base and report unusable results such as `noTest`. The reviewer does not repeat these suites.
 
-After opening, launch or resume the reviewer using the brief's `reviewLine` and `startOn`, or the host's Reviewer instructions. Follow `spawnNameHelp` when present. For alternate routing, see [host or model launch](planning-details.md#launch-on-a-host-or-model). If a reviewer goes quiet, use `run_list` with reviewer and stale filters. Wait for a slow or active reviewer and use tmb-recovery for a stalled one.
+After opening, launch or resume the reviewer using the brief's `reviewLine` and `startOn`, or the host's Reviewer instructions. Follow `spawnNameHelp` when present. For alternate routing or to choose a model, see [host or model launch](planning-details.md#launch-on-a-host-or-model). If a reviewer goes quiet, use `run_list` with reviewer and stale filters. Wait for a slow or active reviewer and use tmb-recovery for a stalled one.
 
 ## Let the reviewer read first
 

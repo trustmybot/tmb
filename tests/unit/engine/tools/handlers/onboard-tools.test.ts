@@ -517,17 +517,19 @@ describe("how each host is billed, which only an older session's card asks", () 
     expect(store.listSettingChanges("host_billing")).toEqual([]);
   });
 
-  test("a model the host does not know is refused with the question, its answers and the models it knows, not what was typed", () => {
+  test("the model suggestions accept other hosted names and pasted keys are refused without repeating them", () => {
     registerHostModels("host-listing", { knownModels: ["model-a", "model-b"] });
     const listing = { ...context({ ui: false }), host: "host-listing", modelAdvice: ADVICE };
-    for (const typed of ["sk-made-up-0000", "sk-made-up-0000:high", ":sk-made-up-", "session:sk-made-up-"]) {
+    const key = "sk-proj-" + "a1".repeat(24);
+    for (const typed of [key, `${key}:high`, `:${key}`, `session:${key}`]) {
       const { message } = refusal(() => onboardAnswer(store, PLANNER, { answers: { "role_model:worker": typed } }, listing));
-      expect(message).not.toContain("sk-made-up");
-      expect(message).toContain('"Model and effort for the worker?" Its answers are: Model A, mid effort, Model B, Same as this session, or a model, or model:effort.');
+      expect(message).not.toContain(key);
+      expect(message).toContain('"Model and effort for the worker?"');
     }
-    expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "sk-made-up-0000" } }, listing)).message).toEndWith("host-listing knows the models model-a, model-b. Nothing was stored.");
     expect(readSettings(store).role_models).toBeNull();
     expect(store.listSettingChanges()).toEqual([]);
+    expect(onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "astra:high" } }, listing).stored).toEqual(["Worker model"]);
+    expect(readSettings(store).role_models?.["host-listing"]?.worker).toEqual({ model: "astra", effort: "high" });
   });
 
 });
