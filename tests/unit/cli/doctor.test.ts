@@ -1,7 +1,7 @@
 // trustmybot/tmb#69: `tmb doctor` gives the same lines the session start gives of what changed under
 // each unfinished task since its newest run, all of them, and changes no task.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { runChecks, SLOW_CHECKS } from "../../../src/cli/commands/doctor/index.ts";
+import { LEFT_OUT_OF_QUICK_CHECKS, runChecks } from "../../../src/cli/commands/doctor/index.ts";
 import { git } from "../../lib/git.ts";
 import { env, HUMAN, of, project, setUpEachTest, withStore } from "./doctor-fixtures.ts";
 
@@ -47,6 +47,6 @@ describe("the open tasks check (trustmybot/tmb#69)", () => {
   });
 
   test("is skipped by the session start's doctor line, which gives these lines itself", () => {
-    expect(SLOW_CHECKS.has("open tasks")).toBe(true);
+    expect(LEFT_OUT_OF_QUICK_CHECKS.has("open tasks")).toBe(true);
   });
 });

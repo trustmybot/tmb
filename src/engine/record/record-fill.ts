@@ -4,9 +4,6 @@ import { readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { currentRecordKind } from "./projections.ts";
 
-/** The copy of the record as it was before its last upgrade, in the record's folder. */
-export const BEFORE_UPGRADE_COPY = "trajectory.before-upgrade.db";
-
 /** Bytes that go by one name. */
 export type NamedBytes = { name: string; bytes: number };
 
@@ -19,7 +16,7 @@ export type RecordFill = {
   eventKinds: NamedBytes[];
   /** The pages that hold nothing now, which SQLite fills again. */
   freeBytes: number;
-  /** The copies of the record in its folder that an upgrade or doctor's repair left, by file name. */
+  /** The copies of the record in its folder, whoever made them, each with its `-wal` and `-shm`, the largest first. */
   copies: NamedBytes[];
 };
 
@@ -59,13 +56,15 @@ function grouped(rows: readonly NamedBytes[], nameOf: (name: string) => string):
   return [...sums].map(([name, bytes]) => ({ name, bytes })).sort((a, b) => b.bytes - a.bytes);
 }
 
+/** Every file named after the record that is not the record or its side files. */
 function copiesBeside(dbPath: string): NamedBytes[] {
-  const folder = path.dirname(dbPath);
-  const record = path.basename(dbPath);
-  return readdirSync(folder)
-    .filter((name) => name === BEFORE_UPGRADE_COPY || name.startsWith(`${record}.broken-`) || name.startsWith(`${record}.recovered-`))
+  const { dir, name: stem, base } = path.parse(dbPath);
+  const own = new Set([base, `${base}-wal`, `${base}-shm`]);
+  const files = readdirSync(dir)
+    .filter((name) => name.startsWith(`${stem}.`) && !own.has(name))
     .sort()
-    .map((name) => ({ name, bytes: statSync(path.join(folder, name), { throwIfNoEntry: false })?.size ?? 0 }));
+    .map((name) => ({ name, stat: statSync(path.join(dir, name), { throwIfNoEntry: false }) }));
+  return grouped(files.flatMap(({ name, stat }) => (stat?.isFile() ? [{ name, bytes: stat.size }] : [])), (name) => name.replace(/-(?:wal|shm)$/, ""));
 }
 
 /** What fills the record open at `db`. `dbstat` says whether to count pages; what the running SQLite has unless given. */

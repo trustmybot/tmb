@@ -12,9 +12,9 @@ import { openEditsCheck, pendingChangesCheck, pendingPostsCheck } from "./pendin
 import { projectScopeCheck } from "./project-scope-check.ts";
 import { retiredKeysCheck } from "./retired-keys-check.ts";
 import { finding, holdsRecord, oneLine, recordCheck, type RecordState } from "./record-check.ts";
-import { RECORD_SIZE_CHECK, recordSizeCheck } from "./record-size-check.ts";
+import { recordSizeCheck } from "./record-size-check.ts";
 import { checkoutChecks, graphChecks, reviewWorktreeChecks, openTasksCheck, remoteSyncCheck, settingsCheck, unfinishedCheck } from "./state-checks.ts";
-import { ACCOUNT_CHECK, ACCOUNT_TEAMS_CHECK, BOTOB_ENROLLMENT_CHECK, type Check, COMMENT_WAKES_CHECK, type DoctorEnv, type Finding, OPEN_EDITS_CHECK, PENDING_CHANGES_CHECK, PENDING_POSTS_CHECK, PROJECT_SCOPE_CHECK, type ProjectPlace, type RecordContext } from "./types.ts";
+import { ACCOUNT_CHECK, ACCOUNT_TEAMS_CHECK, BOTOB_ENROLLMENT_CHECK, type Check, COMMENT_WAKES_CHECK, type DoctorEnv, type Finding, OPEN_EDITS_CHECK, PENDING_CHANGES_CHECK, PENDING_POSTS_CHECK, PROJECT_SCOPE_CHECK, type ProjectPlace, RECORD_SIZE_CHECK, type RecordContext } from "./types.ts";
 import { skippedGateCheck, workAroundCheck } from "./use.ts";
 import { unwiredWorktreesCheck } from "./unwired-check.ts";
 import { costCheck, hostCostCheck, pricesCheck, repoOfTasksCheck } from "./whole-record-checks.ts";

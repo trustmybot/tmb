@@ -6,13 +6,13 @@ import path from "node:path";
 import { notWritableParts, runningProgram, unwritableOf, DAMAGED } from "../platform/index.ts";
 import { version as tmbVersion } from "../platform/index.ts";
 import { newerRecordMessage, readShapeWriter, SHAPE_WRITER_KEY, type ShapeWriter } from "./newer-record.ts";
-import { BEFORE_UPGRADE_COPY } from "./record-fill.ts";
 import { SCHEMA_STEPS, SCHEMA_VERSION, runStep } from "./schema.ts";
 import { Store } from "./store.ts";
 
-export { BEFORE_UPGRADE_COPY };
-
 export const BUSY_TIMEOUT_MS = 5000;
+
+/** The copy of the record as it was before its last upgrade, in the record's folder. */
+export const BEFORE_UPGRADE_COPY = "trajectory.before-upgrade.db";
 
 export type StoreOpenFailure = "missing" | "unreadable" | "unwritable" | "newer";
 

@@ -8,7 +8,7 @@ import { fromRecord } from "./record-check.ts";
 import { configKeysLine } from "./retired-keys-check.ts";
 import { runChecks } from "./run-checks.ts";
 import { unfinishedCheck } from "./state-checks.ts";
-import { type DoctorEnv, type Finding, SLOW_CHECKS } from "./types.ts";
+import { type DoctorEnv, type Finding, LEFT_OUT_OF_QUICK_CHECKS } from "./types.ts";
 import { failingUpdatesLine } from "./update-checks.ts";
 
 /** The sessions the count of a session start leaves out: the one that started, and those since `startedAt`. */
@@ -24,7 +24,7 @@ function quickFindings(env: DoctorEnv, justStarted: JustStarted): Finding[] {
   const unfinished = fromRecord<Finding[]>(projectRootOf(env.cwd), [], (store) => [unfinishedCheck(env, projectRootOf(env.cwd), store, { ...justStarted, slowRuns: false })]);
   // The check of the code-graph command is skipped here, as a start puts a missing one back; a refusal stays.
   // BoToB's check is skipped, as it runs the shared program; a failed install or update stays.
-  return [...runChecks(quick, new Set([...SLOW_CHECKS, UNFINISHED_CHECK])), ...unfinished, ...refusedCodeGraphFinding(env), ...failedBotobUpdateFinding(env)].filter((finding) => finding.status !== "ok");
+  return [...runChecks(quick, new Set([...LEFT_OUT_OF_QUICK_CHECKS, UNFINISHED_CHECK])), ...unfinished, ...refusedCodeGraphFinding(env), ...failedBotobUpdateFinding(env)].filter((finding) => finding.status !== "ok");
 }
 
 /**

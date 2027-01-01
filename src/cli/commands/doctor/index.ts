@@ -10,7 +10,7 @@ import { runChecks } from "./run-checks.ts";
 import { keepStartChecks } from "./start-line.ts";
 import type { DoableFix, DoctorEnv, Finding, Status } from "./types.ts";
 
-export { type DoctorEnv, type Finding, SLOW_CHECKS } from "./types.ts";
+export { type DoctorEnv, type Finding, LEFT_OUT_OF_QUICK_CHECKS } from "./types.ts";
 export { runChecks } from "./run-checks.ts";
 export { plannedDoctor } from "./fix-plan.ts";
 export { keepStartChecks, sessionStartLine } from "./start-line.ts";

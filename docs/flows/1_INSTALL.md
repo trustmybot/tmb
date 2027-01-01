@@ -518,7 +518,7 @@ flowchart TD
 
 **`tmb doctor` checks the machine and the project and names the fix for each finding.** It only reads; `--fix` asks before each change that loses anything in use.
 
-**`tmb doctor --quick` runs only the quick checks: those that are fast and ask no remote.** It prints one line per warning and failure, with its fix, or nothing, and exits 0 whatever it finds. `tmb init`, `tmb update` and the process after a session start run the same checks.
+**`tmb doctor --quick` runs only the quick checks: those that are fast and ask no remote.** The size of the record is left out too, as nothing the user does would end its warning. It prints one line per warning and failure, with its fix, or nothing, and exits 0 whatever it finds. `tmb init`, `tmb update` and the process after a session start run the same checks.
 
 - **Example 1.** The record is broken. Every check that does not need the record still runs, and the others say why they were skipped.
 - **Example 2.** Leftovers. Doctor lists what tmb left on disk: old builds no session uses, entries of ended sessions, and the worktrees of done and abandoned tasks, with their branches. `--fix` removes each on the user's yes.
