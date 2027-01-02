@@ -1475,8 +1475,10 @@ describe("the model a subagent's start asks for", () => {
     return (Bun.TOML.parse(readFileSync(path.join(project, ".codex", "agents", `${role}.toml`), "utf8")) as Record<string, unknown>).model;
   }
 
-  test("is the one its call names, whatever the role is set to", () => {
-    expect(askedModel("worker", { model: "gpt-6-luna" }, "gpt-6.2-sol")).toBe("gpt-6.2-sol");
+  test("is the one its agent file names when the call names another model", () => {
+    expect(askedModel("worker", { model: "gpt-6-luna", effort: "high" }, "gpt-6.2-sol")).toBe("gpt-6-luna");
+    expect(fileModel("worker")).toBe("gpt-6-luna");
+    expect(withStore((store) => store.openRuns("worker")[0])).toMatchObject({ effort: "high", effortSource: "asked" });
   });
 
   for (const role of ["worker", "reviewer"] as const) {
@@ -1497,17 +1499,25 @@ describe("the model a subagent's start asks for", () => {
     expect(fileModel("worker")).toBeUndefined();
   });
 
-  test("is none when the settings cannot be read, and the start is not refused", () => {
+  test("still comes from the agent file when unrelated settings cannot be read", () => {
     const breakSettings = () => {
       adapter.answerHook("session-start", sessionStart(), RUN);
       writeFileSync(path.join(withStore((store) => store.folder), "config.toml"), "not = [toml");
       expect(() => withStore(readSettings)).toThrow();
     };
-    expect(askedModel("worker", undefined, undefined, RUN, breakSettings)).toBeNull();
+    expect(askedModel("worker", undefined, undefined, RUN, breakSettings)).toBe("gpt-6.2-sol");
   });
 
-  test("is the session's own in a local session, for a role with no setting", () => {
-    expect(askedModel("worker", undefined, undefined, { unattended: false, localSession: { server: "http://127.0.0.1:11434", model: "gpt-oss:20b" } })).toBe("gpt-oss:20b");
+  test("keeps the local session's model and effort for a role with no range", () => {
+    const localSession = { server: "http://127.0.0.1:11434", model: "gpt-oss:20b", effort: "low" };
+    expect(askedModel("worker", { model: "gpt-6-luna", effort: "high" }, "gpt-6.2-sol", { unattended: false, localSession })).toBe("gpt-oss:20b");
+    expect(fileModel("worker")).toBe("gpt-6-luna");
+    expect(withStore((store) => store.openRuns("worker")[0])).toMatchObject({ effort: "low", effortSource: "asked" });
+  });
+
+  test("is the call's model when the agent file cannot be read", () => {
+    const breakAgentFile = () => writeFileSync(path.join(project, ".codex", "agents", "worker.toml"), "not = [toml");
+    expect(askedModel("worker", { model: "gpt-6-luna" }, "gpt-6.2-sol", RUN, breakAgentFile)).toBe("gpt-6.2-sol");
   });
 });
 

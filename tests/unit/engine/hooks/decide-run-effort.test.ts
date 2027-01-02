@@ -167,6 +167,30 @@ describe("a native start and the role's range", () => {
   const startAs = (role: string, task: string, over: Partial<TmbEvent> = {}) => decide(event({ type: "before-agent-start", role, action: `task_id=${task}`, ...over }));
   const latestRun = (role: string) => withStore((store) => store.pageRuns({ role, limit: 1, offset: 0 }).runs[0]);
 
+  test.each(["worker", "reviewer", ADVISER])("records the %s's agent file pair when the file wins and the role has no range", (role) => {
+    const task = openTask();
+    if (role === ADVISER) withStore((store) => store.createRole(PLANNER, { name: ADVISER, purpose: "advise", prompt: "You advise." }));
+    setModels({ "host-a": { [role]: { model: "configured", effort: "medium" } } });
+    const file = { model: "file-model", effort: "low" };
+    setHostModelRulesForTest("host-a", { agentFileWins: true, nativeModelPair: () => file });
+
+    expect(startAs(role, task, { requestedModel: "call-model", effort: "high" }).decision).toBe("allow");
+    expect(latestRun(role)).toMatchObject({ requestedModel: "file-model", effort: "low" });
+  });
+
+  test.each([
+    ["file names a model alone", true, { model: "file-model" }, "file-model", "high"],
+    ["file names an effort alone", true, { effort: "low" }, "call-model", "low"],
+    ["file is missing", true, undefined, "call-model", "high"],
+    ["call wins", false, { model: "file-model", effort: "low" }, "call-model", "high"],
+  ] as const)("records the pair for a role with no range when the %s", (_state, agentFileWins, file, model, effort) => {
+    const task = openTask();
+    setHostModelRulesForTest("host-a", { agentFileWins, nativeModelPair: () => file });
+
+    expect(startAs("worker", task, { requestedModel: "call-model", effort: "high" }).decision).toBe("allow");
+    expect(runOf(task)).toMatchObject({ requestedModel: model, effort });
+  });
+
   test.each(["worker", "reviewer", ADVISER])("bounds the %s, a created role included", (role) => {
     const task = openTask();
     if (role === ADVISER) withStore((store) => store.createRole(PLANNER, { name: ADVISER, purpose: "advise", prompt: "You advise." }));
