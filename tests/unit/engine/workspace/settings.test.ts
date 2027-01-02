@@ -447,7 +447,7 @@ describe("work_balancer", () => {
     for (const bad of [null, false, [], {}, { enabled: "false" }, { enabled: true, limit: {} }]) {
       expect(() => validateSetting("work_balancer", bad)).toThrow("work_balancer");
     }
-    for (const limits of [null, [], "codex", { other: {} }, { codex: null }, { codex: [] }, { codex: { daily: 50 } }]) {
+    for (const limits of [null, [], "codex", { other: {} }, { antigravity: {} }, { codex: null }, { codex: [] }, { codex: { daily: 50 } }]) {
       expect(() => validateSetting("work_balancer", { enabled: false, limits })).toThrow("work_balancer.limits");
     }
     for (const weekly of [-0.1, 100.1, NaN, Infinity, "50", null, false, {}]) {
