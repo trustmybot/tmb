@@ -32,7 +32,7 @@ After opening, launch or resume the reviewer using the brief's `reviewLine` and 
 
 ## Let the reviewer read first
 
-When native reviewer sessions can resume and tests are costly, read `feature_brief` without `review`. It may lack `reviewLine`, `startOn`, the review worktree and its checklist, so start a local Reviewer with `feature=<name>` as its first prompt line. Ask only for findings and fix blockers before opening. Once the review is open, resume that reviewer to record a verdict. For another host, a panel or quick tests, open first.
+When native reviewer sessions can resume and tests are costly, read `feature_brief` without `review`. The unopened brief may lack `reviewLine`, `startOn`, the review worktree and its checklist. For a locally available Reviewer, form the first prompt line as `feature=<name>` from the known feature name. Ask only for findings and fix blockers before opening. After the review opens, resume that reviewer to record a verdict. For another host, a panel or quick tests, open first.
 
 ## Run a panel
 

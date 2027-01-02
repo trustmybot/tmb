@@ -15,13 +15,13 @@ Use the [main spec procedure](../SKILL.md#step-5-write-the-spec). Split work tha
 
 Narrow the test scope from `code_graph_scope` and `code_graph_tests_for`. Include another module's tests when its contract changes, and shared helpers when several modules need the helper change. Project and task checks always run at close. Review uses its own tests.
 
-The closer marks each criterion with evidence or a reason it is unfinished. An unclear criterion stays undone before work starts. For items left open at close, clarify, correct or remove the item in the spec, and widen the scope or assign separate work when needed. Reopen with the full corrected criteria and changed spec fields, explain the change in the note and dispatch again. Removed task criteria leave their issue outcomes owed.
+The closer marks each criterion with evidence or a reason it is unfinished. An unclear criterion stays undone before work starts. For items left open at close, clarify a difficult item in the spec, correct or remove a wrong one, and widen the scope or assign separate work when needed. Reopen with the full corrected criteria and changed spec fields, explain the change in the note and dispatch again. Removed task criteria leave their issue outcomes owed.
 
 ## The product check
 
-Run at the first stable slice and before claiming an outcome, even after a review waiver. Refresh `issue_get`, and read `intent` and every Required outcome. Check parent decisions since dispatch even if the child issue is unchanged. Reuse evidence that applies to the current revision, inputs and environment. Run only the missing representative checks. Read the current remote issue body immediately before updating its ticks.
+Run at the first stable slice and before claiming an outcome, even after a review waiver. Before ticking outcomes, refresh `issue_get`, and read `intent` and every Required outcome. Check parent decisions since dispatch even if the child issue is unchanged. Reuse evidence that applies to the current revision, inputs and environment. Run only the missing representative checks. Read the current remote issue body immediately before updating its ticks.
 
-Name unmet outcomes early and plan a fix task. If an outcome fails despite passing unit tests, explain the gap and revisit [review depth](review-strategy.md#pick). An intermediate PR may deliver a valid slice when it states which outcomes are open.
+Name unmet outcomes early and plan a fix task. If an outcome fails despite passing unit tests, explain the gap and revisit [review depth](review-strategy.md#pick). An intermediate PR may deliver a valid slice with open outcomes. State which are open.
 
 ## The delivery report
 

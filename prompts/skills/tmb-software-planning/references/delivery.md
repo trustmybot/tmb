@@ -22,7 +22,7 @@ Bring in the base when it moves and before review, unless `lacksBase.reviewHolds
 
 Before opening or merging, including on resume, refresh issue intent and run the [product check](acceptance.md#the-product-check). Reuse current evidence and resolve missing or stale evidence without rerunning successful Worker checks.
 
-Before opening, read the repo's effective `required` via `settings_get` and fill applicable labels, types, fields, milestones, assignees, projects and links. Resolve `lacks` from the remote or tmb. Ask before creating labels or milestones.
+Before opening, including on resume, read the repo's effective `required` via `settings_get` and fill applicable sidebar metadata: labels, types, fields and milestones, assignees, projects and links. Resolve `lacks` from the remote or tmb. Ask before creating labels or milestones.
 
 Open one PR per feature branch into the fetched base. The pushed tip must have the base or `lacksBase.reviewHolds`, and must satisfy the Planner's review gate. Set its [title](titles.md). Give the merge method the remote allows, defaulting to squash. For open outcomes, cite the issue without a closing keyword. For queued issues, sync and retrieve the remote number with `issue_get`. Link the PR and give the [delivery report](acceptance.md#the-delivery-report).
 
