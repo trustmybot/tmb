@@ -9,10 +9,15 @@ const APP_LOGOS: Readonly<Record<string, Logo>> = { 'claude-code': LOGOS.claude,
 
 export const hasAppLogo = (host: string | null): boolean => logoIn(APP_LOGOS, host) !== undefined;
 
+/** The app's name, then the conversation's when the mark stands for both. */
+export const appAndConversation = (app: string, conversation?: string): string => (conversation === undefined ? app : `${app}: ${conversation}`);
+
 type AppLogoProps = {
   host: string | null;
   size?: 'text' | AvatarSize;
   isNamedBeside?: boolean;
+  /** The conversation's name, for a chip with no words beside it that say it. */
+  conversation?: string;
   /** Marks the chip of a session billed by the API or on a local model, which its words then always say; a bare logo has no mark. */
   billedAs?: BilledAs;
 };
@@ -22,7 +27,7 @@ type AppLogoProps = {
  * logo. The logo says the app's name to a screen reader and on hover, unless `isNamedBeside`: the words beside it say it already.
  * In a list's planner, the words over the whole cell stand in for the logo's and say the same.
  */
-export function AppLogo({ host, size = 'text', isNamedBeside = false, billedAs }: AppLogoProps) {
+export function AppLogo({ host, size = 'text', isNamedBeside = false, conversation, billedAs }: AppLogoProps) {
   const logo = logoIn(APP_LOGOS, host);
   const name = hostWords(host);
   if (logo === undefined) return isNamedBeside ? null : <span>{name}</span>;
@@ -34,7 +39,7 @@ export function AppLogo({ host, size = 'text', isNamedBeside = false, billedAs }
     );
   }
   return (
-    <AvatarTile {...(isNamedBeside && !isMarked(billedAs) ? { 'aria-hidden': true } : chipName(name, billedAs))} data-app-logo={host} size={size} billedAs={billedAs}>
+    <AvatarTile {...(isNamedBeside && !isMarked(billedAs) ? { 'aria-hidden': true } : chipName(appAndConversation(name, conversation), billedAs))} data-app-logo={host} size={size} billedAs={billedAs}>
       <LogoDrawing logo={logo} size={AVATAR_SIZE[size].icon} />
     </AvatarTile>
   );

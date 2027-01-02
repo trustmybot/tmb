@@ -65,6 +65,10 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
     { target: 'live-activity', title: 'Who is working', text: '[Live Activity] lists the agents, those still running first. Press the name beside an agent to open the task or the issue it works on.' },
   ],
   live: [
+    { target: 'live-projects', title: 'Work by project', text: 'Each card is a project: what it is for, the conversation that works on it, and how much needs you, waits, is finished or is planned. Press a card to see its work.' },
+    { target: 'live-work', title: 'What stands where', text: '[Now], [Blocked], [Planned] and [Finished] hold the work of the chosen project, each with its reason. Press a line to read its goal and its decisions.' },
+    { target: 'live-find', title: 'Find work', text: 'Type a word to find work in every project. [Needs you] leaves only what waits for your decision.' },
+    { target: 'live-more', title: 'Who is working', text: '[Conversations and Open Tasks] opens to what is live now, the agents that run and every open task.' },
     { target: 'live-conversations', title: 'Work in progress now', text: '[Conversations] shows each live conversation with its host and the agents running under it: live means its connection to tmb is open on this machine, marked [Connected], or, for a host that cannot tell that, an event in the record lately, marked [Recent event]; an open conversation that is neither is under [Not live], and agents that work in a session of their own have a group of their own. An agent past its usual time that has gone quiet reads "No event for" and the minutes, not "Running".' },
   ],
   issues: [

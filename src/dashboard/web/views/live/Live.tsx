@@ -67,6 +67,20 @@ function OwnSessions({ work, now, inWorkspace }: GroupProps) {
   );
 }
 
+/** Says that the project is frozen, why and since when; nothing while it is not. */
+export function FrozenNotice({ frozen }: Pick<LiveWork, 'frozen'>) {
+  if (frozen === null) return null;
+  return (
+    <Box className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm text-fg" data-frozen="">
+      <Badge value="frozen">Frozen</Badge>
+      <span className="min-w-0 break-words">{frozen.reason}</span>
+      <span className="text-xs text-fg-muted">
+        since <RelativeTime value={frozen.at} />
+      </span>
+    </Box>
+  );
+}
+
 /** The work in progress now, as the record holds it; it reads only, and changes nothing. `inWorkspace` is false in a project of one repo. */
 export function Live({ work, inWorkspace }: { work: LiveWork; inWorkspace: boolean }) {
   const now = useMinute();
@@ -74,15 +88,6 @@ export function Live({ work, inWorkspace }: { work: LiveWork; inWorkspace: boole
   const isIdle = work.conversations.length === 0 && work.sessions.length === 0 && work.runs.length === 0 && work.tasks.length === 0;
   return (
     <div className="min-w-0 space-y-6">
-      {work.frozen !== null && (
-        <Box className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm text-fg" data-frozen="">
-          <Badge value="frozen">Frozen</Badge>
-          <span className="min-w-0 break-words">{work.frozen.reason}</span>
-          <span className="text-xs text-fg-muted">
-            since <RelativeTime value={work.frozen.at} now={new Date(now)} />
-          </span>
-        </Box>
-      )}
       <StatTiles stats={liveStats(work, now)} />
       {isIdle ? (
         <Box>
