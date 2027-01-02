@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { probeSubscriptionQuota, readSubscriptionQuota, recordClaudeQuota } from "../../../src/adapters/index.ts";
 import { statusLineSource } from "../../../src/adapters/claude-code/subscription.ts";
+import { takeLock } from "../../../src/engine/index.ts";
 
 setDefaultTimeout(30_000);
 
@@ -172,39 +173,53 @@ test("repeats from two idle Claude sessions leave the last answer's time in plac
   }
 });
 
-for (const order of ["receipt", "reverse", "reverse with a newer answer"] as const) {
-  test(`equal Claude reports use the first receipt in ${order} completion order`, async () => {
-    const now = Date.now();
-    const report = claudeReport("session", 100);
-    const earlierReport = JSON.parse(report);
-    const newerReport = JSON.parse(claudeReport("other-session", 200));
-    delete earlierReport.rate_limits.seven_day;
-    delete newerReport.rate_limits.five_hour;
+for (const order of ["receipt", "reverse"] as const) {
+  for (const change of ["reset shift", "usage change", "weekly added"] as const) {
+    test(`Claude dates both windows at first receipt with ${change} (${order} completion)`, async () => {
+      const now = Date.now();
+      const first = JSON.parse(claudeReport("session", 100));
+      const second = JSON.parse(claudeReport("session", 100));
+      if (change === "reset shift") {
+        second.rate_limits.five_hour.resets_at += 1;
+        second.rate_limits.seven_day.resets_at += 1;
+      }
+      if (change === "usage change") {
+        second.rate_limits.five_hour.used_percentage = 10;
+        second.rate_limits.seven_day.used_percentage = 90;
+      }
+      if (change === "weekly added") delete first.rate_limits.seven_day;
 
-    setSystemTime(new Date(now));
-    const gate = Promise.withResolvers<typeof auth>();
-    const earlier = source.recordSnapshot(JSON.stringify(earlierReport), env, () => gate.promise);
-    if (order === "receipt") {
+      setSystemTime(new Date(now));
+      const entered = Promise.withResolvers<void>();
+      const gate = Promise.withResolvers<typeof auth>();
+      const earlier = source.recordSnapshot(JSON.stringify(first), env, () => {
+        entered.resolve();
+        return gate.promise;
+      });
+      await entered.promise;
+      if (order === "receipt") {
+        gate.resolve(auth);
+        await earlier;
+      }
+      setSystemTime(new Date(now + 2000));
+      await record(JSON.stringify(second));
+      const repeat = await readClaude();
+      const { observedAt: newestWindowAt } = JSON.parse(readFileSync(path.join(home, ".tmb-quota", "claude-code.json"), "utf8"));
+
+      // Another session reports the same measurements in the same millisecond as the repeat.
+      second.session_id = "other-session";
+      await record(JSON.stringify(second));
       gate.resolve(auth);
       await earlier;
-    }
-    setSystemTime(new Date(now + 2000));
-    await record(report);
-    if (order === "reverse with a newer answer") {
-      setSystemTime(new Date(now + 3000));
-      await record(JSON.stringify(newerReport));
-    }
-    gate.resolve(auth);
-    await earlier;
-    expect((await readClaude()).observedAt).toBe(now);
-
-    // Refresh just the five-hour window to expose the sibling window's time.
-    setSystemTime(new Date(now + 4000));
-    earlierReport.cost.total_api_duration_ms = 300;
-    await record(JSON.stringify(earlierReport));
-    const weeklyAt = order === "receipt" ? now : order === "reverse" ? now + 2000 : now + 3000;
-    expect((await readClaude()).observedAt).toBe(weeklyAt);
-  });
+      expect(newestWindowAt).toBe(now);
+      expect(repeat).toMatchObject({
+        observedAt: now,
+        five_hour: { used: second.rate_limits.five_hour.used_percentage },
+        weekly: { used: second.rate_limits.seven_day.used_percentage },
+      });
+      expect((await readClaude()).observedAt).toBe(now + 2000);
+    });
+  }
 }
 
 test("a late equal Claude report preserves other readings from the same millisecond", async () => {
@@ -250,7 +265,7 @@ for (const order of ["receipt", "reverse"]) {
     }
     setSystemTime(new Date(now + 2000));
     await record(report);
-    expect((await readClaude()).observedAt).toBe(order === "receipt" ? now : now + 2000);
+    expect((await readClaude()).observedAt).toBe(now);
     gate.resolve(auth);
     await earlier;
     expect(await readClaude()).toMatchObject({ observedAt: now, five_hour: { used: 90, resetAt: (resets + 10) * 1000 } });
@@ -268,32 +283,62 @@ test("new Claude answers refresh usage even when the percentages are unchanged",
   }
 });
 
-test("a late Claude answer contributes its peak without advancing or replacing the latest answer", async () => {
+test("a lower Claude total received later is a new answer", async () => {
   const now = Date.now();
   setSystemTime(new Date(now));
-  const latest = claudeReport("session", 100);
-  await record(latest);
+  await record(claudeReport("session", 100));
+  const lower = claudeReport("session", 50, 90);
   setSystemTime(new Date(now + 10));
-  await record(claudeReport("session", 50, 90));
-  expect(await readClaude()).toMatchObject({ observedAt: now, weekly: { used: 90 } });
+  await record(lower);
+  expect(await readClaude()).toMatchObject({ observedAt: now + 10, weekly: { used: 90 } });
   setSystemTime(new Date(now + 20));
-  await record(latest);
-  expect(await readClaude()).toMatchObject({ observedAt: now, weekly: { used: 90 } });
+  await record(lower);
+  expect(await readClaude()).toMatchObject({ observedAt: now + 10, weekly: { used: 90 } });
 });
 
-test("a late Claude answer leaves an older sibling window's time in place", async () => {
+for (const sameTotal of [false, true]) {
+  test(`an earlier Claude receipt takes the lock second (same total=${sameTotal})`, async () => {
+    const now = Date.now();
+    const initial = JSON.parse(claudeReport("session", 100));
+    const later = JSON.stringify({
+      ...initial, cost: { total_api_duration_ms: sameTotal ? 100 : 200 },
+      rate_limits: { seven_day: initial.rate_limits.seven_day },
+    });
+    delete initial.rate_limits.seven_day;
+    initial.rate_limits.five_hour.used_percentage = 90;
+
+    const folder = path.join(home, ".tmb-quota");
+    mkdirSync(folder, { mode: 0o700 });
+    const release = takeLock(path.join(folder, "claude-code.json.lock"))!;
+    setSystemTime(new Date(now));
+    const earlier = record(JSON.stringify(initial));
+    release();
+
+    setSystemTime(new Date(now + 10));
+    const gate = Promise.withResolvers<typeof auth>();
+    const laterSave = source.recordSnapshot(later, env, () => gate.promise);
+    await earlier;
+    gate.resolve(auth);
+    await laterSave;
+    expect(await readClaude()).toMatchObject({ observedAt: now, five_hour: { used: 90 } });
+
+    // A repeat exposes a replaced state, and refreshing five-hour usage exposes the weekly time.
+    setSystemTime(new Date(now + 20));
+    await record(later);
+    await record(JSON.stringify({ rate_limits: initial.rate_limits }));
+    expect((await readClaude()).observedAt).toBe(sameTotal ? now : now + 10);
+  });
+}
+
+test("a failed Claude sign-in check still dates the next repeat", async () => {
   const now = Date.now();
+  const report = claudeReport("session", 100);
   setSystemTime(new Date(now));
-  const initial = JSON.parse(claudeReport("session", 100));
-  await record(JSON.stringify(initial));
+  await expect(source.recordSnapshot(report, env, async () => ({ loggedIn: false }))).rejects.toThrow("Unverified subscription");
+  await expect(readClaude()).rejects.toThrow();
   setSystemTime(new Date(now + 10));
-  await record(JSON.stringify({
-    ...initial, cost: { total_api_duration_ms: 200 }, rate_limits: { seven_day: initial.rate_limits.seven_day },
-  }));
-  setSystemTime(new Date(now + 20));
-  initial.rate_limits.five_hour.used_percentage = 90;
-  await record(JSON.stringify(initial));
-  expect(await readClaude()).toMatchObject({ observedAt: now, five_hour: { used: 90 } });
+  await record(report);
+  expect((await readClaude()).observedAt).toBe(now);
 });
 
 test("Claude reports without a usable session or API duration date identical readings once", async () => {
@@ -309,7 +354,7 @@ test("Claude reports without a usable session or API duration date identical rea
   expect(await readClaude()).toMatchObject({ observedAt: now + 10, weekly: { used: 80 } });
 });
 
-test("Claude can rebuild missing and damaged states while preserving matching snapshot readings", async () => {
+test("Claude dates repeats as new after the states file is lost or damaged", async () => {
   const now = Date.now();
   setSystemTime(new Date(now));
   const initial = claudeReport("private-session", 100);
@@ -318,15 +363,14 @@ test("Claude can rebuild missing and damaged states while preserving matching sn
   expect((await readClaude()).observedAt).toBe(now);
   setSystemTime(new Date(now + 10));
   await record(initial);
-  expect((await readClaude()).observedAt).toBe(now);
+  expect((await readClaude()).observedAt).toBe(now + 10);
 
   writeFileSync(statesFile(), '{"damaged":');
-  const changed = claudeReport("private-session", 101, 43);
   setSystemTime(new Date(now + 20));
-  await record(changed);
+  await record(initial);
   setSystemTime(new Date(now + 30));
-  await record(changed);
-  expect(await readClaude()).toMatchObject({ observedAt: now, weekly: { used: 43 } });
+  await record(initial);
+  expect(await readClaude()).toMatchObject({ observedAt: now + 20, weekly: { used: 42.5 } });
   await record(claudeReport("private-session", 102, 43));
   expect((await readClaude()).observedAt).toBe(now + 30);
   expect(readFileSync(statesFile(), "utf8")).not.toContain("private-session");
@@ -341,7 +385,7 @@ test.skipIf(process.platform === "win32")("Claude replaces unsafe states without
   setSystemTime(new Date(now + 10));
   await record(report);
   expect(statSync(statesFile()).mode & 0o777).toBe(0o600);
-  expect((await readClaude()).observedAt).toBe(now);
+  expect((await readClaude()).observedAt).toBe(now + 10);
   const target = path.join(home, "leave-alone");
   writeFileSync(target, "original");
   rmSync(statesFile());
@@ -350,7 +394,7 @@ test.skipIf(process.platform === "win32")("Claude replaces unsafe states without
   await record(report);
   expect(readFileSync(target, "utf8")).toBe("original");
   expect(statSync(statesFile()).mode & 0o777).toBe(0o600);
-  expect((await readClaude()).observedAt).toBe(now);
+  expect((await readClaude()).observedAt).toBe(now + 20);
 });
 
 test("Claude bounds states by evicting the oldest first and drops states older than eight days", async () => {
@@ -718,7 +762,8 @@ for (const reverse of [false, true]) {
 }
 
 test("tied reports preserve a missing window and the higher reading across changed resets, isolated by login", async () => {
-  setSystemTime(new Date());
+  const now = Date.now();
+  setSystemTime(new Date(now));
   const partial = JSON.stringify({ rate_limits: { seven_day: { used_percentage: 95, resets_at: resets + 1 } } });
   await source.recordSnapshot(partial, env, async () => auth);
   await source.recordSnapshot(status, env, async () => auth);
@@ -726,8 +771,9 @@ test("tied reports preserve a missing window and the higher reading across chang
   expect(quota.five_hour?.used).toBe(0);
   expect(quota.weekly).toEqual({ used: 95, resetAt: (resets + 1) * 1000, scoringResetAt: (resets + 7200) * 1000 });
   const other = async () => ({ ...auth, orgId: "other" });
+  setSystemTime(new Date(now + 10));
   await source.recordSnapshot(status, env, other);
-  expect((await source.readSnapshot(env, other)).weekly?.used).toBe(42.5);
+  expect(await source.readSnapshot(env, other)).toMatchObject({ observedAt: now, weekly: { used: 42.5 } });
   await expect(source.readSnapshot(env, async () => auth)).rejects.toThrow("Account mismatch");
 });
 
