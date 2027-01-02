@@ -353,6 +353,6 @@ test("blocked reviews agree with the engine on verdicts, tips, waivers and panel
   expect(expected.map(({ workName }) => workName).sort()).toEqual(["feat/fail", "feat/historical", "feat/panel"]);
   expect(expected.find(({ workName }) => workName === "feat/panel")?.resolvedBy).toContain("panel review");
   const { projects } = new RecordQueries(db, () => tipOf, () => clock).projects.liveProjects("/work/shop");
-  const blocked = projects.flatMap(({ blocked }) => blocked.filter(({ reason }) => reason === "review").map(({ detail }) => detail!.feature_id));
+  const blocked = projects.flatMap((project) => project.blocked.flatMap((item) => item.reason === "review" ? [item.detail.feature_id] : []));
   expect(blocked.sort()).toEqual(expected.map(({ workId }) => workId).sort());
 });
