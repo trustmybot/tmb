@@ -74,15 +74,16 @@ const remote = { method: "remoteControl/status/changed", params: {
 } };
 const skills = { method: "skills/changed", params: {} };
 
-test("Codex reads weekly-only quota through background notifications and routing readiness", async () => {
-  env.ACCOUNT = JSON.stringify({ ...account, planType: workspacePlan });
-  env.LIMITS = JSON.stringify({ planType: workspacePlan, secondary: limits.primary });
-  env.BEFORE = [remote, skills, update].map((message) => JSON.stringify(message)).join("\n");
-  env.AFTER = JSON.stringify(skills);
-  const quota = await readSubscriptionQuota("codex", env);
-  expect(quota).toMatchObject({ weekly: { used: 100, resetAt: resets * 1000 } });
-  expect(quota).not.toHaveProperty("five_hour");
-});
+test.each([undefined, 0, 1_800_000_000_000, Number.MAX_SAFE_INTEGER])(
+  "Codex reads weekly-only quota through background notifications and routing readiness (emittedAtMs: %s)", async (emittedAtMs) => {
+    env.ACCOUNT = JSON.stringify({ ...account, planType: workspacePlan });
+    env.LIMITS = JSON.stringify({ planType: workspacePlan, secondary: limits.primary });
+    env.BEFORE = [remote, skills, update].map((message) => JSON.stringify({ ...message, emittedAtMs })).join("\n");
+    env.AFTER = JSON.stringify({ ...skills, emittedAtMs });
+    const quota = await readSubscriptionQuota("codex", env);
+    expect(quota).toMatchObject({ weekly: { used: 100, resetAt: resets * 1000 } });
+    expect(quota).not.toHaveProperty("five_hour");
+  });
 
 for (const order of ["before", "after", "without"]) {
   test(`Codex accepts weekly-only workspace quota (routing readiness: ${order})`, async () => {
@@ -101,6 +102,10 @@ test("Codex accepts only matching routing readiness during the account check", a
   env.BEFORE = JSON.stringify(matching);
   expect(await readSubscriptionQuota("codex", env)).toHaveProperty("weekly.used", 100);
   for (const invalid of [
+    ...[null, "1", false, -1, 0.5, Number.MAX_SAFE_INTEGER + 1].map((emittedAtMs) => ({ ...matching, emittedAtMs })),
+    { ...remote, emittedAtMs: 1, id: 2 }, { ...skills, emittedAtMs: 1, extra: true },
+    { ...matching, emittedAtMs: 1, params: { ...params, reason: "accountChanged" } },
+    { ...update, emittedAtMs: 1 }, { ...matching, emittedAtMs: 1, params: { ...params, planType: "unknown" } },
     { ...remote, id: 2 }, { ...skills, id: null }, { ...remote, result: {} }, { ...skills, error: {} },
     { method: skills.method }, { ...skills, params: [] }, { ...skills, params: { account: {} } },
     { ...remote, params: null }, { ...remote, params: {} }, { ...remote, params: { ...remote.params, status: 1 } },
