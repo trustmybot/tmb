@@ -1,67 +1,20 @@
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import path from "node:path";
-import { StringDecoder } from "node:string_decoder";
 import { rankByTopic } from "../../topic-search.ts";
 import type { Store } from "../record/index.ts";
 import { hostsSetUp, readSettings } from "../workspace/index.ts";
 import { copiesOf, heldFolders, rolesOf } from "./project-skills.ts";
 import { SKILL_NAME } from "./prompt-headers.ts";
-import { projectSkillFilesOf } from "./role-skills.ts";
+import { keptSkillFiles, projectSkillFilesOf, skillHeader } from "./role-skills.ts";
 import { hashOnDisk } from "./skill-copies.ts";
-import { isFrontmatterEnd, SKILL_DESCRIPTION_MAX, SKILL_MAX_LINES, SKILL_NAME_MAX } from "./skill-check.ts";
+import { SKILL_NAME_MAX } from "./skill-check.ts";
 import { FORMER_SKILLS, SKILLS } from "./skills.ts";
 
-const HEADER_READ_BYTES = 8192;
 const MAX_DESCRIPTION_LENGTH = 240;
 
 type SkillMatch = { name: string; description: string; path: string };
 
-function readFrontmatter(fd: number): string[] | undefined {
-  const buffer = Buffer.alloc(HEADER_READ_BYTES);
-  const decoder = new StringDecoder("utf8");
-  const header: string[] = [];
-  let pending = "";
-  while (true) {
-    const bytes = readSync(fd, buffer);
-    const lines = bytes === 0 ? [decoder.end(), ""] : decoder.write(buffer.subarray(0, bytes)).split("\n");
-    lines[0] = pending + lines[0];
-    pending = lines.pop()!;
-    for (const raw of lines) {
-      const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
-      if (header.length === 0 && line.trim() !== "---") return undefined;
-      header.push(line);
-      if (header.length > 1 && isFrontmatterEnd(line)) return header;
-      if (header.length === SKILL_MAX_LINES) return undefined;
-    }
-    if (bytes === 0) return undefined;
-  }
-}
-
-function skillHeader(root: string, file: string, name: string): { description: string; text: string } | undefined {
-  const relative = path.relative(root, file);
-  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) return undefined;
-  let fd: number | undefined;
-  try {
-    if (realpathSync(file) !== file || !lstatSync(file).isFile()) return undefined;
-    fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    if (!fstatSync(fd).isFile() || realpathSync(file) !== file) return undefined;
-    const header = readFrontmatter(fd);
-    if (header === undefined) return undefined;
-    const parsed: unknown = Bun.YAML.parse(header.slice(1, -1).join("\n"));
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
-    const fields = parsed as Record<string, unknown>;
-    if (typeof fields.name !== "string" || fields.name.trim() !== name || typeof fields.description !== "string") return undefined;
-    const description = fields.description.trim();
-    if (description === "" || description.length > SKILL_DESCRIPTION_MAX) return undefined;
-    return { description, text: header.join("\n") };
-  } catch {
-    return undefined;
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-  }
-}
-
-function availableSkills(store: Store, root: string, host: string, role: string): SkillMatch[] {
+function availableSkills(store: Store, root: string, host: string, role: string, exact: string): SkillMatch[] {
   const hosts = projectSkillFilesOf();
   const files = hosts.get(host);
   if (files === undefined) return [];
@@ -71,6 +24,16 @@ function availableSkills(store: Store, root: string, host: string, role: string)
     const file = files.file(root, name);
     const header = skillHeader(root, file, name);
     if (header !== undefined && files.hasMark(header.text)) matches.set(name, { name, description: header.description, path: file });
+  }
+
+  // Prefer the current skill for topic searches, but honor an explicit request for a retained copy.
+  for (const [name, replacement] of Object.entries(FORMER_SKILLS)) {
+    if (name !== exact && (replacement !== "tmb-self-improvement" || matches.has(replacement))) continue;
+    const file = files.file(root, name);
+    const header = skillHeader(root, file, name);
+    if (!header || !files.hasMark(header.text) || keptSkillFiles(root, host, name).get(name) !== file) continue;
+    matches.delete(replacement);
+    matches.set(name, { name, description: header.description, path: file });
   }
 
   let configuredHosts: string[] | undefined;
@@ -113,9 +76,9 @@ function concise(description: string): string {
 
 export function searchSkills(store: Store, projectDir: string, host: string, role: string, query: string, limit: number): SkillMatch[] {
   if (!/[\p{L}\p{N}]/u.test(query)) return [];
-  const skills = availableSkills(store, realpathSync(projectDir), host, role)
-    .sort((a, b) => (a.name < b.name ? -1 : 1));
   const exact = query.trim().toLowerCase();
+  const skills = availableSkills(store, realpathSync(projectDir), host, role, exact)
+    .sort((a, b) => (a.name < b.name ? -1 : 1));
   if (Object.hasOwn(FORMER_SKILLS, exact) && !skills.some(({ name }) => name === exact)) query = FORMER_SKILLS[exact]!;
   return rankByTopic(query, skills, ({ name, description }) => ({ name, about: [description], code: [] }))
     .slice(0, limit)

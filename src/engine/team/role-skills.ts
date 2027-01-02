@@ -1,7 +1,57 @@
 // The skills the main session of a role on another host is told to load (trustmybot/tmb#802): a subagent's host
 // loads its role's skills, and nothing loads them for a main session.
-import { existsSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
+import path from "node:path";
+import { StringDecoder } from "node:string_decoder";
+import { isFrontmatterEnd, SKILL_DESCRIPTION_MAX, SKILL_MAX_LINES } from "./skill-check.ts";
 import { FORMER_SKILLS, type Skill, SKILLS } from "./skills.ts";
+
+const HEADER_READ_BYTES = 8192;
+
+function readFrontmatter(fd: number): string[] | undefined {
+  const buffer = Buffer.alloc(HEADER_READ_BYTES);
+  const decoder = new StringDecoder("utf8");
+  const header: string[] = [];
+  let pending = "";
+  while (true) {
+    const bytes = readSync(fd, buffer);
+    const lines = bytes === 0 ? [decoder.end(), ""] : decoder.write(buffer.subarray(0, bytes)).split("\n");
+    lines[0] = pending + lines[0];
+    pending = lines.pop()!;
+    for (const raw of lines) {
+      const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+      if (header.length === 0 && line.trim() !== "---") return undefined;
+      header.push(line);
+      if (header.length > 1 && isFrontmatterEnd(line)) return header;
+      if (header.length === SKILL_MAX_LINES) return undefined;
+    }
+    if (bytes === 0) return undefined;
+  }
+}
+
+export function skillHeader(root: string, file: string, name: string): { description: string; text: string } | undefined {
+  const relative = path.relative(root, file);
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) return undefined;
+  let fd: number | undefined;
+  try {
+    if (realpathSync(file) !== file || !lstatSync(file).isFile()) return undefined;
+    fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    if (!fstatSync(fd).isFile() || realpathSync(file) !== file) return undefined;
+    const header = readFrontmatter(fd);
+    if (header === undefined) return undefined;
+    const parsed: unknown = Bun.YAML.parse(header.slice(1, -1).join("\n"));
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+    const fields = parsed as Record<string, unknown>;
+    if (typeof fields.name !== "string" || fields.name.trim() !== name || typeof fields.description !== "string") return undefined;
+    const description = fields.description.trim();
+    if (description === "" || description.length > SKILL_DESCRIPTION_MAX) return undefined;
+    return { description, text: header.join("\n") };
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
 
 /** The file of the skill `name` in the project whose main folder is `projectDir`. */
 type SkillFileOf = (projectDir: string, name: string) => string;
@@ -86,13 +136,20 @@ export function keptReferences(projectDir: string, host: string, name: string): 
 
 export function keptSkillFiles(projectDir: string, host: string, prompt: string): Map<string, string | null> {
   const kept = new Map<string, string | null>();
-  const locate = skillFiles.get(host)?.projectFiles?.formerSkillFile;
-  if (!locate) return kept;
+  const files = skillFiles.get(host)?.projectFiles;
+  if (!files?.formerSkillFile) return kept;
   for (const name of promptWords(prompt)) {
     const replacement = FORMER_SKILLS[name];
     if (replacement !== "tmb-review" && replacement !== "tmb-self-improvement") continue;
-    const file = locate(projectDir, name, SKILLS.find((skill) => skill.name === replacement)!);
+    const file = files.formerSkillFile(projectDir, name, SKILLS.find((skill) => skill.name === replacement)!);
     if (file !== undefined) kept.set(name, file);
+    // Setup can migrate a pristine copy, but a live role needs a file that exists today.
+    else if (replacement === "tmb-self-improvement" && !existsSync(files.file(projectDir, replacement))) {
+      const root = realpathSync(projectDir);
+      const former = files.file(root, name);
+      const header = skillHeader(root, former, name);
+      if (header && files.hasMark(header.text)) kept.set(name, former);
+    }
   }
   return kept;
 }

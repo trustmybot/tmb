@@ -423,14 +423,17 @@ test.each(HOSTS)("migrates self-improvement and retains custom references on $id
   project.store.createRole(HUMAN, { name: "coach", purpose: "Learn.", prompt });
   const coach = () => subagentRolesOf(project.store, host.id).find(({ name }) => name === "coach")!;
   const expected = "Use tmb-self-improvement. [tests](tmb-self-improving/references/tests.md#mine) and `tmb-self-improvement/references/software-process-improvement.md`.";
-  expect(coach().prompt).toStartWith(expected);
+  const client = await connect(host.id);
+  expect(coach().prompt).toStartWith(prompt);
+  expect(roleSkillsText(project.dir, host.id, coach())).toContain(old);
+  expect((await search(client, formerImprovement)).matches[0]).toMatchObject({ name: formerImprovement, path: old });
+  expect((await search(client, "Learn")).matches[0]?.name).toBe(formerImprovement);
   for (let pass = 0; pass < 2; pass++) {
     files.setUp(project.dir, SKILLS);
     expect(existsSync(old)).toBe(false);
     expect(readFileSync(custom, "utf8")).toBe("My notes");
     expect(coach().prompt).toStartWith(expected);
   }
-  const client = await connect(host.id);
   for (const query of [formerImprovement.toUpperCase(), improvement, "retrospective", "recurring problems"]) {
     const { matches } = await search(client, query);
     expect(matches[0]).toMatchObject({ name: improvement, path: files.filePath(project.dir, improvement) });
@@ -438,7 +441,8 @@ test.each(HOSTS)("migrates self-improvement and retains custom references on $id
   }
 });
 
-test.each(HOSTS)("protects edited and occupied self-improvement names on $id", (host) => {
+test.each(HOSTS)("protects edited and occupied self-improvement names on $id", async (host) => {
+  const client = await connect(host.id);
   const files = host.parts.skillFiles;
   files.write(project.dir, [{ name: formerImprovement, description: "Learn", prompt: "Learn." }]);
   const old = files.filePath(project.dir, formerImprovement);
@@ -458,6 +462,9 @@ test.each(HOSTS)("protects edited and occupied self-improvement names on $id", (
     const role = subagentRolesOf(project.store, host.id).find(({ name }) => name === "coach")!;
     expect(role.prompt).toStartWith(prompt);
     expect(roleSkillsText(project.dir, host.id, role)).toContain(old);
+    expect((await search(client, formerImprovement.toUpperCase())).matches[0]).toMatchObject({ name: formerImprovement, path: old });
+    const ordinary = (await search(client, "self")).matches.filter(({ name }) => name.startsWith("tmb-self-"));
+    expect(ordinary.map(({ name }) => name)).toEqual([edited ? improvement : formerImprovement]);
   }
 });
 
@@ -470,4 +477,24 @@ test.each(HOSTS)("does not redirect a former role to a personal replacement on $
   const role = subagentRolesOf(project.store, host.id).find(({ name }) => name === "coach")!;
   expect(role.prompt).toStartWith(prompt);
   expect(roleSkillsText(project.dir, host.id, role)).not.toContain(improvement);
+});
+
+test.each(HOSTS)("checks the former skill's header, ownership and role on $id", async (host) => {
+  const files = host.parts.skillFiles;
+  const client = await connect(host.id);
+  files.write(project.dir, [{ name: formerImprovement, description: "Learn", prompt: "Learn." }]);
+  const old = files.filePath(project.dir, formerImprovement);
+  const marked = readFileSync(old, "utf8");
+  put(old, marked.replace(formerImprovement, "wrong-name"));
+  expect((await search(client, formerImprovement)).matches).toEqual([]);
+  put(old, content(formerImprovement, "Private lessons"));
+  project.store.recordExtensionInstall({ kind: "skill", name: formerImprovement, source: "project",
+    attachments: [{ roles: ["worker"], copies: [path.relative(project.dir, path.dirname(old))] }] }, HUMAN);
+  expect((await search(client, formerImprovement)).matches).toEqual([]);
+  expect((await search(client, formerImprovement, { role: "worker" })).matches[0]?.path).toBe(old);
+  rmSync(old);
+  const other = path.join(project.dir, "outside.md");
+  put(other, marked);
+  symlinkSync(other, old);
+  expect((await search(client, formerImprovement)).matches).toEqual([]);
 });
