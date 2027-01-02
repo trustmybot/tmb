@@ -1178,3 +1178,16 @@ test("balanced same-host panel commands prepare the worktree and keep live repla
   expect(planner().panel).toMatchObject({ replacements: [{ runs: [run], startOn: { host: A, folder } }] });
   expect(readFileSync(tracked, "utf8")).toBe("live edits");
 });
+
+test("a panel host whose pair the billing policy refuses gets the reason in place of its start", async () => {
+  registerHostModels(A, { takesApiKey: true });
+  await featureWithWork();
+  writeSetting(store, HUMAN, "role_models", { [A]: { reviewer: { model: "m", billing: "api" } } });
+  writeSetting(store, HUMAN, "quota_balancer", { enabled: true });
+  const { starts } = planner(ASK).panel as PanelStatus;
+  const ofA = starts.find((each) => "host" in each && each.host === A)!;
+  expect(ofA).toEqual({ part: "report", host: A, startRefused: expect.stringMatching(/host-a: .*billed by API.*quota_balancer/u) });
+  expect(starts.filter((each) => "startOn" in each).map((each) => "startOn" in each && each.startOn.host)).toEqual([B, C]);
+  unsetSetting(store, HUMAN, "quota_balancer");
+  expect(status().starts).toContainEqual({ part: "report", startOn: expect.objectContaining({ host: A }) });
+});

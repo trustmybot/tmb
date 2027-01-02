@@ -29,7 +29,7 @@ import { briefOf, compactTaskBrief, featureName, normalizeSpecPath, pathsOverlap
 import { type CheckRunOutcome, checkCommit, claimClose, closeChecks, closeFindings, type CloseFindings, closeResult, committedHead, compactTaskClose, recordFindings, requireHeadAt, requireInProgressToClose, specWithCloseWarnings, type TaskCloseResult, undoRebaseAndRethrow } from "./task-close.ts";
 import { runsHiddenFrom } from "./panel-review.ts";
 import { saveSpawnAlias } from "./spawn-name.ts";
-import { type HostStart, hostStartOf } from "./start-on.ts";
+import { type BriefStart, briefStartOf } from "./start-on.ts";
 import { type CriterionMark, refuseUnfinished, requireEveryMark, specWithMarks } from "./task-checklist.ts";
 import { reworkMove } from "./rework-cause.ts";
 import { type AreaWarning, type TaskDropResult, type TaskFailResult, type TaskKind, type TaskListState, type TaskStartResult, type TaskSummary, NEW_TASK_FIELDS, NOT_ON_REOPEN, type ReworkCause, type TaskBriefRequest, taskBriefSchema, type TaskCloseRequest, taskCloseSchema, taskDropSchema, taskListSchema, taskStartSchema } from "./task-inputs.ts";
@@ -148,7 +148,7 @@ export class TaskService {
     const review = reviewPickOf(request);
     const scopeEvidence = parseScopeEvidence(request.scope_evidence);
     // Read before anything is written, so a worker's host that cannot be started refuses the start.
-    const hostStart = hostStartOf(store, actor, "worker", this.context?.tmbCommand, this.context?.localSession);
+    const hostStart = briefStartOf(store, actor, "worker", this.context?.tmbCommand, this.context?.localSession);
     if (request.reopen !== undefined) return this.reopen(request, request.reopen, hostStart, scopeEvidence);
     if (request.note !== undefined) throw new HandlerError("invalid_input", "note says why a task is reopened: pass it with reopen, or leave it out to start a new task");
     if (!isNewTaskRequest(request)) {
@@ -234,7 +234,7 @@ export class TaskService {
    * open with the cause given, or reopened with none, and the note, or stays open with the reopen still recorded. Spec fields given
    * replace the old ones, which stay in the task's events, and the checklist's marks are dropped; a title given replaces the task's. A missing worktree is added again from the task's branch.
    */
-  private reopen(request: TaskStartRequest, id: string, hostStart: HostStart | null, givenEvidence: TaskSpec["scopeEvidence"]): TaskStartResult {
+  private reopen(request: TaskStartRequest, id: string, hostStart: BriefStart | null, givenEvidence: TaskSpec["scopeEvidence"]): TaskStartResult {
     const { store, actor } = this;
     const projectDir = this.projectDir();
     const notTaken = NOT_ON_REOPEN.filter((field) => request[field] !== undefined);
@@ -310,7 +310,7 @@ export class TaskService {
     const { store, actor } = this;
     const task = requireTask(store, id);
     const brief = briefOf(store, task, this.projectDir(), this.context?.tmbCommand);
-    const hostStart = hostStartOf(store, actor, "worker", this.context?.tmbCommand, this.context?.localSession);
+    const hostStart = briefStartOf(store, actor, "worker", this.context?.tmbCommand, this.context?.localSession);
     if (spawn_alias !== undefined) {
       if (task.state !== IN_PROGRESS || brief.worktree === null || task.kind === "docs" || hostStart !== null) {
         throw new HandlerError("refused", "spawn_alias applies to a task ready for a local worker launch");

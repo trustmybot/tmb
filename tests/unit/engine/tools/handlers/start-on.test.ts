@@ -1,9 +1,9 @@
 // A role that role_hosts gives to another host starts as a tmb command, which the briefs carry in place of the
 // hints for a subagent, and what that command runs on the host. Runs against a real git repository, with stand-in host commands.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type LocalSession, registerCommandPair, registerFamilyOrder, registerHostModels, registerInteractiveCommand, registerRoleCommand, type Settings, subagentRolesOf, writeSetting } from "../../../../../src/engine/index.ts";
+import { type LocalSession, registerCommandPair, registerFamilyOrder, registerHostModels, registerInteractiveCommand, registerResume, registerRoleCommand, registerSubscriptionHost, type Settings, subagentRolesOf, unsetSetting, writeSetting } from "../../../../../src/engine/index.ts";
 import { configFilePath, readSettings } from "../../../../../src/engine/workspace/index.ts";
-import { hostStartPlan, OPERATIONS, roleCreate, roleList, type RoleStartRequest, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { continueStartPlan, hostStartPlan, OPERATIONS, roleCreate, roleList, type RoleStartRequest, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { hostedPairOf } from "../../../../../src/engine/tools/handlers/role-start.ts";
 import { localSessionPair } from "../../../../../src/engine/tools/handlers/start-on.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
@@ -694,4 +694,123 @@ test("balancing defers even same-host starts to dispatch and disabling ignores c
   writeSetting(store, HUMAN, "quota_balancer", { enabled: false });
   expect(taskBrief(store, PLANNER, { id }, hostContext()).startOn).toBeUndefined();
   expect(readSettings(store).role_hosts?.worker).toBe(OTHER);
+});
+
+describe("a pair the billing policy refuses", () => {
+  const OWN = "host-policy-own";
+  const SECOND = "host-policy-second";
+  const ON_OWN = { kind: "agent", role: "planner", host: OWN } as const;
+  type Pair = NonNullable<Settings["role_models"]>[string][string];
+  const SUBSCRIPTION: Pair = { model: "m1", effort: "low" };
+  const API: Pair = { ...SUBSCRIPTION, billing: "api" };
+  const REFUSED: [kind: string, pair: Pair, reason: string][] = [
+    ["billed by API", API, "is billed by API"],
+    ["on a local server", { model: "q", server: "http://127.0.0.1:11434" }, "runs on a local server"],
+    ["on a paid provider", { model: "z-ai/glm-5", provider: "openrouter" }, "runs on the paid provider openrouter"],
+  ];
+  for (const host of [OWN, SECOND]) {
+    registerHostModels(host, { takesApiKey: true, takesServer: true });
+    registerSubscriptionHost(host);
+    registerRoleCommand(host, () => ({ argv: ["unused"] }));
+  }
+  const policy = (value: NonNullable<Settings["quota_balancer"]>) => writeSetting(store, HUMAN, "quota_balancer", value);
+  const pairs = (own?: Pair, second?: Pair) => writeSetting(store, HUMAN, "role_models", Object.fromEntries(
+    Object.entries({ [OWN]: own, [SECOND]: second }).flatMap(([host, pair]) => (pair === undefined ? [] : [[host, { worker: pair, reviewer: pair }]])),
+  ));
+  /** The worker's brief and the reviewer's, each of work that is ready for a start. */
+  async function briefs() {
+    const landed = taskStart(store, ON_OWN, spec(), context());
+    commitWork(landed.worktree);
+    await taskClose(store, WORKER, allDone(store, landed.id), context());
+    const { id } = taskStart(store, ON_OWN, spec(), context());
+    return async () => [
+      taskBrief(store, ON_OWN, { id }, hostContext()),
+      (await OPERATIONS.feature_brief.run(store, ON_OWN, { feature: FEATURE }, hostContext())) as FeatureBrief,
+    ] as const;
+  }
+
+  beforeEach(() => {
+    pairs();
+    writeSetting(store, HUMAN, "host_roles", { [OWN]: "planner", [SECOND]: "planner" });
+  });
+
+  test.each(REFUSED)("%s gives no start with balancing off, and says why and what the choices are", async (_kind, pair, reason) => {
+    const read = await briefs();
+    pairs(pair, SUBSCRIPTION);
+    for (const value of [{ enabled: false }, { enabled: false, limits: { [OWN]: { weekly: 80 } } }]) {
+      policy(value);
+      for (const brief of await read()) {
+        for (const key of ["startOn", "spawnName", "spawnNameHelp"]) expect(key in brief).toBe(false);
+        for (const part of [OWN, reason, "quota_balancer", "role_models", "remove quota_balancer", "its limits", "Ask the user"]) expect(brief.startRefused).toContain(part);
+        expect(brief.startRefused).not.toContain(SECOND);
+        expect(brief.startRefused).not.toMatch(/sign-in|refresh/u);
+      }
+    }
+  });
+
+  test.each(REFUSED)("%s keeps the automatic start with balancing on until every host is ruled out", async (_kind, pair, reason) => {
+    const read = await briefs();
+    policy({ enabled: true });
+    for (const second of [SUBSCRIPTION, undefined]) {
+      pairs(pair, second);
+      for (const brief of await read()) {
+        expect(brief.startOn?.host).toBe("auto");
+        expect("startRefused" in brief).toBe(false);
+      }
+    }
+    pairs(pair, API);
+    for (const brief of await read()) {
+      expect("startOn" in brief).toBe(false);
+      for (const part of [`${OWN}: `, reason, `${SECOND}: `, "is billed by API"]) expect(brief.startRefused).toContain(part);
+    }
+  });
+
+  test("leaves a subscription pair, no pair and a pair with a range as they were, and an unset policy starts every pair", async () => {
+    const read = await briefs();
+    policy({ enabled: false });
+    for (const pair of [SUBSCRIPTION, undefined]) {
+      pairs(pair);
+      for (const brief of await read()) {
+        expect("startRefused" in brief).toBe(false);
+        expect(brief.spawnName).toBeDefined();
+      }
+    }
+    pairs({ model: "sonnet", range: [{ model: "haiku" }, { model: "opus" }] });
+    for (const brief of await read()) expect(brief.startOn?.host).toBe(OWN);
+    unsetSetting(store, HUMAN, "quota_balancer");
+    for (const [, pair] of REFUSED) {
+      pairs(pair);
+      for (const brief of await read()) {
+        expect(brief.startOn?.host).toBe(OWN);
+        expect("startRefused" in brief).toBe(false);
+      }
+    }
+  });
+
+  test("a conversation that an API key paid for does not go on, and says so in the same words", () => {
+    registerResume(OWN, { holds: () => true, command: () => ({ argv: ["unused"] }) });
+    const { id: taskId } = taskStart(store, ON_OWN, spec(), context());
+    const session = store.openSession({ host: OWN, hostSessionId: "conversation", role: "worker", launchFolder: "." });
+    const actor = { kind: "agent", role: "worker", host: OWN, session } as const;
+    const runId = store.appendRun(actor, { role: "worker", host: OWN, taskId, billing: "api" });
+    store.bindRunAgent(actor, runId, "conversation", `start-${runId}`, { billing: "api", maxUsd: 5 });
+    const { id } = store.questions.ask(actor, { runId, question: "Which screen?" });
+    store.endRun(actor, runId, { outcome: "stopped", stopCause: "input_required" });
+    store.questions.answer(ON_OWN, id, "Home", "planner");
+    const resume = () => continueStartPlan(store, project, { role: "worker", resume: id });
+    expect(resume()).toMatchObject({ host: OWN, api: { maxUsd: 5 } });
+    policy({ enabled: false });
+    const { message } = refusal(resume);
+    for (const part of ["is billed by API", "quota_balancer", "role_models", "its limits"]) expect(message).toContain(part);
+    expect(message).not.toMatch(/sign-in|refresh/u);
+  });
+
+  test("the worker and the reviewer read their own briefs with neither", async () => {
+    const read = await briefs();
+    pairs(API);
+    policy({ enabled: false });
+    const [{ id }] = await read();
+    const own = taskBrief(store, { ...ON_OWN, role: "worker" }, { id }, hostContext());
+    expect("startOn" in own || "startRefused" in own).toBe(false);
+  });
 });

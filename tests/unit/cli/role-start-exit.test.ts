@@ -4,6 +4,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { HostAdapter } from "../../../src/adapters/index.ts";
 import { dispatchPlan } from "../../../src/cli/commands/subscription-routing.ts";
+import { FeatureCommand } from "../../../src/cli/commands/feature.ts";
+import { git } from "../../lib/git.ts";
+import { gitRepo, OWN_IDENTITY } from "../../lib/project.ts";
 import { appendOpenTask } from "../../lib/task-fixtures.ts";
 import { RoleCommand } from "../../../src/cli/commands/role.ts";
 import { HUMAN } from "../../../src/cli/program/index.ts";
@@ -179,4 +182,108 @@ test("dispatch follows earlier and later resets at unchanged usage on retries", 
   } finally {
     setSystemTime();
   }
+});
+
+describe("dispatch under a subscription policy", () => {
+  const CLAUDE = "claude-code";
+  const CODEX = "codex";
+  const SIGN_IN = "Check host setup and subscription sign-in, then refresh usage or wait for reset and retry.";
+  const API = { model: "sonnet", billing: "api" } as const;
+  type Quota = { used: number } | { reason: string };
+  const pairs = (claude: object, codex?: object) => record.set("role_models", {
+    [CLAUDE]: { worker: claude, reviewer: claude }, ...(codex === undefined ? {} : { [CODEX]: { worker: codex, reviewer: codex } }),
+  } as Parameters<typeof record.set>[1] as never);
+
+  /** Plans a start of `role` from a planner's session on Claude Code, with each host's quota as `quotas` gives it. */
+  async function plan(role: "worker" | "reviewer", quotas: Record<string, Quota> = {}, flags: object = {}) {
+    const planner = { kind: "agent", role: "planner", host: CLAUDE } as const;
+    let prompt: string;
+    if (role === "worker") prompt = "task_id=" + appendOpenTask(record.store, record.dir, planner);
+    else {
+      prompt = "feature=feat/x";
+      if (record.store.findFeature("feat/x") === null) {
+        gitRepo(record.dir, { ".gitignore": ".tmb/\n" }, "main", OWN_IDENTITY);
+        git(record.dir, "branch", "feat/x");
+        record.store.createFeature(HUMAN, { name: "feat/x", baseBranch: "main", baseCommit: git(record.dir, "rev-parse", "main") });
+        await new FeatureCommand({ output: { out: () => {}, err: () => {} }, cwd: () => record.dir }).run(["brief", "feat/x", "--json"]);
+      }
+    }
+    const request = { role, prompt, ...(role === "reviewer" ? { review: "standard" as const } : {}), ...flags };
+    return dispatchPlan((use) => use(record.store), record.dir, request, undefined, undefined, { CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "planner" }, async (host) => {
+      const quota = quotas[host] ?? { used: 10 };
+      if ("reason" in quota) return quota;
+      const now = Date.now();
+      return { account: "a".repeat(64), source: "fake", observedAt: now, weekly: { used: quota.used, resetAt: now + 900_000 } };
+    });
+  }
+  const refusalOf = (...given: Parameters<typeof plan>): Promise<string> => plan(...given).then(() => "", (error: Error) => error.message);
+  const expectBillingAdvice = (message: string) => {
+    for (const part of ["quota_balancer", "role_models", "remove quota_balancer", "its limits", "Ask the user"]) expect(message).toContain(part);
+  };
+
+  beforeEach(() => record.set("host_roles", { [CLAUDE]: "planner", [CODEX]: "planner" }));
+
+  for (const role of ["worker", "reviewer"] as const) {
+    test(`a ${role} whose pair is not on a subscription is refused for its billing alone`, async () => {
+      for (const [pair, reason] of [
+        [API, "billed by API"],
+        [{ model: "q", server: "http://127.0.0.1:11434" }, "local server"],
+        [{ model: "z-ai/glm-5", provider: "openrouter" }, "paid provider openrouter"],
+      ] as const) {
+        pairs(pair, { ...pair, ...("billing" in pair ? { model: "sol" } : {}) });
+        for (const enabled of [true, false]) {
+          record.set("quota_balancer", { enabled });
+          // The billing is the real cause also when the host is signed out.
+          for (const quotas of [undefined, { [CLAUDE]: { reason: "signed out" }, [CODEX]: { reason: "signed out" } }]) {
+            const message = await refusalOf(role, quotas);
+            expect(message).toContain(`${CLAUDE}: `);
+            expect(message).toContain(reason);
+            expectBillingAdvice(message);
+            expect(message).not.toMatch(/sign-in|signed out|refresh/u);
+          }
+        }
+      }
+    });
+
+    test(`a ${role} gets today's advice for quota or sign-in, and a used-up limit refuses it with balancing on and off`, async () => {
+      pairs({ model: "sonnet" });
+      for (const enabled of [true, false]) {
+        record.set("quota_balancer", { enabled, limits: { [CLAUDE]: { weekly: 80 }, [CODEX]: { weekly: 80 } } });
+        const used = await refusalOf(role, { [CLAUDE]: { used: 80 }, [CODEX]: { used: 95 } });
+        expect(used).toContain("weekly 80% used of 80%");
+        expect(used).toEndWith(SIGN_IN);
+        const signedOut = await refusalOf(role, { [CLAUDE]: { reason: "signed out" }, [CODEX]: { reason: "signed out" } });
+        expect(signedOut).toContain(`${CLAUDE}: signed out`);
+        expect(signedOut).toEndWith(SIGN_IN);
+        for (const message of [used, signedOut]) expect(message).not.toContain("quota_balancer");
+      }
+    });
+
+    test(`an unset policy still starts a ${role} on an API-billed pair`, async () => {
+      pairs(API);
+      expect(await plan(role, {}, { host: CLAUDE })).toMatchObject({ host: CLAUDE, api: { maxUsd: 5 } });
+    });
+  }
+
+  test("a mixed refusal keeps each host's own reason and gives the advice of both kinds", async () => {
+    pairs(API, { model: "sol" });
+    record.set("quota_balancer", { enabled: true });
+    const message = await refusalOf("worker", { [CODEX]: { reason: "signed out" } });
+    expect(message).toMatch(/claude-code: [^;]*billed by API/u);
+    expect(message).toContain("codex: signed out");
+    expectBillingAdvice(message);
+    expect(message).toContain(SIGN_IN);
+    expect(await plan("worker")).toMatchObject({ host: CODEX });
+  });
+
+  test("the start's own options count: an API flag is refused for billing, and a hosted model replaces a local pair", async () => {
+    record.set("quota_balancer", { enabled: true });
+    pairs({ model: "sonnet" });
+    const message = await refusalOf("worker", {}, { host: CLAUDE, billing: "api" });
+    expect(message).toContain("billed by API");
+    expectBillingAdvice(message);
+    expect(message).not.toContain("sign-in");
+    pairs({ model: "q", server: "http://127.0.0.1:11434" });
+    expect(await plan("worker", {}, { host: CLAUDE, model: "sonnet" })).toMatchObject({ host: CLAUDE });
+  });
 });

@@ -17,6 +17,7 @@ import { answeredBy, firstReviewItems, type ReviewItem, reviewItemsOf } from "./
 import { type Finding, findingsOf, type MissingReport, type PanelNote, type PanelPart, type PanelReplacement, type PanelReportCount, type PanelRole, type PanelStart, type PanelStatus, type ReportedFinding } from "./review-inputs.ts";
 import { requireTipTmbMade, type TipRefusal } from "./review-tree.ts";
 import { startOnOf } from "./start-on.ts";
+import { startRefusedOn } from "./subscription-routing.ts";
 
 /** The fewest hosts a panel needs, set up at its opening and reported before any answers. */
 const MIN_HOSTS = 2;
@@ -391,6 +392,8 @@ export function panelStartsOf(store: Store, actor: Actor & { kind: "agent" }, co
   const spawnName = context.spawnName === undefined ? undefined : nameSpawn(store, context.spawnName, { kind: "feature", id: feature.id, title: feature.name });
   const { role_models: models, quota_balancer } = readSettings(store);
   const on = (part: PanelPart, host: string, folder: (host: string) => string): PanelStart => {
+    const startRefused = quota_balancer ? startRefusedOn(REVIEWER, [host], models) : null;
+    if (startRefused !== null) return { part, host, startRefused };
     const preference = models?.[host]?.[REVIEWER];
     const needsCommand = preference !== undefined && (
       preference.billing !== undefined || preference.server !== undefined || preference.range !== undefined ||

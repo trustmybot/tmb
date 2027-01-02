@@ -27,7 +27,7 @@ import { commitsBefore, LOWEST_REVIEW, type ReviewSuite, reviewTestsAt, stricter
 import { reviewTookOf } from "./review-took.ts";
 import { briefQuestion } from "./questions.ts";
 import { openEditsEntry } from "./remote-edits.ts";
-import { hostStartOf } from "./start-on.ts";
+import { briefStartOf } from "./start-on.ts";
 import { refreshLocalMerges } from "./pull-request-state.ts";
 import { featureReviewFolder, requireTipTmbMade, requireUntouchedReview, type TipRefusal, VERDICT_NOT_RECORDED } from "./review-tree.ts";
 import {
@@ -196,7 +196,7 @@ export class FeatureReviewService {
       return { ...brief, ...checksOf(store, found, brief.tip), blockedBy, ...(panel === null ? {} : { panel: panelStatusOf(store, this.baseRule, dir, panelStateOf(store, found, panel), undefined, reading) }), reviewRange, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip, reading)), worktree: null, projectFolder: null };
     }
     const { open, tests } = panel === null || strategy === PANEL_REVIEW ? reviewTests ?? testsOf(strategy) : testsOf(PANEL_REVIEW);
-    const hostStart = hostStartOf(store, actor, "reviewer", this.context.tmbCommand, this.context.localSession);
+    const hostStart = briefStartOf(store, actor, "reviewer", this.context.tmbCommand, this.context.localSession);
     const namer = this.context.spawnName;
     const candidate = { kind: "feature", id: found.id, title: found.name } as const;
     const namedLocally = (hostStart === null || (panel !== null && !readSettings(store).quota_balancer)) && namer !== undefined && takesReview(found);
@@ -220,7 +220,7 @@ export class FeatureReviewService {
     const dir = featureDir(store, this.context.projectDir, found);
     const reviewRange = reviewRangeOf(dir, store.listFeatureReviews(found.id), brief.mergeBase, brief.tip, brief.base, reading);
     const docs = docReviewOf(store, dir, reviewRange, brief.mergeBase, this.context);
-    const start = hostStart !== null && review !== null ? { startOn: hostStart(brief.reviewLine, review.worktree, brief.review.value) } : spawnName === undefined ? {} : { spawnName };
+    const start = hostStart !== null && review !== null ? hostStart(brief.reviewLine, review.worktree, brief.review.value) : spawnName === undefined ? {} : { spawnName };
     return { ...brief, ...checksOf(store, found, brief.tip), ...(takesReview(found) ? { tests } : {}), ...start, ...spawnHelp, reviewRange, ...docs, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip, reading)), worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...staleNote(review) };
   }
 

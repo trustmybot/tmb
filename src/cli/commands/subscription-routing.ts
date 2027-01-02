@@ -1,11 +1,21 @@
 import { probeSubscriptionQuota, subscriptionCommand, subscriptionPlanner } from "../../adapters/index.ts";
 import {
-  continueStartPlan, HandlerError, hostsSetUp, hostStartToRun, type HostStart, type LocalSession,
+  API_BILLING, continueStartPlan, HandlerError, hostsSetUp, hostStartToRun, type HostStart, type LocalSession,
   PANEL_REVIEW, PLANNER_ROLE, readSettings, REVIEWER, type RoleContinueRequest, type RoleStartRequest,
-  type Store, type SubscriptionCandidate, subscriptionRoute, WORKER,
+  type Store, type SubscriptionCandidate, subscriptionRefusal, subscriptionRoute, WORKER,
 } from "../../engine/index.ts";
 
 type Request = RoleStartRequest | RoleContinueRequest;
+type Billing = Parameters<typeof subscriptionRefusal>[0];
+
+/** What pays for a start of `request` on `host`, as the settings and its own options say. */
+function billingOf(store: Store, host: string, request: RoleStartRequest): Billing {
+  const stored = readSettings(store).role_models?.[host]?.[request.role];
+  const { server, model, billing = stored?.billing, provider = stored?.provider } = request;
+  // A hosted model or the API named for this start takes the place of a stored local server.
+  const replacesServer = (model ?? request.billing ?? request.provider) !== undefined;
+  return { server: server ?? (replacesServer ? undefined : stored?.server), billing, provider, range: stored?.range };
+}
 
 /** Read the record synchronously on each side of the probes, so no database transaction spans host I/O. */
 export async function dispatchPlan(
@@ -57,12 +67,24 @@ export async function dispatchPlan(
     const plans = new Map<string, HostStart>();
     const candidates = readings.map(({ host, quota }): SubscriptionCandidate => {
       const lastStart = store.latestHostRun(role, host)?.startedAt ?? "";
+      const refusedFor = (billing: Billing): SubscriptionCandidate | null => {
+        const reason = subscriptionRefusal(billing);
+        return reason === null ? null : { host, lastStart, quota: { reason: `the ${role}'s pair ${reason}`, isBilling: true } };
+      };
+      // Before the quota, since no sign-in or reset makes the policy take such a pair. A resumed conversation keeps its own.
+      const neverTaken = "resume" in request ? null : refusedFor(billingOf(store, host, request));
+      if (neverTaken !== null) return neverTaken;
       if ("reason" in quota) return { host, lastStart, quota };
       try {
         const start = plan(store, host);
-        if (start.api || start.local || start.paidProvider || start.host !== host) {
-          throw new HandlerError("refused", "Choose a hosted subscription model without API billing or a local server");
-        }
+        // The built plan has the last word: a range, or a local planner's session, settles who pays only here.
+        const notOnSubscription = refusedFor({
+          server: start.local?.server,
+          billing: start.api || start.paidProvider ? API_BILLING : undefined,
+          provider: start.api?.provider,
+        });
+        if (notOnSubscription !== null) return notOnSubscription;
+        if (start.host !== host) throw new HandlerError("refused", `The start runs on ${start.host}, not on this host`);
         if (!quota.account || ("resume" in request && start.options.subscriptionAccount !== quota.account)) {
           throw new HandlerError("refused", "Cannot verify the original subscription. Sign back in or start a new run.");
         }

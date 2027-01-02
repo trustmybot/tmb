@@ -71,8 +71,8 @@ export type PanelReportCount = { host: string; model: string | null; blocking: n
 export type MissingReport = { host: string; why: string };
 /** A finding of a report or an answer that does not block, with what each other host answered. */
 export type PanelNote = ReportedFinding & { answers: string[] };
-/** One start of the panel: on another host its command, on the caller's own host the line its subagent's prompt carries. */
-export type PanelStart = { part: PanelPart; startOn: StartOn } | { part: PanelPart; host: string; startLine: string; spawnName?: string };
+/** One start of the panel: on another host its command, on the caller's own host the line its subagent's prompt carries, or why the billing policy refuses its host's pair. */
+export type PanelStart = { part: PanelPart; startOn: StartOn } | { part: PanelPart; host: string; startLine: string; spawnName?: string } | { part: PanelPart; host: string; startRefused: string };
 
 /** The start that takes the place of `runs`, open runs of a host that owes a report or an answer; `when` says it is only for dead ones. */
 export type PanelReplacement = PanelStart & { runs: string[]; when: string };
@@ -191,6 +191,8 @@ export type FeatureBrief = {
   reviewInstructions?: string;
   /** The command that starts the reviewer on another host, in place of a subagent; absent when the reviewer is the caller's own subagent. */
   startOn?: StartOn;
+  /** Why the billing policy lets the reviewer start nowhere, and the choices, in place of startOn and spawnName; absent otherwise. */
+  startRefused?: string;
   /** The question that waits on the branch's review, or an answered one the newest run never saw; absent when there is none. */
   question?: QuestionView;
   /** One line for each issue its tasks serve, the abandoned ones left out, with texts of the user's that somebody else edited and that wait for the user's answer; absent when there is none. */

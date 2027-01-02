@@ -227,4 +227,4 @@ export { BUSY_TIMEOUT_MS } from "./record/index.ts";
 export { SETTING_LABELS } from "./workspace/index.ts";
 
 export type { CatalogModel, ModelCatalog, ModelSource } from "./workspace/index.ts";
-export { MAX_SUBSCRIPTION_QUOTA_AGE_MS, subscriptionRoute, type SubscriptionCandidate } from "./tools/handlers/index.ts";
+export { MAX_SUBSCRIPTION_QUOTA_AGE_MS, subscriptionRefusal, subscriptionRoute, type SubscriptionCandidate } from "./tools/handlers/index.ts";

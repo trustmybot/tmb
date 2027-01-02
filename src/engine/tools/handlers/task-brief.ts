@@ -14,7 +14,7 @@ import { briefQuestion, type QuestionView } from "./questions.ts";
 import { type PushOutcome } from "./fold.ts";
 import { openEditsEntry } from "./remote-edits.ts";
 import { runGit } from "../../platform/index.ts";
-import type { HostStart, StartOn } from "./start-on.ts";
+import type { BriefStart, StartOn } from "./start-on.ts";
 import { impactForRange, parseScopeEvidence, type ScopeEvidence } from "./graph-evidence.ts";
 import { type CriterionMark, marksOf, storedSpec } from "./task-checklist.ts";
 
@@ -63,6 +63,8 @@ export type TaskBrief = {
   spawnNameHelp?: string;
   /** The command that starts the worker on another host, in place of a subagent; absent when the worker is the caller's own subagent. */
   startOn?: StartOn;
+  /** Why the billing policy lets the worker start nowhere, and the choices, in place of startOn and spawnName; absent otherwise. */
+  startRefused?: string;
   /** Why the task was abandoned; null unless it is. */
   abandonReason: string | null;
   /** The abandoned task this one replaces; null when it replaces none. */
@@ -81,7 +83,7 @@ export type TaskBrief = {
 
 export function compactTaskBrief(brief: TaskBrief) {
   const {
-    startLine: _startLine, spawnName: _spawnName, spawnNameHelp: _spawnNameHelp, startOn: _startOn,
+    startLine: _startLine, spawnName: _spawnName, spawnNameHelp: _spawnNameHelp, startOn: _startOn, startRefused: _startRefused,
     abandonReason, replaces, replacedBy, push, spec: { checks: _taskChecks, ...spec }, ...task
   } = brief;
   return {
@@ -211,11 +213,11 @@ function pushOf(task: Task): PushOutcome | null {
 
 /**
  * The brief with how its worker starts, while the task is in progress: the command `hostStart` builds
- * when the worker runs on another host, else the spawn name. A docs task is the planner's own, so no host is started for it.
+ * when the worker runs on another host, or why it may not start, else the spawn name. A docs task is the planner's own, so no host is started for it.
  */
-export function withWorkerStart(store: Store, brief: TaskBrief, spawnName: SpawnNamer | undefined, hostStart: HostStart | null): TaskBrief {
+export function withWorkerStart(store: Store, brief: TaskBrief, spawnName: SpawnNamer | undefined, hostStart: BriefStart | null): TaskBrief {
   if (brief.state !== IN_PROGRESS || brief.worktree === null || brief.kind === DOCS) return brief;
-  if (hostStart !== null) return { ...brief, startOn: hostStart(brief.startLine, brief.worktree) };
+  if (hostStart !== null) return { ...brief, ...hostStart(brief.startLine, brief.worktree) };
   if (spawnName === undefined) return brief;
   const name = nameSpawn(store, spawnName, { kind: "task", id: brief.id, title: brief.title });
   return name === undefined ? { ...brief, spawnNameHelp: spawnNameHelp("task") } : { ...brief, spawnName: name };

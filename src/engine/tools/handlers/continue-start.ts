@@ -10,6 +10,7 @@ import { reviewLine } from "./review-brief.ts";
 import { DEFAULT_MAX_USD, hostedPairOf, type HostStart } from "./role-start.ts";
 import { familiesBetween, readSettings } from "../../workspace/index.ts";
 import { agentStartLine, roleHostOf, startOnOf } from "./start-on.ts";
+import { BILLING_ADVICE, subscriptionRefusal } from "./subscription-routing.ts";
 import { taskStartLine } from "./task-brief.ts";
 
 /** A role to continue with the answer to its question `resume`; `maxUsd` limits this start on the API in place of the last one's limit. */
@@ -129,6 +130,8 @@ export function continueStartPlan(store: Store, projectDir: string, { role, resu
   const resume = resumeOf(host)!;
   if (!resume.holds(hostSessionId)) throw refused(`the host no longer has the conversation of run ${run.id}, so it does not go on. ${startAgain(store, projectDir, run, conversation)}`);
   const settings = readSettings(store);
+  const notOnSubscription = settings.quota_balancer ? subscriptionRefusal(kept) : null;
+  if (notOnSubscription !== null) throw refused(`The conversation of run ${run.id} ${notOnSubscription}, so it does not go on. ${BILLING_ADVICE} With a subscription pair, start the ${role} anew`);
   if (settings.quota_balancer && run.billing !== "subscription") throw refused("Cannot verify subscription billing for this conversation. Start a new subscription run.");
   const preference = settings.role_models?.[host]?.[role];
   const cap = preference?.range === undefined ? Infinity : preference.max_usd ?? DEFAULT_MAX_USD;

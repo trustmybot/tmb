@@ -1,4 +1,4 @@
-import type { SettingValues } from "../../workspace/index.ts";
+import type { RoleModel, SettingValues } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 
 type Window = { used: number; resetAt: number; scoringResetAt?: number };
@@ -7,10 +7,34 @@ type Limits = NonNullable<SettingValues["quota_balancer"]["limits"]>;
 export type SubscriptionCandidate = {
   host: string;
   lastStart: string;
-  quota: Observation | { reason: string };
+  /** `isBilling` marks a host the policy can never take as its pair is set, whatever its quota or sign-in. */
+  quota: Observation | { reason: string; isBilling?: true };
 };
 
 export const MAX_SUBSCRIPTION_QUOTA_AGE_MS = 5 * 60_000;
+const SIGN_IN_ADVICE = "Check host setup and subscription sign-in, then refresh usage or wait for reset and retry.";
+/** What settles a billing refusal. The config is the user's, so an agent asks before it changes either setting. */
+export const BILLING_ADVICE =
+  "quota_balancer is set, so this role starts only on a subscription. Ask the user before changing either setting: give the role a subscription pair for that host in role_models, a hosted model without API billing or a local server, or remove quota_balancer from the config, which also ends the enforcement of its limits.";
+
+/**
+ * Why Quota Balancer never takes a role on `pair`, as the rest of a sentence about it; null when a subscription may run it.
+ * Judged from the pair alone, so a brief can say it before a start. No pair, or one with a range, is left to the start to judge.
+ */
+export function subscriptionRefusal(pair: Pick<RoleModel, "server" | "billing" | "provider" | "range"> | undefined): string | null {
+  if (pair === undefined || pair.range !== undefined) return null;
+  if (pair.server !== undefined) return "runs on a local server, not a subscription";
+  if (pair.provider !== undefined) return `runs on the paid provider ${pair.provider}, not a subscription`;
+  return pair.billing === undefined ? null : `is billed by ${pair.billing.toUpperCase()}, not a subscription`;
+}
+
+/** What a brief says in place of a start when subscriptionRefusal rules out `role` on every one of `hosts`; null when one of them may take it. */
+export function startRefusedOn(role: string, hosts: readonly string[], models: SettingValues["role_models"] | null): string | null {
+  const reasons = hosts.map((host) => ({ host, reason: subscriptionRefusal(models?.[host]?.[role]) }));
+  if (reasons.length === 0 || reasons.some(({ reason }) => reason === null)) return null;
+  return `No start, and no subagent in its place: ${reasons.map(({ host, reason }) => `${host}: the ${role}'s pair ${reason}`).join("; ")}. ${BILLING_ADVICE}`;
+}
+
 const time = (ms: number) => new Date(ms).toISOString();
 
 type Rate = { numerator: bigint; denominator: bigint; hourly: number };
@@ -93,7 +117,12 @@ export function subscriptionRoute(candidates: SubscriptionCandidate[], limits: L
   const chosen = eligible[0];
   if (!chosen) {
     const reset = Number.isFinite(next) ? ` Next blocked window resets ${time(next)}.` : "";
-    throw new HandlerError("refused", `No eligible subscription. ${evidence.join("; ")}.${reset} Check host setup and subscription sign-in, then refresh usage or wait for reset and retry.`);
+    const isBilling = ({ quota }: SubscriptionCandidate) => "reason" in quota && quota.isBilling === true;
+    const advice = [
+      ...(candidates.some(isBilling) ? [BILLING_ADVICE] : []),
+      ...(candidates.length > 0 && candidates.every(isBilling) ? [] : [SIGN_IN_ADVICE]),
+    ].join(" ");
+    throw new HandlerError("refused", `No eligible subscription. ${evidence.join("; ")}.${reset} ${advice}`);
   }
   return { host: chosen.host, evidence: evidence.join("; ") };
 }

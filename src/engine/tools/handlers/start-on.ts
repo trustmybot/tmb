@@ -6,6 +6,7 @@ import { type LocalSession, roleCommandOf, shellWord, startsByCommand } from "..
 import { type Actor, type Store, REVIEWER, WORKER } from "../../record/index.ts";
 import { familiesBetween, hostsSetUp, readSettings, roleHostRefusal, type RoleModel, type RoleModelPair, modelRulesOf } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
+import { startRefusedOn } from "./subscription-routing.ts";
 
 /** The line a created role's prompt opens with on another host, which makes that host's main session its agent. */
 export function agentStartLine(name: string): string {
@@ -124,6 +125,24 @@ export function hostStartOf(
   return (startLine, folder, review) =>
     startOnOf(host, role, startLine, folder, [...(review === undefined ? [] : ["--review", review]), ...(named === undefined ? ["--host", host] : [])], tmbCommand, pair);
 
+}
+
+/** How a brief says its worker or reviewer starts: the command, or why Quota Balancer lets it start nowhere and what the choices are. */
+export type BriefStart = (...work: Parameters<HostStart>) => { startOn: StartOn } | { startRefused: string };
+
+/**
+ * hostStartOf for the brief of a worker or the reviewer. Where Quota Balancer refuses the role's pair on every host it may run on,
+ * the brief gets the reason in place of a command, and no subagent in its stead: the user chose the pair.
+ */
+export function briefStartOf(store: Store, actor: Actor, role: typeof WORKER | typeof REVIEWER, tmbCommand?: readonly string[], localSession?: LocalSession): BriefStart | null {
+  const settings = readSettings(store);
+  const policy = settings.quota_balancer;
+  if (policy && actor.kind === "agent" && actor.role !== role) {
+    const startRefused = startRefusedOn(role, policy.enabled ? hostsSetUp(settings) : [actor.host], settings.role_models);
+    if (startRefused !== null) return () => ({ startRefused });
+  }
+  const start = hostStartOf(store, actor, role, tmbCommand, localSession);
+  return start === null ? null : (...work) => ({ startOn: start(...work) });
 }
 
 /** The fixed subcommand words every `startOn` command puts after the tmb program. */
