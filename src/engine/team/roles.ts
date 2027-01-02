@@ -150,19 +150,24 @@ function currentCreatorPath(formerPath: string, query = "", fragment?: string): 
   return `${CURRENT_SKILL_NAME}/${filename}${query}${anchor === undefined ? "" : `#${anchor}`}`;
 }
 
-function currentNamesIn(text: string, target?: { projectDir: string; host: string }): string {
-  if (!HAS_FORMER_NAME.test(text)) return text;
+function unescapeMarkdown(value: string): string {
+  return value.replace(/\\([!-/:-@[-\x60{-~])/gu, "$1");
+}
 
-  const keptReviews = target ? keptReviewFiles(target.projectDir, target.host, text) : new Map<string, string>();
-  const keptRefs = target && text.includes("tmb-doc-review/") ? keptDocReferences(target.projectDir, target.host) : [];
+function currentNamesIn(text: string, target?: { projectDir: string; host: string }): string {
+  const names = unescapeMarkdown(text);
+  if (!HAS_FORMER_NAME.test(names)) return text;
+
+  const keptReviews = target ? keptReviewFiles(target.projectDir, target.host, names) : new Map<string, string>();
+  const keptRefs = target && names.includes("tmb-doc-review/") ? keptDocReferences(target.projectDir, target.host) : [];
   const keepFormerCreator = target !== undefined && keptFormerCreatorFile(target.projectDir, target.host, text) !== undefined;
   let migratesReview = false;
-  const reviewPath = (value: string, name: string, inProse = false) => {
+  const reviewPath = (value: string, name: string, context: "prose" | "markdown" | "code") => {
     if (keptReviews.has(name)) return value;
-    const rest = value.slice(name.length + 1);
+    const rest = value.slice(value.indexOf("/") + 1);
     const file = rest.split(/[?#]/u, 1)[0]!;
-    const bare = inProse ? file.replace(/[.,;:!]+$/u, "") : file;
-    const normalized = bare.replace(/\\\./gu, ".");
+    const bare = context === "prose" ? file.replace(/[.,;:!]+$/u, "") : file;
+    const normalized = context === "markdown" ? unescapeMarkdown(bare) : bare.replace(/\\\./gu, ".");
     if (name === "tmb-doc-review" && keptRefs.includes(normalized)) return value;
     const doc = name === "tmb-doc-review" && /^references\/(audit|models|toolchain)\.md$/u.test(normalized);
     if (!doc && normalized !== "SKILL.md") return value;
@@ -171,7 +176,7 @@ function currentNamesIn(text: string, target?: { projectDir: string; host: strin
   };
   const prose = (value: string) => value.replace(PROMPT_NAME_PATTERN, (match, formerPath: string | undefined, query: string | undefined, fragment: string | undefined, name: string | undefined) => {
     const review = REVIEW_DIRECTORY.exec(match);
-    if (review) return reviewPath(match, review[1]!, true);
+    if (review) return reviewPath(match, review[1]!, "prose");
     if (name && keptReviews.has(name)) return match;
     if (name && FORMER_SKILLS[name] === "tmb-review") {
       migratesReview = true;
@@ -180,19 +185,19 @@ function currentNamesIn(text: string, target?: { projectDir: string; host: strin
     if (formerPath !== undefined && !keepFormerCreator) return currentCreatorPath(formerPath, query, fragment);
     return name === undefined || (keepFormerCreator && name === FORMER_CREATOR) ? match : FORMER_NAMES[name]!;
   });
-  const destination = (value: string) => {
+  const destination = (value: string, context: "markdown" | "code" = "markdown") => {
     const suffix = value.search(/[?#]/u);
     const file = suffix === -1 ? value : value.slice(0, suffix);
-    const review = REVIEW_DIRECTORY.exec(file);
-    if (review) {
-      const start = review.index;
-      return value.slice(0, start) + reviewPath(value.slice(start), review[1]!);
+    // Match decoded directories but keep offsets in the original destination.
+    for (const segment of file.matchAll(/[^/]+\//gu)) {
+      const review = REVIEW_DIRECTORY.exec(context === "markdown" ? unescapeMarkdown(segment[0]) : segment[0]);
+      if (review) return value.slice(0, segment.index) + reviewPath(value.slice(segment.index), review[1]!, context);
     }
     const creator = CREATOR_DIRECTORY.exec(file);
     if (creator !== null) {
       if (creator[1] !== FORMER_CREATOR || keepFormerCreator) return value;
       return value.slice(0, creator.index) + value.slice(creator.index).replace(FORMER_CREATOR_DESTINATION, (_match, separator: string, formerPath: string, query: string | undefined, fragment: string | undefined) =>
-        separator + currentCreatorPath(formerPath, query, fragment?.replace(/\\([!-/:-@[-\x60{-~])/gu, "$1")));
+        separator + currentCreatorPath(formerPath, query, fragment && unescapeMarkdown(fragment)));
     }
     return file.replace(FORMER_SKILL_DIRECTORY, (match, separator: string, name: string) => {
       if (keptReviews.has(name) || (keepFormerCreator && name === FORMER_CREATOR)) return match;
@@ -204,12 +209,12 @@ function currentNamesIn(text: string, target?: { projectDir: string; host: strin
     const trimmed = value.trim();
     const creator = CREATOR_DIRECTORY.exec(trimmed);
     if (creator !== null && !/[\s"'|;&<>]/u.test(trimmed.slice(0, creator.index))) {
-      return value.replace(trimmed, () => destination(trimmed));
+      return value.replace(trimmed, () => destination(trimmed, "code"));
     }
     return value.replace(/"(?:\\.|[^"\\])*"|'[^']*'|(?:\\.|[^\s"'|;&<>\\])+/gu, (word) => {
       const quote = /^["']/u.test(word) ? word[0]! : "";
       const argument = quote === "" ? word : word.slice(1, -1);
-      const migrated = argument.includes("/") ? destination(argument) : prose(argument);
+      const migrated = argument.includes("/") ? destination(argument, "code") : prose(argument);
       return quote + migrated + quote;
     });
   });
