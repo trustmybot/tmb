@@ -474,6 +474,8 @@ quota_balancer.limits.claude-code.weekly = 85
 
 With Quota Balancer enabled, worker and reviewer briefs give a `tmb role start` command even on the planner’s host. The `auto` host in a brief means the command chooses at launch. It considers the hosts in `host_roles` and uses each host’s own role model, effort and range. The planner stays where it is. Existing `role_hosts` preferences for those two roles stay on disk and resume when you remove the setting. Explicit `false` restricts workers and reviewers to the planner’s host. A command that cannot identify that host among multiple planners refuses to start. With balancing off and no limits, an ordinary same-host brief can still offer a native start.
 
+At each dispatch and retry, Quota Balancer compares the percentage points left below each cap (100% by default) per hour until the host’s reported reset. The lowest window rate limits each host. For example, at noon UTC, 15 points left until 14:00 give 7.5 percentage points/hour, beating 95 points over 168 hours (about 0.57). If the first host also has just one point left for the next five hours, its rate falls to 0.2 and the second host wins.
+
 A configured limit blocks launches **at or above** that percentage, even with balancing off. A pinned host, panel reviewer or resumed conversation must pass the same checks and cannot move to another account to escape a cap. Created roles keep their assigned host. See [subscription launches](ADAPTERS.md#subscription-launches) for sign-in, usage sources and the limits of this check.
 
 ### `role_models`

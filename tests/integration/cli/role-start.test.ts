@@ -2003,12 +2003,13 @@ describe.skipIf(!POSIX)("subscription dispatch", () => {
       env: { PATH: project, HOME: project, CODEX_THREAD_ID: "planner" },
       readQuota: async (host) => {
         probes.push(host);
-        return { account: "a".repeat(64), source: "fake", observedAt: Date.now(), weekly: { used: host === "codex" ? 90 : used, resetAt: Date.now() + 60_000 } };
+        return { account: "a".repeat(64), source: "fake", observedAt: Date.now(), weekly: { used: host === "codex" ? 90 : used, resetAt: Date.now() + (host === "codex" ? 168 : 2) * 3_600_000 } };
       },
       stdin: {}, readStdin: async () => "", once: () => {},
     });
   });
-  for (const role of ["worker", "reviewer"]) test(`${role} chooses the greater remaining allowance and keeps its pair`, async () => {
+  for (const role of ["worker", "reviewer"]) test(`${role} chooses the higher hourly rate and keeps its pair`, async () => {
+    used = 95;
     let prompt = "feature=feat/x";
     if (role === "worker") prompt = "task_id=" + withStore((store) => appendOpenTask(store, project, planner));
     else {
@@ -2021,6 +2022,8 @@ describe.skipIf(!POSIX)("subscription dispatch", () => {
     expect(await starter.start(project, { role, prompt }), errors.join("\n")).toBe(0);
     expect(JSON.parse(readFileSync(path.join(project, "options.json"), "utf8")).subscriptionAccount).toBe("a".repeat(64));
     expect(probes.sort()).toEqual(["claude-code", "codex"]);
+    expect(errors.join(" ")).toContain("limited by weekly at");
+    expect(errors.join(" ")).toContain("percentage points/hour");
     expect(existsSync(path.join(project, "codex.args"))).toBe(false);
     const args = readFileSync(path.join(project, "claude.args"), "utf8");
     expect(args).toContain("--model\nsonnet\n--effort\nhigh");
