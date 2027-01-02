@@ -126,8 +126,6 @@ export class AntigravityAdapter implements HostAdapter {
 
   setup(projectDir: string, tmbCommand: readonly string[], given?: readonly SubagentRole[]): string[] {
     const lines = setUpRecord(projectDir);
-    // Read once the record is set up, so a record tmb cannot read is refused as one.
-    const roles = given ?? projectSubagentRoles(projectDir, HOST_ID);
     const rootExisted = existsSync(path.join(projectDir, FILES.agentsRoot));
     const server = this.parts.toolServer.register(projectDir, tmbCommand);
     const configFile = shown(projectDir, server.file);
@@ -140,7 +138,9 @@ export class AntigravityAdapter implements HostAdapter {
     if (!hooks.changed) lines.push(`${hooksFile} already wires tmb's hooks; nothing to add.`);
     else lines.push(hooks.created ? `Created ${hooksFile} with tmb's hooks.` : `Wrote tmb's hooks to ${hooksFile}.`);
 
-    lines.push(...this.parts.roleFiles.setUp(projectDir, roles), ...this.parts.skillFiles.setUp(projectDir, SKILLS), ...keepHostOutOfGit(projectDir, HOST_NAME, this.gitTargets(projectDir)));
+    lines.push(...this.parts.skillFiles.setUp(projectDir, SKILLS));
+    const roles = given ?? projectSubagentRoles(projectDir, HOST_ID);
+    lines.push(...this.parts.roleFiles.setUp(projectDir, roles), ...keepHostOutOfGit(projectDir, HOST_NAME, this.gitTargets(projectDir)));
     return lines;
   }
 

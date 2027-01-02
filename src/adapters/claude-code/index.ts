@@ -165,8 +165,6 @@ export class ClaudeCodeAdapter implements HostAdapter {
   setup(projectDir: string, tmbCommand: readonly string[], given?: readonly SubagentRole[]): string[] {
     const { toolServer, settings, roleFiles, skillFiles } = this.parts;
     const lines = setUpRecord(projectDir);
-    // Read once the record is set up, so a record tmb cannot read is refused as one.
-    const roles = given ?? projectSubagentRoles(projectDir, HOST_ID);
 
     const server = toolServer.register(projectDir, tmbCommand);
     const listing = toolServer.listing(projectDir);
@@ -188,7 +186,9 @@ export class ClaudeCodeAdapter implements HostAdapter {
     );
     if (installed.hooksRemoved.length > 0) lines.push(`Removed tmb's hooks this version no longer wires under ${listed(installed.hooksRemoved)} from ${file}.`);
 
-    lines.push(...roleFiles.setUp(projectDir, roles), ...skillFiles.setUp(projectDir, SKILLS), ...keepHostOutOfGit(projectDir, HOST_NAME, this.gitTargets(projectDir)));
+    lines.push(...skillFiles.setUp(projectDir, SKILLS));
+    const roles = given ?? projectSubagentRoles(projectDir, HOST_ID);
+    lines.push(...roleFiles.setUp(projectDir, roles), ...keepHostOutOfGit(projectDir, HOST_NAME, this.gitTargets(projectDir)));
     return lines;
   }
 

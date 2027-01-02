@@ -221,9 +221,7 @@ export class CodexAdapter implements HostAdapter {
     toolServer.check(projectDir);
     hooksFile.check(projectDir);
     const lines = setUpRecord(projectDir);
-    // Read once the record is set up, so a record tmb cannot read is refused as one.
-    const roles = given ?? projectSubagentRoles(projectDir, HOST_ID);
-    lines.push(...userWide.register(projectDir, tmbCommand), ...this.moveOutOfProject(projectDir), ...this.writeProjectFiles(projectDir, roles));
+    lines.push(...userWide.register(projectDir, tmbCommand), ...this.moveOutOfProject(projectDir), ...this.writeProjectFiles(projectDir, given));
     return lines;
   }
 
@@ -235,7 +233,6 @@ export class CodexAdapter implements HostAdapter {
   refresh(projectDir: string, tmbCommand: readonly string[]): string[] {
     const { userWide, toolServer, hooksFile } = this.parts;
     const lines = setUpRecord(projectDir);
-    const roles = projectSubagentRoles(projectDir, HOST_ID);
     if (this.wiredInProject(projectDir)) {
       toolServer.check(projectDir);
       hooksFile.check(projectDir);
@@ -251,7 +248,7 @@ export class CodexAdapter implements HostAdapter {
       if (userWide.runsAnother(tmbCommand)) lines.push(`Codex's entry in ${userWide.folder()}, which projects share, runs another tmb program, and only init changes that; nothing to change.`);
       else lines.push(...userWide.register(projectDir, tmbCommand));
     }
-    lines.push(...this.writeProjectFiles(projectDir, roles));
+    lines.push(...this.writeProjectFiles(projectDir));
     return lines;
   }
 
@@ -291,12 +288,14 @@ export class CodexAdapter implements HostAdapter {
   }
 
   /** Writes tmb's roles and skills into the project, records the .codex folder when that made it, and keeps them out of git. */
-  private writeProjectFiles(projectDir: string, roles: readonly SubagentRole[]): string[] {
+  private writeProjectFiles(projectDir: string, given?: readonly SubagentRole[]): string[] {
     const folder = path.join(projectDir, FILES.codexDir);
     const existed = existsSync(folder);
-    const lines = this.parts.roleFiles.setUp(projectDir, roles);
+    const lines = this.writeSkills(projectDir);
+    const roles = given ?? projectSubagentRoles(projectDir, HOST_ID);
+    lines.push(...this.parts.roleFiles.setUp(projectDir, roles));
     if (!existed && existsSync(folder)) recordCreated(projectDir, { folder: true });
-    lines.push(...this.writeSkills(projectDir), ...keepHostOutOfGit(projectDir, HOST_NAME, this.gitTargets(projectDir)));
+    lines.push(...keepHostOutOfGit(projectDir, HOST_NAME, this.gitTargets(projectDir)));
     return lines;
   }
 
