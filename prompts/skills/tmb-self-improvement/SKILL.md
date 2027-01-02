@@ -15,12 +15,12 @@ A retrospective is read-only. Report in chat without changing files, settings, i
 
 1. Define the outcome, unit of work, period and cost of a miss. Read earlier decisions and the baseline for any change under evaluation. Use the requested window or start at the last recorded boundary. State any assumptions.
 2. Reserve a later period **before** choosing a change. Inspect only the earlier cases until the proposal and success measure are fixed. If all cases were already visible, label the analysis exploratory and reserve future cases for validation.
-3. Count affected units and total opportunities. Group repeats by underlying cause and explain how each got through. Separate one-offs and unknowns. Check existing safeguards and differences in workload. State evidence gaps and how small samples or missing cases limit conclusions.
-4. Propose one feasible prevention per cause. Prefer an earlier reliable check when possible. Compare expected savings with setup, ongoing effort and false alarms. Leave costly or unsupported proposals out of the recommendations.
+3. Count affected units and opportunities. A cause recurs across at least two distinct units. Explain how it got through. Flag severe one-offs separately and report unknowns. Check workload differences and evidence gaps. Treat small counts as exploratory. Recurrence alone does not establish statistical significance.
+4. Check existing safeguards first. If written guidance failed, never repeat it. Turn it into a reliable check or run an existing check earlier. Prefer deterministic checks to reminders or judgment where possible. Apply the same rule to ineffective changes. Recommend at most one prevention per cause and do nothing if setup, ongoing effort and false alarms outweigh likely savings.
 5. Test the unchanged proposal on the later period. Report catches, misses, false alarms and cost with counts and denominators. Separate observed results from estimates and judgment. Never tune on the trial. Mark untested or inconclusive changes unproven.
 6. For previous interventions, compare the same outcome and cost before and after adoption over comparable work. Report uncertainty and competing explanations. Recommend keeping, revising or removing each change, with a measure and date for follow-up.
 
-For example, if orders keep shipping late, count orders delayed by missing addresses. Try an intake question against later orders. Compare delays it could prevent with the extra time for every customer.
+For example, if concerts start late, count starts delayed by faulty cables. Try a cable check at rehearsal and compare minutes saved at later concerts with time spent testing.
 
 Read only the relevant guide for [software delivery and historical review failures](references/software-process-improvement.md) or [test effectiveness and cost](references/test-process-improvement.md).
 

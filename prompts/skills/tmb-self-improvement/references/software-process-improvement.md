@@ -14,9 +14,15 @@ Start with local history, recorded outcomes and logs for the earlier period. App
 | Merge queue | First queue entry passes required integration checks | Queue events and checks on the integration commit |
 | Post-merge | Merge passes its first base branch checks | Base branch runs and linked merges. Also count regressions over a fixed follow-up window |
 
-Use `failed_review_list` and `failed_check_list` with since and until, paging by offset to cover totals. Check the latter's ranOn and commit. Use escaped_review true to investigate failures after a passing review. Missing failure details are unknown. State which remote records are unavailable.
+Use dated records to establish eligibility. `feature_list` has no period filter and may truncate. For large sets, set a limit before fetching individual histories or briefs. Sample across the period including successes and failures, state the selection method, cap and coverage, and label sample results. Never query the raw database.
+
+Use `failed_review_list` and `failed_check_list` with since and until, paging by offset within the limit and recording totals. Check the latter's ranOn and commit. Use escaped_review true to investigate failures after a passing review. Missing failure details are unknown. State which remote records are unavailable.
 
 For each stage show passes / known first outcomes, percentage, failures, unknowns and time to result. Reconcile these counts to eligible units. Separate skipped, pending and canceled work. Explain differences between stages by linking tasks, branches, pull requests and merges, including shared queue batches. Failure lists alone supply no success denominator. Report counts only when totals are missing.
+
+For regressions, search `issue_search` by merge, pull request and symptoms. Read candidate bugs with `issue_get` by id. Attribute only with an explicit causal link or evidence such as a bisect. Report uncertain links and incomplete follow-up as unknown.
+
+Compare next-stage first outcomes for reworked branches versus those that passed immediately. Check the diff from the last tested revision to the failing one before calling a failure an escape. Separate faults introduced later and flag missing revision evidence.
 
 Verify which checks were enabled at the time against historical settings, workflow triggers, required jobs and actual commands. Compare current `settings_get` checks and pr_tests with what ran. Distinguish absent checks from skipped jobs and checks that passed despite the fault.
 
@@ -28,7 +34,7 @@ Compare failure rates within similar change sizes and kinds of work before attri
 
 ## Rank prevention
 
-Trace missed readers of renamed fields to caller checks, retry defects to repeated operations, conflicting docs to consistency checks and ambiguous acceptance criteria to planning. Check existing rules first. For test gaps use the [test guide](test-process-improvement.md).
+Identify the earliest stage with enough information to detect each cause. For test gaps use the [test guide](test-process-improvement.md).
 
 Rank project fixes separately from shared TMB changes by preventable repeats and time saved after cost. Prefer local configuration for local gaps. Identify evidence of a common mechanism before proposing shared behavior through tmb-feedback. Route approved software work through tmb-software-planning and skill changes through tmb-prompt-engineering.
 
