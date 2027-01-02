@@ -768,7 +768,7 @@ sync.issues.direction = "pull" # pull | bidirectional
 |---|---|---|---|
 | `host` | top level | `host_roles` | `host_roles` names every host set up, where `host` named one. |
 | `graph_links` | top level, `repo_defaults`, `repos` | `graph_resolution` | the setting took the field's own term, and its values did too. |
-| `work_balancer` | top level | `quota_balancer` | Quota Balancer selects subscriptions by remaining quota per hour until reset. |
+| `work_balancer` | top level | `quota_balancer` | Quota Balancer selects subscriptions by remaining quota. |
 | `issue_sync` | top level | `sync` | `sync` says what comes in for each kind, where `issue_sync` covered issues alone. |
 | `branching_strategy` | top level, `repo_defaults`, `repos` | nothing | the planner groups the tasks into pull requests. <!-- doc-review-ignore: retired_name --> |
 | `review_mode` | top level, `repo_defaults`, `repos` | nothing | every task is reviewed with its feature branch. |
