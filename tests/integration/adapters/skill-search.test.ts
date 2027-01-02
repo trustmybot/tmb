@@ -305,6 +305,11 @@ test.each(HOSTS)("upgrades review files on $id without deleting edits", (host) =
   project.store.createRole(HUMAN, { name: "custom", purpose: "Reviews.", prompt: "Use tmb-system-review and tmb-code-review." });
   const audit = path.join(path.dirname(main("tmb-doc-review")), "references/audit.md");
   put(audit, "My audit.");
+  const links = "[audit](tmb-doc-review/references/audit.md#mine) and [tools](tmb-doc-review/references/toolchain.md)";
+  project.store.createRole(HUMAN, { name: "judge", purpose: "Reviews.", prompt: links });
+  const judge = () => subagentRolesOf(project.store, host.id).find(({ name }) => name === "judge")!;
+  const expected = links.replace("tmb-doc-review/references/toolchain", "tmb-review/references/toolchain");
+  expect(judge().prompt).toStartWith(expected);
   for (let pass = 0; pass < 2; pass++) {
     files.setUp(project.dir, SKILLS);
     expect(existsSync(main("tmb-code-review"))).toBe(false);
@@ -313,6 +318,7 @@ test.each(HOSTS)("upgrades review files on $id without deleting edits", (host) =
     expect(readFileSync(edited, "utf8")).toBe(custom);
     expect(readFileSync(audit, "utf8")).toBe("My audit.");
     const roles = subagentRolesOf(project.store, host.id);
+    expect(judge().prompt).toStartWith(expected);
     expect(roles.find(({ name }) => name === "custom")!.prompt).toStartWith("Use tmb-system-review and tmb-review (references/code-review.md).");
     const role = roles.find(({ name }) => name === "reviewer")!;
     expect(role.skills).toEqual(["tmb-review"]);

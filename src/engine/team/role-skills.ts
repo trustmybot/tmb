@@ -9,6 +9,7 @@ type SkillFileOf = (projectDir: string, name: string) => string;
 type ProjectSkillFiles = {
   file: SkillFileOf;
   hasMark: (text: string) => boolean;
+  keptDocReferences?: (dir: string) => string[];
   reviewFallback?: (dir: string, review: Skill) => string[] | undefined;
   formerReviewFile?: (dir: string, name: string, review: Skill) => string | undefined;
 };
@@ -60,6 +61,10 @@ export function reviewerFallback(projectDir: string, host: string, role: { name?
     .replaceAll("references/doc-review.md", "tmb-doc-review") : REVIEW_CONFLICT;
   const instruction = complete ? " Use tmb-code-review and tmb-doc-review in place of the unified skill and its code and doc references below." : " " + REVIEW_CONFLICT;
   return { skills, prompt, instruction };
+}
+
+export function keptDocReferences(projectDir: string, host: string): string[] {
+  return skillFiles.get(host)?.projectFiles?.keptDocReferences?.(projectDir) ?? [];
 }
 
 export function keptReviewFiles(projectDir: string, host: string, prompt: string): Map<string, string> {

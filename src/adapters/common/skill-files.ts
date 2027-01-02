@@ -119,14 +119,15 @@ function recordedReferences(main: string, mark: TmbMark): string[] {
   }
 }
 
+function matchesRelease(file: string, hash: string | undefined): boolean {
+  return hash !== undefined && createHash("sha256").update(readFileSync(file)).digest("hex") === hash;
+}
+
 /** Deletes `ref` in the skill's `folder` when it is a plain file reached through no symlink, and each folder above it that it leaves empty, up to `folder`, which stays; whether it deleted it. */
 function deleteReference(folder: string, ref: string, skillFile: string, knownHashes?: ReadonlyMap<string, string>): boolean {
   if (referenceState(folder, ref, skillFile) !== "file") return false;
   const file = path.join(folder, ref);
-  if (knownHashes !== undefined) {
-    const hash = knownHashes.get(ref);
-    if (hash === undefined || createHash("sha256").update(readFileSync(file)).digest("hex") !== hash) return false;
-  }
+  if (knownHashes !== undefined && !matchesRelease(file, knownHashes.get(ref))) return false;
   rmSync(file);
   for (let dir = path.dirname(file); dir !== folder && dir.startsWith(folder + path.sep); dir = path.dirname(dir)) {
     if (readdirSync(dir).length > 0) break;
@@ -208,6 +209,16 @@ export class SkillFiles extends MarkedFiles<Skill> {
     const replacement = this.filePath(projectDir, CREATOR_REPLACEMENT);
     if (existsSync(replacement) && !this.isOurs(replacement) && this.isOurs(former)) return former;
     return undefined;
+  }
+
+  /** A customized reference can outlive its retired SKILL.md. Predict deletion only for recorded, shipped bytes. */
+  keptDocReferences(projectDir: string): string[] {
+    const main = this.filePath(projectDir, "tmb-doc-review");
+    const folder = path.dirname(main);
+    const refs = [...DOC_REVIEW_HASHES.keys()].filter((ref) => this.stateOf(folder, ref) === "file");
+    if (!refs.length || !lstatSync(main, { throwIfNoEntry: false })?.isFile()) return refs;
+    const recorded = this.recorded(main);
+    return refs.filter((ref) => !recorded.includes(ref) || !matchesRelease(path.join(folder, ref), DOC_REVIEW_HASHES.get(ref)));
   }
 
   /** Undefined for a normal install. On a collision only unedited shipped procedures can stand in for the Reviewer. */

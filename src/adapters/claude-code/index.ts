@@ -296,6 +296,7 @@ export const { toolServer, settings: settingsFile, roleFiles, skillFiles } = ada
 
 registerSkillFile(HOST_ID, undefined, (projectDir) => adapter.parts.skillFiles.formerCreatorFile(projectDir), {
   file: adapter.projectSkills.skillFile,
+  keptDocReferences: (dir) => adapter.parts.skillFiles.keptDocReferences(dir),
   reviewFallback: (dir, review) => adapter.parts.skillFiles.reviewFallback(dir, review),
   formerReviewFile: (dir, name, review) => adapter.parts.skillFiles.formerReviewFile(dir, name, review),
   hasMark: (text) => TMB_MARK.hasMark(text),
