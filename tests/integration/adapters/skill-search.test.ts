@@ -434,7 +434,7 @@ test.each(HOSTS)("migrates self-improvement and retains custom references on $id
     expect(readFileSync(custom, "utf8")).toBe("My notes");
     expect(coach().prompt).toStartWith(expected);
   }
-  for (const query of [formerImprovement.toUpperCase(), improvement, "retrospective", "recurring problems"]) {
+  for (const query of [formerImprovement.toUpperCase(), improvement, "retrospective", "recurring problems", "we hit this again", "failed remote checks", "the same delay keeps happening"]) {
     const { matches } = await search(client, query);
     expect(matches[0]).toMatchObject({ name: improvement, path: files.filePath(project.dir, improvement) });
     expect(matches.filter(({ name }) => name.startsWith("tmb-self-"))).toHaveLength(1);
