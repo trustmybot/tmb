@@ -69,6 +69,21 @@ const workspacePlan = "self_serve_business_prolite";
 const ready = { reason: "workspaceRoutingReady", authMode: "chatgpt", planType: workspacePlan };
 const update = { method: "account/updated", params: ready };
 
+const remote = { method: "remoteControl/status/changed", params: {
+  status: "disabled", serverName: "fixture", installationId: "installation", environmentId: null,
+} };
+const skills = { method: "skills/changed", params: {} };
+
+test("Codex reads weekly-only quota through background notifications and routing readiness", async () => {
+  env.ACCOUNT = JSON.stringify({ ...account, planType: workspacePlan });
+  env.LIMITS = JSON.stringify({ planType: workspacePlan, secondary: limits.primary });
+  env.BEFORE = [remote, skills, update].map((message) => JSON.stringify(message)).join("\n");
+  env.AFTER = JSON.stringify(skills);
+  const quota = await readSubscriptionQuota("codex", env);
+  expect(quota).toMatchObject({ weekly: { used: 100, resetAt: resets * 1000 } });
+  expect(quota).not.toHaveProperty("five_hour");
+});
+
 for (const order of ["before", "after", "without"]) {
   test(`Codex accepts weekly-only workspace quota (routing readiness: ${order})`, async () => {
     env.ACCOUNT = JSON.stringify({ ...account, planType: workspacePlan });
@@ -86,6 +101,10 @@ test("Codex accepts only matching routing readiness during the account check", a
   env.BEFORE = JSON.stringify(matching);
   expect(await readSubscriptionQuota("codex", env)).toHaveProperty("weekly.used", 100);
   for (const invalid of [
+    { ...remote, id: 2 }, { ...skills, id: null }, { ...remote, result: {} }, { ...skills, error: {} },
+    { method: skills.method }, { ...skills, params: [] }, { ...skills, params: { account: {} } },
+    { ...remote, params: null }, { ...remote, params: {} }, { ...remote, params: { ...remote.params, status: 1 } },
+    { ...remote, method: "remoteControl/unknown" }, { ...skills, method: "skills/unknown" },
     update, { method: "account/unknown" }, { method: update.method }, { ...matching, id: 2 },
     { ...matching, result: {} }, { ...matching, error: {} },
     ...[null, {}, { reason: ready.reason, authMode: ready.authMode }, { ...params, reason: "accountChanged" }, { ...params, reason: "unknown" },
