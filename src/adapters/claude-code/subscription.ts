@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { takeLock } from "../../engine/index.ts";
+import { MAX_SUBSCRIPTION_QUOTA_AGE_MS, takeLock } from "../../engine/index.ts";
 import { homeFolder, isObject } from "../common/index.ts";
 import { type QuotaProbe, type QuotaWindow, quotaWindow, type SubscriptionQuota } from "../host-adapter.ts";
 import { readCliQuota } from "./cli-quota.ts";
@@ -307,7 +307,7 @@ export function statusLineSource(command: string, overrides: readonly string[], 
   }
 
   async function readQuota(env: NodeJS.ProcessEnv, probe: QuotaProbe) {
-    const { [OAUTH_TOKEN_VARIABLE]: token, ...subscriptionEnv } = env;
+    const { [OAUTH_TOKEN_VARIABLE]: token, CLAUDECODE: _parentSession, ...subscriptionEnv } = env;
     let signedIn: Awaited<ReturnType<typeof identity>>;
     try {
       signedIn = await identity(subscriptionEnv, probe, Boolean(token));
@@ -318,8 +318,20 @@ export function statusLineSource(command: string, overrides: readonly string[], 
       throw error;
     }
     const quota = await readCliQuota(signedIn, subscriptionEnv, probe);
-    if (quota) return { quota };
-    return { quota: recheckSnapshot(env, signedIn.account), recheck: () => recheckSnapshot(env, signedIn.account) };
+    const recheck = () => recheckSnapshot(env, signedIn.account);
+    if (!quota) return { quota: recheck(), recheck };
+    if (quota.five_hour && quota.weekly) return { quota };
+    try {
+      const snapshot = recheck();
+      const age = Date.now() - snapshot.observedAt;
+      if (age >= 0 && age <= MAX_SUBSCRIPTION_QUOTA_AGE_MS &&
+          windows.some(key => !quota[key] && snapshot[key])) {
+        return { quota: snapshot, recheck };
+      }
+    } catch {
+      // A snapshot that cannot be read for this account leaves the CLI reading usable.
+    }
+    return { quota };
   }
 
   function recheckSnapshot(env: NodeJS.ProcessEnv, account: string): SubscriptionQuota {

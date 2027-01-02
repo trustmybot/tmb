@@ -52,6 +52,7 @@ beforeEach(() => {
         appendFileSync(process.env.HOME + "/claude-env", JSON.stringify({
           command: args === "auth status --json" ? "auth status" : "usage",
           hasToken: Object.hasOwn(process.env, "CLAUDE_CODE_OAUTH_TOKEN"),
+          hasParentSession: Object.hasOwn(process.env, "CLAUDECODE"),
         }) + "\\n");
       }
       if (args === "auth status --json") {
@@ -121,15 +122,15 @@ test.each([{}, { ANTHROPIC_BASE_URL: "https://api.anthropic.com" }])(
       ]);
   });
 
-test("Claude reads subscription quota with the environment token absent from both commands", async () => {
-  const login = { ...cliEnv(), CLAUDE_CODE_OAUTH_TOKEN: "made-up-token", CHECK_CLAUDE_ENV: "1" };
+test("Claude reads quota with the environment token and parent session marker absent from both commands", async () => {
+  const login = { ...cliEnv(), CLAUDE_CODE_OAUTH_TOKEN: "made-up-token", CLAUDECODE: "1", CHECK_CLAUDE_ENV: "1" };
   const original = { ...login };
   expect(await readSubscriptionQuota("claude-code", login)).toMatchObject({
     source: "claude-code get_usage", five_hour: { used: 15 }, weekly: { used: 42.5 },
   });
   expect(readFileSync(path.join(home, "claude-env"), "utf8").trim().split("\n").map(line => JSON.parse(line))).toEqual([
-    { command: "auth status", hasToken: false },
-    { command: "usage", hasToken: false },
+    { command: "auth status", hasToken: false, hasParentSession: false },
+    { command: "usage", hasToken: false, hasParentSession: false },
   ]);
   expect(login).toEqual(original);
 });
@@ -174,6 +175,51 @@ test("Claude maps a single weekly window", async () => {
   expect(reading).not.toHaveProperty("five_hour");
 });
 
+test.each([
+  ["five_hour", "five_hour", "weekly"],
+  ["seven_day", "weekly", "five_hour"],
+] as const)("Claude uses a fresh snapshot when the CLI lacks %s", async (cliWindow, missing, present) => {
+  const now = Date.now();
+  setSystemTime(new Date(now - 5 * 60_000));
+  await recordClaudeQuota(status, env);
+  setSystemTime(new Date(now));
+  const reading = await probeSubscriptionQuota("claude-code", {
+    ...cliEnv(), CLAUDE_USAGE: JSON.stringify({ ...cliUsage, rate_limits: { ...cliLimits, [cliWindow]: null } }),
+  });
+  expect(reading).toMatchObject({ source: "claude-code statusLine", [present]: { used: present === "five_hour" ? 0 : 42.5 } });
+  expect(reading).toHaveProperty(missing);
+  expect(typeof reading.recheck).toBe("function");
+  await recordClaudeQuota(status.replace("42.5", "90"), env);
+  expect(reading.recheck?.()).toHaveProperty("weekly.used", 90);
+});
+
+test.each(["absent", "stale", "future", "other account", "missing weekly"] as const)(
+  "Claude keeps partial CLI quota when the snapshot is %s", async (scenario) => {
+    const now = Date.now();
+    setSystemTime(new Date(now + (scenario === "stale" ? -300_001 : scenario === "future" ? 1 : 0)));
+    const report = JSON.parse(status);
+    if (scenario === "missing weekly") delete report.rate_limits.seven_day;
+    if (scenario !== "absent") {
+      await recordClaudeQuota(JSON.stringify(report), scenario === "other account"
+        ? { ...env, AUTH: JSON.stringify({ ...auth, orgId: "other-org" }) } : env);
+    }
+    setSystemTime(new Date(now));
+    const reading = await probeSubscriptionQuota("claude-code", {
+      ...cliEnv(), CLAUDE_USAGE: JSON.stringify({ ...cliUsage, rate_limits: { ...cliLimits, seven_day: null } }),
+    });
+    expect(reading).toMatchObject({ source: "claude-code get_usage", five_hour: { used: 15 } });
+    expect(reading).not.toHaveProperty("weekly");
+    expect(reading.recheck).toBeUndefined();
+  },
+);
+
+test("Claude keeps complete CLI quota when a fresh snapshot exists", async () => {
+  await recordClaudeQuota(status.replace("42.5", "90"), env);
+  const reading = await probeSubscriptionQuota("claude-code", cliEnv());
+  expect(reading).toMatchObject({ source: "claude-code get_usage", five_hour: { used: 15 }, weekly: { used: 42.5 } });
+  expect(reading.recheck).toBeUndefined();
+});
+
 test("Claude scores windows that have not begun over their full duration", async () => {
   const now = Date.now();
   setSystemTime(new Date(now));
@@ -211,7 +257,8 @@ test.each([
   expect(await readSubscriptionQuota("claude-code", login)).toHaveProperty("reason");
   await recordClaudeQuota(status, login);
   const reading = await probeSubscriptionQuota("claude-code", login);
-  expect(reading).toMatchObject({ source: "claude-code statusLine", weekly: { used: 42.5 }, recheck: expect.any(Function) });
+  expect(reading).toMatchObject({ source: "claude-code statusLine", weekly: { used: 42.5 } });
+  expect(typeof reading.recheck).toBe("function");
   await recordClaudeQuota(status.replace("42.5", "90"), login);
   expect(reading.recheck?.()).toHaveProperty("weekly.used", 90);
 });
