@@ -1289,6 +1289,81 @@ describe("a subagent's start", () => {
   });
 });
 
+describe("a worker given a follow-up turn on another task", () => {
+  const at = (time: string) => `2026-12-01T${time}.000Z`;
+  const clock = (time: string) => setSystemTime(new Date(at(time)));
+  const file = () => path.join(project, `agent-${AGENT_ID}.jsonl`);
+  let first: string;
+  let second: string;
+
+  beforeEach(() => {
+    clock("10:00:00");
+    first = openTask();
+    second = withStore((store) => store.appendTask(PLANNER, { issueId: store.createIssue(PLANNER, { title: "goal" }), title: "Restore login", spec: "{}", state: "in_progress", worktree: mkdtempSync(path.join(project, "wt-")) }));
+    const spawned = { subagent: { thread_spawn: { agent_path: `/root/${taskName(first)}`, parent_thread_id: SESSION } } };
+    writeFileSync(file(), "");
+    wrote("10:00:01", "session_meta", { id: AGENT_ID, source: spawned });
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: taskName(first), message: "gAAAAA" }), RUN)).toBe("");
+    hook("subagent-start", "SubagentStart", "t1", "transcript_path");
+  });
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  const wrote = (time: string, type: string, payload: Record<string, unknown>) => appendFileSync(file(), `${JSON.stringify({ timestamp: at(time), type, payload })}\n`);
+  const counted = (time: string, output_tokens: number) => wrote(time, "event_msg", { type: "token_count", info: { total_token_usage: { input_tokens: 0, cached_input_tokens: 0, output_tokens } } });
+  function turnBegins(time: string, turn_id: string): void {
+    wrote(time, "event_msg", { type: "task_started", turn_id });
+    wrote(time, "turn_context", { turn_id, model: "gpt-6-luna", effort: "high" });
+  }
+  const hook = (name: string, event: string, turn_id: string, key: string) =>
+    expect(adapter.answerHook(name, JSON.stringify({ ...JSON.parse(subagentHook(event, "worker")), turn_id, [key]: file() }), RUN)).toBe("");
+  function nameTask(time: string, task: string): void {
+    clock(time);
+    const cwd = withStore((store) => store.getTask(task)!.worktree!);
+    expect(adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__task_brief", { id: task }, { ...inSubagent("worker"), cwd }), RUN)).toBe("");
+  }
+  function close(time: string, task: string): void {
+    clock(time);
+    withStore((store) => {
+      store.updateTask(PLANNER, task, { state: "in_review", move: { cause: "checks_passed", causeRef: null } });
+      finishRuns(store, task);
+    });
+  }
+  function stop(time: string, turnId: string): void {
+    clock(time);
+    hook("subagent-stop", "SubagentStop", turnId, "agent_transcript_path");
+    wrote(time, "event_msg", { type: "task_complete", turn_id: turnId });
+  }
+  const runsOn = (task: string) => withStore((store) => store.listTaskRuns(task));
+
+  describe("whose calls come from its worktree", () => {
+    // tmb climbs from the worktree to the record, which a test run turns off.
+    useParentClimb();
+
+    test("ends a run on that task with the turn's own tokens, and none on the first", () => {
+      turnBegins("10:00:02", "t1");
+      nameTask("10:00:03", first);
+      counted("10:04:00", 100);
+      close("10:05:00", first);
+      counted("10:05:30", 110);
+      stop("10:06:00", "t1");
+      const before = runsOn(first);
+      expect(before).toMatchObject([{ outcome: "finished", cost: [{ outputTokens: 110 }] }]);
+
+      turnBegins("10:10:00", "t2");
+      counted("10:10:02", 113);
+      nameTask("10:10:05", second);
+      counted("10:14:00", 150);
+      close("10:15:00", second);
+      counted("10:15:30", 151);
+      stop("10:16:00", "t2");
+      expect(runsOn(second)).toMatchObject([{ outcome: "finished", resumedFrom: before[0]!.id, startedAt: at("10:10:05"), model: "gpt-6-luna", effort: "high", cost: [{ outputTokens: 41 }] }]);
+      expect(runsOn(first)).toEqual(before);
+    });
+  });
+});
+
 describe("a reviewer given follow-up turns after a second start Codex refused", () => {
   const at = (time: string) => `2026-12-01T${time}.000Z`;
   const clock = (time: string) => setSystemTime(new Date(at(time)));

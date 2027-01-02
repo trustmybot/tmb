@@ -1,13 +1,13 @@
 // A subagent the host resumes after its stop ended its run: its next tmb call reopens that run, so its
 // verdict and its cost land on it, and its next stop ends it again (trustmybot/tmb#736). A resumed
 // subagent's transcript goes on in the same file, so the second stop's reading holds both stretches.
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import path from "node:path";
 import { decide } from "../../../../src/engine/index.ts";
 import { type ModelUsage, PANEL_REPORT, type Run } from "../../../../src/engine/record/index.ts";
 import { openRunsOf, verdictRunOf } from "../../../../src/engine/team/index.ts";
-import { createRecord, event, gateCalls, project, useDecideProject, withStore } from "./decide-fixtures.ts";
+import { createRecord, event, gateCalls, openTaskInFolder, project, useDecideProject, withStore } from "./decide-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -198,4 +198,142 @@ describe("a run that moved on is not reopened", () => {
     expect(gateCalls()).toHaveLength(before);
     expect(runOf(runId).endedAt).not.toBeNull();
   });
+});
+
+describe("a worker resumed on its task, which its close ends before its next stop,", () => {
+  const SESSION = "host-session-1";
+  const at = (time: string) => `2026-12-01T${time}.000Z`;
+  const clock = (time: string) => setSystemTime(new Date(at(time)));
+  /** What the subagent's one file holds: the output tokens of each request, by its time; each made one tool call. */
+  let requests: [time: string, outputTokens: number][];
+  let task: string;
+
+  beforeEach(() => {
+    requests = [];
+    clock("10:00:00");
+    createRecord();
+    task = openTaskInFolder(PLANNER);
+  });
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  const tokens = (outputTokens: number) => ({ inputTokens: 0, outputTokens, cacheReadTokens: 0, cacheWriteTokens: 0 });
+  function reading(since = "", until = "9999") {
+    const held = requests.filter(([time]) => at(time) >= since && at(time) <= until);
+    if (held.length === 0) return { cost: null };
+    return {
+      cost: [{ model: "m-1", ...tokens(held.reduce((sum, [, count]) => sum + count, 0)), lastUsedAt: at(held.at(-1)![0]) }],
+      usageSource: "transcript" as const,
+      effort: "high",
+      provider: "anthropic",
+      toolCalls: held.length,
+      tools: { Read: { calls: held.length, resultChars: held.length } },
+      requests: held.map(([time, count]) => ({ id: `m-${time}`, model: "m-1", last: at(time), request: { firstUsedAt: null, tier: null, region: null, promptOver: null, promptUpTo: null, ...tokens(count) } })),
+    };
+  }
+  const onlyRunOn = (id: string): Run => {
+    const runs = withStore((store) => store.listTaskRuns(id));
+    expect(runs).toHaveLength(1);
+    return runs[0]!;
+  };
+  const requestIds = (id: string) => withStore((store) => store.modelRequests.requestsOf({ of: "run", id: onlyRunOn(id).id }).map((request) => request.id).sort());
+
+  function startAt(time: string): void {
+    clock(time);
+    expect(decide(event({ type: "before-agent-start", role: "worker", action: `task_id=${task}`, hostSessionId: SESSION })).decision).toBe("allow");
+  }
+  function nameAt(time: string, id: string): string | undefined {
+    clock(time);
+    const action = withStore((store) => store.getTask(id)!.worktree!);
+    return decide(event({ type: "worker-in-folder", role: "worker", action, task: id, hostAgentId: AGENT, hostSessionId: SESSION })).reason;
+  }
+  function closeAt(time: string, id: string): void {
+    clock(time);
+    withStore((store) => {
+      store.updateTask(PLANNER, id, { state: "in_review", move: { cause: "checks_passed", causeRef: null } });
+      for (const run of store.openRuns("worker", id)) store.endRun(PLANNER, run.id, { outcome: "finished", cost: null });
+    });
+  }
+  function stopAt(time: string, fields: Parameters<typeof event>[0] = {}) {
+    clock(time);
+    return stop("worker", `task_id=${task}`, { hostSessionId: SESSION, ...reading(), readPart: reading, ...fields });
+  }
+  /** A first stretch of 10 tokens, whose stop measures the run, and a second of 7, whose close ends it. */
+  function closedInSecondStretch(): void {
+    startAt("10:00:00");
+    requests.push(["10:04:00", 10]);
+    stopAt("10:05:00");
+    expect(onlyRunOn(task)).toMatchObject({ outcome: "stopped", toolCalls: 1, cost: [{ outputTokens: 10 }] });
+    expect(nameAt("10:10:00", task)).toContain("reopened");
+    requests.push(["10:12:00", 7]);
+    closeAt("10:15:00", task);
+  }
+
+  test("has one run with the usage of both stretches, each once, and its end and outcome from the close", () => {
+    closedInSecondStretch();
+    stopAt("10:16:00");
+    expect(onlyRunOn(task)).toMatchObject({
+      outcome: "finished", endedAt: at("10:15:00"), cost: [{ model: "m-1", outputTokens: 17 }], toolCalls: 2, tools: { Read: { calls: 2, resultChars: 2 } },
+      usageSource: "transcript", model: "m-1", effort: "high", provider: "anthropic",
+    });
+    expect(requestIds(task)).toEqual(["m-10:04:00", "m-10:12:00"]);
+  });
+
+  test("keeps that usage at a stop with the same or fewer tokens, or one given again for the first turn", () => {
+    closedInSecondStretch();
+    stopAt("10:16:00");
+    const before = onlyRunOn(task);
+    stopAt("10:17:00");
+    stopAt("10:18:00", reading("", at("10:05:00")));
+    stopAt("10:19:00", { turn: { startedAt: at("10:00:00"), endedAt: at("10:05:00") } });
+    expect(onlyRunOn(task)).toEqual(before);
+  });
+
+  test("takes nothing of a later turn from the first turn's stop given again before its own", () => {
+    closedInSecondStretch();
+    stopAt("10:16:00", { turn: { startedAt: at("10:00:00"), endedAt: at("10:05:00") } });
+    expect(onlyRunOn(task)).toMatchObject({ outcome: "finished", endedAt: at("10:15:00"), cost: [{ outputTokens: 10 }], toolCalls: 1 });
+  });
+
+  test("gives its run both stretches at the stop that ends its next task's run, and nothing of that task", () => {
+    const next = openTaskInFolder(PLANNER);
+    closedInSecondStretch();
+    nameAt("10:16:00", next);
+    requests.push(["10:17:00", 300]);
+    closeAt("10:18:00", next);
+    stopAt("10:19:00");
+    expect(onlyRunOn(task)).toMatchObject({ outcome: "finished", endedAt: at("10:15:00"), cost: [{ outputTokens: 17 }], toolCalls: 2 });
+    expect(onlyRunOn(next)).toMatchObject({ outcome: "finished", cost: [{ outputTokens: 300 }], toolCalls: 1 });
+    expect(requestIds(task)).toEqual(["m-10:04:00", "m-10:12:00"]);
+    expect(requestIds(next)).toEqual(["m-10:17:00"]);
+  });
+
+  test("takes nothing from a later turn on a task that no run was opened for", () => {
+    closedInSecondStretch();
+    stopAt("10:16:00");
+    const before = onlyRunOn(task);
+    requests.push(["10:20:00", 300]);
+    stopAt("10:21:00");
+    expect(onlyRunOn(task)).toEqual(before);
+  });
+
+  test("takes nothing when it ended as not started", () => {
+    startAt("10:00:00");
+    withStore((store) => store.bindRunAgent(PLANNER, store.listTaskRuns(task)[0]!.id, AGENT));
+    decide(event({ type: "agent-start-failed", role: "worker", action: `task_id=${task}`, hostAgentId: AGENT, hostSessionId: SESSION }));
+    requests.push(["10:04:00", 10]);
+    stopAt("10:05:00");
+    expect(onlyRunOn(task)).toMatchObject({ stopCause: "not_started", cost: null });
+  });
+});
+
+test("a resumed worker whose turn made no tmb call has its later stop's larger reading on its run, while its task is in progress", () => {
+  const { taskId } = seed();
+  const prompt = `task_id=${taskId}`;
+  decide(event({ type: "before-agent-start", role: "worker", action: prompt }));
+  const runId = withStore((store) => store.openRuns("worker", taskId)[0]!.id);
+  stop("worker", prompt, { cost: [usage("m-1", 3, 3)], usageSource: "transcript", toolCalls: 1 });
+  stop("worker", prompt, { cost: [usage("m-1", 5, 4)], usageSource: "transcript", toolCalls: 2 });
+  expect(runOf(runId)).toMatchObject({ outcome: "stopped", cost: [usage("m-1", 5, 4)], toolCalls: 2 });
 });

@@ -1,10 +1,10 @@
 // The subagents a Claude Code process ran, told from the files Claude Code keeps of them: it raises no SubagentStop
 // for one that dies with its process. The files are undocumented, so what one does not say is null, never an error.
-import { readFileSync, statSync } from "node:fs";
+import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import path from "node:path";
 import type { HostSubagent } from "../../engine/index.ts";
 import { type CopiedRequests, entriesIn, type HostEnv, isObject, type JsonObject, type ModelRequest, type StartedAgents } from "../common/index.ts";
-import { besideTranscript, type SubagentFiles, subagentFilesOf } from "./activity.ts";
+import { besideTranscript, type SubagentFiles, subagentFilesOf, subagentTranscriptBeside } from "./activity.ts";
 import { firstPromptOfTranscript, requestsCopiedFrom, requestsSince } from "./usage.ts";
 
 /** What a subagent used, as its stop gives it to the engine. */
@@ -54,10 +54,34 @@ function wentOnAfter(markedAt: Date, transcript: string): boolean {
   }
 }
 
-/** The prompt a subagent started with and that line's time: the lines before it can be shared with other subagents, and older than this one. */
+/** How much of a transcript is read at a time: most start prompts end within it. */
+const CHUNK_BYTES = 32 * 1024;
+
+/** The lines of the file, read only as far as they are asked for. Throws when it cannot be read. */
+function* linesOf(file: string): Generator<string> {
+  const fd = openSync(file, "r");
+  try {
+    let rest = Buffer.alloc(0);
+    for (;;) {
+      const chunk = Buffer.alloc(CHUNK_BYTES);
+      const count = readSync(fd, chunk, 0, CHUNK_BYTES, null);
+      if (count === 0) break;
+      rest = Buffer.concat([rest, chunk.subarray(0, count)]);
+      for (let end = rest.indexOf("\n"); end !== -1; end = rest.indexOf("\n")) {
+        yield rest.toString("utf8", 0, end);
+        rest = rest.subarray(end + 1);
+      }
+    }
+    yield rest.toString("utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** The prompt a subagent started with and that line's time: the lines before it can be shared with other subagents, and older than this one. Nothing after it is read. */
 function startIn(transcript: string): ReturnType<HostSubagent["start"]> {
   try {
-    for (const line of readFileSync(transcript, "utf8").split("\n")) {
+    for (const line of linesOf(transcript)) {
       const prompt = firstPromptOfTranscript(line);
       if (prompt === null) continue;
       return { prompt, at: timeOf(line) };
@@ -68,8 +92,14 @@ function startIn(transcript: string): ReturnType<HostSubagent["start"]> {
   return { prompt: null, at: null };
 }
 
-/** Every subagent that ran under one of the sessions; `read` gives what its files say of its usage. Its transcript is read only when the engine asks for what it tells. */
-export function subagentsOf(hostSessionIds: readonly string[], read: (files: SubagentFiles) => SubagentReading, env?: HostEnv): HostSubagent[] {
+/** The prompt the subagent `hostAgentId` of the main session whose transcript is at `mainTranscript` started with; null when its own transcript does not hold it. */
+export function startPromptOf(mainTranscript: string, hostAgentId: string): string | null {
+  const transcript = subagentTranscriptBeside(mainTranscript, hostAgentId);
+  return transcript === null ? null : startIn(transcript).prompt;
+}
+
+/** Every subagent that ran under one of the sessions; `read` gives what its files say of its usage, in all or from `since` to `until`. Its transcript is read only when the engine asks for what it tells. */
+export function subagentsOf(hostSessionIds: readonly string[], read: (files: SubagentFiles, since?: string, until?: string) => SubagentReading, env?: HostEnv): HostSubagent[] {
   return subagentFilesOf(hostSessionIds, env).map((files) => {
     const { role, markedAt } = metaIn(files.meta);
     let endedAt: string | null | undefined;
@@ -81,7 +111,7 @@ export function subagentsOf(hostSessionIds: readonly string[], read: (files: Sub
         return endedAt;
       },
       start: () => startIn(files.transcript),
-      read: () => read(files),
+      read: (since, until) => read(files, since, until),
     };
   });
 }
@@ -112,10 +142,10 @@ export function copiedRequestsOf(transcript: string | undefined, mainTranscript:
 
 /**
  * The agents started inside the one whose transcript is at `transcript`, a subagent's or a main session's, at any depth, with their
- * requests from `since` on when it is given. Claude Code keeps the subagents of a session in one folder whatever their depth, so only the
+ * requests from `since` to `until`, each open when left out. Claude Code keeps the subagents of a session in one folder whatever their depth, so only the
  * small meta file of each is read, and the transcripts of those started inside alone. An agent whose starter is not known may be one of them.
  */
-export function startedAgentsOf(transcript: string | undefined, since?: string): StartedAgents {
+export function startedAgentsOf(transcript: string | undefined, since?: string, until?: string): StartedAgents {
   const place = transcript === undefined ? null : besideTranscript(transcript);
   if (place === null) return { agents: [], missing: [] };
   const { folder, hostAgentId: own } = place;
@@ -132,7 +162,7 @@ export function startedAgentsOf(transcript: string | undefined, since?: string):
     if (seen.has(agentId)) continue;
     seen.add(agentId);
     waiting.push(...(byStarter.get(agentId) ?? []));
-    const requests = requestsSince(path.join(folder, `agent-${agentId}.jsonl`), since);
+    const requests = requestsSince(path.join(folder, `agent-${agentId}.jsonl`), since, until);
     if (requests === null) missing.push({ agentId, cause: "unreadable" });
     else agents.push({ agentId, requests });
   }

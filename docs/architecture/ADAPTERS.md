@@ -871,6 +871,7 @@ The run ends when the stop comes, as Codex writes `task_complete` just after it.
 - **Edge case 2.** The follow-up calls one of tmb's tools that needs a run open, which reopens the ended run. The stop then ends that run again, with the whole reading when it is the subagent's first.
 - **Edge case 3.** A worker's task closes, which ends its run, and its stop comes after. The turn began before that end, so it is no follow-up: the run keeps its end and takes the stop's cost.
 - **Edge case 4.** The stop of a past turn is given again while the subagent's run is open for a later turn. The past turn ended before the run was reopened, so nothing changes.
+- **Edge case 5.** The follow-up names another task. Its stop ends [that task's run](#a-subagent-given-another-task), and the earlier task gets none.
 
 **Codex raises no SubagentStop for a subagent it interrupts, so tmb reads that run's usage later.** Codex writes only a `turn_aborted` line in the subagent's rollout, and a new start on the same work or the task's close then ends the run with no usage. At the planner's next prompt, turn end or session end, tmb looks for the ended runs that any session of the planner's conversation started, that name their subagent, and that have neither a cost nor a usage source. Each gets the model, tokens, cost, effort, tool calls, provider and billing from its subagent's rollout, once the rollout's last `task_started` has a later `task_complete` or `turn_aborted` of the same turn. The run keeps its outcome, and its end moves only when its last usage is later. A subagent's run takes what was written after its previous run and before its next one starts. With no such run, no rollout is looked for.
 
@@ -917,6 +918,23 @@ The run ends when the stop comes, as Codex writes `task_complete` just after it.
 - **Edge case 1.** A Codex model runs a script with its `exec` tool, and the script runs commands and calls tmb's tools. That is one call of `exec` in the rollout: the script's own calls of tmb's tools are counted only on a run [tmb started](#a-worker-or-reviewer-on-another-host), from Codex's output, and its commands are not counted apart from the `exec` call.
 - **Edge case 2.** A forked Codex subagent's rollout opens with a copy of its parent's history. Its calls count from the first line that names its own thread.
 - **Edge case 3.** A transcript holds no call. The run has 0 calls. With no line tmb can read, the count stays empty.
+
+### A subagent given another task
+
+**A subagent the planner gives another task goes on in the same file, so the adapter lets the engine read the part of each run.** When [a run opens on the other task](TRAJECTORY.md#a-run-on-another-task), or a further one on its own task put back in progress, the earlier run keeps the file up to its end, and the new one takes all that was written after it. That includes the first requests of the resumed turn, which come before the call that names the task. A part limits the agents the subagent started too, to the requests they made in it. When the subagent went on in the same turn, no stop came between, so the stop that ends the later run also gives the earlier one its part. On Claude Code the end of the host's process does the same. The stop on Claude Code carries the prompt of the subagent's first start, so that prompt does not say which run it ends: [the run the subagent is bound to](TRAJECTORY.md#which-subagent-a-run-is-of) does.
+
+| Host | What holds |
+|---|---|
+| Claude Code | All of it, for a subagent resumed after its stop and for one told of the other task in the same turn. Its start names no subagent, so its first `task_brief` or `task_close` call binds it to the run on the task its start prompt names. The adapter reads that prompt from the subagent's own file, which lies beside the main session's transcript that the call carries. It reads no further than the prompt, and only while no run names the subagent |
+| Codex | All of it. Its start binds the subagent to its run. The follow-up turn raises no SubagentStart, so its `task_brief` or `task_close` call opens the run. A turn that names no task stays a follow-up on the earlier one |
+| Antigravity | The result of the planner's `invoke_subagent` call names the subagent, which binds it to its run. The adapter gives no start prompt at a later call, as a subagent's transcript opens with its starter's lines. The rest holds only when the subagent's call comes from a folder that is not the project's, such as the task's worktree. Antigravity gives a subagent the project folder, and a call from there names no task to the engine, so no run opens and the work on the other task is counted on no run. Its transcript's times are whole seconds |
+
+- **Example.** A Claude Code worker closes its task at 10:05 and stops. The planner resumes it at 10:10 with another task, and it calls `task_brief` at 10:10:05. Its next stop gives the new run every token from 10:10 on, and the first run keeps what it had.
+- **Edge case of a resume on the same task.** The worker stops at 10:05 with its task in progress, is resumed, closes the task at 10:15 and names the next one at 10:16. The stop that ends the second run also gives the first one [both its stretches](TRAJECTORY.md#a-stop-after-the-runs-end), up to 10:15.
+- **Edge case.** The worker closes its task at 10:05 and names the next one at 10:06 in the same turn. The first run takes what was written up to 10:05, and the second the rest.
+- **Edge case of a repeated call.** After its close the worker calls `task_close` or `task_brief` on the closed task again, or has read the brief of a task another worker has open. Its run stays the one it was bound to, and the next task gets a run as above.
+- **Edge case of a file that is missing.** Claude Code keeps the subagent's file elsewhere, or it holds no start prompt. No call binds the subagent, and its stop finds its run by the prompt the stop carries. When it goes from its task to the next one with no stop between, no run opens on the next one and all its usage is on the first.
+- **Edge case of a helper.** An Antigravity worker starts an agent of its own while it works on the second task. That agent's requests count on the second run alone.
 
 ### Each model request
 
@@ -999,7 +1017,7 @@ What cannot be told:
 
 | Host | What is read for a subagent | What is read for a session | Which subagent is on the run |
 |---|---|---|---|
-| Claude Code | The last write of `<session id>/subagents/agent-<agent id>.jsonl`, under `projects/<project>/` in `~/.claude` or the folder `CLAUDE_CONFIG_DIR` names | The newest write of the session's own transcript and its subagents' | The worker whose call of a tmb tool named the run's task, or the subagent whose resume reopened the run |
+| Claude Code | The last write of `<session id>/subagents/agent-<agent id>.jsonl`, under `projects/<project>/` in `~/.claude` or the folder `CLAUDE_CONFIG_DIR` names | The newest write of the session's own transcript and its subagents' | The worker [bound to the run by its start prompt](TRAJECTORY.md#which-subagent-a-run-is-of), else the one whose call last named the run's task, or the subagent whose resume reopened the run |
 | Codex | The last write of its rollout's newest page, `sessions/<year>/<month>/<day>/rollout-<time>-<thread id>.jsonl`, or after an edited message the one of that thread with the highest `_<page id>` before `.jsonl`, in `~/.codex` or the folder `CODEX_HOME` names ([how pages are read](#where-a-runs-model-effort-and-usage-come-from)) | The same, for the session's own thread | The one its start bound to the run |
 | Antigravity | Cannot tell | Cannot tell | The one its start bound to the run |
 
