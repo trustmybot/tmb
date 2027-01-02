@@ -393,6 +393,16 @@ export class Updater {
     return { sessions: [...sessions.values()], unnamed: here.some((lease) => sessionsOf(lease).length === 0), ...(elsewhere.length > 0 && { elsewhere }) };
   }
 
+  /** The project folders a session of this program ran in, some of which may be gone; none when this tmb keeps no lease for a session, as `connections` then has none. Reads this program's own state folder only, so a project that only another release channel's program served is not among them. */
+  rememberedProjects(): string[] {
+    if (!this.tracksSessions) return [];
+    const folder = this.file("projects");
+    return readdirSafe(folder).flatMap((name) => {
+      const project = name.endsWith(".json") ? readJson<{ project?: unknown }>(path.join(folder, name))?.project : undefined;
+      return typeof project === "string" ? [project] : [];
+    });
+  }
+
   /** Where the build of `version` is kept while sessions run it, under the program's own name. */
   keptFile(version: string): string {
     return path.join(this.file("builds"), version, `${this.program.name}${IS_WINDOWS ? ".exe" : ""}`);

@@ -5,7 +5,7 @@ import { realpathSync } from "node:fs";
 import path from "node:path";
 import { agentStartLine, reviewLine, taskStartLine } from "../tools/handlers/index.ts";
 import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, type LocalSession, NO_VERDICT, projectSkillsOf, providerToKeep, roleSkillsText, startBilling, SUBAGENT_ROLES, takesDetectedBilling } from "../team/index.ts";
-import { type ActivityProbe, goOnInHostConversation, joinHostConversation, keepHostName, mayStartBesideAnother, plannerTurnOn, type ProjectConnections, signsOf, textSize, type TextUnit } from "../session/index.ts";
+import { type ActivityProbe, goOnInHostConversation, isHeldElsewhere, joinHostConversation, keepHostName, mayStartBesideAnother, plannerTurnOn, type ProjectConnections, signsOf, textSize, type TextUnit, watchArrival } from "../session/index.ts";
 import { type API_BILLING, hostRole, openProjectStore } from "../workspace/index.ts";
 import { type Billing, costUnderModel, LOCAL_PROVIDER, MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type StartOptions, type Store, type ToolUse, WORKER } from "../record/index.ts";
 import { answeredRunOf, decideClaimed, decideOn, type EndedAgentReader, endRunsOfEndedProcess, type HostSubagent, measureEndedRuns, startLineInRecord, startLineRole, type TmbEvent } from "./decide.ts";
@@ -221,8 +221,10 @@ function openOwnSession(store: Store, session: MainSession): void {
  */
 export function ownSessionStart(session: MainSession, prompt: MainPrompt): string | null {
   return onRecord(session.projectDir, null, (store) => {
+    const arrived = watchArrival(store, session.projectDir, session.host, session.hostSessionId);
     openOwnSession(store, session);
     const { claimed, reason } = judged(store, session, prompt);
+    arrived();
     return claimed && session.start?.resumes !== undefined ? continuedText(store, session) : ownText(store, session, reason);
   });
 }
@@ -321,7 +323,10 @@ export function sessionInUse(session: MainSession): void {
   if (host === undefined || hostSessionId === undefined) return;
   onRecord(projectDir, undefined, (store) => {
     const held = store.sessions.factsOf(host, hostSessionId);
-    if (held !== null && held.endedAt !== null) store.openSession({ host, hostSessionId, role: held.role });
+    if (held === null || held.endedAt === null) return;
+    const arrived = watchArrival(store, projectDir, host, hostSessionId);
+    store.openSession({ host, hostSessionId, role: held.role });
+    arrived();
   });
 }
 
@@ -329,11 +334,26 @@ export function sessionInUse(session: MainSession): void {
 const rowIdOf = (store: Store, { host, hostSessionId }: MainSession): string | null => (host === undefined || hostSessionId === undefined ? null : (store.sessions.factsOf(host, hostSessionId)?.id ?? null));
 
 /**
+ * Opens the row of a chat that came from another project in the middle of its conversation: a model answered in it before, so its prompt is
+ * judged as no first one, which opens a row. Null for any other chat, or when it could not be opened. Never throws.
+ */
+function openMovedSession(store: Store, { projectDir, host, hostSessionId }: MainSession): string | null {
+  if (host === undefined || hostSessionId === undefined || !isHeldElsewhere(projectDir, host, hostSessionId)) return null;
+  try {
+    return store.openSession({ host, hostSessionId, role: hostRole(store, host), billing: startBilling(store, host) });
+  } catch {
+    // The chat's next prompt tries again.
+    return null;
+  }
+}
+
+/**
  * Before the main agent's turn: the role's prompt when this prompt claimed a run, else what the planner is
  * told, which no session that claimed a run or started in a task's or a review's worktree gets. The record is opened once.
  */
 export function mainAgentTurn(session: MainSession, prompt: MainPrompt): string {
   return onRecord(session.projectDir, "", (store) => {
+    const arrived = watchArrival(store, session.projectDir, session.host, session.hostSessionId);
     const { claimed } = judged(store, session, prompt);
     saveProvider(store, session, localProviderOf(prompt.provider, session.localSession));
     saveBilling(store, session, prompt.billing);
@@ -342,9 +362,10 @@ export function mainAgentTurn(session: MainSession, prompt: MainPrompt): string 
     if (ownText(store, session) !== null) return "";
     // A session a person started as one of tmb's agents, with no line that names its work, is no planner's either.
     const asSubagent = [...SUBAGENT_ROLES, ...store.listRoles()].some((role) => role.name === prompt.runner);
-    const own = asSubagent ? null : rowIdOf(store, session);
+    const own = asSubagent ? null : (rowIdOf(store, session) ?? openMovedSession(store, session));
     if (own !== null) {
       goOnInHostConversation(store, own);
+      arrived();
       keepHostName(store, store.sessions.getFacts(own), prompt.sessionTitle ?? "");
       saveEndedRunsUsage(store, session, prompt.endedAgents);
     }

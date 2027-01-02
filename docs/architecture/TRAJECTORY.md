@@ -2332,7 +2332,7 @@ One row per conversation the user has with a planner, above the [sessions](#sess
 
 #### `sessions`
 
-One row per host session, by the host's own id for it (trustmybot/tmb#63). The host's session start opens it, or makes an ended one active again, and its session end ends it; a tool call opens it when no session start was seen. Record kind `session`.
+One row per host session, by the host's own id for it (trustmybot/tmb#63). The host's session start opens it, or makes an ended one active again, and its session end ends it, as does [the chat's move to another project](COMMUNICATION.md#a-chat-is-open-in-one-project-at-a-time); a tool call opens it when no session start was seen. Record kind `session`.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -2358,6 +2358,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 - **Example.** A planner on Claude Code runs `tmb role start worker task_id=<id> --host codex`. The worker's row, on `codex`, names the planner's in `parent_id`.
 - **Edge case.** A role that asked a question is continued from another planner session. Its row is the same one, so `parent_id` still names the session that first started it.
 - **Edge case.** A Claude Code `/clear` gives the session a new id, so it is a new row. The event that ends the old one holds `end_reason` `clear`. In one write the new row joins the old one's conversation and takes its untold deliveries. What others wrote with the old id, such as a message's `held_by`, stays as it is and is read as the conversation's current session. When the user resumes the old one on its own, [the rule](COMMUNICATION.md#3-every-session-has-a-name) splits it off: its `conversation_id` names a new conversation and its `apart` is 1. The open requests and notices that named it in `held_by` or `to_session` then name the current session of the conversation it left, and each id is read as its own session again.
+- **Edge case.** A chat moves to another project. The event that ends its row here holds `end_reason` `moved`. A row that had ended keeps its `ended_at`. The chat's next start or prompt here clears it.
 - **No parallel sessions table.** A parallel session is a session; what it holds is the tasks and runs that name it.
 
 #### `runs`

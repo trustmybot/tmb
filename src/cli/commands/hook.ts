@@ -3,10 +3,10 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { activityProbeOf, adapterById, conflictLogLine, DEFAULT_HOST_ID, type HookRun, HOST_ADAPTERS, type HostAdapter, refreshTmbFiles } from "../../adapters/index.ts";
-import { hasProject, hostRole, listsSource, markMissingProjectSkills, openProjectStore, PLANNER_ROLE, pushGateOffLine, readSettings, runningName, settingsSynced, startsRole, syncerRuns, workingRepos } from "../../engine/index.ts";
+import { hasProject, hostRole, listsSource, markMissingProjectSkills, openProjectStore, PLANNER_ROLE, pushGateOffLine, readSettings, registerRememberedProjects, runningName, settingsSynced, startsRole, syncerRuns, workingRepos } from "../../engine/index.ts";
 import { briefSyncedAt, FLOOR_MS, LISTS, listsSynced, pollRunsOrIsDue, renewListener, type SpawnListener, startListener, startPriceCopy, stopListener, unreadReason } from "../../syncer/index.ts";
 import { startLookWhenDue, unusedBuildsLine, updateNotice, type Updater } from "../updates/index.ts";
-import { connectionsOf } from "./connections.ts";
+import { connectionsOf, rememberedProjectsOf } from "./connections.ts";
 import { skillFolderAdvice } from "./skill-advice.ts";
 import { skillReaders } from "./skill-hosts.ts";
 import { botobAtStart, comesWithBotob, HIDDEN, ParsedCommand, prepareBotobEnrollment, prepareBotobGroupPosts, prepareCodexGroupPosts, prepareDirectBotobEnrollment, type Runtime, startBotobCompletion } from "../program/index.ts";
@@ -141,6 +141,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
   private answer(event: string, adapter: HostAdapter, stdinText: string, opensPlanner: boolean, untrusted: SkippedHooks | null): number {
     // Which sessions are open, asked only when there is news to share among them.
     const signs = { activity: activityProbeOf(HOST_ADAPTERS), connections: (projectDir: string) => connectionsOf(this.runtime.updater())(projectDir) };
+    registerRememberedProjects(rememberedProjectsOf(() => this.runtime.updater()));
     let startedSession: string | null = null;
     const run =
       opensPlanner

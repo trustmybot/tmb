@@ -3,7 +3,7 @@
 import { type CallToolResult, ProtocolError, ProtocolErrorCode, Server, type Tool } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { runningName } from "../platform/index.ts";
-import type { ActivityProbe, CommandPlans, ProjectConnections, QuestionUi, SessionNames } from "../session/index.ts";
+import { type ActivityProbe, type CommandPlans, endIfHeldElsewhere, type ProjectConnections, type QuestionUi, type SessionNames } from "../session/index.ts";
 import { type LocalModelsFinder, type LocalSession, localRoleTools, type ModelAdvice, resumeOf, startBilling, SUBAGENT_ROLES, TOOL_CALL } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
@@ -250,14 +250,17 @@ export class ToolSession {
    * The session each call acts in: the row the host's session start opened, or one opened now with
    * the host's role when no hook has opened it yet (trustmybot/tmb#63). The id from the server's
    * environment wins; else the one the call's `meta` carries, so two calls naming two ids act in two
-   * sessions. Null with neither.
+   * sessions. Null with neither. A row opened now, or one that had ended, is ended as moved when the chat is
+   * open in another project: the call acts in it, and the chat is no open planner here.
    */
   private session(store: Store, meta: unknown): string | null {
     const hostSessionId = this.hostSessionId ?? this.metaSessionId(meta);
     if (hostSessionId === null) return null;
     let id = this.sessionIds.get(hostSessionId);
     if (id === undefined) {
-      id = store.sessions.factsOf(this.host, hostSessionId)?.id ?? store.openSession({ host: this.host, hostSessionId, role: hostRole(store, this.host), billing: startBilling(store, this.host) });
+      const held = store.sessions.factsOf(this.host, hostSessionId);
+      id = held?.id ?? store.openSession({ host: this.host, hostSessionId, role: hostRole(store, this.host), billing: startBilling(store, this.host) });
+      if (held === null || held.endedAt !== null) endIfHeldElsewhere(store, this.projectDir, id);
       this.sessionIds.set(hostSessionId, id);
     }
     // The server keeps the id it was started with, while its conversation may go on in another session.

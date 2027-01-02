@@ -182,7 +182,7 @@ class Router {
 /**
  * Picks the sessions that hear of each change made outside every chat, and of each of the user's that GitHub did not take, since the last routing, as the session `askedBy` asks for its conversation for its news,
  * and keeps their deliveries. One write transaction reads the changes and moves the position, so two sessions that ask at once route each
- * change once. Nothing for a session the record has no id of, or one that is no planner's: the changes wait for the next that asks. The
+ * change once. Nothing for a session the record has no id of, one that is no planner's, or one whose chat is open in another project: the changes wait for the next that asks. The
  * first time in a record nothing old is routed but what became of the user's changes, and one an older tmb told from goes on where that one stopped.
  * Then the changes that no session given them, picked or offered, can be counted on to hear of are offered to the others, and
  * the session asking is given the failures it missed on a base branch that is still red.
@@ -194,7 +194,7 @@ export function routeOutsideChanges(store: Store, askedBy: string | null, signs:
   const routed = store.routedThrough();
   const isRouted = routed !== null && (store.newestEventId() ?? BEFORE_ANY_EVENT) <= routed;
   if (isRouted && store.deliveries.toldToNone().length === 0 && unheardFailures(store, asking, groups).length === 0) return;
-  if (!store.sessions.isPlannerSession(asking)) return;
+  if (!store.sessions.isPlannerSession(asking) || store.sessions.isOver(asking)) return;
   if (!isRouted) routeNew(store, asking, signs, groups);
   offerOn(store, asking, signs, groups);
   giveUnheard(store, asking, signs, groups);

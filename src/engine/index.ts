@@ -124,6 +124,7 @@ export { type CommentWakeShown, countSkippedComments, heldAddress, isOpenMainPla
 export { wakeForComments, type WokenFor } from "./session/index.ts";
 export type { HostConversation } from "./record/index.ts";
 export { type HostConversations, registerHostConversations } from "./session/index.ts";
+export { registerRememberedProjects, type RememberedProjects } from "./session/index.ts";
 export { commentMayWake, type ListedSession, listSessions, oneWordName, ownLogins, plannerSessionsNow, readHostNames, renameSession, type SessionNames, type SessionSigns, signsOf } from "./session/index.ts";
 export { BOTOB_DELIVERY_STATES, BOTOB_EVENT_KEY, type Message, type MessageState, type SessionFacts } from "./record/index.ts";
 export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, routeOutsideChanges, takeOutsideChanges } from "./session/index.ts";

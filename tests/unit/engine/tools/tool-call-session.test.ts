@@ -4,12 +4,12 @@
 // so this test names no host.
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
-import { handleEvent, openProjectStore, projectDbPath, routeOutsideChanges, type Store } from "../../../../src/engine/index.ts";
-import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { type Connections, handleEvent, openProjectStore, projectDbPath, registerRememberedProjects, routeOutsideChanges, type Store } from "../../../../src/engine/index.ts";
+import { listSessions, openCopiedProjectStore } from "../../../lib/record.ts";
 import { readSessionId } from "../../../lib/session-meta.ts";
 
 setDefaultTimeout(30_000);
@@ -150,6 +150,88 @@ describe("a tool call's session, from its _meta", () => {
     } finally {
       store.close();
     }
+  });
+});
+
+describe("a lone tool call of a chat that works in another project", () => {
+  let other: string;
+  const connections: Connections = { sessions: [{ host: HOST, hostSessionId: "chat" }], unnamed: false, namingHosts: [HOST] };
+
+  beforeEach(() => {
+    other = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-tool-call-other-")));
+    const opened = openCopiedProjectStore(other);
+    if (!opened.ok) throw opened.error;
+    opened.store.close();
+    registerRememberedProjects({ folders: () => [project, other] });
+  });
+
+  afterEach(() => {
+    registerRememberedProjects(null);
+    rmSync(other, { recursive: true, force: true });
+  });
+
+  function inProject<T>(dir: string, use: (store: Store) => T): T {
+    const opened = openProjectStore(dir, { create: false });
+    if (!opened.ok) throw opened.error;
+    try {
+      return use(opened.store);
+    } finally {
+      opened.store.close();
+    }
+  }
+
+  const startIn = (projectDir: string) => handleEvent({ type: "session-start", projectDir, host: HOST, hostSessionId: "chat", unattended: false });
+  /** The open chats of the project while its tool server is connected to the chat, as the lists, the Live page and the routing of news read them. */
+  const listed = (asking: string | null = null) => inProject(project, (store) => listSessions(store, asking, { connections: () => connections }));
+  const openIn = (dir: string) => inProject(dir, (store) => store.unendedSessions().map(({ hostSessionId }) => hostSessionId));
+
+  test("is answered under its own session, which is no open planner here, and stays open where it works", async () => {
+    startIn(other);
+    const tools = toolSession("chat");
+    for (const title of ["First", "Second"]) expect(hostSessionOfIssue(await createIssue(tools, title))).toBe("chat");
+    expect(openIn(project)).toEqual([]);
+    expect(openIn(other)).toEqual(["chat"]);
+    expect(listed()).toEqual([]);
+
+    // Nobody here is told of news, the calling chat included.
+    inProject(project, (store) => {
+      const session = store.sessionOf(HOST, "chat")!.id;
+      const signs = { connections: () => connections };
+      routeOutsideChanges(store, session, signs);
+      const change = store.history(store.createIssue({ kind: "human" }, { title: "Export" }))[0]!.id;
+      routeOutsideChanges(store, session, signs);
+      expect(store.deliveries.ofEvents([change])).toEqual([]);
+      expect(listSessions(store, session, signs)).toEqual([]);
+    });
+
+    startIn(project);
+    expect(listed()).toHaveLength(1);
+    expect(openIn(other)).toEqual([]);
+  });
+
+  test("of a chat whose session here had ended leaves it closed", async () => {
+    startIn(project);
+    handleEvent({ type: "session-end", projectDir: project, host: HOST, hostSessionId: "chat" });
+    startIn(other);
+    await createIssue(toolSession("chat"), "Goal");
+    expect(listed()).toEqual([]);
+    expect(openIn(other)).toEqual(["chat"]);
+  });
+
+  test("opens a planner session as before when no other project holds the chat open", async () => {
+    inProject(other, (store) => store.openSession({ host: HOST, hostSessionId: "another", role: "planner" }));
+    const issue = await createIssue(toolSession("chat"), "Goal");
+    expect(hostSessionOfIssue(issue)).toBe("chat");
+    expect(openIn(project)).toEqual(["chat"]);
+    expect(listed()).toHaveLength(1);
+  });
+
+  test("opens a planner session as before when the other record cannot be read", async () => {
+    startIn(other);
+    for (const side of ["-wal", "-shm"]) rmSync(`${projectDbPath(other)}${side}`, { force: true });
+    writeFileSync(projectDbPath(other), "not a database".repeat(200));
+    await createIssue(toolSession("chat"), "Goal");
+    expect(openIn(project)).toEqual(["chat"]);
   });
 });
 

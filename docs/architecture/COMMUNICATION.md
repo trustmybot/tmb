@@ -41,12 +41,25 @@ flowchart LR
 - **Edge case 2.** Sessions of two projects are open on one computer. Each hears only of its own project.
 - **Edge case 3.** Someone opens a session by hand in a task's or a review's worktree. It has no address either, whatever role the record gives it.
 
-**A session is open while its host is connected to tmb, or while it was active a short time ago.** A recorded end alone does not say it: a host that was killed never records one, and one host records an end after every turn. Only an end by a clear does, as the host goes on under another session.
+**A session is open while its host is connected to tmb, or while it was active a short time ago.** A recorded end alone does not say it: a host that was killed never records one, and one host records an end after every turn. Two ends do: one by a clear, as the host goes on under another session, and one by [a move to another project](#a-chat-is-open-in-one-project-at-a-time), as the chat's tool server here may stay connected.
 
 - **Example.** A computer restarts with three sessions open. None of them recorded an end, and none counts as open.
 - **Edge case 1.** A session sits idle for an hour, still connected. It is open.
 - **Edge case 2.** A host gives tmb no id for a session, as some do before its first tool call. Such a session cannot claim, since nobody could say who did, and its turns route no news, since no delivery could name it.
 - **Edge case 3.** Only another project's connected tool server names a session. It is open here by what this project's record shows of it, never by its host's activity, as that does not say which project it works in.
+
+### A chat is open in one project at a time
+
+**A chat's planner session is open in the project where the chat's own start or prompt was last seen.** When a start or a prompt opens the chat's session in a project, or makes an ended one active again, tmb looks for an open session of the same host and host session id in the other projects it remembers on this computer, and ends it in that project's record. The event of that end holds `end_reason` `moved`. Every other prompt reads no other record. Sessions of workers and reviewers, and those that started in a task's or a review's worktree, are left alone.
+
+**A tool call alone opens no planner in a project the chat does not work in.** When the chat is open in another project, the session its call opens here is ended at once. The call is answered, and what it writes names that session, but the chat is not listed here and hears no news of this project. So is a session that another event opens, such as the start of a subagent. With no other project holding the chat, a first tool call opens a planner session, as a host with no session start hook needs.
+
+- **Which projects it remembers.** Those in which a tool server of this program ran, one file each in `projects` of its state folder. The release channels each keep a state folder of their own, and tmb reads only that of the program that runs. So a chat that moves between a project of `tmb` and one of `tmb-dev` stays open in both. A tmb that keeps no connections, such as one run from source or with updates off, looks in no other project.
+- **A record it cannot use at once is passed over.** It is missing, unreadable, locked by another process, or of another version's shape, newer or older. tmb never waits for it, upgrades it or fails over it. The chat then stays open there until its next move.
+- **Example.** A chat planned in project A, and its folder changes to project B. At its next prompt it is open in B, and A lists it no more. The user goes back to A, and the prompt there opens A's session again and ends B's.
+- **Edge case 1.** A chat that works in B asks A's tool server for an issue. It gets the issue, and A has no open session of it.
+- **Edge case 2.** A host ends the session after every turn, and its tool server in A stays connected, so the session is still open there. The move marks it as moved and keeps the time of its end.
+- **Edge case 3.** A chat only reads A's files, with no hook or tool of A. It leaves no trace in A, so nothing ends.
 
 ## 3. Every session has a name
 

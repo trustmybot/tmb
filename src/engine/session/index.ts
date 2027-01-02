@@ -25,6 +25,7 @@ export { routeOutsideChanges } from "./routing.ts";
 export { plannerSessionsNow, type SessionSigns, signsOf } from "./open-sessions.ts";
 export { ADDRESS_MAX, continueCleared, heldAddress, keepHostName, type ListedSession, listSessions, oneWordName, readHostNames, renameSession, type SessionNames } from "./addresses.ts";
 export { goOnInHostConversation, groupPastSessions, type HostConversations, joinHostConversation, joinSubagentConversation, mayStartBesideAnother, registerHostConversations, unjoinedHostConversation } from "./host-conversations.ts";
+export { endIfHeldElsewhere, isHeldElsewhere, registerRememberedProjects, type RememberedProjects, watchArrival } from "./moved-chats.ts";
 export { changeClaims, type ClaimAnswer, type ClaimEnd, type ClaimList, WHY_MAX } from "./change-claims.ts";
 export { type ClaimNewsPlan, CLAIMS_HEADING, markClaimNewsTold, readClaimNews, takeClaimNews } from "./claim-news.ts";
 export { FREE_CLAIMS_HEADING, FREE_CLAIMS_MAX, FREE_CLAIMS_WITHIN_DAYS, type FreeClaims, readFreeClaims } from "./free-claims.ts";

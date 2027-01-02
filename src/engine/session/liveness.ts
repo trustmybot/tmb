@@ -54,7 +54,8 @@ const isRunning = (run: RunSigns, now: number): boolean => !run.stalled && (run.
  * showing it active in that window, which says nothing of a session that only another project's running server names, as
  * activity does not tell the project. A run counts for the current session of the conversation it was started in. A lease of
  * the project stands for the session that carries on the one it names, another project's only for the one it names. A session
- * that a clear ended is not live, as its host goes on under another id.
+ * that a clear ended is not live, as its host goes on under another id, and neither is one whose chat is open in another project, though
+ * a tool server of this one may stay connected to it.
  */
 export function sessionLiveness(store: Store, runs: readonly SessionRun[], now: Date, source?: ActivitySource, connections?: Connections | null): (session: { id: string; host: string; last_event_at: string }) => Liveness | null {
   const under = Map.groupBy(runs, (run) => (run.session_id === null ? null : store.sessions.newestOf(run.session_id)));
@@ -62,10 +63,10 @@ export function sessionLiveness(store: Store, runs: readonly SessionRun[], now: 
   const idsOf = (named: NamedByLease = []) => named.flatMap(({ host, hostSessionId }) => store.sessions.factsOf(host, hostSessionId)?.id ?? []);
   const connected = new Set(idsOf(connections?.sessions).map((id) => store.sessions.newestOf(id)));
   const elsewhere = new Set(idsOf(connections?.elsewhere));
-  const cleared = new Set(store.sessions.endedByClear().map(({ id }) => id));
+  const over = new Set(store.sessions.endedForGood().map(({ id }) => id));
   const leaseTells = (host: string) => connections != null && !connections.unnamed && connections.namingHosts.includes(host);
   return (session) => {
-    if (cleared.has(session.id)) return null;
+    if (over.has(session.id)) return null;
     if (connected.has(session.id)) return { by: "connection", activeAt: null };
     if (leaseTells(session.host)) return null;
     const own = under.get(session.id) ?? [];

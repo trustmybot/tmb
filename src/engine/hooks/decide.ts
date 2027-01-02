@@ -7,7 +7,7 @@
 // A record tmb cannot read denies, so nothing runs unguarded in a project whose record is broken.
 import { adoptWorktree, agentNameInPrompt, agentStartLine, currentSpawn, featureNameInPrompt, reviewLine, type SpawnCandidate, type SpawnNameKind, type SpawnNamer, takesReview, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
 import { frozenRefusal } from "../gates/index.ts";
-import { deliverInterruptedRun, joinSubagentConversation, unjoinedHostConversation } from "../session/index.ts";
+import { deliverInterruptedRun, endIfHeldElsewhere, joinSubagentConversation, unjoinedHostConversation } from "../session/index.ts";
 import { API_BILLING, openProjectStore, hostRole, readNativeRoleModels, readSettings, modelNameOf, modelRulesOf } from "../workspace/index.ts";
 import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, ownBillingOf, type RunStart, STOPPED, roleEffort, startBilling, startRunAfter, startTaskRun, subagentRolesOf, takesDetectedBilling, resolveRoleModel, startPair, startsByCommand } from "../team/index.ts";
 import { type Actor, type Billing, IN_PROGRESS, LOCAL_PROVIDER, MAIN_AGENT, mainModelOf, OPEN, OPEN_FEATURE_STATES, type ModelUsage, PLANNER_ROLE, ROLES, UNNAMED_AGENT, type RoleName, type OpenResult, type Question, type Run, type RunUsage, type StartOptions, type StopCause, stopDetailOf, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
@@ -1278,6 +1278,7 @@ export function decideOn(store: Store, event: TmbEvent): Decision {
   if (!isDecision && unjoined === null) return { decision: "allow" };
   let asked: string;
   let session: string | null = null;
+  const isKnown = existingSession(store, event) !== null;
   try {
     asked = store.transaction(() => {
       if (event.role === MAIN_AGENT) event = { ...event, role: mainAgentRole(store, event) };
@@ -1291,6 +1292,8 @@ export function decideOn(store: Store, event: TmbEvent): Decision {
     if (!isDecision) return { decision: "allow" };
     return { decision: "deny", reason: `tmb could not record its decision in the project's record, so it allows nothing: ${message(error)}.` };
   }
+  // Only the chat's own start or prompt makes it an open planner here while it is one in another project.
+  if (session !== null && !isKnown && event.type !== "main-agent-prompt") endIfHeldElsewhere(store, event.projectDir, session);
   const actor = actorOf(event, session, main);
   try {
     return store.transaction(() => {

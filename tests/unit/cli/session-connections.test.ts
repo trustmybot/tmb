@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { connectionsOf, namingHostsOf } from "../../../src/cli/commands/connections.ts";
+import { connectionsOf, namingHostsOf, rememberedProjectsOf } from "../../../src/cli/commands/connections.ts";
 import { SESSIONS_DIR } from "../../../src/cli/updates/builds.ts";
 import { Updater } from "../../../src/cli/updates/updater.ts";
 
@@ -188,5 +188,34 @@ describe("the sessions a project's running tool servers name", () => {
 
   test("a tmb that keeps no lease for a session, as one run from source, tells nothing", () => {
     expect(updater(null).connections(project)).toBeNull();
+  });
+});
+
+describe("the projects this program remembers", () => {
+  test("are those a session ran in, each once, also after it ended, with a reader of their connections", () => {
+    const tmb = updater();
+    expect(tmb.rememberedProjects()).toEqual([]);
+    const other = path.join(scratch, "other");
+    const server = liveProcess();
+    tmb.startSession(project, server.pid!);
+    tmb.endSession(server.pid!);
+    for (const _ of [1, 2]) tmb.startSession(other, liveProcess().pid!, { hostSession: { host: "claude-code", id: "one" } });
+    const { folders, connections } = rememberedProjectsOf(() => tmb);
+    expect(folders().toSorted()).toEqual([other, project]);
+    expect(connections!(other)!.sessions).toEqual([{ host: "claude-code", hostSessionId: "one" }]);
+  });
+
+  test("leave out a file that names none, and another state folder's", () => {
+    const tmb = updater();
+    tmb.startSession(project, process.pid);
+    for (const [name, text] of [["damaged.json", "{"], ["nameless.json", "{}"], ["number.json", '{"project":1}'], ["left.json.7.tmp", '{"project":"/gone"}']] as const) writeFileSync(path.join(scratch, "state", "projects", name), text);
+    expect(tmb.rememberedProjects()).toEqual([project]);
+    const channel = new Updater({ version: "0.1.0", target: path.join(scratch, "bin", "tmb-dev"), stateDir: path.join(scratch, "other-state"), releasesUrl: "http://127.0.0.1:9", releasesApi: "http://127.0.0.1:9", enabled: true });
+    expect(channel.rememberedProjects()).toEqual([]);
+  });
+
+  test("are none for a tmb that keeps no lease for a session, as one run from source", () => {
+    updater().startSession(project, process.pid);
+    expect(updater(null).rememberedProjects()).toEqual([]);
   });
 });

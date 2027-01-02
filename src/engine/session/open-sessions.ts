@@ -27,10 +27,11 @@ export const sessionsNow = (store: Store, named: readonly { sessionId: string | 
   ...new Set(named.flatMap(({ sessionId }) => (sessionId === null ? [] : [store.sessions.newestOf(sessionId)]))),
 ];
 
-/** The current session of each conversation, open while any session of the conversation is; the one `asking` is in, when there is one, is open. */
+/** The current session of each conversation, open while any session of the conversation is; the one `asking` is in, when there is one, is open, unless its chat is open in another project and only called a tool here. */
 export function plannerSessionsNow(store: Store, asking: string | null, signs: SessionSigns): PlannerSessions {
   const sessions = store.sessions.plannerSessions();
-  const own = asking === null ? null : store.sessions.newestOf(asking);
+  const asked = asking === null ? null : store.sessions.newestOf(asking);
+  const own = asked === null || store.sessions.isOver(asked) ? null : asked;
   const now = new Date();
   const lastEvents = store.sessions.lastEventsAt(sessions.map(({ id }) => id));
   const lastEventAt = (session: SessionFacts): string => lastEvents.get(session.id) ?? session.startedAt;

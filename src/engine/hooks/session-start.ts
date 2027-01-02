@@ -13,7 +13,7 @@ import { DOCTOR_NOT_RUN_LINE, DOCTOR_SHORT_LINE, graphShortLine, notComparedShor
 import { briefToReview } from "./spawn-candidates.ts";
 import { hostNoteSection, plannerRole, type PlannerGuidanceOptions, recordStartupGuidance } from "./planner-guidance.ts";
 import { ensureHostReviewerRun, plannerReviewRoutes, reviewerFallback, REVIEWER_FILE, startBilling, withRules } from "../team/index.ts";
-import { type ActivityProbe, askedReads, backfillsSection, botobNameOf, continueCleared, cutNote, fitted, frozenLine, goOnInHostConversation, groupPastSessions, hasWithheldTitle, isOpenMainPlanner, joined, keepHostName, type ListSizes, listSizes, listsReads, markClaimNewsTold, markOutsideChangesTold, mayStartBesideAnother, memoisedTipOf, type ClaimNewsPlan, type FreeClaims, missingRequiredSection, oneLineText, OPEN_WORK_MAX, openWorkAt, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapAt, readClaimNews, readFreeClaims, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, syncUnset, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
+import { type ActivityProbe, askedReads, backfillsSection, botobNameOf, continueCleared, cutNote, fitted, frozenLine, goOnInHostConversation, groupPastSessions, hasWithheldTitle, isOpenMainPlanner, joined, keepHostName, type ListSizes, listSizes, listsReads, markClaimNewsTold, markOutsideChangesTold, mayStartBesideAnother, memoisedTipOf, type ClaimNewsPlan, type FreeClaims, missingRequiredSection, oneLineText, OPEN_WORK_MAX, openWorkAt, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapAt, readClaimNews, readFreeClaims, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, syncUnset, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE, watchArrival } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
 import { attributionOn, DEFAULT_SYNC_PRESET, hostNameOf, hostRole, loginsByRepo, NAMED_PRESETS, readSettings, reposByValue, type Settings } from "../workspace/index.ts";
@@ -757,11 +757,13 @@ class SessionStart {
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) return { states: [opened.error.failure === "missing" ? "" : unopenedLine(opened.error)] };
     try {
+      const arrived = watchArrival(opened.store, projectDir, host, hostSessionId);
       const session = startedSession(opened.store, host, hostSessionId, launchFolder);
       this.openedSession = session;
       if (session !== null) {
         groupPastSessions(opened.store);
         goOnInHostConversation(opened.store, session);
+        arrived();
         if (cleared) continueCleared(opened.store, session);
         keepHostName(opened.store, opened.store.sessions.getFacts(session), sessionTitle ?? "");
       }

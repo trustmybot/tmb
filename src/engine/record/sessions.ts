@@ -27,8 +27,10 @@ const STARTED_IN_TASK = "started_in_task";
 const STARTED_IN_REVIEW = "started_in_review";
 /** The sessions that started in a task's or a review's worktree: no planner's, whatever role their row holds. */
 const STARTED_IN_A_WORKTREE = `EXISTS (SELECT 1 FROM events WHERE events.record_id = sessions.id AND events.type = 'created' AND coalesce(json_extract(events.data, '$.${STARTED_IN_TASK}'), json_extract(events.data, '$.${STARTED_IN_REVIEW}')) IS NOT NULL)`;
-/** The key of a session's updated event that says why its host ended it, given only for a clear, which carries the session on under a new id. */
+/** The key of a session's updated event that says why it ended, given only for a clear, which carries the session on under a new id, and for a move, after which the chat is open in another project. */
 const END_REASON = "end_reason";
+/** Why the session ended, as the event of its last end says; NULL for an end of any other kind. */
+const LAST_END_REASON = `(SELECT json_extract(data, '$.${END_REASON}') FROM events WHERE record_id = sessions.id AND json_extract(data, '$.ended_at') IS NOT NULL ORDER BY id DESC LIMIT 1)`;
 /** The sessions that are a planner's own. */
 const IS_PLANNERS = `role = '${PLANNER_ROLE}' AND NOT ${STARTED_IN_A_WORKTREE}`;
 /** Every session with what its conversation holds, under the table's own name, so a condition reads as on the table. */
@@ -194,24 +196,26 @@ export class SessionRepository {
 
   /**
    * Records what a session's reading says it used up to now, which is no event, and optionally ends the session under the same write
-   * lock; with "again", an ended session's end moves to now, and with "clear" its event says that a clear ended it.
+   * lock; with "again", an ended session's end moves to now, and with "clear" its event says that a clear ended it. With "moved" its
+   * event says that the chat is open in another project, also for a session that had ended, whose end stays at its time.
    * With "after", the reading of a session whose end was recorded first is added, and its end stays as it is. `reading` holds the
    * requests of the cost; a cost with none is held as totals. The caller asks first whether the session's usage is kept (hasTmbWork).
    */
-  recordUsage(host: string, hostSessionId: string, cost: ModelUsage[] | null | undefined, end: boolean | "again" | "clear" | "after" = false, reading: RequestReading = {}): void {
+  recordUsage(host: string, hostSessionId: string, cost: ModelUsage[] | null | undefined, end: boolean | "again" | "clear" | "moved" | "after" = false, reading: RequestReading = {}): void {
     this.log.transaction(() => {
       const held = this.factsOf(host, hostSessionId);
       if (held === null || (!end && held.endedAt !== null)) return;
       const owner: UsageOwner = { of: "session", id: held.id };
       if (cost != null) this.usage.record(owner, () => latestUsage(this.requests.usageOf(owner) ?? [], cost), reading);
       const isEnding = end === "again" || ((end === true || end === "clear") && held.endedAt === null);
+      if (end === "moved" && !this.isOver(held.id)) this.log.update(sessionActor(held), "session", held.id, { ended_at: held.endedAt ?? nowIso(), [END_REASON]: end });
       if (isEnding) this.log.update(sessionActor(held), "session", held.id, { ended_at: nowIso(), ...(end === "clear" ? { [END_REASON]: end } : {}) });
     });
   }
 
-  /** End a known session, by a clear when `cleared` says so, its usage so far kept if no reading is available. */
-  endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null, cleared = false, reading?: RequestReading): void {
-    this.recordUsage(host, hostSessionId, cost, cleared ? "clear" : true, reading);
+  /** End a known session, by a clear when `why` is true, or by the chat's move to another project, its usage so far kept if no reading is available. */
+  endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null, why: boolean | "moved" = false, reading?: RequestReading): void {
+    this.recordUsage(host, hostSessionId, cost, why === "moved" ? why : why ? "clear" : true, reading);
   }
 
   /**
@@ -318,8 +322,17 @@ export class SessionRepository {
 
   /** The sessions whose last end was a clear and that nobody resumed, continued or not. */
   endedByClear(): SessionFacts[] {
-    const reason = `SELECT json_extract(data, '$.${END_REASON}') FROM events WHERE record_id = sessions.id AND json_extract(data, '$.ended_at') IS NOT NULL ORDER BY id DESC LIMIT 1`;
-    return this.listFacts(`WHERE ended_at IS NOT NULL AND (${reason}) = 'clear' ORDER BY id`);
+    return this.listFacts(`WHERE ended_at IS NOT NULL AND ${LAST_END_REASON} = 'clear' ORDER BY id`);
+  }
+
+  /** The sessions whose end is final whatever their host's connection says, until a start or a prompt opens them again: a clear ended them, or their chat is open in another project. */
+  endedForGood(): SessionFacts[] {
+    return this.listFacts(`WHERE ended_at IS NOT NULL AND ${LAST_END_REASON} IN ('clear', 'moved') ORDER BY id`);
+  }
+
+  /** Whether the session is one of `endedForGood`. */
+  isOver(id: string): boolean {
+    return this.listFacts(`WHERE id = ? AND ended_at IS NOT NULL AND ${LAST_END_REASON} IN ('clear', 'moved')`, id).length > 0;
   }
 
   /** Of the sessions a clear ended, those that were the last in use of their conversation, so that nobody carries it on yet. */

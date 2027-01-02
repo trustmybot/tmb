@@ -5,9 +5,9 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { activityProbeOf, applyTmbFiles, HOST_ADAPTERS, type HostAdapter, roleFilesFailures, sessionNamesOf, writeRoleFiles } from "../../adapters/index.ts";
 import { readListsThroughGh, remoteIssueReader, remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
-import { bringGraphTools, codeGraphInUse, findLocalModels, type GraphToolsOptions, hasProject, loadedCodeGraph, localSessionOf, MOVED_FROM_VARIABLE, openProjectStore, projectRootOf, recordProgramMove, roleStartOf, runningProgram, SCHEMA_VERSION, serveNoTools, serveTools, type Store, withoutHandOverVariables } from "../../engine/index.ts";
+import { bringGraphTools, codeGraphInUse, findLocalModels, type GraphToolsOptions, hasProject, loadedCodeGraph, localSessionOf, MOVED_FROM_VARIABLE, openProjectStore, projectRootOf, recordProgramMove, registerRememberedProjects, roleStartOf, runningProgram, SCHEMA_VERSION, serveNoTools, serveTools, type Store, withoutHandOverVariables } from "../../engine/index.ts";
 import { type CodeGraphPorts, codeGraphState } from "../code-graph-command/index.ts";
-import { connectionsOf } from "./connections.ts";
+import { connectionsOf, rememberedProjectsOf } from "./connections.ts";
 import { HIDDEN, HUMAN, ParsedCommand, Runtime } from "../program/index.ts";
 import { plannedDoctor } from "./doctor/index.ts";
 import { HookCommand } from "./hook.ts";
@@ -249,6 +249,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
     // Read afresh at each call, with doctor's own environment for the project this server serves.
     const commandPlans = { "doctor --fix": () => plannedDoctor(this.runtime.doctorEnvironment(projectDir), { inSession: true }) };
     const { unattended } = this.runtime.hookRun();
+    registerRememberedProjects(rememberedProjectsOf(() => this.runtime.updater()));
     // A check that starts tmb must not find the host's variables naming the real project.
     await serveTools({ projectDir, host, version: this.runtime.version, codeGraph: loadedCodeGraph(), unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, readRemoteIssue: remoteIssueReader(), remoteLists: readListsThroughGh, localModels: (roleModels) => findLocalModels({ roleModels }), questionUi: adapter?.askHuman, commandPlans, modelAdvice: adapter?.recommendModels, skillEvaluator: adapter?.evaluateSkill, hostOwnFiles, hostSessionId, hostSessionOf, hostCheckVariables: adapter?.checkHiddenVariables, spawnName: adapter?.spawnName, tmbCommand: this.runtime.tmbCommand(), localSession: localSessionOf(this.runtime.env), localRoleStart, hostFamily: adapter?.modelFamily, activity: activityProbeOf(HOST_ADAPTERS), connections: connectionsOf(this.runtime.updater()), sessionNames: sessionNamesOf(HOST_ADAPTERS), onTmbFiles, namesInToolCall: adapter?.namesInToolCall, unrunHooks, wiredProgram: () => wiredProgramAt(projectDir, HOST_ADAPTERS)?.program ?? null, isSubagentCall });
     onEnd();
