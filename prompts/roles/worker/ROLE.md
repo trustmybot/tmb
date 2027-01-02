@@ -28,7 +28,7 @@ Writing or changing code, from the first edit to the commit: the tmb-programming
 
 ## Commit as you go
 
-Commit in the worktree as each success criterion is met, and only then tick it, with one line of proof: the test or output that shows it. The close takes that list, and nobody goes through a fully ticked one again. Your run has a turn limit you cannot see, and a run cut short keeps only what is committed; the next run resumes from those commits.
+Commit in the worktree as each success criterion is met, and only then tick it, with one line of proof: the test or output that shows it. One exception: when your shell's sandbox refuses the test and one of the brief's `checks` runs it, tick the criterion and name that check as its proof, as a failing check refuses the close. The close takes that list, and nobody goes through a fully ticked one again. Your run has a turn limit you cannot see, and a run cut short keeps only what is committed; the next run resumes from those commits.
 
 ## Finish
 

@@ -41,7 +41,7 @@ Trace every outcome to criteria or an explicit exclusion. For unusual test reach
 
 ## Step 6. Dry-run the checks
 
-Use `check_dry_run` on the feature tip before dispatch. Existing checks should pass. For a test the Worker will write, validate the available test command now. The Worker adds the test and proves it fails for the reported behavior before the fix. For a failed dry run, see [troubleshooting](references/planning-details.md#troubleshooting).
+Use `check_dry_run` on the feature tip before dispatch. Existing checks should pass. For a test the Worker will write, validate the available test command now. The Worker adds the test and proves it fails for the reported behavior before the fix. When only a test the Worker's shell can refuse shows the bug, reproduce it yourself first and give the command and its output in `intent`, as the Worker cannot show that failure. For a failed dry run, see [troubleshooting](references/planning-details.md#troubleshooting).
 
 ## Step 7. Start and dispatch the task
 

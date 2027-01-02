@@ -42,7 +42,7 @@ Parameters: by `name` or `signature`, area (the part of the project you work in)
 Wait for: the groups of symbols that share a name or a signature. One that already does the helper's work: call it, do not add a copy.
 
 #### Step 3: Reproduce a defect first
-For a bug fix, write the unit test that shows the bug, then Run `<the project's test command> <that test file>` in the brief's project folder, which is the worktree unless the project sits below its repo's top. It must fail for the reason the brief gives; a test that passes does not show the bug, so fix the test before the code.
+For a bug fix, write the unit test that shows the bug, then Run `<the project's test command> <that test file>` in the brief's project folder, which is the worktree unless the project sits below its repo's top. It must fail for the reason the brief gives; a test that passes does not show the bug, so fix the test before the code. When your shell's sandbox refuses that test (Step 6), its refusal is not the bug's failure: look for a test your shell can run that fails for the same behaviour. With none, go on, and say in the criterion's note that the failure before the fix was not seen and why.
 
 ### Phase 2: While you code
 
@@ -67,7 +67,7 @@ When an existing test fails, decide which side is wrong before you touch either:
 #### Step 6: Prove the criteria
 Run `<the project's test command> <the named test files>` in the brief's project folder for proof still needed. Reuse passing results for unchanged inputs. Stay within the test scope. Leave the full set of required checks to `task_close`, which runs them on the commit regardless of test scope. Never claim a pending check passed.
 A pass exits 0. Fix every failure before you close; one whose fix lies outside your scopes you raise at Step 8. A failure from the environment, not the code, such as a dependency that does not resolve, is not yours to work around: call `task_close` with `failed` `environment_broken` and a `detail` naming what failed, then report. Never weaken a test to get past it.
-Your shell's sandbox may refuse what a test needs, such as a local port, a browser or the process list. When one of the brief's `checks` runs that test, commit and call `task_close` as usual, with that check as the criterion's proof: tmb runs the checks outside your shell, and a refused close shows the failure to fix. When none does, use `failed` `environment_broken` with the exact test command in `detail`, so the planner can add it as a check.
+Your shell's sandbox may refuse what a test needs, such as a local port, a browser or the process list. When one of the brief's `checks` runs that test, commit and call `task_close` with the criterion marked done and the note "proved by the check `<command>` at the close; my shell refused it". An item marked not done would keep the check from running. tmb runs the checks outside your shell, and a failing one refuses the close and shows what to fix. When none does, use `failed` `environment_broken` with the exact test command in `detail`, so the planner can add it as a check.
 
 #### Step 7: Commit and check the callers
 In the worktree, use `git status --short` and `git diff -- <intended paths>` to verify the intended paths against the brief. Stage with `git add -- <intended paths>` (use patch staging for files with unrelated changes). Review `git diff --cached` and verify every staged path and hunk belongs to the task before committing. Use the project's commit convention as shown by `git log`.
