@@ -542,8 +542,9 @@ class SessionStart {
     const hostNote = hostNoteSection(texts.hostNote);
     const noteFits = hostNote === "" || state.text.startsWith(hostNote);
     const contextFits = texts.budget === undefined || textSize(context, unit) <= texts.budget;
-    const roleFits = texts.withRole || (texts.splitRoleBudget !== undefined && textSize(sessionPrompt(projectDir, host, false), unit) <= texts.splitRoleBudget);
-    this.markRecordTold(state.text, [...state.pendingTold, ...state.outsideTold], state.claimsTold, noteFits && contextFits && roleFits ? texts : undefined);
+    const planner = texts.withRole ? role : texts.splitRoleBudget === undefined ? "" : sessionPrompt(projectDir, host, false);
+    const roleFits = texts.withRole || (texts.splitRoleBudget !== undefined && textSize(planner, unit) <= texts.splitRoleBudget);
+    this.markRecordTold(state.text, [...state.pendingTold, ...state.outsideTold], state.claimsTold, noteFits && contextFits && roleFits ? { texts, role: planner } : undefined);
     return context;
   }
 
@@ -696,7 +697,7 @@ class SessionStart {
   }
 
   /** Records the guidance, and marks what is said of the remote, claims, pending news and outside changes as told, where the startup text holds them whole. Never throws. */
-  private markRecordTold(sent: string, newsTold: readonly string[], claimsTold: readonly string[], guidance?: SessionStartTexts): void {
+  private markRecordTold(sent: string, newsTold: readonly string[], claimsTold: readonly string[], guidance?: { texts: SessionStartTexts; role: string }): void {
     const session = this.openedSession;
     if (this.markRemoteNotes === null && newsTold.length === 0 && claimsTold.length === 0 && (session === null || guidance === undefined)) return;
     const opened = openProjectStore(this.options.projectDir, { create: false });
@@ -707,7 +708,7 @@ class SessionStart {
         markOutsideChangesTold(opened.store, session, newsTold);
         markClaimNewsTold(opened.store, session, claimsTold);
       });
-      if (session !== null && guidance !== undefined) recordStartupGuidance(opened.store.sessions, session, guidance, !guidance.withRole);
+      if (session !== null && guidance !== undefined) recordStartupGuidance(opened.store.sessions, session, guidance.texts, guidance.role, !guidance.texts.withRole);
     } catch {
       // A session start must not fail; the lines are then told again next time.
     } finally {
