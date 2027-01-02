@@ -24,8 +24,12 @@ export async function readServerQuota(env: NodeJS.ProcessEnv, probe: QuotaProbe)
     return (message) => {
       if (!isObject(message)) throw new Error("Account uncertain");
       if ("method" in message) {
-        const { params } = message;
-        if (expected === 1 || Object.keys(message).length !== 2 || !isObject(params)) throw new Error("Account uncertain");
+        const { params, emittedAtMs } = message;
+        const timestamped = "emittedAtMs" in message;
+        if (expected === 1 || !isObject(params) || Object.keys(message).length !== (timestamped ? 3 : 2) ||
+            (timestamped && (typeof emittedAtMs !== "number" || !Number.isSafeInteger(emittedAtMs) || emittedAtMs < 0))) {
+          throw new Error("Account uncertain");
+        }
         const fields = Object.keys(params).length;
         if (message.method === "skills/changed" && fields === 0) return;
         if (message.method === "remoteControl/status/changed" && fields === 4 &&
