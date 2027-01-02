@@ -38,7 +38,7 @@ export { OnceReposRead } from './OnceReposRead.tsx';
 export { branchPlace, ChangeOnGitHub, checksStatus, endingStatus, endingWord, MayComeFrom, PullRequestLink, pullRequestName, pullRequestStatus, RanOn, RemoteLink, shownEnding, TaskLinks } from './remoteChecks.tsx';
 export { chosenRepo, hrefChoosing, inRepo, repoRead, type RepoChoice, showsRepoMenu, useChosenRepo, useRepoFilter, useRepoRead } from './repo.ts';
 export { RepoFilter } from './RepoFilter.tsx';
-export { ACCOUNT_PARAM, freshHref, hashParams, hashPath, hrefWith, pageHref, REPO_PARAM, replaceHash, subscribeHash, useHashParam } from './route.ts';
+export { ACCOUNT_PARAM, freshHref, hashParams, hashPath, hrefWith, pageHref, readNaming, REPO_PARAM, replaceHash, subscribeHash, useHashParam } from './route.ts';
 export { loginAsSpelled, useAccountRead, useAccountReads, useSelectedAccount } from './account.ts';
 export { isUserLogin, personOf, setUserName, USER, useUserNameRead } from './userName.ts';
 export { PageHelp } from './PageHelp.tsx';

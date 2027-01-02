@@ -6,15 +6,15 @@ type Overflow = { before: boolean; after: boolean };
 const NO_OVERFLOW: Overflow = { before: false, after: false };
 const EDGE_SLACK_PX = 1;
 
-/** Which sides of a sideways-scrolling box hold content out of view, read again on scroll and resize. */
-export function useOverflow(ref: RefObject<HTMLElement | null>): Overflow {
+/** Which ends of a box that scrolls along `axis`, sideways by default, hold content out of view, read again on scroll and resize. */
+export function useOverflow(ref: RefObject<HTMLElement | null>, axis: 'x' | 'y' = 'x'): Overflow {
   const [overflow, setOverflow] = useState<Overflow>(NO_OVERFLOW);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const read = () => {
-      const room = el.scrollWidth - el.clientWidth;
-      const next = { before: el.scrollLeft > EDGE_SLACK_PX, after: room - el.scrollLeft > EDGE_SLACK_PX };
+      const [at, room] = axis === 'x' ? [el.scrollLeft, el.scrollWidth - el.clientWidth] : [el.scrollTop, el.scrollHeight - el.clientHeight];
+      const next = { before: at > EDGE_SLACK_PX, after: room - at > EDGE_SLACK_PX };
       setOverflow((prev) => (prev.before === next.before && prev.after === next.after ? prev : next));
     };
     read();
@@ -26,7 +26,7 @@ export function useOverflow(ref: RefObject<HTMLElement | null>): Overflow {
       resize?.disconnect();
       el.removeEventListener('scroll', read);
     };
-  }, [ref]);
+  }, [ref, axis]);
   return overflow;
 }
 

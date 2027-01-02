@@ -4,6 +4,7 @@ export { BILLED_AS, billedName, billedOf, type BillingSource, type SubscriptionV
 export { PullRequestRefresher } from "./pull-requests.ts";
 export { clampLimit, PAGE_PIN_LISTS, RecordQueries } from "./queries.ts";
 export { DECISION_WAITS, LIVE_ACTIVITY_ROWS, NEEDS_HUMAN_LABEL } from "./attention-queries.ts";
+export { FINISHED_DAYS } from "./live-projects.ts";
 export { isSameType } from "./issue-types.ts";
 export { TRIAGE_LABEL } from "./insight-queries.ts";
 export { TIP_CACHE_MS, TZ_OFFSET_MAX } from "./record-reader.ts";
