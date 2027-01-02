@@ -43,7 +43,19 @@ describe("settings_get", () => {
   test("names the empty settings and what tmb detects in the project", () => {
     const view = settingsGet(store, PLANNER, {}, context());
     expect(view.empty).toEqual(["base_branch", "checks"]);
-    expect(view.detected.checks).toEqual(["cargo test"]);
+    expect(view.detected.checks).toEqual(["cargo test", "cargo fmt --check", "cargo clippy"]);
+  });
+
+  test("says of each check where it comes from and whether the repo names it, and names the CI it did not read", () => {
+    writeFileSync(path.join(project, "package.json"), JSON.stringify({ scripts: { lint: "x" } }));
+    writeFileSync(path.join(project, "Jenkinsfile"), "pipeline {}\n");
+    const { checks, check_details, check_notes } = settingsGet(store, PLANNER, {}, context()).detected;
+    expect(check_details.map(({ command }) => command)).toEqual(checks);
+    expect(check_details.slice(0, 2)).toMatchObject([
+      { command: "npm run lint", from: "package.json", proven: true },
+      { command: "cargo test", from: "usual for Rust", proven: false },
+    ]);
+    expect(check_notes).toEqual([expect.stringContaining("Jenkinsfile")]);
   });
 
   test("shows the label list in force: tmb's default while unset, the project's once set", () => {

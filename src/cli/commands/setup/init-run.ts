@@ -56,6 +56,7 @@ import {
   roleModelText,
   type SetupRoleModel,
   setupRoleModel,
+  storableChecks,
   SUBAGENT_ROLES,
   tieProgram,
   tiedProgram,
@@ -619,8 +620,13 @@ export class InitRun extends SetupRun {
       const detected = detectBaseBranchWithEvidence(repoDirOf(projectDir, name));
       // A scanned repo is a git work tree, so a base branch is always found; the fallback keeps the type honest.
       const base = detected?.branch ?? FALLBACK_BASE_BRANCH;
-      repos[name] = { base_branch: base, checks: detectChecks(repoDirOf(projectDir, name)) };
+      const found = detectChecks(repoDirOf(projectDir, name));
+      // Nobody judges the checks here, so only what the repo names and can run is stored; the rest is named for the planner.
+      const { checks, leftOut } = storableChecks(found);
+      repos[name] = { base_branch: base, checks };
       out(`  Added repo ${name}: base branch ${base}, from ${detected?.from ?? "the fallback"}.`);
+      if (leftOut.length > 0) out(`  Checks found in ${name} and not stored: ${leftOut.join("; ")}.`);
+      for (const note of found.notes) out(`  Checks of ${name}: ${note}.`);
     }
     // A folder that is no repo is recorded and left alone: no hook, no task, no graph.
     for (const name of scan.folders) {

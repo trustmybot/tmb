@@ -2,7 +2,7 @@
 // it recommends when a session starts with them empty, and changes one when the Human asks.
 import { runningName, withoutKeys } from "../../platform/index.ts";
 import { detectBaseBranch } from "../../workspace/index.ts";
-import { detectChecks } from "../../gates/index.ts";
+import { type CheckSuggestion, detectChecks } from "../../gates/index.ts";
 import { inGitWorkTree, repoDirOf, scanRepos } from "../../workspace/index.ts";
 import {
   API_BILLING,
@@ -58,26 +58,30 @@ export function emptySettings(settings: Settings): ProjectSetting[] {
   return settings.repos !== null ? [] : PROJECT_SETTINGS.filter((name) => settings[name] === null);
 }
 
-/** What tmb finds in a repo: the base branch its own git points at and the checks its files suggest. */
-export type DetectedRepo = { base_branch: string | null; checks: string[] };
+/**
+ * What tmb finds in a repo: the base branch its own git points at and the checks its files, its CI and
+ * its languages suggest. `check_details` says of each check where it comes from, whether the repo names
+ * it and which tool is missing; `check_notes` what was not read or left out, absent when nothing was.
+ */
+export type DetectedRepo = { base_branch: string | null; checks: string[]; check_details: CheckSuggestion[]; check_notes?: string[] };
 
 /**
  * What tmb finds in the project, offered to the planner as a start for its recommendation. In a
  * workspace (a folder that is not a git work tree), each repo it holds, by name.
  */
-export type Detected = { base_branch: string | null; checks: string[]; repos?: Record<string, DetectedRepo> };
+export type Detected = DetectedRepo & { repos?: Record<string, DetectedRepo> };
+
+function detectedRepo(dir: string): DetectedRepo {
+  const { suggestions, notes } = detectChecks(dir);
+  return { base_branch: detectBaseBranch(dir), checks: suggestions.map(({ command }) => command), check_details: suggestions, ...(notes.length === 0 ? {} : { check_notes: notes }) };
+}
 
 export function detectedSettings(projectDir: string): Detected {
   const found = inGitWorkTree(projectDir) ? [] : scanRepos(projectDir);
   if (found.length > 0) {
-    const repos: Record<string, DetectedRepo> = {};
-    for (const name of found) {
-      const dir = repoDirOf(projectDir, name);
-      repos[name] = { base_branch: detectBaseBranch(dir), checks: detectChecks(dir) };
-    }
-    return { base_branch: null, checks: [], repos };
+    return { base_branch: null, checks: [], check_details: [], repos: Object.fromEntries(found.map((name) => [name, detectedRepo(repoDirOf(projectDir, name))])) };
   }
-  return { base_branch: detectBaseBranch(projectDir), checks: detectChecks(projectDir) };
+  return detectedRepo(projectDir);
 }
 
 // --- settings_get -------------------------------------------------------------------------

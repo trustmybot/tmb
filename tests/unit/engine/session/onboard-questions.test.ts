@@ -1,9 +1,10 @@
 // Onboard's questionnaire (trustmybot/tmb#535): built once in the engine from the project's state,
 // with no workflow card, as the planner applies the workflow (2_ONBOARD.md, "The planner recommends
 // the workflow"), and the rules every card follows (trustmybot/tmb#441).
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   onboardAnswers,
@@ -24,6 +25,19 @@ import { SYNC_OFF } from "../../../lib/values.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
+
+/** A PATH that starts with Rust's tools, so the suggestions are the same on every machine. */
+const machinePath = process.env.PATH;
+let tools: string;
+beforeAll(() => {
+  tools = mkdtempSync(path.join(tmpdir(), "tmb-question-tools-"));
+  for (const tool of ["cargo", "cargo-clippy", "cargo-fmt"]) writeFileSync(path.join(tools, tool), "#!/bin/sh\n", { mode: 0o755 });
+  process.env.PATH = `${tools}${path.delimiter}${machinePath}`;
+});
+afterAll(() => {
+  process.env.PATH = machinePath;
+  rmSync(tools, { recursive: true, force: true });
+});
 
 /** A host's offers of models for the roles, as an adapter gives them. */
 const MODELS: ModelAdvice = {
@@ -77,9 +91,34 @@ describe("onboard's questionnaire", () => {
     expect(base.other).toBe("another branch's name");
     const checks = byId("checks");
     expect(checks.kind).toBe("pick_several");
-    expect(checks.options.map((option) => option.value)).toEqual(["cargo test", "none"]);
-    expect(checks.options[0]).toMatchObject({ recommended: true, reason: "the project already runs it" });
-    expect(checks.options[1]!.clears).toBe(true);
+    expect(checks.options.map((option) => option.value)).toEqual(["cargo test", "cargo fmt --check", "cargo clippy", "none"]);
+    expect(checks.options[0]).toMatchObject({ detail: "Usual for Rust", recommended: true, reason: "it is usual for Rust, and not tried here yet" });
+    expect(checks.options.at(-1)!.clears).toBe(true);
+  });
+
+  test("a command the repo names says which file does, and one whose tool is missing is offered with how to install it, never preselected", () => {
+    writeFileSync(path.join(project, "package.json"), JSON.stringify({ scripts: { lint: "x" } }));
+    const withTools = process.env.PATH;
+    const few = mkdtempSync(path.join(tmpdir(), "tmb-question-few-"));
+    // Only git and npm are on this machine.
+    for (const tool of ["git", "npm"]) symlinkSync(Bun.which(tool) ?? process.execPath, path.join(few, tool));
+    process.env.PATH = few;
+    try {
+      const checks = byId("checks");
+      expect(checks.options.map(({ value, recommended, reason }) => [value, recommended ?? false, reason])).toEqual([
+        ["npm run lint", true, "package.json names it"],
+        ["cargo test", false, undefined],
+        ["cargo fmt --check", false, undefined],
+        ["cargo clippy", false, undefined],
+        ["none", false, undefined],
+      ]);
+      expect(checks.options[1]!.detail).toBe("It needs cargo, which is not on this machine");
+      expect(checks.found).toEqual(["cargo is not on this machine: install Rust from https://rustup.rs (for cargo test, cargo fmt --check, cargo clippy)"]);
+      expect(onboardRecommended(onboardQuestionnaire(project, readSettings(store)), readSettings(store)).checks).toEqual(["npm run lint"]);
+    } finally {
+      process.env.PATH = withTools;
+      rmSync(few, { recursive: true, force: true });
+    }
   });
 
   test("on a second run puts the stored value first, marked", () => {
@@ -90,7 +129,7 @@ describe("onboard's questionnaire", () => {
     expect(byId("base_branch").options.map((option) => [option.value, option.stored ?? false])).toEqual([["release", true], ["trunk", false]]);
     expect(byId("issue_sync").options[0]).toMatchObject({ value: "custom", stored: true });
     const checks = byId("checks");
-    expect(checks.options.map((option) => option.value)).toEqual(["make check", "cargo test", "none"]);
+    expect(checks.options.map((option) => option.value)).toEqual(["make check", "cargo test", "cargo fmt --check", "cargo clippy", "none"]);
     expect(checks.options.filter((option) => option.stored).map((option) => option.value)).toEqual(["make check"]);
     const folders = byId("shared_folders");
     expect(folders.options[0]).toMatchObject({ label: "No shared folders", stored: true });
@@ -123,7 +162,7 @@ describe("onboard's questionnaire", () => {
   test("a session takes an answer on each of them and on no workflow; tmb recommends values for the empty settings", () => {
     const whole = onboardQuestionnaire(project, readSettings(store));
     expect(whole.questions.map((question) => question.id)).toEqual(["base_branch", "checks", "shared_folders", "issue_sync"]);
-    expect(onboardRecommended(whole, readSettings(store))).toEqual({ base_branch: "trunk", checks: ["cargo test"] });
+    expect(onboardRecommended(whole, readSettings(store))).toEqual({ base_branch: "trunk", checks: ["cargo test", "cargo fmt --check", "cargo clippy"] });
     writeSetting(store, HUMAN, "base_branch", "release");
     writeSetting(store, HUMAN, "checks", []);
     expect(onboardRecommended(onboardQuestionnaire(project, readSettings(store)), readSettings(store))).toEqual({});

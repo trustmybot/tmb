@@ -1,5 +1,5 @@
 // The entry point to everything that can refuse an outcome. Other engine folders import this folder only through this file.
-export { detectChecks } from "./check-detection.ts";
+export { type CheckSuggestion, detectChecks, type DetectedChecks, missingText, storableChecks, SUGGESTIONS_MAX } from "./check-detection.ts";
 export { type ActiveFreeze, frozenRefusal, requireNotFrozen } from "./freeze.ts";
 export { CHECK_TIMEOUT_MS, type CheckCommandResult, overallResult, runCheck, runChecks } from "./checks.ts";
 export { type Permission, PERMISSIONS, agentGrantRefusal, consultantRefusal, DEFAULT_ROLES, defaultPermissions, effectivePermissions, EVERY_ROLE, FIXED_HUMAN_PERMISSIONS, HUMAN_ROLE, isPermission, isHumanStep, isRoleName, isShippedRole, mayTake, requirePermission, type RolePermissionChange, roleChangeRefusal, type RoleName } from "./permissions.ts";

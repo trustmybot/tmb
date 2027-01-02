@@ -1,7 +1,7 @@
 // Onboard's questions on a repo's own setup: its base branch, its checks, its shared folders, and
 // the Human's yes to tmb's line in a pre-push hook that is another tool's.
 import { detectBaseBranchWithEvidence } from "../workspace/index.ts";
-import { detectChecks } from "../gates/index.ts";
+import { type CheckSuggestion, detectChecks, missingText } from "../gates/index.ts";
 import { NO, type Question, type QuestionOption, YES } from "./questionnaire.ts";
 import { onboardQuestionId } from "./onboard-question-ids.ts";
 import { inOrder } from "./onboard-options.ts";
@@ -34,13 +34,25 @@ export function baseBranchQuestion(dir: string, repo: string | null, stored: str
   };
 }
 
+/** A suggested check as an option. One whose tool is missing is offered but not recommended, as it would fail at the first close. */
+function checkOption({ command, from, proven, missing }: CheckSuggestion): QuestionOption {
+  const option = { value: command, label: command };
+  if (missing !== undefined) return { ...option, detail: `It needs ${missing.tool}, which is not on this machine` };
+  if (!proven) return { ...option, detail: `${from.charAt(0).toUpperCase()}${from.slice(1)}`, recommended: true, reason: `it is ${from}, and not tried here yet` };
+  return { ...option, detail: "The project's own files name it", recommended: true, reason: `${from} names it` };
+}
+
+/** One line for each missing tool: how to install it, and the checks that wait for it. */
+function missingLines(suggestions: readonly CheckSuggestion[]): string[] {
+  const waiting = Map.groupBy(suggestions.filter(({ missing }) => missing !== undefined), ({ missing }) => missingText(missing!));
+  return [...waiting].map(([text, checks]) => `${text} (for ${checks.map(({ command }) => command).join(", ")})`);
+}
+
 export function checksQuestion(dir: string, repo: string | null, stored: string[] | null): Question {
   const detected = detectChecks(dir);
+  const suggestions = detected.suggestions.filter(({ command }) => !stored?.includes(command));
   const options: QuestionOption[] = (stored ?? []).map((check) => ({ value: check, label: check, detail: "Runs today", stored: true as const }));
-  for (const check of detected) {
-    if (stored?.includes(check)) continue;
-    options.push({ value: check, label: check, detail: "The project's own files name it", recommended: true, reason: "the project already runs it" });
-  }
+  options.push(...suggestions.map(checkOption));
   options.push({
     value: "none",
     label: "No checks",
@@ -56,7 +68,7 @@ export function checksQuestion(dir: string, repo: string | null, stored: string[
     question: `Which commands must pass before work${where} is accepted?`,
     kind: "pick_several",
     options: inOrder(options),
-    found: [],
+    found: [...missingLines(suggestions), ...detected.notes],
     other: "another shell command",
     humanOnly: false,
     asked: "everywhere",

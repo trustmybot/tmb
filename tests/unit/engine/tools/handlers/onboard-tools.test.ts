@@ -1,9 +1,10 @@
 // The two tools of onboard's questionnaire (trustmybot/tmb#535): settings_questions, which gives tmb's
 // defaults and the questions the planner may pick, and settings_answer, which takes older cards' answers too. The workflow is no question: the planner applies it with
 // settings_set (the Human, 2026-12-01: "don't ask user questions, the Planner recommend").
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { OPERATIONS, onboardAnswer, onboardQuestions, settingsSet } from "../../../../../src/engine/tools/handlers/index.ts";
 import { DEFAULT_LABEL_LIST, keepBackfillAccount, type Question, type TextLayout, readSettings, type RemoteLists, syncerRuns, syncOf, writeSetting } from "../../../../../src/engine/index.ts";
@@ -14,6 +15,19 @@ import { ADVICE, type CardLayout, context, HUMAN, PLANNER, project, questionUi, 
 
 setDefaultTimeout(30_000);
 setUpEachTest();
+
+/** A PATH that starts with Rust's tools, so the suggestions are the same on every machine. */
+const machinePath = process.env.PATH;
+let tools: string;
+beforeAll(() => {
+  tools = mkdtempSync(path.join(tmpdir(), "tmb-onboard-tools-"));
+  for (const tool of ["cargo", "cargo-clippy", "cargo-fmt"]) writeFileSync(path.join(tools, tool), "#!/bin/sh\n", { mode: 0o755 });
+  process.env.PATH = `${tools}${path.delimiter}${machinePath}`;
+});
+afterAll(() => {
+  process.env.PATH = machinePath;
+  rmSync(tools, { recursive: true, force: true });
+});
 
 describe("settings_questions", () => {
   const LISTS: RemoteLists = { labels: [{ name: "own", description: null }], types: null, fields: null, openMilestone: null };
@@ -38,7 +52,7 @@ describe("settings_questions", () => {
         ["workspace", ["checks", "shared_folders"]],
       ]);
       expect(result.then).toContain("Else ask nothing, and never fill a group for its own sake");
-      expect(result.recommended).toEqual({ account: ["octo"], sync: { preset: "all-activity" }, labels: "remote", base_branch: "trunk", checks: ["cargo test"] });
+      expect(result.recommended).toEqual({ account: ["octo"], sync: { preset: "all-activity" }, labels: "remote", base_branch: "trunk", checks: ["cargo test", "cargo fmt --check", "cargo clippy"] });
       expect(result.no_question).toContain("Set `account`, `sync`, `labels` as given");
       expect(result.no_question).toContain("Tell the user what you applied and why, and that you change any of it when they ask.");
       expect(searches).toBe(0);
@@ -67,7 +81,7 @@ describe("settings_questions", () => {
     expect(workspace).toEqual({
       group: "workspace",
       questions: [
-        { id: "checks", question: "Which commands must pass before work is accepted?", sets: ["cargo test"], found: ["the project already runs it"] },
+        { id: "checks", question: "Which commands must pass before work is accepted?", sets: ["cargo test", "cargo fmt --check", "cargo clippy"], found: ["it is usual for Rust, and not tried here yet"] },
         { id: "shared_folders", question: "Which folders should each copy of the code share?", sets: null, found: [expect.stringContaining("install step")] },
       ],
     });
@@ -209,7 +223,7 @@ describe("settings_questions", () => {
     const result = await onboardQuestions(store, PLANNER, {}, context({ unattended: true }));
     expect(result.ask).toBeUndefined();
     expect(result.then).toContain("No one can answer in this run");
-    expect(result.recommended).toEqual({ base_branch: "trunk", checks: ["cargo test"] });
+    expect(result.recommended).toEqual({ base_branch: "trunk", checks: ["cargo test", "cargo fmt --check", "cargo clippy"] });
     expect(result.no_question).toContain("Apply `recommended`");
   });
 });
