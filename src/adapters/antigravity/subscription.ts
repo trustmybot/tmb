@@ -43,7 +43,7 @@ export async function readUsageQuota(env: NodeJS.ProcessEnv, probe: QuotaProbe) 
     return { reason: "Invalid Antigravity usage response. Check subscription sign-in and agy version." };
   }
   const seen = new Set<string>();
-  const groups = [];
+  const groups: Map<string, Record<string, unknown>>[] = [];
   for (const group of reply.command.data.groups) {
     if (!isObject(group) || typeof group.name !== "string" || !Array.isArray(group.buckets)) {
       return { reason: "Invalid Antigravity quota group" };
