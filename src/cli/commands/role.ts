@@ -1,7 +1,7 @@
 // `tmb role`: list each role's permissions in this project, grant or revoke one, and start a role on its own host.
 import { parseArgs } from "node:util";
-import { quotaRecorderHost, recordClaudeQuota, HOST_ADAPTERS, type HostAdapter, roleFilesNotWritten, type RoleFilesWrite, writeRoleFiles } from "../../adapters/index.ts";
-import { API_BILLING, DEFAULT_MAX_USD, type RoleChangeResult, type RoleContinueRequest, type RoleStartRequest, type RoleView, PANEL_REVIEW, PLANNER_ROLE, REVIEW_STRATEGIES, REVIEWER, runningName, type Store, WORKER } from "../../engine/index.ts";
+import { quotaRecorderHost, recordClaudeQuota, HOST_ADAPTERS, type HostAdapter, roleFilesNotWritten, type RoleFilesWrite, writeRoleFiles, OPENROUTER_KEY, OPENROUTER_KEYCHAIN_ITEM } from "../../adapters/index.ts";
+import { API_BILLING, DEFAULT_MAX_USD, type RoleChangeResult, type RoleContinueRequest, type RoleStartRequest, type RoleView, PANEL_REVIEW, PLANNER_ROLE, REVIEW_STRATEGIES, REVIEWER, runningName, type Store, WORKER, OPENROUTER } from "../../engine/index.ts";
 import { listed, parseWithJson, UsageError } from "../program/index.ts";
 import { type RoleStartPorts, type RoleStartPrices, RoleStarter } from "./role-start.ts";
 import { JSON_NOTE, RecordCommand, type RecordContext, type RecordRequest } from "./record.ts";
@@ -50,6 +50,9 @@ function startRequest(args: readonly string[]): { request: RoleStartRequest; ins
       effort: { type: "string" },
       billing: { type: "string" },
       "max-usd": { type: "string" },
+      provider: { type: "string" },
+      "served-by": { type: "string" },
+      quantization: { type: "string" },
       resume: { type: "string" },
     },
     allowPositionals: true,
@@ -72,8 +75,9 @@ function startRequest(args: readonly string[]): { request: RoleStartRequest; ins
   if (!isPlanner && values.server !== undefined && values.model === undefined) {
     throw new UsageError(values.effort === undefined ? "--server <url> and --model <name> must be given together" : "--effort needs --server <url> and --model <name>");
   }
-  const { billing, "max-usd": maxUsd } = values;
+  const { billing, "max-usd": maxUsd, provider, "served-by": servedBy, quantization } = values;
   if (billing !== undefined && billing !== API_BILLING) throw new UsageError(`--billing takes ${API_BILLING} alone, got ${JSON.stringify(billing)}; left out, the start is paid as its role's pair or its host says`);
+  if (provider !== undefined && provider !== OPENROUTER) throw new UsageError(`--provider takes ${OPENROUTER} alone, got ${JSON.stringify(provider)}; left out, the start runs on its role's pair or its host's own provider`);
   return {
     request: {
       role,
@@ -85,6 +89,9 @@ function startRequest(args: readonly string[]): { request: RoleStartRequest; ins
       ...(values.effort === undefined ? {} : { effort: values.effort }),
       ...(billing === undefined ? {} : { billing }),
       ...(maxUsd === undefined ? {} : { maxUsd: dollarsOf(maxUsd) }),
+      ...(provider === undefined ? {} : { provider }),
+      ...(servedBy === undefined ? {} : { servedBy }),
+      ...(quantization === undefined ? {} : { quantization }),
     },
     instructions,
   };
@@ -116,7 +123,7 @@ export class RoleCommand extends RecordCommand {
   tmb role quota ${quotaRecorderHost}
                             Record subscription usage from status line JSON on stdin
   tmb role start <role> <start line> [<instructions>...] [--host <id>] [--review <standard|deep>] [--model <model>] [--effort <effort>] [--server <url>]
-                            [--billing api] [--max-usd <amount>]
+                            [--billing api] [--max-usd <amount>] [--provider openrouter] [--served-by <company>] [--quantization <name>]
                             Run a role in its work folder, record the host's report, print its final
                             answer and exit with its exit code. A brief's startOn holds the command.
                             With Quota Balancer (quota_balancer) enabled, tmb automatically selects a subscription
@@ -140,6 +147,14 @@ export class RoleCommand extends RecordCommand {
                             refused, and nothing falls back to the subscription. --max-usd <amount>
                             is the most the run may spend, in US dollars, $${DEFAULT_MAX_USD} when neither it nor
                             the role's pair says.
+                            --provider openrouter runs this start alone on the user's own OpenRouter
+                            key, read from ${OPENROUTER_KEY.variable}, else on macOS from the
+                            Keychain item ${OPENROUTER_KEYCHAIN_ITEM}. --model is then
+                            OpenRouter's own full ID, maker/model, and is required unless the
+                            role's pair is on OpenRouter. The limit counts what OpenRouter reports
+                            that each request really cost.
+                            --served-by <company> and --quantization <name> pin who serves the
+                            model, on a host that can send them.
                             The start line is the prompt's first line. For a role the project
                             created, what it is to do comes after the start line, as further
                             arguments; tmb puts it on the lines after the start line. A lone -

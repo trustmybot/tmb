@@ -5,9 +5,9 @@ import { closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs"
 import path from "node:path";
 import type { Billing, NewModelRequest, ModelUsage, RequestReading, SessionReading, TmbEvent } from "../../engine/index.ts";
 import { calledTool, isObject, type JsonObject, ownRequests, promptRange, type RequestUsage, type StartedAgents, type ToolCall, type ToolCounts, toolCountsOf, usageOf, withStartedAgents } from "../common/index.ts";
-import type { SessionLook } from "../host-adapter.ts";
+import type { SessionLook, SessionRequest } from "../host-adapter.ts";
 import { laterThreads, pagesUpTo, rolloutOf } from "./activity.ts";
-import { API_RUN, ASK_TOOL, HOLD_OPENING, HOOK_PROMPT_TAG, REPLY_TAG } from "./host.ts";
+import { API_RUN, OPENROUTER_RUN, ASK_TOOL, HOLD_OPENING, HOOK_PROMPT_TAG, REPLY_TAG } from "./host.ts";
 
 /** What a rollout shows: each field null when the file has no line for it, and `tools` only when it has no line tmb can read. `requests` are the ones `usage` is the sum of. `providerId` is Codex's own id of the thread's provider, and `provider` what the record calls it. */
 export type RolloutReading = { model: string | null; effort: string | null; providerId: string | null; provider: string | null; billing: Billing | null; usage: ModelUsage[] | null; requests: NewModelRequest[]; tools: ToolCounts | null };
@@ -277,9 +277,9 @@ function readingOfPages(pages: readonly RolloutLine[][], unnamed: string, since?
     const conditions = { firstUsedAt: at, tier: null, region: null, ...promptRange(promptTokens(info), PROMPT_LIMITS) };
     requests.push(...rowsOf(advances, info, ownRecord, times === 1 ? reached : `${reached}/${times}`, { model, last: at }, conditions));
   }
-  // Codex's own id of the provider the thread was set to, a custom one of the user's too, word for word (trustmybot/tmb#838), but for the id tmb makes for a start on the user's API key.
+  // Codex's own id of the provider the thread was set to, a custom one of the user's too, word for word (trustmybot/tmb#838), but for the ids tmb makes for a start on the user's API key.
   const providerId = text(metaOf(lines)?.model_provider);
-  const provider = providerId !== null && isInlineProviderId(API_RUN.providerPrefix, providerId) ? API_RUN.recordedProvider : providerId;
+  const provider = [API_RUN, OPENROUTER_RUN].find(({ providerPrefix }) => providerId !== null && isInlineProviderId(providerPrefix, providerId))?.recordedProvider ?? providerId;
   const own = lines.slice(start);
   const tools = lines.length === 0 ? null : toolsOf(own);
   const billing = ownFrom === null && since === undefined ? null : billingOfLines(own, provider);
@@ -294,9 +294,6 @@ function perhapsCopied(requests: readonly NewModelRequest[], parent: string): Ne
   const held = file === null ? [] : readingOfPages(pagesOfRollout(file), parent, undefined, undefined, true).requests;
   return ownRequests(ownRequests(requests, new Set(held.map(({ id }) => id))), null);
 }
-
-/** Reads the text of one rollout file alone, without the other pages of its thread. */
-const readingOfRollout = (rollout: string, threadId: string, since?: string): RolloutReading => readingOfPages([linesOf(rollout)], threadId, since);
 
 /** Reads the thread whose rollout is at `file`, that page and those before it, from `since` on and up to `until` when they are given; nothing when the path is missing, null or unreadable. */
 export const readRollout = (file: string | undefined | null, since?: string, until?: string): RolloutReading => new RunRollout(file).read(since, until);
@@ -416,7 +413,19 @@ function newerThan(seen: Seen | undefined, file: string): (Seen & { rollout: str
   }
 }
 
-/** Watches the newest page of the thread `threadId` while Codex writes it: each call gives its provider's id and the use from `since` on. A rollout that is gone is looked up again, as Codex may have moved it. Another file in its place counts as gone, as Codex goes on writing to the one it holds open. */
+/**
+ * The responses these lines record from `since` on, each ended, as Codex writes it only then; the record holds it by the vendor's own id.
+ * Where Codex recorded none, each of the thread's own `requests` stands under the id tmb gives it: no vendor knows that one, but it shows
+ * that there was an answer.
+ */
+function responsesIn(lines: readonly RolloutLine[], requests: readonly NewModelRequest[], since?: string): SessionRequest[] {
+  const own = since === undefined ? lines : lines.slice(firstLineSince(lines, since));
+  const recorded = own.flatMap(({ type, payload }) => (type === "token_usage_record" ? (text(payload.response_id) ?? []) : []));
+  if (recorded.length === 0) return requests.map(({ id }) => ({ id, providerRequestId: null, isEnded: true }));
+  return [...new Set(recorded)].map((id) => ({ id, providerRequestId: id, isEnded: true }));
+}
+
+/** Watches the newest page of the thread `threadId` while Codex writes it: each call gives its provider's id, the use from `since` on and the requests of it. A rollout that is gone is looked up again, as Codex may have moved it. Another file in its place counts as gone, as Codex goes on writing to the one it holds open. */
 export function watchThread(threadId: string, since?: string): () => SessionLook {
   let file: string | null = null;
   let seen: Seen | undefined;
@@ -429,8 +438,10 @@ export function watchThread(threadId: string, since?: string): () => SessionLook
     }
     if (found === null || found === "unchanged") return found;
     seen = { identity: found.identity, version: found.version };
-    const { providerId, usage } = readingOfRollout(found.rollout, threadId, since);
-    return { provider: providerId, cost: usage };
+    const lines = linesOf(found.rollout);
+    const { providerId, usage, requests } = readingOfPages([lines], threadId, since);
+    const responses = responsesIn(lines, requests, since);
+    return { provider: providerId, cost: usage, ...(responses.length === 0 ? {} : { requests: responses }) };
   };
 }
 

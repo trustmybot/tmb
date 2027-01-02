@@ -14,7 +14,7 @@ import { foldersRead, outsideProjectWarning, projectRootOverride } from "./proje
 import { isInlineProviderId, readRollout } from "./rollout.ts";
 import { commitRootsOverride } from "./sandbox.ts";
 import { UserWideWiring } from "./user-wide.ts";
-import { AGENT_KEYS, API_KEY, API_RUN, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOST_COMMAND, HOST_ID, LOCAL_RUN, LOCAL_WORKER_EDIT_NOTE, MARKERS, MODEL_COUNTERPARTS, NO_SUBAGENTS, ROLE_RUN, SERVER_KEY, SERVERS_TABLE, toolName } from "./host.ts";
+import { AGENT_KEYS, API_KEY, API_RUN, OPENROUTER_API_KEY, OPENROUTER_RUN, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOST_COMMAND, HOST_ID, LOCAL_RUN, LOCAL_WORKER_EDIT_NOTE, MARKERS, MODEL_COUNTERPARTS, NO_SUBAGENTS, ROLE_RUN, SERVER_KEY, SERVERS_TABLE, toolName } from "./host.ts";
 
 /** tmb's mark on Codex's agent files: the marker is the file's first line, a TOML comment, and the checksum line follows it. */
 export const AGENT_FILE_MARK = new TmbMark({ opening: [], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
@@ -110,21 +110,27 @@ function inlineProviderId(prefix: string, resumes: string | undefined): string {
   return held !== null && isInlineProviderId(prefix, held) ? held : `${prefix}_${randomBytes(8).toString("hex")}`;
 }
 
+/** The inline provider that takes the user's API key, and the variable Codex reads the key from. */
+type PaidProvider = { readonly providerPrefix: string; readonly providerName: string; readonly baseUrl: string; readonly wireApi: string; readonly keyVariable: string };
+
+const paidProviderOf = ({ provider }: RoleRun): PaidProvider =>
+  provider === undefined ? { ...API_RUN, keyVariable: API_KEY.hostVariable } : { ...OPENROUTER_RUN, keyVariable: OPENROUTER_API_KEY.hostVariable };
+
 /**
- * `-c` overrides that make the user's own API key pay, from the variable that holds it, with that variable kept from the
+ * `-c` overrides that make the user's own API key pay `payee`, from the variable that holds it, with that variable kept from the
  * commands Codex runs beside what `configs` keep from them already, as the override takes the place of their list.
  */
-function paidOverrides(providerId: string, configs: readonly JsonObject[]): string[] {
+function paidOverrides(providerId: string, payee: PaidProvider, configs: readonly JsonObject[]): string[] {
   const excluded = configs.flatMap((config) => {
     const policy = config[API_RUN.environmentTable];
     const names = isObject(policy) ? policy[API_RUN.excludeKey] : undefined;
     return Array.isArray(names) ? names.filter((name): name is string => typeof name === "string") : [];
   });
-  const provider = `{name=${tomlString(API_RUN.providerName)},base_url=${tomlString(API_RUN.baseUrl)},wire_api=${tomlString(API_RUN.wireApi)},env_key=${tomlString(API_KEY.hostVariable)}}`;
+  const provider = `{name=${tomlString(payee.providerName)},base_url=${tomlString(payee.baseUrl)},wire_api=${tomlString(payee.wireApi)},env_key=${tomlString(payee.keyVariable)}}`;
   return [
     `model_provider=${tomlString(providerId)}`,
     `model_providers.${providerId}=${provider}`,
-    `${API_RUN.environmentTable}.${API_RUN.excludeKey}=[${[...new Set([...excluded, API_KEY.hostVariable])].map(tomlString).join(",")}]`,
+    `${API_RUN.environmentTable}.${API_RUN.excludeKey}=[${[...new Set([...excluded, payee.keyVariable])].map(tomlString).join(",")}]`,
     ...API_RUN.onlyCountedUse,
   ].flatMap((override) => [ROLE_RUN.config, override]);
 }
@@ -203,7 +209,7 @@ function localPrompt(roleName: string, prompt: string): string {
  * `codex exec` as the role in `folder`, telling its run as JSON lines, on the model and effort its agent file names; with no
  * model Codex knows, on the user's own. When `role.server` is set, `-c` overrides point Codex at that local server on the
  * server's model with a short prompt and no sign-in, without writing any config file, and the role's local instruction
- * follows the prompt after a blank line on stdin. When `role.billing` is set, the overrides make the user's own API key pay, with
+ * follows the prompt after a blank line on stdin. When `role.billing` is set, the overrides make the user's own API key pay, OpenRouter's when `role.provider` is set, with
  * everything off that its limit could not count, and `paidProvider` names the provider the thread must then be on. A role that writes may also commit
  * there, and write where the user's own config lets it. In a worktree under `projectDir`, the project folder tmb resolved
  * for the start, Codex also loads that folder's own config and hooks; in a folder outside it Codex loads neither, and the
@@ -225,7 +231,8 @@ export function roleCommand(role: RoleRun, prompt: string, folder: string, proje
   const roots = reads ? null : commitRootsOverride(folder, userConfig.settings());
   const projectRoot = projectRootOverride(folder, projectDir);
   const warning = projectDir === undefined ? null : outsideProjectWarning(folder, projectDir);
-  const paidProvider = local || role.billing === undefined ? undefined : inlineProviderId(API_RUN.providerPrefix, resumes);
+  const payee = paidProviderOf(role);
+  const paidProvider = local || role.billing === undefined ? undefined : inlineProviderId(payee.providerPrefix, resumes);
   const argv = [
     HOST_COMMAND,
     ROLE_RUN.subcommand,
@@ -236,7 +243,7 @@ export function roleCommand(role: RoleRun, prompt: string, folder: string, proje
     ...(local ? localOverrides(role as RoleRun & { readonly server: string }, userConfig, folder, projectDir, projectRoot, ROLE_START_VARIABLES, resumes) : []),
     // So the tool server knows the session is no planner's, also where Codex runs none of tmb's hooks.
     ...(!local && tmbServerLoaded(userConfig, folder, projectDir, projectRoot) ? [ROLE_RUN.config, serverEnvVars(configsRead(userConfig, folder, projectDir, projectRoot), ROLE_START_VARIABLES)] : []),
-    ...(paidProvider === undefined ? [] : paidOverrides(paidProvider, configsRead(userConfig, folder, projectDir, projectRoot))),
+    ...(paidProvider === undefined ? [] : paidOverrides(paidProvider, payee, configsRead(userConfig, folder, projectDir, projectRoot))),
     ROLE_RUN.config,
     ROLE_RUN.approval,
     ROLE_RUN.sandbox,

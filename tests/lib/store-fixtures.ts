@@ -184,8 +184,14 @@ export function takeTodaysSessions(db: Database): void {
   addOldSessionColumns(db);
 }
 
+/** Turns a current database back into what version 85 stored: no report of a request. The caller sets the user_version. */
+export function downgradeRequestReportsToV85(db: Database): void {
+  db.run("DROP TABLE request_reports");
+}
+
 /** Turns a current database, whose decisions have no link, back into what version 84 stored. The caller sets the user_version. */
 export function downgradeDecisionLinksToV84(db: Database): void {
+  downgradeRequestReportsToV85(db);
   db.run("DROP TABLE decision_links");
 }
 

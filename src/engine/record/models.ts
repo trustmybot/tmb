@@ -84,9 +84,9 @@ export class ModelRepository {
     });
   }
 
-  /** Adds the rows the held requests need: a rebuild, which writes no request, finds the models again by it. */
+  /** Adds the rows the held requests and their reports need: a rebuild, which writes neither, finds the models again by it. */
   addModelsOfRequests(): void {
-    this.log.write(() => addModels(this.log.db, (this.log.db.query("SELECT DISTINCT model FROM usage_groups ORDER BY model").all() as { model: string }[]).map(({ model }) => model)));
+    this.log.write(() => addModels(this.log.db, (this.log.db.query("SELECT model FROM usage_groups UNION SELECT model FROM request_reports WHERE model IS NOT NULL ORDER BY model").all() as { model: string }[]).map(({ model }) => model)));
   }
 
   /**

@@ -6,6 +6,7 @@ import { detectChecks } from "../../gates/index.ts";
 import { inGitWorkTree, repoDirOf, scanRepos } from "../../workspace/index.ts";
 import {
   API_BILLING,
+  OPENROUTER,
   ACCOUNT_PATTERN,
   ISSUE_REMOTE_PATTERN,
   type LabelList,
@@ -136,7 +137,7 @@ export const settingsSetSchema: InputSchema = {
     },
     role_models: {
       type: "object",
-      description: "Only the user's answer: per host id and subagent role, the preferred model family (such as opus) and optional effort. A range of two pairs, the minimum and then the maximum, allows every model between them at any effort; an end's effort bounds that end's own model. The preferred pair lies within it, and it takes no server. A preference without a range can also hold a model ID, session or a local model with its server address. Billing api, with max_usd per run, pays from the user's own API key. A host named here has its roles replaced; the other hosts keep theirs.",
+      description: "Only the user's answer: per host id and subagent role, the preferred model family (such as opus) and optional effort. A range of two pairs, the minimum and then the maximum, allows every model between them at any effort; an end's effort bounds that end's own model. The preferred pair lies within it, and it takes no server. A preference without a range can also hold a model ID, session or a local model with its server address. Billing api, with max_usd per run, pays from the user's own API key. Provider openrouter pays from their OpenRouter key instead, with model as OpenRouter's full ID, maker/model; served_by and quantization pin who serves it, on a host that can send them. A host named here has its roles replaced; the other hosts keep theirs.",
       additionalProperties: {
         type: "object",
         additionalProperties: {
@@ -147,6 +148,9 @@ export const settingsSetSchema: InputSchema = {
             server: { type: "string", pattern: NOT_BLANK },
             billing: { type: "string", enum: [API_BILLING] },
             max_usd: { type: "number", exclusiveMinimum: 0 },
+            provider: { type: "string", enum: [OPENROUTER] },
+            served_by: { type: "string", pattern: NOT_BLANK },
+            quantization: { type: "string", pattern: NOT_BLANK },
             range: {
               type: "array",
               minItems: 2,

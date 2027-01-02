@@ -4,7 +4,7 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import { agentStartLine, reviewLine, taskStartLine } from "../tools/handlers/index.ts";
-import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, type LocalSession, NO_VERDICT, plannerReviewRoutes, projectSkillsOf, roleSkillsText, startBilling, SUBAGENT_ROLES, takesDetectedBilling } from "../team/index.ts";
+import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, type LocalSession, NO_VERDICT, plannerReviewRoutes, projectSkillsOf, providerToKeep, roleSkillsText, startBilling, SUBAGENT_ROLES, takesDetectedBilling } from "../team/index.ts";
 import { type ActivityProbe, goOnInHostConversation, joinHostConversation, keepHostName, mayStartBesideAnother, plannerTurnOn, type ProjectConnections, signsOf, textSize, type TextUnit } from "../session/index.ts";
 import { type API_BILLING, hostRole, openProjectStore } from "../workspace/index.ts";
 import { type Billing, costUnderModel, LOCAL_PROVIDER, MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type StartOptions, type Store, type ToolUse, WORKER } from "../record/index.ts";
@@ -271,11 +271,12 @@ function saveEndedRunsUsage(store: Store, session: MainSession, endedAgents: End
   }
 }
 
-/** Saves the provider the session's transcript names, whether or not it claimed a run. Never throws. */
-function saveProvider(store: Store, { host, hostSessionId }: MainSession, provider: string | null | undefined): void {
+/** Saves the provider the session's transcript names, or the one tmb's own start of its host chose, whether or not it claimed a run. Never throws. */
+function saveProvider(store: Store, session: MainSession, provider: string | null | undefined): void {
+  const { host, hostSessionId } = session;
   if (host === undefined || hostSessionId === undefined) return;
   try {
-    store.setSessionProvider(host, hostSessionId, provider);
+    store.setSessionProvider(host, hostSessionId, providerToKeep(store, rowIdOf(store, session), provider));
   } catch {
     // As usage accounting, it must never interrupt a host's hook.
   }

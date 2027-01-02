@@ -6,10 +6,11 @@ import { constants } from "node:os";
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
 import { randomUUID } from "node:crypto";
-import { type ApiKeyRule, type ApiKeys, type HostAdapter, type probeSubscriptionQuota, withoutApiKey } from "../../adapters/index.ts";
+import { type ApiKeyRule, type ApiKeys, type HostAdapter, type probeSubscriptionQuota, withoutApiKey, type KeychainReader, keychainReader, OPENROUTER_KEYCHAIN_ITEM, openRouterKeyOf } from "../../adapters/index.ts";
 import { API_BILLING, beginHostStart, checkLocalModel, endLostStart, HandlerError, type HostProcess, type HostRunReading, type HostStartPlan, inLocalRoleStart, isAnotherModel, keepStartProcesses, LocalServerDetails, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, mainModelOf, messageOf, openProjectStore, type ProcessMark, processMarkOf, projectRootOf, recordHostRun, requireStartsRoles, reserveContinuation, REVIEWER, type RoleContinueRequest, type RoleStart, type RoleStartRequest, roleStartEnvironment, roleStartOf, runningName, type Store, withoutHandOverVariables, withoutLocalSessionVariables, withoutRoleStartVariables, waitingQuestionText } from "../../engine/index.ts";
 import { type SpawnListener, startPriceCopy } from "../../syncer/index.ts";
 import { type Output, STOP_SIGNALS } from "../program/index.ts";
+import { RealCost } from "./openrouter-run.ts";
 import { type NeededPrices, noPriceRefusal, PaidRun, type PaidStop, WATCH_EVERY_MS } from "./paid-run.ts";
 import { dispatchPlan } from "./subscription-routing.ts";
 import { cannotOpenLine } from "./record.ts";
@@ -20,14 +21,18 @@ export type RoleStartPorts = {
   readonly readQuota?: typeof probeSubscriptionQuota;
   /** The user's API keys by host, taken out of `env`; none when absent. */
   readonly apiKeys?: ApiKeys;
+  /** The system tmb runs on, whose Keychain may hold the OpenRouter key; defaults to this process's. */
+  readonly platform?: NodeJS.Platform;
+  /** Reads the macOS Keychain; defaults to the system's own. */
+  readonly readKeychain?: KeychainReader;
   readonly stdin: { readonly isTTY?: boolean };
   /** Reads all of stdin. */
   readonly readStdin: () => Promise<string>;
   readonly once: (signal: NodeJS.Signals, listener: () => void) => void;
-  /** Registers and removes a repeated signal listener (used for SIGINT during an interactive session); defaults to `process`. */
+  /** Registers and removes a repeated signal listener (used for SIGINT during an interactive session, and for each stop signal during the last lookups of a run on OpenRouter); defaults to `process`. */
   readonly on?: (signal: NodeJS.Signals, listener: () => void) => void;
   readonly off?: (signal: NodeJS.Signals, listener: () => void) => void;
-  /** Checks a local model server before the host starts; defaults to global fetch. */
+  /** Reaches a local model server, or OpenRouter for the reports of a run there; defaults to global fetch. */
   readonly fetch?: LocalServerFetch;
 };
 
@@ -128,7 +133,7 @@ export class RoleStarter {
       }
     }
     const adapter = this.adapters.find(({ id }) => id === plan.host)!;
-    const paid = plan.api === undefined ? undefined : this.paidStart(adapter);
+    const paid = plan.api === undefined ? undefined : plan.api.provider === undefined ? this.paidStart(adapter) : this.openRouterStart(adapter);
     if (paid === null) return notStarted();
     if (paid?.rule.spending !== undefined) {
       const refusal = await noPriceRefusal(projectDir, adapter.name, paid.rule.spending, plan.asked?.model, this.prices);
@@ -166,10 +171,11 @@ export class RoleStarter {
     if (plan.resumes !== undefined && !this.reserve(projectDir, plan.resumes, start.id, processes)) return notStarted();
     if (plan.warning !== undefined) this.error(plan.warning);
     const startedAt = new Date().toISOString();
+    const realCost = paid === undefined || plan.api?.provider === undefined ? undefined : new RealCost(paid.key, { fetch: this.ports.fetch });
     const paidRun =
       paid === undefined
         ? undefined
-        : new PaidRun({ projectDir, host: adapter.name, rule: paid.rule, maxUsd: plan.api!.maxUsd, paidProvider: plan.paidProvider, reader, ...(plan.resumes === undefined ? {} : { since: startedAt }) });
+        : new PaidRun({ projectDir, host: adapter.name, rule: paid.rule, maxUsd: plan.api!.maxUsd, paidProvider: plan.paidProvider, reader, realCost, ...(plan.resumes === undefined ? {} : { since: startedAt }) });
     let ending = false;
     const endOn = (stop: PaidStop | undefined, endHost: () => void): void => {
       if (stop === undefined || ending) return;
@@ -191,7 +197,7 @@ export class RoleStarter {
           if (line.trim() !== "" && !reader.read(line) && !ending) this.error(`${adapter.name}: ${line}`);
           endOn(paidRun?.afterLine(), endHost);
         },
-        ...(paid?.rule.spending === undefined ? {} : { tick: (endHost) => endOn(paidRun!.onTick(), endHost) }),
+        ...(paidRun?.isWatched ? { tick: (endHost) => endOn(paidRun.onTick(), endHost) } : {}),
       },
       paid,
     );
@@ -199,11 +205,14 @@ export class RoleStarter {
       this.error(`${adapter.name} could not start: ${ended.problem}`);
       return notStarted();
     }
+    const endListening = realCost === undefined ? undefined : this.onStopSignals(() => realCost.stopLookups());
+    await paidRun?.settle();
     const read = reader.end();
     const stop = paidRun?.atEnd(ended.exitCode, read);
     const reading = this.stoppedReading(read, plan, stop);
     if (stop !== undefined) this.error(paid === undefined ? stop.detail : withoutApiKey(stop.detail, paid.key));
     else if (reading.report.error !== null) this.error(`${adapter.name} reported: ${reading.report.error}`);
+    if (realCost !== undefined && realCost.missing > 0) this.error(`OpenRouter reported no cost for ${realCost.missing} of the run's ${realCost.requests} requests, so the record lacks what they really cost`);
     let asks: string | null = null;
     try {
       const run = recordHostRun(
@@ -217,16 +226,33 @@ export class RoleStarter {
         asks = waitingQuestionText(projectDir, run);
         // The host's own hooks may have run before its report named the provider, or not at all.
         if (this.prices?.copiesPrices) startPriceCopy(projectDir, { command: this.prices.ownCommand(), spawn: this.prices.spawn });
+        if (realCost !== undefined) this.recordReports(projectDir, run, realCost);
         if (details !== undefined) await this.recordLocalDetails(projectDir, run, details);
       }
     } catch (error) {
       this.error(`the run was not recorded: ${messageOf(error)}`);
+    } finally {
+      endListening?.();
     }
     if (stop?.cause === "failed") return notStarted();
     if (plan.asked?.model !== undefined) this.tellOtherModel(adapter, plan.asked.model, reading, plan.resumes === undefined ? undefined : startedAt);
     if (asks !== null) return { exitCode: 0, answer: asks };
     if (stop !== undefined) return notStarted();
     return { exitCode: ended.exitCode, answer: reading.answer?.trimEnd() ?? null };
+  }
+
+  /** Calls `stopped` on each stop signal, none of which then ends tmb, until the function it returns is called. */
+  private onStopSignals(stopped: () => void): () => void {
+    for (const signal of STOP_SIGNALS) this.listen(signal, stopped);
+    return () => STOP_SIGNALS.forEach((signal) => this.unlisten(signal, stopped));
+  }
+
+  private listen(signal: NodeJS.Signals, listener: () => void): void {
+    (this.ports.on ?? ((name, heard) => void process.on(name, heard)))(signal, listener);
+  }
+
+  private unlisten(signal: NodeJS.Signals, listener: () => void): void {
+    (this.ports.off ?? ((name, heard) => void process.off(name, heard)))(signal, listener);
   }
 
   /** Asks the local server how it served the run and stores its details; a failure costs the run nothing but them. */
@@ -239,11 +265,35 @@ export class RoleStarter {
     }
   }
 
+  /** Stores what OpenRouter reported of the run's requests; a failure costs the run nothing but the reports. */
+  private recordReports(projectDir: string, runId: string, { reports }: RealCost): void {
+    if (reports.length === 0) return;
+    try {
+      this.onRecord(projectDir, (store) => reports.forEach((report) => store.requestReports.record({ ...report, runId })));
+    } catch (error) {
+      this.error(`OpenRouter's reports of the run were not stored: ${messageOf(error)}`);
+    }
+  }
+
   /** The user's API key for a start on `adapter`'s host; null, with a line that says why, when the environment held none. */
   private paidStart({ id, name, apiKey: rule }: HostAdapter): PaidStart | null {
     const key = this.ports.apiKeys?.get(id);
     if (rule !== undefined && key !== undefined) return { key, rule };
     this.error(rule === undefined ? `${name} takes no API key from tmb yet` : `${rule.variable} holds no API key, so ${name} was not started; set it in the environment of this command. An ${rule.vendorVariable} in the environment is not used by itself`);
+    return null;
+  }
+
+  /** The user's OpenRouter key for a start on `adapter`'s host; null, with a line that says why, when no place tmb reads holds one. */
+  private openRouterStart({ name, openRouter: rule }: HostAdapter): PaidStart | null {
+    if (rule === undefined) {
+      this.error(`${name} takes no OpenRouter key from tmb yet`);
+      return null;
+    }
+    const platform = this.ports.platform ?? process.platform;
+    const key = openRouterKeyOf(this.ports.apiKeys, platform, this.ports.readKeychain ?? keychainReader());
+    if (key !== null) return { key, rule };
+    const places = platform === "darwin" ? `neither ${rule.variable} nor the Keychain item ${OPENROUTER_KEYCHAIN_ITEM} holds an OpenRouter key` : `${rule.variable} holds no OpenRouter key`;
+    this.error(`${places}, so ${name} was not started; set ${platform === "darwin" ? "one of them" : "it in the environment of this command"}. An ${rule.vendorVariable} in the environment is not used by itself`);
     return null;
   }
 
@@ -358,7 +408,7 @@ export class RoleStarter {
       if (value === undefined) delete env[key];
       else env[key] = value;
     }
-    for (const { apiKey } of this.adapters) if (apiKey !== undefined) delete env[apiKey.variable];
+    for (const { apiKey, openRouter } of this.adapters) for (const rule of [apiKey, openRouter]) if (rule !== undefined) delete env[rule.variable];
     return env;
   }
 
@@ -368,18 +418,16 @@ export class RoleStarter {
     // A nested local planner keeps no TMB_LOCAL_* of an outer local session; its own `variables` set what this start asked for.
     const env = this.childEnv(withoutLocalSessionVariables(withoutHandOverVariables(this.ports.env)), variables, commandEnv, unsetEnvPrefixes);
     const child = spawn(program!, args, { cwd: folder, env, stdio: "inherit" });
-    const on = this.ports.on ?? ((signal, listener) => void process.on(signal, listener));
-    const off = this.ports.off ?? ((signal, listener) => void process.off(signal, listener));
     const ignoreSigint = () => {};
-    on("SIGINT", ignoreSigint);
+    this.listen("SIGINT", ignoreSigint);
     this.ports.once("SIGTERM", () => child.kill("SIGTERM"));
     return new Promise((resolve) => {
       child.on("error", (error) => {
-        off("SIGINT", ignoreSigint);
+        this.unlisten("SIGINT", ignoreSigint);
         if (child.pid === undefined) resolve({ problem: startProblem(program!, error) });
       });
       onceEnded(child, (code, signal) => {
-        off("SIGINT", ignoreSigint);
+        this.unlisten("SIGINT", ignoreSigint);
         resolve({ exitCode: exitCodeOf(code, signal) });
       });
     });

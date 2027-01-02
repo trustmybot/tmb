@@ -73,6 +73,27 @@ describe("Claude Code on the user's own API key", () => {
     expect(unsetEnvPrefixes).toEqual(["ANTHROPIC_"]);
   });
 
+  test("on OpenRouter names its address, the role's model for every family and the pin alone it was given, and no limit", () => {
+    const role = { ...paid, model: "z-ai/glm-5", provider: "openrouter" } as const;
+    const bodyOf = (pin: object) => {
+      const { argv, env } = adapterById("claude-code").roleCommand({ ...role, ...pin }, LINE, outside);
+      expect(settingsOf(argv).env.CLAUDE_CODE_EXTRA_BODY).toBe(env?.CLAUDE_CODE_EXTRA_BODY ?? "");
+      return env?.CLAUDE_CODE_EXTRA_BODY;
+    };
+    const { argv, env, unsetEnvPrefixes } = adapterById("claude-code").roleCommand(role, LINE, outside);
+    expect(argv.slice(0, 10)).toEqual(["claude", "-p", LINE, "--agent", "worker", "--model", "z-ai/glm-5", "--effort", "high", "--settings"]);
+    expect(argv.slice(-CLAUDE_FLAGS.length - 1)).toEqual([...CLAUDE_FLAGS, "Edit(**)"]);
+    const models = Object.fromEntries(["HAIKU", "SONNET", "OPUS", "FABLE"].map((family) => [`ANTHROPIC_DEFAULT_${family}_MODEL`, "z-ai/glm-5"]));
+    const set = { ...models, ANTHROPIC_BASE_URL: "https://openrouter.ai/api", ANTHROPIC_API_KEY: "", CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "1", CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1" };
+    expect(env).toMatchObject({ ...set, CLAUDE_CODE_OAUTH_TOKEN: undefined });
+    expect(unsetEnvPrefixes).toEqual(["ANTHROPIC_"]);
+    expect(settingsOf(argv)).toMatchObject({ apiKeyHelper: "", env: { ...set, CLAUDE_CODE_OAUTH_TOKEN: "", CLAUDE_CODE_SUBAGENT_MODEL: "" } });
+    expect(settingsOf(argv).env).not.toHaveProperty("ANTHROPIC_AUTH_TOKEN");
+    expect(bodyOf({})).toBeUndefined();
+    expect(bodyOf({ servedBy: "coreweave" })).toBe('{"provider":{"only":["coreweave"]}}');
+    expect(bodyOf({ quantization: "bf16" })).toBe('{"provider":{"quantizations":["bf16"]}}');
+  });
+
   test("in a workspace, puts tmb's hooks in the same --settings", () => {
     const project = path.join(outside, "workspace");
     mkdirSync(project);

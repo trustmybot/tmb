@@ -1529,7 +1529,7 @@ Only a row of the record confirms an entry of the first three, and `because` nam
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 85` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 86` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -1538,7 +1538,7 @@ The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of t
 - **Events** — `events`, append-only. Every write to the record is one event; nothing else is the source of truth.
 - **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `conversations`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `failed_check_pull_requests`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `messages`, `questions`, `pending_posts`, `remote_edits`, `local_runs`, `decision_links`.
 - **Search** — `search`, one full-text index, with `search_entries`, which names each entry. The index keeps no text: [it reads them](#search) from the projections.
-- **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, `message_routes`, the first directed BoToB routes, `botob_bindings`, `botob_wake_routes` and `botob_comment_routes`, verified enrollment and per-recipient BoToB service wakes for messages and for comments, `prices` and `exchange_rates`, copied from the public price file and append-only, `models` and `model_builds`, the models that ran and the exact builds of the local ones, `model_requests`, `usage_groups` and `request_sources`, [the requests models answered](#model_requests), and `pending_gate_calls` and `allowed_gate_calls`, [the gate's calls](#7-a-gate-decision-is-a-refusal-or-an-allow-kept-for-its-reason) not answered yet and the newest allowed one of each kind. A rebuild leaves them alone.
+- **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, `message_routes`, the first directed BoToB routes, `botob_bindings`, `botob_wake_routes` and `botob_comment_routes`, verified enrollment and per-recipient BoToB service wakes for messages and for comments, `prices` and `exchange_rates`, copied from the public price file and append-only, `models` and `model_builds`, the models that ran and the exact builds of the local ones, `model_requests`, `usage_groups` and `request_sources`, [the requests models answered](#model_requests), `request_reports`, [what a provider reports of them](#request_reports), and `pending_gate_calls` and `allowed_gate_calls`, [the gate's calls](#7-a-gate-decision-is-a-refusal-or-an-allow-kept-for-its-reason) not answered yet and the newest allowed one of each kind. A rebuild leaves them alone.
 
 ```mermaid
 flowchart LR
@@ -1586,6 +1586,8 @@ erDiagram
     sessions |o--o{ usage_groups : "used"
     usage_groups ||--o{ model_requests : "groups"
     request_sources ||--o{ model_requests : "names the ids of"
+    runs ||--o{ request_reports : "was reported on in"
+    model_requests |o..o| request_reports : "has the id of"
     features |o--o{ reviews : "judged"
     tasks |o--o{ reviews : "judged"
     reviews |o--o{ reviews : "carried from"
@@ -2342,7 +2344,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `host_report` | TEXT | nullable | JSON `{vendorReportedCost: {amount, currency}}`: the cost the host itself reports for this run alone, when [`tmb role start`](ADAPTERS.md#a-worker-or-reviewer-on-another-host) started that host; set once its process ended, and never tmb's `amount`. A run gives it with its [source](#an-amount-is-at-list-prices-not-the-bill), `vendor_reported`. NULL when the host names no cost, and on every other run. Until version 81 it held the whole report, which the events keep. CHECK `host_report IS NULL OR json_valid(host_report)` |  |
 | `missing_requests` | TEXT | nullable | JSON `{cause: count}`: how many agents may have been started inside the run whose [requests](#model_requests) its last reading did not give, per [cause](ADAPTERS.md#each-model-request), `starter_unknown` or `unreadable`. An agent with a run of its own is not counted. NULL when none is known to be missing, also on a run whose host gives no requests. CHECK `missing_requests IS NULL OR json_valid(missing_requests)` |  |
 | `billing` | TEXT | nullable | How the run was billed: `subscription` or `api`, checked by the engine. Written with the row when [the start knows it](#how-a-run-was-billed-and-by-whom-its-model-was-served): as `api` when tmb started it [on the user's API key](ADAPTERS.md#a-role-on-the-users-own-api-key), which nothing changes. Else set again once the host's session file says it ([which host does](ADAPTERS.md#how-a-run-was-billed)), and a later reading that does not say keeps it. NULL is unknown: neither the start nor the host said it, or a row from before version 65 whose host said nothing since |  |
-| `provider` | TEXT | nullable | Who served the model, in the host's own word, word for word ([which host gives one](ADAPTERS.md#who-served-the-model)). Set once the host names it, and a later reading that names none keeps it. One host may have two words for the same provider, as Claude Code has `anthropic` and `firstParty`. NULL is unknown: the host named none, or the row is from before version 65 |  |
+| `provider` | TEXT | nullable | Who served the model, in the host's own word, word for word ([which host gives one](ADAPTERS.md#who-served-the-model)), but for a start [on OpenRouter](ADAPTERS.md#on-openrouter), which holds `openrouter` whatever the host says. Set once the host names it, and a later reading that names none keeps it. One host may have two words for the same provider, as Claude Code has `anthropic` and `firstParty`. NULL is unknown: the host named none, or the row is from before version 65 |  |
 | `tmb_version` | TEXT | nullable | The tmb program that served it, written when the run opens. NULL on a run from before version 24 |  |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
@@ -2351,7 +2353,7 @@ What the host reported on its own output also fills `model`, `provider`, the run
 
 ##### How a run was billed and by whom its model was served
 
-**`billing` is what the host's own session file says, else what the start knew, and `provider` is the host's word. tmb guesses neither: not from a model's name, a login, an environment variable or a key.** `run_list` gives both, with `unknown` for NULL. The `amount` is at list prices whatever they say; `provider` decides [whose](#whose-prices-make-an-amount), and `billing` decides [the source it names](#an-amount-is-at-list-prices-not-the-bill): `computed` for `api`, else `estimate`.
+**`billing` is what the host's own session file says, else what the start knew, and `provider` is the host's word, except for a start on OpenRouter, where tmb knows it from the start. tmb guesses neither: not from a model's name, a login, an environment variable or a key.** `run_list` gives both, with `unknown` for NULL. The `amount` is at list prices whatever they say; `provider` decides [whose](#whose-prices-make-an-amount), and `billing` decides [the source it names](#an-amount-is-at-list-prices-not-the-bill): `computed` for `api`, else `estimate`.
 
 What decides `billing`, the first that says it:
 
@@ -2862,9 +2864,50 @@ Where a request's id is unique: at its host, or in one transcript of a host whos
 | `host` | TEXT | NOT NULL |  |
 | `transcript` | TEXT | nullable | The transcript's own id, NULL when the host's ids are unique at the host |
 
+#### `request_reports`
+
+**One row per request that the provider itself reported on after it was answered.** A host's transcript gives a request's tokens; the provider says which company served it, at what real cost and how it went. OpenRouter is the one provider built (`src/engine/team/openrouter-reports.ts`). Like `model_requests` it is not folded from events: writing a report makes no event, and a rebuild leaves it alone. The table came with schema version 86, and an upgraded record starts with no row in it.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `provider` | TEXT | NOT NULL | Who reported, `openrouter`. With `request_id` the primary key |
+| `request_id` | BLOB | NOT NULL | The id `model_requests` holds the request by, kept as [its `request_id`](#model_requests) is: the message's `msg_…` on Claude Code, the response's `gen-…` on Codex |
+| `provider_request_id` | TEXT | NOT NULL | The id the provider reports the request by, `gen-…` at OpenRouter. The host's file names it; neither id is derived from the other |
+| `run_id` | TEXT | NOT NULL | → `runs`: the run the report was asked for |
+| `served_by` | TEXT | nullable | The company that served it, as the provider names it, such as `Morph` |
+| `model` | TEXT | nullable | The exact model that answered, with its date |
+| `upstream_id` | TEXT | nullable | The serving company's own id of the request |
+| `tier`, `region` | TEXT | nullable | In the provider's words: its `default` is `standard` in the price file's |
+| `cost_usd` | REAL | nullable | What the request really cost, in US dollars: OpenRouter's `total_cost` plus `upstream_inference_cost`, which is what the serving company charges when the user gave OpenRouter a key of their own for it, and else 0. `details` keeps both. NULL when the report has no `total_cost` |
+| `input_tokens`, `output_tokens`, `reasoning_tokens`, `cache_read_tokens` | INTEGER | nullable | The provider's own counts, each as it defines it. They are not added to those of `model_requests`, whose input leaves out the cache. OpenRouter does not report cache writes |
+| `first_token_ms`, `generation_ms` | INTEGER | nullable | The time to the first token and that of the generation |
+| `finish_reason`, `native_finish_reason` | TEXT | nullable | Why it ended, in the provider's words and in the serving company's |
+| `quantization` | TEXT | nullable | [How the served model was quantized](#the-quantization-of-a-request). NULL when it was never looked up |
+| `attempts` | INTEGER | nullable | How many attempts at serving it the provider made |
+| `made_at` | INTEGER | nullable | When the request was made, in milliseconds since 1970 |
+| `details` | TEXT | nullable | JSON: the other fields of the report, under the provider's names. CHECK: valid JSON |
+
+- **NULL is not said.** A field the report lacks stays NULL, never 0.
+- **No account.** A member of `details`, at any depth, whose name says that it names an account, an app, a workspace or a user, such as `app_id`, `external_user` or `workspace_id`, is left out before the row is written.
+- **Written again.** A later report of the same request replaces each value it says and keeps the others, those inside `details` too.
+- **Its model.** Recording a report adds the [`models`](#models) row of the model it names, and a rebuild adds those of all rows here.
+
+**It joins `model_requests` on `request_id`.** Both tables keep an id in the one form `src/engine/record/request-ids.ts` gives, text or packed bytes, so plain equality finds the pair, and an id given as text goes through `packedRequestId` first. `provider_request_id` takes no part in the join, as on Claude Code `model_requests` does not hold it. The key of `model_requests` begins with `source_id`, so a query goes through `request_sources`. `requestReports.joinedReportsOf(run)` is that join.
+
+- **Example.** A run made `gen-1` and `gen-2`, and OpenRouter reported $0.002 for the first. The run's real cost is $0.002 over one request, and `gen-2` is the one still to ask for.
+- **Edge case.** The transcript was not read yet, or a total stands for its requests. The report is there with no request beside it.
+- **Edge case.** An agent started inside the run has a run of its own, which holds the request. The join finds it there, while the report stays with the run it was asked for.
+
+##### The quantization of a request
+
+A report does not say it. It is the one value that all endpoints of the model at the serving company hold. Where the report's tier ends the `tag` of some of them, as `flex` does `primeintellect/flex`, only those count.
+
+- **Edge case.** The endpoints differ, one says `unknown`, or none is of that company: the value is `unknown`.
+- **Edge case.** The endpoints could not be read: it stays NULL, as it was not looked up.
+
 #### `models`
 
-**One row per model ID a run, a session or a [request](#model_requests) names**, in a run's `model` or in a request's group, spelled exactly as they hold it, so a join needs no rewriting. The row is added in the transaction of the event or the request that first names the ID. `<synthetic>`, which Claude Code writes for a message no model made, gets none, nor does `unknown`, which stands for a model a usage does not name. The vendor is no column: who served a run is that run's [`provider`](#how-a-run-was-billed-and-by-whom-its-model-was-served).
+**One row per model ID a run, a session, a [request](#model_requests) or a [report](#request_reports) names**, in a run's `model`, in a request's group or in a report's `model`, spelled exactly as they hold it, so a join needs no rewriting. The row is added in the transaction of the event, the request or the report that first names the ID. `<synthetic>`, which Claude Code writes for a message no model made, gets none, nor does `unknown`, which stands for a model a usage does not name. The vendor is no column: who served a run is that run's [`provider`](#how-a-run-was-billed-and-by-whom-its-model-was-served).
 
 It is not folded from events, since its names come from the running tmb's own table of names, and a rebuild leaves it alone.
 
@@ -3081,6 +3124,7 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 | `idx_local_runs_build` | `local_runs` | `build_id, run_id` | no |
 | `idx_prices_model` | `prices` | `model, id` | no |
 | `idx_model_requests_group` | `model_requests` | `group_id` | no |
+| `idx_request_reports_run` | `request_reports` | `run_id` | no |
 | `idx_usage_groups_run`, `idx_usage_groups_session` | `usage_groups` | `run_id` or `session_id`, then every other column but `id`, each that may be NULL read as an empty text or -1 | yes |
 | `idx_request_sources_host` | `request_sources` | `host` and `coalesce(transcript, '')`, so a NULL transcript is one value | yes |
 | `idx_setting_changes_key` | `setting_changes` | `key, repo_id, id` | no |

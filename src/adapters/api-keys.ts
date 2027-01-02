@@ -1,10 +1,10 @@
-// The API keys the user gives tmb in its environment, each for one host. tmb's entry takes them out before anything
+// The API keys the user gives tmb in its environment, each for one host, and the one for OpenRouter, for any. tmb's entry takes them out before anything
 // else runs, so no program tmb starts inherits one: only the start a key pays for is given it (ADAPTERS.md, "A role on
 // the user's own API key").
-import { roleStartOf } from "../engine/index.ts";
-import type { HostAdapter } from "./host-adapter.ts";
+import { OPENROUTER, roleStartOf } from "../engine/index.ts";
+import type { ApiKeyRule, HostAdapter } from "./host-adapter.ts";
 
-/** The user's API keys by the id of the host each is for; a host with none is left out. */
+/** The user's API keys by the id of the host each is for, and the one for OpenRouter by that provider's name; one the user gave none for is left out. */
 export type ApiKeys = ReadonlyMap<string, string>;
 
 /**
@@ -14,14 +14,44 @@ export type ApiKeys = ReadonlyMap<string, string>;
 export function takeApiKeys(env: NodeJS.ProcessEnv, adapters: readonly HostAdapter[]): ApiKeys {
   const inPaidStart = roleStartOf(env)?.billing !== undefined;
   const keys = new Map<string, string>();
-  for (const { id, apiKey } of adapters) {
-    if (apiKey === undefined) continue;
-    const key = env[apiKey.variable]?.trim();
-    delete env[apiKey.variable];
-    if (inPaidStart) delete env[apiKey.hostVariable];
+  const take = (id: string, rule: ApiKeyRule | undefined): void => {
+    if (rule === undefined) return;
+    const key = env[rule.variable]?.trim();
+    delete env[rule.variable];
+    if (inPaidStart) delete env[rule.hostVariable];
     if (key) keys.set(id, key);
+  };
+  for (const { id, apiKey, openRouter } of adapters) {
+    take(id, apiKey);
+    take(OPENROUTER, openRouter);
   }
   return keys;
+}
+
+/** The variable tmb reads the user's OpenRouter key from, and the one OpenRouter's own examples use. */
+export const OPENROUTER_KEY = { variable: "TMB_OPENROUTER_API_KEY", vendorVariable: "OPENROUTER_API_KEY", vendor: "OpenRouter" } as const;
+/** The macOS Keychain item that holds the OpenRouter key for a start whose environment holds none. */
+export const OPENROUTER_KEYCHAIN_ITEM = "tmb-adapter-openrouter";
+
+/** Reads the secret of a Keychain item by its service name; null when it has none, or the user lets tmb read none. */
+export type KeychainReader = (item: string) => string | null;
+
+/** How long the Keychain may wait for the user to let tmb read the item. */
+const KEYCHAIN_WAIT_MS = 60_000;
+
+/** Reads the login Keychain through `security`, the macOS command. */
+export const keychainReader = (security = "/usr/bin/security"): KeychainReader => (item) => {
+  try {
+    const { success, stdout } = Bun.spawnSync([security, "find-generic-password", "-s", item, "-w"], { stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: KEYCHAIN_WAIT_MS });
+    return success ? stdout.toString().trim() || null : null;
+  } catch {
+    return null;
+  }
+};
+
+/** The user's OpenRouter key: the one of the environment, else on macOS the Keychain's; null with neither. */
+export function openRouterKeyOf(keys: ApiKeys | undefined, platform: NodeJS.Platform, readKeychain: KeychainReader): string | null {
+  return keys?.get(OPENROUTER) ?? (platform === "darwin" ? readKeychain(OPENROUTER_KEYCHAIN_ITEM) : null);
 }
 
 /** What stands in a paid run's output for the key it was given, or a piece of it. */
@@ -29,7 +59,7 @@ const HIDDEN_KEY = "<API key>";
 /** The kinds of OpenAI key that a key's prefix names. */
 const OPENAI_KINDS = ["proj", "svcacct", "admin", "None"];
 /** What a vendor's keys open with, the longest first: public, so it is no piece of a key by itself. */
-const PUBLIC_PREFIXES = ["sk-ant-admin01-", "sk-ant-api03-", "sk-ant-oat01-", "sk-ant-", ...OPENAI_KINDS.map((kind) => `sk-${kind}-`), "sk-"];
+const PUBLIC_PREFIXES = ["sk-or-v1-", "sk-ant-admin01-", "sk-ant-api03-", "sk-ant-oat01-", "sk-ant-", ...OPENAI_KINDS.map((kind) => `sk-${kind}-`), "sk-"];
 /** The shortest piece of a key's secret part that is taken out where no mask stands beside it. */
 const PIECE = 8;
 /** The shortest piece that shows a mask beside it to be the key's. */

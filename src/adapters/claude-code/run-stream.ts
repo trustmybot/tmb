@@ -81,6 +81,10 @@ export class ClaudeRunReader {
     return this.keySource;
   }
 
+  hostSessionId(): string | null {
+    return this.sessionId;
+  }
+
   private assistant(event: JsonObject, own: boolean): void {
     const model = isObject(event.message) ? streamText(event.message.model) : null;
     if (model !== null && model !== SYNTHETIC_MODEL) this.models.add(model);
