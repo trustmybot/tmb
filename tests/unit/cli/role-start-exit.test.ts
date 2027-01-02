@@ -10,7 +10,7 @@ import { gitRepo, OWN_IDENTITY } from "../../lib/project.ts";
 import { appendOpenTask } from "../../lib/task-fixtures.ts";
 import { RoleCommand } from "../../../src/cli/commands/role.ts";
 import { HUMAN } from "../../../src/cli/program/index.ts";
-import type { HostCommand } from "../../../src/engine/index.ts";
+import type { HostCommand, LocalSession } from "../../../src/engine/index.ts";
 import { openRecord, registerRoleCommand, type TestRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -195,7 +195,7 @@ describe("dispatch under a subscription policy", () => {
   } as Parameters<typeof record.set>[1] as never);
 
   /** Plans a start of `role` from a planner's session on Claude Code, with each host's quota as `quotas` gives it. */
-  async function plan(role: "worker" | "reviewer", quotas: Record<string, Quota> = {}, flags: object = {}) {
+  async function plan(role: "worker" | "reviewer", quotas: Record<string, Quota> = {}, flags: object = {}, localSession?: LocalSession) {
     const planner = { kind: "agent", role: "planner", host: CLAUDE } as const;
     let prompt: string;
     if (role === "worker") prompt = "task_id=" + appendOpenTask(record.store, record.dir, planner);
@@ -209,7 +209,7 @@ describe("dispatch under a subscription policy", () => {
       }
     }
     const request = { role, prompt, ...(role === "reviewer" ? { review: "standard" as const } : {}), ...flags };
-    return dispatchPlan((use) => use(record.store), record.dir, request, undefined, undefined, { CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "planner" }, async (host) => {
+    return dispatchPlan((use) => use(record.store), record.dir, request, localSession, undefined, { CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "planner" }, async (host) => {
       const quota = quotas[host] ?? { used: 10 };
       if ("reason" in quota) return quota;
       const now = Date.now();
@@ -264,6 +264,24 @@ describe("dispatch under a subscription policy", () => {
       expect(await plan(role, {}, { host: CLAUDE })).toMatchObject({ host: CLAUDE, api: { maxUsd: 5 } });
     });
   }
+
+  test("a range that the API bills, and a local planner's session, are refused for billing when signed out too", async () => {
+    record.set("quota_balancer", { enabled: false });
+    const signedOut = { [CLAUDE]: { reason: "signed out" } };
+    const inRange = { model: "sonnet", range: [{ model: "haiku" }, { model: "opus" }] };
+    pairs({ ...inRange, billing: "api" });
+    const ranged = await refusalOf("worker", signedOut);
+    expect(ranged).toContain("the worker is billed by API");
+    pairs({ model: "sonnet" });
+    const local = await refusalOf("worker", signedOut, {}, { server: "http://127.0.0.1:11434", model: "q" });
+    expect(local).toContain("this planner session's local server");
+    for (const message of [ranged, local]) {
+      expectBillingAdvice(message);
+      expect(message).not.toContain("sign-in");
+    }
+    pairs(inRange);
+    expect(await plan("worker")).toMatchObject({ host: CLAUDE });
+  });
 
   test("a mixed refusal keeps each host's own reason and gives the advice of both kinds", async () => {
     pairs(API, { model: "sol" });

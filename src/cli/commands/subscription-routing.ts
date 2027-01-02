@@ -67,17 +67,17 @@ export async function dispatchPlan(
     const plans = new Map<string, HostStart>();
     const candidates = readings.map(({ host, quota }): SubscriptionCandidate => {
       const lastStart = store.latestHostRun(role, host)?.startedAt ?? "";
-      const refusedFor = (billing: Billing): SubscriptionCandidate | null => {
-        const reason = subscriptionRefusal(billing);
-        return reason === null ? null : { host, lastStart, quota: { reason: `the ${role}'s pair ${reason}`, isBilling: true } };
+      const refusedFor = (billing: Billing, session?: LocalSession): SubscriptionCandidate | null => {
+        const reason = subscriptionRefusal(billing, session);
+        return reason === null ? null : { host, lastStart, quota: { reason: `the ${role} ${reason}`, isBilling: true } };
       };
       // Before the quota, since no sign-in or reset makes the policy take such a pair. A resumed conversation keeps its own.
-      const neverTaken = "resume" in request ? null : refusedFor(billingOf(store, host, request));
+      const neverTaken = "resume" in request ? null : refusedFor(billingOf(store, host, request), local);
       if (neverTaken !== null) return neverTaken;
       if ("reason" in quota) return { host, lastStart, quota };
       try {
         const start = plan(store, host);
-        // The built plan has the last word: a range, or a local planner's session, settles who pays only here.
+        // The built plan has the last word on who pays.
         const notOnSubscription = refusedFor({
           server: start.local?.server,
           billing: start.api || start.paidProvider ? API_BILLING : undefined,

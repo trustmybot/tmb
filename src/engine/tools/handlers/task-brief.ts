@@ -14,7 +14,7 @@ import { briefQuestion, type QuestionView } from "./questions.ts";
 import { type PushOutcome } from "./fold.ts";
 import { openEditsEntry } from "./remote-edits.ts";
 import { runGit } from "../../platform/index.ts";
-import type { BriefStart, StartOn } from "./start-on.ts";
+import type { OfferedStart, StartOn } from "./start-on.ts";
 import { impactForRange, parseScopeEvidence, type ScopeEvidence } from "./graph-evidence.ts";
 import { type CriterionMark, marksOf, storedSpec } from "./task-checklist.ts";
 
@@ -215,7 +215,7 @@ function pushOf(task: Task): PushOutcome | null {
  * The brief with how its worker starts, while the task is in progress: the command `hostStart` builds
  * when the worker runs on another host, or why it may not start, else the spawn name. A docs task is the planner's own, so no host is started for it.
  */
-export function withWorkerStart(store: Store, brief: TaskBrief, spawnName: SpawnNamer | undefined, hostStart: BriefStart | null): TaskBrief {
+export function withWorkerStart(store: Store, brief: TaskBrief, spawnName: SpawnNamer | undefined, hostStart: OfferedStart | null): TaskBrief {
   if (brief.state !== IN_PROGRESS || brief.worktree === null || brief.kind === DOCS) return brief;
   if (hostStart !== null) return { ...brief, ...hostStart(brief.startLine, brief.worktree) };
   if (spawnName === undefined) return brief;

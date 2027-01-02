@@ -1,4 +1,5 @@
-import type { RoleModel, SettingValues } from "../../workspace/index.ts";
+import type { LocalSession } from "../../team/index.ts";
+import type { RoleModel, Settings, SettingValues } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 
 type Window = { used: number; resetAt: number; scoringResetAt?: number };
@@ -17,22 +18,45 @@ const SIGN_IN_ADVICE = "Check host setup and subscription sign-in, then refresh 
 export const BILLING_ADVICE =
   "quota_balancer is set, so this role starts only on a subscription. Ask the user before changing either setting: give the role a subscription pair for that host in role_models, a hosted model without API billing or a local server, or remove quota_balancer from the config, which also ends the enforcement of its limits.";
 
+/** What settles a start on another host than the planner's while balancing is off. */
+const PLANNERS_HOST_ADVICE =
+  "Ask the user before changing the setting: set quota_balancer.enabled = true, or remove quota_balancer from the config, which also ends the enforcement of its limits.";
+
 /**
- * Why Quota Balancer never takes a role on `pair`, as the rest of a sentence about it; null when a subscription may run it.
- * Judged from the pair alone, so a brief can say it before a start. No pair, or one with a range, is left to the start to judge.
+ * Why Quota Balancer never takes a role on `pair`, as the rest of a sentence about the role; null when a subscription may run it.
+ * Judged without a start, so a brief can say it before one. In a local planner session (`localSession` given) a role runs on that
+ * session's server unless its pair has a range, which names hosted models alone.
  */
-export function subscriptionRefusal(pair: Pick<RoleModel, "server" | "billing" | "provider" | "range"> | undefined): string | null {
-  if (pair === undefined || pair.range !== undefined) return null;
+export function subscriptionRefusal(pair: Pick<RoleModel, "server" | "billing" | "provider" | "range"> | undefined, localSession?: LocalSession): string | null {
+  if (localSession !== undefined && pair?.range === undefined) {
+    return "runs on this planner session's local server, not a subscription, and leaves it only with a range in its role_models pair or from a planner session on a subscription";
+  }
+  if (pair === undefined) return null;
   if (pair.server !== undefined) return "runs on a local server, not a subscription";
   if (pair.provider !== undefined) return `runs on the paid provider ${pair.provider}, not a subscription`;
   return pair.billing === undefined ? null : `is billed by ${pair.billing.toUpperCase()}, not a subscription`;
 }
 
-/** What a brief says in place of a start when subscriptionRefusal rules out `role` on every one of `hosts`; null when one of them may take it. */
-export function startRefusedOn(role: string, hosts: readonly string[], models: SettingValues["role_models"] | null): string | null {
-  const reasons = hosts.map((host) => ({ host, reason: subscriptionRefusal(models?.[host]?.[role]) }));
-  if (reasons.length === 0 || reasons.some(({ reason }) => reason === null)) return null;
-  return `No start, and no subagent in its place: ${reasons.map(({ host, reason }) => `${host}: the ${role}'s pair ${reason}`).join("; ")}. ${BILLING_ADVICE}`;
+/**
+ * What an offer says in place of a start of `role` when Quota Balancer rules out every one of `hosts`; null when one of them may
+ * take it, or the policy is unset. `plannerHost`, given for a start pinned to its host, is the only one a worker or reviewer may
+ * start on while balancing is off.
+ */
+export function startRefusedOn(role: string, hosts: readonly string[], settings: Pick<Settings, "quota_balancer" | "role_models">, { localSession, plannerHost }: { localSession?: LocalSession | undefined; plannerHost?: string } = {}): string | null {
+  const { quota_balancer: policy, role_models: models } = settings;
+  if (!policy) return null;
+  const refusals = hosts.map((host) => ({
+    host,
+    billing: subscriptionRefusal(models?.[host]?.[role], localSession),
+    place: policy.enabled || plannerHost === undefined || host === plannerHost ? null : `starts only on the planner's host, ${plannerHost}, while quota_balancer is off`,
+  }));
+  if (refusals.length === 0 || refusals.some(({ billing, place }) => billing === null && place === null)) return null;
+  const reasons = refusals.map(({ host, billing, place }) => `${host}: the ${role} ${[billing, place].filter((why) => why !== null).join(", and ")}`);
+  const advice = [
+    ...(refusals.some(({ billing }) => billing !== null) ? [BILLING_ADVICE] : []),
+    ...(refusals.some(({ place }) => place !== null) ? [PLANNERS_HOST_ADVICE] : []),
+  ];
+  return `No start, and no subagent in its place: ${reasons.join("; ")}. ${advice.join(" ")}`;
 }
 
 const time = (ms: number) => new Date(ms).toISOString();

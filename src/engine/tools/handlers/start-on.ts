@@ -36,6 +36,9 @@ export type StartOn = {
   modelRange?: { preferred: RoleModelPair; minimum: RoleModelPair; maximum: RoleModelPair; between: readonly string[] };
 };
 
+/** The `host` of a start whose command chooses among the hosts set up when it runs. */
+const CHOSEN_AT_START = "auto";
+
 /** The start of one role on its own host, for the record its start line names, in `folder`, with the review picked for the reviewer. */
 export type HostStart = (startLine: string, folder: string, review?: string) => StartOn;
 
@@ -92,7 +95,7 @@ export function hostStartOf(
   if (policy && actor.role !== role && (policy.enabled || policy.limits)) {
     // A brief cannot promise a quota reading will still hold at launch.
     const host = managed && policy.enabled ? undefined : named ?? actor.host;
-    return (line, folder, review) => startOnOf(host ?? "auto", role, line, folder,
+    return (line, folder, review) => startOnOf(host ?? CHOSEN_AT_START, role, line, folder,
       [...(review === undefined ? [] : ["--review", review]), ...(host ? ["--host", host] : [])],
       tmbCommand, host ? settings.role_models?.[host]?.[role] : undefined);
   }
@@ -127,22 +130,22 @@ export function hostStartOf(
 
 }
 
-/** How a brief says its worker or reviewer starts: the command, or why Quota Balancer lets it start nowhere and what the choices are. */
-export type BriefStart = (...work: Parameters<HostStart>) => { startOn: StartOn } | { startRefused: string };
+/** What is offered for a start of a role: the command, or why Quota Balancer lets it start nowhere and what the choices are. */
+export type OfferedStart = (...work: Parameters<HostStart>) => { startOn: StartOn } | { startRefused: string };
 
 /**
- * hostStartOf for the brief of a worker or the reviewer. Where Quota Balancer refuses the role's pair on every host it may run on,
- * the brief gets the reason in place of a command, and no subagent in its stead: the user chose the pair.
+ * hostStartOf as the briefs and team_role_list offer it. Where Quota Balancer refuses the role's pair on every host the command
+ * may run on, the reason takes the command's place, and no subagent does: the user chose the pair.
  */
-export function briefStartOf(store: Store, actor: Actor, role: typeof WORKER | typeof REVIEWER, tmbCommand?: readonly string[], localSession?: LocalSession): BriefStart | null {
-  const settings = readSettings(store);
-  const policy = settings.quota_balancer;
-  if (policy && actor.kind === "agent" && actor.role !== role) {
-    const startRefused = startRefusedOn(role, policy.enabled ? hostsSetUp(settings) : [actor.host], settings.role_models);
-    if (startRefused !== null) return () => ({ startRefused });
-  }
+export function offeredStartOf(store: Store, actor: Actor, role: string, tmbCommand?: readonly string[], localSession?: LocalSession): OfferedStart | null {
   const start = hostStartOf(store, actor, role, tmbCommand, localSession);
-  return start === null ? null : (...work) => ({ startOn: start(...work) });
+  if (start === null) return null;
+  const settings = readSettings(store);
+  return (...work) => {
+    const startOn = start(...work);
+    const startRefused = startRefusedOn(role, startOn.host === CHOSEN_AT_START ? hostsSetUp(settings) : [startOn.host], settings, { localSession });
+    return startRefused === null ? { startOn } : { startRefused };
+  };
 }
 
 /** The fixed subcommand words every `startOn` command puts after the tmb program. */

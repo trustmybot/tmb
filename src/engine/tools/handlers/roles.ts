@@ -7,14 +7,14 @@ import { type Actor, isConsultant, MAIN_AGENT, type ProjectRole, type RoleChange
 import { detachRoleFromProjectSkills, roleChangesInForce } from "../../team/index.ts";
 import type { OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
-import { AGENT_INSTRUCTIONS, agentStartLine, hostStartOf, type StartOn } from "./start-on.ts";
+import { AGENT_INSTRUCTIONS, agentStartLine, offeredStartOf, type StartOn } from "./start-on.ts";
 import { type InputSchema, validateInput } from "../input.ts";
 
 /**
  * One role's permissions: what it holds now, which of them differ from tmb's defaults, and what a created role is
- * for. `startOn` is the command that starts a created role role_hosts puts on another host than the caller's, with where its instructions go.
+ * for. `startOn` is the command that starts a created role role_hosts puts on another host than the caller's, with where its instructions go; `startRefused` says in its place why Quota Balancer lets the role start nowhere.
  */
-export type RoleView = { role: string; purpose: string | null; permissions: Permission[]; granted: Permission[]; revoked: Permission[]; startOn?: StartOn };
+export type RoleView = { role: string; purpose: string | null; permissions: Permission[]; granted: Permission[]; revoked: Permission[]; startOn?: StartOn; startRefused?: string };
 
 /**
  * Names no created role takes: the roles tmb ships, the planner's other name, and the names the
@@ -44,9 +44,11 @@ export function roleList(store: Store, actor: Actor, input: unknown, context?: O
   validateInput("team_role_list", roleListSchema, input);
   const changes = changesInForce(store);
   const created = store.listRoles().map(({ name }): RoleView => {
-    const start = context === undefined ? null : hostStartOf(store, actor, name, context.tmbCommand, context.localSession);
+    const start = context === undefined ? null : offeredStartOf(store, actor, name, context.tmbCommand, context.localSession);
     if (start === null) return viewOf(store, name, changes);
-    const startOn = start(agentStartLine(name), context!.projectDir);
+    const offered = start(agentStartLine(name), context!.projectDir);
+    if ("startRefused" in offered) return { ...viewOf(store, name, changes), ...offered };
+    const { startOn } = offered;
     return { ...viewOf(store, name, changes), startOn: { ...startOn, instructions: startOn.instructions === undefined ? AGENT_INSTRUCTIONS : `${startOn.instructions} ${AGENT_INSTRUCTIONS}` } };
   });
   return [...Object.keys(DEFAULT_ROLES).map((role) => viewOf(store, role, changes)), ...created];

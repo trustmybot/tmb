@@ -1191,3 +1191,17 @@ test("a panel host whose pair the billing policy refuses gets the reason in plac
   unsetSetting(store, HUMAN, "quota_balancer");
   expect(status().starts).toContainEqual({ part: "report", startOn: expect.objectContaining({ host: A }) });
 });
+
+test("with balancing off, a panel's hosts other than the planner's get the reason in place of a start", async () => {
+  await featureWithWork();
+  writeSetting(store, HUMAN, "quota_balancer", { enabled: false });
+  registerHostModels(C, { takesApiKey: true });
+  writeSetting(store, HUMAN, "role_models", { [C]: { reviewer: { model: "m", billing: "api" } } });
+  const { starts } = planner(ASK).panel as PanelStatus;
+  const of = (host: string) => starts.find((each) => ("host" in each ? each.host : "startOn" in each && each.startOn.host) === host);
+  expect(of(A)).toEqual({ part: "report", startOn: expect.objectContaining({ host: A }) });
+  expect(of(B)).toEqual({ part: "report", host: B, startRefused: expect.stringMatching(/host-b: .*only on the planner's host, host-a.*Ask the user.*enabled = true.*its limits/u) });
+  expect(of(C)).toEqual({ part: "report", host: C, startRefused: expect.stringMatching(/host-c: .*billed by API.*only on the planner's host, host-a/u) });
+  const run = start(B);
+  expect(status().replacements).toEqual([expect.objectContaining({ runs: [run], host: B, startRefused: expect.any(String) })]);
+});

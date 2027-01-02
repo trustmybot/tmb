@@ -390,9 +390,10 @@ export function panelStartsOf(store: Store, actor: Actor & { kind: "agent" }, co
     return existsSync(folder) ? folder : folderOf(host);
   };
   const spawnName = context.spawnName === undefined ? undefined : nameSpawn(store, context.spawnName, { kind: "feature", id: feature.id, title: feature.name });
-  const { role_models: models, quota_balancer } = readSettings(store);
+  const settings = readSettings(store);
+  const { role_models: models, quota_balancer } = settings;
   const on = (part: PanelPart, host: string, folder: (host: string) => string): PanelStart => {
-    const startRefused = quota_balancer ? startRefusedOn(REVIEWER, [host], models) : null;
+    const startRefused = startRefusedOn(REVIEWER, [host], settings, { localSession: context.localSession, plannerHost: actor.host });
     if (startRefused !== null) return { part, host, startRefused };
     const preference = models?.[host]?.[REVIEWER];
     const needsCommand = preference !== undefined && (

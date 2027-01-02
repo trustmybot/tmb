@@ -787,6 +787,65 @@ describe("a pair the billing policy refuses", () => {
     }
   });
 
+  const IN_RANGE: Pair = { model: "sonnet", range: [{ model: "haiku" }, { model: "opus" }] };
+  const expectRefused = (view: { startRefused?: string }, ...parts: string[]) => {
+    expect("startOn" in view || "spawnName" in view).toBe(false);
+    for (const part of [...parts, "quota_balancer", "Ask the user"]) expect(view.startRefused).toContain(part);
+  };
+
+  test("a pair with a range that the API bills is refused like one without", async () => {
+    const read = await briefs();
+    pairs({ ...IN_RANGE, billing: "api" }, { ...IN_RANGE, billing: "api" });
+    for (const enabled of [false, true]) {
+      policy({ enabled });
+      for (const brief of await read()) expectRefused(brief, `${OWN}: `, "is billed by API");
+    }
+    pairs({ ...IN_RANGE, billing: "api" }, IN_RANGE);
+    for (const brief of await read()) expect(brief.startOn?.host).toBe("auto");
+  });
+
+  test("a created role's listing says why it gives no start, on the one host the role may run on", () => {
+    roleCreate(store, ON_OWN, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", permissions: [] });
+    const designer = (localSession?: LocalSession) => roleList(store, ON_OWN, {}, { ...hostContext(), ...(localSession === undefined ? {} : { localSession }) }).find(({ role }) => role === "designer")!;
+    const stored = (own: Pair, second: Pair) => writeSetting(store, HUMAN, "role_models", { [OWN]: { designer: own }, [SECOND]: { designer: second } });
+    for (const value of [{ enabled: false }, { enabled: true }, { enabled: false, limits: { [OWN]: { weekly: 80 } } }]) {
+      policy(value);
+      roleHosts({});
+      for (const pair of [API, { ...IN_RANGE, billing: "api" } as Pair]) {
+        stored(pair, SUBSCRIPTION);
+        expectRefused(designer(), `${OWN}: the designer is billed by API`);
+      }
+      stored(IN_RANGE, API);
+      expect(designer().startOn?.host).toBe(OWN);
+      roleHosts({ designer: SECOND });
+      expectRefused(designer(), `${SECOND}: the designer is billed by API`);
+      stored(API, SUBSCRIPTION);
+      expect(designer().startOn?.host).toBe(SECOND);
+      expect("startRefused" in designer()).toBe(false);
+    }
+    unsetSetting(store, HUMAN, "quota_balancer");
+    stored(API, API);
+    expect(designer().startOn?.host).toBe(SECOND);
+  });
+
+  test("in a local planner session, a pair with no range is refused for the session's server", async () => {
+    const localSession: LocalSession = { server: "http://127.0.0.1:11434", model: "q" };
+    const { id } = taskStart(store, ON_OWN, spec(), context());
+    const read = () => taskBrief(store, ON_OWN, { id }, { ...hostContext(), localSession });
+    for (const value of [{ enabled: false }, { enabled: true }, { enabled: false, limits: { [OWN]: { weekly: 80 } } }]) {
+      policy(value);
+      for (const pair of [undefined, SUBSCRIPTION, API]) {
+        pairs(pair, pair);
+        expectRefused(read(), `${OWN}: the worker runs on this planner session's local server`, "range");
+      }
+      pairs(IN_RANGE);
+      expect(read().startOn?.host).toBe(value.enabled ? "auto" : OWN);
+    }
+    unsetSetting(store, HUMAN, "quota_balancer");
+    pairs();
+    expect(read().startOn?.argv).toContain(localSession.server);
+  });
+
   test("a conversation that an API key paid for does not go on, and says so in the same words", () => {
     registerResume(OWN, { holds: () => true, command: () => ({ argv: ["unused"] }) });
     const { id: taskId } = taskStart(store, ON_OWN, spec(), context());
