@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { isObject } from "../common/index.ts";
+import { isObject, parseUtcReset } from "../common/index.ts";
 import { type QuotaProbe, quotaWindow, type SubscriptionQuota } from "../host-adapter.ts";
 
 const accountMismatch = {};
@@ -54,7 +54,7 @@ export async function readCliQuota(
         const { utilization, resets_at } = window;
         // An unused window will start at the next use. Give it its full duration for scoring.
         const reset = resets_at === null && utilization === 0 ? observedAt + minutes * 60_000
-          : typeof resets_at === "string" ? Date.parse(resets_at) : NaN;
+          : parseUtcReset(typeof resets_at === "string" ? resets_at.replace(/\+00:00$/, "Z") : resets_at);
         quota[key] = quotaWindow(utilization, Math.floor(reset / 1000), minutes, observedAt);
       }
       if (!quota.five_hour && !quota.weekly) throw new Error("Missing Claude rate limits");

@@ -1,4 +1,4 @@
-import { isObject } from "../common/index.ts";
+import { isObject, parseUtcReset, programOnAbsolutePath } from "../common/index.ts";
 import type { QuotaProbe, QuotaWindow } from "../host-adapter.ts";
 import { HOST_COMMAND, HOST_ID, ROLE_RUN } from "./host.ts";
 
@@ -23,7 +23,7 @@ function usageWindow(bucket: Record<string, unknown>, id: string, window: string
   if (bucket.window !== window || typeof remaining !== "number" || !Number.isFinite(remaining) || remaining < 0 || remaining > 1) {
     throw new Error(`Invalid Antigravity quota for ${id}`);
   }
-  const reset = typeof bucket.reset_time === "string" ? Date.parse(bucket.reset_time) : NaN;
+  const reset = parseUtcReset(bucket.reset_time);
   const end = now + minutes * 60_000;
   const skew = window === "5h" && remaining === 1 ? RESET_SKEW_MS : 0;
   if (!Number.isFinite(reset) || reset <= now || reset > end + skew) {
@@ -33,7 +33,7 @@ function usageWindow(bucket: Record<string, unknown>, id: string, window: string
 }
 
 export async function readUsageQuota(env: NodeJS.ProcessEnv, probe: QuotaProbe) {
-  const program = Bun.which(HOST_COMMAND, { PATH: env.PATH ?? "" });
+  const program = programOnAbsolutePath(HOST_COMMAND, env.PATH);
   if (!program) return { reason: "Antigravity CLI is unavailable. Put agy on PATH." };
 
   const reply = await probe(program, ["usage", "--json"], env, undefined, undefined, { timeoutMs: USAGE_TIMEOUT_MS });

@@ -130,6 +130,21 @@ function agyEnv(report: unknown): NodeJS.ProcessEnv {
   return { ...env, AGY_REPORT: JSON.stringify(report) };
 }
 
+test.each([
+  ["antigravity", "agy", "agy usage --json"],
+  ["codex", "codex", "codex app-server"],
+  ["claude-code", "claude", "claude-code get_usage"],
+] as const)("%s reads usage only from absolute PATH entries", async (host, command, quotaSource) => {
+  const login = { ...cliEnv(), ...agyEnv(agyReport(Date.now())) };
+  const relative = path.relative(process.cwd(), home);
+  expect(path.isAbsolute(relative)).toBe(false);
+  expect(await probeSubscriptionQuota(host, { ...login, PATH: relative })).toHaveProperty("reason");
+  mkdirSync(path.join(home, "decoy"));
+  writeFileSync(path.join(home, "decoy", command), `#!${process.execPath}\nprocess.exit(1);\n`, { mode: 0o700 });
+  expect(await probeSubscriptionQuota(host, { ...login, PATH: [path.join(relative, "decoy"), home].join(path.delimiter) }))
+    .toHaveProperty("source", quotaSource);
+});
+
 test("Antigravity selects the model's quota group at dispatch", async () => {
   const now = Date.now();
   setSystemTime(new Date(now));
@@ -172,6 +187,24 @@ test.each([
   Object.assign(report.command.data.groups[0]!.buckets[0]!, override);
   const { recheck } = await probeSubscriptionQuota("antigravity", agyEnv(report));
   expect(recheck?.(agyCommand("gemini-helium-medium"))).toHaveProperty("reason", expect.stringContaining("gemini-5h"));
+});
+
+test.each([
+  ["2027-02-29T00:00:00Z", null],
+  ["2027-02-28T24:00:00Z", null],
+  ["2027-03-01T00:00:00+00:00", null],
+  ["2027-03-01 00:00:00Z", null],
+  ["2027-03-01T00:00:00Z", 0],
+  ["2027-03-01T00:00:00.123456Z", 123],
+] as const)("Antigravity validates the UTC reset %s", async (reset_time, milliseconds) => {
+  const now = Date.UTC(2027, 1, 28, 23);
+  setSystemTime(new Date(now));
+  const report = agyReport(now);
+  Object.assign(report.command.data.groups[0]!.buckets[0]!, { reset_time, remaining_fraction: 1 });
+  const { recheck } = await probeSubscriptionQuota("antigravity", agyEnv(report));
+  const quota = recheck?.(agyCommand("gemini-helium-medium"));
+  if (milliseconds === null) expect(quota).toHaveProperty("reason", "Invalid or expired Antigravity reset for gemini-5h");
+  else expect(quota).toHaveProperty("five_hour", { used: 0, resetAt: Date.UTC(2027, 2, 1) + milliseconds });
 });
 
 test.each([
@@ -253,6 +286,19 @@ test.each([{}, { ANTHROPIC_BASE_URL: "https://api.anthropic.com" }])(
         { type: "control_request", request_id: expect.any(String), request: { subtype: "get_usage", skip_behaviors: true } },
       ]);
   });
+
+test.each([
+  ["2027-02-29T00:00:00+00:00", false],
+  ["2027-02-28T24:00:00+00:00", false],
+  ["2027-03-01T00:00:00.123456+00:00", true],
+] as const)("Claude validates the UTC reset %s", async (resets_at, accepted) => {
+  setSystemTime(new Date(Date.UTC(2027, 1, 28, 23)));
+  const reading = await probeSubscriptionQuota("claude-code", {
+    ...cliEnv(), CLAUDE_USAGE: JSON.stringify({ ...cliUsage, rate_limits: { five_hour: { utilization: 0, resets_at } } }),
+  });
+  if (accepted) expect(reading).toHaveProperty("five_hour", { used: 0, resetAt: Date.UTC(2027, 2, 1) });
+  else expect(reading).toHaveProperty("reason");
+});
 
 test("Claude reads quota with the environment token and parent session marker absent from both commands", async () => {
   const login = { ...cliEnv(), CLAUDE_CODE_OAUTH_TOKEN: "made-up-token", CLAUDECODE: "1", CHECK_CLAUDE_ENV: "1" };

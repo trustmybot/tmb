@@ -14,6 +14,7 @@ export { entriesIn, type HostEnv, homeFolder, hostFolder, isFileNameId, lastWrit
 export { isKeptGap, keptFile, MarkedFiles, type MarkedFilesResult } from "./marked-files.ts";
 export { modelAdviceOf } from "./model-advice.ts";
 export { oncePerRead } from "./once-per-read.ts";
+export { parseUtcReset, programOnAbsolutePath } from "./quota-input.ts";
 export { answersOf, answersUnder, askedText, idAsked, isNotHere, LEAVE_AS_IS, NOT_HERE, notHereAlone, questionText, shownOptions, typedTexts, unknownKey, withDetail } from "./question-answers.ts";
 export { keptRecordLine, listed, setUpRecord, shown } from "./record.ts";
 export { markedSkillFileText, SkillFiles, type SkillFilesSpec } from "./skill-files.ts";

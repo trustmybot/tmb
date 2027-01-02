@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { MAX_SUBSCRIPTION_QUOTA_AGE_MS, takeLock } from "../../engine/index.ts";
-import { homeFolder, isObject } from "../common/index.ts";
+import { homeFolder, isObject, programOnAbsolutePath } from "../common/index.ts";
 import { type QuotaProbe, type QuotaWindow, quotaWindow, type SubscriptionQuota } from "../host-adapter.ts";
 import { readCliQuota } from "./cli-quota.ts";
 
@@ -87,7 +87,7 @@ export function statusLineSource(command: string, overrides: readonly string[], 
       return overrideNames.has(name) || name.startsWith("CLAUDE_CODE_USE_") || name.startsWith("ANTHROPIC_");
     });
     if (hasOverride) throw new Error("Provider override");
-    const program = Bun.which(command, { PATH: env.PATH ?? "" });
+    const program = programOnAbsolutePath(command, env.PATH);
     if (!program) throw new Error("Host unavailable");
     // Claude Code reports a signed-out account as JSON with exit status 1.
     const auth = await probe(program, ["auth", "status", "--json"], env, undefined, explainIgnoredToken
