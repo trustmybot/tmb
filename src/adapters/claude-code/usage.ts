@@ -114,11 +114,10 @@ export function usageOfTranscript(text: string, mainSessionId?: string): ModelUs
   return usageOf(requestsOf(text, mainSessionId));
 }
 
-/** The requests in the transcript at `file`, only those of what was written at `since` or later when it is given; null when it cannot be read. */
-export function requestsSince(file: string, since?: string): ModelRequest[] | null {
+/** The requests in the transcript at `file`, only those of what was written from `since` to `until`, each open when left out; null when it cannot be read. */
+export function requestsSince(file: string, since?: string, until?: string): ModelRequest[] | null {
   try {
-    const text = readFileSync(file, "utf8");
-    return requestsOf(since === undefined ? text : textSince(text, since));
+    return requestsOf(textBetween(readFileSync(file, "utf8"), since, until));
   } catch {
     return null;
   }
@@ -131,7 +130,7 @@ export function requestsSince(file: string, since?: string): ModelRequest[] | nu
 export function sessionRequestsSince(file: string, since?: string): SessionRequest[] | null {
   try {
     const text = readFileSync(file, "utf8");
-    const entries = entriesOf(since === undefined ? text : textSince(text, since));
+    const entries = entriesOf(textBetween(text, since));
     const providerIds = new Map(entries.flatMap(({ message, requestId }) => (requestId === null ? [] : [[message.id, requestId]])));
     const stopped = new Set(entries.flatMap(({ message }) => (named(message.stop_reason) === null ? [] : [message.id])));
     const newest = entries.at(-1)?.message.id;
@@ -209,18 +208,20 @@ function routeOfLine(line: string): SessionRoute {
 /**
  * The tool calls in a transcript's text: each tool_use block once, by its id, under its tool's name,
  * and the characters of the tool_result that answers it. A result whose call is not in the
- * transcript counts for no tool. Null when the text holds no message tmb can read.
+ * transcript counts for no tool. Null when the text holds no message tmb can read. The results are looked for in `whole`, as the
+ * result of a part's last call can come after that part.
  */
-export function toolsOfTranscript(text: string): ToolCounts | null {
+export function toolsOfTranscript(text: string, whole = text): ToolCounts | null {
   const messages = messagesOf(text);
   if (messages.length === 0) return null;
-  const blocks = messages.flatMap((message) => (Array.isArray(message.content) ? message.content.filter(isObject) : []));
+  const blocksOf = (held: Record<string, unknown>[]) => held.flatMap((message) => (Array.isArray(message.content) ? message.content.filter(isObject) : []));
+  const blocks = blocksOf(messages);
   const nameOfCall = new Map<string, string>();
   for (const block of blocks) {
     if (block.type === "tool_use" && typeof block.id === "string" && typeof block.name === "string") nameOfCall.set(block.id, calledTool(block.name, isObject(block.input) ? block.input : {}).tool);
   }
   const resultOfCall = new Map<string, unknown>();
-  for (const block of blocks) {
+  for (const block of whole === text ? blocks : blocksOf(messagesOf(whole))) {
     if (block.type === "tool_result" && typeof block.tool_use_id === "string") resultOfCall.set(block.tool_use_id, block.content);
   }
   return toolCountsOf([...nameOfCall].map(([call, name]) => ({ name, result: resultOfCall.get(call) })));
@@ -334,14 +335,15 @@ function writtenAt(line: string): string | null {
   }
 }
 
-/** The lines of a transcript's text written at `since` or later, as Claude Code goes on in one file when it resumes a session; a line that names no time goes with the one before it. */
-function textSince(text: string, since: string): string {
-  let kept = false;
+/** The lines of a transcript's text written from `since` to `until`, both included and each open when left out, as Claude Code goes on in one file when it resumes a session or a subagent; a line that names no time goes with the one before it. */
+function textBetween(text: string, since?: string, until?: string): string {
+  if (since === undefined && until === undefined) return text;
+  let kept = since === undefined;
   return text
     .split("\n")
     .filter((line) => {
       const at = writtenAt(line);
-      if (at !== null) kept = at >= since;
+      if (at !== null) kept = (since === undefined || at >= since) && (until === undefined || at <= until);
       return kept;
     })
     .join("\n");
@@ -349,20 +351,20 @@ function textSince(text: string, since: string): string {
 
 /**
  * The tokens, effort, provider, billing, tool calls and first prompt of the transcript at `file`, from one read of the file:
- * a long worker's transcript is megabytes, and the stop hook runs on the host's critical path. With `since`, only of what
- * was written then or later. Each is null when the file cannot be read. A subagent's lines name its parent's session, so
+ * a long worker's transcript is megabytes, and the stop hook runs on the host's critical path. With `since` and
+ * `until`, only of what was written between them, both included. Each is null when the file cannot be read. A subagent's lines name its parent's session, so
  * all its requests count; `mainSessionId` is given only for that main session's own transcript, whose tokens are then of the requests it made.
  */
-export function subagentTranscriptFile(file: string | undefined, since?: string, mainSessionId?: string): SubagentTranscript {
+export function subagentTranscriptFile(file: string | undefined, since?: string, mainSessionId?: string, until?: string): SubagentTranscript {
   const unread = { usage: null, requests: [], effort: null, ...NO_ROUTE, tools: null, prompt: null };
   if (file === undefined) return unread;
-  let text: string;
+  let whole: string;
   try {
-    text = readFileSync(file, "utf8");
+    whole = readFileSync(file, "utf8");
   } catch {
     return unread;
   }
-  if (since !== undefined) text = textSince(text, since);
+  const text = textBetween(whole, since, until);
   const requests = requestsOf(text, mainSessionId);
-  return { usage: usageOf(requests), requests, effort: effortOfTranscript(text), ...routeOfTranscript(text), tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) };
+  return { usage: usageOf(requests), requests, effort: effortOfTranscript(text), ...routeOfTranscript(text), tools: toolsOfTranscript(text, whole), prompt: firstPromptOfTranscript(text) };
 }

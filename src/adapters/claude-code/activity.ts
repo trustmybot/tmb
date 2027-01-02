@@ -39,6 +39,12 @@ export function besideTranscript(file: string): { folder: string; hostAgentId: s
   return hostAgentId === undefined ? { folder: subagentsFolder(path.join(dir, name)), hostAgentId: null } : { folder: dir, hostAgentId };
 }
 
+/** The transcript of the subagent `hostAgentId` that runs in the main session whose transcript is at `mainTranscript`; null when either has no such name. */
+export function subagentTranscriptBeside(mainTranscript: string, hostAgentId: string): string | null {
+  const place = besideTranscript(mainTranscript);
+  return place === null || !isFileNameId(hostAgentId) ? null : path.join(place.folder, subagentFile(hostAgentId, ".jsonl"));
+}
+
 /** The files of one subagent: its own transcript, what Claude Code says of it, and the transcript of the main session it ran in. */
 export type SubagentFiles = { hostAgentId: string; transcript: string; meta: string; mainTranscript: string };
 

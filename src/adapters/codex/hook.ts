@@ -19,7 +19,7 @@ const TRACKED_TOOLS = new Set([EDIT_TOOL, TOOL_CALL_TOOL, ...SPAWN_AGENT_TOOLS, 
 /**
  * The tmb events Codex's hooks raise: the session start, a subagent's start and stop, and the calls of
  * tmb's tools a worker names its task with and those that need a run open. Codex gives no failed-spawn event. Its next attempt uses a fresh name from the brief.
- * A follow-up turn of a subagent that stopped raises its stop but no start, and its call raises nothing: the stop's turn times tell the engine. The main agent's prompt, which may claim a run for its session, comes with its turn.
+ * A follow-up turn of a subagent that stopped raises its stop but no start, and its call raises nothing: the stop's turn times tell the engine, or the follow-up's own call when that names another task. The main agent's prompt, which may claim a run for its session, comes with its turn.
  */
 export const CODEX_EVENTS: readonly TmbEventType[] = ["session-start", "before-agent-start", "after-agent-stop", "worker-in-folder", "agent-tool-call", "main-agent-prompt"];
 

@@ -15,6 +15,9 @@ export function transcriptOf(id: string, env: HostEnv = process.env): string | u
   return conversationFolders(env).map((folder) => path.join(folder, id, CONVERSATION_TRANSCRIPT)).find((file) => existsSync(file));
 }
 
+/** Whether a request is of the part of a transcript that is read. */
+export type RequestFilter = (request: Pick<ModelRequest, "last">) => boolean;
+
 type Conversation = { id: string } & Pick<TranscriptReading, "requests" | "started">;
 
 /**
@@ -22,8 +25,9 @@ type Conversation = { id: string } & Pick<TranscriptReading, "requests" | "start
  * depth: an agent's transcript names the conversation of each agent it started, which is kept in the folder beside its own. A start whose
  * result names no conversation may have failed, or may be of an agent whose requests are missing. What a transcript copied from its
  * starter's is left out. `starter` is the run's own, null when its transcript cannot be found; a main agent has none.
+ * `isIn` picks the requests of one part of the run's time, its own and those of the agents it started.
  */
-export function runRequestsOf(file: string | undefined, reading: TranscriptReading, starter?: Conversation | null): RequestReading {
+export function runRequestsOf(file: string | undefined, reading: TranscriptReading, starter?: Conversation | null, isIn: RequestFilter = () => true): RequestReading {
   const folder = file === undefined ? null : conversationFolderOf(file);
   const run: Conversation = { id: folder === null ? "" : path.basename(folder), requests: reading.requests, started: reading.started };
   const copied = starter === undefined ? new Set<string>() : starter === null ? null : copiedFrom(starter, run);
@@ -43,9 +47,9 @@ export function runRequestsOf(file: string | undefined, reading: TranscriptReadi
     }
     const agent = { ...readTranscript(transcript), id: agentId! };
     waiting.push(...startsIn(agent, by));
-    agents.push({ agentId: agent.id, requests: ownRequests(agent.requests, copiedFrom(by, agent)) });
+    agents.push({ agentId: agent.id, requests: ownRequests(agent.requests, copiedFrom(by, agent)).filter(isIn) });
   }
-  return withStartedAgents(ownRequests(run.requests, copied), { agents, missing }, copied);
+  return withStartedAgents(ownRequests(run.requests, copied).filter(isIn), { agents, missing }, copied);
 }
 
 /** The kept transcript of the conversation `id` in the folder beside `folder`, another conversation's; null when there is none. */
@@ -56,11 +60,11 @@ function transcriptBeside(folder: string, id: string): string | null {
 
 /**
  * What the subagent `id`, whose transcript is at `file` and was read as `reading`, used: its tokens and its run's requests, without those
- * its transcript copied from its starter's. `root` is the session's main conversation.
+ * its transcript copied from its starter's; with `isIn`, only what it picks. `root` is the session's main conversation.
  */
-export function subagentRequestsOf(file: string | undefined, reading: TranscriptReading, id: string, root: string): RequestReading & { cost: ModelUsage[] | null } {
+export function subagentRequestsOf(file: string | undefined, reading: TranscriptReading, id: string, root: string, isIn?: RequestFilter): RequestReading & { cost: ModelUsage[] | null } {
   const folder = file === undefined ? null : conversationFolderOf(file);
-  const read = runRequestsOf(file, reading, folder === null ? null : starterOf(folder, id, root));
+  const read = runRequestsOf(file, reading, folder === null ? null : starterOf(folder, id, root), isIn);
   return { ...read, cost: usageOf(read.requests!.filter(({ agentId }) => agentId === undefined)) };
 }
 

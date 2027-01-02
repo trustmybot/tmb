@@ -709,7 +709,7 @@ The engine checks it.
 | `before-agent-start` | A subagent is about to start |
 | `agent-start-failed` | A subagent's start failed |
 | `after-agent-stop` | A subagent stopped |
-| `worker-in-folder` | A worker names its task from the folder it works in |
+| `worker-in-folder` | A worker names a task from the folder it works in, with `task_brief` or `task_close`; for a subagent that no run names, the call [binds it to the run its start prompt tells](../architecture/TRAJECTORY.md#which-subagent-a-run-is-of), and for one whose own work is over the call can open [a further run](../architecture/TRAJECTORY.md#a-run-on-another-task) |
 | `agent-tool-call` | A subagent calls a tmb tool that needs its run open, and that call reopens the run its earlier stop ended (trustmybot/tmb#736); a call that reopens nothing is no call of the gate |
 | `main-agent-prompt` | A main session's first prompt, which makes the session a task's worker, a feature branch's reviewer or a created role's agent when it opens with a start line (trustmybot/tmb#802); only that line, and a created role's `task_id=` line, are recorded |
 

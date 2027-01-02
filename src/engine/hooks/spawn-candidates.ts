@@ -44,7 +44,7 @@ export function startableSpawns(projectDir: string, limit: number, namer?: Spawn
     const found: SpawnCandidate[] = [];
     const session = host === undefined || hostSessionId === undefined ? null : store.sessions.factsOf(host, hostSessionId)?.id ?? null;
     const busy = (run: Run): boolean =>
-      namer === undefined || run.sessionId === null || store.boundAgentId(run.id) !== null ||
+      namer === undefined || run.sessionId === null || (run.host === host && store.boundAgentId(run.id) !== null) ||
       (!store.conversations.isSamePlanner(run.sessionId, session) && !spawnParentEnded(store, run.sessionId));
     const add = (candidate: SpawnCandidate): void => {
       if (namer === undefined) {

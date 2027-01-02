@@ -500,6 +500,64 @@ describe("a worker's tmb tool call naming its task", () => {
     expect(lastEvent()).toMatchObject({ type: "worker-in-folder", role: "worker", task: task.id, action: task.worktree, closing: true });
   });
 
+  test("from another task's worktree once its own task closed opens a run there, which takes the transcript after the first run alone", () => {
+    const at = (time: string) => `2026-12-01T00:00:${time}Z`;
+    setSystemTime(new Date(at("00")));
+    const first = boundWorker();
+    const file = path.join(project, "transcript.jsonl");
+    const response = (step_index: number, time: string, output_tokens: number) => JSON.stringify({ step_index, type: "PLANNER_RESPONSE", created_at: at(time), model: "gemini-4-neon-medium", input_tokens: 0, output_tokens, tool_calls: [{ name: "run_command", args: {} }] });
+    const lines = [response(1, "01", 10)];
+    const stop = (time: string) => {
+      setSystemTime(new Date(at(time)));
+      writeFileSync(file, lines.join("\n"));
+      adapter.answerHook("stop", subagentStop({ transcriptPath: file }), RUN);
+    };
+    withStore((store) => store.updateTask(PLANNER, first.id, { state: "in_review", move: { cause: "checks_passed", causeRef: null } }));
+    stop("10");
+    const before = boundRun();
+    expect(before).toMatchObject({ outcome: FINISHED, toolCalls: 1, cost: [{ outputTokens: 10 }] });
+
+    const worktree = path.join(project, ".tmb", "worktrees", "b");
+    mkdirSync(worktree, { recursive: true });
+    const second = withStore((store) => store.appendTask(PLANNER, { issueId: store.createIssue(PLANNER, { title: "goal" }), title: "task", spec: "{}", state: "in_progress", worktree }));
+    lines.push(response(2, "20", 3));
+    setSystemTime(new Date(at("21")));
+    adapter.answerHook("pre-tool-use", mcpCall("task_brief", { id: second }, "preToolUseCallMcpToolSubagent", { cwd: worktree }), RUN);
+    lines.push(response(3, "30", 4));
+    stop("40");
+    expect(boundRun()).toMatchObject({ taskId: second, resumedFrom: before!.id, outcome: "stopped", toolCalls: 2, cost: [{ outputTokens: 7 }] });
+    expect(withStore((store) => store.getRun(before!.id))).toEqual(before);
+  });
+
+  test("from another task's worktree in the same turn counts a helper started there on that task's run alone", () => {
+    const HELPER = "03a43331-c922-4d29-a1fb-68fbcec0c83c";
+    const at = (time: string) => `2026-12-01T00:00:${time}Z`;
+    const conversation = (id: string) => path.join(project, "brain", id, ".system_generated", "logs", "transcript_full.jsonl");
+    const write = (id: string, ...lines: Record<string, unknown>[]) => {
+      mkdirSync(path.dirname(conversation(id)), { recursive: true });
+      writeFileSync(conversation(id), lines.map((line, step_index) => JSON.stringify({ step_index, ...line })).join("\n"));
+    };
+    const response = (time: string, output_tokens: number) => ({ type: "PLANNER_RESPONSE", created_at: at(time), model: "gemini-4-neon-medium", input_tokens: 0, output_tokens });
+    setSystemTime(new Date(at("00")));
+    const first = boundWorker();
+    const worktree = path.join(project, ".tmb", "worktrees", "b");
+    mkdirSync(worktree, { recursive: true });
+    const second = withStore((store) => store.appendTask(PLANNER, { issueId: store.createIssue(PLANNER, { title: "goal" }), title: "task", spec: "{}", state: "in_progress", worktree }));
+    setSystemTime(new Date(at("10")));
+    withStore((store) => {
+      store.updateTask(PLANNER, first.id, { state: "in_review", move: { cause: "checks_passed", causeRef: null } });
+      for (const { id } of store.openRuns("worker", first.id)) store.endRun(PLANNER, id, { outcome: FINISHED, cost: null });
+    });
+    setSystemTime(new Date(at("20")));
+    adapter.answerHook("pre-tool-use", mcpCall("task_brief", { id: second }, "preToolUseCallMcpToolSubagent", { cwd: worktree }), RUN);
+    write(SUBAGENT, response("05", 10), { ...response("25", 3), tool_calls: [{ name: "invoke_subagent", args: {} }] }, { type: "GENERIC", created_at: at("26"), content: `Created the following subagent:\n${JSON.stringify({ conversationId: HELPER })}` });
+    write(HELPER, response("27", 5000));
+    setSystemTime(new Date(at("40")));
+    adapter.answerHook("stop", subagentStop({ transcriptPath: conversation(SUBAGENT) }), RUN);
+    const costs = (task: string) => withStore((store) => store.listTaskRuns(task)).map((run) => run.cost!.reduce((sum, { outputTokens }) => sum + outputTokens, 0));
+    expect([costs(first.id), costs(second)]).toEqual([[10], [5003]]);
+  });
+
   test("whose arguments come as JSON text is read the same", () => {
     const task = openTask();
     adapter.answerHook("post-tool-use", started("worker"), RUN);
