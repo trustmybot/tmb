@@ -39,23 +39,21 @@ const OPEN_BRANCH_STATES = new Set(["open", "approved", "pr_open"]);
 
 const OPEN_ISSUES_SQL = "SELECT i.id, i.body, p.path AS repo FROM issues i JOIN repos p ON p.id = i.repo_id";
 const DECISIONS_SQL = `SELECT issue_id, body FROM comments WHERE kind = 'decision' AND issue_id IN ${LISTED}`;
-/** For a branch Git cannot read, the engine judges its newest completed task's commit as the historical tip. */
+/** Keep the newest verdict at each commit. The recorded tip stands in when Git cannot read the branch. */
 const FAILED_REVIEWS_SQL = `
-WITH tips AS (
-  SELECT branch.key AS feature_id, COALESCE(branch.value, (
-    SELECT t.commit_sha FROM tasks t WHERE t.feature_id = branch.key AND t.state = '${DONE}' AND t.commit_sha IS NOT NULL
-    ORDER BY t.id DESC LIMIT 1
-  )) AS commit_sha
-  FROM json_each(?) branch
+WITH verdicts AS (
+  SELECT r.feature_id, r.commit_sha, r.verdict, max(r.id)
+  FROM features f JOIN reviews r ON r.feature_id = f.id
+  WHERE f.state IN (${[...OPEN_BRANCH_STATES].map((state) => `'${state}'`).join(", ")}) AND r.verdict <> '${PANEL_REPORT}'
+  GROUP BY r.feature_id, r.commit_sha
 )
-SELECT tip.feature_id FROM tips tip
-WHERE (
-  SELECT r.verdict FROM reviews r
-  WHERE r.feature_id = tip.feature_id AND r.commit_sha = tip.commit_sha AND r.verdict <> '${PANEL_REPORT}'
-  ORDER BY r.id DESC LIMIT 1
-) <> '${VERDICT_PASS}'
-AND NOT EXISTS (
-  SELECT 1 FROM waivers w WHERE w.feature_id = tip.feature_id AND w.commit_sha = tip.commit_sha
+SELECT v.feature_id, v.commit_sha, (
+  SELECT t.commit_sha FROM tasks t WHERE t.feature_id = v.feature_id AND t.state = '${DONE}' AND t.commit_sha IS NOT NULL
+  ORDER BY t.id DESC LIMIT 1
+) AS recorded_tip
+FROM verdicts v
+WHERE v.verdict <> '${VERDICT_PASS}' AND NOT EXISTS (
+  SELECT 1 FROM waivers w WHERE w.feature_id = v.feature_id AND w.commit_sha = v.commit_sha
 )`;
 /** The open issue each issue has waited on longest. */
 const BLOCKERS_SQL = `
@@ -239,7 +237,7 @@ export class LiveProjectQueries {
       const task = own.find(({ state }) => state === IN_PROGRESS || state === IN_REVIEW);
       if (task !== undefined) return { group: "now", why: { reason: "task", detail: { task_id: String(task.id), title: String(task.title) } } };
       const branchOf = ({ feature_id, feature_name }: Row) => ({ feature_id: String(feature_id), name: String(feature_name) });
-      const failed = own.find(({ feature_id }) => failedReviews.has(feature_id));
+      const failed = own.find(({ feature_id }) => failedReviews.has(String(feature_id)));
       if (failed !== undefined) return { group: "blocked", why: { reason: "review", detail: branchOf(failed) } };
       const pullRequest = own.map(({ feature_id }) => openPullRequests.get(feature_id)).find((found) => found !== undefined);
       if (pullRequest !== undefined) return { group: "now", why: { reason: "pull_request", detail: { pull_request_id: String(pullRequest.id), title: pullRequest.title as string | null } } };
@@ -251,10 +249,21 @@ export class LiveProjectQueries {
   }
 
   /** A panel can change how the engine resolves a failed review, but the same branch still counts as blocked. */
-  private branchesWithFailedReview(projectDir: string): Set<unknown> {
+  private branchesWithFailedReview(projectDir: string): Set<string> {
+    const candidates = Map.groupBy(this.reader.all(FAILED_REVIEWS_SQL), ({ feature_id }) => feature_id);
+    const failed = new Set<string>();
+    if (candidates.size === 0) return failed;
+
     const tipOf = this.reader.cachedTipOf(projectDir);
-    const tips = [...OPEN_BRANCH_STATES].flatMap((state) => this.reader.store.listFeatures(state).map((feature) => [feature.id, tipOf(feature)]));
-    return new Set(this.reader.all(FAILED_REVIEWS_SQL, JSON.stringify(Object.fromEntries(tips))).map(({ feature_id }) => feature_id));
+    for (const state of OPEN_BRANCH_STATES) {
+      for (const feature of this.reader.store.listFeatures(state)) {
+        const reviews = candidates.get(feature.id);
+        if (reviews === undefined) continue;
+        const tip = tipOf(feature) ?? reviews[0]!.recorded_tip;
+        if (reviews.some(({ commit_sha }) => commit_sha === tip)) failed.add(feature.id);
+      }
+    }
+    return failed;
   }
 
   /** Whether a task of those given is done and its work merged, by its feature branch or the pull request it is bound to. */

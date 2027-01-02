@@ -317,7 +317,7 @@ test("the read uses as many statements for thirty issues, tasks and open branche
     const query = counted.query.bind(counted);
     let count = 0;
     counted.query = ((sql: string) => ((count += 1), query(sql))) as typeof counted.query;
-    queriesOf(counted).projects.liveProjects("/work/shop", { search: "issue" });
+    new RecordQueries(counted, undefined, () => clock).projects.liveProjects(record.dir, { search: "issue" });
     counted.close();
     return count;
   };
@@ -331,7 +331,7 @@ test("the read uses as many statements for thirty issues, tasks and open branche
 
 test("blocked reviews agree with the engine on verdicts, tips, waivers and panels", () => {
   const older = "a".repeat(40);
-  const cases = ["none", "pass", "fail", "older", "fixed", "waived", "panel", "panel-only", "historical", "closed"];
+  const cases = ["none", "pass", "fail", "older", "fixed", "waived", "panel", "panel-only", "historical", "passed-elsewhere", "closed"];
   const features = new Map(cases.map((name) => [name, branch(`feat/${name}`)]));
   for (const [name, featureId] of features) {
     store.appendTask(PLANNER, { issueId: issue(name), title: name, state: "done", featureId, commitSha: TIP });
@@ -339,7 +339,10 @@ test("blocked reviews agree with the engine on verdicts, tips, waivers and panel
     store.appendReview(PLANNER, { featureId, commitSha: name === "older" ? older : TIP, verdict: name === "pass" ? "pass" : "fail" });
     if (name === "fixed") store.appendReview(PLANNER, { featureId, commitSha: TIP, verdict: "pass" });
     if (name === "waived") store.recordWaiver(HUMAN, { featureId, commitSha: TIP, reason: "Trivial" });
-    if (name === "panel") store.appendReview(PLANNER, { featureId, commitSha: older, verdict: "pass" });
+    if (name === "passed-elsewhere") {
+      store.appendReview(PLANNER, { featureId, commitSha: "b".repeat(40), verdict: "fail" });
+      store.appendReview(PLANNER, { featureId, commitSha: older, verdict: "pass" });
+    }
     if (name === "closed") store.updateFeature(PLANNER, featureId, { state: "closed" });
   }
   const reviewer: Actor = { kind: "agent", role: "reviewer", host: "codex" };
@@ -351,9 +354,15 @@ test("blocked reviews agree with the engine on verdicts, tips, waivers and panel
   const tipOf = ({ name }: { name: string }) => name === "feat/historical" ? null : TIP;
   const queries = new RecordQueries(db, () => tipOf, () => clock);
   const expected = queries.attention.needsAttention("/work/shop").filter(({ cause }) => cause === "review_failed");
-  expect(expected.map(({ work_name }) => work_name).sort()).toEqual(["feat/fail", "feat/historical", "feat/panel"]);
+  expect(expected.map(({ work_name }) => work_name).sort()).toEqual(["feat/fail", "feat/historical", "feat/panel", "feat/passed-elsewhere"]);
   expect(expected.find(({ work_name }) => work_name === "feat/panel")?.resolved_by).toContain("panel review");
-  const { projects } = queries.projects.liveProjects("/work/shop");
+  const tipReads: string[] = [];
+  const live = new RecordQueries(db, () => (feature) => {
+    tipReads.push(feature.name);
+    return tipOf(feature);
+  }, () => clock);
+  const { projects } = live.projects.liveProjects("/work/shop");
   const blocked = projects.flatMap((project) => project.blocked.flatMap((item) => item.reason === "review" ? [item.detail.feature_id] : []));
   expect(blocked.sort()).toEqual(expected.map(({ work_id }) => work_id).sort());
+  expect(tipReads.sort()).toEqual(["feat/fail", "feat/historical", "feat/older", "feat/panel", "feat/passed-elsewhere"]);
 });
