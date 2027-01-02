@@ -24,7 +24,7 @@ Check the actual reach at close and before delivery. For a changed pick, record 
 
 For costly tests and a resumable local Reviewer, consider [a reading pass](#let-the-reviewer-read-first) before opening.
 
-On a finished tip made by a close or a base merge, use `feature_brief` with `review`. If work is still open, intermediate delivery requires the user's waiver. Open again on a new tip. A later round judges the fix and carried findings. Keep independent work on its own branch.
+First [correct the docs](delivery.md#correct-the-docs). On a finished tip made by a close or a base merge, use `feature_brief` with `review`. If work is still open, intermediate delivery requires the user's waiver. Open again on a new tip. A later round judges the fix and carried findings. Keep independent work on its own branch.
 
 Wait for the configured test suites. If the call times out, first read the brief without `review`: `tests.refused` names the failures; with none there and no accepted result, call again to join the run. On a new failure, retry a suspected flake or fix the failure in a task. Reuse the recorded results. In `tests`, `buildsOn` describes a run reusing an earlier clean result and `noTestsSet` indicates suites absent from config. Check `noCleanResult` for missing or failed suites and `failingSkippedOnBase` for tests skipped at the base and report unusable results such as `noTest`. The reviewer does not repeat these suites.
 

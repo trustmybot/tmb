@@ -6,6 +6,12 @@ Read after a task closes or on return to a branch awaiting review, a PR or merge
 
 Trust the completed checklist and integrated range. Resolve new callers, evidence gaps or out-of-scope files reported by close. Verify design and product fit without rerunning Worker checks or repeating the review. For unfinished criteria, see [the task checklist](acceptance.md#the-tasks-checklist). If the main folder changed, tell the user which files, how, and the command to restore them. Leave restoration to the user. Bring new areas or concepts to tmb-code-graph-knowledge.
 
+## Correct the docs
+
+Do this in every strategy once the code tasks are in, before opening the review, and again after a fix that changed behavior.
+
+Search the docs, prompts and skills at the feature tip for the names, values, states and rules the branch changed, with `code_graph_find` and a text search. Include pages workers reported. Correct what the branch made false in one [docs task](planning-details.md#docs-tasks) on the same branch. With nothing false, start none.
+
 ## Integrate and review
 
 Bring in the base when it moves and before review, unless `lacksBase.reviewHolds` allows review without it. Push before the first review. Once a pass or waiver has covered the branch, wait for one on the new tip before pushing. Use tmb-recovery for conflicts or failed reviews.
