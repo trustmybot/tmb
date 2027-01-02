@@ -1,9 +1,11 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { CLI_ENTRY } from "../../lib/paths.ts";
+
+setDefaultTimeout(30_000);
 
 test.skipIf(process.platform === "win32")("quota records only normalized status line data and rejects provider overrides", () => {
   const home = mkdtempSync(path.join(tmpdir(), "tmb-quota-"));

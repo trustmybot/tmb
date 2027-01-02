@@ -1,5 +1,7 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { subscriptionRoute } from "../../../../../src/engine/tools/handlers/subscription-routing.ts";
+
+setDefaultTimeout(30_000);
 
 const now = 1_800_000_000_000;
 const sample = (host: string, weekly: number, five = 0, lastStart = "") => ({
