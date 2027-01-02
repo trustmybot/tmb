@@ -6,8 +6,17 @@ import { homeFolder, isObject } from "../common/index.ts";
 import { type QuotaProbe, type QuotaWindow, quotaWindow, type SubscriptionQuota } from "../host-adapter.ts";
 
 const windows = ["five_hour", "weekly"] as const;
+const MAX_SESSION_STATES = 128;
+const MAX_STATE_AGE_MS = 8 * 24 * 60 * 60 * 1000;
+const MAX_STATE_FILE_BYTES = MAX_SESSION_STATES * 256 + 2;
 type Peak = QuotaWindow & { observedAt: number };
-type Snapshot = Pick<SubscriptionQuota, "account" | "source" | "observedAt"> & Record<typeof windows[number], Map<number, Peak>>;
+type Snapshot = Pick<SubscriptionQuota, "account" | "source" | "observedAt"> &
+  { receivedAt: number } & Record<typeof windows[number], Map<number, Peak>>;
+type ReportState = { total: number | null; observedAt: number } & Partial<Record<typeof windows[number], number>>;
+
+function isApiDuration(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
 
 function retainPeak(peaks: Map<number, Peak>, reading: Peak) {
   const prior = peaks.get(reading.resetAt);
@@ -59,10 +68,11 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
   }
 
   // Rebuild the public result on both paths. Neither the status line nor the file is trusted.
-  function normalize(input: unknown, account: string, observedAt: number, stored: boolean, repair = false): Snapshot {
+  function normalize(input: unknown, account: string, observedAt: number, stored: boolean, repair = false, receivedAt = observedAt): Snapshot {
     const now = Date.now();
-    if (!isObject(input) || !Number.isSafeInteger(observedAt) || observedAt <= 0 || observedAt > now) throw new Error("Invalid observation");
-    const quota: Snapshot = { account, source: "claude-code statusLine", observedAt, five_hour: new Map(), weekly: new Map() };
+    if (!isObject(input) || !Number.isSafeInteger(observedAt) || observedAt <= 0 ||
+        !Number.isSafeInteger(receivedAt) || receivedAt < observedAt || receivedAt > now) throw new Error("Invalid observation");
+    const quota: Snapshot = { account, source: "claude-code statusLine", observedAt, receivedAt, five_hour: new Map(), weekly: new Map() };
     for (const key of windows) {
       const value = input[!stored && key === "weekly" ? "seven_day" : key];
       if (value == null) continue;
@@ -74,9 +84,11 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
           const seconds = stored ? Number(window.resetAt) / 1000 : window.resets_at;
           const at = stored && window.observedAt !== undefined ? window.observedAt : observedAt;
           if (typeof at !== "number" || !Number.isSafeInteger(at) || at <= 0 || at > observedAt) throw new Error("Invalid window time");
-          // Validate against receipt time so a subsequent reset retires only this window.
-          const checked = quotaWindow(stored ? window.used : window.used_percentage, seconds, key === "weekly" ? 10080 : 300, at);
-          if (checked.resetAt > now) retainPeak(quota[key], { ...checked, observedAt: at });
+          // An answer can predate the status line report by longer than the window's horizon.
+          if (stored && Number(window.resetAt) <= at) throw new Error("Invalid reset time");
+          const receipt = stored ? Math.min(receivedAt, Number(window.resetAt) - 1) : receivedAt;
+          const checked = quotaWindow(stored ? window.used : window.used_percentage, seconds, key === "weekly" ? 10080 : 300, receipt);
+          if (!stored || checked.resetAt > now) retainPeak(quota[key], { ...checked, observedAt: at });
         } catch (error) {
           if (!repair) throw error;
           // A corrupt sibling must neither erase a valid peak nor block a replacement.
@@ -87,14 +99,14 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
     return quota;
   }
 
-  function snapshotContents(file: string): string | undefined {
+  function quotaContents(file: string, maxBytes = 4096): string | undefined {
     const entry = lstatSync(file, { throwIfNoEntry: false });
     if (!entry) return undefined;
     if (!entry.isFile()) throw new Error("Unsafe quota file");
     const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
       const info = fstatSync(fd);
-      if (!info.isFile() || info.size > 4096 || (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o077)))) {
+      if (!info.isFile() || info.size > maxBytes || (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o077)))) {
         throw new Error("Unsafe quota file");
       }
       return readFileSync(fd, "utf8");
@@ -103,13 +115,101 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
     }
   }
 
+  function replaceQuotaFile(file: string, data: object): void {
+    const temporary = file + "." + randomUUID();
+    try {
+      writeFileSync(temporary, JSON.stringify(data), { flag: "wx", mode: 0o600 });
+      renameSync(temporary, file);
+    } finally {
+      rmSync(temporary, { force: true });
+    }
+  }
+
+  function readReportStates(file: string, now: number): Map<string, ReportState> | undefined {
+    try {
+      const contents = quotaContents(file, MAX_STATE_FILE_BYTES);
+      if (contents === undefined) return undefined;
+      const input: unknown = JSON.parse(contents);
+      if (!isObject(input)) return undefined;
+      const states = new Map<string, ReportState>();
+      for (const [key, value] of Object.entries(input)) {
+        if (!/^[a-f0-9]{64}$/u.test(key) || !isObject(value)) return undefined;
+        const { total, observedAt } = value;
+        if ((total !== null && !isApiDuration(total)) || typeof observedAt !== "number" ||
+            !Number.isSafeInteger(observedAt) || observedAt <= 0 || observedAt > now) return undefined;
+        const state: ReportState = { total, observedAt };
+        for (const window of windows) {
+          const at = value[window];
+          if (at === undefined) continue;
+          if (typeof at !== "number" || !Number.isSafeInteger(at) || at <= 0 || at > observedAt) return undefined;
+          state[window] = at;
+        }
+        if (now - observedAt <= MAX_STATE_AGE_MS) states.set(key, state);
+      }
+      return states;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function dateReport(file: string, input: Record<string, unknown>, quota: Snapshot, previous: Snapshot | undefined): void {
+    const now = Date.now();
+    const saved = readReportStates(file, now);
+    const states = saved ?? new Map<string, ReportState>();
+    const apiDuration = isObject(input.cost) ? input.cost.total_api_duration_ms : undefined;
+    const total = typeof input.session_id === "string" && input.session_id.trim() && isApiDuration(apiDuration) ? apiDuration : null;
+    const reportIdentity = total === null
+      ? ["readings", windows.map(key => [...quota[key].values()].map(({ used, resetAt }) => [used, resetAt]))]
+      : ["session", input.session_id];
+    const key = createHash("sha256").update(JSON.stringify([quota.account, reportIdentity])).digest("hex");
+    const prior = states.get(key);
+    const { receivedAt } = quota;
+    const newAnswer = !prior || (total !== null && prior.total !== null && total > prior.total);
+    const state: ReportState = newAnswer ? { total, observedAt: receivedAt } : prior;
+    if (newAnswer) {
+      // On recovery the snapshot can still date readings it already holds.
+      if (!saved && previous?.account === quota.account) {
+        for (const window of windows) {
+          for (const peak of quota[window].values()) {
+            const old = previous[window].get(peak.resetAt);
+            if (old?.used === peak.used && old.observedAt < state.observedAt) state[window] = old.observedAt;
+          }
+        }
+      }
+      states.set(key, state);
+    }
+    const late = prior?.total != null && total !== null && total < prior.total;
+    quota.observedAt = 0;
+    for (const window of windows) {
+      const previousPeaks = previous?.account === quota.account ? previous[window] : undefined;
+      const latest = previousPeaks?.size ? Math.max(...[...previousPeaks.values()].map(peak => peak.observedAt)) : Infinity;
+      for (const [reset, peak] of quota[window]) {
+        if (reset <= now) quota[window].delete(reset);
+        else {
+          const at = state[window] ?? state.observedAt;
+          peak.observedAt = late ? Math.min(at, receivedAt, previousPeaks?.get(reset)?.observedAt ?? latest) : at;
+          quota.observedAt = Math.max(quota.observedAt, peak.observedAt);
+        }
+      }
+    }
+    if (!quota.five_hour.size && !quota.weekly.size) throw new Error("Missing quota");
+    quota.receivedAt = Math.max(quota.receivedAt, quota.observedAt);
+    const newest = [...states].sort(([, a], [, b]) => a.observedAt - b.observedAt).slice(-MAX_SESSION_STATES);
+    try {
+      replaceQuotaFile(file, Object.fromEntries(newest));
+    } catch {
+      // A sidecar that cannot be replaced must not block publication of the usage peaks.
+    }
+  }
+
   function storedQuota(contents: string, repair = false): Snapshot {
     const saved: unknown = JSON.parse(contents);
     if (!isObject(saved) || typeof saved.account !== "string" || !/^[a-f0-9]{64}$/u.test(saved.account) ||
-        saved.source !== "claude-code statusLine" || typeof saved.observedAt !== "number") {
+        saved.source !== "claude-code statusLine" || typeof saved.observedAt !== "number" ||
+        (saved.receivedAt !== undefined && typeof saved.receivedAt !== "number")) {
       throw new Error("Invalid quota snapshot");
     }
-    return normalize(saved, saved.account, saved.observedAt, true, repair);
+    return normalize(saved, saved.account, saved.observedAt, true, repair, saved.receivedAt);
   }
 
   async function recordSnapshot(stdin: string, env: NodeJS.ProcessEnv, probe: QuotaProbe): Promise<void> {
@@ -118,7 +218,6 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
     const observedAt = Date.now();
     const account = await identity(env, probe);
     const file = snapshotFile(env, true);
-    const temporary = file + "." + randomUUID();
     // All recorders share this directory. Keep host I/O outside the publication lock.
     const lock = file + ".lock";
     let release = takeLock(lock);
@@ -129,33 +228,35 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
     if (!release) throw new Error("Quota file busy");
     try {
       const quota = normalize(input.rate_limits, account, observedAt, false);
-      const contents = snapshotContents(file);
+      const contents = quotaContents(file);
+      let previous: Snapshot | undefined;
       if (contents !== undefined) {
-        let previous: Snapshot | undefined;
         try {
           previous = storedQuota(contents, true);
         } catch {
           // Only invalid cache contents are replaceable. File access errors must propagate.
         }
-        if (previous && previous.account !== account && previous.observedAt > observedAt) return;
-        if (previous?.account === account) {
-          // A newer file can carry an older observation of either window.
-          quota.observedAt = Math.max(previous.observedAt, observedAt);
-          for (const key of windows) {
-            for (const peak of previous[key].values()) retainPeak(quota[key], peak);
-          }
+      }
+      // Guard account switches with receipt order even when an idle answer stays old.
+      if (previous && previous.account !== account && previous.receivedAt > observedAt) return;
+      dateReport(path.join(path.dirname(file), "claude-code-states.json"), input, quota, previous);
+      if (previous?.account === account) {
+        // A newer file can carry an older observation of either window.
+        quota.observedAt = Math.max(previous.observedAt, quota.observedAt);
+        quota.receivedAt = Math.max(previous.receivedAt, quota.receivedAt);
+        for (const key of windows) {
+          for (const peak of previous[key].values()) retainPeak(quota[key], peak);
         }
       }
       const saved = {
         ...quota,
+        receivedAt: quota.receivedAt === quota.observedAt ? undefined : quota.receivedAt,
         five_hour: storedWindows(quota.five_hour, quota.observedAt),
         weekly: storedWindows(quota.weekly, quota.observedAt),
       };
-      writeFileSync(temporary, JSON.stringify(saved), { flag: "wx", mode: 0o600 });
-      renameSync(temporary, file);
+      replaceQuotaFile(file, saved);
     } finally {
       release();
-      rmSync(temporary, { force: true });
     }
   }
 
@@ -164,7 +265,7 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
   }
 
   function recheckSnapshot(env: NodeJS.ProcessEnv, account: string): SubscriptionQuota {
-    const contents = snapshotContents(snapshotFile(env, false));
+    const contents = quotaContents(snapshotFile(env, false));
     if (contents === undefined) throw new Error("Missing quota snapshot");
     const saved = storedQuota(contents);
     if (saved.account !== account) throw new Error("Account mismatch");

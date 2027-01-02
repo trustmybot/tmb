@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { probeSubscriptionQuota, readSubscriptionQuota, recordClaudeQuota } from "../../../src/adapters/index.ts";
@@ -17,6 +17,12 @@ const status = JSON.stringify({ token: "private-token", rate_limits: {
   five_hour: { used_percentage: 0, resets_at: resets },
   seven_day: { used_percentage: 42.5, resets_at: resets + 7200 },
 } });
+const statesFile = () => path.join(home, ".tmb-quota", "claude-code-states.json");
+function claudeReport(session_id: string, total_api_duration_ms: number, used = 42.5) {
+  return JSON.stringify({ ...JSON.parse(status.replace("42.5", String(used))), session_id, cost: { total_api_duration_ms } });
+}
+const record = (report: string) => source.recordSnapshot(report, env, async () => auth);
+const readClaude = () => source.readSnapshot(env, async () => auth);
 const account = { type: "chatgpt", email: auth.email, planType: "plus" };
 const limits = {
   primary: { usedPercent: 100, windowDurationMins: 10080, resetsAt: resets },
@@ -148,11 +154,145 @@ test("Claude Team and Ultra logins can record and read usage", async () => {
   }
 });
 
+test("repeats from two idle Claude sessions leave the last answer's time in place", async () => {
+  const now = Date.now();
+  setSystemTime(new Date(now));
+  const first = claudeReport("private-first-session", 100, 90);
+  const second = claudeReport("private-second-session", 50);
+  await record(first);
+  setSystemTime(new Date(now + 10));
+  await record(first);
+  expect((await readClaude()).observedAt).toBe(now);
+  await record(second);
+  expect((await readClaude()).observedAt).toBe(now + 10);
+  for (const report of [first, second, first]) {
+    setSystemTime(new Date(Date.now() + 30));
+    await record(report);
+    expect(await readClaude()).toMatchObject({ observedAt: now + 10, weekly: { used: 90 } });
+  }
+});
+
+test("new Claude answers refresh usage even when the percentages are unchanged", async () => {
+  const now = Date.now();
+  setSystemTime(new Date(now));
+  await record(claudeReport("session", 0));
+  for (const [offset, used] of [[10, 43], [20, 43]] as const) {
+    setSystemTime(new Date(now + offset));
+    await record(claudeReport("session", offset / 2, used));
+    expect(await readClaude()).toMatchObject({ observedAt: now + offset, weekly: { used } });
+  }
+});
+
+test("a late Claude answer contributes its peak without advancing or replacing the latest answer", async () => {
+  const now = Date.now();
+  setSystemTime(new Date(now));
+  const latest = claudeReport("session", 100);
+  await record(latest);
+  setSystemTime(new Date(now + 10));
+  await record(claudeReport("session", 50, 90));
+  expect(await readClaude()).toMatchObject({ observedAt: now, weekly: { used: 90 } });
+  setSystemTime(new Date(now + 20));
+  await record(latest);
+  expect(await readClaude()).toMatchObject({ observedAt: now, weekly: { used: 90 } });
+});
+
+test("a late Claude answer leaves an older sibling window's time in place", async () => {
+  const now = Date.now();
+  setSystemTime(new Date(now));
+  const initial = JSON.parse(claudeReport("session", 100));
+  await record(JSON.stringify(initial));
+  setSystemTime(new Date(now + 10));
+  await record(JSON.stringify({
+    ...initial, cost: { total_api_duration_ms: 200 }, rate_limits: { seven_day: initial.rate_limits.seven_day },
+  }));
+  setSystemTime(new Date(now + 20));
+  initial.rate_limits.five_hour.used_percentage = 90;
+  await record(JSON.stringify(initial));
+  expect(await readClaude()).toMatchObject({ observedAt: now, five_hour: { used: 90 } });
+});
+
+test("Claude reports without a usable session or API duration date identical readings once", async () => {
+  const now = Date.now();
+  setSystemTime(new Date(now));
+  await record(status);
+  setSystemTime(new Date(now + 10));
+  await record(claudeReport("session", -1));
+  expect((await readClaude()).observedAt).toBe(now);
+  await record(status.replace("42.5", "80"));
+  setSystemTime(new Date(now + 20));
+  await record(claudeReport("", 50));
+  expect(await readClaude()).toMatchObject({ observedAt: now + 10, weekly: { used: 80 } });
+});
+
+test("Claude can rebuild missing and damaged states while preserving matching snapshot readings", async () => {
+  const now = Date.now();
+  setSystemTime(new Date(now));
+  const initial = claudeReport("private-session", 100);
+  await record(initial);
+  rmSync(statesFile());
+  expect((await readClaude()).observedAt).toBe(now);
+  setSystemTime(new Date(now + 10));
+  await record(initial);
+  expect((await readClaude()).observedAt).toBe(now);
+
+  writeFileSync(statesFile(), '{"damaged":');
+  const changed = claudeReport("private-session", 101, 43);
+  setSystemTime(new Date(now + 20));
+  await record(changed);
+  setSystemTime(new Date(now + 30));
+  await record(changed);
+  expect(await readClaude()).toMatchObject({ observedAt: now, weekly: { used: 43 } });
+  await record(claudeReport("private-session", 102, 43));
+  expect((await readClaude()).observedAt).toBe(now + 30);
+  expect(readFileSync(statesFile(), "utf8")).not.toContain("private-session");
+});
+
+test.skipIf(process.platform === "win32")("Claude replaces unsafe states without following symlinks", async () => {
+  const now = Date.now();
+  setSystemTime(new Date(now));
+  const report = claudeReport("session", 100);
+  await record(report);
+  chmodSync(statesFile(), 0o644);
+  setSystemTime(new Date(now + 10));
+  await record(report);
+  expect(statSync(statesFile()).mode & 0o777).toBe(0o600);
+  expect((await readClaude()).observedAt).toBe(now);
+  const target = path.join(home, "leave-alone");
+  writeFileSync(target, "original");
+  rmSync(statesFile());
+  symlinkSync(target, statesFile());
+  setSystemTime(new Date(now + 20));
+  await record(report);
+  expect(readFileSync(target, "utf8")).toBe("original");
+  expect(statSync(statesFile()).mode & 0o777).toBe(0o600);
+  expect((await readClaude()).observedAt).toBe(now);
+});
+
+test("Claude bounds states by evicting the oldest first and drops states older than eight days", async () => {
+  const now = Date.now();
+  for (let i = 0; i <= 128; i++) {
+    setSystemTime(new Date(now + i));
+    await record(claudeReport(`session-${i}`, 100));
+  }
+  expect(Object.keys(JSON.parse(readFileSync(statesFile(), "utf8")))).toHaveLength(128);
+  setSystemTime(new Date(now + 129));
+  await record(claudeReport("session-128", 100));
+  expect((await readClaude()).observedAt).toBe(now + 128);
+  await record(claudeReport("session-0", 100));
+  expect((await readClaude()).observedAt).toBe(now + 129);
+
+  const later = now + 9 * 24 * 60 * 60 * 1000;
+  setSystemTime(new Date(later));
+  await record(claudeReport("session-128", 100).replaceAll(/"resets_at":\d+/g, `"resets_at":${Math.ceil(later / 1000) + 600}`));
+  expect((await readClaude()).observedAt).toBe(later);
+  expect(Object.keys(JSON.parse(readFileSync(statesFile(), "utf8")))).toHaveLength(1);
+});
+
 test("statusLine stores only normalized private usage and matches the current login", async () => {
   await recordClaudeQuota(status, env);
   await recordClaudeQuota(status, env);
   const folder = path.join(home, ".tmb-quota");
-  expect(readdirSync(folder)).toEqual(["claude-code.json"]);
+  expect(readdirSync(folder).sort()).toEqual(["claude-code-states.json", "claude-code.json"]);
   const file = path.join(folder, "claude-code.json");
   const text = readFileSync(file, "utf8");
   expect(text).not.toContain("private");
@@ -305,7 +445,7 @@ for (const live of ["weekly", "five_hour"] as const) {
         expect(quota.observedAt).toBe(now + 10);
         setSystemTime(new Date(now + 30));
         await source.recordSnapshot(JSON.stringify({ rate_limits: reports[1] }), env, async () => auth);
-        expect((await source.readSnapshot(env, async () => auth)).observedAt).toBe(now + 20);
+        expect((await source.readSnapshot(env, async () => auth)).observedAt).toBe(now + 10);
         rmSync(path.join(home, ".tmb-quota", "claude-code.json"));
       }
     });
