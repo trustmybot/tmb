@@ -44,6 +44,20 @@ test("inclusive caps, independent resets and missing required windows", () => {
   expect(() => subscriptionRoute([a], limits, now)).toThrow("expired");
 });
 
+for (const key of ["weekly", "five_hour"] as const) {
+  test(`dispatch rejects ${key} freshness that expires after recheck`, () => {
+    const host = "claude-code";
+    const quota = {
+      source: "claude-code statusLine", observedAt: now - 10_000, validUntil: now,
+      [key]: { used: 80, resetAt: now + 600_000 },
+    };
+    const route = (at: number) => subscriptionRoute([{ host, lastStart: "", quota }], { [host]: { [key]: 95 } }, at);
+    expect(route(now - 1).host).toBe(host);
+    expect(() => route(now)).toThrow("stale or invalid observation");
+    expect(() => route(now + 1)).toThrow("stale or invalid observation");
+  });
+}
+
 test("reject stale, future and unavailable evidence", () => {
   const candidate = sample("a", 1);
   for (const validUntil of [NaN, Infinity, now + 0.5, 8.64e15 + 1]) {
