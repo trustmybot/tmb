@@ -20,7 +20,6 @@ const ENTRY_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
 const REASONS = {
   ...BOTOB_PROBLEMS,
   capability_missing: "The BoToB at `~/.local/bin/btb` cannot register this host's chats for tmb yet.",
-  store_missing: "BoToB has no store yet, which its first use makes.",
   chat_unproven: "tmb could not prove that this is a main chat the user opened.",
   out_of_time: "tmb's checks took longer than a hook may hold the chat.",
   no_answer: "tmb got no answer from BoToB, such as when it was stopped.",
@@ -31,7 +30,7 @@ const REASONS = {
   session_unverified: "BoToB could not verify the chat as a main chat the user opened. Some versions of BoToB also say so of one whose agent works in a subfolder.",
   enrollment_disabled: "BoToB does not take chats of the folder that the agent worked in, which may be another than the one the chat was opened in.",
   binding_conflict: "The chat's BoToB name is bound to another place, such as an earlier process of the same chat.",
-  store_unavailable: "BoToB could not use its store.",
+  store_unavailable: "BoToB could not open or make its store. Check that its data folder (`~/.btb`, unless `BTB_HOME` names another) is yours, that you can write to it, and that it holds only BoToB's files.",
   server_unavailable: "BoToB's server did not answer it.",
 } satisfies Record<string, string>;
 

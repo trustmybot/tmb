@@ -4,6 +4,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { exitCode, runChecks, runDoctorCommand } from "../../../src/cli/commands/doctor/index.ts";
+import { ghCheck } from "../../../src/cli/commands/doctor/place-checks.ts";
 import { settingsCheck, unfinishedWork } from "../../../src/cli/commands/doctor/state-checks.ts";
 import type { Settings } from "../../../src/engine/index.ts";
 import { git } from "../../lib/git.ts";
@@ -492,13 +493,25 @@ describe("the project", () => {
     ["not installed", { installed: false, signedIn: false }, "https://cli.github.com"],
     ["not signed in", { installed: true, signedIn: false }, "`gh auth login`"],
   ] as const) {
-    test(`gh ${state} is a note: optional, with what is off without it`, () => {
-      const [finding] = of(runChecks(env({ gh: () => gh })), "gh");
-      expect(finding!.status).toBe("ok");
-      expect(finding!.summary).toContain("optional");
-      expect(finding!.summary).toContain("without it tmb syncs no issues and files no feedback");
-      expect(finding!.summary).toContain("the workflow runs without it");
-      expect(finding!.summary).toContain(step);
+    test(`gh ${state} is a note that says when BoToB needs it`, () => {
+      const dev = env({ platform: "darwin", installed: "/bin/tmb-dev", program: { name: "tmb-dev", channel: "dev" }, gh: () => gh });
+      const needed = ghCheck(dev);
+      expect(needed.status).toBe("ok");
+      expect(needed.summary).toContain(state);
+      expect(needed.summary).toContain("needed to download and update BoToB");
+      expect(needed.summary).not.toContain("optional");
+      expect(needed.summary).toContain("without it tmb syncs no issues and files no feedback");
+      expect(needed.summary).toContain(step);
+
+      for (const over of [{ platform: "linux" }, { program: { name: "tmb", channel: "stable" } }, { installed: null }] as const) {
+        const optional = ghCheck({ ...dev, ...over });
+        expect(optional.status).toBe("ok");
+        expect(optional.summary).toContain(state);
+        expect(optional.summary).toContain("optional");
+        expect(optional.summary).toContain("without it tmb syncs no issues and files no feedback");
+        expect(optional.summary).toContain("the workflow runs without it");
+        expect(optional.summary).toContain(step);
+      }
     });
   }
 
