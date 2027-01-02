@@ -920,6 +920,7 @@ The run ends when the stop comes, as Codex writes `task_complete` just after it.
 | Antigravity | Only when the subagent's call comes from a folder that is not the project's, such as the task's worktree. Antigravity gives a subagent the project folder, and a call from there names no task to the engine, so no run opens and the work on the other task is counted on no run. Its transcript's times are whole seconds |
 
 - **Example.** A Claude Code worker closes its task at 10:05 and stops. The planner resumes it at 10:10 with another task, and it calls `task_brief` at 10:10:05. Its next stop gives the new run every token from 10:10 on, and the first run keeps what it had.
+- **Edge case of a resume on the same task.** The worker stops at 10:05 with its task in progress, is resumed, closes the task at 10:15 and names the next one at 10:16. The stop that ends the second run also gives the first one [both its stretches](TRAJECTORY.md#a-stop-after-the-runs-end), up to 10:15.
 - **Edge case.** The worker closes its task at 10:05 and names the next one at 10:06 in the same turn. The first run takes what was written up to 10:05, and the second the rest.
 
 ### Each model request

@@ -278,7 +278,20 @@ function ownPartEnd(store: Store, run: Run, host: string, hostAgentId: string): 
   return isOnOtherTask(run, next) && run.endedAt !== null ? run.endedAt : new Date(Date.parse(next.startedAt) - 1).toISOString();
 }
 
-/** Gives an ended run whose usage nothing told its own part of its subagent's file; one whose part says no usage is left as it is. */
+const tokensOf = (usage: readonly ModelUsage[]): number => usage.reduce((sum, model) => sum + model.inputTokens + model.outputTokens + model.cacheReadTokens + model.cacheWriteTokens, 0);
+
+/** What a run's own requests used, which a reading of its agent is held against; null when nothing measured it. */
+const heldUsage = (store: Store, runId: string): ModelUsage[] | null => (store.runs.isMeasured(runId) ? (store.modelRequests.ownUsageOf({ of: "run", id: runId }) ?? []) : null);
+
+/** Whether the run was reopened after its usage was last told, so it went on to work that its usage lacks. */
+function wentOnUnmeasured(store: Store, runId: string): boolean {
+  const events = store.history(runId);
+  const lastTold = events.findLastIndex(({ data }) => data.usage_source != null);
+  // Only a reopening writes an empty end on a run that a stop measured.
+  return lastTold !== -1 && events.slice(lastTold + 1).some(({ data }) => data.ended_at === null);
+}
+
+/** Gives an ended run whose usage nothing told, or that went on after it, its own part of its subagent's file when that holds more than the run; one whose part says no usage is left as it is. */
 function measureOwnPart(store: Store, actor: Actor, run: Run, hostAgentId: string, host: string, session: string | null, readPart: PartReader): void {
   const reading = readPart(ownPartStart(store, run, host, hostAgentId), ownPartEnd(store, run, host, hostAgentId));
   const { cost, effort } = reading;
@@ -286,7 +299,9 @@ function measureOwnPart(store: Store, actor: Actor, run: Run, hostAgentId: strin
   store.transaction(() => {
     const held = store.getRun(run.id);
     // Another hook may have measured or reopened it since the run was read.
-    if (held === null || held.endedAt === null || held.usageSource !== null || store.runs.isMeasured(run.id)) return;
+    if (held === null || held.endedAt === null) return;
+    const isUntold = held.usageSource === null && !store.runs.isMeasured(run.id);
+    if (!isUntold && !(wentOnUnmeasured(store, run.id) && tokensOf(cost) > tokensOf(heldUsage(store, run.id) ?? []))) return;
     saveServedBy(store, actor, run.id, reading, session);
     store.setRunCost(actor, run.id, cost, usageOfStop(reading), transcriptModel(reading), hostAgentId, effort, requestsIn(reading));
   });
@@ -909,9 +924,8 @@ class EventRules {
       if (run.endedAt === null) return this.endStoppedRun(role, run);
       const { cost, effort } = this.event;
       if (known.stopCause !== "not_started") saveServedBy(this.store, this.actor, known.id, this.event, this.session);
-      // A reading's cost is the agent's own, so it is held against the run's own requests.
-      const held = this.store.runs.isMeasured(known.id) ? (this.store.modelRequests.ownUsageOf({ of: "run", id: known.id }) ?? []) : null;
-      if (cost !== null && cost !== undefined && known.stopCause !== "not_started" && (held === null || this.readsMore(cost, held))) {
+      const held = heldUsage(this.store, known.id);
+      if (cost !== null && cost !== undefined && known.stopCause !== "not_started" && (held === null || (tokensOf(cost) > tokensOf(held) && this.isOwnLaterReading(known)))) {
         this.store.setRunCost(this.actor, known.id, cost, usageOfStop(this.event), transcriptModel(this.event), event.hostAgentId, effort, requestsIn(this.event));
         this.run = known.id;
       } else if (cost != null && known.stopCause !== "not_started" && held !== null && sameTokens(cost, held)) {
@@ -1005,22 +1019,27 @@ class EventRules {
     if (since !== undefined) this.readTurnPart(since);
   }
 
-  /** Gives the subagent's earlier runs on other tasks than the next one's their part of the file, when it went on to `run` with no stop between that could. */
+  /** Gives the subagent's earlier runs on other tasks than the next one's their part of the file, when it went on to `run` with no stop between that could: a run nothing measured, or one reopened since. */
   private measureEarlierTasks(run: Run): void {
     const { store, event } = this;
     const { readPart, hostAgentId, host } = event;
     if (readPart === undefined || hostAgentId === undefined) return;
     const runs = store.agentRuns(run.role, host, hostAgentId);
     for (const [i, earlier] of runs.slice(0, Math.max(0, runs.findIndex(({ id }) => id === run.id))).entries()) {
-      const isUntold = earlier.endedAt !== null && earlier.usageSource === null && earlier.stopCause !== "not_started" && !store.runs.isMeasured(earlier.id);
-      if (isUntold && isOnOtherTask(earlier, runs[i + 1]!)) measureOwnPart(store, this.actor, earlier, hostAgentId, host, this.session, readPart);
+      if (earlier.endedAt === null || earlier.stopCause === "not_started" || !isOnOtherTask(earlier, runs[i + 1]!)) continue;
+      const isUntold = earlier.usageSource === null && !store.runs.isMeasured(earlier.id);
+      if (isUntold || wentOnUnmeasured(store, earlier.id)) measureOwnPart(store, this.actor, earlier, hostAgentId, host, this.session, readPart);
     }
   }
 
-  /** True for a claimed session's own later reading that holds more tokens than its ended run's: its transcript goes on after the stop that ended the run. */
-  private readsMore(cost: ModelUsage[], held: ModelUsage[]): boolean {
-    const tokens = (usage: ModelUsage[]) => usage.reduce((sum, model) => sum + model.inputTokens + model.outputTokens + model.cacheReadTokens + model.cacheWriteTokens, 0);
-    return this.event.hostAgentId === this.event.hostSessionId && tokens(cost) > tokens(held);
+  /**
+   * Whether what the stop's file holds beyond the usage of the ended run `known` is that run's: a claimed session works on its one run
+   * alone, and a subagent's run went on when it was reopened since, or still could be. Else the subagent may have been given work that
+   * no run was opened for, such as another task its call did not name, and that usage is not the ended run's.
+   */
+  private isOwnLaterReading(known: Run): boolean {
+    const { store, event } = this;
+    return event.hostAgentId === event.hostSessionId || wentOnUnmeasured(store, known.id) || resumableRun(store, event)?.id === known.id;
   }
 
   /** Whether the planner of the event's session started `run`; true for an event that names no session. */

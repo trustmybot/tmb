@@ -696,6 +696,23 @@ describe("a worker Claude Code resumes on another task, all its turns in one tra
     expect(runsOn(first)).toEqual(before);
   });
 
+  test("or on the same task again, which it then closes, has one run with both stretches", () => {
+    startOnFirst();
+    answered("10:04:00", "m1", 10);
+    stop("10:05:00");
+    expect(runsOn(first)).toMatchObject([{ outcome: "stopped", cost: [{ inputTokens: 10, outputTokens: 1 }], ...reads(1) }]);
+
+    wrote("10:10:00", { type: "user", message: { role: "user", content: "Go on." } });
+    nameTask("10:10:05", first);
+    answered("10:14:00", "m2", 200);
+    close("10:15:00", first);
+    stop("10:16:00");
+    const both = runsOn(first);
+    expect(both).toMatchObject([{ outcome: "finished", endedAt: at("10:15:00"), model: "claude-opus-5-5", effort: "high", usageSource: "transcript", cost: [{ inputTokens: 210, outputTokens: 2 }], ...reads(2) }]);
+    stop("10:17:00");
+    expect(runsOn(first)).toEqual(both);
+  });
+
   test("in the same turn, its one stop measures both runs, a result after the first's close included", () => {
     startOnFirst();
     answered("10:04:00", "m1", 10, "10:05:01");

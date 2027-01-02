@@ -1172,6 +1172,22 @@ A Codex subagent run stores the brief's `spawn_name` in the run's creation event
 
 **A stop says where its usage came from:** `transcript` when the cost was read from the host's transcript, `host_report` when the host reported it some other way, `not_measured` when the stop carried none. The transcript also gives the run's tool calls, per tool with the characters of their results.
 
+### A stop after the run's end
+
+**A stop that comes after its run ended replaces the run's usage when it holds more tokens of that run.** A worker's close ends its run before the worker stops, so the stop brings what the run lacks. A stop reads the run's whole part of the transcript again, so its reading takes the place of the earlier one and is never added to it. With it come the usage source, tool calls, model, effort, requests, provider and billing. The run keeps its outcome, and its end moves only when its last usage is later. A reading with the same or fewer tokens leaves the usage as it is.
+
+The larger reading counts only when the work is known to be the run's:
+
+- the run has no usage yet;
+- the run was reopened after its usage was last read;
+- the run could still be reopened: the subagent's own stop ended it, its task or feature branch still takes its work, and no newer run took that over; or
+- the run is a host session's own, [started by `tmb role start`](ADAPTERS.md#a-worker-or-reviewer-on-another-host).
+
+Otherwise the subagent may have been given work that no run was opened for, so its usage goes to no run. A run that never started takes nothing. When the subagent [went on to another task](#a-run-on-another-task), the earlier run takes only its own part.
+
+- **Example.** A worker stops with 10,000 tokens, is resumed on the same task, uses 7,000 more and closes it. Its next stop reads 17,000, and the run holds 17,000.
+- **Edge case.** A worker's task is closed and its run measured. The planner then asks the worker a question, and it answers without naming a task in progress. The run keeps its usage, and the answer's tokens count on no run.
+
 ### A run on another task
 
 **A run is one worker's work on one task, so a worker subagent given another task gets another run.** It opens when the subagent names the other task with `task_brief` or `task_close` and the task of its newest run is no longer in progress. The run is bound to the subagent, starts at that call, and takes the runner, effort and billing of the earlier run, which it names in `resumed_from`. [Each run holds its own part of the usage](ADAPTERS.md#a-subagent-given-another-task). The call is answered as it would be without the rule, and no run opens when:
@@ -3195,4 +3211,4 @@ flowchart TD
     V -->|"newer"| X["Refuse, name the tmb that wrote it"]
 ```
 
-A late subagent stop can fill a missing run cost using its host binding and a session of the same [conversation](COMMUNICATION.md#a-run-belongs-to-the-conversation), or an unambiguous target when no binding exists. The run keeps its end time and outcome. Repeated stops do not add cumulative totals; a resumed run records the later cumulative reading when it stops again.
+A late subagent stop can fill a missing run cost using its host binding and a session of the same [conversation](COMMUNICATION.md#a-run-belongs-to-the-conversation), or an unambiguous target when no binding exists. The run keeps its end time and outcome. Repeated stops do not add cumulative totals; a resumed run records the later cumulative reading when it stops again, [also after its close ended it](#a-stop-after-the-runs-end).
