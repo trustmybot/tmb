@@ -586,20 +586,29 @@ class EventRules {
     return taskId === null ? null : this.store.getTask(taskId);
   }
 
-  /** The start as its host makes it, with the pair it was judged on when the role's `range` bounds it; a role with none is the host's to judge. */
+  /** Record the pair the host starts with, and enforce the role's `range` when it has one. */
   private nativeStart(): TmbEvent | Decision {
     const event = this.event;
     const { host, role, projectDir, folder, hostProjectDir, requestedModel, effort, sessionModel } = event;
     const requiresSettings = event.fromLocalSession || (event.billing ?? ownBillingOf(this.store, this.session)) === API_BILLING;
     const models = requiresSettings ? readSettings(this.store).role_models : readNativeRoleModels(this.store);
     const preference = models?.[host]?.[role];
-    if (preference?.range === undefined) return event;
+    const bounded = preference?.range !== undefined;
+    const rules = modelRulesOf(host);
+    if (!bounded && (event.fromLocalSession || rules.agentFileWins !== true)) return event;
     const command = `Use the brief's startOn command or \`tmb role start ${role} --host ${host}\` with its start line and a pair within the role's range.`;
     const deny = (reason: string): Decision => ({ decision: "deny", reason: `${reason} ${command}` });
-    if (startsByCommand(preference) || event.fromLocalSession) return deny(`The configured ${role} must start in its own host session to keep its model, effort, server and billing.`);
+    if (bounded && (startsByCommand(preference) || event.fromLocalSession)) return deny(`The configured ${role} must start in its own host session to keep its model, effort, server and billing.`);
     const source = { projectDir, folder, hostProjectDir, sessionModel };
-    const rules = modelRulesOf(host);
     const file = rules.nativeModelPair?.(source, role);
+    if (!bounded) {
+      if (file === undefined) return event;
+      return {
+        ...event,
+        ...(file.model === undefined ? {} : { requestedModel: file.model }),
+        ...(file.effort === undefined ? {} : { effort: file.effort }),
+      };
+    }
     const winning = rules.agentFileWins === true ? file : undefined;
     const model = winning?.model ?? requestedModel ?? file?.model;
     const level = winning?.effort ?? (effort === null ? undefined : effort ?? file?.effort);
