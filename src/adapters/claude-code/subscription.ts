@@ -188,7 +188,8 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
     const states = readReportStates(file, Date.now()) ?? new Map<string, ReportState>();
     const prior = states.get(key);
     const observedAt = prior?.total === total ? Math.min(prior.observedAt, receivedAt) : receivedAt;
-    if (!prior || (prior.total === total ? observedAt < prior.observedAt : receivedAt > prior.observedAt)) {
+    if (!prior || (prior.total === total ? observedAt < prior.observedAt : receivedAt > prior.observedAt ||
+        (receivedAt === prior.observedAt && total !== null && prior.total !== null && total > prior.total))) {
       states.set(key, { total, observedAt });
     }
     const newest = [...states].sort(([, a], [, b]) => a.observedAt - b.observedAt).slice(-MAX_SESSION_STATES);

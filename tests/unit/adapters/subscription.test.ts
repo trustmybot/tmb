@@ -282,6 +282,17 @@ test("new Claude answers refresh usage even when the percentages are unchanged",
   }
 });
 
+test.each([[100, 101], [101, 100]])("Claude keeps the higher total for simultaneous receipts (%i then %i)", async (first, second) => {
+  const now = Date.now();
+  setSystemTime(new Date(now));
+  await record(claudeReport("session", first));
+  await record(claudeReport("session", second));
+
+  setSystemTime(new Date(now + 2000));
+  await record(claudeReport("session", 101));
+  expect((await readClaude()).observedAt).toBe(now);
+});
+
 test("a lower Claude total received later is a new answer", async () => {
   const now = Date.now();
   setSystemTime(new Date(now));
