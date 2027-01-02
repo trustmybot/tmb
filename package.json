@@ -9,6 +9,7 @@
     "install:local": "bun scripts/install-local.ts",
     "test": "bun test",
     "test:changed": "bun scripts/test-changed.ts",
+    "test:queue": "bun scripts/queue-check.ts",
     "test:container": "bun tests/container/suite.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/dashboard/web",
     "lint:links": "bun tests/lint/links.ts",
