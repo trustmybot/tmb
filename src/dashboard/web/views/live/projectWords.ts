@@ -79,7 +79,7 @@ export type Group = { key: GroupKey; label: string; note: string | null; empty: 
 export const groupsOf = (project: LiveProject, days: number): Group[] => [
   { key: 'now', label: 'Now', note: null, empty: 'No work is under way.', entries: project.now.map(entryOfIssue) },
   { key: 'blocked', label: 'Blocked', note: null, empty: 'Nothing is blocked.', entries: project.blocked.map(entryOfIssue) },
-  { key: 'planned', label: 'Planned', note: 'By priority', empty: 'Nothing is planned.', entries: project.planned.map(entryOfIssue) },
+  { key: 'planned', label: 'Planned', note: 'To do first, then by priority', empty: 'Nothing is planned.', entries: project.planned.map(entryOfIssue) },
   { key: 'finished', label: 'Finished', note: `In the last ${days} days`, empty: 'Nothing was finished.', entries: project.finished.map(entryOfPullRequest) },
 ];
 

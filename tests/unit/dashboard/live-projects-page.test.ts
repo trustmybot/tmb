@@ -131,7 +131,7 @@ describe("the four groups", () => {
     const words = (key: string) => textOf(groupOf(html, key));
     expect(words("now")).toContain("Now0No work is under way.");
     expect(words("blocked")).toContain("Blocked0Nothing is blocked.");
-    expect(words("planned")).toContain("Planned0By priorityNothing is planned.");
+    expect(words("planned")).toContain("Planned0To do first, then by priorityNothing is planned.");
     expect(words("finished")).toContain("Finished0In the last 7 daysNothing was finished.");
   });
 

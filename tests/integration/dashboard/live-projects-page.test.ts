@@ -39,6 +39,10 @@ if (typeof chrome === "string") console.warn(`The Live page's browser tests are 
 const inChrome = (name: string, run: (view: Bun.WebView) => Promise<void>) =>
   typeof chrome === "string" ? test.skip(`${name} (headless Chrome did not start: ${chrome})`, () => {}) : test(name, () => run(chrome), BROWSER_TEST_MS);
 
+async function waitForPage(view: Bun.WebView, met: string): Promise<void> {
+  for (const end = Date.now() + PAGE_WAIT_MS; !(await view.evaluate<boolean>(`Boolean(${met})`)); await Bun.sleep(50)) if (Date.now() > end) throw new Error(`the page never met ${met}`);
+}
+
 const changeRecord = <T>(change: (store: Store) => T): T => usingStore(openProjectStore(projectDir(), { create: false }), change);
 
 beforeAll(async () => {
@@ -100,6 +104,28 @@ test("typing asks for the search after a pause, puts it in the address and keeps
   expect(typed!.found["[data-live-project]"]![0]).toContain("area/cart");
 });
 
+inChrome("Planned's order fits beside or below its heading at 390 px and on a wide page", async (view) => {
+  const heading = `document.querySelector('[data-live-work="area/cart"] [data-live-group="planned"] h4')`;
+  await view.navigate(`${base}#/live?project=area%2Fcart`);
+  await waitForPage(view, heading);
+  for (const width of [390, 1400]) {
+    await view.cdp("Emulation.setDeviceMetricsOverride", { width, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await waitForPage(view, `innerWidth === ${width} && ${heading}?.closest(".tmb-live-projects").hasAttribute("data-wide") === ${width === 1400}`);
+    const layout = await view.evaluate(`(() => {
+      const header = ${heading}.parentElement;
+      const note = header.lastElementChild;
+      const bounds = header.getBoundingClientRect();
+      const text = note.getBoundingClientRect();
+      return {
+        words: note.textContent,
+        fits: text.left >= bounds.left && text.right <= bounds.right && text.top >= bounds.top && text.bottom <= bounds.bottom,
+        pageFits: document.documentElement.scrollWidth === document.documentElement.clientWidth,
+      };
+    })()`);
+    expect(layout).toEqual({ words: "To do first, then by priority", fits: true, pageFits: true });
+  }
+});
+
 /** Where the reader is: the scrolls of the window, the pane and the open item's group, how far the open item is below its group's top, and what holds the focus. */
 type Place = { window: number; pane: number; group: number; below: number | null; openIn: string | null; focusedItem: string | null; focusedCard: string | null };
 const placeOf = (id: string) => `(() => {
@@ -131,9 +157,7 @@ function stockShelf(): string[] {
 
 inChrome("an opened item stands at its group's top, and the reader's place stays while items come, move and go", async (view) => {
   const planned = stockShelf();
-  const until = async (met: string) => {
-    for (const end = Date.now() + PAGE_WAIT_MS; !(await view.evaluate<boolean>(`Boolean(${met})`)); await Bun.sleep(50)) if (Date.now() > end) throw new Error(`the page never met ${met}`);
-  };
+  const until = (met: string) => waitForPage(view, met);
   const itemIn = (group: string, id: string) => `document.querySelector('[data-live-group="${group}"] [data-live-item="${id}"]')`;
   await view.navigate(`${base}#/live?project=${encodeURIComponent(SHELF)}`);
   await view.cdp("Emulation.setDeviceMetricsOverride", { width: 1400, height: 1000, deviceScaleFactor: 1, mobile: false });
