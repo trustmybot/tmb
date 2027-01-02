@@ -1,8 +1,10 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
+import { expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { statusLineSource } from "../../../src/adapters/claude-code/subscription.ts";
+import { subscriptionRoute } from "../../../src/engine/index.ts";
 import { CLI_ENTRY } from "../../lib/paths.ts";
 
 setDefaultTimeout(30_000);
@@ -32,3 +34,34 @@ test.skipIf(process.platform === "win32")("quota records only normalized status 
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+for (const delayed of [false, true]) {
+  test(`dispatch rejects a 99% weekly peak at a 95% cap (delayed=${delayed})`, async () => {
+    const home = mkdtempSync(path.join(tmpdir(), "tmb-quota-"));
+    try {
+      const env = { HOME: home, PATH: home };
+      const source = statusLineSource(process.execPath, []);
+      const auth = { loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", subscriptionType: "max", email: "test@example.invalid", orgId: "sample" };
+      const now = Date.now();
+      setSystemTime(new Date(now));
+      const resets_at = Math.floor(now / 1000) + 1000;
+      const report = (used_percentage: number) => JSON.stringify({ rate_limits: { seven_day: { used_percentage, resets_at } } });
+      const gate = Promise.withResolvers<typeof auth>();
+      const peak = source.recordSnapshot(report(99), env, () => gate.promise);
+      if (!delayed) {
+        gate.resolve(auth);
+        await peak;
+      }
+      setSystemTime(new Date(now + 10));
+      await source.recordSnapshot(report(90), env, async () => auth);
+      gate.resolve(auth);
+      await peak;
+      const quota = await source.readSnapshot(env, async () => auth);
+      expect(() => subscriptionRoute([{ host: "claude-code", lastStart: "", quota }],
+        { "claude-code": { weekly: 95 } }, Date.now())).toThrow("weekly 99% used of 95%");
+    } finally {
+      setSystemTime();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+}

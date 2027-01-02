@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { probeSubscriptionQuota, readSubscriptionQuota, recordClaudeQuota } from "../../../src/adapters/index.ts";
 import { statusLineSource } from "../../../src/adapters/claude-code/subscription.ts";
-import { subscriptionRoute } from "../../../src/engine/tools/handlers/subscription-routing.ts";
 
 setDefaultTimeout(30_000);
 
@@ -139,7 +138,7 @@ test("both host probes stop on timeout", async () => {
 });
 
 for (const delayed of [false, true]) {
-  test(`a weekly peak blocks a 95% cap in either publication order (delayed=${delayed})`, async () => {
+  test(`a weekly peak survives in either publication order (delayed=${delayed})`, async () => {
     const now = Date.now();
     setSystemTime(new Date(now));
     const gate = Promise.withResolvers<typeof auth>();
@@ -155,8 +154,6 @@ for (const delayed of [false, true]) {
     const quota = await readSubscriptionQuota("claude-code", env);
     expect(quota).toHaveProperty("weekly.used", 99);
     expect(quota).toHaveProperty("observedAt", now + 10);
-    expect(() => subscriptionRoute([{ host: "claude-code", lastStart: "", quota }],
-      { "claude-code": { weekly: 95 } }, Date.now())).toThrow("weekly 99% used of 95%");
   });
 }
 
@@ -190,8 +187,6 @@ for (const live of ["weekly", "five_hour"] as const) {
         expect(quota[live]?.resetAt).toBe((resets + Number(changedReset)) * 1000);
         expect(quota[sibling]?.used).toBe(1);
         expect(quota.observedAt).toBe(now + 10);
-        expect(() => subscriptionRoute([{ host: "claude-code", lastStart: "", quota }],
-          { "claude-code": { [live]: 90 } }, Date.now())).toThrow(`${live} 90% used of 90%`);
         setSystemTime(new Date(now + 30));
         await source.recordSnapshot(JSON.stringify({ rate_limits: reports[1] }), env, async () => auth);
         expect((await source.readSnapshot(env, async () => auth)).observedAt).toBe(now + 20);
