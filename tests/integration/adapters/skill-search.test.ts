@@ -374,6 +374,11 @@ test.each(HOSTS)("reports a review collision with no shipped fallback on $id", (
   expect(readFileSync(file, "utf8")).toBe("Personal review.");
 });
 
+test.each(HOSTS)("a directory in place of the review skill blocks review at startup on $id", (host) => {
+  mkdirSync(host.parts.skillFiles.filePath(project.dir, "tmb-review"), { recursive: true });
+  expect(sessionStartContext(project.dir, false, host.id)).toContain("Review skill conflict");
+});
+
 test.each(HOSTS)("routes normal Planner and Reviewer sessions around personal review skills on $id", (host) => {
   const files = host.parts.skillFiles;
   put(files.filePath(project.dir, "tmb-review"), "Personal review.");

@@ -10,7 +10,7 @@ import { OUTSIDE_CHANGES_HEADING } from "../../../../src/engine/session/index.ts
 import { type Actor, type ModelUsage, type Store, usageOf } from "../../../../src/engine/record/index.ts";
 import { featureStart, issueCreate, OPERATIONS, roleCreate, roleDelete, taskClose, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
-import { adapter as codex } from "../../../../src/adapters/codex/index.ts";
+import { registerSkillFile } from "../../../../src/engine/team/index.ts";
 import { git } from "../../../lib/git.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
@@ -686,17 +686,21 @@ describe("Planner guidance on a turn", () => {
   const changeOutside = (title: string) => store.updateIssue(HUMAN, store.createIssue(PLANNER, { title }), { state: "closed" });
 
   test("an open Planner refreshes once when a review collision clears or returns", () => {
-    const file = codex.parts.skillFiles.filePath(project, "tmb-review");
-    mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, "Personal skill");
-    const session = { projectDir: project, host: codex.id, hostSessionId: SESSION };
+    const host = "review-collision";
+    let collision = true;
+    registerSkillFile(host, undefined, undefined, {
+      file: (dir, name) => path.join(dir, name, "SKILL.md"),
+      hasMark: () => false,
+      reviewFallback: () => collision ? [] : undefined,
+    });
+    const session = { projectDir: project, host, hostSessionId: SESSION };
     const turn = () => handleEvent({ ...session, type: "planner-turn", prompt: "Continue.", plannerGuidance: {} }).context;
     expect(handleEvent({ ...session, type: "session-start", unattended: false }).context).toContain("Review skill conflict");
     expect(turn()).toBe("");
-    rmSync(file);
+    collision = false;
     expect(turn()).toContain("tmb-review (references/doc-review.md)");
     expect(turn()).toBe("");
-    writeFileSync(file, "Personal skill");
+    collision = true;
     expect(turn()).toContain("Review skill conflict");
     expect(turn()).toBe("");
   });
