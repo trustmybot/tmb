@@ -1,6 +1,6 @@
 // Claude Code's PreToolUse, PostToolUseFailure and SubagentStop hooks, translated into tmb events and answered.
 import { expectRequestsAsCost, workIn } from "../../../lib/model-requests.ts";
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -618,6 +618,95 @@ describe("a subagent Claude Code resumes after its stop (trustmybot/tmb#736)", (
       outcome: "finished",
       cost: [{ model: "m-1", inputTokens: 15, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 }],
     });
+  });
+});
+
+describe("a worker Claude Code resumes on another task, all its turns in one transcript", () => {
+  const planner = { kind: "agent", role: "planner", host: "claude-code" } as const;
+  const WORKER = { session_id: "cc-1", agent_id: "w-1", agent_type: "worker" };
+  let lines: string[];
+  let first: string;
+  let second: string;
+
+  beforeEach(() => {
+    lines = [];
+    createRecord();
+    [first, second] = [newTask(), newTask()];
+  });
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  const newTask = (): string =>
+    withStore((store) => store.appendTask(planner, { issueId: store.createIssue(planner, { title: "goal" }), title: "task", spec: "{}", state: "in_progress", worktree: mkdtempSync(path.join(project, "wt-")) }));
+  const at = (time: string) => `2026-12-01T${time}.000Z`;
+  const clock = (time: string) => setSystemTime(new Date(at(time)));
+  const wrote = (time: string, line: Record<string, unknown>) => void lines.push(JSON.stringify({ timestamp: at(time), ...line }));
+  /** One answer with one tool call, written as two lines that repeat its tokens, and the call's result. */
+  function answered(time: string, id: string, input_tokens: number, resultAt = time): void {
+    const answer = (content: unknown) => ({ type: "assistant", effort: "high", message: { id, model: "claude-opus-5-5", content: [content], usage: { input_tokens, output_tokens: 1 } } });
+    wrote(time, answer({ type: "text", text: "On it." }));
+    wrote(time, answer({ type: "tool_use", id: `t-${id}`, name: "Read", input: {} }));
+    wrote(resultAt, { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: `t-${id}`, content: "done" }] } });
+  }
+  function nameTask(time: string, task: string): void {
+    clock(time);
+    expect(preToolUse("mcp__tmb__task_brief", { id: task }, WORKER)).toBe("");
+  }
+  function startOnFirst(): void {
+    clock("10:00:00");
+    expect(preToolUse("Agent", { subagent_type: "worker", prompt: `task_id=${first}` }, { session_id: "cc-1" })).toBe("");
+    wrote("10:00:01", { type: "user", message: { role: "user", content: `task_id=${first}` } });
+    nameTask("10:00:02", first);
+  }
+  function close(time: string, task: string): void {
+    clock(time);
+    withStore((store) => {
+      store.updateTask(planner, task, { state: "in_review", move: { cause: "checks_passed", causeRef: null } });
+      for (const { id } of store.openRuns("worker", task)) store.endRun(planner, id, { outcome: "finished", cost: null });
+    });
+  }
+  function stop(time: string): void {
+    clock(time);
+    const file = path.join(project, "agent-w-1.jsonl");
+    writeFileSync(file, lines.join("\n"));
+    expect(adapter.answerHook("subagent-stop", JSON.stringify({ hook_event_name: "SubagentStop", cwd: project, ...WORKER, agent_transcript_path: file }), ATTENDED)).toBe("");
+  }
+  const runsOn = (task: string) => withStore((store) => store.listTaskRuns(task));
+  const reads = (calls: number) => ({ toolCalls: calls, tools: { Read: { calls, resultChars: 4 * calls } } });
+
+  test("has a run on each, whose tokens and tool calls add up to the transcript's", () => {
+    startOnFirst();
+    answered("10:04:00", "m1", 10);
+    close("10:05:00", first);
+    answered("10:05:30", "m2", 200);
+    stop("10:06:00");
+    const before = runsOn(first);
+    expect(before).toMatchObject([{ outcome: "finished", cost: [{ inputTokens: 210, outputTokens: 2 }], ...reads(2) }]);
+
+    wrote("10:10:00", { type: "user", message: { role: "user", content: "Now the other task." } });
+    answered("10:10:01", "m3", 3000);
+    nameTask("10:10:05", second);
+    answered("10:14:00", "m4", 40_000);
+    close("10:15:00", second);
+    stop("10:16:00");
+    expect(runsOn(second)).toMatchObject([
+      { outcome: "finished", startedAt: at("10:10:05"), endedAt: at("10:15:00"), resumedFrom: before[0]!.id, model: "claude-opus-5-5", effort: "high", runner: "worker", usageSource: "transcript", cost: [{ inputTokens: 43_000, outputTokens: 2 }], ...reads(2) },
+    ]);
+    expect(runsOn(first)).toEqual(before);
+  });
+
+  test("in the same turn, its one stop measures both runs, a result after the first's close included", () => {
+    startOnFirst();
+    answered("10:04:00", "m1", 10, "10:05:01");
+    close("10:05:00", first);
+    answered("10:05:30", "m2", 200);
+    nameTask("10:06:00", second);
+    answered("10:07:00", "m3", 3000);
+    close("10:08:00", second);
+    stop("10:09:00");
+    expect(runsOn(first)).toMatchObject([{ outcome: "finished", endedAt: at("10:05:00"), model: "claude-opus-5-5", cost: [{ inputTokens: 10 }], ...reads(1) }]);
+    expect(runsOn(second)).toMatchObject([{ outcome: "finished", cost: [{ inputTokens: 3200 }], ...reads(2) }]);
   });
 });
 

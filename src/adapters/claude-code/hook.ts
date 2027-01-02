@@ -109,8 +109,8 @@ function denyOutput(answer: Decision): string {
 export type SessionTranscriptReader = (transcriptFile: string | undefined, mainSessionId?: string) => SessionTranscript;
 /** Reads the provider and the billing a main session's transcript names, each null when it cannot. */
 export type RouteReader = (transcriptFile: string | undefined) => SessionRoute;
-/** Reads a subagent's transcript, or a main session's, once for its stop: its tokens, effort, provider, billing, tool calls and first prompt, each null when it cannot; only what was written at `since` or later when it is given, and only the tokens of the requests `mainSessionId` made when that is. */
-export type StopTranscriptReader = (transcriptFile: string | undefined, since?: string, mainSessionId?: string) => SubagentTranscript;
+/** Reads a subagent's transcript, or a main session's, once for its stop: its tokens, effort, provider, billing, tool calls and first prompt, each null when it cannot; only what was written from `since` to `until`, each open when left out, and only the tokens of the requests `mainSessionId` made when that is. */
+export type StopTranscriptReader = (transcriptFile: string | undefined, since?: string, mainSessionId?: string, until?: string) => SubagentTranscript;
 
 /** Translates each Claude Code hook tmb wires; one instance per adapter. */
 export class HookTranslator {
@@ -247,9 +247,9 @@ export class HookTranslator {
     return "";
   }
 
-  /** What a subagent that ended used, and its start prompt, from its own transcript and that of the main session it ran in. */
-  private stopReadingOf(transcript: string | undefined, mainTranscript: string | undefined, run: HookRun): { reading: SubagentReading; prompt: string | null } {
-    const { requests: read, effort: readEffort, provider: ownProvider, billing: ownBilling, tools, prompt } = this.readStopTranscript(transcript);
+  /** What a subagent that ended used, and its start prompt, from its own transcript and that of the main session it ran in; with `since` and `until`, only what was written between them, both included. */
+  private stopReadingOf(transcript: string | undefined, mainTranscript: string | undefined, run: HookRun, since?: string, until?: string): { reading: SubagentReading; prompt: string | null } {
+    const { requests: read, effort: readEffort, provider: ownProvider, billing: ownBilling, tools, prompt } = this.readStopTranscript(transcript, since, undefined, until);
     const copied = copiedRequestsOf(transcript, mainTranscript, read);
     const own = ownRequests(read, copied);
     const usage = usageOf(own);
@@ -260,7 +260,7 @@ export class HookTranslator {
     const main = local === undefined ? this.readRoute(mainTranscript) : null;
     const provider = main === null ? LOCAL_PROVIDER : (ownProvider ?? main.provider);
     const billing = main === null ? null : (ownBilling ?? main.billing);
-    const { requests = [], missingRequests } = withStartedAgents(own, startedAgentsOf(transcript), copied);
+    const { requests = [], missingRequests } = withStartedAgents(own, startedAgentsOf(transcript, since, until), copied);
     const reading: SubagentReading = {
       cost,
       requests: local === undefined ? requests : requestsUnderModel(requests, local.model),
@@ -281,10 +281,13 @@ export class HookTranslator {
     if (agentType === undefined) return "";
     // The subagent's own transcript holds its usage, effort, tool calls and start prompt; the input's transcript_path is the main session's.
     // Claude Code's stop names no task or feature, so the start prompt is what matches the stop to its run.
-    const { prompt, reading } = this.stopReadingOf(stringField(input, "agent_transcript_path"), stringField(input, "transcript_path"), run);
+    // A subagent the planner gives another task goes on in the same transcript, so the engine can read the part that is of one run.
+    const read = (since?: string, until?: string) => this.stopReadingOf(stringField(input, "agent_transcript_path"), stringField(input, "transcript_path"), run, since, until);
+    const { prompt, reading } = read();
     decide({
       ...subagentEventOf(input, "after-agent-stop", agentType, agentType),
       ...reading,
+      readPart: (since, until) => read(since, until).reading,
       ...(prompt === null ? {} : { prompt }),
     });
     return "";
@@ -327,7 +330,7 @@ export class HookTranslator {
   private sessionEnd(input: JsonObject, run: HookRun): string {
     if (hostAgentIdOf(input) !== undefined) return "";
     const session = hostSessionIdOf(input);
-    const subagents = (hostSessionIds: readonly string[]) => subagentsOf(hostSessionIds, ({ transcript, mainTranscript }) => this.stopReadingOf(transcript, mainTranscript, run).reading);
+    const subagents = (hostSessionIds: readonly string[]) => subagentsOf(hostSessionIds, ({ transcript, mainTranscript }, since, until) => this.stopReadingOf(transcript, mainTranscript, run, since, until).reading);
     handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: session, start: run.start, localSession: run.localSession, cleared: input.reason === "clear", ...(REASONS_PROCESS_GOES_ON.includes(input.reason) ? {} : { subagents }), read: (since, ofRun) => this.readingOf(stringField(input, "transcript_path"), since, since === undefined ? session : undefined, ofRun) });
     return "";
   }

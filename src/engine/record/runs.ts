@@ -532,7 +532,7 @@ export class RunRepository {
     return this.agentRuns(role, host, hostAgentId).at(-1) ?? null;
   }
 
-  /** Every run agentRun may give, by its start, oldest first: a subagent has more than one when it was given follow-up turns. */
+  /** Every run agentRun may give, by its start, oldest first: a subagent has more than one when it was given follow-up turns or another task. */
   agentRuns(role: RoleName, host: string, hostAgentId: string): Run[] {
     return this.toRuns(this.log.db
       .query(
@@ -614,6 +614,22 @@ export class RunRepository {
       this.log.update(actor, "run", id, { ended_at: null, [HOST_AGENT_ID]: hostAgentId, [BOUND_AT_START]: true, ...(startId === undefined ? {} : { [START_ID]: startId }), ...(options === undefined ? {} : { [START_OPTIONS]: options }) });
       this.setRunProvider(actor, id, null);
     });
+  }
+
+  /** Names on a run the host's subagent that ran it, when neither its start nor a stop did; the run's end stays as it is. */
+  nameRunAgent(actor: Actor, { id, endedAt }: Run, hostAgentId: string): void {
+    this.log.update(actor, "run", id, { ended_at: endedAt, [HOST_AGENT_ID]: hostAgentId });
+  }
+
+  /** Whether the subagent `hostAgentId` named the run's task in a call while the run went on, as the run's own agent does; a call after its end may be another worker's, reading the task. */
+  isNamedByAgent(run: Run, hostAgentId: string): boolean {
+    if (run.taskId === null || run.sessionId === null) return false;
+    return this.log.db
+      .query(
+        `SELECT 1 FROM allowed_gate_calls WHERE session_id IN (SELECT value FROM json_each(?)) AND type <> 'after-agent-stop'
+           AND role = ? AND task_id = ? AND host_agent_id = ? AND last_at >= ? AND (? IS NULL OR last_at <= ?) LIMIT 1`,
+      )
+      .get(JSON.stringify(sessionsOfPlanner(this.log, run.sessionId)), run.role, run.taskId, hostAgentId, run.startedAt, run.endedAt, run.endedAt) !== null;
   }
 
   spawnName(id: string): string | null {

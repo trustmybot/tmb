@@ -1,16 +1,16 @@
 // agy's hooks in, the engine's events out; the engine's answers back as agy reads a hook: a JSON object on
 // stdout, exit 0. agy fails a workspace hook open (a non-zero exit, a timeout or bad JSON allows the call),
 // so a deny is `{"decision":"deny","reason":...}` and every other answer is JSON too.
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { type Decision, decide, decideClaimed, handleEvent, MAIN_AGENT, projectRootOf, projectSubagentRoles, type TmbEvent, type TmbEventType, UNNAMED_AGENT } from "../../engine/index.ts";
 import type { HookRun } from "../host-adapter.ts";
-import { isObject, type JsonObject, leftoversTexts, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
+import { isObject, type JsonObject, leftoversTexts, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES, usageOf } from "../common/index.ts";
 import type { AntigravityAgentRoles } from "./agent-roles.ts";
 import type { HookName } from "./hooks-json.ts";
 import { agyLeftovers } from "./leftovers.ts";
 import { runRequestsOf, subagentRequestsOf } from "./conversations.ts";
-import { readTranscript, sessionReadingOf, startedConversationId } from "./transcript.ts";
+import { effortOfUsage, readTranscript, sessionReadingOf, startedConversationId, toolsOfTranscript, type TranscriptReading } from "./transcript.ts";
 import { CALL_TOOLS_NOTE, connectingNote, DEFINE_AGENT_DENY_REASON, DEFINE_AGENT_TOOL, EDIT_TOOLS, HOST_ID, MODEL_FAMILY, MCP_FIELDS, MCP_TOOL, ROOT_CONVERSATION_META_KEY, SERVER_KEY, SPAWN_DENY_NOTE, SPAWN_FIELDS, SPAWN_TOOL, START_SUBAGENT_NOTE } from "./host.ts";
 
 /**
@@ -89,6 +89,33 @@ function toolArguments(args: JsonObject): JsonObject {
   } catch {
     return {};
   }
+}
+
+/** When a transcript's line was written, in ISO form; null when it names no time or is no JSON. */
+function writtenAt(line: string): string | null {
+  try {
+    const entry: unknown = JSON.parse(line);
+    const at = isObject(entry) && typeof entry.created_at === "string" ? Date.parse(entry.created_at) : Number.NaN;
+    return Number.isNaN(at) ? null : new Date(at).toISOString();
+  } catch {
+    return null;
+  }
+}
+
+/** The part of the transcript at `file`, read as `whole`, that was written from `since` to `until`, both included; a line that names no time goes with the one before it. */
+function partOf(file: string | undefined, whole: TranscriptReading, since = "", until = "9999"): TranscriptReading {
+  // A file that could not be read has no part either.
+  if (file === undefined || whole.tools === null) return whole;
+  const isIn = (at: string) => at >= since && at <= until;
+  const requests = whole.requests.filter(({ last }) => last !== null && isIn(last));
+  const usage = usageOf(requests);
+  let kept = since === "";
+  const lines = readFileSync(file, "utf8").split("\n").filter((line) => {
+    const at = writtenAt(line);
+    if (at !== null) kept = isIn(at);
+    return kept;
+  });
+  return { ...whole, requests, usage, effort: usage === null ? null : effortOfUsage(usage), tools: toolsOfTranscript(lines.join("\n")) };
 }
 
 /** The answer that puts `text` in the conversation, where it stays, as one system message; the one that changes nothing when it is empty. */
@@ -304,15 +331,15 @@ export class AntigravityHookTranslator {
     if (subagent === null || input.fullyIdle === false) return NOTHING;
     const file = stringField(input, "transcriptPath");
     const transcript = readTranscript(file);
-    const { effort, tools } = transcript;
-    const { cost, ...requests } = subagentRequestsOf(file, transcript, subagent.id, hostSessionIdOf(input)!);
+    const readingOf = (read: TranscriptReading) => {
+      const { effort, tools } = read;
+      const { cost, ...requests } = subagentRequestsOf(file, read, subagent.id, hostSessionIdOf(input)!);
+      return { cost, ...requests, ...(cost === null ? {} : { usageSource: "transcript" as const }), ...(effort === null ? {} : { effort }), ...(tools ?? {}) };
+    };
     decide({
       ...this.eventOf(input, "after-agent-stop", subagent.role, subagent.role, subagent.id),
-      cost,
-      ...requests,
-      ...(cost === null ? {} : { usageSource: "transcript" as const }),
-      ...(effort === null ? {} : { effort }),
-      ...(tools ?? {}),
+      ...readingOf(transcript),
+      readPart: (since, until) => readingOf(partOf(file, transcript, since, until)),
     });
     return NOTHING;
   }

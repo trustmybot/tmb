@@ -861,6 +861,7 @@ The run ends when the stop comes, as Codex writes `task_complete` just after it.
 - **Edge case 2.** The follow-up calls one of tmb's tools that needs a run open, which reopens the ended run. The stop then ends that run again, with the whole reading when it is the subagent's first.
 - **Edge case 3.** A worker's task closes, which ends its run, and its stop comes after. The turn began before that end, so it is no follow-up: the run keeps its end and takes the stop's cost.
 - **Edge case 4.** The stop of a past turn is given again while the subagent's run is open for a later turn. The past turn ended before the run was reopened, so nothing changes.
+- **Edge case 5.** The follow-up names another task. Its stop ends [that task's run](#a-subagent-given-another-task), and the earlier task gets none.
 
 **Codex raises no SubagentStop for a subagent it interrupts, so tmb reads that run's usage later.** Codex writes only a `turn_aborted` line in the subagent's rollout, and a new start on the same work or the task's close then ends the run with no usage. At the planner's next prompt, turn end or session end, tmb looks for the ended runs that any session of the planner's conversation started, that name their subagent, and that have neither a cost nor a usage source. Each gets the model, tokens, cost, effort, tool calls, provider and billing from its subagent's rollout, once the rollout's last `task_started` has a later `task_complete` or `turn_aborted` of the same turn. The run keeps its outcome, and its end moves only when its last usage is later. A subagent's run takes what was written after its previous run and before its next one starts. With no such run, no rollout is looked for.
 
@@ -907,6 +908,19 @@ The run ends when the stop comes, as Codex writes `task_complete` just after it.
 - **Edge case 1.** A Codex model runs a script with its `exec` tool, and the script runs commands and calls tmb's tools. That is one call of `exec` in the rollout: the script's own calls of tmb's tools are counted only on a run [tmb started](#a-worker-or-reviewer-on-another-host), from Codex's output, and its commands are not counted apart from the `exec` call.
 - **Edge case 2.** A forked Codex subagent's rollout opens with a copy of its parent's history. Its calls count from the first line that names its own thread.
 - **Edge case 3.** A transcript holds no call. The run has 0 calls. With no line tmb can read, the count stays empty.
+
+### A subagent given another task
+
+**A subagent the planner gives another task goes on in the same file, so the adapter lets the engine read the part of each run.** When [a run opens on the other task](TRAJECTORY.md#a-run-on-another-task), the earlier run keeps the file up to its end, and the new one takes all that was written after it. That includes the first requests of the resumed turn, which come before the call that names the task. When the subagent went on in the same turn, no stop came between, so the stop that ends the later run also gives the earlier one its part. On Claude Code the end of the host's process does the same. The stop on Claude Code carries the prompt of the subagent's first start, so that prompt does not say which run it ends: the run the subagent was bound to does.
+
+| Host | What holds |
+|---|---|
+| Claude Code | All of it, for a subagent resumed after its stop and for one told of the other task in the same turn |
+| Codex | All of it. The follow-up turn raises no SubagentStart, so its `task_brief` or `task_close` call opens the run. A turn that names no task stays a follow-up on the earlier one |
+| Antigravity | Only when the subagent's call comes from a folder that is not the project's, such as the task's worktree. Antigravity gives a subagent the project folder, and a call from there names no task to the engine, so no run opens and the work on the other task is counted on no run. Its transcript's times are whole seconds |
+
+- **Example.** A Claude Code worker closes its task at 10:05 and stops. The planner resumes it at 10:10 with another task, and it calls `task_brief` at 10:10:05. Its next stop gives the new run every token from 10:10 on, and the first run keeps what it had.
+- **Edge case.** The worker closes its task at 10:05 and names the next one at 10:06 in the same turn. The first run takes what was written up to 10:05, and the second the rest.
 
 ### Each model request
 

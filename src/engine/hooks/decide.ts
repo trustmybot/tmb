@@ -32,15 +32,23 @@ export type TmbEventType = (typeof TMB_EVENT_TYPES)[number];
 /** What a stop says of its subagent's usage, model and billing, each undefined when its host's file does not say. */
 type StopReading = { [Field in "cost" | "usageSource" | "effort" | "provider" | "detectedBilling" | "toolCalls" | "tools"]-?: TmbEvent[Field] | undefined } & RequestReading;
 
+/** Reads a part of a subagent's file, as `TmbEvent.readPart` says. */
+type PartReader = (since?: string, until?: string) => Partial<StopReading>;
+
+/** What a part of a file says before it is read: nothing, whatever the whole file said. */
+const NOTHING_READ: Partial<StopReading> = {
+  cost: undefined, usageSource: undefined, effort: undefined, provider: undefined, detectedBilling: undefined, toolCalls: undefined, tools: undefined, requests: undefined, missingRequests: undefined,
+};
+
 /**
  * A subagent that ran in a host's process, as the host's files tell of it, each part null when they do not say: its role, the
- * prompt it started with and when, when it last ended by itself, null when it went on after that, and what it used, which a stop
- * would have given. Its start, its end and its usage are read only when asked for.
+ * prompt it started with and when, when it last ended by itself, null when it went on after that, and what it used, in all or in a
+ * part of its file, which a stop would have given. Its start, its end and its usage are read only when asked for.
  */
-export type HostSubagent = { hostAgentId: string; role: string | null; endedAt: string | null; start: () => { prompt: string | null; at: string | null }; read: () => Partial<StopReading> };
+export type HostSubagent = { hostAgentId: string; role: string | null; endedAt: string | null; start: () => { prompt: string | null; at: string | null }; read: PartReader };
 
 /** Gives what reads a part of a subagent's file, as a stop's `readPart` does; null when the file is gone or the subagent's last turn goes on. */
-export type EndedAgentReader = (hostAgentId: string) => NonNullable<TmbEvent["readPart"]> | null;
+export type EndedAgentReader = (hostAgentId: string) => PartReader | null;
 
 /** A host-neutral event: the same fields whatever host raised it. */
 export type TmbEvent = {
@@ -88,8 +96,8 @@ export type TmbEvent = {
   runner?: string;
   /** For an agent stopping: when the turn that stopped began, and when it ended once its host's file says so. A host that names none has every stop judged as its run's own. */
   turn?: { startedAt: string; endedAt?: string };
-  /** For an agent stopping whose host keeps all its turns in one file: what the file says from `since` to `until`, both included, each open when left out. */
-  readPart?: (since?: string, until?: string) => StopReading;
+  /** For an agent stopping whose host keeps all its turns in one file: what the file says from `since` to `until`, both included, each open when left out; a field it leaves out is one the part does not say. */
+  readPart?: PartReader;
   /** For an agent stopping: the prompt it started with, when its host gives it; the stop is matched to its run by what it names. */
   prompt?: string;
   /** For an agent whose run was open when its host's process ended: that run, which is known, so nothing is matched, and when the agent had ended by itself, null when it was killed. */
@@ -245,10 +253,14 @@ function saveServedBy(store: Store, actor: Actor, runId: string, { provider, det
   if (run?.provider !== LOCAL_PROVIDER && takesDetectedBilling(store, run?.sessionId ?? session)) store.setRunBilling(actor, runId, detectedBilling);
 }
 
+/** Whether two runs of one subagent are on two tasks: the later one was opened when the subagent named its task (openNamedTaskRun). */
+const isOnOtherTask = (run: Run, other: Run): boolean => run.taskId !== other.taskId;
+
 /**
  * From when a file that holds all the turns of the subagent `hostAgentId` is of `run`, so nothing counts on two runs: a later run
  * than its first takes what was written since that run's start, and after the end of the run before it, which a second start may
- * have ended while its agent was still in a turn. Undefined for its first run, which takes the file from its beginning.
+ * have ended while its agent was still in a turn. One on another task than the run before it takes all that was written after that
+ * one's end, as its agent was at work before the call that opened it. Undefined for its first run, which takes the file from its beginning.
  */
 function ownPartStart(store: Store, run: Run, host: string, hostAgentId: string): string | undefined {
   const startedAt = Date.parse(run.startedAt);
@@ -256,7 +268,28 @@ function ownPartStart(store: Store, run: Run, host: string, hostAgentId: string)
   if (previous === undefined) return undefined;
   // The end may be the time of the last usage the previous run holds, so its own part begins a millisecond later.
   const afterPrevious = previous.endedAt === null ? startedAt : Date.parse(previous.endedAt) + 1;
-  return new Date(Math.max(startedAt, afterPrevious)).toISOString();
+  return new Date(isOnOtherTask(run, previous) ? afterPrevious : Math.max(startedAt, afterPrevious)).toISOString();
+}
+
+/** Up to when that file is of the ended `run`: to the start of the subagent's next run, or to its own end when the next one is on another task and takes the rest. Undefined when it has no next run. */
+function ownPartEnd(store: Store, run: Run, host: string, hostAgentId: string): string | undefined {
+  const next = store.agentRuns(run.role, host, hostAgentId).find((each) => each.startedAt > run.startedAt);
+  if (next === undefined) return undefined;
+  return isOnOtherTask(run, next) && run.endedAt !== null ? run.endedAt : new Date(Date.parse(next.startedAt) - 1).toISOString();
+}
+
+/** Gives an ended run whose usage nothing told its own part of its subagent's file; one whose part says no usage is left as it is. */
+function measureOwnPart(store: Store, actor: Actor, run: Run, hostAgentId: string, host: string, session: string | null, readPart: PartReader): void {
+  const reading = readPart(ownPartStart(store, run, host, hostAgentId), ownPartEnd(store, run, host, hostAgentId));
+  const { cost, effort } = reading;
+  if (cost == null) return;
+  store.transaction(() => {
+    const held = store.getRun(run.id);
+    // Another hook may have measured or reopened it since the run was read.
+    if (held === null || held.endedAt === null || held.usageSource !== null || store.runs.isMeasured(run.id)) return;
+    saveServedBy(store, actor, run.id, reading, session);
+    store.setRunCost(actor, run.id, cost, usageOfStop(reading), transcriptModel(reading), hostAgentId, effort, requestsIn(reading));
+  });
 }
 
 /** The effort a start asks for: the one its call names, else its role's on the host. A settings file tmb cannot read gives none, as it must not stop the start. */
@@ -343,6 +376,8 @@ function resumableRun(store: Store, event: TmbEvent): Run | null {
   const run = store.agentStoppedRun(role, event.host, event.hostAgentId);
   if (run === null || run.stopCause === "not_started" || store.hasLaterRun(run)) return null;
   if (!agentMatchesSpawn(store, event, run)) return null;
+  // The subagent went on to another task, whose run is its newest.
+  if (store.agentRun(role, event.host, event.hostAgentId)?.id !== run.id) return null;
   // A prompt goes on with an answer in a run of its own; a tool's call comes from the process that asked, whose work goes on.
   if (run.stopCause === INPUT_REQUIRED && event.action === PROMPT) return null;
   if (run.taskId !== null) {
@@ -510,7 +545,8 @@ class EventRules {
     if (event.role === WORKER && event.type === "worker-in-folder") {
       const reopened = this.reopen();
       const answer = this.workerInFolder();
-      return reopened === null ? answer : { ...answer, reason: `${reopened.reason}; ${answer.reason ?? NO_RULE_DENIES}` };
+      const opened = reopened ?? (answer.decision === "allow" ? this.openNamedTaskRun() : null);
+      return opened === null ? answer : { ...answer, reason: `${opened.reason}; ${answer.reason ?? NO_RULE_DENIES}` };
     }
     if (created) {
       if (event.type === "after-agent-stop") return this.runStop(event.role);
@@ -547,6 +583,37 @@ class EventRules {
     this.store.reopenRun(this.actor, run.id, this.event.hostAgentId!);
     this.run = run.id;
     return { decision: "allow", reason: `${run.role} run ${run.id} reopened: the host resumed the subagent ${this.event.hostAgentId} whose stop ended it` };
+  }
+
+  /**
+   * Opens a run on the task a worker subagent names, when the one it was on is over: its planner resumed it, or told it, to do another.
+   * The run resumes the subagent's newest one and is bound to the subagent, as its stop still carries the first start's prompt. Null,
+   * and no run, when the subagent has no such run or is still on its own task, when the named task is not in progress, has no worktree
+   * or has an open worker's run, and during a freeze. A session that claimed a run is no subagent, and its transcript is read otherwise.
+   */
+  private openNamedTaskRun(): { decision: "allow"; reason: string } | null {
+    const { store, actor, event } = this;
+    const { hostAgentId } = event;
+    if (event.task === undefined || hostAgentId === undefined || hostAgentId === event.hostSessionId) return null;
+    const task = store.getTask(event.task);
+    if (task === null || task.state !== IN_PROGRESS || !worktreeReady(task) || store.activeFreeze() !== null || store.openRuns(WORKER, task.id).length > 0) return null;
+    const named = store.agentRun(WORKER, event.host, hostAgentId);
+    const earlier = named ?? this.unnamedRunOf(hostAgentId);
+    if (earlier === null || earlier.taskId === null || earlier.stopCause === "not_started" || !this.isOfPlanner(earlier)) return null;
+    if (store.getTask(earlier.taskId)?.state === IN_PROGRESS) return null;
+    if (named === null) store.runs.nameRunAgent(actor, earlier, hostAgentId);
+    const { runner, effort, billing } = earlier;
+    const runId = store.appendRun(actor, { role: WORKER, taskId: task.id, runner, effort, billing, resumedFrom: earlier.id });
+    store.bindRunAgent(actor, runId, hostAgentId);
+    this.run = runId;
+    return { decision: "allow", reason: `worker run ${runId} opened on “${task.title}”: the subagent ${hostAgentId} of the ended run ${earlier.id} went on to it` };
+  }
+
+  /** The worker's run of a subagent no run names yet, as on a host whose start does not name it until its stop: the one whose task it named meanwhile, an open one first, else the newest. */
+  private unnamedRunOf(hostAgentId: string): Run | null {
+    if (this.session === null) return null;
+    const runs = this.store.runs.unresolvedAgentRuns(WORKER, this.event.host, this.session).filter((run) => this.store.runs.isNamedByAgent(run, hostAgentId));
+    return runs.find((run) => run.endedAt === null) ?? runs.at(-1) ?? null;
   }
 
   /** Binds a starting subagent to its run (bindableRun); null when there is none to bind. */
@@ -828,7 +895,7 @@ class EventRules {
     const known = event.hostAgentId === undefined ? null : this.store.agentRun(role, event.host, event.hostAgentId);
     if (known !== null) {
       if (!this.isOfPlanner(known) || !agentMatchesSpawn(this.store, event, known) ||
-        (event.spawn === undefined && !this.stopNames(target, known))) {
+        (event.spawn === undefined && !this.stopNamesAgentRun(target, known))) {
         return { decision: "allow", reason: "the stop conflicts with its bound run, so no run was changed" };
       }
       const turnEndedAt = event.turn?.endedAt;
@@ -838,6 +905,7 @@ class EventRules {
       const followsUp = event.turn !== undefined && known.endedAt !== null && Date.parse(event.turn.startedAt) > Date.parse(known.endedAt);
       const run = followsUp ? (this.refusedStartRun(known, event.turn!.startedAt) ?? this.openTurnRun(known, event.turn!.startedAt)) : known;
       this.readOwnPart(run);
+      this.measureEarlierTasks(run);
       if (run.endedAt === null) return this.endStoppedRun(role, run);
       const { cost, effort } = this.event;
       if (known.stopCause !== "not_started") saveServedBy(this.store, this.actor, known.id, this.event, this.session);
@@ -925,8 +993,8 @@ class EventRules {
     const { event } = this;
     const until = event.turn?.endedAt;
     if (event.readPart === undefined || (since === undefined && until === undefined)) return;
-    // What the whole file may miss says nothing of the part.
-    this.event = { ...event, missingRequests: undefined, ...event.readPart(since, until) };
+    // What the whole file says or may miss says nothing of the part.
+    this.event = { ...event, ...NOTHING_READ, ...event.readPart(since, until) };
   }
 
   /** Narrows the stop to `run`'s part of a file that holds all the subagent's turns (ownPartStart). */
@@ -935,6 +1003,18 @@ class EventRules {
     if (event.readPart === undefined || event.hostAgentId === undefined) return;
     const since = ownPartStart(this.store, run, event.host, event.hostAgentId);
     if (since !== undefined) this.readTurnPart(since);
+  }
+
+  /** Gives the subagent's earlier runs on other tasks than the next one's their part of the file, when it went on to `run` with no stop between that could. */
+  private measureEarlierTasks(run: Run): void {
+    const { store, event } = this;
+    const { readPart, hostAgentId, host } = event;
+    if (readPart === undefined || hostAgentId === undefined) return;
+    const runs = store.agentRuns(run.role, host, hostAgentId);
+    for (const [i, earlier] of runs.slice(0, Math.max(0, runs.findIndex(({ id }) => id === run.id))).entries()) {
+      const isUntold = earlier.endedAt !== null && earlier.usageSource === null && earlier.stopCause !== "not_started" && !store.runs.isMeasured(earlier.id);
+      if (isUntold && isOnOtherTask(earlier, runs[i + 1]!)) measureOwnPart(store, this.actor, earlier, hostAgentId, host, this.session, readPart);
+    }
   }
 
   /** True for a claimed session's own later reading that holds more tokens than its ended run's: its transcript goes on after the stop that ended the run. */
@@ -953,10 +1033,19 @@ class EventRules {
     return (target.taskId === undefined || run.taskId === target.taskId) && (target.featureId === undefined || run.featureId === target.featureId);
   }
 
-  /** Ends a run that was open when its host's process ended, unless its own stop ended it meanwhile. */
+  /** As `stopNames`, for a run that names the stop's subagent: the prompt a stop carries is that of the subagent's start, so its first run's target counts for a later one too. */
+  private stopNamesAgentRun(target: { taskId?: string; featureId?: string }, run: Run): boolean {
+    const first = this.store.agentRuns(run.role, this.event.host, this.event.hostAgentId!)[0] ?? run;
+    return this.stopNames(target, run) || this.stopNames(target, first);
+  }
+
+  /** Ends a run that was open when its host's process ended, with its own part of its subagent's file, unless its own stop ended it meanwhile. */
   private endWithProcess(id: string): Decision {
     const run = this.store.getRun(id);
-    return run === null || run.endedAt !== null ? { decision: "allow", reason: `no open run ${id} to end` } : this.endStoppedRun(run.role, run);
+    if (run === null || run.endedAt !== null) return { decision: "allow", reason: `no open run ${id} to end` };
+    this.readOwnPart(run);
+    this.measureEarlierTasks(run);
+    return this.endStoppedRun(run.role, run);
   }
 
   /** Whether the agent was at work when its host's process ended, so it did not end by itself. */
@@ -1200,34 +1289,21 @@ export function endRunsOfEndedProcess(store: Store, ended: EndedSession, subagen
   const runs = store.unendedRuns().filter((run) => run.host === ended.host && run.sessionId !== null && sessions.includes(run.sessionId) && store.claimedRun(run.sessionId)?.id !== run.id);
   if (runs.length === 0) return;
   for (const { run, hostAgentId, read, agentEndedAt } of settleRuns(store, ended, runs, subagentsOf(sessions.map((id) => store.sessions.getFacts(id)!.hostSessionId)))) {
-    decideOn(store, { type: "after-agent-stop", ...ended, role: run.role, action: run.role, endedProcess: { runId: run.id, agentEndedAt }, hostAgentId, ...read?.() });
+    decideOn(store, { type: "after-agent-stop", ...ended, role: run.role, action: run.role, endedProcess: { runId: run.id, agentEndedAt }, hostAgentId, ...read?.(), readPart: read });
     if (agentEndedAt === null) deliverInterruptedRun(store, run.id, own.id);
   }
 }
 
 /**
  * Gives each ended run of a subagent whose usage nothing told, as a host raises no stop for one it interrupted, its own part of the
- * subagent's file: those that the session, or another of its conversation, started. The part ends where the subagent's next run
- * starts. A run keeps its outcome, and one whose file says no usage is left as it is.
+ * subagent's file (ownPartStart, ownPartEnd): those that the session, or another of its conversation, started. A run keeps its
+ * outcome.
  */
 export function measureEndedRuns(store: Store, host: string, session: string, readerOf: EndedAgentReader): void {
   for (const { run, hostAgentId } of store.unmeasuredAgentRuns(host, session)) {
     if (run.sessionId !== null && store.claimedRun(run.sessionId)?.id === run.id) continue;
     const readPart = readerOf(hostAgentId);
-    if (readPart === null) continue;
-    const next = store.agentRuns(run.role, host, hostAgentId).find((each) => each.startedAt > run.startedAt);
-    const until = next === undefined ? undefined : new Date(Date.parse(next.startedAt) - 1).toISOString();
-    const reading = readPart(ownPartStart(store, run, host, hostAgentId), until);
-    const { cost, effort } = reading;
-    if (cost == null) continue;
-    const actor: Actor = { kind: "agent", role: PLANNER_ROLE, host, session };
-    store.transaction(() => {
-      const held = store.getRun(run.id);
-      // Another hook may have measured or reopened it since the list was read.
-      if (held === null || held.endedAt === null || held.usageSource !== null || store.runs.isMeasured(run.id)) return;
-      saveServedBy(store, actor, run.id, reading, session);
-      store.setRunCost(actor, run.id, cost, usageOfStop(reading), transcriptModel(reading), hostAgentId, effort, requestsIn(reading));
-    });
+    if (readPart !== null) measureOwnPart(store, { kind: "agent", role: PLANNER_ROLE, host, session }, run, hostAgentId, host, session, readPart);
   }
 }
 
@@ -1275,14 +1351,14 @@ function endedByThemselvesAt(store: Store, run: Run, subagents: readonly HostSub
   return ends.length === 0 || ends.some((at) => at < openSince) ? null : new Date(Math.max(...ends)).toISOString();
 }
 
-/** The run with the subagent it names; null when it names none, or an earlier run's, which was still at work and can name this run's task too. */
+/** The run with the subagent it names; null when it names none, or an earlier run's, which was still at work and can name this run's task too. A subagent bound to the run is the run's, whenever it started. */
 function settleByName(store: Store, run: Run, subagents: readonly HostSubagent[]): SettledRun | null {
   const namedId = store.runningAgentId(run);
   if (namedId === null) return null;
   const subagent = subagents.find(({ hostAgentId }) => hostAgentId === namedId);
   if (subagent === undefined) return { run, hostAgentId: namedId, agentEndedAt: null };
   const { at } = subagent.start();
-  return at === null || Date.parse(at) >= Date.parse(run.startedAt) ? settleWith(store, run, subagent) : null;
+  return at === null || Date.parse(at) >= Date.parse(run.startedAt) || store.boundAgentId(run.id) === namedId ? settleWith(store, run, subagent) : null;
 }
 
 /** The subagents that can be the open `run`'s by their role, their start and the work their prompt names, and that no other run names; the first started first. */
