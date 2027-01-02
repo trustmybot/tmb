@@ -69,11 +69,19 @@ function storedWindows(readings: Peak[], observedAt: number) {
   return { used, resetAt, span };
 }
 
-export function statusLineSource(command: string, overrides: readonly string[]) {
+export function statusLineSource(command: string, overrides: readonly string[], isGateway: (address: string) => boolean) {
+  const overrideNames = new Set(overrides);
+
   async function identity(env: NodeJS.ProcessEnv, probe: QuotaProbe): Promise<string> {
-    if (overrides.some((name) => env[name]) || Object.keys(env).some((name) => env[name] && (name.startsWith("CLAUDE_CODE_USE_") || name.startsWith("ANTHROPIC_")))) {
-      throw new Error("Provider override");
-    }
+    const hasOverride = [...overrideNames, ...Object.keys(env)].some((name) => {
+      const value = env[name];
+      if (!value) return false;
+      if (name === "ANTHROPIC_BASE_URL" || name === "CLAUDE_CODE_API_BASE_URL") {
+        return !value.trim() || isGateway(value);
+      }
+      return overrideNames.has(name) || name.startsWith("CLAUDE_CODE_USE_") || name.startsWith("ANTHROPIC_");
+    });
+    if (hasOverride) throw new Error("Provider override");
     const program = Bun.which(command, { PATH: env.PATH ?? "" });
     if (!program) throw new Error("Host unavailable");
     const auth = await probe(program, ["auth", "status", "--json"], env);

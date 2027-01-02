@@ -3,11 +3,12 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, s
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { probeSubscriptionQuota, readSubscriptionQuota, recordClaudeQuota } from "../../../src/adapters/index.ts";
+import { isGateway } from "../../../src/adapters/claude-code/host.ts";
 import { statusLineSource } from "../../../src/adapters/claude-code/subscription.ts";
 
 setDefaultTimeout(30_000);
 
-const source = statusLineSource("claude", []);
+const source = statusLineSource("claude", [], isGateway);
 
 let home: string;
 let env: NodeJS.ProcessEnv;
@@ -459,9 +460,38 @@ test("malformed status and uncertain sign-in cannot write a snapshot or leak inp
   expect(await readSubscriptionQuota("claude-code", env)).toHaveProperty("reason");
 });
 
+for (const [name, address] of [
+  ["ANTHROPIC_BASE_URL", "https://api.anthropic.com"],
+  ["CLAUDE_CODE_API_BASE_URL", "https://api.anthropic.com/v1/"],
+] as const) {
+  test(`Claude records and reads subscription quota with Anthropic's address in ${name}`, async () => {
+    const firstParty = { ...env, [name]: address };
+    await recordClaudeQuota(status, firstParty);
+    const result = await readSubscriptionQuota("claude-code", firstParty);
+    expect(result).toMatchObject({
+      five_hour: { used: 0, resetAt: resets * 1000 },
+      weekly: { used: 42.5, resetAt: (resets + 7200) * 1000 },
+    });
+    expect(result).toEqual(await readSubscriptionQuota("claude-code", env));
+    const otherAccount = { ...firstParty, AUTH: JSON.stringify({ ...auth, orgId: "other" }) };
+    expect(await readSubscriptionQuota("claude-code", otherAccount)).toHaveProperty("reason");
+  });
+
+  test(`Claude refuses alternate and invalid addresses in ${name}`, async () => {
+    await recordClaudeQuota(status, env);
+    for (const address of ["https://api.anthropic.com.example.invalid", "invalid private address", " "]) {
+      const overridden = { ...env, [name]: address };
+      await expect(recordClaudeQuota(status, overridden)).rejects.toThrow(/^Cannot record subscription quota\. Check sign-in, status line input and snapshot permissions\.$/);
+      expect(await readSubscriptionQuota("claude-code", overridden)).toEqual({
+        reason: "Cannot verify current subscription quota. Check host sign-in and refresh usage.",
+      });
+    }
+  });
+}
+
 test("ambient keys and alternate providers invalidate even an existing snapshot", async () => {
   await recordClaudeQuota(status, env);
-  for (const name of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_VERTEX", "ANTHROPIC_BASE_URL", "TMB_ANTHROPIC_API_KEY"]) {
+  for (const name of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_VERTEX", "ANTHROPIC_BASE_URL", "TMB_ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"]) {
     const overridden = { ...env, [name]: "private" };
     await expect(recordClaudeQuota(status, overridden)).rejects.toThrow("Cannot record");
     expect(await readSubscriptionQuota("claude-code", overridden)).toHaveProperty("reason");

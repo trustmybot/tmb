@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { isGateway } from "../../../src/adapters/claude-code/host.ts";
 import { statusLineSource } from "../../../src/adapters/claude-code/subscription.ts";
 import { subscriptionRoute } from "../../../src/engine/index.ts";
 import { CLI_ENTRY } from "../../lib/paths.ts";
@@ -19,7 +20,7 @@ test.skipIf(process.platform === "win32")("quota records only normalized status 
     const run = (extra = {}) => spawnSync(process.execPath, [CLI_ENTRY, "role", "quota", "claude-code"], {
       cwd: home, encoding: "utf8", env: { HOME: home, PATH: home, ...extra }, input,
     });
-    const result = run();
+    const result = run({ ANTHROPIC_BASE_URL: "https://api.anthropic.com" });
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toBe("");
     const saved = readFileSync(path.join(home, ".tmb-quota", "claude-code.json"), "utf8");
@@ -30,6 +31,11 @@ test.skipIf(process.platform === "win32")("quota records only normalized status 
     expect(refused.status).toBe(1);
     expect(refused.stderr).not.toContain("fake-override");
     expect(refused.stderr).toContain("Cannot record subscription quota");
+    const gateway = "https://gateway.example.invalid";
+    const refusedGateway = run({ ANTHROPIC_BASE_URL: gateway });
+    expect(refusedGateway.status).toBe(1);
+    expect(refusedGateway.stderr).not.toContain(gateway);
+    expect(refusedGateway.stderr).toContain("Cannot record subscription quota");
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
@@ -40,7 +46,7 @@ for (const delayed of [false, true]) {
     const home = mkdtempSync(path.join(tmpdir(), "tmb-quota-"));
     try {
       const env = { HOME: home, PATH: home };
-      const source = statusLineSource(process.execPath, []);
+      const source = statusLineSource(process.execPath, [], isGateway);
       const auth = { loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", subscriptionType: "max", email: "test@example.invalid", orgId: "sample" };
       const now = Date.now();
       setSystemTime(new Date(now));

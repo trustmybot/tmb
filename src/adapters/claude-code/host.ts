@@ -270,6 +270,13 @@ const PROVIDER_MANAGED_VAR = "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST";
 /** Where Anthropic's own API answers. */
 export const ANTHROPIC_API_ORIGIN = "https://api.anthropic.com";
 
+/** Whether a base address leads to another server than Anthropic's own API, which the Claude desktop app names to every command it runs. */
+export function isGateway(address: string | undefined): boolean {
+  if (address === undefined || address.trim() === "") return false;
+  const url = URL.parse(address.trim());
+  return url === null || url.origin !== ANTHROPIC_API_ORIGIN;
+}
+
 /**
  * Claude Code's environment for a role the user's own API key pays for. Every other sign-in and provider is cleared as a
  * local run clears it (LOCAL_RUN); the key itself goes into the process's environment alone, never into the inline
@@ -393,4 +400,4 @@ export function pluginToolName(plugin: string, server: string, tool: string): st
 registerStatusLine(HOST_ID, statusLineSource(HOST_COMMAND, [
   API_KEY.variable, API_KEY.hostVariable, ...API_RUN.blankedEnv,
   ...LOCAL_RUN.unsetEnv.filter((name) => name !== "CLAUDE_CODE_ENTRYPOINT"),
-]));
+], isGateway));
