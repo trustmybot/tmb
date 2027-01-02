@@ -8,7 +8,7 @@ import path from "node:path";
 import { adapterById, HOST_ADAPTERS, type HostAdapter, type HostRunReader, roleFilesFailures, writeRoleFiles } from "../../../src/adapters/index.ts";
 import { FeatureCommand } from "../../../src/cli/commands/feature.ts";
 import { RoleStarter } from "../../../src/cli/commands/role-start.ts";
-import { handleEvent, type HostCommand, type HostRunReading, localSessionEnvironment, localSessionOf, readSettings, recordHostRun, registerHostModels, registerResume, registerSubscriptionHost, registerRoleCommand, type RoleRun, roleStartEnvironment, roleStartOf, SUBAGENT_ROLES, writeSetting } from "../../../src/engine/index.ts";
+import { handleEvent, type HostCommand, type HostRunReading, type HostStart, localSessionEnvironment, localSessionOf, readSettings, recordHostRun, registerHostModels, registerResume, registerSubscriptionHost, registerRoleCommand, type RoleRun, roleStartEnvironment, roleStartOf, SUBAGENT_ROLES, writeSetting } from "../../../src/engine/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
 import { appendOpenTask } from "../../lib/task-fixtures.ts";
 import { git } from "../../lib/git.ts";
@@ -2076,7 +2076,7 @@ for (const [scenario, original, used, refusal] of [
     const session = store.openSession({ host, hostSessionId: "conversation", role, launchFolder: "." });
     const actor = { kind: "agent", role, host, session } as const;
     const runId = store.appendRun(actor, { role, host, billing: "subscription" });
-    const options = original ? { subscriptionAccount: original.repeat(64) } : {};
+    const options: HostStart["options"] = original ? { subscriptionAccount: original.repeat(64) } : {};
     store.bindRunAgent(actor, runId, "conversation", "start-" + runId, options);
     const { id } = store.questions.ask(actor, { runId, question: "Which screen?" });
     store.endRun(actor, runId, { outcome: "stopped", stopCause: "input_required" });
