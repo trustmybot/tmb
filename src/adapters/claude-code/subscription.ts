@@ -5,7 +5,7 @@ import { takeLock } from "../../engine/index.ts";
 import { homeFolder, isObject } from "../common/index.ts";
 import { type QuotaProbe, type QuotaWindow, quotaWindow, type SubscriptionQuota } from "../host-adapter.ts";
 
-type Snapshot = SubscriptionQuota & { damaged?: boolean } & Partial<Record<"five_hour" | "weekly", QuotaWindow & { observedAt?: number }>>;
+type Snapshot = SubscriptionQuota & Partial<Record<"five_hour" | "weekly", QuotaWindow & { observedAt?: number }>>;
 
 export function statusLineSource(command: string, overrides: readonly string[]) {
   async function identity(env: NodeJS.ProcessEnv, probe: QuotaProbe): Promise<string> {
@@ -56,7 +56,6 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
       } catch (error) {
         if (!repair) throw error;
         // A corrupt sibling must neither erase a valid peak nor block a replacement.
-        quota.damaged = true;
       }
     }
     if (!quota.five_hour && !quota.weekly) throw new Error("Missing quota");
@@ -113,28 +112,26 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
         } catch {
           // Only invalid cache contents are replaceable. File access errors must propagate.
         }
-        if (previous && previous.observedAt > observedAt) {
-          if (!previous.damaged) return;
-          quota.observedAt = previous.observedAt;
-          for (const key of ["five_hour", "weekly"] as const) {
-            const current = quota[key];
-            if (current) quota[key] = { ...current, observedAt };
-          }
-        }
+        if (previous && previous.account !== account && previous.observedAt > observedAt) return;
         if (previous?.account === account) {
-          // Receipt order does not imply usage order within a reset.
+          // A newer file can carry an older observation of either window.
+          quota.observedAt = Math.max(previous.observedAt, observedAt);
           for (const key of ["five_hour", "weekly"] as const) {
             const prior = previous[key];
+            const priorAt = prior?.observedAt ?? previous.observedAt;
             const current = quota[key];
-            if (!prior) continue;
-            if (!current) {
-              quota[key] = { ...prior, observedAt: prior.observedAt ?? previous.observedAt };
-            } else if (prior.resetAt === current.resetAt) {
+            let selected = current;
+            let at = observedAt;
+            if (prior && current && prior.resetAt === current.resetAt) {
               current.used = Math.max(current.used, prior.used);
-            } else if (previous.observedAt === observedAt && (prior.used > current.used ||
-                (prior.used === current.used && prior.resetAt > current.resetAt))) {
-              quota[key] = prior;
+              at = Math.max(priorAt, observedAt);
+            } else if (prior && (!current || priorAt > observedAt ||
+                (priorAt === observedAt && (prior.used > current.used ||
+                  (prior.used === current.used && prior.resetAt > current.resetAt))))) {
+              selected = prior;
+              at = priorAt;
             }
+            if (selected) quota[key] = at === quota.observedAt ? selected : { ...selected, observedAt: at };
           }
         }
       }

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { probeSubscriptionQuota, readSubscriptionQuota, recordClaudeQuota } from "../../../src/adapters/index.ts";
 import { statusLineSource } from "../../../src/adapters/claude-code/subscription.ts";
+import { subscriptionRoute } from "../../../src/engine/tools/handlers/subscription-routing.ts";
 
 setDefaultTimeout(30_000);
 
@@ -137,15 +138,67 @@ test("both host probes stop on timeout", async () => {
   ]);
 });
 
-test("a delayed identity check cannot roll back a newer capped snapshot", async () => {
-  const gate = Promise.withResolvers<typeof auth>();
-  const earlier = source.recordSnapshot(status.replace("42.5", "99"), env, () => gate.promise);
-  setSystemTime(new Date(Date.now() + 10));
-  await source.recordSnapshot(status.replace("42.5", "90"), env, async () => auth);
-  gate.resolve(auth);
-  await earlier;
-  expect(await readSubscriptionQuota("claude-code", env)).toHaveProperty("weekly.used", 90);
-});
+for (const delayed of [false, true]) {
+  test(`a weekly peak blocks a 95% cap in either publication order (delayed=${delayed})`, async () => {
+    const now = Date.now();
+    setSystemTime(new Date(now));
+    const gate = Promise.withResolvers<typeof auth>();
+    const earlier = source.recordSnapshot(status.replace("42.5", "99"), env, () => gate.promise);
+    if (!delayed) {
+      gate.resolve(auth);
+      await earlier;
+    }
+    setSystemTime(new Date(now + 10));
+    await source.recordSnapshot(status.replace("42.5", "90"), env, async () => auth);
+    gate.resolve(auth);
+    await earlier;
+    const quota = await readSubscriptionQuota("claude-code", env);
+    expect(quota).toHaveProperty("weekly.used", 99);
+    expect(quota).toHaveProperty("observedAt", now + 10);
+    expect(() => subscriptionRoute([{ host: "claude-code", lastStart: "", quota }],
+      { "claude-code": { weekly: 95 } }, Date.now())).toThrow("weekly 99% used of 95%");
+  });
+}
+
+for (const live of ["weekly", "five_hour"] as const) {
+  const key = live === "weekly" ? "seven_day" : live;
+  const sibling = live === "weekly" ? "five_hour" : "weekly";
+  const other = sibling === "weekly" ? "seven_day" : sibling;
+  for (const changedReset of [false, true]) {
+    test(`all publication orders merge partial ${live} observations (changedReset=${changedReset})`, async () => {
+      const now = Date.now();
+      const reports = [
+        { [key]: { used_percentage: changedReset ? 99 : 89, resets_at: resets },
+          [other]: { used_percentage: 98, resets_at: resets } },
+        { [key]: { used_percentage: 90, resets_at: resets + Number(changedReset) } },
+        { [other]: { used_percentage: 1, resets_at: resets + 2 } },
+      ];
+      for (const order of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
+        const writes = reports.map((rate_limits, index) => {
+          setSystemTime(new Date(now + index * 10));
+          const gate = Promise.withResolvers<typeof auth>();
+          const done = source.recordSnapshot(JSON.stringify({ rate_limits }), env, () => gate.promise);
+          return { gate, done };
+        });
+        for (const index of order) {
+          writes[index].gate.resolve(auth);
+          await writes[index].done;
+        }
+        const quota = await source.readSnapshot(env, async () => auth);
+        expect(quota[live]?.used).toBe(90);
+        expect(quota[live]?.resetAt).toBe((resets + Number(changedReset)) * 1000);
+        expect(quota[sibling]?.used).toBe(1);
+        expect(quota.observedAt).toBe(now + 10);
+        expect(() => subscriptionRoute([{ host: "claude-code", lastStart: "", quota }],
+          { "claude-code": { [live]: 90 } }, Date.now())).toThrow(`${live} 90% used of 90%`);
+        setSystemTime(new Date(now + 30));
+        await source.recordSnapshot(JSON.stringify({ rate_limits: reports[1] }), env, async () => auth);
+        expect((await source.readSnapshot(env, async () => auth)).observedAt).toBe(now + 20);
+        rmSync(path.join(home, ".tmb-quota", "claude-code.json"));
+      }
+    });
+  }
+}
 
 for (const reverse of [false, true]) {
   test(`simultaneous reports retain each cap (reverse=${reverse})`, async () => {
@@ -167,6 +220,23 @@ test("tied reports preserve a missing window and the higher reading across chang
   expect(quota.five_hour?.used).toBe(0);
   expect(quota.weekly).toEqual({ used: 95, resetAt: (resets + 1) * 1000 });
   const other = async () => ({ ...auth, orgId: "other" });
+  await source.recordSnapshot(status, env, other);
+  expect((await source.readSnapshot(env, other)).weekly?.used).toBe(42.5);
+  await expect(source.readSnapshot(env, async () => auth)).rejects.toThrow("Account mismatch");
+});
+
+test("a delayed former login cannot replace a newer account with a damaged sibling", async () => {
+  const gate = Promise.withResolvers<typeof auth>();
+  const earlier = source.recordSnapshot(status.replace("42.5", "99"), env, () => gate.promise);
+  setSystemTime(new Date(Date.now() + 10));
+  const other = async () => ({ ...auth, orgId: "other" });
+  await source.recordSnapshot(status, env, other);
+  const file = path.join(home, ".tmb-quota", "claude-code.json");
+  const saved = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify({ ...saved, five_hour: { ...saved.five_hour, used: 101 } }));
+  gate.resolve(auth);
+  await earlier;
+  expect(JSON.parse(readFileSync(file, "utf8")).account).toBe(saved.account);
   await source.recordSnapshot(status, env, other);
   expect((await source.readSnapshot(env, other)).weekly?.used).toBe(42.5);
   await expect(source.readSnapshot(env, async () => auth)).rejects.toThrow("Account mismatch");
