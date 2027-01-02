@@ -90,8 +90,8 @@ export type LiveProjectsAsk = { search?: string; repo?: string; source?: Activit
 
 const keyOf = ({ kind, name }: Place): string => `${kind}/${name}`;
 const labelsOf = (row: Row): string[] => parseJson(row.labels, []) as string[];
-/** Use full uppercase mappings, then recompose any combining marks introduced by case conversion. */
-export const foldSearch = (text: string): string => text.normalize("NFC").toUpperCase().normalize("NFC");
+/** Lowercase first so capital sharp S and capital theta symbol fold with their lowercase forms. */
+export const foldSearch = (text: string): string => text.normalize("NFC").toLowerCase().toUpperCase().normalize("NFC");
 
 function searchFor(search: string): MatchesSearch | undefined {
   const terms = search.match(/\S+/g);

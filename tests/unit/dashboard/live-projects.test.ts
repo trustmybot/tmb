@@ -271,22 +271,22 @@ describe("a search", () => {
     expect(projectOf(CART!, { search: "cent" }).counts.planned).toBe(2);
   });
 
-  test("folds every Unicode letter and its lowercase and uppercase forms together", () => {
+  test("folds every Unicode letter, its case variants, and their decomposed forms together", () => {
     const exceptions: string[] = [];
     for (let codePoint = 0; codePoint <= 0x10ffff; codePoint += 1) {
       const letter = String.fromCodePoint(codePoint);
       if (!/\p{L}/u.test(letter)) continue;
       const forms = [letter, letter.toLowerCase(), letter.toUpperCase()];
-      if (new Set(forms.map(foldSearch)).size > 1) exceptions.push(letter);
+      const decomposed = forms.map((form) => form.normalize("NFD"));
+      if (new Set([...forms, ...decomposed].map(foldSearch)).size > 1) exceptions.push(letter);
     }
-    // JavaScript uppercases θ to Θ, leaving the capital theta symbol ϴ distinct.
-    // It uppercases ß to SS, leaving the capital sharp S ẞ distinct.
-    expect(exceptions).toEqual(["ϴ", "ẞ"]);
+    expect(exceptions).toEqual([]);
   });
 
   test.each([
     ["İSTANBUL", "İSTANBUL".toLowerCase()],
     ["STRASSE", "straße"],
+    ["STRAẞE", "strasse"],
   ])("finds %s with the search %s", (title, search) => {
     const id = issue(title);
     expect(read({ search }).projects.flatMap(({ planned }) => planned.map(({ issue_id }) => issue_id))).toEqual([id]);
