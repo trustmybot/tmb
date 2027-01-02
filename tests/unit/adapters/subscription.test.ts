@@ -133,13 +133,17 @@ function agyEnv(report: unknown): NodeJS.ProcessEnv {
 async function withShortProbeDeadline(run: (deadlines: number[]) => Promise<void>) {
   const deadlines: number[] = [];
   const schedule = globalThis.setTimeout;
-  const timer = spyOn(globalThis, "setTimeout").mockImplementation((callback, delay, ...args) => {
-    if (delay !== undefined && delay >= 3_000) {
-      deadlines.push(delay);
-      return schedule(callback, 1_000, ...args);
-    }
-    return schedule(callback, delay, ...args);
+  const shortenedTimer = new Proxy(schedule, {
+    apply(target, receiver, args: Parameters<typeof schedule>) {
+      const delay = args[1];
+      if (delay !== undefined && delay >= 3_000) {
+        deadlines.push(delay);
+        args[1] = 1_000;
+      }
+      return Reflect.apply(target, receiver, args);
+    },
   });
+  const timer = spyOn(globalThis, "setTimeout").mockImplementation(shortenedTimer);
   try {
     await run(deadlines);
   } finally {
