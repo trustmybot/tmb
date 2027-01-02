@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { isSubagentMeta, sessionStartInputOf } from "../../../../src/adapters/codex/hook.ts";
-import { type HookState, HOOKS_LIST_TIMEOUT_MS, tmbHookStates, untrustedEvents } from "../../../../src/adapters/codex/hooks-trust.ts";
+import { type HookState, HOOKS_LIST_TIMEOUT_MS, START_HOOKS_LIST_TIMEOUT_MS, tmbHookStates, untrustedEvents } from "../../../../src/adapters/codex/hooks-trust.ts";
 import { CODEX_POSTS_HOOK, type HookName, isTmbHookCommand, TMB_HOOKS } from "../../../../src/adapters/codex/hooks-json.ts";
 import { CodexAdapter, defaultParts } from "../../../../src/adapters/codex/index.ts";
 import { APP_PROGRAM, appFolders, codexProgram, typedCommand } from "../../../../src/adapters/codex/program.ts";
@@ -100,7 +100,7 @@ describe.skipIf(process.platform === "win32")("Codex's program", () => {
     expect(starts()).toEqual([]);
     adapter.parts.userWide.config.put(["/opt/tmb/bin/tmb"]);
     expect(await adapter.hooksNotRun(project)).toBe(
-      `run \`'${path.join(dir, APP_PROGRAM)}'\` in the project folder, choose "Trust all and continue", then start a new session; an app restart is not needed.`,
+      `run \`'${path.join(dir, APP_PROGRAM)}'\` in the project folder, choose "Trust all and continue", then archive and restore each chat already open, or start a new one; an app restart is not needed.`,
     );
   });
 
@@ -156,25 +156,28 @@ describe.skipIf(process.platform === "win32")("what the user does once init wire
 });
 
 describe.skipIf(process.platform === "win32")("the hooks Codex skips", () => {
-  const TRUST = 'run `codex` in the project folder, choose "Trust all and continue", then start a new session; an app restart is not needed.';
+  const TRUST = 'run `codex` in the project folder, choose "Trust all and continue", then archive and restore each chat already open, or start a new one; an app restart is not needed.';
   const wire = () => {
     process.env.PATH = `${path.join(dir, "bin")}${path.delimiter}/usr/bin:/bin`;
     const adapter = new CodexAdapter({ ...defaultParts(), appFolders: () => [] });
     adapter.parts.userWide.register(dir, ["/opt/tmb/bin/tmb"]);
     return adapter;
   };
-  const untrusted = (...events: string[]) => ({ why: "untrusted", events, fix: TRUST });
-  const turnedOff = { why: "turned_off", events: ["UserPromptSubmit"], fix: "run `codex` in the project folder, turn tmb's hooks on in `/hooks`, then start a new session; an app restart is not needed." };
+  const untrusted = (groupPosts: boolean, ...events: string[]) => ({ why: "untrusted", events, groupPosts, fix: TRUST });
+  const turnedOff = { why: "turned_off", events: ["UserPromptSubmit"], groupPosts: true, fix: "run `codex` in the project folder, turn tmb's hooks on in `/hooks`, then archive and restore each chat already open, or start a new one; an app restart is not needed." };
   const off = (hooks: ListedHook[], name: HookName) => hooks.map((hook) => (isTmbHookCommand(hook.command, name) ? { ...hook, enabled: false } : hook));
+  const distrusted = (name: HookName) => tmbHooks("trusted").map((hook) => (isTmbHookCommand(hook.command, name) ? { ...hook, trustStatus: "untrusted" } : hook));
 
   test.each<[string, AppServer, object[]]>([
-    ["one changed", tmbHooks("trusted", { Stop: "modified" }), [untrusted("Stop")]],
-    ["two are untrusted", tmbHooks("trusted", { UserPromptSubmit: "untrusted", Stop: "untrusted" }), [untrusted("UserPromptSubmit", "Stop")]],
+    ["one changed", tmbHooks("trusted", { Stop: "modified" }), [untrusted(false, "Stop")]],
+    ["two are untrusted", tmbHooks("trusted", { UserPromptSubmit: "untrusted", Stop: "untrusted" }), [untrusted(true, "UserPromptSubmit", "Stop")]],
+    ["the one for group posts alone is untrusted", distrusted(CODEX_POSTS_HOOK), [untrusted(true, "UserPromptSubmit")]],
+    ["the other one of the same event alone is untrusted", distrusted("user-prompt-submit"), [untrusted(false, "UserPromptSubmit")]],
     ["all are trusted", tmbHooks("trusted"), []],
     ["all are trusted and one that gives no posts is turned off", off(tmbHooks("trusted"), "stop"), []],
     ["all are trusted and the one for group posts is turned off", off(tmbHooks("trusted"), CODEX_POSTS_HOOK), [turnedOff]],
-    ["the one for group posts is turned off and another is untrusted", off(tmbHooks("trusted", { Stop: "untrusted" }), CODEX_POSTS_HOOK), [untrusted("Stop"), turnedOff]],
-    ["the one for group posts is turned off and untrusted", off(tmbHooks("trusted", { UserPromptSubmit: "untrusted" }), CODEX_POSTS_HOOK), [untrusted("UserPromptSubmit")]],
+    ["the one for group posts is turned off and another is untrusted", off(tmbHooks("trusted", { Stop: "untrusted" }), CODEX_POSTS_HOOK), [untrusted(false, "Stop"), turnedOff]],
+    ["the one for group posts is turned off and untrusted", off(tmbHooks("trusted", { UserPromptSubmit: "untrusted" }), CODEX_POSTS_HOOK), [untrusted(true, "UserPromptSubmit")]],
     ["Codex fails", "fails", []],
     ["Codex does not know hooks/list", "unknown-method", []],
   ])("when %s", async (_, server, expected) => {
@@ -224,6 +227,17 @@ describe.skipIf(process.platform === "win32")("the hooks Codex skips", () => {
       writeFileSync(file, "{ not json");
       expect(adapter.groupPostsGap(dir)).toBeNull();
     });
+  });
+
+  test("are not told at a chat's start when Codex does not answer, within the start's shorter limit", async () => {
+    const { starts } = writeCodex(path.join(dir, "bin", "codex"), "hangs");
+    const adapter = wire();
+    expect(START_HOOKS_LIST_TIMEOUT_MS).toBe(1_000);
+    const from = Date.now();
+    expect(await adapter.skippedHooks(dir, true)).toEqual([]);
+    expect(Date.now() - from).toBeLessThan(HOOKS_LIST_TIMEOUT_MS);
+    await Bun.sleep(50);
+    expect(starts().filter(runs)).toEqual([]);
   });
 
   test("are not told when Codex does not answer, within its limit", async () => {

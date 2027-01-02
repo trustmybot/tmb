@@ -3,13 +3,13 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { activityProbeOf, adapterById, conflictLogLine, DEFAULT_HOST_ID, type HookRun, HOST_ADAPTERS, type HostAdapter, refreshTmbFiles } from "../../adapters/index.ts";
-import { hasProject, hostRole, listsSource, markMissingProjectSkills, openProjectStore, pushGateOffLine, readSettings, runningName, settingsSynced, startsRole, syncerRuns, workingRepos } from "../../engine/index.ts";
+import { hasProject, hostRole, listsSource, markMissingProjectSkills, openProjectStore, PLANNER_ROLE, pushGateOffLine, readSettings, runningName, settingsSynced, startsRole, syncerRuns, workingRepos } from "../../engine/index.ts";
 import { briefSyncedAt, FLOOR_MS, LISTS, listsSynced, pollRunsOrIsDue, renewListener, type SpawnListener, startListener, startPriceCopy, stopListener, unreadReason } from "../../syncer/index.ts";
 import { startLookWhenDue, unusedBuildsLine, updateNotice, type Updater } from "../updates/index.ts";
 import { connectionsOf } from "./connections.ts";
 import { skillFolderAdvice } from "./skill-advice.ts";
 import { skillReaders } from "./skill-hosts.ts";
-import { botobAtStart, HIDDEN, ParsedCommand, prepareBotobEnrollment, prepareBotobGroupPosts, prepareCodexGroupPosts, prepareDirectBotobEnrollment, type Runtime, startBotobCompletion } from "../program/index.ts";
+import { botobAtStart, comesWithBotob, HIDDEN, ParsedCommand, prepareBotobEnrollment, prepareBotobGroupPosts, prepareCodexGroupPosts, prepareDirectBotobEnrollment, type Runtime, startBotobCompletion } from "../program/index.ts";
 import { sessionStartLine, startAfterStart } from "./doctor/index.ts";
 
 /** The one event that may tell the Human about the feedback program, or bring the project's host files to this tmb. */
@@ -19,6 +19,8 @@ const PROMPT_EVENT = "user-prompt-submit";
 
 /** The process seams of the listener controls, the price copy and what follows a session start: how a process is spawned, signalled and looked up, and the clock; the OS's unless a test stands in. */
 export type ListenerSeams = { spawn?: SpawnListener; kill?: (pid: number) => void; alive?: (pid: number) => boolean; commandOf?: (pid: number) => string | null; now?: () => Date };
+
+type SkippedHooks = Awaited<ReturnType<NonNullable<HostAdapter["skippedHooks"]>>>[number];
 
 type HookOptions = { readonly event: string; readonly host: string | undefined; readonly shared: boolean };
 
@@ -73,7 +75,8 @@ export class HookCommand extends ParsedCommand<HookOptions> {
       return 0;
     }
     const opensPlanner = event === SESSION_START_EVENT && !this.startedForRole(adapter, stdinText);
-    const exitCode = this.answer(event, adapter, stdinText, opensPlanner);
+    const untrusted = opensPlanner ? await this.untrustedHooks(event, adapter, stdinText) : null;
+    const exitCode = this.answer(event, adapter, stdinText, opensPlanner, untrusted);
     if (exitCode === 0 && (opensPlanner || event === PROMPT_EVENT) && typeof process.execve === "function") {
       const enrollment = prepareBotobEnrollment(this.runtime, adapter, event, stdinText, occurredMs, {
         onPrepared: completion => startBotobCompletion(this.runtime.installed, completion),
@@ -135,7 +138,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     }
   }
 
-  private answer(event: string, adapter: HostAdapter, stdinText: string, opensPlanner: boolean): number {
+  private answer(event: string, adapter: HostAdapter, stdinText: string, opensPlanner: boolean, untrusted: SkippedHooks | null): number {
     // Which sessions are open, asked only when there is news to share among them.
     const signs = { activity: activityProbeOf(HOST_ADAPTERS), connections: (projectDir: string) => connectionsOf(this.runtime.updater())(projectDir) };
     let startedSession: string | null = null;
@@ -145,7 +148,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
             ...this.runtime.hookRun(),
             ...signs,
             feedback: this.runtime.feedbackEnvironment([adapter]),
-            refresh: (projectDir: string) => this.sessionStartLines(projectDir, adapter, stdinText),
+            refresh: (projectDir: string) => this.sessionStartLines(projectDir, adapter, stdinText, untrusted),
             doctor: (projectDir: string, startingSession: string | null) => {
               startedSession = startingSession;
               return this.doctorLine(projectDir, adapter);
@@ -174,12 +177,45 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     return exitCode;
   }
 
-  /** What a session start says about this tmb's own state: the host files' refresh, the files of tmb's the Human edited, and old builds; it also names the session. Never throws. */
-  private sessionStartLines(projectDir: string, adapter: HostAdapter, stdinText: string): string | null {
+  /**
+   * The hooks of tmb's that the host skips as the user has not trusted them, asked at the start of a main chat in which somebody can
+   * answer; null for none. A start that the tool server answers has no event of the host's, and says by itself that the hooks do not run. Never throws.
+   */
+  private async untrustedHooks(event: string, adapter: HostAdapter, stdinText: string): Promise<SkippedHooks | null> {
+    const { unattended, start } = this.runtime.hookRun();
+    if (unattended || start !== undefined || adapter.skippedHooks === undefined) return null;
+    try {
+      const projectDir = adapter.sessionProject?.(stdinText) ?? null;
+      if (projectDir === null || (adapter.botobHookEvidence?.(event, stdinText) ?? null) === null) return null;
+      return (await adapter.skippedHooks(projectDir, true)).find(({ why }) => why === "untrusted") ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Has the planner tell the user what the untrusted hooks keep from working, and the fix; null for a host whose main chat is no planner's. Never throws. */
+  private untrustedHooksLine(projectDir: string, adapter: HostAdapter, untrusted: SkippedHooks | null): string | null {
+    if (untrusted === null || !isPlannersHost(projectDir, adapter)) return null;
+    const missing = untrusted.groupPosts && this.bringsBotob(projectDir) ? "BoToB group posts and the text of waiting BoToB messages do not reach the chat" : "tmb's hooks at those events do not run";
+    return `Tell the user once: ${adapter.name} skips hooks of tmb's that the user has not trusted as they are now, at ${untrusted.events.join(", ")}. Until they are trusted, ${missing}. To fix it: ${untrusted.fix} Only the user can trust them; never do it for them.`;
+  }
+
+  /** Whether BoToB comes with this tmb on this platform. Never throws. */
+  private bringsBotob(projectDir: string): boolean {
+    try {
+      const env = this.runtime.doctorEnvironment(projectDir);
+      return comesWithBotob(env) && env.platform === "darwin";
+    } catch {
+      return false;
+    }
+  }
+
+  /** What a session start says about this tmb's own state: the host files' refresh, the hooks the host skips, the files of tmb's the Human edited, and old builds; it also names the session. Never throws. */
+  private sessionStartLines(projectDir: string, adapter: HostAdapter, stdinText: string, untrusted: SkippedHooks | null): string | null {
     // A repo whose pre-push hook is another tool's has no push gate: said at every start until it has (trustmybot/tmb#184).
     // A file of tmb's the Human edited is named at every start while the conflict log, written after the refresh, holds it (trustmybot/tmb#461).
     // The refresh's line comes first: the engine knows a start that refreshed host files by how the text opens.
-    const lines = [this.runtime.hostFileRefresh(projectDir), tmbFilesLine(projectDir), missingSkillsLine(projectDir, adapter), conflictLogLine(projectDir), pushGateOffLine(projectDir), briefAgeLine(projectDir, this.listenerSeams.now)];
+    const lines = [this.runtime.hostFileRefresh(projectDir), this.untrustedHooksLine(projectDir, adapter, untrusted), tmbFilesLine(projectDir), missingSkillsLine(projectDir, adapter), conflictLogLine(projectDir), pushGateOffLine(projectDir), briefAgeLine(projectDir, this.listenerSeams.now)];
     try {
       const updater = this.runtime.updater();
       if (updater.tracksSessions) {
@@ -228,6 +264,21 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     } catch {
       return notice;
     }
+  }
+}
+
+/** Whether the host's main chats in the project are planners; false when the record cannot be read. Never throws. */
+function isPlannersHost(projectDir: string, adapter: HostAdapter): boolean {
+  try {
+    const opened = openProjectStore(projectDir, { create: false });
+    if (!opened.ok) return false;
+    try {
+      return hostRole(opened.store, adapter.id) === PLANNER_ROLE;
+    } finally {
+      opened.store.close();
+    }
+  } catch {
+    return false;
   }
 }
 
