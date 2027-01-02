@@ -68,11 +68,23 @@ export type HostRunReader = {
   end(): HostRunReading & Pick<RequestReading, "requests">;
 };
 
-/** What a paid run's own session shows so far: the host's id of the provider that serves it, null when it names none, and the run's use. */
-export type PaidUse = { readonly provider: string | null; readonly cost: ModelUsage[] | null };
+/**
+ * One request of a paid run: `id` is the one the record holds it by, and `providerRequestId` the one its provider reports it by, null when
+ * the host's file names none. `isEnded` is whether that file shows that its answer is no longer being written.
+ */
+export type SessionRequest = { readonly id: string; readonly providerRequestId: string | null; readonly isEnded: boolean };
+
+/**
+ * What a paid run's own session shows so far: the host's id of the provider that serves it, null when it names none that tells who is
+ * paid, the run's use, and its requests, left out when there are none.
+ */
+export type PaidUse = { readonly provider: string | null; readonly cost: ModelUsage[] | null; readonly requests?: readonly SessionRequest[] };
 
 /** What one look at a paid run's session gives: its use, that nothing changed since the last look, or null when it cannot be read. */
 export type SessionLook = PaidUse | "unchanged" | null;
+
+/** Watches the session `hostSessionId`, counting its use from `since` on when it is given: each call looks at it once. Never throws. */
+export type SessionWatch = (hostSessionId: string, since?: string) => () => SessionLook;
 
 /** How tmb keeps the limit of a paid run on a host that has none for money, and learns who pays there: from the host's file of the session, while the run goes on. */
 export type SpendingWatch = {
@@ -80,13 +92,13 @@ export type SpendingWatch = {
   readonly provider: string;
   /** That provider's name, for a message. */
   readonly vendor: string;
-  /** Watches the session `hostSessionId`, counting its use from `since` on when it is given: each call looks at it once. Never throws. */
-  readonly watch: (hostSessionId: string, since?: string) => () => SessionLook;
+  readonly watch: SessionWatch;
 };
 
 /**
  * How a host is started on the user's own API key. A host either names its sign-in and limits what a run spends itself
  * (`source`), or does neither, and `tmb role start` does both (`spending`, with the command's `paidProvider`).
+ * On OpenRouter, `tmb role start` keeps the limit on every host, by the real cost of the `requests` the host's files name.
  */
 export type ApiKeyRule = {
   /** The variable tmb reads the user's key from. */
@@ -98,6 +110,10 @@ export type ApiKeyRule = {
   /** What the host names as the source of its key when it uses that one. */
   readonly source?: string;
   readonly spending?: SpendingWatch;
+  /** Watches the requests of a run whose limit counts their real cost. */
+  readonly requests?: SessionWatch;
+  /** Who takes the key, as a message names it; left out, the host does. */
+  readonly vendor?: string;
   /** Whether the host's `error` says that the vendor refused the key. Absent when the host's own words are clear. */
   readonly refusesKey?: (error: string) => boolean;
 };
@@ -331,6 +347,8 @@ export interface HostAdapter {
   readonly checkHiddenVariables?: readonly string[];
   /** How this host runs on the user's own API key (`billing` of a role's start). Absent when tmb starts none of its roles on one yet. */
   readonly apiKey?: ApiKeyRule;
+  /** How this host runs on the user's own OpenRouter key (`provider` of a role's start). Absent when tmb starts none of its roles there. */
+  readonly openRouter?: ApiKeyRule & Required<Pick<ApiKeyRule, "requests">>;
   /** The family of the host's own models, such as Claude: what an agent's entry in the record names when its model is not known. Absent when the host names none. */
   readonly modelFamily?: string;
   /** The vendor whose subscription the host signs in with, by its name in the price list, such as `openai`: who served a subscription run that names no provider. Absent when the host has none of its own. */
@@ -369,7 +387,7 @@ export interface HostAdapter {
   runReader(continues?: boolean): HostRunReader;
   /**
    * What the host's own files say of the session `hostSessionId`, for a run whose stop hook never ran: a worker's
-   * close removes the folder its session runs in, and Codex runs no hook there after. From `since` on when it is given, as
+   * close removes the folder its session runs in, and Codex runs no hook there after. A run tmb ends at its limit has none either. From `since` on when it is given, as
    * for a run that goes on with an earlier one's conversation. Never throws. Absent when no run needs it.
    */
   readSession?(hostSessionId: string, since?: string): SessionReading;

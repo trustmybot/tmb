@@ -5,8 +5,9 @@ import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/ind
 import { hasKeyShape, withoutKeys } from "../platform/index.ts";
 import { HOST_BILLING_KEY, renamedHint } from "./setting-renames.ts";
 import { hostTakesApiKey, hostTakesServer } from "./host-models.ts";
+import { openRouterModelRefusal, openRouterPinRefusal } from "./openrouter.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
-import { type Account, ACCOUNT_PATTERN, API_BILLING, type DashboardSettings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, PR_TESTS_PARTS, FILES_IN_RETRY, type TestSuite, type LabelGroup, type LabelList, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModelPair, type RoleModelRange, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type Settings, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
+import { type Account, ACCOUNT_PATTERN, API_BILLING, OPENROUTER, type DashboardSettings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, PR_TESTS_PARTS, FILES_IN_RETRY, type TestSuite, type LabelGroup, type LabelList, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModelPair, type RoleModelRange, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type Settings, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
 import { settledSync, syncOverridden } from "./sync-preset.ts";
 import { EFFORT_ORDER, familyOrderOf, inRange, isRoleModelFamily, orderedFamilies, rangeText, unknownFamilyRefusal, withOwnEffort } from "./role-model-preferences.ts";
 import { tomlComments } from "./toml.ts";
@@ -39,7 +40,7 @@ export class SettingError extends Error {
 }
 
 /** The fields a role's pair takes in role_models. */
-const ROLE_MODEL_FIELDS = ["model", "effort", "server", "billing", "max_usd", "range"] as const satisfies readonly (keyof RoleModel)[];
+const ROLE_MODEL_FIELDS = ["model", "effort", "server", "billing", "max_usd", "provider", "served_by", "quantization", "range"] as const satisfies readonly (keyof RoleModel)[];
 
 /** `keyPath` as a refusal shows it: a host's name under host_billing may be a key of no known shape, so it is left out. */
 export function shownKeyPath(keyPath: readonly string[]): readonly string[] {
@@ -283,6 +284,28 @@ function roleBilling(host: string, role: string, { billing, max_usd }: Record<st
   return { billing, max_usd };
 }
 
+/** Checks what a pair says of OpenRouter: `provider` on a host that takes a key, beside no server, range or session model and with OpenRouter's own ID as the model, and a pin beside it where the host can send one. Throws SettingError. */
+function roleProvider(host: string, role: string, fields: Record<string, unknown>, { model, onSession, server }: { model: string; onSession: boolean; server: string | undefined }, at: readonly string[]): Pick<RoleModel, "provider" | "served_by" | "quantization"> {
+  const { provider, range } = fields;
+  const pins = (["served_by", "quantization"] as const).filter((key) => fields[key] !== undefined);
+  if (provider === undefined) {
+    if (pins.length === 0) return {};
+    throw new SettingError(`the role ${role}'s ${pins[0]} needs provider = "${OPENROUTER}" beside it: it chooses who serves the model on OpenRouter`, [...at, pins[0]!]);
+  }
+  const refused = (why: string) => new SettingError(`the role ${role}'s provider ${why}`, [...at, "provider"]);
+  if (provider !== OPENROUTER) throw refused(`must be "${OPENROUTER}", or left out for the host's own; ${NOT_REPEATED}`);
+  if (server !== undefined) throw refused("cannot be set beside a server: a local server serves its own models");
+  if (range !== undefined) throw refused("cannot be set beside a range: OpenRouter's models have no order; leave one of them out");
+  if (onSession) throw refused(`cannot be set beside the ${SESSION_MODEL} model: a session keeps its own provider`);
+  if (!hostTakesApiKey(host)) throw refused(`cannot be set on ${host}: tmb starts no role there on an API key yet`);
+  const noModel = openRouterModelRefusal(model);
+  if (noModel !== null) throw new SettingError(`the role ${role}'s model: ${noModel}`, [...at, "model"]);
+  const pin = Object.fromEntries(pins.map((key) => [key, atKey([...at, key], () => nonEmptyText(`the role ${role}'s ${key}`, fields[key]))])) as Pick<RoleModel, "served_by" | "quantization">;
+  const noPin = openRouterPinRefusal(host, { servedBy: pin.served_by, quantization: pin.quantization });
+  if (noPin !== null) throw new SettingError(`the role ${role}'s ${pins[0]}: ${noPin}`, [...at, pins[0]!]);
+  return { provider, ...pin };
+}
+
 /** Checks one end of a range: a family some vendor's order holds, with an effort of a known level or none. Throws SettingError. */
 function rangeEnd(value: unknown, what: string, at: readonly string[]): RoleModelPair {
   if (typeof value !== "object" || value === null || Array.isArray(value) || Object.keys(value).some((key) => key !== "model" && key !== "effort")) {
@@ -342,11 +365,12 @@ function hostRoleModels(host: string, value: unknown): RoleModels {
     if (server !== undefined && !hostTakesServer(host)) {
       throw new SettingError(`${host} takes no local server for the role ${role}`, [...at, "server"]);
     }
-    const billing = roleBilling(host, role, fields, { onSession, server }, at);
+    const provider = roleProvider(host, role, fields, { model, onSession, server }, at);
+    const billing = roleBilling(host, role, provider.provider !== undefined && fields.billing === undefined ? { ...fields, billing: API_BILLING } : fields, { onSession, server }, at);
     const pair: RoleModel = { model: onSession ? SESSION_MODEL : model };
     if (effort !== undefined) pair.effort = effort;
     if (server !== undefined) pair.server = server;
-    Object.assign(pair, billing);
+    Object.assign(pair, billing, provider);
     if (fields.range !== undefined) {
       if (server !== undefined) throw new SettingError(`the role ${role}'s range cannot be set beside a server: a local server's models have no order; leave one of them out`, [...at, "range"]);
       pair.range = roleModelRange(fields.range, pair, host, role, [...at, "range"]);

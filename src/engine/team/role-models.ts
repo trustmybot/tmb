@@ -1,7 +1,7 @@
 // Role model preferences and the host commands that run them.
 import type { Permission } from "../gates/index.ts";
 import { hasKeyShape } from "../platform/index.ts";
-import { type API_BILLING, type HostRoleModels, inRange, isRoleModelFamily, knownFamilyOf, rangeText, readFamily, roleModelFamilyOf, withOwnEffort, type RoleModel, type RoleModelPair, sameRoleModelPair, SESSION_MODEL, type CatalogModel, effortsOf, hostNameOf, modelNameOf, modelRulesOf, type ModelSource, RELEASE_DATE, unknownFamilyRefusal, variantEffortOf } from "../workspace/index.ts";
+import { type API_BILLING, type OPENROUTER, type HostRoleModels, inRange, isRoleModelFamily, knownFamilyOf, rangeText, readFamily, roleModelFamilyOf, withOwnEffort, type RoleModel, type RoleModelPair, sameRoleModelPair, SESSION_MODEL, type CatalogModel, effortsOf, hostNameOf, modelNameOf, modelRulesOf, type ModelSource, RELEASE_DATE, unknownFamilyRefusal, variantEffortOf, openRouterModelRefusal } from "../workspace/index.ts";
 import type { Capability } from "./prompt-types.ts";
 
 /**
@@ -25,14 +25,28 @@ export function startsByCommand(pair: RoleModel): boolean {
 }
 
 /** A pair with nothing said of its billing, which a host's offers and a typed model never name. */
-export function withoutBilling({ billing: _billing, max_usd: _max, ...pair }: RoleModel): RoleModel {
+export function withoutBilling({ billing: _billing, max_usd: _max, provider: _provider, served_by: _servedBy, quantization: _quantization, ...pair }: RoleModel): RoleModel {
   return pair;
 }
 
-/** `answer`, a hosted model picked for a role, with the billing its stored pair has: a question about the model does not change who pays. */
+/**
+ * `answer`, a hosted model picked for a role, with the billing its stored pair has: a question about the model does not change who pays.
+ * The exception is a pair on OpenRouter, which serves no model of the host's own, so an answer that names one leaves it with all that came with it.
+ */
 export function withStoredBilling(answer: RoleModel, stored: RoleModel | undefined): RoleModel {
-  if (stored?.billing === undefined || answer.server !== undefined || isSessionModel(answer)) return answer;
-  return { ...answer, billing: stored.billing, ...(stored.max_usd === undefined ? {} : { max_usd: stored.max_usd }) };
+  if (stored === undefined || answer.server !== undefined || isSessionModel(answer)) return answer;
+  const { billing, max_usd, provider } = stored;
+  if (provider !== undefined && openRouterModelRefusal(answer.model) !== null) return answer;
+  // A company or quantization chosen for one model may not serve another.
+  const { served_by, quantization }: Partial<RoleModel> = answer.model === stored.model ? stored : {};
+  return {
+    ...answer,
+    ...(billing === undefined ? {} : { billing }),
+    ...(max_usd === undefined ? {} : { max_usd }),
+    ...(provider === undefined ? {} : { provider }),
+    ...(served_by === undefined ? {} : { served_by }),
+    ...(quantization === undefined ? {} : { quantization }),
+  };
 }
 
 /** One pair a host offers for a role, worded for a person new to tmb. */
@@ -67,7 +81,7 @@ export function configuredRoleModel(model: unknown, effort: unknown): RoleModelP
   return level === "" ? { model: model.trim() } : { model: model.trim(), effort: level };
 }
 
-/** What a host's run of a role is built from: the role's name, its model and effort on that host, the local server's base address when a local server serves it, `billing` and the most it may spend when the user's API key pays for it, the most turns it may take, and its capabilities and permissions when known. */
+/** What a host's run of a role is built from: the role's name, its model and effort on that host, the local server's base address when a local server serves it, `billing` and the most it may spend when the user's API key pays for it, `provider` when that is the OpenRouter key, with the company and quantization it is pinned to, the most turns it may take, and its capabilities and permissions when known. */
 export type RoleRun = {
   readonly name: string;
   readonly model?: string;
@@ -79,6 +93,9 @@ export type RoleRun = {
   readonly server?: string;
   readonly billing?: typeof API_BILLING;
   readonly maxUsd?: number;
+  readonly provider?: typeof OPENROUTER;
+  readonly servedBy?: string;
+  readonly quantization?: string;
   readonly maxTurns?: number;
   readonly capabilities?: readonly Capability[];
   readonly permissions?: readonly Permission[];
@@ -337,7 +354,8 @@ export function setupRoleModel(host: string, role: string, configured: RoleModel
 
 /** Whether two pairs name the same model, effort, server and billing. */
 export function sameRoleModel(a: RoleModel, b: RoleModel): boolean {
-  return sameRoleModelPair(a, b) && a.server === b.server && a.billing === b.billing && a.max_usd === b.max_usd;
+  return sameRoleModelPair(a, b) && a.server === b.server && a.billing === b.billing && a.max_usd === b.max_usd
+    && a.provider === b.provider && a.served_by === b.served_by && a.quantization === b.quantization;
 }
 
 /** The stored role models with `changes` applied to the host's own map: a pair sets the role's own, null takes it away. Other hosts' maps stay. */

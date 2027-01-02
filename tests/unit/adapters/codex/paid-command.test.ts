@@ -55,3 +55,26 @@ test("goes on under the provider the thread names", () => {
   expect(next.argv).not.toContain("agents.enabled=false");
   expect(adapter.readSession(thread).provider).toBe("openai");
 });
+
+test("on OpenRouter names an inline provider for it, whose key no command sees, and goes on under it", () => {
+  const dir = folder();
+  const role = { ...ROLE, model: "z-ai/glm-5", resolvedModel: true, provider: "openrouter" } as const;
+  const { argv, paidProvider } = adapter.roleCommand(role, "feature=feat/goal", dir, dir);
+  expect(paidProvider).toMatch(/^tmb_openrouter_[0-9a-f]{16}$/u);
+  expect(argv).toEqual([
+    "codex", "exec", "--no-subagents", "--json", "-m", "z-ai/glm-5", "-c", "model_reasoning_effort=low",
+    "-c", `model_provider="${paidProvider}"`,
+    "-c", `model_providers.${paidProvider}={name="tmb openrouter",base_url="https://openrouter.ai/api/v1",wire_api="responses",env_key="TMB_OPENROUTER_API_KEY"}`,
+    "-c", 'shell_environment_policy.exclude=["TMB_OPENROUTER_API_KEY"]',
+    "-c", 'service_tier="default"',
+    "-c", 'web_search="disabled"',
+    "-c", "features.multi_agent_v2=false",
+    "-c", 'approval_policy="never"', "-s", "read-only", "-",
+  ]);
+  const thread = "0198c0de-0000-7000-8000-000000000004";
+  const day = path.join(process.env.CODEX_HOME!, "sessions", "2027", "01", "01");
+  mkdirSync(day, { recursive: true });
+  writeFileSync(path.join(day, `rollout-2027-01-01T10-00-00-${thread}.jsonl`), `${JSON.stringify({ type: "session_meta", payload: { id: thread, model_provider: paidProvider } })}\n`);
+  expect(adapter.resume.command(role, thread, "The answer", dir, dir).paidProvider).toBe(paidProvider);
+  expect(adapter.readSession(thread).provider).toBe("openrouter");
+});

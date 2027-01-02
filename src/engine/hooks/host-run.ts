@@ -1,7 +1,7 @@
 // A role tmb started on another host itself (trustmybot/tmb#802): how the host's session learns of it from its
 // environment, and what the host reported of the run, stored once its process ended.
 import { isProcessGone, type ProcessMark } from "../platform/index.ts";
-import { claimedRunOf, resumeOf, STOPPED, withoutLocalSessionVariables } from "../team/index.ts";
+import { claimedRunOf, providerToKeep, resumeOf, STOPPED, withoutLocalSessionVariables } from "../team/index.ts";
 import { API_BILLING, openProjectStore } from "../workspace/index.ts";
 import { costUnderModel, type HostProcess, type HostRunReading, LOCAL_PROVIDER, REVIEWER, type Run, type StartOptions, type Store, WORKER } from "../record/index.ts";
 import { requestsUnderModel } from "./model-request.ts";
@@ -176,7 +176,7 @@ export function recordHostRun(
     store.runs.setHostReport({ kind: "tmb", source: "lifecycle" }, run.id, reading, process, leftOpen(store, run.id), localModel);
     if (session !== null) {
       if (localModel !== undefined) store.setSessionProvider(host, session.hostSessionId, LOCAL_PROVIDER);
-      else if (store.sessions.getFacts(session.id)?.provider === null) store.setSessionProvider(host, session.hostSessionId, reading.provider);
+      else store.setSessionProvider(host, session.hostSessionId, providerToKeep(store, session.id, store.sessions.getFacts(session.id)?.provider ?? reading.provider));
     }
     return run.id;
   } finally {

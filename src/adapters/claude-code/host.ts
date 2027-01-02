@@ -5,6 +5,7 @@ import { PROJECT_DIR_NAME, registerFamilyOrder, registerRoleModelFamily } from "
 import { MARKERS as SHARED_MARKERS, SERVER_KEY } from "../common/index.ts";
 import { statusLineSource } from "./subscription.ts";
 import { registerStatusLine, type StartWay } from "../host-adapter.ts";
+import { OPENROUTER_KEY } from "../api-keys.ts";
 
 export { SERVER_KEY };
 export { CHECKSUM_LINE_PREFIX } from "../common/index.ts";
@@ -261,6 +262,9 @@ export const API_KEY = {
   source: "ANTHROPIC_API_KEY",
 } as const;
 
+/** The user's own OpenRouter key as Claude Code takes it: as the bearer token of a custom address, for which its first event names no source. */
+export const OPENROUTER_API_KEY = { ...OPENROUTER_KEY, hostVariable: "ANTHROPIC_AUTH_TOKEN", source: "none" } as const;
+
 const PROVIDER_MANAGED_VAR = "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST";
 
 /** Where Anthropic's own API answers. */
@@ -282,6 +286,17 @@ export const API_RUN = {
   blankedEnv: ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_API_BASE_URL"] as readonly string[],
   /** The rule that lets a role edit files in its folder in the default permission mode; its agent file still denies a role that may not edit. */
   editRule: "Edit(**)",
+} as const;
+
+/** What a role on OpenRouter has beside API_RUN. */
+export const OPENROUTER_RUN = {
+  baseUrl: "https://openrouter.ai/api",
+  /** The model behind each of Claude Code's own family names, so that no background call or subagent goes to another model than the role's. */
+  modelEnv: ["ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_FABLE_MODEL"] as readonly string[],
+  /** Blanked in the inline settings beside LOCAL_RUN's list. The variable of the key is not: blanked there it would take the key away. */
+  blankedEnv: ["CLAUDE_CODE_API_BASE_URL"] as readonly string[],
+  /** JSON that Claude Code adds to the body of each request. */
+  extraBodyVar: "CLAUDE_CODE_EXTRA_BODY",
 } as const;
 
 /** The end of a run that reached `--max-budget-usd`, as its `result` event names it. */

@@ -167,16 +167,22 @@ export type RoleModelRange = readonly [minimum: RoleModelPair, maximum: RoleMode
 /**
  * The preferred model family and effort, optionally within a range that allows every model between its two ends.
  * A single preference can also hold an existing model ID, the session model, or a local model.
- * `billing` says that the user's own API key pays for the role's runs, each up to `max_usd` US dollars.
+ * `billing` says that the user's own API key pays for the role's runs, each up to `max_usd` US dollars. With `provider`, that is the
+ * user's OpenRouter key, `model` is OpenRouter's own full ID, and `served_by` and `quantization` pin the company that serves it and its weights.
  */
 export type RoleModel = RoleModelPair & {
   range?: RoleModelRange;
   server?: string;
   billing?: typeof API_BILLING;
   max_usd?: number;
+  provider?: typeof OPENROUTER;
+  served_by?: string;
+  quantization?: string;
 };
 /** The one billing a role takes of its own: the user's API key. */
 export const API_BILLING = "api";
+/** The one provider a role's API start takes in place of its host's own vendor. */
+export const OPENROUTER = "openrouter";
 /**
  * One host's subagent roles' own models by the role's name, the session word for the session's
  * model and effort; a role left out runs on its header's pair, or on the host's counterpart of it,
