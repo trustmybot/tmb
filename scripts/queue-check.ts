@@ -5,10 +5,10 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 
 const interrupts = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
-let interrupted: (typeof interrupts)[number] | undefined;
+let interrupted: NodeJS.Signals | undefined;
 let childPid: number | undefined;
 
-function stop(signal: (typeof interrupts)[number]): void {
+function stop(signal: NodeJS.Signals): void {
   interrupted ??= signal;
   if (childPid === undefined) return;
   try {
