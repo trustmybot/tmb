@@ -149,6 +149,12 @@ describe.each(REPOS)("narrowed to %s", (repo) => {
     expect(ids(await read<Row[]>("live-activity", repo))).toEqual(sorted([mine().run, mine().recentRun]));
   });
 
+  test("Live: its projects, each with the repo's own issues", async () => {
+    const { projects } = await read<{ projects: Array<Row & { now: Row[] }> }>("live-projects", repo);
+    expect(projects.map(({ name, kind, now }) => [name, kind, now.map((item) => item["issue_id"])])).toEqual([[repo, "repo", [mine().issue]]]);
+    expect((await read<{ projects: Row[] }>("live-projects?search=nothing-of-it", repo)).projects).toEqual([]);
+  });
+
   test("Insights: every read counts only the repo's runs, reviews, check runs and tasks", async () => {
     const models = (await read<{ buckets: Array<{ models: Array<{ model: string }> }> }>("insights/tokens", repo)).buckets.flatMap((d) => d.models.map((m) => m.model));
     expect(models).toEqual([`model-of-${repo}`]);
@@ -174,6 +180,7 @@ describe("without a repo", () => {
     expect(await read<Row>("summary")).toMatchObject({ issues: { open: 3, closed: 2 }, tasks_in_no_pull_request: 4, open_runs: 3 });
     expect((await read<Array<{ work_id: string }>>("needs-attention")).map((e) => e.work_id).sort()).toEqual(sorted(all("failedTask")));
     expect(await read<Row[]>("live-activity")).toHaveLength(5);
+    expect((await read<{ projects: Row[] }>("live-projects")).projects.map(({ name }) => name)).toEqual([...REPOS, path.basename(scratch)].sort((a, b) => a.localeCompare(b)));
     expect(await read<Row>("insights/quality")).toMatchObject({ reviewFailures: { reviews: 2 }, stoppedRuns: { ended: 2 } });
   });
 
@@ -185,11 +192,16 @@ describe("without a repo", () => {
 const INSIGHTS = ["signals", "flow", "tokens", "quality", "throughput", "outcomes", "checks", "cost", "explore"].map((read) => `insights/${read}`);
 
 test("a repo the workspace does not have is refused, with its repos named", async () => {
-  for (const route of ["issues", "tasks", "pull-requests", "runs", "run-list", "run-totals", "checks", "gate-decisions", "summary", "needs-attention", "live-activity", "run-measures/conversations", "run-measures/days", ...INSIGHTS]) {
+  for (const route of ["issues", "tasks", "pull-requests", "runs", "run-list", "run-totals", "checks", "gate-decisions", "summary", "needs-attention", "live-activity", "live-projects", "run-measures/conversations", "run-measures/days", ...INSIGHTS]) {
     const res = await fetch(new URL(`api/${route}?repo=nope`, dashboard.url));
     expect(res.status).toBe(404);
     expect(((await res.json()) as { message: string }).message).toContain("its repos are shop, tools/lint");
   }
+});
+
+test("a search of the projects longer than 200 characters is refused", async () => {
+  const status = async (length: number) => (await fetch(new URL(`api/live-projects?search=${"a".repeat(length)}`, dashboard.url))).status;
+  expect([await status(200), await status(201)]).toEqual([200, 400]);
 });
 
 test("Needs attention's decisions that wait for the user follow the repo filter", async () => {

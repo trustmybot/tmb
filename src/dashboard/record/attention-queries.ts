@@ -18,6 +18,7 @@ import type { NamedSessions } from "./named-sessions.ts";
 import { ranOn, type RanOnRow, runRanOn } from "./ran-on.ts";
 import { deliveryOf } from "./deliveries.ts";
 import { CHOSEN_REPO, FEATURE_IN_REPO, ISSUE_IN_REPO, PROJECT_FOLDER, type RecordReader, TASK_IN_REPO } from "./record-reader.ts";
+import { CURRENT_SESSION_FIRST, sessionSignsReader } from "./session-signs.ts";
 import { plannerSessionOfRun, RUN_FROM, RUN_IN_REPO, RUN_ISSUE_COLUMNS, RUN_SQL, withPullRequests, type WorkReader } from "./work-reader.ts";
 
 const RECENT_RUNS = 10;
@@ -40,7 +41,7 @@ const LIVE_SESSION_SQL = `
 WITH shown AS (SELECT id, conversation_id FROM sessions WHERE ended_at IS NULL OR id IN (SELECT value FROM json_each(?1)))
 SELECT id, conversation_id, host, role, launch_folder, started_at, ended_at FROM sessions
 WHERE id IN (SELECT id FROM shown) OR conversation_id IN (SELECT conversation_id FROM shown)
-ORDER BY ended_at IS NULL DESC, started_at DESC, id DESC`;
+${CURRENT_SESSION_FIRST}`;
 /** Each repo a session worked in, by the tasks it made and the work of the runs it started. */
 const SESSION_REPOS_SQL = `
 SELECT w.session_id, p.path FROM (
@@ -188,22 +189,14 @@ export class AttentionQueries {
   private liveSessions(named: ReadonlySet<string>, liveBy: ReturnType<typeof sessionLiveness>, names: NamedSessions, repo?: string): Pick<LiveWork, "conversations" | "sessions"> {
     const rows = this.reader.all(LIVE_SESSION_SQL, JSON.stringify([...named]));
     const ids = rows.map((s) => String(s.id));
-    const lastEvents = this.reader.store.sessions.lastEventsAt(ids);
+    const signsOf = sessionSignsReader(this.reader.store, rows, liveBy);
     const repos = Map.groupBy(this.reader.all(SESSION_REPOS_SQL, JSON.stringify(ids)), (r) => r.session_id);
-    const lastEventOf = (s: Row) => lastEvents.get(String(s.id)) ?? String(s.started_at);
-    /** What the sessions of one card say together, the current one first: the first of them with a sign of life gives the card's. */
-    const signsOf = (sessions: readonly Row[]) => {
-      let liveness: ReturnType<typeof liveBy> = null;
-      for (const s of sessions) liveness ??= liveBy({ id: String(s.id), host: String(s.host), last_event_at: lastEventOf(s) });
-      return {
-        repos: [...new Set(sessions.flatMap((s) => (repos.get(s.id) ?? []).map((r) => String(r.path))))].filter((path) => path !== PROJECT_FOLDER).sort(),
-        launch_folder: sessions[0]!.launch_folder as string | null,
-        ended_at: sessions[0]!.ended_at as string | null,
-        last_event_at: [...sessions.map(lastEventOf), ...(liveness?.activeAt ? [liveness.activeAt] : [])].reduce((a, b) => (a > b ? a : b)),
-        live: liveness !== null,
-        live_by: liveness?.by ?? null,
-      };
-    };
+    const factsOf = (sessions: readonly Row[]) => ({
+      repos: [...new Set(sessions.flatMap((s) => (repos.get(s.id) ?? []).map((r) => String(r.path))))].filter((path) => path !== PROJECT_FOLDER).sort(),
+      launch_folder: sessions[0]!.launch_folder as string | null,
+      ended_at: sessions[0]!.ended_at as string | null,
+      ...signsOf(sessions),
+    });
     const isKept = (sessions: readonly Row[], worked: readonly string[]) => repo === undefined || worked.includes(repo) || sessions.some((s) => named.has(String(s.id)));
     const cardsOf = <T extends LiveConversation | LiveSession>(groups: Iterable<Row[]>, cardOf: (sessions: Row[]) => T): T[] =>
       [...groups]
@@ -215,11 +208,11 @@ export class AttentionQueries {
     return {
       conversations: cardsOf(Map.groupBy(conversation, (s) => s.conversation_id).values(), (sessions) => {
         const id = String(sessions[0]!.conversation_id);
-        return { ...names.ofConversation(id)!, ...signsOf(sessions), id, session_ids: sessions.map((s) => String(s.id)) };
+        return { ...names.ofConversation(id)!, ...factsOf(sessions), id, session_ids: sessions.map((s) => String(s.id)) };
       }),
       sessions: cardsOf(own.map((s) => [s]), ([s]): LiveSession => {
         const [id, role] = [String(s!.id), String(s!.role)];
-        return { ...names.now(id), ...signsOf([s!]), id, role, ran_on: role === PLANNER_ROLE ? null : names.ranOnOfClaimed(id) };
+        return { ...names.now(id), ...factsOf([s!]), id, role, ran_on: role === PLANNER_ROLE ? null : names.ranOnOfClaimed(id) };
       }),
     };
   }

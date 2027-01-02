@@ -58,6 +58,7 @@ import {
 import { listedMilestones, MILESTONE_PRESENT, MILESTONE_SQL, milestoneRow } from "./milestones.ts";
 import { traceDetail } from "./trace.ts";
 import { AttentionQueries } from "./attention-queries.ts";
+import { LiveProjectQueries } from "./live-projects.ts";
 import { InsightQueries } from "./insight-queries.ts";
 import { typeSpelling } from "./issue-types.ts";
 
@@ -296,6 +297,7 @@ const issueCounts = (rows: Row[]): Record<string, IssueCount> => Object.fromEntr
 export class RecordQueries {
   readonly insights: InsightQueries;
   readonly attention: AttentionQueries;
+  readonly projects: LiveProjectQueries;
   private readonly reader: RecordReader;
   private readonly work: WorkReader;
 
@@ -304,6 +306,7 @@ export class RecordQueries {
     this.work = new WorkReader(this.reader);
     this.insights = new InsightQueries(this.reader, this.work);
     this.attention = new AttentionQueries(this.reader, this.work);
+    this.projects = new LiveProjectQueries(this.reader, this.work);
   }
 
   /** What tells which sessions are open now, for the names of the conversations on every page. */
