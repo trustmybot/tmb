@@ -117,9 +117,12 @@ export class RoleCommand extends RecordCommand {
                             Record subscription usage from status line JSON on stdin
   tmb role start <role> <start line> [<instructions>...] [--host <id>] [--review <standard|deep>] [--model <model>] [--effort <effort>] [--server <url>]
                             [--billing api] [--max-usd <amount>]
-                            Run a role on the host --host or role_hosts names for it, in the folder
-                            of its work, and record what that host reports; prints its final answer
-                            and exits with its exit code. A brief's startOn holds the whole command.
+                            Run a role in its work folder, record the host's report, print its final
+                            answer and exit with its exit code. A brief's startOn holds the command.
+                            With work_balancer enabled, tmb automatically selects a subscription
+                            for an unpinned worker or reviewer. Explicit false restricts them to
+                            the planner's host. Other starts need --host or role_hosts.
+                            Panel reviews always require --review panel --host <id>.
                             For a worker, get startLine and startOn from ${runningName()} task brief <id> --json.
                             --host <id> names the host for this start alone, winning over role_hosts
                             and writing no setting, on the user's word.
@@ -131,7 +134,7 @@ export class RoleCommand extends RecordCommand {
                             The start writes no setting and reports a different model if the
                             host ran one.
                             With --server <url>, --model names a model of that local model server
-                            instead, and is required. All need a host from --host or role_hosts.
+                            instead, and is required.
                             --billing api runs this start alone on the user's own API key, read from
                             ${API_KEY_VARIABLES}, on the user's word: a missing key is
                             refused, and nothing falls back to the subscription. --max-usd <amount>
