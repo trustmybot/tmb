@@ -28,7 +28,8 @@ Decide from what the change touches, before tmb-software-planning starts the tas
 |---|---|
 | A README, a guide, a design doc, a changelog or a diagram, alone | `docs` |
 | A prompt, skill or role file: words an agent reads | `docs`: you write it; the code around it (a loader, tests) is a `code` task |
-| A doc and the code it describes | `code`: name the doc in the worker's files and give it a criterion, so the two land in one commit |
+| A doc and the code it describes, known when the task is planned | `code`: name the doc in the worker's files and give it a criterion, so the two land in one commit |
+| A page that the branch's finished code made false, and no task named | `docs`, on the same branch before its review opens: tmb-software-planning (references/delivery.md, "Correct the docs") |
 | A config value or a switch in a data file that changes what a program does | `code`: it changes behaviour, whatever the file's type |
 
 ### Step 2: Read the task's brief

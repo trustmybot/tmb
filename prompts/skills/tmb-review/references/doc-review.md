@@ -54,7 +54,7 @@ For each claim a changed line makes:
    Wait for: the decisions in force at the reviewed revision. Apply Step 5's scoped supersession rule.
 3. Judge three things: whether another page now says otherwise (a contradiction), whether a rule the change adds leaves a case unsaid that a reader meets (a gap), and whether the line departs from a decision (drift).
 
-A contradiction, gap or drift that this range introduced is blocking. One already on the base is a note. Example: the range changes a skill to say a close "rebases first", while the architecture page still says "checks run before the rebase": a blocking contradiction.
+A contradiction, gap or drift that this range introduced is blocking, also on a page the range left unchanged while its code made it false. One already on the base is a note. Example: the range changes a skill to say a close "rebases first", while the architecture page still says "checks run before the rebase": a blocking contradiction.
 
 ### Phase 4: Before a model check or an audit
 
