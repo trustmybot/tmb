@@ -56,6 +56,15 @@ function offsetOf(req: Request): number {
   return offset;
 }
 
+/** The longest search the Live page's projects take. */
+const PROJECT_SEARCH_MAX = 200;
+
+function projectSearchOf(req: Request): string {
+  const search = (param(req, "search") ?? "").trim();
+  if (search.length > PROJECT_SEARCH_MAX) throw new HttpError(400, "invalid_input", `search must be at most ${PROJECT_SEARCH_MAX} characters, got ${search.length}`);
+  return search;
+}
+
 /** What the New issue form sends to issue_create. */
 const NEW_ISSUE_FIELDS = ["title", "body", "form", "fields", "repo", "milestone", "priority", "type", "labels"];
 
@@ -210,6 +219,10 @@ export class DashboardRoutes {
       "/api/live": this.read((req) => {
         const { projectDir, activity } = this.context;
         return q.attention.liveWork(path.basename(projectDir), this.repoOf(req), activity && { projectDir, probe: activity }, this.connections?.());
+      }),
+      "/api/live-projects": this.read((req) => {
+        const { projectDir, activity } = this.context;
+        return q.projects.liveProjects(projectDir, { search: projectSearchOf(req), repo: this.repoOf(req), source: activity && { projectDir, probe: activity }, connections: this.connections?.() });
       }),
       "/api/run-measures/conversations": this.read((req) => q.conversationMeasures(limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/run-measures/days": this.read((req) => q.dayMeasures(tzOffsetOf(req), limit(req), this.repoOf(req), runFiltersOf(req))),

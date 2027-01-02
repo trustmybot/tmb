@@ -1,6 +1,6 @@
 // Who wrote or did something, as every page says it: a planner by its app's logo and its conversation's name, a subagent by the logo of its model's maker and its role, and anyone else by a mark of their own and a name.
 import type { Actor, NamedSession, RanOn, Row } from '../api/index.ts';
-import { AppLogo, hasAppLogo } from './AppLogo.tsx';
+import { appAndConversation, AppLogo, hasAppLogo } from './AppLogo.tsx';
 import { Avatar, AvatarTile, type AvatarSize, chipName, isMarked, RoleMark } from './Avatar.tsx';
 import { hostWords } from './hosts.ts';
 import { MakerLogo } from './MakerLogo.tsx';
@@ -56,15 +56,16 @@ export const isPlanner = ({ name, agent }: Author) => agent !== null && name ===
 /** The author where only plain text fits, and what a column of authors sorts by. */
 export const authorText = ({ words, agent }: Author): string => (agent?.session ? sessionText(agent.session) : words);
 
-/** The author's mark on a chip: a planner's is its app's logo, or the planner's icon, named by the app, for an app with no logo; a subagent's is its model's maker's. */
-export function AuthorChip({ author, size = 'small' }: { author: Author; size?: AvatarSize }) {
+/** The author's mark on a chip: a planner's is its app's logo, or the planner's icon, named by the app, for an app with no logo; a subagent's is its model's maker's. With `saysConversation`, for a planner whose conversation no words beside it name, the mark's name says that too. */
+export function AuthorChip({ author, size = 'small', saysConversation = false }: { author: Author; size?: AvatarSize; saysConversation?: boolean }) {
   if (author.agent === null) return <Avatar author={author.name} size={size} />;
   const { host, session, ranOn } = author.agent;
   if (!isPlanner(author)) return <MakerLogo ranOn={ranOn} size={size} />;
   const billedAs = [session?.billed_as, ranOn?.billed_as].find(isMarked);
-  if (hasAppLogo(host)) return <AppLogo host={host} size={size} isNamedBeside={session !== null && isAppInWords(session)} billedAs={billedAs} />;
+  const conversation = saysConversation && session !== null ? sessionWords(session) : undefined;
+  if (hasAppLogo(host)) return <AppLogo host={host} size={size} isNamedBeside={conversation === undefined && session !== null && isAppInWords(session)} conversation={conversation} billedAs={billedAs} />;
   return (
-    <AvatarTile {...chipName(hostWords(host), billedAs)} size={size} billedAs={billedAs}>
+    <AvatarTile {...chipName(appAndConversation(hostWords(host), conversation), billedAs)} size={size} billedAs={billedAs}>
       <RoleMark author={author.name} size={size} />
     </AvatarTile>
   );

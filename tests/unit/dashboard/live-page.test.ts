@@ -12,7 +12,7 @@ import { textOf } from "./html-text.ts";
 setDefaultTimeout(30_000);
 
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
-const { Live } = await import(path.join(WEB, "views", "live", "Live.tsx"));
+const { FrozenNotice, Live } = await import(path.join(WEB, "views", "live", "Live.tsx"));
 const { LiveView } = await import(path.join(WEB, "views", "live", "LiveView.tsx"));
 const { hostWords, runState } = await import(path.join(WEB, "views", "live", "runState.ts"));
 
@@ -246,9 +246,10 @@ describe("the Live page", () => {
   });
 
   test("a frozen project shows the word and its reason", () => {
-    const frozen = render(work({ frozen: { reason: "release day", at: ago(10) } }));
+    const frozen = renderToStaticMarkup(createElement(FrozenNotice, { frozen: { reason: "release day", at: ago(10) } }));
     expect(textOf(frozen)).toContain("Frozen");
     expect(textOf(frozen)).toContain("release day");
+    expect(renderToStaticMarkup(createElement(FrozenNotice, { frozen: null }))).toBe("");
   });
 
   test("with nothing live it says so, with the time of the last recorded run", () => {
@@ -293,6 +294,7 @@ describe("the Live page's conversations", () => {
   const note = (workspaceRepos: string[], extra: Partial<LiveConversation>, own?: Partial<LiveSession>): string => {
     const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, enabled: false } } });
     client.setQueryData(["graph/repos"], { repos: workspaceRepos });
+    client.setQueryData(["live-projects"], { days: 7, projects: [], links: [] });
     client.setQueryData(["live"], work(own ? { sessions: [session("A", "codex", own)] } : { conversations: [conversation("A", "codex", extra)] }));
     return textOf(renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(LiveView))));
   };

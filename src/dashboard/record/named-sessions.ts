@@ -5,7 +5,7 @@ import type { NamedSession, RanOn, WorkPlanner } from "../answers/index.ts";
 import { billedOf, NOT_RECORDED, ranOn } from "./ran-on.ts";
 
 /** Two names that differ only in case, spaces or marks are one to a reader. */
-function nameKey({ hostName, name, host }: SessionFacts): string {
+export function nameKey({ hostName, name, host }: SessionFacts): string {
   const shown = hostName ?? name ?? host;
   return oneWordName(shown) || shown;
 }
