@@ -1,11 +1,12 @@
 // The sessions a project's running tool servers name in their leases, which the dashboard's Live page reads:
-// only a lease of a running process and of that project counts, and a lease from an older build names none.
+// only a lease of a running process and of that project counts, and a lease from an older build names none. The sessions
+// that only other projects' leases name are told apart.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { namingHostsOf } from "../../../src/cli/commands/connections.ts";
+import { connectionsOf, namingHostsOf } from "../../../src/cli/commands/connections.ts";
 import { SESSIONS_DIR } from "../../../src/cli/updates/builds.ts";
 import { Updater } from "../../../src/cli/updates/updater.ts";
 
@@ -64,9 +65,27 @@ describe("the sessions a project's running tool servers name", () => {
     expect(existsSync(leaseFile(server.pid!))).toBe(false);
   });
 
-  test("a lease of another project is left out", () => {
+  test("a lease of another project names its session as elsewhere, once, and one that names none changes nothing", () => {
     const tmb = updater();
-    tmb.startSession(path.join(scratch, "other"), liveProcess().pid!, { hostSession: { host: "claude-code", id: "elsewhere" } });
+    const other = path.join(scratch, "other");
+    tmb.startSession(other, liveProcess().pid!);
+    expect(tmb.connections(project)).toEqual({ sessions: [], unnamed: false });
+    for (const folder of [other, path.join(scratch, "third")]) tmb.startSession(folder, liveProcess().pid!, { hostSession: { host: "claude-code", id: "away" } });
+    expect(tmb.connections(project)).toEqual({ sessions: [], unnamed: false, elsewhere: [{ host: "claude-code", id: "away" }] });
+    expect(connectionsOf(tmb)(project)).toMatchObject({ sessions: [], unnamed: false, elsewhere: [{ host: "claude-code", hostSessionId: "away" }] });
+  });
+
+  test("a session that leases of both projects name is not elsewhere", () => {
+    const tmb = updater();
+    for (const folder of [path.join(scratch, "other"), project]) tmb.startSession(folder, liveProcess().pid!, { hostSession: { host: "claude-code", id: "both" } });
+    expect(tmb.connections(project)).toEqual({ sessions: [{ host: "claude-code", id: "both" }], unnamed: false });
+  });
+
+  test("a lease of another project whose process is gone gives no session elsewhere", async () => {
+    const tmb = updater();
+    const server = liveProcess();
+    tmb.startSession(path.join(scratch, "other"), server.pid!, { hostSession: { host: "claude-code", id: "away" } });
+    await ended(server);
     expect(tmb.connections(project)).toEqual({ sessions: [], unnamed: false });
   });
 

@@ -12,7 +12,7 @@ const CONNECTED_LABEL = 'Connected';
 const RECENT_EVENT_LABEL = 'Recent event';
 const LIVE_SIGNALS = {
   connection: { label: CONNECTED_LABEL, title: 'Its connection to tmb is open on this machine' },
-  recent_event: { label: RECENT_EVENT_LABEL, title: 'No connection can be told for it; the record has a recent event of it' },
+  recent_event: { label: RECENT_EVENT_LABEL, title: 'No connection can be told for it; it did something a short time ago' },
 } as const;
 
 /** Where the conversation or the session works: its launch folder, then its repos. A project of one repo is no workspace and its root is the usual place, so the root goes unsaid there. */

@@ -10,8 +10,8 @@ export const IS_WINDOWS = process.platform === "win32";
 /** A host's session as the host names it: the pair the record keys a session by. */
 export type HostSession = { host: string; id: string };
 
-/** The tool servers running on this machine for one project: the sessions their leases name, and whether one names none. */
-export type ProjectConnections = { sessions: HostSession[]; unnamed: boolean };
+/** The tool servers running on this machine for one project: the sessions their leases name, whether one names none, and the sessions that only leases of other projects name, left out when there are none. */
+export type ProjectConnections = { sessions: HostSession[]; unnamed: boolean; elsewhere?: HostSession[] };
 
 /**
  * A running session, one per tool server process: its project, the build it runs, and how the
