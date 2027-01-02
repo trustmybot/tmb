@@ -1,10 +1,13 @@
-import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { afterEach, beforeEach, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { readSubscriptionQuota, recordClaudeQuota } from "../../../src/adapters/index.ts";
+import { statusLineSource } from "../../../src/adapters/claude-code/subscription.ts";
 
 setDefaultTimeout(30_000);
+
+const source = statusLineSource("claude", []);
 
 let home: string;
 let env: NodeJS.ProcessEnv;
@@ -47,7 +50,10 @@ beforeEach(() => {
     `, { mode: 0o700 });
   }
 });
-afterEach(() => rmSync(home, { recursive: true, force: true }));
+afterEach(() => {
+  setSystemTime();
+  rmSync(home, { recursive: true, force: true });
+});
 
 test("app-server verifies subscription and maps windows by duration", async () => {
   const start = Date.now();
@@ -132,13 +138,71 @@ test("both host probes stop on timeout", async () => {
 });
 
 test("a delayed identity check cannot roll back a newer capped snapshot", async () => {
-  const { statusLineSource } = await import("../../../src/adapters/claude-code/subscription.ts");
-  const source = statusLineSource("claude", []);
   const gate = Promise.withResolvers<typeof auth>();
-  const earlier = source.recordSnapshot(status.replace("42.5", "89"), env, () => gate.promise);
-  await Bun.sleep(5);
+  const earlier = source.recordSnapshot(status.replace("42.5", "99"), env, () => gate.promise);
+  setSystemTime(new Date(Date.now() + 10));
   await source.recordSnapshot(status.replace("42.5", "90"), env, async () => auth);
   gate.resolve(auth);
   await earlier;
   expect(await readSubscriptionQuota("claude-code", env)).toHaveProperty("weekly.used", 90);
+});
+
+for (const reverse of [false, true]) {
+  test(`simultaneous reports retain each cap (reverse=${reverse})`, async () => {
+    setSystemTime(new Date());
+    const reports = [status.replace('"used_percentage":0', '"used_percentage":95').replace("42.5", "89"), status.replace("42.5", "90")];
+    for (const report of reverse ? reports.reverse() : reports) await source.recordSnapshot(report, env, async () => auth);
+    const quota = await source.readSnapshot(env, async () => auth);
+    expect(quota.weekly?.used).toBe(90);
+    expect(quota.five_hour?.used).toBe(95);
+  });
+}
+
+test("tied reports preserve a missing window and the higher reading across changed resets, isolated by login", async () => {
+  setSystemTime(new Date());
+  const partial = JSON.stringify({ rate_limits: { seven_day: { used_percentage: 95, resets_at: resets + 1 } } });
+  await source.recordSnapshot(partial, env, async () => auth);
+  await source.recordSnapshot(status, env, async () => auth);
+  const quota = await source.readSnapshot(env, async () => auth);
+  expect(quota.five_hour?.used).toBe(0);
+  expect(quota.weekly).toEqual({ used: 95, resetAt: (resets + 1) * 1000 });
+  const other = async () => ({ ...auth, orgId: "other" });
+  await source.recordSnapshot(status, env, other);
+  expect((await source.readSnapshot(env, other)).weekly?.used).toBe(42.5);
+  await expect(source.readSnapshot(env, async () => auth)).rejects.toThrow("Account mismatch");
+});
+
+test("a corrected clock allows refresh of a future snapshot", async () => {
+  const now = Date.now();
+  setSystemTime(new Date(now + 60_000));
+  await source.recordSnapshot(status, env, async () => auth);
+  setSystemTime(new Date(now));
+  await source.recordSnapshot(status.replace("42.5", "90"), env, async () => auth);
+  expect((await source.readSnapshot(env, async () => auth)).weekly?.used).toBe(90);
+});
+
+test("refresh replaces truncated JSON and invalid newer observations without leaking private data", async () => {
+  const now = Date.now();
+  setSystemTime(new Date(now));
+  await source.recordSnapshot(status, env, async () => auth);
+  const file = path.join(home, ".tmb-quota", "claude-code.json");
+  const saved = JSON.parse(readFileSync(file, "utf8"));
+  for (const broken of ['{"private":', ...[{ account: "private" }, { source: "private" }, { weekly: { ...saved.weekly, used: 101 } },
+    { five_hour: { used: 0, resetAt: 1 } }].map(change => JSON.stringify({ ...saved, ...change }))]) {
+    writeFileSync(file, broken);
+    setSystemTime(new Date(now - 10));
+    const refresh = source.recordSnapshot(status.replace("42.5", "90"), env, async () => auth);
+    setSystemTime(new Date(now));
+    await refresh;
+    expect((await source.readSnapshot(env, async () => auth)).weekly?.used).toBe(90);
+    expect(readFileSync(file, "utf8")).not.toContain("private");
+  }
+});
+
+test.skipIf(process.platform === "win32")("refresh rejects a dangling snapshot symlink", async () => {
+  await source.recordSnapshot(status, env, async () => auth);
+  const file = path.join(home, ".tmb-quota", "claude-code.json");
+  rmSync(file);
+  symlinkSync(path.join(home, "missing"), file);
+  await expect(source.recordSnapshot(status, env, async () => auth)).rejects.toThrow("Unsafe quota file");
 });
