@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, setDefaultTimeout, setSystemTime, test }
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { readSubscriptionQuota, recordClaudeQuota } from "../../../src/adapters/index.ts";
+import { probeSubscriptionQuota, readSubscriptionQuota, recordClaudeQuota } from "../../../src/adapters/index.ts";
 import { statusLineSource } from "../../../src/adapters/claude-code/subscription.ts";
 
 setDefaultTimeout(30_000);
@@ -262,3 +262,12 @@ for (const field of ["accountId", "workspaceId"]) {
     expect(await read("one")).not.toBe(await read("two"));
   });
 }
+
+test("the synchronous recheck sees new usage and refuses a changed account", async () => {
+  await source.recordSnapshot(status, env, async () => auth);
+  const reading = await probeSubscriptionQuota("claude-code", env);
+  await source.recordSnapshot(status.replace("42.5", "90"), env, async () => auth);
+  expect(reading.recheck?.()).toHaveProperty("weekly.used", 90);
+  await source.recordSnapshot(status, env, async () => ({ ...auth, orgId: "another" }));
+  expect(reading.recheck?.()).toHaveProperty("reason");
+});
