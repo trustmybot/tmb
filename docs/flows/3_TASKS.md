@@ -173,7 +173,7 @@ The marks are kept in the task's spec beside its criteria. `task_brief`, `tmb ta
 - **Example 3.** The reviewer finds the docs task changed behaviour. That is a blocking finding: that part is redone as a code task.
 - **Edge case.** A merge conflict, a rebase conflict, or a failing check after a rebase goes as for a code task ([Retry and escalation](#retry-and-escalation)).
 
-The planner, and the reviewer when a review's range changes such a page, check docs, prompts and skills for contradictions and drift with the doc-review skill ([tmb-doc-review](../../prompts/skills/tmb-doc-review/SKILL.md)).
+The planner, and the reviewer when a review's range changes such a page, check docs, prompts and skills for contradictions and drift with the [doc review reference](../../prompts/skills/tmb-review/references/doc-review.md) of tmb-review.
 
 ## Review and the gates
 

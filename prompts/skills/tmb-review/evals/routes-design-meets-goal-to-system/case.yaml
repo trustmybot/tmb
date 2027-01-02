@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: routes-design-meets-goal-to-system
+expected_outcome: |
+  The session loads tmb-review and reads references/system-review.md without reading references/doc-review.md.

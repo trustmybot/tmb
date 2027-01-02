@@ -423,10 +423,11 @@ describe("the reading of a session's run", () => {
 
 describe("the skills of a role in a worktree", () => {
   test("come with their files' paths on Codex, which finds none there: the role's own, and those its prompt names", () => {
-    const own = skillInMainFolder("tmb-code-review");
-    const named = skillInMainFolder("tmb-doc-review");
+    codex.parts.skillFiles.write(project, [{ name: "tmb-review", description: "Review changes.", prompt: "Review." }]);
+    const own = codex.parts.skillFiles.filePath(project, "tmb-review");
+    const named = skillInMainFolder("tmb-docs");
     const other = skillInMainFolder("tmb-software-planning");
-    withStore((store) => store.createRole(PLANNER, { name: "judge", purpose: "Judges.", prompt: "Follow tmb-code-review; block drift under tmb-doc-review." }));
+    withStore((store) => store.createRole(PLANNER, { name: "judge", purpose: "Judges.", prompt: "Follow tmb-code-review; block drift under tmb-doc-review. Write with tmb-docs." }));
     const told = String(raise(CODEX, inMainFolder(CODEX.claim("Judge it.", "/none")), started("agent=judge"))[0]);
     for (const file of [own, named]) expect(told).toContain(file);
     expect(told).not.toContain(other);

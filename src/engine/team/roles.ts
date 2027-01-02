@@ -11,7 +11,7 @@ import { REVIEWER_FILE, WORKER_FILE, withRules } from "./prompt-files.ts";
 import { CAPABILITIES, type Capability, type RoleFile } from "./prompt-types.ts";
 import { rewriteRoleLinks } from "./role-links.ts";
 import { isSessionModel, SESSION_MODEL, startsByCommand } from "./role-models.ts";
-import { FORMER_CREATOR, keptFormerCreatorFile } from "./role-skills.ts";
+import { FORMER_CREATOR, keptDocReferences, keptFormerCreatorFile, keptReviewFiles, REVIEW_CONFLICT, reviewFallback, reviewerFallback, unescapeMarkdown } from "./role-skills.ts";
 import { FORMER_SKILLS } from "./skills.ts";
 
 export { CAPABILITIES, type Capability };
@@ -136,8 +136,10 @@ const FORMER_NAMES_ALTERNATION = Object.keys(FORMER_NAMES)
   .join("|");
 const FORMER_NAME_WORD = String.raw`(?<![A-Za-z0-9_-])(?:${FORMER_NAMES_ALTERNATION})(?![A-Za-z0-9_-])`;
 const HAS_FORMER_NAME = new RegExp(FORMER_NAME_WORD, "u");
+const REVIEW_DIRECTORY = /(?:^|(?<=\/))(tmb-(?:code|doc|system)-review)\//u;
+const REVIEW_PATH = String.raw`tmb-(?:code|doc|system)-review/[^\s<>()\[\]\x60"']*`;
 const PROMPT_NAME_PATTERN = new RegExp(
-  String.raw`(?<![A-Za-z0-9_-])(?:${CURRENT_SKILL_PATH}|${FORMER_SKILL_PATH}|(${FORMER_NAMES_ALTERNATION})(?![A-Za-z0-9_-]))`,
+  String.raw`(?<![A-Za-z0-9_-])(?:${REVIEW_PATH}|${CURRENT_SKILL_PATH}|${FORMER_SKILL_PATH}|(${FORMER_NAMES_ALTERNATION})(?![A-Za-z0-9_-]))`,
   "gu",
 );
 
@@ -148,38 +150,75 @@ function currentCreatorPath(formerPath: string, query = "", fragment?: string): 
   return `${CURRENT_SKILL_NAME}/${filename}${query}${anchor === undefined ? "" : `#${anchor}`}`;
 }
 
-function currentNamesIn(text: string, keepFormerCreator: boolean): string {
-  if (!HAS_FORMER_NAME.test(text)) return text;
+function currentNamesIn(text: string, target?: { projectDir: string; host: string }): string {
+  const names = unescapeMarkdown(text);
+  if (!HAS_FORMER_NAME.test(names)) return text;
 
+  const keptReviews = target ? keptReviewFiles(target.projectDir, target.host, names) : new Map<string, string>();
+  const keptRefs = target && names.includes("tmb-doc-review/") ? keptDocReferences(target.projectDir, target.host) : [];
+  const keepFormerCreator = target !== undefined && keptFormerCreatorFile(target.projectDir, target.host, text) !== undefined;
+  let migratesReview = false;
+  const reviewPath = (value: string, name: string, context: "prose" | "markdown" | "code") => {
+    if (keptReviews.has(name)) return value;
+    const rest = value.slice(value.indexOf("/") + 1);
+    const file = rest.split(context === "markdown" ? /\\?[?#]/u : /[?#]/u, 1)[0]!;
+    const bare = context === "prose" ? file.replace(/[.,;:!]+$/u, "") : file;
+    const normalized = context === "markdown" ? unescapeMarkdown(bare) : bare.replace(/\\\./gu, ".");
+    if (name === "tmb-doc-review" && keptRefs.includes(normalized)) return value;
+    const doc = name === "tmb-doc-review" && /^references\/(audit|models|toolchain)\.md$/u.test(normalized);
+    if (!doc && normalized !== "SKILL.md") return value;
+    migratesReview = true;
+    return doc ? `tmb-review/${rest}` : `tmb-review/references/${name.slice(4)}.md${rest.slice(bare.length)}`;
+  };
   const prose = (value: string) => value.replace(PROMPT_NAME_PATTERN, (match, formerPath: string | undefined, query: string | undefined, fragment: string | undefined, name: string | undefined) => {
+    const review = REVIEW_DIRECTORY.exec(match);
+    if (review) return reviewPath(match, review[1]!, "prose");
+    if (name && keptReviews.has(name)) return match;
+    if (name && FORMER_SKILLS[name] === "tmb-review") {
+      migratesReview = true;
+      return `tmb-review (references/${name.slice(4)}.md)`;
+    }
     if (formerPath !== undefined && !keepFormerCreator) return currentCreatorPath(formerPath, query, fragment);
     return name === undefined || (keepFormerCreator && name === FORMER_CREATOR) ? match : FORMER_NAMES[name]!;
   });
-  const destination = (value: string) => {
+  const destination = (value: string, context: "markdown" | "code" = "markdown") => {
     const suffix = value.search(/[?#]/u);
     const file = suffix === -1 ? value : value.slice(0, suffix);
+    // Match decoded directories but keep offsets in the original destination.
+    let start = 0;
+    for (let slash = file.indexOf("/"); slash !== -1; slash = file.indexOf("/", start)) {
+      const segment = file.slice(start, slash + 1);
+      const review = REVIEW_DIRECTORY.exec(context === "markdown" ? unescapeMarkdown(segment) : segment);
+      if (review) return value.slice(0, start) + reviewPath(value.slice(start), review[1]!, context);
+      start = slash + 1;
+    }
     const creator = CREATOR_DIRECTORY.exec(file);
     if (creator !== null) {
       if (creator[1] !== FORMER_CREATOR || keepFormerCreator) return value;
       return value.slice(0, creator.index) + value.slice(creator.index).replace(FORMER_CREATOR_DESTINATION, (_match, separator: string, formerPath: string, query: string | undefined, fragment: string | undefined) =>
-        separator + currentCreatorPath(formerPath, query, fragment?.replace(/\\([!-/:-@[-\x60{-~])/gu, "$1")));
+        separator + currentCreatorPath(formerPath, query, fragment && unescapeMarkdown(fragment)));
     }
-    return file.replace(FORMER_SKILL_DIRECTORY, (match, separator: string, name: string) =>
-      keepFormerCreator && name === FORMER_CREATOR ? match : separator + FORMER_SKILLS[name]!) + (suffix === -1 ? "" : value.slice(suffix));
+    return file.replace(FORMER_SKILL_DIRECTORY, (match, separator: string, name: string) => {
+      if (keptReviews.has(name) || (keepFormerCreator && name === FORMER_CREATOR)) return match;
+      if (FORMER_SKILLS[name] === "tmb-review") migratesReview = true;
+      return separator + FORMER_SKILLS[name]!;
+    }) + (suffix === -1 ? "" : value.slice(suffix));
   };
-  return rewriteRoleLinks(text, prose, destination, (value) => {
+  const migratedPrompt = rewriteRoleLinks(text, prose, destination, (value) => {
     const trimmed = value.trim();
     const creator = CREATOR_DIRECTORY.exec(trimmed);
     if (creator !== null && !/[\s"'|;&<>]/u.test(trimmed.slice(0, creator.index))) {
-      return value.replace(trimmed, () => destination(trimmed));
+      return value.replace(trimmed, () => destination(trimmed, "code"));
     }
     return value.replace(/"(?:\\.|[^"\\])*"|'[^']*'|(?:\\.|[^\s"'|;&<>\\])+/gu, (word) => {
       const quote = /^["']/u.test(word) ? word[0]! : "";
       const argument = quote === "" ? word : word.slice(1, -1);
-      const migrated = argument.includes("/") ? destination(argument) : prose(argument);
+      const migrated = argument.includes("/") ? destination(argument, "code") : prose(argument);
       return quote + migrated + quote;
     });
   });
+  if (migratesReview && target && reviewFallback(target.projectDir, target.host)) return REVIEW_CONFLICT;
+  return migratedPrompt;
 }
 
 /**
@@ -189,11 +228,10 @@ function currentNamesIn(text: string, keepFormerCreator: boolean): string {
  * file takes away only what the role must never use.
  */
 export function createdSubagentRole(role: ProjectRole, target?: { projectDir: string; host: string }): SubagentRole {
-  const keepFormerCreator = target !== undefined && keptFormerCreatorFile(target.projectDir, target.host, role.prompt) !== undefined;
   return {
     name: role.name,
     description: role.purpose,
-    prompt: withRules(`${currentNamesIn(role.prompt.trimEnd(), keepFormerCreator)}\n\nPass \`role: "${role.name}"\` on every call to tmb's tools.\n\nMidway, ask with \`question_ask\` only what your instructions, the record and the code do not settle, and only when a wrong guess would waste the work.\n`, role.name),
+    prompt: withRules(`${currentNamesIn(role.prompt.trimEnd(), target)}\n\nPass \`role: "${role.name}"\` on every call to tmb's tools.\n\nMidway, ask with \`question_ask\` only what your instructions, the record and the code do not settle, and only when a wrong guess would waste the work.\n`, role.name),
     capabilities: CAPABILITIES,
   };
 }
@@ -227,9 +265,16 @@ function skillsOf(store: Store, role: SubagentRole): { skills?: readonly string[
   return skills.length === 0 ? {} : { skills };
 }
 
+function shippedRolesFor(target?: { projectDir: string; host: string }): SubagentRole[] {
+  return SUBAGENT_ROLES.map((role) => {
+    const fallback = target && reviewerFallback(target.projectDir, target.host, role);
+    return fallback ? { ...role, prompt: fallback.prompt, skills: fallback.skills } : role;
+  });
+}
+
 /** The roles tmb ships, then the ones the project created, as they are before the project's settings. */
 function rolesOf(store: Store, target?: { projectDir: string; host: string }): SubagentRole[] {
-  return [...SUBAGENT_ROLES, ...store.listRoles().map((role) => createdSubagentRole(role, target))];
+  return [...shippedRolesFor(target), ...store.listRoles().map((role) => createdSubagentRole(role, target))];
 }
 
 /** The effort a role runs at on `host`: the project's pair for it, else its header's; undefined when it runs on the session's, its pair names none, or the host takes none. */
@@ -263,7 +308,7 @@ export function subagentRolesOf(store: Store, host: string): SubagentRole[] {
 export function projectSubagentRoles(projectDir: string, host: string): SubagentRole[] {
   const opened = openProjectStore(projectDir, { create: false });
   if (!opened.ok) {
-    if (opened.error.failure === "missing") return [...SUBAGENT_ROLES];
+    if (opened.error.failure === "missing") return shippedRolesFor({ projectDir, host });
     throw new Error(`tmb cannot ${opened.error.failure === "unwritable" ? "open" : "read"} the record for its roles: ${opened.error.message}`);
   }
   try {
