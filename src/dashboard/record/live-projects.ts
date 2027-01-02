@@ -12,14 +12,13 @@ import {
   IN_REVIEW,
   type IssueSummary,
   labelsInForce,
-  memoisedTipOf,
   oneWordName,
   outcomeState,
-  pendingExceptions,
+  PANEL_REPORT,
   runLastEventAt,
   runSigns,
   sessionLiveness,
-  type Store,
+  VERDICT_PASS,
   workingRepos,
 } from "../../engine/index.ts";
 import type { BlockedReason, FinishedItem, LiveItem, LiveProject, LiveProjects, NowReason, PlannedReason, ProjectConversation, Row } from "../answers/index.ts";
@@ -36,12 +35,28 @@ export const FINISHED_DAYS = 7;
 const AREA_PREFIX = `${AREA_GROUP}/`;
 /** The status of an issue that is next to be worked on. */
 const TODO = "todo";
-const OPEN_BRANCH_STATES: ReadonlySet<unknown> = new Set(["open", "approved", "pr_open"]);
+const OPEN_BRANCH_STATES = new Set(["open", "approved", "pr_open"]);
 
-/** Whether every word of the JSON list ? is in issue `i`'s title, its body or a decision on it. */
-const ISSUE_HOLDS_WORDS = `NOT EXISTS (SELECT 1 FROM json_each(?) w WHERE instr(lower(i.title || char(10) || i.body || char(10)
-  || COALESCE((SELECT group_concat(c.body, char(10)) FROM comments c WHERE c.issue_id = i.id AND c.kind = 'decision'), '')), lower(w.value)) = 0)`;
-const OPEN_ISSUES_SQL = `SELECT i.id, i.body, p.path AS repo, ${ISSUE_HOLDS_WORDS} AS is_found FROM issues i JOIN repos p ON p.id = i.repo_id`;
+const OPEN_ISSUES_SQL = "SELECT i.id, i.body, p.path AS repo FROM issues i JOIN repos p ON p.id = i.repo_id";
+const DECISIONS_SQL = `SELECT issue_id, body FROM comments WHERE kind = 'decision' AND issue_id IN ${LISTED}`;
+/** For a branch Git cannot read, the engine judges its newest completed task's commit as the historical tip. */
+const FAILED_REVIEWS_SQL = `
+WITH tips AS (
+  SELECT branch.key AS feature_id, COALESCE(branch.value, (
+    SELECT t.commit_sha FROM tasks t WHERE t.feature_id = branch.key AND t.state = '${DONE}' AND t.commit_sha IS NOT NULL
+    ORDER BY t.id DESC LIMIT 1
+  )) AS commit_sha
+  FROM json_each(?) branch
+)
+SELECT tip.feature_id FROM tips tip
+WHERE (
+  SELECT r.verdict FROM reviews r
+  WHERE r.feature_id = tip.feature_id AND r.commit_sha = tip.commit_sha AND r.verdict <> '${PANEL_REPORT}'
+  ORDER BY r.id DESC LIMIT 1
+) <> '${VERDICT_PASS}'
+AND NOT EXISTS (
+  SELECT 1 FROM waivers w WHERE w.feature_id = tip.feature_id AND w.commit_sha = tip.commit_sha
+)`;
 /** The open issue each issue has waited on longest. */
 const BLOCKERS_SQL = `
 SELECT l.issue_id, b.id, b.title, min(l.id) FROM issue_links l JOIN issues b ON b.id = l.target_id
@@ -70,16 +85,22 @@ type PlacesOf = (labels: readonly string[], repo: unknown) => Place[];
 type Found<T> = { item: T; isFound: boolean };
 type Draft = Place & { why: string | null; now: Found<LiveItem<NowReason>>[]; blocked: Found<LiveItem<BlockedReason>>[]; planned: Found<LiveItem<PlannedReason>>[]; finished: Found<FinishedItem>[] };
 type Grouped = { group: "now"; why: NowReason } | { group: "blocked"; why: BlockedReason } | { group: "planned"; why: PlannedReason };
-type OpenIssue = { summary: IssueSummary; body: string; repo: string; isFound: boolean };
+type OpenIssue = { summary: IssueSummary; body: string; repo: string };
+type MatchesSearch = (...texts: readonly (string | null)[]) => boolean;
 
 export type LiveProjectsAsk = { search?: string; repo?: string; source?: ActivitySource; connections?: Connections | null };
 
 const keyOf = ({ kind, name }: Place): string => `${kind}/${name}`;
 const labelsOf = (row: Row): string[] => parseJson(row.labels, []) as string[];
-const holdsWords = (words: readonly string[], ...texts: readonly (string | null)[]): boolean => {
-  const text = texts.join("\n").toLowerCase();
-  return words.every((word) => text.includes(word.toLowerCase()));
-};
+function searchFor(search: string): MatchesSearch | undefined {
+  const terms = search.match(/\S+/g);
+  if (terms === null) return undefined;
+  const words = terms.map((word) => new RegExp(RegExp.escape(word.normalize("NFC")), "iu"));
+  return (...texts) => {
+    const text = texts.join("\n").normalize("NFC");
+    return words.every((word) => word.test(text));
+  };
+}
 
 /** The projects of work with these labels in the repo at `repo`: its areas', else its repo's, the project folder's by the project's name. */
 const placesIn = (project: string): PlacesOf => (labels, repo) => {
@@ -101,7 +122,7 @@ export class LiveProjectQueries {
 
   /** The work of the project at `projectDir` by project: those that need the user first, then those with a live conversation, then by name. */
   liveProjects(projectDir: string, { search = "", repo, source, connections }: LiveProjectsAsk = {}): LiveProjects {
-    const words = search.split(/\s+/).filter((word) => word !== "");
+    const matches = searchFor(search);
     const placesOf = placesIn(path.basename(projectDir));
     const areas = this.areaLabels(repo);
     const drafts = new Map<string, Draft>();
@@ -113,22 +134,31 @@ export class LiveProjectQueries {
     };
     for (const name of areas.keys()) draftOf({ kind: "area", name });
 
-    const issues = this.openIssues(words, repo);
+    const issues = this.openIssues(repo);
+    const decisions = matches === undefined ? undefined : Map.groupBy(
+      this.reader.all(DECISIONS_SQL, JSON.stringify(issues.map(({ summary }) => summary.id))),
+      ({ issue_id }) => issue_id,
+    );
     const groupOf = this.grouping(projectDir, issues);
     for (const issue of issues) {
       const { id, title, priority, milestone, labels } = issue.summary;
       const facts = { issue_id: id, title, priority, milestone };
       const grouped = groupOf(issue);
+      const detail = grouped.why.detail;
+      const isFound = matches?.(
+        title, issue.body, detail !== null && "title" in detail ? detail.title : null,
+        ...(decisions?.get(id) ?? []).map(({ body }) => String(body)),
+      ) ?? true;
       for (const draft of placesOf(labels, issue.repo).map(draftOf)) {
-        if (grouped.group === "now") draft.now.push({ item: { ...facts, ...grouped.why }, isFound: issue.isFound });
-        else if (grouped.group === "blocked") draft.blocked.push({ item: { ...facts, ...grouped.why }, isFound: issue.isFound });
-        else draft.planned.push({ item: { ...facts, ...grouped.why }, isFound: issue.isFound });
+        if (grouped.group === "now") draft.now.push({ item: { ...facts, ...grouped.why }, isFound });
+        else if (grouped.group === "blocked") draft.blocked.push({ item: { ...facts, ...grouped.why }, isFound });
+        else draft.planned.push({ item: { ...facts, ...grouped.why }, isFound });
       }
     }
 
     const links = new Map<string, LiveProjects["links"][number]>();
     for (const { item, places } of this.finished(placesOf, repo)) {
-      const isFound = holdsWords(words, item.title, ...item.issues.map(({ title }) => title));
+      const isFound = matches?.(item.title, ...item.issues.map(({ title }) => title)) ?? true;
       for (const draft of places.map(draftOf)) draft.finished.push({ item, isFound });
       const names = places.map(({ name }) => name).sort();
       names.forEach((a, at) => {
@@ -141,7 +171,7 @@ export class LiveProjectQueries {
 
     const conversations = this.conversations([...drafts.values()], placesOf, { repo, source, connections });
     const projects = [...drafts.values()].flatMap((draft): LiveProject[] => {
-      const isWhole = holdsWords(words, draft.name, draft.why);
+      const isWhole = matches?.(draft.name, draft.why) ?? true;
       const shown = <T>(items: readonly Found<T>[]): T[] => items.filter(({ isFound }) => isWhole || isFound).map(({ item }) => item);
       const [now, blocked, planned, finished] = [shown(draft.now), shown(draft.blocked), shown(draft.planned), shown(draft.finished)];
       if (!isWhole && now.length + blocked.length + planned.length + finished.length === 0) return [];
@@ -184,11 +214,11 @@ export class LiveProjectQueries {
   }
 
   /** The open issues their remote still holds: those to do next first, then by the engine's order of priority and age. */
-  private openIssues(words: readonly string[], repo?: string): OpenIssue[] {
-    const rows = new Map(this.reader.allIn(repo, OPEN_ISSUES_SQL, ISSUE_IN_REPO, ["i.state = 'open'", "i.remote_gone_at IS NULL"], "", JSON.stringify(words)).map((row) => [row.id, row]));
+  private openIssues(repo?: string): OpenIssue[] {
+    const rows = new Map(this.reader.allIn(repo, OPEN_ISSUES_SQL, ISSUE_IN_REPO, ["i.state = 'open'", "i.remote_gone_at IS NULL"], "").map((row) => [row.id, row]));
     const issues = this.reader.store.listIssues({ state: "open", order: "priority" }).flatMap((summary): OpenIssue[] => {
       const row = rows.get(summary.id);
-      return row === undefined ? [] : [{ summary, body: String(row.body), repo: String(row.repo), isFound: row.is_found === 1 }];
+      return row === undefined ? [] : [{ summary, body: String(row.body), repo: String(row.repo) }];
     });
     const { next = [], later = [] } = Object.groupBy(issues, ({ summary }) => (summary.status === TODO ? "next" : "later"));
     return [...next, ...later];
@@ -213,19 +243,18 @@ export class LiveProjectQueries {
       if (failed !== undefined) return { group: "blocked", why: { reason: "review", detail: branchOf(failed) } };
       const pullRequest = own.map(({ feature_id }) => openPullRequests.get(feature_id)).find((found) => found !== undefined);
       if (pullRequest !== undefined) return { group: "now", why: { reason: "pull_request", detail: { pull_request_id: String(pullRequest.id), title: pullRequest.title as string | null } } };
-      const onBranch = own.find(({ feature_state }) => OPEN_BRANCH_STATES.has(feature_state));
+      const onBranch = own.find(({ feature_state }) => OPEN_BRANCH_STATES.has(String(feature_state)));
       if (onBranch !== undefined) return { group: "now", why: { reason: "branch", detail: branchOf(onBranch) } };
       if (own.length > 0 && own.every(isMerged)) return { group: "now", why: { reason: "outcomes", detail: outcomesOf(body) } };
       return { group: "planned", why: { reason: null, detail: null } };
     };
   }
 
-  /** The feature branches the engine's exceptions hold for a failed review. The store given lists no task and no issue, as judging those takes the engine several reads each. */
+  /** A panel can change how the engine resolves a failed review, but the same branch still counts as blocked. */
   private branchesWithFailedReview(projectDir: string): Set<unknown> {
-    const { store } = this.reader;
-    const branchesOnly = Object.create(store, { listTasks: { value: () => [] }, listIssues: { value: () => [] } }) as Store;
-    const exceptions = pendingExceptions(branchesOnly, memoisedTipOf(store, this.reader.cachedTipOf(projectDir)));
-    return new Set(exceptions.filter(({ cause }) => cause === "review_failed").map(({ workId }) => workId));
+    const tipOf = this.reader.cachedTipOf(projectDir);
+    const tips = [...OPEN_BRANCH_STATES].flatMap((state) => this.reader.store.listFeatures(state).map((feature) => [feature.id, tipOf(feature)]));
+    return new Set(this.reader.all(FAILED_REVIEWS_SQL, JSON.stringify(Object.fromEntries(tips))).map(({ feature_id }) => feature_id));
   }
 
   /** Whether a task of those given is done and its work merged, by its feature branch or the pull request it is bound to. */

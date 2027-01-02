@@ -4,7 +4,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { LiveProject } from "../../../src/dashboard/answers/index.ts";
 import { FINISHED_DAYS, NEEDS_HUMAN_LABEL, RecordQueries } from "../../../src/dashboard/record/index.ts";
-import type { Actor, Store } from "../../../src/engine/index.ts";
+import { type Actor, memoisedTipOf, PANEL_REPORT, pendingExceptions, type Store } from "../../../src/engine/index.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -270,6 +270,30 @@ describe("a search", () => {
     expect(projectOf(CART!, { search: "cent" }).counts.planned).toBe(2);
   });
 
+  test("finds accented words across composed and decomposed issue titles, goals and decisions", () => {
+    const id = issue("Réviser Échéance", { body: "## Goal\n\nRevoir le Délai" });
+    store.appendComment(PLANNER, { issueId: id, kind: "decision", body: "Choisir l’Équipe" });
+    issue("Another issue");
+    for (const search of ["échéance", "ÉCHÉANCE", "délai", "équipe", "échéance délai équipe"]) {
+      expect(read({ search }).projects.flatMap(({ planned }) => planned.map(({ issue_id }) => issue_id))).toEqual([id]);
+    }
+  });
+
+  test("finds accented project names, blockers and pull request titles", () => {
+    const blocked = issue("Waiting");
+    store.linkIssues(blocked, "blocked_by", issue("Débloquer", { labels: [PAY!] }), HUMAN);
+    const current = issue("Under way");
+    const featureId = branch("feat/current");
+    task(current, "Done", { featureId, state: "done" });
+    pullRequest("Préparer", { feature_id: featureId });
+    merged("Livré", [CART!]);
+    const inArea = issue("In the area", { labels: ["area/Équipe"] });
+    expect(projectOf(CART!, { search: "DÉBLOQUER" }).blocked.map(({ issue_id }) => issue_id)).toEqual([blocked]);
+    expect(projectOf(CART!, { search: "préparer" }).now.map(({ issue_id }) => issue_id)).toEqual([current]);
+    expect(projectOf(CART!, { search: "LIVRÉ" }).finished.map(({ title }) => title)).toEqual(["Livré"]);
+    expect(projectOf("area/Équipe", { search: "équipe" }).planned.map(({ issue_id }) => issue_id)).toEqual([inArea]);
+  });
+
   test("keeps a pull request by its title or its issues', a project by its own words whole, and drops the rest", () => {
     issue("Served", { labels: [PAY!], state: "closed" });
     merged("Speed up", [CART!], { closes: JSON.stringify([1]), closes_read: 1 });
@@ -279,12 +303,11 @@ describe("a search", () => {
   });
 });
 
-test("the read runs as many statements for thirty issues with tasks as for two", () => {
-  const featureId = branch("feat/shared");
+test("the read uses as many statements for thirty issues, tasks and open branches as for one", () => {
   const grow = (from: number, to: number) => {
     for (let n = from; n <= to; n += 1) {
       const id = issue(`Issue ${n}`, { labels: n % 2 ? [CART!] : [PAY!] });
-      task(id, `Done ${n}`, { featureId, state: "done" });
+      task(id, `Done ${n}`, { featureId: branch(`feat/work-${n}`), state: "done" });
       task(id, `Failed ${n}`, { state: "failed" });
       merged(`Merged ${n}`, [], { closes: JSON.stringify([made]), closes_read: 1 });
     }
@@ -298,10 +321,38 @@ test("the read runs as many statements for thirty issues with tasks as for two",
     counted.close();
     return count;
   };
-  grow(1, 2);
+  grow(1, 1);
   const few = statements();
-  grow(3, 30);
+  grow(2, 30);
   expect(read().projects.reduce((sum, { counts }) => sum + counts.now, 0)).toBe(30);
   expect(few).toBeGreaterThan(0);
   expect(statements()).toBe(few);
+});
+
+test("blocked reviews agree with the engine on verdicts, tips, waivers and panels", () => {
+  const older = "a".repeat(40);
+  const cases = ["none", "pass", "fail", "older", "fixed", "waived", "panel", "panel-only", "historical", "closed"];
+  const features = new Map(cases.map((name) => [name, branch(`feat/${name}`)]));
+  for (const [name, featureId] of features) {
+    store.appendTask(PLANNER, { issueId: issue(name), title: name, state: "done", featureId, commitSha: TIP });
+    if (name === "none" || name === "panel-only") continue;
+    store.appendReview(PLANNER, { featureId, commitSha: name === "older" ? older : TIP, verdict: name === "pass" ? "pass" : "fail" });
+    if (name === "fixed") store.appendReview(PLANNER, { featureId, commitSha: TIP, verdict: "pass" });
+    if (name === "waived") store.recordWaiver(HUMAN, { featureId, commitSha: TIP, reason: "Trivial" });
+    if (name === "panel") store.appendReview(PLANNER, { featureId, commitSha: older, verdict: "pass" });
+    if (name === "closed") store.updateFeature(PLANNER, featureId, { state: "closed" });
+  }
+  const reviewer: Actor = { kind: "agent", role: "reviewer", host: "codex" };
+  for (const name of ["panel", "panel-only"]) {
+    const featureId = features.get(name)!;
+    store.updateFeature(PLANNER, featureId, { panel: { commit: TIP, hosts: ["codex", "claude-code"], approval: "Yes", at: new Date(clock + DAY).toISOString(), base: older } });
+    store.appendReview(reviewer, { featureId, commitSha: TIP, verdict: PANEL_REPORT, runId: store.appendRun(reviewer, { role: "reviewer", featureId }) });
+  }
+  const tipOf = ({ name }: { name: string }) => name === "feat/historical" ? null : TIP;
+  const expected = pendingExceptions(store, memoisedTipOf(store, tipOf)).filter(({ cause }) => cause === "review_failed");
+  expect(expected.map(({ workName }) => workName).sort()).toEqual(["feat/fail", "feat/historical", "feat/panel"]);
+  expect(expected.find(({ workName }) => workName === "feat/panel")?.resolvedBy).toContain("panel review");
+  const { projects } = new RecordQueries(db, () => tipOf, () => clock).projects.liveProjects("/work/shop");
+  const blocked = projects.flatMap(({ blocked }) => blocked.filter(({ reason }) => reason === "review").map(({ detail }) => detail!.feature_id));
+  expect(blocked.sort()).toEqual(expected.map(({ workId }) => workId).sort());
 });
