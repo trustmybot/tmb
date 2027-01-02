@@ -6,6 +6,7 @@ import path from "node:path";
 setDefaultTimeout(30_000);
 
 const script = path.resolve(import.meta.dir, "../../../scripts/queue-check.ts");
+const selector = path.resolve(import.meta.dir, "../../../scripts/test-changed.ts");
 const scratchDirs: string[] = [];
 
 afterEach(() => {
@@ -51,6 +52,7 @@ function fixture({ conflict = false } = {}) {
     name: "queue-check-fixture", scripts: { "test:changed": "bun selector.ts" },
   }));
   writeFileSync(path.join(origin, "selector.ts"), `
+import { spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 const text = (args) => Bun.spawnSync(args).stdout.toString().trim();
 appendFileSync(process.env.QUEUE_CHECK_TEST_LOG, JSON.stringify({
@@ -64,6 +66,10 @@ appendFileSync(process.env.QUEUE_CHECK_TEST_LOG, JSON.stringify({
 }) + "\\n");
 if (process.env.QUEUE_CHECK_TEST_MODE === "fail") process.exit(9);
 if (process.env.QUEUE_CHECK_TEST_MODE === "wait") await Bun.sleep(30000);
+if (process.env.QUEUE_CHECK_TEST_MODE === "retry") {
+  const { status } = spawnSync(process.execPath, [${JSON.stringify(selector)}, ...process.argv.slice(2)], { stdio: "inherit" });
+  process.exit(status ?? 1);
+}
 `);
   writeFileSync(path.join(origin, "base.txt"), "common\n");
   git(origin, "add", ".");
@@ -98,10 +104,10 @@ if (process.env.QUEUE_CHECK_TEST_MODE === "wait") await Bun.sleep(30000);
     return readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line) as Selection);
   }
 
-  function expectClean() {
+  function expectClean(expectedHead = head) {
     expect(readdirSync(scratch)).toEqual([]);
     expect(git(repo, "worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
-    expect(git(repo, "rev-parse", "HEAD")).toBe(head);
+    expect(git(repo, "rev-parse", "HEAD")).toBe(expectedHead);
   }
 
   return { repo, head, base, staleBase, log, start, selections, expectClean };
@@ -173,6 +179,41 @@ test("removes the worktree and skips the after-merge selection if the queue fail
   expect(outcome.stderr).toContain("merge queue selection failed: exit 9");
   expect(f.selections().map(({ args }) => args)).toEqual([[f.base, "--cli"]]);
   f.expectClean();
+});
+
+test.each([
+  ["merge queue", "tests/lint"],
+  ["after merge", "tests/workflow"],
+])("tries a failed file once more on its own during %s", async (part, folder) => {
+  for (const failsTwice of [false, true]) {
+    const f = fixture();
+    for (const dir of ["tests/lint", "tests/workflow"]) {
+      mkdirSync(path.join(f.repo, dir), { recursive: true });
+      writeFileSync(path.join(f.repo, dir, "passes.test.ts"), 'import { test } from "bun:test"; test("passes", () => {});');
+    }
+    const file = `${folder}/retry.test.ts`;
+    writeFileSync(path.join(f.repo, file), `
+import { appendFileSync, existsSync } from "node:fs";
+import { test } from "bun:test";
+const marker = process.env.QUEUE_CHECK_TEST_LOG + ".attempts";
+const first = !existsSync(marker);
+appendFileSync(marker, "attempt\\n");
+const fail = () => {
+  if (first || ${failsTwice}) throw new Error("fixture failure");
+};
+${failsTwice ? 'test("fails consistently", fail);' : 'fail(); test("loads on retry", () => {});'}
+`);
+    git(f.repo, "add", "tests");
+    git(f.repo, "commit", "-m", "add retry fixtures");
+    const head = git(f.repo, "rev-parse", "HEAD");
+
+    const outcome = await result(f.start("retry"));
+    expect(outcome).toMatchObject({ code: failsTwice ? 1 : 0 });
+    expect(readFileSync(f.log + ".attempts", "utf8")).toBe("attempt\nattempt\n");
+    expect(outcome.stdout).toContain(failsTwice ? `${file} failed alone too` : `passed only alone: ${file}.`);
+    expect(f.selections()).toHaveLength(failsTwice && part === "merge queue" ? 1 : 2);
+    f.expectClean(head);
+  }
 });
 
 test("removes the worktree after an interrupt during the queue selection", async () => {

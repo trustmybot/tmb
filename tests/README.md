@@ -93,7 +93,9 @@ One more folder runs beside the layers:
 
 Run `bun run test:queue` once after the last review pass and before entering the merge queue. On macOS or Linux, it fetches `origin/dev`, merges it into your committed HEAD in a temporary worktree, and installs dependencies with the Bun version in `.bun-version` and the merged lockfile. Commit or stash any changes to tracked files first.
 
-The command first runs `test:changed <base> --cli`. That selection compares the working tree with the merge base of the supplied ref and HEAD. It runs lint and affected unit tests first, then runs the CLI integration suite when [the diff reaches it](#the-deep-form), with four workers, a 60-second timeout and one retry. If it passes, the command runs the [after-merge selection](#the-form-after-a-merge) on the same commit. Fix any after-merge failure before merging further changes.
+The command first runs `test:changed <base> --cli`. That selection compares the working tree with the merge base of the supplied ref and HEAD. It runs lint and affected unit tests first, then runs the CLI integration suite when [the diff reaches it](#the-deep-form), with four workers and a 60-second timeout. If it passes, the command runs the [after-merge selection](#the-form-after-a-merge) on the same commit. Fix any after-merge failure before merging further changes.
+
+In both selections, a batch with up to 20 failed files tries each failed file once more on its own. An error outside a test counts as a failure of its file. The command reports which files passed on retry and fails if any still fail. A batch with more than 20 failed files fails immediately.
 
 ## What a change runs
 
@@ -154,7 +156,7 @@ The table describes the unit and lint selection. A file that is not code is any 
 - **Edge case.** A test that fails only beside others can hide a real race. The merge queue runs the unit tests of the changed modules again on another machine.
 - **Edge case.** A timer throws between tests, in a file whose own tests pass. bun 1.4 tells such an error only in its output, so the script adds a failing test named `(unhandled error)` for that file to the report, and the file is tried again alone like any other that failed. When the output names no file, the run fails whatever passes alone.
 - **Edge case.** A file whose lone run did not pass always leaves a failing test in the report.
-- **Edge case.** The per-file retry applies to runs with `--report` that ended without a signal. The one-ref `--cli` form uses Bun's CLI test retry.
+- **Edge case.** The per-file retry applies to runs with `--report` or from `test:queue` that ended without a signal. A standalone one-ref `--cli` run uses Bun's retry for CLI integration tests.
 
 ### The deep form
 

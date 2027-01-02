@@ -79,6 +79,8 @@ const SPLIT_MODULES = ["engine"];
 const INTEGRATION = "tests/integration";
 const CLI = `${INTEGRATION}/cli`;
 const WORKFLOW = "tests/workflow";
+// The disposable parent directory owned by test:queue, which also enables retries without --report.
+const queueScratch = process.env.TMB_QUEUE_CHECK_SCRATCH;
 /** Inputs also loaded by path, through hooks, adapters, build tools or CLI test fixtures. */
 const CLI_RUNTIME_PATHS = [
   CLI, "src/cli", "src/adapters", "src/engine", "src/dashboard/web",
@@ -742,7 +744,7 @@ function deepTests(changes: Change[], tree: string): string[] {
 /** The tests that the change from `base` to `tip` reaches, or touches directly when `base` is not in dev, or, when `deep`, those it selects of the deep layers and those testsAdded gives, picked from the files of `tip` whatever is checked out. */
 function testsBetween(base: string, tip: string, root: string, { deep, afterMerge }: { deep: boolean; afterMerge: boolean }): string[] {
   // The real path, as imports resolve to it.
-  const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-test-changed-tip-")));
+  const scratch = realpathSync(mkdtempSync(path.join(queueScratch ?? tmpdir(), "tmb-test-changed-tip-")));
   try {
     const tree = path.join(scratch, "tree");
     // An index of its own, so the checkout's is not touched.
@@ -770,6 +772,17 @@ function bunTest(args: string[], root: string, workers?: string): number | null 
   const command = parallel(args, workers);
   console.log(`$ bun ${command.join(" ")}`);
   return spawnSync(process.execPath, command, { cwd: root, stdio: "inherit" }).status;
+}
+
+/** Runs the same selection with a temporary report for the local queue check. */
+function queueTest(args: string[], root: string, files?: string[], workers?: string, retryArgs?: string[]): number {
+  if (!queueScratch) return bunTest(args, root, workers) === 0 ? 0 : 1;
+  const scratch = mkdtempSync(path.join(queueScratch, "retry-"));
+  try {
+    return bunReported(args, root, path.join(scratch, "initial.xml"), files, workers, retryArgs);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 }
 
 /** Runs bun with `command` and returns its exit code, null when a signal ended it, and its output, kept in a file in `scratch` as it runs. */
@@ -844,12 +857,13 @@ function reportNotLoaded(target: string, files: string[]): void {
  * than those. Bun prints each such error below the name of its file.
  */
 function errorsOutsideTests(output: string, files: string[]): { named: string[]; more: boolean } {
+  const candidates = new Set(files);
   const lines = Bun.stripANSI(output).split("\n");
   const named: string[] = [];
   let current: string | undefined;
   lines.forEach((line, at) => {
     const header = /^(?:::group::)?(.+):$/.exec(line)?.[1];
-    if (header && files.includes(header)) current = header;
+    if (header && candidates.has(header)) current = header;
     if (current && line === "# Unhandled error between tests" && /^-+$/.test(lines[at + 1] ?? "")) named.push(current);
   });
   const count = Number(lines.findLast((line) => /^ \d+ errors?$/.test(line))?.trim().split(" ")[0] ?? 0);
@@ -861,7 +875,7 @@ function errorsOutsideTests(output: string, files: string[]): { named: string[];
  * error outside any test and a file that did not load. Bun 1.5 reports such an error itself, as a test named UNHANDLED.
  * Leaves a report that does not parse as it is.
  */
-function reportFaults(target: string, files: string[], output: string): void {
+function reportFaults(target: string, files: string[], output: string, candidates = files): void {
   const read = (): string => (existsSync(target) ? readFileSync(target, "utf8") : `<testsuites>${ROOT_END}\n`);
   const add = (file?: string): void => {
     const name = Bun.escapeHTML(file ?? "an unknown test file");
@@ -872,7 +886,7 @@ function reportFaults(target: string, files: string[], output: string): void {
   if (!tests) return;
   const only = files.length === 1 ? files[0] : undefined;
   if (!tests.some(({ key }) => key.endsWith(UNHANDLED))) {
-    const { named, more } = errorsOutsideTests(output, files);
+    const { named, more } = errorsOutsideTests(output, candidates);
     named.forEach(add);
     if (more && !(only && named.includes(only))) add(only);
   }
@@ -882,10 +896,10 @@ function reportFaults(target: string, files: string[], output: string): void {
 }
 
 /** Runs `file` alone. Returns whether it passed, its report's suites and its output, or undefined when a signal ended it or its report does not parse. */
-function runAlone(file: string, root: string, scratch: string): { passed: boolean; suites: string; output: string } | undefined {
+function runAlone(file: string, root: string, scratch: string, args: string[]): { passed: boolean; suites: string; output: string } | undefined {
   const alone = path.join(scratch, "report.xml");
   rmSync(alone, { force: true });
-  const { status, output } = bunOutput(["test", "--reporter=junit", `--reporter-outfile=${alone}`, `./${file}`], root, scratch);
+  const { status, output } = bunOutput(["test", "--reporter=junit", `--reporter-outfile=${alone}`, ...args, `./${file}`], root, scratch);
   if (status === null) return undefined;
   // Bun writes no report for a file without tests, nor for one that ends the process, even with code 0.
   const passed = status === 0 && (existsSync(alone) || /^Ran 0 tests/m.test(output));
@@ -900,7 +914,7 @@ function runAlone(file: string, root: string, scratch: string): { passed: boolea
  * Runs the files that failed in the report at `target` again, one at a time, and puts each one's lone results in the
  * place of its first ones. Returns whether no failure is left: every one passed, and each failure names its file.
  */
-function tryAgainAlone(target: string, root: string): boolean {
+function tryAgainAlone(target: string, root: string, args: string[] = []): boolean {
   const tests = existsSync(target) ? testsIn(readFileSync(target, "utf8")) : undefined;
   const files = [...new Set((tests ?? []).flatMap(({ file, failed }) => (failed && file ? [file] : [])))];
   if (files.length === 0) return false;
@@ -910,10 +924,10 @@ function tryAgainAlone(target: string, root: string): boolean {
   }
   console.log(`test:changed: trying each test file that failed again, alone: ${files.join(", ")}.`);
   const passed: string[] = [];
-  const scratch = mkdtempSync(path.join(tmpdir(), "tmb-test-changed-alone-"));
+  const scratch = mkdtempSync(path.join(queueScratch ?? tmpdir(), "tmb-test-changed-alone-"));
   try {
     for (const file of files) {
-      const lone = runAlone(file, root, scratch);
+      const lone = runAlone(file, root, scratch, args);
       if (!lone) {
         console.log(`test:changed: ${file} gave no result alone, so its first one stays.`);
         continue;
@@ -928,6 +942,27 @@ function tryAgainAlone(target: string, root: string): boolean {
   }
   if (passed.length > 0) console.log(`test:changed: failed beside other test files and passed only alone: ${passed.join(", ")}.`);
   return passed.length === files.length && !tests?.some(({ file, failed }) => failed && !file);
+}
+
+/** Runs the selection with a report and retries failed files. Folder selections let Bun narrow the files itself. */
+function bunReported(args: string[], root: string, target: string, files?: string[], workers?: string, retryArgs?: string[]): number {
+  const scratch = mkdtempSync(path.join(queueScratch ?? tmpdir(), "tmb-test-changed-run-"));
+  let run: ReturnType<typeof bunOutput>;
+  try {
+    run = bunOutput(parallel(["--reporter=junit", `--reporter-outfile=${target}`, ...args], workers), root, scratch);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+  console.log(run.output);
+  if (run.status === 0) return 0;
+  // A run a signal ended says nothing of the files it did not reach.
+  if (run.status === null) return 1;
+  const candidates = files ?? args.filter((arg) => arg.startsWith("./")).flatMap((arg) => {
+    const name = arg.slice(2);
+    return TEST_FILE.test(name) ? [name] : testFiles(name, root);
+  });
+  reportFaults(target, files ?? [], run.output, candidates);
+  return tryAgainAlone(target, root, retryArgs) ? 0 : 1;
 }
 
 function options(): { commits: string[]; report?: string; deep: boolean; afterMerge: boolean; cli: boolean } {
@@ -968,20 +1003,7 @@ if (tip) {
   // Without a file named, bun would run the whole suite.
   if (there.length > 0) {
     const paths = there.map((file) => `./${file}`);
-    if (!target) process.exit(bunTest(paths, root) === 0 ? 0 : 1);
-    const scratch = mkdtempSync(path.join(tmpdir(), "tmb-test-changed-run-"));
-    let run: ReturnType<typeof bunOutput>;
-    try {
-      run = bunOutput(parallel(["--reporter=junit", `--reporter-outfile=${target}`, ...paths]), root, scratch);
-    } finally {
-      rmSync(scratch, { recursive: true, force: true });
-    }
-    console.log(run.output);
-    if (run.status === 0) process.exit(0);
-    // A run a signal ended says nothing of the files it did not reach.
-    if (run.status === null) process.exit(1);
-    reportFaults(target, there, run.output);
-    process.exit(tryAgainAlone(target, root) ? 0 : 1);
+    process.exit(target ? bunReported(paths, root, target, there) : queueTest(paths, root, there));
   }
   if (target) writeFileSync(target, `<testsuites>${ROOT_END}\n`);
   process.exit(0);
@@ -1004,12 +1026,14 @@ if (reason) {
   if (whole.length > 0) runs.push([...leaveOut, ...whole.map((target) => `./${target}`)]);
   if (runs.length === 1) console.log(`test:changed: with what changed since ${base}, no unit test is selected.`);
 }
-if (!runs.every((args) => bunTest(args, root) === 0)) process.exit(1);
+if (!runs.every((args) => queueTest(args, root) === 0)) process.exit(1);
 if (cli) {
   const why = reasonForCli(changes, testFiles(CLI, root), root, reason);
   if (why) {
     say(`running ${CLI}: ${why}.`);
-    process.exit(bunTest(["--timeout", "60000", "--retry=1", `./${CLI}`], root, "4") === 0 ? 0 : 1);
+    const timeout = ["--timeout", "60000"];
+    const args = [...timeout, ...(queueScratch ? [] : ["--retry=1"]), `./${CLI}`];
+    process.exit(queueTest(args, root, undefined, "4", timeout));
   }
   say(`left out ${CLI}: no CLI dependency changed.`);
 }

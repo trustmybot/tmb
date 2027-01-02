@@ -142,8 +142,9 @@ async function queueCheck(): Promise<void> {
     const bun = await timed("Bun setup", () => pinnedBun(version, tree));
     const env = { ...process.env, PATH: [path.dirname(bun), process.env.PATH].filter(Boolean).join(path.delimiter) };
     await timed("install", async () => requireSuccess(await run(bun, ["install", "--frozen-lockfile"], tree, env), "frozen install"));
-    await timed("merge queue", async () => requireSuccess(await run(bun, ["run", "test:changed", base, "--cli"], tree, env), "merge queue selection"));
-    await timed("after merge", async () => requireSuccess(await run(bun, ["run", "test:changed", base, merged, "--deep", "--after-merge"], tree, env), "after-merge selection"));
+    const selectionEnv = { ...env, TMB_QUEUE_CHECK_SCRATCH: scratch };
+    await timed("merge queue", async () => requireSuccess(await run(bun, ["run", "test:changed", base, "--cli"], tree, selectionEnv), "merge queue selection"));
+    await timed("after merge", async () => requireSuccess(await run(bun, ["run", "test:changed", base, merged, "--deep", "--after-merge"], tree, selectionEnv), "after-merge selection"));
   } finally {
     try {
       if (worktree) {
