@@ -41,7 +41,7 @@ jobs:
           fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4"
+          bun-version-file: ".bun-version"
       - run: bun install --frozen-lockfile
       # Ends a hung run before the job's limit, whose cancel does not reach bun: on SIGINT bun writes a report
       # that names each stuck file. It writes it just after timeout exits (124), hence the wait.

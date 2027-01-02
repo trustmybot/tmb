@@ -45,7 +45,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4"
+          bun-version-file: ".bun-version"
       - run: bun install --frozen-lockfile
       # A release that is no longer its channel's newest (a later dev build, a fix on an older
       # stable line) must not overwrite the manifests of a newer one.

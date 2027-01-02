@@ -61,7 +61,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4"
+          bun-version-file: ".bun-version"
       - name: Get the prices branch
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}

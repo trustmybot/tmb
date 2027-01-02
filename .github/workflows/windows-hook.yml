@@ -20,6 +20,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4"
+          bun-version-file: ".bun-version"
       - run: bun install --frozen-lockfile
       - run: bun test tests/unit/engine/gates/push-gate-line.test.ts tests/unit/adapters/common/batch-file.test.ts tests/unit/adapters/common/detect.test.ts

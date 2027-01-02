@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4"
+          bun-version-file: ".bun-version"
       - run: bun install --frozen-lockfile
       - run: bun scripts/wiki.ts "$RUNNER_TEMP/wiki-pages"
       - name: Clone the wiki

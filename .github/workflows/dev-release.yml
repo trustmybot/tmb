@@ -30,7 +30,7 @@ jobs:
           fetch-depth: 0 # tags and full history to count commits since the last stable tag
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4"
+          bun-version-file: ".bun-version"
       - id: version
         run: |
           version=$(bun scripts/dev-version.ts)
@@ -42,7 +42,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4"
+          bun-version-file: ".bun-version"
       - run: bun scripts/botob-enrollment-helper.ts native-dist/tmb-codex-enrollment
       - uses: actions/upload-artifact@v4
         with:
@@ -60,7 +60,7 @@ jobs:
           fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4"
+          bun-version-file: ".bun-version"
       - run: bun install --frozen-lockfile
       # Checks code-graph's release tarballs against the release's SHA256SUMS and bun.lock, and fails
       # when the code-graph pin is not a release URL.

@@ -42,7 +42,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         if: env.CLAUDE_CODE_OAUTH_TOKEN != ''
         with:
-          bun-version: "1.4"
+          bun-version-file: ".bun-version"
       - name: Run the agent test
         if: env.CLAUDE_CODE_OAUTH_TOKEN != ''
         run: bun tests/agent-run/run.ts
@@ -74,7 +74,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         if: env.CLAUDE_CODE_OAUTH_TOKEN != ''
         with:
-          bun-version: "1.4"
+          bun-version-file: ".bun-version"
       - name: Build tmb from this checkout
         if: env.CLAUDE_CODE_OAUTH_TOKEN != ''
         run: |
@@ -106,7 +106,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         if: env.CLAUDE_CODE_OAUTH_TOKEN != ''
         with:
-          bun-version: "1.4"
+          bun-version-file: ".bun-version"
       - if: env.CLAUDE_CODE_OAUTH_TOKEN != ''
         run: bun install --frozen-lockfile
       - name: Run the whole chain

@@ -32,7 +32,7 @@ jobs:
           fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '1' }}
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4"
+          bun-version-file: ".bun-version"
       - run: bun install --frozen-lockfile
       # Checks code-graph's release tarballs against the release's SHA256SUMS and bun.lock, and fails
       # when the code-graph pin is not a release URL.
@@ -58,7 +58,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4"
+          bun-version-file: ".bun-version"
       - run: bun install --frozen-lockfile
       - run: bun tests/chain/container.ts --out "$RUNNER_TEMP/chain"
       - if: failure()
@@ -91,6 +91,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4"
+          bun-version-file: ".bun-version"
       - run: bun install --frozen-lockfile
       - run: bun test tests/workflow/flow-1.2-updates-and-channels.test.ts

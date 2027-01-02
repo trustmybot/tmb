@@ -26,7 +26,7 @@ describe("the price-list workflow", () => {
     expect(workflow.permissions).toEqual({ contents: "write" });
     expect(workflow.concurrency.group).toBe("price-list");
     expect(steps[0]).toMatchObject({ uses: "actions/checkout@v4", with: { "persist-credentials": false } });
-    expect(steps[1]!.uses).toBe("oven-sh/setup-bun@v2");
+    expect(steps[1]).toMatchObject({ uses: "oven-sh/setup-bun@v2", with: { "bun-version-file": ".bun-version" } });
   });
 
   test("publishes to the prices branch without force, never to dev or main", () => {
