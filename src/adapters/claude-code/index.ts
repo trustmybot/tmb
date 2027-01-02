@@ -51,6 +51,7 @@ export function defaultParts(): ClaudeCodeParts {
 }
 
 export { LISTENER_LEASE_MS };
+export { OAUTH_TOKEN_VARIABLE } from "./subscription.ts";
 
 /** The session listener's hooks, typed against Claude Code's own hook names. */
 const SESSION_LISTENER = {

@@ -3,11 +3,12 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, s
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { probeSubscriptionQuota, readSubscriptionQuota, recordClaudeQuota } from "../../../src/adapters/index.ts";
+import { isGateway, LOCAL_RUN } from "../../../src/adapters/claude-code/host.ts";
 import { statusLineSource } from "../../../src/adapters/claude-code/subscription.ts";
 
 setDefaultTimeout(30_000);
 
-const source = statusLineSource("claude", []);
+const source = statusLineSource("claude", [], isGateway);
 
 let home: string;
 let env: NodeJS.ProcessEnv;
@@ -17,6 +18,15 @@ const status = JSON.stringify({ token: "private-token", rate_limits: {
   five_hour: { used_percentage: 0, resets_at: resets },
   seven_day: { used_percentage: 42.5, resets_at: resets + 7200 },
 } });
+const cliAccount = { email: auth.email, apiProvider: "firstParty", subscriptionType: "Claude Max" };
+const cliLimits = {
+  five_hour: { utilization: 15, utilization_precise: 15.1, resets_at: new Date(resets * 1000 + 501).toISOString() },
+  seven_day: { utilization: 42.5, resets_at: new Date((resets + 7200) * 1000).toISOString() },
+};
+const cliUsage = { subscription_type: "max", rate_limits_available: true, rate_limits: cliLimits };
+const cliEnv = () => ({
+  ...env, CLAUDE_ACCOUNT: JSON.stringify({ account: cliAccount }), CLAUDE_USAGE: JSON.stringify(cliUsage),
+});
 const statesFile = () => path.join(home, ".tmb-quota", "claude-code-states.json");
 function claudeReport(session_id: string, total_api_duration_ms: number, used = 42.5) {
   return JSON.stringify({ ...JSON.parse(status.replace("42.5", String(used))), session_id, cost: { total_api_duration_ms } });
@@ -34,11 +44,42 @@ beforeEach(() => {
   env = { PATH: home, HOME: home, AUTH: JSON.stringify(auth), ACCOUNT: JSON.stringify(account), LIMITS: JSON.stringify(limits) };
   for (const command of ["claude", "codex"]) {
     writeFileSync(path.join(home, command), `#!${process.execPath}
+      import { appendFileSync } from "node:fs";
       import { createInterface } from "node:readline";
       if (process.env.HANG) await Bun.sleep(60000);
       const args = process.argv.slice(2).join(" ");
+      if (${command === "claude"} && process.env.CHECK_CLAUDE_ENV) {
+        appendFileSync(process.env.HOME + "/claude-env", JSON.stringify({
+          command: args === "auth status --json" ? "auth status" : "usage",
+          hasToken: Object.hasOwn(process.env, "CLAUDE_CODE_OAUTH_TOKEN"),
+          hasParentSession: Object.hasOwn(process.env, "CLAUDECODE"),
+        }) + "\\n");
+      }
       if (args === "auth status --json") {
         console.log(process.env.AUTH);
+        process.exit(Number(process.env.AUTH_EXIT ?? 0));
+      }
+      if (process.env.CLAUDE_USAGE && ${command === "claude"}) {
+        const expected = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+          "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence"];
+        if (JSON.stringify(process.argv.slice(2)) !== JSON.stringify(expected)) process.exit(5);
+        console.log(JSON.stringify({ type: "system", subtype: "init" }));
+        const requests = [{ subtype: "initialize" }, { subtype: "get_usage", skip_behaviors: true }];
+        for await (const line of createInterface({ input: process.stdin })) {
+          appendFileSync(process.env.HOME + "/claude-requests", line + "\\n");
+          const { type, request_id, request } = JSON.parse(line);
+          if (type !== "control_request" || typeof request_id !== "string" ||
+              JSON.stringify(request) !== JSON.stringify(requests.shift())) process.exit(6);
+          const usage = request.subtype === "get_usage";
+          const fault = usage && process.env.CLAUDE_FAULT;
+          if (fault === "timeout") await Bun.sleep(60000);
+          if (fault === "control request") console.log(JSON.stringify({ type: "control_request", request_id }));
+          console.log(JSON.stringify({ type: "control_response", response: {
+            request_id: fault === "unknown id" ? "unknown" : request_id,
+            subtype: fault === "error" ? "error" : "success",
+            response: JSON.parse(usage ? process.env.CLAUDE_USAGE : process.env.CLAUDE_ACCOUNT),
+          } }));
+        }
         process.exit(0);
       }
       if (args !== "app-server") process.exit(2);
@@ -61,6 +102,198 @@ beforeEach(() => {
 afterEach(() => {
   setSystemTime();
   rmSync(home, { recursive: true, force: true });
+});
+
+test.each([{}, { ANTHROPIC_BASE_URL: "https://api.anthropic.com" }])(
+  "Claude reads both windows with only two control requests (%j)", async (extra) => {
+    const now = Date.now();
+    setSystemTime(new Date(now));
+    const quota = await probeSubscriptionQuota("claude-code", { ...cliEnv(), ...extra });
+    expect(quota).toEqual({
+      account: "b9c8222988acad6f7764ff1c95ee2a7de66fa289dbe998a8c39b06f5d6bc8140",
+      source: "claude-code get_usage", observedAt: now,
+      five_hour: { used: 15, resetAt: resets * 1000 },
+      weekly: { used: 42.5, resetAt: (resets + 7200) * 1000 },
+    });
+    expect(readFileSync(path.join(home, "claude-requests"), "utf8").trim().split("\n").map(line => JSON.parse(line)))
+      .toEqual([
+        { type: "control_request", request_id: expect.any(String), request: { subtype: "initialize" } },
+        { type: "control_request", request_id: expect.any(String), request: { subtype: "get_usage", skip_behaviors: true } },
+      ]);
+  });
+
+test("Claude reads quota with the environment token and parent session marker absent from both commands", async () => {
+  const login = { ...cliEnv(), CLAUDE_CODE_OAUTH_TOKEN: "made-up-token", CLAUDECODE: "1", CHECK_CLAUDE_ENV: "1" };
+  const original = { ...login };
+  expect(await readSubscriptionQuota("claude-code", login)).toMatchObject({
+    source: "claude-code get_usage", five_hour: { used: 15 }, weekly: { used: 42.5 },
+  });
+  expect(readFileSync(path.join(home, "claude-env"), "utf8").trim().split("\n").map(line => JSON.parse(line))).toEqual([
+    { command: "auth status", hasToken: false, hasParentSession: false },
+    { command: "usage", hasToken: false, hasParentSession: false },
+  ]);
+  expect(login).toEqual(original);
+});
+
+test.each([
+  { AUTH: JSON.stringify({ loggedIn: false, diagnostic: "made-up-token" }), AUTH_EXIT: "1" },
+  { AUTH: JSON.stringify({ ...auth, authMethod: "oauth_token" }) },
+])("Claude advises subscription sign-in when there is only an environment token (%j)", async (extra) => {
+  const token = "made-up-token";
+  const login = { ...cliEnv(), ...extra };
+  const quota = await readSubscriptionQuota("claude-code", { ...login, CLAUDE_CODE_OAUTH_TOKEN: token });
+  expect(quota).toEqual({
+    reason: "Quota Balancer does not use CLAUDE_CODE_OAUTH_TOKEN. Sign in with claude auth login.",
+  });
+  expect(JSON.stringify(quota)).not.toContain(token);
+  expect(await readSubscriptionQuota("claude-code", login)).toEqual({
+    reason: "Cannot verify current subscription quota. Check host sign-in and refresh usage.",
+  });
+});
+
+test.each([
+  {}, { AUTH_EXIT: "1" }, { AUTH: "made-up-token" }, { AUTH: JSON.stringify({ ...auth, email: "" }) },
+])("Claude keeps the generic refusal for other failures (%j)", async (extra) => {
+  expect(await readSubscriptionQuota("claude-code", { ...env, ...extra, CLAUDE_CODE_OAUTH_TOKEN: "made-up-token" })).toEqual({
+    reason: "Cannot verify current subscription quota. Check host sign-in and refresh usage.",
+  });
+});
+
+test("Claude refuses status line reports with an environment token", async () => {
+  const login = { ...env, CLAUDE_CODE_OAUTH_TOKEN: "made-up-token" };
+  await expect(recordClaudeQuota(status, login)).rejects.toThrow(
+    /^Cannot record subscription quota\. Check sign-in, status line input and snapshot permissions\.$/,
+  );
+  expect(await readSubscriptionQuota("claude-code", env)).toHaveProperty("reason");
+});
+
+test("Claude maps a single weekly window", async () => {
+  const reading = await readSubscriptionQuota("claude-code", {
+    ...cliEnv(), CLAUDE_USAGE: JSON.stringify({ ...cliUsage, rate_limits: { ...cliLimits, five_hour: null } }),
+  });
+  expect(reading).toHaveProperty("weekly.used", 42.5);
+  expect(reading).not.toHaveProperty("five_hour");
+});
+
+test.each([
+  ["five_hour", "five_hour", "weekly"],
+  ["seven_day", "weekly", "five_hour"],
+] as const)("Claude uses a fresh snapshot when the CLI lacks %s", async (cliWindow, missing, present) => {
+  const now = Date.now();
+  setSystemTime(new Date(now - 5 * 60_000));
+  await recordClaudeQuota(status, env);
+  setSystemTime(new Date(now));
+  const reading = await probeSubscriptionQuota("claude-code", {
+    ...cliEnv(), CLAUDE_USAGE: JSON.stringify({ ...cliUsage, rate_limits: { ...cliLimits, [cliWindow]: null } }),
+  });
+  expect(reading).toMatchObject({ source: "claude-code statusLine", [present]: { used: present === "five_hour" ? 0 : 42.5 } });
+  expect(reading).toHaveProperty(missing);
+  expect(typeof reading.recheck).toBe("function");
+  await recordClaudeQuota(status.replace("42.5", "90"), env);
+  expect(reading.recheck?.()).toMatchObject({ source: "claude-code statusLine", observedAt: now, weekly: { used: 90 } });
+});
+
+test.each(["expires", "disappears", "changes account"] as const)(
+  "Claude falls back to partial CLI quota when the chosen snapshot %s before recheck", async (scenario) => {
+    const now = Date.now();
+    setSystemTime(new Date(now - 300_000));
+    await recordClaudeQuota(status, env);
+    setSystemTime(new Date(now));
+    const reading = await probeSubscriptionQuota("claude-code", {
+      ...cliEnv(), CLAUDE_USAGE: JSON.stringify({ ...cliUsage, rate_limits: { ...cliLimits, seven_day: null } }),
+    });
+    expect(reading).toMatchObject({ source: "claude-code statusLine", weekly: { used: 42.5 } });
+    if (scenario === "expires") setSystemTime(new Date(now + 1));
+    if (scenario === "disappears") rmSync(path.join(home, ".tmb-quota", "claude-code.json"));
+    if (scenario === "changes account") {
+      await recordClaudeQuota(status.replace("42.5", "90"), { ...env, AUTH: JSON.stringify({ ...auth, orgId: "other-org" }) });
+    }
+    expect(reading.recheck?.()).toEqual({
+      account: expect.stringMatching(/^[a-f0-9]{64}$/u), source: "claude-code get_usage", observedAt: now,
+      five_hour: { used: 15, resetAt: resets * 1000 },
+    });
+  },
+);
+
+test.each(["absent", "stale", "future", "other account", "missing weekly"] as const)(
+  "Claude keeps partial CLI quota when the snapshot is %s", async (scenario) => {
+    const now = Date.now();
+    setSystemTime(new Date(now + (scenario === "stale" ? -300_001 : scenario === "future" ? 1 : 0)));
+    const report = JSON.parse(status);
+    if (scenario === "missing weekly") delete report.rate_limits.seven_day;
+    if (scenario !== "absent") {
+      await recordClaudeQuota(JSON.stringify(report), scenario === "other account"
+        ? { ...env, AUTH: JSON.stringify({ ...auth, orgId: "other-org" }) } : env);
+    }
+    setSystemTime(new Date(now));
+    const reading = await probeSubscriptionQuota("claude-code", {
+      ...cliEnv(), CLAUDE_USAGE: JSON.stringify({ ...cliUsage, rate_limits: { ...cliLimits, seven_day: null } }),
+    });
+    expect(reading).toMatchObject({ source: "claude-code get_usage", five_hour: { used: 15 } });
+    expect(reading).not.toHaveProperty("weekly");
+    expect(reading.recheck).toBeUndefined();
+  },
+);
+
+test("Claude keeps complete CLI quota when a fresh snapshot exists", async () => {
+  await recordClaudeQuota(status.replace("42.5", "90"), env);
+  const reading = await probeSubscriptionQuota("claude-code", cliEnv());
+  expect(reading).toMatchObject({ source: "claude-code get_usage", five_hour: { used: 15 }, weekly: { used: 42.5 } });
+  expect(reading.recheck).toBeUndefined();
+});
+
+test("Claude scores windows that have not begun over their full duration", async () => {
+  const now = Date.now();
+  setSystemTime(new Date(now));
+  const unused = { utilization: 0, resets_at: null };
+  expect(await readSubscriptionQuota("claude-code", {
+    ...cliEnv(), CLAUDE_USAGE: JSON.stringify({ ...cliUsage, rate_limits: { five_hour: unused, seven_day: unused } }),
+  })).toMatchObject({
+    observedAt: now,
+    five_hour: { used: 0, resetAt: (Math.floor(now / 1000) + 5 * 3600) * 1000 },
+    weekly: { used: 0, resetAt: (Math.floor(now / 1000) + 7 * 24 * 3600) * 1000 },
+  });
+});
+
+test.each([
+  { utilization: null }, { utilization: -1 }, { utilization: 101 }, { utilization: "0" },
+  { resets_at: null }, { resets_at: "invalid" }, { resets_at: new Date(0).toISOString() },
+  { resets_at: new Date(Date.now() + 6 * 3600_000).toISOString() },
+])("Claude refuses an invalid CLI window with no snapshot (%j)", async (change) => {
+  const rate_limits = { ...cliLimits, five_hour: { ...cliLimits.five_hour, ...change } };
+  expect(await readSubscriptionQuota("claude-code", {
+    ...cliEnv(), CLAUDE_USAGE: JSON.stringify({ ...cliUsage, rate_limits }),
+  })).toHaveProperty("reason");
+});
+
+test.each([
+  ["error answer", { CLAUDE_FAULT: "error" }],
+  ["unknown request ID", { CLAUDE_FAULT: "unknown id" }],
+  ["control request", { CLAUDE_FAULT: "control request" }],
+  ["timeout", { CLAUDE_FAULT: "timeout" }],
+  ["changed shape", { CLAUDE_USAGE: JSON.stringify({ subscription_type: "max", rateLimits: cliLimits }) }],
+  ["unavailable limits", { CLAUDE_USAGE: JSON.stringify({ ...cliUsage, rate_limits_available: false, rate_limits: null }) }],
+  ["no windows", { CLAUDE_USAGE: JSON.stringify({ ...cliUsage, rate_limits: { five_hour: null, seven_day: null } }) }],
+] as const)("Claude falls back to a snapshot on %s", async (_scenario, extra) => {
+  const login = { ...cliEnv(), ...extra };
+  expect(await readSubscriptionQuota("claude-code", login)).toHaveProperty("reason");
+  await recordClaudeQuota(status, login);
+  const reading = await probeSubscriptionQuota("claude-code", login);
+  expect(reading).toMatchObject({ source: "claude-code statusLine", weekly: { used: 42.5 } });
+  expect(typeof reading.recheck).toBe("function");
+  await recordClaudeQuota(status.replace("42.5", "90"), login);
+  expect(reading.recheck?.()).toHaveProperty("weekly.used", 90);
+});
+
+test.each([
+  ["email", { CLAUDE_ACCOUNT: JSON.stringify({ account: { ...cliAccount, email: "other@example.org" } }) }],
+  ["provider", { CLAUDE_ACCOUNT: JSON.stringify({ account: { ...cliAccount, apiProvider: "bedrock" } }) }],
+  ["token source", { CLAUDE_ACCOUNT: JSON.stringify({ account: { apiProvider: "firstParty", tokenSource: "fixture" } }) }],
+  ["API key source", { CLAUDE_ACCOUNT: JSON.stringify({ account: { ...cliAccount, apiKeySource: "fixture" } }) }],
+  ["plan", { CLAUDE_USAGE: JSON.stringify({ ...cliUsage, subscription_type: "team" }) }],
+] as const)("Claude refuses a different %s even with a snapshot", async (_field, extra) => {
+  await recordClaudeQuota(status, env);
+  expect(await readSubscriptionQuota("claude-code", { ...cliEnv(), ...extra })).toHaveProperty("reason");
 });
 
 test("app-server verifies subscription and maps windows by duration", async () => {
@@ -459,12 +692,44 @@ test("malformed status and uncertain sign-in cannot write a snapshot or leak inp
   expect(await readSubscriptionQuota("claude-code", env)).toHaveProperty("reason");
 });
 
+for (const [name, address] of [
+  ["ANTHROPIC_BASE_URL", "https://api.anthropic.com"],
+  ["CLAUDE_CODE_API_BASE_URL", "https://api.anthropic.com/v1/"],
+] as const) {
+  test(`Claude records and reads subscription quota with Anthropic's address in ${name}`, async () => {
+    const firstParty = { ...env, [name]: address };
+    await recordClaudeQuota(status, firstParty);
+    const result = await readSubscriptionQuota("claude-code", firstParty);
+    expect(result).toMatchObject({
+      five_hour: { used: 0, resetAt: resets * 1000 },
+      weekly: { used: 42.5, resetAt: (resets + 7200) * 1000 },
+    });
+    expect(result).toEqual(await readSubscriptionQuota("claude-code", env));
+    const otherAccount = { ...firstParty, AUTH: JSON.stringify({ ...auth, orgId: "other" }) };
+    expect(await readSubscriptionQuota("claude-code", otherAccount)).toHaveProperty("reason");
+  });
+
+  test(`Claude refuses alternate and invalid addresses in ${name}`, async () => {
+    await recordClaudeQuota(status, env);
+    for (const address of ["https://api.anthropic.com.example.invalid", "invalid private address", " "]) {
+      const overridden = { ...env, [name]: address };
+      await expect(recordClaudeQuota(status, overridden)).rejects.toThrow(/^Cannot record subscription quota\. Check sign-in, status line input and snapshot permissions\.$/);
+      expect(await readSubscriptionQuota("claude-code", overridden)).toEqual({
+        reason: "Cannot verify current subscription quota. Check host sign-in and refresh usage.",
+      });
+    }
+  });
+}
+
 test("ambient keys and alternate providers invalidate even an existing snapshot", async () => {
   await recordClaudeQuota(status, env);
-  for (const name of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_VERTEX", "ANTHROPIC_BASE_URL", "TMB_ANTHROPIC_API_KEY"]) {
+  const otherOverrides = LOCAL_RUN.unsetEnv.filter(name => name !== "CLAUDE_CODE_ENTRYPOINT" && name !== "CLAUDE_CODE_OAUTH_TOKEN");
+  for (const name of [...otherOverrides, "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "TMB_ANTHROPIC_API_KEY"]) {
     const overridden = { ...env, [name]: "private" };
     await expect(recordClaudeQuota(status, overridden)).rejects.toThrow("Cannot record");
-    expect(await readSubscriptionQuota("claude-code", overridden)).toHaveProperty("reason");
+    expect(await readSubscriptionQuota("claude-code", { ...overridden, CLAUDE_CODE_OAUTH_TOKEN: "made-up-token" }), name).toEqual({
+      reason: "Cannot verify current subscription quota. Check host sign-in and refresh usage.",
+    });
   }
   for (const name of ["OPENAI_API_KEY", "TMB_OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL", "CODEX_MODEL_PROVIDER"]) {
     expect(await readSubscriptionQuota("codex", { ...env, [name]: "private" })).toHaveProperty("reason");

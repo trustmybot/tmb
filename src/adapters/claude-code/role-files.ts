@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, HandlerError, type HostAgentFile, type HostCommand, type ModelSource, inGitWorkTree, localRoleInstruction, localRoleTools, localSessionOf, OPERATIONS, resolveRoleModel, type RoleRun, servedCodeGraphToolNames, SESSION_MODEL, startOnCommandPrefix, type SubagentRole, toolsByToolCall, toolsOutOfReach } from "../../engine/index.ts";
 import { isObject, type JsonObject, MarkedFiles, TmbMark } from "../common/index.ts";
-import { ANTHROPIC_API_ORIGIN, API_RUN, OPENROUTER_RUN, CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, HOST_COMMAND, HOST_ID, LOCAL_RUN, MARKERS, MODELS, pluginToolName, ROLE_RUN, SERVER_KEY, SKILL_EVAL } from "./host.ts";
+import { API_RUN, OPENROUTER_RUN, CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, HOST_COMMAND, HOST_ID, isGateway, LOCAL_RUN, MARKERS, MODELS, pluginToolName, ROLE_RUN, SERVER_KEY, SKILL_EVAL } from "./host.ts";
 import { SettingsFile } from "./settings.ts";
 import { ToolServer } from "./tool-server.ts";
 
@@ -508,13 +508,6 @@ export function nativeModelPair({ projectDir, folder }: ModelSource, role: strin
   } catch {
     return undefined;
   }
-}
-
-/** Whether a base address leads to another server than Anthropic's own API, which the Claude desktop app names to every command it runs. */
-function isGateway(address: string | undefined): boolean {
-  if (address === undefined || address.trim() === "") return false;
-  const url = URL.parse(address.trim());
-  return url === null || url.origin !== ANTHROPIC_API_ORIGIN;
 }
 
 /** The model an alias stands for: the ID the user's settings map it to, else the alias itself, which Claude Code resolves; behind another provider only Claude Code can tell to what. */

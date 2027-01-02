@@ -10,7 +10,7 @@ export type SubscriptionCandidate = {
   quota: Observation | { reason: string };
 };
 
-const MAX_AGE_MS = 5 * 60_000;
+export const MAX_SUBSCRIPTION_QUOTA_AGE_MS = 5 * 60_000;
 const time = (ms: number) => new Date(ms).toISOString();
 
 type Rate = { numerator: bigint; denominator: bigint; hourly: number };
@@ -54,7 +54,7 @@ export function subscriptionRoute(candidates: SubscriptionCandidate[], limits: L
     const age = now - quota.observedAt;
     const { validUntil } = quota;
     if ((validUntil !== undefined && (!Number.isSafeInteger(validUntil) || validUntil <= now || validUntil > 8.64e15)) ||
-        !Number.isSafeInteger(quota.observedAt) || quota.observedAt <= 0 || age < 0 || age > MAX_AGE_MS || !quota.source.trim()) {
+        !Number.isSafeInteger(quota.observedAt) || quota.observedAt <= 0 || age < 0 || age > MAX_SUBSCRIPTION_QUOTA_AGE_MS || !quota.source.trim()) {
       evidence.push(`${host}: stale or invalid observation (${quota.observedAt}), refresh usage`);
       continue;
     }

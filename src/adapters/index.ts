@@ -1,7 +1,7 @@
 // The one place that lists host adapters. Everything else reaches a host through the
 // HostAdapter interface, so a new host is a new adapter and an entry here.
 import { adapter as antigravity } from "./antigravity/index.ts";
-import { adapter as claudeCode } from "./claude-code/index.ts";
+import { adapter as claudeCode, OAUTH_TOKEN_VARIABLE } from "./claude-code/index.ts";
 import { adapter as codex } from "./codex/index.ts";
 import { registerHostName, registerInteractiveCommand, registerNewsAtStartOnly, registerResume, registerRoleCommand, registerSubscriptionHost } from "../engine/index.ts";
 import type { ActivityProbe, SessionNames } from "../engine/index.ts";
@@ -88,7 +88,7 @@ export function subscriptionCommand(host: string, argv: string[]): string[] {
   const inline = settings < 0 ? {} : JSON.parse(args[settings + 1]!);
   const blocked = [
     "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS",
-    "CLAUDE_CODE_API_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
+    "CLAUDE_CODE_API_BASE_URL", OAUTH_TOKEN_VARIABLE, "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
     "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
     "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_GATEWAY", "CLAUDE_CODE_USE_MANTLE",
     "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",

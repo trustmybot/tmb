@@ -5,7 +5,7 @@ import { type QuotaProbe, statusLineOf, type SubscriptionQuota } from "./host-ad
 import { HOST_ID as serverHost, readServerQuota } from "./codex/subscription.ts";
 
 // Bound the whole conversation, including startup. Never forward diagnostics or parse errors.
-const probe: QuotaProbe = (program, args, env, start) => new Promise((resolve, reject) => {
+const probe: QuotaProbe = (program, args, env, start, acceptExit) => new Promise((resolve, reject) => {
   const call = programCall(program, args);
   const child = spawn(call.file, call.args, {
     env: withoutHandOverVariables(env), stdio: ["pipe", "pipe", "ignore"],
@@ -59,37 +59,43 @@ const probe: QuotaProbe = (program, args, env, start) => new Promise((resolve, r
   child.once("close", (code) => {
     if (settled) return;
     try {
-      finish(code === 0 && !receive ? JSON.parse(output) : undefined);
+      if (receive || code === null || (code !== 0 && !acceptExit)) return finish();
+      const result: unknown = JSON.parse(output);
+      finish(code === 0 || acceptExit?.(code, result) ? result : undefined);
     } catch {
       finish();
     }
   });
 });
 
-export async function readSubscriptionQuota(host: string, env: NodeJS.ProcessEnv): Promise<SubscriptionQuota | { reason: string }> {
+type Reading = SubscriptionQuota | { reason: string };
+
+export async function readSubscriptionQuota(host: string, env: NodeJS.ProcessEnv): Promise<Reading> {
+  const { recheck, ...quota } = await probeSubscriptionQuota(host, env);
+  return quota;
+}
+
+export async function probeSubscriptionQuota(host: string, env: NodeJS.ProcessEnv): Promise<Reading & { recheck?: () => Reading }> {
   try {
     const source = statusLineOf(host);
-    if (source) return await source.readSnapshot(env, probe);
+    if (source) {
+      const reading = await source.readQuota(env, probe);
+      if ("reason" in reading) return reading;
+      const { quota, recheck } = reading;
+      if (!recheck) return quota;
+      return { ...quota, recheck: () => {
+        try {
+          return recheck();
+        } catch {
+          return { reason: "Cannot recheck subscription quota. Check host sign-in and refresh usage." };
+        }
+      } };
+    }
     if (host === serverHost) return await readServerQuota(env, probe);
     return { reason: "Host has no subscription quota source" };
   } catch {
     return { reason: "Cannot verify current subscription quota. Check host sign-in and refresh usage." };
   }
-}
-
-type Reading = SubscriptionQuota | { reason: string };
-
-export async function probeSubscriptionQuota(host: string, env: NodeJS.ProcessEnv): Promise<Reading & { recheck?: () => Reading }> {
-  const quota = await readSubscriptionQuota(host, env);
-  const source = statusLineOf(host);
-  if (!source || "reason" in quota) return quota;
-  return { ...quota, recheck: () => {
-    try {
-      return source.recheckSnapshot(env, quota.account);
-    } catch {
-      return { reason: "Cannot recheck subscription quota. Check host sign-in and refresh usage." };
-    }
-  } };
 }
 
 export async function recordStatusLine(host: string, stdin: string, env: NodeJS.ProcessEnv): Promise<void> {
