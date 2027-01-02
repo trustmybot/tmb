@@ -118,3 +118,31 @@ test("evidence distinguishes the scoring reset from the peak used for caps", () 
   weekly.scoringResetAt = now;
   expect(() => subscriptionRoute([candidate], {}, now)).toThrow("expired");
 });
+
+test("equal decimal rates favor the never-started host in either order until a reset moves by 1 ms", () => {
+  const claude = sample("claude-code", 99.9);
+  const codex = sample("codex", 99, 0, "1");
+  claude.quota.weekly.resetAt = now + 3_600_000;
+  codex.quota.weekly.resetAt = now + 36_000_000;
+  for (const candidates of [[claude, codex], [codex, claude]]) {
+    expect(subscriptionRoute(candidates, {}, now).host).toBe("claude-code");
+    codex.quota.weekly.resetAt--;
+    expect(subscriptionRoute(candidates, {}, now).host).toBe("codex");
+    codex.quota.weekly.resetAt++;
+  }
+});
+
+test("fractional caps preserve ties between hosts and between scoring windows", () => {
+  const a = sample("a", 99.812341, 0.0000001);
+  const b = sample("b", 0, 0, "1");
+  a.quota.weekly.resetAt = now + 3_600_000;
+  a.quota.five_hour.resetAt = b.quota.weekly.resetAt = now + 36_000_000;
+  const limits = { a: { weekly: 99.912341, five_hour: 1.0000001 }, b: { weekly: 1 } };
+  const result = subscriptionRoute([b, a], limits, now);
+  expect(result.host).toBe("a");
+  expect(result.evidence).toContain("limited by five_hour at 0.1 percentage points/hour");
+  a.quota.weekly.resetAt++;
+  const later = subscriptionRoute([a, b], limits, now);
+  expect(later.host).toBe("b");
+  expect(later.evidence).not.toContain("limited by five_hour");
+});
