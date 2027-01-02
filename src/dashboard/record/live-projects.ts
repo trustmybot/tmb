@@ -90,10 +90,10 @@ export type LiveProjectsAsk = { search?: string; repo?: string; source?: Activit
 
 const keyOf = ({ kind, name }: Place): string => `${kind}/${name}`;
 const labelsOf = (row: Row): string[] => parseJson(row.labels, []) as string[];
-const COMBINING_DIACRITICAL_MARKS = /[\u0300-\u036f]/g;
+const COMBINING_MARKS = /\p{M}/gu;
 /** Lowercase first to fold capital sharp S and theta symbol. Keep marks through uppercasing so the iota subscript can become a letter. */
 export const foldSearch = (text: string): string =>
-  text.normalize("NFD").toLowerCase().toUpperCase().normalize("NFD").replace(COMBINING_DIACRITICAL_MARKS, "");
+  text.normalize("NFD").toLowerCase().toUpperCase().normalize("NFD").replace(COMBINING_MARKS, "");
 
 function searchFor(search: string): MatchesSearch | undefined {
   const terms = search.match(/\S+/g);

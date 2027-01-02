@@ -257,6 +257,17 @@ describe("a project's conversation", () => {
 });
 
 describe("a search", () => {
+  const letters: string[] = [];
+  const marks: string[] = [];
+  for (let codePoint = 0; codePoint <= 0x10ffff; codePoint += 1) {
+    const character = String.fromCodePoint(codePoint);
+    if (/\p{L}/u.test(character)) letters.push(character);
+    if (/\p{M}/u.test(character)) marks.push(character);
+  }
+
+  const formsOf = (text: string): string[] =>
+    [text, text.toLowerCase(), text.toUpperCase()].flatMap((form) => [form, form.normalize("NFC"), form.normalize("NFD")]);
+
   test("keeps the issues that hold every word in the title, the body or a decision, whatever the case, and leaves the counts whole", () => {
     const id = issue("Round the Total", { body: "Half a cent is 100% lost" });
     store.appendComment(PLANNER, { issueId: id, kind: "decision", body: "Use banker's rounding" });
@@ -285,16 +296,42 @@ describe("a search", () => {
 
   test("folds letters joined to combining marks across case and normalization while keeping the letter searchable", () => {
     const exceptions: string[] = [];
-    for (let codePoint = 0; codePoint <= 0x10ffff; codePoint += 1) {
-      const letter = String.fromCodePoint(codePoint);
-      if (!/\p{L}/u.test(letter)) continue;
-      if (letter === letter.toLowerCase() && letter === letter.toUpperCase() && letter === letter.normalize("NFD")) continue;
+    const withIotaSubscript = letters.filter((letter) => /\p{Script=Greek}/u.test(letter) && letter.normalize("NFD").includes("\u0345"));
+    for (const letter of ["a", "α", "а", ...withIotaSubscript]) {
       const foldedLetter = foldSearch(letter);
-      for (let mark = 0x0300; mark <= 0x036f; mark += 1) {
-        const joined = letter + String.fromCodePoint(mark);
+      for (const mark of marks) {
+        const joined = letter + mark;
         const folded = foldSearch(joined);
-        const variants = [joined.toLowerCase(), joined.toUpperCase(), joined.normalize("NFC"), joined.normalize("NFD")];
-        if (!folded.includes(foldedLetter) || variants.some((variant) => foldSearch(variant) !== folded)) exceptions.push(joined);
+        if (!folded.includes(foldedLetter) || formsOf(joined).some((form) => foldSearch(form) !== folded)) exceptions.push(joined);
+      }
+    }
+    expect(exceptions.slice(0, 10)).toEqual([]);
+  });
+
+  test("folds seeded texts and keeps their parts searchable", () => {
+    let seed = 0x1fbc0345;
+    const randomIndex = (length: number): number => {
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      return (seed >>> 0) % length;
+    };
+    const exceptions: { text: string; part: string }[] = [];
+    for (let trial = 0; trial < 30_000; trial += 1) {
+      const characters: string[] = [];
+      const length = 1 + randomIndex(8);
+      for (let index = 0; index < length; index += 1) {
+        characters.push(letters[randomIndex(letters.length)]!);
+        const markCount = randomIndex(4);
+        for (let mark = 0; mark < markCount; mark += 1) characters.push(marks[randomIndex(marks.length)]!);
+      }
+      const start = randomIndex(characters.length);
+      const end = start + 1 + randomIndex(characters.length - start);
+      const text = characters.join("");
+      const part = characters.slice(start, end).join("");
+      const folded = foldSearch(text);
+      if (formsOf(text).some((form) => foldSearch(form) !== folded) || formsOf(part).some((form) => !folded.includes(foldSearch(form)))) {
+        exceptions.push({ text, part });
       }
     }
     expect(exceptions.slice(0, 10)).toEqual([]);
@@ -307,11 +344,18 @@ describe("a search", () => {
     ["i\u0307stanbul", "i"],
     ["i\u0307stanbul", "i\u0307"],
     ["\u1fbc\u0342", "\u1fbc\u0342".toLowerCase()],
+    ["\u1fb3\u1dc4λφα", "\u1fb3"],
     ["Échéance", "echeance"],
     ["Echeance", "échéance"],
   ])("finds %s with the search %s", (title, search) => {
     const id = issue(title);
     expect(read({ search }).projects.flatMap(({ planned }) => planned.map(({ issue_id }) => issue_id))).toEqual([id]);
+  });
+
+  test("a search consisting only of a combining mark lists everything", () => {
+    issue("One");
+    issue("Two", { labels: [DOCS!] });
+    expect(read({ search: "\u0301" })).toEqual(read());
   });
 
   test("finds accented words across composed and decomposed issue titles, goals and decisions", () => {
