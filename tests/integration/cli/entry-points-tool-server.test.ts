@@ -2,11 +2,11 @@
 // tool, and refuses a role or an input it does not allow, and a project with no readable record.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { call, callAnswer, connect, env, human, newGitProject, openScratch, removeScratch, tmb, TOOLS, writeBaseBranch } from "./entry-points-harness.ts";
 import { runningName, version } from "../../../src/engine/index.ts";
-import { SERVER_ICONS } from "../../../src/engine/tools/server-icons.ts";
+import { SRC } from "../../lib/paths.ts";
 
 setDefaultTimeout(30_000);
 
@@ -20,7 +20,17 @@ describe("tool server", () => {
     writeBaseBranch(project);
     const client = await connect(project);
     try {
-      expect(client.getServerVersion()).toEqual({ name: "tmb", version, icons: SERVER_ICONS });
+      const serverInfo = client.getServerVersion();
+      const icons = serverInfo?.icons ?? [];
+      expect(serverInfo).toEqual({ name: "tmb", version, icons });
+      expect(icons.map(({ theme }) => theme)).toEqual(["light", "dark"]);
+      for (const { mimeType, src, theme } of icons) {
+        const dashboardMark = readFileSync(path.join(SRC, "dashboard", "web", "assets", `trustmybot-mark-${theme}.svg`));
+        const prefix = "data:image/svg+xml;base64,";
+        expect(mimeType).toBe("image/svg+xml");
+        expect(src).toStartWith(prefix);
+        expect(Buffer.from(src.slice(prefix.length), "base64")).toEqual(dashboardMark);
+      }
       const { tools } = await client.listTools();
       expect(tools.map((tool) => tool.name).sort()).toEqual([...TOOLS].sort());
       for (const tool of tools) {
