@@ -168,3 +168,28 @@ describe("roleSkillsText with a former skill name", () => {
     expect(roleSkillsText(project, host, partial)).toBe("");
   });
 });
+
+test("legacy review names share one file and links keep their review procedure", () => {
+  const host = "test-review-migration";
+  const fileOf = (dir: string, name: string) => path.join(dir, name, "SKILL.md");
+  registerSkillFile(host, fileOf);
+  const main = fileOf(project, "tmb-review");
+  mkdirSync(path.dirname(main), { recursive: true });
+  writeFileSync(main, "Review.");
+  const prompt = [
+    "Follow tmb-code-review and tmb-system-review.",
+    "[Doc](skills/tmb-doc-review/SKILL.md?view=source#phase-3-a-feature-branchs-review)",
+    "Read `tmb-doc-review/references/models.md` and tmb-system-review/SKILL.md.",
+    "Keep my-tmb-code-review and [custom](tmb-doc-review/references/private.md).",
+  ].join("\n");
+  withStore((store) => store.createRole(PLANNER, { name: "judge", purpose: "Reviews.", prompt }));
+  const role = withStore((store) => subagentRolesOf(store, host).find(({ name }) => name === "judge")!);
+  expect(role.prompt).toStartWith([
+    "Follow tmb-review and tmb-review.",
+    "[Doc](skills/tmb-review/references/doc-review.md?view=source#phase-3-a-feature-branchs-review)",
+    "Read `tmb-review/references/models.md` and tmb-review/references/system-review.md.",
+    "Keep my-tmb-code-review and [custom](tmb-doc-review/references/private.md).",
+  ].join("\n"));
+  expect(roleSkillsText(project, host, role).split(main)).toHaveLength(2);
+  expect(withStore((store) => store.listRoles().find(({ name }) => name === "judge")!.prompt)).toBe(prompt);
+});

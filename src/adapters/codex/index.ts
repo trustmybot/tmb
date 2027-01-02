@@ -485,4 +485,8 @@ export class CodexAdapter implements HostAdapter {
 
 export const adapter = new CodexAdapter();
 
-registerSkillFile(HOST_ID, (projectDir, name) => adapter.parts.skillFiles.filePath(projectDir, name), (projectDir) => adapter.parts.skillFiles.formerCreatorFile(projectDir), { file: adapter.projectSkills.skillFile, hasMark: (text) => SKILL_FILE_MARK.hasMark(text) });
+registerSkillFile(HOST_ID, (projectDir, name) => adapter.parts.skillFiles.filePath(projectDir, name), (projectDir) => adapter.parts.skillFiles.formerCreatorFile(projectDir), {
+  file: adapter.projectSkills.skillFile,
+  formerReviewFile: (dir, name, review) => adapter.parts.skillFiles.formerReviewFile(dir, name, review),
+  hasMark: (text) => SKILL_FILE_MARK.hasMark(text),
+});

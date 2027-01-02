@@ -294,4 +294,8 @@ export const adapter = new ClaudeCodeAdapter();
 export const { toolServer, settings: settingsFile, roleFiles, skillFiles } = adapter.parts;
 
 
-registerSkillFile(HOST_ID, undefined, (projectDir) => adapter.parts.skillFiles.formerCreatorFile(projectDir), { file: adapter.projectSkills.skillFile, hasMark: (text) => TMB_MARK.hasMark(text) });
+registerSkillFile(HOST_ID, undefined, (projectDir) => adapter.parts.skillFiles.formerCreatorFile(projectDir), {
+  file: adapter.projectSkills.skillFile,
+  formerReviewFile: (dir, name, review) => adapter.parts.skillFiles.formerReviewFile(dir, name, review),
+  hasMark: (text) => TMB_MARK.hasMark(text),
+});

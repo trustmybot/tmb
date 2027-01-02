@@ -111,6 +111,10 @@ When the change cannot be judged, because the spec is ambiguous or evidence is m
 #### Step 11: Report
 Give the feature title and verdict if recorded, then each finding with its class. Name the evidence reused, probes run, material gaps and graph issues that affected the review.
 
+## Examples
+
+For a CSV fix, replay the failing quoted-field scenario. On a later round, inspect the fix range and carried items. Record a pass only when all required checks hold.
+
 ## Troubleshooting
 
 If the tip moved, refresh `feature_brief` and judge the new range. For a closed run, unfinished tasks, a stale base or a dirty review folder, report the refusal and findings to the planner for recovery. Leave the worktree unchanged.

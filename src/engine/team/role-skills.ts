@@ -1,12 +1,16 @@
 // The skills the main session of a role on another host is told to load (trustmybot/tmb#802): a subagent's host
 // loads its role's skills, and nothing loads them for a main session.
 import { existsSync } from "node:fs";
-import { SKILLS } from "./skills.ts";
+import { FORMER_SKILLS, type Skill, SKILLS } from "./skills.ts";
 
 /** The file of the skill `name` in the project whose main folder is `projectDir`. */
 type SkillFileOf = (projectDir: string, name: string) => string;
 
-type ProjectSkillFiles = { file: SkillFileOf; hasMark: (text: string) => boolean };
+type ProjectSkillFiles = {
+  file: SkillFileOf;
+  hasMark: (text: string) => boolean;
+  formerReviewFile?: (dir: string, name: string, review: Skill) => string | undefined;
+};
 
 const skillFiles = new Map<string, { file?: SkillFileOf; formerCreatorFile?: (projectDir: string) => string | undefined; projectFiles?: ProjectSkillFiles }>();
 
@@ -39,6 +43,18 @@ export function keptFormerCreatorFile(projectDir: string, host: string, prompt: 
   return skillFiles.get(host)?.formerCreatorFile?.(projectDir);
 }
 
+export function keptReviewFiles(projectDir: string, host: string, prompt: string): Map<string, string> {
+  const kept = new Map<string, string>();
+  const locate = skillFiles.get(host)?.projectFiles?.formerReviewFile;
+  if (!locate) return kept;
+  for (const name of promptWords(prompt)) {
+    if (FORMER_SKILLS[name] !== "tmb-review") continue;
+    const file = locate(projectDir, name, SKILLS.find((skill) => skill.name === "tmb-review")!);
+    if (file) kept.set(name, file);
+  }
+  return kept;
+}
+
 /** Every skill the role is to have: those it starts with, then tmb's own that its prompt names. */
 function skillsNamed({ prompt, skills = [] }: { prompt: string; skills?: readonly string[] }): string[] {
   const words = promptWords(prompt);
@@ -53,6 +69,9 @@ export function roleSkillsText(projectDir: string, host: string, role: { prompt:
   const files = fileOf === undefined ? [] : skillsNamed(role).map((name) => ({ name, file: fileOf(projectDir, name) })).filter(({ file }) => existsSync(file));
   const former = keptFormerCreatorFile(projectDir, host, role.prompt);
   if (former !== undefined && !files.some(({ name }) => name === FORMER_CREATOR)) files.push({ name: FORMER_CREATOR, file: former });
+  for (const [name, file] of keptReviewFiles(projectDir, host, role.prompt)) {
+    if (!files.some((entry) => entry.name === name)) files.push({ name, file });
+  }
   if (files.length === 0) return load;
   const list = files.map(({ name, file }) => `- ${name}: ${file}`).join("\n");
   return `${load} Your list of skills may leave them out, as they are in the project's main folder. To load one, read its whole file with a shell command and follow it; reading it is allowed, and a link in it starts from that file's folder:\n${list}`;

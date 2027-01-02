@@ -11,7 +11,7 @@ import { REVIEWER_FILE, WORKER_FILE, withRules } from "./prompt-files.ts";
 import { CAPABILITIES, type Capability, type RoleFile } from "./prompt-types.ts";
 import { rewriteRoleLinks } from "./role-links.ts";
 import { isSessionModel, SESSION_MODEL, startsByCommand } from "./role-models.ts";
-import { FORMER_CREATOR, keptFormerCreatorFile } from "./role-skills.ts";
+import { FORMER_CREATOR, keptFormerCreatorFile, keptReviewFiles } from "./role-skills.ts";
 import { FORMER_SKILLS } from "./skills.ts";
 
 export { CAPABILITIES, type Capability };
@@ -136,8 +136,10 @@ const FORMER_NAMES_ALTERNATION = Object.keys(FORMER_NAMES)
   .join("|");
 const FORMER_NAME_WORD = String.raw`(?<![A-Za-z0-9_-])(?:${FORMER_NAMES_ALTERNATION})(?![A-Za-z0-9_-])`;
 const HAS_FORMER_NAME = new RegExp(FORMER_NAME_WORD, "u");
+const REVIEW_DIRECTORY = /(?:^|(?<=\/))(tmb-(?:code|doc|system)-review)\//u;
+const REVIEW_PATH = String.raw`tmb-(?:code|doc|system)-review/[^\s<>()\[\]\x60"']*`;
 const PROMPT_NAME_PATTERN = new RegExp(
-  String.raw`(?<![A-Za-z0-9_-])(?:${CURRENT_SKILL_PATH}|${FORMER_SKILL_PATH}|(${FORMER_NAMES_ALTERNATION})(?![A-Za-z0-9_-]))`,
+  String.raw`(?<![A-Za-z0-9_-])(?:${REVIEW_PATH}|${CURRENT_SKILL_PATH}|${FORMER_SKILL_PATH}|(${FORMER_NAMES_ALTERNATION})(?![A-Za-z0-9_-]))`,
   "gu",
 );
 
@@ -148,16 +150,31 @@ function currentCreatorPath(formerPath: string, query = "", fragment?: string): 
   return `${CURRENT_SKILL_NAME}/${filename}${query}${anchor === undefined ? "" : `#${anchor}`}`;
 }
 
-function currentNamesIn(text: string, keepFormerCreator: boolean): string {
+function currentNamesIn(text: string, keepFormerCreator: boolean, keptReviews: ReadonlyMap<string, string>): string {
   if (!HAS_FORMER_NAME.test(text)) return text;
 
+  const reviewPath = (value: string, name: string) => {
+    if (keptReviews.has(name)) return value;
+    const rest = value.slice(name.length + 1);
+    if (name === "tmb-doc-review" && /^references\/(audit|models|toolchain)\.md(?:[?#]|[.,;:]?$)/u.test(rest)) return `tmb-review/${rest}`;
+    if (!/^SKILL\\?\.md(?:[?#]|[.,;:]?$)/u.test(rest)) return value;
+    return rest.replace(/^SKILL\\?\.md/u, `tmb-review/references/${name.slice(4)}.md`);
+  };
   const prose = (value: string) => value.replace(PROMPT_NAME_PATTERN, (match, formerPath: string | undefined, query: string | undefined, fragment: string | undefined, name: string | undefined) => {
+    const review = REVIEW_DIRECTORY.exec(match);
+    if (review) return reviewPath(match, review[1]!);
+    if (name && keptReviews.has(name)) return match;
     if (formerPath !== undefined && !keepFormerCreator) return currentCreatorPath(formerPath, query, fragment);
     return name === undefined || (keepFormerCreator && name === FORMER_CREATOR) ? match : FORMER_NAMES[name]!;
   });
   const destination = (value: string) => {
     const suffix = value.search(/[?#]/u);
     const file = suffix === -1 ? value : value.slice(0, suffix);
+    const review = REVIEW_DIRECTORY.exec(file);
+    if (review) {
+      const start = review.index;
+      return value.slice(0, start) + reviewPath(value.slice(start), review[1]!);
+    }
     const creator = CREATOR_DIRECTORY.exec(file);
     if (creator !== null) {
       if (creator[1] !== FORMER_CREATOR || keepFormerCreator) return value;
@@ -165,7 +182,7 @@ function currentNamesIn(text: string, keepFormerCreator: boolean): string {
         separator + currentCreatorPath(formerPath, query, fragment?.replace(/\\([!-/:-@[-\x60{-~])/gu, "$1")));
     }
     return file.replace(FORMER_SKILL_DIRECTORY, (match, separator: string, name: string) =>
-      keepFormerCreator && name === FORMER_CREATOR ? match : separator + FORMER_SKILLS[name]!) + (suffix === -1 ? "" : value.slice(suffix));
+      keptReviews.has(name) || (keepFormerCreator && name === FORMER_CREATOR) ? match : separator + FORMER_SKILLS[name]!) + (suffix === -1 ? "" : value.slice(suffix));
   };
   return rewriteRoleLinks(text, prose, destination, (value) => {
     const trimmed = value.trim();
@@ -189,11 +206,12 @@ function currentNamesIn(text: string, keepFormerCreator: boolean): string {
  * file takes away only what the role must never use.
  */
 export function createdSubagentRole(role: ProjectRole, target?: { projectDir: string; host: string }): SubagentRole {
+  const keptReviews = target ? keptReviewFiles(target.projectDir, target.host, role.prompt) : new Map<string, string>();
   const keepFormerCreator = target !== undefined && keptFormerCreatorFile(target.projectDir, target.host, role.prompt) !== undefined;
   return {
     name: role.name,
     description: role.purpose,
-    prompt: withRules(`${currentNamesIn(role.prompt.trimEnd(), keepFormerCreator)}\n\nPass \`role: "${role.name}"\` on every call to tmb's tools.\n\nMidway, ask with \`question_ask\` only what your instructions, the record and the code do not settle, and only when a wrong guess would waste the work.\n`, role.name),
+    prompt: withRules(`${currentNamesIn(role.prompt.trimEnd(), keepFormerCreator, keptReviews)}\n\nPass \`role: "${role.name}"\` on every call to tmb's tools.\n\nMidway, ask with \`question_ask\` only what your instructions, the record and the code do not settle, and only when a wrong guess would waste the work.\n`, role.name),
     capabilities: CAPABILITIES,
   };
 }

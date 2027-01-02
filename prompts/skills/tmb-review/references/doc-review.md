@@ -2,6 +2,8 @@
 
 Check written claims for accuracy, completeness and consistency. For design consequences, cite the lines and recommend system review. Keep the assessment separate.
 
+## Instructions
+
 ### Phase 1: Choose the scope
 
 #### Step 1: Match the scope to what was asked
@@ -84,7 +86,7 @@ Model only a rule a reader could get wrong and a check could break, 1-5 rules pe
 | Many actors at once, or something that must happen eventually | TLA+ with TLC |
 | Who may do what, what belongs to what, what must never overlap | Alloy 6 |
 | A count, a list or a term two pages must state alike | No model: the text lenses ([Audit](audit.md)) |
-| A goal, a reason, a trade-off | No model: ask the user, or recommend tmb-system-review when the question is whether the design meets the goal |
+| A goal, a reason, a trade-off | No model: ask the user, or recommend [system review](system-review.md) when the question is whether the design meets the goal |
 
 Use the applicable checker when its tools and scratch writes are available and authorized (Step 4).
 
@@ -168,5 +170,11 @@ Wait for: the new list.
 
 #### Step 17: When a modeled doc changes
 Each model's citing lines name its pages. When a docs task changes one, run Phase 5 for that model before the task closes. A model whose page or heading is gone is stale: change it with the doc, or retire it with the user's yes.
+
+## Examples
+
+If the lifecycle allows abandonment by a user and permissions reserve it to the planner, cite both lines. Ask which should change only when asked to resolve the conflict.
+
+## Troubleshooting
 
 For duplicate vocabulary keys, correct the scratch vocabulary and rescan. For an invalid merge row, fix the row and merge again without dropping findings.

@@ -1,8 +1,10 @@
 # Reviewing whether a system meets its goal
 
-### Phase 1: Choose the scope
+## Instructions
 
-#### Step 1: Identify the goal
+### Phase 1: Route and size the review
+
+#### Step 1: Check this skill owns the question
 The Planner checks the design as built against the user's goal. For a contradiction, assess consequences only on request. Skip routine fixes and familiar extensions outside deep review.
 
 #### Step 2: Choose the smallest mode that answers it
@@ -78,3 +80,7 @@ For a report-only request, return the findings in the report. When recording is 
 Call MCP tool: `issue_note`
 Parameters: issue_id (the issue), kind `note`, body (the findings that change the scope or the plan)
 Wait for: the note on the issue. A finding is never recorded as a decision: the user decides.
+
+## Examples
+
+For an independent check of a registry derived from a paper, seed one incorrect value to test whether the registry repeats it. For a guide's claim about a command, use [Doc review](doc-review.md).
