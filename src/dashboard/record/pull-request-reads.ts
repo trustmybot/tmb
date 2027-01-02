@@ -139,10 +139,12 @@ export function pullRequestOfTask<P extends Pick<DeliveringPullRequest, "state" 
 
 /** When the feature branch `f` merged, first since the record holds its pull request `p`. */
 const FEATURE_MERGED_AT_SQL = "(SELECT min(e.at) FROM events e WHERE e.record_id = f.id AND json_extract(e.data, '$.state') = 'merged' AND e.at >= p.created_at)";
+/** When the pull request `p`, with its feature branch `f`, merged or closed, as far as the record knows; for one still open, when it last changed. */
+export const PULL_REQUEST_ENDED_AT_SQL = `COALESCE(p.remote_merged_at, p.remote_closed_at, CASE WHEN ${MERGED_ON_FEATURE_SQL} THEN ${FEATURE_MERGED_AT_SQL} END, p.updated_at)`;
 const BRANCH_PULL_REQUESTS_SQL = `
 SELECT ${BOUND_COLUMNS_SQL}, p.task_id, p.feature_id, p.head_commit, p.commits_cut, p.link_source, p.base_branch, r.path AS repo,
   COALESCE(f.base_branch, tf.base_branch) AS feature_base,
-  COALESCE(p.remote_merged_at, p.remote_closed_at, CASE WHEN ${MERGED_ON_FEATURE_SQL} THEN ${FEATURE_MERGED_AT_SQL} END, p.updated_at) AS last_at
+  ${PULL_REQUEST_ENDED_AT_SQL} AS last_at
 FROM pull_requests p JOIN repos r ON r.id = p.repo_id LEFT JOIN features f ON f.id = p.feature_id
 LEFT JOIN tasks t ON t.id = p.task_id LEFT JOIN features tf ON tf.id = t.feature_id
 WHERE p.task_id IN (SELECT value FROM json_each(?1)) OR p.feature_id IN (SELECT value FROM json_each(?2))`;

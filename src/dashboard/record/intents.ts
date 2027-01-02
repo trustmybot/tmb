@@ -41,7 +41,7 @@ export const NUMBERED_ISSUES_SQL = `numbered AS MATERIALIZED (
 )`;
 
 /** A pull request's issues: its task's, its feature branch's tasks' and those it closes by their number on its remote. */
-const PULL_REQUEST_ISSUES_SQL = `
+export const PULL_REQUEST_ISSUES_SQL = `
 WITH ${NUMBERED_ISSUES_SQL}
 SELECT p.id AS of, t.issue_id FROM pull_requests p JOIN tasks t ON t.id = p.task_id
 UNION SELECT p.id, t.issue_id FROM pull_requests p JOIN tasks t ON t.feature_id = p.feature_id
