@@ -91,7 +91,7 @@ export type LiveProjectsAsk = { search?: string; repo?: string; source?: Activit
 const keyOf = ({ kind, name }: Place): string => `${kind}/${name}`;
 const labelsOf = (row: Row): string[] => parseJson(row.labels, []) as string[];
 const COMBINING_MARKS = /\p{M}/gu;
-/** Lowercase first to fold capital sharp S and theta symbol. Keep marks through uppercasing so the iota subscript can become a letter. */
+/** Lowercase first to fold capital sharp S and theta symbol. Uppercasing turns U+0345 into the letter iota even on its own, before the remaining marks are removed. */
 export const foldSearch = (text: string): string =>
   text.normalize("NFD").toLowerCase().toUpperCase().normalize("NFD").replace(COMBINING_MARKS, "");
 

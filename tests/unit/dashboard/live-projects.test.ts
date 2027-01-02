@@ -352,7 +352,7 @@ describe("a search", () => {
     expect(read({ search }).projects.flatMap(({ planned }) => planned.map(({ issue_id }) => issue_id))).toEqual([id]);
   });
 
-  test("a search consisting only of a combining mark lists everything", () => {
+  test("a search consisting only of a combining acute accent lists everything", () => {
     issue("One");
     issue("Two", { labels: [DOCS!] });
     expect(read({ search: "\u0301" })).toEqual(read());
