@@ -70,6 +70,16 @@
   --tmb-menu-mark: 16px;
   --tmb-popover-gap: 0.375rem;
   --tmb-card-gap: 1.5rem;
+  --tmb-live-search: 34rem;
+  --tmb-live-list: 24rem;
+  --tmb-live-gutter: 6rem;
+  --tmb-live-gutter-most: 10rem;
+  --tmb-live-lane: 1.25rem;
+  --tmb-live-between: 4.5rem;
+  --tmb-live-gap: 0.75rem;
+  --tmb-live-pane-top: 1rem;
+  --tmb-live-group-least: 8rem;
+  --tmb-live-open-group-most: 30rem;
   --tmb-full-card-layer: 60;
   --tmb-full-card-pad-x: var(--tmb-gutter);
   --tmb-full-card-pad-y: 0.875rem;
@@ -538,6 +548,121 @@ html[data-tmb-reveal]::view-transition-new(root) {
       grid-row: 1;
       margin-top: var(--tmb-card-top, 0px);
     }
+  }
+
+  /* The Live page's search field, which stays open where a list's search closes to a button. */
+  .tmb-search-slot.tmb-live-search {
+    flex: 1 1 18rem;
+    max-width: var(--tmb-live-search);
+  }
+  .tmb-live-search .tmb-search {
+    flex: 1;
+    align-items: center;
+    padding-inline-start: 0.75rem;
+  }
+  .tmb-live-search input {
+    text-overflow: ellipsis;
+  }
+  .tmb-live-search .tmb-search:focus-within {
+    border-color: var(--tmb-teal);
+    box-shadow: 0 0 0 3px rgb(from var(--tmb-teal) r g b / 22%);
+  }
+
+  /* The Live page's projects: on a wide page the cards, with a gutter for the lines at their left, beside the chosen one's
+     work, which stays in view; on a narrow one each card over its own work. */
+  .tmb-live-projects {
+    position: relative;
+    display: grid;
+    gap: var(--tmb-live-gap);
+    min-width: 0;
+  }
+  .tmb-live-projects[data-wide] {
+    grid-template-columns: min(var(--tmb-live-gutter-now) + var(--tmb-live-list), 50%) minmax(0, 1fr);
+    gap: var(--tmb-live-between);
+    align-items: start;
+    --tmb-live-gutter-now: clamp(var(--tmb-live-gutter), (var(--tmb-live-lanes) + 1) * var(--tmb-live-lane), var(--tmb-live-gutter-most));
+  }
+  .tmb-live-cards {
+    display: grid;
+    gap: var(--tmb-live-gap);
+    min-width: 0;
+  }
+  [data-wide] .tmb-live-cards {
+    padding-inline-start: var(--tmb-live-gutter-now);
+  }
+  .tmb-live-project {
+    border: 1px solid transparent;
+  }
+  .tmb-live-project.tmb-selected {
+    background: linear-gradient(135deg, var(--tmb-selected-from), var(--tmb-selected-to)), var(--tmb-card-veil);
+  }
+  .tmb-live-work {
+    display: grid;
+    gap: var(--tmb-live-gap);
+    min-width: 0;
+  }
+  .tmb-live-projects:not([data-wide]) .tmb-live-work {
+    margin-block-start: var(--tmb-live-gap);
+    margin-inline-start: 1rem;
+  }
+  [data-wide] > .tmb-live-work {
+    position: sticky;
+    top: var(--tmb-live-pane-top);
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - var(--tmb-dock-clearance) - var(--tmb-live-pane-top) + 2rem);
+    /* Room for the cards' shadows, which the pane would cut off. */
+    margin: -0.25rem -1rem -2rem;
+    padding: 0.25rem 1rem 2rem;
+    overflow: hidden auto;
+  }
+  [data-wide] > .tmb-live-work > * {
+    flex: none;
+  }
+  /* The groups share the pane's height, and each scrolls what it has no room for; what is under way or blocked gives way last. */
+  [data-wide] .tmb-live-group {
+    display: flex;
+    flex-direction: column;
+  }
+  [data-wide] .tmb-live-group[data-long] {
+    flex: 0 1 auto;
+    min-height: var(--tmb-live-group-least);
+  }
+  [data-wide] .tmb-live-group:is([data-live-group="planned"], [data-live-group="finished"])[data-long] {
+    flex-shrink: 4;
+  }
+  [data-wide] .tmb-live-group:has([aria-expanded="true"]) {
+    flex: none;
+    max-height: var(--tmb-live-open-group-most);
+  }
+  [data-wide] .tmb-live-rows {
+    min-height: 0;
+    overflow: hidden auto;
+    border-radius: 0 0 var(--radius-card) var(--radius-card);
+  }
+  .tmb-live-lines {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }
+  .tmb-live-lines path {
+    fill: none;
+    stroke: var(--tmb-line-strong);
+    stroke-width: 1.5;
+  }
+  .tmb-live-lines path[data-together] {
+    stroke: var(--tmb-teal);
+    stroke-dasharray: 5 4;
+  }
+  .tmb-live-lines text {
+    fill: var(--fgColor-default);
+    font-weight: 600;
+    font-size: 0.75rem;
+    text-anchor: middle;
+    dominant-baseline: central;
   }
 
   /* A chart card in full screen lies over the whole window, plain rather than glass, and scrolls what does not fit.

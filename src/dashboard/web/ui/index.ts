@@ -26,7 +26,7 @@ export { MenuArrow } from './MenuArrow.tsx';
 export { MenuMark, type MenuMarkProps } from './MenuMark.tsx';
 export { useModalFocus } from './modalFocus.ts';
 export { MoreCues, useOverflow } from './MoreCue.tsx';
-export { type NavTab, PageDock, PageNav, PageTabBar, type TabHref, useRem } from './PageNav.tsx';
+export { type NavTab, PageDock, PageNav, PageTabBar, type TabHref, useMediaQuery, useRem } from './PageNav.tsx';
 export { isOnPage, ProductTour, type TourStep } from './ProductTour.tsx';
 export { ProgressBar } from './ProgressBar.tsx';
 export { popoverLeft } from './popoverAlign.ts';
