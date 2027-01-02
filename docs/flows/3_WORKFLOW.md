@@ -311,13 +311,13 @@ flowchart TD
 
 ### When the base fails after a merge
 
-**A base branch that fails its checks after a merge has one hour for a fix, counted from the first failed run since it last passed. Past that, the planner opens a pull request that reverts the merge that caused it.** While the base is red, each new failure hides behind the old one, and every branch cut from it starts broken. The steps are in the tmb-recovery skill.
+**A base branch that fails its checks after a merge has one hour for a fix, counted from the first failed run since it last passed. The fix is in time when its pull request is open by then. Otherwise the planner opens one that reverts the merge that caused the failure.** While the base is red, each new failure hides behind the old one, and every branch cut from it starts broken. The steps are in the tmb-recovery skill.
 
 - **The cause comes first.** A failure that passes when run again, or that an outside service causes, leads to no revert.
 - **A revert is a change like any other.** It has its review, its checks and its pull request, and the same person merges it. Its issue, that of the reverted change, is open again with the reason.
 - **Who changes the limit.** The user, or the project's own instructions, set another limit or turn the revert off. It is a rule of the planner's: tmb has no timer and no setting for it.
-- **Example.** A merge breaks a test at 10:00 and the fix is not in review at 11:00. The planner opens the revert, and the fix lands later with the change.
-- **Edge case 1.** The fix's pull request is in its checks when the hour ends. It may finish them.
+- **Example.** A merge breaks a test at 10:00 and at 11:00 the fix is still in tmb's review, with no pull request. The planner opens the revert, and the fix lands later with the change.
+- **Edge case 1.** At the limit the fix's pull request is open, its checks running or passed, and it waits for its merge. No revert opens. If its checks fail, the revert is next.
 - **Edge case 2.** The revert conflicts with a later merge. The planner tells the user and forces nothing.
 
 ### New work on a branch whose pull request is open
