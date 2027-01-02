@@ -193,15 +193,15 @@ export class AttentionQueries {
     const lastEventOf = (s: Row) => lastEvents.get(String(s.id)) ?? String(s.started_at);
     /** What the sessions of one card say together, the current one first: the first of them with a sign of life gives the card's. */
     const signsOf = (sessions: readonly Row[]) => {
-      let live_by: LiveSession["live_by"] = null;
-      for (const s of sessions) live_by ??= liveBy({ id: String(s.id), host: String(s.host), last_event_at: lastEventOf(s) });
+      let liveness: ReturnType<typeof liveBy> = null;
+      for (const s of sessions) liveness ??= liveBy({ id: String(s.id), host: String(s.host), last_event_at: lastEventOf(s) });
       return {
         repos: [...new Set(sessions.flatMap((s) => (repos.get(s.id) ?? []).map((r) => String(r.path))))].filter((path) => path !== PROJECT_FOLDER).sort(),
         launch_folder: sessions[0]!.launch_folder as string | null,
         ended_at: sessions[0]!.ended_at as string | null,
-        last_event_at: sessions.map(lastEventOf).reduce((a, b) => (a > b ? a : b)),
-        live: live_by !== null,
-        live_by,
+        last_event_at: [...sessions.map(lastEventOf), ...(liveness?.activeAt ? [liveness.activeAt] : [])].reduce((a, b) => (a > b ? a : b)),
+        live: liveness !== null,
+        live_by: liveness?.by ?? null,
       };
     };
     const isKept = (sessions: readonly Row[], worked: readonly string[]) => repo === undefined || worked.includes(repo) || sessions.some((s) => named.has(String(s.id)));

@@ -1,16 +1,21 @@
 // Whether a session is open: its host's tool server is connected to tmb, or, where no connection can tell, it was active a short time ago.
 // The one rule, which the dashboard's Live page and the routing of news both read; the end in the record alone never says it.
 import type { Store } from "../record/index.ts";
-import { type ActivitySource, QUIET_AFTER_MS, sessionActive, stalledRuns } from "./stalled-runs.ts";
+import { type ActivitySource, lastActive, QUIET_AFTER_MS, stalledRuns } from "./stalled-runs.ts";
 
-/** What made a session live: its tool server's connection to tmb open on this machine, or, where no lease can tell, a recent event in the record. */
+/** What made a session live: its tool server's connection to tmb open on this machine, or, where no lease can tell, a recent event in the record or recent activity its host shows. */
 export type LiveSignal = "connection" | "recent_event";
+
+type Liveness = { by: LiveSignal; activeAt: string | null };
+
+type NamedByLease = readonly { host: string; hostSessionId: string }[];
 
 /**
  * The tool servers running on this machine for the project: the `sessions` their leases name, whether one is `unnamed`
  * (an older build's, one before its first tool call, or one whose host gave no id), and the hosts whose servers name their session.
+ * `elsewhere` are the sessions that only tool servers of other projects name; left out, none is known.
  */
-export type Connections = { sessions: readonly { host: string; hostSessionId: string }[]; unnamed: boolean; namingHosts: readonly string[] };
+export type Connections = { sessions: NamedByLease; unnamed: boolean; namingHosts: readonly string[]; elsewhere?: NamedByLease };
 
 /** Reads the connections now; null when this tmb keeps no lease for a session. */
 export type ConnectionReader = () => Connections | null;
@@ -46,23 +51,28 @@ const isRunning = (run: RunSigns, now: number): boolean => !run.stalled && (run.
  * lease names is live by the record only where a lease could not have named it: its host's servers name none, a running
  * server of the project names none, or `connections` is not given. That rule: a run still running under it, an event of its
  * own or of one of its runs in the last QUIET_AFTER_MS, the engine's one window for a session still in use, or its host
- * showing it active in that window. A run counts for the current session of the conversation it was started in. A lease stands for
- * the session that carries on the one it names, and one that a clear ended is not live, as its host goes on under another id.
+ * showing it active in that window, which says nothing of a session that only another project's running server names, as
+ * activity does not tell the project. A run counts for the current session of the conversation it was started in. A lease of
+ * the project stands for the session that carries on the one it names, another project's only for the one it names. A session
+ * that a clear ended is not live, as its host goes on under another id.
  */
-export function sessionLiveness(store: Store, runs: readonly SessionRun[], now: Date, source?: ActivitySource, connections?: Connections | null): (session: { id: string; host: string; last_event_at: string }) => LiveSignal | null {
+export function sessionLiveness(store: Store, runs: readonly SessionRun[], now: Date, source?: ActivitySource, connections?: Connections | null): (session: { id: string; host: string; last_event_at: string }) => Liveness | null {
   const under = Map.groupBy(runs, (run) => (run.session_id === null ? null : store.sessions.newestOf(run.session_id)));
   const isRecent = (at: string) => now.getTime() - Date.parse(at) < QUIET_AFTER_MS;
-  const connected = new Set((connections?.sessions ?? []).flatMap(({ host, hostSessionId }) => store.sessions.factsOf(host, hostSessionId)?.id ?? []).map((id) => store.sessions.newestOf(id)));
+  const idsOf = (named: NamedByLease = []) => named.flatMap(({ host, hostSessionId }) => store.sessions.factsOf(host, hostSessionId)?.id ?? []);
+  const connected = new Set(idsOf(connections?.sessions).map((id) => store.sessions.newestOf(id)));
+  const elsewhere = new Set(idsOf(connections?.elsewhere));
   const cleared = new Set(store.sessions.endedByClear().map(({ id }) => id));
   const leaseTells = (host: string) => connections != null && !connections.unnamed && connections.namingHosts.includes(host);
   return (session) => {
     if (cleared.has(session.id)) return null;
-    if (connected.has(session.id)) return "connection";
+    if (connected.has(session.id)) return { by: "connection", activeAt: null };
     if (leaseTells(session.host)) return null;
     const own = under.get(session.id) ?? [];
-    if (isRecent(session.last_event_at) || own.some((run) => isRunning(run, now.getTime()) || isRecent(run.last_event_at))) return "recent_event";
-    const held = store.sessions.getFacts(session.id);
-    return held !== null && sessionActive(held, now, source) ? "recent_event" : null;
+    if (isRecent(session.last_event_at) || own.some((run) => isRunning(run, now.getTime()) || isRecent(run.last_event_at))) return { by: "recent_event", activeAt: null };
+    if (elsewhere.has(session.id)) return null;
+    const activeAt = lastActive(source, store.sessions.getFacts(session.id), null)?.toISOString() ?? null;
+    return activeAt !== null && isRecent(activeAt) ? { by: "recent_event", activeAt } : null;
   };
 }
 

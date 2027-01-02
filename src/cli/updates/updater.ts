@@ -380,29 +380,17 @@ export class Updater {
   }
 
   /**
-   * What the running tool servers of `projectDir` say of its sessions, this process's own included; null when this tmb
-   * keeps no lease for a session, so nothing can be told from one.
+   * What the running tool servers of `projectDir` say of its sessions, this process's own included, and which sessions only
+   * those of other projects name; null when this tmb keeps no lease for a session, so nothing can be told from one.
    */
   connections(projectDir: string): ProjectConnections | null {
     if (!this.tracksSessions) return null;
-    const leases = this.leases(-1).filter((lease) => path.resolve(lease.project) === path.resolve(projectDir));
-    const seen = new Set<string>();
-    const sessions: HostSession[] = [];
-    let unnamed = false;
-    for (const lease of leases) {
-      const named = sessionsOf(lease);
-      if (named.length === 0) {
-        unnamed = true;
-        continue;
-      }
-      for (const session of named) {
-        const key = `${session.host}\0${session.id}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        sessions.push(session);
-      }
-    }
-    return { sessions, unnamed };
+    const { here = [], others = [] } = Object.groupBy(this.leases(-1), (lease) => (path.resolve(lease.project) === path.resolve(projectDir) ? "here" : "others"));
+    const keyOf = ({ host, id }: HostSession) => `${host}\0${id}`;
+    const namedBy = (leases: readonly Lease[]) => new Map(leases.flatMap(sessionsOf).map((session) => [keyOf(session), session]));
+    const sessions = namedBy(here);
+    const elsewhere = [...namedBy(others)].flatMap(([key, session]) => (sessions.has(key) ? [] : [session]));
+    return { sessions: [...sessions.values()], unnamed: here.some((lease) => sessionsOf(lease).length === 0), ...(elsewhere.length > 0 && { elsewhere }) };
   }
 
   /** Where the build of `version` is kept while sessions run it, under the program's own name. */

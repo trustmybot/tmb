@@ -28,7 +28,8 @@ export type LiveRun = RunRanOn & {
 /**
  * What a card says of a conversation or of an agent's own session. `repos` are those of its tasks and runs, none in a project of one
  * repo. `launch_folder` is the folder it was launched in, relative to the project root, `.` for the root, null when the record
- * has none. `live_by` is the signal that made it live, null for one that is not; `live` says the same as a flag.
+ * has none. `last_event_at` is the record's last event of it, or its host's last activity where that made it live and is later.
+ * `live_by` is the signal that made it live, null for one that is not; `live` says the same as a flag.
  */
 type LiveSigns = { repos: string[]; launch_folder: string | null; ended_at: string | null; last_event_at: string; live: boolean; live_by: "connection" | "recent_event" | null };
 
