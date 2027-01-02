@@ -8,7 +8,7 @@ import path from "node:path";
 import { adapterById, HOST_ADAPTERS, type HostAdapter, type HostRunReader, roleFilesFailures, writeRoleFiles } from "../../../src/adapters/index.ts";
 import { FeatureCommand } from "../../../src/cli/commands/feature.ts";
 import { RoleStarter } from "../../../src/cli/commands/role-start.ts";
-import { handleEvent, type HostCommand, type HostRunReading, localSessionEnvironment, localSessionOf, readSettings, recordHostRun, registerHostModels, registerRoleCommand, type RoleRun, roleStartEnvironment, roleStartOf, SUBAGENT_ROLES, writeSetting } from "../../../src/engine/index.ts";
+import { handleEvent, type HostCommand, type HostRunReading, localSessionEnvironment, localSessionOf, readSettings, recordHostRun, registerHostModels, registerResume, registerSubscriptionHost, registerRoleCommand, type RoleRun, roleStartEnvironment, roleStartOf, SUBAGENT_ROLES, writeSetting } from "../../../src/engine/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
 import { appendOpenTask } from "../../lib/task-fixtures.ts";
 import { git } from "../../lib/git.ts";
@@ -2048,4 +2048,36 @@ describe.skipIf(!POSIX)("subscription dispatch", () => {
     expect(errors.at(-1)).toContain("weekly 90%");
     expect(existsSync(path.join(project, "codex.args"))).toBe(false);
   });
+});
+
+test("resuming a subscription conversation checks its own cap before reserving the answer", async () => {
+  const dir = project;
+  const host = "quota-resume";
+  const role = "designer";
+  registerSubscriptionHost(host);
+  registerRoleCommand(host, () => ({ argv: ["unused"] }));
+  registerResume(host, { holds: () => true, command: () => ({ argv: ["unused"] }) });
+  writeSettings(dir, { host_roles: { [host]: "planner" }, work_balancer: { enabled: true, limits: { [host]: { weekly: 80 } } } });
+  const id = withStore((store) => {
+    store.createRole(PLANNER, { name: role, purpose: "Draws screens.", prompt: "You draw screens." });
+    const session = store.openSession({ host, hostSessionId: "conversation", role, launchFolder: "." });
+    const actor = { kind: "agent", role, host, session } as const;
+    const runId = store.appendRun(actor, { role, host, billing: "subscription" });
+    store.bindRunAgent(actor, runId, "conversation", "start-" + runId, {});
+    const { id } = store.questions.ask(actor, { runId, question: "Which screen?" });
+    store.endRun(actor, runId, { outcome: "stopped", stopCause: "input_required" });
+    store.questions.answer(PLANNER, id, "Home", "planner");
+    return id;
+  });
+  const errors: string[] = [];
+  const command = new RoleStarter({ out: () => {}, err: (message) => errors.push(message) }, [], {
+    env: {}, stdin: {}, readStdin: async () => "", once: () => {},
+    readQuota: async (id) => {
+      expect(id).toBe(host);
+      return { source: "fixture", observedAt: Date.now(), weekly: { used: 80, resetAt: Date.now() + 10000 } };
+    },
+  });
+  expect(await command.start(dir, { role, resume: id })).toBe(1);
+  expect(errors.join(" ")).toContain("weekly 80%");
+  expect(withStore((store) => store.questions.reservation(id))).toBeNull();
 });
