@@ -22,8 +22,11 @@ function usageWindow(bucket: Record<string, unknown>, id: string, window: string
   if (bucket.window !== window || typeof remaining !== "number" || !Number.isFinite(remaining) || remaining < 0 || remaining > 1) {
     throw new Error(`Invalid Antigravity quota for ${id}`);
   }
-  const reset = parseUtcReset(bucket.reset_time);
   const end = now + minutes * 60_000;
+  if (remaining === 1 && !Object.hasOwn(bucket, "reset_time")) {
+    return { used: 0, resetAt: end };
+  }
+  const reset = parseUtcReset(bucket.reset_time);
   const skew = window === "5h" && remaining === 1 ? RESET_SKEW_MS : 0;
   if (!Number.isFinite(reset) || reset <= now || reset > end + skew) {
     throw new Error(`Invalid or expired Antigravity reset for ${id}`);

@@ -182,6 +182,29 @@ test("Antigravity selects the model's quota group at dispatch", async () => {
   expect(recheck?.(["agy", "--agent", "worker", "--print", "task_id=sample"])).toHaveProperty("reason", expect.stringContaining("Set the role's model"));
 });
 
+test.each([
+  ["both windows", { remaining_fraction: 1, reset_time: undefined }, { used: 0, duration: fiveHours }],
+  ["only the weekly window", {}, { used: 7, duration: 3_600_000 }],
+] as const)("Antigravity reads unused quota with no reset for %s", async (_case, fiveHourOverride, fiveHourExpected) => {
+  const now = Date.now();
+  setSystemTime(new Date(now));
+  const report = agyReport(now);
+  const [fiveHour, weekly] = report.command.data.groups[0]!.buckets;
+  Object.assign(fiveHour!, fiveHourOverride);
+  Object.assign(weekly!, { remaining_fraction: 1, reset_time: undefined });
+  const { recheck } = await probeSubscriptionQuota("antigravity", agyEnv(report));
+  const quota = recheck?.(agyCommand("gemini-helium-medium"));
+  expect(quota).toHaveProperty("five_hour", { used: fiveHourExpected.used, resetAt: now + fiveHourExpected.duration });
+  expect(quota).toHaveProperty("weekly", { used: 0, resetAt: now + 7 * 86_400_000 });
+});
+
+test("Antigravity refuses a third-party model when its quota group has no buckets", async () => {
+  const report = agyReport(Date.now());
+  report.command.data.groups[1] = { name: "Third-Party Models", buckets: [] };
+  const { recheck } = await probeSubscriptionQuota("antigravity", agyEnv(report));
+  expect(recheck?.(agyCommand("claude-sonnet"))).toHaveProperty("reason", "Missing Antigravity 3p quota group");
+});
+
 test("Antigravity names the missing quota group or window", async () => {
   const report = agyReport(Date.now());
   const groups = report.command.data.groups;
@@ -198,7 +221,9 @@ test.each([
   ["null fraction", { remaining_fraction: null }],
   ["negative fraction", { remaining_fraction: -0.01 }],
   ["fraction over one", { remaining_fraction: 1.01 }],
-  ["missing reset", { reset_time: undefined }],
+  ["missing reset at fraction 0.99", { remaining_fraction: 0.99, reset_time: undefined }],
+  ["null reset at fraction 1", { remaining_fraction: 1, reset_time: null }],
+  ["empty reset at fraction 1", { remaining_fraction: 1, reset_time: "" }],
   ["non-string reset", { reset_time: 4288300000 }],
   ["invalid reset", { reset_time: "unknown" }],
   ["past reset", { reset_time: "2000-01-01T00:00:00Z" }],
