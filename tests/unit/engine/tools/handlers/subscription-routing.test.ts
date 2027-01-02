@@ -45,6 +45,11 @@ test("inclusive caps, independent resets and missing required windows", () => {
 });
 
 test("reject stale, future and unavailable evidence", () => {
+  const candidate = sample("a", 1);
+  for (const validUntil of [NaN, Infinity, now + 0.5, 8.64e15 + 1]) {
+    const quota = { ...candidate.quota, validUntil };
+    expect(() => subscriptionRoute([{ ...candidate, quota }], {}, now)).toThrow("invalid observation");
+  }
   for (const delta of [-300_001, 1]) expect(() => subscriptionRoute([sample("a", 1)], {}, now - delta)).toThrow("invalid observation");
   expect(() => subscriptionRoute([{ host: "a", lastStart: "", quota: { reason: "unknown account" } }], {}, now)).toThrow("unknown account");
 });

@@ -2,7 +2,7 @@ import type { SettingValues } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 
 type Window = { used: number; resetAt: number };
-type Observation = { source: string; observedAt: number; five_hour?: Window; weekly?: Window };
+type Observation = { source: string; observedAt: number; validUntil?: number; five_hour?: Window; weekly?: Window };
 type Limits = NonNullable<SettingValues["work_balancer"]["limits"]>;
 export type SubscriptionCandidate = {
   host: string;
@@ -24,7 +24,9 @@ export function subscriptionRoute(candidates: SubscriptionCandidate[], limits: L
       continue;
     }
     const age = now - quota.observedAt;
-    if (!Number.isSafeInteger(quota.observedAt) || quota.observedAt <= 0 || age < 0 || age > MAX_AGE_MS || !quota.source.trim()) {
+    const { validUntil } = quota;
+    if ((validUntil !== undefined && (!Number.isSafeInteger(validUntil) || validUntil <= now || validUntil > 8.64e15)) ||
+        !Number.isSafeInteger(quota.observedAt) || quota.observedAt <= 0 || age < 0 || age > MAX_AGE_MS || !quota.source.trim()) {
       evidence.push(`${host}: stale or invalid observation (${quota.observedAt}), refresh usage`);
       continue;
     }

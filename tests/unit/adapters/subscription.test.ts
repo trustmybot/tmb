@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { probeSubscriptionQuota, readSubscriptionQuota, recordClaudeQuota } from "../../../src/adapters/index.ts";
 import { statusLineSource } from "../../../src/adapters/claude-code/subscription.ts";
+import { subscriptionRoute } from "../../../src/engine/index.ts";
 
 setDefaultTimeout(30_000);
 
@@ -161,6 +162,26 @@ for (const live of ["weekly", "five_hour"] as const) {
   const key = live === "weekly" ? "seven_day" : live;
   const sibling = live === "weekly" ? "five_hour" : "weekly";
   const other = sibling === "weekly" ? "seven_day" : sibling;
+  test(`dispatch rejects ${live} freshness that expires after recheck`, async () => {
+    const reset = resets * 1000;
+    const report = (used_percentage: number, resets_at: number) =>
+      source.recordSnapshot(JSON.stringify({ rate_limits: { [key]: { used_percentage, resets_at } } }), env, async () => auth);
+    setSystemTime(new Date(reset - 400_000));
+    await report(80, resets + 600);
+    setSystemTime(new Date(reset - 10_000));
+    await report(10, resets);
+    const { account } = await source.readSnapshot(env, async () => auth);
+    setSystemTime(new Date(reset - 1));
+    const quota = source.recheckSnapshot(env, account);
+    expect(quota[live]).toEqual({ used: 80, resetAt: reset + 600_000 });
+    const host = "claude-code";
+    const route = () => subscriptionRoute([{ host, lastStart: "", quota }], { [host]: { [live]: 95 } }, Date.now());
+    expect(route().host).toBe(host);
+    setSystemTime(new Date(reset));
+    expect(route).toThrow("stale or invalid observation");
+    setSystemTime(new Date(reset + 1));
+    expect(route).toThrow("stale or invalid observation");
+  });
   for (const delayed of [false, true]) {
     test(`overlapping ${live} peaks expire independently (delayed=${delayed})`, async () => {
       const now = (resets - 600) * 1000;

@@ -174,6 +174,8 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
       if (!readings.length) continue;
       const peak = readings.reduce((a, b) => b.used > a.used || (b.used === a.used && b.resetAt > a.resetAt) ? b : a);
       quota[key] = { used: peak.used, resetAt: peak.resetAt };
+      // The freshest reading can expire before the peak. Recompute after any overlapping reset.
+      if (readings.length > 1) quota.validUntil = Math.min(quota.validUntil ?? Infinity, ...saved[key].keys());
       // Routing checks one timestamp. Each window needs a fresh live observation.
       quota.observedAt = Math.min(quota.observedAt, Math.max(...readings.map(p => p.observedAt)));
     }
