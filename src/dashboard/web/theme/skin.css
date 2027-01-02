@@ -553,6 +553,41 @@ html[data-tmb-reveal]::view-transition-new(root) {
     }
   }
 
+  /* A chart card in full screen lies over the whole window, plain rather than glass, and scrolls what does not fit.
+     The page's column, a stacking context, comes with it over the docks. */
+  .tmb-column:has(.tmb-chart-full) {
+    z-index: var(--tmb-full-card-layer);
+  }
+  .tmb-card.tmb-chart-full {
+    position: fixed;
+    inset: 0;
+    z-index: var(--tmb-full-card-layer);
+    height: 100dvh;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    border-radius: 0;
+    background: var(--tmb-popover);
+    box-shadow: none;
+    outline: none;
+    animation: tmb-chart-full-in var(--tmb-full-card-fade) ease-out;
+  }
+  .tmb-chart-full > header {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    padding: var(--tmb-full-card-pad-y) var(--tmb-full-card-pad-x);
+    border-radius: 0;
+    background: inherit;
+  }
+  .tmb-chart-full > header + div {
+    padding: var(--tmb-full-card-pad-y) var(--tmb-full-card-pad-x) calc(var(--tmb-full-card-pad-y) + env(safe-area-inset-bottom, 0px));
+  }
+  @keyframes tmb-chart-full-in {
+    from {
+      opacity: 0;
+    }
+  }
+
   /* The Live page's search field, which stays open where a list's search closes to a button. */
   .tmb-search-slot.tmb-live-search {
     flex: 1 1 18rem;
@@ -694,41 +729,6 @@ html[data-tmb-reveal]::view-transition-new(root) {
     font-size: 0.75rem;
     text-anchor: middle;
     dominant-baseline: central;
-  }
-
-  /* A chart card in full screen lies over the whole window, plain rather than glass, and scrolls what does not fit.
-     The page's column, a stacking context, comes with it over the docks. */
-  .tmb-column:has(.tmb-chart-full) {
-    z-index: var(--tmb-full-card-layer);
-  }
-  .tmb-card.tmb-chart-full {
-    position: fixed;
-    inset: 0;
-    z-index: var(--tmb-full-card-layer);
-    height: 100dvh;
-    overflow: hidden auto;
-    overscroll-behavior: contain;
-    border-radius: 0;
-    background: var(--tmb-popover);
-    box-shadow: none;
-    outline: none;
-    animation: tmb-chart-full-in var(--tmb-full-card-fade) ease-out;
-  }
-  .tmb-chart-full > header {
-    position: sticky;
-    top: 0;
-    z-index: 3;
-    padding: var(--tmb-full-card-pad-y) var(--tmb-full-card-pad-x);
-    border-radius: 0;
-    background: inherit;
-  }
-  .tmb-chart-full > header + div {
-    padding: var(--tmb-full-card-pad-y) var(--tmb-full-card-pad-x) calc(var(--tmb-full-card-pad-y) + env(safe-area-inset-bottom, 0px));
-  }
-  @keyframes tmb-chart-full-in {
-    from {
-      opacity: 0;
-    }
   }
 
   :root[data-background="static"] .tmb-card .tmb-card {
