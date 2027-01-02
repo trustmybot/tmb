@@ -2031,7 +2031,7 @@ describe.skipIf(!POSIX)("subscription dispatch", () => {
     expect(withStore((store) => readSettings(store).host_roles)).toEqual(host_roles);
   });
 
-  test("a worker starts on Claude Code using CLI quota without a status line", async () => {
+  test("a worker starts on Claude Code using CLI quota with an environment token and no status line", async () => {
     const prompt = "task_id=" + withStore((store) => appendOpenTask(store, project, planner));
     const auth = { loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", subscriptionType: "team",
       email: "test@example.invalid", orgId: "sample" };
@@ -2039,6 +2039,8 @@ describe.skipIf(!POSIX)("subscription dispatch", () => {
 import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 const args = process.argv.slice(2);
+if ((args.join(" ") === "auth status --json" || args.includes("--no-session-persistence")) &&
+    Object.hasOwn(process.env, "CLAUDE_CODE_OAUTH_TOKEN")) process.exit(1);
 if (args.join(" ") === "auth status --json") {
   console.log(${JSON.stringify(JSON.stringify(auth))});
 } else if (args.includes("--no-session-persistence")) {
@@ -2059,13 +2061,17 @@ if (args.join(" ") === "auth status --json") {
     writeFileSync(path.join(project, "codex"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
     writeSettings(project, { host_roles, quota_balancer: { enabled: true }, role_models: { "claude-code": { worker: pair } } });
     const actual = new RoleStarter({ out: () => {}, err: (message) => errors.push(message) }, HOST_ADAPTERS, {
-      env: { PATH: project, HOME: project, CODEX_THREAD_ID: "planner", ANTHROPIC_BASE_URL: "https://api.anthropic.com" },
+      env: { PATH: project, HOME: project, CODEX_THREAD_ID: "planner", ANTHROPIC_BASE_URL: "https://api.anthropic.com",
+        CLAUDE_CODE_OAUTH_TOKEN: "made-up-token" },
       stdin: {}, readStdin: async () => "", once: () => {},
     });
 
     expect(await actual.start(project, { role: "worker", prompt }), errors.join("\n")).toBe(0);
     expect(errors.join("\n")).toContain("claude-code get_usage");
-    expect(readFileSync(path.join(project, "claude.args"), "utf8")).toContain("--model\nsonnet");
+    const args = readFileSync(path.join(project, "claude.args"), "utf8");
+    expect(args).toContain("--model\nsonnet");
+    const argv = args.split("\n");
+    expect(JSON.parse(argv[argv.indexOf("--settings") + 1]!).env.CLAUDE_CODE_OAUTH_TOKEN).toBe("");
     expect(JSON.parse(readFileSync(path.join(project, "options.json"), "utf8")).subscriptionAccount).toMatch(/^[a-f0-9]{64}$/u);
     expect(existsSync(path.join(project, ".tmb-quota"))).toBe(false);
   });

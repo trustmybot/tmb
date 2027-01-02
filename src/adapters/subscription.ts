@@ -5,7 +5,7 @@ import { type QuotaProbe, statusLineOf, type SubscriptionQuota } from "./host-ad
 import { HOST_ID as serverHost, readServerQuota } from "./codex/subscription.ts";
 
 // Bound the whole conversation, including startup. Never forward diagnostics or parse errors.
-const probe: QuotaProbe = (program, args, env, start) => new Promise((resolve, reject) => {
+const probe: QuotaProbe = (program, args, env, start, acceptExit) => new Promise((resolve, reject) => {
   const call = programCall(program, args);
   const child = spawn(call.file, call.args, {
     env: withoutHandOverVariables(env), stdio: ["pipe", "pipe", "ignore"],
@@ -59,7 +59,9 @@ const probe: QuotaProbe = (program, args, env, start) => new Promise((resolve, r
   child.once("close", (code) => {
     if (settled) return;
     try {
-      finish(code === 0 && !receive ? JSON.parse(output) : undefined);
+      if (receive || code === null || (code !== 0 && !acceptExit)) return finish();
+      const result: unknown = JSON.parse(output);
+      finish(code === 0 || acceptExit?.(code, result) ? result : undefined);
     } catch {
       finish();
     }
@@ -77,7 +79,9 @@ export async function probeSubscriptionQuota(host: string, env: NodeJS.ProcessEn
   try {
     const source = statusLineOf(host);
     if (source) {
-      const { quota, recheck } = await source.readQuota(env, probe);
+      const reading = await source.readQuota(env, probe);
+      if ("reason" in reading) return reading;
+      const { quota, recheck } = reading;
       if (!recheck) return quota;
       return { ...quota, recheck: () => {
         try {

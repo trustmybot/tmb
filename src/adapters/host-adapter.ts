@@ -502,13 +502,16 @@ export function quotaWindow(used: unknown, seconds: unknown, minutes: number, no
   return { used, resetAt: seconds * 1000 };
 }
 
-/** A single JSON document on successful exit, or a conversation with a line-oriented server. */
+/** A single JSON document on successful or explicitly accepted exit, or a line-oriented conversation. */
 export type QuotaProbe = (program: string, args: string[], env: NodeJS.ProcessEnv,
-  start?: (send: (message: object) => void) => (message: unknown) => object | undefined) => Promise<unknown>;
+  start?: (send: (message: object) => void) => (message: unknown) => object | undefined,
+  acceptExit?: (code: number, result: unknown) => boolean) => Promise<unknown>;
 
 /** A host that accepts status line reports registers its reader and recorder. */
 type StatusLineSource = {
-  readQuota(env: NodeJS.ProcessEnv, probe: QuotaProbe): Promise<{ quota: SubscriptionQuota; recheck?: () => SubscriptionQuota }>;
+  readQuota(env: NodeJS.ProcessEnv, probe: QuotaProbe): Promise<
+    { quota: SubscriptionQuota; recheck?: () => SubscriptionQuota } | { reason: string }
+  >;
   recordSnapshot(stdin: string, env: NodeJS.ProcessEnv, probe: QuotaProbe): Promise<void>;
 };
 

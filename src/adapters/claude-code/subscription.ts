@@ -6,6 +6,10 @@ import { homeFolder, isObject } from "../common/index.ts";
 import { type QuotaProbe, type QuotaWindow, quotaWindow, type SubscriptionQuota } from "../host-adapter.ts";
 import { readCliQuota } from "./cli-quota.ts";
 
+export const OAUTH_TOKEN_VARIABLE = "CLAUDE_CODE_OAUTH_TOKEN";
+
+class UnverifiedSubscription extends Error {}
+
 const windows = ["five_hour", "weekly"] as const;
 const RESET_TOLERANCE_MS = 5 * 60 * 1000;
 // Leave room for both windows within the 4096-byte file limit.
@@ -73,7 +77,7 @@ function storedWindows(readings: Peak[], observedAt: number) {
 export function statusLineSource(command: string, overrides: readonly string[], isGateway: (address: string) => boolean) {
   const overrideNames = new Set(overrides);
 
-  async function identity(env: NodeJS.ProcessEnv, probe: QuotaProbe) {
+  async function identity(env: NodeJS.ProcessEnv, probe: QuotaProbe, explainIgnoredToken = false) {
     const hasOverride = [...overrideNames, ...Object.keys(env)].some((name) => {
       const value = env[name];
       if (!value) return false;
@@ -85,12 +89,19 @@ export function statusLineSource(command: string, overrides: readonly string[], 
     if (hasOverride) throw new Error("Provider override");
     const program = Bun.which(command, { PATH: env.PATH ?? "" });
     if (!program) throw new Error("Host unavailable");
-    const auth = await probe(program, ["auth", "status", "--json"], env);
-    if (!isObject(auth) || auth.loggedIn !== true || auth.authMethod !== "claude.ai" || auth.apiProvider !== "firstParty" ||
+    // Claude Code reports a signed-out account as JSON with exit status 1.
+    const auth = await probe(program, ["auth", "status", "--json"], env, undefined, explainIgnoredToken
+      ? (code, result) => code === 1 && isObject(result) && result.loggedIn === false
+      : undefined);
+    if (!isObject(auth) || typeof auth.loggedIn !== "boolean" ||
+        (auth.loggedIn && typeof auth.authMethod !== "string")) throw new Error("Invalid sign-in status");
+    if (!auth.loggedIn || auth.authMethod !== "claude.ai" || auth.apiProvider !== "firstParty" ||
         (auth.apiKeySource != null && auth.apiKeySource !== "none") ||
-        typeof auth.subscriptionType !== "string" || !["pro", "max", "team", "ultra", "enterprise"].includes(auth.subscriptionType) ||
-        typeof auth.email !== "string" || !auth.email.trim() || typeof auth.orgId !== "string" || !auth.orgId.trim()) {
-      throw new Error("Unverified subscription");
+        typeof auth.subscriptionType !== "string" || !["pro", "max", "team", "ultra", "enterprise"].includes(auth.subscriptionType)) {
+      throw new UnverifiedSubscription("Unverified subscription");
+    }
+    if (typeof auth.email !== "string" || !auth.email.trim() || typeof auth.orgId !== "string" || !auth.orgId.trim()) {
+      throw new Error("Missing subscription account identity");
     }
     const account = createHash("sha256").update(JSON.stringify([auth.email, auth.orgId, auth.subscriptionType])).digest("hex");
     return { program, account, email: auth.email, plan: auth.subscriptionType };
@@ -296,8 +307,17 @@ export function statusLineSource(command: string, overrides: readonly string[], 
   }
 
   async function readQuota(env: NodeJS.ProcessEnv, probe: QuotaProbe) {
-    const signedIn = await identity(env, probe);
-    const quota = await readCliQuota(signedIn, env, probe);
+    const { [OAUTH_TOKEN_VARIABLE]: token, ...subscriptionEnv } = env;
+    let signedIn: Awaited<ReturnType<typeof identity>>;
+    try {
+      signedIn = await identity(subscriptionEnv, probe, Boolean(token));
+    } catch (error) {
+      if (token && error instanceof UnverifiedSubscription) {
+        return { reason: `Quota Balancer does not use ${OAUTH_TOKEN_VARIABLE}. Sign in with claude auth login.` };
+      }
+      throw error;
+    }
+    const quota = await readCliQuota(signedIn, subscriptionEnv, probe);
     if (quota) return { quota };
     return { quota: recheckSnapshot(env, signedIn.account), recheck: () => recheckSnapshot(env, signedIn.account) };
   }

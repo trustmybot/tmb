@@ -3,7 +3,7 @@
 import path from "node:path";
 import { PROJECT_DIR_NAME, registerFamilyOrder, registerRoleModelFamily } from "../../engine/index.ts";
 import { MARKERS as SHARED_MARKERS, SERVER_KEY } from "../common/index.ts";
-import { statusLineSource } from "./subscription.ts";
+import { OAUTH_TOKEN_VARIABLE, statusLineSource } from "./subscription.ts";
 import { registerStatusLine, type StartWay } from "../host-adapter.ts";
 import { OPENROUTER_KEY } from "../api-keys.ts";
 
@@ -214,7 +214,7 @@ export const LOCAL_RUN = {
    */
   unsetEnv: [
     "CLAUDE_CODE_ENTRYPOINT",
-    "CLAUDE_CODE_OAUTH_TOKEN",
+    OAUTH_TOKEN_VARIABLE,
     "CLAUDE_CODE_USE_BEDROCK",
     "CLAUDE_CODE_USE_VERTEX",
     "CLAUDE_CODE_USE_FOUNDRY",
