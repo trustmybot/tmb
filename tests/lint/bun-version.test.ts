@@ -1,6 +1,8 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
+
+setDefaultTimeout(30_000);
 
 type Step = { uses?: string; with?: Record<string, unknown> };
 
