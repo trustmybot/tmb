@@ -4,7 +4,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { LiveProject } from "../../../src/dashboard/answers/index.ts";
 import { FINISHED_DAYS, NEEDS_HUMAN_LABEL, RecordQueries } from "../../../src/dashboard/record/index.ts";
-import { type Actor, memoisedTipOf, PANEL_REPORT, pendingExceptions, type Store } from "../../../src/engine/index.ts";
+import type { Actor, Store } from "../../../src/engine/index.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -346,13 +346,14 @@ test("blocked reviews agree with the engine on verdicts, tips, waivers and panel
   for (const name of ["panel", "panel-only"]) {
     const featureId = features.get(name)!;
     store.updateFeature(PLANNER, featureId, { panel: { commit: TIP, hosts: ["codex", "claude-code"], approval: "Yes", at: new Date(clock + DAY).toISOString(), base: older } });
-    store.appendReview(reviewer, { featureId, commitSha: TIP, verdict: PANEL_REPORT, runId: store.appendRun(reviewer, { role: "reviewer", featureId }) });
+    store.appendReview(reviewer, { featureId, commitSha: TIP, verdict: "panel", runId: store.appendRun(reviewer, { role: "reviewer", featureId }) });
   }
   const tipOf = ({ name }: { name: string }) => name === "feat/historical" ? null : TIP;
-  const expected = pendingExceptions(store, memoisedTipOf(store, tipOf)).filter(({ cause }) => cause === "review_failed");
-  expect(expected.map(({ workName }) => workName).sort()).toEqual(["feat/fail", "feat/historical", "feat/panel"]);
-  expect(expected.find(({ workName }) => workName === "feat/panel")?.resolvedBy).toContain("panel review");
-  const { projects } = new RecordQueries(db, () => tipOf, () => clock).projects.liveProjects("/work/shop");
+  const queries = new RecordQueries(db, () => tipOf, () => clock);
+  const expected = queries.attention.needsAttention("/work/shop").filter(({ cause }) => cause === "review_failed");
+  expect(expected.map(({ work_name }) => work_name).sort()).toEqual(["feat/fail", "feat/historical", "feat/panel"]);
+  expect(expected.find(({ work_name }) => work_name === "feat/panel")?.resolved_by).toContain("panel review");
+  const { projects } = queries.projects.liveProjects("/work/shop");
   const blocked = projects.flatMap((project) => project.blocked.flatMap((item) => item.reason === "review" ? [item.detail.feature_id] : []));
-  expect(blocked.sort()).toEqual(expected.map(({ workId }) => workId).sort());
+  expect(blocked.sort()).toEqual(expected.map(({ work_id }) => work_id).sort());
 });
